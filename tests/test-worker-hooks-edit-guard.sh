@@ -1,19 +1,15 @@
 #!/bin/bash
 # Tests for the worker-tier hooks-directory file-tool guard
 # (worker-permission-ergonomics Task 16; REQ-F1.7, REQ-A1.15, REQ-B1.3).
-#
 # The worker profile used to deny `githooks/` and `.githooks/` at any depth, a
 # rule that also refused `test/githooks/x` and left a `core.hooksPath` directory
 # with another name open. The guard under test (scripts/worker-hooks-edit-guard.sh)
 # refuses the directories git really runs hooks from, wherever they are named,
 # and the profile's own rows are anchored at the worktree root.
-#
 # Every protected path is first shown against the PRE-CHANGE profile rules (the
 # any-depth pair, pinned below), then against the shipped profile plus the
 # guard. The fixtures are real git repositories under a mktemp folder; no live
 # fleet state or config file is read.
-#
-# Runs standalone: ./tests/test-worker-hooks-edit-guard.sh
 set -u
 LC_ALL=C
 export LC_ALL
@@ -153,7 +149,7 @@ ln -s "$T/plain-wt/githooks/sub" "$T/plain-wt/src/lnk2"
 expect denied "Write through symlink-then-dot-dot (the kernel resolves .. after the link)" "$(payload Write "$T/plain-wt/src/lnk2/../pre-commit" "$T/plain-wt")"
 expect denied "Write through a relative symlink-then-dot-dot spelling" "$(payload Write src/lnk2/../pre-commit "$T/plain-wt")"
 expect deferred "a harmless dot-dot spelling to a new file" "$(payload Write "$T/plain-wt/src/../README.md" "$T/plain-wt")"
-expect denied "the primary checkout's githooks/x""$(payload Write "$T/plain/githooks/x" "$T/plain-wt")"
+expect denied "the primary checkout's githooks/x" "$(payload Write "$T/plain/githooks/x" "$T/plain-wt")"
 expect denied "Edit of the primary checkout's githooks/pre-commit" "$(payload Edit "$T/plain/githooks/pre-commit" "$T/plain-wt")"
 
 # --- the guard: other paths pass ---------------------------------------------
@@ -172,7 +168,12 @@ expect denied "an unparsable payload" "not json at all"
 expect denied "an empty payload" ""
 expect denied "a payload that names no file path" '{"tool_name":"Write","tool_input":{},"cwd":"/x"}'
 
-# A hook that crashes: stub tools that fail, found first on PATH.
+# A hook that crashes: stub tools that fail, found first on PATH. The protected
+# path would be refused anyway, so the harmless one (through a symlink, so
+# readlink runs) shows the refusal comes from the failure itself.
+ln -s "$T/plain-wt/src" "$T/plain-wt/srclink"
+harmless=$(payload Write "$T/plain-wt/srclink/x" "$T/plain-wt")
+expect deferred "a harmless path through a symlink, with every tool working" "$harmless"
 stub="$T/stub"
 for tool in git jq tr readlink cat; do
   mkdir -p "$stub/$tool-dead"
@@ -183,7 +184,27 @@ for tool in git jq tr readlink cat; do
     *'"permissionDecision":"deny"'*) ok "a crashing $tool still refuses the protected directory" ;;
     *) fail "a crashing $tool let githooks/x through: $got" ;;
   esac
+  got=$(printf '%s' "$harmless" | PATH="$stub/$tool-dead:$PATH" "$GUARD" 2>&1) || :
+  case $got in
+    *'"permissionDecision":"deny"'*'fail closed'*) ok "a crashing $tool refuses even a harmless path" ;;
+    *) fail "a crashing $tool did not fail closed on a harmless path: $got" ;;
+  esac
 done
+# A crash that kills the guard's decision subshell outright, leaving no output
+# behind: the outer backstop still refuses.
+mkdir -p "$stub/git-kill"
+# shellcheck disable=SC2016 # the stub expands these, not this shell
+printf '#!/bin/sh\nkill -9 "$(ps -o ppid= -p "$PPID" | tr -d " ")"\nexit 3\n' >"$stub/git-kill/git"
+chmod +x "$stub/git-kill/git"
+got=$(printf '%s' "$harmless" | PATH="$stub/git-kill:$PATH" "$GUARD" 2>&1) || :
+case $got in
+  *'"permissionDecision":"deny"'*'stopped before it reached a decision'*) ok "a killed decision subshell is refused by the backstop" ;;
+  *) fail "a killed decision subshell was not refused by the backstop: $got" ;;
+esac
+# A path the guard cannot resolve (a symlink loop) is refused, never judged by spelling alone.
+ln -s "$T/plain-wt/loop-b" "$T/plain-wt/loop-a"
+ln -s "$T/plain-wt/loop-a" "$T/plain-wt/loop-b"
+expect denied "a path through a symlink loop" "$(payload Write "$T/plain-wt/loop-a/x" "$T/plain-wt")"
 # A working directory that is no repository: the hooks directory cannot be named.
 mkdir -p "$T/norepo"
 expect denied "a cwd outside any repository" "$(payload Write "$T/norepo/githooks/x" "$T/norepo")"

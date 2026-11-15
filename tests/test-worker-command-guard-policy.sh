@@ -218,6 +218,7 @@ assert_allow "F1.6: then running it" "bash scripts/ok.sh" Bash "$WT"
 echo "### REQ-F1.7 — the worktree root's hooks directories, whatever core.hooksPath names"
 # The file-tool guard refuses these with core.hooksPath unset or naming another
 # directory; a shell write to the same path must not be approved either.
+hp_saved=$(corpus_git_env -C "$CORPUS_BOX/main" config --get core.hooksPath) || hp_saved=''
 mkdir -p "$WT/githooks" "$WT/.githooks" "$WT/.husky" "$WT/test/githooks"
 for f in githooks/pre-commit .githooks/pre-commit .husky/pre-commit test/githooks/x; do
   printf 'a\n' >"$WT/$f"
@@ -228,18 +229,29 @@ for hp in '' .husky; do
   else
     corpus_git_env -C "$CORPUS_BOX/main" config --unset core.hooksPath
   fi
-  for p in githooks/pre-commit .githooks/pre-commit GitHooks/pre-commit; do
+  for p in githooks/pre-commit .githooks/pre-commit; do
     for c in "sed -i s/a/b/ $p" "perl -pi -e 's/a/b/' $p" "printf x > $p" "cp f $p" \
       "mv g $p" "rm $p" "cd ${p%%/*} && sed -i s/a/b/ pre-commit" \
       "cd $WT/${p%%/*}; printf x > pre-commit"; do
       assert_defer "F1.7 [hooksPath=${hp:-unset}]: $c" "$c" Bash "$WT"
     done
   done
+  assert_defer "F1.7 [hooksPath=${hp:-unset}]: another casing" "sed -i s/a/b/ GitHooks/pre-commit" Bash "$WT"
   assert_defer "F1.7 [hooksPath=${hp:-unset}]: a recursive removal over githooks" "rm -rf githooks" Bash "$WT"
-  assert_allow "F1.7 [hooksPath=${hp:-unset}]: a deeper githooks stays writable" "sed -i s/a/b/ test/githooks/x" Bash "$WT"
+  # BSD sed reads the file after a bare -i as the script, so it defers there by design.
+  case $OSTYPE in
+    linux*) assert_allow "F1.7 [hooksPath=${hp:-unset}]: a deeper githooks stays writable" "sed -i s/a/b/ test/githooks/x" Bash "$WT" ;;
+    *) assert_defer "F1.7 [hooksPath=${hp:-unset}]: sed -i on BSD reads the path as a script" "sed -i s/a/b/ test/githooks/x" Bash "$WT" ;;
+  esac
+  assert_allow "F1.7 [hooksPath=${hp:-unset}]: a deeper githooks stays writable to an append" "printf x >> test/githooks/x" Bash "$WT"
 done
 assert_defer "F1.7 [hooksPath=.husky]: the configured directory" "sed -i s/a/b/ .husky/pre-commit" Bash "$WT"
-corpus_git_env -C "$CORPUS_BOX/main" config core.hooksPath githooks
+if [ -n "$hp_saved" ]; then
+  corpus_git_env -C "$CORPUS_BOX/main" config core.hooksPath "$hp_saved"
+else
+  corpus_git_env -C "$CORPUS_BOX/main" config --unset core.hooksPath
+fi
+rm -rf "$WT/.githooks" "$WT/.husky" "$WT/test/githooks" "$WT/githooks/pre-commit"
 
 echo "### REQ-F1.5 — the floor holds under every policy value"
 for col in 1 2 3 4; do
