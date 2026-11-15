@@ -1426,29 +1426,39 @@ canon_loose() {
   printf '%s' "${c%/}$tail"
 }
 
-# ob_excl_load: the git directory, the common directory, and the hooks
-# directory git runs from (core.hooksPath or the default), canonical and
-# lowercased (a case-insensitive filesystem reaches them under any casing),
-# into OB_EXCL_DIRS. Non-zero when git cannot name them, which refuses every
-# own-branch write.
+# ob_excl_load: the git directory, the common directory, the hooks directory
+# git runs from (core.hooksPath or the default), and the worktree root's
+# githooks/ and .githooks/ (the file-tool hooks guard refuses them whatever
+# core.hooksPath names), canonical and lowercased (a case-insensitive
+# filesystem reaches them under any casing), into OB_EXCL_DIRS. Non-zero when
+# git cannot name them, which refuses every own-branch write.
 ob_excl_load() {
-  local raw line c out=''
+  local raw line c out='' top=''
   case $OB_EXCL_STATE in
     1) return 0 ;;
     2) return 1 ;;
   esac
   OB_EXCL_STATE=2
-  raw=$(git -C "$REC_WT" rev-parse --path-format=absolute --git-dir --git-common-dir --git-path hooks 2>/dev/null) || return 1
+  raw=$(git -C "$REC_WT" rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir --git-path hooks 2>/dev/null) || return 1
   while IFS= read -r line; do
     case $line in
       /*) ;;
       *) return 1 ;;
     esac
+    if [ -z "$top" ]; then
+      top=$line
+      continue
+    fi
     c=$(canon_loose "$line") || return 1
     out="$out$c$NL"
   done <<EOF
 $raw
 EOF
+  [ -n "$top" ] || return 1
+  for line in "$top/githooks" "$top/.githooks"; do
+    c=$(canon_loose "$line") || return 1
+    out="$out$c$NL"
+  done
   [ -n "$out" ] || return 1
   OB_EXCL_DIRS=$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]')
   OB_EXCL_STATE=1

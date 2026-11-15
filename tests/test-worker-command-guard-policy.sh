@@ -215,6 +215,32 @@ done
 assert_allow "F1.6: editing a repo script stays approvable" "echo 'echo hi' >> scripts/ok.sh" Bash "$WT"
 assert_allow "F1.6: then running it" "bash scripts/ok.sh" Bash "$WT"
 
+echo "### REQ-F1.7 — the worktree root's hooks directories, whatever core.hooksPath names"
+# The file-tool guard refuses these with core.hooksPath unset or naming another
+# directory; a shell write to the same path must not be approved either.
+mkdir -p "$WT/githooks" "$WT/.githooks" "$WT/.husky" "$WT/test/githooks"
+for f in githooks/pre-commit .githooks/pre-commit .husky/pre-commit test/githooks/x; do
+  printf 'a\n' >"$WT/$f"
+done
+for hp in '' .husky; do
+  if [ -n "$hp" ]; then
+    corpus_git_env -C "$CORPUS_BOX/main" config core.hooksPath "$hp"
+  else
+    corpus_git_env -C "$CORPUS_BOX/main" config --unset core.hooksPath
+  fi
+  for p in githooks/pre-commit .githooks/pre-commit GitHooks/pre-commit; do
+    for c in "sed -i s/a/b/ $p" "perl -pi -e 's/a/b/' $p" "printf x > $p" "cp f $p" \
+      "mv g $p" "rm $p" "cd ${p%%/*} && sed -i s/a/b/ pre-commit" \
+      "cd $WT/${p%%/*}; printf x > pre-commit"; do
+      assert_defer "F1.7 [hooksPath=${hp:-unset}]: $c" "$c" Bash "$WT"
+    done
+  done
+  assert_defer "F1.7 [hooksPath=${hp:-unset}]: a recursive removal over githooks" "rm -rf githooks" Bash "$WT"
+  assert_allow "F1.7 [hooksPath=${hp:-unset}]: a deeper githooks stays writable" "sed -i s/a/b/ test/githooks/x" Bash "$WT"
+done
+assert_defer "F1.7 [hooksPath=.husky]: the configured directory" "sed -i s/a/b/ .husky/pre-commit" Bash "$WT"
+corpus_git_env -C "$CORPUS_BOX/main" config core.hooksPath githooks
+
 echo "### REQ-F1.5 — the floor holds under every policy value"
 for col in 1 2 3 4; do
   under "$STATE/record.$col"
