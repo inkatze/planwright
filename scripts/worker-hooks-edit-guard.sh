@@ -19,11 +19,9 @@
 # directories and a symlinked leaf included) and compared case-insensitively,
 # since a case-insensitive filesystem reaches a directory under any casing.
 #
-# Fail closed (REQ-B1.3): a payload that cannot be read, a missing jq or git, a
-# working directory git cannot place, a path that cannot be resolved, a signal
-# or a crash all refuse the call, so no error path lets a hooks edit through.
-# This is the profile's only cover for a `core.hooksPath` directory: a path rule
-# cannot name a directory the repository's own config chooses.
+# Fail closed (REQ-B1.3): an unreadable payload, a missing jq or git, a working
+# directory or path that cannot be placed, a signal or a crash all refuse. This
+# is the only cover for a `core.hooksPath` directory, which no path rule names.
 set -uf
 LC_ALL=C
 export LC_ALL
