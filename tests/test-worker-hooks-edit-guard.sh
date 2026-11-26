@@ -218,10 +218,26 @@ for tool in git jq tr readlink cat; do
   esac
 done
 # A crash that kills the guard's decision subshell outright, leaving no output
-# behind: the outer backstop still refuses.
+# behind: the outer backstop still refuses. The stub climbs to the guard's
+# top-level child (however many subshells deep git runs) and kills that.
 mkdir -p "$stub/git-kill"
-# shellcheck disable=SC2016 # the stub expands these, not this shell
-printf '#!/bin/sh\nkill -9 "$(ps -o ppid= -p "$PPID" | tr -d " ")"\nexit 3\n' >"$stub/git-kill/git"
+cat >"$stub/git-kill/git" <<'STUB'
+#!/bin/sh
+is_guard() { case $(ps -o args= -p "$1") in */worker-hooks-edit-guard.sh*) return 0 ;; esac; return 1; }
+p=$PPID
+n=0
+while [ "$n" -lt 20 ]; do
+  pp=$(ps -o ppid= -p "$p" | tr -d ' ')
+  [ -n "$pp" ] && [ "$pp" -gt 1 ] || exit 3
+  if is_guard "$pp" && ! is_guard "$(ps -o ppid= -p "$pp" | tr -d ' ')"; then
+    kill -9 "$p"
+    exit 3
+  fi
+  p=$pp
+  n=$((n + 1))
+done
+exit 3
+STUB
 chmod +x "$stub/git-kill/git"
 got=$(printf '%s' "$harmless" | PATH="$stub/git-kill:$PATH" "$GUARD" 2>&1) || :
 case $got in

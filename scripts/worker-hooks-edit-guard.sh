@@ -11,11 +11,10 @@
 #   - the hooks directory git runs from (core.hooksPath, relative or absolute,
 #     or the default one in the common git directory);
 #   - the worktree root's `githooks/` and `.githooks/`, and the primary
-#     checkout's, since a hook may be wired to run from either by a later
-#     config edit. A deeper directory of that name (`test/githooks/`) is not
-#     protected: it holds fixtures, not hooks;
-#   - the same directories of the checkout the target itself sits in, when
-#     that is not the worker's own (a sibling worktree, another repository).
+#     checkout's, since a later config edit may wire hooks to either; a deeper
+#     directory of that name (`test/githooks/`) holds fixtures, not hooks;
+#   - the same directories of the checkout the target sits in, when that is
+#     not the worker's own (a sibling worktree, another repository).
 # A path is judged by its spelling and by where it resolves (`..`, symlinked
 # directories and a symlinked leaf included) and compared case-insensitively,
 # since a case-insensitive filesystem reaches a directory under any casing.

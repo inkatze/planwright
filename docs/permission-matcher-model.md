@@ -517,8 +517,9 @@ gets a `Read(...)` deny:
   static rules so the guard decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
-rows above, and the home-anchored git config rules is anchored at the filesystem root (`//`), never at the settings file,
-whose directory is the plugin's `config/` (M10). Root-anchoring matters because
+rows above, and the home-anchored git config rules is anchored at the
+filesystem root (`//`), never at the settings file, whose directory is the
+plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
 worktree under its primary checkout picks up the
 primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
