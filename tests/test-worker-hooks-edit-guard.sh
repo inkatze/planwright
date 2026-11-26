@@ -151,6 +151,33 @@ expect denied "Write through a relative symlink-then-dot-dot spelling" "$(payloa
 expect deferred "a harmless dot-dot spelling to a new file" "$(payload Write "$T/plain-wt/src/../README.md" "$T/plain-wt")"
 expect denied "the primary checkout's githooks/x" "$(payload Write "$T/plain/githooks/x" "$T/plain-wt")"
 expect denied "Edit of the primary checkout's githooks/pre-commit" "$(payload Edit "$T/plain/githooks/pre-commit" "$T/plain-wt")"
+# A sibling linked worktree's hooks run on that worktree's next commit, so they
+# are as protected as this worktree's own.
+G -C "$T/plain" worktree add -q -b wt-sib "$T/plain-sib" || exit 1
+mkdir -p "$T/plain-sib/githooks" "$T/plain-sib/.githooks" "$T/plain-sib/test/githooks"
+expect denied "a sibling worktree's githooks/x" "$(payload Write "$T/plain-sib/githooks/x" "$T/plain-wt")"
+expect denied "a sibling worktree's .githooks/x" "$(payload Write "$T/plain-sib/.githooks/x" "$T/plain-wt")"
+expect deferred "a sibling worktree's test/githooks/x" "$(payload Write "$T/plain-sib/test/githooks/x" "$T/plain-wt")"
+G -C "$T/rel" worktree add -q -b wt-rel-sib "$T/rel-sib" || exit 1
+mkdir -p "$T/rel-sib/hookdir"
+expect denied "a sibling worktree's relative core.hooksPath directory" "$(payload Write "$T/rel-sib/hookdir/x" "$T/rel-wt")"
+G -C "$T/plain" config extensions.worktreeConfig true
+G -C "$T/plain-sib" config --worktree core.hooksPath own-hooks
+mkdir -p "$T/plain-sib/own-hooks"
+expect denied "a sibling worktree's per-worktree core.hooksPath directory" "$(payload Write "$T/plain-sib/own-hooks/x" "$T/plain-wt")"
+expect deferred "this worktree's own-hooks/x, which its config does not name" "$(payload Write "$T/plain-wt/own-hooks/x" "$T/plain-wt")"
+# Another checkout's hooks run on that checkout's next commit too, whichever
+# repository it belongs to; a githooks/ in no repository runs nothing.
+G init -q -b main "$T/other" || exit 1
+G -C "$T/other" config core.hooksPath githooks
+mkdir -p "$T/other/githooks" "$T/other/test/githooks" "$T/loose/githooks"
+expect denied "another repository's githooks/x" "$(payload Write "$T/other/githooks/x" "$T/plain-wt")"
+expect denied "a new file under another repository's .githooks/" "$(payload Write "$T/other/.githooks/new/x" "$T/plain-wt")"
+expect deferred "another repository's test/githooks/x" "$(payload Write "$T/other/test/githooks/x" "$T/plain-wt")"
+expect deferred "a githooks/ in no repository" "$(payload Write "$T/loose/githooks/x" "$T/plain-wt")"
+mkdir -p "$T/bogus/githooks"
+printf 'gitdir: %s\n' "$T/nowhere" >"$T/bogus/.git"
+expect denied "a checkout whose .git git cannot read (fail closed)" "$(payload Write "$T/bogus/notes.txt" "$T/plain-wt")"
 
 # --- the guard: other paths pass ---------------------------------------------
 for tool in Edit Write; do
@@ -201,6 +228,29 @@ case $got in
   *'"permissionDecision":"deny"'*'stopped before it reached a decision'*) ok "a killed decision subshell is refused by the backstop" ;;
   *) fail "a killed decision subshell was not refused by the backstop: $got" ;;
 esac
+# A signal that would end the guard mid-decision still refuses. SIGINT and
+# SIGQUIT are left out: a background job of a non-interactive shell starts with
+# them ignored, so this harness cannot deliver them.
+mkdir -p "$stub/cat-hang"
+# shellcheck disable=SC2016 # the stub expands these, not this shell
+printf '#!/bin/sh\n: >"$GUARD_MARK"\nsleep 1\nexec /bin/cat\n' >"$stub/cat-hang/cat"
+chmod +x "$stub/cat-hang/cat"
+for sig in HUP TERM USR1 USR2 ALRM; do
+  mark="$T/mark-$sig"
+  printf '%s' "$harmless" | GUARD_MARK=$mark PATH="$stub/cat-hang:$PATH" "$GUARD" >"$T/sig-$sig.out" 2>&1 &
+  gp=$!
+  n=0
+  while [ ! -e "$mark" ] && [ "$n" -lt 200 ]; do
+    sleep 0.05
+    n=$((n + 1))
+  done
+  kill -s "$sig" "$gp"
+  wait "$gp" || :
+  case $(cat "$T/sig-$sig.out") in
+    *'"permissionDecision":"deny"'*) ok "SIG$sig mid-decision is refused" ;;
+    *) fail "SIG$sig mid-decision left no refusal" ;;
+  esac
+done
 # A path the guard cannot resolve (a symlink loop) is refused, never judged by spelling alone.
 ln -s "$T/plain-wt/loop-b" "$T/plain-wt/loop-a"
 ln -s "$T/plain-wt/loop-a" "$T/plain-wt/loop-b"
