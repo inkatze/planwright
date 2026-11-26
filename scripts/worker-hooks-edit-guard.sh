@@ -13,7 +13,9 @@
 #   - the worktree root's `githooks/` and `.githooks/`, and the primary
 #     checkout's, since a hook may be wired to run from either by a later
 #     config edit. A deeper directory of that name (`test/githooks/`) is not
-#     protected: it holds fixtures, not hooks.
+#     protected: it holds fixtures, not hooks;
+#   - the same directories of the checkout the target itself sits in, when
+#     that is not the worker's own (a sibling worktree, another repository).
 # A path is judged by its spelling and by where it resolves (`..`, symlinked
 # directories and a symlinked leaf included) and compared case-insensitively,
 # since a case-insensitive filesystem reaches a directory under any casing.
@@ -106,6 +108,48 @@ under() {
   return 1
 }
 
+# repo_dirs <folder>: for the checkout holding the folder, its top level, then
+# the directories it runs hooks from (hooks directory, root `githooks/` and
+# `.githooks/`, the primary checkout's pair), one absolute path per line.
+# Non-zero when git cannot place the folder or prints anything unexpected.
+repo_dirs() {
+  local top raw line common='' hooks='' i=0
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
+  case $top in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  raw=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || return 1
+  while IFS= read -r line; do
+    case $line in
+      /*) ;;
+      *) return 1 ;;
+    esac
+    if [ "$i" = 0 ]; then common=$line; else hooks=$line; fi
+    i=$((i + 1))
+  done <<EOF
+$raw
+EOF
+  [ "$i" = 2 ] && [ -n "$common" ] && [ -n "$hooks" ] || return 1
+  printf '%s\n' "$top" "$hooks" "$top/githooks" "$top/.githooks"
+  case ${common##*/} in
+    .git) printf '%s\n' "${common%/*}/githooks" "${common%/*}/.githooks" ;;
+  esac
+}
+
+# enclosing <absolute path>: the nearest folder above the path that holds a
+# `.git` entry, or nothing when none does.
+enclosing() {
+  local d=$1
+  while [ -n "$d" ]; do
+    d=${d%/*}
+    if [ -e "${d:-/}/.git" ] || [ -L "${d:-/}/.git" ]; then
+      printf '%s\n' "${d:-/}"
+      return 0
+    fi
+  done
+}
+
 main() {
   local payload fields tool path cwd abs lex real top raw line c
   local SEP
@@ -147,26 +191,35 @@ main() {
   [ -n "$real" ] || emit_deny "$DENY_UNREAD"
 
   [ -d "$cwd" ] || emit_deny "$DENY_UNREAD"
-  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || emit_deny "$DENY_UNREAD"
-  [ -n "$top" ] || emit_deny "$DENY_UNREAD"
-  raw=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || emit_deny "$DENY_UNREAD"
+  raw=$(repo_dirs "$cwd") || emit_deny "$DENY_UNREAD"
   local -a dirs=()
-  local common='' hooks='' i=0
+  local i=0 owntop='' there
   while IFS= read -r line; do
-    case $line in
-      /*) ;;
-      *) emit_deny "$DENY_UNREAD" ;;
-    esac
-    if [ "$i" = 0 ]; then common=$line; else hooks=$line; fi
+    if [ "$i" = 0 ]; then owntop=$line; else dirs+=("$line"); fi
     i=$((i + 1))
   done <<EOF
 $raw
 EOF
-  [ -n "$common" ] && [ -n "$hooks" ] || emit_deny "$DENY_UNREAD"
-  dirs+=("$hooks" "$top/githooks" "$top/.githooks")
-  case ${common##*/} in
-    .git) dirs+=("${common%/*}/githooks" "${common%/*}/.githooks") ;;
-  esac
+  # Another checkout's hooks (a sibling worktree's, another repository's) run
+  # on that checkout's next commit, so the checkout the target sits in counts
+  # too, judged by its own config rather than the worker's environment.
+  there=$(enclosing "$real")
+  if [ -n "$there" ]; then
+    top=$(phys "$owntop") || emit_deny "$DENY_UNREAD"
+    if [ "$there" != "$top" ]; then
+      raw=$(
+        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+        repo_dirs "$there"
+      ) || emit_deny "$DENY_UNREAD"
+      i=0
+      while IFS= read -r line; do
+        [ "$i" = 0 ] || dirs+=("$line")
+        i=$((i + 1))
+      done <<EOF
+$raw
+EOF
+    fi
+  fi
   local lexl reall
   lexl=$(lower "$lex") || emit_deny "$DENY_UNREAD"
   reall=$(lower "$real") || emit_deny "$DENY_UNREAD"
@@ -186,7 +239,9 @@ EOF
 emit_deny_internal() {
   emit_deny 'the guard stopped before it reached a decision (an internal error or a signal), so this call could not be checked - refusing (fail closed).'
 }
-trap 'emit_deny_internal' HUP INT TERM
+# Every catchable signal whose default action ends the process, so none leaves
+# the call undecided (a hook that dies without output lets the call through).
+trap 'emit_deny_internal' HUP INT QUIT TERM USR1 USR2 ALRM VTALRM PROF XCPU XFSZ
 trap 'exit 0' PIPE
 
 OUT=$(main "$@")
