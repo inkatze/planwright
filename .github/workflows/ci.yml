@@ -44,7 +44,8 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-26.04 runs the suites about 1.6x slower; revisit when 24.04 nears end of life.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -196,7 +197,7 @@ jobs:
   # runner type, since the prediction divides by this machine's cores, and
   # needs no toolchain: the planner reads two files and runs nothing.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     # actions: read lets the reuse lookup list this workflow's runs, their
     # jobs and their artifacts.
@@ -248,7 +249,8 @@ jobs:
           /bin/sh scripts/ci-reuse.sh lookup --repo "$GITHUB_REPOSITORY" \
             --run-id "$GITHUB_RUN_ID" --event "$EVENT" --action "$ACTION" \
             --evidence "$EVIDENCE" --matrix-job test --matrix-job alpine-suite \
-            --matrix-job macos-suite --job macos-smoke >>"$GITHUB_OUTPUT"
+            --matrix-job macos-suite --job macos-smoke \
+            --job alpine-smoke >>"$GITHUB_OUTPUT"
 
       # Where the macOS jobs run (docs/ci-self-hosted-mac.md). The offload
       # Mac's self-hosted runner takes them only when the repository variable
@@ -316,7 +318,7 @@ jobs:
   evidence:
     needs: plan
     if: ${{ needs.plan.outputs.evidence != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
@@ -339,7 +341,7 @@ jobs:
     name: test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: plan
     if: ${{ needs.plan.outputs.suite_run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -392,9 +394,9 @@ jobs:
   # skipped, the gate stands on that run's evidence and names it, and the
   # timing gate, which that run's own check job passed, does not run again.
   check:
-    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite]
+    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - id: gate
@@ -407,21 +409,24 @@ jobs:
           MACOS_RESULT: ${{ needs.macos-suite.result }}
           MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
           ALPINE_RESULT: ${{ needs.alpine-suite.result }}
+          ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
           echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
-          echo "alpine-suite: $ALPINE_RESULT; reuse_run: ${REUSE_RUN:-none}"
+          echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
+          echo "reuse_run: ${REUSE_RUN:-none}"
           # Only every suite job skipped stands on the reused run; one that
           # ran is judged on its own result.
           if [ -n "$REUSE_RUN" ] && [ "$TEST_RESULT" = skipped ] \
-            && [ "$ALPINE_RESULT" = skipped ] && [ "$MACOS_RESULT" = skipped ] \
-            && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
+            && [ "$ALPINE_RESULT" = skipped ] && [ "$ALPINE_SMOKE_RESULT" = skipped ] \
+            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
             msg="suite jobs: reused from run $REUSE_RUN (same head, base and workflow): $url"
             echo "$msg"
             echo "$msg" >>"$GITHUB_STEP_SUMMARY"
             TEST_RESULT=success
             ALPINE_RESULT=success
+            ALPINE_SMOKE_RESULT=success
             MACOS_RESULT=success
             MACOS_SMOKE_RESULT=success
           fi
@@ -434,7 +439,8 @@ jobs:
           fi
           [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
             && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
-            && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ]
+            && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
+            && [ "$ALPINE_SMOKE_RESULT" = success ]
 
       - if: ${{ needs.plan.outputs.reuse_run == '' }}
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -495,7 +501,33 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           fetch-depth: 0
+      # The self-hosted Mac runners on a host share one account, so under
+      # mise's defaults concurrent jobs install into one tree, and one spawning
+      # bin/mise while another rewrites it dies with EBADMACHO ("spawn Unknown
+      # system error -88"). Each runner gets its own directories, before
+      # mise-action, which takes its binary and cache path from MISE_DATA_DIR
+      # (its mise_dir input would move only those, not mise's own installs).
+      # A hosted Mac runs one job per machine and keeps the defaults, so its
+      # cache path stays the one its saved cache was keyed under.
+      # mise-action also unpacks its download into os.tmpdir() under a fixed
+      # name before moving bin/mise into place, and the account's temp
+      # directory is shared too, so the action gets the runner's own; only that
+      # step, so the suite's temp directory stays the default.
+      # tests/test-ci-mac-mise-dirs.sh holds both macOS jobs to this step.
+      - name: "setup: per-runner mise directories"
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
+            : "${RUNNER_NAME:?the runner has no name to key mise on}"
+            id=$(printf '%s' "$RUNNER_NAME" | tr -c 'A-Za-z0-9._-' '_')
+            {
+              echo "MISE_DATA_DIR=$HOME/.local/share/mise-runners/$id"
+              echo "MISE_CACHE_DIR=$HOME/.cache/mise-runners/$id"
+              echo "MISE_STATE_DIR=$HOME/.local/state/mise-runners/$id"
+            } >>"$GITHUB_ENV"
+          fi
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        env:
+          TMPDIR: ${{ runner.temp }}
         with:
           version: 2026.6.1
       - run: |
@@ -531,7 +563,21 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           fetch-depth: 0
+      # Per-runner mise directories and TMPDIR: see macos-suite.
+      - name: "setup: per-runner mise directories"
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
+            : "${RUNNER_NAME:?the runner has no name to key mise on}"
+            id=$(printf '%s' "$RUNNER_NAME" | tr -c 'A-Za-z0-9._-' '_')
+            {
+              echo "MISE_DATA_DIR=$HOME/.local/share/mise-runners/$id"
+              echo "MISE_CACHE_DIR=$HOME/.cache/mise-runners/$id"
+              echo "MISE_STATE_DIR=$HOME/.local/state/mise-runners/$id"
+            } >>"$GITHUB_ENV"
+          fi
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        env:
+          TMPDIR: ${{ runner.temp }}
         with:
           version: 2026.6.1
       - run: |
@@ -557,26 +603,26 @@ jobs:
   # The suite runs as an unprivileged user, since root passes the permission
   # checks several tests rely on failing.
   #
-  # The job's scope is the shell suite, the install smoke, and (once it exists)
-  # the bake-off harness, each a step of that name; other steps are `setup:
-  # <what>`. Those need a tool without a musl build, Docker, or the Claude
-  # CLI's plugin schema check, so they run on Ubuntu only, in the lint job:
+  # The Alpine jobs' scope is the shell suite, the install smoke, and (once it
+  # exists) the bake-off harness, each a step of that name in exactly one Alpine
+  # job; other steps are `setup: <what>`. The checks outside that scope need a
+  # tool without a musl build, Docker, or the Claude CLI's plugin schema check,
+  # so they run on Ubuntu only, in the lint job:
   # `mise run check:non-test`, the bash 3.2 parse step, the PR-range commit
   # lint, and the purged-identifier screen; the timing gate runs in the check
-  # job. The install smoke's marketplace mode needs the Claude CLI, added after
-  # the suite runs.
+  # job. The install smoke has a job of its own, alpine-smoke below.
   #
   # The suite runs in the planned shards, since this runner type is the one
-  # the plan job measures. Every shard also runs the install smoke: the
-  # posture guard holds the Alpine scope to a single job (universal-binary
-  # REQ-B1.4), so the smoke cannot move to a job of its own as on macOS.
+  # the plan job measures. The install smoke runs once per workflow run in
+  # alpine-smoke, as on macOS; the posture guard keeps a job carrying it or the
+  # bake-off harness out of any `strategy.matrix`.
   alpine-suite:
     name: alpine-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: plan
     # The one job-level `if:` check:workflow-posture accepts here: the plan
     # job's verdict, false only on a ready flip reusing a prior run.
     if: ${{ needs.plan.outputs.suite_run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -655,9 +701,36 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: su suite -c "mise run test -- --shard $SHARD/$SHARDS"
+
+  # The Alpine install smoke, once per workflow run on the suite's pinned
+  # image: it needs the Claude CLI and none of the suite's toolchain, so it
+  # carries only its own setup and the suite shards no longer repeat it.
+  alpine-smoke:
+    needs: plan
+    # The same plan-job verdict as alpine-suite: a ready flip reusing a prior
+    # run skips it with the suite jobs.
+    if: ${{ needs.plan.outputs.suite_run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+      options: --init
+    steps:
+      - name: "setup: packages"
+        run: apk add --no-cache bash git dash-binsh nodejs npm libgcc libstdc++
+      - name: "setup: checkout"
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          fetch-depth: 0
+      - name: "setup: platform and the smoke user"
+        run: |
+          test "$(readlink -f /bin/sh)" = /usr/bin/dash
+          test "$(readlink -f "$(command -v awk)")" = /bin/busybox
+          test "$(readlink -f "$(command -v sed)")" = /bin/busybox
+          adduser -D suite
+          chown -R suite "$GITHUB_WORKSPACE"
       - name: "setup: the Claude CLI"
         run: |
-          apk add --no-cache libgcc libstdc++
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude --version
       - name: install smoke
