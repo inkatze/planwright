@@ -219,23 +219,28 @@ fi
 # folder denies all stay.
 for r in 'Edit(//**/mise.toml)' 'Edit(//**/.mise.toml)' 'Edit(//**/mise-tasks/**)' 'Edit(//**/.mise-tasks/**)' \
   'Edit(//**/lefthook-local.*)' 'Edit(//**/.lefthook/**)' 'Edit(//**/.lefthook.*)' 'Edit(//**/.lefthook-local/**)' \
-  'Edit(//**/.lefthook-local.*)' 'Edit(//**/githooks/**)' 'Edit(//**/.githooks/**)' 'Edit(//**/.git/**)' \
+  'Edit(//**/.lefthook-local.*)' 'Edit(githooks/**/*)' 'Edit(.githooks/**/*)' 'Edit(//**/.git/**)' \
   'Edit(.claude/**)' 'Edit(//**/planwright-opt-in.*)' 'Edit(//**/streamjson/**)'; do
   jq -e --arg r "$r" '.permissions.deny | index($r)' "$LH_OUT" >/dev/null 2>&1 && ok "lefthook: kept: $r" || fail "lefthook: dropped: $r"
 done
 lh_rest=$(jq -c '[.permissions.deny[] | select(. != "Edit(//**/lefthook/**)" and . != "Edit(//**/lefthook.*)")]' "$PROFILE")
 lh_got=$(jq -c '[.permissions.deny[] | select(test("^Edit\\(/[^*]*/(lefthook/\\*\\*|lefthook\\.\\*)\\)$") | not)]' "$LH_OUT")
 [ "$lh_rest" = "$lh_got" ] && ok "lefthook: every other deny rule stays, in order, as shipped" || fail "lefthook: the remaining deny rules differ from the shipped ones"
-lh_want=$(jq -c 'del(.permissions.deny) | del(._about)' "$PROFILE")
+lh_want=$(jq -c 'del(.permissions.deny) | del(._about) | .hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$PROFILE")
 lh_gotall=$(jq -c 'del(.permissions.deny) | del(._about) | .hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$LH_OUT")
 [ "$lh_want" = "$lh_gotall" ] && ok "lefthook: allow list, hooks and every other key are the shipped ones" || fail "lefthook: a non-deny key differs from the shipped profile"
-# The file-tool hook is wired once, told to judge the lefthook names and not the mise ones.
-lh_cmds=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command] | .[]' "$LH_OUT")
+# The worktree mise guard is wired once, beside the hooks-directory guard, told
+# to judge the lefthook names and not the mise ones.
+lh_cmds=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(test("worker-mise-edit-guard.sh "))] | .[]' "$LH_OUT")
 case $lh_cmds in
   *"worker-mise-edit-guard.sh '$WT' lefthook") ok "lefthook: the hook is wired for the lefthook names only" ;;
   *) fail "lefthook: the hook command is: $lh_cmds" ;;
 esac
-[ "$(printf '%s\n' "$lh_cmds" | grep -c .)" = 1 ] && ok "lefthook: exactly one file-tool hook" || fail "lefthook: not exactly one file-tool hook"
+[ "$(printf '%s\n' "$lh_cmds" | grep -c .)" = 1 ] && ok "lefthook: exactly one worktree mise guard" || fail "lefthook: not exactly one worktree mise guard"
+[ "$(jq '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit")] | length' "$LH_OUT")" = 1 ] \
+  && jq -e '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(test("worker-hooks-edit-guard.sh$"))] | length == 1' "$LH_OUT" >/dev/null \
+  && ok "lefthook: one file-tool entry, still carrying the hooks-directory guard" \
+  || fail "lefthook: the file-tool entry lost the hooks-directory guard or split in two"
 mode=$(stat -c %a "$LH_OUT" 2>/dev/null || stat -f %Lp "$LH_OUT")
 [ "$mode" = 600 ] && ok "lefthook: the file is owner-only" || fail "lefthook: mode is $mode"
 
@@ -254,7 +259,7 @@ for n in mise.toml .mise.toml 'mise-tasks/**' '.mise-tasks/**' 'lefthook/**' 'le
   jq -e --arg r "Edit(/$MAIN/$n)" '.permissions.deny | index($r)' "$BOTH_OUT" >/dev/null 2>&1 \
     && ok "both: the primary checkout is denied: Edit(/$MAIN/$n)" || fail "both: the primary checkout is not denied: $n"
 done
-both_cmds=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command] | .[]' "$BOTH_OUT")
+both_cmds=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(test("worker-mise-edit-guard.sh "))] | .[]' "$BOTH_OUT")
 case $both_cmds in
   *"worker-mise-edit-guard.sh '$WT' mise lefthook") ok "both: the hook is wired for both name sets" ;;
   *) fail "both: the hook command is: $both_cmds" ;;
@@ -262,7 +267,7 @@ esac
 # The existing mise-only form is unchanged: no lefthook rule moves.
 jq -e '.permissions.deny | (index("Edit(//**/lefthook.*)") != null) and (index("Edit(//**/lefthook/**)") != null)' "$OUT" >/dev/null 2>&1 \
   && ok "the mise-only form leaves the broad lefthook denies in place" || fail "the mise-only form changed the lefthook denies"
-mise_cmd=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command] | .[0]' "$OUT")
+mise_cmd=$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command | select(test("worker-mise-edit-guard.sh "))] | .[0]' "$OUT")
 [ "$mise_cmd" = "\"\$CLAUDE_PLUGIN_ROOT\"/scripts/worker-mise-edit-guard.sh '$WT'" ] \
   && ok "the mise-only hook command is unchanged" || fail "the mise-only hook command changed: $mise_cmd"
 # --mise-task-edit alone is the legacy form.
