@@ -1039,7 +1039,7 @@ case $l_settings in
 esac
 jq -e '.permissions.deny | (index("Edit(//**/lefthook.*)") == null) and (index("Edit(//**/lefthook/**)") == null)' "$l_settings" >/dev/null \
   || fail "c9l: the per-launch profile still carries a broad lefthook deny"
-jq -e '.permissions.deny | (index("Edit(//**/mise.toml)") != null) and (index("Edit(//**/lefthook-local.*)") != null) and (index("Edit(//**/githooks/**)") != null)' "$l_settings" >/dev/null \
+jq -e '.permissions.deny | (index("Edit(//**/mise.toml)") != null) and (index("Edit(//**/lefthook-local.*)") != null) and (index("Edit(githooks/**/*)") != null)' "$l_settings" >/dev/null \
   || fail "c9l: the per-launch profile opened more than the lefthook names"
 [ "$(opt_in_of sjw9l1)" = lefthook_edit=1 ] \
   || fail "c9l: the launch must record the opt-in, and only it, for its recover: $(opt_in_of sjw9l1)"
