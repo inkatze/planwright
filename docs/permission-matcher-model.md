@@ -444,7 +444,10 @@ gets a `Read(...)` deny:
   matcher runs `scripts/worker-hooks-edit-guard.sh`, which refuses a path inside
   the directory git runs hooks from (`core.hooksPath`, relative or absolute, or
   the default one), the worktree root's `githooks/` and `.githooks/`, and the
-  primary checkout's, judged by spelling and by where the path resolves. It
+  primary checkout's, plus the same set for the checkout the target sits in
+  when that is not the worker's own (a sibling worktree, another repository,
+  read from that checkout's own config), judged by spelling and by where the
+  path resolves. It
   fails closed: a payload it cannot read, a missing `jq` or `git`, a working
   directory git cannot place, a crash or a signal all refuse. A path rule cannot
   name a `core.hooksPath` directory, which the repository's config chooses, so
