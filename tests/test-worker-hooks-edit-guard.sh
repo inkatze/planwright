@@ -284,6 +284,7 @@ expect denied "a cwd outside any repository" "$(payload Write "$T/norepo/githook
 expect denied "a recased GitHooks/x" "$(payload Write "$T/plain-wt/GitHooks/x" "$T/plain-wt")"
 expect denied "a recased .GITHOOKS/x" "$(payload Write "$T/plain-wt/.GITHOOKS/x" "$T/plain-wt")"
 # A home-relative path is judged where it lands, and refused with no HOME.
+# shellcheck disable=SC2088 # the literal ~ is the payload under test
 tilde=$(payload Write '~/githooks/x' "$T/plain-wt")
 HOME="$T/plain-wt" expect denied "a ~/ path into the worktree's githooks/" "$tilde"
 got=$(printf '%s' "$tilde" | env -u HOME "$GUARD" 2>&1) || :
