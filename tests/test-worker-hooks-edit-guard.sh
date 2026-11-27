@@ -247,13 +247,17 @@ esac
 # A signal that would end the guard mid-decision still refuses. SIGINT and
 # SIGQUIT are left out: a background job of a non-interactive shell starts with
 # them ignored, so this harness cannot deliver them.
+# The stub holds the guard inside its payload read until the signal is sent, so
+# no host delay can let the guard finish first.
 mkdir -p "$stub/cat-hang"
+realcat=$(command -v cat)
 # shellcheck disable=SC2016 # the stub expands these, not this shell
-printf '#!/bin/sh\n: >"$GUARD_MARK"\nsleep 1\nexec /bin/cat\n' >"$stub/cat-hang/cat"
+printf '#!/bin/sh\n: >"$GUARD_MARK"\nn=0\nwhile [ ! -e "$GUARD_RELEASE" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done\nexec %s\n' "$realcat" >"$stub/cat-hang/cat"
 chmod +x "$stub/cat-hang/cat"
 for sig in HUP TERM USR1 USR2 ALRM; do
   mark="$T/mark-$sig"
-  printf '%s' "$harmless" | GUARD_MARK=$mark PATH="$stub/cat-hang:$PATH" "$GUARD" >"$T/sig-$sig.out" 2>&1 &
+  release="$T/release-$sig"
+  printf '%s' "$harmless" | GUARD_MARK=$mark GUARD_RELEASE=$release PATH="$stub/cat-hang:$PATH" "$GUARD" >"$T/sig-$sig.out" 2>&1 &
   gp=$!
   n=0
   while [ ! -e "$mark" ] && [ "$n" -lt 200 ]; do
@@ -261,6 +265,7 @@ for sig in HUP TERM USR1 USR2 ALRM; do
     n=$((n + 1))
   done
   kill -s "$sig" "$gp"
+  : >"$release"
   wait "$gp" || :
   case $(cat "$T/sig-$sig.out") in
     *'"permissionDecision":"deny"'*) ok "SIG$sig mid-decision is refused" ;;
@@ -274,6 +279,26 @@ expect denied "a path through a symlink loop" "$(payload Write "$T/plain-wt/loop
 # A working directory that is no repository: the hooks directory cannot be named.
 mkdir -p "$T/norepo"
 expect denied "a cwd outside any repository" "$(payload Write "$T/norepo/githooks/x" "$T/norepo")"
+# A recased spelling reaches the same directory on a case-insensitive
+# filesystem, so it is refused everywhere.
+expect denied "a recased GitHooks/x" "$(payload Write "$T/plain-wt/GitHooks/x" "$T/plain-wt")"
+expect denied "a recased .GITHOOKS/x" "$(payload Write "$T/plain-wt/.GITHOOKS/x" "$T/plain-wt")"
+# A home-relative path is judged where it lands, and refused with no HOME.
+tilde=$(payload Write '~/githooks/x' "$T/plain-wt")
+HOME="$T/plain-wt" expect denied "a ~/ path into the worktree's githooks/" "$tilde"
+got=$(printf '%s' "$tilde" | env -u HOME "$GUARD" 2>&1) || :
+case $got in
+  *'"permissionDecision":"deny"'*'fail closed'*) ok "a ~/ path with HOME unset is refused" ;;
+  *) fail "a ~/ path with HOME unset was not refused: $got" ;;
+esac
+# Both refusals are well-formed hook output Claude Code can parse.
+for p in "$good" "not json at all"; do
+  if printf '%s' "$p" | "$GUARD" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
+    ok "a refusal parses as a deny decision"
+  else
+    fail "a refusal is not a well-formed deny decision"
+  fi
+done
 # The guard exits 0 on every path above, whatever it decided.
 printf '%s' "$good" | "$GUARD" >/dev/null 2>&1
 rc=$?
