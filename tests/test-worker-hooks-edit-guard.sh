@@ -231,6 +231,7 @@ expect deferred "a run of slashes to a harmless file" "$(payload Write "$T/plain
 # loaded host.
 mkdir -p "$T/stub/count"
 for tool in git tr; do
+  # shellcheck disable=SC2016 # the stub expands these, not this shell
   printf '#!/bin/sh\necho %s >>"$GUARD_COUNT"\nexec %s "$@"\n' "$tool" "$(command -v "$tool")" >"$T/stub/count/$tool"
   chmod +x "$T/stub/count/$tool"
 done
@@ -346,6 +347,7 @@ done
 # guard right after it, at the top level only (not in a subshell).
 z4() { # z4 <payload> -> the guard's output, signalled on its final write
   (
+    # shellcheck disable=SC2329,SC2059 # exported to the guard, passing its own format through
     printf() {
       if [ "$BASH_SUBSHELL" = 0 ] && [ ! -e "$GUARD_Z4_MARK" ]; then
         : >"$GUARD_Z4_MARK"

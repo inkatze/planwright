@@ -7,33 +7,39 @@
 # Usage: worker-hooks-edit-guard.sh < <PreToolUse payload>
 # Output: a permissionDecision "deny" with its reason, or nothing (defer); exit 0.
 #
-# The protected directories, resolved from the payload's working directory:
-#   - the hooks directory git runs from (core.hooksPath, relative or absolute,
-#     or the default one in the common git directory);
-#   - the worktree root's `githooks/` and `.githooks/`, and the primary
-#     checkout's, since a later config edit may wire hooks to either; a deeper
-#     directory of that name (`test/githooks/`) holds fixtures, not hooks;
-#   - the same directories of the checkout the target sits in, when that is
-#     not the worker's own (a sibling worktree, another repository).
+# Refused, from the payload's working directory: the hooks directory git runs
+# from (core.hooksPath, relative or absolute, or the default one); the
+# worktree root's `githooks/` and `.githooks/` and the primary checkout's,
+# since a later config edit may wire hooks to either (a deeper `test/githooks/`
+# holds fixtures); the same set for the checkout the target sits in, read from
+# that checkout's own config; and, outside the worker's worktree, any
+# `githooks/` or `.githooks/` component at any depth, which no checkout lookup
+# finds when a nested repository, a symlink or core.worktree places it.
 # A path is judged by its spelling and by where it resolves (`..`, symlinked
-# directories and a symlinked leaf included) and compared case-insensitively,
-# since a case-insensitive filesystem reaches a directory under any casing.
+# directories and a symlinked leaf included), case-insensitively.
 #
-# Fail closed (REQ-B1.3): an unreadable payload, a missing jq or git, a working
-# directory or path that cannot be placed, a signal or a crash all refuse. This
-# is the only cover for a `core.hooksPath` directory, which no path rule names.
+# Fail closed (REQ-B1.3): an unreadable payload, a control character in a path
+# field, a missing jq or git, a path that cannot be placed, a signal or a crash
+# all refuse. This is the only cover for a `core.hooksPath` directory, which no
+# path rule names.
 set -uf
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+
+SIGS='HUP INT QUIT TERM USR1 USR2 ALRM VTALRM PROF XCPU XFSZ'
+PATH_MAX=4096
 
 emit_deny() {
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"planwright worker-hooks-edit-guard: '"$1"'"}}'
   exit 0
 }
 
-DENY_HOOKS='this path is inside a git hooks directory (core.hooksPath, the default hooks directory, or a githooks/ or .githooks/ directory at the worktree or primary checkout root), and a hook is code git runs on the next commit. Hooks are changed by a person.'
+DENY_HOOKS='this path is inside a git hooks directory (core.hooksPath, the default hooks directory, a githooks/ or .githooks/ directory at the worktree or primary checkout root or the same directories of another checkout, or any githooks/ or .githooks/ directory outside this worktree), and a hook is code git runs on the next commit. Hooks are changed by a person.'
 DENY_UNREAD='the guard could not read or place this file-tool call, so it cannot tell whether it writes a hooks directory - refusing (fail closed).'
+
+# The helpers set REPLY instead of printing: a command substitution is a fork,
+# and forks are most of a call's cost on a loaded host.
 
 # norm <absolute path>: the path with `.`, `..` and empty components folded.
 norm() {
@@ -49,31 +55,41 @@ norm() {
       *) out="$out/$c" ;;
     esac
   done
-  printf '%s\n' "${out:-/}"
+  REPLY=${out:-/}
 }
 
 # phys <absolute path>: where the path resolves, symlinked directories and a
 # symlinked leaf followed; the part that does not exist yet is appended as
 # spelled. A `..` is resolved by the kernel after the symlinks before it, so
 # it is never folded lexically here: the existing prefix goes through cd -P.
-# Non-zero past the symlink bound, an unreadable folder, or a `.` or `..`
-# component in the part that does not exist.
+# Non-zero past the symlink bound, an unreadable folder, or a `..` in the part
+# that does not exist. Changes the working directory.
 phys() {
-  local p=$1 n=0 rest cur t d base comp
+  local p=$1 n=0 cur rest c t d base missing old=$IFS
+  local -a parts
   while :; do
     n=$((n + 1))
     [ "$n" -le 40 ] || return 1
-    rest=''
-    cur=$p
-    while [ ! -e "$cur" ] && [ ! -L "$cur" ] && [ "$cur" != / ]; do
-      comp=${cur##*/}
-      case $comp in
-        . | ..) return 1 ;;
+    IFS=/
+    # shellcheck disable=SC2206
+    parts=($p)
+    IFS=$old
+    cur='' rest='' missing=0
+    for c in "${parts[@]}"; do
+      case $c in
+        '' | .) continue ;;
       esac
-      rest="/$comp$rest"
-      cur=${cur%/*}
-      [ -n "$cur" ] || cur=/
+      if [ "$missing" = 0 ] && { [ -e "$cur/$c" ] || [ -L "$cur/$c" ]; }; then
+        cur="$cur/$c"
+        continue
+      fi
+      case $c in
+        ..) return 1 ;;
+      esac
+      missing=1
+      rest="$rest/$c"
     done
+    [ -n "$cur" ] || cur=/
     if [ -L "$cur" ]; then
       t=$(readlink -- "$cur") || return 1
       case $t in
@@ -83,19 +99,18 @@ phys() {
       continue
     fi
     if [ -d "$cur" ]; then
-      d=$(cd -P -- "$cur" 2>/dev/null && pwd -P) || return 1
+      cd -P -- "$cur" 2>/dev/null || return 1
       base=''
     else
-      d=$(cd -P -- "${cur%/*}/" 2>/dev/null && pwd -P) || return 1
+      cd -P -- "${cur%/*}/" 2>/dev/null || return 1
       base="/${cur##*/}"
     fi
+    d=$PWD
     [ "$d" != / ] || d=''
     norm "$d$base$rest"
     return 0
   done
 }
-
-lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # under <lowercased path> <lowercased directory>
 under() {
@@ -105,69 +120,84 @@ under() {
   return 1
 }
 
-# repo_dirs <folder>: for the checkout holding the folder, its top level, then
-# the directories it runs hooks from (hooks directory, root `githooks/` and
-# `.githooks/`, the primary checkout's pair), one absolute path per line.
+# repo_dirs <folder>: for the checkout holding the folder, sets TOP to its top
+# level and appends to DIRS the directories it runs hooks from (hooks
+# directory, root `githooks/` and `.githooks/`, the primary checkout's pair).
 # Non-zero when git cannot place the folder or prints anything unexpected.
 repo_dirs() {
-  local top raw line common='' hooks='' i=0
-  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
-  case $top in
-    /*) ;;
-    *) return 1 ;;
-  esac
-  raw=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || return 1
+  local raw line common='' hooks='' i=0
+  TOP=''
+  raw=$(git -C "$1" rev-parse --show-toplevel --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || return 1
   while IFS= read -r line; do
     case $line in
       /*) ;;
       *) return 1 ;;
     esac
-    if [ "$i" = 0 ]; then common=$line; else hooks=$line; fi
+    case $i in
+      0) TOP=$line ;;
+      1) common=$line ;;
+      *) hooks=$line ;;
+    esac
     i=$((i + 1))
   done <<EOF
 $raw
 EOF
-  [ "$i" = 2 ] && [ -n "$common" ] && [ -n "$hooks" ] || return 1
-  printf '%s\n' "$top" "$hooks" "$top/githooks" "$top/.githooks"
+  [ "$i" = 3 ] && [ -n "$TOP" ] && [ -n "$common" ] && [ -n "$hooks" ] || return 1
+  DIRS+=("$hooks" "$TOP/githooks" "$TOP/.githooks")
   case ${common##*/} in
-    .git) printf '%s\n' "${common%/*}/githooks" "${common%/*}/.githooks" ;;
+    .git) DIRS+=("${common%/*}/githooks" "${common%/*}/.githooks") ;;
   esac
 }
 
-# enclosing <absolute path>: the nearest folder above the path that holds a
-# `.git` entry, or nothing when none does.
+# enclosing <absolute path>: sets REPLY to the nearest folder above the path
+# that holds a `.git` entry, or to nothing when none does.
 enclosing() {
   local d=$1
+  REPLY=''
   while [ -n "$d" ]; do
     d=${d%/*}
     if [ -e "${d:-/}/.git" ] || [ -L "${d:-/}/.git" ]; then
-      printf '%s\n' "${d:-/}"
+      REPLY=${d:-/}
       return 0
     fi
   done
 }
 
 main() {
-  local payload fields tool path cwd abs lex real top raw line c
-  local SEP
-  SEP=$(printf '\001')
+  local payload fields tool path cwd abs lex real owntop top c i n lowered line
+  local SEP=$'\001' TOP='' REPLY=''
+  local -a DIRS=() L=() LL=()
   command -v jq >/dev/null 2>&1 || emit_deny "$DENY_UNREAD"
   command -v git >/dev/null 2>&1 || emit_deny "$DENY_UNREAD"
   payload=$(cat) || emit_deny "$DENY_UNREAD"
+  # NotebookEdit writes notebook_path and the others file_path, so the field
+  # is picked by tool and a call carrying both is refused. A control character
+  # in a field could split the joined fields apart, so it is refused too.
   fields=$(printf '%s' "$payload" | jq -r '
-    (.tool_input.file_path // .tool_input.notebook_path // "") as $p
-    | [(.tool_name // ""), $p, (.cwd // "")] | join("\u0001")' 2>/dev/null) || emit_deny "$DENY_UNREAD"
+    (.tool_name // "") as $t
+    | (.tool_input // {}) as $i
+    | if $t == "" then error("no tool")
+      elif ($t == "Edit" or $t == "Write" or $t == "MultiEdit" or $t == "NotebookEdit") then
+        (if ($i | has("file_path")) and ($i | has("notebook_path")) then error("both path fields") else . end)
+        | [$t, (if $t == "NotebookEdit" then $i.notebook_path else $i.file_path end // ""), (.cwd // "")]
+        | if any((type != "string") or (explode | any(. < 32 or . == 127))) then error("control character")
+          else "G\u0001" + join("\u0001") end
+      else "N" end' 2>/dev/null) || emit_deny "$DENY_UNREAD"
+  case $fields in
+    N) return 0 ;;
+    G"$SEP"*) fields=${fields#G"$SEP"} ;;
+    *) emit_deny "$DENY_UNREAD" ;;
+  esac
   tool=${fields%%"$SEP"*}
   fields=${fields#*"$SEP"}
   path=${fields%%"$SEP"*}
   cwd=${fields#*"$SEP"}
-  case $tool in
-    Edit | Write | MultiEdit | NotebookEdit) ;;
-    '') emit_deny "$DENY_UNREAD" ;;
-    *) return 0 ;;
-  esac
-  [ -n "$path" ] || emit_deny "$DENY_UNREAD"
+  [ -n "$tool" ] && [ -n "$path" ] || emit_deny "$DENY_UNREAD"
   [ -n "$cwd" ] || cwd=$PWD
+  case $cwd in
+    /*) ;;
+    *) emit_deny "$DENY_UNREAD" ;;
+  esac
 
   case $path in
     '~' | '~'/*)
@@ -183,52 +213,62 @@ main() {
     /*) ;;
     *) emit_deny "$DENY_UNREAD" ;;
   esac
-  lex=$(norm "$abs")
-  real=$(phys "$abs") || emit_deny "$DENY_UNREAD"
+  # A longer path cannot be written, and the length bounds the walk below.
+  [ "${#abs}" -lt "$PATH_MAX" ] && [ "${#cwd}" -lt "$PATH_MAX" ] || emit_deny "$DENY_UNREAD"
+  norm "$abs"
+  lex=$REPLY
+  phys "$abs" || emit_deny "$DENY_UNREAD"
+  real=$REPLY
   [ -n "$real" ] || emit_deny "$DENY_UNREAD"
 
   [ -d "$cwd" ] || emit_deny "$DENY_UNREAD"
-  raw=$(repo_dirs "$cwd") || emit_deny "$DENY_UNREAD"
-  local -a dirs=()
-  local i=0 owntop='' there
-  while IFS= read -r line; do
-    if [ "$i" = 0 ]; then owntop=$line; else dirs+=("$line"); fi
-    i=$((i + 1))
-  done <<EOF
-$raw
-EOF
+  repo_dirs "$cwd" || emit_deny "$DENY_UNREAD"
+  owntop=$TOP
+  phys "$owntop" || emit_deny "$DENY_UNREAD"
+  top=$REPLY
   # Another checkout's hooks (a sibling worktree's, another repository's) run
   # on that checkout's next commit, so the checkout the target sits in counts
   # too, judged by its own config rather than the worker's environment.
-  there=$(enclosing "$real")
-  if [ -n "$there" ]; then
-    top=$(phys "$owntop") || emit_deny "$DENY_UNREAD"
-    if [ "$there" != "$top" ]; then
-      raw=$(
-        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-        repo_dirs "$there"
-      ) || emit_deny "$DENY_UNREAD"
-      i=0
-      while IFS= read -r line; do
-        [ "$i" = 0 ] || dirs+=("$line")
-        i=$((i + 1))
-      done <<EOF
-$raw
-EOF
-    fi
+  enclosing "$real"
+  if [ -n "$REPLY" ] && [ "$REPLY" != "$top" ]; then
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
+    repo_dirs "$REPLY" || emit_deny "$DENY_UNREAD"
   fi
-  local lexl reall
-  lexl=$(lower "$lex") || emit_deny "$DENY_UNREAD"
-  reall=$(lower "$real") || emit_deny "$DENY_UNREAD"
-  [ -n "$lexl" ] && [ -n "$reall" ] || emit_deny "$DENY_UNREAD"
-  for c in "${dirs[@]}"; do
-    d=$(phys "$(norm "$c")") || emit_deny "$DENY_UNREAD"
-    d=$(lower "$d") || emit_deny "$DENY_UNREAD"
-    cl=$(lower "$(norm "$c")") || emit_deny "$DENY_UNREAD"
-    [ -n "$d" ] && [ -n "$cl" ] || emit_deny "$DENY_UNREAD"
-    if under "$reall" "$d" || under "$lexl" "$d" || under "$reall" "$cl" || under "$lexl" "$cl"; then
-      emit_deny "$DENY_HOOKS"
-    fi
+
+  norm "$owntop"
+  L=("$lex" "$real" "$top" "$REPLY")
+  for c in "${DIRS[@]}"; do
+    norm "$c"
+    L+=("$REPLY")
+    phys "$REPLY" || emit_deny "$DENY_UNREAD"
+    L+=("$REPLY")
+  done
+  # One tr for every spelling: bash 3.2 (macOS) has no lowercase expansion.
+  lowered=$(printf '%s\n' "${L[@]}" | tr '[:upper:]' '[:lower:]') || emit_deny "$DENY_UNREAD"
+  while IFS= read -r line; do
+    [ -n "$line" ] || emit_deny "$DENY_UNREAD"
+    LL+=("$line")
+  done <<EOF
+$lowered
+EOF
+  [ "${#LL[@]}" = "${#L[@]}" ] || emit_deny "$DENY_UNREAD"
+
+  n=${#LL[@]}
+  i=4
+  while [ "$i" -lt "$n" ]; do
+    for c in "${LL[0]}" "${LL[1]}"; do
+      if under "$c" "${LL[$i]}"; then
+        emit_deny "$DENY_HOOKS"
+      fi
+    done
+    i=$((i + 1))
+  done
+  for c in "${LL[0]}" "${LL[1]}"; do
+    under "$c" "${LL[2]}" && continue
+    under "$c" "${LL[3]}" && continue
+    case $c/ in
+      */githooks/* | */.githooks/*) emit_deny "$DENY_HOOKS" ;;
+    esac
   done
   return 0
 }
@@ -238,11 +278,15 @@ emit_deny_internal() {
 }
 # Every catchable signal whose default action ends the process, so none leaves
 # the call undecided (a hook that dies without output lets the call through).
-trap 'emit_deny_internal' HUP INT QUIT TERM USR1 USR2 ALRM VTALRM PROF XCPU XFSZ
+# shellcheck disable=SC2086
+trap 'emit_deny_internal' $SIGS
 trap 'exit 0' PIPE
 
 OUT=$(main "$@")
 RC=$?
+# The decision is made: a signal now would only print a second document.
+# shellcheck disable=SC2086
+trap '' $SIGS
 if [ -n "$OUT" ]; then
   printf '%s\n' "$OUT"
 elif [ "$RC" != 0 ]; then

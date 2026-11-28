@@ -446,12 +446,21 @@ gets a `Read(...)` deny:
   the default one), the worktree root's `githooks/` and `.githooks/`, and the
   primary checkout's, plus the same set for the checkout the target sits in
   when that is not the worker's own (a sibling worktree, another repository,
-  read from that checkout's own config), judged by spelling and by where the
-  path resolves. It
-  fails closed: a payload it cannot read, a missing `jq` or `git`, a working
-  directory git cannot place, a crash or a signal all refuse. A path rule cannot
-  name a `core.hooksPath` directory, which the repository's config chooses, so
-  the hook is the only cover for it. The profile's own rows are the two
+  read from that checkout's own config), and, outside the worker's worktree, any
+  `githooks/` or `.githooks/` component at any depth (a nested repository used
+  as a hooks directory, a symlinked foreign one, a core.worktree layout), judged
+  by spelling and by where the path resolves. It fails closed: a payload it
+  cannot read, a control character in a path field, a call carrying both
+  `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a missing
+  `jq` or `git`, a working directory git cannot place, a crash or a signal all
+  refuse. A path rule cannot name a `core.hooksPath` directory, which the
+  repository's config chooses, so the hook is the only cover for it. One
+  residual fails open: when the guard script is missing (a stale plugin root,
+  say), Claude Code cannot run the hook and the call proceeds, where the older
+  any-depth rows refused. D-29 accepts a hook that cannot run failing open, and
+  the launch preflight (`edit_hook_preflight` in `scripts/fleet-streamjson.sh`)
+  probes the file-tool hook only for a launch opted into mise or lefthook
+  edits, and never this guard. The profile's own rows are the two
   anchored spellings `Edit(githooks/**/*)` and `Edit(.githooks/**/*)`; the
   older any-depth rows also refused `test/githooks/x` and `src/githooks/x`.
 
