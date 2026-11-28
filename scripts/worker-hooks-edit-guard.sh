@@ -164,7 +164,7 @@ enclosing() {
 }
 
 main() {
-  local payload fields tool path cwd abs lex real owntop top c i n lowered line
+  local payload fields tool path cwd abs lex real owntop top topn lexl reall c i n lowered line
   local SEP=$'\001' TOP='' REPLY=''
   local -a DIRS=() L=() LL=()
   command -v jq >/dev/null 2>&1 || emit_deny "$DENY_UNREAD"
@@ -172,7 +172,10 @@ main() {
   payload=$(cat) || emit_deny "$DENY_UNREAD"
   # NotebookEdit writes notebook_path and the others file_path, so the field
   # is picked by tool and a call carrying both is refused. A control character
-  # in a field could split the joined fields apart, so it is refused too.
+  # in a field could split the joined fields apart, so it is refused too. So is
+  # a field of PATH_MAX characters or more, here, since the shell's splitting
+  # below costs more than linear time and a long field would outlast the
+  # hook's timeout, which lets the call through.
   fields=$(printf '%s' "$payload" | jq -r '
     (.tool_name // "") as $t
     | (.tool_input // {}) as $i
@@ -180,7 +183,7 @@ main() {
       elif ($t == "Edit" or $t == "Write" or $t == "MultiEdit" or $t == "NotebookEdit") then
         (if ($i | has("file_path")) and ($i | has("notebook_path")) then error("both path fields") else . end)
         | [$t, (if $t == "NotebookEdit" then $i.notebook_path else $i.file_path end // ""), (.cwd // "")]
-        | if any((type != "string") or (explode | any(. < 32 or . == 127))) then error("control character")
+        | if any((type != "string") or (length >= 4096) or (explode | any(. < 32 or . == 127))) then error("unplaceable field")
           else "G\u0001" + join("\u0001") end
       else "N" end' 2>/dev/null) || emit_deny "$DENY_UNREAD"
   case $fields in
@@ -236,7 +239,8 @@ main() {
   fi
 
   norm "$owntop"
-  L=("$lex" "$real" "$top" "$REPLY")
+  topn=$REPLY
+  L=("$lex" "$real")
   for c in "${DIRS[@]}"; do
     norm "$c"
     L+=("$REPLY")
@@ -253,24 +257,32 @@ $lowered
 EOF
   [ "${#LL[@]}" = "${#L[@]}" ] || emit_deny "$DENY_UNREAD"
 
+  lexl=${LL[0]}
+  reall=${LL[1]}
   n=${#LL[@]}
-  i=4
+  i=2
   while [ "$i" -lt "$n" ]; do
-    for c in "${LL[0]}" "${LL[1]}"; do
-      if under "$c" "${LL[$i]}"; then
-        emit_deny "$DENY_HOOKS"
-      fi
-    done
+    if under "$lexl" "${LL[$i]}" || under "$reall" "${LL[$i]}"; then
+      emit_deny "$DENY_HOOKS"
+    fi
     i=$((i + 1))
   done
-  for c in "${LL[0]}" "${LL[1]}"; do
-    under "$c" "${LL[2]}" && continue
-    under "$c" "${LL[3]}" && continue
-    case $c/ in
-      */githooks/* | */.githooks/*) emit_deny "$DENY_HOOKS" ;;
-    esac
-  done
+  hooks_outside "$lex" "$lexl"
+  hooks_outside "$real" "$reall"
   return 0
+}
+
+# hooks_outside <spelling> <lowercased spelling>: refuses a `githooks/` or
+# `.githooks/` component when the spelling lies outside the worker's worktree
+# (main's top and topn). The worktree test is exact: a recased spelling is
+# another folder on a case-sensitive filesystem, and only over-refuses on a
+# case-insensitive one.
+hooks_outside() {
+  under "$1" "$top" && return 0
+  under "$1" "$topn" && return 0
+  case $2/ in
+    */githooks/* | */.githooks/*) emit_deny "$DENY_HOOKS" ;;
+  esac
 }
 
 emit_deny_internal() {

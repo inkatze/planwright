@@ -190,6 +190,11 @@ expect denied "a recased GitHooks/ in no repository" "$(payload Write "$T/loose/
 ln -s "$T/loose/githooks" "$T/plain-wt/src/ext-hooks"
 expect denied "a symlink from the worktree to a foreign githooks/" "$(payload Write "$T/plain-wt/src/ext-hooks/x" "$T/plain-wt")"
 expect deferred "a file outside the worktree with no hooks component" "$(payload Write "$T/loose/notes.txt" "$T/plain-wt")"
+# The worktree exemption is exact: a recased spelling of it is another folder
+# on a case-sensitive filesystem, and is refused anyway on a case-insensitive one.
+expect denied "a recased spelling of the worktree with a githooks/ under it" "$(payload Write "$T/PLAIN-WT/a/githooks/x" "$T/plain-wt")"
+mkdir -p "$T/plain-wt2/test/githooks"
+expect denied "a sibling folder whose name extends the worktree's" "$(payload Write "$T/plain-wt2/test/githooks/x" "$T/plain-wt")"
 # The other-checkout lookup reads that checkout's own config, so no GIT_CONFIG_*
 # variable in the guard's environment can rename its hooks directory away.
 G init -q -b main "$T/other2" || exit 1
@@ -224,6 +229,16 @@ expect deferred "NotebookEdit of a harmless notebook" "$(payload NotebookEdit "$
 # make the walk quadratic past a hook timeout, so the length is bounded first.
 long=$(printf '%5000s' '' | tr ' ' /)
 expect denied "a path longer than PATH_MAX" "$(payload Write "$T/plain-wt$long/README.md" "$T/plain-wt")"
+# The bound comes before any work that grows with the length: a huge path is
+# refused at once, not after a hook timeout lets the call through.
+huge=$(printf '%100000s' '' | tr ' ' a)
+SECONDS=0
+expect denied "a path of 100,000 bytes" "$(payload Write "$T/plain-wt/githooks/$huge" "$T/plain-wt")"
+if [ "$SECONDS" -lt 10 ]; then ok "a 100,000-byte path is refused within 10 s"; else fail "a 100,000-byte path took ${SECONDS}s to refuse"; fi
+at=$(printf "%$((4095 - ${#T} - 19))s" '' | tr ' ' /)
+expect deferred "a path of 4095 bytes" "$(payload Write "$T/plain-wt$at/README.md" "$T/plain-wt")"
+expect denied "a path of 4096 bytes" "$(payload Write "$T/plain-wt$at//README.md" "$T/plain-wt")"
+expect denied "a cwd of PATH_MAX or longer" "$(payload Write "$T/plain-wt/README.md" "$T/plain-wt$long")"
 run=$(printf '%2000s' '' | tr ' ' /)
 expect denied "a run of slashes and dot components into githooks/" "$(payload Write "$T/plain-wt$run./././githooks//x" "$T/plain-wt")"
 expect deferred "a run of slashes to a harmless file" "$(payload Write "$T/plain-wt$run/README.md" "$T/plain-wt")"
