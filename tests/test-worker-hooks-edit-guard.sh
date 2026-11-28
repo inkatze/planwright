@@ -205,6 +205,12 @@ ln -s "$T" "$T-via"
 expect deferred "test/githooks/x spelled through a symlinked parent, as the cwd is" "$(payload Write "$T-via/plain-wt/test/githooks/x" "$T-via/plain-wt")"
 expect deferred "a relative test/githooks/x from a cwd under a symlinked parent" "$(payload Write test/githooks/x "$T-via/plain-wt/src/..")"
 expect denied "githooks/x spelled through a symlinked parent" "$(payload Write "$T-via/plain-wt/githooks/x" "$T-via/plain-wt")"
+expect deferred "test/githooks/x through a symlinked parent from a subfolder cwd" "$(payload Write "$T-via/plain-wt/test/githooks/x" "$T-via/plain-wt/src")"
+# The cwd's spelling counts only when it resolves to the worktree: a cwd
+# through a symlink into the worktree does not make the link's parent one.
+mkdir -p "$T/alias/other/githooks"
+ln -s "$T/plain-wt/src" "$T/alias/src"
+expect denied "a githooks/ beside a symlink into the worktree, from that symlink" "$(payload Write "$T/alias/other/githooks/f" "$T/alias/src")"
 # The other-checkout lookup reads that checkout's own config, so no GIT_*
 # variable in the guard's environment can rename its hooks directory away or
 # point the lookup at another repository.
