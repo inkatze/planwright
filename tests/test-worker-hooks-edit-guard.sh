@@ -40,8 +40,12 @@ echo "scratch: $T"
 cleanup() { rm -rf "$T"; }
 trap cleanup EXIT
 
-# Isolate from this machine's git configuration.
+# Isolate from this machine's git configuration. The guard's other-checkout
+# lookup clears GIT_CONFIG_GLOBAL and reads the user config under HOME, so HOME
+# points here too; that lookup still reads the system config.
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config"
+mkdir -p "$HOME"
 : >"$T/gitconfig"
 G() { git -c user.email=t@t -c user.name=t "$@"; }
 
@@ -210,6 +214,11 @@ case $got in
   *'"permissionDecision":"deny"'*) ok "GIT_CONFIG_PARAMETERS cannot move another checkout's hooks directory" ;;
   *) fail "GIT_CONFIG_PARAMETERS moved another checkout's hooks directory: $got" ;;
 esac
+got=$(payload Write "$T/other2/myhooks/x" "$T/plain-wt" | GIT_DIR="$T/plain/.git" "$GUARD" 2>&1) || :
+case $got in
+  *'"permissionDecision":"deny"'*) ok "GIT_DIR cannot point the other-checkout lookup at another repository" ;;
+  *) fail "GIT_DIR pointed the other-checkout lookup at another repository: $got" ;;
+esac
 
 # --- the guard: payload fields are read as sent ---------------------------------
 # A control character could split the fields the guard reads apart: a relative
@@ -225,6 +234,31 @@ expect denied "a cwd carrying a control character" "$(payload Write "$T/plain-wt
 expect denied "NotebookEdit with a decoy file_path" "$(jq -nc --arg p "$T/plain-wt/githooks/x.ipynb" --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_name:"NotebookEdit", tool_input:{file_path:$h, notebook_path:$p}, cwd:$c}')"
 expect denied "a call carrying both path fields" "$(jq -nc --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_name:"Edit", tool_input:{file_path:$h, notebook_path:$h}, cwd:$c}')"
 expect deferred "NotebookEdit of a harmless notebook" "$(payload NotebookEdit "$T/plain-wt/nb.ipynb" "$T/plain-wt")"
+expect denied "a Write carrying only notebook_path" "$(jq -nc --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_name:"Write", tool_input:{notebook_path:$h}, cwd:$c}')"
+del=$(printf '\177')
+expect denied "a file_path carrying DEL" "$(payload Write "$T/plain-wt/README${del}.md" "$T/plain-wt")"
+expect denied "a payload with no tool_name" "$(jq -nc --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_input:{file_path:$h}, cwd:$c}')"
+expect denied "a tool_input that is a string" "$(jq -nc --arg c "$T/plain-wt" '{tool_name:"Write", tool_input:"x", cwd:$c}')"
+expect denied "a file_path that is a number" "$(jq -nc --arg c "$T/plain-wt" '{tool_name:"Write", tool_input:{file_path:5}, cwd:$c}')"
+expect denied "a cwd that is a number" "$(jq -nc --arg h "$T/plain-wt/README.md" '{tool_name:"Write", tool_input:{file_path:$h}, cwd:5}')"
+expect denied "a relative cwd" "$(payload Write "$T/plain-wt/README.md" plain-wt)"
+# With no cwd the guard places the call from its own working directory.
+nocwd=$(jq -nc --arg h "$T/plain-wt/README.md" '{tool_name:"Write", tool_input:{file_path:$h}}')
+nocwd_hook=$(jq -nc '{tool_name:"Write", tool_input:{file_path:"githooks/x"}}')
+got=$(cd "$T/plain-wt" && printf '%s' "$nocwd" | decision)
+if [ "$got" = deferred ]; then ok "no cwd: a harmless path from the guard's directory is deferred"; else fail "no cwd: a harmless path was $got"; fi
+got=$(cd "$T/plain-wt" && printf '%s' "$nocwd_hook" | decision)
+if [ "$got" = denied ]; then ok "no cwd: githooks/x from the guard's directory is denied"; else fail "no cwd: githooks/x was $got"; fi
+# A symlinked leaf is judged where it points, dangling or not.
+: >"$T/plain-wt/githooks/real-hook"
+ln -s "$T/plain-wt/githooks/real-hook" "$T/plain-wt/src/leaf-file"
+ln -s "$T/plain-wt/githooks/not-yet" "$T/plain-wt/src/leaf-dangling"
+expect denied "a symlinked leaf to a hook file" "$(payload Write "$T/plain-wt/src/leaf-file" "$T/plain-wt")"
+expect denied "a dangling symlinked leaf into githooks/" "$(payload Write "$T/plain-wt/src/leaf-dangling" "$T/plain-wt")"
+# A `..` after a folder that does not exist cannot be placed without it, so it
+# is refused, a harmless target included.
+expect denied "a .. after a missing folder into githooks/" "$(payload Write "$T/plain-wt/nonexist/../githooks/x" "$T/plain-wt")"
+expect denied "a .. after a missing folder to a harmless file" "$(payload Write "$T/plain-wt/nonexist/../README.md" "$T/plain-wt")"
 # A path longer than PATH_MAX cannot be written, and long runs of `/` would
 # make the walk quadratic past a hook timeout, so the length is bounded first.
 long=$(printf '%5000s' '' | tr ' ' /)
@@ -250,19 +284,21 @@ for tool in git tr; do
   printf '#!/bin/sh\necho %s >>"$GUARD_COUNT"\nexec %s "$@"\n' "$tool" "$(command -v "$tool")" >"$T/stub/count/$tool"
   chmod +x "$T/stub/count/$tool"
 done
+# Each count is exact, so a stub never reached (or a guard that refused early)
+# cannot pass, and the decision is checked too.
 : >"$T/count-own"
-payload Write "$T/plain-wt/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-own" PATH="$T/stub/count:$PATH" "$GUARD" >/dev/null 2>&1
+got=$(payload Write "$T/plain-wt/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-own" PATH="$T/stub/count:$PATH" "$GUARD" 2>&1) || :
 n_git=$(grep -c '^git$' "$T/count-own")
 n_tr=$(grep -c '^tr$' "$T/count-own")
-if [ "$n_git" -le 1 ] && [ "$n_tr" -le 1 ]; then
-  ok "a call in the worker's own worktree runs git and tr at most once each"
+if [ -z "$got" ] && [ "$n_git" = 1 ] && [ "$n_tr" = 1 ]; then
+  ok "a call in the worker's own worktree runs git and tr once each"
 else
-  fail "a call in the worker's own worktree ran git $n_git and tr $n_tr times"
+  fail "a call in the worker's own worktree ran git $n_git and tr $n_tr times: $got"
 fi
 : >"$T/count-other"
-payload Write "$T/other/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-other" PATH="$T/stub/count:$PATH" "$GUARD" >/dev/null 2>&1
+got=$(payload Write "$T/other/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-other" PATH="$T/stub/count:$PATH" "$GUARD" 2>&1) || :
 n_git=$(grep -c '^git$' "$T/count-other")
-if [ "$n_git" -le 2 ]; then ok "a call into another checkout runs git at most twice"; else fail "a call into another checkout ran git $n_git times"; fi
+if [ -z "$got" ] && [ "$n_git" = 2 ]; then ok "a call into another checkout runs git twice"; else fail "a call into another checkout ran git $n_git times: $got"; fi
 
 # --- the guard: other paths pass ---------------------------------------------
 for tool in Edit Write; do
