@@ -157,7 +157,7 @@ G -C "$T/plain" worktree add -q -b wt-sib "$T/plain-sib" || exit 1
 mkdir -p "$T/plain-sib/githooks" "$T/plain-sib/.githooks" "$T/plain-sib/test/githooks"
 expect denied "a sibling worktree's githooks/x" "$(payload Write "$T/plain-sib/githooks/x" "$T/plain-wt")"
 expect denied "a sibling worktree's .githooks/x" "$(payload Write "$T/plain-sib/.githooks/x" "$T/plain-wt")"
-expect deferred "a sibling worktree's test/githooks/x" "$(payload Write "$T/plain-sib/test/githooks/x" "$T/plain-wt")"
+expect denied "a sibling worktree's test/githooks/x (outside the worker's worktree)" "$(payload Write "$T/plain-sib/test/githooks/x" "$T/plain-wt")"
 G -C "$T/rel" worktree add -q -b wt-rel-sib "$T/rel-sib" || exit 1
 mkdir -p "$T/rel-sib/hookdir"
 expect denied "a sibling worktree's relative core.hooksPath directory" "$(payload Write "$T/rel-sib/hookdir/x" "$T/rel-wt")"
@@ -167,17 +167,86 @@ mkdir -p "$T/plain-sib/own-hooks"
 expect denied "a sibling worktree's per-worktree core.hooksPath directory" "$(payload Write "$T/plain-sib/own-hooks/x" "$T/plain-wt")"
 expect deferred "this worktree's own-hooks/x, which its config does not name" "$(payload Write "$T/plain-wt/own-hooks/x" "$T/plain-wt")"
 # Another checkout's hooks run on that checkout's next commit too, whichever
-# repository it belongs to; a githooks/ in no repository runs nothing.
+# repository it belongs to.
 G init -q -b main "$T/other" || exit 1
 G -C "$T/other" config core.hooksPath githooks
-mkdir -p "$T/other/githooks" "$T/other/test/githooks" "$T/loose/githooks"
+mkdir -p "$T/other/githooks" "$T/other/test/githooks" "$T/loose/githooks" "$T/loose/GitHooks"
 expect denied "another repository's githooks/x" "$(payload Write "$T/other/githooks/x" "$T/plain-wt")"
 expect denied "a new file under another repository's .githooks/" "$(payload Write "$T/other/.githooks/new/x" "$T/plain-wt")"
-expect deferred "another repository's test/githooks/x" "$(payload Write "$T/other/test/githooks/x" "$T/plain-wt")"
-expect deferred "a githooks/ in no repository" "$(payload Write "$T/loose/githooks/x" "$T/plain-wt")"
+case $(payload Write "$T/other/githooks/x" "$T/plain-wt" | "$GUARD" 2>&1) in
+  *'another checkout'*) ok "the refusal names another checkout's directories" ;;
+  *) fail "the refusal for another repository's githooks/x does not name another checkout" ;;
+esac
 mkdir -p "$T/bogus/githooks"
 printf 'gitdir: %s\n' "$T/nowhere" >"$T/bogus/.git"
 expect denied "a checkout whose .git git cannot read (fail closed)" "$(payload Write "$T/bogus/notes.txt" "$T/plain-wt")"
+# Outside the worker's own worktree any githooks/ or .githooks/ component is
+# refused at any depth: no checkout lookup can see a nested repository used as
+# a hooks directory, a symlinked foreign one, or a core.worktree layout.
+expect denied "another repository's test/githooks/x" "$(payload Write "$T/other/test/githooks/x" "$T/plain-wt")"
+expect denied "a githooks/ in no repository" "$(payload Write "$T/loose/githooks/x" "$T/plain-wt")"
+expect denied "a .githooks/ in no repository" "$(payload Write "$T/loose/.githooks/x" "$T/plain-wt")"
+expect denied "a recased GitHooks/ in no repository" "$(payload Write "$T/loose/GitHooks/x" "$T/plain-wt")"
+ln -s "$T/loose/githooks" "$T/plain-wt/src/ext-hooks"
+expect denied "a symlink from the worktree to a foreign githooks/" "$(payload Write "$T/plain-wt/src/ext-hooks/x" "$T/plain-wt")"
+expect deferred "a file outside the worktree with no hooks component" "$(payload Write "$T/loose/notes.txt" "$T/plain-wt")"
+# The other-checkout lookup reads that checkout's own config, so no GIT_CONFIG_*
+# variable in the guard's environment can rename its hooks directory away.
+G init -q -b main "$T/other2" || exit 1
+G -C "$T/other2" config core.hooksPath myhooks
+mkdir -p "$T/other2/myhooks"
+got=$(payload Write "$T/other2/myhooks/x" "$T/plain-wt" | GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=elsewhere "$GUARD" 2>&1) || :
+case $got in
+  *'"permissionDecision":"deny"'*) ok "GIT_CONFIG_COUNT cannot move another checkout's hooks directory" ;;
+  *) fail "GIT_CONFIG_COUNT moved another checkout's hooks directory: $got" ;;
+esac
+got=$(payload Write "$T/other2/myhooks/x" "$T/plain-wt" | GIT_CONFIG_PARAMETERS="'core.hookspath'='elsewhere'" "$GUARD" 2>&1) || :
+case $got in
+  *'"permissionDecision":"deny"'*) ok "GIT_CONFIG_PARAMETERS cannot move another checkout's hooks directory" ;;
+  *) fail "GIT_CONFIG_PARAMETERS moved another checkout's hooks directory: $got" ;;
+esac
+
+# --- the guard: payload fields are read as sent ---------------------------------
+# A control character could split the fields the guard reads apart: a relative
+# path carrying \001 then a directory made to match would be judged in that
+# directory, while the tool writes under githooks/.
+ctl=$(printf '\001')
+mkdir -p "$T/plain-wt/scratch$ctl$T/plain-wt"
+expect denied "a file_path carrying a \\001 field separator" "$(payload Write "githooks/x$ctl$T/plain-wt/scratch" "$T/plain-wt")"
+expect denied "a file_path carrying a newline" "$(payload Write "$T/plain-wt/README
+.md" "$T/plain-wt")"
+expect denied "a cwd carrying a control character" "$(payload Write "$T/plain-wt/README.md" "$T/plain-wt$ctl")"
+# NotebookEdit writes notebook_path, so a decoy file_path must not be the one judged.
+expect denied "NotebookEdit with a decoy file_path" "$(jq -nc --arg p "$T/plain-wt/githooks/x.ipynb" --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_name:"NotebookEdit", tool_input:{file_path:$h, notebook_path:$p}, cwd:$c}')"
+expect denied "a call carrying both path fields" "$(jq -nc --arg h "$T/plain-wt/README.md" --arg c "$T/plain-wt" '{tool_name:"Edit", tool_input:{file_path:$h, notebook_path:$h}, cwd:$c}')"
+expect deferred "NotebookEdit of a harmless notebook" "$(payload NotebookEdit "$T/plain-wt/nb.ipynb" "$T/plain-wt")"
+# A path longer than PATH_MAX cannot be written, and long runs of `/` would
+# make the walk quadratic past a hook timeout, so the length is bounded first.
+long=$(printf '%5000s' '' | tr ' ' /)
+expect denied "a path longer than PATH_MAX" "$(payload Write "$T/plain-wt$long/README.md" "$T/plain-wt")"
+run=$(printf '%2000s' '' | tr ' ' /)
+expect denied "a run of slashes and dot components into githooks/" "$(payload Write "$T/plain-wt$run./././githooks//x" "$T/plain-wt")"
+expect deferred "a run of slashes to a harmless file" "$(payload Write "$T/plain-wt$run/README.md" "$T/plain-wt")"
+# A call runs few external commands: fork overhead is most of its cost on a
+# loaded host.
+mkdir -p "$T/stub/count"
+for tool in git tr; do
+  printf '#!/bin/sh\necho %s >>"$GUARD_COUNT"\nexec %s "$@"\n' "$tool" "$(command -v "$tool")" >"$T/stub/count/$tool"
+  chmod +x "$T/stub/count/$tool"
+done
+: >"$T/count-own"
+payload Write "$T/plain-wt/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-own" PATH="$T/stub/count:$PATH" "$GUARD" >/dev/null 2>&1
+n_git=$(grep -c '^git$' "$T/count-own")
+n_tr=$(grep -c '^tr$' "$T/count-own")
+if [ "$n_git" -le 1 ] && [ "$n_tr" -le 1 ]; then
+  ok "a call in the worker's own worktree runs git and tr at most once each"
+else
+  fail "a call in the worker's own worktree ran git $n_git and tr $n_tr times"
+fi
+: >"$T/count-other"
+payload Write "$T/other/README.md" "$T/plain-wt" | GUARD_COUNT="$T/count-other" PATH="$T/stub/count:$PATH" "$GUARD" >/dev/null 2>&1
+n_git=$(grep -c '^git$' "$T/count-other")
+if [ "$n_git" -le 2 ]; then ok "a call into another checkout runs git at most twice"; else fail "a call into another checkout ran git $n_git times"; fi
 
 # --- the guard: other paths pass ---------------------------------------------
 for tool in Edit Write; do
@@ -272,6 +341,37 @@ for sig in HUP TERM USR1 USR2 ALRM; do
     *) fail "SIG$sig mid-decision left no refusal" ;;
   esac
 done
+# A signal landing while the decision is printed must not add a second
+# document. An exported printf stands in for the final write and signals the
+# guard right after it, at the top level only (not in a subshell).
+z4() { # z4 <payload> -> the guard's output, signalled on its final write
+  (
+    printf() {
+      if [ "$BASH_SUBSHELL" = 0 ] && [ ! -e "$GUARD_Z4_MARK" ]; then
+        : >"$GUARD_Z4_MARK"
+        builtin printf "$@"
+        kill -s TERM $$
+        return
+      fi
+      builtin printf "$@"
+    }
+    export -f printf
+    rm -f "$T/z4-mark"
+    builtin printf '%s' "$1" | GUARD_Z4_MARK="$T/z4-mark" "$GUARD" 2>&1
+  )
+}
+got=$(z4 "$good")
+if [ -e "$T/z4-mark" ] && [ "$(builtin printf '%s\n' "$got" | grep -c .)" = 1 ]; then
+  ok "a signal during the final write leaves exactly one decision"
+else
+  fail "a signal during the final write left: $got"
+fi
+# A missing hook script fails open (D-29 accepts it); the residual is documented.
+if grep -q 'script is missing' "$REPO_ROOT/docs/permission-matcher-model.md"; then
+  ok "the matcher model documents a missing hooks guard failing open"
+else
+  fail "docs/permission-matcher-model.md does not document a missing hooks guard failing open"
+fi
 # A path the guard cannot resolve (a symlink loop) is refused, never judged by spelling alone.
 ln -s "$T/plain-wt/loop-b" "$T/plain-wt/loop-a"
 ln -s "$T/plain-wt/loop-a" "$T/plain-wt/loop-b"
