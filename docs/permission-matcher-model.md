@@ -900,12 +900,12 @@ What an opted-in launch gets:
 
 Still closed under the opt-in: `lefthook-local.*` and the `.lefthook`,
 `.lefthook.*`, `.lefthook-local` and `.lefthook-local.*` variants, `.githooks/`
-and `githooks/` (denied to the file tools by name), whichever directory
-`core.hooksPath` names (excluded from the arm by what git reports, so it follows
-the setting; the file tools know only the two names above, so a hooks path named
-otherwise is an adopter's own `Edit` deny, as under "What the path rules close"),
-`.git`, `.claude`, the mise names unless `--mise-task-edit` is also given, the scratch
-zone, and every write outside the worktree, the primary checkout's lefthook
+and `githooks/` (denied to the file tools by the anchored rows and the hooks
+guard), whichever directory `core.hooksPath` names (excluded from the arm by
+what git reports, and refused to the file tools by the hooks guard, so both
+follow the setting; see "What the path rules close"), `.git`, `.claude`, the
+mise names unless `--mise-task-edit` is also given, the scratch zone, and every
+write outside the worktree, the primary checkout's lefthook
 config included. The local variant stays closed because it is the gitignored,
 per-machine override: a change there never lands in the pull request, so review
 could not see it, where the tracked config shows up in the diff. The dotted
