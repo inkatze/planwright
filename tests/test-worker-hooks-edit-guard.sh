@@ -142,6 +142,19 @@ for tool in Edit Write MultiEdit; do
   expect denied "$tool core.hooksPath (relative) hookdir/x" "$(payload "$tool" "$T/rel-wt/hookdir/x" "$T/rel-wt")"
   expect denied "$tool core.hooksPath (absolute) abs-hooks/x" "$(payload "$tool" "$T/abs-hooks/x" "$T/abs-wt")"
 done
+# A relative core.hooksPath names a folder under the worktree top whatever the
+# cwd, and git expands a `~/` one; both are refused as hooks directories.
+hooks_refusal() { # hooks_refusal <label> <payload>
+  case $(printf '%s' "$2" | "$GUARD" 2>&1) in
+    *'"permissionDecision":"deny"'*'inside a git hooks directory'*) ok "$1 is refused as a hooks directory" ;;
+    *) fail "$1 was not refused as a hooks directory" ;;
+  esac
+}
+hooks_refusal "core.hooksPath (relative) from a subfolder cwd" "$(payload Write "$T/rel-wt/hookdir/x" "$T/rel-wt/src")"
+# shellcheck disable=SC2088 # git expands the literal ~, not this shell
+mkrepo tilde '~/th'
+mkdir -p "$HOME/th"
+hooks_refusal "a ~/ core.hooksPath" "$(payload Write "$HOME/th/x" "$T/tilde-wt")"
 expect denied "NotebookEdit .githooks/x.ipynb" "$(payload NotebookEdit "$T/plain-wt/.githooks/x.ipynb" "$T/plain-wt")"
 expect denied "Write to the default hooks dir of the common git directory" "$(payload Write "$T/plain/.git/hooks/pre-commit" "$T/plain-wt")"
 expect denied "Write githooks/x on a relative path from a subdirectory cwd" "$(payload Write ../githooks/x "$T/plain-wt/src")"
