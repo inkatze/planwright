@@ -37,7 +37,7 @@ command -v git >/dev/null 2>&1 || {
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/hooks-edit-guard.XXXXXX") || exit 1
 echo "scratch: $T"
-cleanup() { rm -rf "$T"; }
+cleanup() { rm -rf "$T" "$T-via"; }
 trap cleanup EXIT
 
 # Isolate from this machine's git configuration. The guard's other-checkout
@@ -199,8 +199,15 @@ expect deferred "a file outside the worktree with no hooks component" "$(payload
 expect denied "a recased spelling of the worktree with a githooks/ under it" "$(payload Write "$T/PLAIN-WT/a/githooks/x" "$T/plain-wt")"
 mkdir -p "$T/plain-wt2/test/githooks"
 expect denied "a sibling folder whose name extends the worktree's" "$(payload Write "$T/plain-wt2/test/githooks/x" "$T/plain-wt")"
-# The other-checkout lookup reads that checkout's own config, so no GIT_CONFIG_*
-# variable in the guard's environment can rename its hooks directory away.
+# A worktree reached through a symlinked parent (macOS's /var is one) is still
+# the worktree when the path is spelled the way the cwd is.
+ln -s "$T" "$T-via"
+expect deferred "test/githooks/x spelled through a symlinked parent, as the cwd is" "$(payload Write "$T-via/plain-wt/test/githooks/x" "$T-via/plain-wt")"
+expect deferred "a relative test/githooks/x from a cwd under a symlinked parent" "$(payload Write test/githooks/x "$T-via/plain-wt/src/..")"
+expect denied "githooks/x spelled through a symlinked parent" "$(payload Write "$T-via/plain-wt/githooks/x" "$T-via/plain-wt")"
+# The other-checkout lookup reads that checkout's own config, so no GIT_*
+# variable in the guard's environment can rename its hooks directory away or
+# point the lookup at another repository.
 G init -q -b main "$T/other2" || exit 1
 G -C "$T/other2" config core.hooksPath myhooks
 mkdir -p "$T/other2/myhooks"
@@ -216,7 +223,7 @@ case $got in
 esac
 got=$(payload Write "$T/other2/myhooks/x" "$T/plain-wt" | GIT_DIR="$T/plain/.git" "$GUARD" 2>&1) || :
 case $got in
-  *'"permissionDecision":"deny"'*) ok "GIT_DIR cannot point the other-checkout lookup at another repository" ;;
+  *'"permissionDecision":"deny"'*'inside a git hooks directory'*) ok "GIT_DIR cannot point the other-checkout lookup at another repository" ;;
   *) fail "GIT_DIR pointed the other-checkout lookup at another repository: $got" ;;
 esac
 
@@ -241,7 +248,8 @@ expect denied "a payload with no tool_name" "$(jq -nc --arg h "$T/plain-wt/READM
 expect denied "a tool_input that is a string" "$(jq -nc --arg c "$T/plain-wt" '{tool_name:"Write", tool_input:"x", cwd:$c}')"
 expect denied "a file_path that is a number" "$(jq -nc --arg c "$T/plain-wt" '{tool_name:"Write", tool_input:{file_path:5}, cwd:$c}')"
 expect denied "a cwd that is a number" "$(jq -nc --arg h "$T/plain-wt/README.md" '{tool_name:"Write", tool_input:{file_path:$h}, cwd:5}')"
-expect denied "a relative cwd" "$(payload Write "$T/plain-wt/README.md" plain-wt)"
+got=$(cd "$T" && payload Write "$T/plain-wt/README.md" plain-wt | decision)
+if [ "$got" = denied ]; then ok "a relative cwd naming a real folder is denied"; else fail "a relative cwd naming a real folder was $got"; fi
 # With no cwd the guard places the call from its own working directory.
 nocwd=$(jq -nc --arg h "$T/plain-wt/README.md" '{tool_name:"Write", tool_input:{file_path:$h}}')
 nocwd_hook=$(jq -nc '{tool_name:"Write", tool_input:{file_path:"githooks/x"}}')
@@ -273,6 +281,11 @@ at=$(printf "%$((4095 - ${#T} - 19))s" '' | tr ' ' /)
 expect deferred "a path of 4095 bytes" "$(payload Write "$T/plain-wt$at/README.md" "$T/plain-wt")"
 expect denied "a path of 4096 bytes" "$(payload Write "$T/plain-wt$at//README.md" "$T/plain-wt")"
 expect denied "a cwd of PATH_MAX or longer" "$(payload Write "$T/plain-wt/README.md" "$T/plain-wt$long")"
+# Each field is under the bound, but the joined path or its bytes are not.
+expect denied "a relative path that reaches PATH_MAX joined to the cwd" "$(payload Write "src${at}README.md" "$T/plain-wt")"
+e_acute=$(printf '\303\251')
+wide=$(printf '%2500s' '' | sed "s/ /$e_acute/g")
+expect denied "a path under PATH_MAX characters but over it in bytes" "$(payload Write "$T/plain-wt/$wide" "$T/plain-wt")"
 run=$(printf '%2000s' '' | tr ' ' /)
 expect denied "a run of slashes and dot components into githooks/" "$(payload Write "$T/plain-wt$run./././githooks//x" "$T/plain-wt")"
 expect deferred "a run of slashes to a harmless file" "$(payload Write "$T/plain-wt$run/README.md" "$T/plain-wt")"

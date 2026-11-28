@@ -16,12 +16,13 @@
 # `githooks/` or `.githooks/` component at any depth, which no checkout lookup
 # finds when a nested repository, a symlink or core.worktree places it.
 # A path is judged by its spelling and by where it resolves (`..`, symlinked
-# directories and a symlinked leaf included), case-insensitively.
+# directories and a symlinked leaf included); hooks directories match under any
+# casing, the worker's worktree only exactly.
 #
-# Fail closed (REQ-B1.3): an unreadable payload, a control character in a path
-# field, a missing jq or git, a path that cannot be placed, a signal or a crash
-# all refuse. This is the only cover for a `core.hooksPath` directory, which no
-# path rule names.
+# Fail closed (REQ-B1.3): an unreadable payload, a control character, a field
+# or path of PATH_MAX or longer, both path fields at once, a missing jq or git,
+# a path that cannot be placed, a signal or a crash all refuse. This is the
+# only cover for a `core.hooksPath` directory, which no path rule names.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -38,8 +39,8 @@ emit_deny() {
 DENY_HOOKS='this path is inside a git hooks directory (core.hooksPath, the default hooks directory, a githooks/ or .githooks/ directory at the worktree or primary checkout root or the same directories of another checkout, or any githooks/ or .githooks/ directory outside this worktree), and a hook is code git runs on the next commit. Hooks are changed by a person.'
 DENY_UNREAD='the guard could not read or place this file-tool call, so it cannot tell whether it writes a hooks directory - refusing (fail closed).'
 
-# The helpers set REPLY instead of printing: a command substitution is a fork,
-# and forks are most of a call's cost on a loaded host.
+# norm, phys and enclosing set REPLY instead of printing: a command
+# substitution is a fork, and forks are most of a call's cost on a loaded host.
 
 # norm <absolute path>: the path with `.`, `..` and empty components folded.
 norm() {
@@ -112,7 +113,7 @@ phys() {
   done
 }
 
-# under <lowercased path> <lowercased directory>
+# under <path> <directory>: both spelled alike (both lowercased, or both exact)
 under() {
   case $1/ in
     "$2"/*) return 0 ;;
@@ -120,29 +121,33 @@ under() {
   return 1
 }
 
-# repo_dirs <folder>: for the checkout holding the folder, sets TOP to its top
-# level and appends to DIRS the directories it runs hooks from (hooks
-# directory, root `githooks/` and `.githooks/`, the primary checkout's pair).
-# Non-zero when git cannot place the folder or prints anything unexpected.
+# repo_dirs <folder>: for the checkout holding the folder, sets PREFIX to the
+# folder's path below its top level (empty at the top), TOP to the top level,
+# and appends to DIRS the directories it runs hooks from (hooks directory, root
+# `githooks/` and `.githooks/`, the primary checkout's pair). Non-zero when git
+# cannot place the folder or prints anything unexpected.
 repo_dirs() {
   local raw line common='' hooks='' i=0
-  TOP=''
-  raw=$(git -C "$1" rev-parse --show-toplevel --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || return 1
+  TOP='' PREFIX=''
+  raw=$(git -C "$1" rev-parse --show-prefix --show-toplevel --path-format=absolute --git-common-dir --git-path hooks 2>/dev/null) || return 1
   while IFS= read -r line; do
-    case $line in
-      /*) ;;
+    case $i:$line in
+      0:/*) return 1 ;;
+      0:*) PREFIX=$line ;;
+      *:/*) ;;
       *) return 1 ;;
     esac
     case $i in
-      0) TOP=$line ;;
-      1) common=$line ;;
+      0) ;;
+      1) TOP=$line ;;
+      2) common=$line ;;
       *) hooks=$line ;;
     esac
     i=$((i + 1))
   done <<EOF
 $raw
 EOF
-  [ "$i" = 3 ] && [ -n "$TOP" ] && [ -n "$common" ] && [ -n "$hooks" ] || return 1
+  [ "$i" = 4 ] && [ -n "$TOP" ] && [ -n "$common" ] && [ -n "$hooks" ] || return 1
   DIRS+=("$hooks" "$TOP/githooks" "$TOP/.githooks")
   case ${common##*/} in
     .git) DIRS+=("${common%/*}/githooks" "${common%/*}/.githooks") ;;
@@ -164,8 +169,8 @@ enclosing() {
 }
 
 main() {
-  local payload fields tool path cwd abs lex real owntop top topn lexl reall c i n lowered line
-  local SEP=$'\001' TOP='' REPLY=''
+  local payload fields tool path cwd abs lex real owntop wt_phys wt_norm wt_cwd p lexl reall c i n lowered line
+  local SEP=$'\001' TOP='' PREFIX='' REPLY=''
   local -a DIRS=() L=() LL=()
   command -v jq >/dev/null 2>&1 || emit_deny "$DENY_UNREAD"
   command -v git >/dev/null 2>&1 || emit_deny "$DENY_UNREAD"
@@ -176,14 +181,14 @@ main() {
   # a field of PATH_MAX characters or more, here, since the shell's splitting
   # below costs more than linear time and a long field would outlast the
   # hook's timeout, which lets the call through.
-  fields=$(printf '%s' "$payload" | jq -r '
+  fields=$(printf '%s' "$payload" | jq -r --argjson max "$PATH_MAX" '
     (.tool_name // "") as $t
     | (.tool_input // {}) as $i
     | if $t == "" then error("no tool")
       elif ($t == "Edit" or $t == "Write" or $t == "MultiEdit" or $t == "NotebookEdit") then
         (if ($i | has("file_path")) and ($i | has("notebook_path")) then error("both path fields") else . end)
         | [$t, (if $t == "NotebookEdit" then $i.notebook_path else $i.file_path end // ""), (.cwd // "")]
-        | if any((type != "string") or (length >= 4096) or (explode | any(. < 32 or . == 127))) then error("unplaceable field")
+        | if any((type != "string") or (length >= $max) or (explode | any(. < 32 or . == 127))) then error("unplaceable field")
           else "G\u0001" + join("\u0001") end
       else "N" end' 2>/dev/null) || emit_deny "$DENY_UNREAD"
   case $fields in
@@ -228,18 +233,33 @@ main() {
   repo_dirs "$cwd" || emit_deny "$DENY_UNREAD"
   owntop=$TOP
   phys "$owntop" || emit_deny "$DENY_UNREAD"
-  top=$REPLY
+  wt_phys=$REPLY
+  norm "$owntop"
+  wt_norm=$REPLY
+  # The worktree as the cwd spells it, for a path spelled through the same
+  # symlinked parent (macOS's /var is one); kept only when it resolves to the
+  # worktree itself.
+  norm "$cwd"
+  wt_cwd=$REPLY
+  p=${PREFIX%/}
+  if [ -n "$p" ]; then
+    case $wt_cwd in
+      */"$p") wt_cwd=${wt_cwd%/"$p"} ;;
+      *) wt_cwd='' ;;
+    esac
+  fi
+  if [ -n "$wt_cwd" ]; then
+    phys "$wt_cwd" && [ "$REPLY" = "$wt_phys" ] || wt_cwd=''
+  fi
   # Another checkout's hooks (a sibling worktree's, another repository's) run
   # on that checkout's next commit, so the checkout the target sits in counts
   # too, judged by its own config rather than the worker's environment.
   enclosing "$real"
-  if [ -n "$REPLY" ] && [ "$REPLY" != "$top" ]; then
+  if [ -n "$REPLY" ] && [ "$REPLY" != "$wt_phys" ]; then
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
     repo_dirs "$REPLY" || emit_deny "$DENY_UNREAD"
   fi
 
-  norm "$owntop"
-  topn=$REPLY
   L=("$lex" "$real")
   for c in "${DIRS[@]}"; do
     norm "$c"
@@ -267,20 +287,23 @@ EOF
     fi
     i=$((i + 1))
   done
-  hooks_outside "$lex" "$lexl"
-  hooks_outside "$real" "$reall"
+  hooks_outside "$lex" "$lexl" "$wt_phys" "$wt_norm" "$wt_cwd"
+  hooks_outside "$real" "$reall" "$wt_phys" "$wt_norm" "$wt_cwd"
   return 0
 }
 
-# hooks_outside <spelling> <lowercased spelling>: refuses a `githooks/` or
-# `.githooks/` component when the spelling lies outside the worker's worktree
-# (main's top and topn). The worktree test is exact: a recased spelling is
-# another folder on a case-sensitive filesystem, and only over-refuses on a
-# case-insensitive one.
+# hooks_outside <spelling> <lowercased spelling> <worktree spelling>...:
+# refuses a `githooks/` or `.githooks/` component when the spelling lies
+# outside every given spelling of the worker's worktree (an empty one is
+# skipped). The worktree test is exact: a recased spelling is another folder on
+# a case-sensitive filesystem, and only over-refuses on a case-insensitive one.
 hooks_outside() {
-  under "$1" "$top" && return 0
-  under "$1" "$topn" && return 0
-  case $2/ in
+  local s=$1 l=$2 w
+  shift 2
+  for w in "$@"; do
+    [ -n "$w" ] && under "$s" "$w" && return 0
+  done
+  case $l/ in
     */githooks/* | */.githooks/*) emit_deny "$DENY_HOOKS" ;;
   esac
 }
