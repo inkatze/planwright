@@ -6532,7 +6532,7 @@ eval_push() {
     merge_dst "$dir" "$cb"
     [ -z "$MD" ] || targets[${#targets[@]}]=$MD
   else
-    local named_src=0 rp pd
+    local named_src=0 rp pd signoff_ok=0
     if [ "$TIER" = worker ] && checkout_of "$dir"; then
       record_spec_branch "$CO_TOP"
       ! is_signoff_branch "$SPEC_BRANCH" || signoff=$SPEC_BRANCH
@@ -6566,8 +6566,11 @@ eval_push() {
       valid_branch "$dst" \
         || emit_deny "this git push names a destination the guard will not check ($(sanitize_printable "$dst" 'unprintable')) - refusing (fail closed)."
       if [ -n "$signoff" ] && [ "$dst" = "$signoff" ]; then
-        signoff_push_check "$dir" "$del" "$alone" "$remote" "$src" "$dst" \
-          || emit_deny "this git push to $(sanitize_printable "$dst" 'a spec sign-off branch') is refused: $SPC_WHY. Only that spec's kickoff writes its sign-off branch; a session launched on its pull request pushes there only a fast-forward that adds nothing but clean merges of main, as the command's only act."
+        if signoff_push_check "$dir" "$del" "$alone" "$remote" "$src" "$dst"; then
+          signoff_ok=1
+        else
+          emit_deny "this git push to $(sanitize_printable "$dst" 'a spec sign-off branch') is refused: $SPC_WHY. Only that spec's kickoff writes its sign-off branch; a session launched on its pull request pushes there only a fast-forward that adds nothing but clean merges of main, as the command's only act."
+        fi
         continue
       fi
       targets[${#targets[@]}]=$dst
@@ -6598,6 +6601,11 @@ eval_push() {
               *) src=$r ;;
             esac
             merge_dst "$dir" "$src"
+            # The sign-off branch mapped onto itself is the push its check
+            # already admitted; any other mapped destination is still read.
+            if [ "$signoff_ok" = 1 ] && [ "$src" = "$signoff" ] && [ "$MD" = "$signoff" ]; then
+              continue
+            fi
             [ -z "$MD" ] || targets[${#targets[@]}]=$MD
           done
           ;;

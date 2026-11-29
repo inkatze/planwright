@@ -152,6 +152,20 @@ for cmd in "${PUSHES[@]}"; do
   pw "$cmd" "$W"
   push_ok "[worker, record] a merge-only push defers: $cmd"
 done
+# Under push.default=upstream a named source goes to branch.<b>.merge, which
+# names the sign-off branch itself here: the push the check admits, not a
+# second, protected target. A merge naming main is that second target.
+gitq -C "$K" config push.default upstream
+for cmd in "git push origin $SB" "git push origin refs/heads/$SB"; do
+  pw "$cmd" "$W"
+  push_ok "[worker, record] under push.default=upstream, merge naming the branch itself, the push defers: $cmd"
+done
+gitq -C "$K" config "branch.$SB.merge" refs/heads/main
+pw "git push origin $SB" "$W"
+expect deny "[worker, record] under push.default=upstream a merge naming main refuses the sign-off push"
+reason_has 'main' "[worker, record] the refusal names main"
+gitq -C "$K" config "branch.$SB.merge" "refs/heads/$SB"
+gitq -C "$K" config --unset push.default
 gitq -C "$FL" reset --hard "$(git -C "$W" rev-parse HEAD)"
 pw "git push origin HEAD:refs/heads/$SB" "$FL"
 expect deny "[worker, record] the same merge pushed from the flight checkout refuses"
