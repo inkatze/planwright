@@ -373,16 +373,19 @@ done
 # A crash that kills the guard's decision subshell outright, leaving no output
 # behind: the outer backstop still refuses. The stub climbs to the guard's
 # top-level child (however many subshells deep git runs) and kills that.
+# Busybox ps (Alpine) has no -p, so /proc answers where ps cannot.
 mkdir -p "$stub/git-kill"
 cat >"$stub/git-kill/git" <<'STUB'
 #!/bin/sh
-is_guard() { case $(ps -o args= -p "$1") in */worker-hooks-edit-guard.sh*) return 0 ;; esac; return 1; }
+args_of() { { ps -o args= -p "$1" || tr '\000' ' ' <"/proc/$1/cmdline"; } 2>/dev/null; }
+ppid_of() { { ps -o ppid= -p "$1" || awk '{ sub(/.*\) /, ""); print $2 }' "/proc/$1/stat"; } 2>/dev/null | tr -d ' '; }
+is_guard() { case $(args_of "$1") in */worker-hooks-edit-guard.sh*) return 0 ;; esac; return 1; }
 p=$PPID
 n=0
 while [ "$n" -lt 20 ]; do
-  pp=$(ps -o ppid= -p "$p" | tr -d ' ')
+  pp=$(ppid_of "$p")
   [ -n "$pp" ] && [ "$pp" -gt 1 ] || exit 3
-  if is_guard "$pp" && ! is_guard "$(ps -o ppid= -p "$pp" | tr -d ' ')"; then
+  if is_guard "$pp" && ! is_guard "$(ppid_of "$pp")"; then
     kill -9 "$p"
     exit 3
   fi
