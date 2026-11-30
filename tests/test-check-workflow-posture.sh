@@ -2193,7 +2193,8 @@ assert_contains "pr-agent: the undelivered action is named" "PR_ACTIONS names 'l
 
 # The bot review runs once per head, on the draft when a review is requested:
 # a push-driven trigger burns the review budget on every commit.
-for pa_every in opened synchronize reopened labeled unlabeled edited; do
+# An unfiltered `labeled` is the label fixtures' case below.
+for pa_every in opened synchronize reopened unlabeled edited; do
   pa_case "pa-every-$pa_every" "[$PA_ALL, $pa_every]" "[\"ready_for_review\", \"review_requested\", \"$pa_every\"]"
   out="$("$GUARD" "$d" 2>&1)"
   assert_exit "pr-agent: a trigger on $pa_every fails" 1 $?
@@ -2255,8 +2256,28 @@ pa_label pa-label-present "contains(github.event.pull_request.labels.*.name, 'bo
 pa_label_refused "a check for the label being present, which any other label's event passes"
 pa_label pa-label-quoted "'$(printf '%s' "$PA_FILTER" | tr -d "'")' != ''"
 pa_label_refused "a label filter inside a string"
-pa_label pa-label-comment "github.event.pull_request.user.login != 'dependabot[bot]' # && $PA_FILTER"
-pa_label_refused "a label filter in a trailing comment"
+pa_label pa-label-hash "github.event.pull_request.user.login != 'dependabot[bot]' # && $PA_FILTER"
+pa_label_refused "a label filter after a # in the if"
+pa_label pa-label-swapped "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {1}:{0} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with its format arguments swapped"
+pa_label pa-label-wrapped "\${{ $PA_FILTER }}"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter in one \${{ }} wrapper passes" 0 $?
+pa_label pa-label-second-name "$PA_FILTER" '  other:' '    name: PR-Agent' '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter but the constant name fails" 1 $?
+assert_contains "pr-agent: the later job is named" "must name job 'other' by the one job-name spelling" "$out"
+pa_label pa-label-second-ok "$PA_FILTER" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter and the name passes" 0 $?
+pa_label pa-label-no-action "$PA_FILTER"
+sed "s/, \"labeled\"\]/]/" "$d/pr-agent.yml" >"$d/pr-agent.tmp"
+mv "$d/pr-agent.tmp" "$d/pr-agent.yml"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger pr_actions omits fails" 1 $?
+assert_contains "pr-agent: the omitted labeled action is named" "PR_ACTIONS omits 'labeled'" "$out"
 pa_label pa-label-second-job "$PA_FILTER" '  other:' '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
 pa_label_refused "a second job with no label filter"
 pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'

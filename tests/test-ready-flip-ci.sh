@@ -218,6 +218,7 @@ check "a skipped PR-Agent run (the skip-pr-agent label) is the opt-out" [ "$CODE
 # Another label leaves a skipped run too, under another name: no review.
 # shellcheck source=tests/lib/pr-agent-job-name.sh
 . "$REPO_ROOT/tests/lib/pr-agent-job-name.sh"
+check "the PR-Agent workflow names another label's run apart from the review" pr_agent_names_read "$REPO_ROOT"
 while IFS= read -r other; do
   fixture
   set_policy unit-owner

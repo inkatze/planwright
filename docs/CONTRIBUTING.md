@@ -222,7 +222,8 @@ dependency.
 
 The PR-Agent workflow (`.github/workflows/pr-agent.yml`) is a paid review, so
 it runs once per head, on the draft, when a review is requested
-(`review_requested`), and never on `opened`, `synchronize` or `reopened`;
+(`review_requested`) or the `bot-review` label is added, and never on
+`opened`, `synchronize` or `reopened`;
 `scripts/check-workflow-posture.sh` refuses a trigger set that drifts or a job
 that skips drafts. The order is: every other check green on the draft head,
 then request the review (`scripts/request-reviewer.sh --copilot` sends one; the
@@ -244,12 +245,13 @@ makes a new head, which needs one more run: request a review again.
 Adding the `bot-review` label to a pull request also starts the run, on a
 draft too, under the same once-per-head skip: adding it again on a head
 already reviewed pays for no second run, and to review a new head remove the
-label and add it again. Any other label starts nothing. The label only starts
-the review: it does not mark the pull request ready, and the flip keeps its
-own conditions. The request route above is unchanged.
+label and add it again. Any other label starts no review: it leaves a skipped
+check named `Other label (no review)`, which the readiness check, the flip and
+the merge-ready list never read as the review. The label only starts the
+review: it does not mark the pull request ready, and the flip keeps its own
+conditions. The request route above is unchanged.
 
-The same
-same-repository, dependabot and `skip-pr-agent` label conditions apply to
+The same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires
 nothing, so the helper waits for the request to land and exits 6 when none
 does; on a draft, request again; on a ready pull request, converting it to
@@ -257,8 +259,9 @@ draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
 passed (or was skipped by the `skip-pr-agent` label or a dependabot head) and
-its findings answered. An opted-out draft still takes one review request: the
-run it fires skips the review, and that skip is the check the flip waits for.
+its findings answered. An opted-out draft still takes one review request or
+the `bot-review` label: the run it fires skips the review, and that skip is the
+check the flip waits for.
 
 ### Opt-in suites, outside the gate
 

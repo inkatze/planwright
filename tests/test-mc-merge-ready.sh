@@ -579,6 +579,7 @@ expect_rc "a skipped PR-Agent run, its opt-out, is the bot review" 0
 # Another label leaves a skipped run too, under another name: no review.
 # shellcheck source=tests/lib/pr-agent-job-name.sh
 . "$here/lib/pr-agent-job-name.sh"
+if pr_agent_names_read "$repo_root"; then ok "the PR-Agent workflow names another label's run apart from the review"; else fail "the PR-Agent workflow gives another label's run no name of its own"; fi
 while IFS= read -r other; do
   pragent 39 "$H" "$H" COMPLETED '"SKIPPED"'
   jq -c --arg name "$other" '(.data.repository.pullRequest.commits.nodes[].commit.statusCheckRollup.contexts.nodes[].name) = $name' "$tmp/fresh.39" >"$tmp/fresh.39.other"
