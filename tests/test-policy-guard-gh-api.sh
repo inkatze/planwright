@@ -250,7 +250,7 @@ reason_has 'more target keys' "[worker] the key-cap deny says why"
 reads none "[worker] the key-cap deny reads nothing"
 # Each spelling denies through the rule that reads it, not through another.
 for spec in "plain, non-empty string|$(ccob "repositoryNameWithOwner:\"acme/widgets\",branchName:\"ma${BS}u0069n\"")" \
-  "plain, non-empty string|$(ccob 'repositoryNameWithOwner:"acme/widgets",branchName:""')" \
+  "empty or block string|$(ccob 'repositoryNameWithOwner:"acme/widgets",branchName:""')" \
   "plain, non-empty string|$(ccob 'repositoryNameWithOwner:"acme/widgets",branchName:main')" \
   "node id|$(ccob 'id:"REF_main"')" \
   "'main' is protected|$(ccob 'repositoryNameWithOwner:"acme/widgets",branchName,:"main"')" \
@@ -260,7 +260,7 @@ for spec in "plain, non-empty string|$(ccob "repositoryNameWithOwner:\"acme/widg
   "'planwright/demo/spec' is protected|gh api graphql -f query='mutation{createLinkedBranch(input:{issueId:\"I\",oid:\"abc\",name:\"planwright/demo/spec\"}){linkedBranch{id}}}'" \
   "escaped delimiter|gh api graphql -f query='mutation{createCommitOnBranch(input:{message:{headline:\"\"\"a${BS}\"\"\" \"\"\"},branch:{repositoryNameWithOwner:\"acme/widgets\",branchName,:\"main\"},expectedHeadOid:\"abc\",clientMutationId:\"\"\" branchName:\"feature\" ${BS}\"\"\" \"\"\"}){commit{oid}}}'" \
   "plain, non-empty string|$(ccob1 'repositoryNameWithOwner:"acme/widgets",branchName:" "' 'headline:"x"')" \
-  "does not name literally|gh api graphql -f query='mutation{createLinkedBranch(input:{issueId:\"I\",oid:\"abc\",clientMutationId:\"\"\"name:\"\" \"\"\"}){linkedBranch{id}}}'" \
+  "empty or block string|gh api graphql -f query='mutation{createLinkedBranch(input:{issueId:\"I\",oid:\"abc\",clientMutationId:\"\"\"name:\"\" \"\"\"}){linkedBranch{id}}}'" \
   "node id|$(ccob1 'repositoryNameWithOwner:"acme/widgets",branchName:"feature"' "headline:\"a${BS}${BS}\",id:\"REF_x\"")" \
   "does not close|$(ccob1 'repositoryNameWithOwner:"acme/widgets",branchName:"feature"' 'headline:"""abc')"; do
   pg worker "${spec#*|}"

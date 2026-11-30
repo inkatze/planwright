@@ -540,7 +540,10 @@ for tier in worker tower; do
     expect deny "[$tier] $cmd"
     reason_has 'spec branch' "[$tier] the delete deny names the spec branch: $cmd"
   done
-  for cmd in 'git push origin :feature-x' 'git push origin :planwright/demo/amendment-3b' \
+  pg "$tier" 'git push origin :planwright/demo/amendment-3b'
+  expect deny "[$tier] a delete of an amendment-like branch denies"
+  reason_has 'spec PR branch' "[$tier] the spec PR branch rule refuses the amendment-like delete"
+  for cmd in 'git push origin :feature-x' \
     'gh api -X DELETE repos/acme/widgets/git/refs/heads/feature-x'; do
     pg "$tier" "$cmd"
     expect defer "[$tier] a delete of a branch that is no spec's still defers: $cmd"
@@ -549,11 +552,13 @@ done
 pg worker "git push origin $Z40:planwright/demo/task-1"
 expect deny "[worker] an all-zero source deletes a unit branch too"
 reason_has 'never deletes a unit branch' "[worker] the all-zero delete names the unit-branch rule"
-for cmd in 'git push origin :planwright/demo/task-1' 'gh api -X DELETE repos/acme/widgets/git/refs/heads/planwright/demo/task-1' \
-  'git push origin 0abc123:planwright/demo/amendment-3'; do
+for cmd in 'git push origin :planwright/demo/task-1' 'gh api -X DELETE repos/acme/widgets/git/refs/heads/planwright/demo/task-1'; do
   pg tower "$cmd"
   expect defer "[tower] $cmd still reaches the prompt"
 done
+pg tower 'git push origin 0abc123:planwright/demo/amendment-3'
+expect deny "[tower] a source that only starts with a zero is a push to a spec PR branch"
+reason_has 'content only its kickoff session publishes' "[tower] that push gets the push refusal, not the delete's"
 pg worker 'git push origin 0abc123:planwright/demo/task-1'
 expect defer "[worker] a source that only starts with a zero is no delete"
 # After --end-of-options every word is a positional, as after --: a word spelled
