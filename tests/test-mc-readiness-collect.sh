@@ -209,12 +209,21 @@ superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_c
 collect_superseded "collect over the same tie listed the other way round" collected-locktie2
 has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
 # A rollup at the cap is refused as truncated, so no check is selected from it.
-capped=""
-for i in $(seq 1 100); do capped="$capped${capped:+, }$(ci_check_run 780 "c$i" SUCCESS)"; done
+# Run 111 is one the fixture's run list names, so its checks get born rows.
+capped="$(ci_check_run 111 window-lock FAILURE '' release-window)"
+for i in $(seq 1 98); do capped="$capped, $(ci_check_run 111 "c$i" SUCCESS)"; done
 superseded_pr "$capped"
+collect_superseded "collect over a head whose rollup is one short of the cap" collected-uncapped
+hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
+has "its checks are selected" "check${tab}c1${tab}SUCCESS"
+has "its base-state check is named for bypass" "bypass${tab}window-lock${tab}FAILURE"
+has "its checks carry their run's creation time" "born${tab}c1${tab}"
+superseded_pr "$capped, $(ci_check_run 111 c99 SUCCESS)"
 collect_superseded "collect over a head whose rollup reaches the cap" collected-capped
 has "a rollup at the cap is marked truncated" "truncated${tab}checks"
 hasnt "and no check is selected from it" "check${tab}c1${tab}"
+hasnt "nor a base-state check named for bypass" "bypass${tab}"
+hasnt "nor a run creation time" "born${tab}"
 mv "$tmp/pr.json.keep" "$tmp/pr.json"
 # The payload the ready-flip guard is asked about names the pull request and the
 # repository as two separate arguments of one format.
