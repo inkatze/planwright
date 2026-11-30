@@ -68,10 +68,11 @@ def placeholder_expressions_max: 4;
 def placeholders_considered_max: 16;
 
 # The length at which ready-guard.sh, ready-flip.sh and mc-readiness.sh's walk
-# each refuse a rollup (their own literals: change them together). No
-# placeholder is dropped from such a list, which bounds the pairing; its
-# entries are still selected, since mc-readiness.sh's unfinished and not-red
-# verdicts judge by rows alone and would take a head with no rows for clean.
+# each refuse a rollup (their own literals, to change together; mc-readiness's
+# CAP also caps its label list). No placeholder is dropped from such a list,
+# which bounds the pairing; its entries are still selected, since
+# mc-readiness.sh's unfinished and not-red verdicts judge by rows alone and
+# would take a head with no rows for clean.
 def rollup_cap: 100;
 
 # A matrix job cancelled before it expanded keeps `${{ … }}` in its name. Its
