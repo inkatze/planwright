@@ -88,7 +88,11 @@
 #                     one success, nothing failing or pending) within
 #                     ready_flip_ci_wait, the planwright/pre-ready-flip and
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
-#                     read that fails is retried within the same bound
+#                     read that fails is retried within the same bound. Where
+#                     the head's workflows run the PR-Agent image, that green
+#                     includes a finished PR-Agent run on the head: the review
+#                     runs on the draft, on a review request, and the flip
+#                     waits for it (docs/CONTRIBUTING.md, *The bot review*)
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
@@ -819,29 +823,40 @@ pred_review() {
 }
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
-# pred_ci prepends). A list at the read's cap of 100 may have been cut.
+# pred_ci prepends). A list at the read's cap of 100 may have been cut. Takes
+# --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
 # shellcheck disable=SC2016
 ROLLUP_JQ='
   if ((.statusCheckRollup // []) | type) != "array" then empty
   elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
   [ (.statusCheckRollup // []) | latest_check_runs[]
     | select((.__typename == "StatusContext" and ((.context // "") as $n | any($ex[]; . == $n))) | not)
+    | (.name // .context // "-" | tostring) as $n
     | if .__typename == "StatusContext" then
-        (if .state == "SUCCESS" then "green" elif (.state == "PENDING" or .state == "EXPECTED") then "pending" else "failing" end)
+        (if .state == "SUCCESS" then "green" elif (.state == "PENDING" or .state == "EXPECTED") then "pending \($n)" else "failing" end)
       else
-        (if .status != "COMPLETED" then "pending" elif .conclusion == "SUCCESS" then "green"
+        (if .status != "COMPLETED" then "pending \($n)" elif .conclusion == "SUCCESS" then "green"
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
+  | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
+  | any((.statusCheckRollup // []) | latest_check_runs[];
+      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED") as $reviewed
   | if any($v[]; . == "failing") then "failing"
-    elif any($v[]; . == "pending") then "pending"
-    elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)"
+    elif any($v[]; startswith("pending")) then
+      "pending " + ([$v[] | select(startswith("pending ")) | ltrimstr("pending ")] | join(", "))
+    elif $bot and ($reviewed | not) then "unreviewed"
+    elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
 
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
 pred_ci() {
-  local i=0 raw oid verdict last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS))
+  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
+  # The pinned head's own workflows decide, as the readiness check's do. Only
+  # a clean no-match (exit 1) drops the wait: an unreadable tree keeps it.
+  git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
+  [ "$?" = 1 ] || bot=true
   # The read count bounds the wait, and so does the clock: every nap here ends
   # by the deadline, so only a head re-read, which naps on its own, can
   # overrun it, by that re-read's pauses.
@@ -870,12 +885,16 @@ pred_ci() {
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
       fi
       case $verdict in
         green\ *)
-          set_pred ci-rollup pass "${verdict#green } check(s) green on ${HEAD_SHA:0:12}"
+          # The verdict is `green <count>|<bypassed checks>`.
+          bypass=${verdict#*|}
+          greens=${verdict#green }
+          greens=${greens%%|*}
+          set_pred ci-rollup pass "$greens check(s) green on ${HEAD_SHA:0:12}${bypass:+; the operator bypasses at merge: $bypass}"
           return
           ;;
         failing)
@@ -887,7 +906,9 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
           return
           ;;
         moved) ;;
-        pending) last='checks still pending' ;;
+        pending\ *) last="checks still pending: ${verdict#pending }" ;;
+        # Waited on like a pending check: a request already made shows up.
+        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}; request a review (scripts/request-reviewer.sh) on the draft and flip once its run finishes" ;;
         none) last='no check has reported a success' ;;
         *) last='the check rollup could not be read' ;;
       esac

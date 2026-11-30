@@ -15,6 +15,8 @@ for v in $(compgen -e); do
 done
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$REPO_ROOT/tests/lib/hermetic-env.sh"
 WRITER="$REPO_ROOT/scripts/worker-session-record.sh"
 GUARD="$REPO_ROOT/scripts/worker-command-guard.sh"
 ENVWRAP="$REPO_ROOT/scripts/fleet-dispatch-env.sh"
@@ -104,6 +106,72 @@ else
   fail "hook skip list: a malformed list reached the record: $(field hook_exclude)"
 fi
 set_layer machine-local ''
+
+echo "### REQ-A1.18 — the check commands, read at the primary checkout"
+write "$WT"
+if ! grep -q '^check_commands=' "$REC"; then
+  pass "A1.18: no worker_check_commands, no record field"
+else
+  fail "A1.18: the record carried check_commands with no config"
+fi
+set_layer repo-tracked 'worker_check_commands: mix test <path>... ;; mix format --check-formatted ;'
+write "$WT"
+if [ "$(field check_commands)" = "mix test <path>...;mix format --check-formatted" ]; then
+  pass "A1.18: the declarations reach the record, trimmed, empty ones skipped"
+else
+  fail "A1.18: read '$(field check_commands)'"
+fi
+mkdir -p "$WT/.claude"
+printf '%s\n' 'worker_check_commands: rm -rf <path>' >"$WT/.claude/planwright.local.yml"
+printf '%s\n' 'worker_check_commands: rm -rf <path>' >"$WT/.claude/planwright.yml"
+write "$WT"
+if [ "$(field check_commands)" = "mix test <path>...;mix format --check-formatted" ]; then
+  pass "A1.18: a declaration in a file the worker can write is ignored"
+else
+  fail "A1.18: the worktree's own overlay reached the record: '$(field check_commands)'"
+fi
+rm -f "$WT/.claude/planwright.local.yml" "$WT/.claude/planwright.yml"
+set_layer machine-local 'worker_check_commands: mix test <path>'
+printf '%s\n' 'not flat' >>"$MAIN/.claude/planwright.local.yml"
+write "$WT"
+if [ "$RC" -eq 0 ] && ! grep -q '^check_commands=' "$REC"; then
+  pass "A1.18: a malformed machine-local layer drops the list, not a fall back to a lower one"
+else
+  fail "A1.18: a malformed layer left '$(field check_commands)' (rc=$RC)"
+fi
+long=''
+for i in $(seq 1 200); do long="${long}mix t$i <path>; "; done
+set_layer machine-local "worker_check_commands: $long"
+write "$WT"
+got=$(field check_commands)
+if [ "$RC" -eq 0 ] && [ "${#got}" -le 2048 ] && [ "${got%%;*}" = "mix t1 <path>" ] \
+  && grep -q 'dropped' "$T/err" && [ "$(wc -c <"$REC")" -le 4096 ]; then
+  pass "A1.18: declarations past the bound drop with a warning, the record stays readable"
+else
+  fail "A1.18: long list (len=${#got}, rc=$RC, $(cat "$T/err"))"
+fi
+hooks=''
+for i in $(seq 1 220); do hooks="${hooks}hook-name-$i "; done
+set_layer machine-local "worker_check_commands: $long
+worker_hook_exclude: $hooks"
+write "$WT"
+if [ "$RC" -eq 0 ] && ! grep -q '^check_commands=' "$REC" && grep -q '^hook_exclude=' "$REC" \
+  && [ "$(wc -c <"$REC")" -le 4096 ] && grep -q 'would pass' "$T/err"; then
+  pass "A1.18: a record that would pass the readers' size bound drops the check commands, not the record"
+else
+  fail "A1.18: oversize record (rc=$RC, size=$(wc -c <"$REC"), $(cat "$T/err"))"
+fi
+set_layer machine-local 'worker_check_commands: mix test <path>
+not flat'
+write "$WT"
+if grep -q 'could not be read' "$T/err"; then
+  pass "A1.18: a failed read is warned about"
+else
+  fail "A1.18: no warning on a failed read: $(cat "$T/err")"
+fi
+set_layer machine-local ''
+set_layer repo-tracked ''
+
 set_layer repo-tracked 'worker_self_approval: own-branch'
 write "$WT"
 if [ "$(field policy)" = own-branch ]; then
@@ -238,6 +306,143 @@ else
   pass "G1.8: a malformed launch id is refused"
 fi
 
+echo "### REQ-F1.6 — draft_rewrite and the launcher, resolved once into the record"
+set_layer repo-tracked ''
+set_layer machine-local ''
+write "$WT"
+if [ "$RC" = 0 ] && [ "$(field draft_rewrite)" = deny ] && ! grep -q '^launcher=' "$REC"; then
+  pass "F1.6: with no overlay the record carries draft_rewrite=deny and no launcher"
+else
+  fail "F1.6: default record fields: $(tr '\n' ' ' <"$REC")"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" --session mc-demo --launcher mission-control 2>/dev/null)
+if [ "$(field launcher)" = mission-control ]; then
+  pass "F1.6: --launcher mission-control names mission control as the launcher"
+else
+  fail "F1.6: launcher field '$(field launcher)'"
+fi
+for bad in tower '' mission; do
+  /bin/sh "$WRITER" write "$WT" --launcher "$bad" >/dev/null 2>&1
+  rc=$?
+  [ "$rc" = 2 ] || fail "F1.6: --launcher '$bad' exited $rc, not a usage error"
+done
+pass "F1.6: a launcher other than mission-control is a usage error"
+set_layer repo-tracked 'draft_rewrite: allow'
+write "$WT"
+if [ "$(field draft_rewrite)" = deny ]; then
+  pass "F1.6: a repo-tracked draft_rewrite: allow line leaves the record at deny"
+else
+  fail "F1.6: the repo-tracked line enabled it: '$(field draft_rewrite)'"
+fi
+set_layer repo-tracked ''
+printf 'draft_rewrite: allow\n' >"$T/env-local.yml"
+cp "$REPO_ROOT/config/defaults.yml" "$T/env-defaults.yml"
+printf 'draft_rewrite: allow\n' >>"$T/env-defaults.yml"
+REC=$(PLANWRIGHT_LOCAL_CONFIG="$T/env-local.yml" /bin/sh "$WRITER" write "$WT" 2>/dev/null)
+r1=$(field draft_rewrite)
+REC=$(PLANWRIGHT_CONFIG_DEFAULTS="$T/env-defaults.yml" /bin/sh "$WRITER" write "$WT" 2>/dev/null)
+r2=$(field draft_rewrite)
+if [ "$r1" = deny ] && [ "$r2" = deny ]; then
+  pass "F1.6: a draft_rewrite: allow line in a file the environment names leaves the record at deny"
+else
+  fail "F1.6: an environment-named file enabled it (local '$r1', defaults '$r2')"
+fi
+printf 'draft_rewrite: allow\n' >"$T/adopter/planwright.yml"
+write "$WT"
+if [ "$(field draft_rewrite)" = allow ]; then
+  pass "F1.6: an adopter-layer draft_rewrite: allow line records allow"
+else
+  fail "F1.6: the adopter line read '$(field draft_rewrite)'"
+fi
+rm -f "$T/adopter/planwright.yml"
+set_layer machine-local 'draft_rewrite: allow'
+write "$WT"
+if [ "$(field draft_rewrite)" = allow ]; then
+  pass "F1.6: the primary checkout's machine-local draft_rewrite: allow line records allow"
+else
+  fail "F1.6: the machine-local line read '$(field draft_rewrite)'"
+fi
+set_layer machine-local 'draft_rewrite: sometimes'
+write "$WT"
+if [ "$(field draft_rewrite)" = deny ]; then
+  pass "F1.6: a malformed machine-local value degrades to deny"
+else
+  fail "F1.6: a malformed value read '$(field draft_rewrite)'"
+fi
+set_layer machine-local ''
+
+git -C "$MAIN" config user.name 'Launch Author'
+git -C "$MAIN" config user.email launch@example.invalid
+write "$WT"
+a1=$(field author)
+git -C "$MAIN" config --unset user.name
+git -C "$MAIN" config --unset user.email
+write "$WT"
+if [ "$a1" = 'Launch Author <launch@example.invalid>' ] && ! grep -q '^author=' "$REC"; then
+  pass "F1.8: the record carries the primary checkout's author identity at launch, and none when it has none"
+else
+  fail "F1.8: author field '$a1', then $(grep '^author=' "$REC")"
+fi
+
+echo "### the worktree's own record, at a path the worktree fixes"
+fixed=$PLANWRIGHT_FLEET_STATE_DIR/session-records/$(printf '%s' "$WT" | git hash-object --stdin).record
+rm -f "$fixed"
+REC=$(/bin/sh "$WRITER" write "$WT" --session mc-fixed --launcher mission-control 2>/dev/null)
+if [ "$REC" != "$fixed" ] && [ -f "$fixed" ] && cmp -s "$REC" "$fixed"; then
+  pass "a session's record is copied to the worktree's own path"
+else
+  fail "the worktree's own record is missing or differs ($REC, $fixed)"
+fi
+rk=$(basename "$REC" .record)
+if [ "$(field record_key)" = "$rk" ] && grep -qx "record_key=$rk" "$fixed"; then
+  pass "both copies name the session's own record as record_key, its audit log's name"
+else
+  fail "record_key '$(field record_key)' is not the session record's name $rk in both copies"
+fi
+# A plain write (no launch id, no session) is the worktree's path itself, and
+# its earlier record is replaced in place, never removed first.
+REC=$(/bin/sh "$WRITER" write "$WT" 2>/dev/null)
+# shellcheck disable=SC2012 # the fixture's own hash-named file
+before=$(ls -i "$REC" | awk '{print $1}')
+chmod 500 "$PLANWRIGHT_FLEET_STATE_DIR/session-records"
+if [ -w "$PLANWRIGHT_FLEET_STATE_DIR/session-records" ]; then
+  chmod 700 "$PLANWRIGHT_FLEET_STATE_DIR/session-records"
+  printf '%s\n' "skip: a failing plain write (this user writes into a read-only directory, as root does)"
+else
+  /bin/sh "$WRITER" write "$WT" >/dev/null 2>&1
+  rc=$?
+  chmod 700 "$PLANWRIGHT_FLEET_STATE_DIR/session-records"
+  # shellcheck disable=SC2012 # the fixture's own hash-named file
+  if [ "$rc" != 0 ] && [ -f "$fixed" ] && [ "$(ls -i "$fixed" | awk '{print $1}')" = "$before" ]; then
+    pass "a plain write that fails leaves the live record at the worktree's path in place"
+  else
+    fail "a failing plain write left the worktree's record missing or replaced (rc=$rc)"
+  fi
+fi
+mode=$(stat -c %a "$fixed" 2>/dev/null || stat -f %Lp "$fixed")
+if [ "$mode" = 600 ]; then
+  pass "the worktree's own record is owner-only"
+else
+  fail "the worktree's own record has mode $mode"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" "$id" 2>/dev/null)
+if cmp -s "$REC" "$fixed" && ! grep -q '^launcher=' "$fixed"; then
+  pass "the latest launch into the worktree replaces its own record"
+else
+  fail "a later launch left the earlier launch's record at the worktree's path"
+fi
+got=$(PLANWRIGHT_WORKER_SESSION_RECORD="$T/elsewhere.record" /bin/sh "$WRITER" path "$WT/sub" 2>/dev/null)
+if [ "$got" = "$fixed" ]; then
+  pass "path prints the worktree's own record path, whatever the environment names"
+else
+  fail "path printed '$got', not $fixed"
+fi
+if /bin/sh "$WRITER" path "$WT" extra >/dev/null 2>&1; then
+  fail "path took an extra argument"
+else
+  pass "path takes the worktree alone"
+fi
+
 echo "### REQ-G1.2 — the scratch root"
 wt_key=$(printf '%s' "$WT" | git hash-object --stdin)
 FLEET=$(cd "$PLANWRIGHT_FLEET_STATE_DIR" && pwd -P)
@@ -309,8 +514,12 @@ else
 fi
 mkdir -p "$root/old/ro" "$FLEET/scratch/$wt_key/old"
 chmod 500 "$root/old/ro"
+ro_old=0
+if hermetic_access_denied w "$root/old/ro"; then ro_old=1; fi
 REC=$(/bin/sh "$WRITER" write "$WT" "$id" --fresh-scratch 2>/dev/null)
-if [ "$(field scratch_root)" = "$root" ] && [ -d "$root" ] && [ -z "$(ls -A "$root")" ] \
+if [ "$ro_old" -eq 0 ]; then
+  echo "skip: G1.2: --fresh-scratch over a read-only directory: the running user still writes $root/old/ro under mode 500"
+elif [ "$(field scratch_root)" = "$root" ] && [ -d "$root" ] && [ -z "$(ls -A "$root")" ] \
   && [ ! -e "$FLEET/scratch/$wt_key" ]; then
   pass "G1.2: --fresh-scratch empties a root an earlier worktree at the path left, the earlier layout's too"
 else
@@ -628,6 +837,55 @@ else
   fail "mise opt-in: the field outlived its launch"
 fi
 
+echo "### the lefthook config opt-in is a launch-time field"
+write "$WT"
+if [ "$RC" -eq 0 ] && ! grep -q '^lefthook_edit=' "$REC"; then
+  pass "lefthook opt-in: a launch without the flag writes no field"
+else
+  fail "lefthook opt-in: the field appeared without the flag"
+fi
+set_layer machine-local 'lefthook_edit: true'
+REC=$(/bin/sh "$WRITER" write "$WT" 2>"$T/err")
+if [ -s "$REC" ] && ! grep -q '^lefthook_edit=' "$REC"; then
+  pass "lefthook opt-in: config never sets it"
+else
+  fail "lefthook opt-in: a config line reached the record"
+fi
+set_layer machine-local ''
+REC=$(/bin/sh "$WRITER" write "$WT" --lefthook-edit 2>"$T/err")
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(field lefthook_edit)" = 1 ] && [ "$(grep -c '^lefthook_edit=' "$REC")" -eq 1 ] \
+  && ! grep -q '^mise_task_edit=' "$REC"; then
+  pass "lefthook opt-in: the flag writes lefthook_edit=1 once, and no mise field"
+else
+  fail "lefthook opt-in: the flag wrote '$(field lefthook_edit)' (rc=$RC)"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" --session demo-1 --scratch --mise-task-edit --lefthook-edit 2>"$T/err")
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(field lefthook_edit)" = 1 ] && [ "$(field mise_task_edit)" = 1 ]; then
+  pass "lefthook opt-in: it combines with a session, the scratch root and the mise opt-in"
+else
+  fail "lefthook opt-in: the combined form failed (rc=$RC, $(cat "$T/err"))"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" --mise-task-edit 2>"$T/err")
+if [ -s "$REC" ] && [ "$(field mise_task_edit)" = 1 ] && ! grep -q '^lefthook_edit=' "$REC"; then
+  pass "lefthook opt-in: the mise flag alone writes no lefthook field"
+else
+  fail "lefthook opt-in: the mise flag leaked into the lefthook field"
+fi
+/bin/sh "$WRITER" write "$WT" --lefthook-edit --lefthook-edit >/dev/null 2>&1
+if [ "$?" -eq 2 ]; then
+  pass "lefthook opt-in: a repeated flag is a usage error"
+else
+  fail "lefthook opt-in: a repeated flag was accepted"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" 2>"$T/err")
+if [ -s "$REC" ] && ! grep -q '^lefthook_edit=' "$REC"; then
+  pass "lefthook opt-in: a relaunch without the flag drops the field"
+else
+  fail "lefthook opt-in: the field outlived its launch"
+fi
+
 echo "### launch backend: a headless launch is recorded for the dispatcher to read"
 write "$WT"
 if [ "$RC" -eq 0 ] && [ -z "$(field launch_backend)" ]; then
@@ -655,6 +913,186 @@ if [ "$RC" -eq 0 ] && [ -z "$(field launch_backend)" ]; then
   pass "launch_backend: a value that is not a headless backend is not recorded"
 else
   fail "launch_backend: an unknown value was recorded (rc=$RC)"
+fi
+
+SB=planwright/demo/amendment-1
+REC=$(/bin/sh "$WRITER" write "$WT" --spec-branch "$SB" 2>"$T/err")
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(field spec_branch)" = "$SB" ] && [ "$(grep -c '^spec_branch=' "$REC")" -eq 1 ]; then
+  pass "spec branch: the flag writes spec_branch once"
+else
+  fail "spec branch: the flag wrote '$(field spec_branch)' (rc=$RC)"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" --session demo-1 --scratch --mise-task-edit --spec-branch "$SB" 2>"$T/err")
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(field spec_branch)" = "$SB" ] && [ "$(field mise_task_edit)" = 1 ]; then
+  pass "spec branch: it combines with a session, the scratch root and the mise opt-in"
+else
+  fail "spec branch: the combined form failed (rc=$RC, $(cat "$T/err"))"
+fi
+for bad in main planwright/flight/x-0123abcd planwright/demo/task-2 planwright/demo/ planwright/demo/../x \
+  refs/heads/planwright/demo/a 'planwright/demo/A b' planwright/demo/x.lock; do
+  /bin/sh "$WRITER" write "$WT" --spec-branch "$bad" >/dev/null 2>&1
+  if [ "$?" -eq 2 ]; then
+    pass "spec branch: '$bad' is a usage error"
+  else
+    fail "spec branch: '$bad' was accepted"
+  fi
+done
+/bin/sh "$WRITER" write "$WT" --spec-branch "$SB" --spec-branch "$SB" >/dev/null 2>&1
+if [ "$?" -eq 2 ]; then
+  pass "spec branch: a repeated flag is a usage error"
+else
+  fail "spec branch: a repeated flag was accepted"
+fi
+REC=$(/bin/sh "$WRITER" write "$WT" 2>"$T/err")
+if [ -s "$REC" ] && ! grep -q '^spec_branch=' "$REC"; then
+  pass "spec branch: a launch without the flag carries none"
+else
+  fail "spec branch: the field outlived its launch"
+fi
+
+echo "### a spec PR branch's record names the PR base a unit branch's does"
+tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+SPW=$MAIN/.claude/worktrees/demo-spec
+git -C "$MAIN" worktree add -q --detach "$SPW" main
+# on_branch <name>: <name> checked out in SPW, fresh from main, or a failure.
+on_branch() {
+  git -C "$SPW" checkout -q -B "$1" main && [ "$(git -C "$SPW" symbolic-ref --short HEAD)" = "$1" ]
+}
+s64=a$(printf '%063d' 0)
+SPEC_YES=(planwright/demo/spec planwright/demo/spec-rework planwright/demo/amendment-2
+  planwright/demo/amendment-12 planwright/demo/amendment-01 "planwright/$s64/spec" planwright/d-1/spec
+  planwright/1demo/spec planwright/a/spec planwright/demo-/spec)
+SPEC_NO=(planwright/demo/notes planwright/demo/amendment- planwright/demo/amendment-2a
+  planwright/demo/spec-2 planwright/demo/sub/spec planwright/flight/spec
+  planwright/-demo/spec "planwright/a$s64/spec" planwright/de_mo/spec planwright/de.mo/spec
+  planwright/Upper/spec feature/spec spec other)
+for b in "${SPEC_YES[@]}"; do
+  on_branch "$b" || {
+    fail "spec PR branch: $b could not be checked out"
+    continue
+  }
+  write "$SPW"
+  if [ "$RC" -eq 0 ] && [ "$(field pr_base)" = origin/main ] && ! grep -q '^unit_branch=' "$REC"; then
+    pass "spec PR branch: $b records the PR base and no unit branch"
+  else
+    fail "spec PR branch: $b record: $(tr '\n' ' ' <"$REC")"
+  fi
+done
+for b in "${SPEC_NO[@]}"; do
+  on_branch "$b" || {
+    fail "neither unit nor spec PR branch: $b could not be checked out"
+    continue
+  }
+  write "$SPW"
+  if [ "$RC" -eq 0 ] && ! grep -q '^pr_base=' "$REC"; then
+    pass "neither unit nor spec PR branch: $b records no PR base"
+  else
+    fail "neither unit nor spec PR branch: $b record: $(tr '\n' ' ' <"$REC")"
+  fi
+done
+# The writer's shapes are the policy guard's: its own kickoff_scope_names,
+# under the matching kickoff scope, accepts exactly the branches above that
+# record a PR base.
+awk '/^kickoff_scope_names\(\) \{$/,/^}$/' "$REPO_ROOT/scripts/policy-guard.sh" >"$T/ksn.sh"
+# shellcheck source=/dev/null
+. "$T/ksn.sh"
+ksn() (
+  rest=${1#planwright/}
+  PLANWRIGHT_WORKER_SCOPE=kickoff-${rest%%/*} kickoff_scope_names "$1" "$SPW" >/dev/null 2>&1
+)
+if ! declare -F kickoff_scope_names >/dev/null; then
+  fail "spec PR branch: kickoff_scope_names could not be extracted from scripts/policy-guard.sh"
+else
+  drift=''
+  for b in "${SPEC_YES[@]}"; do ksn "$b" || drift="$drift $b"; done
+  for b in "${SPEC_NO[@]}"; do ! ksn "$b" || drift="$drift $b"; done
+  if [ -z "$drift" ]; then
+    pass "spec PR branch: the writer's shapes are exactly kickoff_scope_names's"
+  else
+    fail "spec PR branch: kickoff_scope_names disagrees with the writer on:$drift"
+  fi
+fi
+git -C "$SPW" checkout -q --detach main
+write "$SPW"
+if [ "$RC" -eq 0 ] && ! grep -q '^pr_base=' "$REC"; then
+  pass "a detached HEAD records no PR base"
+else
+  fail "a detached HEAD record: $(tr '\n' ' ' <"$REC")"
+fi
+on_branch planwright/demo/spec
+git -C "$MAIN" config branch.planwright/demo/spec.remote upstream
+write "$SPW"
+if [ "$(field pr_base)" = upstream/main ]; then
+  pass "spec PR branch: the PR base is on the branch's own remote"
+else
+  fail "spec PR branch: remote upstream recorded '$(field pr_base)'"
+fi
+git -C "$MAIN" config --unset branch.planwright/demo/spec.remote
+REC=$(/bin/sh "$WRITER" write "$SPW" --base other 2>"$T/err")
+if [ -s "$REC" ] && [ "$(field pr_base)" = origin/main ] && ! grep -q '^stack_base=' "$REC" \
+  && grep -q 'no stacked base recorded' "$T/err"; then
+  pass "spec PR branch: --base records no stacked base, as for any branch but a unit's"
+else
+  fail "spec PR branch: --base other: $(tr '\n' ' ' <"$REC") err: $(cat "$T/err")"
+fi
+
+# The guard holds the spec branch's worktree to the same merge base: a
+# script main holds runs, one the session committed or edited prompts.
+mkdir -p "$MAIN/scripts"
+printf '#!/bin/sh\nprintf ok\\n\n' >"$MAIN/scripts/ok.sh"
+printf '#!/bin/sh\nprintf ok\\n\n' >"$MAIN/scripts/edited.sh"
+tgit -C "$MAIN" add scripts && tgit -C "$MAIN" commit -q -m "chore: scripts"
+git -C "$MAIN" push -q origin main && git -C "$MAIN" fetch -q origin
+on_branch planwright/demo/spec
+printf '#!/bin/sh\nprintf own\\n\n' >"$SPW/scripts/own.sh"
+tgit -C "$SPW" add scripts/own.sh && tgit -C "$SPW" commit -q -m "chore: own"
+printf 'printf edited\n' >>"$SPW/scripts/edited.sh"
+# guard_says <command> [<dir>]: allow or defer, for the record REC with its
+# shell in <dir> (the spec worktree by default).
+guard_says() {
+  local o w=${2:-$SPW}
+  o=$(jq -cn --arg c "$1" --arg w "$w" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$w}' \
+    | (cd "$w" && PLANWRIGHT_WORKER_SESSION_RECORD=$REC /bin/bash "$GUARD" 2>/dev/null))
+  case $o in
+    *'"allow"'*) printf allow ;;
+    *) printf defer ;;
+  esac
+}
+write "$SPW"
+SPEC_REC=$REC
+if [ "$(guard_says 'bash scripts/ok.sh')" = allow ] && [ "$(guard_says 'bash scripts/own.sh')" = defer ] \
+  && [ "$(guard_says 'bash scripts/edited.sh')" = defer ]; then
+  pass "spec PR branch: the guard runs a script the base holds and prompts on one the session committed or edited"
+else
+  fail "spec PR branch: guard ok=$(guard_says 'bash scripts/ok.sh') own=$(guard_says 'bash scripts/own.sh') edited=$(guard_says 'bash scripts/edited.sh')"
+fi
+# The base also opens the own-branch merge arm for a unit; a spec PR branch's
+# record names no unit branch, so the merge still prompts.
+write "$WT"
+unit_merge=$(guard_says 'git merge origin/main' "$WT")
+REC=$SPEC_REC
+if [ "$unit_merge" = allow ] && [ "$(guard_says 'git merge origin/main')" = defer ]; then
+  pass "spec PR branch: the base merge a unit's record opens still prompts"
+else
+  fail "spec PR branch: base merge unit=$unit_merge spec=$(guard_says 'git merge origin/main')"
+fi
+# A session that leaves the spec branch keeps its launch record, and HEAD's
+# new commits stay above the base.
+git -C "$SPW" checkout -q -- scripts/edited.sh && on_branch planwright/demo/notes
+printf '#!/bin/sh\nprintf own2\\n\n' >"$SPW/scripts/own2.sh"
+tgit -C "$SPW" add scripts/own2.sh && tgit -C "$SPW" commit -q -m "chore: own2"
+if [ "$(guard_says 'bash scripts/ok.sh')" = allow ] && [ "$(guard_says 'bash scripts/own2.sh')" = defer ]; then
+  pass "spec PR branch: after a switch away, a commit the session made still prompts"
+else
+  fail "spec PR branch: after a switch, ok=$(guard_says 'bash scripts/ok.sh') own2=$(guard_says 'bash scripts/own2.sh')"
+fi
+write "$SPW"
+if [ "$(guard_says 'bash scripts/ok.sh')" = defer ]; then
+  pass "neither unit nor spec PR branch: the guard trusts no script in its worktree"
+else
+  fail "neither unit nor spec PR branch: the guard ran a script with no PR base recorded"
 fi
 
 echo

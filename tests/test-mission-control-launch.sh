@@ -130,6 +130,31 @@ for kind in tower orchestrator worker reviewer ad-hoc mission-control; do
   else
     fail "[$kind] the launch did not record tier key $want_key and unit mission-control:$name"
   fi
+  # A worker-profile session's record names mission control as its launcher
+  # (human-gates REQ-F1.6), kept for a recover; no other profile's does.
+  lmark=$(find "$fleet/streamjson/$name" -maxdepth 1 -name 'planwright-opt-in.*' -type f -exec sed -n 's/^launcher=//p' {} + 2>/dev/null) || lmark=''
+  case $prof:$lmark in
+    worker:mission-control)
+      # The session's own record: <worktree hash>-<handle hash>.record.
+      nh=$(printf '%s' "$name" | git hash-object --stdin)
+      if grep -lqx 'launcher=mission-control' "$fleet"/session-records/*-"$nh".record 2>/dev/null; then
+        ok "[$kind] the session record names mission control as the launcher, kept for a recover"
+      else
+        fail "[$kind] no session record names mission control as the launcher"
+      fi
+      ;;
+    worker:*) fail "[$kind] the launch kept no mission-control launcher mark ('$lmark')" ;;
+    *:) ok "[$kind] a $prof session records no launcher" ;;
+    *) fail "[$kind] a $prof session records the launcher '$lmark'" ;;
+  esac
+  # The launch keeps a copy of its row beside the worker, owner-only like the
+  # row (it holds the token), for a recover to restore a lost row from.
+  copy="$fleet/streamjson/$name/launcher-row"
+  if cmp -s "$row" "$copy" && [ "$(stat -c %a "$copy" 2>/dev/null || stat -f %Lp "$copy")" = 600 ]; then
+    ok "[$kind] the launch keeps an owner-only copy of its row for a recover"
+  else
+    fail "[$kind] the launch's copy of its row is missing, differs from the row, or is not mode 600"
+  fi
   # Only a mission-control session holds its row's token, which is what
   # binds a decided-by-mission-control item to the row (tower-comms REQ-A1.14).
   row_token=$(awk -F "$TAB" '$1 == "token" { print $2; exit }' "$row")
@@ -160,7 +185,9 @@ for kind in tower orchestrator worker reviewer ad-hoc mission-control; do
       grep -qx '## Verification cadence' "$composed_brief" && grep -qF 'step-run.sh audit --through post-pr' "$composed_brief" \
         && grep -qF 'step-run.sh audit --through pre-pr' "$composed_brief" \
         && grep -qF "mission-control:$name" "$composed_brief" \
-        && ok "[$kind] the composed brief carries the cadence, its audit and its tier unit" \
+        && grep -qF 'reads request-review: that waits on the bot review a review request fires, and the flip comes only after it.' "$composed_brief" \
+        && ! grep -qF 'flip-for-review' "$composed_brief" \
+        && ok "[$kind] the composed brief carries the cadence, its audit, its tier unit and the review-before-flip exception" \
         || fail "[$kind] the composed brief lacks the cadence section: $(cat "$composed_brief")"
       # Every path the section names is a file of this install.
       missing_paths=''
