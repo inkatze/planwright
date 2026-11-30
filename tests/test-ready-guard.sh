@@ -1105,6 +1105,16 @@ run_checks "checks (default): a non-macOS job's later skip under the placeholder
   "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 "$SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)"
 run_checks "checks (default): a macOS job's later skip under the placeholder's own name supersedes nothing" deny \
   "$(ci_check_run 601 "$MAC_SHARDS" CANCELLED),$(ci_check_run 780 "$MAC_SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)" 'macos-suite .*job-total[ }]*[)] is CANCELLED'
+run_checks "checks (default): a macOS placeholder is superseded by a passing shard like any other" defer \
+  "$(ci_check_run 601 "$MAC_SHARDS" CANCELLED),$(ci_check_run 780 'macos-suite (shard 1/4)' SUCCESS)"
+run_checks "checks (default): a successor is told by its start, not by a greater run id" defer \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 500 'test (shard 1/2)' SUCCESS)"
+run_checks "checks (default): a placeholder with only a completion time is dropped by it" defer \
+  '{"name":"'"$SHARDS"'","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"0001-01-01T00:00:00Z","completedAt":"2026-11-26T10:34:05Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},'"$(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
+run_checks "checks (default): a cancellation whose URL names no Actions run is never dropped" deny \
+  '{"name":"'"$SHARDS"'","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:05Z","detailsUrl":"https://ci.example/build/601"},'"$(ci_check_run 780 'test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a successor whose URL names no Actions run supersedes nothing" deny \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED)"',{"name":"test (shard 1/2)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:15Z","detailsUrl":"https://ci.example/build/780"}' "$SHARDS_CANCELLED"
 run_checks "checks (default): another workflow's passing check of the same name supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS '' lint)" 'check is CANCELLED'
 run_checks "checks (default): a pass of another job sharing the first word supersedes nothing" deny \

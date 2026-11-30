@@ -246,7 +246,8 @@ for size in short capped over; do
   expect_rc "a red check is red ($size)" 4
   expect_out "and named as red ($size)" "fail${tab}check${tab}red is FAILURE"
   mc_run mc-readiness.sh walk --evidence "$tmp/collected-$size" --conditions "$tmp/no-cond"
-  expect_no_out "the walk never says the head has no checks ($size)" "no individual check context"
+  expect_out "the walk runs over it ($size)" "not-ready${tab}$head"
+  expect_no_out "and never says the head has no checks ($size)" "no individual check context"
   case $size in
     short) expect_no_out "nor that the read was capped ($size)" "the checks read hit its cap" ;;
     capped | over) expect_out "and names the capped read ($size)" "fail${tab}truncated${tab}the checks read hit its cap" ;;
@@ -255,7 +256,7 @@ done
 superseded_pr ""
 collect_superseded "collect over a head with no checks" collected-empty
 mc_run mc-readiness.sh walk --evidence "$tmp/collected-empty" --conditions "$tmp/no-cond"
-expect_out "and only then does the walk say the head has no checks" "no individual check context"
+expect_out "which the walk does say of a head with none (the control)" "no individual check context"
 mv "$tmp/pr.json.keep" "$tmp/pr.json"
 # The payload the ready-flip guard is asked about names the pull request and the
 # repository as two separate arguments of one format.
