@@ -1133,11 +1133,11 @@ run_checks "checks (default): a pass of another job sharing the first word super
     "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 12 z' SUCCESS)"
   run_checks "checks (default): two expressions side by side need a character each" deny \
     "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 1 z' SUCCESS)" 'y [^ ]+ z is CANCELLED'
-  zeros=$(printf '%0130d' 0)
+  # Both names are one character past the bound.
   run_checks "checks (default): a placeholder past the length bound fits nothing, so its cancellation counts" deny \
-    "$(ci_check_run 601 "t \${{ a$zeros }} z" CANCELLED),$(ci_check_run 780 't 1 z' SUCCESS)" '0000 [^ ]+ z is CANCELLED'
+    "$(ci_check_run 601 "t \${{ a$(printf '%0117d' 0) }} z" CANCELLED),$(ci_check_run 780 't 1 z' SUCCESS)" '0000 [^ ]+ z is CANCELLED'
   run_checks "checks (default): a successor past the length bound fits nothing" deny \
-    "$(ci_check_run 601 't ${{ a }} z' CANCELLED),$(ci_check_run 780 "t $zeros z" SUCCESS)" 'a [^ ]+ z is CANCELLED'
+    "$(ci_check_run 601 't ${{ a }} z' CANCELLED),$(ci_check_run 780 "t $(printf '%0125d' 0) z" SUCCESS)" 'a [^ ]+ z is CANCELLED'
   run_checks "checks (default): a placeholder at the expression bound still fits" defer \
     "$(ci_check_run 601 's ${{ a }}.${{ a }}.${{ a }}.${{ a }} e' CANCELLED),$(ci_check_run 780 's 1.1.1.1 e' SUCCESS)"
   run_checks "checks (default): a placeholder past the expression bound fits nothing" deny \
