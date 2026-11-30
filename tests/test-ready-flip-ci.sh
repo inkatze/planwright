@@ -215,6 +215,21 @@ runs_pr_agent
 echo pr-agent-skipped >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
 check "a skipped PR-Agent run (the skip-pr-agent label) is the opt-out" [ "$CODE" = 0 ]
+# Another label leaves a skipped run too, under another name: no review.
+# shellcheck source=tests/lib/pr-agent-job-name.sh
+. "$REPO_ROOT/tests/lib/pr-agent-job-name.sh"
+while IFS= read -r other; do
+  fixture
+  set_policy unit-owner
+  runs_pr_agent
+  printf '%s\n' "$other" >"$GHS/ci_other_name"
+  echo other-label-skipped >"$GHS/ci"
+  run_helper flip --spec specs/demo --task 1
+  check "another label's skipped run ('$other') is no review: the flip parks (exit 4)" [ "$CODE" = 4 ]
+  check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+done <<EOF
+$(pr_agent_other_label_names "$REPO_ROOT")
+EOF
 fixture
 set_policy unit-owner
 echo green >"$GHS/ci"

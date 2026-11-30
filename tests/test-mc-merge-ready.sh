@@ -576,6 +576,18 @@ expect_rc "no PR-Agent run on a truncated check page is unknown, never pending" 
 pragent 39 "$H" "$H" COMPLETED '"SKIPPED"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a skipped PR-Agent run, its opt-out, is the bot review" 0
+# Another label leaves a skipped run too, under another name: no review.
+# shellcheck source=tests/lib/pr-agent-job-name.sh
+. "$here/lib/pr-agent-job-name.sh"
+while IFS= read -r other; do
+  pragent 39 "$H" "$H" COMPLETED '"SKIPPED"'
+  jq -c --arg name "$other" '(.data.repository.pullRequest.commits.nodes[].commit.statusCheckRollup.contexts.nodes[].name) = $name' "$tmp/fresh.39" >"$tmp/fresh.39.other"
+  mv "$tmp/fresh.39.other" "$tmp/fresh.39"
+  run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+  expect_rc "another label's skipped run ('$other') is not the bot review" 5
+done <<EOF
+$(pr_agent_other_label_names "$repo_root")
+EOF
 pragent 39 "$H" "$H" COMPLETED '"FAILURE"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a failed PR-Agent run is not" 5
