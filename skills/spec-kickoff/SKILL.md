@@ -170,16 +170,15 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    `kickoff_ready_ci_wait` bounds its CI wait (sign-off step 8).
 5. **Resolve the working location** (D-44, graceful in every starting state).
    The spec branch is `planwright/<spec>/spec` (the namespace `tasks-pr-sync`
-   no-ops on), or `planwright/<spec>/amendment-<n>` for an amendment (Ready
-   or Active); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
-   - **Already in the spec worktree:** proceed; on dirty/diverged state, surface
-     it and ask first; never auto-stash, auto-commit, or clean.
+   no-ops on), or `planwright/<spec>/amendment-<n>` for an amendment
+   (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   - **Already in the spec or amendment worktree:** proceed; on dirty/diverged state,
+     surface it and ask first; never auto-stash, auto-commit, or clean.
    - **In the main checkout or an unrelated worktree:** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither, create
-     both, then `git switch -c planwright/<spec>/spec` inside it, off the
-     current main view.
+     both, then `git switch -c <branch>` inside it, off the current main view.
    - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
      write the brief in place, skip every branch/commit/push/PR step, and surface
      at the end what was skipped. **No remote configured:** proceed; the push/PR
