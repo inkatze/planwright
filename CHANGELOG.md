@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.85.0](https://github.com/inkatze/planwright/compare/v0.84.0...v0.85.0) (2026-11-30)
+
+
+### Features
+
+* **ci:** run the Alpine install smoke once in its own job ([#1051](https://github.com/inkatze/planwright/issues/1051)) ([fc7c858](https://github.com/inkatze/planwright/commit/fc7c858f3f1307c70fafb62d5f9925af8393a04b))
+* hold compute runs off a registry-held host, and off a shared one while its owner is active ([#998](https://github.com/inkatze/planwright/issues/998)) ([e94b729](https://github.com/inkatze/planwright/commit/e94b7298cf7022b7b21d0ddbb575f0a57a9ad77d))
+* narrow the hooks-directory file-tool deny to the real hooks path ([#1056](https://github.com/inkatze/planwright/issues/1056)) ([74617d9](https://github.com/inkatze/planwright/commit/74617d958a030f030eeb00bb0989ab77b512986d))
+* **tower-session:** record the kind of command that marked a session ([#1010](https://github.com/inkatze/planwright/issues/1010)) ([59ee104](https://github.com/inkatze/planwright/commit/59ee104eea7be2bdbbd6ec43e53a7e00cae79a5e))
+* **tower:** check placement, isolation and plugin enforcement at tower and orchestrator bring-up ([#1048](https://github.com/inkatze/planwright/issues/1048)) ([2a8ea29](https://github.com/inkatze/planwright/commit/2a8ea29a5b9a79337ebf91ac82c4dfef136f6f12))
+
+
+### Bug Fixes
+
+* **guard:** let a stacked PR's worker merge its own base branch ([#949](https://github.com/inkatze/planwright/issues/949)) ([3fa9e7c](https://github.com/inkatze/planwright/commit/3fa9e7c179c9cdd73b15a3adf88b042005916bbd))
+* let a worker launched on a spec's sign-off PR land a forward-merge of main ([#1140](https://github.com/inkatze/planwright/issues/1140)) ([6bf0f88](https://github.com/inkatze/planwright/commit/6bf0f887fbb73a371a3cdaf08452a91ba3cbe655))
+* let usage rungs at 100 repeat so a ladder-off override cannot pin a quota hold ([#1186](https://github.com/inkatze/planwright/issues/1186)) ([7a983cd](https://github.com/inkatze/planwright/commit/7a983cd2baf191a12bb3a4cac9d1e495777d324e))
+* make the posture check's jq failures diagnosable and retried ([#1183](https://github.com/inkatze/planwright/issues/1183)) ([83e2254](https://github.com/inkatze/planwright/commit/83e2254a755aef6c02ae4afd34a2b85b5e4fad5a))
+* **policy-guard:** close push and API paths that could reach main unseen ([#1193](https://github.com/inkatze/planwright/issues/1193)) ([17b9c60](https://github.com/inkatze/planwright/commit/17b9c60e0d640acee19c88ca8c26091db2b35091))
+* read every page of a pull request's changed files in readiness ([#1187](https://github.com/inkatze/planwright/issues/1187)) ([3ab6e20](https://github.com/inkatze/planwright/commit/3ab6e2094f542f732053fc02b84331666a3af678))
+* record the PR base for sessions on spec PR branches so their step scripts run ([#1189](https://github.com/inkatze/planwright/issues/1189)) ([949f3cd](https://github.com/inkatze/planwright/commit/949f3cdf1ee149843a8287bce4e1fac31fb4bcc8))
+* refuse agent pushes to spec PR branches but a recorded worker's clean merge of main ([#1155](https://github.com/inkatze/planwright/issues/1155)) ([1179a81](https://github.com/inkatze/planwright/commit/1179a811dc6f00bf9906094f7fb7c392885da703))
+* refuse mission control's Bash writes into a repository ([#1190](https://github.com/inkatze/planwright/issues/1190)) ([5c84f53](https://github.com/inkatze/planwright/commit/5c84f53e5422dfda60642731561f0458a5d333d2))
+* run PR-Agent on drafts and flip only after its review ([#1188](https://github.com/inkatze/planwright/issues/1188)) ([92dee5c](https://github.com/inkatze/planwright/commit/92dee5c1d5b999de5092645b4a0400d5bbdbf565))
+
 ## [0.84.0](https://github.com/inkatze/planwright/compare/v0.83.0...v0.84.0) (2026-11-25)
 
 
