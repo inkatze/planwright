@@ -1101,6 +1101,8 @@ run_checks "checks (default): a successor still running still holds the flip" de
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check '' 0001-01-01T00:00:00Z ci IN_PROGRESS)" 'check is PENDING'
 run_checks "checks (default): a successor's skip of the job supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SKIPPED),$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a later skip under the placeholder's own name supersedes it, as the latest run" defer \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 "$SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)"
 run_checks "checks (default): another workflow's passing check of the same name supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS '' lint)" 'check is CANCELLED'
 run_checks "checks (default): a pass of another job sharing the first word supersedes nothing" deny \
@@ -1133,7 +1135,7 @@ run_checks "checks (default): a pass of another job sharing the first word super
     "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 12 z' SUCCESS)"
   run_checks "checks (default): two expressions side by side need a character each" deny \
     "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 1 z' SUCCESS)" 'y [^ ]+ z is CANCELLED'
-  # Both names are one character past the bound.
+  # The long name in each of these two is one character past the bound.
   run_checks "checks (default): a placeholder past the length bound fits nothing, so its cancellation counts" deny \
     "$(ci_check_run 601 "t \${{ a$(printf '%0117d' 0) }} z" CANCELLED),$(ci_check_run 780 't 1 z' SUCCESS)" '0000 [^ ]+ z is CANCELLED'
   run_checks "checks (default): a successor past the length bound fits nothing" deny \

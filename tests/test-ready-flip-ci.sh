@@ -187,6 +187,13 @@ check "a failed PR-Agent run on the draft refuses the flip (exit 4)" [ "$CODE" =
 check "at once, with no wait for a run that already finished" [ "$(rollups)" = 1 ]
 fixture
 set_policy unit-owner
+runs_pr_agent
+echo run-superseded >"$GHS/ci"
+run_helper flip --spec specs/demo --task 1
+check "dropping a superseded run's cancellations does not stand in for the review (exit 4)" [ "$CODE" = 4 ]
+check "and the flip waits through the bound for PR-Agent's run" [ "$(rollups)" = 3 ]
+fixture
+set_policy unit-owner
 mkdir -p "$F/wt/.github/workflows"
 printf 'jobs:\n  review:\n    steps:\n      - env:\n          PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$F/wt/.github/workflows/pr-agent.yml"
 echo green >"$GHS/ci"
