@@ -12,14 +12,12 @@ name: PR-Agent
 #
 # When it runs: once per head, on the draft, when a review is requested
 # (scripts/request-reviewer.sh) or the `bot-review` label is added, once every
-# other check is green; the ready flip waits for that run, so a ready pull
-# request can merge at once. Any reviewer's request counts; any other label
-# starts nothing (the last conjunct of the job's `if`, which has no `||` to
-# keep the same-repo exception readable). The label never marks a pull request
-# ready; to review a new head, remove it and add it again. ready_for_review
-# covers a pull request flipped with no review yet; a head already reviewed is
-# skipped (scripts/pr-agent-reviewed.sh), so the flip fires no second paid run.
-# Never on opened, synchronize or reopened, a head still changing;
+# other check is green; the ready flip waits for that run. Any reviewer's
+# request counts; any other label starts nothing. The label never marks a pull
+# request ready; to review a new head, remove it and add it again.
+# ready_for_review covers a pull request flipped with no review yet; a head
+# already reviewed is skipped (scripts/pr-agent-reviewed.sh). Never on opened,
+# synchronize or reopened, a head still changing;
 # scripts/check-workflow-posture.sh enforces the triggers and the draft run.
 #
 # Set the repository secret OPENROUTER_API_KEY to turn it on. Tune it with the
