@@ -11,9 +11,12 @@ name: PR-Agent
 # pull_request_target.
 #
 # When it runs: once per head, on the draft, when a review is requested
-# (scripts/request-reviewer.sh) once every other check is green; the ready flip
-# waits for that run, so a ready pull request can merge at once. Any
-# reviewer's request counts. ready_for_review covers a pull request flipped
+# (scripts/request-reviewer.sh) or the `bot-review` label is added, once every
+# other check is green; the ready flip waits for that run, so a ready pull
+# request can merge at once. Any reviewer's request counts; any other label
+# starts nothing (the last conjunct of the job's `if`, which has no `||` to
+# keep the same-repo exception readable). The label never marks a pull request
+# ready; to review a new head, remove it and add it again. ready_for_review covers a pull request flipped
 # with no review yet; a head already reviewed is skipped
 # (scripts/pr-agent-reviewed.sh), so the flip fires no second paid run. Never
 # on opened, synchronize or reopened, a head still changing;
@@ -29,7 +32,7 @@ name: PR-Agent
 
 "on":
   pull_request:
-    types: [ready_for_review, review_requested]
+    types: [ready_for_review, review_requested, labeled]
 
 permissions: {}
 
@@ -40,12 +43,14 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && !contains(github.event.pull_request.labels.*.name, 'skip-pr-agent')
+      && contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Queued, never cancelled: a second event (the flip, another request)
-    # waits for the running review, then skips the head it recorded.
+    # waits for the running review, then skips the head it recorded. Any other
+    # label gets a group of its own, so it cannot replace a queued review.
     concurrency:
-      group: pr-agent-${{ github.event.pull_request.number }}
+      group: pr-agent-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id) || '' }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -160,7 +165,7 @@ jobs:
           # The action skips any action this list leaves out. Keep it equal to
           # the trigger types above; scripts/check-workflow-posture.sh
           # enforces it.
-          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["ready_for_review", "review_requested"]'
+          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["ready_for_review", "review_requested", "labeled"]'
           # Nothing here reacts to a push, whatever the action's default.
           GITHUB_ACTION_CONFIG__HANDLE_PUSH_TRIGGER: "false"
 

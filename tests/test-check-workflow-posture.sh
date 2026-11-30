@@ -2193,7 +2193,7 @@ assert_contains "pr-agent: the undelivered action is named" "PR_ACTIONS names 'l
 
 # The bot review runs once per head, on the draft when a review is requested:
 # a push-driven trigger burns the review budget on every commit.
-for pa_every in opened synchronize reopened labeled edited; do
+for pa_every in opened synchronize reopened labeled unlabeled edited; do
   pa_case "pa-every-$pa_every" "[$PA_ALL, $pa_every]" "[\"ready_for_review\", \"review_requested\", \"$pa_every\"]"
   out="$("$GUARD" "$d" 2>&1)"
   assert_exit "pr-agent: a trigger on $pa_every fails" 1 $?
@@ -2315,8 +2315,12 @@ assert_exit "pr-agent: the repo's own workflows agree" 0 $?
 # flip only for a head with none, and the safety conditions that gate the job.
 PA_REAL="$REPO_ROOT/.github/workflows/pr-agent.yml"
 pa_types="$(sed -n 's/^[[:space:]]*types:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$PA_REAL" | head -n 1 | tr -d ' ')"
-[ "$pa_types" = "ready_for_review,review_requested" ]
-assert_exit "pr-agent: the repo's workflow triggers on the flip and a review request only (got: $pa_types)" 0 $?
+[ "$pa_types" = "ready_for_review,review_requested,labeled" ]
+assert_exit "pr-agent: the repo's workflow triggers on the flip, a review request and a label only (got: $pa_types)" 0 $?
+grep -qF "&& $PA_FILTER" "$PA_REAL"
+assert_exit "pr-agent: the repo's workflow runs on the bot-review label only" 0 $?
+grep -qF "github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id)" "$PA_REAL"
+assert_exit "pr-agent: another label's event stays out of the review's concurrency group" 0 $?
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its same-repo head condition" 0 $?
 grep -q "user.login != 'dependabot\[bot\]'" "$PA_REAL"

@@ -239,7 +239,16 @@ same way. The flip's own `ready_for_review` event still fires the workflow,
 which skips a head its run marker already records as reviewed
 (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
 gets one and one already reviewed pays for no second. A fix that changes code
-makes a new head, which needs one more run: request a review again. The same
+makes a new head, which needs one more run: request a review again.
+
+Adding the `bot-review` label to a pull request also starts the run, on a
+draft too, under the same once-per-head skip: adding it again on a head
+already reviewed pays for no second run, and to review a new head remove the
+label and add it again. Any other label starts nothing. The label only starts
+the review: it does not mark the pull request ready, and the flip keeps its
+own conditions. The request route above is unchanged.
+
+The same
 same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires
 nothing, so the helper waits for the request to land and exits 6 when none
