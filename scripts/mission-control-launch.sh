@@ -109,7 +109,8 @@ config opt-in") states what it opens.
 stream-json rung only, and only for the head branch of an open pull request,
 checked with gh before the launch) records that spec PR branch in the session
 record, so the policy guard lets the session fast-forward its flight branch to
-it, and sync a worktree holding it with the PR base, and nothing wider; for a
+it, sync a worktree holding it with the PR base, and push that clean merge of
+the PR base to an amendment or spec-rework branch, and nothing wider; for a
 spec's sign-off branch (planwright/<spec>/spec), only a forward merge of the
 PR base and the push of it (docs/permission-matcher-model.md).
 A stream-json mission-control launch also records the session as a wake
@@ -863,7 +864,7 @@ mappings for $cs_unit:
 Before the push, run \`$cs_root/scripts/step-run.sh audit --through pre-pr\`;
 before reporting the PR done, \`$cs_root/scripts/step-run.sh audit --through post-pr --base origin/<base branch>\`.
 Close every gap it names first, except a post-pr gap on a draft whose readiness
-reads flip-for-review: that waits on the bot review the flip fires. Mission control's
+reads request-review: that waits on the bot review a review request fires, and the flip comes only after it. Mission control's
 readiness check runs the same audit and refuses a PR with any other gap. The PR body carries the rendered
 records (\`$cs_root/scripts/step-record.sh render\`) in a \`<details>\` block.
 
