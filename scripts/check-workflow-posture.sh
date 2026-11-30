@@ -58,7 +58,9 @@
 # draft, which the flip then waits for) and ready_for_review (a pull request
 # flipped with no review yet), plus `labeled` (the bot-review label) only when
 # every job's own `if:` carries the label filter the parser's label_filtered
-# spells, since any label fires that event: the bot review runs once per head,
+# spells and its name is pa_job_name's one spelling, since any label fires that
+# event and leaves a skipped check, which the ready gates would read as the
+# review if it were named PR-Agent: the bot review runs once per head,
 # not on every push or edit. Its job must not skip a draft (no `pull_request.draft`
 # condition outside a comment), or the request on the draft fires nothing.
 #
@@ -286,6 +288,8 @@ trap 'rm -rf "$work"' EXIT
 #   H <line>                        a head_repository == github.repository clause
 #   G 0 <job>                       a job gated to same-repository pull requests
 #   L 0 <job>                       a job carrying the bot-review label filter
+#   N <line> <job> <name>           a job's plain-scalar name, as written; a
+#                                   second row when it continues on a new line
 read -r -d '' awk_parser <<'AWK_PARSER' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function unquote(s) { sub(/^["']/, "", s); sub(/["']$/, "", s); return s }
@@ -641,14 +645,15 @@ BEGIN {
       cur_job = key; njobs++
       jobperm[cur_job] = "absent"; jobperm_n[cur_job] = 0
       joborder[njobs] = cur_job
-      job_body = -1; in_jperm = 0
+      job_body = -1; in_jperm = 0; in_jname = 0
       next
     }
     if (job_body < 0) job_body = indent
     if (indent < job_body) { err("inconsistent job-body indentation"); fatal = 1; next }
     if (indent == job_body) {
-      in_jperm = 0
+      in_jperm = 0; in_jname = 0
       if (!haskey) next
+      if (key == "name") { printf "N\t%d\t%s\t%s\n", NR, cur_job, val; in_jname = 1 }
       if (key == "permissions") {
         if (val != "") { jobperm[cur_job] = scalar_perm(val); jobperm_n[cur_job] = 1 } else { jobperm[cur_job] = "read"; jobperm_n[cur_job] = 0; in_jperm = 1; jperm_child = -1 }
       } else if (key == "uses") {
@@ -659,6 +664,8 @@ BEGIN {
       }
       next
     }
+    # A deeper line right after the name continues its plain scalar.
+    if (in_jname) { printf "N\t%d\t%s\t(continued)\n", NR, cur_job; in_jname = 0 }
     if (in_jperm) {
       if (jperm_child < 0) jperm_child = indent
       if (indent != jperm_child) { err("unexpected nesting under a job's `permissions:`"); fatal = 1; next }
@@ -1126,6 +1133,8 @@ fi
 # omits synchronize), so a workflow running it must name exactly the pull_request
 # types it triggers on. Only the first flow-style `types:` list is read; any
 # other shape fails closed.
+# shellcheck disable=SC2016 # the workflow's literal text
+pa_job_name='${{ github.event.action == '\''labeled'\'' && github.event.label.name != '\''bot-review'\'' && '\''Other label (no review)'\'' || '\''PR-Agent'\'' }}'
 for ((i = 0; i < nfiles; i++)); do
   file="${files[i]}"
   grep -Eqi '^[[:space:]]*[^#[:space:]].*(pragent/pr-agent|GITHUB_ACTION_CONFIG(\.|__)PR_ACTIONS)' "$file" || continue
@@ -1147,6 +1156,9 @@ for ((i = 0; i < nfiles; i++)); do
           while IFS=$'\t' read -r _ job _; do
             [ -n "${job:-}" ] || continue
             fact "$i" L | cut -f3 | grep -qxF -- "$job" || fail "$file: a PR-Agent workflow must not trigger on 'labeled' unless job '$job' carries the bot-review label filter as one whole \`&&\` conjunct of its \`if:\`, with no \`||\`: any other label would start a review"
+            # The ready gates read a skipped check named PR-Agent as the review.
+            [ "$(fact "$i" N | awk -F '\t' -v j="$job" '$3 == j { print $4 }')" = "$pa_job_name" ] \
+              || fail "$file: a PR-Agent workflow that triggers on 'labeled' must name job '$job' by the one job-name spelling (name: $pa_job_name): the ready gates read a skipped check named PR-Agent as the review, and any other label leaves one"
           done < <(fact "$i" J)
           ;;
         *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per head, on an explicit review_requested (or ready_for_review when no review ran)" ;;
