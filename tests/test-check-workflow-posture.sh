@@ -2260,6 +2260,14 @@ pa_label pa-label-hash "github.event.pull_request.user.login != 'dependabot[bot]
 pa_label_refused "a label filter after a # in the if"
 pa_label pa-label-swapped "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {1}:{0} ', github.event.action, github.event.label.name))"
 pa_label_refused "a label filter with its format arguments swapped"
+# Spaces inside the filter's strings are part of what it matches: a doubled
+# one never matches any event, so no review would ever start.
+pa_label pa-label-spaced "contains('  ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its list"
+pa_label pa-label-spaced-format "contains(' ready_for_review: review_requested: labeled:bot-review ', format('  {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its format"
+pa_label pa-label-tabbed "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1}"$'\t'"', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a tab in its format"
 pa_label pa-label-wrapped "\${{ $PA_FILTER }}"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: the label filter in one \${{ }} wrapper passes" 0 $?
