@@ -186,6 +186,7 @@ superseded_pr "$cancelled_run, $live_run"
 collect_superseded "collect over a head with a superseded ci run" collected-superseded
 hasnt "a run superseded by a passing one on the head leaves no cancelled check" "${tab}CANCELLED"
 has "and the passing run's check is what is judged" "check${tab}check${tab}SUCCESS"
+hasnt "the fixture's file list is whole" "truncated${tab}files"
 mc_run mc-readiness.sh walk --evidence "$tmp/collected-superseded" --conditions "$tmp/no-cond"
 expect_out "and the walk runs over it" "${tab}$head"
 expect_no_out "and raises no failed check for it" "fail${tab}check${tab}"
@@ -208,22 +209,44 @@ has "a tie in start names the window-lock run that did not pass for bypass" "byp
 superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_check_run 780 window-lock FAILURE '' release-window), $live_run"
 collect_superseded "collect over the same tie listed the other way round" collected-locktie2
 has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
-# A rollup at the cap is refused as truncated, so no check is selected from it.
-# Run 111 is one the fixture's run list names, so its checks get born rows.
-capped="$(ci_check_run 111 window-lock FAILURE '' release-window)"
-for i in $(seq 1 98); do capped="$capped, $(ci_check_run 111 "c$i" SUCCESS)"; done
-superseded_pr "$capped"
-collect_superseded "collect over a head whose rollup is one short of the cap" collected-uncapped
-hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
-has "its checks are selected" "check${tab}c1${tab}SUCCESS"
-has "its base-state check is named for bypass" "bypass${tab}window-lock${tab}FAILURE"
-has "its checks carry their run's creation time" "born${tab}c1${tab}"
-superseded_pr "$capped, $(ci_check_run 111 c99 SUCCESS)"
-collect_superseded "collect over a head whose rollup reaches the cap" collected-capped
-has "a rollup at the cap is marked truncated" "truncated${tab}checks"
-hasnt "and no check is selected from it" "check${tab}c1${tab}"
-hasnt "nor a base-state check named for bypass" "bypass${tab}"
-hasnt "nor a run creation time" "born${tab}"
+# A rollup at the cap is marked truncated and nothing is dropped from it, but
+# its rows are still collected: the unfinished and not-red verdicts and the
+# stall alarm judge by rows alone, and no rows would read as nothing wrong.
+# The same rollup one entry short is the control. Run 111 is one the fixture's
+# run list names, so its checks get born rows.
+one_short="$(ci_check_run 111 window-lock FAILURE '' release-window), $(ci_check_run 111 red FAILURE), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
+one_short="$one_short, "'{"__typename": "CheckRun", "name": "slow", "workflowName": "ci", "status": "IN_PROGRESS", "conclusion": "", "startedAt": "2026-11-26T10:34:15Z", "detailsUrl": "https://github.com/acme/web/actions/runs/111/job/2"}'
+for i in $(seq 1 94); do one_short="$one_short, $(ci_check_run 111 "c$i" SUCCESS)"; done
+for size in short capped; do
+  case $size in
+    short) superseded_pr "$one_short" ;;
+    capped) superseded_pr "$one_short, $(ci_check_run 111 c95 SUCCESS)" ;;
+  esac
+  collect_superseded "collect over a rollup at the cap boundary ($size)" "collected-$size"
+  case $size in
+    short)
+      hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
+      hasnt "and its superseded placeholder is dropped" "check${tab}${placeholder}${tab}"
+      ;;
+    capped)
+      has "a rollup at the cap is marked truncated" "truncated${tab}checks"
+      has "and its superseded placeholder still counts" "check${tab}${placeholder}${tab}CANCELLED"
+      ;;
+  esac
+  has "its checks are collected ($size)" "check${tab}c1${tab}SUCCESS"
+  has "its base-state check is named for bypass ($size)" "bypass${tab}window-lock${tab}FAILURE"
+  has "its checks carry their run's creation time ($size)" "born${tab}c1${tab}"
+  mc_run mc-readiness.sh unfinished --evidence "$tmp/collected-$size"
+  expect_rc "a running check is unfinished ($size)" 4
+  expect_out "and named ($size)" "fail${tab}check${tab}slow is PENDING"
+  mc_run mc-readiness.sh not-red --evidence "$tmp/collected-$size"
+  expect_rc "a red check is red ($size)" 4
+  expect_out "and named as red ($size)" "fail${tab}check${tab}red is FAILURE"
+  mc_run mc-readiness.sh walk --evidence "$tmp/collected-$size" --conditions "$tmp/no-cond"
+  expect_rc "the walk refuses it ($size)" 4
+  expect_no_out "and never says the head has no checks ($size)" "no individual check context"
+done
+expect_out "the walk names the capped read" "fail${tab}truncated${tab}the checks read hit its cap"
 mv "$tmp/pr.json.keep" "$tmp/pr.json"
 # The payload the ready-flip guard is asked about names the pull request and the
 # repository as two separate arguments of one format.

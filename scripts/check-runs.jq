@@ -67,6 +67,12 @@ def placeholder_name_max: 128;
 def placeholder_expressions_max: 4;
 def placeholders_considered_max: 16;
 
+# The readers' rollup cap: a list this long may have been cut, so nothing is
+# dropped from it. Its entries are still selected, since mc-readiness.sh's
+# unfinished and not-red verdicts judge by rows alone, and a reader given no
+# rows takes the head for clean.
+def rollup_cap: 100;
+
 # A matrix job cancelled before it expanded keeps `${{ … }}` in its name. Its
 # fixed parts, the text around each expression, are what an expanded name of
 # that job must keep: `test (shard 1/2)` fits
@@ -112,9 +118,11 @@ def fits_parts($parts):
 # else is dropped: a failure, a check still running and a pass never are, and
 # a same-name cancellation keeps the latest-run rule, a tie going to it, so a
 # timed-out job reported cancelled cannot hide behind a same-second pass. A
-# placeholder with no such successor still counts.
+# placeholder with no such successor is kept, under that same latest-run rule:
+# only a later run reported under its own unexpanded name (a skip of the whole
+# job, say) supersedes it.
 def drop_superseded_cancels:
-  if any(.[]; cancelled_placeholder) | not then . else
+  if length >= rollup_cap or (any(.[]; cancelled_placeholder) | not) then . else
     (reduce (.[] | cancelled_placeholder) as $p
       ({n: 0, considered: []}; .considered += [$p and .n < placeholders_considered_max] | .n += (if $p then 1 else 0 end))
       | .considered) as $considered
