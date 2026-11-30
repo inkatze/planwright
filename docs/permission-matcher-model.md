@@ -453,16 +453,17 @@ gets a `Read(...)` deny:
   cannot read, a control character in a path field, a call carrying both
   `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a `~user`
   path (another home it does not resolve), a missing `jq` or `git`, a working
-  directory git cannot place, a crash or a signal all refuse. A path rule cannot name a `core.hooksPath` directory, which the
-  repository's config chooses, so the hook is the only cover for it. One
-  residual fails open: when the guard script is missing (a stale plugin root,
-  say), Claude Code cannot run the hook and the call proceeds, where the older
-  any-depth rows refused. D-29 accepts a hook that cannot run failing open, and
-  the launch preflight (`edit_hook_preflight` in `scripts/fleet-streamjson.sh`)
-  probes the file-tool hook only for a launch opted into mise or lefthook
-  edits, and never this guard. The profile's own rows are the two
-  anchored spellings `Edit(githooks/**/*)` and `Edit(.githooks/**/*)`; the
-  older any-depth rows also refused `test/githooks/x` and `src/githooks/x`.
+  directory git cannot place, a crash or a signal all refuse. A path rule
+  cannot name a `core.hooksPath` directory, which the repository's config
+  chooses, so the hook is the only cover for it. One residual fails open: when
+  the guard script is missing (a stale plugin root, say), Claude Code cannot
+  run the hook and the call proceeds, where the older any-depth rows refused.
+  D-29 accepts a hook that cannot run failing open, and the launch preflight
+  (`edit_hook_preflight` in `scripts/fleet-streamjson.sh`) probes the file-tool
+  hook only for a launch opted into mise or lefthook edits, and never this
+  guard. The profile's own rows are the two anchored spellings
+  `Edit(githooks/**/*)` and `Edit(.githooks/**/*)`; the older any-depth rows
+  also refused `test/githooks/x` and `src/githooks/x`.
 
   **Hooks-directory probe (CLI 2.1.314).** Which spelling of a deny path rule
   matches the worktree root's hooks directory and not a deeper directory of the
