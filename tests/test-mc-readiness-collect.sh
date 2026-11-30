@@ -161,7 +161,7 @@ rm -f "$repo/.github/workflows/pr-agent.yml"
 # successor still is, and nothing but such a cancellation is ever dropped.
 mv "$tmp/pr.json" "$tmp/pr.json.keep"
 superseded_pr() { # superseded_pr <rollup entries>: the pull request read with that rollup
-  printf '{"headRefOid": "%s", "labels": [], "files": [{"path": "src/app.c"}], "body": "", "isDraft": false, "statusCheckRollup": [%s]}\n' \
+  printf '{"headRefOid": "%s", "labels": [], "files": [{"path": "src/app.c"}], "changedFiles": 1, "body": "", "isDraft": false, "statusCheckRollup": [%s]}\n' \
     "$head" "$1" >"$tmp/pr.json"
 }
 # ci_check_run <run id> <name> <conclusion> [<started>] [<workflow>]: one check
