@@ -67,10 +67,11 @@ def placeholder_name_max: 128;
 def placeholder_expressions_max: 4;
 def placeholders_considered_max: 16;
 
-# The readers' rollup cap: a list this long may have been cut, so nothing is
-# dropped from it. Its entries are still selected, since mc-readiness.sh's
-# unfinished and not-red verdicts judge by rows alone, and a reader given no
-# rows takes the head for clean.
+# The length at which ready-guard.sh, ready-flip.sh and mc-readiness.sh's walk
+# each refuse a rollup (their own literals: change them together). No
+# placeholder is dropped from such a list, which bounds the pairing; its
+# entries are still selected, since mc-readiness.sh's unfinished and not-red
+# verdicts judge by rows alone and would take a head with no rows for clean.
 def rollup_cap: 100;
 
 # A matrix job cancelled before it expanded keeps `${{ … }}` in its name. Its
@@ -119,8 +120,8 @@ def fits_parts($parts):
 # a same-name cancellation keeps the latest-run rule, a tie going to it, so a
 # timed-out job reported cancelled cannot hide behind a same-second pass. A
 # placeholder with no such successor is kept, under that same latest-run rule:
-# only a later run reported under its own unexpanded name (a skip of the whole
-# job, say) supersedes it.
+# only a later run reported under its own unexpanded name supersedes it, a
+# skip of the whole job included, but not a macOS job's skip (mac_skip).
 def drop_superseded_cancels:
   if length >= rollup_cap or (any(.[]; cancelled_placeholder) | not) then . else
     (reduce (.[] | cancelled_placeholder) as $p

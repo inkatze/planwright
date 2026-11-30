@@ -66,7 +66,8 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       no earlier, succeeded (SUCCESS or
                                       NEUTRAL; a skip does not count) at
                                       a shard of it (within
-                                      scripts/check-runs.jq's bounds);
+                                      scripts/check-runs.jq's bounds, and
+                                      only in a rollup under the cap);
                                       SUCCESS, NEUTRAL and SKIPPED pass
   bypass<TAB><name><TAB><state>       a ready_base_state_checks check whose
                                       latest finished run did not pass: no
@@ -1098,8 +1099,7 @@ collect() {
   cl_owner=${2%%/*}
   cl_name=${2#*/}
   cl_runs=$(cat -- "$script_dir/check-runs.jq") || mc_fail "check-runs.jq is missing or unreadable (broken install)"
-  # gh --jq takes no variables, so the list the shared module reads is bound
-  # inline.
+  # gh --jq takes no variables, so the list the shared module reads is bound inline.
   cl_base=$(/bin/sh "$script_dir/base-state-checks.sh") || cl_base='[]'
   cl_runs="${cl_base:-[]} as \$base_state | $cl_runs"
   # shellcheck disable=SC2016 # a jq program
