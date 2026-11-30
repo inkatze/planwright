@@ -2200,6 +2200,62 @@ for pa_every in opened synchronize reopened labeled edited; do
   assert_contains "pr-agent: the push-driven type $pa_every is named" "must not trigger on '$pa_every'" "$out"
 done
 
+# The bot-review label starts the review too: `labeled` is accepted only when
+# every job's own `if:` holds the label filter as one whole `&&` conjunct.
+# pa_label <name> <if-expression-or-empty> [<extra yaml line>...]
+PA_LABEL_ALL="$PA_ALL, labeled"
+PA_LABEL_JSON='["ready_for_review", "review_requested", "labeled"]'
+PA_FILTER="contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label() {
+  local name="$1" cond="$2"
+  shift 2
+  d="$(mkdir_case "$name")"
+  {
+    printf '%s\n' '---' 'name: PR-Agent' '"on":' '  pull_request:' "    types: [$PA_LABEL_ALL]" 'permissions: {}' 'jobs:' '  review:'
+    [ -z "$cond" ] || printf '%s\n' '    if: >-' "      $cond"
+    printf '%s\n' '    runs-on: ubuntu-latest' '    steps:' '      - name: Review' \
+      '        uses: docker://pragent/pr-agent@sha256:0000' '        env:' \
+      "          GITHUB_ACTION_CONFIG.PR_ACTIONS: '$PA_LABEL_JSON'"
+    [ "$#" -eq 0 ] || printf '%s\n' "$@"
+  } >"$d/pr-agent.yml"
+}
+
+pa_label pa-label-filtered "$PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger filtered to the bot-review label passes" 0 $?
+
+pa_label pa-label-filtered-more "github.event.pull_request.user.login != 'dependabot[bot]' && $PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter beside other conjuncts passes" 0 $?
+
+pa_label_refused() {
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "pr-agent: $1 fails" 1 $?
+  assert_contains "pr-agent: $1 names the label filter" "bot-review label filter" "$out"
+}
+pa_label pa-label-bare ""
+pa_label_refused "a labeled trigger with no job condition"
+pa_label pa-label-unfiltered "github.event.pull_request.user.login != 'dependabot[bot]'"
+pa_label_refused "a labeled trigger with an unrelated condition"
+pa_label pa-label-or "$PA_FILTER || github.event.action == 'labeled'"
+pa_label_refused "a label filter beside an alternative"
+pa_label pa-label-negated "!$PA_FILTER"
+pa_label_refused "a negated label filter"
+pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:ci-macos ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter on another label"
+pa_label pa-label-wide "contains(' ready_for_review: review_requested: labeled: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter that also admits another label event"
+pa_label pa-label-present "contains(github.event.pull_request.labels.*.name, 'bot-review')"
+pa_label_refused "a check for the label being present, which any other label's event passes"
+pa_label pa-label-quoted "'$(printf '%s' "$PA_FILTER" | tr -d "'")' != ''"
+pa_label_refused "a label filter inside a string"
+pa_label pa-label-comment "github.event.pull_request.user.login != 'dependabot[bot]' # && $PA_FILTER"
+pa_label_refused "a label filter in a trailing comment"
+pa_label pa-label-second-job "$PA_FILTER" '  other:' '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a second job with no label filter"
+pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'
+pa_label_refused "a label filter on a step alone"
+
 pa_case pa-no-flip-trigger "[review_requested]" '["review_requested"]'
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: a workflow with no ready_for_review trigger fails" 1 $?
