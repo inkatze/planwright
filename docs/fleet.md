@@ -1044,8 +1044,11 @@ comment from a `[bot]` login and no comment from anyone but a bot or the
 authenticated account itself, on the unit's own open pull request.
 
 `mix ci`, `mix format` and `mix test`, with a short flag list and relative
-paths of the worktree, run unprompted only while the diff of the worktree
-against the merge base with `refs/remotes/<pr_base>`, the untracked and ignored
+paths of the worktree, run unprompted only in a session whose record names a
+unit branch (the record of a `planwright/<spec>/spec`, `spec-rework` or
+`amendment-<n>` branch names a PR base but keeps prompting), and only while
+the diff of the worktree against the merge base with
+`refs/remotes/<pr_base>`, the untracked and ignored
 files, and the assume-unchanged and skip-worktree flags show nothing but
 images. Anything else the PR adds or changes keeps prompting, documents
 included (a base can read one as code), so committed code cannot be run
@@ -2481,10 +2484,10 @@ to a rung on one monotone restriction ladder —
 `normal → downshift → reduce-concurrency → defer-heavy → defer-all` — by
 deterministic `≥` comparison against the overlay-resolved per-window thresholds
 (`fleet_usage_session_*`, `fleet_usage_weekly_*`; strictly ascending and in
-1–100, validated; `off` disables a rung, so every soft rung `off` beside a
-`fleet_usage_weekly_defer_all` leaves one ladder stop, though the per-tier caps
-below still apply until set to `100`). The **more restrictive**
-window governs; the session window
+1–100, validated; rungs at 100, the wall, may repeat; `off` disables a rung,
+so every soft rung `off` beside a `fleet_usage_weekly_defer_all` leaves one
+ladder stop, though the per-tier caps below still apply until set to `100`).
+The **more restrictive** window governs; the session window
 is **capped at `defer-heavy`** (a session spike never proactively halts the
 fleet), while only the weekly window can reach `defer-all` (the weekly wall can
 halt work for days). `fleet-usage-gate.sh admit <model>` answers the

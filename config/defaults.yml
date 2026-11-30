@@ -261,8 +261,8 @@ full_suite_pool: heavy-run
 # SSH host alias through `fleet-remote.sh compute` instead of running here.
 # `local` (or empty) keeps every run on this machine, which is the shipped
 # posture: an adopter has no second machine. A host that is unreachable, over
-# fleet_compute_load_cap (one-minute load per core), or failing before its
-# command starts is passed over with one warning and the run happens here.
+# fleet_compute_load_cap, held or in use per remote_hosts_file, or failing
+# before its command starts is passed over with one warning; the run goes here.
 # fleet_compute_timeout is the run's budget in seconds; empty takes the
 # channel's own default (long for the full check, short for one file).
 fleet_compute_host: local
@@ -648,11 +648,13 @@ fleet_usage_sustained_loss_count: 3
 # Per-window percentage thresholds mapping usage to a rung (>= at the threshold
 # trips it). `off` disables a rung. Each window's enabled thresholds MUST be
 # strictly ascending and within 1-100 (validated; a non-monotonic or
-# out-of-range set is refused). The session
-# window has no defer-all threshold — it is capped at defer-heavy by design (a
-# session spike never proactively halts the fleet; the reactive backstop catches
-# a genuine session wall). The weekly window escalates harder and earlier and
-# alone can reach defer-all (hitting the weekly wall can halt work for days).
+# out-of-range set is refused), except that rungs at 100, the wall, may repeat:
+# a window's top rungs can be parked at 100, where they trip only at the wall,
+# though no rung below 100 may follow one. The session window has no defer-all
+# threshold — it is capped at defer-heavy by design (a session spike never
+# proactively halts the fleet; the reactive backstop catches a genuine session
+# wall). The weekly window escalates harder and earlier and alone can reach
+# defer-all (hitting the weekly wall can halt work for days).
 fleet_usage_session_downshift: 50
 fleet_usage_session_reduce_concurrency: 70
 fleet_usage_session_defer_heavy: 85
@@ -909,12 +911,13 @@ tower_picklist_window: 30m
 tower_batch_max: 3
 
 # How a tower's bring-up is to respond to running in a checkout's main tree
-# rather than its own linked worktree; no bring-up reads it yet, so today no
-# value changes what a tower does. `warn` says so once and continues; `refuse`
-# holds repo-mutating routes and relay until the tower moves or the operator
-# acknowledges; `allow` says nothing, and is how a dedicated tower clone (which
-# git cannot tell from the primary checkout) declares itself, set in that
-# clone's machine-local layer. Read by scripts/tower-placement.sh through the
+# rather than its own linked worktree; the bring-up of /tower and /orchestrate
+# reads it. `warn` says so once and continues; `refuse` holds repo-mutating
+# routes and relay (for /orchestrate, dispatch, relay, and the bookkeeping push
+# and PR) until the tower moves or the operator acknowledges, and a failed read
+# counts as `refuse`; `allow` says nothing, and is how a dedicated tower clone
+# (which git cannot tell from the primary checkout) declares itself, set in
+# that clone's machine-local layer. Read by scripts/tower-placement.sh through the
 # shared knob resolver; a value outside the three is malformed under the
 # by-layer policy.
 tower_placement: warn

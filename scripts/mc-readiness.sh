@@ -72,16 +72,16 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   bypass<TAB><name><TAB><state>       a ready_base_state_checks check whose
                                       latest finished run did not pass: no
                                       condition, but named by a ready or
-                                      flip-for-review walk as the check
+                                      request-review walk as the check
                                       the operator bypasses at merge
   require<TAB>macos                   the repository's CI has macOS jobs, which
                                       run only on a ready or ci-macos
                                       labelled pull request; both must be
                                       SUCCESS, a skip or absence is unmet
   require<TAB>pr-agent                the repository runs PR-Agent, the bot
-                                      review: once per pull request, on the
-                                      run the ready flip fires, and again
-                                      only when a review is requested
+                                      review: once per head, on the draft
+                                      when a review is requested, and the
+                                      ready flip waits for it
   state<TAB>draft|ready               whether the pull request is a draft
   flip<TAB><time>                     when the pull request was last marked
                                       ready (its ready_for_review event)
@@ -90,8 +90,8 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       say itself
   botmark<TAB><login><TAB><run>.<attempt><TAB><head><TAB><status><TAB><time>
                                       one per PR-Agent run marker comment
-                                      (`<!-- pr-agent-run: ... -->`) on a
-                                      ready pull request: its author, the
+                                      (`<!-- pr-agent-run: ... -->`) on the
+                                      pull request: its author, the
                                       run attempt, the head it reviewed,
                                       its status and when it was last edited
   botattempt<TAB><run>.<attempt><TAB><workflow><TAB><started><TAB><conclusion>
@@ -135,9 +135,13 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   guard<TAB><name><TAB>pass|fail<TAB><detail>
                                       a ready-flip guard's verdict
   truncated<TAB><what>                a forge list that came back at its
-                                      cap of 100 (files, checks, labels,
-                                      review threads), so it may have been
-                                      cut
+                                      cap of 100 (checks, labels, review
+                                      threads), so it may have been cut, or
+                                      a changed-file list not shown to hold
+                                      exactly the forge's count of files
+                                      (no count given, or a walk past the
+                                      cap that failed or came back with
+                                      fewer or more)
   bodyline<TAB><text>                 one per line of the pull request body
   report<TAB><text>                   a session's own claim: read, never
                                       counted
@@ -150,21 +154,22 @@ THE WALK refuses, each failure one line:
     out of the evidence, so a pull request whose only check is that one
     has none), or any check outside SUCCESS, NEUTRAL and
     SKIPPED, whatever the rollup says;
-  - where PR-Agent is required, a ready pull request with no PR-Agent run at
-    its head (a draft is never asked for one, and a draft's PR-Agent check,
-    green, red or pending, is left out of the walk: the flip fires the run).
-    The run, like any check, must be green, and its findings answered; a code
-    change on a finding is a new head and needs one more run. A skipped run
-    (the skip-pr-agent label, a dependabot head) is the opt-out. The run must
-    be the one the flip fired: where the flip time is known, a PR-Agent run
-    created before the flip is not it (nor is one whose creation time is
-    unread), and a ready pull request with no run created at or after the flip
-    is refused until the flip's own run exists and finishes. A re-run after
-    a fix round reviews the head while its check stays on the commit the run
-    first fired at, so a run marker stands in for the check: the latest one
-    github-actions[bot] posted for a run attempt, naming the full head with
-    status success, whose attempt is a PR-Agent one that started at or after
-    the flip and finished green. Any other marker is named and not counted;
+  - where PR-Agent is required, a pull request with no PR-Agent run at its
+    head. The review runs on the draft, fired by a review request once the
+    other checks are green, and the flip waits for it, so a ready pull
+    request can merge at once: a draft with none is told to request it
+    (request-review, below), a ready one with none is refused. A spec-only
+    draft (below) is not asked: its flip fires the review, as the kickoff
+    flip does, and once ready it needs that run like any other. The run, like
+    any check, must be green, and its findings answered; one still running
+    holds the draft, and one still running at the flip is a too-early flip. A
+    code change on a finding is a new head and needs one more run. A skipped
+    run (the skip-pr-agent label, a dependabot head) is the opt-out. A re-run
+    after a fix round reviews the head while its check stays on the commit the
+    run first fired at, so a run marker stands in for the check: the latest
+    one github-actions[bot] posted for a run attempt, naming the full head
+    with status success, whose attempt is a PR-Agent one, has a start time
+    read and finished green. Any other marker is named and not counted;
   - a pending check on a ready pull request, told by its run's creation time:
     created at or after the flip, it is the flip's own run and only has to
     finish; created before the flip and still running at it, the flip came
@@ -183,15 +188,16 @@ THE WALK refuses, each failure one line:
   - a cadence not audited at the head, and each gap the audit named: the
     configured cadence binds whatever the gate data names, except on a
     spec-only pull request (a spec-only scope at the head), which is held
-    for its sign-off instead of the cadence and the required steps. The
-    exception is a post-pr gap (no completion, one only on heads outside the
-    pull request's history such as another unit's in a reused worktree, or a
-    step never recorded) on a draft where PR-Agent is required: that point
-    waits on the bot review the flip fires, so it is pending the flip, not a
-    gap. When it is the only thing the walk holds, the verdict is
-    flip-for-review (below); with any other refusal the verdict stays
-    not-ready and names that refusal. On a ready pull request the post-pr gap
-    is a gap again;
+    for its sign-off instead of the cadence and the required steps (and, as
+    a draft, not asked for the bot review, as above). The exception is a
+    post-pr gap (no completion, one only on heads outside the pull request's
+    history such as another unit's in a reused worktree, or a step never
+    recorded) on a draft whose bot review is due: that point waits on the run a review
+    request fires, so it is pending the request, not a gap. When the due
+    review and such gaps are all the walk holds, the verdict is
+    request-review (below); with any other refusal the verdict stays
+    not-ready and names that refusal. Once the run exists, and on a ready
+    pull request, the post-pr gap is a gap again;
   - each edited spec bundle not signed off, on any pull request;
   - each drift row: a changed deliverable no spec edit covers, or a drift
     check that could not run (scripts/spec-drift-check.sh);
@@ -206,14 +212,15 @@ Usage:
       ready<TAB><head> (then bypass<TAB><name><TAB><state> per check
       the operator bypasses at merge), or not-ready<TAB><head|-> then
       fail<TAB><what><TAB><detail> per failure, or, for a draft whose only
-      gap is the post-pr point that waits on the bot review the flip fires,
-      flip-for-review<TAB><head> then pending<TAB>post-pr<TAB><detail> (and
-      any bypass lines): flip the pull request to start the review, then wait
-      for the run it fires, answer its findings and record post-pr against it.
-      flip-for-review exits 4 like not-ready, so a caller that only checks
-      for exit 0 never reads it as merge-ready; a caller that parses the
-      first field names the flip. Once ready, the walk is ready only with the
-      flip's run finished and its findings answered
+      gap is its due bot review and the post-pr point that waits on it,
+      request-review<TAB><head> then pending<TAB>bot-review<TAB><detail>,
+      pending<TAB>post-pr<TAB><detail> per such gap (and any bypass lines):
+      request a review on the draft (scripts/request-reviewer.sh), wait for
+      the run it fires, answer its findings and record post-pr against it,
+      then walk again; the flip follows a ready walk. request-review exits 4
+      like not-ready, so a caller that only checks for exit 0 never reads it
+      as flip- or merge-ready; a caller that parses the first field names the
+      request
   mc-readiness.sh collect --program <p> --repo <owner/name> --pr <n>
                           [--worktree <dir>] --out <file>
       write the evidence at the pull request's current head: one gh read
@@ -301,7 +308,7 @@ Usage:
       characters, say) falls back to pr-<checksum>, the slug in the text.
 
 Exit codes: 0 ready, or done; 1 a failed read, store or event; 2 usage; 3
-the program is not configured; 4 not ready (flip-for-review included).
+the program is not configured; 4 not ready (request-review included).
 
 Portable bash 3.2 / BSD tooling; gh's built-in --jq does the JSON.
 HELP
@@ -404,12 +411,12 @@ END {
 }
 
 # The awk both verdicts share. A check named PR-Agent is the bot review: it
-# runs on the flip, so a draft's run (or none) is no business of the flip, and
-# a ready pull request's pending run is told apart by when it was created. A
-# run created before the flip that was still running at it means the flip came
-# too early; one created at or after the flip is the flip's own and only has
-# to finish. Without a state, a flip time or a run's creation time, a pending
-# check reads as plainly pending.
+# runs on the draft, on a review request, and the flip waits for it, so it is
+# judged like any check. On a ready pull request a pending run is told apart
+# by when it was created: one created before the flip that was still running
+# at it means the flip came too early; one created at or after the flip is the
+# flip's own and only has to finish. Without a state, a flip time or a run's
+# creation time, a pending check reads as plainly pending.
 CHECK_FUNCS='
 function pass_check(s) { return s == "SUCCESS" || s == "NEUTRAL" || s == "SKIPPED" }
 function pending_check(s) { return s == "PENDING" || s == "IN_PROGRESS" || s == "QUEUED" || s == "EXPECTED" || s == "WAITING" || s == "REQUESTED" }
@@ -420,7 +427,6 @@ function bot_check(n) { return n ~ /^PR-Agent( |$)/ }
 # order in the evidence never matters.
 function stage(pending_only,    i) {
   for (i = 1; i <= nraw; i++) {
-    if (state == "draft" && bot_check(rn[i])) continue
     nc++
     if (bot_check(rn[i])) botseen = 1
     if (pending_only ? pending_check(rs[i]) : !pass_check(rs[i])) ck[++nck] = rn[i] "\t" rs[i]
@@ -477,10 +483,10 @@ walk_awk() {
   awk -F '\t' "$CHECK_FUNCS"'
 function fail(what, detail) { fails[++nf] = "fail\t" what "\t" detail }
 # bot_marker(): 1 when a run marker the PR-Agent workflow posted proves one of
-# its run attempts reviewed the head after the flip. A re-run keeps the check
-# on the commit the run first fired at, so only the marker names the head.
-# Only the latest marker of each author and attempt counts; each refused one
-# is named in mwhy.
+# its run attempts reviewed the head and finished green, before the flip or
+# after it. A re-run keeps the check on the commit the run first fired at, so
+# only the marker names the head. Only the latest marker of each author and
+# attempt counts; each refused one is named in mwhy.
 function bot_marker(    i, m, a, k, at, latest, order, n, r) {
   for (i = 1; i <= nmk; i++) {
     split(mk[i], m, "\t")
@@ -499,7 +505,6 @@ function bot_marker(    i, m, a, k, at, latest, order, n, r) {
       split(att[m[2]], a, "\t")
       if (!bot_check(a[1])) r = "attempt " m[2] " belongs to " a[1] ", not PR-Agent"
       else if (a[2] == "") r = "attempt " m[2] " has no start time read"
-      else if (flip != "" && a[2] < flip) r = "attempt " m[2] " started " a[2] ", before the flip at " flip
       else if (!pass_check(a[3])) r = "attempt " m[2] " is " a[3]
       else return 1
     }
@@ -529,7 +534,8 @@ $1 == "require" && $2 == "macos" { needmac = 1 }
 $1 == "thread" && $3 != "resolved" { fail("thread", $2 " is open") }
 $1 == "finding" && $4 != "answered" { fail("finding", $2 " " $3 " is unanswered") }
 $1 == "guard" && $3 != "pass" { fail("guard", $2 ": " $4) }
-$1 == "truncated" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
+$1 == "truncated" && $2 == "files" { fail("truncated", "the files read came back incomplete; what it left out is unread") }
+$1 == "truncated" && $2 != "files" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
 $1 == "path" && ($3 == "RENAMED" || $3 == "COPIED") && $4 == "" { fail("path", $2 " is " tolower($3) " from a path the file list of the forge did not name, so the gates and sign-off its source brings cannot be read; collect again") }
 $1 == "step" { steps[++ns] = $2 "\t" $3 "\t" $4 }
 $1 == "cadence" && $2 == "audited" { audited = $3 }
@@ -544,7 +550,7 @@ $1 == "cadence" && $2 == "gap" {
   if ($4 == "unaudited") { d = $5 " fails the step-record truth check (if only its start or end is wrong, step-record.sh supersede corrects it)"; cad[++ncad] = "not audited: " $3 ": " d; unaud = 1 }
   else {
     cad[++ncad] = $3 ": " d
-    # A post-pr step may wait on the bot review the ready flip fires.
+    # A post-pr step may wait on the bot review a review request fires.
     if ($3 == "post-pr" && ($4 == "incomplete" || $4 == "missing" || $4 == "foreign")) cadpf[ncad] = d
   }
 }
@@ -565,25 +571,20 @@ END {
   # caller that takes the first refusal as the reason sees the check first.
   for (i = 1; i <= nck; i++) { split(ck[i], c, "\t"); r = describe(c[1], c[2]); k = index(r, "\t"); lead[++nlead] = "fail\t" substr(r, 1, k - 1) "\t" substr(r, k + 1) }
   if (!nc) fail("check", "no individual check context at the head")
-  marked = (needbot && state != "draft") ? bot_marker() : 0
-  if (needbot && state != "draft" && !botseen && !marked) fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; the flip starts one, and a pull request opened ready or a head pushed after the flip needs a review request (scripts/request-reviewer.sh)" mwhy)
-  # After the flip the run it fired is the one wanted: a run created before
-  # the flip (every PR-Agent run there is) is not it, and the run the flip
-  # fires has not shown up yet. No apostrophe here: this is a shell string.
-  if (needbot && state == "ready" && botseen && flip != "" && !marked) {
-    fired = 0; unk = 0; newest = ""
-    for (i = 1; i <= nraw; i++) if (bot_check(rn[i])) {
-      b = born[rn[i]]
-      if (b == "") unk = 1
-      else if (b >= flip) fired = 1
-      else if (b > newest) newest = b
-    }
-    if (!fired && unk) fail("bot-review", "the creation time of the PR-Agent run at " substr(head, 1, 12) " is unknown, so it cannot be told from a run before the flip at " flip "; read it again" mwhy)
-    else if (!fired) fail("bot-review", "the only PR-Agent run at " substr(head, 1, 12) " was created " newest ", before the flip at " flip "; wait for the run the flip fires" mwhy)
-  }
+  # The bot review runs on the draft, on a review request, and the flip waits
+  # for it: a draft with no run at its head is due a request, and a ready pull
+  # request with none is refused. A finished run from before the flip counts;
+  # one still running at the flip is a too-early flip, which describe() names.
+  # A spec-only draft is held for its sign-off alone: its flip fires the
+  # review, as the kickoff flip does, and once ready it needs that run.
+  # No apostrophe here: this is a shell string.
   speconly = (speconly_head == head)
+  marked = needbot ? bot_marker() : 0
+  nobotrun = needbot && !botseen && !marked
+  reviewdue = nobotrun && state == "draft" && !speconly
+  if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
   if (needmac && !speconly) {
-    hint = "; add the ci-macos label (or mark the pull request ready) so CI runs it"
+    hint = "; add the ci-macos label so CI runs it on the draft"
     nm = split("macos-suite macos-smoke", mj, " ")
     for (i = 1; i <= nm; i++) {
       j = mj[i]
@@ -594,9 +595,9 @@ END {
   }
   if (!speconly) {
     for (i = 1; i <= ncad; i++) {
-      # On a draft the bot review does not exist yet: the flip fires it, so a
-      # post-pr gap is pending the flip, not a gap, where the repository runs it.
-      if ((i in cadpf) && state == "draft" && needbot) pend[++np] = cadpf[i]
+      # Until the draft review runs, a post-pr gap that may wait on it is
+      # pending the review request, not a gap.
+      if ((i in cadpf) && reviewdue) pend[++np] = cadpf[i]
       else fail("cadence", cad[i])
     }
     if (!unaud && audited != head) fail("cadence", "the configured cadence was not audited at " substr(head, 1, 12))
@@ -623,9 +624,10 @@ END {
     for (i = 1; i <= nf; i++) print fails[i]
     exit 4
   }
-  if (np) {
-    print "flip-for-review\t" head
-    for (i = 1; i <= np; i++) print "pending\tpost-pr\t" pend[i] "; pending the flip, which fires the bot review (PR-Agent) a post-pr step may wait on"
+  if (reviewdue) {
+    print "request-review\t" head
+    print "pending\tbot-review\tno PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) on the draft, then wait for the run it fires" mwhy
+    for (i = 1; i <= np; i++) print "pending\tpost-pr\t" pend[i] "; pending the bot review (PR-Agent) a review request fires, which a post-pr step may wait on"
     for (i = 1; i <= nb; i++) print "bypass\t" byp[i]
     exit 4
   }
@@ -740,7 +742,9 @@ branch_worktree() {
 }
 
 # The forge reads cap a list at 100; a list that comes back full may have
-# been cut, and the walk refuses on a `truncated` line rather than pass.
+# been cut, and the walk refuses on a `truncated` line rather than pass. The
+# changed files are walked past the cap instead, and judged against the
+# forge's own count.
 CAP=100
 
 # spec_home <program> <slug>: print `<repository><TAB><spec root relative to
@@ -824,9 +828,11 @@ drift_scope() {
 # from the repository's own objects at the head, since collect writes nothing
 # (no fetch) to any repository.
 spec_scope() {
-  local home rel repo files b base=''
+  local home rel repo files total b base=''
   files=$(awk -F '\t' '$1 == "count" && $2 == "files" { print $3 + 0; exit }' "$4")
-  [ "${files:-0}" -gt 0 ] && [ "$files" -lt "$CAP" ] || return 0
+  total=$(awk -F '\t' '$1 == "total" && $2 == "files" { print $3; exit }' "$4")
+  # Only a whole file list can be spec-only.
+  [ "${files:-0}" -gt 0 ] && [ "$files" = "$total" ] || return 0
   home=$(spec_home "$1" "$2") || return 0
   rel=${home#*	} repo=${home%%	*}
   # Each path must sit strictly under the root, with no `.`, `..` or empty
@@ -1099,12 +1105,13 @@ collect() {
   cl_base=$(/bin/sh "$script_dir/base-state-checks.sh") || cl_base='[]'
   cl_runs="$CAP as \$cap | ${cl_base:-[]} as \$base_state | $cl_runs"
   # shellcheck disable=SC2016 # a jq program
-  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,body,statusCheckRollup --jq "$cl_runs"'
+  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup --jq "$cl_runs"'
     def clean: tostring | gsub("[\t\r\n]"; " ");
     "head\t" + .headRefOid,
     "state\t" + (if .isDraft == true then "draft" else "ready" end),
     "branch\t" + ((.headRefName // "") | clean),
     "base\t" + ((.baseRefName // "") | clean),
+    "total\tfiles\t" + (.changedFiles | if type == "number" then tostring else "-" end),
     "count\tfiles\t" + ((.files // []) | length | tostring),
     "count\tchecks\t" + ((.statusCheckRollup // []) | length | tostring),
     "count\tlabels\t" + ((.labels // []) | length | tostring),
@@ -1122,6 +1129,30 @@ collect() {
     || mc_fail "the pull request read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   cl_head=$(awk -F '\t' '$1 == "head" { print $2; exit }' "$cl_tmp/pr")
   mc_valid_sha "$cl_head" || mc_fail "the pull request read returned no head"
+  # The view carries only the first page of changed files. When it holds
+  # fewer than the forge counts, the list is walked page by page, and the walk
+  # replaces the view's paths only when it exits clean with that count of
+  # distinct paths; otherwise the count stays short and the evidence reads
+  # truncated.
+  cl_nf=$(awk -F '\t' '$1 == "count" && $2 == "files" { print $3; exit }' "$cl_tmp/pr")
+  cl_tf=$(awk -F '\t' '$1 == "total" && $2 == "files" { print $3; exit }' "$cl_tmp/pr")
+  # shellcheck disable=SC2016 # a GraphQL query and a jq program
+  if [ "$cl_nf" != "$cl_tf" ] && [[ $cl_tf =~ ^[0-9]+$ ]] && gh api graphql --paginate -f owner="$cl_owner" -f name="$cl_name" -F number="$3" -f query='
+    query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        files(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { path changeType } } } } }' --jq '
+    def clean: tostring | gsub("[\t\r\n]"; " ");
+    .data.repository.pullRequest.files.nodes[] | "path\t" + (.path | clean) + "\t" + ((.changeType // "-") | clean)' \
+    >"$cl_tmp/files" 2>"$cl_tmp/err"; then
+    if ! awk -F '\t' -v want="$cl_tf" -v have="$cl_nf" '
+      FILENAME == ARGV[1] { if ($1 == "path" && !($2 in seen)) { seen[$2] = 1; rows[++n] = $0 }; next }
+      FNR == 1 { whole = want ~ /^[0-9]+$/ && n > 0 && n >= have + 0 && n == want + 0 }
+      $1 == "count" && $2 == "files" && whole { print "count\tfiles\t" n; for (i = 1; i <= n; i++) print rows[i]; next }
+      $1 == "path" && whole { next }
+      { print }' "$cl_tmp/files" "$cl_tmp/pr" >"$cl_tmp/pr.files" || ! mv "$cl_tmp/pr.files" "$cl_tmp/pr"; then
+      mc_fail "the pull request's walked file list cannot be joined"
+    fi
+  fi
   # The GraphQL file list names no source for a rename or copy; the REST one
   # does. Advisory: a failed read leaves the path with no source,
   # which no spec-only scope accepts and the walk refuses.
@@ -1175,10 +1206,11 @@ collect() {
   # author, for the walk to judge, and the attempt behind each of the
   # workflow's markers at the head is read for its start and conclusion.
   # Advisory like the run read: a failed read leaves no row, which the walk
-  # never counts as a review. A draft is never judged by it. The marker line is
-  # the one .github/workflows/pr-agent.yml writes; change the two together.
+  # never counts as a review. A draft is read too: its review runs before the
+  # flip. The marker line is the one .github/workflows/pr-agent.yml writes;
+  # change the two together.
   # shellcheck disable=SC2016 # a jq program
-  if ! grep -qx "state$(printf '\t')draft" "$cl_tmp/pr" && gh api --paginate "repos/$2/issues/$3/comments?per_page=100" --jq '
+  if gh api --paginate "repos/$2/issues/$3/comments?per_page=100" --jq '
     def clean: tostring | gsub("[\t\r\n]"; " ");
     .[] | ((.body // "") | split("\n")[0]
       | capture("^<!-- pr-agent-run: id=(?<id>[0-9]+\\.[0-9]+) head=(?<head>[0-9a-f]*) status=(?<status>[a-z_]+) -->$")?) as $m
@@ -1195,7 +1227,7 @@ collect() {
 $(awk -F '\t' -v H="$cl_head" '$1 == "botmark" && $2 == "github-actions[bot]" && $4 == H && $3 ~ /^[0-9]+\.[0-9]+$/ && !seen[$3]++ { print $3 }' "$cl_tmp/marks")
 EOF
   else
-    # A draft, or a failed read whose partial output must not stand.
+    # A failed read, whose partial output must not stand.
     : >"$cl_tmp/marks"
   fi
   : >"$cl_tmp/steps"
@@ -1317,8 +1349,8 @@ EOF
   if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^  macos-(suite|smoke):' {} + 2>/dev/null)" ]; then
     printf 'require\tmacos\n' >"$cl_tmp/require"
   fi
-  # The bot review is wanted on a ready pull request where the repository runs
-  # PR-Agent; it runs on the flip, so the walk never wants it on a draft.
+  # The bot review is wanted where the repository runs PR-Agent: on the draft,
+  # before the flip, and on a ready pull request.
   if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^[^#]*pragent/pr-agent' {} + 2>/dev/null)" ]; then
     printf 'require\tpr-agent\n' >>"$cl_tmp/require"
   fi
@@ -1344,7 +1376,11 @@ EOF
   fi
   {
     printf '# format: 1\nrepo\t%s\n' "$2"
-    awk -F '\t' -v cap="$CAP" '$1 == "count" { if ($3 + 0 >= cap) print "truncated\t" $2; next } $1 == "branch" || $1 == "base" || $1 == "runref" { next } { print }' "$cl_tmp/pr"
+    awk -F '\t' -v cap="$CAP" '
+      $1 == "total" { total[$2] = $3; next }
+      $1 == "count" && ($2 in total) { if (total[$2] !~ /^[0-9]+$/ || $3 != total[$2]) print "truncated\t" $2; next }
+      $1 == "count" { if ($3 + 0 >= cap) print "truncated\t" $2; next }
+      $1 == "branch" || $1 == "base" || $1 == "runref" { next } { print }' "$cl_tmp/pr"
     cat "$cl_tmp/born" "$cl_tmp/marks" "$cl_tmp/require" "$cl_tmp/threads" "$cl_tmp/steps" "$cl_tmp/cadence" "$cl_tmp/scope" "$cl_tmp/drift" "$cl_tmp/evidence"
     printf '%s\n' "$cl_guard"
   } | mc_clean_text | mc_write "$5" || mc_fail "cannot write $(sanitize_printable "$5")"
