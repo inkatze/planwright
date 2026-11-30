@@ -431,15 +431,61 @@ gets a `Read(...)` deny:
 
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
-  default hooks included), the repo-tracked hooks directories `githooks/` and
-  `.githooks/`, the worktree's `.claude/`, and the mise, lefthook, direnv, and
-  tool-version config names the guard refuses (`scripts/worker-command-guard.sh`,
-  `ob_excluded_name` and `ob_excluded_mise_child`, owns the list; a launch given
-  `--mise-task-edit` opens four of those names inside its worktree, and one
-  given `--lefthook-edit` opens `lefthook`, `lefthook.*` and `lefthook/`; see
-  "The mise task-file opt-in" and "The lefthook config opt-in" below). An adopter
-  whose `core.hooksPath` names another directory adds an `Edit(<dir>/**)` deny
-  of its own.
+  default hooks included), the worktree root's `githooks/` and `.githooks/`
+  (anchored rows, below), the worktree's `.claude/`, and the mise, lefthook,
+  direnv, and tool-version config names the guard refuses
+  (`scripts/worker-command-guard.sh`, `ob_excluded_name` and
+  `ob_excluded_mise_child`, owns the list; a launch given `--mise-task-edit`
+  opens four of those names inside its worktree, and one given
+  `--lefthook-edit` opens `lefthook`, `lefthook.*` and `lefthook/`; see "The
+  mise task-file opt-in" and "The lefthook config opt-in" below).
+- **The hooks directories** (REQ-F1.7, REQ-A1.15, REQ-B1.3): the worker
+  profile's `PreToolUse` hook on the `Edit|Write|MultiEdit|NotebookEdit`
+  matcher runs `scripts/worker-hooks-edit-guard.sh`, which refuses a path inside
+  the directory git runs hooks from (`core.hooksPath`, relative or absolute, or
+  the default one), the worktree root's `githooks/` and `.githooks/`, and the
+  primary checkout's, plus the same set for the checkout the target sits in
+  when that is not the worker's own (a sibling worktree, another repository,
+  read from that checkout's own config), and, outside the worker's worktree, any
+  `githooks/` or `.githooks/` component at any depth (a nested repository used
+  as a hooks directory, a symlinked foreign one, a core.worktree layout), judged
+  by spelling and by where the path resolves. It fails closed: a payload it
+  cannot read, a control character in a path field, a call carrying both
+  `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a `~user`
+  path (another home it does not resolve), a missing `jq` or `git`, a working
+  directory git cannot place, a crash or a signal all refuse. A path rule
+  cannot name a `core.hooksPath` directory, which the repository's config
+  chooses, so the hook is the only cover for it. One residual fails open: when
+  the guard script is missing (a stale plugin root, say), Claude Code cannot
+  run the hook and the call proceeds, where the older any-depth rows refused.
+  D-29 accepts a hook that cannot run failing open, and the launch preflight
+  (`edit_hook_preflight` in `scripts/fleet-streamjson.sh`) probes the file-tool
+  hook only for a launch opted into mise or lefthook edits, and never this
+  guard. The profile's own rows are the two anchored spellings
+  `Edit(githooks/**/*)` and `Edit(.githooks/**/*)`; the older any-depth rows
+  also refused `test/githooks/x` and `src/githooks/x`.
+
+  **Hooks-directory probe (CLI 2.1.314).** Which spelling of a deny path rule
+  matches the worktree root's hooks directory and not a deeper directory of the
+  same name, as the model reads it (`tests/test-permission-matcher.sh` replays
+  it, and fails when its stamp stops matching the version table above, so a
+  Claude Code upgrade re-reads it):
+
+  | Spelling | root `githooks/x` | `test/githooks/x` | `githooks/sub/x` |
+  | --- | --- | --- | --- |
+  | `githooks/**`, `./githooks/**` | match | **match** | match |
+  | `githooks/**/*`, `./githooks/**/*` | match | no match | match |
+  | `githooks/*` | match | no match | no match |
+  | `/githooks/**` | no match | no match | no match |
+
+  A single directory segment before `/**` matches at any depth in a deny rule
+  (M10), which is why the old spelling over-blocked; ending in `/**/*` keeps
+  the pattern anchored at the working directory, the worktree root. The
+  settings-anchored `/githooks/**` anchors at the profile's own directory,
+  never the worktree. The model is a snapshot, not the matcher (see "Modeling boundaries"), which is
+  why the guard covers the same paths and an anchored row that a Claude Code
+  release stops matching leaves the guard as the cover rather than opening
+  anything.
 - **User-level and system git config:** `~/.gitconfig`, its `~/.gitconfig*`
   siblings, and everything inside a `~/.gitconfig*` directory (a bare name does
   not cover what lies below it, MA-3). A name like that is closed before it
@@ -455,8 +501,8 @@ gets a `Read(...)` deny:
   `etc/gitconfig`.
 
   The profile cannot name host-specific targets. These stay residuals, closed
-  only by an adopter-added `Edit(<path>)` deny in their own settings (the
-  mechanism `core.hooksPath` uses; no shipped mechanism generates them): an
+  only by an adopter-added `Edit(<path>)` deny in their own settings (no
+  shipped mechanism generates them): an
   `include.path` or `includeIf` target the rules do not name (a gitconfig in a
   dotfiles checkout, the target of a symlinked `~/.gitconfig`), an
   `XDG_CONFIG_HOME` outside `~/.config`, another account's home, an alternate
@@ -483,9 +529,10 @@ gets a `Read(...)` deny:
   so those reads run unprompted; Read denies for them, and dropping those two
   static rules so the guard decides, are a recorded follow-up.
 
-Every rule except the worktree's `.claude/` and the home-anchored git config
-rules is anchored at the filesystem root (`//`), never at the settings file,
-whose directory is the plugin's `config/` (M10). Root-anchoring matters because
+Every rule except the worktree's `.claude/`, the two anchored hooks-directory
+rows above, and the home-anchored git config rules is anchored at the
+filesystem root (`//`), never at the settings file, whose directory is the
+plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
 worktree under its primary checkout picks up the
 primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
@@ -497,9 +544,9 @@ root-anchored `.claude` rule would refuse every file the worker edits. The two
 home directory's top level. The root-anchored directory rules cost the same kind
 of over-refusal: a worktree checked out beneath a directory named `.config`,
 `.mise`, `mise-tasks`, `.mise-tasks`, `mise/conf.d`, `mise/tasks`, one of
-mise's own directories below, a hooks directory, or a lefthook directory (a
-dotfiles checkout under `~/.config`, say) is refused every file-tool write, so
-such a repository is checked out elsewhere for workers.
+mise's own directories below, or a lefthook directory (a dotfiles checkout
+under `~/.config`, say) is refused every file-tool write, so such a repository
+is checked out elsewhere for workers.
 
 The mise rules follow the paths mise documents loading, not every path with a
 `mise` component: its project and global config names and `conf.d`
@@ -860,12 +907,12 @@ What an opted-in launch gets:
 
 Still closed under the opt-in: `lefthook-local.*` and the `.lefthook`,
 `.lefthook.*`, `.lefthook-local` and `.lefthook-local.*` variants, `.githooks/`
-and `githooks/` (denied to the file tools by name), whichever directory
-`core.hooksPath` names (excluded from the arm by what git reports, so it follows
-the setting; the file tools know only the two names above, so a hooks path named
-otherwise is an adopter's own `Edit` deny, as under "What the path rules close"),
-`.git`, `.claude`, the mise names unless `--mise-task-edit` is also given, the scratch
-zone, and every write outside the worktree, the primary checkout's lefthook
+and `githooks/` (denied to the file tools by the anchored rows and the hooks
+guard), whichever directory `core.hooksPath` names (excluded from the arm by
+what git reports, and refused to the file tools by the hooks guard, so both
+follow the setting; see "What the path rules close"), `.git`, `.claude`, the
+mise names unless `--mise-task-edit` is also given, the scratch zone, and every
+write outside the worktree, the primary checkout's lefthook
 config included. The local variant stays closed because it is the gitignored,
 per-machine override: a change there never lands in the pull request, so review
 could not see it, where the tracked config shows up in the diff. The dotted
