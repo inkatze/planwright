@@ -1101,8 +1101,10 @@ run_checks "checks (default): a successor still running still holds the flip" de
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check '' 0001-01-01T00:00:00Z ci IN_PROGRESS)" 'check is PENDING'
 run_checks "checks (default): a successor's skip of the job supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SKIPPED),$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
-run_checks "checks (default): a later skip under the placeholder's own name supersedes it, as the latest run" defer \
+run_checks "checks (default): a non-macOS job's later skip under the placeholder's own name supersedes it, as the latest run" defer \
   "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 "$SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)"
+run_checks "checks (default): a macOS job's later skip under the placeholder's own name supersedes nothing" deny \
+  "$(ci_check_run 601 "$MAC_SHARDS" CANCELLED),$(ci_check_run 780 "$MAC_SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)" 'macos-suite .*job-total[ }]*[)] is CANCELLED'
 run_checks "checks (default): another workflow's passing check of the same name supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS '' lint)" 'check is CANCELLED'
 run_checks "checks (default): a pass of another job sharing the first word supersedes nothing" deny \

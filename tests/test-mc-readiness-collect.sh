@@ -164,14 +164,15 @@ superseded_pr() { # superseded_pr <rollup entries>: the pull request read with t
   printf '{"headRefOid": "%s", "labels": [], "files": [{"path": "src/app.c"}], "changedFiles": 1, "body": "", "isDraft": false, "statusCheckRollup": [%s]}\n' \
     "$head" "$1" >"$tmp/pr.json"
 }
-# ci_check_run <run id> <name> <conclusion> [<started>] [<workflow>]: one check
-# run of that workflow run, by default a ci one. Run 601 is the cancelled run;
-# any other run is its successor, whose jobs start later, as on GitHub.
+# ci_check_run <run id> <name> <conclusion> [<started>] [<workflow>] [<status>]:
+# one check run of that workflow run, by default a finished ci one. Run 601 is
+# the cancelled run; any other run is its successor, whose jobs start later, as
+# on GitHub.
 ci_check_run() {
   local started=${4:-2026-11-26T10:34:15Z}
   [ -n "${4:-}" ] || [ "$1" != 601 ] || started=2026-11-26T10:34:05Z
-  printf '{"__typename": "CheckRun", "name": "%s", "workflowName": "%s", "status": "COMPLETED", "conclusion": "%s", "startedAt": "%s", "detailsUrl": "https://github.com/acme/web/actions/runs/%s/job/1"}' \
-    "$2" "${5:-ci}" "$3" "$started" "$1"
+  printf '{"__typename": "CheckRun", "name": "%s", "workflowName": "%s", "status": "%s", "conclusion": "%s", "startedAt": "%s", "detailsUrl": "https://github.com/acme/web/actions/runs/%s/job/1"}' \
+    "$2" "${5:-ci}" "${6:-COMPLETED}" "$3" "$started" "$1"
 }
 collect_superseded() { # collect_superseded <label> <out name>: collect over the rollup superseded_pr wrote, loading it into c
   PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/$2"
@@ -209,18 +210,20 @@ has "a tie in start names the window-lock run that did not pass for bypass" "byp
 superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_check_run 780 window-lock FAILURE '' release-window), $live_run"
 collect_superseded "collect over the same tie listed the other way round" collected-locktie2
 has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
-# A rollup at the cap is marked truncated and nothing is dropped from it, but
-# its rows are still collected: the unfinished and not-red verdicts and the
-# stall alarm judge by rows alone, and no rows would read as nothing wrong.
-# The same rollup one entry short is the control. Run 111 is one the fixture's
-# run list names, so its checks get born rows.
+# A rollup at the cap is marked truncated and no placeholder is dropped from
+# it, but its rows are still collected: the unfinished and not-red verdicts
+# judge by rows alone, and would read no rows as nothing wrong. The same rollup
+# one entry short is the control. Run 111 is one the fixture's run list names,
+# so its checks get born rows.
 one_short="$(ci_check_run 111 window-lock FAILURE '' release-window), $(ci_check_run 111 red FAILURE), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
-one_short="$one_short, "'{"__typename": "CheckRun", "name": "slow", "workflowName": "ci", "status": "IN_PROGRESS", "conclusion": "", "startedAt": "2026-11-26T10:34:15Z", "detailsUrl": "https://github.com/acme/web/actions/runs/111/job/2"}'
+one_short="$one_short, $(ci_check_run 111 slow '' '' ci IN_PROGRESS)"
 for i in $(seq 1 94); do one_short="$one_short, $(ci_check_run 111 "c$i" SUCCESS)"; done
-for size in short capped; do
+at_cap="$one_short, $(ci_check_run 111 c95 SUCCESS)"
+for size in short capped over; do
   case $size in
     short) superseded_pr "$one_short" ;;
-    capped) superseded_pr "$one_short, $(ci_check_run 111 c95 SUCCESS)" ;;
+    capped) superseded_pr "$at_cap" ;;
+    over) superseded_pr "$at_cap, $(ci_check_run 111 c96 SUCCESS)" ;;
   esac
   collect_superseded "collect over a rollup at the cap boundary ($size)" "collected-$size"
   case $size in
@@ -228,9 +231,9 @@ for size in short capped; do
       hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
       hasnt "and its superseded placeholder is dropped" "check${tab}${placeholder}${tab}"
       ;;
-    capped)
-      has "a rollup at the cap is marked truncated" "truncated${tab}checks"
-      has "and its superseded placeholder still counts" "check${tab}${placeholder}${tab}CANCELLED"
+    capped | over)
+      has "a rollup at the cap is marked truncated ($size)" "truncated${tab}checks"
+      has "and its superseded placeholder still counts ($size)" "check${tab}${placeholder}${tab}CANCELLED"
       ;;
   esac
   has "its checks are collected ($size)" "check${tab}c1${tab}SUCCESS"
@@ -243,10 +246,16 @@ for size in short capped; do
   expect_rc "a red check is red ($size)" 4
   expect_out "and named as red ($size)" "fail${tab}check${tab}red is FAILURE"
   mc_run mc-readiness.sh walk --evidence "$tmp/collected-$size" --conditions "$tmp/no-cond"
-  expect_rc "the walk refuses it ($size)" 4
-  expect_no_out "and never says the head has no checks ($size)" "no individual check context"
+  expect_no_out "the walk never says the head has no checks ($size)" "no individual check context"
+  case $size in
+    short) expect_no_out "nor that the read was capped ($size)" "the checks read hit its cap" ;;
+    capped | over) expect_out "and names the capped read ($size)" "fail${tab}truncated${tab}the checks read hit its cap" ;;
+  esac
 done
-expect_out "the walk names the capped read" "fail${tab}truncated${tab}the checks read hit its cap"
+superseded_pr ""
+collect_superseded "collect over a head with no checks" collected-empty
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-empty" --conditions "$tmp/no-cond"
+expect_out "and only then does the walk say the head has no checks" "no individual check context"
 mv "$tmp/pr.json.keep" "$tmp/pr.json"
 # The payload the ready-flip guard is asked about names the pull request and the
 # repository as two separate arguments of one format.
