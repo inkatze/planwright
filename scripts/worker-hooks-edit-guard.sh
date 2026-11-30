@@ -207,11 +207,13 @@ main() {
     *) emit_deny "$DENY_UNREAD" ;;
   esac
 
+  # A `~user` path names a home this guard does not resolve, so it is refused.
   case $path in
     '~' | '~'/*)
       [ -n "${HOME:-}" ] || emit_deny "$DENY_UNREAD"
       path=$HOME${path#\~}
       ;;
+    '~'*) emit_deny "$DENY_UNREAD" ;;
   esac
   case $path in
     /*) abs=$path ;;

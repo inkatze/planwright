@@ -451,9 +451,9 @@ gets a `Read(...)` deny:
   as a hooks directory, a symlinked foreign one, a core.worktree layout), judged
   by spelling and by where the path resolves. It fails closed: a payload it
   cannot read, a control character in a path field, a call carrying both
-  `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a missing
-  `jq` or `git`, a working directory git cannot place, a crash or a signal all
-  refuse. A path rule cannot name a `core.hooksPath` directory, which the
+  `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a `~user`
+  path (another home it does not resolve), a missing `jq` or `git`, a working
+  directory git cannot place, a crash or a signal all refuse. A path rule cannot name a `core.hooksPath` directory, which the
   repository's config chooses, so the hook is the only cover for it. One
   residual fails open: when the guard script is missing (a stale plugin root,
   say), Claude Code cannot run the hook and the call proceeds, where the older

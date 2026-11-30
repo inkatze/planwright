@@ -475,6 +475,12 @@ expect denied "a recased .GITHOOKS/x" "$(payload Write "$T/plain-wt/.GITHOOKS/x"
 # shellcheck disable=SC2088 # the literal ~ is the payload under test
 tilde=$(payload Write '~/githooks/x' "$T/plain-wt")
 HOME="$T/plain-wt" expect denied "a ~/ path into the worktree's githooks/" "$tilde"
+# A `~user` path names another home the guard does not resolve, so it is
+# refused rather than judged as a folder of that name under the cwd.
+# shellcheck disable=SC2088 # the literal ~ is the payload under test
+expect denied "a ~user/ path into another home's githooks/" "$(payload Write '~root/githooks/x' "$T/plain-wt")"
+# shellcheck disable=SC2088 # the literal ~ is the payload under test
+expect denied "a ~user path to a harmless file" "$(payload Write '~root/README.md' "$T/plain-wt")"
 got=$(printf '%s' "$tilde" | env -u HOME "$GUARD" 2>&1) || :
 case $got in
   *'"permissionDecision":"deny"'*'fail closed'*) ok "a ~/ path with HOME unset is refused" ;;
