@@ -494,6 +494,120 @@ for body17e in '{"behavior":"deny","message":"  no"}' '{"behavior":"deny","messa
 done
 echo "ok: c17e every opening of real content passes the response-file deny check"
 
+# c17f: a --response-file body that is the bare tool input, short or long, is
+#     refused (exit 2, the shape named, nothing on the worker's stdin, the
+#     journal untouched), the same input wrapped as an allow is delivered as
+#     sent, and a deny body still is.
+input17f_short='{"questions":[{"question":"Which way?","options":[{"label":"a"},{"label":"b"}]}],"answers":{"Which way?":"a"}}'
+input17f_long=$(awk 'BEGIN {
+  printf "{\"questions\":["
+  for (q = 1; q <= 6; q++) {
+    printf "%s{\"question\":\"Invented question %d: which {shape} should sample part %d take?\",\"header\":\"Part %d\",\"multiSelect\":false,\"options\":[", (q > 1 ? "," : ""), q, q, q
+    for (o = 1; o <= 4; o++)
+      printf "%s{\"label\":\"Choice %d-%d\",\"description\":\"Invented filler, [choice %d], says \\\"behavior\\\":\\\"allow\\\" and \\\"behavior\\\":\\\"deny\\\" so a text match on a quoted value finds it.\"}", (o > 1 ? "," : ""), q, o, o
+    printf "]}"
+  }
+  printf "],\"answers\":{"
+  for (q = 1; q <= 6; q++)
+    printf "%s\"Invented question %d: which {shape} should sample part %d take?\":\"Choice %d-2\"", (q > 1 ? "," : ""), q, q, q
+  printf "},\"annotations\":{\"Invented question 1: which {shape} should sample part 1 take?\":{\"notes\":\"An invented note with a \\\\ backslash.\"}}}"
+}')
+for c17f in short long deny; do
+  home="$tmp/h17f$c17f"
+  rec="$tmp/r17f$c17f"
+  mkdir -p "$rec"
+  ev="$tmp/ev17f$c17f"
+  printf '%s\n%s\n' "$line_init" "$line_q" >"$ev"
+  printf 'ask me\n' >"$tmp/prompt17f$c17f"
+  bare17f=''
+  case $c17f in
+    short) bare17f=$input17f_short ;;
+    long) bare17f=$input17f_long ;;
+  esac
+  if [ -n "$bare17f" ]; then
+    printf '%s\n' "$bare17f" | jq -e . >/dev/null || fail "c17f-$c17f: the fixture body must be valid JSON"
+    printf '%s\n' "$bare17f" >"$tmp/c17f$c17f.bare"
+    printf '{"behavior":"allow","updatedInput":%s}\n' "$bare17f" >"$tmp/c17f$c17f.resp"
+  else
+    printf '%s\n' '{"behavior":"deny","message":"use the other path"}' >"$tmp/c17f$c17f.resp"
+  fi
+  senv "$home" "$rec" SHIM_EVENTS="$ev" SHIM_WAIT_RESPONSE=1 SHIM_RESULT_LINE="$line_result" -- \
+    launch "sjw17f$c17f" execution-backends:4 --prompt-file "$tmp/prompt17f$c17f" --foreground &
+  launch17f=$!
+  journal17f="$home/streamjson/sjw17f$c17f/journal"
+  poll_until --what 'the journal row' -- grep -q "^$req_q$tab" "$journal17f" \
+    || fail "c17f-$c17f: the pending journal row never appeared"
+  if [ -n "$bare17f" ]; then
+    cp "$journal17f" "$tmp/c17f$c17f.journal"
+    senv "$home" "$rec" -- answer "sjw17f$c17f" "$req_q" --response-file "$tmp/c17f$c17f.bare" >/dev/null 2>"$tmp/c17f$c17f.err"
+    [ $? -eq 2 ] || fail "c17f-$c17f: a bare tool input must be refused (exit 2)"
+    grep -qF '{"behavior":"allow","updatedInput":{...the tool input...}}' "$tmp/c17f$c17f.err" \
+      || fail "c17f-$c17f: the refusal must name the allow shape, got: $(cat "$tmp/c17f$c17f.err")"
+    grep -qF '{"behavior":"deny","message":"..."}' "$tmp/c17f$c17f.err" \
+      || fail "c17f-$c17f: the refusal must name the deny shape, got: $(cat "$tmp/c17f$c17f.err")"
+    ! grep -q control_response "$rec/stdin" \
+      || fail "c17f-$c17f: a refused body must write nothing to the worker"
+    cmp -s "$journal17f" "$tmp/c17f$c17f.journal" \
+      || fail "c17f-$c17f: a refused body must leave the journal as it was, got: $(cat "$journal17f")"
+  fi
+  senv "$home" "$rec" -- answer "sjw17f$c17f" "$req_q" --response-file "$tmp/c17f$c17f.resp" >/dev/null \
+    || fail "c17f-$c17f: the permission result must be delivered"
+  wait "$launch17f" || fail "c17f-$c17f: the worker run did not end cleanly"
+  [ "$(grep -c control_response "$rec/stdin")" = 1 ] \
+    || fail "c17f-$c17f: exactly one answer must reach the worker, got: $(grep control_response "$rec/stdin")"
+  grep control_response "$rec/stdin" | grep -qF "\"response\":$(cat "$tmp/c17f$c17f.resp")}}" \
+    || fail "c17f-$c17f: the permission result must reach the worker unchanged, got: $(grep control_response "$rec/stdin")"
+done
+echo "ok: c17f a bare tool input is refused and a permission result is delivered"
+
+# c17g: only a top-level behavior of allow or deny passes the shape check. It
+#     runs before the worker lookup, as in c17e, so no launch is needed. Each
+#     deny body's message keeps the deny-message check out of the way.
+home="$tmp/h17g"
+mkdir -p "$home" "$tmp/r17g"
+while IFS= read -r body17g; do
+  printf '%s\n' "$body17g" >"$tmp/c17g.resp"
+  senv "$home" "$tmp/r17g" -- answer sjw17gnone "$req_q" --response-file "$tmp/c17g.resp" >/dev/null 2>"$tmp/c17g.err"
+  [ $? -eq 2 ] || fail "c17g: the body must be refused (exit 2): $body17g"
+  grep -q 'top-level behavior' "$tmp/c17g.err" \
+    || fail "c17g: the refusal must be the shape check: $body17g, got: $(cat "$tmp/c17g.err")"
+done <<'BODIES'
+{}
+[]
+"behavior"
+["behavior","allow"]
+[{"behavior":"allow"}]
+{"behavior":"ask"}
+{"behavior":true}
+{"behavior":null}
+{"behavior":["allow"]}
+{"behavior":{"behavior":"allow"}}
+{"behavior":"allow","behavior":"ask"}
+{"behavior":"ask","behavior":"allow"}
+{"Behavior":"allow"}
+{"my behavior":"allow"}
+{"updatedInput":{"behavior":"allow"}}
+{"updatedInput":[{"a":1},{"behavior":"deny","message":"m"}]}
+{"a":"behavior","b":"allow"}
+{"note":"\"behavior\":\"allow\""}
+{"note":"x,\"behavior\":\"allow\",y"}
+{"note":"\\","behavio":"allow"}
+BODIES
+while IFS= read -r body17g; do
+  printf '%s\n' "$body17g" >"$tmp/c17g.resp"
+  senv "$home" "$tmp/r17g" -- answer sjw17gnone "$req_q" --response-file "$tmp/c17g.resp" >/dev/null 2>"$tmp/c17g.err"
+  grep -q 'unknown worker' "$tmp/c17g.err" \
+    || fail "c17g: the body must pass the shape check: $body17g, got: $(cat "$tmp/c17g.err")"
+done <<'BODIES'
+{"behavior":"allow"}
+ { "behavior" : "allow" , "updatedInput" : { "a" : [ 1 , { "b" : "}" } ] } }
+{"updatedInput":{"questions":[{"q":"a]b{c"}],"answers":{}},"behavior":"allow"}
+{"message":"m \" \\","behavior":"deny"}
+{"updatedInput":{"behavior":"ask"},"behavior":"allow"}
+{"behavior":"allow","updatedInput":{"note":"\\"},"updatedPermissions":[]}
+BODIES
+echo "ok: c17g only a top-level behavior of allow or deny passes the response-file shape check"
+
 # ---------------------------------------------------------------------------
 # c18 (REQ-E1.5): the journal lock's break is decided by the holder's PROCESS
 #     and never by the lock's age. Both directions are asserted, because only
