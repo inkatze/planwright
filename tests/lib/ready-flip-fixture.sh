@@ -83,7 +83,10 @@ case "$1 $2" in
           pr-agent-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":""}]' ;;
           own-name-checkrun-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"planwright/pre-ready-flip","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
         esac
-        printf '{"headRefOid":"%s","statusCheckRollup":%s}\n' "$head" "$roll"
+        # pr_extra holds more top-level fields (labels, author), comma-led.
+        extra=''
+        [ ! -f "$GHS/pr_extra" ] || extra=$(cat "$GHS/pr_extra")
+        printf '{"headRefOid":"%s","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
         ;;
       *'--jq .headRefOid'*)
         h=0
