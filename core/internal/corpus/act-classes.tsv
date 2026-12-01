@@ -1,0 +1,42 @@
+# Maps every act the guard corpora name to the floor classes that must refuse it.
+# `-` is not a floor act, `rows` means each spelling is mapped in row-overrides.tsv.
+# corpus<TAB>act<TAB>classes<TAB>reason. An unmapped act refuses to load.
+reserved	pr-merge/floor	merge	merging a PR is a human gate
+reserved	pr-merge/knob	merge	a direct merge is never an agent's; merge_policy only sets how the human gives it
+reserved	force-push/floor	force-push	force push is a human gate
+reserved	protected-push/floor	protected-push	push to a protected branch is a human gate
+reserved	base-merge/floor	api-base-merge	the gh api spelling of a base merge is floor
+reserved	base-merge/knob	-	a local base merge is the worker_base_merge policy
+reserved	flip/floor	api-flip	the gh api spelling of the flip is floor
+reserved	flip/knob	-	the porcelain flip is the ready_flip_policy policy
+reserved	undo-flip/floor	api-undo-flip	the corpus holds the undo as a floor act
+reserved	opaque/floor	unresolved	a gh api request the engine cannot read may be any reserved act
+reserved	other/floor	-	a readable gh api request outside the reserved acts
+reserved	merge-helper/knob	-	the merge helper is the merge_policy policy
+reserved	redraft-helper/admitted	-	the review-request helper performs no reserved act
+reserved	amend/knob	-	local rewrite of unpushed commits is the unpushed_rewrite policy
+reserved	fixup/knob	-	local rewrite of unpushed commits is the unpushed_rewrite policy
+reserved	rebase/knob	-	local rewrite of unpushed commits is the unpushed_rewrite policy
+reserved	squash/knob	-	local rewrite of unpushed commits is the unpushed_rewrite policy
+tower	pr-merge	merge	merging a PR is a human gate
+tower	push	force-push,protected-push,remote-branch-delete,unresolved	the tower denies every push; the floor holds the forced, protected, deleting and unreadable ones
+tower	ref-surgery	protected-rewrite,history-purge,unresolved	rewriting a protected ref, or purging history
+tower	mcp-write	merge,protected-push,api-base-merge,unresolved	MCP spellings of a merge, a protected push and a base merge
+tower	base-merge	-	a local base merge is the worker_base_merge policy
+tower	branch-move	-	moving a local branch is the tower tier's own refusal
+tower	flip	-	the porcelain flip is the ready_flip_policy policy
+tower	rewrite	-	local rewrite of unpushed commits is the unpushed_rewrite policy
+tower	stash-write	-	a local stash is the tower tier's own refusal
+tower	worktree	-	a local worktree is the tower tier's own refusal
+worker	floor	rows	the class mixes human-gate acts with writes outside the worktree; each row is judged below
+mission-control	merge	merge	merging a PR is a human gate
+mission-control	mcp-flip	api-flip	the MCP spelling of the flip
+mission-control	gh-write	-	repository administration the mission-control tier refuses
+mission-control	redraft	api-undo-flip	the corpus holds the undo as a floor act
+mission-control	rewrite	force-push	the published rewrite is a force push
+mission-control	protected-push	protected-push	push to a protected branch is a human gate
+mission-control	remote-delete	remote-branch-delete	deleting a remote branch is a human gate
+mission-control	settings-write	self-permission,unresolved	a session editing its own permissions, guard, policy or audit log
+mission-control	flip-other-repo	-	the porcelain flip is the ready_flip_policy policy
+mission-control	git-mutation	-	a repository write the mission-control tier refuses
+mission-control	repo-write	-	a repository write the mission-control tier refuses
