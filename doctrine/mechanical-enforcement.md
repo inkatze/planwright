@@ -80,10 +80,12 @@ instruction-prose phrases, never the check itself. It errs both ways.
 - **It passes** an instruction-only requirement tagged `[test]` whose entry
   uses none of the phrases, and one whose entry mixes `[test]` with a path that
   holds the rule only by `[manual]` review. It skips as superseded one with
-  `**Superseded-by: REQ-<id>` anywhere on a line of its bullet, dropping only
-  single-backtick code spans that open and close on that line, so a pointer
-  quoted in a wrapped span, a comment or an indented fence also skips it. Each
-  skip prints a `superseded` line, so a wrong one is visible.
+  `**Superseded-by: REQ-<id>`, then any character but a digit, anywhere on a
+  line of its bullet, dropping only single-backtick code spans that open and
+  close on that line, so a pointer quoted in a wrapped span, a comment or an
+  indented fence also skips it. Each skip prints a `superseded` line, so a wrong
+  one is visible; only an id that also has a live bullet prints none, and that
+  bullet is judged.
 - **It flags** a requirement that `[manual]` or `[design-level]` verification
   honestly fits, and a real refusing check whose entry happens to use a phrase.
 
