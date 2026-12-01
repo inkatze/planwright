@@ -252,19 +252,8 @@ fresh_check() {
     return 1
   }
   # gh --jq takes no variables; the shared module needs $base_state bound.
-  fc_runs="[] as \$base_state | $fc_runs"
-  # shellcheck disable=SC2016 # a GraphQL query and a jq program
-  fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
-    query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        state headRefOid isCrossRepository
-        author { __typename login }
-        labels(first: 100) { nodes { name } }
-        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { __typename login } commit { oid } } }
-        reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
-          comments(first: 1) { nodes { author { __typename login } } } } }
-        commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq "$fc_runs"'
+  # shellcheck disable=SC2016 # a jq program
+  fc_jq="[] as \$base_state | $fc_runs"'
     def bot: ((.author.__typename // "") == "Bot") or ((.author.login // "") | endswith("[bot]"));
     .data.repository.pullRequest as $p
     # The shared opt-out reads the shape gh pr view prints: GraphQL nests
@@ -283,7 +272,19 @@ fresh_check() {
               and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or (.conclusion == "SKIPPED" and $optout)))
             | "botreview\t" + ($c.oid // "-"))),
       ($p.reviewThreads.nodes[]? | select((.isResolved | not) and (.comments.nodes[0] // {} | bot)) | "botthread\topen")
-      end' 2>"$fc_err" </dev/null) || {
+      end'
+  # shellcheck disable=SC2016 # a GraphQL query
+  fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
+    query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        state headRefOid isCrossRepository
+        author { __typename login }
+        labels(first: 100) { nodes { name } }
+        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { __typename login } commit { oid } } }
+        reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
+          comments(first: 1) { nodes { author { __typename login } } } } }
+        commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq "$fc_jq" 2>"$fc_err" </dev/null) || {
     fc_why=$(tail -n 1 "$fc_err" | mc_clean | tr '\t' ' ' | cut -c1-200)
     rm -f "$fc_err"
     printf 'unknown\tits state could not be read from the forge: %s\n' "${fc_why:-no error text}"

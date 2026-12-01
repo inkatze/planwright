@@ -1,7 +1,9 @@
 # check-runs.jq — the one selection of a pull request's check runs that
 # scripts/ready-guard.sh, scripts/ready-flip.sh and scripts/mc-readiness.sh
-# judge readiness by. Each prepends this file to its own program, so a fix here
-# reaches all three.
+# judge readiness by, and the PR-Agent opt-out scripts/mc-merge-ready.sh shares
+# with them. Each prepends this file to its own program, so a fix here reaches
+# every one; a caller whose gh --jq takes no variables binds $base_state in
+# the program text instead.
 #
 # A check run listed in $base_state as <workflow>/<name> is left out first.
 # Only the latest run of each check context counts: a re-run supersedes the

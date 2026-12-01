@@ -79,23 +79,30 @@ fi
 # The opt-out is exactly the PR-Agent workflow's job condition: the
 # skip-pr-agent label (any case, as Actions compares), a dependabot author in
 # each spelling gh gives, or a head from another repository.
+# One collect run proves the row reaches the evidence; the shared rule's cases
+# run straight through jq, a full collect each being slow.
 cp "$tmp/pr.json" "$tmp/pr.json.base"
-optout_case() { # optout_case <label> <jq edit of pr.json> <want: yes|no>
-  jq "$2" "$tmp/pr.json.base" >"$tmp/pr.json"
-  PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-optout"
-  if grep -q "^optout${tab}pr-agent$" "$tmp/collected-optout" 2>/dev/null; then got=yes; else got=no; fi
-  if [ "$RC" = 0 ] && [ "$got" = "$3" ]; then ok "opt-out: $1"; else fail "opt-out: $1: wanted $3, got $got (exit $RC)"; fi
-}
-optout_case "the skip-pr-agent label" '.labels += [{"name": "skip-pr-agent"}]' yes
-optout_case "the label in another case" '.labels += [{"name": "Skip-PR-Agent"}]' yes
-optout_case "a dependabot author as gh pr view names it" '.author = {"login": "app/dependabot", "is_bot": true}' yes
-optout_case "a dependabot author as REST names it" '.author = {"login": "dependabot[bot]", "is_bot": true}' yes
-optout_case "a head from another repository" '.isCrossRepository = true' yes
-optout_case "a person whose login reads dependabot" '.author = {"login": "dependabot", "is_bot": false}' no
-optout_case "another bot" '.author = {"login": "app/renovate", "is_bot": true}' no
-optout_case "another label" '.labels += [{"name": "documentation"}]' no
-optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' no
+jq '.labels += [{"name": "skip-pr-agent"}]' "$tmp/pr.json.base" >"$tmp/pr.json"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-optout"
+if [ "$RC" = 0 ] && grep -q "^optout${tab}pr-agent$" "$tmp/collected-optout"; then
+  ok "a pull request with the opt-out carries the optout row"
+else
+  fail "the opt-out did not reach the evidence (exit $RC)"
+fi
 cp "$tmp/pr.json.base" "$tmp/pr.json"
+optout_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") pr_agent_optout"
+optout_case() { # optout_case <label> <jq edit of pr.json> <want: true|false>
+  got=$(jq "$2" "$tmp/pr.json.base" | jq "$optout_prog")
+  if [ "$got" = "$3" ]; then ok "opt-out: $1"; else fail "opt-out: $1: wanted $3, got $got"; fi
+}
+optout_case "the label in another case" '.labels += [{"name": "Skip-PR-Agent"}]' true
+optout_case "a dependabot author as gh pr view names it" '.author = {"login": "app/dependabot", "is_bot": true}' true
+optout_case "a dependabot author as REST names it" '.author = {"login": "dependabot[bot]", "is_bot": true}' true
+optout_case "a head from another repository" '.isCrossRepository = true' true
+optout_case "a person whose login reads dependabot" '.author = {"login": "dependabot", "is_bot": false}' false
+optout_case "another bot" '.author = {"login": "app/renovate", "is_bot": true}' false
+optout_case "another label" '.labels += [{"name": "documentation"}]' false
+optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' false
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
 has "a bot thread the author alone replied to is unanswered" "finding${tab}cubic-dev-ai${tab}t2${tab}unanswered"
