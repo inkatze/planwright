@@ -126,6 +126,7 @@ latest_case "a skip still supersedes a failed review, for the opt-out" SKIPPED P
 latest_case "a skip still supersedes a cancelled review" SKIPPED PR-Agent CANCELLED@01 SKIPPED@05
 latest_case "an earlier success behind a failure brings nothing back" SKIPPED PR-Agent SUCCESS@01 FAILURE@03 SKIPPED@05
 latest_case "a failure after a success and a skip is the latest" FAILURE PR-Agent SUCCESS@01 SKIPPED@03 FAILURE@05
+latest_case "a cancelled review after a success is the latest" CANCELLED PR-Agent SUCCESS@01 CANCELLED@05
 latest_case "another check's skip supersedes its success as before" SKIPPED lint SUCCESS@01 SKIPPED@05
 latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-Agents SUCCESS@01 SKIPPED@05
 latest_case "a name that only contains PR-Agent is another check" SKIPPED "Other PR-Agent" SUCCESS@01 SKIPPED@05
