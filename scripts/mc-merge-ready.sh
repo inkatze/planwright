@@ -132,8 +132,10 @@ Usage:
       or named no known state, printing `unknown<TAB><why>`. A bot is an
       account the forge types Bot or whose login ends in [bot]. PR-Agent
       posts comments, not a review, so a PR-Agent check run at the head
-      finished SUCCESS, NEUTRAL or SKIPPED (its opt-out, as
-      scripts/mc-readiness.sh reads it) is a bot review of it too.
+      finished SUCCESS or NEUTRAL is a bot review of it too, and so is one
+      SKIPPED by its opt-out (the skip-pr-agent label, a dependabot author or
+      a head from another repository, as scripts/mc-readiness.sh reads it);
+      any other skip ran no review.
 
 Exit codes: 0 done; 1 a failed read, check, store or event, or anything
 left unknown (watch: but a stale snapshot or none yet); 2 usage; 3 the
@@ -248,7 +250,9 @@ fresh_check() {
   fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
     query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        state headRefOid
+        state headRefOid isCrossRepository
+        author { __typename login }
+        labels(first: 100) { nodes { name } }
         reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { __typename login } commit { oid } } }
         reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
           comments(first: 1) { nodes { author { __typename login } } } } }
@@ -256,6 +260,8 @@ fresh_check() {
           pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq '
     def bot: ((.author.__typename // "") == "Bot") or ((.author.login // "") | endswith("[bot]"));
     .data.repository.pullRequest as $p
+    | (any($p.labels.nodes[]?; .name == "skip-pr-agent") or $p.isCrossRepository == true
+        or (($p.author.__typename // "") == "Bot" and ($p.author.login // "") == "dependabot")) as $optout
     | if $p == null then empty else
       "state\t" + ($p.state // "-"), "head\t" + ($p.headRefOid // "-"),
       (if $p.reviewThreads.pageInfo.hasNextPage then "truncated\tthreads" else empty end),
@@ -265,7 +271,7 @@ fresh_check() {
         | (if $c.statusCheckRollup.contexts.pageInfo.hasNextPage then "truncated\tchecks" else empty end),
           ($c.statusCheckRollup.contexts.nodes[]?
             | select(.__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
-              and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED"))
+              and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or (.conclusion == "SKIPPED" and $optout)))
             | "botreview\t" + ($c.oid // "-"))),
       ($p.reviewThreads.nodes[]? | select((.isResolved | not) and (.comments.nodes[0] // {} | bot)) | "botthread\topen")
       end' 2>"$fc_err" </dev/null) || {

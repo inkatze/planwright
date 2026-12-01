@@ -49,6 +49,10 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   head<TAB><sha>                      the pull request's current head
   repo<TAB><owner/name>
   label<TAB><name>                    one per label
+  author<TAB><login><TAB>bot|person   the pull request's author, as gh pr
+                                      view names it (a bot as app/<name>)
+  headrepo<TAB>same|fork              whether the head lives in another
+                                      repository
   path<TAB><file><TAB><change>[<TAB><source>]
                                       one per changed path, with the
                                       forge's change type; a RENAMED or
@@ -156,7 +160,9 @@ THE WALK refuses, each failure one line:
     any check, must be green, and its findings answered; one still running
     holds the draft, and one still running at the flip is a too-early flip. A
     code change on a finding is a new head and needs one more run. A skipped
-    run (the skip-pr-agent label, a dependabot head) is the opt-out. A re-run
+    run is the opt-out only where the workflow's own job condition skips it:
+    the skip-pr-agent label, a dependabot author (a bot author row) or a head
+    from another repository; any other skip counts as no run. A re-run
     after a fix round reviews the head while its check stays on the commit the
     run first fired at, so a run marker stands in for the check: the latest
     one github-actions[bot] posted for a run attempt, naming the full head
@@ -413,14 +419,23 @@ CHECK_FUNCS='
 function pass_check(s) { return s == "SUCCESS" || s == "NEUTRAL" || s == "SKIPPED" }
 function pending_check(s) { return s == "PENDING" || s == "IN_PROGRESS" || s == "QUEUED" || s == "EXPECTED" || s == "WAITING" || s == "REQUESTED" }
 function bot_check(n) { return n ~ /^PR-Agent( |$)/ }
+# bot_optout(): 1 when the evidence shows a reason the PR-Agent workflow skips
+# its job (.github/workflows/pr-agent.yml): the skip-pr-agent label, a
+# dependabot author or a head from another repository. Only then is a skipped
+# PR-Agent check the opt-out; any other skip ran no review.
+function bot_optout() {
+  return optlabel || headrepo == "fork" \
+    || (authorkind == "bot" && (author == "app/dependabot" || author == "dependabot" || author == "dependabot[bot]"))
+}
 # stage(pending_only): from the collected check rows, count the checks that
-# count (nc), note a PR-Agent one (botseen) and queue each failing one, or each
-# pending one when pending_only, in ck[]. It runs once, at the END, so row
-# order in the evidence never matters.
+# count (nc), note a PR-Agent one (botseen; a skip only with its opt-out, else
+# botskip) and queue each failing one, or each pending one when pending_only, in
+# ck[]. It runs once, at the END, so row order in the evidence never matters.
 function stage(pending_only,    i) {
   for (i = 1; i <= nraw; i++) {
     nc++
-    if (bot_check(rn[i])) botseen = 1
+    if (bot_check(rn[i]) && rs[i] == "SKIPPED" && !bot_optout()) botskip = 1
+    else if (bot_check(rn[i])) botseen = 1
     if (pending_only ? pending_check(rs[i]) : !pass_check(rs[i])) ck[++nck] = rn[i] "\t" rs[i]
   }
 }
@@ -439,6 +454,9 @@ $1 == "state" { state = $2 }
 $1 == "flip" { flip = $2 }
 $1 == "born" { born[$2] = $3 }
 $1 == "check" { rn[++nraw] = $2; rs[nraw] = $3 }
+$1 == "label" && $2 == "skip-pr-agent" { optlabel = 1 }
+$1 == "author" { author = $2; authorkind = $3 }
+$1 == "headrepo" { headrepo = $2 }
 '
 
 # unfinished_awk <evidence>: the finished-checks verdict. Only a check still
@@ -573,6 +591,7 @@ END {
   speconly = (speconly_head == head)
   marked = needbot ? bot_marker() : 0
   nobotrun = needbot && !botseen && !marked
+  if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
   reviewdue = nobotrun && state == "draft" && !speconly
   if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
   if (needmac && !speconly) {
@@ -1095,10 +1114,12 @@ collect() {
   cl_base=$(/bin/sh "$script_dir/base-state-checks.sh") || cl_base='[]'
   cl_runs="${cl_base:-[]} as \$base_state | $cl_runs"
   # shellcheck disable=SC2016 # a jq program
-  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup --jq "$cl_runs"'
+  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup,author,isCrossRepository --jq "$cl_runs"'
     def clean: tostring | gsub("[\t\r\n]"; " ");
     "head\t" + .headRefOid,
     "state\t" + (if .isDraft == true then "draft" else "ready" end),
+    (.author // {} | select((.login // "") != "") | "author\t" + (.login | clean) + "\t" + (if .is_bot == true then "bot" else "person" end)),
+    (.isCrossRepository | if . == true then "headrepo\tfork" elif . == false then "headrepo\tsame" else empty end),
     "branch\t" + ((.headRefName // "") | clean),
     "base\t" + ((.baseRefName // "") | clean),
     "total\tfiles\t" + (.changedFiles | if type == "number" then tostring else "-" end),

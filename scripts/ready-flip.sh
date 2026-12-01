@@ -92,7 +92,10 @@
 #                     the head's workflows run the PR-Agent image, that green
 #                     includes a finished PR-Agent run on the head: the review
 #                     runs on the draft, on a review request, and the flip
-#                     waits for it (docs/CONTRIBUTING.md, *The bot review*)
+#                     waits for it (docs/CONTRIBUTING.md, *The bot review*).
+#                     A skipped run counts only with its opt-out (the
+#                     skip-pr-agent label, a dependabot author or a head
+#                     from another repository); any other skip ran no review
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
@@ -839,8 +842,11 @@ ROLLUP_JQ='
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
   | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
+  | (any(.labels[]?; .name == "skip-pr-agent") or .isCrossRepository == true
+      or ((.author.is_bot == true) and ((.author.login // "") | IN("app/dependabot", "dependabot", "dependabot[bot]")))) as $optout
   | any((.statusCheckRollup // []) | latest_check_runs[];
-      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED") as $reviewed
+      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
+      and (.conclusion != "SKIPPED" or $optout)) as $reviewed
   | if any($v[]; . == "failing") then "failing"
     elif any($v[]; startswith("pending")) then
       "pending " + ([$v[] | select(startswith("pending ")) | ltrimstr("pending ")] | join(", "))
@@ -862,14 +868,14 @@ pred_ci() {
   # overrun it, by that re-read's pauses.
   while :; do
     i=$((i + 1))
-    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup 2>/dev/null) || raw=''
+    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository 2>/dev/null) || raw=''
     if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
       # Another head goes through the lag-tolerant re-read; one that persists
       # is a branch someone else moved.
       if [ "$oid" != "$HEAD_SHA" ]; then
         pr_head_pinned
         case $? in
-          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup 2>/dev/null) || raw='' ;;
+          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository 2>/dev/null) || raw='' ;;
           1)
             HEAD_MOVED=1
             set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"

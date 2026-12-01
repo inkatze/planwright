@@ -70,6 +70,8 @@ has "a queued re-run, its start the zero time gh reports, is the latest" "check$
 hasnt "and the run it supersedes is dropped" "check${tab}rerun${tab}SUCCESS"
 has "the body is read line by line" "bodyline${tab}Adds the thing."
 has "labels are read" "label${tab}ui"
+has "the author is read, a person told apart from a bot" "author${tab}octo${tab}person"
+has "whether the head is another repository's is read" "headrepo${tab}same"
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
 has "a bot thread the author alone replied to is unanswered" "finding${tab}cubic-dev-ai${tab}t2${tab}unanswered"

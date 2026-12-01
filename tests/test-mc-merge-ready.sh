@@ -558,9 +558,10 @@ run fresh --program alpha --repo acme/web --pr 38 --head "$H"
 expect_rc "no bot review on a truncated review page is unknown, never pending" 1
 # PR-Agent posts comments, never a review: its check run at the head stands
 # for the bot review.
-pragent() { # pragent <n> <head> <check's commit> <status> <conclusion|null>
-  printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"CheckRun","name":"PR-Agent","status":"%s","conclusion":%s}]}}}}]}}}}}' "$2" "$3" "$4" "$5" >"$tmp/fresh.$1"
+pragent() { # pragent <n> <head> <check's commit> <status> <conclusion|null> [<more pullRequest fields, comma-led>]
+  printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]}%s,"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"CheckRun","name":"PR-Agent","status":"%s","conclusion":%s}]}}}}]}}}}}' "$2" "${6:-}" "$3" "$4" "$5" >"$tmp/fresh.$1"
 }
+PERSON=',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[]}'
 pragent 39 "$H" "$H" COMPLETED '"SUCCESS"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a finished PR-Agent run at the head is the bot review" 0
@@ -573,9 +574,24 @@ expect_rc "a PR-Agent run on another commit is pending" 5
 printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}]}}}}}' "$H" "$H" >"$tmp/fresh.39"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "no PR-Agent run on a truncated check page is unknown, never pending" 1
-pragent 39 "$H" "$H" COMPLETED '"SKIPPED"'
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"skip-pr-agent"}]}'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
-expect_rc "a skipped PR-Agent run, its opt-out, is the bot review" 0
+expect_rc "a skipped PR-Agent run with the skip-pr-agent label, its opt-out, is the bot review" 0
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"Bot","login":"dependabot"},"isCrossRepository":false,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run on a dependabot pull request, its opt-out, is the bot review" 0
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":true,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run on a head from another repository, its opt-out, is the bot review" 0
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"documentation"}]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run with no opt-out is no bot review" 5
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"dependabot"},"isCrossRepository":false,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a person whose login reads dependabot is no opt-out" 5
+pragent 39 "$H" "$H" COMPLETED '"SUCCESS"' "$PERSON"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a successful PR-Agent run with no opt-out is the bot review" 0
 pragent 39 "$H" "$H" COMPLETED '"FAILURE"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a failed PR-Agent run is not" 5
