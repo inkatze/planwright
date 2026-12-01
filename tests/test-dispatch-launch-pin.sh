@@ -272,7 +272,7 @@ c2() {
 # guard defers it: it is not the path taken; the wrapped shape (c2) is.
 c3() {
   run_guard "claude --worktree task-5 --tmux=classic --model opus --permission-mode auto" \
-    "$FIX/launch" "$FIX/launch.record"
+    "$FIX/other" "$FIX/other.record"
   guard_invariants_ok "c3" || return
   if is_defer; then
     pass "c3: the 2026-07-19 bare-launch shape is not auto-approved — replaced by the wrapped shape (REQ-B1.2)"
