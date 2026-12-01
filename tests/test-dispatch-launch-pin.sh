@@ -18,8 +18,10 @@
 #      LAUNCHED process — the pin is applied by the primitive's construction,
 #      asserted without any SKILL-prose step in the path.
 #   c2 (REQ-B1.2): the emitted (wrapped) launch command is auto-approved by the
-#      worker-command-guard decision path (no permission prompt/flood).
-#   c3 (REQ-B1.2 regression): the 2026-07-19 bare-launch shape is NOT the
+#      worker-command-guard decision path (no permission prompt/flood),
+#      whichever checkout the session record names, and no longer is once its
+#      wrapper is edited.
+#   c3(REQ-B1.2 regression): the 2026-07-19 bare-launch shape is NOT the
 #      auto-approved path (the guard defers it) — the wrapped shape replaces it.
 #   c4 (REQ-E1.3): no model/API call in the launch-construction decision path.
 #   c5 (usage): --emit-launch with no launch argv is a usage error (exit 2).
@@ -102,8 +104,9 @@ command -v jq >/dev/null 2>&1 || {
 # recorded worktree, HEAD) holds it, and it learns which is which from the
 # session record of whoever runs it. Read from the session running this suite,
 # that record makes the verdict turn on whether the branch under test edits the
-# wrapper, so every guard call below gets a fixture record instead and launches
-# a wrapper copied into a fixture checkout that commits it.
+# wrapper, so every guard call below gets a fixture record instead, and a
+# wrapped launch runs a wrapper copied into a fixture checkout that commits it.
+#
 # Under /tmp whatever TMPDIR says: a record lying in the worktree it names
 # loads no field, so a TMPDIR inside this checkout would void the one naming it.
 FIX=$(mktemp -d /tmp/test-dispatch-launch-pin.XXXXXX) || {
@@ -146,8 +149,9 @@ fi
 # directory and <record> as its session record, and capture its stdout into
 # GOUT and its exit code into GCODE. The guard emits an `allow` object for an
 # auto-approved shape and nothing (defer) otherwise. The guard's environment is
-# built here rather than inherited, so nothing else the running session exports
-# (an install root, a scratch TMPDIR, a git selector) reaches the verdict.
+# built here, PATH aside, rather than inherited, so nothing else the running
+# session exports (an install root, a home with installed plugins, a scratch
+# TMPDIR, a git selector) reaches the verdict.
 run_guard() {
   local payload
   payload=$(jq -n --arg c "$1" --arg w "$2" \
@@ -224,8 +228,8 @@ EOF
 # --- c2: the wrapped launch shape is auto-approved by the guard (REQ-B1.2) -----
 # The same launch is judged under a record naming the checkout it lies in, one
 # naming another checkout, and one naming the checkout running this suite: the
-# approval belongs to the wrapped shape, not to the session asking. The last
-# case is the control that these approvals are not vacuous.
+# approval belongs to the wrapped shape, not to the session asking. The two
+# edited-wrapper cases are the control that these approvals are not vacuous.
 c2() {
   local emitted which
   emitted=$("$FIX/launch/scripts/fleet-dispatch-env.sh" --emit-launch \
