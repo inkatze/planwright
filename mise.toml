@@ -18,7 +18,7 @@ gitleaks = "8.30.0"
 # (guard-coverage D-2 keeps that job with githooks/); a contributor without it
 # still commits, and CI still runs the normative check task.
 lefthook = "2.1.11"
-# Builds and tests the core executable under core/ (core-rewrite D-2). A
+# Builds and tests the core executable under core/. A
 # contributor or CI job that never touches core/ still installs it; an
 # adopter never does, since the core ships prebuilt.
 go = "1.27.4"
