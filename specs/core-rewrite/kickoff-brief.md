@@ -367,6 +367,23 @@ Signed off: 2026-11-28 (with the operator's final sign-off below)
 
 Signed off: 2026-11-28 (with the operator's final sign-off below)
 
+### Execution findings (Task 1)
+
+Recorded while building; not part of the signed register above.
+
+- **Dependencies.** Versions, licences, the FTS5 check and the cross-builds
+  are in `docs/core-rewrite/dependencies.md`. Sources were the modules' own
+  text, the Go module cache and local builds; no outside survey of
+  alternatives was made, since D-2 decided them.
+- **Links.** A write through a symbolic link cannot be judged from the call
+  alone, and the guard corpus holds many. A pure engine needs resolved paths
+  as an input. Not built yet.
+- **Replay answers.** The answer verb records no allow or deny; the session's
+  own events do, as the permission decision on each tool result.
+- **Settings cost.** One setting read through the shell resolver takes about
+  half a second here, too slow to repeat inside a hook. Task 5 needs to read
+  them another way.
+
 ## Sign-off
 
 ### Lens review
