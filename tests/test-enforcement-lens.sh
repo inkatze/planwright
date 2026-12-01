@@ -376,6 +376,19 @@ $cite" '### REQ-A1.1 — Refusal [manual]
 Read.'
 expect "a gap sharing its line with the citation is malformed" 1 "$malformed" "$cite $gap" "$clean_entry"
 expect "a gap following text on its line is malformed" 1 "$malformed" "  text *(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
+expect "a quoted supersede pointer naming a real REQ leaves the requirement live" 1 "$no_auto" "  carries ${bt}**Superseded-by: REQ-A1.9**${bt}.
+$cite" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a supersede pointer naming no whole REQ leaves the requirement live" 1 "$no_auto" '  **Superseded-by: REQ-A1** (2026-11-01)' '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "two gap records on one line are malformed" 1 "$malformed" "$cite
+$gap *(Open gap: code home c; held today by d.)*" "$clean_entry"
+expect "a record at column 0 is malformed" 1 "$malformed" "$cite
+*(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
+expect "a closer inside the code home is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home f(x)* y; held today by the skill.)*" "$clean_entry"
 expect "a code span quoting the gap form is not a record" 0 "" "$cite ${bt}*(Open gap: code home)*${bt} quoted." "$clean_entry"
 for t in testing tests retest non-test "manual test"; do
   expect "a [$t] tag is not the [test] tag" 1 "$no_auto" "$cite" "### REQ-A1.1 — Refusal [$t]

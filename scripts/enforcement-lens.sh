@@ -91,7 +91,7 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     inner = gap_text
     gsub(/[ \t]+/, " ", inner)
     sub(/ $/, "", inner)
-    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/) { gap_bad[cur] = 1; return }
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { gap_bad[cur] = 1; return }
     sub(/^ ?\*\(Open gap: code home /, "", inner)
     at = index(inner, "; held today by ")
     gap_home[cur] = substr(inner, 1, at - 1)
@@ -104,17 +104,18 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
   }
   { sub(/\r$/, "") }
   /^[^ \t]/ {
+    if (cur != "" && $0 ~ /^\*\(Open gap:/) gap_bad[cur] = 1
     finish_req()
     cur = spec_parse_req_bullet_id($0)
     superseded = 0
   }
   cur == "" { next }
-  /\*\*Superseded-by: REQ-[A-Z][0-9]/ { superseded = 1 }
   # A record elsewhere than at its line start would be read by nobody: the
-  # code spans are dropped first, so a quoted form is not one.
+  # code spans are dropped first, so a quoted marker or form is not one.
   {
     prose = $0
     gsub(/`[^`]*`/, "", prose)
+    if (prose ~ /\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+[^0-9]/) superseded = 1
     if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) gap_bad[cur] = 1
   }
   in_gap { gap_text = gap_text " " $0 }
