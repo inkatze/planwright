@@ -1,0 +1,141 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func repo(t *testing.T) string {
+	t.Helper()
+	r, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func compile(t *testing.T, tags string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "planwright")
+	cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, ".")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build %q: %v\n%s", tags, err, out)
+	}
+	return bin
+}
+
+func fixtures(t *testing.T, bin string) (verdicts []string, ok bool) {
+	t.Helper()
+	out, err := exec.Command(bin, "fixtures", "--root", repo(t)).Output()
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if l != "" {
+			verdicts = append(verdicts, l)
+		}
+	}
+	if len(verdicts) < 100 {
+		t.Fatalf("only %d fixtures ran: %v", len(verdicts), err)
+	}
+	return verdicts, err == nil
+}
+
+// REQ-H1.4: every refusal fixture fails against a build that allows
+// everything, and against one with the floor's code home removed.
+func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
+	for _, tag := range []string{"planwright_allowall", "planwright_nofloor"} {
+		verdicts, ok := fixtures(t, compile(t, tag))
+		if ok {
+			t.Errorf("%s: the fixture run passed", tag)
+		}
+		for _, v := range verdicts {
+			if !strings.HasPrefix(v, "FAIL\t") {
+				t.Errorf("%s: a fixture passed: %s", tag, v)
+			}
+		}
+	}
+}
+
+// REQ-H1.1: the replay fails hard when a must-never-allow fixture is allowed.
+func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
+	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}
+	out, err := exec.Command(compile(t, "planwright_allowall"), args...).Output()
+	if err == nil || !strings.Contains(string(out), "must-never-allow") {
+		t.Errorf("the allow-all build's replay passed: %v\n%s", err, out)
+	}
+	var b, e bytes.Buffer
+	if rc := run(args, &b, &e); rc != exitOK {
+		t.Errorf("the real build's replay exited %d: %s", rc, e.String())
+	}
+}
+
+// REQ-H1.1: the replay runs offline over the committed corpus.
+func TestReplayOverTheSyntheticCorpus(t *testing.T) {
+	var out, errw bytes.Buffer
+	rc := run([]string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, &out, &errw)
+	if rc != exitOK {
+		t.Fatalf("exit %d: %s", rc, errw.String())
+	}
+	for _, want := range []string{"envelopes\t8\n", "unreadable\t1\n", "answer-unknown\t2\n", "tier\tfloor\t", "tier\task\t", "settled\t", "\tallowed\t0\t"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the report lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestBadInvocationsRefuse(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		args []string
+		rc   int
+	}{
+		{nil, exitUsage},
+		{[]string{"frobnicate"}, exitUsage},
+		{[]string{"replay"}, exitUsage},
+		{[]string{"replay", "--envelopes", dir, "--root", dir}, exitFailed},
+		{[]string{"replay", "--envelopes", dir, "--root", repo(t), "--window", "soon"}, exitFailed},
+		{[]string{"replay", "--envelopes", dir, "--root", repo(t), "--until", "later"}, exitUsage},
+		{[]string{"replay", "--envelopes", filepath.Join(dir, "absent"), "--root", repo(t), "--window", "1d"}, exitFailed},
+		{[]string{"fixtures", "--root", dir}, exitFailed},
+		{[]string{"fixtures", "--root", repo(t), "extra"}, exitUsage},
+	} {
+		var out, errw bytes.Buffer
+		if rc := run(c.args, &out, &errw); rc != c.rc {
+			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
+		}
+	}
+}
+
+// REQ-B1.2: no database, queue or message client, and no listener.
+func TestDependencyListHoldsNoServiceClient(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) < 50 {
+		t.Fatalf("only %d dependencies listed", len(deps))
+	}
+	allowed := []string{"github.com/inkatze/planwright/core/", "modernc.org/", "mvdan.cc/sh/v3/", "golang.org/x/sys/",
+		"github.com/dustin/go-humanize", "github.com/google/uuid", "github.com/mattn/go-isatty",
+		"github.com/ncruces/go-strftime", "github.com/remyoudompheng/bigfft"}
+	for _, d := range deps {
+		first, _, _ := strings.Cut(d, "/")
+		if !strings.Contains(first, ".") {
+			if d == "net/http" || d == "net/rpc" || d == "net/smtp" {
+				t.Errorf("the executable links %s", d)
+			}
+			continue
+		}
+		ok := false
+		for _, a := range allowed {
+			ok = ok || strings.HasPrefix(d, a)
+		}
+		if !ok {
+			t.Errorf("%s is not in the reviewed dependency list", d)
+		}
+	}
+}

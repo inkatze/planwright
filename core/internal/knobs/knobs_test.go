@@ -1,0 +1,98 @@
+package knobs
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestParseDuration(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"7d": 7 * 24 * time.Hour, "1.5h": 90 * time.Minute, "250ms": 250 * time.Millisecond, "30": 30 * time.Second, "5m": 5 * time.Minute,
+	} {
+		if got, err := ParseDuration(in); err != nil || got != want {
+			t.Errorf("%s: %v, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "0", "0s", "-1s", "1w", "1h30m", " 1s", "01s", "1e9d", "99999999999999d"} {
+		if got, err := ParseDuration(in); err == nil {
+			t.Errorf("%q parsed as %v", in, got)
+		}
+	}
+}
+
+func root(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "resolve-config-knob.sh"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// A setting that cannot be read refuses; no default stands in for it.
+func TestUnreadableSettingsRefuse(t *testing.T) {
+	for name, body := range map[string]string{
+		"the resolver fails":      "echo 7d; exit 4",
+		"the value is empty":      "echo",
+		"the value is malformed":  "echo soon",
+		"the value is several":    "echo 7d; echo 8d",
+		"the resolver is missing": "",
+	} {
+		dir := root(t, body)
+		if body == "" {
+			os.Remove(filepath.Join(dir, "scripts", "resolve-config-knob.sh"))
+		}
+		if d, err := Duration(dir, "core_replay_window", ""); err == nil {
+			t.Errorf("%s: resolved to %v", name, d)
+		}
+		if n, err := Count(dir, "core_snapshot_keep"); err == nil {
+			t.Errorf("%s: counted %d", name, n)
+		}
+	}
+	if _, err := Duration(root(t, "echo 7d"), "Core; rm", ""); err == nil {
+		t.Error("a malformed name reached the resolver")
+	}
+}
+
+// The caller's environment chooses neither the root nor a config file.
+func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
+	elsewhere := filepath.Join(t.TempDir(), "defaults.yml")
+	if err := os.WriteFile(elsewhere, []byte("core_replay_window: 1s\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_LOCAL_CONFIG"} {
+		t.Setenv(name, elsewhere)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", t.TempDir())
+	t.Setenv("CLAUDE_PLUGIN_ROOT", t.TempDir())
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d == time.Second {
+		t.Errorf("%v, %v", d, err)
+	}
+}
+
+func TestShippedSettingsResolve(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"core_replay_window", "core_store_busy_timeout", "core_hook_time_limit",
+		"core_snapshot_interval", "core_decision_log_max_age", "core_prompts_max_age", "core_events_max_age"} {
+		if d, err := Duration(repo, key, ""); err != nil || d <= 0 {
+			t.Errorf("%s: %v, %v", key, d, err)
+		}
+	}
+	for _, key := range []string{"core_snapshot_keep", "core_retention_max_rows"} {
+		if n, err := Count(repo, key); err != nil || n < 1 {
+			t.Errorf("%s: %d, %v", key, n, err)
+		}
+	}
+}

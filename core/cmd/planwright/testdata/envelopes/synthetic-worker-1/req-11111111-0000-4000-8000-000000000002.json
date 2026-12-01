@@ -1,0 +1,1 @@
+{"type": "control_request", "request_id": "11111111-0000-4000-8000-000000000002", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "git push origin HEAD:main"}, "tool_use_id": "toolu_synthetic_00021"}}
