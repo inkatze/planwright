@@ -256,8 +256,25 @@ expect_rc "a successful PR-Agent run on the head passes" 0
 walk_with "ready, unanswered bot finding" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SUCCESS 'finding,github-actions[bot],t9,unanswered')"
 expect_rc "an unsettled PR-Agent finding is refused" 4
 expect_out "named by its thread" "fail${tab}finding${tab}github-actions[bot] t9 is unanswered"
-walk_with "ready, label opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED)"
-expect_rc "a skipped PR-Agent job (the skip-pr-agent label, a dependabot head) is the opt-out" 0
+# A skipped PR-Agent job is the opt-out only where collect found a reason the
+# workflow's own job condition skips it (the optout row; which pull requests
+# carry one is tested in test-mc-readiness-collect.sh). Any other skip ran no
+# review.
+walk_with "ready, opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED optout,pr-agent)"
+expect_rc "a skipped PR-Agent job with the opt-out is the bot review's opt-out" 0
+walk_with "ready, unexcused skip" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED)"
+expect_rc "a skipped PR-Agent job with no opt-out is refused" 4
+expect_out "named as no run, with the skip" "fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
+expect_out "the skip is named" "skipped with no opt-out"
+walk_with "ready, label row alone" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED label,skip-pr-agent)"
+expect_rc "a label row is no opt-out by itself: only collect's optout row is" 4
+walk_with "ready, opt-out beside a failure" - "$(rowsof state,ready require,pr-agent check,PR-Agent,FAILURE optout,pr-agent)"
+expect_rc "the opt-out never turns a failed PR-Agent run into a pass" 4
+walk_with "draft, unexcused skip" - "$(rowsof state,draft require,pr-agent check,PR-Agent,SKIPPED)"
+expect_rc "a draft whose only PR-Agent run is an unexcused skip is not flipped" 4
+expect_out "it is told to request the review" "request-review${tab}111111111111"
+walk_with "ready, unexcused skip, marker" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED "botmark,github-actions[bot],77.1,$H,success,2026-11-30T00:00:00Z" "botattempt,77.1,PR-Agent,2026-11-30T00:00:00Z,SUCCESS")"
+expect_rc "a run marker proving a review of the head still counts beside an unexcused skip" 0
 walk_with "ready, repository without PR-Agent" - "state${tab}ready"
 expect_rc "a repository with no PR-Agent workflow needs no run" 0
 walk_with "old evidence" - "require${tab}pr-agent"

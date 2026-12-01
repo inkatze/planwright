@@ -75,6 +75,8 @@ case "$1 $2" in
           window-lock-and-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-foreign) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-only) roll='[{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
+          run-superseded) roll='[{"__typename":"CheckRun","name":"test (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},{"__typename":"CheckRun","name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/2"},{"__typename":"CheckRun","name":"test (shard 1/2)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:15Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/780/job/3"},{"__typename":"CheckRun","name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:40:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/780/job/4"}]' ;;
+          run-cancelled-alone) roll='[{"__typename":"CheckRun","name":"test (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},{"__typename":"CheckRun","name":"lint","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/2"}]' ;;
           pr-agent-green) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS"}]' ;;
           pr-agent-skipped) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED"}]' ;;
           other-label-skipped) roll=$(jq -cn --arg name "$(cat "$GHS/ci_other_name")" '[{__typename:"CheckRun",name:"test",workflowName:"ci",status:"COMPLETED",conclusion:"SUCCESS"},{__typename:"CheckRun",name:$name,workflowName:"PR-Agent",status:"COMPLETED",conclusion:"SKIPPED"}]') ;;
@@ -82,7 +84,10 @@ case "$1 $2" in
           pr-agent-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":""}]' ;;
           own-name-checkrun-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"planwright/pre-ready-flip","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
         esac
-        printf '{"headRefOid":"%s","statusCheckRollup":%s}\n' "$head" "$roll"
+        # pr_extra holds more top-level fields (labels, author), comma-led.
+        extra=''
+        [ ! -f "$GHS/pr_extra" ] || extra=$(cat "$GHS/pr_extra")
+        printf '{"headRefOid":"%s","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
         ;;
       *'--jq .headRefOid'*)
         h=0
