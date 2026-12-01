@@ -103,6 +103,31 @@ optout_case "a person whose login reads dependabot" '.author = {"login": "depend
 optout_case "another bot" '.author = {"login": "app/renovate", "is_bot": true}' false
 optout_case "another label" '.labels += [{"name": "documentation"}]' false
 optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' false
+# Any other label leaves a skipped PR-Agent run, which never supersedes a
+# review of the head that succeeded; every other latest-run rule is unchanged.
+latest_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") latest_check_runs | map(.conclusion) | join(\",\")"
+latest_case() { # latest_case <label> <want> <name> <conclusion>@<minute>... : the runs of one check, oldest first
+  local label=$1 want=$2 name=$3 rows="" r got
+  shift 3
+  for r in "$@"; do
+    rows="$rows${rows:+,}{\"name\":\"$name\",\"workflowName\":\"${LATEST_WF-PR-Agent}\",\"status\":\"COMPLETED\",\"conclusion\":\"${r%@*}\",\"startedAt\":\"2026-11-30T21:${r#*@}:00Z\"}"
+  done
+  got=$(printf '[%s]' "$rows" | jq -r "$latest_prog")
+  if [ "$got" = "$want" ]; then ok "latest run: $label"; else fail "latest run: $label: wanted $want, got $got"; fi
+}
+latest_case "a successful review outlives a later skip" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05
+latest_case "and any number of later skips" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05 SKIPPED@09
+latest_case "and a skip started in its own minute" SUCCESS PR-Agent SUCCESS@01 SKIPPED@01
+latest_case "a neutral review too" NEUTRAL PR-Agent NEUTRAL@01 SKIPPED@05
+latest_case "a later review still supersedes an earlier skip" SUCCESS PR-Agent SKIPPED@01 SUCCESS@05
+latest_case "a lone skip is kept, for the opt-out" SKIPPED PR-Agent SKIPPED@01 SKIPPED@05
+latest_case "a skip still supersedes a failed review, for the opt-out" SKIPPED PR-Agent FAILURE@01 SKIPPED@05
+latest_case "a skip still supersedes a cancelled review" SKIPPED PR-Agent CANCELLED@01 SKIPPED@05
+latest_case "an earlier success behind a failure brings nothing back" SKIPPED PR-Agent SUCCESS@01 FAILURE@03 SKIPPED@05
+latest_case "a failure after a success and a skip is the latest" FAILURE PR-Agent SUCCESS@01 SKIPPED@03 FAILURE@05
+latest_case "another check's skip supersedes its success as before" SKIPPED lint SUCCESS@01 SKIPPED@05
+latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-Agents SUCCESS@01 SKIPPED@05
+LATEST_WF='' latest_case "runs naming no workflow are each their own check" SUCCESS,SKIPPED PR-Agent SUCCESS@01 SKIPPED@05
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
 has "a bot thread the author alone replied to is unanswered" "finding${tab}cubic-dev-ai${tab}t2${tab}unanswered"

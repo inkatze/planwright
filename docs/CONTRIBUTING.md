@@ -246,8 +246,8 @@ Adding the `bot-review` label to a pull request also starts the run, on a
 draft too, under the same once-per-head skip: adding it again on a head
 already reviewed pays for no second run, and to review a new head remove the
 label and add it again. Any other label starts no review: it leaves a skipped
-check named `Other label (no review)`, which the readiness check, the flip and
-the merge-ready list never read as the review. The label only starts the
+`PR-Agent` check, which counts only with an opt-out, as below, and never
+supersedes a review of the head that succeeded. The label only starts the
 review: it does not mark the pull request ready, and the flip keeps its own
 conditions. The request route above is unchanged.
 

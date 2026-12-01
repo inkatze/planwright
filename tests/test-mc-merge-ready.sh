@@ -605,6 +605,10 @@ expect_rc "a person whose login reads dependabot is no opt-out" 5
 pragent 39 "$H" "$H" COMPLETED '"SUCCESS"' "$PERSON"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a successful PR-Agent run with no opt-out is the bot review" 0
+jq -c '(.data.repository.pullRequest.commits.nodes[].commit.statusCheckRollup.contexts.nodes) += [{__typename: "CheckRun", name: "PR-Agent", status: "COMPLETED", conclusion: "SKIPPED"}]' "$tmp/fresh.39" >"$tmp/fresh.39.two"
+mv "$tmp/fresh.39.two" "$tmp/fresh.39"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "another label's skipped run beside it takes nothing from it" 0
 pragent 39 "$H" "$H" COMPLETED '"FAILURE"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a failed PR-Agent run is not" 5

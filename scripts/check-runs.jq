@@ -173,13 +173,28 @@ def bypassed_check_runs: drop_superseded_cancels | [.[] | select(base_state_chec
   | map(max_by([(.value | check_started), (if .value | check_passed then 0 else 1 end), .key]))
   | sort_by(.key) | map(.value) | map(select(check_passed | not));
 
+def pr_agent_skip: .context == null and (.conclusion // "") == "SKIPPED" and ((.name // "") | test("^PR-Agent( |$)"));
+
+# {key, value} entries of one context in, its latest run out; null for none.
+def latest_run: max_by([(if .value | mac_skip then 0 else 1 end), (.value | check_started), (if .value | check_passed then 0 else 1 end), .key]);
+
+# Adding any label fires the PR-Agent workflow, and one other than bot-review
+# leaves a skipped run: it reviewed nothing, so it never supersedes a review of
+# the head that succeeded. One that failed or was cancelled it does supersede,
+# as an opt-out added after it must.
+def latest_review_kept: latest_run as $latest
+  | if $latest.value | pr_agent_skip
+    then (map(select(.value | pr_agent_skip | not)) | latest_run) as $ran
+      | if $ran != null and ($ran.value | check_succeeded) then $ran else $latest end
+    else $latest end;
+
 # An array of rollup entries in, the latest run of each context out, in the
 # order the rollup listed them. A check run naming no workflow (one an app
 # posts) is its own context: two such checks sharing a name may come from
 # different apps, so neither may supersede the other.
 def latest_check_runs: drop_superseded_cancels | map(select(base_state_check | not)) | to_entries
   | group_by(if .value.context == null and (.value.workflowName // "") == "" then ["solo", .key] else (.value | check_context) end)
-  | map(max_by([(if .value | mac_skip then 0 else 1 end), (.value | check_started), (if .value | check_passed then 0 else 1 end), .key]))
+  | map(latest_review_kept)
   | sort_by(.key) | map(.value)
   | (map(select((.conclusion // "") == "SUCCESS" and ((.name // "") | startswith("macos-"))) | mac_family)) as $ok
   | map(select((((.conclusion // "") == "SKIPPED" and ((.name // "") | startswith("macos-")) and (mac_family as $f | $ok | index($f) != null))) | not));
