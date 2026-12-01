@@ -98,16 +98,61 @@ command -v jq >/dev/null 2>&1 || {
   exit 1
 }
 
-# run_guard <command>: feed <command> through the worker-command-guard PreToolUse
-# decision path with a cwd inside this repo (so a repo-contained script verb
-# resolves in-repo) and capture its stdout into GOUT and its exit code into
-# GCODE. The guard emits an `allow` object for an auto-approved shape and nothing
-# (defer) otherwise.
+# The guard trusts a script only as the checkout's base (or, outside the
+# recorded worktree, HEAD) holds it, and it learns which is which from the
+# session record of whoever runs it. Read from the session running this suite,
+# that record makes the verdict turn on whether the branch under test edits the
+# wrapper, so every guard call below gets a fixture record instead and launches
+# a wrapper copied into a fixture checkout that commits it.
+FIX=$(mktemp -d) || {
+  echo "FAIL: cannot create the fixture directory" >&2
+  exit 1
+}
+trap 'rm -rf "$FIX"' EXIT
+FIX=$(cd "$FIX" && pwd -P) || {
+  echo "FAIL: cannot resolve the fixture directory" >&2
+  exit 1
+}
+
+# fixture_checkout <dir>: a git checkout whose base commits the wrapper under
+# test.
+fixture_checkout() {
+  mkdir -p "$1/scripts" \
+    && cp "$FDE" "$1/scripts/fleet-dispatch-env.sh" \
+    && chmod +x "$1/scripts/fleet-dispatch-env.sh" \
+    && fixture_commit "$1" scripts \
+    && fixture_base "$1"
+}
+
+# fixture_record <file> <worktree>: a session record naming <worktree>, with no
+# self-approval policy, so only the script's own trust can approve a launch.
+fixture_record() {
+  printf '%s\n' "policy=" "unit_branch=planwright/demo/task-1" \
+    "worktree_root=$2" "pr_base=origin/main" "worker_base_merge=deny" >"$1"
+}
+
+if ! fixture_checkout "$FIX/launch" || ! fixture_checkout "$FIX/other" \
+  || ! fixture_record "$FIX/launch.record" "$FIX/launch" \
+  || ! fixture_record "$FIX/other.record" "$FIX/other" \
+  || ! fixture_record "$FIX/suite.record" "$(cd "$REPO_ROOT" && pwd -P)"; then
+  echo "FAIL: cannot build the fixture checkouts and records" >&2
+  exit 1
+fi
+
+# run_guard <command> <cwd> <record>: feed <command> through the
+# worker-command-guard PreToolUse decision path with <cwd> as the session's
+# directory and <record> as its session record, and capture its stdout into
+# GOUT and its exit code into GCODE. The guard emits an `allow` object for an
+# auto-approved shape and nothing (defer) otherwise. The guard's environment is
+# built here rather than inherited, so nothing else the running session exports
+# (an install root, a scratch TMPDIR, a git selector) reaches the verdict.
 run_guard() {
-  local cwd="${2:-$REPO_ROOT}" payload
-  payload=$(jq -n --arg c "$1" --arg w "$cwd" \
+  local payload
+  payload=$(jq -n --arg c "$1" --arg w "$2" \
     '{tool_name: "Bash", tool_input: {command: $c}, cwd: $w}')
-  GOUT=$(printf '%s' "$payload" | /bin/bash "$GUARD" 2>/dev/null)
+  GOUT=$(printf '%s' "$payload" | env -i PATH="$PATH" HOME="$FIX/no-home" \
+    TMPDIR=/tmp LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    PLANWRIGHT_WORKER_SESSION_RECORD="$3" /bin/bash "$GUARD" 2>/dev/null)
   GCODE=$?
 }
 # guard_invariants_ok <label>: enforce the guard's universal contract (mirrors
@@ -175,18 +220,37 @@ EOF
 }
 
 # --- c2: the wrapped launch shape is auto-approved by the guard (REQ-B1.2) -----
+# The same launch is judged under a record naming the checkout it lies in, one
+# naming another checkout, and one naming the checkout running this suite: the
+# approval belongs to the wrapped shape, not to the session asking. The last
+# case is the control that these approvals are not vacuous.
 c2() {
-  local emitted
-  emitted=$("$FDE" --emit-launch claude --worktree task-5 --model opus /execute-task 5) || {
+  local emitted which
+  emitted=$("$FIX/launch/scripts/fleet-dispatch-env.sh" --emit-launch \
+    claude --worktree task-5 --model opus /execute-task 5) || {
     fail "c2: --emit-launch exited nonzero"
     return
   }
-  run_guard "$emitted"
-  guard_invariants_ok "c2" || return
-  if is_allow; then
-    pass "c2: emitted wrapped launch is auto-approved by worker-command-guard (REQ-B1.2)"
+  for which in launch other suite; do
+    run_guard "$emitted" "$FIX/launch" "$FIX/$which.record"
+    guard_invariants_ok "c2 ($which record)" || continue
+    if is_allow; then
+      pass "c2: emitted wrapped launch is auto-approved by worker-command-guard under the $which record (REQ-B1.2)"
+    else
+      fail "c2: emitted wrapped launch was NOT auto-approved under the $which record (no flood-free path); guard emitted: '${GOUT:-<defer>}'"
+    fi
+  done
+  printf '\n# an edit the base does not hold\n' >>"$FIX/launch/scripts/fleet-dispatch-env.sh"
+  fixture_commit "$FIX/launch" scripts || {
+    fail "c2: cannot commit the wrapper edit"
+    return
+  }
+  run_guard "$emitted" "$FIX/launch" "$FIX/launch.record"
+  guard_invariants_ok "c2 (edited wrapper)" || return
+  if is_defer; then
+    pass "c2: a wrapper the recorded base does not hold is not auto-approved (REQ-B1.2)"
   else
-    fail "c2: emitted wrapped launch was NOT auto-approved (no flood-free path); guard emitted: '${GOUT:-<defer>}'"
+    fail "c2: a wrapper edited on the worker's own branch was auto-approved: '$GOUT'"
   fi
 }
 
@@ -195,7 +259,8 @@ c2() {
 # dropped the pin. Its verb is `claude` — not an enumerated safe shape — so the
 # guard defers it: it is not the path taken; the wrapped shape (c2) is.
 c3() {
-  run_guard "claude --worktree task-5 --tmux=classic --model opus --permission-mode auto"
+  run_guard "claude --worktree task-5 --tmux=classic --model opus --permission-mode auto" \
+    "$FIX/launch" "$FIX/launch.record"
   guard_invariants_ok "c3" || return
   if is_defer; then
     pass "c3: the 2026-07-19 bare-launch shape is not auto-approved — replaced by the wrapped shape (REQ-B1.2)"
@@ -328,7 +393,7 @@ c7() {
 # refused (exit 2).
 c8() {
   local tmp aporepo fde2 emitted out
-  tmp=$(mktemp -d) || {
+  tmp=$(mktemp -d "$FIX/c8.XXXXXX") || {
     fail "c8: mktemp failed"
     return
   }
@@ -336,21 +401,18 @@ c8() {
   #     apostrophe-named repo, invoke it there, and assert the emitted launch is
   #     still auto-approved by the guard (cwd = that repo).
   aporepo="$tmp/O'Connor/repo"
-  mkdir -p "$aporepo/scripts"
-  cp "$FDE" "$aporepo/scripts/fleet-dispatch-env.sh"
-  chmod +x "$aporepo/scripts/fleet-dispatch-env.sh"
-  fixture_commit "$aporepo" scripts || {
-    fail "c8: cannot commit the fixture repository"
+  if ! fixture_checkout "$aporepo" || ! fixture_record "$tmp/apo.record" "$aporepo"; then
+    fail "c8: cannot build the fixture repository and record"
     rm -rf "$tmp"
     return
-  }
+  fi
   fde2="$aporepo/scripts/fleet-dispatch-env.sh"
   emitted=$(/bin/sh "$fde2" --emit-launch claude --worktree task-5) || {
     fail "c8: emit from an apostrophe wrapper path failed"
     rm -rf "$tmp"
     return
   }
-  run_guard "$emitted" "$aporepo"
+  run_guard "$emitted" "$aporepo" "$tmp/apo.record"
   if guard_invariants_ok "c8" && is_allow; then
     pass "c8: an apostrophe wrapper path still yields an auto-approved launch (REQ-B1.2)"
   else
