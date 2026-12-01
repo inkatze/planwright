@@ -87,9 +87,10 @@ a finding, dispositioned like any other.
 A third check item within the same pass. Run `scripts/enforcement-lens.sh
 <root>/<spec>`: each flagged requirement (its only enforcement an instruction)
 is a finding, dispositioned with a code home, an open-gap record in the form
-the flag names, or a decline as not a pipeline rule with its reason (the
-`mechanical-enforcement` rule doc). Exit 2 is an erroring pass, never a clean
-one.
+the script's closing line names, or a decline as not a pipeline rule with its
+reason (the `mechanical-enforcement` rule doc). A delta-scoped pass
+dispositions the flags on the delta's requirements. Exit 2 or a script that
+does not run is an erroring pass, never a clean one.
 
 ## Terminal ready-flip CI gate (REQ-B1.1, D-3)
 

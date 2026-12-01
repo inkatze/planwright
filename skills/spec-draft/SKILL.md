@@ -362,7 +362,7 @@ validator the first time.
    the count is born.
 
    **Enforcement lens.** Run `scripts/enforcement-lens.sh <root>/<spec>`;
-   each flag is a self-critique finding (exit 2: an erroring pass).
+   disposition each flag per `mechanical-enforcement` (exit 2: an erroring pass).
 
    Then present the read-through as a projection, never the assembled bundle
    (`interaction-style`, the arbitration): the bundle on disk is the artifact;
