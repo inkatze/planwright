@@ -2515,6 +2515,10 @@ assert_exit "pr-agent: a labeled trigger pr_actions omits fails" 1 $?
 assert_contains "pr-agent: the omitted labeled action is named" "PR_ACTIONS omits 'labeled'" "$out"
 pa_label pa-label-second-job "$PA_FILTER" '  other:' '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
 pa_label_refused "a second job with no label filter"
+pa_label pa-label-first-job "" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a first job with no label filter before one that has it"
+assert_contains "pr-agent: the unfiltered first job is named" "unless job 'review' carries" "$out"
 pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'
 pa_label_refused "a label filter on a step alone"
 
