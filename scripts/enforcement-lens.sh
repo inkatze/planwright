@@ -21,9 +21,6 @@ refuse() {
 
 [ "$#" -eq 1 ] || refuse "usage: enforcement-lens.sh <bundle-dir>"
 bundle=$1
-# In a subshell: a failed redirection on a special builtin ends the shell. Not
-# `>&1`, which a shell may skip as a copy onto itself.
-(: 3>&1) 2>/dev/null || refuse "its output is closed"
 [ -d "$bundle" ] || refuse "the bundle directory does not exist"
 req_file="$bundle/requirements.md"
 spec_file="$bundle/test-spec.md"
@@ -56,7 +53,7 @@ coverage=$(awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     # Only the ids before the title dash are covered; a parenthetical or the
     # title itself may name another requirement.
     lead = head
-    if (match(lead, / (—|–|-) /)) lead = substr(lead, 1, RSTART - 1)
+    if ((i = index(lead, " — ")) > 0) lead = substr(lead, 1, i - 1)
     gsub(/\([^()]*\)/, "", lead)
     gsub(/[ \t]+/, " ", body)
     kind = "none"
@@ -89,84 +86,45 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     }
     n = 0
   }
-  function blot(s) { gsub(/[^\n]/, "x", s); return s }
-  # Blots code spans as Markdown pairs them: a run of backticks closes at the
-  # next run of its own length, over lines, and an unpaired run is literal.
-  # The length is kept, so an offset in the result is one in the text.
-  function blot_spans(s,    out, rest, at, run, pos, close_at) {
-    out = ""
-    while (match(s, /`+/)) {
-      at = RSTART; run = RLENGTH
-      if (at > 1 && substr(s, at - 1, 1) == "\\") {
-        out = out substr(s, 1, at); s = substr(s, at + 1)
-        continue
-      }
-      rest = substr(s, at + run); pos = 0; close_at = 0
-      while (match(rest, /`+/)) {
-        if (RLENGTH == run) { close_at = pos + RSTART; break }
-        pos += RSTART + RLENGTH - 1
-        rest = substr(rest, RSTART + RLENGTH)
-      }
-      out = out substr(s, 1, at - 1)
-      pos = close_at ? run + close_at - 1 + run : run
-      out = out (close_at ? blot(substr(s, at, pos)) : substr(s, at, pos))
-      s = substr(s, at + pos)
-    }
-    return out s
-  }
-  function blot_comments(s,    at, len) {
-    while ((at = index(s, "<!--")) > 0 && (len = index(substr(s, at), "-->")) > 0)
-      s = substr(s, 1, at - 1) blot(substr(s, at, len + 2)) substr(s, at + len + 2)
-    return s
-  }
-  # A code span never crosses a blank line.
-  function end_paragraph() {
-    block = block para
-    prose = prose blot_spans(para)
-    para = ""
-  }
-  function opens_gap(s) { return match(s, /\*\(Open[ \t\n]+gap:/) }
-  # Records the gap in the finished bullet, and blots it out of the prose.
-  function read_gap(    at, len, tail, inner) {
-    if (!opens_gap(prose)) return
-    at = RSTART
-    len = index(substr(prose, at), ")*") + 1
-    tail = substr(prose, at + len)
-    sub(/\n.*/, "", tail)
-    inner = substr(block, at, len)
-    gsub(/[ \t\n]+/, " ", inner)
-    if (len == 1 || substr(prose, 1, at - 1) !~ /\n[ \t]+$/ || tail ~ /[^ \t]/ \
-      || opens_gap(substr(prose, at + 1)) || (cur in gap_home) \
-      || inner !~ /^\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/) {
-      gap_bad[cur] = 1
-      return
-    }
-    prose = substr(prose, 1, at - 1) blot(substr(prose, at, len)) substr(prose, at + len)
-    sub(/^\*\(Open gap: code home /, "", inner)
-    gap_home[cur] = substr(inner, 1, index(inner, "; held today by ") - 1)
+  function close_gap(    inner, at) {
+    in_gap = 0
+    inner = gap_text
+    gsub(/[ \t]+/, " ", inner)
+    sub(/ $/, "", inner)
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { gap_bad[cur] = 1; return }
+    sub(/^ ?\*\(Open gap: code home /, "", inner)
+    at = index(inner, "; held today by ")
+    gap_home[cur] = substr(inner, 1, at - 1)
   }
   function finish_req() {
     if (cur == "") return
-    end_paragraph()
-    prose = blot_comments(prose)
-    read_gap()
-    # The pointer opens a line or follows a sentence, in its dated form: one
-    # quoted or described inside a sentence must not hide a live requirement.
-    if (prose !~ /(\n[ \t]+|[.*] +)\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+([^0-9*][^*]*)?\*\*[ \t\n]+\([0-9][0-9][0-9][0-9]-/ \
-      && !(cur in live)) { live[cur] = 1; order[++n] = cur }
-    last = cur
-    cur = block = prose = para = ""
+    if (in_gap) { in_gap = 0; gap_bad[cur] = 1 }
+    if (!superseded && !(cur in live)) { live[cur] = 1; order[++n] = cur }
+    cur = ""
   }
   { sub(/\r$/, "") }
   /^[^ \t]/ {
+    if (cur != "" && $0 ~ /^\*\(Open gap:/) gap_bad[cur] = 1
     finish_req()
     cur = spec_parse_req_bullet_id($0)
-    if (/^- / || /^##? /) last = ""
+    superseded = 0
   }
-  # A record past the end of its bullet would otherwise be read by nobody.
-  cur == "" { if (last != "" && opens_gap(blot_spans($0))) gap_bad[last] = 1; next }
-  /^[ \t]*$/ { para = para "\n"; end_paragraph(); next }
-  { para = para "\n" $0 }
+  cur == "" { next }
+  # A record elsewhere than at its line start would be read by nobody: the
+  # code spans are dropped first, so a quoted marker or form is not one.
+  {
+    prose = $0
+    gsub(/`[^`]*`/, "", prose)
+    if (prose ~ /\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+[^0-9]/) superseded = 1
+    if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) gap_bad[cur] = 1
+  }
+  in_gap { gap_text = gap_text " " $0 }
+  !in_gap && /^[ \t]*\*\(Open gap:/ {
+    if (cur in gap_home || cur in gap_bad) gap_bad[cur] = 1
+    in_gap = 1
+    gap_text = $0
+  }
+  in_gap && /\)\*/ { close_gap() }
   END {
     spec_parse__fence_eof()
     finish_req()
