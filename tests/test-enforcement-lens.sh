@@ -290,6 +290,12 @@ expect "a gap holding the form's placeholders is malformed" 1 "$malformed" "$cit
   *(Open gap: code home <intended code home>; held today by <instruction surface>.)*" "$clean_entry"
 expect "an unterminated gap is malformed" 1 "$malformed" "$cite
   *(Open gap: code home the verb; held today by the skill." "$clean_entry"
+expect "an unterminated gap closed by a later annotation is malformed" 1 "$malformed" "  *(Open gap: code home the verb; held today by the skill.
+  *(Amended at kickoff: reworded.)*" "$clean_entry"
+# Reading this one as malformed is a separate decision.
+expect "a second gap opener inside a wrapped record keeps its verdict" 0 '^open-gap	REQ-A1\.1	x [*][(]Open gap: code home y$' "$cite
+  *(Open gap: code home x
+  *(Open gap: code home y; held today by z.)*" "$clean_entry"
 expect "a second gap on one requirement is malformed" 1 "$malformed" "$cite
 $gap
 $gap" "$clean_entry"

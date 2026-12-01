@@ -89,12 +89,14 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     }
     n = 0
   }
-  function close_gap(    inner, at) {
+  function close_gap(    inner, others, at) {
     in_gap = 0
     inner = gap_text
     gsub(/[ \t]+/, " ", inner)
     sub(/ $/, "", inner)
-    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { bad = 1; return }
+    others = inner
+    gsub(/\*\(Open gap:/, "", others)
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1 || index(others, "*(") > 0) { bad = 1; return }
     sub(/^ ?\*\(Open gap: code home /, "", inner)
     at = index(inner, "; held today by ")
     home = substr(inner, 1, at - 1)

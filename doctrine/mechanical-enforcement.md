@@ -43,8 +43,9 @@ honest about the gap so the next design can close it.
   ```
 
   Both fields are required, with the placeholders filled in; the code home
-  holds no `;` and the record ends in a period before its closer. The lens below
-  reports a well-formed record as an open gap and flags a malformed one.
+  holds no `;`, the record holds no other annotation's `*(`, and it ends in a
+  period before its closer. The lens below reports a well-formed record as an open gap and
+  flags a malformed one.
 - **Outside a bundle** (a rule stated in a skill or doctrine doc that no
   requirement owns), the gap is an observation recorded through
   `scripts/obs-record.sh --slug open-gap --scope <repo> --text '<record>'`,
