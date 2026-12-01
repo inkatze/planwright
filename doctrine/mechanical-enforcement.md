@@ -70,17 +70,20 @@ and `test-spec.md` and flags each live requirement that has:
 - automated entries that only read instruction prose; or
 - a malformed open-gap record.
 
-A well-formed open-gap record is listed as an open gap, not a flag. The
-script's usage header owns the output and exit contract.
+A well-formed open-gap record is listed as an open gap, not a flag, and every
+requirement it skips as superseded is listed as skipped. The script's usage
+header owns the output and exit contract.
 
 **What it cannot see.** The lens is a heuristic: it reads a tag and a list of
 instruction-prose phrases, never the check itself. It errs both ways.
 
 - **It passes** an instruction-only requirement tagged `[test]` whose entry
   uses none of the phrases, and one whose entry mixes `[test]` with a path that
-  holds the rule only by `[manual]` review. It skips as superseded one whose
-  prose spells the whole dated pointer, outside a code span or comment, at the
-  start of a line or sentence.
+  holds the rule only by `[manual]` review. It skips as superseded one with
+  `**Superseded-by: REQ-<id>` anywhere on a line of its bullet, dropping only
+  single-backtick code spans that open and close on that line, so a pointer
+  quoted in a wrapped span, a comment or an indented fence also skips it. Each
+  skip prints a `superseded` line, so a wrong one is visible.
 - **It flags** a requirement that `[manual]` or `[design-level]` verification
   honestly fits, and a real refusing check whose entry happens to use a phrase.
 
