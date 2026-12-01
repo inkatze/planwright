@@ -78,7 +78,9 @@ instruction-prose phrases, never the check itself. It errs both ways.
 
 - **It passes** an instruction-only requirement tagged `[test]` whose entry
   uses none of the phrases, and one whose entry mixes `[test]` with a path that
-  holds the rule only by `[manual]` review.
+  holds the rule only by `[manual]` review. It skips as superseded one whose
+  prose spells the whole dated pointer, outside a code span or comment, at the
+  start of a line or sentence.
 - **It flags** a requirement that `[manual]` or `[design-level]` verification
   honestly fits, and a real refusing check whose entry happens to use a phrase.
 
@@ -93,7 +95,11 @@ It is applied at two points:
   flag is a judgment. The review-and-validate phase runs the script over the
   assembled bundle and dispositions every flag before the bundle is committed.
 - **`/spec-kickoff`'s sign-off lens review**: the script's output seeds the
-  pass, and each flag is a finding dispositioned like any other.
+  pass, and each flag is a finding dispositioned like any other; a delta-scoped
+  pass dispositions the flags on the delta's requirements.
+
+At both points a refusal (exit 2) or a script that does not run is an erroring
+pass, never a clean one.
 
 A flag is a candidate, not a verdict. Its disposition is one of: give the
 requirement a code home (a task deliverable that refuses the violation and a
