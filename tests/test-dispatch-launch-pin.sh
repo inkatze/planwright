@@ -104,7 +104,9 @@ command -v jq >/dev/null 2>&1 || {
 # that record makes the verdict turn on whether the branch under test edits the
 # wrapper, so every guard call below gets a fixture record instead and launches
 # a wrapper copied into a fixture checkout that commits it.
-FIX=$(mktemp -d) || {
+# Under /tmp whatever TMPDIR says: a record lying in the worktree it names
+# loads no field, so a TMPDIR inside this checkout would void the one naming it.
+FIX=$(mktemp -d /tmp/test-dispatch-launch-pin.XXXXXX) || {
   echo "FAIL: cannot create the fixture directory" >&2
   exit 1
 }
