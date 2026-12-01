@@ -390,6 +390,94 @@ expect "a record at column 0 is malformed" 1 "$malformed" "$cite
 expect "a closer inside the code home is malformed" 1 "$malformed" "$cite
   *(Open gap: code home f(x)* y; held today by the skill.)*" "$clean_entry"
 expect "a code span quoting the gap form is not a record" 0 "" "$cite ${bt}*(Open gap: code home)*${bt} quoted." "$clean_entry"
+manual_entry='### REQ-A1.1 — Refusal [manual]
+
+Read.'
+m='**Superseded-by: REQ-A1.9** (2026-11-01)'
+# Every place a marker is quoted, described or otherwise not the record.
+expect "a supersede pointer in a code span wrapped over lines is quoted" 1 "$no_auto" "  carries ${bt}the form
+  $m${bt} on it.
+$cite" "$manual_entry"
+expect "a supersede pointer on the middle line of a code span is quoted" 1 "$no_auto" "  carries ${bt}the form
+  $m
+  here${bt} on it.
+$cite" "$manual_entry"
+expect "a supersede pointer in a two-backtick code span is quoted" 1 "$no_auto" "  carries ${bt}${bt}a ${bt} b. $m ${bt} c${bt}${bt}.
+$cite" "$manual_entry"
+expect "an escaped backtick opens no code span" 1 "$no_auto" "  an escaped \\${bt} then ${bt}x. $m${bt} on it.
+$cite" "$manual_entry"
+expect "a supersede pointer in an indented fence is quoted" 1 "$no_auto" "  ${bt}${bt}${bt}
+  $m
+  ${bt}${bt}${bt}
+$cite" "$manual_entry"
+expect "a supersede pointer in a comment is not one" 1 "$no_auto" "  <!--
+  $m
+  -->
+$cite" "$manual_entry"
+expect "a supersede pointer in a block quote is not one" 1 "$no_auto" "  > $m
+$cite" "$manual_entry"
+expect "an escaped supersede pointer is not one" 1 "$no_auto" "  \\$m
+$cite" "$manual_entry"
+expect "a supersede pointer inside a sentence is prose" 1 "$no_auto" "  The ritual writes $m on the old record.
+$cite" "$manual_entry"
+expect "an undated supersede pointer is not the form" 1 "$no_auto" "  **Superseded-by: REQ-A1.9** on the old record.
+$cite" "$manual_entry"
+expect "an unbolded supersede pointer is not the form" 1 "$no_auto" "  Superseded-by: REQ-A1.9 (2026-11-01)
+$cite" "$manual_entry"
+expect "a supersede pointer with no bold closer is not the form" 1 "$no_auto" "  **Superseded-by: REQ-A1.9 (2026-11-01)
+$cite" "$manual_entry"
+expect "a supersede pointer inside a gap record leaves it a gap" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+  *(Open gap: code home the verb; held today by the skill. $m.)*" "$manual_entry"
+expect "an unpaired backtick elsewhere on the line hides no pointer" 2 "" "  a lone ${bt} tick. $m" "$manual_entry"
+expect "a code span ends at a blank line" 2 "" "  a lone ${bt} tick.
+
+  $m ${bt}" "$manual_entry"
+expect "a pointer ending a sentence's line is read" 2 "" "  It SHALL NOT push. **Superseded-by: REQ-A1.9**
+  (2026-11-01, resumed) and more." "$manual_entry"
+expect "a pointer naming several ids and a spec is read" 2 "" "  **Superseded-by: REQ-A1.9, REQ-B1.1 (human-gates)** (2026-11-01)" "$manual_entry"
+
+expect "a gap record in a code span wrapped over lines is quoted" 1 "$no_auto" "$cite ${bt}as in
+$gap
+  ${bt}" "$manual_entry"
+expect "a gap record in a comment is not one" 1 "$no_auto" "$cite
+  <!--
+$gap
+  -->" "$manual_entry"
+expect "a second opener inside a wrapped record is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home x
+  *(Open gap: code home y; held today by z.)*" "$clean_entry"
+expect "an opener wrapped over two lines is malformed or read, never ignored" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+  *(Open
+  gap: code home the verb; held today by the skill.)*" "$manual_entry"
+expect "a closer inside the surface is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home the verb; held today by f(x)* thing.)*" "$clean_entry"
+expect "a code span in a record may hold the closer" 0 "^open-gap	REQ-A1\\.1	${bt}f[(]x[)][*]${bt}$" "$cite
+  *(Open gap: code home ${bt}f(x)*${bt}; held today by the skill.)*" "$clean_entry"
+expect "a record after column-0 text is malformed" 1 "$malformed" "$cite
+text *(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
+expect "a record in a paragraph after the bullet is malformed" 1 "$malformed" "$cite
+
+A paragraph.
+
+$gap" "$clean_entry"
+expect "white space after a record's closer is no text" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$gap  	" "$clean_entry"
+expect "a requirement written twice is flagged once" 1 '^flag	REQ-A1\.1	' "$cite
+- **REQ-A1.1** The verb SHALL refuse.
+$cite" "$manual_entry"
+if [ "$(printf '%s\n' "$e_out" | grep -c .)" = 1 ]; then ok "a repeated id prints one line"; else fail "a repeated id prints one line (got: $e_out)"; fi
+
+for dash in - –; do
+  expect "an id after a '$dash' title dash lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" "### REQ-A1.2 $dash Carries REQ-A1.1 [test]
+
+A fixture is refused."
+done
+
+one_req "$tmp/closed" "$cite
+$gap" "$clean_entry"
+"$LENS" "$tmp/closed" >&- 2>/dev/null
+assert_exit "a closed output refuses" 2 "$?"
+
 for t in testing tests retest non-test "manual test"; do
   expect "a [$t] tag is not the [test] tag" 1 "$no_auto" "$cite" "### REQ-A1.1 — Refusal [$t]
 
