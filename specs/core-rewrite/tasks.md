@@ -403,7 +403,12 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-(none yet)
+- **Task 4** — the local full suite failed and the unit halted before
+  convergence, nothing pushed. One failure is this change's own:
+  `tests/test-spec-parse-corpus.sh` refuses `scripts/enforcement-lens.sh` for
+  parsing requirement bullets outside the shared library. The other failed
+  files are undiagnosed. Question: may a fresh worker fix the parse and re-run
+  the suite?
 
 ## Deferred
 
