@@ -13,5 +13,5 @@ type absentFloor struct{}
 // alone. No release build sets this tag.
 func FloorTier(*floor.Floor) Tier { return absentFloor{} }
 
-func (absentFloor) Name() TierName                           { return TierFloor }
+func (absentFloor) Name() TierName                          { return TierFloor }
 func (absentFloor) Judge(*call.Session, call.Call) *Verdict { return nil }
