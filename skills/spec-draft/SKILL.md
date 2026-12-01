@@ -43,6 +43,7 @@ Doctrine: point-of-use engineering-decisions (the design phase)
 Doctrine: point-of-use customization-boundary (the design-phase capability-vs-style call)
 Doctrine: point-of-use autopilot-reflex (the altitude gate, Design step 3)
 Doctrine: point-of-use decision-domains (the design-phase catalog walk)
+Doctrine: point-of-use mechanical-enforcement
 
 ## Pre-flight
 
@@ -288,6 +289,8 @@ validator the first time.
    Research Rigor triggers (new dependency, unfamiliar domain,
    security-touching pattern, version-sensitive API, mature-project
    comparison): research before recommending, cite what was consulted.
+   **Code homes:** each pipeline-rule REQ names the code refusing its
+   violation, or an open gap (`mechanical-enforcement`).
    **Capability-vs-style call:** when a choice is whether a preference belongs
    in core or in an adopter/team overlay, resolve, read, and apply
    `customization-boundary` (its point-of-use read) — does
@@ -357,6 +360,9 @@ validator the first time.
    against the surface it enumerates or convert it to a decided rule, per
    `spec-format`'s *Decided rules over enumerated claims*. Drafting is where
    the count is born.
+
+   **Enforcement lens.** Run `scripts/enforcement-lens.sh <root>/<spec>`;
+   each flag is a self-critique finding (exit 2: an erroring pass).
 
    Then present the read-through as a projection, never the assembled bundle
    (`interaction-style`, the arbitration): the bundle on disk is the artifact;

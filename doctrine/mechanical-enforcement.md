@@ -1,0 +1,88 @@
+# Mechanical Enforcement
+
+**Every rule the pipeline depends on has a code home that refuses its
+violation. A rule an agent must remember is a defect.** Instructions explain a
+rule; they never enforce it. The recorded failures this line answers are
+agents not following instructions they already had, so sharper prose does not
+close them: only code that refuses does.
+
+Citations: core-rewrite REQ-A1.1, REQ-A1.2, REQ-A1.5 · core-rewrite D-1.
+
+## The line
+
+A **rule the pipeline depends on** is one whose violation makes the pipeline
+wrong rather than merely untidy: an order of steps, a gate, a record's truth,
+a readiness condition, a lifecycle transition, a limit.
+
+Its **code home** is the script, hook, verb, validator or check that refuses
+the violation (denies the call, exits non-zero, rejects the record), together
+with a fixture showing it refuses. Two things look like code homes and are
+not:
+
+- **The instruction itself.** A skill step, a doctrine sentence or a brief
+  telling an agent to follow the rule. It works only while the agent
+  remembers and obeys it.
+- **A check of the instruction.** A test that greps a skill or doc for the
+  sentence stating the rule proves the sentence exists, not that anything
+  refuses the violation.
+
+A requirement whose only enforcement is one of these is **instruction-only**.
+
+## Open gaps
+
+A rule that is still prose is recorded as an **open gap** naming its intended
+code home, and is never described or relied on as enforced. The record is
+honest about the gap so the next design can close it.
+
+- **In a spec bundle**, the gap is an annotation on the requirement's bullet
+  in `requirements.md`, after its citation:
+
+  ```markdown
+  *(Open gap: code home <intended code home>; held today by <instruction surface>.)*
+  ```
+
+  Both fields are required. The lens below reports a well-formed record as an
+  open gap and flags a malformed one.
+- **Outside a bundle** (a rule stated in a skill or doctrine doc that no
+  requirement owns), the gap is an observation recorded through
+  `scripts/obs-record.sh --slug open-gap --scope <repo> --text '<record>'`,
+  the record naming the rule, where it is held today and its intended code
+  home, so the drain loop routes it into the spec that will build the home.
+
+## Retiring prose
+
+A prose rule retires only when its code home's tests have landed and a
+fixture proves the code refuses what the rule forbade. Until then the prose
+stands beside the code: removing the explanation before the refusal exists
+leaves the rule held by nothing.
+
+## The lens
+
+`scripts/enforcement-lens.sh <bundle>` is the tool-grounded first pass that
+finds instruction-only requirements in a bundle. It reads `requirements.md`
+and `test-spec.md` and flags each live requirement that has:
+
+- no verification entry;
+- no entry tagged `[test]` (only `[manual]`, `[design-level]` or
+  `[Gherkin]` paths, which refuse nothing on their own);
+- automated entries that only read instruction prose; or
+- a malformed open-gap record.
+
+A well-formed open-gap record is listed as an open gap, not a flag. The
+script's usage header owns the output and exit contract.
+
+It runs at two points:
+
+- **`/spec-draft`**: the design phase names, for each requirement that states
+  a pipeline rule, its code home or its open gap; the review-and-validate
+  phase runs the lens over the assembled bundle and dispositions every flag
+  before the bundle is committed.
+- **`/spec-kickoff`'s sign-off lens review**: the lens output seeds the pass,
+  and each flag is a finding dispositioned like any other.
+
+A flag is a candidate, not a verdict. Its disposition is one of: give the
+requirement a code home (a task deliverable that refuses the violation and a
+`[test]` entry with the refusing fixture); record the open gap; or decline it
+as not a pipeline rule, with the reason (a document's existence, or an act
+only the operator performs). A declined flag's reason is recorded where the
+pass records its dispositions.
