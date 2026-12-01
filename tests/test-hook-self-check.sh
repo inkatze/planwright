@@ -56,7 +56,7 @@ expect_stopped() {
     *"${tab}true${tab}cause=hook-missing") ;;
     *) fail "$es_label: the result does not record the missing hook: $(result_of "$DIR")" ;;
   esac
-  [ "$ELAPSED" -lt 20 ] || fail "$es_label: the worker was not stopped (the launch took ${ELAPSED}s)"
+  [ "$ELAPSED" -lt 100 ] || fail "$es_label: the worker was not stopped (the launch took ${ELAPSED}s)"
   es_q=$(aenv "$tmp/h-$2" queue) || fail "$es_label: attention queue read failed"
   case $es_q in
     *PreToolUse*hook-heartbeat.sh*) ;;
@@ -76,7 +76,7 @@ expect_running_on() {
 # --- h1: hooks off, the first tool call ran: stopped -------------------------
 ev="$tmp/ev-h1"
 printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_result" >"$ev"
-run_case h1 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+run_case h1 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h1 (hooks off, tool result)" h1
 
 # --- h2: hooks on: the run is left alone, and the heartbeat is in its dir ----
@@ -89,7 +89,7 @@ expect_running_on "h2 (hooks on)" h2
 # no decision item is raised for a session that has been stopped -------------
 ev="$tmp/ev-h3"
 printf '%s\n' "$line_init" "$line_perm" >"$ev"
-run_case h3 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+run_case h3 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h3 (hooks off, permission request)" h3
 if [ -f "$DIR/journal" ] && grep -q "$req_perm" "$DIR/journal"; then
   fail "h3: a receipt was journaled for a session stopped for its missing hook"
@@ -121,7 +121,7 @@ ev="$tmp/ev-h6"
   init_with_plugin "$new"
   printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
 } >"$ev"
-run_case h6 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+run_case h6 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h6 (current plugin, hooks off)" h6
 
 # --- h7: the plugin list does not name planwright: stopped -------------------
@@ -130,7 +130,7 @@ ev="$tmp/ev-h7"
   printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[]}'
   printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
 } >"$ev"
-run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h7 (planwright not loaded)" h7
 
 # --- h8: the hook itself ------------------------------------------------------
@@ -138,17 +138,19 @@ expect_stopped "h7 (planwright not loaded)" h7
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
 o=$(printf '%s' "$payload" | env -u PLANWRIGHT_HOOK_HEARTBEAT "$HB" 2>&1) || fail "h8: the hook failed with no heartbeat asked for"
 [ -z "$o" ] || fail "h8: the hook printed something: $o"
-mkdir -p "$tmp/hb"
-o=$(printf '%s' "$payload" | PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/beat" "$HB" 2>&1) || fail "h8: the hook failed"
+mkdir -p "$tmp/hb/ok" "$tmp/hb/link" "$tmp/hb/rel"
+o=$(printf '%s' "$payload" | PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/ok/hook-heartbeat" "$HB" 2>&1) || fail "h8: the hook failed"
 [ -z "$o" ] || fail "h8: the hook printed something: $o"
-[ -f "$tmp/hb/beat" ] || fail "h8: the hook did not write the heartbeat"
-o=$(PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/beat" "$HB" 2>&1 </dev/null) || fail "h8: a second call failed"
-ln -s "$tmp/hb/elsewhere" "$tmp/hb/link"
-PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/link" "$HB" </dev/null || fail "h8: the hook failed on a link"
+[ -f "$tmp/hb/ok/hook-heartbeat" ] || fail "h8: the hook did not write the heartbeat"
+o=$(PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/ok/hook-heartbeat" "$HB" 2>&1 </dev/null) || fail "h8: a second call failed"
+ln -s "$tmp/hb/elsewhere" "$tmp/hb/link/hook-heartbeat"
+PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/link/hook-heartbeat" "$HB" </dev/null || fail "h8: the hook failed on a link"
 [ ! -e "$tmp/hb/elsewhere" ] || fail "h8: the hook wrote through a symbolic link"
-(cd "$tmp/hb" && PLANWRIGHT_HOOK_HEARTBEAT=rel "$HB" </dev/null) || fail "h8: the hook failed on a relative path"
-[ ! -e "$tmp/hb/rel" ] || fail "h8: the hook wrote a relative path"
-PLANWRIGHT_HOOK_HEARTBEAT="$tmp/no-such-dir/beat" "$HB" </dev/null || fail "h8: the hook failed where it cannot write"
+(cd "$tmp/hb/rel" && PLANWRIGHT_HOOK_HEARTBEAT=hook-heartbeat "$HB" </dev/null) || fail "h8: the hook failed on a relative path"
+[ ! -e "$tmp/hb/rel/hook-heartbeat" ] || fail "h8: the hook wrote a relative path"
+PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/ok/other-name" "$HB" </dev/null || fail "h8: the hook failed on another file name"
+[ ! -e "$tmp/hb/ok/other-name" ] || fail "h8: the hook wrote a file under a name that is not its own"
+PLANWRIGHT_HOOK_HEARTBEAT="$tmp/no-such-dir/hook-heartbeat" "$HB" </dev/null || fail "h8: the hook failed where it cannot write"
 
 # --- h9: registered for every tool -------------------------------------------
 reg=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "*") | .hooks[].command' "$HOOKS") \

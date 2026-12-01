@@ -162,9 +162,9 @@ fi
 if [ -n "${SHIM_SLEEP:-}" ]; then
   sleep "$SHIM_SLEEP"
 fi
-# The sleep's stdout is detached so the stream ends the moment the shim is killed.
+# Exec'd with stdout detached: a stop kills the sleep itself and ends the stream.
 if [ -n "${SHIM_HOLD:-}" ]; then
-  sleep "$SHIM_HOLD" >"$SHIM_RECORD_DIR/hold.out"
+  exec sleep "$SHIM_HOLD" >"$SHIM_RECORD_DIR/hold.out"
 fi
 exit "${SHIM_EXIT:-0}"
 SHIM

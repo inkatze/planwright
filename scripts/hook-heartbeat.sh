@@ -16,8 +16,10 @@ set -u
 
 hb=${PLANWRIGHT_HOOK_HEARTBEAT:-}
 [ -n "$hb" ] || exit 0
+# Only the supervisor's own name, so an inherited value cannot place an empty
+# file anywhere else.
 case $hb in
-  /*) ;;
+  /*/hook-heartbeat) ;;
   *) exit 0 ;;
 esac
 # Written once per session; a link is never followed.
