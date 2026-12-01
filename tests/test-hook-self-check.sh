@@ -1,0 +1,162 @@
+#!/bin/bash
+# REQ-B1.8 (core-rewrite D-20), the self-check half: a session the supervisor
+# starts checks, at its first tool call, that the planwright PreToolUse hook
+# ran, and is stopped with a message naming the hook when it did not.
+#
+# The hook (scripts/hook-heartbeat.sh, registered for every tool) touches the
+# file the supervisor names in PLANWRIGHT_HOOK_HEARTBEAT. The supervisor reads
+# a tool call as having happened at a can_use_tool request or at a tool result
+# that is not an error (an error result can come from input validation, which
+# runs before any hook). Where the session's init event shows a planwright
+# plugin too old to ship the hook, the check stands down rather than stopping
+# a healthy worker.
+#
+# The CLI shim stands in for the hook: it touches the heartbeat unless
+# SHIM_NO_HOOK=1, the fixture for a session whose hooks are off.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-hook-self-check.sh
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/fleet-streamjson-fixture.sh
+. "$here/lib/fleet-streamjson-fixture.sh" || exit 1
+HB="$here/../scripts/hook-heartbeat.sh"
+HOOKS="$here/../hooks/hooks.json"
+
+line_tool_use='{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]},"session_id":"'$sid'"}'
+line_tool_ok='{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"a\nb"}]},"parent_tool_use_id":null,"session_id":"'$sid'"}'
+line_tool_err='{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"<tool_use_error>InputValidationError</tool_use_error>","is_error":true,"tool_use_id":"toolu_1"}]},"parent_tool_use_id":null,"session_id":"'$sid'"}'
+printf 'do the thing\n' >"$tmp/prompt"
+
+# init_with_plugin <path>: an init event whose plugin list names planwright at <path>.
+init_with_plugin() {
+  printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[{"name":"other","path":"/opt/other","source":"other@m","version":"1.0.0"},{"name":"planwright","path":"'"$1"'","source":"planwright@planwright","version":"9.9.9"}]}'
+}
+
+# run_case <name> <events-file> [SHIM_VAR=val...]: a foreground launch; sets
+# DIR, RC, and ELAPSED (seconds).
+run_case() {
+  rc_name=$1
+  rc_ev=$2
+  shift 2
+  mkdir -p "$tmp/r-$rc_name"
+  rc_t0=$(date +%s)
+  RC=0
+  senv "$tmp/h-$rc_name" "$tmp/r-$rc_name" SHIM_EVENTS="$rc_ev" "$@" -- \
+    launch "sjhc$rc_name" execution-backends:4 --prompt-file "$tmp/prompt" --foreground \
+    >"$tmp/out-$rc_name" 2>&1 || RC=$?
+  ELAPSED=$(($(date +%s) - rc_t0))
+  DIR="$tmp/h-$rc_name/streamjson/sjhc$rc_name"
+}
+
+result_of() { head -n 1 "$1/result" 2>/dev/null; }
+
+expect_stopped() {
+  es_label=$1
+  case $(result_of "$DIR") in
+    *"${tab}true${tab}cause=hook-missing") ;;
+    *) fail "$es_label: the result does not record the missing hook: $(result_of "$DIR")" ;;
+  esac
+  [ "$ELAPSED" -lt 20 ] || fail "$es_label: the worker was not stopped (the launch took ${ELAPSED}s)"
+  es_q=$(aenv "$tmp/h-$2" queue) || fail "$es_label: attention queue read failed"
+  case $es_q in
+    *PreToolUse*hook-heartbeat.sh*) ;;
+    *) fail "$es_label: no operator item naming the missing hook: $es_q" ;;
+  esac
+  grep -q 'PreToolUse' "$tmp/out-$2" || fail "$es_label: the supervisor said nothing about the missing hook"
+}
+
+expect_running_on() {
+  case $(result_of "$DIR") in
+    result"$tab"success"$tab"*"$tab"false) ;;
+    *) fail "$1: a healthy run was not left to finish: $(result_of "$DIR") ($(cat "$tmp/out-$2"))" ;;
+  esac
+  [ "$RC" -eq 0 ] || fail "$1: the launch exited $RC ($(cat "$tmp/out-$2"))"
+}
+
+# --- h1: hooks off, the first tool call ran: stopped -------------------------
+ev="$tmp/ev-h1"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_result" >"$ev"
+run_case h1 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+expect_stopped "h1 (hooks off, tool result)" h1
+
+# --- h2: hooks on: the run is left alone, and the heartbeat is in its dir ----
+run_case h2 "$ev"
+expect_running_on "h2 (hooks on)" h2
+[ -f "$DIR/hook-heartbeat" ] || fail "h2: the worker was not handed a heartbeat path in its own directory"
+[ ! -e "$DIR/hook-missing" ] || fail "h2: a healthy run was marked hook-missing"
+
+# --- h3: hooks off, a permission request is the first tool call: stopped, and
+# no decision item is raised for a session that has been stopped -------------
+ev="$tmp/ev-h3"
+printf '%s\n' "$line_init" "$line_perm" >"$ev"
+run_case h3 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+expect_stopped "h3 (hooks off, permission request)" h3
+if [ -f "$DIR/journal" ] && grep -q "$req_perm" "$DIR/journal"; then
+  fail "h3: a receipt was journaled for a session stopped for its missing hook"
+fi
+
+# --- h4: an error result alone proves nothing: not stopped -------------------
+ev="$tmp/ev-h4"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_err" "$line_result" >"$ev"
+run_case h4 "$ev" SHIM_NO_HOOK=1
+expect_running_on "h4 (error result only)" h4
+
+# --- h5: the loaded planwright predates the hook: the check stands down ------
+old="$tmp/old-plugin"
+mkdir -p "$old/scripts"
+ev="$tmp/ev-h5"
+{
+  init_with_plugin "$old"
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h5 "$ev" SHIM_NO_HOOK=1
+expect_running_on "h5 (older plugin)" h5
+
+# --- h6: the loaded planwright ships the hook and it did not run: stopped ----
+new="$tmp/new-plugin"
+mkdir -p "$new/scripts"
+: >"$new/scripts/hook-heartbeat.sh"
+ev="$tmp/ev-h6"
+{
+  init_with_plugin "$new"
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h6 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+expect_stopped "h6 (current plugin, hooks off)" h6
+
+# --- h7: the plugin list does not name planwright: stopped -------------------
+ev="$tmp/ev-h7"
+{
+  printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[]}'
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=30
+expect_stopped "h7 (planwright not loaded)" h7
+
+# --- h8: the hook itself ------------------------------------------------------
+[ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
+payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
+o=$(printf '%s' "$payload" | env -u PLANWRIGHT_HOOK_HEARTBEAT "$HB" 2>&1) || fail "h8: the hook failed with no heartbeat asked for"
+[ -z "$o" ] || fail "h8: the hook printed something: $o"
+mkdir -p "$tmp/hb"
+o=$(printf '%s' "$payload" | PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/beat" "$HB" 2>&1) || fail "h8: the hook failed"
+[ -z "$o" ] || fail "h8: the hook printed something: $o"
+[ -f "$tmp/hb/beat" ] || fail "h8: the hook did not write the heartbeat"
+o=$(PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/beat" "$HB" 2>&1 </dev/null) || fail "h8: a second call failed"
+ln -s "$tmp/hb/elsewhere" "$tmp/hb/link"
+PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/link" "$HB" </dev/null || fail "h8: the hook failed on a link"
+[ ! -e "$tmp/hb/elsewhere" ] || fail "h8: the hook wrote through a symbolic link"
+(cd "$tmp/hb" && PLANWRIGHT_HOOK_HEARTBEAT=rel "$HB" </dev/null) || fail "h8: the hook failed on a relative path"
+[ ! -e "$tmp/hb/rel" ] || fail "h8: the hook wrote a relative path"
+PLANWRIGHT_HOOK_HEARTBEAT="$tmp/no-such-dir/beat" "$HB" </dev/null || fail "h8: the hook failed where it cannot write"
+
+# --- h9: registered for every tool -------------------------------------------
+reg=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "*") | .hooks[].command' "$HOOKS") \
+  || fail "h9: hooks/hooks.json does not parse"
+case $reg in
+  *'/scripts/hook-heartbeat.sh'*) ;;
+  *) fail "h9: hook-heartbeat.sh is not registered on PreToolUse for every tool" ;;
+esac
+
+assert_nothing_left_running
+echo "ok: test-hook-self-check"

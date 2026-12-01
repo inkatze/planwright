@@ -305,6 +305,49 @@ while [ "$#" -gt 0 ]; do
     *) break ;;
   esac
 done
+
+# env_truthy <value>: the CLI's own reading of a boolean variable (1, true,
+# yes or on, any case, blanks ignored).
+env_truthy() {
+  et_v=$(printf '%s' "$1" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+  case $et_v in
+    1 | true | yes | on) return 0 ;;
+  esac
+  return 1
+}
+
+# refuse_hookless_args <argv...>: bare mode and safe mode skip every plugin
+# hook, so a session launched in either runs with no planwright guard and its
+# PreToolUse hook self-check never fires. The CLI reads the flags only before
+# the first `--`; after it they are prompt text.
+refuse_hookless_args() {
+  for rh_a in "$@"; do
+    case $rh_a in
+      --) return 0 ;;
+      --bare) refuse_option "refusing bare mode (--bare): it skips every plugin hook, so no planwright guard would run in the session" ;;
+      --safe-mode) refuse_option "refusing safe mode (--safe-mode): it skips every plugin hook, so no planwright guard would run in the session" ;;
+    esac
+  done
+}
+
+refuse_hookless_env() {
+  if env_truthy "${CLAUDE_CODE_SIMPLE:-}"; then
+    refuse_option "refusing bare mode: CLAUDE_CODE_SIMPLE is set to a true value in the launch environment, and bare mode skips every plugin hook, so no planwright guard would run in the session (unset it)"
+  fi
+  if env_truthy "${CLAUDE_CODE_SAFE_MODE:-}"; then
+    refuse_option "refusing safe mode: CLAUDE_CODE_SAFE_MODE is set to a true value in the launch environment, and safe mode skips every plugin hook, so no planwright guard would run in the session (unset it)"
+  fi
+}
+
+case ${1:-} in
+  --print) ;;
+  --emit-launch) refuse_hookless_args "$@" ;;
+  *)
+    refuse_hookless_env
+    refuse_hookless_args "$@"
+    ;;
+esac
+
 opt_pins=0
 [ -z "$opt_handle$opt_token$opt_root$opt_home$opt_spec_root$opt_record$opt_tmpdir" ] || opt_pins=1
 opt_any=0

@@ -73,6 +73,11 @@
 #                    an API error. Newline-terminated:
 #                    the terminator is what says the writer finished, so a row
 #                    without one is a write in flight, never a completion.
+#   hook-heartbeat   touched by the session's planwright PreToolUse hook
+#                    (scripts/hook-heartbeat.sh, told the path through
+#                    PLANWRIGHT_HOOK_HEARTBEAT); absent at the session's first
+#                    tool call, the run is stopped and hook-missing marks it,
+#                    its result row carrying cause=hook-missing
 #   supervisor.pid / worker.pid / recover.lock / journal.lock / launch.lock
 #   supervisor.start / worker.start  when each recorded process began, so a
 #                    pid the host reissued to another process reads dead
@@ -1434,6 +1439,66 @@ death_cause() {
   esac
 }
 
+# planwright_plugin_path <init-line> — the path the init event's plugin list
+# gives the planwright plugin; empty when the list does not name it. Reads the
+# list's objects string-aware, so key order inside each one does not matter.
+planwright_plugin_path() {
+  printf '%s\n' "$1" | awk '
+    {
+      i = index($0, "\"plugins\":[")
+      if (i == 0) exit
+      rest = substr($0, i + 11)
+      depth = 0; instr = 0; obj = ""
+      for (j = 1; j <= length(rest); j++) {
+        c = substr(rest, j, 1)
+        if (instr) {
+          obj = obj c
+          if (c == "\\") { j++; obj = obj substr(rest, j, 1); continue }
+          if (c == "\"") instr = 0
+          continue
+        }
+        if (c == "\"") { instr = 1; obj = obj c; continue }
+        if (c == "{") { depth++; if (depth == 1) { obj = ""; continue } }
+        if (c == "}") {
+          depth--
+          if (depth == 0) {
+            if (index(obj, "\"name\":\"planwright\"")) {
+              k = index(obj, "\"path\":\"")
+              if (k) { p = substr(obj, k + 8); print substr(p, 1, index(p, "\"") - 1) }
+              exit
+            }
+            continue
+          }
+        }
+        if (c == "]" && depth == 0) exit
+        obj = obj c
+      }
+    }'
+}
+
+# hook_check <worker> <dir> — at a tool call, the session's planwright
+# PreToolUse hook (scripts/hook-heartbeat.sh) must have run by now: a
+# PreToolUse hook runs before the permission request and before the tool. 0
+# to go on; 1 when the session has been stopped for its missing hook. The
+# verdict is kept in sv_hook: armed until the first tool call settles it.
+hook_check() {
+  case ${sv_hook:-armed} in
+    checked | disarmed) return 0 ;;
+    missing) return 1 ;;
+  esac
+  if [ -f "$2/hook-heartbeat" ]; then
+    sv_hook=checked
+    return 0
+  fi
+  sv_hook=missing
+  : >"$2/hook-missing"
+  hc_msg="worker $1 made a tool call without the planwright PreToolUse hook (scripts/hook-heartbeat.sh, hooks/hooks.json) having run, so no planwright guard was active in its session; it was stopped. Bare mode, safe mode, disableAllHooks or a disabled planwright plugin each do this: relaunch it without them"
+  printf '%s\n' "$me: $hc_msg" >&2
+  attention_failure "$1" "$2" "$hc_msg" || :
+  [ -z "${sv_pid:-}" ] || kill "$sv_pid" 2>/dev/null || :
+  return 1
+}
+
 # handle_line <worker> <dir> <line> — classify one captured event line and
 # apply the D-5 coupling. NEVER writes to the worker's stdin (the
 # no-auto-answer invariant: the only control_response writer is `answer`).
@@ -1443,6 +1508,11 @@ handle_line() {
   hl_line=$3
   case $hl_line in
     *'"type":"control_request"'*)
+      case $hl_line in
+        *'"subtype":"can_use_tool"'*) hook_check "$hl_worker" "$hl_dir" || return 0 ;;
+      esac
+      # A stopped session's requests go unanswered: no item for them.
+      [ "${sv_hook:-armed}" != missing ] || return 0
       hl_id=$(json_field "$hl_line" request_id)
       if ! valid_reqid "$hl_id"; then
         printf '%s\n' "$me: refused a control_request with an out-of-grammar request_id" >&2
@@ -1513,11 +1583,27 @@ handle_line() {
         printf '%s\n' "$me: worker $hl_worker wrote a replay line in an unexpected shape; steers it read may be reported unread" >&2
       fi
       ;;
+    '{"type":"user",'*'"type":"tool_result"'*)
+      # A tool that ran. An error result settles nothing: input validation
+      # fails a call before any hook runs.
+      case $hl_line in
+        *'"is_error":true'*) ;;
+        *) hook_check "$hl_worker" "$hl_dir" || : ;;
+      esac
+      ;;
     *'"type":"system"'*'"subtype":"init"'*)
       hl_sid=$(json_field "$hl_line" session_id)
       if valid_reqid "$hl_sid"; then
         hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX") || return 0
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
+      fi
+      # A session loading a planwright that predates the heartbeat hook would
+      # read as hookless; its first tool call goes unchecked instead. One
+      # loading no planwright at all is checked: its hooks cannot run.
+      hl_pw=$(planwright_plugin_path "$hl_line")
+      if [ -n "$hl_pw" ] && [ ! -f "$hl_pw/scripts/hook-heartbeat.sh" ] && [ "${sv_hook:-armed}" = armed ]; then
+        sv_hook=disarmed
+        printf '%s\n' "$me: worker $hl_worker loads a planwright plugin ($(sanitize_printable "$hl_pw" unknown)) older than the PreToolUse hook self-check; its first tool call is not checked" >&2
       fi
       ;;
     *'"type":"result"'*)
@@ -1576,7 +1662,12 @@ supervise() {
     printf '%s\n' "$sv_since" >"$sv_dir/replay-since" 2>/dev/null \
       || printf '%s\n' "$me: could not write $sv_dir/replay-since; worker $sv_worker's unread steers will not be reported" >&2
   fi
-  "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
+  # The hook self-check (hook_check): each run starts with no heartbeat, and
+  # the hook resolves only an absolute path.
+  rm -f "$sv_dir/hook-heartbeat" "$sv_dir/hook-missing"
+  sv_hook=armed
+  sv_hb=$(cd -- "$sv_dir" 2>/dev/null && pwd -P)/hook-heartbeat
+  PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
   sv_pid=$!
   record_start "$sv_dir" worker.pid "$sv_pid"
   if ! write_pidfile "$sv_dir/worker.pid" "$sv_pid"; then
@@ -1663,7 +1754,11 @@ supervise() {
   wait "$sv_pid"
   sv_ec=$?
   rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
-  if [ ! -f "$sv_dir/result" ]; then
+  if [ -f "$sv_dir/hook-missing" ]; then
+    # Stopped by hook_check: whatever the stream said after, the run ended there.
+    sv_now=$(now_epoch) || sv_now=0
+    printf 'exit\t%s\t%s\ttrue\tcause=hook-missing\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
+  elif [ ! -f "$sv_dir/result" ]; then
     # The read loop ended with no `result` event: the worker exited without
     # completing the protocol. This is an END record, not a completion —
     # `cmd_status` renders a nonzero exit as `ended`, never `completed`, so a
@@ -1697,8 +1792,12 @@ build_initial_msg() {
 }
 
 # refuse_bare <arg...> — the D-12 pin is structural: a caller-supplied
-# `--bare` (or the `-b` short form) never reaches the launch argv.
+# `--bare` (or the `-b` short form) never reaches the launch argv. The
+# dispatch-env wrapper, which the worker is exec'd through, owns the full
+# bare- and safe-mode rule (the flags and the environment variables); it is
+# asked here too so a refused launch registers nothing.
 refuse_bare() {
+  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude "$@" </dev/null >/dev/null || return 2
   for rb_a in "$@"; do
     case $rb_a in
       --bare | -b)

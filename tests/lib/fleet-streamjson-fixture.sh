@@ -107,6 +107,9 @@ cat >"$tmp/bin/claude" <<'SHIM'
 #   SHIM_WATCHDOG     seconds before self-kill while waiting (no-auto-answer)
 #   SHIM_SLEEP        sleep after emitting (crash-window hold)
 #   SHIM_EXIT         exit code (default 0)
+#   SHIM_NO_HOOK=1    the session's hooks are off: no heartbeat is written
+#   SHIM_HOLD         sleep last, holding no stream open (a worker that runs
+#                     on until it is stopped)
 printf '%s\n' "$*" >>"$SHIM_RECORD_DIR/argv"
 # The wrapper execs this shim, so it cannot appear in argv; what it leaves
 # behind is the environment, which is the property worth asserting.
@@ -134,6 +137,11 @@ done
 if [ -n "${SHIM_DELAY:-}" ]; then
   sleep "$SHIM_DELAY"
 fi
+# The planwright PreToolUse hook's stand-in: a session with its hooks on
+# touches the heartbeat before any tool call; SHIM_NO_HOOK=1 is one with them off.
+if [ -n "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] && [ "${SHIM_NO_HOOK:-0}" != 1 ]; then
+  : >"$PLANWRIGHT_HOOK_HEARTBEAT"
+fi
 if [ -n "${SHIM_EVENTS:-}" ]; then
   cat "$SHIM_EVENTS"
 fi
@@ -153,6 +161,10 @@ if [ "${SHIM_WAIT_RESPONSE:-0}" = 1 ]; then
 fi
 if [ -n "${SHIM_SLEEP:-}" ]; then
   sleep "$SHIM_SLEEP"
+fi
+# The sleep's stdout is detached so the stream ends the moment the shim is killed.
+if [ -n "${SHIM_HOLD:-}" ]; then
+  sleep "$SHIM_HOLD" >"$SHIM_RECORD_DIR/hold.out"
 fi
 exit "${SHIM_EXIT:-0}"
 SHIM

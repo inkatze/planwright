@@ -542,6 +542,9 @@ do_launch() {
   # the pin they violate); everything else off the allowlist is the default
   # unsanctioned-arg refusal.
   validate_launch_extra "$@"
+  # The bare- and safe-mode environment refusal belongs to the real wrapper,
+  # asked even when a test points ENVWRAP elsewhere.
+  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude "$@" </dev/null >/dev/null || exit 2
 
   resolve_unit_dir "$l_spec" "$l_id" "$l_repo_root"
 
