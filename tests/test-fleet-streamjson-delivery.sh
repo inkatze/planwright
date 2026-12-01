@@ -603,7 +603,7 @@ done <<'BODIES'
 {"behavior":"al\u006cow"}
 BODIES
 # A behavior buried under more levels than the parse collapses, which the JSON
-# check still reads as valid.
+# check still reads as valid (older jq refuses the depth, so it cannot vouch).
 awk 'BEGIN {
   printf "{\"u\":{\"x\":1,\"behavior\":\"allow\",\"d\":"
   for (i = 0; i < 300; i++) printf "{\"a\":["
@@ -611,7 +611,6 @@ awk 'BEGIN {
   for (i = 0; i < 300; i++) printf "]}"
   print "}}"
 }' >"$tmp/c17g.resp"
-jq -e . "$tmp/c17g.resp" >/dev/null || fail "c17g: the deep fixture body must be valid JSON"
 senv "$home" "$tmp/r17g" -- answer sjw17gnone "$req_q" --response-file "$tmp/c17g.resp" >/dev/null 2>"$tmp/c17g.err"
 [ $? -eq 2 ] || fail "c17g: a nested behavior under deep nesting must be refused (exit 2)"
 grep -q 'top-level behavior' "$tmp/c17g.err" \
