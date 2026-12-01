@@ -5,9 +5,12 @@
 #
 # Usage: enforcement-lens.sh <bundle-dir>
 #
-# Prints one tab-separated line per finding: `flag <REQ> <reason>` or
-# `open-gap <REQ> <intended code home>`. Exit 0 with no flag, 1 with any flag,
-# 2 on a usage error or an input it cannot judge (never a vacuous pass).
+# Prints one tab-separated line per finding, `flag <REQ> <reason>` or
+# `open-gap <REQ> <intended code home>`, and one `superseded <REQ> <successor>`
+# line per requirement it skips as superseded, printed before the findings so a
+# wrong skip is visible. Exit 0 with no flag, 1 with any flag, 2 on a usage
+# error or an input it cannot judge (never a vacuous pass; a bundle with no live
+# requirement still prints what it skipped).
 # Read-only. Portable: POSIX sh + awk + tr.
 set -u
 LC_ALL=C
@@ -99,7 +102,8 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
   function finish_req() {
     if (cur == "") return
     if (in_gap) { in_gap = 0; gap_bad[cur] = 1 }
-    if (!superseded && !(cur in live)) { live[cur] = 1; order[++n] = cur }
+    if (superseded != "") { if (!(cur in skipped)) { skipped[cur] = superseded; skip_order[++m] = cur } }
+    else if (!(cur in live)) { live[cur] = 1; order[++n] = cur }
     cur = ""
   }
   { sub(/\r$/, "") }
@@ -107,7 +111,7 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     if (cur != "" && $0 ~ /^\*\(Open gap:/) gap_bad[cur] = 1
     finish_req()
     cur = spec_parse_req_bullet_id($0)
-    superseded = 0
+    superseded = ""
   }
   cur == "" { next }
   # A record elsewhere than at its line start would be read by nobody: the
@@ -115,7 +119,8 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
   {
     prose = $0
     gsub(/`[^`]*`/, "", prose)
-    if (prose ~ /\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+[^0-9]/) superseded = 1
+    if (superseded == "" && match(prose, /\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+[^0-9]/))
+      superseded = substr(prose, RSTART + 17, RLENGTH - 18)
     if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) gap_bad[cur] = 1
   }
   in_gap { gap_text = gap_text " " $0 }
@@ -128,6 +133,8 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
   END {
     spec_parse__fence_eof()
     finish_req()
+    for (i = 1; i <= m; i++)
+      if (!(skip_order[i] in live)) print "superseded\t" skip_order[i] "\t" skipped[skip_order[i]]
     if (n == 0) exit 11
     for (i = 1; i <= n; i++) {
       id = order[i]
@@ -152,8 +159,7 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
 rc=$?
 
 case $rc in
-  0 | 10) ;;
-  11) refuse "requirements.md holds no live requirement to judge" ;;
+  0 | 10 | 11) ;;
   *) refuse "could not parse requirements.md" ;;
 esac
 
@@ -162,6 +168,7 @@ esac
 if [ -n "$out" ]; then
   printf '%s\n' "$out" | tr -d '\000-\010\013-\037\177\200-\237' || refuse "could not write its output"
 fi
+[ "$rc" -ne 11 ] || refuse "requirements.md holds no live requirement to judge"
 [ "$rc" -eq 10 ] || exit 0
 printf '%s\n' "enforcement-lens: give each flagged requirement a code home (an automated [test] check that refuses its violation) or an open-gap record on its bullet, *(Open gap: code home <home>; held today by <surface>.)*; see the mechanical-enforcement rule doc" >&2
 exit 1

@@ -119,7 +119,8 @@ assert_no_line "a joint entry covers its second requirement" "$out" "REQ-A1\.7	"
 assert_has_line "a well-formed open-gap record is reported as an open gap" "$out" "^open-gap	REQ-A1\.4	the supervisor's retire verb$"
 assert_no_line "a recorded open gap is not flagged" "$out" "^flag	REQ-A1\.4	"
 assert_has_line "a malformed open-gap record is flagged" "$out" "^flag	REQ-A1\.5	malformed open-gap record"
-assert_no_line "a superseded requirement is skipped" "$out" "REQ-A1\.6	"
+assert_no_line "a superseded requirement is not flagged" "$out" "^(flag|open-gap)	REQ-A1\.6	"
+assert_has_line "a superseded requirement is printed with its pointer's target" "$out" "^superseded	REQ-A1\.6	REQ-A1\.3$"
 if grep -q 'mechanical-enforcement' "$tmp/dirty.err"; then
   ok "the flag names the rule doc as its remedy"
 else
@@ -304,7 +305,7 @@ Read.'
 expect "a Superseded-by pointer naming no REQ leaves the requirement live" 1 "$no_auto" '  **Superseded-by:** later.' '### REQ-A1.1 — Refusal [manual]
 
 Read.'
-expect "a bundle of superseded requirements only refuses" 2 "" '  **Superseded-by: REQ-A1.9** (2026-11-01)' "$clean_entry"
+expect "a bundle of superseded requirements only refuses, and prints what it skipped" 2 '^superseded	REQ-A1\.1	REQ-A1\.9$' '  **Superseded-by: REQ-A1.9** (2026-11-01)' "$clean_entry"
 expect "a fenced requirement bullet is illustration" 0 "" "$cite
 "'```
 - **REQ-A1.2** The fence SHALL hold.
@@ -390,6 +391,47 @@ expect "a record at column 0 is malformed" 1 "$malformed" "$cite
 expect "a closer inside the code home is malformed" 1 "$malformed" "$cite
   *(Open gap: code home f(x)* y; held today by the skill.)*" "$clean_entry"
 expect "a code span quoting the gap form is not a record" 0 "" "$cite ${bt}*(Open gap: code home)*${bt} quoted." "$clean_entry"
+# A skip is always printed, so a pointer the lens misreads as real (quoted over
+# lines, commented) cannot hide a live requirement silently.
+one_req "$tmp/skips" "$cite
+- **REQ-A1.2** The old rule SHALL hold.
+  **Superseded-by: REQ-A1.1, REQ-B1.1 (other)** (2026-11-01)
+- **REQ-A1.3** The verb SHALL refuse too.
+  carries ${bt}the form
+  **Superseded-by: REQ-A1.9** (2026-11-01)${bt}.
+- **REQ-A1.4** The verb SHALL refuse again.
+  <!-- **Superseded-by: REQ-A1.9** (2026-11-01) -->" "$clean_entry"
+s_out="$("$LENS" "$tmp/skips" 2>"$tmp/skips.err")"
+assert_exit "skipped requirements alone draw no flag (exit 0)" 0 "$?"
+if [ "$s_out" = "superseded	REQ-A1.2	REQ-A1.1
+superseded	REQ-A1.3	REQ-A1.9
+superseded	REQ-A1.4	REQ-A1.9" ]; then
+  ok "every skipped requirement is printed once, in document order"
+else
+  fail "every skipped requirement is printed once, in document order (got: $s_out)"
+fi
+expect "a skip is printed beside a flag" 1 '^superseded	REQ-A1\.2	REQ-A1\.9$' "$cite
+- **REQ-A1.2** The old rule SHALL hold.
+  **Superseded-by: REQ-A1.9** (2026-11-01)" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a requirement written twice, once without a pointer, is live and not skipped" 1 '^flag	REQ-A1\.1	' "$cite
+- **REQ-A1.1** The verb SHALL refuse.
+  **Superseded-by: REQ-A1.9** (2026-11-01)" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+assert_no_line "a live duplicate prints no skip" "$e_out" '^superseded	'
+expect "a skipped requirement written twice is printed once" 0 '^superseded	REQ-A1\.2	REQ-A1\.9$' "$cite
+- **REQ-A1.2** The old rule SHALL hold.
+  **Superseded-by: REQ-A1.9** (2026-11-01)
+- **REQ-A1.2** The old rule SHALL hold.
+  **Superseded-by: REQ-A1.8** (2026-11-02)" "$clean_entry"
+if [ "$(printf '%s\n' "$e_out" | grep -c .)" = 1 ]; then ok "a repeated skip prints one line"; else fail "a repeated skip prints one line (got: $e_out)"; fi
+one_req "$tmp/esc-skip" "$cite
+- **REQ-A1.2** The old rule SHALL hold.
+  **Superseded-by: REQ-A1.9** ${esc}[31m	extra (2026-11-01)" "$clean_entry"
+e_out="$("$LENS" "$tmp/esc-skip")"
+if [ "$e_out" = "superseded	REQ-A1.2	REQ-A1.9" ]; then ok "a skip line carries only the two ids"; else fail "a skip line carries only the two ids (got: $e_out)"; fi
 for t in testing tests retest non-test "manual test"; do
   expect "a [$t] tag is not the [test] tag" 1 "$no_auto" "$cite" "### REQ-A1.1 — Refusal [$t]
 
@@ -413,7 +455,7 @@ mkdir -p "$tmp/supleak"
 } >"$tmp/supleak/test-spec.md"
 e_out="$("$LENS" "$tmp/supleak" 2>/dev/null)"
 assert_has_line "a supersede pointer does not reach the next requirement" "$e_out" '^flag	REQ-A1\.2	'
-assert_no_line "the superseded requirement is not judged" "$e_out" 'REQ-A1\.1	'
+assert_no_line "the superseded requirement is not judged" "$e_out" '^(flag|open-gap)	REQ-A1\.1	'
 
 one_req "$tmp/twice" "$cite" '### REQ-A1.1 — One [manual]
 
