@@ -105,14 +105,14 @@ optout_case "another label" '.labels += [{"name": "documentation"}]' false
 optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' false
 # Any other label leaves a skipped PR-Agent run, which never supersedes a
 # review of the head that succeeded; every other latest-run rule is unchanged.
-latest_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") latest_check_runs | map(.conclusion) | join(\",\")"
+latest_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") latest_check_runs"
 latest_case() { # latest_case <label> <want> <name> <conclusion>@<minute>... : the runs of one check, in rollup order
   local label=$1 want=$2 name=$3 rows="" r got
   shift 3
   for r in "$@"; do
     rows="$rows${rows:+,}{\"name\":\"$name\",\"workflowName\":\"${LATEST_WF-PR-Agent}\",\"status\":\"COMPLETED\",\"conclusion\":\"${r%@*}\",\"startedAt\":\"2026-11-30T21:${r#*@}:00Z\"}"
   done
-  got=$(printf '[%s]' "$rows" | jq -r "$latest_prog")
+  got=$(printf '[%s]' "$rows" | jq -r "$latest_prog | map(.conclusion) | join(\",\")")
   if [ "$got" = "$want" ]; then ok "latest run: $label"; else fail "latest run: $label: wanted $want, got $got"; fi
 }
 latest_case "a successful review outlives a later skip" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05
@@ -130,8 +130,8 @@ latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-
 latest_case "a name that only contains PR-Agent is another check" SKIPPED "Other PR-Agent" SUCCESS@01 SKIPPED@05
 latest_case "a suffixed PR-Agent name is the review too" SUCCESS "PR-Agent x" SUCCESS@01 SKIPPED@05
 latest_case "a failure listed before an earlier success is still the latest review" SKIPPED PR-Agent FAILURE@03 SUCCESS@01 SKIPPED@05
-got=$(printf '%s' '[{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:01:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-30T21:02:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:05:00Z"}]' | jq -r "$latest_prog")
-if [ "$got" = "" ]; then ok "latest run: a review still running outranks a later skip"; else fail "latest run: a review still running outranks a later skip: got $got"; fi
+got=$(printf '%s' '[{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:01:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-30T21:02:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:05:00Z"}]' | jq -r "$latest_prog | map(.status) | join(\",\")")
+if [ "$got" = IN_PROGRESS ]; then ok "latest run: a review still running outranks a later skip"; else fail "latest run: a review still running outranks a later skip: got $got"; fi
 LATEST_WF='' latest_case "runs naming no workflow are each their own check" SUCCESS,SKIPPED PR-Agent SUCCESS@01 SKIPPED@05
 jq '.statusCheckRollup += [
   {"__typename": "CheckRun", "name": "PR-Agent", "workflowName": "PR-Agent", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-11-30T21:00:00Z"},
