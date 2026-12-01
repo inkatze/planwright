@@ -9,6 +9,10 @@ type Call struct {
 	Tool  string          `json:"tool"`
 	Input json.RawMessage `json:"input"`
 	Cwd   string          `json:"cwd,omitempty"`
+	// Paths maps a path the call writes, as floor.WriteTargets names it, to
+	// where it really lands. The caller resolves links, so judging a call
+	// reads no disk; a write with no entry is unresolved.
+	Paths map[string]string `json:"paths,omitempty"`
 }
 
 // Session types the engine knows. A row carrying any other value is unknown

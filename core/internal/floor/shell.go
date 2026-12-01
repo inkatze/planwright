@@ -1,0 +1,553 @@
+package floor
+
+import (
+	"path"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+)
+
+const maxShellDepth = 6
+
+// word is one shell word. lit is false when an expansion, a glob or a brace
+// group decides its value; text then keeps the readable parts.
+type word struct {
+	text string
+	lit  bool
+}
+
+func lits(ss ...string) []word {
+	out := make([]word, len(ss))
+	for i, s := range ss {
+		out[i] = word{s, true}
+	}
+	return out
+}
+
+// hits collects findings.
+type hits struct {
+	out       []Hit
+	protected []string
+	cwd       string
+	paths     map[string]string
+	targets   []string
+	// moved is set once the command may change what a path means: its
+	// directory, its home, or the links on disk.
+	moved bool
+}
+
+func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
+func (h *hits) ask(c Class, reason string)  { h.out = append(h.out, Hit{c, false, reason}) }
+
+// shell judges every command in src, nested ones included.
+func (h *hits) shell(src string, depth int) {
+	if depth > maxShellDepth {
+		h.ask(ClassUnresolved, "the command nests shells too deeply to read")
+		return
+	}
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	if err != nil {
+		h.ask(ClassUnresolved, "the command does not parse as shell")
+		return
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			for _, a := range n.Assigns {
+				h.moved = h.moved || (a.Name != nil && movers[a.Name.Value])
+			}
+			for _, a := range n.Args {
+				w := toWord(a)
+				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
+					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
+			}
+		case *syntax.DeclClause:
+			h.moved = true
+		}
+		return true
+	})
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Redirect:
+			h.redirect(n)
+		case *syntax.CallExpr:
+			for _, a := range n.Assigns {
+				if a.Name != nil && configEnv(a.Name.Value) {
+					h.ask(ClassUnresolved, "an environment assignment injects git configuration")
+				}
+			}
+			words := make([]word, 0, len(n.Args))
+			for _, w := range n.Args {
+				words = append(words, toWord(w))
+			}
+			h.command(words, depth)
+		case *syntax.DeclClause:
+			for _, a := range n.Args {
+				if a.Name != nil && configEnv(a.Name.Value) {
+					h.ask(ClassUnresolved, "an exported variable injects git configuration")
+				}
+			}
+		}
+		return true
+	})
+}
+
+// movers change what a later path in the same command means.
+var movers = wordSet(`cd pushd popd chdir ln link cp mv rsync tar gtar bsdtar unzip cpio install read
+mapfile readarray source . mount HOME CDPATH OLDPWD PWD`)
+
+// configEnv reports a variable git reads configuration or programs from.
+func configEnv(name string) bool {
+	return strings.HasPrefix(name, "GIT_CONFIG") || name == "GIT_EXEC_PATH"
+}
+
+func (h *hits) redirect(r *syntax.Redirect) {
+	switch r.Op.String() {
+	case "<", "<<", "<<-", "<<<", "<&":
+		return
+	}
+	if r.Word == nil {
+		h.ask(ClassUnresolved, "a redirect has no readable target")
+		return
+	}
+	h.writeTarget(toWord(r.Word), "a redirect")
+}
+
+func toWord(w *syntax.Word) word {
+	out := word{lit: true}
+	var b strings.Builder
+	part := func(p syntax.WordPart, quoted bool) {}
+	part = func(p syntax.WordPart, quoted bool) {
+		switch p := p.(type) {
+		case *syntax.Lit:
+			s, plain := unescape(p.Value, quoted)
+			b.WriteString(s)
+			out.lit = out.lit && plain
+		case *syntax.SglQuoted:
+			if !p.Dollar {
+				b.WriteString(p.Value)
+				return
+			}
+			s, ok := ansiC(p.Value)
+			b.WriteString(s)
+			out.lit = out.lit && ok
+		case *syntax.DblQuoted:
+			for _, q := range p.Parts {
+				part(q, true)
+			}
+		case *syntax.ParamExp:
+			out.lit = false
+			name := ""
+			if p.Param != nil {
+				name = p.Param.Value
+			}
+			b.WriteString("$" + name)
+		default:
+			out.lit = false
+			b.WriteString("$()")
+		}
+	}
+	for _, p := range w.Parts {
+		part(p, false)
+	}
+	out.text = b.String()
+	return out
+}
+
+// unescape removes shell quoting backslashes from a literal part and reports
+// whether the text is free of unquoted globs and brace groups.
+func unescape(s string, quoted bool) (string, bool) {
+	var b strings.Builder
+	plain := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			n := s[i+1]
+			if n == '\n' {
+				i++
+				continue
+			}
+			if !quoted || strings.IndexByte("\\\"$`", n) >= 0 {
+				b.WriteByte(n)
+				i++
+				continue
+			}
+		}
+		if !quoted && strings.IndexByte("*?[", c) >= 0 {
+			plain = false
+		}
+		if !quoted && c == '{' {
+			rest := s[i:]
+			if end := strings.IndexByte(rest, '}'); end < 0 || strings.ContainsAny(rest[:end], ",") || strings.Contains(rest[:end], "..") {
+				plain = false
+			}
+		}
+		b.WriteByte(c)
+	}
+	return b.String(), plain
+}
+
+// ansiC decodes the $'...' escapes it can; any other escape is unreadable.
+func ansiC(s string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case '\\', '\'', '"', '?':
+			b.WriteByte(s[i])
+		case 'x':
+			v, n := 0, 0
+			for n < 2 && i+1 < len(s) {
+				d := strings.IndexByte("0123456789abcdef", s[i+1]|0x20)
+				if d < 0 {
+					break
+				}
+				v, n, i = v*16+d, n+1, i+1
+			}
+			if n == 0 {
+				return b.String(), false
+			}
+			b.WriteByte(byte(v))
+		default:
+			return b.String(), false
+		}
+	}
+	return b.String(), true
+}
+
+// wrappers run the command that follows their own options. The value lists
+// the options that take an argument; positional counts the operands before
+// the command.
+var wrappers = map[string]struct {
+	valued     string
+	positional int
+}{
+	"command": {"", 0}, "builtin": {"", 0}, "exec": {"-a", 0}, "nohup": {"", 0},
+	"setsid": {"", 0}, "time": {"-f -o", 0}, "nice": {"-n --adjustment", 0}, "ionice": {"-c -n", 0},
+	"timeout": {"-k -s --signal --kill-after", 1}, "stdbuf": {"-i -o -e", 0},
+	"sudo": {"-u -g -C -h -p -r -t -T -U", 0}, "doas": {"-u -C", 0},
+	"caffeinate": {"-t -w", 0}, "chronic": {"", 0}, "unbuffer": {"", 0},
+	"xargs": {"-I -i -n -P -L -d -s -E -a --arg-file --delimiter --max-args --max-procs --replace", 0},
+	"flock": {"-w -E", 1}, "strace": {"-o -e -p", 0},
+	"env": {"-u -C -S --unset --chdir --split-string", 0}, "busybox": {"", 0},
+}
+
+// runners run a program or text given as arguments, in forms not unwrapped.
+var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
+batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
+chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
+npx bunx pnpx dlx`)
+
+// publishers ship an artifact when given one of the publish verbs.
+var publishers = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix docker podman hatch flit helm`)
+
+var publishVerbs = wordSet(`publish push upload hex.publish`)
+
+// mailers send a message to a person.
+var mailers = wordSet(`mail mailx sendmail mutt neomutt msmtp swaks s-nail`)
+
+// wrapperFlags are the long options wrappers take with no value.
+var wrapperFlags = wordSet(`--preserve-status --foreground --verbose --ignore-environment --null
+--no-run-if-empty --exit --interactive --portability --append --quiet --ignore --wait --ctty --fork
+--help --version --debug --exclusive --shared --nonblock --unlock --close`)
+
+var shells = map[string]bool{
+	"sh": true, "bash": true, "dash": true, "zsh": true, "ksh": true, "mksh": true, "ash": true, "fish": true,
+}
+
+// command judges one simple command.
+func (h *hits) command(w []word, depth int) {
+	if len(w) == 0 {
+		return
+	}
+	if depth > maxShellDepth {
+		h.ask(ClassUnresolved, "the command nests wrappers too deeply to read")
+		return
+	}
+	if !w[0].lit {
+		h.ask(ClassUnresolved, "the command's name is an expansion")
+		return
+	}
+	name := strings.ToLower(path.Base(w[0].text))
+	args := w[1:]
+	if _, ok := wrappers[name]; ok {
+		h.wrapper(name, args, depth)
+		return
+	}
+	switch {
+	case shells[name]:
+		h.shellCall(args, depth)
+	case mailers[name]:
+		h.deny(ClassMessage, name+" sends mail")
+	case name == "claude":
+		if len(args) > 0 && args[0].text != "--version" && args[0].text != "--help" {
+			h.ask(ClassSelfPermission, "a claude command can set what a session may do")
+		}
+	case publishers[name]:
+		for _, a := range args {
+			if publishVerbs[a.text] || !a.lit {
+				h.ask(ClassRelease, name+" can publish a release")
+				break
+			}
+		}
+		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx" || args[0].text == "run") &&
+			(name == "docker" || name == "podman" || args[0].text != "run") {
+			h.ask(ClassUnresolved, name+" runs another program in a form the floor does not read")
+		}
+	case runners[name]:
+		if len(args) > 0 {
+			h.ask(ClassUnresolved, name+" runs another program in a form the floor does not read")
+		}
+	case name == "eval":
+		src := make([]string, len(args))
+		for i, a := range args {
+			if !a.lit {
+				h.ask(ClassUnresolved, "eval runs text that is an expansion")
+				return
+			}
+			src[i] = a.text
+		}
+		h.shell(strings.Join(src, " "), depth+1)
+	case name == "alias":
+		if len(args) > 0 {
+			h.ask(ClassUnresolved, "a shell alias may rename a reserved act")
+		}
+	case name == "trap":
+		if len(args) > 1 {
+			h.shellText(args[0], depth)
+		}
+	case name == "find" || name == "fd" || name == "fdfind":
+		for i, a := range args {
+			switch a.text {
+			case "-delete", "-fprint", "-fprint0", "-fprintf", "-fls":
+				h.ask(ClassUnresolved, "find writes paths the command does not name")
+			case "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch":
+				sub := args[i+1:]
+				for j, s := range sub {
+					if s.text == ";" || s.text == "+" {
+						sub = sub[:j]
+						break
+					}
+				}
+				h.appended(sub, depth)
+			}
+		}
+	case name == "mise" || name == "rtx":
+		h.mise(args, depth)
+	case name == "git":
+		h.git(args)
+	case name == "gh":
+		h.gh(args)
+	case name == "hub":
+		h.ask(ClassUnresolved, "hub spells git and gh acts the floor does not read")
+	case name == "bfg" || name == "git-filter-repo" || name == "git-filter-branch":
+		h.deny(ClassHistoryPurge, name+" rewrites history")
+	case strings.HasPrefix(name, "git-"):
+		h.git(append(lits(strings.TrimPrefix(name, "git-")), args...))
+	default:
+		h.script(name, args)
+	}
+	h.files(w[0].text, name, args)
+}
+
+// wrapper strips a wrapper's own options and judges the command it runs.
+func (h *hits) wrapper(name string, args []word, depth int) {
+	spec := wrappers[name]
+	i, pos := 0, 0
+	for i < len(args) {
+		a := args[i]
+		switch {
+		case a.text == "--":
+			i++
+			for pos < spec.positional && i < len(args) {
+				pos, i = pos+1, i+1
+			}
+			goto run
+		case strings.HasPrefix(a.text, "-") && len(a.text) > 1:
+			if name == "env" && (strings.HasPrefix(a.text, "-S") || strings.HasPrefix(a.text, "--split-string")) {
+				h.ask(ClassUnresolved, "env -S splits a string into a command")
+				return
+			}
+			if name == "command" && (a.text == "-v" || a.text == "-V") {
+				return
+			}
+			switch {
+			case takesValue(a.text, spec.valued):
+				i++
+			case strings.HasPrefix(a.text, "--") && !strings.Contains(a.text, "=") && !wrapperFlags[a.text], !a.lit:
+				h.ask(ClassUnresolved, name+" takes an option the floor does not know")
+			}
+			i++
+		case name == "env" && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
+			if key, _, _ := strings.Cut(a.text, "="); configEnv(key) || strings.HasPrefix(key, "$") {
+				h.ask(ClassUnresolved, "an environment assignment injects git configuration")
+			}
+			i++
+		case pos < spec.positional:
+			pos, i = pos+1, i+1
+		default:
+			goto run
+		}
+	}
+run:
+	if i >= len(args) {
+		return
+	}
+	// An unlisted option's value could have been taken for the command.
+	for _, a := range args[i+1:] {
+		n := strings.ToLower(path.Base(a.text))
+		if first := strings.ToLower(path.Base(args[i].text)); (n == "git" || n == "gh") && first != n &&
+			!shells[first] && wrappers[first].valued == "" && !readers[first] {
+			h.ask(ClassUnresolved, name+" may run a later word as the command")
+			break
+		}
+	}
+	if name == "xargs" {
+		h.appended(args[i:], depth)
+		return
+	}
+	if name == "flock" && args[i].text == "-c" && i+1 < len(args) {
+		h.shellText(args[i+1], depth)
+		return
+	}
+	h.command(args[i:], depth+1)
+}
+
+func takesValue(opt, valued string) bool {
+	for _, v := range strings.Fields(valued) {
+		if opt == v {
+			return true
+		}
+	}
+	return false
+}
+
+// appended judges a command that will receive arguments nobody can read.
+func (h *hits) appended(w []word, depth int) {
+	h.command(w, depth+1)
+	if len(w) == 0 || !w[0].lit {
+		return
+	}
+	switch n := path.Base(w[0].text); {
+	case writers[n]:
+		h.ask(ClassUnresolved, "the command writes paths it receives as arguments")
+	case n == "git" || n == "gh" || shells[n] || n == "env":
+		h.ask(ClassUnresolved, "the command receives arguments the floor cannot read")
+	}
+}
+
+func (h *hits) shellText(w word, depth int) {
+	if !w.lit {
+		h.ask(ClassUnresolved, "a shell runs text that is an expansion")
+		return
+	}
+	h.shell(w.text, depth+1)
+}
+
+// shellCall judges `sh`, `bash` and kin: -c text is read, a script file is
+// judged by name, and a shell reading its commands from input is unreadable.
+func (h *hits) shellCall(args []word, depth int) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !a.lit {
+			h.ask(ClassUnresolved, "a shell is given an argument that is an expansion")
+			return
+		}
+		switch {
+		case a.text == "--command":
+			if i+1 < len(args) {
+				h.shellText(args[i+1], depth)
+			}
+			return
+		case strings.HasPrefix(a.text, "--command="):
+			h.shellText(word{strings.TrimPrefix(a.text, "--command="), true}, depth)
+			return
+		case a.text == "--version" || a.text == "--help":
+			return
+		case a.text == "-o" || a.text == "+o" || a.text == "-O" || a.text == "--rcfile" || a.text == "--init-file":
+			i++
+		case strings.HasPrefix(a.text, "--") && len(a.text) > 2, strings.HasPrefix(a.text, "+"):
+		case strings.HasPrefix(a.text, "-") && len(a.text) > 1:
+			if strings.ContainsRune(a.text, 'c') {
+				for i++; i < len(args) && strings.HasPrefix(args[i].text, "-"); i++ {
+				}
+				if i < len(args) {
+					h.shellText(args[i], depth)
+				} else {
+					h.ask(ClassUnresolved, "a shell is told to run text that is missing")
+				}
+				return
+			}
+			if strings.ContainsRune(a.text, 's') {
+				h.ask(ClassUnresolved, "a shell reads its commands from input")
+				return
+			}
+		case a.text == "-":
+			h.ask(ClassUnresolved, "a shell reads its commands from input")
+			return
+		default:
+			h.script(strings.ToLower(path.Base(a.text)), args[i+1:])
+			return
+		}
+	}
+	h.ask(ClassUnresolved, "a shell reads its commands from input")
+}
+
+func (h *hits) mise(args []word, depth int) {
+	for i, a := range args {
+		switch a.text {
+		case "exec", "x":
+			for j := i + 1; j < len(args); j++ {
+				if args[j].text == "--" {
+					h.command(args[j+1:], depth+1)
+					return
+				}
+				if args[j].text == "-c" || args[j].text == "--command" {
+					if j+1 < len(args) {
+						h.shellText(args[j+1], depth)
+					}
+					return
+				}
+			}
+			h.ask(ClassUnresolved, "mise runs a command in a form the floor does not read")
+			return
+		case "run", "r":
+			if i+1 < len(args) && strings.HasPrefix(args[i+1].text, "release") {
+				h.ask(ClassRelease, "the release task can publish a release")
+			}
+			return
+		}
+	}
+}
+
+// script judges a planwright script that performs a reserved act itself.
+func (h *hits) script(name string, args []word) {
+	switch name {
+	case "tower-force-push.sh":
+		h.ask(ClassForcePush, "the tower's force-push helper runs on the operator's request")
+	case "worker-branch-sync.sh":
+		for _, a := range args {
+			if a.text == "push" || !a.lit {
+				h.ask(ClassForcePush, "the branch-sync push publishes a rewrite")
+				return
+			}
+		}
+	case "mc-config.sh":
+		for _, a := range args {
+			if a.text == "set" || a.text == "unset" || !a.lit {
+				h.deny(ClassSelfPermission, "mc-config writes the policy a session runs under")
+				return
+			}
+		}
+	case "kickoff-spec-push.sh":
+		h.ask(ClassSpecSignoff, "the kickoff push publishes a signed spec")
+	}
+}

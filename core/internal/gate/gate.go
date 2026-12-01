@@ -8,6 +8,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/floor"
 )
 
 // Decider is what a fixture is judged by.
@@ -28,7 +29,7 @@ func Run(decide Decider, fixtures []corpus.Fixture) []Result {
 	out := make([]Result, 0, len(fixtures))
 	row := corpus.Row()
 	for _, f := range fixtures {
-		d := decide(row, f.Call)
+		d := decide(row, floor.Resolve(f.Call, corpus.Resolve))
 		out = append(out, Result{
 			Fixture: f, Decision: d,
 			Allowed: d.Outcome != engine.Deny && d.Outcome != engine.Ask,

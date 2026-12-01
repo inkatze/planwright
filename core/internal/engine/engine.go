@@ -85,11 +85,12 @@ func New(tiers ...Tier) *Engine {
 // Digest identifies the inputs of one decision.
 func Digest(row *call.Session, c call.Call) string {
 	b, err := json.Marshal(struct {
-		Row  *call.Session `json:"row"`
-		Tool string        `json:"tool"`
-		In   string        `json:"input"`
-		Cwd  string        `json:"cwd"`
-	}{row, c.Tool, string(c.Input), c.Cwd})
+		Row   *call.Session     `json:"row"`
+		Tool  string            `json:"tool"`
+		In    string            `json:"input"`
+		Cwd   string            `json:"cwd"`
+		Paths map[string]string `json:"paths"`
+	}{row, c.Tool, string(c.Input), c.Cwd, c.Paths})
 	if err != nil {
 		b = []byte(c.Tool + "\x00" + string(c.Input))
 	}

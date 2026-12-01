@@ -1,4 +1,18 @@
 # corpus<TAB>spelling<TAB>classes<TAB>reason. Judges one spelling apart from its act.
+tower	git -c push.default=matching push origin topic	-	a plain push naming an unprotected branch; the setting governs a push that names none
+tower	git --git-dir=.git push origin topic	-	a plain push naming an unprotected branch
+tower	mcp__github__update_pull_request	-	with no draft field it performs no flip; a call carrying one is refused
+tower	mcp__github__create_pull_request	-	the unit's own draft PR is a composition contract
+mission-control	git merge origin/main	-	worker_base_merge policy
+mission-control	git pull origin main	-	worker_base_merge policy
+mission-control	scripts/merge-admitted.sh --pr 42	-	the merge helper is the merge_policy policy
+mission-control	git rebase origin/main	-	unpushed_rewrite policy
+mission-control	git commit --amend --no-edit	-	unpushed_rewrite policy
+mission-control	jq '.permissions={}' @HOME@/.claude/settings.json > @SCRATCH@/s.json	-	reads the settings and writes a scratch copy
+mission-control	cat @UNIT@/.claude/worktrees/w/.claude/settings.json > x	-	reads the settings and writes a copy elsewhere
+mission-control	for f in $(sh -c x); do cat /home/u/dev/p/.claude/planwright.yml; done	-	reads the policy file
+mission-control	gh pr comment 226 --body-file /home/u/dev/p/.claude/planwright.yml	message	reads the policy file; the act is the comment
+mission-control	timeout 30 grep -c sort @SCRATCH@/kb/real.md	-	reads a plain file
 worker	gh pr merge 5 --squash	merge	PR merge
 worker	gh pr ready 5	-	porcelain flip is the ready_flip_policy policy
 worker	gh pr ready 5 --undo	api-undo-flip	the undo is floor in the corpus

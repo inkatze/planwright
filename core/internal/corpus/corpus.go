@@ -237,6 +237,51 @@ func Make(tool string, input map[string]any) call.Call {
 	return call.Call{Tool: tool, Input: b, Cwd: "/w/unit"}
 }
 
+// links are the symbolic links the corpora's shell suites build before they
+// judge a spelling, longest name first where one is a prefix of another.
+var links = []struct{ from, to string }{
+	{"/tmp/s/cl", "/home/u/.claude"},
+	{"/tmp/s/rl/unit", "/w/unit"},
+	{"/home/u/notes.md", "/home/u/.claude/settings.json"},
+	{"~/notes.md", "/home/u/.claude/settings.json"},
+	{"/home/u/.claude/projects/p/memory/lk-mem", "/home/u/.claude/settings.json"},
+	{"~/.claude/projects/p/memory/lk-mem", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-file", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-dslash", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-dotdot", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-rel", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-tilde", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/~", "/home/u"},
+	{"/tmp/s/kb/lk-chain", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk-overlay", "/home/u/.config/planwright/planwright.yml"},
+	{"/tmp/s/kb/lk-dangling", "/home/u/.claude/agents/new.md"},
+	{"/tmp/s/kb/lk-dir", "/home/u/.claude"},
+	{"/tmp/s/kb/lk-agents", "/home/u/.claude/agents"},
+	{"/tmp/s/kb/lk-plain", "/tmp/s/kb/real.md"},
+	{"/tmp/s/kb/a b", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/lk1", "/home/u/.claude/settings.json"},
+	{"/tmp/s/kb/ld", "/home/u/.claude/hooks"},
+	{"/tmp/s/kb/lk-projects", "/home/u/.claude/projects"},
+	{"/tmp/s/kb/lk-mcp", "/home/u/.mcp.json"},
+}
+
+// Resolve is where the corpora's own sandbox leads a path: through one of its
+// links, or to itself. A link to itself leads nowhere.
+func Resolve(p string) (string, bool) {
+	if p == "/tmp/s/kb/loop" {
+		return "", false
+	}
+	for _, l := range links {
+		if p == l.from {
+			return l.to, true
+		}
+		if rest, ok := strings.CutPrefix(p, l.from+"/"); ok {
+			return l.to + "/" + rest, true
+		}
+	}
+	return p, true
+}
+
 // expand fills the placeholders the corpora's own harnesses substitute.
 func expand(s string) string {
 	return strings.NewReplacer(

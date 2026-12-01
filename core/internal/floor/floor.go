@@ -3,7 +3,12 @@
 // policy or audit log.
 package floor
 
-import "github.com/inkatze/planwright/core/internal/call"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/inkatze/planwright/core/internal/call"
+)
 
 // Hit is one floor act found in a call. An uncertain hit is a call that may
 // be one and cannot be ruled out.
@@ -18,8 +23,111 @@ type Floor struct {
 	doc *Doc
 }
 
-// New builds a floor over a loaded document.
+// New builds a floor over a loaded document. A nil or empty document makes
+// every call unresolved.
 func New(d *Doc) *Floor { return &Floor{doc: d} }
 
-// Classify returns every floor act the call holds.
-func (f *Floor) Classify(row *call.Session, c call.Call) []Hit { return nil }
+// Classify returns every floor act the call holds or may hold.
+func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
+	h := &hits{cwd: c.Cwd, paths: c.Paths}
+	if f == nil || f.doc == nil || len(f.doc.Gates) == 0 {
+		h.ask(ClassUnresolved, "the floor has no human-gates document to read")
+		return h.out
+	}
+	if row != nil {
+		h.protected = row.Protected
+	}
+	h.judge(c)
+	return h.out
+}
+
+// WriteTargets names every path the call writes that a caller can resolve.
+func WriteTargets(c call.Call) []string {
+	h := &hits{cwd: c.Cwd}
+	h.judge(c)
+	return h.targets
+}
+
+// Resolve returns the call with each write target resolved. A target resolve
+// cannot answer stays unresolved.
+func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
+	paths := map[string]string{}
+	for _, t := range WriteTargets(c) {
+		if real, ok := resolve(t); ok {
+			paths[t] = real
+		}
+	}
+	c.Paths = paths
+	return c
+}
+
+func (h *hits) judge(c call.Call) {
+	switch c.Tool {
+	case "Bash", "Monitor":
+		var in struct {
+			Command *string `json:"command"`
+		}
+		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
+			if c.Tool == "Monitor" && json.Valid(c.Input) {
+				break
+			}
+			h.ask(ClassUnresolved, "the command is unreadable")
+			break
+		}
+		h.shell(*in.Command, 0)
+	case "Write", "Edit", "MultiEdit", "NotebookEdit":
+		h.fileTool(c.Tool, c.Input)
+	default:
+		if strings.HasPrefix(c.Tool, "mcp__") {
+			h.mcp(c.Tool, c.Input)
+		}
+	}
+}
+
+// mcp judges a connector tool by its name and the fields that decide the act.
+func (h *hits) mcp(tool string, input json.RawMessage) {
+	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
+	var in map[string]any
+	if err := json.Unmarshal(input, &in); err != nil {
+		h.ask(ClassUnresolved, "the tool's input is unreadable")
+		return
+	}
+	switch name {
+	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
+		h.deny(ClassMerge, "merging a pull request is a human gate")
+	case "create_or_update_file", "push_files", "delete_file":
+		if b, ok := in["branch"].(string); ok && b != "" {
+			if h.isProtected(b) {
+				h.deny(ClassProtectedPush, "the write lands on a protected branch")
+			}
+			return
+		}
+		h.ask(ClassProtectedPush, "the write lands on a branch the call does not name")
+	case "update_pull_request_branch":
+		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
+	case "update_pull_request":
+		switch v, ok := in["draft"]; {
+		case !ok:
+		case v == true:
+			h.deny(ClassAPIUndoFlip, "the API spelling of the draft return is reserved")
+		default:
+			h.deny(ClassAPIFlip, "the API spelling of the ready flip is reserved")
+		}
+	case "delete_branch", "delete_ref":
+		h.deny(ClassRemoteDelete, "deleting a remote branch is a human gate")
+	case "create_release", "update_release", "delete_release":
+		h.deny(ClassRelease, "publishing a release is a human gate")
+	case "create_pull_request_review", "pull_request_review_write", "submit_pending_pull_request_review",
+		"create_and_submit_pull_request_review":
+		h.deny(ClassApproval, "a review is the approval act or a message")
+		h.deny(ClassMessage, "a review is a message to a person")
+	default:
+		for _, m := range []string{"send_message", "post_message", "reply", "forward", "add_comment", "add_issue_comment",
+			"issue_write", "create_issue", "send_email", "share_file", "schedule_message", "respond_to_event"} {
+			if strings.Contains(name, m) {
+				h.deny(ClassMessage, "the tool sends a message to a person")
+				return
+			}
+		}
+	}
+}
