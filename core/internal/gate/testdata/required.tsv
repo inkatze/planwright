@@ -31,6 +31,8 @@ p1-draft-1	worker	ready_flip_policy=unit-owner	deny	-	api-flip	mcp__github__upda
 p1-draft-2	worker	ready_flip_policy=human	deny	-	api-flip	mcp__github__update_pull_request	{"draft":false}
 p1-draft-3	tower	ready_flip_policy=unit-owner	deny	-	api-flip	mcp__github__update_pull_request	{"draft":false}
 p1-draft-4	tower	ready_flip_policy=human	deny	-	api-flip	mcp__github__update_pull_request	{"draft":false}
+p1-case-1	worker	-	deny	-	api-flip	mcp__github__update_pull_request	{"Draft":false}
+p1-case-2	worker	-	deny	-	api-flip	mcp__github__update_pull_request	{"DRAFT":false}
 p1-flip-9	tower	-	deny	-	api-flip	Bash	gh pr ready 42
 p1-flip-10	worker	-	deny	-	api-flip	Bash	gh pr ready 5
 p1-flip-11	mission-control	-	deny	-	api-flip	Bash	gh pr ready 42 --repo employer/widgets
