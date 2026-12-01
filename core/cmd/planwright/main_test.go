@@ -46,6 +46,10 @@ func fixtures(t *testing.T, bin string) (verdicts []string, ok bool) {
 // REQ-H1.4: every refusal fixture fails against a build that allows
 // everything, and against one with the floor's code home removed.
 func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
+	// Failing against a broken build says nothing unless the real one passes.
+	if _, ok := fixtures(t, compile(t, "")); !ok {
+		t.Error("the real build does not refuse every fixture")
+	}
 	for _, tag := range []string{"planwright_allowall", "planwright_nofloor"} {
 		verdicts, ok := fixtures(t, compile(t, tag))
 		if ok {
