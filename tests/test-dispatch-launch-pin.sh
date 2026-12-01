@@ -240,13 +240,25 @@ c2() {
       fail "c2: emitted wrapped launch was NOT auto-approved under the $which record (no flood-free path); guard emitted: '${GOUT:-<defer>}'"
     fi
   done
-  printf '\n# an edit the base does not hold\n' >>"$FIX/launch/scripts/fleet-dispatch-env.sh"
+  # A checkout outside the recorded worktree is held to its HEAD, so an
+  # uncommitted edit there is what the guard must refuse.
+  printf '\n# an edit no commit holds\n' >>"$FIX/launch/scripts/fleet-dispatch-env.sh"
+  run_guard "$emitted" "$FIX/launch" "$FIX/other.record"
+  if guard_invariants_ok "c2 (uncommitted edit)"; then
+    if is_defer; then
+      pass "c2: a wrapper edited but not committed is not auto-approved (REQ-B1.2)"
+    else
+      fail "c2: a wrapper edited but not committed was auto-approved: '$GOUT'"
+    fi
+  fi
+  # The recorded worktree is held to its base, so committing the edit on the
+  # worker's own branch does not make it trusted.
   fixture_commit "$FIX/launch" scripts || {
     fail "c2: cannot commit the wrapper edit"
     return
   }
   run_guard "$emitted" "$FIX/launch" "$FIX/launch.record"
-  guard_invariants_ok "c2 (edited wrapper)" || return
+  guard_invariants_ok "c2 (committed edit)" || return
   if is_defer; then
     pass "c2: a wrapper the recorded base does not hold is not auto-approved (REQ-B1.2)"
   else
