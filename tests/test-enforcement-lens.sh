@@ -359,12 +359,78 @@ one_req "$tmp/exec" "$cite
 assert_exit "a record holding shell syntax is data (exit)" 0 "$?"
 if [ -e "$tmp/canary" ]; then fail "a record's shell syntax was executed"; else ok "a record's shell syntax is never executed"; fi
 
-if [ "$(id -u)" -ne 0 ]; then
-  one_req "$tmp/unreadable" "$cite" "$clean_entry"
-  chmod 000 "$tmp/unreadable/test-spec.md"
+one_req "$tmp/unreadable" "$cite" "$clean_entry"
+chmod 000 "$tmp/unreadable/test-spec.md"
+if [ ! -r "$tmp/unreadable/test-spec.md" ]; then
   "$LENS" "$tmp/unreadable" >"$tmp/unreadable.out" 2>&1
   assert_exit "an unreadable test-spec.md refuses" 2 "$?"
-  chmod 644 "$tmp/unreadable/test-spec.md"
+fi
+chmod 644 "$tmp/unreadable/test-spec.md"
+
+# A quoted marker must not hide a live requirement, nor a misplaced gap record
+# pass unread.
+bt='`'
+expect "a quoted supersede template leaves the requirement live" 1 "$no_auto" "  carries ${bt}**Superseded-by: REQ-<id> (other)** (<date>)${bt} on it.
+$cite" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a gap sharing its line with the citation is malformed" 1 "$malformed" "$cite $gap" "$clean_entry"
+expect "a gap following text on its line is malformed" 1 "$malformed" "  text *(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
+expect "a code span quoting the gap form is not a record" 0 "" "$cite ${bt}*(Open gap: code home)*${bt} quoted." "$clean_entry"
+for t in testing tests retest non-test "manual test"; do
+  expect "a [$t] tag is not the [test] tag" 1 "$no_auto" "$cite" "### REQ-A1.1 — Refusal [$t]
+
+A fixture is refused."
+done
+expect "an upper-case [Test] tag is the [test] tag" 0 "" "$cite" '### REQ-A1.1 — Refusal [Test]
+
+A fixture is refused.'
+expect "two stacked trailing notes are read past" 0 "" "$cite" '### REQ-A1.1 — Refusal [test] (a) (b)
+
+A fixture is refused.'
+
+mkdir -p "$tmp/supleak"
+{
+  header Requirements
+  printf '## REQ-A — Rules\n\n- **REQ-A1.1** Old.\n  **Superseded-by: REQ-A1.2** (2026-11-01)\n- **REQ-A1.2** New.\n%s\n' "$cite"
+} >"$tmp/supleak/requirements.md"
+{
+  header "Test Spec"
+  printf '## REQ-A — Rules\n\n### REQ-A1.2 — New [manual]\n\nRead.\n'
+} >"$tmp/supleak/test-spec.md"
+e_out="$("$LENS" "$tmp/supleak" 2>/dev/null)"
+assert_has_line "a supersede pointer does not reach the next requirement" "$e_out" '^flag	REQ-A1\.2	'
+assert_no_line "the superseded requirement is not judged" "$e_out" 'REQ-A1\.1	'
+
+one_req "$tmp/twice" "$cite" '### REQ-A1.1 — One [manual]
+
+Read.
+
+### REQ-A1.1 — Two [manual]
+
+Read.'
+"$LENS" "$tmp/twice" >"$tmp/twice.out" 2>/dev/null
+assert_has_line "repeated tags are named once" "$(cat "$tmp/twice.out")" 'verified as \[manual\]\)$'
+
+"$LENS" "$noreq" >"$tmp/cause.out" 2>&1
+assert_has_line "an empty requirements file names its cause" "$(cat "$tmp/cause.out")" 'no live requirement to judge'
+
+for byte in '\0001' '\0037' '\0177' '\0200'; do
+  one_req "$tmp/bytes" "$cite
+  *(Open gap: code home the$(printf '%b' "$byte")verb; held today by the skill.)*" "$clean_entry"
+  "$LENS" "$tmp/bytes" >"$tmp/bytes.out" 2>/dev/null
+  if [ "$(cat "$tmp/bytes.out")" = "open-gap	REQ-A1.1	theverb" ]; then
+    ok "control byte $byte never reaches the output"
+  else
+    fail "control byte $byte reached the output, or the record was lost"
+  fi
+done
+
+one_req "$tmp/full" "$cite
+$gap" "$clean_entry"
+if [ -w /dev/full ]; then
+  "$LENS" "$tmp/full" >/dev/full 2>/dev/null
+  assert_exit "an unwritable output refuses" 2 "$?"
 fi
 
 # A broken install refuses rather than parsing with a private grammar.

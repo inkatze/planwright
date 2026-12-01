@@ -57,7 +57,7 @@ coverage=$(awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     gsub(/\([^()]*\)/, "", lead)
     gsub(/[ \t]+/, " ", body)
     kind = "none"
-    if (tolower(tags) ~ /[^a-z]test[^a-z]/) {
+    if (tolower(tags) ~ /[[+] *test *[]+]/) {
       kind = "clean"
       if (tolower(body) ~ /structural guard|skill prose|skill body|skill text|skill.s prose|instructions? alone|remembers? (an|the|its) instruction/) kind = "prose"
     }
@@ -81,7 +81,8 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
       if (f[1] == "") continue
       covered[f[1]] = 1
       has[f[1], f[2]] = 1
-      tags_of[f[1]] = tags_of[f[1]] (tags_of[f[1]] == "" ? "" : " ") (f[3] == "" ? "[untagged]" : f[3])
+      tag = f[3] == "" ? "[untagged]" : f[3]
+      if (index(tags_of[f[1]], tag) == 0) tags_of[f[1]] = tags_of[f[1]] (tags_of[f[1]] == "" ? "" : " ") tag
     }
     n = 0
   }
@@ -108,7 +109,14 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     superseded = 0
   }
   cur == "" { next }
-  /\*\*Superseded-by: REQ-/ { superseded = 1 }
+  /\*\*Superseded-by: REQ-[A-Z][0-9]/ { superseded = 1 }
+  # A record elsewhere than at its line start would be read by nobody: the
+  # code spans are dropped first, so a quoted form is not one.
+  {
+    prose = $0
+    gsub(/`[^`]*`/, "", prose)
+    if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) gap_bad[cur] = 1
+  }
   in_gap { gap_text = gap_text " " $0 }
   !in_gap && /^[ \t]*\*\(Open gap:/ {
     if (cur in gap_home || cur in gap_bad) gap_bad[cur] = 1
@@ -151,7 +159,7 @@ esac
 # The canonical echo range (scripts/echo-safety.sh), keeping the stream's own
 # tab and newline framing.
 if [ -n "$out" ]; then
-  printf '%s\n' "$out" | tr -d '\000-\010\013-\037\177\200-\237'
+  printf '%s\n' "$out" | tr -d '\000-\010\013-\037\177\200-\237' || refuse "could not write its output"
 fi
 [ "$rc" -eq 10 ] || exit 0
 printf '%s\n' "enforcement-lens: give each flagged requirement a code home (an automated [test] check that refuses its violation) or an open-gap record on its bullet, *(Open gap: code home <home>; held today by <surface>.)*; see the mechanical-enforcement rule doc" >&2

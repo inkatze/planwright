@@ -35,13 +35,15 @@ code home, and is never described or relied on as enforced. The record is
 honest about the gap so the next design can close it.
 
 - **In a spec bundle**, the gap is an annotation on the requirement's bullet
-  in `requirements.md`, after its citation:
+  in `requirements.md`, beginning its own continuation line after the
+  citation's and with nothing following it:
 
   ```markdown
   *(Open gap: code home <intended code home>; held today by <instruction surface>.)*
   ```
 
-  Both fields are required, with the placeholders filled in. The lens below
+  Both fields are required, with the placeholders filled in; the code home
+  holds no `;` and the record ends in a period before its closer. The lens below
   reports a well-formed record as an open gap and flags a malformed one.
 - **Outside a bundle** (a rule stated in a skill or doctrine doc that no
   requirement owns), the gap is an observation recorded through
