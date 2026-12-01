@@ -76,9 +76,10 @@ if grep 'pr view' "$tmp/gh.calls" | grep 'statusCheckRollup' | grep 'labels' | g
 else
   fail "the pull request read leaves out labels, author or isCrossRepository"
 fi
-# The opt-out is exactly the PR-Agent workflow's job condition: the
-# skip-pr-agent label (any case, as Actions compares), a dependabot author in
-# each spelling gh gives, or a head from another repository.
+# The opt-out is the pull request's own part of the PR-Agent job condition,
+# not the part that reads the event: the skip-pr-agent label (any case, as
+# Actions compares), a dependabot author in each spelling gh gives, or a head
+# from another repository.
 # One collect run proves the row reaches the evidence; the shared rule's cases
 # run straight through jq, a full collect each being slow.
 cp "$tmp/pr.json" "$tmp/pr.json.base"

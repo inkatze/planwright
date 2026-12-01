@@ -14,8 +14,8 @@ name: PR-Agent
 # (scripts/request-reviewer.sh) or the `bot-review` label is added, once every
 # other check is green; the ready flip waits for that run. Any reviewer's
 # request counts; any other label starts nothing, and neither does this one on
-# a closed pull request. It never marks a pull request ready; to review a new
-# head, remove it and add it again.
+# a closed pull request. The label never marks a pull request ready; to review
+# a new head, remove it and add it again.
 # ready_for_review covers a pull request flipped with no review yet; a head
 # already reviewed is skipped (scripts/pr-agent-reviewed.sh). Never on opened,
 # synchronize or reopened, a head still changing;
