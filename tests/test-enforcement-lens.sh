@@ -303,6 +303,9 @@ done
 expect "a second gap opener inside a wrapped record keeps its verdict" 0 '^open-gap	REQ-A1\.1	x [*][(]Open gap: code home y$' "$cite
   *(Open gap: code home x
   *(Open gap: code home y; held today by z.)*" "$clean_entry"
+expect "two further openers on one line keep their verdict" 0 '^open-gap	REQ-A1\.1	x [*][(]Open gap: y [*][(]Open gap: code home z$' "$cite
+  *(Open gap: code home x
+  *(Open gap: y *(Open gap: code home z; held today by w.)*" "$clean_entry"
 expect "a second gap on one requirement is malformed" 1 "$malformed" "$cite
 $gap
 $gap" "$clean_entry"
@@ -526,6 +529,10 @@ $gap
 - **REQ-A1.1** Old. $gone
 $rec" "$bare_manual"
 done
+expect "a malformed record on an earlier live copy stays malformed" 1 "$malformed" "$cite
+$bad_gap
+- **REQ-A1.1** New.
+$gap" "$clean_entry"
 expect "a record on each of two live copies is malformed" 1 "$malformed" "$cite
 $gap
 - **REQ-A1.1** New.
@@ -596,6 +603,19 @@ Read.
 ### REQ-A1.1 — Two [design-level]
 
 Read.'
+expect "an unspaced [manual+test] entry is an automated check" 0 "" "$cite" '### REQ-A1.1 — Refusal [manual+test]
+
+A fixture is refused.'
+for byte in '\0176' '\0240'; do
+  one_req "$tmp/bytes" "$cite
+  *(Open gap: code home the$(printf '%b' "$byte")verb; held today by the skill.)*" "$clean_entry"
+  "$LENS" "$tmp/bytes" >"$tmp/bytes.out" 2>/dev/null
+  if [ "$(cat "$tmp/bytes.out")" = "open-gap	REQ-A1.1	the$(printf '%b' "$byte")verb" ]; then
+    ok "byte $byte beside the stripped range passes through"
+  else
+    fail "byte $byte beside the stripped range was lost"
+  fi
+done
 expect "a [manual + test] entry is an automated check" 0 "" "$cite" '### REQ-A1.1 — Refusal [manual + test]
 
 A fixture is refused.'
