@@ -21,7 +21,7 @@
 #      worker-command-guard decision path (no permission prompt/flood),
 #      whichever checkout the session record names, and no longer is once its
 #      wrapper is edited.
-#   c3(REQ-B1.2 regression): the 2026-07-19 bare-launch shape is NOT the
+#   c3 (REQ-B1.2 regression): the 2026-07-19 bare-launch shape is NOT the
 #      auto-approved path (the guard defers it) — the wrapped shape replaces it.
 #   c4 (REQ-E1.3): no model/API call in the launch-construction decision path.
 #   c5 (usage): --emit-launch with no launch argv is a usage error (exit 2).
