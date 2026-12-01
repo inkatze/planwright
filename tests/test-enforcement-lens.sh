@@ -295,6 +295,11 @@ expect "an open gap wrapped across lines is reported" 0 '^open-gap	REQ-A1\.1	the
   new verb; held today by the skill.)*" "$clean_entry"
 expect "a gap with no code home is malformed" 1 "$malformed" "$cite
   *(Open gap: code home  ; held today by the skill.)*" "$clean_entry"
+expect "a ';' in the code home is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home a; b; held today by the skill.)*" "$clean_entry"
+expect "a gap with no closing period is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home the verb; held today by the skill)*" "$clean_entry"
+expect "white space after a tag is not part of it" 0 "" "$cite" "$(printf '### REQ-A1.1 — Refusal [test] \t\n\nA fixture is refused.')"
 expect "a gap with no surface is malformed" 1 "$malformed" "$cite
   *(Open gap: code home the verb; held today by .)*" "$clean_entry"
 expect "a gap holding the form's placeholders is malformed" 1 "$malformed" "$cite
