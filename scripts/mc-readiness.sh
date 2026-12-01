@@ -59,7 +59,15 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       its latest run only (a re-run
                                       supersedes the runs before it), but
                                       not a check ready_base_state_checks
-                                      names (it describes the base);
+                                      names (it describes the base), nor a
+                                      matrix job cancelled under its
+                                      unexpanded name once another run of
+                                      its workflow on the head, starting
+                                      no earlier, succeeded (SUCCESS or
+                                      NEUTRAL; a skip does not count) at
+                                      a shard of it (within
+                                      scripts/check-runs.jq's bounds, and
+                                      only in a rollup under the cap);
                                       SUCCESS, NEUTRAL and SKIPPED pass
   bypass<TAB><name><TAB><state>       a ready_base_state_checks check whose
                                       latest finished run did not pass: no
@@ -1113,8 +1121,8 @@ collect() {
       | "check\t" + ((.name // .context // "-") | clean) + "\t"
       + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)),
     ((.statusCheckRollup // []) | latest_check_runs[]
-      | ((.detailsUrl // "") | capture("/actions/runs/(?<id>[0-9]+)")? // empty) as $r
-      | "runref\t" + ((.name // .context // "-") | clean) + "\t" + $r.id),
+      | (check_run_id // empty) as $run_id
+      | "runref\t" + ((.name // .context // "-") | clean) + "\t" + $run_id),
     ((.body // "") | split("\n")[] | "bodyline\t" + (gsub("[\t\r]"; " ")))' >"$cl_tmp/pr" 2>"$cl_tmp/err" \
     || mc_fail "the pull request read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   cl_head=$(awk -F '\t' '$1 == "head" { print $2; exit }' "$cl_tmp/pr")
