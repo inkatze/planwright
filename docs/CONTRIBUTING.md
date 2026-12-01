@@ -263,9 +263,10 @@ passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
 head from another repository) and its findings answered. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
-request a review again. An opted-out draft still takes one review request or
-the `bot-review` label: the run it fires skips the review, and that skip is the
-check the flip waits for.
+request a review again. An opted-out draft needs one event that fires the
+workflow, a review request or any label, the `skip-pr-agent` label itself
+included: the run it fires skips the review, and that skip is the check the
+flip waits for.
 
 ### Opt-in suites, outside the gate
 

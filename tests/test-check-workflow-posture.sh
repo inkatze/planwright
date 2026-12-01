@@ -2601,8 +2601,9 @@ assert_exit "pr-agent: a workflow naming the image only in a comment is not chec
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "pr-agent: the repo's own workflows agree" 0 $?
 
-# The repo's own PR-Agent workflow: a run on the draft's review request, the
-# flip only for a head with none, and the safety conditions that gate the job.
+# The repo's own PR-Agent workflow: a run on the draft's review request or the
+# bot-review label, the flip only for a head with none, and the safety
+# conditions that gate the job.
 PA_REAL="$REPO_ROOT/.github/workflows/pr-agent.yml"
 pa_types="$(sed -n 's/^[[:space:]]*types:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$PA_REAL" | head -n 1 | tr -d ' ')"
 [ "$pa_types" = "ready_for_review,review_requested,labeled" ]
