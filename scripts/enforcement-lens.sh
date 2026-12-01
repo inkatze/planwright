@@ -94,24 +94,29 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     inner = gap_text
     gsub(/[ \t]+/, " ", inner)
     sub(/ $/, "", inner)
-    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { gap_bad[cur] = 1; return }
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { bad = 1; return }
     sub(/^ ?\*\(Open gap: code home /, "", inner)
     at = index(inner, "; held today by ")
-    gap_home[cur] = substr(inner, 1, at - 1)
+    home = substr(inner, 1, at - 1)
   }
   function finish_req() {
     if (cur == "") return
-    if (in_gap) { in_gap = 0; gap_bad[cur] = 1 }
+    if (in_gap) { in_gap = 0; bad = 1 }
     if (superseded != "") { if (!(cur in skipped)) { skipped[cur] = superseded; skip_order[++m] = cur } }
-    else if (!(cur in live)) { live[cur] = 1; order[++n] = cur }
+    else {
+      if (!(cur in live)) { live[cur] = 1; order[++n] = cur }
+      if (bad || (home != "" && cur in gap_home)) gap_bad[cur] = 1
+      if (home != "") gap_home[cur] = home
+    }
     cur = ""
   }
   { sub(/\r$/, "") }
   /^[^ \t]/ {
-    if (cur != "" && $0 ~ /^\*\(Open gap:/) gap_bad[cur] = 1
+    if (cur != "" && $0 ~ /^\*\(Open gap:/) bad = 1
     finish_req()
     cur = spec_parse_req_bullet_id($0)
-    superseded = ""
+    superseded = home = ""
+    bad = 0
   }
   cur == "" { next }
   # A record elsewhere than at its line start would be read by nobody: the
@@ -121,11 +126,11 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     gsub(/`[^`]*`/, "", prose)
     if (superseded == "" && match(prose, /\*\*Superseded-by: REQ-[A-Z][0-9]+\.[0-9]+[^0-9]/))
       superseded = substr(prose, RSTART + 17, RLENGTH - 18)
-    if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) gap_bad[cur] = 1
+    if (!in_gap && prose ~ /\*\(Open gap:/ && $0 !~ /^[ \t]*\*\(Open gap:/) bad = 1
   }
   in_gap { gap_text = gap_text " " $0 }
   !in_gap && /^[ \t]*\*\(Open gap:/ {
-    if (cur in gap_home || cur in gap_bad) gap_bad[cur] = 1
+    if (home != "") bad = 1
     in_gap = 1
     gap_text = $0
   }

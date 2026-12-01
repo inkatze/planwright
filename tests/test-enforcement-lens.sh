@@ -485,6 +485,38 @@ if [ "$e_out" = "flag	REQ-A1.1	no automated check refuses a violation (verified 
 else
   fail "an id superseded first and then live twice is judged once and prints no skip (got: $e_out)"
 fi
+# A skipped copy's gap record, whole or malformed, is never the live copy's.
+bare_manual='### REQ-A1.1 — Refusal [manual]
+
+Read.'
+gone='**Superseded-by: REQ-A1.9** (2026-11-01)'
+bad_gap='  *(Open gap: the skill says so.)*'
+for rec in "$gap" "$bad_gap" '  *(Open gap: code home the verb; held today by the skill.' '*(Open gap: code home the verb; held today by the skill.)*' "  text ${gap#  }"; do
+  expect "a later skipped copy's record is not the live copy's ($rec)" 1 "$no_auto" "$cite
+- **REQ-A1.1** Old. $gone
+$rec" "$bare_manual"
+  expect "a skipped copy's record never taints a clean live copy ($rec)" 0 '^' "$cite
+- **REQ-A1.2** Old. $gone
+$rec
+- **REQ-A1.2** New." "$clean_entry
+
+### REQ-A1.2 — New [test]
+
+A fixture is refused."
+  assert_no_line "a skipped copy's record draws no finding on a clean live copy ($rec)" "$e_out" '^(flag|open-gap)	'
+  expect "an earlier skipped copy's record is not the live copy's ($rec)" 1 '^flag	REQ-A1\.2	no verification entry' "$cite
+- **REQ-A1.2** Old. $gone
+$rec
+- **REQ-A1.2** New." "$clean_entry"
+  expect "a live copy keeps its own record beside a skipped copy's ($rec)" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$gap
+- **REQ-A1.1** Old. $gone
+$rec" "$bare_manual"
+done
+expect "a record on each of two live copies is malformed" 1 "$malformed" "$cite
+$gap
+- **REQ-A1.1** New.
+$gap" "$clean_entry"
 one_req "$tmp/esc-skip" "$cite
 - **REQ-A1.2** The old rule SHALL hold.
   **Superseded-by: REQ-A1.9** ${esc}[31m	extra (2026-11-01)" "$clean_entry"
