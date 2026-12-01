@@ -41,8 +41,8 @@ honest about the gap so the next design can close it.
   *(Open gap: code home <intended code home>; held today by <instruction surface>.)*
   ```
 
-  Both fields are required. The lens below reports a well-formed record as an
-  open gap and flags a malformed one.
+  Both fields are required, with the placeholders filled in. The lens below
+  reports a well-formed record as an open gap and flags a malformed one.
 - **Outside a bundle** (a rule stated in a skill or doctrine doc that no
   requirement owns), the gap is an observation recorded through
   `scripts/obs-record.sh --slug open-gap --scope <repo> --text '<record>'`,
@@ -71,14 +71,27 @@ and `test-spec.md` and flags each live requirement that has:
 A well-formed open-gap record is listed as an open gap, not a flag. The
 script's usage header owns the output and exit contract.
 
-It runs at two points:
+**What it cannot see.** The lens is a heuristic: it reads a tag and a list of
+instruction-prose phrases, never the check itself. It errs both ways.
 
-- **`/spec-draft`**: the design phase names, for each requirement that states
-  a pipeline rule, its code home or its open gap; the review-and-validate
-  phase runs the lens over the assembled bundle and dispositions every flag
-  before the bundle is committed.
-- **`/spec-kickoff`'s sign-off lens review**: the lens output seeds the pass,
-  and each flag is a finding dispositioned like any other.
+- **It passes** an instruction-only requirement tagged `[test]` whose entry
+  uses none of the phrases, and one whose entry mixes `[test]` with a path that
+  holds the rule only by `[manual]` review.
+- **It flags** a requirement that `[manual]` or `[design-level]` verification
+  honestly fits, and a real refusing check whose entry happens to use a phrase.
+
+A clean run is therefore no evidence that a requirement is enforced. Whether
+the cited check refuses the violation stays the reviewer's judgment.
+
+It is applied at two points:
+
+- **`/spec-draft`**: the design phase flags each pipeline-rule requirement
+  that only an instruction would hold, and names its code home or records its
+  open gap. No verification entry exists yet for the script to read, so this
+  flag is a judgment. The review-and-validate phase runs the script over the
+  assembled bundle and dispositions every flag before the bundle is committed.
+- **`/spec-kickoff`'s sign-off lens review**: the script's output seeds the
+  pass, and each flag is a finding dispositioned like any other.
 
 A flag is a candidate, not a verdict. Its disposition is one of: give the
 requirement a code home (a task deliverable that refuses the violation and a

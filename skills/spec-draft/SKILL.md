@@ -289,8 +289,8 @@ validator the first time.
    Research Rigor triggers (new dependency, unfamiliar domain,
    security-touching pattern, version-sensitive API, mature-project
    comparison): research before recommending, cite what was consulted.
-   **Code homes:** each pipeline-rule REQ names the code refusing its
-   violation, or an open gap (`mechanical-enforcement`).
+   **Code homes:** flag each pipeline-rule REQ only an instruction holds,
+   naming its code home or open gap (`mechanical-enforcement`).
    **Capability-vs-style call:** when a choice is whether a preference belongs
    in core or in an adopter/team overlay, resolve, read, and apply
    `customization-boundary` (its point-of-use read) — does

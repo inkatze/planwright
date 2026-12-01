@@ -196,6 +196,219 @@ rc=$?
 assert_exit "a requirement with no verification entry draws the flag" 1 "$rc"
 assert_has_line "the uncovered requirement is named" "$out" "^flag	REQ-A1\.2	no verification entry"
 
+# --- Boundary fixtures: one rule each, so a mutant of any rule goes red --------
+# one_req <dir> <requirement continuation lines> <test-spec entries>
+one_req() {
+  mkdir -p "$1"
+  {
+    header Requirements
+    printf '## REQ-A — Rules\n\n- **REQ-A1.1** The verb SHALL refuse.\n%s\n\n## Changelog\n\n- 2026-11-30: drafted.\n' "$2"
+  } >"$1/requirements.md"
+  {
+    header "Test Spec"
+    printf '## REQ-A — Rules\n\n%s\n' "$3"
+  } >"$1/test-spec.md"
+}
+# expect <label> <rc> <line regex, or empty for no output> <requirement lines> <entries>
+n_case=0
+expect() {
+  n_case=$((n_case + 1))
+  one_req "$tmp/case$n_case" "$4" "$5"
+  e_out="$("$LENS" "$tmp/case$n_case" 2>"$tmp/case$n_case.err")"
+  assert_exit "$1 (exit)" "$2" "$?"
+  if [ -n "$3" ]; then
+    assert_has_line "$1" "$e_out" "$3"
+  elif [ -z "$e_out" ]; then
+    ok "$1 (no output)"
+  else
+    fail "$1 (unexpected output: $e_out)"
+  fi
+}
+cite='  *(Cites: D-1.)*'
+clean_entry='### REQ-A1.1 — Refusal [test]
+
+A fixture is refused.'
+no_auto='^flag	REQ-A1\.1	no automated check'
+malformed='^flag	REQ-A1\.1	malformed open-gap record'
+
+expect "the base case is clean" 0 "" "$cite" "$clean_entry"
+for t in manual design-level Gherkin "design-level + manual"; do
+  expect "a [$t] entry is not an automated check" 1 "$no_auto" "$cite" "### REQ-A1.1 — Refusal [$t]
+
+A fixture is refused."
+done
+expect "a word holding 'test' is not the [test] tag" 1 "$no_auto" "$cite" '### REQ-A1.1 — Refusal [contested]
+
+A fixture is refused.'
+expect "an entry with no tag is not an automated check" 1 "$no_auto" "$cite" '### REQ-A1.1 — Refusal
+
+A fixture is refused.'
+expect "a [test] tag before a trailing note is read" 0 "" "$cite" '### REQ-A1.1 — Refusal [test] (superseded by REQ-A1.9)
+
+A fixture is refused.'
+expect "an id after the title dash lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.2 — Carries REQ-A1.1 [test]
+
+A fixture is refused.'
+expect "an id in a superseded-by note lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.0 (superseded by REQ-A1.1) / REQ-A1.2 — Old [test]
+
+A fixture is refused.'
+expect "one clean automated entry outweighs a prose one" 0 "" "$cite" "### REQ-A1.1 — Prose [test]
+
+A structural guard asserts the skill prose names it.
+
+$clean_entry"
+expect "a prose phrase wrapped across lines is still read" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" '### REQ-A1.1 — Prose [test]
+
+A check asserts the skill
+  prose names it.'
+expect "a prose phrase below an H4 still belongs to its entry" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" '### REQ-A1.1 — Prose [test]
+
+#### Method
+
+A check asserts the skill prose names it.'
+expect "a phrase in the next entry does not taint this one" 0 "" "$cite" "$clean_entry
+
+### REQ-B1.1 — Other [test]
+
+A check asserts the skill prose names it."
+expect "a fenced entry heading lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '```markdown
+### REQ-A1.1 — Refusal [test]
+```'
+
+gap='  *(Open gap: code home the verb; held today by the skill.)*'
+expect "a one-line open gap is reported" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$gap" "$clean_entry"
+expect "an open gap wrapped across lines is reported" 0 '^open-gap	REQ-A1\.1	the new verb$' "$cite
+  *(Open gap: code home the
+  new verb; held today by the skill.)*" "$clean_entry"
+expect "a gap with no code home is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home  ; held today by the skill.)*" "$clean_entry"
+expect "a gap with no surface is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home the verb; held today by .)*" "$clean_entry"
+expect "a gap holding the form's placeholders is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home <intended code home>; held today by <instruction surface>.)*" "$clean_entry"
+expect "an unterminated gap is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home the verb; held today by the skill." "$clean_entry"
+expect "a second gap on one requirement is malformed" 1 "$malformed" "$cite
+$gap
+$gap" "$clean_entry"
+expect "text after the gap's closer is malformed" 1 "$malformed" "$cite
+$gap trailing" "$clean_entry"
+expect "a fenced gap is illustration" 1 "$no_auto" "$cite
+"'```
+'"$gap"'
+```' '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+
+expect "a Superseded-by pointer naming no REQ leaves the requirement live" 1 "$no_auto" '  **Superseded-by:** later.' '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a bundle of superseded requirements only refuses" 2 "" '  **Superseded-by: REQ-A1.9** (2026-11-01)' "$clean_entry"
+expect "a fenced requirement bullet is illustration" 0 "" "$cite
+"'```
+- **REQ-A1.2** The fence SHALL hold.
+```' "$clean_entry"
+expect "an open fence in test-spec.md refuses" 2 "" "$cite" "$clean_entry
+
+"'```
+open'
+expect "an open fence in requirements.md refuses" 2 "" "$cite
+"'```' "$clean_entry"
+
+one_req "$tmp/crlf" "$cite" "$clean_entry"
+for f in requirements test-spec; do
+  awk '{ printf "%s\r\n", $0 }' "$tmp/crlf/$f.md" >"$tmp/crlf/$f.new"
+  mv "$tmp/crlf/$f.new" "$tmp/crlf/$f.md"
+done
+"$LENS" "$tmp/crlf" >"$tmp/crlf.out" 2>&1
+assert_exit "a CRLF bundle parses the same" 0 "$?"
+
+# --- Hostile paths and bytes ---------------------------------------------------
+# A relative path holding `=` is an awk assignment when it reaches awk as an
+# operand, and a backslash is unescaped when it reaches awk through -v.
+for odd in 'a=b' 'FS=x' '-dash' 'sp ace' 'back\tslash'; do
+  one_req "$tmp/odd/$odd" "$cite" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+  o_out="$(cd "$tmp/odd" && "$LENS" "$odd" 2>"$tmp/odd.err")"
+  assert_exit "a relative bundle path '$odd' is read, not interpreted (exit)" 1 "$?"
+  assert_has_line "a relative bundle path '$odd' is read, not interpreted" "$o_out" "$no_auto"
+done
+
+one_req "$tmp/nul" "$cite" "$clean_entry"
+printf '\000\n' >>"$tmp/nul/test-spec.md"
+"$LENS" "$tmp/nul" >"$tmp/nul.out" 2>&1
+assert_exit "a NUL byte refuses" 2 "$?"
+
+esc="$(printf '\033')"
+one_req "$tmp/esc" "$cite
+  *(Open gap: code home ${esc}[31mthe	verb; held today by the skill.)*" "$clean_entry"
+e_out="$("$LENS" "$tmp/esc")"
+assert_no_line "a control byte in a record never reaches the output" "$e_out" "$esc"
+if [ "$(printf '%s\n' "$e_out" | awk -F'\t' '{ print NF }')" = 3 ]; then
+  ok "a tab in a record cannot add an output field"
+else
+  fail "a tab in a record cannot add an output field (got: $e_out)"
+fi
+
+# The canary is created only if a record's text were ever run by a shell.
+one_req "$tmp/exec" "$cite
+  *(Open gap: code home \$(touch $tmp/canary); held today by \`touch $tmp/canary\`.)*" "$clean_entry"
+"$LENS" "$tmp/exec" >"$tmp/exec.out" 2>&1
+assert_exit "a record holding shell syntax is data (exit)" 0 "$?"
+if [ -e "$tmp/canary" ]; then fail "a record's shell syntax was executed"; else ok "a record's shell syntax is never executed"; fi
+
+if [ "$(id -u)" -ne 0 ]; then
+  one_req "$tmp/unreadable" "$cite" "$clean_entry"
+  chmod 000 "$tmp/unreadable/test-spec.md"
+  "$LENS" "$tmp/unreadable" >"$tmp/unreadable.out" 2>&1
+  assert_exit "an unreadable test-spec.md refuses" 2 "$?"
+  chmod 644 "$tmp/unreadable/test-spec.md"
+fi
+
+# A broken install refuses rather than parsing with a private grammar.
+mkdir -p "$tmp/nolib"
+cp "$LENS" "$tmp/nolib/"
+"$tmp/nolib/enforcement-lens.sh" "$clean" >"$tmp/nolib.out" 2>&1
+assert_exit "a missing spec-parse library refuses" 2 "$?"
+
+# Each phrase of the instruction-prose list, alone.
+for phrase in "a structural guard covers it" "the skill prose says so" "the skill body says so" \
+  "the skill text says so" "the skill's prose says so" "an instruction alone holds it" \
+  "the agent remembers the instruction"; do
+  expect "the phrase '$phrase' marks an entry as prose" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" "### REQ-A1.1 — Prose [test]
+
+In this check $phrase."
+done
+expect "prose under the next group heading does not taint the entry above" 0 "" "$cite" "$clean_entry
+
+## REQ-B — Next group
+
+Every entry here reads skill prose."
+expect "a gap with only its code home left as a placeholder is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home <intended code home>; held today by the skill.)*" "$clean_entry"
+expect "a gap with only its surface left as a placeholder is malformed" 1 "$malformed" "$cite
+  *(Open gap: code home the verb; held today by <instruction surface>.)*" "$clean_entry"
+
+one_req "$tmp/crlf-gap" "$cite
+$gap" "$clean_entry"
+awk '{ printf "%s\r\n", $0 }' "$tmp/crlf-gap/requirements.md" >"$tmp/crlf-gap/new"
+mv "$tmp/crlf-gap/new" "$tmp/crlf-gap/requirements.md"
+c_out="$("$LENS" "$tmp/crlf-gap")"
+assert_has_line "a CRLF open-gap record is well formed" "$c_out" '^open-gap	REQ-A1\.1	the verb$'
+
+one_req "$tmp/nul-req" "$cite" "$clean_entry"
+printf '\000\n' >>"$tmp/nul-req/requirements.md"
+"$LENS" "$tmp/nul-req" >"$tmp/nul-req.out" 2>&1
+assert_exit "a NUL byte in requirements.md refuses" 2 "$?"
+
+"$LENS" "$clean" "$clean" >"$tmp/two.out" 2>&1
+assert_exit "two arguments refuse" 2 "$?"
+assert_has_line "two arguments print the usage" "$(cat "$tmp/two.out")" 'usage: enforcement-lens\.sh'
+"$LENS" "$tmp/absent" >"$tmp/absent.out" 2>&1
+assert_has_line "a missing directory is named as the cause" "$(cat "$tmp/absent.out")" 'bundle directory does not exist'
+
 # --- The rule doc and its registration ---------------------------------------
 resolved="$(PLANWRIGHT_ROOT="$REPO_ROOT" "$REPO_ROOT/scripts/resolve-rule-doc.sh" mechanical-enforcement 2>/dev/null)"
 if [ "$resolved" = "$REPO_ROOT/doctrine/mechanical-enforcement.md" ]; then
