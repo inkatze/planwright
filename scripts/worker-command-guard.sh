@@ -1802,7 +1802,9 @@ own_unit_act() {
       own_step_export_ok && own_unit_same_repo "$here" || return 1
       OU_EXPORTED=1
       for ((i = 1; i < cwn; i++)); do
-        OU_EXP_NAMES="$OU_EXP_NAMES ${cw[i]%%=*}"
+        case ${cw[i]} in
+          PLANWRIGHT_STEP_*) OU_EXP_NAMES="$OU_EXP_NAMES ${cw[i]%%=*}" ;;
+        esac
       done
       ;;
     git) own_push_ok && own_unit_same_repo "$here" ;;
@@ -2215,7 +2217,9 @@ mix_operand_ok() {
 # test` with only the flags below, or a bare `mix deps.get`, directly or
 # through `mise exec --`, run from a mix project directory of the recorded
 # worktree whose executable files match the PR base. mise reads its config
-# from that same tree, so the check below covers it too.
+# from that tree, which the check below covers, and from its parent
+# directories and the user's config, which lie outside every zone a worker
+# writes unprompted.
 mix_run_ok() {
   local i w task expect=0 here o
   [ "$HOOK_DEPTH" -eq 0 ] && [ "$IN_SUBST" = 0 ] && [ "$SCOPED_RD" = 0 ] && [ "$OUTSIDE_CD" = 0 ] || return 1
@@ -2242,9 +2246,9 @@ mix_run_ok() {
   # The tree is read as it is now, so an earlier segment of this command that
   # writes or runs repository code could change what mix then executes. This
   # segment's own redirects are held apart (SEG_ARM0, SEG_WROTE0): one into
-  # the scratch root is opened before mix starts and holds no code it loads,
-  # while one into the worktree sets OB_TOUCH.
-  [ "$SEG_ARM0" = 0 ] && [ "$SEG_WROTE0" = 0 ] && [ "$OB_LINKY" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$RUN_SEEN" = 0 ] || return 1
+  # the scratch root is opened before mix starts and holds no code it loads;
+  # one anywhere else (SEG_WROTE_OUT) keeps the run prompting.
+  [ "$SEG_ARM0" = 0 ] && [ "$SEG_WROTE0" = 0 ] && [ "$SEG_WROTE_OUT" = 0 ] && [ "$OB_LINKY" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$RUN_SEEN" = 0 ] || return 1
   # A tracked assignment (MIX_EXS, ERL_AFLAGS) could point mix at other code.
   [ "$VAR_C" -eq "$VAR_SEED" ] || return 1
   for ((i = 0; i < cwn; i++)); do
@@ -5280,7 +5284,8 @@ ls_remote_url_ok() {
 #     shell itself consumes, evaluates as arithmetic, or rewrites on its own
 #     (IFS, CDPATH, the BASH_* family, PS4, RANDOM, REPLY, UID...);
 #   * the name and the `=` are unquoted, and the word is the WHOLE simple
-#     command: an assignment PREFIX before a verb still defers (REQ-A1.9);
+#     command: an assignment PREFIX before a verb still defers (REQ-A1.9),
+#     bar the routine wrappers strip_routine_wrappers drops;
 #   * the VALUE is any literal of a plain character set (see
 #     assign_value_literal), bare or quoted as a whole from its first
 #     character; one carrying an expansion, any other character, a quote
@@ -7184,7 +7189,7 @@ check_command_ok() {
       *'$'*) return 1 ;;
     esac
     classify_redirect "${ro[i]}" "$t" && continue
-    ob_redirect "${ro[i]}" "$t" sc || return 1
+    [ "$OUTSIDE_CD" = 0 ] && ob_redirect "${ro[i]}" "$t" sc || return 1
   done
   # The working directory is held to the `<path>` rules: a declared command
   # never runs from inside a hooks, git or tool-configuration directory.
@@ -7741,7 +7746,7 @@ declared_location_ok() {
 routine_env_ok() {
   case $1 in
     LANG | LC_ALL | LC_CTYPE | LC_COLLATE | LC_MESSAGES | LC_NUMERIC | LC_TIME | LC_MONETARY)
-      [[ $2 =~ ^[A-Za-z0-9_.@-]{1,64}$ ]]
+      [[ $2 =~ ^[A-Za-z0-9_.@-]{1,64}$ ]] && [ "$2" != . ] && [ "$2" != .. ]
       ;;
     MIX_TEST_PARTITION) [[ $2 =~ ^[A-Za-z0-9_-]{1,32}$ ]] ;;
     ELIXIR_ERL_OPTIONS) [[ $2 =~ ^\+fn[lua][wie]?$ ]] ;;
@@ -7798,7 +7803,7 @@ strip_routine_wrappers() {
 # / count `cwn` and the redirect arrays `ro` (ops) / `rt` (targets) / `rn`
 # from the caller via dynamic scope. Returns 0 (safe) or non-zero (DEFER).
 verify_simple() {
-  local i swn=$cwn
+  local i swn
   SIMPLE_N=$((SIMPLE_N + 1))
   [ "$SIMPLE_N" -le "$MAX_SIMPLE_CMDS" ] || return 1
   # Each `$` costs a pass over the rest of its word (expand_word,
@@ -7946,7 +7951,8 @@ strip_step_context() {
 # whose next word is not a duration is left as the verb, and classify_verb
 # defers it.
 strip_prefixes() {
-  # A `nice` strip_routine_wrappers already dropped counts as this one's.
+  # A `nice` strip_routine_wrappers already dropped counts as this one's, and
+  # a `time` after it is the program, not the keyword, so it defers.
   PREFIXED=${ROUTINE_NICE:-0}
   [ "$PREFIXED" = 0 ] || [ "${cw[0]-}" != time ] || return 1
   # `time` is a keyword only when written as a bare word, and `-p` its option
@@ -8558,8 +8564,9 @@ read_screens_ok() {
 # verify_known_simple: the enumerated known-safe rules for one simple command.
 verify_known_simple() {
   local i verb si sc_ok=0 here rc=0
-  # The write state before this segment's redirects, for mix_run_ok.
-  local SEG_ARM0=$ARM_ACT SEG_WROTE0=$OB_WROTE
+  # The write state before this segment's redirects, and whether one of them
+  # wrote anywhere but the scratch root, for mix_run_ok.
+  local SEG_ARM0=$ARM_ACT SEG_WROTE0=$OB_WROTE SEG_WROTE_OUT=0
   # The scoped read mode takes no substitution and no redirect at all; a
   # lead cd's chain still in the running notes whether this segment would
   # pass it.
@@ -8614,9 +8621,15 @@ verify_known_simple() {
     fi
     # The spec-root zone keeps its plain-literal rule: only the policy arms
     # read the expanded target.
-    classify_redirect "${ro[i]}" "${rt[i]}" \
-      || { [ "$OUTSIDE_CD" = 0 ] && { spec_zone_redirect "${ro[i]}" "${rt[i]}" || ob_redirect "${ro[i]}" "$rtw"; }; } \
-      || return 1
+    if ! classify_redirect "${ro[i]}" "${rt[i]}"; then
+      [ "$OUTSIDE_CD" = 0 ] || return 1
+      if spec_zone_redirect "${ro[i]}" "${rt[i]}"; then
+        SEG_WROTE_OUT=1
+      else
+        ob_redirect "${ro[i]}" "$rtw" || return 1
+        [ "$OB_ZONE" = sc ] || SEG_WROTE_OUT=1
+      fi
+    fi
     environ_redirect_ok "$rtw" || return 1
   done
   # A command with redirects but no words (pure `> file`) already handled;
@@ -8715,8 +8728,11 @@ verify_known_simple() {
     return 0
   fi
   if [ "$verb" = mix ] || { [ "$verb" = mise ] && [ "${cw[1]-}" = exec ] && [ "${cw[3]-}" = mix ]; }; then
-    mix_run_ok
-    return
+    mix_run_ok || return 1
+    # The run fetches, compiles and writes build output, so a later mix
+    # segment would load what this one left, never what the check read.
+    RUN_SEEN=1
+    return 0
   fi
   classify_verb "$verb" || return 1
   case $verb in

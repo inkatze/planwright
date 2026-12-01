@@ -1064,8 +1064,9 @@ declaring a runner is the repository's choice to let workers run their own
 code through it.
 
 Every rule reads a command with its routine wrappers taken off: leading
-locale and test-partition assignments in any order (`LANG`, `LC_ALL` and the
-other `LC_` categories with a plain locale name, `MIX_TEST_PARTITION` with a
+locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
+`LC_CTYPE`, `LC_COLLATE`, `LC_MESSAGES`, `LC_NUMERIC`, `LC_TIME` and
+`LC_MONETARY` with a plain locale name, `MIX_TEST_PARTITION` with a
 plain word, and `ELIXIR_ERL_OPTIONS` holding only the `+fnu` family of
 filename-encoding flags), then `nice` bare or as `nice -n <0..19>`. Any other
 leading assignment still prompts, since it can change what runs (`PATH`,
@@ -2914,7 +2915,7 @@ worker_check_commands: mix test <path>...; mix test --seed <int> <path>; mix for
 That approves `mix test test/a_test.exs test/b_test.exs:12` and
 `mise exec -- mix credo --strict`, and still prompts on `mix test --trace x`
 (an undeclared flag), `mix test ../other` (a path outside the worktree),
-`mise exec -- mix deps.get` (a runner prefix admits only its own declared
+`mise exec -- mix compile` (a runner prefix admits only its own declared
 sequence), a run from inside the hooks or `.claude` directory, and any word
 holding a metacharacter or an expansion. The `deny`
 block is read first, so no declaration lifts it, and a malformed declaration

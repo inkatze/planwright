@@ -56,6 +56,7 @@ mutant mix-treats-code-as-inert 's@^mix_path_inert() {$@mix_path_inert() { retur
 mutant mix-ignores-hidden-flags 's@^mix_tags_plain() {$@mix_tags_plain() { cat >/dev/null; return 0;@'
 mutant mix-trusts-a-shadowable-base 's@show-ref --verify -s "refs/remotes/\$base"@rev-parse --verify -q "$base"@'
 mutant mix-ignores-an-earlier-write 's@^  \[ "\$SEG_ARM0" = 0 \] [&][&] \[ "\$SEG_WROTE0" = 0 \].*$@  :@'
+mutant mix-ignores-its-own-run '/^    mix_run_ok || return 1$/,/^    return 0$/s@^    RUN_SEEN=1$@    :@' "$SHAPES"
 mutant mix-ignores-an-assignment '/^mix_run_ok() {$/,/^}$/s@^  \[ "\$VAR_C" -eq "\$VAR_SEED" \] || return 1$@  :@'
 mutant review-state-allows-a-script-in-the-worktree 's@^      \*:"\$REC_WT"/\*) return 1 ;;$@      *:"$REC_WT"/*) ;;@'
 mutant mix-trusts-core-worktree 's@ --work-tree="\$REC_WT"@@'
