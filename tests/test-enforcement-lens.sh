@@ -244,6 +244,17 @@ A fixture is refused.'
 expect "an entry with no tag is not an automated check" 1 "$no_auto" "$cite" '### REQ-A1.1 — Refusal
 
 A fixture is refused.'
+for t in '[test + manual] [Gherkin]' '[manual] [test]' '[test][manual]' '[manual] [test] (superseded by REQ-A1.9)'; do
+  expect "a [test] tag in any of the entry's brackets is read ($t)" 0 "" "$cite" "### REQ-A1.1 — Refusal $t
+
+A fixture is refused."
+done
+expect "stacked brackets with no [test] are named whole" 1 '\(verified as \[manual\] \[Gherkin\]\)$' "$cite" '### REQ-A1.1 — Refusal [manual] [Gherkin]
+
+Read.'
+expect "a bracketed word in the title is not a tag" 1 "$no_auto" "$cite" '### REQ-A1.1 — The [test] inventory [manual]
+
+Read.'
 expect "a [test] tag before a trailing note is read" 0 "" "$cite" '### REQ-A1.1 — Refusal [test] (superseded by REQ-A1.9)
 
 A fixture is refused.'
