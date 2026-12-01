@@ -403,12 +403,10 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-- **Task 4** — the local full suite failed and the unit halted before
-  convergence, nothing pushed. One failure is this change's own:
-  `tests/test-spec-parse-corpus.sh` refuses `scripts/enforcement-lens.sh` for
-  parsing requirement bullets outside the shared library. The other failed
-  files are undiagnosed. Question: may a fresh worker fix the parse and re-run
-  the suite?
+- **Task 4** — point `convergence`, step `polish`, outcome `failed`, record
+  `.claude/steps/000002/005-step-convergence.rec`; the local full suite has
+  not passed (CI on the PR head is the gate). Question: may a fresh
+  convergence run review the branch head?
 
 ## Deferred
 
