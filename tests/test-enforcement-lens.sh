@@ -427,6 +427,64 @@ expect "a skipped requirement written twice is printed once" 0 '^superseded	REQ-
 - **REQ-A1.2** The old rule SHALL hold.
   **Superseded-by: REQ-A1.8** (2026-11-02)" "$clean_entry"
 if [ "$(printf '%s\n' "$e_out" | grep -c .)" = 1 ]; then ok "a repeated skip prints one line"; else fail "a repeated skip prints one line (got: $e_out)"; fi
+# Each bullet pins one property of a skip: the first pointer wins, ids may have
+# several digits, a pointer on the bullet's own line or in an indented fence
+# counts, and a skipped bullet's gap record is neither listed nor flagged.
+one_req "$tmp/skip-forms" "$cite
+- **REQ-B12.3** Old.
+  **Superseded-by: REQ-C12.34** (2026-11-01)
+- **REQ-A1.2** Old.
+  **Superseded-by: REQ-A1.9** (2026-11-01)
+  **Superseded-by: REQ-A1.8** (2026-11-02)
+- **REQ-A1.3** Old. **Superseded-by: REQ-A1.9** (2026-11-01)
+- **REQ-A1.4** Old.
+  ${bt}${bt}${bt}text
+  **Superseded-by: REQ-A1.9** (2026-11-01)
+  ${bt}${bt}${bt}
+- **REQ-A1.5** Old.
+  **Superseded-by: REQ-A1.9** (2026-11-01)
+$gap
+- **REQ-A1.6** Old.
+  **Superseded-by: REQ-A1.9** (2026-11-01)
+  *(Open gap: the skill says so.)*" "$clean_entry"
+e_out="$("$LENS" "$tmp/skip-forms" 2>"$tmp/skip-forms.err")"
+assert_exit "skips in every accepted form draw no flag (exit 0)" 0 "$?"
+if [ "$e_out" = "superseded	REQ-B12.3	REQ-C12.34
+superseded	REQ-A1.2	REQ-A1.9
+superseded	REQ-A1.3	REQ-A1.9
+superseded	REQ-A1.4	REQ-A1.9
+superseded	REQ-A1.5	REQ-A1.9
+superseded	REQ-A1.6	REQ-A1.9" ]; then
+  ok "each skipped bullet prints one line, and nothing else, in document order"
+else
+  fail "each skipped bullet prints one line, and nothing else, in document order (got: $e_out)"
+fi
+expect "a pointer whose target has no letter leaves the requirement live" 1 "$no_auto" '  **Superseded-by: REQ-1.2** (2026-11-01)' '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a pointer with nothing after its id leaves the requirement live" 1 "$no_auto" '  **Superseded-by: REQ-A1.9' '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a skip is printed before the findings" 1 '^flag	REQ-A1\.1	' "$cite
+- **REQ-A1.2** Old.
+  **Superseded-by: REQ-A1.9** (2026-11-01)" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+if [ "${e_out%%
+*}" = "superseded	REQ-A1.2	REQ-A1.9" ]; then ok "the skip line comes first"; else fail "the skip line comes first (got: $e_out)"; fi
+one_req "$tmp/dup-order" "$cite" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+{
+  header Requirements
+  printf '## REQ-A — Rules\n\n- **REQ-A1.1** Old.\n  **Superseded-by: REQ-A1.9** (2026-11-01)\n- **REQ-A1.1** New.\n- **REQ-A1.1** New again.\n'
+} >"$tmp/dup-order/requirements.md"
+e_out="$("$LENS" "$tmp/dup-order" 2>"$tmp/dup-order.err")"
+if [ "$e_out" = "flag	REQ-A1.1	no automated check refuses a violation (verified as [manual])" ]; then
+  ok "an id superseded first and then live twice is judged once and prints no skip"
+else
+  fail "an id superseded first and then live twice is judged once and prints no skip (got: $e_out)"
+fi
 one_req "$tmp/esc-skip" "$cite
 - **REQ-A1.2** The old rule SHALL hold.
   **Superseded-by: REQ-A1.9** ${esc}[31m	extra (2026-11-01)" "$clean_entry"
