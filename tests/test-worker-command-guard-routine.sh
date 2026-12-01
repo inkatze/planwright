@@ -220,7 +220,7 @@ assert_allow "mix test with a file:line, flags and an option value" "mix test te
 assert_allow "mix test --failed" "mix test --failed" Bash "$WT"
 assert_allow "mix test --seed=0" "mix test --seed=0 --no-color --partitions 2" Bash "$WT"
 assert_defer "mix test --seed= with a shell word" "mix test --seed=\$(id)" Bash "$WT"
-assert_defer "mix deps.get" "mix deps.get" Bash "$WT"
+assert_allow "mix deps.get" "mix deps.get" Bash "$WT"
 assert_defer "mix run" "mix run -e 'System.cmd(\"id\", [])'" Bash "$WT"
 assert_defer "mix test --require" "mix test --require lib/a.ex" Bash "$WT"
 assert_defer "mix format --dot-formatter" "mix format --dot-formatter /etc/x.exs" Bash "$WT"

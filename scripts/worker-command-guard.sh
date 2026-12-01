@@ -67,7 +67,8 @@
 # it uses no construct the analyzer cannot confidently parse — process
 # substitution, a command substitution outside the narrow form
 # verify_known_simple and subst_words_ok admit, here-docs, subshell or brace
-# grouping, env-assignment prefixes, path-prefixed verbs, escaped operators,
+# grouping, env-assignment prefixes (bar the routine wrappers, see
+# strip_routine_wrappers), path-prefixed verbs, escaped operators,
 # ANSI-C quoting, shell comments, named-fd redirects — all of which defer
 # (REQ-A1.9). The segments are read in run order, so the state one sets applies to those after it: a `cd` into the
 # session's own worktree moves the working directory later segments are
@@ -1730,7 +1731,8 @@ floor_act_words() {
 # approved export set:
 #   export PLANWRIGHT_STEP_<field>=<literal>...   the step context, its
 #       values held to strip_step_context's rules and its worktree, when
-#       given, canonically the recorded one;
+#       given, canonically the recorded one, with any routine_env_ok name
+#       beside them;
 #   gh pr edit <n> --body-file <file>   <n> the open, same-repository pull
 #       request whose head is the unit branch, as one bounded `gh pr view`
 #       read from the session's directory says, and <file> a regular file
@@ -1784,7 +1786,7 @@ own_unit_act() {
     ';' | '&&' | '||' | end) ;;
     *) return 1 ;;
   esac
-  [ "$rn" -eq 0 ] && [ "$cwn" -eq "$swn" ] && [ "$cwn" -ge 2 ] || return 1
+  [ "$rn" -eq 0 ] && [ "$cwn" -eq "$swn" ] && [ "$cwn" -ge 2 ] && [ "${ROUTINE_WRAP:-0}" = 0 ] || return 1
   [ -n "$REC_UNIT" ] && [ -n "$REC_WT" ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   for ((i = 0; i < cwn; i++)); do
     [ -z "${csub[i]-}" ] || return 1
@@ -1834,7 +1836,7 @@ own_unit_same_repo() {
 
 own_step_export_ok() {
   local i w f v
-  own_unit_words_bare 0 "$cwn" || return 1
+  own_unit_words_bare 0 1 || return 1
   # A step name the command assigned earlier, exported or not, could reach
   # the step call around the checks below.
   for ((i = 0; i < VAR_C; i++)); do
@@ -1844,14 +1846,20 @@ own_step_export_ok() {
   done
   for ((i = 1; i < cwn; i++)); do
     w=${cw[i]}
-    case $w in
-      PLANWRIGHT_STEP_?*=*) ;;
-      *) return 1 ;;
-    esac
     f=${w%%=*}
     # Exporting a name an earlier own-unit export set is a re-assignment.
     case "$OU_EXP_NAMES " in
       *" $f "*) return 1 ;;
+    esac
+    # A routine locale or test-partition name may ride along, its value
+    # quoted or not (see routine_env_ok).
+    if [ "${cw[i]}" = "${sw[i]}" ] && routine_env_word "$i"; then
+      continue
+    fi
+    own_unit_words_bare "$i" $((i + 1)) || return 1
+    case $w in
+      PLANWRIGHT_STEP_?*=*) ;;
+      *) return 1 ;;
     esac
     f=${f#PLANWRIGHT_STEP_}
     case " $STEP_CONTEXT_FIELDS " in
@@ -1949,7 +1957,7 @@ own_thread_ok() {
   local -a fk=() fv=()
   # An assignment earlier in the command (GH_HOST, GH_TOKEN, PATH) could point
   # the call at another host or program than the one the reads below check.
-  [ "$VAR_C" -eq 0 ] || return 1
+  [ "$VAR_C" -eq "$VAR_SEED" ] || return 1
   for ((i = 0; i < cwn; i++)); do
     [ "${cw[i]}" = "${sw[i]}" ] && [ -z "${csub[i]-}" ] || return 1
     word_unresolved "${cw[i]}" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" && return 1
@@ -2076,7 +2084,7 @@ review_state_call_ok() {
   esac
   [ "${cw[0]}" = "$h/.claude/scripts/review-state.sh" ] && [ "${sw[0]}" = "${cw[0]}" ] || return 1
   # A tracked assignment (REVIEW_STATE_ROOT, HOME) could move the state it keeps.
-  [ "$VAR_C" -eq 0 ] || return 1
+  [ "$VAR_C" -eq "$VAR_SEED" ] || return 1
   if [ -n "$REC_WT" ]; then
     case $h/:${cw[0]} in
       "$REC_WT"/*) return 1 ;;
@@ -2203,23 +2211,44 @@ mix_operand_ok() {
   return 1
 }
 
-# mix_run_ok: the current simple command is `mix ci`, `mix format` or `mix
-# test` with only the flags below, run from a mix project directory of the
-# recorded worktree whose executable files match the PR base.
+# mix_run_ok: the current simple command is `mix ci`, `mix format`, `mix
+# test` with only the flags below, or a bare `mix deps.get`, directly or
+# through `mise exec --`, run from a mix project directory of the recorded
+# worktree whose executable files match the PR base. mise reads its config
+# from that same tree, so the check below covers it too.
 mix_run_ok() {
-  local i w task expect=0 here
+  local i w task expect=0 here o
   [ "$HOOK_DEPTH" -eq 0 ] && [ "$IN_SUBST" = 0 ] && [ "$SCOPED_RD" = 0 ] && [ "$OUTSIDE_CD" = 0 ] || return 1
-  [ "${sw[0]}" = mix ] && [ "${swq[0]}" -lt 0 ] && [ "$cwn" -eq "$swn" ] && [ "$cwn" -ge 2 ] || return 1
+  if [ "${cw[0]}" = mise ]; then
+    [ "$cwn" -ge 5 ] && [ "${cw[1]}" = exec ] && [ "${cw[2]}" = -- ] && [ "${cw[3]}" = mix ] || return 1
+    for i in 0 1 2; do
+      [ "${cqp[i]}" -lt 0 ] && [ -z "${csub[i]-}" ] || return 1
+    done
+    shift_words 3
+  fi
+  # The words strip_prefixes dropped (time, timeout, nice) and the mise
+  # runner sit before mix in `sw`. The router is not transparent here: it
+  # runs mix on a host whose tree this check never reads.
+  o=$((swn - cwn))
+  [ "$o" -ge 0 ] && [ "$cwn" -ge 2 ] && [ "${sw[o]}" = mix ] && [ "${swq[o]}" -lt 0 ] || return 1
+  for ((i = 0; i < o; i++)); do
+    case ${sw[i]} in
+      compute-route.sh | */compute-route.sh) return 1 ;;
+    esac
+  done
   # A spec PR branch's record names a PR base too, for its trusted scripts
   # alone: mix stays a unit's.
   [ -n "$REC_UNIT" ] && [ -n "$REC_WT" ] && [ -n "$REC_BASE" ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   # The tree is read as it is now, so an earlier segment of this command that
-  # writes or runs repository code could change what mix then executes.
-  [ "$ARM_ACT" = 0 ] && [ "$OB_WROTE" = 0 ] && [ "$OB_LINKY" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$RUN_SEEN" = 0 ] || return 1
+  # writes or runs repository code could change what mix then executes. This
+  # segment's own redirects are held apart (SEG_ARM0, SEG_WROTE0): one into
+  # the scratch root is opened before mix starts and holds no code it loads,
+  # while one into the worktree sets OB_TOUCH.
+  [ "$SEG_ARM0" = 0 ] && [ "$SEG_WROTE0" = 0 ] && [ "$OB_LINKY" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$RUN_SEEN" = 0 ] || return 1
   # A tracked assignment (MIX_EXS, ERL_AFLAGS) could point mix at other code.
-  [ "$VAR_C" -eq 0 ] || return 1
+  [ "$VAR_C" -eq "$VAR_SEED" ] || return 1
   for ((i = 0; i < cwn; i++)); do
-    [ -z "${csub[i]-}" ] && [ "${cw[i]}" = "${sw[i]}" ] || return 1
+    [ -z "${csub[i]-}" ] && [ "${cw[i]}" = "${sw[i + o]}" ] || return 1
     word_unresolved "${cw[i]}" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" && return 1
   done
   here=$(cd "$HOOK_CWD" 2>/dev/null && pwd -P) || return 1
@@ -2251,7 +2280,7 @@ mix_run_ok() {
   done
   [ "$expect" = 0 ] || return 1
   case $task in
-    ci | format | test) ;;
+    ci | format | test | deps.get) ;;
     *) return 1 ;;
   esac
   mix_tree_clean
@@ -2609,8 +2638,8 @@ ob_target() {
   return 0
 }
 
-# ob_redirect <op> <target>: a file-writing redirect whose target the arm
-# admits.
+# ob_redirect <op> <target> [<zones>]: a file-writing redirect whose target
+# the arm admits, in ob_path's <zones> (default `write`).
 ob_redirect() {
   local bare=$1
   while :; do
@@ -2623,7 +2652,7 @@ ob_redirect() {
     '>' | '>>' | '>|' | '&>' | '&>>') ;;
     *) return 1 ;;
   esac
-  wr_live && ob_path "$2" leaf write && ob_mark write
+  wr_live && ob_path "$2" leaf "${3:-write}" && ob_mark write
 }
 
 # guard_rm: `rm` with the removal flags only (no `-i`, no
@@ -7134,18 +7163,28 @@ check_decl_match() {
 }
 
 # check_command_ok: 0 when the current simple command (`sw` / `swn`, the
-# redirect arrays `ro` / `rt` / `rn`, via dynamic scope) matches a declared
-# check command, run from inside the recorded worktree with no redirect but
-# a read, an fd duplication or one to /dev/null.
+# redirect arrays `ro` / `rt` / `rtx` / `rn`, via dynamic scope) matches a
+# declared check command, run from inside the recorded worktree with no
+# redirect but a read, an fd duplication, one to /dev/null, or, under the
+# scratch arm, a write into the scratch root (a literal path, or one spelled
+# `$TMPDIR/...` while the hook's TMPDIR names that root), where nothing runs.
 check_command_ok() {
-  local i k c
+  local i k c t
   [ -n "$REC_CHECKS" ] && [ -n "$REC_WT" ] && [ "$swn" -gt 0 ] || return 1
   [ "$swn" -le $((MAX_CHECK_WORDS + MAX_CHECK_PATHS)) ] || return 1
   for ((i = 0; i < rn; i++)); do
-    case ${rt[i]} in
+    t=${rt[i]}
+    if [ "$HOOK_TMPDIR_IS_SCRATCH" = 1 ] && [ "${rtx[i]}" = 00 ]; then
+      # shellcheck disable=SC2016 # the unexpanded spelling is what is matched
+      case $t in
+        '$TMPDIR/'*) t=$REC_SCRATCH/${t#'$TMPDIR/'} ;;
+      esac
+    fi
+    case $t in
       *'$'*) return 1 ;;
     esac
-    classify_redirect "${ro[i]}" "${rt[i]}" || return 1
+    classify_redirect "${ro[i]}" "$t" && continue
+    ob_redirect "${ro[i]}" "$t" sc || return 1
   done
   # The working directory is held to the `<path>` rules: a declared command
   # never runs from inside a hooks, git or tool-configuration directory.
@@ -7686,6 +7725,74 @@ declared_location_ok() {
   committed_blob "$root" "${full#"$root"/}" "$full"
 }
 
+# Routine wrappers. A worker's test and dependency runs come wrapped in a
+# locale or test-partition assignment and a `nice`. Neither changes which
+# program runs or what it loads, so verify_simple drops them before any rule,
+# the floor included, reads the words. Only the names routine_env_ok lists
+# pass, each with a value of the shape it takes. Any other leading assignment
+# stays one and defers: a name that picks the program, a library, a config or
+# a shell's startup file (PATH, LD_PRELOAD, BASH_ENV, GIT_*, MISE_*, MIX_ENV,
+# MIX_EXS, ERL_*). ELIXIR_ERL_OPTIONS reaches the Erlang VM's own flags, so
+# only the filename-encoding switch passes there: `-eval`, `-pa` or `-s`
+# would run or load code. An own-unit act keeps its exact spelling: a wrapped
+# one defers (own_unit_act).
+
+# routine_env_ok <name> <value>
+routine_env_ok() {
+  case $1 in
+    LANG | LC_ALL | LC_CTYPE | LC_COLLATE | LC_MESSAGES | LC_NUMERIC | LC_TIME | LC_MONETARY)
+      [[ $2 =~ ^[A-Za-z0-9_.@-]{1,64}$ ]]
+      ;;
+    MIX_TEST_PARTITION) [[ $2 =~ ^[A-Za-z0-9_-]{1,32}$ ]] ;;
+    ELIXIR_ERL_OPTIONS) [[ $2 =~ ^\+fn[lua][wie]?$ ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# routine_env_word <index>: word <index> of `cw` is `NAME=value` with the name
+# and `=` bare, the value a literal quoted from its first character or not at
+# all, and routine_env_ok.
+routine_env_word() {
+  local i=$1 w name value vq=-1
+  w=${cw[i]}
+  case $w in
+    [A-Za-z_]*=*) ;;
+    *) return 1 ;;
+  esac
+  [ -z "${csub[i]-}" ] || return 1
+  name=${w%%=*}
+  value=${w#*=}
+  if [ "${cqp[i]}" -ge 0 ]; then
+    [ "${cqp[i]}" -gt "${#name}" ] || return 1
+    vq=$((cqp[i] - ${#name} - 1))
+  fi
+  assign_value_literal "$value" "$vq" "${cqm[i]}" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" || return 1
+  routine_env_ok "$name" "$value"
+}
+
+# strip_routine_wrappers: drop the leading routine_env_word assignments, then
+# a `nice` strip_nice reads, from the current simple command, setting
+# ROUTINE_WRAP, and ROUTINE_NICE for the `nice`. An assignment with no command
+# after it is a standalone one and stays.
+strip_routine_wrappers() {
+  local n=0 before PREFIXED=0
+  [ "$HOOK_DEPTH" -eq 0 ] || return 0
+  while [ "$n" -lt $((cwn - 1)) ] && routine_env_word "$n"; do
+    n=$((n + 1))
+  done
+  if [ "$n" -gt 0 ]; then
+    shift_words "$n"
+    ROUTINE_WRAP=1
+  fi
+  before=$cwn
+  strip_nice
+  if [ "$cwn" -lt "$before" ]; then
+    ROUTINE_WRAP=1
+    ROUTINE_NICE=1
+  fi
+  return 0
+}
+
 # verify_simple: verify one simple command — known-safe by the rules below, or
 # else a declared step's line. Reads the accumulated word array `cw` (0=verb)
 # / count `cwn` and the redirect arrays `ro` (ops) / `rt` (targets) / `rn`
@@ -7701,6 +7808,9 @@ verify_simple() {
     SCANNED=$((SCANNED + ${#cw[i]} + DOLLAR_N * DOLLAR_COST))
   done
   [ "$SCANNED" -le "$MAX_SCANNED" ] || return 1
+  local ROUTINE_WRAP=0 ROUTINE_NICE=0
+  strip_routine_wrappers
+  swn=$cwn
   local -a sw=() swq=()
   for ((i = 0; i < cwn; i++)); do
     sw[i]=${cw[i]}
@@ -7826,7 +7936,7 @@ strip_step_context() {
 }
 
 # strip_prefixes: drop the transparent `time [-p]`, `timeout <duration>` and
-# `nice -n <0..19>` prefixes (REQ-A1.13, REQ-A1.16) from the current simple
+# `nice [-n <0..19>]` prefixes (REQ-A1.13, REQ-A1.16) from the current simple
 # command, setting PREFIXED, so the command they wrap is verified as if it
 # stood alone. Non-zero defers: a prefix with nothing to run, a `cd` under a
 # prefix (its directory would not carry), or a `time`, `timeout` or `nice`
@@ -7836,7 +7946,9 @@ strip_step_context() {
 # whose next word is not a duration is left as the verb, and classify_verb
 # defers it.
 strip_prefixes() {
-  PREFIXED=0
+  # A `nice` strip_routine_wrappers already dropped counts as this one's.
+  PREFIXED=${ROUTINE_NICE:-0}
+  [ "$PREFIXED" = 0 ] || [ "${cw[0]-}" != time ] || return 1
   # `time` is a keyword only when written as a bare word, and `-p` its option
   # only when written bare too (a quoted `"-p"` is the command it runs), so
   # both are read from the unsubstituted words (`sw` / `swq`, verify_simple's
@@ -7853,8 +7965,8 @@ strip_prefixes() {
   fi
   # `nice -n <0..19>` and `timeout <duration>` wrap each other in either
   # order, each at most once (a second one is left as the verb and defers).
-  local niced=0 before=$cwn
-  strip_nice
+  local niced=${ROUTINE_NICE:-0} before=$cwn
+  [ "$niced" = 1 ] || strip_nice
   [ "$cwn" -lt "$before" ] && niced=1
   if [ "${cw[0]}" = timeout ] && [ "$cwn" -ge 2 ] && [ "${cqp[1]}" -lt 0 ] \
     && ! word_unresolved "${cw[1]}" "${cdyn[1]}" "${cglob[1]}" "${cx[1]}" \
@@ -7944,16 +8056,25 @@ strip_compute_route() {
 }
 
 # strip_nice: drop a leading `nice -n <0..19>` (REQ-A1.16) when the adjustment
-# is a bare plain decimal literal, setting PREFIXED. Any other spelling is left
-# as the verb, which classify_verb defers: a negative adjustment is privileged
-# and a non-literal value is unreadable here.
+# is a bare plain decimal literal, or a bare `nice` (which runs at 10) whose
+# next word is a bare word reading as no option, setting PREFIXED. Any other
+# spelling is left as the verb, which classify_verb defers: a negative
+# adjustment is privileged and a non-literal value is unreadable here.
 strip_nice() {
   local re='^([0-9]|1[0-9])$'
-  [ "${cw[0]}" = nice ] && [ "$cwn" -ge 4 ] && [ "${cw[1]}" = -n ] \
-    && [ "${cqp[1]}" -lt 0 ] && [ "${cqp[2]}" -lt 0 ] \
-    && ! word_unresolved "${cw[2]}" "${cdyn[2]}" "${cglob[2]}" "${cx[2]}" \
-    && [[ ${cw[2]} =~ $re ]] || return 0
-  shift_words 3
+  [ "${cw[0]-}" = nice ] && [ "$cwn" -ge 2 ] || return 0
+  if [ "${cw[1]}" = -n ]; then
+    [ "$cwn" -ge 4 ] && [ "${cqp[1]}" -lt 0 ] && [ "${cqp[2]}" -lt 0 ] \
+      && ! word_unresolved "${cw[2]}" "${cdyn[2]}" "${cglob[2]}" "${cx[2]}" \
+      && [[ ${cw[2]} =~ $re ]] || return 0
+    shift_words 3
+  else
+    [ "${cqp[1]}" -lt 0 ] && ! word_unresolved "${cw[1]}" "${cdyn[1]}" "${cglob[1]}" "${cx[1]}" || return 0
+    case ${cw[1]} in
+      -*) return 0 ;;
+    esac
+    shift_words 1
+  fi
   PREFIXED=1
 }
 
@@ -8437,6 +8558,8 @@ read_screens_ok() {
 # verify_known_simple: the enumerated known-safe rules for one simple command.
 verify_known_simple() {
   local i verb si sc_ok=0 here rc=0
+  # The write state before this segment's redirects, for mix_run_ok.
+  local SEG_ARM0=$ARM_ACT SEG_WROTE0=$OB_WROTE
   # The scoped read mode takes no substitution and no redirect at all; a
   # lead cd's chain still in the running notes whether this segment would
   # pass it.
@@ -8591,7 +8714,7 @@ verify_known_simple() {
   if [ "$cwn" -eq 2 ] && [ "${cw[1]}" = --version ] && version_tool "$verb"; then
     return 0
   fi
-  if [ "$verb" = mix ]; then
+  if [ "$verb" = mix ] || { [ "$verb" = mise ] && [ "${cw[1]-}" = exec ] && [ "${cw[3]-}" = mix ]; }; then
     mix_run_ok
     return
   fi
@@ -9052,7 +9175,9 @@ analyze_command() {
   # per entry so a `fish -c` inner string never inherits the outer shell's,
   # and the loop head words it draws from.
   local -a VAR_N=() VAR_V=() VAR_L=() VAR_O=() VAR_S=() LW=()
-  local VAR_C=0 LW_N=0
+  # VAR_SEED counts the entries seeded below, so "no assignment in this
+  # command" reads VAR_C equal to it, not zero.
+  local VAR_C=0 VAR_SEED=0 LW_N=0
   local LH_NAME='' LH_START=0 LH_COUNT=0 LH_NEXT=0
   local PENDING_ASSIGN_N='' PENDING_ASSIGN_V='' PENDING_ASSIGN_O=0 PENDING_ASSIGN_S=0 PENDING_CD='' PREFIXED=0
   local OUTSIDE_CD=${OUTSIDE_CD:-0} PENDING_OUT=0 PENDING_OUT_DIR='' OUT_DIR=''
@@ -9068,6 +9193,7 @@ analyze_command() {
     VAR_O[0]=0
     VAR_S[0]=0
     VAR_C=1
+    VAR_SEED=1
   fi
   tokenize "$cmd" || return 1
   # Each `|`-separated segment holds a command or a redirect, and its first
