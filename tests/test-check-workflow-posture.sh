@@ -2533,6 +2533,7 @@ pa_name_refused prefixed "    name: PR-Agent $PA_NAME_EXPR" "a job name with tex
 pa_name_refused continued "    name: $PA_NAME"$'\n      PR-Agent' "a job name continued on the next line"
 pa_name_refused twice "    name: $PA_NAME"$'\n    name: Other' "a job with a second name"
 pa_name_refused block $'    name: >-\n      PR-Agent' "a block-scalar job name"
+pa_name_refused quoted "    name: \"$PA_NAME\"" "a quoted job name"
 
 # The gates match the job name, so a trailing comment is no part of it.
 PA_JOB_NAME="    name: $PA_NAME  # see the header"

@@ -127,6 +127,9 @@ latest_case "an earlier success behind a failure brings nothing back" SKIPPED PR
 latest_case "a failure after a success and a skip is the latest" FAILURE PR-Agent SUCCESS@01 SKIPPED@03 FAILURE@05
 latest_case "another check's skip supersedes its success as before" SKIPPED lint SUCCESS@01 SKIPPED@05
 latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-Agents SUCCESS@01 SKIPPED@05
+latest_case "a suffixed PR-Agent name is the review too" SUCCESS "PR-Agent x" SUCCESS@01 SKIPPED@05
+got=$(printf '%s' '[{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:01:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-30T21:02:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:05:00Z"}]' | jq -r "$latest_prog")
+if [ "$got" = "" ]; then ok "latest run: a review still running outranks a later skip"; else fail "latest run: a review still running outranks a later skip: got $got"; fi
 LATEST_WF='' latest_case "runs naming no workflow are each their own check" SUCCESS,SKIPPED PR-Agent SUCCESS@01 SKIPPED@05
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
