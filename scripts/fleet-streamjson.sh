@@ -1014,28 +1014,36 @@ frame_check() {
   fi
 }
 
-# permission_result <body> — exit 0 when the body's own top level, not a nested
-# object or quoted text, carries a `behavior` of allow or deny and no other.
-# The parse is frame_check's reduction, and frame_check still judges the JSON:
-# a body this passes can be malformed or nested past the same cap.
-permission_result() {
+# is_permission_result <body> — exit 0 when the body's own top level, not a
+# nested object or quoted text, carries one `behavior` key, its value allow or
+# deny, and no key spelled with an escape (which could decode to a second one).
+# The parse is frame_check's reduction, but each escape pair becomes one byte
+# first, so no string match can run past its own end. A body still nested after
+# the last collapse is refused unread: a behavior inside it would look like a
+# top-level one. frame_check still judges the JSON.
+is_permission_result() {
   printf '%s\n' "$1" | awk '
     BEGIN {
-      S = sprintf("%c", 1); B = sprintf("%c", 2); A = sprintf("%c", 3); C = sprintf("%c", 4)
+      Q = sprintf("%c", 1); B = sprintf("%c", 2); A = sprintf("%c", 3)
+      C = sprintf("%c", 4); E = sprintf("%c", 5)
     }
     { s = $0 }
     END {
-      gsub(/"([^"\\]|\\.)*"/, S "&", s)
-      gsub(S "\"behavior\"", B, s)
-      gsub(S "\"(allow|deny)\"", A, s)
-      gsub(S "\"([^\"\\\\]|\\\\.)*\"", C, s)
+      gsub(/\\./, E, s)
+      gsub(/"[^"]*"/, Q "&", s)
+      gsub(Q "\"behavior\"", B, s)
+      gsub(Q "\"(allow|deny)\"", A, s)
+      gsub(Q "\"[^\"" E "]*\"", C, s)
+      gsub(Q "\"[^\"]*\"", E, s)
       gsub(/[ \t]/, "", s)
       if (substr(s, 1, 1) != "{") exit 1
       s = substr(s, 2)
       for (d = 0; d < 512; d++)
         if (gsub(/[{][^][{}]*[}]|[[][^][{}]*[]]/, C, s) == 0) break
+      if (s ~ /[[{]/) exit 1
+      if (s ~ ("(^|,)" E ":")) exit 1
       if (s !~ ("(^|,)" B ":" A "([,}]|$)")) exit 1
-      exit (s ~ ("(^|,)" B ":[^" A "]")) ? 1 : 0
+      exit (gsub(B ":", "", s) == 1) ? 0 : 1
     }'
 }
 
@@ -3178,7 +3186,7 @@ cmd_answer() {
     fi
     # Refused rather than wrapped: a bare tool input carries no verdict, and
     # guessing one could send an allow nobody meant.
-    if ! permission_result "$body"; then
+    if ! is_permission_result "$body"; then
       printf '%s\n' "$me: --response-file refused: the body needs a top-level behavior of allow or deny, on one line: {\"behavior\":\"allow\",\"updatedInput\":{...the tool input...}} or {\"behavior\":\"deny\",\"message\":\"...\"}" >&2
       exit 2
     fi

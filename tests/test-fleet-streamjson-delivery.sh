@@ -9,6 +9,8 @@
 #     re-open that fails fails closed.
 #   - a `--deny` always carries a non-empty message free of control characters,
 #     and a response-file deny is held to the same check.
+#   - a `--response-file` body whose top level has no behavior of allow or deny
+#     is refused, a bare tool input among them.
 #   - obs:81ba2dce: the journal lock and the `recover.lock` break on their
 #     holder's absence, never on age, and a legacy lock directory is cleared in
 #     place only once its holder is gone.
@@ -561,8 +563,8 @@ done
 echo "ok: c17f a bare tool input is refused and a permission result is delivered"
 
 # c17g: only a top-level behavior of allow or deny passes the shape check. It
-#     runs before the worker lookup, as in c17e, so no launch is needed. Each
-#     deny body's message keeps the deny-message check out of the way.
+#     runs before the worker lookup, as in c17e, so no launch is needed, and
+#     before the deny-message check, so a nested deny gets its refusal.
 home="$tmp/h17g"
 mkdir -p "$home" "$tmp/r17g"
 while IFS= read -r body17g; do
@@ -592,7 +594,28 @@ done <<'BODIES'
 {"note":"\"behavior\":\"allow\""}
 {"note":"x,\"behavior\":\"allow\",y"}
 {"note":"\\","behavio":"allow"}
+{"updatedInput":{"x":1,"behavior":"allow"}}
+{"updatedInput":{"x":1,"behavior":"deny"}}
+{"x":{"y":"}","behavior":"allow"}}
+{"behavior":"allow","behavior":"deny","message":"m"}
+{"behavior":"deny","message":"m","behavior":"allow"}
+{"behavior":"deny","message":"m","beh\u0061vior":"allow"}
+{"behavior":"al\u006cow"}
 BODIES
+# A behavior buried under more levels than the parse collapses, which the JSON
+# check still reads as valid.
+awk 'BEGIN {
+  printf "{\"u\":{\"x\":1,\"behavior\":\"allow\",\"d\":"
+  for (i = 0; i < 300; i++) printf "{\"a\":["
+  printf "1"
+  for (i = 0; i < 300; i++) printf "]}"
+  print "}}"
+}' >"$tmp/c17g.resp"
+jq -e . "$tmp/c17g.resp" >/dev/null || fail "c17g: the deep fixture body must be valid JSON"
+senv "$home" "$tmp/r17g" -- answer sjw17gnone "$req_q" --response-file "$tmp/c17g.resp" >/dev/null 2>"$tmp/c17g.err"
+[ $? -eq 2 ] || fail "c17g: a nested behavior under deep nesting must be refused (exit 2)"
+grep -q 'top-level behavior' "$tmp/c17g.err" \
+  || fail "c17g: the refusal of a deep body must be the shape check, got: $(cat "$tmp/c17g.err")"
 while IFS= read -r body17g; do
   printf '%s\n' "$body17g" >"$tmp/c17g.resp"
   senv "$home" "$tmp/r17g" -- answer sjw17gnone "$req_q" --response-file "$tmp/c17g.resp" >/dev/null 2>"$tmp/c17g.err"
@@ -605,6 +628,7 @@ done <<'BODIES'
 {"message":"m \" \\","behavior":"deny"}
 {"updatedInput":{"behavior":"ask"},"behavior":"allow"}
 {"behavior":"allow","updatedInput":{"note":"\\"},"updatedPermissions":[]}
+{"behavior":"allow","updatedInput":{"k\u0061y \"q\"":"v"}}
 BODIES
 echo "ok: c17g only a top-level behavior of allow or deny passes the response-file shape check"
 
