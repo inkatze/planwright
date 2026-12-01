@@ -95,8 +95,9 @@
 #                     read that fails is retried within the same bound. Where
 #                     the head's workflows run the PR-Agent image, that green
 #                     includes a finished PR-Agent run on the head: the review
-#                     runs on the draft, on a review request, and the flip
-#                     waits for it (docs/CONTRIBUTING.md, *The bot review*).
+#                     runs on the draft, on a review request or the
+#                     bot-review label, and the flip waits for it
+#                     (docs/CONTRIBUTING.md, *The bot review*).
 #                     A skipped run counts only with its opt-out (the
 #                     skip-pr-agent label, a dependabot author or a head
 #                     from another repository); any other skip ran no review

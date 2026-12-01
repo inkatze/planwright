@@ -1146,7 +1146,8 @@ for ((i = 0; i < nfiles; i++)); do
     fail "$file: a PR-Agent workflow must set GITHUB_ACTION_CONFIG__PR_ACTIONS (or GITHUB_ACTION_CONFIG.PR_ACTIONS) as a JSON list naming the trigger types, because the action skips any action its list leaves out and its default list differs"
   else
     # The bot review is paid for per run: it runs once per head, on the draft
-    # when a review is requested, before the flip.
+    # when a review is requested or the bot-review label is added, before the
+    # flip.
     while IFS= read -r a; do
       case $a in
         ready_for_review | review_requested) ;;
