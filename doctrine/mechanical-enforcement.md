@@ -36,7 +36,7 @@ honest about the gap so the next design can close it.
 
 - **In a spec bundle**, the gap is an annotation on the requirement's bullet
   in `requirements.md`, beginning its own continuation line after the
-  citation's and with nothing following it:
+  citation's and with nothing after its closer on that line:
 
   ```markdown
   *(Open gap: code home <intended code home>; held today by <instruction surface>.)*
