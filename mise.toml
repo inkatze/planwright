@@ -53,6 +53,17 @@ run = "/bin/bash tests/rehearsal-lifecycle.sh --live"
 description = "Run the shell test suites under /bin/bash (the bash 3.2 floor), up to N files at a time via scripts/run-tests.sh (N = core count; PLANWRIGHT_TEST_JOBS overrides), bounded machine-wide by a shared ticket pool (PLANWRIGHT_TEST_SLOTS, default core count)"
 run = '/bin/bash scripts/run-tests.sh'
 
+[tasks."check:core"]
+description = "Format, vet, test and cross-build the core executable under core/: the engine's fixture suite, the broken-build harness and the replay over its synthetic corpus, offline and without cgo"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = [
+  '[ -z "$(gofmt -l cmd internal)" ]',
+  'go vet ./...',
+  'go test ./...',
+  'for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do GOOS="${p%/*}" GOARCH="${p#*/}" go build ./... || exit 1; done',
+]
+
 [tasks."test:refresh-durations"]
 description = "Refresh config/test-durations.tsv, the table the suite's queue order, CI shard split, and shard planner read, from the timing reports of the last five main CI runs whose shard jobs all passed (warning when the last twenty completed runs hold fewer), each file taking its median time; needs a signed-in gh. On demand only, never in check or CI"
 run = "/bin/bash scripts/refresh-test-durations-ci.sh"
@@ -481,6 +492,7 @@ depends = [
   "check:guard-wiring",
   "check:sidedness",
   "check:backend-capability-drift",
+  "check:core",
   "check:specs",
   "scan:secrets",
 ]
