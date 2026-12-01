@@ -566,7 +566,7 @@ assert_has_line "repeated tags are named once" "$(cat "$tmp/twice.out")" 'verifi
 "$LENS" "$noreq" >"$tmp/cause.out" 2>&1
 assert_has_line "an empty requirements file names its cause" "$(cat "$tmp/cause.out")" 'no live requirement to judge'
 
-for byte in '\0001' '\0037' '\0177' '\0200'; do
+for byte in '\0001' '\0010' '\0013' '\0037' '\0177' '\0200' '\0237'; do
   one_req "$tmp/bytes" "$cite
   *(Open gap: code home the$(printf '%b' "$byte")verb; held today by the skill.)*" "$clean_entry"
   "$LENS" "$tmp/bytes" >"$tmp/bytes.out" 2>/dev/null
@@ -576,6 +576,26 @@ for byte in '\0001' '\0037' '\0177' '\0200'; do
     fail "control byte $byte reached the output, or the record was lost"
   fi
 done
+
+expect "a printable high byte passes through" 0 '^open-gap	REQ-A1\.1	the café verb$' "$cite
+  *(Open gap: code home the café verb; held today by the skill.)*" "$clean_entry"
+expect "an untagged entry is named as untagged" 1 '\(verified as \[untagged\]\)$' "$cite" '### REQ-A1.1 — Refusal
+
+Read.'
+expect "different tags are named apart" 1 '\(verified as \[manual\] \[design-level\]\)$' "$cite" '### REQ-A1.1 — One [manual]
+
+Read.
+
+### REQ-A1.1 — Two [design-level]
+
+Read.'
+expect "a [manual + test] entry is an automated check" 0 "" "$cite" '### REQ-A1.1 — Refusal [manual + test]
+
+A fixture is refused.'
+expect "an open gap with no verification entry is reported" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$gap" '### REQ-B1.1 — Other [test]
+
+A fixture is refused.'
 
 one_req "$tmp/full" "$cite
 $gap" "$clean_entry"
@@ -593,7 +613,8 @@ assert_exit "a missing spec-parse library refuses" 2 "$?"
 # Each phrase of the instruction-prose list, alone.
 for phrase in "a structural guard covers it" "the skill prose says so" "the skill body says so" \
   "the skill text says so" "the skill's prose says so" "an instruction alone holds it" \
-  "the agent remembers the instruction"; do
+  "the agent remembers the instruction" "agents remember its instruction" \
+  "agents remember an instruction" "Instructions alone hold it" "A Structural Guard covers it"; do
   expect "the phrase '$phrase' marks an entry as prose" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" "### REQ-A1.1 — Prose [test]
 
 In this check $phrase."
