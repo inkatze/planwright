@@ -403,12 +403,7 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-- **Task 1** — policy-guard refused a source edit to the core's floor matcher
-  because the edit's text names a reserved helper script, which it does not
-  run. The operator decides whether such an edit may be made with the file
-  tool. Until then the floor is uncommitted and incomplete, so the
-  must-never-allow suite and the core check are red; CI, convergence and the
-  pull request wait on it.
+(none yet)
 
 ## Deferred
 

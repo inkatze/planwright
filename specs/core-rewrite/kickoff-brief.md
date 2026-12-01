@@ -376,8 +376,15 @@ Recorded while building; not part of the signed register above.
   text, the Go module cache and local builds; no outside survey of
   alternatives was made, since D-2 decided them.
 - **Links.** A write through a symbolic link cannot be judged from the call
-  alone, and the guard corpus holds many. A pure engine needs resolved paths
-  as an input. Not built yet.
+  alone, and the guard corpus holds many. The engine takes resolved paths as
+  an input and asks for a write without one; Task 5's hook must supply them.
+- **Security pass.** An adversarial table beyond the guard corpora found
+  spellings the floor passed; each is closed and kept as a test. Not covered:
+  code run by an interpreter or a script the session wrote, which the floor
+  does not read and later tiers must refuse.
+- **Fixtures first.** The fixtures were committed failing before the floor.
+  No step record of that run exists, because no configured step records it;
+  the evidence is the commit order on the branch.
 - **Replay answers.** The answer verb records no allow or deny; the session's
   own events do, as the permission decision on each tool result.
 - **Settings cost.** One setting read through the shell resolver takes about
