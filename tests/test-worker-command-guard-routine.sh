@@ -171,6 +171,17 @@ assert_allow "a reply in a thread holding the operator's own earlier reply" "gh 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
 RES='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
 assert_allow "a resolve of a thread only a bot and the operator spoke in" "gh api graphql -f query='$RES' -f id=PRRT_bot" Bash "$WT"
+# Under the scratch posture the launcher exports TMPDIR as the scratch root,
+# which the guard seeds as a tracked name: that alone is no assignment.
+cp "$REC" "$REC.plain"
+printf '%s\n' "policy=scratch" "unit_branch=$B" "worktree_root=$WT" "pr_base=origin/main" \
+  "worker_base_merge=allow" "scratch_root=$SCR" \
+  "audit_log_home=$(cd -P -- "$REC.audit" && pwd -P)" >"$REC"
+HOOK_ENV=("${HOOK_ENV[@]}" "TMPDIR=$SCR")
+assert_allow "a reply under the scratch posture" "$REPLY" Bash "$WT"
+assert_defer "a reply after an assignment under the scratch posture" "X=1 && $REPLY" Bash "$WT"
+mv "$REC.plain" "$REC"
+HOOK_ENV=("${HOOK_ENV[@]}" "TMPDIR=/tmp")
 HOOK_ENV=("${HOOK_ENV[@]}" "UNIT_STATE=MERGED")
 assert_defer "a bot-only thread on a pull request that is no longer open" "$REPLY" Bash "$WT"
 HOOK_ENV=("${HOOK_ENV[@]}" "UNIT_STATE=OPEN")
@@ -220,7 +231,7 @@ assert_allow "mix test with a file:line, flags and an option value" "mix test te
 assert_allow "mix test --failed" "mix test --failed" Bash "$WT"
 assert_allow "mix test --seed=0" "mix test --seed=0 --no-color --partitions 2" Bash "$WT"
 assert_defer "mix test --seed= with a shell word" "mix test --seed=\$(id)" Bash "$WT"
-assert_defer "mix deps.get" "mix deps.get" Bash "$WT"
+assert_allow "mix deps.get" "mix deps.get" Bash "$WT"
 assert_defer "mix run" "mix run -e 'System.cmd(\"id\", [])'" Bash "$WT"
 assert_defer "mix test --require" "mix test --require lib/a.ex" Bash "$WT"
 assert_defer "mix format --dot-formatter" "mix format --dot-formatter /etc/x.exs" Bash "$WT"
