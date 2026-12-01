@@ -246,6 +246,13 @@ fresh_check() {
     printf 'unknown\tcannot create a temporary file\n'
     return 1
   }
+  fc_runs=$(cat -- "$script_dir/check-runs.jq") || {
+    rm -f "$fc_err"
+    printf 'unknown\tcheck-runs.jq is missing or unreadable (broken install)\n'
+    return 1
+  }
+  # gh --jq takes no variables; the shared module needs $base_state bound.
+  fc_runs="[] as \$base_state | $fc_runs"
   # shellcheck disable=SC2016 # a GraphQL query and a jq program
   fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
     query($owner: String!, $name: String!, $number: Int!) {
@@ -257,11 +264,13 @@ fresh_check() {
         reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
           comments(first: 1) { nodes { author { __typename login } } } } }
         commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq '
+          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq "$fc_runs"'
     def bot: ((.author.__typename // "") == "Bot") or ((.author.login // "") | endswith("[bot]"));
     .data.repository.pullRequest as $p
-    | (any($p.labels.nodes[]?; .name == "skip-pr-agent") or $p.isCrossRepository == true
-        or (($p.author.__typename // "") == "Bot" and ($p.author.login // "") == "dependabot")) as $optout
+    # The shared opt-out reads the shape gh pr view prints: GraphQL nests
+    # labels in nodes and types a bot author instead of flagging it.
+    | ($p // {} | {labels: [.labels.nodes[]?], isCrossRepository,
+        author: {login: .author.login, is_bot: ((.author.__typename // "") == "Bot")}} | pr_agent_optout) as $optout
     | if $p == null then empty else
       "state\t" + ($p.state // "-"), "head\t" + ($p.headRefOid // "-"),
       (if $p.reviewThreads.pageInfo.hasNextPage then "truncated\tthreads" else empty end),

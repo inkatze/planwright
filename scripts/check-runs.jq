@@ -42,6 +42,16 @@ def mac_family: (.name // "") | split(" ")[0];
 def base_state_check: .context == null and (.status // "COMPLETED") == "COMPLETED"
   and (((.workflowName // "") + "/" + (.name // "")) as $id | any($base_state[]; . == $id));
 
+# A pull request in gh pr view's shape (labels[].name, author.login with
+# author.is_bot, isCrossRepository) in, whether .github/workflows/pr-agent.yml's
+# job condition skips the PR-Agent job for it out: the skip-pr-agent label
+# (matched without case, as Actions compares), a dependabot author or a head
+# from another repository. Only a skip for one of these is the opt-out; any
+# other skipped PR-Agent check ran no review.
+def pr_agent_optout: any(.labels[]?; (.name // "") | ascii_downcase == "skip-pr-agent")
+  or .isCrossRepository == true
+  or (.author.is_bot == true and ((.author.login // "") | IN("app/dependabot", "dependabot", "dependabot[bot]")));
+
 # An array of rollup entries in, the base-state checks whose latest finished run
 # did not pass out: what the operator bypasses at merge, named by each reader's
 # ready report.

@@ -842,8 +842,7 @@ ROLLUP_JQ='
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
   | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
-  | (any(.labels[]?; .name == "skip-pr-agent") or .isCrossRepository == true
-      or ((.author.is_bot == true) and ((.author.login // "") | IN("app/dependabot", "dependabot", "dependabot[bot]")))) as $optout
+  | pr_agent_optout as $optout
   | any((.statusCheckRollup // []) | latest_check_runs[];
       .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
       and (.conclusion != "SKIPPED" or $optout)) as $reviewed

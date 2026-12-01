@@ -256,23 +256,20 @@ expect_rc "a successful PR-Agent run on the head passes" 0
 walk_with "ready, unanswered bot finding" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SUCCESS 'finding,github-actions[bot],t9,unanswered')"
 expect_rc "an unsettled PR-Agent finding is refused" 4
 expect_out "named by its thread" "fail${tab}finding${tab}github-actions[bot] t9 is unanswered"
-# A skipped PR-Agent job is the opt-out only where the workflow's own job
-# condition skips it: the skip-pr-agent label, a dependabot author, or a head
-# from another repository. Any other skip ran no review.
-walk_with "ready, label opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED label,skip-pr-agent)"
-expect_rc "a skipped PR-Agent job with the skip-pr-agent label is the opt-out" 0
-walk_with "ready, dependabot opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED author,app/dependabot,bot)"
-expect_rc "a skipped PR-Agent job on a dependabot pull request is the opt-out" 0
-walk_with "ready, fork opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED headrepo,fork)"
-expect_rc "a skipped PR-Agent job on a head from another repository is the opt-out" 0
-walk_with "ready, unexcused skip" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED author,someone,person headrepo,same)"
-expect_rc "a skipped PR-Agent job with neither the label nor a dependabot author is refused" 4
+# A skipped PR-Agent job is the opt-out only where collect found a reason the
+# workflow's own job condition skips it (the optout row; which pull requests
+# carry one is tested in test-mc-readiness-collect.sh). Any other skip ran no
+# review.
+walk_with "ready, opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED optout,pr-agent)"
+expect_rc "a skipped PR-Agent job with the opt-out is the bot review's opt-out" 0
+walk_with "ready, unexcused skip" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED)"
+expect_rc "a skipped PR-Agent job with no opt-out is refused" 4
 expect_out "named as no run, with the skip" "fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
 expect_out "the skip is named" "skipped with no opt-out"
-walk_with "ready, person named dependabot" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED author,dependabot,person)"
-expect_rc "a person whose login reads dependabot is no dependabot author" 4
-walk_with "ready, other label" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED label,documentation)"
-expect_rc "a skip beside another label is refused" 4
+walk_with "ready, label row alone" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED label,skip-pr-agent)"
+expect_rc "a label row is no opt-out by itself: only collect's optout row is" 4
+walk_with "ready, opt-out beside a failure" - "$(rowsof state,ready require,pr-agent check,PR-Agent,FAILURE optout,pr-agent)"
+expect_rc "the opt-out never turns a failed PR-Agent run into a pass" 4
 walk_with "draft, unexcused skip" - "$(rowsof state,draft require,pr-agent check,PR-Agent,SKIPPED)"
 expect_rc "a draft whose only PR-Agent run is an unexcused skip is not flipped" 4
 expect_out "it is told to request the review" "request-review${tab}111111111111"
