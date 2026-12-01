@@ -2609,6 +2609,8 @@ pa_types="$(sed -n 's/^[[:space:]]*types:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$PA_
 assert_exit "pr-agent: the repo's workflow triggers on the flip, a review request and a label only (got: $pa_types)" 0 $?
 grep -qF "&& $PA_FILTER" "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow runs on the bot-review label only" 0 $?
+grep -qF "&& format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'" "$PA_REAL"
+assert_exit "pr-agent: a label on a closed pull request starts no review in the repo's workflow" 0 $?
 grep -qF "github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id)" "$PA_REAL"
 assert_exit "pr-agent: another label's event stays out of the review's concurrency group" 0 $?
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$PA_REAL"

@@ -13,8 +13,9 @@ name: PR-Agent
 # When it runs: once per head, on the draft, when a review is requested
 # (scripts/request-reviewer.sh) or the `bot-review` label is added, once every
 # other check is green; the ready flip waits for that run. Any reviewer's
-# request counts; any other label starts nothing. The label never marks a pull
-# request ready; to review a new head, remove it and add it again.
+# request counts; any other label starts nothing, and neither does this one on
+# a closed pull request. It never marks a pull request ready; to review a new
+# head, remove it and add it again.
 # ready_for_review covers a pull request flipped with no review yet; a head
 # already reviewed is skipped (scripts/pr-agent-reviewed.sh). Never on opened,
 # synchronize or reopened, a head still changing;
@@ -44,6 +45,7 @@ jobs:
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && !contains(github.event.pull_request.labels.*.name, 'skip-pr-agent')
       && contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))
+      && format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Queued, never cancelled: a second event (the flip, another request)
