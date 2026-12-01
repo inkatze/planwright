@@ -238,7 +238,7 @@ printf '%s' ',"labels":[{"name":"documentation"}],"author":{"login":"octo","is_b
 run_helper flip --spec specs/demo --task 1
 check "a skipped PR-Agent run with no opt-out does not let the flip through" [ "$CODE" != 0 ]
 check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
-check "it waits for a PR-Agent run, as with none" grep -q 'no PR-Agent run has finished' <<<"$OUT"
+check "it parks on the check rollup, where the review wait lives, as with none" grep -q 'pending ready-flip: ci-rollup' <<<"$(bullet)"
 fixture
 set_policy unit-owner
 runs_pr_agent
