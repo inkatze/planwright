@@ -264,8 +264,11 @@
 #       --deny, or a blank --message, sends a default reason, because the API
 #       rejects an empty deny and the worker dies); --response-file
 #       supplies the full response body (AskUserQuestion answers use this):
-#       one JSON object on one line with no raw control byte (TAB and DEL
-#       included, so escape them), 64 KiB at most; a deny body whose message
+#       {"behavior":"allow","updatedInput":{...the tool input...}} or
+#       {"behavior":"deny","message":"..."}, one JSON object on one line with
+#       no raw control byte (TAB and DEL included, so escape them), 64 KiB at
+#       most; a body whose top level has no behavior of allow or deny (a bare
+#       tool input) is refused (exit 2); a deny body whose message
 #       holds nothing but whitespace or control bytes, written raw or as
 #       escapes, or that has no message, is refused. The worker's owner is the
 #       session its launch registered (`pending` shows it); an answer from a
@@ -573,6 +576,7 @@ usage() {
   {
     echo "usage: fleet-streamjson.sh launch <worker> <scope> --prompt-file <file> [--profile worker|tower|mission-control] [--mc-token <token>] [--tier-key <key>] [--tier-unit <unit>] [--tier-model <alias>] [--tier-effort <level>] [--tier-reserved] [--cwd <dir>] [--mise-task-edit] [--lefthook-edit] [--spec-branch <branch>] [--launcher mission-control] [--foreground] [-- <extra args>...]"
     echo "       fleet-streamjson.sh answer <worker> <request-id> (--response-file <file> | --allow | --deny [--message <text>]) [--takeover]"
+    echo "         the --response-file body is {\"behavior\":\"allow\",\"updatedInput\":{...the tool input...}} or {\"behavior\":\"deny\",\"message\":\"...\"}, on one line"
     echo "       fleet-streamjson.sh steer <worker> --message-file <file> [--retask <reason>]"
     echo "       fleet-streamjson.sh recover <worker> [--cwd <dir>] [--foreground] [-- <extra args>...]"
     echo "       fleet-streamjson.sh relaunch <worker> [--grace <secs>]"
@@ -1008,6 +1012,31 @@ frame_check() {
     echo "invalid JSON"
     return 1
   fi
+}
+
+# permission_result <body> — exit 0 when the body's own top level, not a nested
+# object or quoted text, carries a `behavior` of allow or deny and no other.
+# The parse is frame_check's reduction, and frame_check still judges the JSON:
+# a body this passes can be malformed or nested past the same cap.
+permission_result() {
+  printf '%s\n' "$1" | awk '
+    BEGIN {
+      S = sprintf("%c", 1); B = sprintf("%c", 2); A = sprintf("%c", 3); C = sprintf("%c", 4)
+    }
+    { s = $0 }
+    END {
+      gsub(/"([^"\\]|\\.)*"/, S "&", s)
+      gsub(S "\"behavior\"", B, s)
+      gsub(S "\"(allow|deny)\"", A, s)
+      gsub(S "\"([^\"\\\\]|\\\\.)*\"", C, s)
+      gsub(/[ \t]/, "", s)
+      if (substr(s, 1, 1) != "{") exit 1
+      s = substr(s, 2)
+      for (d = 0; d < 512; d++)
+        if (gsub(/[{][^][{}]*[}]|[[][^][{}]*[]]/, C, s) == 0) break
+      if (s !~ ("(^|,)" B ":" A "([,}]|$)")) exit 1
+      exit (s ~ ("(^|,)" B ":[^" A "]")) ? 1 : 0
+    }'
 }
 
 # frame_send <dir> <frame-file> — the one writer into a live worker's stdin,
@@ -3145,6 +3174,12 @@ cmd_answer() {
     # embedded one.)
     if [ "$(printf '%s' "$body" | wc -l | tr -d ' ')" != 0 ]; then
       printf '%s\n' "$me: --response-file must be single-line JSON (embedded newline refused)" >&2
+      exit 2
+    fi
+    # Refused rather than wrapped: a bare tool input carries no verdict, and
+    # guessing one could send an allow nobody meant.
+    if ! permission_result "$body"; then
+      printf '%s\n' "$me: --response-file refused: the body needs a top-level behavior of allow or deny, on one line: {\"behavior\":\"allow\",\"updatedInput\":{...the tool input...}} or {\"behavior\":\"deny\",\"message\":\"...\"}" >&2
       exit 2
     fi
     # A deny body with no message makes an error tool_result with empty
