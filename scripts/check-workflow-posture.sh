@@ -58,11 +58,11 @@
 # flip then waits for) and ready_for_review (a pull request flipped with no
 # review yet): the bot review runs once per head, not on every push or edit. It
 # may add `labeled` (the bot-review label) only when every job's own `if:`
-# carries the filter label_filtered spells and its name is pa_job_name's one
-# spelling: any label fires that event and leaves a skipped check, which the
-# ready gates would read as the review if it were named PR-Agent. Its job must
-# not skip a draft (no `pull_request.draft` condition outside a comment), or the
-# request on the draft fires nothing.
+# carries the filter label_filtered spells, since any label fires that event,
+# and its name is the constant PR-Agent: GitHub names a skipped job's check by
+# the raw expression, and the ready gates read the opt-out's skip by that name.
+# Its job must not skip a draft (no `pull_request.draft` condition outside a
+# comment), or the request on the draft fires nothing.
 #
 # Cache and artifact posture beyond assertion 4 carries no standing check: an
 # accepted residual recorded in D-6, covered by the REQ-C1.1 audit only.
@@ -1135,8 +1135,6 @@ fi
 # omits synchronize), so a workflow running it must name exactly the pull_request
 # types it triggers on. Only the first flow-style `types:` list is read; any
 # other shape fails closed.
-# shellcheck disable=SC2016 # the workflow's literal text
-pa_job_name='${{ github.event.action == '\''labeled'\'' && github.event.label.name != '\''bot-review'\'' && '\''Other label (no review)'\'' || '\''PR-Agent'\'' }}'
 for ((i = 0; i < nfiles; i++)); do
   file="${files[i]}"
   grep -Eqi '^[[:space:]]*[^#[:space:]].*(pragent/pr-agent|GITHUB_ACTION_CONFIG(\.|__)PR_ACTIONS)' "$file" || continue
@@ -1158,9 +1156,9 @@ for ((i = 0; i < nfiles; i++)); do
           while IFS=$'\t' read -r _ job _; do
             [ -n "${job:-}" ] || continue
             fact "$i" L | cut -f3 | grep -qxF -- "$job" || fail "$file: a PR-Agent workflow must not trigger on 'labeled' unless job '$job' carries the bot-review label filter as one whole \`&&\` conjunct of its \`if:\`, with no \`||\`: any other label would start a review"
-            # The ready gates read a skipped check named PR-Agent as the review.
-            [ "$(fact "$i" N | awk -F '\t' -v j="$job" '$3 == j { print $4 }')" = "$pa_job_name" ] \
-              || fail "$file: a PR-Agent workflow that triggers on 'labeled' must name job '$job' by the one job-name spelling (name: $pa_job_name): the ready gates read a skipped check named PR-Agent as the review, and any other label leaves one"
+            # GitHub names a skipped job's check by the raw expression.
+            [ "$(fact "$i" N | awk -F '\t' -v j="$job" '$3 == j { print $4 }')" = PR-Agent ] \
+              || fail "$file: a PR-Agent workflow that triggers on 'labeled' must give job '$job' the constant job name (name: PR-Agent): GitHub leaves an expression unevaluated on a skipped job, so the ready gates would stop counting the opt-out's skip"
           done < <(fact "$i" J)
           ;;
         *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per head, on an explicit review_requested or the filtered bot-review label (or ready_for_review when no review ran)" ;;

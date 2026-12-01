@@ -138,23 +138,11 @@ $BOT_DUE"
 # shellcheck disable=SC2086
 walk_rows "draft, opt-out" $DRAFT "check,PR-Agent,SKIPPED" "optout,pr-agent"
 expect_rc "a skipped run on the draft (the skip-pr-agent label) is the opt-out" 0
-# Another label leaves a skipped run too, under another name: no review.
-# shellcheck source=tests/lib/pr-agent-job-name.sh
-. "$here/lib/pr-agent-job-name.sh"
-if pr_agent_names_read "$repo_root"; then ok "the PR-Agent workflow names another label's run apart from the review"; else fail "the PR-Agent workflow gives another label's run no name of its own"; fi
-while IFS= read -r other; do
-  # shellcheck disable=SC2086
-  walk_rows "draft, another label's skipped run" $DRAFT "check,$other,SKIPPED"
-  expect_rc "another label's skipped run ('$other') is no review on a draft" 4
-  expect_eq "the draft is still told to request the review" "request-review${tab}$H
-$BOT_DUE"
-  # shellcheck disable=SC2086
-  walk_rows "ready, another label's skipped run" state,ready "flip,$FLIP_T" require,pr-agent "check,$other,SKIPPED"
-  expect_rc "another label's skipped run ('$other') is no review on a ready pull request" 4
-  expect_out "the missing run is named" "fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
-done <<EOF
-$(pr_agent_other_label_names "$repo_root")
-EOF
+# Another label leaves a skipped run too, with no opt-out: no review.
+# shellcheck disable=SC2086
+walk_rows "draft, another label's skipped run" $DRAFT "check,PR-Agent,SKIPPED"
+expect_rc "another label's skipped run is no review on a draft" 4
+case $(first_line) in "request-review${tab}$H") ok "the draft is still told to request the review" ;; *) fail "another label's skipped run opens '$(first_line)'" ;; esac
 
 # ---------------------------------------------------------------------------
 # The flip waits for the draft's run: one still going, or red, holds it.

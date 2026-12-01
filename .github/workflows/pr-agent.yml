@@ -36,9 +36,9 @@ permissions: {}
 
 jobs:
   review:
-    # The ready gates read a skipped check named PR-Agent as the review's
-    # opt-out, so another label's skipped run must not carry that name.
-    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && 'Other label (no review)' || 'PR-Agent' }}
+    # A constant: GitHub leaves an expression unevaluated on a skipped job, and
+    # the ready gates read the opt-out's skip by this name.
+    name: PR-Agent
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'
