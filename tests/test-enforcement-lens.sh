@@ -292,6 +292,13 @@ expect "an unterminated gap is malformed" 1 "$malformed" "$cite
   *(Open gap: code home the verb; held today by the skill." "$clean_entry"
 expect "an unterminated gap closed by a later annotation is malformed" 1 "$malformed" "  *(Open gap: code home the verb; held today by the skill.
   *(Amended at kickoff: reworded.)*" "$clean_entry"
+expect "an unterminated gap closed on its own line is malformed" 1 "$malformed" "  *(Open gap: code home the verb; held today by the skill. *(Cites: D-1.)*" "$clean_entry"
+expect "a lone backtick hides no later annotation" 1 "$malformed" "  *(Open gap: code home the verb; held today by \`the skill.
+  *(Cites: \`D-1\`.)*" "$clean_entry"
+for surface in 'f*(x) prose' '2*(3+4) rule' '**(the skill)' "\`g *(x)\` prose"; do
+  expect "a '*(' that opens no annotation is text ($surface)" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+  *(Open gap: code home the verb; held today by the surface $surface.)*" "$clean_entry"
+done
 # Reading this one as malformed is a separate decision.
 expect "a second gap opener inside a wrapped record keeps its verdict" 0 '^open-gap	REQ-A1\.1	x [*][(]Open gap: code home y$' "$cite
   *(Open gap: code home x

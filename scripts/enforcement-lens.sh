@@ -89,14 +89,12 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     }
     n = 0
   }
-  function close_gap(    inner, others, at) {
+  function close_gap(    inner, at) {
     in_gap = 0
     inner = gap_text
     gsub(/[ \t]+/, " ", inner)
     sub(/ $/, "", inner)
-    others = inner
-    gsub(/\*\(Open gap:/, "", others)
-    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1 || index(others, "*(") > 0) { bad = 1; return }
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { bad = 1; return }
     sub(/^ ?\*\(Open gap: code home /, "", inner)
     at = index(inner, "; held today by ")
     home = substr(inner, 1, at - 1)
@@ -135,6 +133,11 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     if (home != "") bad = 1
     in_gap = 1
     gap_text = $0
+  }
+  # An annotation opening inside the record means the record was never closed.
+  in_gap {
+    gsub(/\*\(Open gap:/, "", prose)
+    if (prose ~ /(^|[ \t])\*\(/) bad = 1
   }
   in_gap && /\)\*/ { close_gap() }
   END {
