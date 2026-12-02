@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-28
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -32,8 +32,9 @@ the store does not show. The guard model stops deciding safety from command
 text: the operating system confines local work, a small set of typed verbs
 carries every outward act and validates it on its arguments, a real shell
 parser fails closed on anything it cannot read literally, and only
-irreversible or outward acts are hard-blocked, the acts the human-gates list
-names forming a floor no policy can allow.
+irreversible or outward acts are hard-blocked, four kinds of act forming a
+floor no policy can allow and every other human gate held by a named
+mechanism.
 Approvals become records and decisions made in code. A prompt that still needs
 a person reaches its owner within seconds, and a relayed operator go is a
 record the core acts on, not prose a model must carry past the classifier.
@@ -64,7 +65,7 @@ guard mechanism while keeping its outcomes (D-16).
   handovers generated from the store.
 - The guard model: the decision engine at the PreToolUse hook in every session
   type, the OS sandbox profile for workers and mission control, typed verbs
-  for outward acts, the fail-closed parser tier, the human gates as settings
+  for outward acts, the fail-closed parser tier, the floor's acts as settings
   deny and ask rules, and retirement of the enumerate-the-spellings shell
   guards once the replacement has held in shadow.
 - The approval flow: the routine classes (read-only and own-branch work) as
@@ -90,7 +91,8 @@ guard mechanism while keeping its outcomes (D-16).
   without the operator's yes.
 - The shared knowledge base and search receipt (hub follow-up f-50) and the
   two-surface mission-control mod redesign (f-41, item 1): separate concerns
-  with their own seeds, deferred in `tasks.md`.
+  with their own seeds, deferred in `tasks.md`. The panel's status lines,
+  written from the store (REQ-C1.9), are in scope; its look is not.
 - A network listener on any host, a queue or database server (Redis,
   Postgres, NATS), and the Agent SDK as a runtime (D-2, D-13).
 - Cross-host transport beyond today's SSH rung (deferred, D-21).
@@ -127,11 +129,28 @@ guard mechanism while keeping its outcomes (D-16).
   *(Cites: D-4; human-gates REQ-A1.1, REQ-A1.2, REQ-C1.1 (Sources).)*
   *(Amended at kickoff 2026-11-28: the floor cites the whole human-gates list,
   and the approval-record path is named.)*
+  **Superseded-by: REQ-A1.6** (2026-12-01) — the floor holds four kinds of
+  act, not every act of the human-gates list.
+- **REQ-A1.6** (supersedes REQ-A1.4) The human gates SHALL stay human: no
+  code in this spec performs an act the human-gates list names as a human
+  gate, or a ready flip or merge outside the policy human-gates sets for it,
+  on its own authority. Such an act proceeds only on an operator approval
+  record (REQ-E1.5), and only where human-gates lets the operator's yes
+  authorize it. The decision engine's floor (REQ-D1.10) holds the four kinds
+  of act no policy layer can allow; every other human gate is held by a named
+  mechanism (REQ-D1.12), never by an agent's instruction.
+  *(Cites: D-24; human-gates REQ-A1.1, REQ-A1.2, REQ-C1.1 (Sources); the
+  operator's direction, hub rule r-135 (Sources).)*
 - **REQ-A1.5** planwright's doctrine SHALL carry the mechanical-enforcement
   line as a rule doc of its own, and the spec-draft design phase and the
   kickoff lens pass SHALL flag a requirement whose only enforcement is an
   instruction.
   *(Cites: D-1.)*
+- **REQ-A1.7** Every rule of planwright's operator-facing doctrine (the
+  interaction-style, tower-comms and human-gates rule docs) SHALL be listed
+  with its code home or, where it has none, as an open gap naming its intended
+  code home, by the enforcement lens or a form of it that reads a rule doc.
+  *(Cites: D-33; REQ-A1.1.)*
 
 ## REQ-B — The core program and store
 
@@ -182,6 +201,15 @@ guard mechanism while keeping its outcomes (D-16).
   redacted before storage, and a hook time limit that never allows.
   *(Cites: D-23.)*
   *(Added at kickoff 2026-11-28.)*
+- **REQ-B1.10** The store's migration list SHALL change only by appending
+  on the default branch: a check in the repository's CI SHALL fail a change
+  that edits, reorders or removes a migration the default branch already
+  holds; the store SHALL record a digest of every migration it applied and
+  refuse to open under an executable whose migration at that position
+  differs; and a build that is not a release build SHALL never open the
+  operator's store, so two branches that each add a migration cannot leave a
+  store with one of them skipped.
+  *(Cites: D-27.)*
 
 ## REQ-C — The pipeline state machine
 
@@ -229,6 +257,12 @@ guard mechanism while keeping its outcomes (D-16).
   session's own row, never from inherited environment, so a session can never
   read another program's configuration.
   *(Cites: D-11; hub follow-up f-48 (Sources).)*
+- **REQ-C1.9** The core SHALL write the mission-control panel's status lines
+  from its own records: one plain-language line per open unit saying what it
+  is doing, every item waiting on the operator, and every pull request ready
+  to merge, each line showing when its record was last read, and nothing the
+  operator cannot act on or does not need to follow.
+  *(Cites: D-31; hub follow-up f-41 (Sources).)*
 
 ## REQ-D — The guard model
 
@@ -247,6 +281,37 @@ guard mechanism while keeping its outcomes (D-16).
   arguments against the session's row; sandboxed local work, allowed and
   logged; the parser tier where no sandbox runs; and ask.
   *(Cites: D-4, D-5, D-6.)*
+  **Superseded-by: REQ-D1.10** (2026-12-01) — the floor holds four kinds of
+  act, and acts it does not hold pass on to the later tiers.
+- **REQ-D1.10** (supersedes REQ-D1.2) The engine's tiers SHALL apply in this
+  order: the floor; typed verbs, validated on their arguments against the
+  session's row; sandboxed local work, allowed and logged; the parser tier
+  where no sandbox runs; and ask. The floor holds exactly four kinds of act,
+  which the engine never allows on policy alone (one proceeds only on an
+  operator approval record under REQ-E1.5, and only where human-gates lets
+  the operator's yes authorize it):
+  - a pull-request merge the operator has not turned on through human-gates'
+    merge settings (today a pull-request kind or a declared policy class, and
+    any per-spec or per-person setting human-gates adds), so that with
+    nothing turned on (its default) every merge is held; whether a pull
+    request carrying sign-off items may merge without the operator is
+    human-gates' to say, never the floor's;
+  - a message to a person;
+  - a force-push, or a deletion on the forge, of any branch other than the
+    unit branch the session's row names; a spec or amendment branch always
+    counts, the session's own included;
+  - an act that reads, writes or sends a secret or credential (the forge
+    credential sources REQ-D1.5 names and any token-shaped value), other than
+    a typed verb's own use of the credential it holds, and a session editing
+    its own permissions, guard, policy or audit log.
+
+  An act the floor does not hold passes it, on to the later tiers in this
+  order. The floor SHALL judge a call by the act it performs, working out the
+  short names and settings the call itself defines, never by its spelling
+  alone; a call whose act it cannot work out SHALL ask, and the ask SHALL name
+  each of the four kinds the call may be.
+  *(Cites: D-24, D-5, D-6; the operator's direction, hub rule r-135
+  (Sources).)*
 - **REQ-D1.3** The floor acts SHALL also be deny or ask rules in every shipped
   settings profile, so that no hook defect can loosen them.
   *(Cites: D-4; Claude Code permission precedence (Sources).)*
@@ -279,6 +344,31 @@ guard mechanism while keeping its outcomes (D-16).
   recipient without an operator approval record; no verb SHALL write an
   approval record.
   *(Cites: D-6; hub follow-up f-57 (Sources).)*
+  **Superseded-by: REQ-D1.11** (2026-12-01) — a pull-request review becomes
+  its own verb.
+- **REQ-D1.11** (supersedes REQ-D1.6) Every outward act (push, pull-request
+  write, pull-request review, ready flip, merge admission, thread reply,
+  message, planwright's own records, the kickoff's publish of a signed spec
+  branch) SHALL go through a typed verb that runs outside the sandbox, holds
+  the credential and validates its arguments against the session's row; no
+  outward act SHALL be admitted from free shell text, and on a host with no
+  sandbox an outward act in shell text SHALL be refused, not parsed. Each verb
+  SHALL take a fixed argument schema whose every identifier (repository, ref,
+  pull request, thread) matches the row exactly; the message verb SHALL
+  refuse a person as recipient without an operator approval record; no verb
+  SHALL write an approval record. The review verb SHALL post comment reviews
+  only (approving or requesting changes stays the operator's), SHALL read its
+  body from a file and write it only to the forge, so reading the body is
+  never judged a repository write, and on a person's pull request SHALL
+  require an operator approval record for that exact text; a reply on a
+  thread only automated reviewers have posted in keeps REQ-E1.1's rule.
+  *(Cites: D-6, D-28; hub follow-up f-57 (Sources).)*
+- **REQ-D1.12** Every human gate the floor does not hold (REQ-D1.10) SHALL be
+  held by a named mechanism, never by an instruction: the forge's branch rules
+  where they cover the act, a typed verb's validation (REQ-D1.11, REQ-D1.7),
+  or an operator approval record (REQ-E1.5). A gate with no such mechanism
+  SHALL be recorded as an open gap under REQ-A1.1, naming its intended home.
+  *(Cites: D-24; REQ-A1.1.)*
 - **REQ-D1.7** The push verb SHALL judge the destination git itself resolves
   (the refs a pre-push check receives), never the command's spelling, so that
   option swallowing, brace or glob expansion, ordering, config redirection or
@@ -305,6 +395,16 @@ guard mechanism while keeping its outcomes (D-16).
   by a human-directed removal after the engine has run in shadow beside them
   with no floor disagreement over the shadow window.
   *(Cites: D-14.)*
+  **Superseded-by: REQ-D1.13** (2026-12-01) — a span of at least 7 clean days
+  in a row, live days counted, the guards logging beside the live engine.
+- **REQ-D1.13** (supersedes REQ-D1.9) The enumerate-the-spellings shell
+  guards SHALL be removed only by a human-directed removal after the engine
+  and the guards have run beside each other, in shadow or live, for at least
+  7 days in a row with no floor disagreement and with at least one logged
+  decision from every session type. The count starts no earlier than the
+  first decision Task 5's hook logs, and the guards SHALL keep running beside
+  the live engine, logging only, until they are removed.
+  *(Cites: D-14, D-25.)*
 
 ## REQ-E — The approval flow
 
@@ -352,10 +452,61 @@ guard mechanism while keeping its outcomes (D-16).
   evidence, the handover check, the re-read at every wake) SHALL be carried
   into the core with control-plane REQ-J's meaning.
   *(Cites: D-16; control-plane REQ-J (Sources).)*
+  **Superseded-by: REQ-E1.8** (2026-12-01) — whole masked operator messages,
+  closure on outcome evidence, and answers pending at a handover kept open.
+- **REQ-E1.8** (supersedes REQ-E1.6) The request ledger (capture on arrival,
+  closure with cited evidence, the handover check, the re-read at every wake)
+  SHALL be carried into the core with control-plane REQ-J's meaning, with
+  these changes:
+  - Every operator message SHALL be stored whole with its time, only
+    token-shaped values, email addresses and phone numbers masked; unmasked
+    text is never stored. A handover brief or a steer that carries an operator
+    message SHALL carry that whole text, never a paraphrase alone.
+  - An operator message that asks for a change or reports a problem, or whose
+    kind is unclear, SHALL stay open until evidence of the outcome is recorded
+    beside the operator's words: for anything that can be seen, an image
+    someone looked at, the record naming who. A merged pull request, a reply
+    or a passing check alone SHALL never close one. A plain question closes
+    once the operator has had its answer.
+  - The operator has had an answer once their next message or selection comes
+    after they were shown it. An answer to the operator still pending when a
+    session hands over SHALL be an open request in the ledger, carried whole
+    to the successor and shown again, and SHALL close only then, so a message
+    typed before the successor shows it does not close it.
+  - The ledger and its text export SHALL live in the program home, never in
+    a repository, as control-plane REQ-J1.4 requires.
+  *(Cites: D-16; control-plane REQ-J (Sources); delta walk 2026-11-30.)*
 - **REQ-E1.7** Event dedupe at the source (repeat, stale and off-order events
   dropped before they wake a session, routine events coalesced, drops counted)
   SHALL be carried into the core with control-plane REQ-D's meaning.
   *(Cites: D-16; control-plane REQ-D (Sources).)*
+- **REQ-E1.9** An answer to a stored prompt SHALL be stored and delivered
+  whole, in direct and service mode alike; an answer the delivery channel
+  cannot carry whole SHALL be refused with the sender told, never cut.
+  *(Cites: D-29.)*
+- **REQ-E1.10** An operator's answer to a question a session asked (a
+  kickoff question, a selector, a relayed ask) SHALL be a record of its own
+  kind that the core writes from the operator's own answer as the harness
+  delivers it where the operator gives it (a selector answer or typed reply,
+  never an argument a model supplies), carrying the operator's quoted words,
+  the time, the question's id, the asking session and the text's hash, and
+  delivers once to that asking session itself; a record delivered to another
+  session or a second time SHALL be refused. No session SHALL carry the
+  operator's words to another as their answer, and no model session SHALL be
+  able to write one.
+  *(Cites: D-30; REQ-E1.5.)*
+- **REQ-E1.11** Every question a session puts to the operator, through a
+  selector or a relay, SHALL pass a check before it is shown: no requirement,
+  decision or task identifier and no bracketed section label in its question
+  text, option labels or option descriptions, one ask, and every option
+  carrying its consequence and what it does not protect against. A question
+  that fails, or that the check cannot parse, SHALL be returned to its session
+  to rewrite, never shown. The check SHALL read its rules from the installed
+  interaction-style rule block (REQ-A1.7), never a working copy. Whether its
+  words are plain is outside what the check can judge, and stays the asking
+  session's; a question asked in plain session text, which no hook sees, is an
+  open gap whose intended home is the harness's question surface.
+  *(Cites: D-33; REQ-A1.1; interaction-style (Sources).)*
 
 ## REQ-F — Process lifecycle
 
@@ -377,6 +528,24 @@ guard mechanism while keeping its outcomes (D-16).
   with the installed root; a session found on a superseded root SHALL be
   raised to its owner, not left running silently.
   *(Cites: D-13; obs:b45f1311, obs:3aac06ec.)*
+- **REQ-F1.5** The core SHALL stop, reap or clean up a session's processes,
+  worktree or row only on positive evidence that its work is dead: its
+  recorded process has exited (matched by the start time recorded at spawn,
+  so a reused process id is never taken for it), or its owner is gone (the
+  owner's row retired or its recorded process exited) and its worktree is
+  clean (no uncommitted change), its branch pushed (the remote tip equals the
+  local head) and nothing holds it open (no live process has its working
+  directory or an open file inside it). Age, load or missing evidence SHALL
+  never count, the evidence SHALL be read again at the moment of acting, and a
+  candidate whose evidence is unclear SHALL be reported to its owner and left
+  running, raised again when it stays unclear for a configured number of
+  intervals. Work proven dead SHALL be collected on a schedule (a config
+  interval), not only reported: its retire ends the worker's whole process
+  group and every process the worker started, and names any it could not
+  stop; before a worktree is removed its untracked and ignored files are
+  copied to the program home's reclaim folder. Each collection and each
+  candidate left running SHALL be logged.
+  *(Cites: D-32; REQ-F1.1, REQ-F1.3.)*
 
 ## REQ-G — Cost and throughput
 
@@ -421,6 +590,20 @@ guard mechanism while keeping its outcomes (D-16).
   entry on the next slice's task, which blocks that task's dispatch until the
   operator answers.
   *(Cites: D-14; control-plane Task 1's baseline (Sources).)*
+  **Superseded-by: REQ-G1.9** (2026-12-01) — a slice reports after it goes
+  live, and a measure that does not move holds the going live of the slices
+  waiting on it.
+- **REQ-G1.9** (supersedes REQ-G1.8) Each slice SHALL report its effect
+  against a baseline taken before the first slice (prompts per unit, prompt
+  wait, mission-control turns, review time, CI rounds per pull request,
+  handovers per day). A slice is a task that changes a live decision or
+  session outcome. Its report is due in its go-live task (REQ-H1.5), after it
+  decides live. A measure that does not move (unchanged; a measure that got
+  worse has moved) SHALL be raised to the operator, by the go-live task that
+  records the report, as an Awaiting-input entry on each go-live task whose
+  Dependencies line names it, which blocks that task's dispatch until the
+  operator answers; building a later slice is never held by it.
+  *(Cites: D-25; control-plane Task 1's baseline (Sources).)*
 
 ## REQ-H — Migration and safety
 
@@ -440,6 +623,48 @@ guard mechanism while keeping its outcomes (D-16).
   *(Cites: D-14.)*
   *(Amended at kickoff 2026-11-28: the window's default, closing rule and
   failure rule decided.)*
+  **Superseded-by: REQ-H1.5** (2026-12-01) — code merges with the live switch
+  off, each slice goes live through its own go-live task, and the window
+  defaults are set per slice.
+- **REQ-H1.5** (supersedes REQ-H1.2) A slice's code SHALL merge with its live
+  switch off, changing no session's outcome while off, and SHALL go live only
+  through its own go-live task once its shadow window, run beside the path it
+  replaces and logging only, has closed clean. The live switch, distinct from
+  the kill switch (REQ-H1.3), SHALL be turned on by the core itself once that
+  slice's own shadow record shows a clean closed window and the must-allow set
+  passes (REQ-H1.6), and never before save on the operator's early go-live
+  below; no session SHALL be able to set it, and
+  every turn on or off SHALL be logged in the decision log and reported to
+  the operator. The window is a config setting whose default is 3 days for
+  the sandbox-profile slice (Task 7) and 3 days for the decision-engine slice
+  (Task 8), each counted on its own record, 1 day for the slices of Tasks 9 to
+  15, and 3 days for the question-check slice (Task 5.1) and for any slice
+  added later. For Tasks 7 and 8, which decide
+  permissions, a window closes only once it also holds at least one logged
+  decision from every session type, and is clean when it closes with no floor
+  disagreement: the new path allowing any floor act, or allowing a call the
+  path it replaces refused on one of REQ-D1.10's four grounds; the new path
+  being stricter is logged, never blocking a window, and is judged by the
+  must-allow set instead (REQ-H1.6). For every other slice that replaces a
+  path, the window is clean when the new path's result equals the replaced
+  path's, on the fields its code task names, for every input the window saw;
+  a slice that replaces no path (the question check) is clean when nothing it
+  would have refused is in the must-allow set. A window still open at twice
+  its configured length SHALL be raised to the operator as an Awaiting-input
+  entry on its go-live task. A switch MAY go live in two steps its go-live
+  task names, on one program first and then everywhere; the core turns on
+  each step only on the same clean window and passing must-allow set, and the
+  second only once the first step's slice report is recorded. The operator
+  alone MAY switch a slice live before its window closes, by an operator
+  approval record naming the slice (REQ-E1.5); the must-allow set still has
+  to pass, the core performs the switch, and it is logged and reported; no
+  session can do it on its own. Switching a slice back off, or back to its
+  trial, is one operator act the core performs the same way. The early
+  go-live is itself a setting the operator can turn off or replace; while it
+  is off, no slice goes live before its window closes. One live-switch
+  mechanism (Task 1.5) serves every
+  slice.
+  *(Cites: D-25, D-14; delta walk 2026-11-30.)*
 - **REQ-H1.3** The core SHALL ship a kill switch that returns every session to
   the shell path in one act, and the kill switch SHALL never loosen the floor.
   The shell path is the retained pre-shim script bodies the switch selects;
@@ -452,6 +677,16 @@ guard mechanism while keeping its outcomes (D-16).
   guard-coverage corpus holds) and a positive control that proves the harness
   can fail.
   *(Cites: D-14; guard-coverage (Sources); obs:e9f5cc37.)*
+- **REQ-H1.6** A must-allow set of recorded false refusals (calls the engine
+  or today's guards refused or asked about that should have run) SHALL gate
+  every go-live task: the go-live is refused while any case in the set is
+  refused or asked. Each case SHALL carry its recorded refusal, its source and
+  who gave its expected answer, marked when only planwright asserted it; where
+  the expected answer is that a typed verb performs the act, a missing verb is
+  a failing case, never a dropped one. Where a case and the must-never-allow
+  set (REQ-H1.4) disagree, the must-never-allow set wins and the case is
+  raised to the operator.
+  *(Cites: D-26.)*
 
 ## REQ-I — Supersession
 
@@ -459,7 +694,7 @@ guard mechanism while keeping its outcomes (D-16).
   Superseded with a pointer to this bundle; its landed baseline (Task 1)
   stands; its fail-closed, prose-retirement, policy-as-data, dedupe, safety
   and request-ledger meaning SHALL be carried by REQ-A1.2, REQ-A1.3,
-  REQ-E1.1, REQ-E1.6, REQ-E1.7 and REQ-H1.3; and every other requirement and
+  REQ-E1.1, REQ-E1.8, REQ-E1.7 and REQ-H1.3; and every other requirement and
   stub task of it SHALL be named as carried, dropped or deferred in its
   supersession amendment (Task 2).
   *(Cites: D-16.)*
@@ -483,6 +718,23 @@ guard mechanism while keeping its outcomes (D-16).
   and the observations accumulator (Sources).
 - 2026-11-28: Edited in place during the `/spec-kickoff` walk with the
   operator; the decisions and the full fix list are in `kickoff-brief.md`.
+- 2026-12-01: Amendment 1, walked with the operator; the record is in
+  `kickoff-brief.md`'s amendment log. Slice code merges with its live switch
+  off and each slice goes live through its own go-live task (REQ-H1.2
+  superseded by REQ-H1.5, REQ-G1.8 by REQ-G1.9); the floor holds four kinds
+  of act and the rest passes on (REQ-A1.4 by REQ-A1.6, REQ-D1.2 by
+  REQ-D1.10); a pull-request review is its own verb (REQ-D1.6 by REQ-D1.11);
+  the guard-removal span (REQ-D1.9 by REQ-D1.13) and the request-ledger
+  changes (REQ-E1.6 by REQ-E1.8) from the 2026-11-30 delta walk; new
+  REQ-A1.7, REQ-B1.10, REQ-C1.9, REQ-D1.12, REQ-E1.9, REQ-E1.10, REQ-E1.11,
+  REQ-F1.5 and REQ-H1.6.
+- 2026-12-02: Amendment 1 fix after review on its pull request (the record
+  is in `kickoff-brief.md`): REQ-H1.5 lets a switch go live on one program
+  first, then everywhere, lets the operator alone switch a slice live early
+  or back (itself a setting the operator can turn off), and gives the
+  question check and any slice added later a 3-day default trial;
+  Task 1.5 builds the two-step switch; Task 7.1 uses it; Task 16 waits on
+  Task 5.2.
 
 ## Sources
 
@@ -538,6 +790,12 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-A1.1; guard-coverage's fixture corpus; harness-rebaseline's permission
   trial; review-effectiveness; model-allocation; fleet-autonomy;
   quota-handling; mission-control.
+- **The operator's amendment 1 direction** (hub rule r-135, 2026-12-01,
+  "Keep four, drop the rest (Recommended)"): the floor holds only merges,
+  messages to people, force-push or deletion of other branches (spec branches
+  included), and secrets or an agent editing its own permissions or guards;
+  everything else runs, local work with no prompt and outward acts through
+  the typed verbs; the old guards stay until the core replaces them.
 - **Doctrine:** storage-classes, human-gates, autopilot-reflex,
   customization-boundary.
 - **Claude Code permission precedence** (official permissions and sandboxing

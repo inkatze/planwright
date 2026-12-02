@@ -454,4 +454,443 @@ Anchor: `6678f839cf152640701b8b68303591a968b8692c` — computed as
 
 ## Amendment log
 
-(none yet)
+### Delta walk of 2026-11-28 to 2026-11-30: DRAFT, not signed
+
+Held by mission control until its whole-planwright review is put to the
+operator. No class, lens-pass or anchor line is recorded, so the bundle stays
+stale to the freshness gate until this entry is finished.
+
+**Conduct.** Scope: the design, verification, task-graph and risk sections
+(operator: "Walk the four now (Recommended)"), widened by the operator's own
+replies and by the request-ledger input mission control relayed. Questions
+were asked through this session's question prompt, which mission control
+relays. Where no fuller operator words are quoted below, the prompt returned
+only the option's label, and that label is what is recorded.
+
+**Answers, in order:**
+
+- Design: "Keep as walked (Recommended)".
+- Verification: "Keep the plan (Recommended)".
+- Task graph, first asked: the operator's words, "Ok, maybe we don't need such
+  long trials? It thought we were only doing one"; then, at the hub, "7 days
+  once, then 1 day (Recommended)". Not an answer on the order.
+- Trial text, 7 days each for Tasks 7 and 8: "One 7 days for both".
+- Shared trial text: "Approve this text (Recommended)", later replaced.
+- Task graph, asked again on the shared trial: "Keep the order (Recommended)".
+- Risk register: "Accept with the new row (Recommended)".
+- Corrected shared-trial question: the operator's words, "Lets make it 3 days
+  each then", read by the hub as separate trials of 3 days each for Tasks 7
+  and 8, with 1 day after. That replaces the shared trial, so the task-graph
+  and risk answers above were given on text that no longer stands.
+- Guard removal: "Keep 7 days (Recommended)"; corrected question: "Keep old
+  guards logging (Recommended)".
+- Task 7 run: "Trial first, then real run (Recommended)".
+- Older gaps: "Fix all three now (Recommended)".
+- Operator messages kept: "Whole, secrets masked (Recommended)". The hub's own
+  wording when asking gave a reason; it is the hub's and is not recorded here
+  as the operator's.
+- Closing feedback: "Feedback and requests (Recommended)".
+- Lost answers: "When you respond (Recommended)".
+- Ledger approval, relayed, in two parts: "Lets do this. I'd have missed if"
+  and "I didn't ask", and "Now (Recommended)" on taking it into this walk.
+
+**Where each new line comes from:**
+
+- *Operator's choice:* 3 days each for Tasks 7 and 8 and 1 day after; the
+  7-day span for removing the guards, with the guards logging beside the live
+  engine; Task 7's real run after its clean trial; the log for Task 7's trial,
+  reports after going live and clean windows; whole masked messages carried
+  whole; evidence beside the operator's words; a pending answer closing on the
+  next message or selection after it was shown.
+- *Kept from the signed text, not a new choice:* 7 days for any slice outside
+  Tasks 7 to 15 (REQ-H1.2's signed default for every slice, kickoff decision
+  2); a decision from every session type in REQ-D1.9 (its signed text pointed
+  at REQ-H1.2's window, whose closing rule required it).
+- *Added by this session, not yet put to the operator:* each trial counted on
+  its own record; the profile's would-be decisions logged by Task 5's hook and
+  the refused-launch clause in Task 7; the unclear-kind rule's wording and the
+  named viewer; one meaning of "had an answer" used for plain questions too;
+  a pending answer as an open request in the ledger; the default-value check
+  in Task 5; the paired test entries and the REQ-D1.9 tag change to
+  `[test + manual]`.
+- *Taken out:* the operator's own later words closing a feedback item.
+
+**The handover check that refuses a brief dropping an open item** needs no new
+line: REQ-C1.7 generates the brief from the store and refuses the take while a
+request is neither acknowledged nor waived, and REQ-E1.6 carries control-plane
+REQ-J1.7, whose verify, take and resume refuse when an open request is missing
+from the successor's picture.
+
+**What this session got wrong in its questions, to be put right at sign-off:**
+
+- The design question said no decision contradicts a requirement. That was
+  the first walk's ledger, not a check made in this walk.
+- The design and verification answers were to "no change", and test-spec.md
+  has changed since; design.md was edited for the shared trial and restored.
+- The verification question said the host results of Tasks 7, 9 and 16 all
+  wait on the operator's two machine-setup items. Task 16's do not.
+- The risk question said a rare wrong call in a short trial is caught by the
+  kill switch and the floor. The floor refuses floor acts only, and the kill
+  switch only undoes what someone noticed: a wrong call that is not a floor
+  act is caught by neither.
+- The shared-trial question left out that it delayed the sandbox profile and
+  dropped Task 7's hold on Task 8 (corrected in a later question).
+- The guard-removal question said 7 days should add no wait (corrected).
+
+**Lens pass: not complete.** The mid-walk pass was skipped when the first
+edits were applied. One independent read-only review then covered the 3-day
+text and an earlier REQ-D1.9; its findings led to the guard-removal and
+older-gaps questions. The ledger text, the guards logging beside the live
+engine and the moved reports have had no lens pass.
+
+**Before sign-off:** mission control's review result; the lens pass over the
+final delta; the stale-reference sweep; every changed line shown to the
+operator and marked as above; the task-graph wait (about 9 days of trials on
+the longest chain: 3 and 3 for Tasks 7 and 8, 1 each for Tasks 10, 11 and 13)
+and the corrected risk row confirmed again; then the class, the approval and
+the anchor.
+
+### Amendment 1 (walk opened 2026-12-01, signed 2026-12-02)
+
+Human-declared: the operator asked for it in the hub on 2026-12-01, quoted:
+"rewrite only ... I hope we can be code complete by the end of the week", and
+to the hub's four asks, one of which was opening this amendment: "Do all
+four". That opened the walk; it approved no text, edge or sign-off.
+
+**Pre-flight.** Derived Active (Tasks 1, 1.1 and 4 have commits). Main holds
+the bundle at the sign-off head's tree unchanged, the recomputed anchor
+matches the recorded one, and the validator prints no error and no warning.
+The parked delta above was diffed against main and its own changes are the
+only ones carried. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run. Questions reach the
+operator through this session's question prompt, relayed by mission control
+and the hub; answers are recorded as the prompt returned them.
+
+**Answers so far, verbatim:**
+
+- Requirements, merging before trials: "Merge first, one go-live task each".
+  The question said that in any merge-first option the live switch refuses to
+  turn on until that step's own trial closed clean, and that Task 7's real run
+  keeps its order (trial first) but moves after merge.
+- Requirements, the measure check: "Check at go-live". The question said "does
+  not move" means unchanged, and that this replaces the earlier report timing
+  answered under "Fix all three now (Recommended)".
+- Task graph, step order after Task 1: "Drop group A" (7 on 5, 8 on 7, 11 on
+  10, 15 on 10).
+- Task graph, Task 8 and the four amendment walks: "Move it to going live
+  (Recommended)".
+- Task graph, starting before Task 1 merges: "Only Task 3 may".
+- Task graph, one list of store changes: "Append at merge, checked".
+- Requirements, which merges the final check refuses: the operator's words,
+  "This should be flexible to support 1 and 2". The hub asked it as: option 1
+  "Only groups I turn on: PRs in an auto-merge group you turned on merge
+  without you; every other merge stays yours", option 2 "Every merge is mine:
+  turning a group on does nothing". Read here as: merges outside the classes
+  the operator enabled are refused, so with no class enabled (human-gates'
+  default) every merge stays the operator's. That reading is shown to the
+  operator with the changed text, not assumed.
+- Requirements, judged by spelling or by what it does: "By what it does".
+- Requirements, what a question from the check says: "Say what it may be".
+- Requirements and task graph, a list of work the engine must let through:
+  "Add it, own task (Recommended)". The recommendation and options were
+  mission control's draft, put as the operator asked ("Add both").
+
+**Operator direction relayed from the hub, 2026-12-01 (hub rule r-135),
+verbatim label "Keep four, drop the rest (Recommended)":** the final check
+(the floor) holds only four kinds of refusal that GitHub's rules do not
+cover: merges; messages to people; force-push or deletion of other branches,
+spec branches included; secrets, or an agent editing its own permissions or
+guards. Everything else runs: local work in the agent's own copy with no
+prompt, outward acts through planwright's typed commands. The old guards stay
+until the core replaces them. "Pass them on": acts the floor does not place
+pass it, on to the later tiers in the plan's order. The text written from it
+is shown to the operator as a change.
+
+**Dropped as questions, settled by that direction:** a tower push with an
+option before `push` naming an ordinary branch, and mission control's rebase
+and amend (neither is one of the four; they pass on to the later tiers);
+mission control's settings reads into scratch and its scratch-only writes
+(local work, not an edit of its own permissions); the undo of a ready flip
+and the tower opening or editing a draft pull request (not among the four;
+outward acts through the typed commands, which keep human-gates' own rules).
+
+**Answers, continued, verbatim:**
+
+- Requirements, posting a pull-request review: "Its own command
+  (Recommended)". Mission control's draft, put as the operator asked.
+- Requirements, answers sent back to a worker: "Whole, or refused".
+- Requirements, an answer given in another session: "Own record kind".
+- Task graph, the order steps go live: "Engine waits for Task 13".
+- Task graph, the wait left out of the step-order question (a correction this
+  session owed): "Task 8 waits for 5 (Recommended)".
+- Requirements, who switches a step on: "The core, on its checks".
+- Requirements, trials for steps that make no permission decisions: "Compare
+  results (Recommended)".
+- Task graph, which task shrinks the final check (asked on the fact, relayed
+  by the hub, that Task 1 builds to the signed spec and merges on its own): "A
+  small task after 1".
+- The panel, relayed by the hub in the operator's words: "Small task after
+  store (Recommended)", meaning the option "Small task, store-fed".
+- Items the parked draft added without asking: keep all three, "A: trial
+  records, B: answer rules, C: tests".
+- New risk rows: "Accept all five (Recommended)".
+- Four readings of the operator's words: not confirmed. On the merge reading
+  the operator asked, verbatim: "What if I want to allow an entire spec to
+  automerge? What if in the same spec I call out what I want or not
+  automerged?" (recorded as observation 14ef2ebf). On how questions read:
+  "Can we make this easier to read and understand? Planwright hasn't been
+  pedagogic for a while now" (observation 6dd745ab).
+- When the core may stop or clean up after an agent, relayed by the hub in
+  the operator's words: "Add to the core but one issue I have found is that
+  garbage collection never happpens". Read by the hub as: the
+  positive-evidence rule goes into the core, and work proven dead is collected
+  on a schedule, not only reported; the wording is shown to the operator.
+- Doctrine fixes, relayed in the operator's words: "(a) List the gaps
+  (Recommended), (b) Check questions (Recommended)".
+- Merge reading: still open; the operator asked what a sign-off item is ("Why
+  abor with sign off items never auto merges? What's that?"), which the hub
+  is answering.
+- Merge reading after the sign-off explanation, the operator's words:
+  "I think every person would want to deal with those sign offs differently.
+  In my case I'd prefer them during the spec creation or while walking the
+  feature after the spec is done and/or the behaviour can be live tested by
+  the operator" (observation 7eececac). Then, on the four readings with
+  reading 1 rewritten, relayed verbatim: "All right; change later
+  (Recommended)", the option "All four are right": the readings stand, and
+  whole-spec auto-merge and later sign-offs go to their own merge-rule
+  amendment.
+
+**Earlier answers re-checked against the final text.** From the parked
+2026-11-30 entry above: the trial lengths ("Lets make it 3 days each then",
+with 1 day after) and the guard-removal span ("Keep 7 days (Recommended)",
+"Keep old guards logging (Recommended)") stand, the text under them unchanged
+in meaning, written as superseding requirements. The ledger answers ("Whole,
+secrets masked", "Feedback and requests", "When you respond", and the relayed
+ledger approval) stand, carried as REQ-E1.8. "Trial first, then real run"
+stands and moved, with the measured run, into Task 7.1. "Fix all three now"
+was replaced by "Check at go-live" (the report after going live). The design
+and verification answers ("Keep as walked", "Keep the plan") were given to
+"no change" and do not cover this text: design and verification changed, and
+both are put to the operator in the approval summary. The task-graph and risk
+answers were given on text that no longer stands; this walk re-asked both.
+
+**Corrections this session owed, and how each was put right.** The parked
+entry's list: the design question's claim that no decision contradicts a
+requirement was the first walk's ledger, not a check (this walk's lens checked
+it); Task 16's host results do not wait on machine setup (stated in the
+approval summary); the risk claim that the kill switch and the floor catch a
+rare wrong call was wrong (a corrected risk row was accepted). This session's
+own: the step-order question did not say that dropping "Task 8 waits for Task
+7" also cut Task 8 off from Tasks 5 and 3 (re-asked, answered "Task 8 waits
+for 5"); its first wording of the floor-owner question said Task 1 was stopped
+on the floor decision, corrected by mission control before it reached the
+operator; its first merge reading and the four floor questions were returned
+as hard to read and re-asked in plain words.
+
+**What changed, by file.** requirements.md: REQ-A1.4, REQ-D1.2, REQ-D1.6,
+REQ-D1.9, REQ-E1.6, REQ-G1.8 and REQ-H1.2 superseded by REQ-A1.6, REQ-D1.10,
+REQ-D1.11, REQ-D1.13, REQ-E1.8, REQ-G1.9 and REQ-H1.5; new REQ-A1.7,
+REQ-B1.10, REQ-C1.9, REQ-D1.12, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-F1.5 and
+REQ-H1.6; the Goal, Scope, Out of scope, Changelog and Sources follow.
+design.md: D-4, D-6, D-14 and D-21 superseded in part by D-24, D-28, D-25 and
+D-31; new D-24 to D-33. tasks.md: new Tasks 1.2, 1.3, 1.4, 1.5, 4.1, 5.1,
+5.2, 13.3 and the go-live tasks 7.1, 8.1, 9.1, 10.1, 11.1, 12.1, 13.1, 13.2,
+14.1, 15.1; Tasks 3, 5 to 16 edited; Task 1's block unchanged (it builds the
+signed text and merges on its own; Task 1.4 narrows its floor after).
+test-spec.md: an entry for every new or superseding requirement.
+
+**Glossary, added by this amendment** (the glossary in the Goal section above
+predates it; where they differ, this one holds):
+
+- *Floor*: the four kinds of act REQ-D1.10 lists, which no policy can allow;
+  every other human gate is held by a named mechanism (REQ-D1.12).
+- *Slice*: a task whose code changes a live decision or session outcome
+  (Tasks 5.1, 7 to 15; REQ-G1.9). *Go-live task*: the task holding a slice's
+  shadow window, real-host runs and report (Tasks 5.2, 7.1 to 15.1).
+- *Live switch*: a slice's on switch, off when merged, turned on only by the
+  core once its window closed clean and the must-allow set passes (REQ-H1.5);
+  distinct from the *kill switch*, which returns every session to the shell
+  path (REQ-H1.3).
+- *Must-allow set*: recorded false refusals the engine must run (REQ-H1.6).
+
+**Task graph.** From the `Dependencies:` lines (`scripts/spec-graph.sh
+specs/core-rewrite` renders it; its critical path is the source, not copied
+here). Deliberate non-edges, so nobody "fixes" them: Task 3 has no dependency
+but merges only after Task 1 (the operator's "Only Task 3 may"; its launch is
+set by hand onto Task 1's branch); Tasks 7, 11 and 15 do not wait on Tasks 5,
+10 and 10 ("Drop group A"); Task 8 waits on Task 2 only through its go-live
+task ("Move it to going live"); Task 13.1 does not wait on Task 8.1, so Task
+8.1 can wait on it ("Engine waits for Task 13") with no cycle. Tasks 1.1, 2
+and 4.1 remain free of the Task 1 chain.
+
+**Risk register, added rows** (accepted by the operator, "Accept all five"):
+
+- **Row 11.** A short trial can miss a wrong call that is not one of the floor's four
+  kinds; neither the floor nor the kill switch catches it unless someone
+  notices. Early signal: the must-allow set, result comparison and each
+  slice report.
+- **Row 12.** Untried code sits merged with its switch off while later steps build on
+  it. Early signal: each go-live task's window and report.
+- **Row 13.** Task 3 starts on Task 1's unreviewed branch and may need rework. Early
+  signal: Task 1's review changing an interface Task 3 uses.
+- **Row 14.** Human gates outside the four kinds rely on the forge's rules or a typed
+  verb; any without one is an open gap. Early signal: Task 6's gate list.
+- **Row 15.** Tasks 7.1 and 9.1 need the operator's machine setup (the sandbox package,
+  the service install) and stall without it. Early signal: the Deferred
+  bullets' gates firing with the setup undone.
+
+**Lens review.** Artifact class: spec (the spec lens set). Delta-scoped,
+fan-out: one read-only reviewer per lens over the amendment's diff, then a
+second pass of two reviewers over the text added after the first; findings
+validated against the bundle and the cited sources (human-gates, the Task 1
+branch's code, the answer path in today's supervisor script) before
+disposition.
+
+| Lens | First pass | Second pass |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 13 | 9, shared with coverage |
+| Ambiguity and interpretation forks | 12 | 7 |
+| Citation and coverage integrity | 8 | with consistency |
+| Dead verification paths | 11 | with consistency |
+| Testability | 11 | with consistency |
+| Decision-domain gaps | 8 | 5 |
+| Cross-file consistency | 11 | with consistency |
+| Documentation and glossary drift | 7 | with ambiguity |
+| Security (reframed: data hygiene, contract holes) | 6 | 3 |
+| Rendered-content safety | n/a | n/a: plain markdown, no executing context |
+
+Dispositions, by group (duplicates across lenses merged):
+
+- **Put to the operator as forks and answered:** the wait from Task 8 to
+  Tasks 5 and 3; who turns a live switch on; what a clean window means for
+  slices that decide no permission; which task narrows the floor; the four
+  readings of the operator's words.
+- **Applied as spec edits:** stale references to superseded requirements
+  (REQ-I1.1, design's cross-cutting list, the test entries naming Task 7's
+  report); D-6 marked as superseded in part; the Goal and Scope wording of the
+  floor; definitions of each floor kind (the forge credential sources, the
+  branch the session's row names, the person's pull request); a typed verb's
+  own use of its credential; the live switch kept distinct from the kill
+  switch, its flips logged and reported; REQ-H1.5's floor ground tied to the
+  four kinds; the measure raise given an owner and its waiting tasks defined
+  by Dependencies; Task 6 gaining the approval-record reader and the gate
+  list REQ-D1.12 asks for; Task 1.2's sources limited to this host and
+  generic lessons, redacted, its CI run on fixture engines only; Task 1.3's
+  migration digest and release-build rule; whole answers in service mode in
+  Task 9; Task 9.1 required to meet the bound, not only record it; the kill
+  switch restoring the guards' blocking; one live-switch mechanism (Task 1.5)
+  that every slice waits on; the answer record's binding fields and single
+  delivery; the ledger export kept out of repositories; the cleanup rule's
+  terms defined, its evidence re-read at the act, a process start-time match,
+  and the reclaim copy before a worktree is removed; the question check's
+  fields, its unparseable case, its reading of the installed rule block, and
+  the plain-text channel recorded as an open gap; the panel task stated as
+  not a slice; the estimates note in the tasks intro.
+- **Declined, with reasons:** Task 1's citations of superseded requirements
+  (it builds the signed text by the hub's call and merges on its own; Task 1.4
+  narrows the floor); per-task slice-report contents (REQ-G1.9 states the
+  measures and the raise every go-live task cites); a settings rule blocking
+  class merges (class merges run through the merge helper, not the porcelain
+  merge a static rule matches); host acts for Tasks 5 and 13.1 (they arise in
+  normal use; risk row 15 covers the machine setup); a frame-cap value in Task
+  8 (the fixture runs past the configured cap); the validator's REQ-I1.1
+  warning (only its pointer to a superseding requirement changed, and its test
+  entry still verifies it).
+- **Deferred to a named backlog:** none.
+
+**Altitude check:** D-1's altitude claim stands; the amendment adds doctrine
+work at the doctrine altitude (Task 4.1's rule blocks) and capability work
+beneath it. **Ship-gate check:** the out-of-band changes this walk named, the
+whole-spec auto-merge and per-person sign-off timing in human-gates, carry
+observations 14ef2ebf and 7eececac; the operator's machine setup keeps its
+gated Deferred bullets.
+
+**Stale-reference sweep:** run after both passes over the four spec files;
+the only remaining citations of superseded requirements are Task 1's block
+(declined above) and the namespace-qualified control-plane IDs.
+
+**Approval.** Summary presented to the operator in plain words: what changes
+(slices merge switched off and the core turns each on after a clean trial and
+a passing must-allow set; the floor's four kinds; the added work; the design
+and test plan changed to match, the earlier "no change" design and
+verification answers now covered by this approval; the correction that Task
+16's measurements do not wait on machine setup); which tasks can run side by
+side once it merges and the files more than one of them writes (information
+only; no dependent task starts before this amendment merges); what signing
+does; and what was not checked (no code built or run against this text, the
+Task 1 branch read and not run). The confirmation offered a change-first and a
+hold option at equal weight. Operator's answers, relayed by the hub as their
+own picks, verbatim: "Sign off and publish"; on the amendment's kind, "Change
+of meaning (Recommended)". This entry completes the delta-walk entry above,
+whose own record carries no class, lens pass or anchor.
+
+Validator after the edits: `scripts/spec-validate.sh specs/core-rewrite`, no
+error other than the anchor this record writes, one warning (REQ-I1.1,
+declined above). Lint: `markdownlint-cli2` over the bundle and brief, no
+issue. No harness-provided decision log was present; the transcript mirror is
+skipped for this run.
+
+Class: meaning
+Lens-pass: the lens review recorded above in this entry (spec lens set,
+delta-scoped, fan-out, two passes, every finding dispositioned)
+Anchor: `f1c3322abb0cf16b1f4e9f0e3b83b2ca320feed7` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 1 fix after review on its pull request (2026-12-02)
+
+PR-Agent left three findings on the amendment's pull request, each checked
+against the text and found real: Task 16's Dependencies omitted Task 5.2;
+Task 7.1's one-program first use had no matching step in REQ-H1.5's switch;
+REQ-H1.5 named no default trial for the question check. Mission control put
+the choice to the operator through the hub. The operator's answers, relayed
+verbatim: on how to fix, "Fix now, re-sign lines (Recommended)"; on the
+switch, "One program first (Recommended)"; on Task 16 and the question
+check's default, the operator heard both fixes (Task 5.2 added to Task 16's
+Dependencies, a 7-day default named in REQ-H1.5) and did not object, the
+re-sign showing them.
+
+**Lines changed:** REQ-H1.5 (a switch may go live on one program first, then
+everywhere, the second step only once the first step's slice report is
+recorded; the question check's default trial named as 7 days), D-25 (the same
+sentence), Task 1.5 (the two-step switch and its fixture), Task 7.1 (uses it),
+Task 16 (waits on Task 5.2), the REQ-H1.5 test entry, and a Changelog line.
+
+**Lens review:** delta-scoped, walked inline (a narrow delta of three
+findings): contract consistency, ambiguity, coverage, testability and
+cross-file consistency checked over the changed lines and what depends on
+them; no new finding. Validator: no error but the anchor this entry writes,
+the REQ-I1.1 warning as before. Lint: no issue.
+
+**Added to the fix, relayed by the hub.** Offered an operator-only "go live
+now", the operator said, verbatim: "Yes, make it flexible so it can be easily
+swapped if it ends up not working out. Also 3 days is probably enough". Drafted
+on the hub's reading: only the operator, on an approval record in their own
+words, can switch a slice live before its trial ends (the must-allow set still
+passing), or back off or back to its trial, each in one act the core performs,
+logged and reported; the question check's default trial is 3 days, not 7. Two
+readings are put to the operator at the re-sign: whether "easily swapped" also
+makes the early go-live itself a setting that can be turned off, and whether
+3 days covers the question check only or every slice added later. Lines
+changed beyond those above: REQ-H1.5 and Task 1.5 (the early go-live and the
+switch back), D-25, the REQ-H1.5 test entry, the Changelog line. An early
+go-live needs Task 13.1's approval records live, so it is not available to
+go-live tasks that run before them.
+
+**Re-sign.** The operator was shown the four changes in plain words, each with
+an example (the two-stage go-live; the operator-only early go-live and the
+one-act switch back, available once approval records are live; the question
+check's trial; the final task waiting on the question check), the two
+choices, and approve, change-first and hold options at equal weight. Answers,
+relayed by the hub as the operator's own picks, verbatim: Choice A, "Also a
+setting (Recommended)"; Choice B, "Every later step (Recommended)"; the
+re-sign, "Approve and re-sign". Applied: the early go-live is itself a setting
+the operator can turn off or replace, with no early go-live while it is off;
+the question check and any slice added later default to a 3-day trial.
+Validator: no error but the anchor this entry writes, the REQ-I1.1 warning as
+before. Lint: no issue.
+
+Class: meaning
+Lens-pass: the delta-scoped lens review recorded above in this entry (walked
+inline, a narrow delta, no finding)
+Anchor: `d6d776469dfbd9b4c4c8c38bb881e40aeca2c1ea` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-11-28
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -116,6 +116,9 @@ the after-the-fact audit hub follow-up f-43 asks for.
 the floor in settings as well makes the gates independent of the engine's
 correctness.
 
+**Superseded-by: D-24** (2026-12-01) — scoped to what the floor holds: four
+kinds of act, not every act the human-gates list names.
+
 ### D-5: The OS sandbox is the boundary; the parser is the fallback tier (N)
 
 **Decision:** Workers and mission controls run under Claude Code's sandbox
@@ -162,6 +165,9 @@ parser tier refuses an outward act in shell text rather than parsing it.
 **Chosen because:** validating arguments of a fixed verb is decidable, and
 judging the resolved refs closes the whole spelling class hub follow-up f-54
 names.
+
+**Superseded-by: D-28** (2026-12-01) — scoped to the verb list: a
+pull-request review is its own verb.
 
 ### D-7: The engine answers prompts itself, every answer logged (N)
 
@@ -324,6 +330,10 @@ reports against one baseline taken before the first.
 **Chosen because:** it proves the headline saving before any live session
 changes and keeps every step one switch from undone.
 
+**Superseded-by: D-25** (2026-12-01) — scoped to when a slice merges and how
+it goes live: code merges with its live switch off, and a go-live task per
+slice holds the window, the report and the real runs.
+
 ### D-15: The store is rebuildable state plus exported work products (N)
 
 **Decision:** Operational state (sessions, leases, prompts, events, step
@@ -443,6 +453,9 @@ ready to hold them.
 **Chosen because:** keeps the bundle to one feature a reader holds in their
 head.
 
+**Superseded-by: D-31** (2026-12-01) — scoped to the panel's status lines,
+which the core writes from the store; the mod's redesign stays deferred.
+
 ### D-22: Host setup stays the operator's; the design needs none of it to work (N)
 
 **Decision:** The sandbox packages on a Linux host (bubblewrap, socat, an
@@ -499,12 +512,236 @@ each value a config setting with a safe default:
 2026-11-28: "Add it with safe defaults (Recommended)"), and every default
 above fails closed in the sense REQ-A1.3 requires.
 
+### D-24: The floor holds four kinds of act; the rest passes on (N, the operator's direction at amendment 1, hub rule r-135; supersedes D-4 in part)
+
+**Decision:** The floor holds exactly the four kinds of act REQ-D1.10 lists,
+the ones the forge's own rules do not cover: merges the operator has not
+turned on through human-gates; messages to people; force-push or deletion of other
+branches, spec and amendment branches included; and acts on secrets or
+credentials, or a session editing its own permissions, guard, policy or audit
+log. Every
+other act passes the floor to the later tiers in D-4's order: local work in
+the session's own copy runs with no prompt, outward acts go through the typed
+verbs. The floor judges a call by the act it performs, working out the short
+names and settings the call itself defines; a call it cannot work out asks,
+and the ask names each kind it may be. Every other human gate the list names
+is held by a named mechanism (REQ-D1.12: the forge's branch rules, a verb's
+validation, an approval record), listed with it in Task 6, or recorded as an
+open gap until its mechanism exists. Task 1 builds and merges the signed,
+larger floor; a small task after it (Task 1.4) narrows it to the four kinds
+before Tasks 5, 6 and 8 build on it. The old guards stay until the core
+replaces them (D-25). D-4's tier order, its settings-side copy of the floor
+and its decision log stand.
+
+**Alternatives considered:**
+- Every act of the human-gates list in the floor (D-4 as signed). Rejected
+  because: the operator directed otherwise; it also held Policy rows (a merge
+  inside an enabled class, a unit-owner ready flip) against the settings
+  human-gates lets the operator tune.
+- Only the Human gate rows of the list. Rejected because: the operator's
+  direction names four kinds, and the list's other gates are better held
+  where they act (the forge's branch rules, the verbs).
+- Judge a call by its spelling and ask on any hidden act. Rejected because:
+  the operator chose "By what it does"; asking on every alias or inline
+  setting puts ordinary work in front of a person.
+
+**Chosen because:** the operator chose it (hub, 2026-12-01: "Keep four, drop
+the rest (Recommended)"; "By what it does"; "Say what it may be"; the merge
+scope, "This should be flexible to support 1 and 2", read as whatever
+human-gates lets the operator turn on, nothing by default, a reading the brief records the
+operator confirming), and a small floor that
+refuses only what nothing else catches leaves ordinary work running.
+
+### D-25: Slices merge dark and go live one go-live task at a time (N, the operator's answers at amendment 1; supersedes D-14 in part)
+
+**Decision:** A slice's code merges with its live switch off; while off it
+changes no session's outcome, and a test shows it. Each slice task (Tasks 7
+to 15) has a go-live task holding what moved out of its Done-when (Task 13
+has two, one for its records and one for its ledger and handovers): the
+shadow window, the real-host runs and the slice report. The live switch,
+distinct from the kill switch, is turned on by the core itself once that
+slice's own shadow record shows a clean closed window and the must-allow set
+passes; no session can set it, and each turn on or off is logged and reported.
+A window is clean, for the permission-deciding slices (Tasks 7 and 8), when
+it saw every session type and no floor disagreement; for every other slice,
+when the new path's results equal the replaced path's on what the window saw.
+A window open at twice its length goes to the operator. A switch may go live on
+one program first, then everywhere once that step's report is recorded. Only
+the operator, on a record in their own words, can switch a slice live before
+its trial ends, or back off or back to its trial, each in one act; the early
+go-live is itself a setting the operator can turn off or replace.
+Go-live tasks keep the build order of today's slices; Task 8's waits for the
+four amendment walks (Task 2) and for Task 13's approval records to be live,
+so the kill switch can be thrown from its first live day; and a measure that
+does not move holds the go-live tasks whose Dependencies name that slice's,
+never its building. Window defaults are REQ-H1.5's. D-14's replay,
+must-never-allow set, fixtures-first rule, shims and kill switch stand.
+
+**Alternatives considered:**
+- Keep each slice unmerged, or unfinished, until its window closes. Rejected
+  because: the trials in a row at the signed default ran past the operator's
+  code-complete target, and the signed text left open whether code could
+  merge first.
+- One shared go-live task, or the obligations held in Task 16. Rejected
+  because: the operator chose one per slice; a shared task lets one late slice
+  hide the others.
+
+**Chosen because:** the operator chose it ("Merge first, one go-live task
+each"; "Check at go-live"; "Move it to going live (Recommended)"; "Engine
+waits for Task 13"; "The core, on its checks"; "Compare results
+(Recommended)"), and the switch refusing until a clean window keeps REQ-A1.1's
+code home for the rule that once lived in a Done-when.
+
+### D-26: A must-allow set gates every go-live (N, the operator's answer at amendment 1)
+
+**Decision:** Recorded false refusals become a must-allow set the engine runs
+over, built as its own task after Task 1; every go-live task waits on it and
+is refused while a case is refused or asked. A case carries its recorded
+refusal, source and who gave the answer; "a typed verb does this" is a valid
+expected answer, and a missing verb fails. The must-never-allow set wins a
+clash, which goes to the operator.
+
+**Alternatives considered:**
+- The same list inside Task 1. Rejected because: Task 1 has only the floor, so
+  it could prove only that the floor does not refuse a case, and its merge
+  would wait for this amendment.
+- No list. Rejected because: REQ-H1.5's window treats a stricter new path as
+  logged, never blocking, so a trial that refuses ordinary work passes.
+
+**Chosen because:** the operator chose it ("Add it, own task
+(Recommended)"), and a go-live gate needs the tiers the cases exercise.
+
+### D-27: The store's migration list only appends, checked in CI (N, the operator's answer at amendment 1)
+
+**Decision:** Each task keeps its own migration entry until it merges; the
+branch that merges second renumbers its entry; a CI check fails a change that
+edits, reorders or removes an entry the default branch holds; builds from
+unmerged branches never open the operator's store.
+
+**Alternatives considered:**
+- No owner. Rejected because: positional numbering lets two branches both add
+  entry two, and a store opened by one then treats the other as applied.
+- One owner task adding every known table first, or building the store-changing
+  tasks one at a time. Rejected because: the operator chose the checked append,
+  which keeps the tasks parallel.
+
+**Chosen because:** the operator chose it ("Append at merge, checked").
+
+### D-28: A pull-request review is its own verb (N, the operator's answer at amendment 1)
+
+**Decision:** Task 6 adds a review verb: fixed fields (repository, pull
+request, comment body, inline comments), the body read from a file and
+written only to the forge, comment reviews only. On a person's pull request it
+needs an operator approval record for the exact text; a reply on a thread only
+automated reviewers posted in keeps REQ-E1.1's rule.
+
+**Alternatives considered:**
+- Leave reviews inside pull-request writes. Rejected because: a person's
+  review would go out under the rule for edits to planwright's own pull
+  request, and the verb list did not name it.
+- No verb. Rejected because: no outward act is admitted from shell text, so an
+  act with no verb has no route.
+
+**Chosen because:** the operator chose it ("Its own command (Recommended)").
+
+### D-29: Answers travel whole or are refused (N, the operator's answer at amendment 1)
+
+**Decision:** An answer to a stored prompt is stored and delivered whole; one
+the channel cannot carry is refused and its sender told, never cut.
+
+**Alternatives considered:**
+- Cut but marked. Rejected because: the operator chose whole or refused; a
+  worker can act before reading the rest.
+- Leave unstated. Rejected because: today's path cut an answer at 512 bytes
+  with no sign.
+
+**Chosen because:** the operator chose it ("Whole, or refused").
+
+### D-30: An operator's answer to a question is its own record kind (N, the operator's answer at amendment 1)
+
+**Decision:** The core records an operator's answer where the operator gives
+it, bound to the question it answers, and delivers it to the asking session;
+no session relays the operator's words as their answer, and no model writes
+one. It sits beside D-8's approval record, without its act, target and commit.
+
+**Alternatives considered:**
+- Reuse approval records with the question as target. Rejected because:
+  single use and a bound commit fit questions badly.
+- Keep relaying answers as messages. Rejected because: relays were refused by
+  Claude Code's own check on 2026-12-01, and a relaying session can change the
+  words.
+
+**Chosen because:** the operator chose it ("Own record kind").
+
+### D-31: The panel's status lines come from the store (N, the operator's answer at amendment 1; scopes D-21)
+
+**Decision:** Once the store is live, the core writes the mission-control
+panel's lines from its own records: what each open unit is doing in plain
+words, what waits on the operator, and what is ready to merge. The panel's
+look, and the two-surface redesign, stay deferred under D-21.
+
+**Alternatives considered:**
+- The full two-surface redesign now. Rejected because: it competes with the
+  core work, and the content is what the operator named.
+- Keep it deferred. Rejected because: the operator called the panel useless
+  for status, and D-21 deferred it only until the store exists.
+
+**Chosen because:** the operator chose it ("Small task after store
+(Recommended)").
+
+### D-32: Clean up only on proof of death, and actually clean up (N, the operator's answer at amendment 1)
+
+**Decision:** The core stops, reaps or cleans up work only on positive
+evidence that it is dead (its recorded process exited, or its owner gone with
+its worktree clean, its branch pushed and nothing holding it open); age, load
+or missing evidence never counts, and an unclear case is reported and left
+running. Work proven dead is collected on a schedule, its retire ending every
+process the worker started. The rule runs log-only first, with its slice.
+
+**Alternatives considered:**
+- Leave it to mission control's rules. Rejected because: the core owns the
+  processes (D-13), so its own cleanup must follow the rule.
+- Report dead work only. Rejected because: the operator found that cleanup
+  never happens when it is only reported.
+
+**Chosen because:** the operator chose it ("Add to the core but one issue I
+have found is that garbage collection never happpens", read by the hub as
+scheduled collection, the wording the operator saw at sign-off).
+
+### D-33: The operator-facing doctrine gets code homes (N, the operator's answers at amendment 1)
+
+**Decision:** Each of the interaction-style, tower-comms and human-gates docs
+carries a machine-readable rule block (rule id, what a hook or script can
+test, the test, or the open gap naming its intended code home), and
+planwright ships the readers, so the checks travel with the doctrine and a
+doctrine update updates them; a program's own layer keeps only its own rules.
+The enforcement lens, in a form that reads a rule doc, confirms every rule has
+a block entry. A check every operator-bound question passes before it is shown
+reads interaction-style's block, refuses identifiers, bracketed section tags,
+more than one ask and an option with no consequence or limit, and sends a
+failing question back to its session; a changed check returns to shadow until
+its window closes again. Plain wording stays the session's, since no rule can
+judge it. With the blocks ship one command printing the installed version and
+a digest per doctrine doc, and an event on a planwright update naming the
+docs that changed, the signal a program uses to re-check its own rules.
+
+**Alternatives considered:**
+- Neither. Rejected because: the operator said the core doctrines get lost and
+  the questions are hard to read.
+- Each program builds its own checks of the doctrine. Rejected because: such a
+  check freezes that program's reading of the doctrine and goes stale when the
+  doctrine changes (an adopting program's hub, 2026-12-02).
+
+**Chosen because:** the operator chose both ("(a) List the gaps
+(Recommended), (b) Check questions (Recommended)"), and REQ-A1.1 requires a
+prose rule to be listed as an open gap until code refuses its violation.
+
 ## Cross-cutting concerns
 
 - **Decision domains crossed:** data storage (D-2, D-15), queues and async
   work (D-9), API surface (D-6), authorization (D-4, D-5, D-7, D-8), secrets
   and configuration (D-5 credential custody, REQ-C1.8), concurrency (D-3 single
-  writer, D-13), observability (D-4 decision log, REQ-G1.8), deploy and
+  writer, D-13), observability (D-4 decision log, REQ-G1.9), deploy and
   migration (D-14), dependency adoption (D-2: Go toolchain for builds, SQLite,
   mvdan/sh, each through the dependency-adoption checklist in Task 1),
   versioning (D-2 release assets), existing-seam reuse (D-16: the overlay,
