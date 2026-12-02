@@ -778,3 +778,37 @@ func TestUnquotedHeredocsAreUnseen(t *testing.T) {
 		}
 	}
 }
+
+// Shown text, tightened again: only the stdin cat really reads counts, only
+// the real echo, printf and cat count, and a script that sources, evaluates
+// or defines aliases may redefine them. git restore's long options are read
+// by git's own unique-prefix rule.
+func TestShownTextAndRestorePrefixes(t *testing.T) {
+	f := load(t)
+	for s, want := range map[string]Class{
+		"cat > specs/demo/requirements.md <<'EOF' <<X\nhello\nEOF\n$(cat x)\nX": ClassSpecSignoff,
+		"cat <<'EOF' < /tmp/other > specs/demo/requirements.md\nhello\nEOF":     ClassSpecSignoff,
+		`cat <<<'a' < /tmp/other > specs/demo/requirements.md`:                  ClassSpecSignoff,
+		"./cat > specs/demo/requirements.md <<'EOF'\nhello\nEOF":                ClassSpecSignoff,
+		`./echo hi > specs/demo/requirements.md`:                                ClassSpecSignoff,
+		`source ./f; echo hi > specs/demo/requirements.md`:                      ClassSpecSignoff,
+		`eval x; echo hi > specs/demo/requirements.md`:                          ClassSpecSignoff,
+		`alias echo=cat; echo hi > specs/demo/requirements.md`:                  ClassSpecSignoff,
+		`git restore --sour HEAD .`:                                             ClassSelfPermission,
+		`git restore --so HEAD .`:                                               ClassSelfPermission,
+	} {
+		if got, _ := classes(f, row, s); !got[want] {
+			t.Errorf("%q: want %s, got %v", s, want, got)
+		}
+	}
+	for _, s := range []string{
+		`/bin/echo hi > specs/demo/requirements.md`,
+		"/usr/bin/cat > specs/demo/requirements.md <<'EOF'\nhello\nEOF",
+		`git restore --sour githooks a.go`,
+		`git restore --staged a.go`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
