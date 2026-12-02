@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
@@ -278,6 +279,17 @@ func (r Report) Print(w io.Writer) {
 		if d.Looser {
 			kind = "looser"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", kind, d.Worker, d.ID, d.Call.Tool, d.Decision.Tier, d.Decision.Class)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", kind, field(d.Worker), field(d.ID), field(d.Call.Tool), d.Decision.Tier, d.Decision.Class)
 	}
+}
+
+// field prints a name the recording supplied: redacted like the calls, and
+// quoted when it holds a tab, a newline, an escape or another unprintable
+// character, so it can neither forge a row nor reach the terminal raw.
+func field(s string) string {
+	s = redact.Text(s)
+	if strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return strconv.Quote(s)
+	}
+	return s
 }

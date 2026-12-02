@@ -263,10 +263,10 @@ func TestReportNamesCannotForgeRows(t *testing.T) {
 		Call: call.Call{Tool: "Bash", Input: []byte(`{}`)}}})
 	var b bytes.Buffer
 	r.Print(&b)
-	if strings.ContainsAny(b.String(), "\x1b") || strings.Count(b.String(), "looser") != 1 {
+	if strings.ContainsAny(b.String(), "\x1b") || strings.Count("\n"+b.String(), "\nlooser\t") != 1 {
 		t.Errorf("a name forged the report:\n%q", b.String())
 	}
-	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+	for _, line := range strings.Split(b.String(), "\n") {
 		if strings.HasPrefix(line, "looser\t") && strings.Count(line, "\t") != 5 {
 			t.Errorf("a disagreement row has %d fields: %q", strings.Count(line, "\t")+1, line)
 		}
