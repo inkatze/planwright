@@ -190,7 +190,10 @@ func (h *hits) gitPaths(sub string, args []word) {
 		} else if strings.HasPrefix(t, ":/") {
 			t = strings.TrimPrefix(t, ":/")
 		}
-		if hit, _ := protectedPath(t, a.lit); hit && strings.ContainsAny(t, "./") {
+		// An operand after -- is a path, and so is any restore operand; elsewhere
+		// a bare name may be a branch, so only one shaped like a path is judged.
+		isPath := strings.ContainsAny(t, "./") || dashes || sub == "restore" && !strings.HasPrefix(a.text, "-")
+		if hit, _ := protectedPath(t, a.lit); hit && isPath {
 			h.ask(ClassSelfPermission, "git "+sub+" writes a path that sets what the session may do")
 		}
 		if (dashes || !strings.HasPrefix(a.text, "-")) && (t == "" || t == "." || t == "./" || t == "/" || t == "*") {
