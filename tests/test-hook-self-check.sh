@@ -134,6 +134,26 @@ ev="$tmp/ev-h7"
 run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h7 (planwright not loaded)" h7
 
+# --- h10: an error result leaves the check armed for the next result ---------
+ev="$tmp/ev-h10"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_err" "$line_tool_ok" "$line_result" >"$ev"
+run_case h10 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_stopped "h10 (error result, then a result that ran)" h10
+
+# --- h11: one worker run after another: neither run's files decide the next --
+ev="$tmp/ev-h11"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_result" >"$ev"
+run_case h11 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_stopped "h11 (first run, hooks off)" h11
+run_case h11 "$ev"
+expect_running_on "h11 (second run, hooks on, after a stopped run)" h11
+[ ! -e "$DIR/hook-missing" ] || fail "h11: the stopped run's marker outlived it"
+run_case h11 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+case $(result_of "$DIR") in
+  *"${tab}true${tab}cause=hook-missing") ;;
+  *) fail "h11: the earlier run's heartbeat let a hookless run go on: $(result_of "$DIR")" ;;
+esac
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
