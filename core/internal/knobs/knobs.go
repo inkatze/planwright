@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -107,3 +109,23 @@ func Count(root, key string) (int, error) {
 	}
 	return n, nil
 }
+
+// installedExecutable is the running executable's path, links resolved.
+func installedExecutable() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+// executable, notice and noticed are seams a test stands in for.
+var (
+	executable           = installedExecutable
+	notice     io.Writer = os.Stderr
+	noticed              = &sync.Once{}
+)
+
+// personalLayer finds the operator's personal layer from the executable's
+// install path. It finds none yet.
+func personalLayer(exe string) (string, bool) { return "", false }

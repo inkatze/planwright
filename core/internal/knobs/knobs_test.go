@@ -1,10 +1,12 @@
 package knobs
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -176,5 +178,71 @@ func TestTheCallersClaudeDirCannotChooseSettings(t *testing.T) {
 	t.Setenv("PLANWRIGHT_REPO_ROOT_CHECKED", dir)
 	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("CLAUDE_DIR chose %v, %v", d, err)
+	}
+}
+
+// installedAt stands in for the running executable's resolved path, and
+// captures the fallback notice.
+func installedAt(t *testing.T, exe string) *bytes.Buffer {
+	t.Helper()
+	executable = func() (string, error) { return exe, nil }
+	var b bytes.Buffer
+	notice, noticed = &b, &sync.Once{}
+	t.Cleanup(func() { executable, notice, noticed = installedExecutable, os.Stderr, &sync.Once{} })
+	return &b
+}
+
+// The personal layer is found from where the executable is installed, whatever
+// the marketplace or Claude folder; any other path finds none.
+func TestPersonalLayerFromTheInstallPath(t *testing.T) {
+	for exe, want := range map[string]string{
+		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":       "/home/u/.claude/plugins/data/planwright-acme/overlay",
+		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":       "/srv/claude-config/plugins/data/planwright-inline/overlay",
+		"/home/u/dev/planwright/core/planwright":                                    "",
+		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":             "",
+		"/home/u/.claude/plugins/cache/acme/planwright":                             "",
+	} {
+		if got, ok := personalLayer(exe); got != want || ok != (want != "") {
+			t.Errorf("%s: got %q %v, want %q", exe, got, ok, want)
+		}
+	}
+}
+
+// An install reads its personal layer, and a redirect the caller sets is
+// ignored.
+func TestAnInstallReadsItsPersonalLayer(t *testing.T) {
+	repo := shippedOnly(t)
+	claude := t.TempDir()
+	installedAt(t, filepath.Join(claude, "plugins", "cache", "acme", "planwright", "9.9.9", "bin", "planwright"))
+	overlay := filepath.Join(claude, "plugins", "data", "planwright-acme", "overlay")
+	elsewhere := t.TempDir()
+	for dir, value := range map[string]string{overlay: "2d", elsewhere: "1s"} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "planwright.yml"), []byte("core_replay_window: "+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", elsewhere)
+	t.Setenv("CLAUDE_PLUGIN_DATA", elsewhere)
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 48*time.Hour {
+		t.Errorf("read %v, %v; want the install's personal layer, 2d", d, err)
+	}
+}
+
+// A build that is not a plugin install falls back to the defaults and the
+// repository's layers, and says so once.
+func TestADevBuildFallsBackOnce(t *testing.T) {
+	repo := shippedOnly(t)
+	b := installedAt(t, "/home/u/dev/planwright/core/planwright")
+	for i := 0; i < 2; i++ {
+		if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+			t.Errorf("read %v, %v", d, err)
+		}
+	}
+	if n := strings.Count(b.String(), "\n"); n != 1 || !strings.Contains(b.String(), "personal") {
+		t.Errorf("want one notice naming the personal layer, got %q", b.String())
 	}
 }
