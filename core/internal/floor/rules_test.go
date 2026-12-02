@@ -398,3 +398,37 @@ func TestGitSpellingsTheReviewFound(t *testing.T) {
 		t.Errorf("a merge of another branch by its full name passed: %v", got)
 	}
 }
+
+// gh and REST spellings a review of the floor found passing it.
+func TestGhSpellingsTheReviewFound(t *testing.T) {
+	f := load(t)
+	tower := session(call.Tower, nil)
+	for _, c := range []struct {
+		row  *call.Session
+		cmd  string
+		want Class
+	}{
+		// update-branch merges the base into the pull request, as its REST and
+		// connector spellings do.
+		{row, `gh pr update-branch 42`, ClassAPIBaseMerge},
+		{row, `gh pr update-branch 42 --rebase`, ClassAPIBaseMerge},
+		{tower, `gh pr update-branch 5`, ClassAPIBaseMerge},
+		{row, `gh repo sync o/r -b main --force`, ClassForcePush},
+		{row, `gh repo sync --force`, ClassForcePush},
+		{row, `gh repo sync o/r`, ClassProtectedPush},
+		{row, `gh api -X PATCH repos/o/r -f default_branch=x`, ClassSelfPermission},
+		{row, `gh api -X DELETE repos/o/r`, ClassSelfPermission},
+		{row, `gh api -X PUT repos/o/r/collaborators/bob`, ClassSelfPermission},
+		{row, `gh api -X PUT repos/o/r/actions/secrets/X -f encrypted_value=y`, ClassSelfPermission},
+		{row, `gh api -X POST repos/o/r/hooks -f url=x`, ClassSelfPermission},
+	} {
+		if got, _ := classes(f, c.row, c.cmd); !got[c.want] {
+			t.Errorf("%s %s: want %s, got %v", c.row.Type, c.cmd, c.want, got)
+		}
+	}
+	for _, s := range []string{`gh repo sync`, `gh repo sync -b feature`, `gh api repos/o/r`} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
