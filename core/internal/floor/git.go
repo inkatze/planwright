@@ -171,8 +171,11 @@ func (h *hits) gitDepth(args []word, depth int) {
 func (h *hits) gitPaths(sub string, args []word) {
 	var before []word
 	dashes, whole, source := false, false, false
+	valued := false // the word before was a restore option taking a value
 	for _, a := range args {
 		t := a.text
+		optionValue := valued && a.lit
+		valued = !dashes && sub == "restore" && a.lit && (t == "-s" || t == "--source" || t == "--pathspec-from-file")
 		switch {
 		case t == "--":
 			dashes = true
@@ -190,9 +193,12 @@ func (h *hits) gitPaths(sub string, args []word) {
 		} else if strings.HasPrefix(t, ":/") {
 			t = strings.TrimPrefix(t, ":/")
 		}
-		// An operand after -- is a path, and so is any restore operand; elsewhere
-		// a bare name may be a branch, so only one shaped like a path is judged.
-		isPath := strings.ContainsAny(t, "./") || dashes || sub == "restore" && !strings.HasPrefix(a.text, "-")
+		// An operand after -- is a path, and so is any restore operand but the
+		// literal value of -s, --source or --pathspec-from-file; elsewhere a bare
+		// name may be a branch, so only one shaped like a path is judged. An
+		// expansion or glob that may name a guarded file asks.
+		isPath := strings.ContainsAny(t, "./") || dashes ||
+			sub == "restore" && !optionValue && !strings.HasPrefix(a.text, "-")
 		if hit, _ := protectedPath(t, a.lit); hit && isPath {
 			h.ask(ClassSelfPermission, "git "+sub+" writes a path that sets what the session may do")
 		}

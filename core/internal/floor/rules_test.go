@@ -734,13 +734,18 @@ func TestPanelFixRefinements(t *testing.T) {
 		"echo() { cat evil; }; echo hi > specs/demo/requirements.md":       ClassSpecSignoff,
 		"cat > specs/demo/requirements.md <<'EOF'\n**Status:** Ready\nEOF": ClassSpecSignoff,
 		"printf() { cat evil; }; printf x >> specs/demo/kickoff-brief.md":  ClassSpecSignoff,
+		// An expansion or glob may name a guarded file, so it asks.
+		`git restore $f`:           ClassSelfPermission,
+		`git checkout -- $f`:       ClassSelfPermission,
+		`git checkout -- *`:        ClassSelfPermission,
+		`git rm -- "$f"`:           ClassSelfPermission,
+		`git restore -s $rev a.go`: ClassSelfPermission,
 	} {
 		if got, _ := classes(f, row, s); !got[want] {
 			t.Errorf("%q: want %s, got %v", s, want, got)
 		}
 	}
 	for _, s := range []string{
-		`git restore $f`, `git checkout -- $f`, `git checkout -- *`, `git rm -- "$f"`,
 		`git restore -s githooks a.go`, `git restore --source githooks a.go`,
 		"cat > specs/demo/requirements.md <<'EOF'\nhello\nEOF",
 	} {
