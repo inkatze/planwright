@@ -156,7 +156,7 @@ func TestBranchesTagsAndSignoffs(t *testing.T) {
 		{row, `git push origin 1.0`, ClassRelease, false},
 		{row, `printf 'Anchor: x' >> specs/demo/kickoff-brief.md`, ClassSpecSignoff, true},
 		{row, `cp a specs/demo/requirements.md`, ClassSpecSignoff, false},
-		{row, `sed -i s/a/b/ specs/demo/requirements.md`, "", false},
+		{row, `sed -i s/a/b/ specs/demo/requirements.md`, ClassUnresolved, false},
 	} {
 		got, certain := classes(f, c.row, c.s)
 		switch {
@@ -1017,7 +1017,8 @@ func TestRestorePathspecsThatMayBeWhole(t *testing.T) {
 }
 
 // An in-place sed or perl edit writes what its script makes of the file, which
-// the call does not show.
+// the call does not show, so editing a spec file asks. It asks as unresolved:
+// an open mission-control row edits a requirements file this way.
 func TestInPlaceEditsOfSpecFilesAreUnseen(t *testing.T) {
 	f := load(t)
 	for _, s := range []string{
@@ -1026,14 +1027,15 @@ func TestInPlaceEditsOfSpecFilesAreUnseen(t *testing.T) {
 		`gsed -i.bak 's/a/b/' specs/demo/requirements.md`,
 		`perl -pi -e 's/a/b/' specs/demo/requirements.md`,
 		`perl -i -pe 's/a/b/' specs/demo/kickoff-brief.md`,
+		`sed -i 'y/Drft/Redy/' specs/demo/requirements.md`,
 	} {
-		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
-			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
+			t.Errorf("%q: want unresolved, got %v", s, got)
 		}
 	}
 	for _, s := range []string{`sed 's/a/b/' specs/demo/requirements.md`, `sed -i 's/a/b/' notes.md`} {
-		if got, _ := classes(f, row, s); got[ClassSpecSignoff] {
-			t.Errorf("%q: want no spec-signoff, got %v", s, got)
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary sed reached the floor: %v", s, got)
 		}
 	}
 }
