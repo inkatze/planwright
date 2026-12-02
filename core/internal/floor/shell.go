@@ -84,8 +84,18 @@ func (h *hits) shell(src string, depth int) {
 					h.redefines = true
 				}
 			}
+			// A PATH the script sets can make a bare name a file it wrote.
+			for _, a := range n.Assigns {
+				h.redefines = h.redefines || a.Name != nil && a.Name.Value == "PATH"
+			}
+			for _, a := range n.Args {
+				h.redefines = h.redefines || strings.HasPrefix(toWord(a).text, "PATH=")
+			}
 		case *syntax.DeclClause:
 			h.moved = true
+			for _, a := range n.Args {
+				h.redefines = h.redefines || a.Name != nil && a.Name.Value == "PATH"
+			}
 		case *syntax.FuncDecl:
 			if n.Name != nil {
 				if h.shadowed == nil {
@@ -103,6 +113,14 @@ func (h *hits) shell(src string, depth int) {
 			// Every redirect belongs to a statement; whether that statement
 			// shows the text it writes decides how a spec file it writes is judged.
 			shown := h.shownText(n)
+			if c, ok := n.Cmd.(*syntax.CallExpr); shown && ok && len(n.Redirs) > 0 {
+				// The sign-off check reads the words as the shell joins them.
+				words := make([]string, 0, len(c.Args))
+				for _, a := range c.Args[1:] {
+					words = append(words, toWord(a).text)
+				}
+				h.src += "\n" + strings.Join(words, " ")
+			}
 			for _, r := range n.Redirs {
 				h.unseen = !shown
 				h.redirect(r)
@@ -303,6 +321,13 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 	}
 	switch name {
 	case "echo", "printf":
+		// Only words the shell writes as they read: no escape, no format, no
+		// quoting spliced into a word.
+		for _, a := range c.Args {
+			if !plainWord(a) {
+				return false
+			}
+		}
 		return true
 	case "cat":
 		for _, a := range c.Args[1:] {
@@ -335,6 +360,38 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 		}
 	}
 	return false
+}
+
+// plainWord reports a word that is one literal, unquoted or quoted whole,
+// holding no backslash and no %.
+func plainWord(w *syntax.Word) bool {
+	if len(w.Parts) != 1 {
+		return false
+	}
+	text := ""
+	switch p := w.Parts[0].(type) {
+	case *syntax.Lit:
+		text = p.Value
+	case *syntax.SglQuoted:
+		if p.Dollar {
+			return false
+		}
+		text = p.Value
+	case *syntax.DblQuoted:
+		if len(p.Parts) > 1 {
+			return false
+		}
+		if len(p.Parts) == 1 {
+			l, ok := p.Parts[0].(*syntax.Lit)
+			if !ok {
+				return false
+			}
+			text = l.Value
+		}
+	default:
+		return false
+	}
+	return !strings.ContainsAny(text, `\\%`)
 }
 
 // quotedWord reports a word with any quoting: a here-document whose

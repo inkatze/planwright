@@ -718,10 +718,14 @@ func TestPathsAfterDashesAndUnseenRedirects(t *testing.T) {
 		}
 	}
 	for _, s := range []string{`git checkout githooks`, `git checkout x -- README`, `echo hi >> specs/demo/requirements.md`,
-		`printf 'x\n' > specs/demo/kickoff-brief.md`, `cat unseen.txt > notes.md`} {
+		`cat unseen.txt > notes.md`} {
 		if got, _ := classes(f, row, s); len(got) > 0 {
 			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
 		}
+	}
+	// A printf format or an escape can spell text the call does not show.
+	if got, _ := classes(f, row, `printf 'x\n' > specs/demo/kickoff-brief.md`); !got[ClassSpecSignoff] {
+		t.Errorf("a printf escape into the brief: want spec-signoff, got %v", got)
 	}
 }
 
