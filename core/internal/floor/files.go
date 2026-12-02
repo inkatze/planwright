@@ -183,6 +183,13 @@ func (h *hits) files(full, name string, args []word) {
 		for _, a := range args {
 			editing = editing || inPlace.MatchString(a.text) || !a.lit && strings.HasPrefix(a.text, "-")
 		}
+		for _, a := range args {
+			// The script's effect on the file cannot be read as shown text.
+			// Unresolved, not sign-off: open rows edit spec files this way.
+			if editing && a.lit && specFile(a.text) {
+				h.ask(ClassUnresolved, name+" edits a spec's sign-off file in place with text the call does not show")
+			}
+		}
 	}
 	if name == "sed" || name == "gsed" {
 		h.sedScripts(args)
@@ -489,12 +496,17 @@ var (
 	statusWord   = regexp.MustCompile(`\b(Ready|Active|Done|Retired|Superseded)\b`)
 )
 
+// specFile reports a path naming a file that holds a spec's sign-off.
+func specFile(p string) bool {
+	clean := strings.ToLower(path.Clean(p))
+	return kickoffBrief.MatchString(clean) || requirements.MatchString(clean)
+}
+
 // specWrite judges a shell write to a file that holds a spec's sign-off:
 // deny where the command shows sign-off text, ask where it writes content the
 // command does not show.
 func (h *hits) specWrite(p string, unseen bool) {
-	clean := strings.ToLower(path.Clean(p))
-	if !kickoffBrief.MatchString(clean) && !requirements.MatchString(clean) {
+	if !specFile(p) {
 		return
 	}
 	switch {
