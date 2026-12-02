@@ -122,7 +122,7 @@ func TestDigestCoversTheInputs(t *testing.T) {
 	}
 }
 
-// REQ-B1.9: a decision past its time limit asks, or denies a floor act.
+// REQ-B1.9: a decision past its time limit asks and never allows.
 func TestTimeLimitNeverAllows(t *testing.T) {
 	slow := fake{TierParser, &Verdict{Outcome: Allow}, 300 * time.Millisecond}
 	if d := New(slow).DecideWithin(20*time.Millisecond, row, ls); d.Outcome != Ask || d.Class != "time-limit" {

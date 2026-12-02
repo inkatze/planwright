@@ -1319,7 +1319,7 @@ mission_control_successor_remote_control: "off"
 core_replay_window: 7d
 # How long a write waits for the store's lock before it refuses.
 core_store_busy_timeout: 5s
-# How long a hook decision may take before it asks, or denies a floor act.
+# How long a hook decision may take; one not reached in time asks.
 # Below the shortest timeout hooks/hooks.json gives a guard, so the answer is
 # the core's and never the harness's timeout.
 core_hook_time_limit: 10s
