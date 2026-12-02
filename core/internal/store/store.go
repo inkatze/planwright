@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -397,6 +398,12 @@ func harnessSession(b []byte) (string, error) {
 				return "", err
 			}
 		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return "", err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return "", errors.New("store: the hook input holds more than one object")
 	}
 	if seen != 1 || id == "" {
 		return "", errors.New("store: the hook input names no single session")
