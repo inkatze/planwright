@@ -125,20 +125,32 @@ func (h *hits) shell(src string, depth int) {
 		return true
 	})
 	vars := knownVars(f)
+	// The sign-off check reads a shown statement's words as the shell joins
+	// them, gathered before any redirect is judged and added to src once.
+	var joined strings.Builder
+	syntax.Walk(f, func(n syntax.Node) bool {
+		st, ok := n.(*syntax.Stmt)
+		if !ok || len(st.Redirs) == 0 {
+			return true
+		}
+		if c, ok := st.Cmd.(*syntax.CallExpr); ok && h.shownText(st) {
+			joined.WriteString("\n")
+			for i, a := range c.Args[1:] {
+				if i > 0 {
+					joined.WriteString(" ")
+				}
+				joined.WriteString(toWord(a).text)
+			}
+		}
+		return true
+	})
+	h.src += joined.String()
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Stmt:
 			// Every redirect belongs to a statement; whether that statement
 			// shows the text it writes decides how a spec file it writes is judged.
 			shown := h.shownText(n)
-			if c, ok := n.Cmd.(*syntax.CallExpr); shown && ok && len(n.Redirs) > 0 {
-				// The sign-off check reads the words as the shell joins them.
-				words := make([]string, 0, len(c.Args))
-				for _, a := range c.Args[1:] {
-					words = append(words, toWord(a).text)
-				}
-				h.src += "\n" + strings.Join(words, " ")
-			}
 			for _, r := range n.Redirs {
 				h.unseen = !shown
 				h.redirect(r)
