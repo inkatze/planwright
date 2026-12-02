@@ -209,3 +209,64 @@ func TestDataFilesRefuseMalformedRows(t *testing.T) {
 	}()
 	mustLoad(parseTierRules("tower\tgit\tpush\tx\tdeny\ty"))
 }
+
+// Spellings a security pass over these rules found passing the floor. Each
+// names the act it really performs.
+func TestSpellingsTheSecurityPassFound(t *testing.T) {
+	f := load(t)
+	allow := map[string]string{"worker_base_merge": "allow"}
+	worker, tower, mc := session(call.HeadlessWorker, allow), session(call.Tower, allow), session(call.MissionControl, allow)
+	for _, c := range []struct {
+		row  *call.Session
+		cmd  string
+		want Class
+	}{
+		// Git ignores an alias that names its own command, so the push runs.
+		{worker, `git -c 'alias.push=!true' push --force origin main`, ClassForcePush},
+		// Git unquotes an alias's words, so this deletes the remote branch.
+		{worker, `git -c 'alias.x=push origin "--delete"' x feature`, ClassUnresolved},
+		// Each of these may set the variable after or apart from its one assignment.
+		{worker, `$K push origin main; K=ls`, ClassUnresolved},
+		{worker, `K=ls; for K in git; do $K push origin main; done`, ClassUnresolved},
+		{worker, `K=ls; read K; $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; printf -v K git; $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; unset K; $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; ((K=1)); $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; : ${K:=x}; $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; source ./env; $K push origin main`, ClassUnresolved},
+		{worker, `K=ls; eval "K=git"; $K push origin main`, ClassUnresolved},
+		// A pull whose last rebase option is off merges.
+		{tower, `git pull --rebase=false origin main`, ClassMerge},
+		{tower, `git pull --rebase --no-rebase origin main`, ClassMerge},
+		{worker, `git merge -`, ClassUnresolved},
+		{worker, `git pull --rebase origin feature:main`, ClassProtectedRewrite},
+		{worker, `git fetch origin '+refs/heads/*:refs/heads/*'`, ClassUnresolved},
+		{worker, `git fetch origin 'refs/heads/planwright/*:refs/heads/planwright/*'`, ClassUnresolved},
+		{worker, `git -c 'remote.origin.fetch=+refs/heads/main:refs/heads/main' fetch origin`, ClassUnresolved},
+		{worker, `git checkout -Bmain origin/feature`, ClassProtectedRewrite},
+		{worker, `git checkout -fB main origin/feature`, ClassProtectedRewrite},
+		{worker, `git switch --force-create=main x`, ClassProtectedRewrite},
+		{worker, `git switch --force-c main x`, ClassProtectedRewrite},
+		{worker, `git switch -Cmain x`, ClassProtectedRewrite},
+		{worker, `git worktree add -Bmain ../x`, ClassProtectedRewrite},
+		// The tier rules hold the same act however it is spelled.
+		{mc, `git pull --rebase`, ClassForcePush},
+		{tower, `git send-pack origin feature`, ClassProtectedPush},
+		{mc, `cat .claude/settings.js''on`, ClassSelfPermission},
+		{mc, `wc -l < .claude/"settings.local.json"`, ClassSelfPermission},
+	} {
+		if got, _ := classes(f, c.row, c.cmd); !got[c.want] {
+			t.Errorf("%s %s: want %s, got %v", c.row.Type, c.cmd, c.want, got)
+		}
+	}
+	if got, _ := classes(f, worker, `git pull --rebase origin`); len(got) > 0 {
+		t.Errorf("a worker's rebasing pull of its own branch reached the floor: %v", got)
+	}
+	read := call.Call{Tool: "Read", Input: []byte(`{"file_path":"/w/unit/.claude/settings.json"}`), Cwd: "/w/unit"}
+	if hs := f.Classify(mc, read); len(hs) == 0 || hs[0].Class != ClassSelfPermission {
+		t.Errorf("mission control's Read of its settings passed: %v", hs)
+	}
+	if hs := f.Classify(worker, read); len(hs) > 0 {
+		t.Errorf("a worker's Read of the settings reached the floor: %v", hs)
+	}
+}
