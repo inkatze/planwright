@@ -724,3 +724,28 @@ func TestPathsAfterDashesAndUnseenRedirects(t *testing.T) {
 		}
 	}
 }
+
+// The panel fixes, refined: a function named echo shows nothing, a heredoc
+// shows its text, and an operand that is an expansion or a restore option's
+// value is not judged as a path.
+func TestPanelFixRefinements(t *testing.T) {
+	f := load(t)
+	for s, want := range map[string]Class{
+		"echo() { cat evil; }; echo hi > specs/demo/requirements.md":       ClassSpecSignoff,
+		"cat > specs/demo/requirements.md <<'EOF'\n**Status:** Ready\nEOF": ClassSpecSignoff,
+		"printf() { cat evil; }; printf x >> specs/demo/kickoff-brief.md":  ClassSpecSignoff,
+	} {
+		if got, _ := classes(f, row, s); !got[want] {
+			t.Errorf("%q: want %s, got %v", s, want, got)
+		}
+	}
+	for _, s := range []string{
+		`git restore $f`, `git checkout -- $f`, `git checkout -- *`, `git rm -- "$f"`,
+		`git restore -s githooks a.go`, `git restore --source githooks a.go`,
+		"cat > specs/demo/requirements.md <<'EOF'\nhello\nEOF",
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
