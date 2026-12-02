@@ -254,7 +254,11 @@ func (l *loader) reserved(line string) error {
 	rest := line
 	for i := 0; i < 10; i++ {
 		rest = strings.TrimLeft(rest, " \t")
-		rest = rest[strings.IndexAny(rest, " \t"):]
+		at := strings.IndexAny(rest, " \t")
+		if at < 0 {
+			return fmt.Errorf("want 11 columns split by spaces or tabs")
+		}
+		rest = rest[at:]
 	}
 	kind := "knob"
 	switch {
