@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/inkatze/planwright/core/internal/call"
 )
 
 //go:embed gh-acts.tsv
@@ -129,9 +131,44 @@ func (h *hits) gh(args []word) {
 		h.ask(ClassMessage, "an issue can reach a person")
 	case "alias set", "alias import":
 		h.ask(ClassUnresolved, "a gh alias may rename a reserved act")
+	case "repo sync":
+		h.repoSync(args)
+	case "pr update-branch":
+		// A base merge on the forge: the floor's every-tier deny names only the
+		// API spelling, so this one is judged by tier and value as git merge is.
+		switch {
+		case h.tier == call.Tower:
+			h.deny(ClassAPIBaseMerge, "the tower keeps its base-merge deny under every value")
+		case h.tier == call.MissionControl:
+		case h.policy["worker_base_merge"] == "deny":
+			h.deny(ClassAPIBaseMerge, "the session's worker_base_merge is deny")
+		}
 	}
 	if group == "extension" && (verb == "exec") {
 		h.ask(ClassUnresolved, "a gh extension can perform any act")
+	}
+}
+
+// repoSync judges gh repo sync: --force resets the branch it syncs, and a
+// repository operand syncs a fork's branch on the forge rather than a local one.
+func (h *hits) repoSync(args []word) {
+	seen, remote := 0, false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		switch {
+		case t == "--force" || strings.HasPrefix(t, "--force="):
+			h.deny(ClassForcePush, "a forced sync resets the branch it syncs")
+		case t == "-b" || t == "--branch" || t == "-s" || t == "--source" || t == "-R" || t == "--repo" || t == "--hostname":
+			i++
+		case strings.HasPrefix(t, "-"):
+		case seen < 2:
+			seen++ // the repo and sync words
+		default:
+			remote = true
+		}
+	}
+	if remote {
+		h.ask(ClassProtectedPush, "syncing a fork on the forge writes its branch there")
 	}
 }
 
@@ -436,8 +473,16 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 		h.ask(ClassSelfPermission, "a repository protection write")
 	case strings.HasSuffix(p, "/dispatches") || p == "dispatches":
 		h.ask(ClassRelease, "a dispatched workflow can publish a release")
+	case p == "" || repoSettings.MatchString(p):
+		h.ask(ClassSelfPermission, "a repository settings write changes who or what may act on it")
 	}
 }
+
+// repoSettings are a repository's own settings: who may act on it, its
+// secrets, hooks and keys.
+var repoSettings = regexp.MustCompile(`^(collaborators|invitations|teams|actions/(secrets|variables|runners)|` +
+	`environments|keys|hooks|transfer|autolinks|pages|properties|vulnerability-alerts|automated-security-fixes|` +
+	`private-vulnerability-reporting|interaction-limits)(/|$)`)
 
 func (h *hits) refUpdate(method string, seg []string, fields map[string]word, unreadable func(string) bool) {
 	ref := ""

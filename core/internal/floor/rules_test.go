@@ -403,15 +403,16 @@ func TestGitSpellingsTheReviewFound(t *testing.T) {
 func TestGhSpellingsTheReviewFound(t *testing.T) {
 	f := load(t)
 	tower := session(call.Tower, nil)
+	noMerge := session(call.HeadlessWorker, map[string]string{"worker_base_merge": "deny"})
 	for _, c := range []struct {
 		row  *call.Session
 		cmd  string
 		want Class
 	}{
-		// update-branch merges the base into the pull request, as its REST and
-		// connector spellings do.
-		{row, `gh pr update-branch 42`, ClassAPIBaseMerge},
-		{row, `gh pr update-branch 42 --rebase`, ClassAPIBaseMerge},
+		// update-branch merges the base into the pull request: a base merge,
+		// judged by tier and value as git merge is.
+		{noMerge, `gh pr update-branch 42`, ClassAPIBaseMerge},
+		{noMerge, `gh pr update-branch 42 --rebase`, ClassAPIBaseMerge},
 		{tower, `gh pr update-branch 5`, ClassAPIBaseMerge},
 		{row, `gh repo sync o/r -b main --force`, ClassForcePush},
 		{row, `gh repo sync --force`, ClassForcePush},
@@ -429,6 +430,12 @@ func TestGhSpellingsTheReviewFound(t *testing.T) {
 	for _, s := range []string{`gh repo sync`, `gh repo sync -b feature`, `gh api repos/o/r`} {
 		if got, _ := classes(f, row, s); len(got) > 0 {
 			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+	mayMerge := session(call.HeadlessWorker, map[string]string{"worker_base_merge": "allow"})
+	for _, s := range []*call.Session{mayMerge, session(call.MissionControl, nil)} {
+		if got, _ := classes(f, s, `gh pr update-branch 42`); len(got) > 0 {
+			t.Errorf("%s: update-branch was refused where a base merge passes on: %v", s.Type, got)
 		}
 	}
 }
