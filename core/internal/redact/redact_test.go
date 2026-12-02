@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,27 @@ func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`
 	if out := Text(in); out != `{"command":"TOKEN=[redacted] run","n":1}` {
 		t.Errorf("%q", out)
+	}
+}
+
+// A private key is redacted inside a JSON string without swallowing the rest
+// of the string, so the record stays readable and what followed the key is
+// still judged.
+func TestPrivateKeysStayInsideTheirString(t *testing.T) {
+	for in, keep := range map[string]string{
+		`{"command":"echo -----BEGIN PRIVATE KEY----- ; gh pr merge 5"}`:                                            "; gh pr merge 5",
+		`{"command":"cat <<EOF\n-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret+/=\n-----END RSA PRIVATE KEY-----\nEOF"}`: `\nEOF"}`,
+		`{"command":"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret"}`:                                                  `"}`,
+		`{"a":"-----BEGIN EC PRIVATE KEY-----\nMIIEsecret","b":"gh pr merge 5"}`:                                       `"b":"gh pr merge 5"`,
+	} {
+		out := Text(in)
+		if !json.Valid([]byte(out)) || !strings.Contains(out, keep) || strings.Contains(out, "secret") ||
+			!strings.Contains(out, "[redacted:private-key]") {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+	raw := "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEsecret\n-----END OPENSSH PRIVATE KEY-----\nnext"
+	if out := Text(raw); strings.Contains(out, "secret") || !strings.HasSuffix(out, "\nnext") {
+		t.Errorf("a key in plain text became %q", out)
 	}
 }
