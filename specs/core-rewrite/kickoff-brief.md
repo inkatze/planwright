@@ -398,29 +398,11 @@ Recorded while building; not part of the signed register above.
   configuration written by an earlier command (the floor sees one call), the
   tower's pushes through the forge API or connector, and a `push … tag <name>`
   spelling, which asks rather than denies.
-- **Review of the floor.** A review pass found further spellings, each closed
-  and kept as a test: shell wrappers and shells (flock's command option, trap
-  after `--`, sudo -s and -i, a shell reading /dev/stdin, unlisted shells), an
-  unquoted variable the shell splits, git's run words (bisect run, rebase
-  exec), a config value spelled like a read verb, unreadable fetch refspecs,
-  tag-push prefixes, program-valued environment variables and git
-  configuration, paths git writes by name, git apply and am, pathspec magic
-  and whole-tree restores from another commit, sed's write command, gh pr
-  update-branch, gh repo sync, repository settings writes, six guard paths,
-  and a private key redacted past its JSON string. It also fixed false base
-  merge denies and four store failures (a backwards clock, a lost prune race,
-  partial snapshots, a log line with no index row). Not covered: code run by
-  interpreters and scripts the session wrote; connector tools named outside
-  the floor's exact list (no normalisation of their names); redaction of
-  credential forms beyond the rules it has; a snapshot raced by a second
-  process migrating at the same time; and switching branches or a hard reset,
-  which rewrite tracked settings as a whole-tree restore does.
 - **Fixtures first.** The fixtures were committed failing before the floor.
   No step record of that run exists, because no configured step records it;
   the evidence is the commit order on the branch.
-- **Replay answers.** The fleet's answer verb (`scripts/fleet-streamjson.sh`)
-  records no allow or deny; the session's own events do, as the permission
-  decision on each tool result, and the replay reads them there.
+- **Replay answers.** The answer verb records no allow or deny; the session's
+  own events do, as the permission decision on each tool result.
 - **Settings cost.** One setting read through the shell resolver takes about
   half a second here, too slow to repeat inside a hook. Task 5 needs to read
   them another way.
