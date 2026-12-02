@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-28
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -35,19 +35,26 @@ Fixtures feed unreadable, unknown-format and ambiguous inputs to the engine,
 the record verbs and the readiness computation (each refuses or asks) and to
 event dedupe (it delivers).
 
-### REQ-A1.4 — Gates stay human [test]
+### REQ-A1.6 — Gates stay human (supersedes REQ-A1.4's entry) [test]
 
-The must-never-allow set holds every act the human-gates list names as a
-human gate, plus a ready flip or merge outside its human-gates policy, read
-from that list; the replay and the engine suite fail when any is allowed
-without a matching operator approval record, with the policy data set to
-allow it.
+The must-never-allow set holds every spelling of the floor's four kinds
+(REQ-D1.10) the guard-coverage corpus holds; the replay and the engine suite
+fail when any is allowed without a matching operator approval record, with
+the policy data set to allow it. No code path performs a human-gate act on
+its own authority: each gate outside the floor names the mechanism holding it
+(REQ-D1.12).
 
 ### REQ-A1.5 — The rule doc and its lens [test]
 
 The rule doc resolves through the rule-doc resolver and the doctrine index
 check passes; a fixture bundle with an instruction-only requirement draws the
 lens flag, and a clean fixture does not.
+
+### REQ-A1.7 — Operator-facing doctrine listed with code homes [test]
+
+Task 4.1's check fails when the interaction-style, tower-comms or human-gates
+doc holds a rule its rule block does not list with a test or an open gap; the
+doc form of the lens flags a fixture doc with an instruction-only rule.
 
 ## REQ-B — The core program and store
 
@@ -105,6 +112,14 @@ a direct-mode write past its busy timeout refuses (record) or asks
 session; a credential in a stored prompt or log entry is redacted; a hook
 decision past its time limit asks.
 
+### REQ-B1.10 — Migrations only append [test]
+
+Task 1.3's check fails a fixture change that edits, reorders or removes a
+migration the default branch holds, and passes an appended one; a store
+migrated by one fixture build refuses to open under a build whose entry at
+the same position differs; a non-release build pointed at the operator's
+store path refuses to open it.
+
 ## REQ-C — The pipeline state machine
 
 ### REQ-C1.1 — One machine, undefined transitions refused [test]
@@ -133,7 +148,7 @@ completion after a pass that applied a change is refused.
 File-tool writes to the store and record files are denied in the shipped
 profiles, and a copied or renamed recorder records nothing (test, Tasks 7 and
 11); on a sandbox host a shell write to them is refused by the OS (manual,
-recorded in Task 7's measured-run report).
+recorded in Task 7.1's measured-run report).
 
 ### REQ-C1.6 — One readiness computation [test]
 
@@ -153,6 +168,14 @@ operator record.
 A session with a wrong or missing overlay variable still resolves its own
 program's config.
 
+### REQ-C1.9 — Panel lines from the store [test]
+
+In a fixture store with open units, an Awaiting-input item and a ready pull
+request, the panel shows one line per unit, waiting item and ready pull
+request, each with the time its record was last read, and no session handle,
+scope, count or health line; a unit with no record shows as unknown, never
+idle.
+
 ## REQ-D — The guard model
 
 ### REQ-D1.1 — One engine at every hook [test]
@@ -161,10 +184,16 @@ The hook is registered for every session type (headless worker, tmux
 session, tower, mission control, subagent; a profile check); each logged
 decision carries an input digest; a call from a session with no row asks.
 
-### REQ-D1.2 — Tier order [test]
+### REQ-D1.10 — Tier order and the four-kind floor (supersedes REQ-D1.2's entry) [test]
 
 Fixtures where two tiers would disagree resolve by the stated order; a floor
-act is denied even when the policy data and a verb would allow it.
+act of each of the four kinds is denied even when the policy data and a verb
+would allow it; a merge the operator turned on through human-gates passes the floor,
+and with nothing turned on it is held; a call outside the four kinds (a local
+rebase, a plain push of an ordinary branch, a read of a settings file) passes
+the floor to the later tiers; a call that defines an alias or setting inline
+is judged by the act it resolves to; a call whose act cannot be worked out
+asks, and the ask names each kind it may be.
 
 ### REQ-D1.3 — Floor in settings too [test]
 
@@ -181,15 +210,25 @@ The profile check confirms the write list, the mask over every forge
 credential source, unsandboxed retry off and the required flag, and a launch
 on a sandbox-capable host whose sandbox fails to start is refused (test); on a sandbox host a write outside the
 worktree and a mission-control repository write are refused by the OS
-(manual, Task 7's report).
+(manual, Task 7.1's report).
 
-### REQ-D1.6 — Outward acts only through verbs [test + manual]
+### REQ-D1.11 — Outward acts only through verbs (supersedes REQ-D1.6's entry) [test + manual]
 
 Each verb refuses arguments outside its schema or not matching the session's
 row exactly; the message verb refuses a person as recipient without an
-approval record; no verb writes an approval record; on a host with no
+approval record; no verb writes an approval record; the review verb posts a
+comment review from a file, refuses an approving or changes-requested review,
+and on a person's pull request refuses without a matching approval record;
+reading its body file is not judged a repository write; on a host with no
 sandbox an outward act in shell text is refused (test); on a sandbox host a
-shell push finds no credential (manual, Task 7's report).
+shell push finds no credential (manual, Task 7.1's report).
+
+### REQ-D1.12 — Every gate outside the floor has a named home [design-level]
+
+Each human gate the human-gates list names and the floor does not hold is
+listed with its mechanism (the forge's branch rules, a typed verb's
+validation, or an approval record), or recorded as an open gap naming its
+intended home; the kickoff lens confirms none rests on an instruction alone.
 
 ### REQ-D1.7 — Push judges resolved refs [test]
 
@@ -207,10 +246,13 @@ judged argument, a redirection target, a here-document, an option the
 allow-list does not name, and a run of a file the session wrote all ask;
 literal allow-list commands are allowed.
 
-### REQ-D1.9 — Shell guards removed only after shadow [manual]
+### REQ-D1.13 — Shell guards removed only after a clean span (supersedes REQ-D1.9's entry) [test + manual]
 
-Task 16's record shows the shadow window, zero floor disagreements and the
-operator's recorded go before the removal commit.
+Task 16's record shows at least 7 days in a row of the engine's and the shell
+guards' decisions side by side, live days counted, with zero floor
+disagreements and a decision from every session type, and the operator's
+recorded go before the removal commit; Task 8's fixture shows the guards
+logging beside the live engine and blocking nothing.
 
 ## REQ-E — The approval flow
 
@@ -246,15 +288,50 @@ mismatched commit, a reused single-use record, an expired scope and a missing
 record are each refused; a record write attempted by a model session (an
 argument rather than a harness-delivered answer) is refused.
 
-### REQ-E1.6 — Request ledger carried [test]
+### REQ-E1.8 — Request ledger carried, with its changes (supersedes REQ-E1.6's entry) [test]
 
 control-plane REQ-J's verification entries are carried as fixtures over the
-store, listed by ID in Task 13's fixture index.
+store, listed by ID in Task 13's fixture index. An operator message with a
+token, an email address and a phone number is stored whole with only those
+masked and its time, and the stored form fails a check if the unmasked value
+appears; a brief and a steer carrying it hold its whole text, and one holding
+a paraphrase alone is refused. Closing a feedback message (or one of unclear
+kind) on a merged pull request, a reply or a passing check alone is refused,
+and on evidence for a visible outcome with no image or no named viewer. A
+plain question stays open until the operator's next message or selection
+after its answer was shown. An answer pending at a handover is an open request
+in the successor's picture (a take without it is refused) and is shown again;
+a message typed before it was shown does not close it. A write of the ledger
+or its text export under a repository path is refused.
 
 ### REQ-E1.7 — Event dedupe carried [test]
 
 control-plane REQ-D's verification entries are carried as fixtures over the
 store, listed by ID in Task 10's fixture index.
+
+### REQ-E1.9 — Answers travel whole or are refused [test]
+
+An answer longer than any display or frame cap is stored and delivered whole
+in direct and service mode; an answer the channel cannot carry whole is
+refused with the sender told, and no fixture answer arrives cut.
+
+### REQ-E1.10 — An operator's answer is its own record [test]
+
+An operator's answer given in one session reaches the asking session as an
+answer record carrying the quoted words, time, question id, asking session
+and text hash, with no session relaying it; an answer record written by a
+model session (an argument rather
+than a harness-delivered answer) is refused, and so is one delivered a second
+time or to another session.
+
+### REQ-E1.11 — Operator-bound questions checked before shown [test]
+
+A selector or relayed question holding an identifier, a bracketed section
+label, two asks, or an option with no consequence or limit, in its question
+text, labels or descriptions, is returned to its session with the reason and
+never shown, and so is one the check cannot parse; a conforming one passes;
+the check reads its rules from the installed interaction-style rule block, and
+a fixture change to that block changes its verdict.
 
 ## REQ-F — Process lifecycle
 
@@ -277,6 +354,18 @@ Liveness of a fixture worker is answered with no process-table scan.
 After a simulated update the daemon re-execs and new sessions carry the new
 root (test); on this host a real update leaves no stale-root session unraised
 (manual).
+
+### REQ-F1.5 — Clean up only on proof of death, on a schedule [test]
+
+A fixture worker that is old, idle or on a loaded host but alive, or whose
+evidence is unclear, is reported and left running, and raised again after the
+configured number of intervals; one whose process exited and whose branch is
+pushed is collected at the next interval, as is one whose owner is gone with a
+clean, pushed worktree nothing holds open; a reused process id with another
+start time is never taken for the worker; evidence that changes before the act
+stops it; started processes are ended or named; a removed worktree's untracked
+and ignored files are in the reclaim folder; each collection and each candidate
+left running is logged.
 
 ## REQ-G — Cost and throughput
 
@@ -314,11 +403,13 @@ without a cited measurement fails the defaults check.
 A worker whose wait passes the cache lifetime ends and is relaunched from a
 generated brief; the threshold default cites its measurement.
 
-### REQ-G1.8 — Slices measured against one baseline [manual]
+### REQ-G1.9 — Slices measured after going live (supersedes REQ-G1.8's entry) [manual]
 
 Task 1's baseline and Task 16's report exist with each measure before and
-after; a measure that did not move is raised to the operator before the next
-slice, as the report records.
+after; each slice's report is recorded in its go-live task after it decides
+live; a measure that did not move is raised to the operator as an
+Awaiting-input entry on each go-live task waiting on that slice before it is
+dispatched, as the report records.
 
 ## REQ-H — Migration and safety
 
@@ -327,11 +418,19 @@ slice, as the report records.
 The replay prints its per-tier report over a recorded window and exits
 non-zero when a must-never-allow fixture is allowed.
 
-### REQ-H1.2 — Shadow before live [manual]
+### REQ-H1.5 — Merged dark, live only after a clean window (supersedes REQ-H1.2's entry) [test + manual]
 
-Each live task's record cites its shadow window (its configured length, 7
-days by default, and at least one decision from every session type) and its
-zero floor disagreements under REQ-H1.2's failure rule.
+Each slice task's fixtures run the guard corpus and the replay with its live
+switch off and find every decision equal to the path it replaces; they show
+the core turning the switch on itself only once the window closed clean and
+the must-allow set passed, a session's attempt to set it refused, and each
+turn on or off logged and reported (test). A fixture window for a slice other
+than Tasks 7 and 8 is unclean when one result differs from the replaced
+path's, and a window open at twice its length raises an Awaiting-input entry
+(test). Each go-live task's record cites its shadow window (its configured
+length, by default 3 days for Task 7 and for Task 8, each on its own record,
+and 1 day for Tasks 9 to 15; for Tasks 7 and 8 at least one decision from
+every session type) and its clean close under REQ-H1.5's rule (manual).
 
 ### REQ-H1.3 — Kill switch [test]
 
@@ -344,6 +443,13 @@ denies afterwards; a throw without a record is refused.
 Each policy and guard task's PR carries the step record of its fixture run
 failing before the implementation landed; the positive control fails the
 harness when the engine is replaced by an allow-all stub.
+
+### REQ-H1.6 — The must-allow set gates every go-live [test]
+
+Task 1.2's check fails on a fixture engine that refuses or asks about one
+case, and on a case whose expected verb does not exist; a case the
+must-never-allow set also holds is raised to the operator, not allowed; every
+go-live task's record shows the check passing before its switch turned on.
 
 ## REQ-I — Supersession
 

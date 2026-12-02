@@ -1,16 +1,20 @@
 # Core rewrite — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-11-28
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
-The tasks follow the migration order D-14 sets: the offline replay first,
-then the shadow hook, then each live slice behind its shadow window. Every
-policy and guard task lands its failing fixtures first (REQ-H1.4). Tasks that
-touch the engine, verbs, sandbox profile or parser get the write-time security
+The tasks follow the migration order D-14 sets, as D-25 amends it: the
+offline replay first, then the shadow hook, then each slice's code merged
+with its live switch off, and each slice going live through its own go-live
+task (Task 7.1 for Task 7, and so on) behind its shadow window. Every policy
+and guard task lands its failing fixtures first (REQ-H1.4). Tasks that touch
+the engine, verbs, sandbox profile or parser get the write-time security
 pass. The supersession bookkeeping (Task 2) lands before the engine goes live
-(Task 8), so no two live specs own the approval engine.
+(Task 8.1), so no two live specs own the approval engine. Estimated effort is
+working time; a go-live task's calendar time is also its shadow window
+(REQ-H1.5).
 
 ## Tasks
 
@@ -61,6 +65,91 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 - **Citations:** D-20 · REQ-B1.8
 - **Estimated effort:** half day
 
+### Task 1.2 — The must-allow set and its go-live check
+
+- **Deliverables:** A must-allow set of recorded false refusals, each case
+  with its recorded refusal, its source and who gave its expected answer
+  (marked when only planwright asserted it), drawn from this host's decision
+  logs and the generic lessons the operator brings from other machines, never
+  employer data, each case redacted (no token-shaped value, home path, host
+  name or private repository name) and its people named by role only; an
+  expected answer of "a typed verb performs this" where shell text is not the
+  route; a check that fails while any case is refused or asked, run by every
+  go-live task over the engine as built at that point before its switch turns
+  on; the rule that a clash with the must-never-allow set is raised to the
+  operator and the never-allow set wins.
+- **Done when:** every recorded false refusal in this host's decision logs
+  over the replay window is a case or carries its stated reason for leaving
+  it out; each case has its refusal, source and answer giver; the check fails
+  on a fixture engine that refuses one case, and on a case whose verb does not
+  exist, and passes on a fixture engine that runs every case; in CI the check
+  runs over the fixture engines only, never against tiers not yet built; a
+  case that the must-never-allow set also holds is reported to the operator,
+  not allowed; a redaction check fails on a fixture case carrying a
+  token-shaped value or a home path.
+- **Dependencies:** Task 1
+- **Citations:** D-26 · REQ-H1.6
+- **Estimated effort:** 1 day
+
+### Task 1.3 — The store's append-only migration check
+
+- **Deliverables:** A CI check that fails a change editing, reordering or
+  removing a migration the default branch already holds; the store recording
+  a digest of every migration it applied, and refusing to open under an
+  executable whose migration at that position differs; a build that is not a
+  release build opening only a store outside the operator's store path.
+- **Done when:** the check fails on a fixture change that edits an existing
+  entry, one that reorders two, and one that removes one, and passes an
+  appended entry; a store migrated by one fixture build refuses to open under
+  a build whose entry at the same position differs; a non-release build
+  pointed at the operator's store path refuses to open it.
+- **Dependencies:** Task 1
+- **Citations:** D-27 · REQ-B1.10
+- **Estimated effort:** half day
+
+### Task 1.4 — Narrow the floor to its four kinds
+
+- **Deliverables:** The floor Task 1 merged, narrowed to REQ-D1.10's four
+  kinds of act, every other act passing on to the later tiers; the floor
+  judging a call by the act it performs, working out the short names and
+  settings the call itself defines; an ask naming each kind a call may be;
+  the must-never-allow set re-drawn to the four kinds' spellings in the
+  guard-coverage corpus, each row Task 1 held and this set drops listed with
+  the reason it left; merges the operator turned on through human-gates
+  passing the floor.
+- **Done when:** a fixture of each of the four kinds is denied with the policy
+  data set to allow it; a merge the operator turned on passes the floor and,
+  with nothing turned on, is held; a local rebase, a plain push of an ordinary
+  branch and a read of a settings file pass the floor to the later tiers; a
+  call defining an alias or setting inline is judged by the act it resolves
+  to; a call whose act cannot be worked out asks and names each kind it may
+  be; every dropped row carries its reason; the replay's must-never-allow run
+  and the broken-build harness still fail on an allow-all engine.
+- **Dependencies:** Task 1
+- **Citations:** D-24 · REQ-A1.6, REQ-D1.10, REQ-H1.4
+- **Estimated effort:** 1 day
+
+### Task 1.5 — The live-switch mechanism
+
+- **Deliverables:** One live-switch mechanism every slice registers its
+  switch with: off when merged; turned on by the core itself once the slice's
+  shadow record shows a clean closed window under REQ-H1.5 and the must-allow
+  check passes (Task 1.2), and never before; no session able to set it; each
+  turn on or off logged in the decision log and reported to the operator; a
+  window still open at twice its configured length raised as an
+  Awaiting-input entry on its go-live task; the shadow-window setting with
+  REQ-H1.5's defaults.
+- **Done when:** a fixture slice's switch stays off with no closed window,
+  with a floor disagreement in its window (permission-deciding slices), with
+  a differing result on a named field (other slices), and with the must-allow
+  check failing, and turns on once all hold; a session's attempt to set it is
+  refused; each flip is logged and reported; a fixture window open past twice
+  its length raises the entry; with no override the setting reads REQ-H1.5's
+  default for each slice.
+- **Dependencies:** Task 1, Task 1.2
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** 1 day
+
 ### Task 2 — Supersession bookkeeping
 
 - **Deliverables:** Four amendment drafts, each on that bundle's own
@@ -105,8 +194,9 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   present; a tampered asset and a wrong checksum served by the fixture release
   are each refused with no fallback; the shim check fails on a fixture shim
   that bypasses the stable name; a shim facing a mismatched executable
-  version fails closed.
-- **Dependencies:** Task 1
+  version fails closed; the task's merge base holds Task 1's merge (it may be
+  built on Task 1's branch before that, launched by hand onto that branch).
+- **Dependencies:** none
 - **Citations:** D-2, D-23 · REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9
 - **Estimated effort:** 2 days
 
@@ -126,29 +216,87 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 - **Citations:** D-1 · REQ-A1.1, REQ-A1.2, REQ-A1.5
 - **Estimated effort:** 1 day
 
+### Task 4.1 — Open gaps in the operator-facing doctrine
+
+- **Deliverables:** A machine-readable rule block in each of the
+  interaction-style, tower-comms and human-gates docs (rule id, what a hook or
+  script can test, the test, or the open gap naming the intended code home),
+  so the doc carries its own checks and a doc update updates them, with the
+  block's schema and its parser defined here for every reader; a form of
+  the enforcement lens that reads a rule doc and its block; its run over the
+  three docs; one command printing the installed planwright version and a
+  digest per doctrine doc, and an event on a planwright update naming the docs
+  that changed.
+- **Done when:** each of the three docs' blocks names every rule of that doc
+  with its test or an open gap, in the open-gap form the
+  mechanical-enforcement doc defines; the lens's doc form flags a fixture rule
+  doc holding an instruction-only rule with no block entry and passes one
+  whose rule has its test; a check fails when a doc gains a rule its block
+  does not list; the command prints a version and one digest per doc, and a
+  fixture update that changes one doc raises an event naming only that doc.
+- **Dependencies:** Task 4
+- **Citations:** D-33 · REQ-A1.1, REQ-A1.7
+- **Estimated effort:** 1 day
+
 ### Task 5 — The shadow hook in every session type
 
 - **Deliverables:** `planwright hook pretooluse` registered beside the
   existing guards for every session type (headless worker, tmux session,
   tower, mission control, subagent), deciding and logging only; a shadow
   report of agreement and disagreement with the shell guards, floor
-  disagreements (REQ-H1.2's failure rule) listed first; the shadow-window
-  setting.
+  disagreements (REQ-H1.5's failure rule) listed first.
 - **Done when:** a fixture replays the hook under each session type's profile
   and finds each decision in the decision log with its input digest; on this
   host the live log shows decisions from each session type; the report runs
   over the log and names every floor disagreement; no session's permission
   outcome changed.
-- **Dependencies:** Task 3
-- **Citations:** D-4, D-14 · REQ-D1.1, REQ-H1.2
+- **Dependencies:** Task 3, Task 1.4
+- **Citations:** D-4, D-14, D-25 · REQ-D1.1, REQ-H1.5
 - **Estimated effort:** 1 day
+
+### Task 5.1 — The check every operator-bound question passes
+
+- **Deliverables:** A check, run by the hook on every selector question and
+  every relayed question bound for the operator, that refuses a question whose
+  operator-facing text holds a requirement, decision or task identifier or a
+  bracketed section tag, holds more than one ask, or has an option with no
+  consequence or no stated limit, and returns it to its session with the
+  reason; the check's rules read from interaction-style's rule block (Task
+  4.1), never copied into the check, so a doc update changes the check, and a
+  changed check drops back to shadow until its window closes again; its live
+  switch, off when merged.
+- **Done when:** fixtures with an identifier, a bracketed tag, two asks, and
+  an option with no limit are each refused with the reason named, and a
+  conforming question passes; a relayed question is checked like a selector
+  question; a fixture change to the doc's rule block changes the check's
+  verdict and returns the check to shadow; with the live switch off no
+  question is held, and the core turns the switch on only after a clean
+  window.
+- **Dependencies:** Task 5, Task 4.1, Task 1.5
+- **Citations:** D-33, D-25 · REQ-E1.11, REQ-H1.5
+- **Estimated effort:** 1 day
+
+### Task 5.2 — The question check goes live
+
+- **Deliverables:** The check's shadow record over its window, logging what
+  it would have returned; the check live after a clean closed window; the
+  slice report.
+- **Done when:** the shadow record shows a clean closed window at the slice's
+  configured length; the must-allow set passes (Task 1.2); once it decides
+  live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 5.1, Task 1.2
+- **Citations:** D-25, D-33 · REQ-E1.11, REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 6 — Typed verbs for outward acts and the resolved-ref push check
 
-- **Deliverables:** Typed verbs for push, pull-request writes, ready flip,
-  merge admission, thread replies, messages, planwright's records and the
-  kickoff's publish of a signed spec or amendment branch, each with a fixed
-  argument schema whose identifiers match the session's row exactly; the
+- **Deliverables:** Typed verbs for push, pull-request writes, pull-request
+  reviews, ready flip, merge admission, thread replies, messages,
+  planwright's records and the kickoff's publish of a signed spec or
+  amendment branch, each with a fixed argument schema whose identifiers match
+  the session's row exactly; the review verb posting comment reviews only,
+  its body read from a file and written only to the forge, and refusing a
+  person's pull request without an approval record for that exact text; the
   message verb refusing a person as recipient without an approval record; the
   kickoff publish bound as REQ-D1.7 states (the core's own push command, the
   operator's sign-off record for that exact branch and commit, once per
@@ -156,17 +304,30 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   destination refs git resolves (a pre-push check inside the verb); fixtures
   for the 2026-11-27 bypasses (option swallow, brace and glob expansion of
   option words) and every push spelling in the guard-coverage corpus; the
-  floor acts as deny and ask rules in every shipped settings profile.
+  floor acts as deny and ask rules in every shipped settings profile; the
+  approval-record reader the verbs match against (act, target, commit, single
+  use, expiry), exercised on fixture records until Task 13 writes real ones;
+  the list of every human gate the human-gates list names and the floor does
+  not hold, each with the mechanism holding it (the forge's branch rules, a
+  verb's validation, an approval record) or an open-gap record naming its
+  intended home (REQ-D1.12).
 - **Done when:** every push fixture that targets a protected or foreign branch
   is refused by the verb whatever its spelling; the verb pushes the unit's own
   branch; the kickoff publish pushes a spec branch only with a matching
   sign-off record for that branch and commit, and a second push on the same
   record, another commit, another branch or no record is refused; a verb
-  given an identifier outside its row is refused; each settings profile's
-  floor rules are present and a check fails a profile missing one; the
-  security pass is recorded.
-- **Dependencies:** Task 1
-- **Citations:** D-4, D-6 · REQ-A1.4, REQ-D1.3, REQ-D1.6, REQ-D1.7
+  given an identifier outside its row is refused; the review verb posts a
+  comment review from a file on the unit's own pull request, refuses an
+  approving or changes-requested review, and on a person's pull request
+  refuses without a matching approval record and posts with one; reading the
+  body file is not judged a repository write; each settings profile's
+  floor rules are present and a check fails a profile missing one; the gate
+  list names every human gate of the human-gates list outside the floor, and a
+  check fails when a gate row of that list is missing from it; the security
+  pass is recorded.
+- **Dependencies:** Task 1, Task 1.4
+- **Citations:** D-4, D-6, D-24, D-28 · REQ-A1.6, REQ-D1.3, REQ-D1.7,
+  REQ-D1.11, REQ-D1.12
 - **Estimated effort:** 3 days
 
 ### Task 7 — Sandboxed worker profile on one program
@@ -179,49 +340,97 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   write; the parser tier for hosts without a sandbox, failing closed on any
   non-literal word and refusing outward acts in shell text; the store, record
   files, decision log, policy data and settings profiles write-denied to
-  agents; a measured run on one program reporting prompts per unit against
-  the baseline and every toolchain command that failed inside the sandbox.
+  agents; the profile's live switch, off when merged, refusing to turn on
+  until the profile's own shadow record shows a clean closed window.
 - **Done when:** a profile check confirms the write list, credential mask,
-  unsandboxed retry off and the required flag; a file-tool write to the store
-  or a record file is denied in every shipped profile; on a sandbox-capable
-  host a worker's in-worktree build, test and commit run with no prompt, a
-  write outside its worktree is refused by the OS, and a shell push finds no
-  credential; mission control's repository write is refused; the parser-tier
+  unsandboxed retry off and the required flag; a launch on a sandbox-capable
+  host whose sandbox fails to start is refused; a file-tool write to the store
+  or a record file is denied in every shipped profile; the parser-tier
   fixtures (expansions, eval, source, alias, brace and glob in judged words,
-  redirections, here-documents, a session-written file run) all ask; the
-  measured-run report exists with each of these host results; before the
-  profile decides live its shadow record shows a closed window (REQ-H1.2) and
-  its slice report is recorded (REQ-G1.8); the security pass is recorded.
-- **Dependencies:** Task 5, Task 6
-- **Citations:** D-5, D-22 · REQ-C1.5, REQ-D1.4, REQ-D1.5, REQ-D1.6,
-  REQ-D1.8, REQ-G1.8, REQ-H1.2
+  redirections, here-documents, a session-written file run) all ask; with the
+  live switch off no session's outcome changes; the switch refuses to turn on
+  in a fixture with no closed window, or with a window holding a floor
+  disagreement; the security pass is recorded.
+- **Dependencies:** Task 6, Task 1.5
+- **Citations:** D-5, D-22, D-25 · REQ-C1.5, REQ-D1.4, REQ-D1.5, REQ-D1.8,
+  REQ-D1.11, REQ-H1.5
 - **Estimated effort:** 3 days
 
-### Task 8 — Engine live, the prompts table and the supervisor in the core
+### Task 7.1 — The sandboxed worker profile goes live
 
-- **Deliverables:** The engine deciding live at the hook (allow, deny, ask)
-  with the routine classes as policy data an operator tunes without code; the
-  prompts table storing prompts whole; the owner inbox with delivered, read and
+- **Deliverables:** The profile's would-be decisions (what it would allow or
+  refuse) logged by Task 5's hook, as REQ-H1.5's shadow record for this
+  slice; after a clean closed window, a measured run on one program as the
+  profile's first live use, reporting prompts per unit against the baseline
+  and every toolchain command that failed inside the sandbox, with its host
+  results; then the profile live beyond that program; the slice report.
+- **Done when:** the profile's would-be decisions are in the decision log;
+  the measured run starts only after the shadow record shows a clean closed
+  window at the slice's configured length; the must-allow set passes (Task
+  1.2); on a sandbox-capable host a worker's in-worktree build, test and
+  commit run with no prompt, a write outside its worktree is refused by the
+  OS, a shell push finds no credential, and mission control's repository
+  write is refused, each recorded in the measured-run report; after that run
+  the slice report is recorded (REQ-G1.9), and only then does the profile
+  decide live beyond that program.
+- **Dependencies:** Task 7, Task 5, Task 1.2
+- **Citations:** D-25, D-26 · REQ-C1.5, REQ-D1.5, REQ-D1.11, REQ-G1.9,
+  REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
+
+### Task 8 — The engine, the prompts table and the supervisor in the core
+
+- **Deliverables:** The engine deciding at the hook (allow, deny, ask) with
+  the routine classes as policy data an operator tunes without code, behind a
+  live switch that is off when merged and refuses to turn on until the
+  engine's own shadow record shows a clean closed window; the prompts table
+  storing prompts and their answers whole, refusing an answer the delivery
+  channel cannot carry whole; the owner inbox with delivered, read and
   answered states and redelivery; per-program prompt visibility; the
   supervisor spawning the installed `claude`, owning its pipes with one writer
   and each worker's process group; the kill switch over the retained
-  pre-shim shell bodies, thrown only on an operator approval record.
+  pre-shim shell bodies, thrown only on an operator approval record; the
+  shell guards kept running in log-only mode beside the live engine until
+  Task 16 removes them.
 - **Done when:** a routine-class call is allowed with no prompt and logged; a
   floor call is denied even with the engine's policy data set to allow it; a
   policy-data entry naming a floor act is rejected at load and the previous
   policy kept; an ask lands in the owner's inbox with its full payload and is
-  redelivered until acknowledged; a program cannot list another program's
+  redelivered until acknowledged; an answer longer than any display or frame
+  cap is stored and delivered whole, and one the channel cannot carry is
+  refused with the sender told; a program cannot list another program's
   prompts; a large frame write does not interleave and stop ends every process
   of a fixture worker's group, grandchild included; the kill switch, thrown on
-  a record, returns sessions to the shell path with the engine left in shadow
-  and the floor still denying, and a throw without a record is refused; with
-  the switch off, the FIFO supervisor is on no launch path; before the engine
-  decides live its shadow record shows a closed window (REQ-H1.2) and its
-  slice report is recorded (REQ-G1.8).
-- **Dependencies:** Task 2, Task 7
-- **Citations:** D-4, D-7, D-9, D-13, D-14 · REQ-A1.3, REQ-D1.2, REQ-E1.1,
-  REQ-E1.2, REQ-E1.3, REQ-E1.4, REQ-F1.2, REQ-G1.8, REQ-H1.2, REQ-H1.3
+  a fixture approval record, returns sessions to the shell path with the
+  engine left in shadow, the shell guards blocking again and the floor still
+  denying, and a throw without a record is refused; with the kill switch not
+  thrown, the FIFO supervisor is on no launch path; in a fixture
+  with the engine live, the shell guards' decisions for the same calls are
+  logged beside the engine's and block nothing (REQ-D1.13); with the live
+  switch off no session's outcome changes, and the switch refuses to turn on
+  in a fixture with no clean closed window.
+- **Dependencies:** Task 1, Task 1.3, Task 1.4, Task 5, Task 1.5
+- **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29 · REQ-A1.3, REQ-D1.10,
+  REQ-D1.13, REQ-E1.1, REQ-E1.2, REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-F1.2,
+  REQ-H1.3, REQ-H1.5
 - **Estimated effort:** 4 days
+
+### Task 8.1 — The engine goes live
+
+- **Deliverables:** The engine's shadow record over its window beside the
+  shell guards; the engine switched live after a clean closed window, the
+  shell guards logging beside it; the slice report.
+- **Done when:** the four amendment walks of Task 2 are merged; operator
+  approval records can be written live (Task 13.1), so the kill switch can be
+  thrown on a real record from the first live day; the shadow record shows a
+  clean closed window at the slice's configured length; the must-allow set
+  passes (Task 1.2); with the engine live, the shell guards' decisions for the
+  same calls are logged beside the engine's and block nothing; once it decides
+  live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 8, Task 7.1, Task 2, Task 13.1, Task 1.2
+- **Citations:** D-16, D-25, D-26 · REQ-D1.13, REQ-G1.9, REQ-H1.3, REQ-H1.5,
+  REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 9 — Service mode: delivery, escalation, ownership and restart
 
@@ -232,7 +441,8 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   harness's identity (D-23); push delivery to owners within seconds; an escalation timer on every pending prompt ending in an operator
   push; duties on timers; process ownership with cgroup scopes on Linux;
   re-exec onto the installed version after an update and new sessions on the
-  installed root; the doctor's per-host capability lines.
+  installed root; the doctor's per-host capability lines; the daemon's live
+  switch, off when merged.
 - **Done when:** in a fixture daemon started by the test harness, a prompt
   reaches its owner's inbox within the configured bound in a timed fixture;
   an unanswered prompt escalates to the notification seam at its timer, and
@@ -241,15 +451,31 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   another session's id is judged as the harness's session; a simulated update
   moves the daemon and new sessions onto the new root with no stale-root
   session left unraised; a host without the operator's yes refuses to enable
-  it; the doctor prints each capability and each lack; on a host where the
-  operator enabled service mode, the delivery bound and a real update are run
-  and their results recorded in the task's PR; before the daemon decides live
-  its shadow record shows a closed window (REQ-H1.2) and its slice report is
-  recorded (REQ-G1.8).
+  it; the doctor prints each capability and each lack; an answer longer than
+  any frame cap reaches the worker whole through the daemon, and one the
+  channel cannot carry is refused with the sender told; with the live switch
+  off no session's outcome changes, and the switch refuses to turn on in a
+  fixture with no clean closed window.
 - **Dependencies:** Task 8
-- **Citations:** D-3, D-9, D-13, D-23 · REQ-B1.3, REQ-B1.4, REQ-B1.9,
-  REQ-E1.3, REQ-E1.4, REQ-F1.4, REQ-G1.8, REQ-H1.2
+- **Citations:** D-3, D-9, D-13, D-23, D-25, D-29 · REQ-B1.3, REQ-B1.4,
+  REQ-B1.9, REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-F1.4, REQ-H1.5
 - **Estimated effort:** 3 days
+
+### Task 9.1 — Service mode goes live
+
+- **Deliverables:** The daemon's shadow record over its window; on a host
+  where the operator enabled service mode, the delivery bound and a real
+  update run, with their results recorded; the daemon switched live after a
+  clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); on the
+  enabled host a prompt reaches its owner within the configured bound and a
+  real update leaves no stale-root session unraised, both recorded in the
+  task's PR; once it decides live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 9, Task 8.1
+- **Citations:** D-3, D-25 · REQ-B1.4, REQ-E1.3, REQ-F1.4, REQ-G1.9,
+  REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 10 — Sessions, events and leases in the store
 
@@ -258,22 +484,48 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   process; events and leases in the store; event dedupe at the source with
   control-plane REQ-D's meaning, its verification entries listed by ID in the
   task's fixture index; the text export of work products (REQ-B1.6); the shell
-  registry and lock entry points as shims.
+  registry and lock entry points as shims; collection of work proven dead on
+  a configured interval, acting only on REQ-F1.5's positive evidence, read
+  again at the moment of acting, its retire ending the worker's whole process
+  group and every process the worker started, a worktree's untracked and
+  ignored files copied to the reclaim folder before it is removed; the
+  session path's live switch, off when merged.
 - **Done when:** a recover keeps the worker's owner in a fixture; a completed
-  row is never removed while its process lives; a crash mid-transaction leaves
+  row is never removed while its process lives; a fixture worker that is old,
+  idle or on a loaded host but alive, or whose evidence is unclear, is
+  reported and left running, and raised again after the configured number of
+  intervals; a fixture worker whose process exited and whose branch is pushed
+  is collected at the next interval, and so is one whose owner is gone with a
+  clean, pushed worktree nothing holds open; a reused process id with another
+  start time is never taken for the worker; evidence that changes between the
+  check and the act stops the collection; its started processes (a watcher, a
+  dev server) are ended or named when one could not be stopped; a removed
+  worktree's untracked and ignored files are in the reclaim folder; each
+  collection and each candidate left running is logged; a crash mid-transaction leaves
   the prior state; liveness of a fixture worker needs no process scan; a
   repeat, stale or off-order event is dropped before it wakes a session,
   routine events are coalesced, drops are counted, and an unreadable one is
   delivered; a change to a rule, follow-up, decision, ledger row, approval or
   capability row writes its text export, and a fixture rebuilds operational
   state from git, the forge fixture and the logs; the registry and lock shims
-  pass the repository's full test suite; before the store's session path
-  decides live its shadow record shows a closed window (REQ-H1.2) and its
-  slice report is recorded (REQ-G1.8).
+  pass the repository's full test suite; with the live switch off no
+  session's outcome changes, and the switch refuses to turn on in a fixture
+  with no clean closed window.
 - **Dependencies:** Task 8
-- **Citations:** D-13, D-15, D-16 · REQ-A1.3, REQ-B1.6, REQ-E1.7, REQ-F1.1,
-  REQ-F1.3, REQ-G1.8, REQ-H1.2
+- **Citations:** D-13, D-15, D-16, D-25, D-32 · REQ-A1.3, REQ-B1.6, REQ-E1.7,
+  REQ-F1.1, REQ-F1.3, REQ-F1.5, REQ-H1.5
 - **Estimated effort:** 3 days
+
+### Task 10.1 — The store's session path goes live
+
+- **Deliverables:** The session path's shadow record over its window; the
+  path switched live after a clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once it
+  decides live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 10, Task 8.1
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 11 — The step state machine and records stamped by the core
 
@@ -283,19 +535,31 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   recordable only after their prompt's delivery; point completion refused
   while a resolved step lacks a record; convergence completion refused while
   the last pass applied a change; the record export that pull-request bodies
-  render; `step-record.sh` and `step-run.sh` as shims.
+  render; `step-record.sh` and `step-run.sh` as shims; the state machine's
+  live switch, off when merged.
 - **Done when:** fixtures show a record with an agent-supplied time or head
   refused, a prompt step recorded before its delivery refused, a completion
   with a missing step refused, a convergence completion after an applying
   pass refused, an unreadable record input refused, and a copied or renamed
   recorder recording nothing; the existing audit and render outputs are
   unchanged for a valid run (the repository's step-record and step-run
-  suites); before the state machine decides live its shadow record shows a
-  closed window (REQ-H1.2) and its slice report is recorded (REQ-G1.8).
-- **Dependencies:** Task 10
-- **Citations:** D-10, D-11, D-18 · REQ-A1.3, REQ-C1.1, REQ-C1.2, REQ-C1.3,
-  REQ-C1.4, REQ-C1.5, REQ-G1.8, REQ-H1.2
+  suites); with the live switch off no session's outcome changes, and the
+  switch refuses to turn on in a fixture with no clean closed window.
+- **Dependencies:** Task 1, Task 1.3, Task 1.5
+- **Citations:** D-10, D-11, D-18, D-25 · REQ-A1.3, REQ-C1.1, REQ-C1.2,
+  REQ-C1.3, REQ-C1.4, REQ-C1.5, REQ-H1.5
 - **Estimated effort:** 4 days
+
+### Task 11.1 — The step state machine goes live
+
+- **Deliverables:** The state machine's shadow record over its window; the
+  machine switched live after a clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once it
+  decides live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 11, Task 10.1
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 12 — Readiness computed once for every unit kind
 
@@ -304,19 +568,30 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   mission-control launches; configuration resolved from the session's row;
   the ready-flip helper and the readiness check as callers of it; the
   hosted-review run rule (once on the final head, once after each code fix
-  round) reported as a readiness defect when broken.
+  round) reported as a readiness defect when broken; the computation's live
+  switch, off when merged.
 - **Done when:** a flight, a spec task and a mission-control launch with the
   same records produce the same readiness verdict, read from the forge
   fixture's current state; a session with a wrong or missing overlay variable
   still reads its own program's config; a pull request with a hosted-review run
   on a non-final head, with no code fix round between, reports the defect;
-  the ready-flip helper serves a flight; before the computation decides live
-  its shadow record shows a closed window (REQ-H1.2) and its slice report is
-  recorded (REQ-G1.8).
+  the ready-flip helper serves a flight; with the live switch off no
+  session's outcome changes, and the switch refuses to turn on in a fixture
+  with no clean closed window.
 - **Dependencies:** Task 11
-- **Citations:** D-11, D-17 · REQ-C1.6, REQ-C1.8, REQ-G1.3, REQ-G1.8,
-  REQ-H1.2
+- **Citations:** D-11, D-17, D-25 · REQ-C1.6, REQ-C1.8, REQ-G1.3, REQ-H1.5
 - **Estimated effort:** 2 days
+
+### Task 12.1 — Readiness goes live
+
+- **Deliverables:** The computation's shadow record over its window; the
+  computation switched live after a clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once it
+  decides live, its slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 12, Task 11.1
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 13 — Approvals as records, the request ledger, generated handovers
 
@@ -324,45 +599,118 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   target, commit) written by the core from the operator's harness-delivered
   answer, never from a model-supplied argument, single-use unless it carries
   a scope with an expiry, and the core performing an approved act on a match;
-  the request ledger carried with control-plane
-  REQ-J's meaning, its verification entries listed by ID in the task's
-  fixture index; handover briefs generated from the store and diffed, take
-  refused on a request or commitment neither acknowledged by the successor
-  nor waived by an operator record; the idle-wait end and
-  relaunch from a generated brief; the supervisor handover threshold from the
-  measured cost curve.
+  the answer record, written by the core from the operator's own answer where
+  it is given, bound to the question it answers and delivered by the core to
+  the asking session; the request ledger carried with control-plane REQ-J's
+  meaning and REQ-E1.8's changes, its verification entries listed by ID in the
+  task's fixture index; handover briefs generated from the store and diffed,
+  take refused on a request or commitment neither acknowledged by the
+  successor nor waived by an operator record; the idle-wait end and relaunch
+  from a generated brief; the supervisor handover threshold from the measured
+  cost curve; live switches, off when merged, for the records and for the
+  ledger and handovers.
 - **Done when:** a relayed go with a matching record performs its act with no
   model carrying it, and one without a record, with a mismatched commit, with
-  an expired scope, or written by a model session is refused; a request captured
-  on arrival survives a handover and blocks take until acknowledged or
-  waived, and a closure without cited evidence is refused; a generated brief
-  lists every open unit, request, commitment and duty in the fixture store
-  and prints its diff against the previous one; a worker whose wait passes
-  the cache lifetime ends and is relaunched from a generated brief in a
-  fixture; the threshold default cites its measurement; before approvals and
-  handovers decide live their shadow record shows a closed window (REQ-H1.2)
-  and the slice report is recorded (REQ-G1.8).
+  an expired scope, or written by a model session is refused; an operator's
+  answer given in one session reaches the asking session as an answer record
+  carrying the quoted words, time, question id, asking session and text hash,
+  with no session relaying it, and an answer record written by a model
+  session, delivered a second time or delivered to another session is
+  refused; the ledger and its text export are written only under the program
+  home, and a write under a repository path is refused; a request captured on
+  arrival survives a handover and
+  blocks take until acknowledged or waived, and a closure without cited
+  evidence is refused; an operator message is stored whole with its time,
+  masked, and a brief and a steer each carry it whole; a merged pull request,
+  a reply or a passing check offered alone as closure of a feedback message is
+  refused, as is evidence for a visible outcome with no image or no named
+  viewer; an answer pending at a handover is an open request in the
+  successor's brief and shown again, a message typed before it was shown does
+  not close it, and the operator's next message or selection after it was
+  shown does; a generated brief lists every open unit, request, commitment and
+  duty in the fixture store and prints its diff against the previous one; a
+  worker whose wait passes the cache lifetime ends and is relaunched from a
+  generated brief in a fixture; the threshold default cites its measurement;
+  with each live switch off no session's outcome changes, and each switch
+  refuses to turn on in a fixture with no clean closed window.
 - **Dependencies:** Task 10, Task 11
-- **Citations:** D-8, D-12, D-16, D-17 · REQ-C1.7, REQ-E1.5, REQ-E1.6,
-  REQ-G1.7, REQ-G1.8, REQ-H1.2
+- **Citations:** D-8, D-12, D-16, D-17, D-25, D-30 · REQ-C1.7, REQ-E1.5,
+  REQ-E1.8, REQ-E1.10, REQ-G1.7, REQ-H1.5
 - **Estimated effort:** 4 days
+
+### Task 13.1 — Approval and answer records go live
+
+- **Deliverables:** The records' shadow record over its window; approval and
+  answer records written live after a clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); an approval
+  record and an answer record are written live from the operator's own
+  answers; once they decide live, the slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 13, Task 1.2
+- **Citations:** D-8, D-25, D-30 · REQ-E1.5, REQ-E1.10, REQ-G1.9, REQ-H1.5,
+  REQ-H1.6
+- **Estimated effort:** half day
+
+### Task 13.2 — The request ledger and generated handovers go live
+
+- **Deliverables:** The ledger's and handovers' shadow record over their
+  window; both switched live after a clean closed window; the slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once they
+  decide live, the slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 13.1, Task 10.1, Task 11.1
+- **Citations:** D-12, D-25 · REQ-C1.7, REQ-E1.8, REQ-G1.9, REQ-H1.5,
+  REQ-H1.6
+- **Estimated effort:** half day
+
+### Task 13.3 — The panel's status lines from the store
+
+- **Deliverables:** The core writing the mission-control panel's lines from
+  its records: one plain-language line per open unit saying what it is doing,
+  every item waiting on the operator, and every pull request ready to merge,
+  each with when its record was last read; the panel showing those lines in
+  place of session handles, scopes, counts and health lines; its look
+  unchanged. It changes no decision or session outcome, so it is not a slice
+  and has no live switch (REQ-G1.9).
+- **Done when:** in a fixture store with open units, an Awaiting-input item
+  and a ready pull request, the panel shows one line per unit (its title and
+  the step it is on), one per waiting item and one per ready pull request,
+  each with the time its record was last read, and no session handle, scope,
+  count or health line; a unit with no record shows as unknown, never as idle;
+  the panel's own tests pass.
+- **Dependencies:** Task 10.1, Task 13.2
+- **Citations:** D-31 · REQ-C1.9
+- **Estimated effort:** 2 days
 
 ### Task 14 — Review loops sized to the diff and stopped mechanically
 
 - **Deliverables:** Lens selection from the reviewed diff, with later passes
   reviewing only what the previous pass changed; stop on the first pass that
   applies nothing; a round cap and wall-clock budget as config ending the loop
-  with a recorded outcome; a measurement of where review time goes before and
-  after.
+  with a recorded outcome; a measurement of where review time goes before;
+  the loop rule's live switch, off when merged.
 - **Done when:** a fixture loop whose second pass applies nothing stops there;
   a later pass's lens set covers only the files the previous pass changed;
   reaching the cap or budget records the outcome and runs no further pass; the
-  before-and-after measurement is recorded as the slice report (REQ-G1.8);
-  before the loop rule decides live its shadow record shows a closed window
-  (REQ-H1.2).
+  before measurement is recorded; with the live switch off no session's
+  outcome changes, and the switch refuses to turn on in a fixture with no
+  clean closed window.
 - **Dependencies:** Task 11
-- **Citations:** D-18 · REQ-G1.1, REQ-G1.2, REQ-G1.8, REQ-H1.2
+- **Citations:** D-18, D-25 · REQ-G1.1, REQ-G1.2, REQ-H1.5
 - **Estimated effort:** 2 days
+
+### Task 14.1 — The review-loop rule goes live
+
+- **Deliverables:** The loop rule's shadow record over its window; the rule
+  switched live after a clean closed window; the after measurement as the
+  slice report.
+- **Done when:** the shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once it
+  decides live, the before-and-after measurement is recorded as the slice
+  report (REQ-G1.9).
+- **Dependencies:** Task 14, Task 11.1
+- **Citations:** D-18, D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 15 — CI rounds, the usage ladder and model tiers
 
@@ -371,34 +719,48 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
   untouched file; the usage ladder in the core failing closed on an
   unreadable or refused read; model and effort tiers resolved by the core per
   launch kind and step; a defaults check failing a shipped default change
-  that cites no measurement.
+  that cites no measurement; each mechanism's live switch, off when merged.
 - **Done when:** an untouched file over budget is retried and reported, not
   failed, and a touched one fails; an unreadable usage read holds launches and
   raises an event; the tier resolver's fixtures pass; the defaults check fails
-  a fixture default change with no cited measurement; before each mechanism
-  decides live its shadow record shows a closed window (REQ-H1.2) and the
-  slice report is recorded (REQ-G1.8).
-- **Dependencies:** Task 10
-- **Citations:** D-17, D-19 · REQ-G1.4, REQ-G1.5, REQ-G1.6, REQ-G1.8,
-  REQ-H1.2
+  a fixture default change with no cited measurement; with each live switch
+  off no session's outcome changes, and each switch refuses to turn on in a
+  fixture with no clean closed window.
+- **Dependencies:** Task 1, Task 1.5
+- **Citations:** D-17, D-19, D-25 · REQ-G1.4, REQ-G1.5, REQ-G1.6, REQ-H1.5
 - **Estimated effort:** 2 days
+
+### Task 15.1 — CI rounds, the usage ladder and model tiers go live
+
+- **Deliverables:** Each mechanism's shadow record over its window; each
+  switched live after a clean closed window; the slice report.
+- **Done when:** each shadow record shows a clean closed window at the
+  slice's configured length; the must-allow set passes (Task 1.2); once each
+  decides live, the slice report is recorded (REQ-G1.9).
+- **Dependencies:** Task 15, Task 10.1
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** half day
 
 ### Task 16 — Measure the slices and retire the shell guards
 
 - **Deliverables:** The aggregate report over the slice reports against the
-  baseline for every measure of REQ-G1.8; the shadow-window record showing no
-  floor disagreement; the human-directed removal of the
-  enumerate-the-spellings shell guards on an operator approval record (REQ-E1.5);
-  the prose rules whose code homes landed retired against their fixtures, with
-  a check that fails when a retired rule names no fixture or its fixture
-  passes against the broken-build harness's build with that code home removed.
-- **Done when:** the report shows each measure before and after; the shadow
-  record covers the configured window with zero floor disagreements; the shell
-  guards are absent from every shipped profile only after the operator's
-  approval record for the removal exists; the retirement check passes and
-  fails on a fixture retired rule with no refusing fixture.
-- **Dependencies:** Task 9, Task 12, Task 13, Task 14, Task 15
-- **Citations:** D-1, D-14 · REQ-A1.2, REQ-D1.9, REQ-G1.8
+  baseline for every measure of REQ-G1.9; the side-by-side decision record
+  over REQ-D1.13's span with no floor disagreement; the human-directed removal
+  of the enumerate-the-spellings shell guards on an operator approval record
+  (REQ-E1.5); the prose rules whose code homes landed retired against their
+  fixtures, with a check that fails when a retired rule names no fixture or
+  its fixture passes against the broken-build harness's build with that code
+  home removed.
+- **Done when:** the report shows each measure before and after; the engine's
+  and the shell guards' decision records show at least 7 days in a row side
+  by side, live days counted, with zero floor disagreements and a decision
+  from every session type (REQ-D1.13); the shell guards are absent from every
+  shipped profile only after the operator's approval record for the removal
+  exists; the retirement check passes and fails on a fixture retired rule with
+  no refusing fixture.
+- **Dependencies:** Task 7.1, Task 8.1, Task 9.1, Task 10.1, Task 11.1,
+  Task 12.1, Task 13.2, Task 14.1, Task 15.1
+- **Citations:** D-1, D-14, D-25 · REQ-A1.2, REQ-D1.13, REQ-G1.9
 - **Estimated effort:** 2 days
 
 ## Awaiting input
@@ -426,15 +788,15 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 - **Sandbox package on planwright's Linux host.** The operator-approved
   dotfiles change that adds the sandbox's missing package (D-22), routed by
-  mission control; Task 7's host results need it. Deferred because: machine
+  mission control; Task 7.1's host results need it. Deferred because: machine
   setup is never a task of this bundle. Confidence: high.
   **Gate:** GATE(when: task 5 completed).
   Citations: D-22.
 - **Service unit install on a host.** The operator's dotfiles change that
   installs Task 9's unit template where they choose service mode (D-22);
-  Task 9's real-host results need it. Deferred because: machine setup is never
+  Task 9.1's real-host results need it. Deferred because: machine setup is never
   a task of this bundle. Confidence: high.
-  **Gate:** GATE(when: task 8 completed).
+  **Gate:** GATE(when: task 9 completed).
   Citations: D-22, D-3.
 
 ## Out of scope
