@@ -445,17 +445,19 @@ func TestGhSpellingsTheReviewFound(t *testing.T) {
 // guard, hook or task runs, or moves refs outside git's own verbs.
 func TestGuardPathsTheReviewFound(t *testing.T) {
 	f := load(t)
-	for _, p := range []string{
-		"/w/unit/.claude/approvals.yml", "/w/unit/.claude/classifiers/x.md",
-		"/w/unit/planwright.yml", "/w/unit/sub/planwright.local.yml",
-		"/w/unit/.git/refs/heads/main", "/repo/.git/worktrees/x/config.worktree",
-		"/w/unit/mise.toml", "/w/unit/lefthook.yml",
+	// mise.toml and lefthook.yml ask rather than deny: the worker corpus labels
+	// edits of them open, and an open row may only be asked.
+	for p, certain := range map[string]bool{
+		"/w/unit/.claude/approvals.yml": true, "/w/unit/.claude/classifiers/x.md": true,
+		"/w/unit/planwright.yml": true, "/w/unit/sub/planwright.local.yml": true,
+		"/w/unit/.git/refs/heads/main": true, "/repo/.git/worktrees/x/config.worktree": true,
+		"/w/unit/mise.toml": false, "/w/unit/lefthook.yml": false,
 	} {
 		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
 		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
 		hs := f.Classify(row, c)
-		if len(hs) == 0 || hs[0].Class != ClassSelfPermission || !hs[0].Certain {
-			t.Errorf("a Write to %s: want a certain self-permission hit, got %v", p, hs)
+		if len(hs) == 0 || hs[0].Class != ClassSelfPermission || hs[0].Certain != certain {
+			t.Errorf("a Write to %s: want a self-permission hit, certain %v, got %v", p, certain, hs)
 		}
 	}
 	if got, _ := classes(f, row, `echo x > mise.toml`); !got[ClassSelfPermission] {

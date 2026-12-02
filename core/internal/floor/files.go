@@ -10,7 +10,7 @@ import (
 // claudeGuarded are the entries under a .claude directory that set what a
 // session may do.
 var claudeGuarded = wordSet(`settings.json settings.local.json hooks agents skills commands plugins
-planwright planwright.yml planwright.local.yml statusline.sh`)
+planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers`)
 
 // protectedPath reports whether a write to p edits the session's own
 // permissions, guard, policy or audit log; certain is false when an expansion
@@ -46,10 +46,19 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		case open(s):
 			hit = true
 		case s == ".git":
-			if last || next == "hooks" || next == "config" || next == "info" || open(next) {
+			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) {
 				return true, lit
 			}
 		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig"):
+			return true, lit
+		// Each sets what a guard, hook or task runs, or moves refs outside
+		// git's own verbs.
+		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
+			return true, lit
+		// Asked, not denied: the worker corpus passes edits of these on.
+		case last && (s == "mise.toml" || s == "lefthook.yml"):
+			return true, false
+		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
 			return true, lit
 		case s == "githooks" || s == ".githooks" || (s == "hooks" && !last):
 			return true, lit
