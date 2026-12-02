@@ -450,8 +450,12 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 		}
 		if err != nil {
-			// A line no row indexes, or half a line, would sit under the next.
-			f.Truncate(fi.Size())
+			// The log keeps only lines a row indexes, whole. A commit that
+			// fails after this returns can still leave one unindexed line;
+			// readers go by the index, never by the file alone.
+			if terr := f.Truncate(fi.Size()); terr != nil {
+				err = errors.Join(err, terr)
+			}
 		}
 		return err
 	})
