@@ -22,17 +22,17 @@ RESOLVE_ROOT="$REPO_ROOT/scripts/resolve-root.sh"
 failures=0
 assert_eq() {
   if [ "$2" = "$3" ]; then
-    echo "ok: $1"
+    printf '%s\n' "ok: $1"
   else
-    echo "FAIL: $1 (expected '$2', got '$3')" >&2
+    printf '%s\n' "FAIL: $1 (expected '$2', got '$3')" >&2
     failures=$((failures + 1))
   fi
 }
 assert_contains() {
   case "$3" in
-    *"$2"*) echo "ok: $1" ;;
+    *"$2"*) printf '%s\n' "ok: $1" ;;
     *)
-      echo "FAIL: $1 (expected to find '$2' in: $3)" >&2
+      printf '%s\n' "FAIL: $1 (expected to find '$2' in: $3)" >&2
       failures=$((failures + 1))
       ;;
   esac
@@ -40,19 +40,19 @@ assert_contains() {
 assert_not_contains() {
   case "$3" in
     *"$2"*)
-      echo "FAIL: $1 (did not expect '$2' in: $3)" >&2
+      printf '%s\n' "FAIL: $1 (did not expect '$2' in: $3)" >&2
       failures=$((failures + 1))
       ;;
-    *) echo "ok: $1" ;;
+    *) printf '%s\n' "ok: $1" ;;
   esac
 }
 
 if [ ! -x "$GATE" ]; then
-  echo "FAIL: $GATE is missing or not executable" >&2
+  printf '%s\n' "FAIL: $GATE is missing or not executable" >&2
   exit 1
 fi
 
-tmp="$(cd "$(mktemp -d)" && pwd -P)" || exit 1
+tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/inception-gate.XXXXXX")" && pwd -P)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 export HOME="$tmp/home"
@@ -84,7 +84,7 @@ gate() {
 
 # specroot <dir> — the spec root /spec-draft would use in <dir>, the way the
 # skill resolves a seed's destination.
-specroot() { (unset PLANWRIGHT_REPO_ROOT && cd "$1" && "$RESOLVE_ROOT" spec --primary 2>/dev/null); }
+specroot() { (unset PLANWRIGHT_REPO_ROOT && cd -- "$1" && "$RESOLVE_ROOT" spec --primary 2>/dev/null); }
 
 # mkv <name> [tracked] — a fresh fixture venture under the ventures root.
 mkv() {
@@ -100,7 +100,7 @@ set_field() {
     in_e && index($0, "- **" f ":**") == 1 { print "- **" f ":** " v; skip = 1; next }
     in_e && skip && /^  / { next }
     { skip = 0; print }
-  ' "$1" >"$1.new" && mv "$1.new" "$1"
+  ' "$1" >"$1.new" && mv -- "$1.new" "$1"
 }
 
 # ready <dir> — resolve both blocking assumptions with real-world evidence.

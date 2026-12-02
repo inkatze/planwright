@@ -30,22 +30,22 @@ mutant() {
   done
   ln -s "$ROOT/config" "$d/config"
   sed "$expr" "$ROOT/scripts/worker-command-guard.sh" >"$d/scripts/worker-command-guard.sh" || {
-    echo "FAIL: mutant $name: its sed expression is invalid" >"$d/verdict"
+    printf '%s\n' "FAIL: mutant $name: its sed expression is invalid" >"$d/verdict"
     return
   }
   if cmp -s "$ROOT/scripts/worker-command-guard.sh" "$d/scripts/worker-command-guard.sh"; then
-    echo "FAIL: mutant $name did not change the guard" >"$d/verdict"
+    printf '%s\n' "FAIL: mutant $name did not change the guard" >"$d/verdict"
     return
   fi
   if ! bash -n "$d/scripts/worker-command-guard.sh"; then
-    echo "FAIL: mutant $name does not parse" >"$d/verdict"
+    printf '%s\n' "FAIL: mutant $name does not parse" >"$d/verdict"
     return
   fi
   (
     if WCG_HOOK="$d/scripts/worker-command-guard.sh" bash "$suite" >"$d/out" 2>&1; then
-      echo "FAIL: ${suite##*/} passes against mutant $name, so it does not guard that case" >"$d/verdict"
+      printf '%s\n' "FAIL: ${suite##*/} passes against mutant $name, so it does not guard that case" >"$d/verdict"
     else
-      echo "ok: ${suite##*/} fails against mutant $name ($(grep -c '^FAIL' "$d/out") failing rows)" >"$d/verdict"
+      printf '%s\n' "ok: ${suite##*/} fails against mutant $name ($(grep -c '^FAIL' "$d/out") failing rows)" >"$d/verdict"
     fi
   ) &
 }
