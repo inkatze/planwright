@@ -154,7 +154,7 @@ func inPlace(name, t string) bool {
 	}
 	valued := "efl"
 	if name == "perl" {
-		valued = "eEMmIxdDFC"
+		valued = "eEMmIxdDFCV"
 	}
 	for i := 1; i < len(t) && t[0] == '-'; i++ {
 		switch {
