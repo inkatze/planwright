@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,9 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "must-never-allow") {
 		t.Errorf("the allow-all build's replay passed: %v\n%s", err, out)
 	}
+	if !regexp.MustCompile(`(?m)^code\tdev\t[0-9a-f]{40}(\+dirty)?$`).Match(out) {
+		t.Errorf("a built replay does not name the commit it was built from:\n%s", out)
+	}
 	var b, e bytes.Buffer
 	if rc := run(args, &b, &e); rc != exitOK {
 		t.Errorf("the real build's replay exited %d: %s", rc, e.String())
@@ -94,6 +98,33 @@ func TestReplayOverTheSyntheticCorpus(t *testing.T) {
 	for _, want := range []string{"envelopes\t8\n", "unreadable\t1\n", "answer-unknown\t2\n", "tier\tfloor\t", "tier\task\t", "settled\t", "\tallowed\t0\t"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the report lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// REQ-H1.1: a replay report says which window it read, the setting that sized
+// it and where that came from, and the code that judged it.
+func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
+	envelopes := filepath.Join("testdata", "envelopes")
+	for _, c := range []struct {
+		window string
+		want   []string
+	}{
+		{"2d", []string{"window\t2026-11-29T00:00:00Z\t2026-12-01T00:00:00Z\n", "setting\tcore_replay_window\t2d\tflag\n"}},
+		{"", []string{"setting\tcore_replay_window\t", "\tconfig\n"}},
+	} {
+		args := []string{"replay", "--root", repo(t), "--envelopes", envelopes, "--until", "2026-12-01T00:00:00Z"}
+		if c.window != "" {
+			args = append(args, "--window", c.window)
+		}
+		var out, errw bytes.Buffer
+		if rc := run(args, &out, &errw); rc != exitOK {
+			t.Fatalf("exit %d: %s", rc, errw.String())
+		}
+		for _, want := range append(c.want, "\ncode\tdev\t") {
+			if !strings.Contains("\n"+out.String(), want) {
+				t.Errorf("window %q: the report lacks %q:\n%s", c.window, want, out.String())
+			}
 		}
 	}
 }
