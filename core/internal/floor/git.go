@@ -174,6 +174,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 	valued := false // the word before was a restore option taking a value
 	for _, a := range args {
 		t := a.text
+		isValue := valued
 		optionValue := valued && a.lit
 		long := ""
 		if sub == "restore" && !dashes && strings.HasPrefix(t, "--") {
@@ -217,7 +218,11 @@ func (h *hits) gitPaths(sub string, args []word) {
 		if hit, _ := protectedPath(t, a.lit); hit && isPath {
 			h.ask(ClassSelfPermission, "git "+sub+" writes a path that sets what the session may do")
 		}
-		if (dashes || !strings.HasPrefix(a.text, "-")) && (t == "" || t == "." || t == "./" || t == "/" || t == "*") {
+		// Only a plain literal path restores no more than it names: magic, an
+		// exclude, the top, a .. segment, a glob or a list read from a file may
+		// cover the whole tree.
+		if (dashes || !strings.HasPrefix(a.text, "-")) && !isValue && !plainPath(a) ||
+			strings.HasPrefix(long, "--pathspec-from-file") {
 			whole = true
 		}
 	}
@@ -227,6 +232,15 @@ func (h *hits) gitPaths(sub string, args []word) {
 	if whole && source {
 		h.ask(ClassSelfPermission, "git "+sub+" restores the whole tree from another commit, settings included")
 	}
+}
+
+// plainPath reports a pathspec that names one path as written.
+func plainPath(a word) bool {
+	if !a.lit || a.text == "" || strings.HasPrefix(a.text, ":") || strings.ContainsAny(a.text, "*?[") {
+		return false
+	}
+	clean := path.Clean(a.text)
+	return clean != "." && clean != "/" && clean != ".." && !strings.HasPrefix(clean, "../")
 }
 
 // gitOutputs judges the files and directories git subcommands write by name,
