@@ -168,6 +168,9 @@ func (h *hits) files(full, name string, args []word) {
 			editing = editing || inPlace.MatchString(a.text) || !a.lit && strings.HasPrefix(a.text, "-")
 		}
 	}
+	if name == "sed" || name == "gsed" {
+		h.sedScripts(args)
+	}
 	for _, a := range args {
 		t := a.text
 		if strings.HasPrefix(t, "-") || name == "dd" {
@@ -185,6 +188,41 @@ func (h *hits) files(full, name string, args []word) {
 			h.ask(ClassUnresolved, name+" writes a path that is an expansion")
 		case editing && !spreads[name] && t != "" && !strings.HasPrefix(t, "-"):
 			h.resolved(t, name)
+		}
+	}
+}
+
+// sedWrite finds a sed w or W command, or an s command's w flag, which write
+// the file the script names.
+var sedWrite = regexp.MustCompile(`(?:^|[;{}\n]|/[gpiImMe0-9]*)\s*[wW]\s+\S`)
+
+// sedScripts asks for a sed script that writes a file, or one read from a
+// file the call does not show.
+func (h *hits) sedScripts(args []word) {
+	var scripts []word
+	given := false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		switch {
+		case t == "-f" || strings.HasPrefix(t, "--file") || strings.HasPrefix(t, "-f") && !strings.HasPrefix(t, "--"):
+			h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
+			return
+		case t == "-e" || t == "--expression":
+			if i+1 < len(args) {
+				scripts, given = append(scripts, args[i+1]), true
+				i++
+			}
+		case strings.HasPrefix(t, "--expression="):
+			scripts, given = append(scripts, word{strings.TrimPrefix(t, "--expression="), args[i].lit}), true
+		case strings.HasPrefix(t, "-"):
+		case !given:
+			scripts, given = append(scripts, args[i]), true
+		}
+	}
+	for _, s := range scripts {
+		if !s.lit || sedWrite.MatchString(s.text) {
+			h.ask(ClassUnresolved, "sed writes a file its script names")
+			return
 		}
 	}
 }

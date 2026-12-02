@@ -84,7 +84,7 @@ func (h *hits) shell(src string, depth int) {
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
 				if a.Name != nil && configEnv(a.Name.Value) {
-					h.ask(ClassUnresolved, "an environment assignment injects git configuration")
+					h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 				}
 			}
 			words := make([]word, 0, len(n.Args))
@@ -108,7 +108,7 @@ func (h *hits) shell(src string, depth int) {
 		case *syntax.DeclClause:
 			for _, a := range n.Args {
 				if a.Name != nil && configEnv(a.Name.Value) {
-					h.ask(ClassUnresolved, "an exported variable injects git configuration")
+					h.ask(ClassUnresolved, "an exported variable injects configuration or a program")
 				}
 			}
 		}
@@ -208,10 +208,16 @@ func simpleParam(w *syntax.Word) (name string, quoted, ok bool) {
 var movers = wordSet(`cd pushd popd chdir ln link cp mv rsync tar gtar bsdtar unzip cpio install read
 mapfile readarray source . mount HOME CDPATH OLDPWD PWD`)
 
-// configEnv reports a variable git reads configuration or programs from.
+// configEnv reports a variable git or a shell reads configuration or a
+// program to run from.
 func configEnv(name string) bool {
-	return strings.HasPrefix(name, "GIT_CONFIG") || name == "GIT_EXEC_PATH"
+	return strings.HasPrefix(name, "GIT_CONFIG") || programEnv[name] ||
+		strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "DYLD_")
 }
+
+var programEnv = wordSet(`GIT_EXEC_PATH GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_PAGER GIT_EXTERNAL_DIFF
+GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_ASKPASS GIT_PROXY_COMMAND GIT_TEMPLATE_DIR EDITOR VISUAL PAGER
+BASH_ENV ENV PS4 PROMPT_COMMAND`)
 
 func (h *hits) redirect(r *syntax.Redirect) {
 	if r.Word != nil {
@@ -535,7 +541,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			i++
 		case name == "env" && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
 			if key, _, _ := strings.Cut(a.text, "="); configEnv(key) || strings.HasPrefix(key, "$") {
-				h.ask(ClassUnresolved, "an environment assignment injects git configuration")
+				h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 			}
 			i++
 		case pos < spec.positional:
