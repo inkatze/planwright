@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests for the inception gate helper's closing records, containment, write
 # atomicity, locking and refusals (inception Task 11; REQ-E1.2, REQ-F1.1,
-# REQ-F1.3 · D-14, D-15): what the helper refuses, and what a failed, crashed
-# or concurrent write leaves behind.
+# REQ-F1.3, REQ-J1.5 · D-14, D-15): what the helper refuses, and what a
+# failed, crashed or concurrent write leaves behind.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
 set -u

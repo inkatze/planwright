@@ -22,6 +22,8 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO_ROOT/tests/lib/inception-gate-harness.sh"
 REG="$REPO_ROOT/scripts/inception-registry.sh"
 
+# Defined here, not in the harness: check-emitter-lint finds lint_emitted calls
+# only in tests/*.sh.
 assert_lint_md() {
   if lint_emitted markdown inception-gate.sh "$2"; then
     echo "ok: $1: lint-clean markdown"
