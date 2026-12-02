@@ -30,7 +30,33 @@ const (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+// recorded keeps the first error writing the report, so a report cut short
+// fails the command rather than exiting 0.
+type recorded struct {
+	w   io.Writer
+	err error
+}
+
+func (r *recorded) Write(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.w.Write(p)
+	r.err = err
+	return n, err
+}
+
 func run(args []string, out, errw io.Writer) int {
+	rec := &recorded{w: out}
+	rc := dispatch(args, rec, errw)
+	if rec.err != nil {
+		fmt.Fprintln(errw, "planwright: the report could not be written:", rec.err)
+		return exitFailed
+	}
+	return rc
+}
+
+func dispatch(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures")
 		return exitUsage
