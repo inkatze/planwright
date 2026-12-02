@@ -10,13 +10,13 @@ import (
 // allows. The floor is the first tier and its deny ends the decision, so a
 // floor act denied in time is denied, with each tier judged once.
 func (e *Engine) DecideWithin(limit time.Duration, row *call.Session, c call.Call) Decision {
-	full := make(chan Decision, 1)
-	go func() { full <- e.Decide(row, c) }()
 	late := Decision{Outcome: Ask, Tier: TierAsk, Class: "time-limit", Owner: ownerOf(row), Digest: Digest(row, c),
 		Reason: "no decision was reached within the hook's time limit"}
 	if limit <= 0 {
 		return late
 	}
+	full := make(chan Decision, 1)
+	go func() { full <- e.Decide(row, c) }()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
