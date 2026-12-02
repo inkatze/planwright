@@ -142,8 +142,30 @@ vim nvim nano emacs 7z ar`)
 	// readers never write a file they are given as an operand.
 	readers = wordSet(`cat head tail grep egrep fgrep ls stat file wc cut tr cmp diff test [ [[ echo
 printf true false jq basename dirname realpath readlink cd pwd md5sum sha256sum shasum od nl export`)
-	inPlace = regexp.MustCompile(`^(-[a-zA-Z]*i|--in-place)`)
 )
+
+// inPlace reports a sed or perl option word that edits its files in place: an
+// i in a short-switch bundle before any switch that takes the rest of the word
+// as its value, or, for sed, any unique prefix of --in-place.
+func inPlace(name, t string) bool {
+	if strings.HasPrefix(t, "--") {
+		opt, _, _ := strings.Cut(t, "=")
+		return name != "perl" && len(opt) >= 3 && strings.HasPrefix("--in-place", opt)
+	}
+	valued := "efl"
+	if name == "perl" {
+		valued = "eEMmIxdDFC"
+	}
+	for i := 1; i < len(t) && t[0] == '-'; i++ {
+		switch {
+		case t[i] == 'i':
+			return true
+		case strings.IndexByte(valued, t[i]) >= 0:
+			return false
+		}
+	}
+	return false
+}
 
 // files judges the paths a command names.
 func (h *hits) files(full, name string, args []word) {
@@ -181,7 +203,7 @@ func (h *hits) files(full, name string, args []word) {
 	if name == "sed" || name == "gsed" || name == "perl" {
 		editing = false
 		for _, a := range args {
-			editing = editing || inPlace.MatchString(a.text) || !a.lit && strings.HasPrefix(a.text, "-")
+			editing = editing || inPlace(name, a.text) || !a.lit && strings.HasPrefix(a.text, "-")
 		}
 		for _, a := range args {
 			// The script's effect on the file cannot be read as shown text.
