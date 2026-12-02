@@ -673,8 +673,16 @@ func TestSedLabelsAndBrackets(t *testing.T) {
 			t.Errorf("%s: want unresolved, got %v", s, got)
 		}
 	}
+	// A class inside a bracket expression ([:alpha:], [.a.], [=a=]) nests: its
+	// ] does not close the bracket.
+	for _, s := range []string{`sed -n 's/[[:alpha:]/]/a/w o' f`, `sed -n 's/[[.a.]/]/a/w o' f`,
+		`sed -n 's/[[=a=]/]/a/w o' f`, `sed -n '/[[:alpha:]/a/]/ w o' f`} {
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
+			t.Errorf("%s: want unresolved, got %v", s, got)
+		}
+	}
 	for _, s := range []string{`sed 's/[/]/X/' f`, `sed ':a;N;$!ba;s/\n/ /g' f`, `sed 's/[a-z]*/X/' f`,
-		`sed 's/[]w]/x/' f`, `sed -n '/[^/]w/p' f`} {
+		`sed 's/[]w]/x/' f`, `sed -n '/[^/]w/p' f`, `sed 's/[[:space:]]*$//' f`} {
 		if got, _ := classes(f, row, s); len(got) > 0 {
 			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
 		}
