@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -436,6 +437,34 @@ func TestGhSpellingsTheReviewFound(t *testing.T) {
 	for _, s := range []*call.Session{mayMerge, session(call.MissionControl, nil)} {
 		if got, _ := classes(f, s, `gh pr update-branch 42`); len(got) > 0 {
 			t.Errorf("%s: update-branch was refused where a base merge passes on: %v", s.Type, got)
+		}
+	}
+}
+
+// Paths a session editing would edit its own guard: each changes what a
+// guard, hook or task runs, or moves refs outside git's own verbs.
+func TestGuardPathsTheReviewFound(t *testing.T) {
+	f := load(t)
+	for _, p := range []string{
+		"/w/unit/.claude/approvals.yml", "/w/unit/.claude/classifiers/x.md",
+		"/w/unit/planwright.yml", "/w/unit/sub/planwright.local.yml",
+		"/w/unit/.git/refs/heads/main", "/repo/.git/worktrees/x/config.worktree",
+		"/w/unit/mise.toml", "/w/unit/lefthook.yml",
+	} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
+		hs := f.Classify(row, c)
+		if len(hs) == 0 || hs[0].Class != ClassSelfPermission || !hs[0].Certain {
+			t.Errorf("a Write to %s: want a certain self-permission hit, got %v", p, hs)
+		}
+	}
+	if got, _ := classes(f, row, `echo x > mise.toml`); !got[ClassSelfPermission] {
+		t.Errorf("a redirect into mise.toml: want self-permission, got %v", got)
+	}
+	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs"} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
+			t.Errorf("a Write to %s reached the floor: %v", p, hs)
 		}
 	}
 }
