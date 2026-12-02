@@ -124,6 +124,9 @@ func outsideRepository(dir string) error {
 			if _, err := lstat(filepath.Join(real, ".git")); err == nil {
 				return fmt.Errorf("%w: %s", ErrInRepository, dir)
 			}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				// A .git the store cannot look at may be a repository.
+				return fmt.Errorf("store: cannot tell whether %s is in a repository: %w", dir, err)
 			if real == filepath.Dir(real) {
 				return nil
 			}
