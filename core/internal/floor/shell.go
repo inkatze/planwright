@@ -302,9 +302,29 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 		for _, r := range st.Redirs {
 			switch r.Op.String() {
 			case "<<", "<<-":
-				return true
+				// Unquoted, the delimiter lets the shell expand the body.
+				return quotedWord(r.Word)
 			case "<<<":
 				return r.Word != nil && toWord(r.Word).lit
+			}
+		}
+	}
+	return false
+}
+
+// quotedWord reports a word with any quoting: a here-document whose
+// delimiter is quoted keeps its body as written.
+func quotedWord(w *syntax.Word) bool {
+	if w == nil {
+		return false
+	}
+	for _, p := range w.Parts {
+		switch p := p.(type) {
+		case *syntax.SglQuoted, *syntax.DblQuoted:
+			return true
+		case *syntax.Lit:
+			if strings.Contains(p.Value, `\`) {
+				return true
 			}
 		}
 	}
