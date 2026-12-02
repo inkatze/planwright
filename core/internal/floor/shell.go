@@ -2,6 +2,7 @@ package floor
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -96,6 +97,12 @@ func (h *hits) shell(src string, depth int) {
 				}
 				words = append(words, toWord(w))
 			}
+			texts := make([]string, len(words))
+			for i, w := range words {
+				texts[i] = w.text
+			}
+			// Quoting can split a path the rule matches in the source text.
+			h.tierText(strings.Join(texts, " "))
 			h.command(words, depth)
 		case *syntax.DeclClause:
 			for _, a := range n.Args {
@@ -110,32 +117,73 @@ func (h *hits) shell(src string, depth int) {
 
 // knownVars are the variables a script gives one literal value: assigned
 // exactly once anywhere in it, in a statement of the top-level list that does
-// nothing else. Any other variable stays an expansion.
+// nothing else, and read only as a plain expansion after that statement. A
+// name the script uses any other way (read K, for K in, unset K, printf -v K,
+// an arithmetic assignment) may be set by that use, so it stays an expansion,
+// as does every variable of a script that sources or evaluates other text.
 func knownVars(f *syntax.File) map[string]string {
-	count := map[string]int{}
+	count, uses := map[string]int{}, map[string]int{}
+	reads := map[string][]syntax.Pos{}
+	tainted := map[string]bool{}
+	opaque := false
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if a, ok := n.(*syntax.Assign); ok && a.Name != nil {
-			count[a.Name.Value]++
+		switch n := n.(type) {
+		case *syntax.Assign:
+			if n.Name != nil {
+				count[n.Name.Value]++
+			}
+		case *syntax.ParamExp:
+			if n.Param != nil {
+				reads[n.Param.Value] = append(reads[n.Param.Value], n.Pos())
+				tainted[n.Param.Value] = tainted[n.Param.Value] || n.Exp != nil || n.Excl
+			}
+		case *syntax.Lit:
+			for _, id := range identifier.FindAllString(n.Value, -1) {
+				uses[id]++
+			}
+		case *syntax.CallExpr:
+			if len(n.Args) > 0 {
+				if w := toWord(n.Args[0]); w.lit && evaluators[path.Base(w.text)] {
+					opaque = true
+				}
+			}
 		}
 		return true
 	})
 	out := map[string]string{}
+	if opaque {
+		return out
+	}
 	for _, st := range f.Stmts {
 		c, ok := st.Cmd.(*syntax.CallExpr)
 		if !ok || len(c.Args) > 0 || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
 			continue
 		}
 		for _, a := range c.Assigns {
-			if a.Name == nil || a.Append || a.Naked || a.Index != nil || a.Array != nil || a.Value == nil || count[a.Name.Value] != 1 {
+			name := ""
+			if a.Name != nil {
+				name = a.Name.Value
+			}
+			if name == "" || a.Append || a.Naked || a.Index != nil || a.Array != nil || a.Value == nil ||
+				count[name] != 1 || tainted[name] || uses[name] != 1+len(reads[name]) {
 				continue
 			}
-			if w := toWord(a.Value); w.lit {
-				out[a.Name.Value] = w.text
+			after := true
+			for _, p := range reads[name] {
+				after = after && p.Offset() >= st.End().Offset()
+			}
+			if w := toWord(a.Value); w.lit && after {
+				out[name] = w.text
 			}
 		}
 	}
 	return out
 }
+
+var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+
+// evaluators run text that can set a variable in the calling shell.
+var evaluators = wordSet(`source . eval`)
 
 // simpleParam names the variable a word is, when the word is nothing but a
 // plain expansion of one, quoted or not.
@@ -165,6 +213,9 @@ func configEnv(name string) bool {
 }
 
 func (h *hits) redirect(r *syntax.Redirect) {
+	if r.Word != nil {
+		h.tierText(toWord(r.Word).text)
+	}
 	switch r.Op.String() {
 	case "<", "<<", "<<-", "<<<", "<&":
 		return

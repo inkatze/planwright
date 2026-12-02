@@ -83,6 +83,16 @@ func (h *hits) judge(c call.Call) {
 			h.mcp(c.Tool, c.Input)
 		}
 	}
+	if c.Tool != "Bash" && c.Tool != "Monitor" {
+		for _, key := range []string{"file_path", "path", "notebook_path"} {
+			for _, v := range fieldsFold(c.Input, key) {
+				var p string
+				if json.Unmarshal(v, &p) == nil {
+					h.tierText(p)
+				}
+			}
+		}
+	}
 }
 
 // fieldsFold returns every top-level value whose key equals name in any

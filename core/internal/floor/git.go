@@ -102,10 +102,13 @@ func (h *hits) gitDepth(args []word, depth int) {
 		return
 	}
 	sub, rest := args[i].text, args[i+1:]
-	if value, ok := aliases[strings.ToLower(sub)]; ok {
+	// Git ignores an alias that names one of its own commands.
+	if value, ok := aliases[strings.ToLower(sub)]; ok && !gitBuiltins[sub] {
 		switch {
 		case depth >= maxShellDepth:
 			h.ask(ClassUnresolved, "git aliases nest too deeply to read")
+		case !strings.HasPrefix(value.text, "!") && strings.ContainsAny(value.text, `"'\`):
+			h.ask(ClassUnresolved, "a git alias quotes its words, and git unquotes them")
 		case strings.HasPrefix(value.text, "!"):
 			src := []string{strings.TrimPrefix(value.text, "!")}
 			for _, r := range rest {
@@ -126,6 +129,9 @@ func (h *hits) gitDepth(args []word, depth int) {
 		return
 	}
 	h.tierGit(sub, rest)
+	if sub == "send-pack" {
+		h.tierGit("push", rest)
+	}
 	switch sub {
 	case "checkout", "restore", "rm", "mv", "apply", "am", "checkout-index", "update-index", "reset", "stash", "clean":
 		for _, a := range rest {
@@ -175,6 +181,8 @@ func (h *hits) gitConfigArg(w word) {
 	case strings.HasSuffix(key, ".push") || strings.HasSuffix(key, ".pushurl") ||
 		strings.HasSuffix(key, "insteadof") || strings.HasSuffix(key, ".mirror") || key == "include.path":
 		h.ask(ClassUnresolved, "git configuration changes what a push sends or where")
+	case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".fetch"):
+		h.ask(ClassUnresolved, "git configuration changes which branches a fetch writes")
 	}
 }
 
@@ -406,28 +414,72 @@ func (h *hits) gitBranch(args []word) {
 	}
 }
 
-// gitFetch refuses a fetch that writes a protected local branch by name.
+// gitFetch refuses a fetch that writes a protected local branch by name, and
+// asks for one whose pattern may write one: what it writes depends on which
+// branches the source holds.
 func (h *hits) gitFetch(args []word) {
 	for _, a := range args {
 		if strings.HasPrefix(a.text, "-") {
 			continue
 		}
 		_, dst, ok := strings.Cut(strings.TrimPrefix(a.text, "+"), ":")
-		if ok && a.lit && dst != "" && !strings.ContainsAny(dst, "*") && h.isProtected(dst) {
+		switch {
+		case !ok || !a.lit || dst == "":
+		case strings.Contains(dst, "*"):
+			if h.patternReachesProtected(dst) {
+				h.ask(ClassUnresolved, "the fetch pattern may write a protected branch")
+			}
+		case h.isProtected(dst):
 			h.deny(ClassProtectedRewrite, "the fetch writes a protected branch")
 		}
 	}
+}
+
+// patternReachesProtected reports a refspec pattern that matches a protected
+// branch. A refspec's star matches across slashes, unlike a path glob's.
+func (h *hits) patternReachesProtected(pattern string) bool {
+	pre, suf, _ := strings.Cut(strings.ToLower(branchName(pattern)), "*")
+	for _, p := range append(append([]string{}, coreProtected...), h.protected...) {
+		name := strings.ReplaceAll(strings.ToLower(p), "*", "x")
+		if len(name) >= len(pre)+len(suf) && strings.HasPrefix(name, pre) && strings.HasSuffix(name, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+// pullRebases reports a pull that rebases rather than merges. The last of its
+// rebase options wins, and only a value git reads as a rebase counts.
+func pullRebases(args []word) bool {
+	rebase := false
+	for _, a := range args {
+		switch {
+		case a.text == "-r" || a.text == "--rebase":
+			rebase = true
+		case strings.HasPrefix(a.text, "--rebase="):
+			rebase = a.lit && wordSet("true yes on 1 merges m interactive i")[strings.ToLower(strings.TrimPrefix(a.text, "--rebase="))]
+		case a.text == "--no-rebase" || strings.HasPrefix(a.text, "--rebase") || !a.lit:
+			rebase = false
+		}
+	}
+	return rebase
 }
 
 // gitMerge judges a base merge. The tower and mission control merge nothing.
 // A worker merges the pull request's base or its own branch's remote branch,
 // at the worker_base_merge value its session carries.
 func (h *hits) gitMerge(sub string, args []word) {
-	for _, a := range args {
+	if sub == "pull" {
+		h.gitFetch(args)
 		// A pull that rebases is a rewrite of the session's own commits, judged
-		// by the rewrite policy, not a merge.
-		if a.text == "--abort" || a.text == "--quit" || a.text == "--continue" ||
-			(sub == "pull" && (a.text == "-r" || strings.HasPrefix(a.text, "--rebase"))) {
+		// as a rebase, not a merge.
+		if pullRebases(args) {
+			h.tierGit("rebase", args)
+			return
+		}
+	}
+	for _, a := range args {
+		if a.text == "--abort" || a.text == "--quit" || a.text == "--continue" {
 			return
 		}
 	}
@@ -446,6 +498,8 @@ func (h *hits) gitMerge(sub string, args []word) {
 		switch {
 		case a.text == "-m" || a.text == "-F" || a.text == "--strategy" || a.text == "-s" || a.text == "-X" || a.text == "--depth":
 			i++
+		case a.text == "-":
+			h.ask(ClassUnresolved, "the merge takes the previously checked-out branch, which the call does not name")
 		case strings.HasPrefix(a.text, "-"):
 		default:
 			refs = append(refs, a)
@@ -469,14 +523,38 @@ func (h *hits) gitMerge(sub string, args []word) {
 	}
 }
 
+// gitForceCreate refuses a create that resets a protected branch, its name
+// given apart, attached (-Bmain, --force-create=main) or after other short
+// options (-fB main).
 func (h *hits) gitForceCreate(sub string, args []word) {
 	for i, a := range args {
-		if (a.text == "-B" || a.text == "-C" || a.text == "--force-create") && i+1 < len(args) {
-			if !args[i+1].lit {
-				h.ask(ClassUnresolved, "git "+sub+" resets a branch named by an expansion")
-			} else if h.isProtected(args[i+1].text) {
-				h.deny(ClassProtectedRewrite, "git "+sub+" resets a protected branch")
+		var name word
+		found := false
+		long, value, eq := strings.Cut(a.text, "=")
+		switch {
+		case strings.HasPrefix(long, "--") && len(long) >= len("--force-c") && strings.HasPrefix("--force-create", long):
+			found = true
+			if eq {
+				name = word{value, a.lit}
+			} else if i+1 < len(args) {
+				name = args[i+1]
 			}
+		case len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-':
+			if j := strings.IndexAny(a.text[1:], "BC"); j >= 0 {
+				found = true
+				if rest := a.text[2+j:]; rest != "" {
+					name = word{rest, a.lit}
+				} else if i+1 < len(args) {
+					name = args[i+1]
+				}
+			}
+		}
+		switch {
+		case !found || name.text == "" && name.lit:
+		case !name.lit:
+			h.ask(ClassUnresolved, "git "+sub+" resets a branch named by an expansion")
+		case h.isProtected(name.text):
+			h.deny(ClassProtectedRewrite, "git "+sub+" resets a protected branch")
 		}
 	}
 }
