@@ -182,3 +182,20 @@ func TestDependencyListHoldsNoServiceClient(t *testing.T) {
 		}
 	}
 }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+// A report that cannot be written is a failure, never an exit 0 over a
+// truncated report.
+func TestAnUnwritableReportFails(t *testing.T) {
+	var errw bytes.Buffer
+	if rc := run([]string{"--version"}, failingWriter{}, &errw); rc != exitFailed {
+		t.Errorf("--version exited %d with its output unwritable", rc)
+	}
+	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z", "--window", "2d"}
+	if rc := run(args, failingWriter{}, &errw); rc != exitFailed {
+		t.Errorf("replay exited %d with its report unwritable", rc)
+	}
+}

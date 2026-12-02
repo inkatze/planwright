@@ -178,3 +178,29 @@ func TestAnEmptyReplayHasNoShares(t *testing.T) {
 		t.Errorf("%s", b.String())
 	}
 }
+
+// REQ-A1.3: a permission row the journal holds malformed is an unreadable
+// envelope, counted, not a row the report silently leaves out.
+func TestMalformedJournalRowsAreCounted(t *testing.T) {
+	home := t.TempDir()
+	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered"})
+	journal := filepath.Join(home, "w1", "journal")
+	b, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, journal, string(b)+"b\tpermission\tnot-a-time\tanswered\nc\tpermission\n")
+	es, err := Read(home, window())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadable := 0
+	for _, e := range es {
+		if !e.Readable {
+			unreadable++
+		}
+	}
+	if len(es) != 3 || unreadable != 2 {
+		t.Errorf("read %d envelopes, %d unreadable, want 3 and 2: %+v", len(es), unreadable, es)
+	}
+}
