@@ -9,8 +9,8 @@ reviews:
   ignore:
     files:
       # Test data: sample repos, scripts and inputs the checks under test read.
-      # Test scripts (tests/test-*.sh), helpers (tests/lib) and eval graders
-      # (*.jq, skill.sh, setup.sh, probe.sh) stay reviewed.
+      # Test scripts (tests/test-*.sh), helpers (tests/lib) and the eval
+      # scripts and graders (*.sh, *.jq) stay reviewed.
       - tests/fixtures/**
       - tests/behavioral-evals/**/*.persona
       - tests/behavioral-evals/**/*.jsonl
