@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
@@ -284,11 +285,11 @@ func (r Report) Print(w io.Writer) {
 }
 
 // field prints a name the recording supplied: redacted like the calls, and
-// quoted when it holds a tab, a newline, an escape or another unprintable
-// character, so it can neither forge a row nor reach the terminal raw.
+// quoted when it holds a tab, a newline, an escape, another unprintable
+// character or bytes that are not UTF-8, so it can neither forge a row nor reach the terminal raw.
 func field(s string) string {
 	s = redact.Text(s)
-	if strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+	if !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 		return strconv.Quote(s)
 	}
 	return s
