@@ -154,6 +154,11 @@ func (h *hits) files(full, name string, args []word) {
 		return
 	}
 	editing := writers[name]
+	if name == "tee" || name == "sponge" {
+		// They write what a pipe hands them, which the call does not show.
+		defer func(was bool) { h.unseen = was }(h.unseen)
+		h.unseen = true
+	}
 	switch {
 	case spreads[name]:
 		h.ask(ClassUnresolved, name+" writes names the command does not show")
