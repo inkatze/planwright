@@ -403,7 +403,39 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-(none yet)
+- **Task 1.1** — review paused on findings in the guard code itself, which
+  need the operator's direction before they are changed (the full suite has
+  passed on this branch; no PR yet). Recommended fixes, none applied:
+  1. A launch path skips the refusal: `scripts/offload-dispatch.sh` starts a
+     plain `claude` (not through `scripts/fleet-dispatch-env.sh`) when no
+     `--profile` is given, and its print rung prints one too. Recommend
+     refusing bare and safe mode there as well.
+  2. The wrapper refuses only the exact words `--bare` and `--safe-mode`;
+     the stream-json launcher also refuses `-b`, the headless one `--bare=…`.
+     Recommend checking which spellings the CLI accepts and refusing the
+     same set everywhere.
+  3. The supervisor's stop for a missing hook sends one TERM to the worker
+     after raising the attention item, with no escalation; a worker that
+     ignores TERM keeps the supervisor waiting, and a late `result` event can
+     briefly read as success. Recommend: stop first, escalate to KILL after a
+     bounded wait as the pid-file path already does, take the verdict from
+     memory rather than the marker file, ignore stream events after the stop,
+     and fail the launch when the heartbeat path cannot be resolved.
+  4. Decide the check's reach. D-20 says a session's first tool call; only
+     stream-json workers are checked (tmux, headless one-shot and tower
+     sessions have no supervisor reading their stream), and on the
+     tool-result path the first tool has already run. Either accept that
+     until the core's supervisor covers every rung, or add a check per rung.
+  5. Decide how strict the stand-down is: any plugin named planwright whose
+     path lacks the hook script switches the check off, so a stub plugin of
+     that name would too. Either keep it (older installs keep working) or
+     require the path to be a real planwright install.
+  6. A worker stopped for its missing hook is recorded as crashed, so
+     recover or relaunch may retry the same hookless setup. Recommend
+     treating `cause=hook-missing` as not retryable.
+  7. The tower launcher and the emitted launch line refuse bare mode only
+     when the session starts, after the launch is registered. Recommend
+     checking first, as the worktree, headless and stream-json launchers do.
 
 ## Deferred
 
