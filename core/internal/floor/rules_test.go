@@ -906,3 +906,14 @@ func TestPATHAttachedToASetterOption(t *testing.T) {
 		t.Errorf("setting another variable reached the floor: %v", got)
 	}
 }
+
+func TestTranslatedHereString(t *testing.T) {
+	f := load(t)
+	s := `cat <<< $"hello" > specs/demo/requirements.md`
+	if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+		t.Errorf("%q: want spec-signoff, got %v", s, got)
+	}
+	if got, _ := classes(f, row, `cat <<< "hello" > specs/demo/requirements.md`); len(got) > 0 {
+		t.Errorf("a literal here-string reached the floor: %v", got)
+	}
+}
