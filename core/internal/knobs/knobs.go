@@ -36,14 +36,17 @@ func resolve(root, key, kind string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// environment pins the resolver to root. The caller's own root and the two
-// variables that name a config file would let a session choose its settings.
+// environment pins the resolver to root. Each variable it drops would let the
+// caller choose the settings: its own root, a defaults or local config file,
+// an adopter overlay (directly or through plugin data), a repository root, or
+// how strictly overlays are read.
 func environment(root string) []string {
 	var env []string
 	for _, v := range os.Environ() {
 		name, _, _ := strings.Cut(v, "=")
 		switch name {
-		case "PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_LOCAL_CONFIG":
+		case "PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_LOCAL_CONFIG",
+			"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS":
 		default:
 			env = append(env, v)
 		}

@@ -90,19 +90,14 @@ func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 	}
 }
 
-// shippedOnly returns the repository root with the resolver held to the
-// shipped defaults: no machine's overlay, local file or plugin data reaches
-// the test.
+// shippedOnly returns the repository root. The resolver's environment drops
+// every overlay and root variable (TestTheCallersOverlaysCannotChooseSettings),
+// so no machine's overlay or plugin data reaches the test.
 func shippedOnly(t *testing.T) string {
 	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
-	}
-	t.Setenv("PLANWRIGHT_REPO_ROOT", t.TempDir())
-	for _, name := range []string{"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
-		t.Setenv(name, "")
-		os.Unsetenv(name)
 	}
 	return repo
 }
