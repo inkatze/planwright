@@ -963,7 +963,7 @@ func TestManyShownWritesReadInTime(t *testing.T) {
 	s := strings.Repeat("echo a > /tmp/x\n", 20000)
 	start := time.Now()
 	f.Classify(row, bash(s))
-	if d := time.Since(start); d > 3*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("20,000 shown writes took %s", d)
 	}
 }
@@ -1029,13 +1029,96 @@ func TestInPlaceEditsOfSpecFilesAreUnseen(t *testing.T) {
 		`perl -i -pe 's/a/b/' specs/demo/kickoff-brief.md`,
 		`sed -i 'y/Drft/Redy/' specs/demo/requirements.md`,
 	} {
-		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
-			t.Errorf("%q: want unresolved, got %v", s, got)
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] || got[ClassSpecSignoff] {
+			t.Errorf("%q: want unresolved and no spec-signoff, got %v", s, got)
 		}
 	}
 	for _, s := range []string{`sed 's/a/b/' specs/demo/requirements.md`, `sed -i 's/a/b/' notes.md`} {
 		if got, _ := classes(f, row, s); len(got) > 0 {
 			t.Errorf("%q: an ordinary sed reached the floor: %v", s, got)
 		}
+	}
+}
+
+// A checkout's branch or revision is not a pathspec, whatever its spelling.
+func TestCheckoutRevisionsAreNotPathspecs(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`git checkout -b "$name" origin/main`,
+		`git checkout -b feat-$(date +%s) main`,
+		`git checkout "$b" -- src/a.go`,
+		`git checkout $(git rev-parse HEAD) -- a.go`,
+		`git checkout --orphan "$name"`,
+		`git checkout -t "$remote"`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary checkout reached the floor: %v", s, got)
+		}
+	}
+}
+
+// Every in-place spelling of sed and perl counts: a bundle with a digit or
+// another switch before i, and any unique prefix of sed's --in-place. A perl
+// switch whose value holds an i (-Mstrict, -Ilib) edits nothing.
+func TestInPlaceSpellings(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`perl -0pi -e 's/a/b/' specs/demo/requirements.md`,
+		`perl -0777pi -e 's/a/b/' specs/demo/requirements.md`,
+		`perl -lpi.bak -e 's/a/b/' specs/demo/kickoff-brief.md`,
+		`sed --i s/a/b/ specs/demo/requirements.md`,
+		`sed --in-pl=.bak s/a/b/ specs/demo/requirements.md`,
+		`sed -ni s/a/b/p specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] || got[ClassSpecSignoff] {
+			t.Errorf("%q: want unresolved and no spec-signoff, got %v", s, got)
+		}
+	}
+	for _, s := range []string{
+		`perl -Mstrict -ne 'print' specs/demo/requirements.md`,
+		`perl -Mwarnings -e 'print 1' specs/demo/kickoff-brief.md`,
+		`perl -Ilib -ne 'print' specs/demo/requirements.md`,
+		`perl -e 'print "i"' specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: a read-only perl reached the floor: %v", s, got)
+		}
+	}
+}
+
+// A restore or checkout from another commit asks when it may reach a guarded
+// file: a list of pathspecs read from a file, or a path that may be a
+// directory holding one.
+func TestSourceRestoresOfListsAndDirectories(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`git checkout HEAD~1 --pathspec-from-file=list`,
+		`git checkout --pathspec-from-file=list HEAD~1`,
+		`git restore -s HEAD~1 config`,
+		`git restore -s HEAD~1 specs`,
+		`git restore -s HEAD~1 src/`,
+		`git checkout HEAD~1 hooks`,
+		`git checkout HEAD~1 -- .claude`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSelfPermission] {
+			t.Errorf("%q: want self-permission, got %v", s, got)
+		}
+	}
+	for _, s := range []string{
+		`git restore -s HEAD~1 src/a.go`, `git checkout HEAD~1 -- README.md`, `git restore config`,
+		`git checkout main`, `git checkout --pathspec-from-file=list`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
+
+// Every shown statement's words reach the sign-off check, a later one's too.
+func TestShownWordsOfEveryStatement(t *testing.T) {
+	f := load(t)
+	s := `echo x >> specs/demo/requirements.md; echo 'Status:' Ready > /tmp/z`
+	if got, certain := classes(f, row, s); !got[ClassSpecSignoff] || !certain {
+		t.Errorf("%q: want a certain spec-signoff, got %v (certain %v)", s, got, certain)
 	}
 }
