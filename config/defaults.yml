@@ -1334,6 +1334,7 @@ core_snapshot_keep: 7
 core_decision_log_max_age: 30d
 core_prompts_max_age: 30d
 core_events_max_age: 7d
-# The most rows each of those tables keeps, whatever their age: about twice
-# the prompts one busy host had recorded when this was set.
+# The most rows each of those tables keeps, whatever their age, except a
+# pending prompt or one still in an inbox: about twice the prompts one busy
+# host had recorded when this was set.
 core_retention_max_rows: 200000

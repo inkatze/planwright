@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,7 @@ func compile(t *testing.T, tags string) string {
 	if bin, ok := builds.bins[tags]; ok {
 		return bin
 	}
-	bin := filepath.Join(builds.dir, "planwright-"+strings.ReplaceAll(tags+"default", ",", "-"))
+	bin := filepath.Join(builds.dir, "planwright-"+cmp.Or(strings.ReplaceAll(tags, ",", "-"), "default"))
 	cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
