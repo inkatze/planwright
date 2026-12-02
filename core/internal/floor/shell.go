@@ -42,6 +42,9 @@ type hits struct {
 	branch string
 	// src is the shell text being read, for what a write puts in a file.
 	src string
+	// unseen is set while judging a redirect whose text the command does not
+	// show, so a spec file it writes asks.
+	unseen bool
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
@@ -79,8 +82,15 @@ func (h *hits) shell(src string, depth int) {
 	vars := knownVars(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
-		case *syntax.Redirect:
-			h.redirect(n)
+		case *syntax.Stmt:
+			// Every redirect belongs to a statement; whether that statement
+			// shows the text it writes decides how a spec file it writes is judged.
+			shown := shownText(n.Cmd)
+			for _, r := range n.Redirs {
+				h.unseen = !shown
+				h.redirect(r)
+				h.unseen = false
+			}
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
 				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV" && startsShell(n.Args)) {
@@ -251,6 +261,22 @@ func startsShell(args []*syntax.Word) bool {
 	name := strings.ToLower(path.Base(w.text))
 	_, wrapped := wrappers[name]
 	return !w.lit || shells[name] || wrapped || runners[name]
+}
+
+// shownText reports a command whose output is text the call itself shows:
+// echo or printf with literal arguments only.
+func shownText(cmd syntax.Command) bool {
+	c, ok := cmd.(*syntax.CallExpr)
+	if !ok || len(c.Args) == 0 {
+		return false
+	}
+	for _, a := range c.Args {
+		if !toWord(a).lit {
+			return false
+		}
+	}
+	name := path.Base(toWord(c.Args[0]).text)
+	return name == "echo" || name == "printf"
 }
 
 func (h *hits) redirect(r *syntax.Redirect) {

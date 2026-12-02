@@ -115,7 +115,7 @@ func (h *hits) resolved(p, how string) {
 		p = h.cwd + "/" + p
 	}
 	p = path.Clean(p)
-	h.specWrite(p, false)
+	h.specWrite(p, h.unseen)
 	h.targets = append(h.targets, p)
 	real, ok := h.paths[p]
 	if !ok {
