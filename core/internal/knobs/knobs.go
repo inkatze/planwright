@@ -51,14 +51,21 @@ func environment(root string) []string {
 	return append(env, "PLANWRIGHT_ROOT="+root)
 }
 
+// Value returns override when it is given, else the setting as the resolver
+// reads it, and says which of the two it is: "flag" or "config".
+func Value(root, key, kind, override string) (value, from string, err error) {
+	if override != "" {
+		return override, "flag", nil
+	}
+	v, err := resolve(root, key, kind)
+	return v, "config", err
+}
+
 // Duration reads a duration setting, or parses override when it is given.
 func Duration(root, key, override string) (time.Duration, error) {
-	v := override
-	if v == "" {
-		var err error
-		if v, err = resolve(root, key, "duration"); err != nil {
-			return 0, err
-		}
+	v, _, err := Value(root, key, "duration", override)
+	if err != nil {
+		return 0, err
 	}
 	return ParseDuration(v)
 }

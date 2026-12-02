@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/corpus"
@@ -92,9 +93,15 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
 	}
-	length, err := knobs.Duration(*root, "core_replay_window", *window)
+	const setting = "core_replay_window"
+	raw, from, err := knobs.Value(*root, setting, "duration", *window)
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: replay:", err)
+		return exitFailed
+	}
+	length, err := knobs.ParseDuration(raw)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: replay:", setting+":", err)
 		return exitFailed
 	}
 	end := time.Now()
@@ -104,8 +111,12 @@ func replayCmd(args []string, out, errw io.Writer) int {
 			return exitUsage
 		}
 	}
+	w := replay.Window{Since: end.Add(-length), Until: end}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	fmt.Fprintf(out, "window\t%s\t%s\n", w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339))
+	fmt.Fprintf(out, "setting\t%s\t%s\t%s\n", setting, raw, from)
 	gatesHold := checkGates(e, fixtures, out, errw)
-	es, err := replay.Read(*home, replay.Window{Since: end.Add(-length), Until: end})
+	es, err := replay.Read(*home, w)
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
@@ -116,6 +127,29 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// revision names the commit the binary was built from, marked +dirty when the
+// tree held uncommitted changes, or "unknown" when the build recorded none (a
+// test binary, or a build outside a work tree).
+func revision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	rev, dirty := "unknown", ""
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision" && s.Value != "":
+			rev = s.Value
+		case s.Key == "vcs.modified" && s.Value == "true":
+			dirty = "+dirty"
+		}
+	}
+	if rev == "unknown" {
+		return rev
+	}
+	return rev + dirty
 }
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor
