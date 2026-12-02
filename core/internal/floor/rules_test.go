@@ -579,3 +579,24 @@ func TestSecondPassSpellings(t *testing.T) {
 		}
 	}
 }
+
+// ENV names a file an interactive shell sources: asked when the command that
+// receives it may start a shell, however the assignment reaches it.
+func TestENVReachingAShell(t *testing.T) {
+	f := load(t)
+	// -c keeps the shell from asking on its own for reading input, so only
+	// ENV can make these ask.
+	for _, s := range []string{
+		`ENV=./x sh -i -c ls`, `env ENV=./x sh -i -c ls`, `nice env ENV=./x sh -i -c ls`,
+		`env -i ENV=./x bash -i -c ls`, `export ENV=./x`, `ENV=./x "$S"`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
+			t.Errorf("%s: want unresolved, got %v", s, got)
+		}
+	}
+	for _, s := range []string{`ENV=production npm test`, `env ENV=production npm test`, `nice env ENV=staging make`} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: ENV for a program that starts no shell reached the floor: %v", s, got)
+		}
+	}
+}
