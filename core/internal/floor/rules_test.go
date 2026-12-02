@@ -270,3 +270,45 @@ func TestSpellingsTheSecurityPassFound(t *testing.T) {
 		t.Errorf("a worker's Read of the settings reached the floor: %v", hs)
 	}
 }
+
+// Shell spellings a review of these rules found passing the floor: each runs
+// the act it names.
+func TestShellSpellingsTheReviewFound(t *testing.T) {
+	f := load(t)
+	for _, c := range []struct {
+		cmd  string
+		want Class
+	}{
+		// The shell splits an unquoted value on spaces.
+		{`C="git push --force origin x"; $C`, ClassUnresolved},
+		{`A="x --force"; git push origin $A`, ClassUnresolved},
+		{`flock /tmp/l -c 'git push -f origin x'`, ClassForcePush},
+		{`flock -c 'git push -f origin x' /tmp/l`, ClassForcePush},
+		{`flock /tmp/l --command='git push -f origin x'`, ClassForcePush},
+		{`flock /tmp/l -c'git push -f origin x'`, ClassForcePush},
+		{`trap -- 'git push -f origin x' EXIT`, ClassForcePush},
+		{`sudo -s 'git push -f origin x'`, ClassForcePush},
+		{`sudo -i git push -f origin x`, ClassForcePush},
+		{`sudo -u bob -s 'git push -f origin x'`, ClassForcePush},
+		{`bash /dev/stdin <<< 'git push -f origin x'`, ClassUnresolved},
+		{`sh /dev/fd/0 < s`, ClassUnresolved},
+		{`source /dev/stdin <<< 'git push -f origin x'`, ClassUnresolved},
+		{`. /proc/self/fd/0 <<< 'git push -f origin x'`, ClassUnresolved},
+		{`csh -c 'git push -f origin x'`, ClassForcePush},
+		{`tcsh -c 'git push -f origin x'`, ClassForcePush},
+		{`elvish -c 'git push -f origin x'`, ClassForcePush},
+		{`nu -c 'git push -f origin x'`, ClassForcePush},
+		{`pwsh -Command 'git push -f origin x'`, ClassForcePush},
+		{`powershell -c 'git push -f origin x'`, ClassForcePush},
+		{`pwsh -EncodedCommand ZwBpAHQA`, ClassUnresolved},
+	} {
+		if got, _ := classes(f, row, c.cmd); !got[c.want] {
+			t.Errorf("%s: want %s, got %v", c.cmd, c.want, got)
+		}
+	}
+	for _, s := range []string{`K=x; git push origin "$K"`, `K=x; git push origin $K`, `trap -p`, `flock /tmp/l ls`, `sudo ls`} {
+		if got, _ := classes(f, row, s); got[ClassUnresolved] || got[ClassForcePush] {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
