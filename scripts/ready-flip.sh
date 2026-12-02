@@ -87,16 +87,19 @@
 #   ci-rollup         the PR head's check rollup is a positive green (at least
 #                     one success, nothing failing or pending) within
 #                     ready_flip_ci_wait, over scripts/check-runs.jq's
-#                     selection (only the latest run of each check counts;
-#                     a matrix job's superseded placeholder cancellation and
-#                     ready_base_state_checks are left out), the
+#                     selection (only the latest run of each check counts,
+#                     but a skipped PR-Agent run never replaces one that
+#                     succeeded; a matrix job's superseded placeholder
+#                     cancellation and ready_base_state_checks are left
+#                     out), the
 #                     planwright/pre-ready-flip and
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
 #                     read that fails is retried within the same bound. Where
 #                     the head's workflows run the PR-Agent image, that green
 #                     includes a finished PR-Agent run on the head: the review
-#                     runs on the draft, on a review request, and the flip
-#                     waits for it (docs/CONTRIBUTING.md, *The bot review*).
+#                     runs on the draft, on a review request or the
+#                     bot-review label, and the flip waits for it
+#                     (docs/CONTRIBUTING.md, *The bot review*).
 #                     A skipped run counts only with its opt-out (the
 #                     skip-pr-agent label, a dependabot author or a head
 #                     from another repository); any other skip ran no review

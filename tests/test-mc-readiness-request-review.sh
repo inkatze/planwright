@@ -138,6 +138,11 @@ $BOT_DUE"
 # shellcheck disable=SC2086
 walk_rows "draft, opt-out" $DRAFT "check,PR-Agent,SKIPPED" "optout,pr-agent"
 expect_rc "a skipped run on the draft (the skip-pr-agent label) is the opt-out" 0
+# Another label leaves a skipped run too, with no opt-out: no review.
+# shellcheck disable=SC2086
+walk_rows "draft, another label's skipped run" $DRAFT "check,PR-Agent,SKIPPED"
+expect_rc "another label's skipped run is no review on a draft" 4
+case $(first_line) in "request-review${tab}$H") ok "the draft is still told to request the review" ;; *) fail "another label's skipped run opens '$(first_line)'" ;; esac
 
 # ---------------------------------------------------------------------------
 # The flip waits for the draft's run: one still going, or red, holds it.

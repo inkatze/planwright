@@ -1456,6 +1456,11 @@ sr_case sr-pass-inline "    if: $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: an inline job if with the clause passes" 0 $?
 
+# Spacing outside a string does not change what the clause compares.
+sr_case sr-pass-spaced "    if: github.event.pull_request.head.repo.full_name  ==  github.repository"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "same-repo exception: the clause with doubled spaces passes" 0 $?
+
 sr_case sr-fail-none "    runs-on-placeholder: x"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: no clause still fails" 1 $?
@@ -1536,6 +1541,13 @@ sr_case sr-pass-string-operand "    if: github.event.pull_request.user.login != 
       && $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: a string operand with && beside the clause passes" 0 $?
+for sr_op in '||' '(' ')'; do
+  sr_case sr-pass-string-op "    if: >-
+      github.event.pull_request.user.login != 'a $sr_op b'
+      && $SR_CLAUSE"
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "same-repo exception: a string operand holding $sr_op beside the clause passes" 0 $?
+done
 
 sr_case sr-fail-later-or "    if: >-
       $SR_CLAUSE
@@ -2419,12 +2431,141 @@ assert_contains "pr-agent: the undelivered action is named" "PR_ACTIONS names 'l
 
 # The bot review runs once per head, on the draft when a review is requested:
 # a push-driven trigger burns the review budget on every commit.
-for pa_every in opened synchronize reopened labeled edited; do
+# An unfiltered `labeled` is the label fixtures' case below.
+for pa_every in opened synchronize reopened unlabeled edited; do
   pa_case "pa-every-$pa_every" "[$PA_ALL, $pa_every]" "[\"ready_for_review\", \"review_requested\", \"$pa_every\"]"
   out="$("$GUARD" "$d" 2>&1)"
   assert_exit "pr-agent: a trigger on $pa_every fails" 1 $?
   assert_contains "pr-agent: the push-driven type $pa_every is named" "must not trigger on '$pa_every'" "$out"
 done
+
+# The bot-review label starts the review too: `labeled` is accepted only when
+# every job's own `if:` holds the label filter as one whole `&&` conjunct.
+# pa_label <name> <if-expression-or-empty> [<extra yaml line>...]
+PA_LABEL_ALL="$PA_ALL, labeled"
+PA_LABEL_JSON='["ready_for_review", "review_requested", "labeled"]'
+PA_FILTER="contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+# GitHub reports a skipped job under its raw name, expression and all, so a
+# labeled workflow's job name must be the constant the ready gates read the
+# opt-out's skip by.
+PA_NAME=PR-Agent
+PA_JOB_NAME="    name: $PA_NAME"
+PA_NAME_EXPR="\${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && 'Other label (no review)' || 'PR-Agent' }}"
+pa_label() {
+  local name="$1" cond="$2"
+  shift 2
+  d="$(mkdir_case "$name")"
+  {
+    printf '%s\n' '---' 'name: PR-Agent' '"on":' '  pull_request:' "    types: [$PA_LABEL_ALL]" 'permissions: {}' 'jobs:' '  review:'
+    [ -z "$PA_JOB_NAME" ] || printf '%s\n' "$PA_JOB_NAME"
+    [ -z "$cond" ] || printf '%s\n' '    if: >-' "      $cond"
+    printf '%s\n' '    runs-on: ubuntu-latest' '    steps:' '      - name: Review' \
+      '        uses: docker://pragent/pr-agent@sha256:0000' '        env:' \
+      "          GITHUB_ACTION_CONFIG.PR_ACTIONS: '$PA_LABEL_JSON'"
+    [ "$#" -eq 0 ] || printf '%s\n' "$@"
+  } >"$d/pr-agent.yml"
+}
+
+pa_label pa-label-filtered "$PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger filtered to the bot-review label passes" 0 $?
+
+pa_label pa-label-filtered-more "github.event.pull_request.user.login != 'dependabot[bot]' && $PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter beside other conjuncts passes" 0 $?
+
+pa_label_refused() {
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "pr-agent: $1 fails" 1 $?
+  assert_contains "pr-agent: $1 names the label filter" "bot-review label filter" "$out"
+}
+pa_label pa-label-bare ""
+pa_label_refused "a labeled trigger with no job condition"
+pa_label pa-label-unfiltered "github.event.pull_request.user.login != 'dependabot[bot]'"
+pa_label_refused "a labeled trigger with an unrelated condition"
+pa_label pa-label-or "$PA_FILTER || github.event.action == 'labeled'"
+pa_label_refused "a label filter beside an alternative"
+pa_label pa-label-negated "!$PA_FILTER"
+pa_label_refused "a negated label filter"
+pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:ci-macos ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter on another label"
+pa_label pa-label-wide "contains(' ready_for_review: review_requested: labeled: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter that also admits another label event"
+pa_label pa-label-present "contains(github.event.pull_request.labels.*.name, 'bot-review')"
+pa_label_refused "a check for the label being present, which any other label's event passes"
+pa_label pa-label-quoted "'$(printf '%s' "$PA_FILTER" | tr -d "'")' != ''"
+pa_label_refused "a label filter inside a string"
+pa_label pa-label-hash "github.event.pull_request.user.login != 'dependabot[bot]' # && $PA_FILTER"
+pa_label_refused "a label filter after a # in the if"
+pa_label pa-label-swapped "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {1}:{0} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with its format arguments swapped"
+# Spaces inside the filter's strings are part of what it matches: a doubled
+# one never matches any event, so no review would ever start.
+pa_label pa-label-spaced "contains('  ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its list"
+pa_label pa-label-spaced-format "contains(' ready_for_review: review_requested: labeled:bot-review ', format('  {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its format"
+pa_label pa-label-tabbed "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1}"$'\t'"', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a tab in its format"
+pa_label pa-label-wrapped "\${{ $PA_FILTER }}"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter in one \${{ }} wrapper passes" 0 $?
+pa_label pa-label-second-name "$PA_FILTER" '  other:' "    name: $PA_NAME_EXPR" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter but an expression for its name fails" 1 $?
+assert_contains "pr-agent: the later job is named" "must give job 'other' the constant job name" "$out"
+pa_label pa-label-second-ok "$PA_FILTER" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter and the name passes" 0 $?
+pa_label pa-label-second-prefixed "$PA_FILTER" '  review2:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job whose id starts with the first job's id is read as its own job" 0 $?
+pa_label pa-label-no-action "$PA_FILTER"
+sed "s/, \"labeled\"\]/]/" "$d/pr-agent.yml" >"$d/pr-agent.tmp"
+mv "$d/pr-agent.tmp" "$d/pr-agent.yml"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger pr_actions omits fails" 1 $?
+assert_contains "pr-agent: the omitted labeled action is named" "PR_ACTIONS omits 'labeled'" "$out"
+pa_label pa-label-second-job "$PA_FILTER" '  other:' '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a second job with no label filter"
+pa_label pa-label-first-job "" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a first job with no label filter before one that has it"
+assert_contains "pr-agent: the unfiltered first job is named" "unless job 'review' carries" "$out"
+pa_label pa-label-name-inside "" '  xreview:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "an unfiltered job whose name sits inside a filtered job's name"
+assert_contains "pr-agent: the unfiltered job inside another's name is named" "unless job 'review' carries" "$out"
+pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'
+pa_label_refused "a label filter on a step alone"
+
+pa_name_refused() {
+  PA_JOB_NAME="$2"
+  pa_label "pa-name-$1" "$PA_FILTER"
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "pr-agent: $3 fails" 1 $?
+  assert_contains "pr-agent: $3 names the job name" "the constant job name" "$out"
+  PA_JOB_NAME="    name: $PA_NAME"
+}
+pa_name_refused absent '' "a labeled trigger with no job name"
+pa_name_refused expression "    name: $PA_NAME_EXPR" "a labeled trigger whose job name is an expression"
+pa_name_refused other '    name: Other label (no review)' "a labeled trigger with another constant job name"
+pa_name_refused prefixed "    name: PR-Agent $PA_NAME_EXPR" "a job name with text before an expression"
+pa_name_refused continued "    name: $PA_NAME"$'\n      PR-Agent' "a job name continued on the next line"
+pa_name_refused twice "    name: $PA_NAME"$'\n    name: Other' "a job with a second name"
+pa_name_refused block $'    name: >-\n      PR-Agent' "a block-scalar job name"
+pa_name_refused quoted "    name: \"$PA_NAME\"" "a quoted job name"
+pa_name_refused tabbed "    name: $PA_NAME"$'\t'"x" "a job name with a tab inside it"
+
+# The gates match the job name, so a trailing comment is no part of it.
+PA_JOB_NAME="    name: $PA_NAME  # see the header"
+pa_label pa-name-comment "$PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a comment after the job name passes" 0 $?
+PA_JOB_NAME="    name: $PA_NAME"
 
 pa_case pa-no-flip-trigger "[review_requested]" '["review_requested"]'
 out="$("$GUARD" "$d" 2>&1)"
@@ -2481,20 +2622,27 @@ assert_exit "pr-agent: a workflow naming the image only in a comment is not chec
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "pr-agent: the repo's own workflows agree" 0 $?
 
-# The repo's own PR-Agent workflow: a run on the draft's review request, the
-# flip only for a head with none, and the safety conditions that gate the job.
+# The repo's own PR-Agent workflow: a run on the draft's review request or the
+# bot-review label, the flip only for a head with none, and the safety
+# conditions that gate the job.
 PA_REAL="$REPO_ROOT/.github/workflows/pr-agent.yml"
 pa_types="$(sed -n 's/^[[:space:]]*types:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$PA_REAL" | head -n 1 | tr -d ' ')"
-[ "$pa_types" = "ready_for_review,review_requested" ]
-assert_exit "pr-agent: the repo's workflow triggers on the flip and a review request only (got: $pa_types)" 0 $?
+[ "$pa_types" = "ready_for_review,review_requested,labeled" ]
+assert_exit "pr-agent: the repo's workflow triggers on the flip, a review request and a label only (got: $pa_types)" 0 $?
+grep -qxF "      && $PA_FILTER" "$PA_REAL"
+assert_exit "pr-agent: the repo's workflow runs on the bot-review label only" 0 $?
+grep -qxF "      && format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'" "$PA_REAL"
+assert_exit "pr-agent: a label on a closed pull request starts no review in the repo's workflow" 0 $?
+grep -qxF "      group: pr-agent-\${{ github.event.pull_request.number }}\${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id) || '' }}" "$PA_REAL"
+assert_exit "pr-agent: another label's event stays out of the review's concurrency group" 0 $?
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its same-repo head condition" 0 $?
 grep -q "user.login != 'dependabot\[bot\]'" "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its dependabot exclusion" 0 $?
 grep -q "contains(github.event.pull_request.labels.\*.name, 'skip-pr-agent')" "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its skip-pr-agent label" 0 $?
-grep -qx '    name: PR-Agent' "$PA_REAL"
-assert_exit "pr-agent: the job keeps the name the readiness check and the stall reasons match" 0 $?
+grep -qxF "    name: $PA_NAME" "$PA_REAL"
+assert_exit "pr-agent: the job is named PR-Agent, the name the readiness check and the stall reasons match" 0 $?
 grep -Eq '^[^#]*pull_request\.draft' "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow runs on a draft, where the review request fires it" 1 $?
 # tests/test-pr-agent-review.sh pins the step gates that act on its answer.

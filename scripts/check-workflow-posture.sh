@@ -53,12 +53,16 @@
 # A separate consistency check, not a posture assertion: a workflow running the
 # PR-Agent image must set GITHUB_ACTION_CONFIG__PR_ACTIONS (or the dotted
 # spelling) to the same set as its first flow-style `types: [..]` list, since
-# the action silently skips any action its list leaves out. The types list
-# must be exactly review_requested (the request that runs the review on the
-# draft, which the flip then waits for) and ready_for_review (a pull request
-# flipped with no review yet): the bot review runs once per head, not on every
-# push or edit. Its job must not skip a draft (no `pull_request.draft`
-# condition outside a comment), or the request on the draft fires nothing.
+# the action silently skips any action its list leaves out. The types list must
+# be review_requested (the request that runs the review on the draft, which the
+# flip then waits for) and ready_for_review (a pull request flipped with no
+# review yet): the bot review runs once per head, not on every push or edit. It
+# may add `labeled` (the bot-review label) only when every job's own `if:`
+# carries the filter label_filtered spells, since any label fires that event,
+# and its name is the constant PR-Agent: GitHub names a skipped job's check by
+# the raw expression, and the ready gates read the opt-out's skip by that name.
+# Its job must not skip a draft (no `pull_request.draft` condition outside a
+# comment), or the request on the draft fires nothing.
 #
 # Cache and artifact posture beyond assertion 4 carries no standing check: an
 # accepted residual recorded in D-6, covered by the REQ-C1.1 audit only.
@@ -282,6 +286,10 @@ trap 'rm -rf "$work"' EXIT
 #   R <line> <name>                 a stored-secret reference (GITHUB_TOKEN excluded)
 #   A <line>                        an artifact-download reference
 #   H <line>                        a head_repository == github.repository clause
+#   G 0 <job>                       a job gated to same-repository pull requests
+#   L 0 <job>                       a job carrying the bot-review label filter
+#   N <line> <job> <name>           a job's plain-scalar name, as written; a
+#                                   second row when it continues on a new line
 read -r -d '' awk_parser <<'AWK_PARSER' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function unquote(s) { sub(/^["']/, "", s); sub(/["']$/, "", s); return s }
@@ -406,11 +414,25 @@ function scan_refs(t, nr, jb, injif,   low, s, tok, hashed) {
   # evaluate it. The gate cannot tell, so such a line is never a gate.
   if (injif && jb != "") jif_text[jb] = jif_text[jb] " " low (hashed ? " || " : "")
 }
-# The same-repo clause must be one whole `&&` conjunct of the job's `if:`, and
-# that `if:` must hold no `||`: any other spelling (compared to a value,
-# parenthesised, negated, inside a string, split across lines) is not a gate
-# and is refused loud rather than judged.
-function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
+# The same-repo exception's clause, in either operand order.
+function same_repo_gated(text) {
+  return has_conjunct(text, "github.event.pull_request.head.repo.full_name == github.repository",
+    "github.repository == github.event.pull_request.head.repo.full_name", 0)
+}
+# The bot-review label filter, held to one spelling so it can be judged as
+# text: every event passes but a label other than bot-review being added. An
+# `==` on the label alone would stop every other event, and a spelling with
+# `||` could not be told from an alternative to the same-repo clause.
+function label_filtered(text,   f) {
+  f = "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+  return has_conjunct(text, f, f, 1)
+}
+# 1 when a or b is one whole `&&` conjunct of the job's `if:`, and that `if:`
+# holds no `||`: any other spelling (compared to a value, parenthesised,
+# negated, inside a string, split across lines) is not a gate and is refused
+# loud rather than judged. With exact, the conjunct's inner spacing counts too,
+# since spaces inside a string literal are part of what it matches.
+function has_conjunct(text, a, b, exact,   parts, n, i, p, s, out, tmp) {
   sub(/^[ \t]*if[ \t]*:[ \t]*/, "", text)
   sub(/^[>|][0-9]*[+-]?[ \t]+/, "", text)
   # An `if:` mixing text with `${{ }}` is a string, always truthy: only one
@@ -424,17 +446,16 @@ function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
     if (tmp ~ /\$\{\{|\}\}/) return 0
   }
   gsub(/\$\{\{|\}\}/, " ", text)
-  # A string literal is opaque: blank its contents so an `&&` or `||` inside
-  # one is neither a conjunct boundary nor an operator.
+  # A string literal holding an operator or a parenthesis is blanked, so an
+  # `&&` or `||` inside one is neither a conjunct boundary nor an operator.
   out = ""
   while (match(text, /'[^']*'/)) {
-    out = out substr(text, 1, RSTART - 1) "'_'"
+    s = substr(text, RSTART, RLENGTH)
+    out = out substr(text, 1, RSTART - 1) (s ~ /[&|()]/ ? "'_'" : s)
     text = substr(text, RSTART + RLENGTH)
   }
   text = out text
   if (text ~ /\|\|/) return 0
-  a = "github.event.pull_request.head.repo.full_name == github.repository"
-  b = "github.repository == github.event.pull_request.head.repo.full_name"
   n = split(text, parts, "&&")
   # A parenthesis opened in one conjunct and closed in another can wrap the
   # clause in a negation or a call that no per-conjunct test would see, so
@@ -445,8 +466,8 @@ function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
   }
   for (i = 1; i <= n; i++) {
     p = parts[i]
-    gsub(/[ \t]+/, " ", p)
-    sub(/^ /, "", p); sub(/ $/, "", p)
+    if (!exact) gsub(/[ \t]+/, " ", p)
+    sub(/^[ \t]+/, "", p); sub(/[ \t]+$/, "", p)
     if (p == a || p == b) return 1
   }
   return 0
@@ -626,14 +647,17 @@ BEGIN {
       cur_job = key; njobs++
       jobperm[cur_job] = "absent"; jobperm_n[cur_job] = 0
       joborder[njobs] = cur_job
-      job_body = -1; in_jperm = 0
+      job_body = -1; in_jperm = 0; in_jname = 0
       next
     }
     if (job_body < 0) job_body = indent
     if (indent < job_body) { err("inconsistent job-body indentation"); fatal = 1; next }
     if (indent == job_body) {
-      in_jperm = 0
+      in_jperm = 0; in_jname = 0
       if (!haskey) next
+      # A tab inside the name would split the row: show it, so the name stays
+      # one field and can never read as the constant.
+      if (key == "name") { jname_v = val; gsub(/\t/, "\\t", jname_v); printf "N\t%d\t%s\t%s\n", NR, cur_job, jname_v; in_jname = 1 }
       if (key == "permissions") {
         if (val != "") { jobperm[cur_job] = scalar_perm(val); jobperm_n[cur_job] = 1 } else { jobperm[cur_job] = "read"; jobperm_n[cur_job] = 0; in_jperm = 1; jperm_child = -1 }
       } else if (key == "uses") {
@@ -644,6 +668,8 @@ BEGIN {
       }
       next
     }
+    # A deeper line right after the name continues its plain scalar.
+    if (in_jname) { printf "N\t%d\t%s\t(continued)\n", NR, cur_job; in_jname = 0 }
     if (in_jperm) {
       if (jperm_child < 0) jperm_child = indent
       if (indent != jperm_child) { err("unexpected nesting under a job's `permissions:`"); fatal = 1; next }
@@ -658,6 +684,7 @@ END {
   # A backslash left dangling at EOF never reached the join's else branch.
   if (cont) scan_refs(logical, logical_nr, logical_job, logical_jif)
   for (j in jif_text) if (same_repo_gated(jif_text[j])) printf "G\t0\t%s\n", j
+  for (j in jif_text) if (label_filtered(jif_text[j])) printf "L\t0\t%s\n", j
   if (errs > 0) exit 0
   if (ntrig == 0) { printf "E\t0\t%s\n", "workflow declares no triggers"; exit 0 }
   if (njobs == 0) { printf "E\t0\t%s\n", "workflow declares no jobs"; exit 0 }
@@ -1121,11 +1148,23 @@ for ((i = 0; i < nfiles; i++)); do
     fail "$file: a PR-Agent workflow must set GITHUB_ACTION_CONFIG__PR_ACTIONS (or GITHUB_ACTION_CONFIG.PR_ACTIONS) as a JSON list naming the trigger types, because the action skips any action its list leaves out and its default list differs"
   else
     # The bot review is paid for per run: it runs once per head, on the draft
-    # when a review is requested, before the flip.
+    # when a review is requested or the bot-review label is added, before the
+    # flip.
     while IFS= read -r a; do
       case $a in
         ready_for_review | review_requested) ;;
-        *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per head, on an explicit review_requested (or ready_for_review when no review ran)" ;;
+        labeled)
+          # Any label fires it, so every job must hold the filter; a file the
+          # parser could not read already failed.
+          while IFS=$'\t' read -r _ job _; do
+            [ -n "${job:-}" ] || continue
+            fact "$i" L | cut -f3 | grep -qxF -- "$job" || fail "$file: a PR-Agent workflow must not trigger on 'labeled' unless job '$job' carries the bot-review label filter as one whole \`&&\` conjunct of its \`if:\`, with no \`||\`: any other label would start a review"
+            # GitHub names a skipped job's check by the raw expression.
+            [ "$(fact "$i" N | awk -F '\t' -v j="$job" '$3 == j { print $4 }')" = PR-Agent ] \
+              || fail "$file: a PR-Agent workflow that triggers on 'labeled' must give job '$job' the constant job name (name: PR-Agent): GitHub leaves an expression unevaluated on a skipped job, so the ready gates would stop counting the opt-out's skip"
+          done < <(fact "$i" J)
+          ;;
+        *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per head, on an explicit review_requested or the filtered bot-review label (or ready_for_review when no review ran)" ;;
       esac
     done <<<"$trig"
     printf '%s\n' "$trig" | grep -qx -- review_requested || fail "$file: a PR-Agent workflow must trigger on review_requested, the request that runs the review on the draft before the flip"

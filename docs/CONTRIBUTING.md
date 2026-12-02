@@ -222,7 +222,8 @@ dependency.
 
 The PR-Agent workflow (`.github/workflows/pr-agent.yml`) is a paid review, so
 it runs once per head, on the draft, when a review is requested
-(`review_requested`), and never on `opened`, `synchronize` or `reopened`;
+(`review_requested`) or the `bot-review` label is added, and never on
+`opened`, `synchronize` or `reopened`;
 `scripts/check-workflow-posture.sh` refuses a trigger set that drifts or a job
 that skips drafts. The order is: every other check green on the draft head,
 then request the review (`scripts/request-reviewer.sh --copilot` sends one; the
@@ -239,8 +240,22 @@ same way. The flip's own `ready_for_review` event still fires the workflow,
 which skips a head its run marker already records as reviewed
 (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
 gets one and one already reviewed pays for no second. A fix that changes code
-makes a new head, which needs one more run: request a review again. The same
-same-repository, dependabot and `skip-pr-agent` label conditions apply to
+makes a new head, which needs one more run: request a review again.
+
+Adding the `bot-review` label to an open pull request also starts the run, on
+a draft too, under the same once-per-head skip: adding it again on a head
+already reviewed pays for no second run, and to review a new head remove the
+label and add it again. Any other label, and this one on a closed pull
+request, starts no review: it leaves a skipped `PR-Agent` check, which counts
+only with an opt-out, as below, and never supersedes a review of the head that
+succeeded. The label only starts the review: it does not mark the pull request
+ready, and the flip keeps its own conditions. The request route above is
+unchanged. Like any label, `bot-review` also starts a new CI run on the head
+(`ci.yml` runs on `labeled`), which cancels one still running and, with
+`ci-macos` on, runs the macOS jobs again; a review request starts none. Add
+the label once CI is green, and expect the flip to wait for that new run.
+
+The same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires
 nothing, so the helper waits for the request to land and exits 6 when none
 does; on a draft, request again; on a ready pull request, converting it to
@@ -251,8 +266,10 @@ passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
 head from another repository) and its findings answered. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
-request a review again. An opted-out draft still takes one review request: the
-run it fires skips the review, and that skip is the check the flip waits for.
+request a review again. An opted-out draft needs one event that fires the
+workflow, a review request or any label, the `skip-pr-agent` label itself
+included: the run it fires skips the review, and that skip is the check the
+flip waits for.
 
 ### Opt-in suites, outside the gate
 

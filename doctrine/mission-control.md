@@ -231,7 +231,8 @@ a configured step its run did not record passed, applied, or skipped, one
 whose record the step-record truth check refuses (reported unaudited), or a
 record that does not match its branch (`mismatch`), is a gap, whatever
 launched the session and whatever its brief said. Where PR-Agent runs, the
-bot review runs on the draft, fired by a review request, and the flip waits
+bot review runs on the draft, fired by a review request or the `bot-review`
+label, and the flip waits
 for it: on a draft with no run at its head, a `post-pr` gap (no completion,
 one only outside its history, or a step unrecorded) is pending that review,
 and with nothing else held the walk says `request-review <head>` (exit 4):
