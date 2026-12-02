@@ -239,7 +239,11 @@ Usage:
       The record takes the new copy only once the event is stored, so a
       refused event is raised again by the next check; a record that is
       unreadable, or holds a root or version outside its grammar, is
-      replaced as if absent, with a warning on stderr.
+      replaced as if absent, with a warning on stderr. The record also
+      keeps the copy's doctrine digests (scripts/doctrine-digest.sh); when
+      they differ from the recorded ones, one doctrine-changed event names
+      only the docs whose digest moved. A record kept before the digests
+      takes them silently, so the next change can name its docs.
   mc-panel.sh changes --from <version> [--root <dir>]
       the CHANGELOG.md entries of the copy at <dir> newer than <version>
       and no newer than the copy's own, newest first, one per line:
@@ -831,10 +835,18 @@ if [ "$verb" = install ]; then
   [ -L "$rec" ] || [ ! -d "$rec" ] || mc_fail "the install record is a directory: $rec"
   was_root=""
   was_version=""
+  # The doctrine digests the record holds, `<name><TAB><digest>` per doc;
+  # a record from before they were kept has none and names no change.
+  was_docs=""
+  was_has_docs=0
   if [ -e "$rec" ] || [ -L "$rec" ]; then
     if [ ! -L "$rec" ] && mc_format_ok "$rec"; then
       was_root=$(awk -F '\t' '$1 == "root" { print $2; exit }' "$rec")
       was_version=$(awk -F '\t' '$1 == "version" { print $2; exit }' "$rec")
+      if awk -F '\t' '$1 == "doctrine" && $2 == "1" { f = 1 } END { exit !f }' "$rec"; then
+        was_has_docs=1
+        was_docs=$(awk -F '\t' '$1 == "doc" && $2 ~ /^[a-z0-9-]+$/ && $3 ~ /^[0-9a-f]+$/ { print $2 "\t" $3 }' "$rec")
+      fi
     fi
     # A record this script did not write is replaced, never trusted.
     case $was_root in /*) ;; *) was_root="" ;; esac
@@ -843,15 +855,51 @@ if [ "$verb" = install ]; then
       printf '%s\n' "$prog: the install record is unreadable and is replaced: $rec" >&2
       was_root=""
       was_version=""
+      was_docs=""
+      was_has_docs=0
     fi
   fi
-  if [ "$was_root" = "$root" ] && [ "$was_version" = "$version" ]; then
+  [ -r "$script_dir/doctrine-digest.sh" ] || mc_fail "doctrine-digest.sh is missing or unreadable (broken install)"
+  digests=$(/bin/sh "$script_dir/doctrine-digest.sh" --root "$root") || mc_fail "cannot digest the doctrine at $root"
+  docs=$(printf '%s\n' "$digests" | awk -F '\t' '$1 == "doc" { print $2 "\t" $3 }')
+  changed_docs=""
+  if [ "$was_has_docs" -eq 1 ]; then
+    changed_docs=$(printf '%s\n%s\n' "$was_docs" "$docs" | awk 'NF' | sort | uniq -u | awk -F '\t' '{ print $1 }' | sort -u \
+      | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')
+  fi
+  same=0
+  [ "$was_root" != "$root" ] || [ "$was_version" != "$version" ] || same=1
+  if [ "$same" -eq 1 ] && [ "$was_has_docs" -eq 1 ] && [ -z "$changed_docs" ]; then
     printf 'install\tsame\t%s\t%s\n' "$version" "$root"
     exit 0
   fi
   rec_tmp=$(mktemp -- "$rec.XXXXXX") || mc_fail "cannot write the install record"
-  printf 'format\t%s\nroot\t%s\nversion\t%s\nrecorded\t%s\n' "$MC_FORMAT" "$root" "$version" "$NOW" >"$rec_tmp" \
-    || mc_fail "cannot write the install record"
+  {
+    printf 'format\t%s\nroot\t%s\nversion\t%s\nrecorded\t%s\ndoctrine\t1\n' "$MC_FORMAT" "$root" "$version" "$NOW"
+    [ -z "$docs" ] || printf '%s\n' "$docs" | awk -F '\t' '{ print "doc\t" $1 "\t" $2 }'
+  } >"$rec_tmp" || mc_fail "cannot write the install record"
+  doc_text=""
+  if [ -n "$changed_docs" ]; then
+    doc_text="doctrine changed with planwright $version: $changed_docs"
+    if [ "${#doc_text}" -gt 500 ]; then
+      doc_text="$(printf '%s' "$doc_text" | cut -c1-497)..."
+    fi
+  fi
+  if [ "$same" -eq 1 ]; then
+    # The same copy: a record taking its first digests, or a checkout whose
+    # doctrine moved under one version. Only a doctrine change is raised.
+    if [ -n "$doc_text" ]; then
+      mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
+        || mc_fail "the doctrine-changed event could not be stored"
+    fi
+    if [ -L "$rec" ]; then
+      rm -f -- "$rec" || mc_fail "the install record could not be written"
+    fi
+    mv -f -- "$rec_tmp" "$rec" || mc_fail "the install record could not be written"
+    rec_tmp=""
+    printf 'install\tsame\t%s\t%s\n' "$version" "$root"
+    exit 0
+  fi
   if [ -z "$was_version" ]; then
     state=first
     kind=planwright-recorded
@@ -877,6 +925,13 @@ if [ "$verb" = install ]; then
   fi
   mc_event emit --program "$program" --now "$NOW" -- "$kind" "$program" "$text" >/dev/null \
     || mc_fail "the $kind event could not be stored"
+  # Raised beside the update so a program re-checks only its rules that read
+  # the docs named; a refused one leaves the old record, so both are raised
+  # again by the next check.
+  if [ -n "$doc_text" ]; then
+    mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
+      || mc_fail "the doctrine-changed event could not be stored"
+  fi
   # mv onto a link to a directory would land inside it, so the link goes.
   if [ -L "$rec" ]; then
     rm -f -- "$rec" || mc_fail "the $kind event is stored but the install record could not be written"

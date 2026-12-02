@@ -256,3 +256,115 @@ still owed is answerable without the operator asking.
 - Verification is design-level (REQ-B3.1; operator-dialogue REQ-A1.1,
   REQ-A1.2, REQ-I1.1): the scope, disciplines, and arbitration are documented
   here; each surface's instructions show their instantiation.
+
+## Rule block
+
+Each rule above with the code that refuses its violation, or the open gap
+naming the code that should; the form is
+[Mechanical Enforcement](mechanical-enforcement.md)'s *Rule blocks*. The
+question check reads the `selector-` rules from the installed copy of this
+block, so a change here changes the check. Whether wording is plain stays
+the session's: no script can judge it.
+
+```planwright-rules
+exempt: The three disciplines
+why: a heading over the three disciplines; each is its own rule below
+
+rule: normative-token-verbatim
+at: Teach to the frontier
+checks: a normative token an explanation conveys (MUST, SHALL, a threshold, an enumerated state) appears verbatim
+gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run over every operator-bound turn; held today by this section.)*
+
+rule: question-bound-per-pass
+at: Interview to completeness
+checks: a multi-turn pass asks at most five questions
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, counting a session's asks per pass; held today by this section.)*
+
+rule: no-silent-advance
+at: Interview to completeness
+checks: an answer the session cannot parse is re-asked, never advanced past
+gap: *(Open gap: code home the core's answer record refusing an answer it cannot parse; held today by this section.)*
+
+rule: no-verdict
+at: Present without steering
+checks: no verdict, score or pass/fail of the spec is delivered on the skill's own behalf
+gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run over every operator-bound turn; held today by this section.)*
+
+rule: likelihood-natural-frequency
+at: Present without steering
+checks: a likelihood is a natural frequency over a fixed denominator, never a lone percentage
+gap: *(Open gap: code home the operator-bound text check in `planwright hook pretooluse`; held today by this section.)*
+
+rule: emit-side-declared
+at: The turn/artifact arbitration
+checks: an emit mandate in skill or doctrine prose names its destination side
+gap: *(Open gap: code home `scripts/check-sidedness.sh` as a gate; held today by this section and that check run as advice that never fails.)*
+
+rule: turn-is-projection
+at: Turn projection
+checks: a turn leads with decisions, carries counts where an artifact holds the tables, and points at the artifact
+gap: *(Open gap: code home a turn-shape check on every operator-bound turn; held today by this section and the turn-shape eval fixtures.)*
+
+rule: turn-mirrored
+at: Turn projection
+checks: each projection a logging surface emits is appended to its decision log as one turn record
+gap: *(Open gap: code home the core's event log recording every operator-bound turn; held today by this section.)*
+
+exempt: Session mechanics
+why: a heading over the mechanics; each is its own rule below
+
+rule: progress-named
+at: Progress indicator
+checks: every interaction names the current phase and the total, or says the total is unknown
+gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run over every operator-bound turn; held today by this section.)*
+
+rule: one-layer-per-turn
+at: Progressive disclosure
+checks: a turn carries one layer of detail, unasked background at one sentence
+gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run over every operator-bound turn; held today by this section and the turn-shape eval fixtures.)*
+
+rule: selector-no-identifiers
+at: Selectors with recommendations
+checks: a question's text, option labels and option descriptions hold no requirement, decision or task identifier
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by this section.)*
+
+rule: selector-no-section-tags
+at: Selectors with recommendations
+checks: a question's text, option labels and option descriptions hold no bracketed section tag
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by this section.)*
+
+rule: selector-one-ask
+at: Selectors with recommendations
+checks: a question holds one ask
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by this section.)*
+
+rule: selector-option-consequence
+at: Selectors with recommendations
+checks: every option states its consequence and what it does not protect against
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by this section.)*
+
+rule: selector-confirmation-shape
+at: Selectors with recommendations
+checks: a confirmation has a consequence on every option, an explicit reject or defer option, no pre-selected default and no generic label
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by this section and `scripts/check-confirmation.sh`, which judges recorded eval logs only.)*
+
+rule: summary-bounded
+at: Running summary
+checks: a summary repeated across phases is the delta since the last plus what is open, never a growing restatement
+gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run over every operator-bound turn; held today by this section and the turn-shape eval fixtures.)*
+
+rule: one-question-per-turn
+at: Small bites
+checks: a turn holds one question or one coupled cluster, identifiers only where traceability needs them
+gap: *(Open gap: code home the question check in `planwright hook pretooluse`; held today by this section.)*
+
+rule: capture-confirmed-then-written
+at: Capture at birth
+checks: an action item born in the dialogue is written to tracked state in its turn once the operator confirms it
+gap: *(Open gap: code home the core's request ledger recording each confirmed item; held today by this section and the turn-shape eval fixtures.)*
+
+rule: no-auto-answer
+at: Application notes
+checks: an unattended arm records a would-be question as an Awaiting-input entry, never answering it itself
+gap: *(Open gap: code home the core's answer record refusing an operator answer with no operator behind it; held today by each skill's non-interactive prose.)*
+```

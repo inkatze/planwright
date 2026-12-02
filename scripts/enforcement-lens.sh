@@ -4,6 +4,7 @@
 # can and cannot see).
 #
 # Usage: enforcement-lens.sh <bundle-dir>
+#        enforcement-lens.sh --doc <rule-doc> [--root <dir>]
 #
 # Prints one tab-separated line per finding, `flag <REQ> <reason>` or
 # `open-gap <REQ> <intended code home>`, and one `superseded <REQ> <successor>`
@@ -11,6 +12,15 @@
 # wrong skip is visible. Exit 0 with no flag, 1 with any flag, 2 on a usage
 # error or an input it cannot judge (never a vacuous pass; a bundle with no live
 # requirement still prints what it skipped).
+#
+# --doc judges a rule doc against its rule block (scripts/rule-block.sh reads
+# both): `flag <unit> <reason>` for a heading or table row with no block entry,
+# `flag <rule id> <reason>` for an entry that names no unit, a malformed gap,
+# or a test arm whose code home or fixture is missing, outside --root, an
+# instruction (a .md file), or a fixture that never names its code home's file;
+# `open-gap <rule id> <intended code home>` for each well-formed gap. --root is
+# where a test arm's paths resolve (default: the doc's directory's parent).
+# The same exit contract; a doc with no unit to judge refuses.
 # Read-only. Portable: POSIX sh + awk + tr.
 set -u
 LC_ALL=C
@@ -22,7 +32,125 @@ refuse() {
   exit 2
 }
 
-[ "$#" -eq 1 ] || refuse "usage: enforcement-lens.sh <bundle-dir>"
+if [ "${1:-}" = --doc ]; then
+  # The entries are split on newlines below; a gap's `*(` must not glob.
+  set -f
+  shift
+  [ "$#" -ge 1 ] || refuse "usage: enforcement-lens.sh --doc <rule-doc> [--root <dir>]"
+  doc=$1
+  shift
+  root=""
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --root)
+        [ "$#" -ge 2 ] || refuse "--root needs a directory"
+        root=$2
+        shift 2
+        ;;
+      *) refuse "usage: enforcement-lens.sh --doc <rule-doc> [--root <dir>]" ;;
+    esac
+  done
+  [ -f "$doc" ] || refuse "the rule doc does not exist"
+  [ -n "$root" ] || root=$(cd "$(dirname "$doc")/.." && pwd) || refuse "cannot resolve the doc's root"
+  [ -d "$root" ] || refuse "the root is no directory"
+  script_dir=$(cd "$(dirname "$0")" && pwd) || refuse "cannot locate its own directory"
+  [ -r "$script_dir/rule-block.sh" ] || refuse "required helper rule-block.sh missing or unreadable"
+  units=$(/bin/sh "$script_dir/rule-block.sh" units "$doc") || refuse "cannot read the doc's rule units"
+  [ -n "$units" ] || refuse "the doc holds no heading or table row to judge"
+  # A doc with no block is judged as one listing nothing, so every rule flags.
+  if grep -q '^```[[:space:]]*planwright-rules[[:space:]]*$' "$doc"; then
+    entries=$(/bin/sh "$script_dir/rule-block.sh" entries "$doc") || refuse "cannot parse the doc's rule block"
+  else
+    entries=""
+  fi
+  findings=""
+  nl='
+'
+  add() { findings="$findings$1$nl"; }
+  # Each test arm's paths: inside the root, present, not an instruction, and
+  # the fixture naming its code home's file.
+  old_ifs=$IFS
+  IFS=$nl
+  for line in $entries; do
+    IFS=$old_ifs
+    kind=${line%%"	"*}
+    if [ "$kind" = rule ]; then
+      rest=${line#*"	"}
+      id=${rest%%"	"*}
+      rest=${rest#*"	"}
+      at=${rest%%"	"*}
+      rest=${rest#*"	"}
+      arm=${rest%%"	"*}
+      rest=${rest#*"	"}
+      f1=${rest%%"	"*}
+      rest=${rest#*"	"}
+      f2=${rest%%"	"*}
+      if ! printf '%s\n' "$units" | awk -F '\t' -v at="$at" 'BEGIN { s = 1 } $3 == at { s = 0 } END { exit s }'; then
+        add "flag	$id	its at names no heading or table row of the doc: $at"
+      fi
+      case $arm in
+        gap) add "open-gap	$id	$f1" ;;
+        malformed) add "flag	$id	malformed open-gap record (the form is *(Open gap: code home <home>; held today by <surface>.)*)" ;;
+        test)
+          bad=""
+          for p in "$f1" "$f2"; do
+            what="code home"
+            [ "$p" = "$f2" ] && what=fixture
+            if ! printf '%s\n' "$p" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$'; then
+              add "flag	$id	its $what $p is not a relative path inside the root"
+              bad=1
+            elif [ ! -f "$root/$p" ]; then
+              add "flag	$id	its $what $p does not exist"
+              bad=1
+            fi
+          done
+          case $f1 in
+            *.md) add "flag	$id	an instruction is not a code home: $f1 is a .md file" ;;
+            *) if [ -z "$bad" ] && ! grep -qF -- "${f1##*/}" "$root/$f2"; then
+              add "flag	$id	its fixture $f2 never names ${f1##*/}"
+            fi ;;
+          esac
+          ;;
+      esac
+    elif [ "$kind" = exempt ]; then
+      rest=${line#*"	"}
+      at=${rest%%"	"*}
+      if ! printf '%s\n' "$units" | awk -F '\t' -v at="$at" 'BEGIN { s = 1 } $3 == at { s = 0 } END { exit s }'; then
+        add "flag	$at	its exempt record names no heading or table row of the doc"
+      fi
+    fi
+    IFS=$nl
+  done
+  IFS=$old_ifs
+  # Every unit needs an entry, and an exempt unit carries no rule.
+  more=$(printf '%s\n' "$entries" | ENTRIES_UNITS="$units" awk -F '\t' '
+    $1 == "rule" { listed[$3] = 1 }
+    $1 == "exempt" { exempt[$2] = 1 }
+    END {
+      n = split(ENVIRON["ENTRIES_UNITS"], u, "\n")
+      for (i = 1; i <= n; i++) {
+        split(u[i], f, "\t")
+        t = f[3]
+        if (t == "") continue
+        if ((t in listed) && (t in exempt)) print "flag\t" t "\tboth exempt and listed"
+        else if (!(t in listed) && !(t in exempt)) print "flag\t" t "\tno rule-block entry: the rule is held only by its prose"
+      }
+    }
+  ')
+  [ -z "$more" ] || findings="$findings$more$nl"
+  if [ -n "$findings" ]; then
+    printf '%s' "$findings" | tr -d '\000-\010\013-\037\177\200-\237' || refuse "could not write its output"
+  fi
+  case $findings in
+    flag* | *"${nl}flag"*)
+      printf '%s\n' "enforcement-lens: give each flagged rule a rule-block entry (its test, or an open gap naming its intended code home), or fix the entry; see the mechanical-enforcement rule doc" >&2
+      exit 1
+      ;;
+  esac
+  exit 0
+fi
+
+[ "$#" -eq 1 ] || refuse "usage: enforcement-lens.sh <bundle-dir> | --doc <rule-doc> [--root <dir>]"
 bundle=$1
 [ -d "$bundle" ] || refuse "the bundle directory does not exist"
 req_file="$bundle/requirements.md"
