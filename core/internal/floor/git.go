@@ -172,10 +172,24 @@ func (h *hits) gitPaths(sub string, args []word) {
 	var before []word
 	dashes, whole, source := false, false, false
 	valued := false // the word before was a restore option taking a value
+	// A checkout that makes a branch names a branch and a start point, never
+	// a pathspec.
+	creates := false
+	for _, a := range args {
+		if a.text == "--" {
+			break
+		}
+		creates = creates || sub == "checkout" && (a.text == "-b" || a.text == "-B" || a.text == "--orphan" ||
+			a.text == "-t" || a.text == "--track" || strings.HasPrefix(a.text, "--track="))
+	}
 	for _, a := range args {
 		t := a.text
 		isValue := valued
 		optionValue := valued && a.lit
+		// Restore's operands are all pathspecs; checkout's are those after --,
+		// or every one after the first, which names the commit.
+		pathspec := !isValue && (dashes || !strings.HasPrefix(a.text, "-")) &&
+			(sub == "restore" || sub == "checkout" && !creates && (dashes || len(before) > 0))
 		long := ""
 		if sub == "restore" && !dashes && strings.HasPrefix(t, "--") {
 			name, _, eq := strings.Cut(t, "=")
@@ -221,8 +235,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 		// Only a plain literal path restores no more than it names: magic, an
 		// exclude, the top, a .. segment, a glob or a list read from a file may
 		// cover the whole tree.
-		if (dashes || !strings.HasPrefix(a.text, "-")) && !isValue && !plainPath(a) ||
-			strings.HasPrefix(long, "--pathspec-from-file") {
+		if (pathspec && !plainPath(a)) || strings.HasPrefix(long, "--pathspec-from-file") {
 			whole = true
 		}
 	}
