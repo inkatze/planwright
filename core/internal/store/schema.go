@@ -57,6 +57,8 @@ CREATE TABLE prunings (
   id INTEGER PRIMARY KEY, subject TEXT NOT NULL, rows INTEGER NOT NULL, rule TEXT NOT NULL,
   at INTEGER NOT NULL
 ) STRICT;
+`, `
+ALTER TABLE sessions ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
 `}
 
 // prunable are the tables retention may trim. Work products and approval

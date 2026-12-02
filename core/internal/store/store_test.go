@@ -202,6 +202,52 @@ func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	}
 }
 
+// A session row keeps the policy values it was launched with.
+func TestSessionRowKeepsItsPolicy(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	policy := map[string]string{"merge_policy": "policy-class", "ready_flip_policy": "human"}
+	if err := s.PutSession(ctx, Session{ID: "w", Type: "headless-worker", Policy: policy}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSession(ctx, Session{ID: "none", Type: "tower"}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.SessionFor(ctx, []byte(`{"session_id":"w"}`))
+	if err != nil || row == nil || len(row.Policy) != 2 || row.Policy["merge_policy"] != "policy-class" || row.Policy["ready_flip_policy"] != "human" {
+		t.Errorf("row %+v, %v", row, err)
+	}
+	if row, err := s.SessionFor(ctx, []byte(`{"session_id":"none"}`)); err != nil || row == nil || len(row.Policy) != 0 {
+		t.Errorf("a row with no policy read back %+v, %v", row, err)
+	}
+	for name, p := range map[string]map[string]string{
+		"a key of another shape": {"Merge Policy": "human"},
+		"an empty value":         {"merge_policy": ""},
+		"a control byte":         {"merge_policy": "human\n"},
+	} {
+		if err := s.PutSession(ctx, Session{ID: "bad", Type: "tower", Policy: p}); err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}
+
+// A store made before policies existed reads its rows with none.
+func TestAnOlderStoreGainsPolicies(t *testing.T) {
+	o := options(t)
+	old, err := openWith(context.Background(), o, migrations[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.Exec(`INSERT INTO sessions (id,type,created,updated) VALUES ('w','headless-worker',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	s := open(t, o)
+	if row, err := s.SessionFor(context.Background(), []byte(`{"session_id":"w"}`)); err != nil || row == nil || len(row.Policy) != 0 {
+		t.Errorf("row %+v, %v", row, err)
+	}
+}
+
 // REQ-B1.9: a call naming another session's id is judged as the harness's.
 func TestCallerIdentityComesFromTheHarness(t *testing.T) {
 	s := open(t, options(t))
@@ -361,6 +407,11 @@ func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 	s := open(t, o)
 	now := clock
 	s.now = func() time.Time { return now }
+	// Opening migrated the store and snapshotted it first, so none is due yet.
+	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || took {
+		t.Fatalf("a snapshot was due right after the migration's: %v %v", took, err)
+	}
+	now = now.Add(2 * time.Hour)
 	for i := 0; i < 5; i++ {
 		if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
 			t.Fatalf("snapshot %d: %v %v", i, took, err)

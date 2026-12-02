@@ -12,10 +12,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/redact"
@@ -26,6 +28,9 @@ const (
 	dbName  = "core.db"
 	logName = "decisions.jsonl"
 )
+
+// policyKey is the knob name grammar planwright's config resolver accepts.
+var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 var (
 	ErrNewerStore   = errors.New("the store is newer than this executable")
@@ -271,12 +276,24 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.Protected == nil {
 		protected = []byte("[]")
 	}
+	for k, v := range r.Policy {
+		if !policyKey.MatchString(k) || v == "" || strings.ContainsFunc(v, unicode.IsControl) {
+			return fmt.Errorf("store: policy value for %q is malformed", k)
+		}
+	}
+	policy, err := json.Marshal(r.Policy)
+	if err != nil {
+		return err
+	}
+	if r.Policy == nil {
+		policy = []byte("{}")
+	}
 	at := s.now().Unix()
-	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,created,updated)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
+	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,created,updated)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
-		worktree=excluded.worktree, protected=excluded.protected, updated=excluded.updated`,
-		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), at, at)
+		worktree=excluded.worktree, protected=excluded.protected, policy=excluded.policy, updated=excluded.updated`,
+		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), string(policy), at, at)
 }
 
 // SessionFor returns the row of the session the harness says made the call,
@@ -287,10 +304,10 @@ func (s *Store) SessionFor(ctx context.Context, hookInput []byte) (*Session, err
 		return nil, err
 	}
 	var r Session
-	var protected string
+	var protected, policy string
 	err = s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected FROM sessions WHERE id=? AND state='live'`, id).
-		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected)
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy FROM sessions WHERE id=? AND state='live'`, id).
+		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -298,6 +315,9 @@ func (s *Store) SessionFor(ctx context.Context, hookInput []byte) (*Session, err
 		return nil, busy(err)
 	}
 	if err := json.Unmarshal([]byte(protected), &r.Protected); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(policy), &r.Policy); err != nil {
 		return nil, err
 	}
 	return &r, nil

@@ -36,6 +36,9 @@ type Session struct {
 	PR        string   `json:"pr,omitempty"`
 	Worktree  string   `json:"worktree,omitempty"`
 	Protected []string `json:"protected,omitempty"`
+	// Policy holds the session's policy values, knob to value, as resolved
+	// for it at launch. A knob it does not name is judged at its default.
+	Policy map[string]string `json:"policy,omitempty"`
 }
 
 // KnownType reports whether t is a session type the engine decides for.

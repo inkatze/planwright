@@ -102,12 +102,16 @@ func TestDigestCoversTheInputs(t *testing.T) {
 	}
 	other := *row
 	other.Branch = "b"
+	policy := *row
+	policy.Policy = map[string]string{"merge_policy": "human"}
 	for name, d := range map[string]string{
-		"row":   Digest(&other, ls),
-		"tool":  Digest(row, call.Call{Tool: "Read", Input: ls.Input}),
-		"input": Digest(row, call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"ls "}`)}),
-		"cwd":   Digest(row, call.Call{Tool: "Bash", Input: ls.Input, Cwd: "/"}),
-		"none":  Digest(nil, ls),
+		"row":    Digest(&other, ls),
+		"policy": Digest(&policy, ls),
+		"paths":  Digest(row, call.Call{Tool: "Bash", Input: ls.Input, Paths: map[string]string{"/a": "/b"}}),
+		"tool":   Digest(row, call.Call{Tool: "Read", Input: ls.Input}),
+		"input":  Digest(row, call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"ls "}`)}),
+		"cwd":    Digest(row, call.Call{Tool: "Bash", Input: ls.Input, Cwd: "/"}),
+		"none":   Digest(nil, ls),
 	} {
 		if d == base {
 			t.Errorf("the digest ignores the %s", name)
