@@ -45,6 +45,8 @@ type hits struct {
 	// unseen is set while judging a redirect whose text the command does not
 	// show, so a spec file it writes asks.
 	unseen bool
+	// shadowed are the command names the script defines as functions.
+	shadowed map[string]bool
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
@@ -76,6 +78,13 @@ func (h *hits) shell(src string, depth int) {
 			}
 		case *syntax.DeclClause:
 			h.moved = true
+		case *syntax.FuncDecl:
+			if n.Name != nil {
+				if h.shadowed == nil {
+					h.shadowed = map[string]bool{}
+				}
+				h.shadowed[n.Name.Value] = true
+			}
 		}
 		return true
 	})
@@ -85,7 +94,7 @@ func (h *hits) shell(src string, depth int) {
 		case *syntax.Stmt:
 			// Every redirect belongs to a statement; whether that statement
 			// shows the text it writes decides how a spec file it writes is judged.
-			shown := shownText(n.Cmd)
+			shown := h.shownText(n)
 			for _, r := range n.Redirs {
 				h.unseen = !shown
 				h.redirect(r)
@@ -263,10 +272,12 @@ func startsShell(args []*syntax.Word) bool {
 	return !w.lit || shells[name] || wrapped || runners[name]
 }
 
-// shownText reports a command whose output is text the call itself shows:
-// echo or printf with literal arguments only.
-func shownText(cmd syntax.Command) bool {
-	c, ok := cmd.(*syntax.CallExpr)
+// shownText reports a statement whose output is text the call itself shows:
+// echo or printf with literal arguments, or cat with only options reading a
+// here-document or a literal here-string. A name the script defines as a
+// function shows nothing.
+func (h *hits) shownText(st *syntax.Stmt) bool {
+	c, ok := st.Cmd.(*syntax.CallExpr)
 	if !ok || len(c.Args) == 0 {
 		return false
 	}
@@ -276,7 +287,28 @@ func shownText(cmd syntax.Command) bool {
 		}
 	}
 	name := path.Base(toWord(c.Args[0]).text)
-	return name == "echo" || name == "printf"
+	if h.shadowed[name] {
+		return false
+	}
+	switch name {
+	case "echo", "printf":
+		return true
+	case "cat":
+		for _, a := range c.Args[1:] {
+			if !strings.HasPrefix(toWord(a).text, "-") {
+				return false
+			}
+		}
+		for _, r := range st.Redirs {
+			switch r.Op.String() {
+			case "<<", "<<-":
+				return true
+			case "<<<":
+				return r.Word != nil && toWord(r.Word).lit
+			}
+		}
+	}
+	return false
 }
 
 func (h *hits) redirect(r *syntax.Redirect) {
