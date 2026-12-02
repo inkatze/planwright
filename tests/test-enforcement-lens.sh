@@ -260,6 +260,8 @@ for name in 'a tab' 'three spaces' 'a space, tab and space' 'two tabs'; do
   expect "a [test] tag after $name is read" 0 "" "$cite" "$(printf '### REQ-A1.1 — Refusal [manual]%b[test]\n\nA fixture is refused.' "$sep")"
 done
 expect "tags split by a tab are named whole, single-spaced" 1 '\(verified as \[manual\] \[Gherkin\]\)$' "$cite" "$(printf '### REQ-A1.1 — Refusal [manual]\t \t[Gherkin]\n\nRead.')"
+expect "tags split by two tab runs are all named, single-spaced" 1 '\(verified as \[manual\] \[Gherkin\] \[design-level\]\)$' "$cite" "$(printf '### REQ-A1.1 — Refusal [manual]\t[Gherkin]\t[design-level]\n\nRead.')"
+expect "white space after a non-[test] tag is not named" 1 '\(verified as \[manual\]\)$' "$cite" "$(printf '### REQ-A1.1 — Refusal [manual] \t\n\nRead.')"
 expect "stacked brackets with no [test] are named whole" 1 '\(verified as \[manual\] \[Gherkin\]\)$' "$cite" '### REQ-A1.1 — Refusal [manual] [Gherkin]
 
 Read.'
@@ -289,6 +291,11 @@ expect "a prose phrase below an H4 still belongs to its entry" 1 '^flag	REQ-A1\.
 #### Method
 
 A check asserts the skill prose names it.'
+expect "a '# ' heading closes the entry" 0 "" "$cite" "$clean_entry
+
+# Notes
+
+A check asserts the skill prose names it."
 expect "a phrase in the next entry does not taint this one" 0 "" "$cite" "$clean_entry
 
 ### REQ-B1.1 — Other [test]
@@ -333,11 +340,16 @@ expect "a second gap opener inside a wrapped record keeps its verdict" 0 '^open-
 expect "two further openers on one line keep their verdict" 0 '^open-gap	REQ-A1\.1	x [*][(]Open gap: y [*][(]Open gap: code home z$' "$cite
   *(Open gap: code home x
   *(Open gap: y *(Open gap: code home z; held today by w.)*" "$clean_entry"
+expect "a mid-line gap opener inside a wrapped record keeps its verdict" 0 '^open-gap	REQ-A1\.1	x text [*][(]Open gap: code home y$' "$cite
+  *(Open gap: code home x
+  text *(Open gap: code home y; held today by z.)*" "$clean_entry"
 expect "a second gap on one requirement is malformed" 1 "$malformed" "$cite
 $gap
 $gap" "$clean_entry"
 expect "text after the gap's closer is malformed" 1 "$malformed" "$cite
 $gap trailing" "$clean_entry"
+expect "white space after the gap's closer is not text" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$gap $(printf '\t') " "$clean_entry"
 expect "a fenced gap is illustration" 1 "$no_auto" "$cite
 "'```
 '"$gap"'
@@ -421,6 +433,10 @@ Read.'
 expect "a gap sharing its line with the citation is malformed" 1 "$malformed" "$cite $gap" "$clean_entry"
 expect "a gap following text on its line is malformed" 1 "$malformed" "  text *(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
 expect "a quoted supersede pointer naming a real REQ leaves the requirement live" 1 "$no_auto" "  carries ${bt}**Superseded-by: REQ-A1.9**${bt}.
+$cite" '### REQ-A1.1 — Refusal [manual]
+
+Read.'
+expect "a pointer in a line's second code span leaves the requirement live" 1 "$no_auto" "  carries ${bt}a${bt} and ${bt}**Superseded-by: REQ-A1.9**${bt}.
 $cite" '### REQ-A1.1 — Refusal [manual]
 
 Read.'
