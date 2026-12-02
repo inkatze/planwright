@@ -455,11 +455,14 @@ func (h *hits) fileTool(tool string, input json.RawMessage) {
 	if len(in.Edits) > 0 && json.Unmarshal(in.Edits, &edits) != nil {
 		h.ask(ClassUnresolved, "the "+tool+" edits are unreadable")
 	}
-	text, old := in.Content+"\n"+in.NewString, in.OldString
+	var nb, ob strings.Builder
+	nb.WriteString(in.Content + "\n" + in.NewString)
+	ob.WriteString(in.OldString)
 	for _, e := range edits {
-		text += "\n" + e.NewString
-		old += "\n" + e.OldString
+		nb.WriteString("\n" + e.NewString)
+		ob.WriteString("\n" + e.OldString)
 	}
+	text, old := nb.String(), ob.String()
 	clean := strings.ToLower(path.Clean(p))
 	switch {
 	case kickoffBrief.MatchString(clean) && signoffText.MatchString(text),

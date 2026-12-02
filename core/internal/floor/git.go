@@ -602,7 +602,7 @@ func (h *hits) gitUpdateRef(args []word) {
 			h.ask(ClassUnresolved, "update-ref reads its refs from input")
 		case !a.lit:
 			h.ask(ClassUnresolved, "an update-ref argument is an expansion")
-		case !strings.HasPrefix(a.text, "-") && strings.HasPrefix(a.text, "refs/heads/") && h.isProtected(a.text):
+		case strings.HasPrefix(a.text, "refs/heads/") && h.isProtected(a.text):
 			h.deny(ClassProtectedRewrite, "update-ref moves a protected branch")
 		}
 	}

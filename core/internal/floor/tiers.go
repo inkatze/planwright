@@ -22,8 +22,6 @@ type tierRule struct {
 // that loaded part of its data would pass what it dropped.
 var tierRules = mustLoad(parseTierRules(tierRulesData))
 
-var tierNames = map[string]bool{call.HeadlessWorker: true, call.TmuxSession: true, call.Tower: true, call.MissionControl: true, call.Subagent: true}
-
 func parseTierRules(text string) ([]tierRule, error) {
 	var out []tierRule
 	for _, line := range strings.Split(text, "\n") {
@@ -31,7 +29,7 @@ func parseTierRules(text string) ([]tierRule, error) {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 6 || !tierNames[f[0]] || (f[4] != "deny" && f[4] != "ask") || f[3] == "" || f[5] == "" {
+		if len(f) != 6 || !call.KnownType(f[0]) || (f[4] != "deny" && f[4] != "ask") || f[3] == "" || f[5] == "" {
 			return nil, fmt.Errorf("tier-rules.tsv row is malformed: %q", line)
 		}
 		r := tierRule{tier: f[0], kind: f[1], act: namedAct{Class(f[3]), f[4] == "deny", f[5]}}
@@ -86,7 +84,8 @@ func (h *hits) tierGit(sub string, args []word) {
 	}
 }
 
-// tierText applies the session tier's rules over a command's text.
+// tierText applies the session tier's rules over any text a call carries: a
+// command, a redirect target, a file tool's path.
 func (h *hits) tierText(src string) {
 	for _, r := range tierRules {
 		if r.tier == h.tier && r.kind == "path" && r.pattern.MatchString(src) {

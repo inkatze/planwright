@@ -398,7 +398,7 @@ var wrappers = map[string]struct {
 // runners run a program or text given as arguments, in forms not unwrapped.
 var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
 batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
-chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
+chpst softlimit daemonize start-stop-daemon firejail bwrap kubectl proot fakeroot
 npx bunx pnpx dlx`)
 
 // publishers ship an artifact when given one of the publish verbs.

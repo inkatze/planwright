@@ -60,7 +60,6 @@ ruleset run search secret skill ssh-key status variable version workflow`)
 func (h *hits) gh(args []word) {
 	// gh accepts -R before, between and after its subcommands.
 	var pos, opts []word
-	raw := args
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -97,7 +96,7 @@ func (h *hits) gh(args []word) {
 	}
 	key := group + " " + verb
 	if key == "pr ready" {
-		for _, a := range raw {
+		for _, a := range args {
 			if !a.lit {
 				h.ask(ClassAPIUndoFlip, "a ready flip's argument is an expansion")
 			}
@@ -111,7 +110,7 @@ func (h *hits) gh(args []word) {
 	}
 	switch key {
 	case "pr review":
-		if approves(raw) {
+		if approves(args) {
 			h.deny(ClassApproval, "approving a pull request is the approval act")
 		} else {
 			h.deny(ClassMessage, "a review is a message to a person")
@@ -119,7 +118,7 @@ func (h *hits) gh(args []word) {
 	case "pr comment", "issue comment":
 		h.deny(ClassMessage, "a comment is a message to a person")
 	case "pr close", "issue close", "issue reopen", "pr reopen":
-		for _, a := range raw {
+		for _, a := range args {
 			if strings.HasPrefix(a.text, "-c") || strings.HasPrefix(a.text, "--c") || !a.lit {
 				h.deny(ClassMessage, "a closing comment is a message to a person")
 			}
@@ -144,7 +143,7 @@ func (h *hits) gh(args []word) {
 			h.deny(ClassAPIBaseMerge, "the session's worker_base_merge is deny")
 		}
 	}
-	if group == "extension" && (verb == "exec") {
+	if group == "extension" && verb == "exec" {
 		h.ask(ClassUnresolved, "a gh extension can perform any act")
 	}
 }
