@@ -174,7 +174,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 	valued := false // the word before was a restore option taking a value
 	// A checkout that makes a branch names a branch and a start point, never
 	// a pathspec.
-	creates := false
+	creates, listed := false, false
 	for _, a := range args {
 		if a.text == "--" {
 			break
@@ -235,12 +235,18 @@ func (h *hits) gitPaths(sub string, args []word) {
 		// Only a plain literal path restores no more than it names: magic, an
 		// exclude, the top, a .. segment, a glob or a list read from a file may
 		// cover the whole tree.
-		if (pathspec && !plainPath(a)) || strings.HasPrefix(long, "--pathspec-from-file") {
+		if (pathspec && (!plainPath(a) || mayHoldGuarded(a.text))) || strings.HasPrefix(long, "--pathspec-from-file") {
 			whole = true
 		}
+		// git takes any unique prefix; --pathspec-f is shared with --pathspec-file-nul.
+		listed = listed || sub == "checkout" && !dashes && strings.HasPrefix(t, "--pathspec-fr")
 	}
 	if sub == "checkout" && (dashes && len(before) > 0 || !dashes && len(before) > 1) {
 		source = true
+	}
+	// A checkout from a commit whose pathspecs are read from a file.
+	if listed && len(before) > 0 {
+		source, whole = true, true
 	}
 	if whole && source {
 		h.ask(ClassSelfPermission, "git "+sub+" restores the whole tree from another commit, settings included")
@@ -254,6 +260,19 @@ func plainPath(a word) bool {
 	}
 	clean := path.Clean(a.text)
 	return clean != "." && clean != "/" && clean != ".." && !strings.HasPrefix(clean, "../")
+}
+
+// guardedDirs are the directories that hold the files protectedPath guards
+// and the specs' sign-off files.
+var guardedDirs = wordSet(`.claude .git .githooks githooks hooks config .config doctrine scripts tests specs`)
+
+// mayHoldGuarded reports a pathspec that may be a directory holding a guarded
+// file: one written with a trailing slash, one of guardedDirs, or a spec's own
+// directory.
+func mayHoldGuarded(p string) bool {
+	clean := strings.ToLower(path.Clean(p))
+	seg := strings.Split(clean, "/")
+	return strings.HasSuffix(p, "/") || guardedDirs[seg[len(seg)-1]] || len(seg) == 2 && seg[0] == "specs"
 }
 
 // gitOutputs judges the files and directories git subcommands write by name,
