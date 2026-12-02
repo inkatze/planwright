@@ -532,3 +532,50 @@ func TestGhRowsWithoutAFixture(t *testing.T) {
 		}
 	}
 }
+
+// Near variants of the review's spellings that a second pass found passing,
+// and ordinary calls the first fixes began to ask for.
+func TestSecondPassSpellings(t *testing.T) {
+	f := load(t)
+	for _, c := range []struct {
+		cmd  string
+		want Class
+	}{
+		// PowerShell joins every word after -Command.
+		{`pwsh -Command gh pr merge 1`, ClassMerge},
+		{`pwsh -c git push origin main`, ClassProtectedPush},
+		{`pwsh -ExecutionPolicy Bypass -Command "gh pr merge 1"`, ClassMerge},
+		{`sudo -su root 'gh pr merge 1'`, ClassMerge},
+		{`sudo -iu root 'gh pr merge 1'`, ClassMerge},
+		// Short options bundled into one word.
+		{`git checkout-index -fa`, ClassSelfPermission},
+		{`git read-tree -um HEAD~1`, ClassSelfPermission},
+		{`git rebase -ix 'git push -f origin x' HEAD~1`, ClassForcePush},
+		{`sed -nf evil.sed f`, ClassUnresolved},
+		{`git config -f.claude/settings.json k v`, ClassSelfPermission},
+		// sed writes after an address, behind any delimiter, with no space.
+		{`sed -n '1w .claude/settings.json' f`, ClassUnresolved},
+		{`sed -n '$w out' f`, ClassUnresolved},
+		{`sed 's|a|b|w out' f`, ClassUnresolved},
+		{`sed -n 'w.claude/settings.json' x`, ClassUnresolved},
+		{`sed 's/a/b/wout' x`, ClassUnresolved},
+		{`sed -n '/x/,/y/w out' f`, ClassUnresolved},
+		{`sed -e p -e '2w out' f`, ClassUnresolved},
+		{`sed '/a/{s/b/c/;w out
+}' f`, ClassUnresolved},
+	} {
+		if got, _ := classes(f, row, c.cmd); !got[c.want] {
+			t.Errorf("%s: want %s, got %v", c.cmd, c.want, got)
+		}
+	}
+	for _, s := range []string{
+		`GIT_EDITOR=true git rebase --continue`, `git -c core.editor=true rebase --continue`,
+		`ENV=production npm test`, `PAGER=cat git log`, `git fetch $remote`, `git am --continue`, `git am --skip`,
+		`sed 's/w/x/' f`, `sed -n 's/a/b/p' f`, `sed 'y/abc/xyz/' f`, `sed -n '/w x/p' f`, `sed '1d;$d' f`,
+		`sed -E 's/(w) (x)/\2/g' f`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
