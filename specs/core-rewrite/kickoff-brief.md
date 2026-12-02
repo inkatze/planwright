@@ -381,7 +381,23 @@ Recorded while building; not part of the signed register above.
 - **Security pass.** An adversarial table beyond the guard corpora found
   spellings the floor passed; each is closed and kept as a test. Not covered:
   code run by an interpreter or a script the session wrote, which the floor
-  does not read and later tiers must refuse.
+  does not read and later tiers must refuse. That pass predates the rules for
+  tiers, policy values, call-defined aliases, script variables, base merges,
+  fetches and the tier data files, so it covered none of them.
+- **Security pass over those rules.** A second table found spellings they
+  passed, each closed and kept as a test: an alias named like a git command
+  (git runs the command), an alias whose words are quoted, a variable the
+  script may set some other way (read, a loop, unset, printf -v, arithmetic,
+  a defaulting expansion, sourced or evaluated text, a read before its
+  assignment), a pull whose last rebase option is off, `git merge -`, a
+  pull's or fetch's refspec writing a protected branch (a pattern asks), fetch
+  refspecs set by `-c`, attached and clustered `-B` and `--force-create`
+  spellings, the tower's push through send-pack, mission control's rebase
+  through a pull, and its settings reads through quoting, a redirect or a
+  file tool. Not covered: a glob that expands to a settings file, git
+  configuration written by an earlier command (the floor sees one call), the
+  tower's pushes through the forge API or connector, and a `push … tag <name>`
+  spelling, which asks rather than denies.
 - **Fixtures first.** The fixtures were committed failing before the floor.
   No step record of that run exists, because no configured step records it;
   the evidence is the commit order on the branch.
