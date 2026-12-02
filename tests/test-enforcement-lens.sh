@@ -335,6 +335,8 @@ expect "a gap with no closing period is malformed" 1 "$malformed" "$cite
 expect "white space after a tag is not part of it" 0 "" "$cite" "$(printf '### REQ-A1.1 — Refusal [test] \t\n\nA fixture is refused.')"
 expect "a gap with no surface is malformed" 1 "$malformed" "$cite
   *(Open gap: code home the verb; held today by .)*" "$clean_entry"
+expect "a surface naming a dot-directory is well formed" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+  *(Open gap: code home the verb; held today by .claude/skills/x/SKILL.md.)*" "$clean_entry"
 expect "a gap holding the form's placeholders is malformed" 1 "$malformed" "$cite
   *(Open gap: code home <intended code home>; held today by <instruction surface>.)*" "$clean_entry"
 expect "an unterminated gap is malformed" 1 "$malformed" "$cite

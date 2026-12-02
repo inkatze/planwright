@@ -96,7 +96,7 @@ out=$(ENFORCEMENT_LENS_COVERAGE="$coverage" awk "$spec_parse_awk_fence$spec_pars
     inner = gap_text
     gsub(/[ \t]+/, " ", inner)
     sub(/ $/, "", inner)
-    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ .<].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { bad = 1; return }
+    if (inner !~ /^ ?\*\(Open gap: code home [^;<][^;]*; held today by [^ <].*\.\)\*$/ || index(inner, ")*") != length(inner) - 1) { bad = 1; return }
     sub(/^ ?\*\(Open gap: code home /, "", inner)
     at = index(inner, "; held today by ")
     home = substr(inner, 1, at - 1)
