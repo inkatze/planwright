@@ -1327,8 +1327,9 @@ core_hook_time_limit: 10s
 # how many copies are kept.
 core_snapshot_interval: 1d
 core_snapshot_keep: 7
-# How long decisions, answered prompts and events stay in the store. The
-# first two match worker_audit_log_retention_days, the last
+# How long decisions, answered prompts and events stay in the store (for
+# decisions, its index: the decision log file is not trimmed). The first two
+# match worker_audit_log_retention_days, the last
 # mission_control_event_retention.
 core_decision_log_max_age: 30d
 core_prompts_max_age: 30d
