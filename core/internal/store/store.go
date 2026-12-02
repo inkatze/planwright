@@ -201,10 +201,25 @@ func (s *Store) exec(ctx context.Context, q string, args ...any) error {
 	})
 }
 
+// snapshots lists the snapshots oldest first. An empty file is a copy a crash
+// cut short, or a name still being written, and is no snapshot.
 func (s *Store) snapshots() ([]string, error) {
 	found, err := filepath.Glob(filepath.Join(s.opts.Dir, "snapshots", "*.db"))
-	sort.Strings(found)
-	return found, err
+	var whole []string
+	for _, p := range found {
+		if fi, err := os.Stat(p); err == nil && fi.Size() > 0 {
+			whole = append(whole, p)
+		}
+	}
+	sort.Strings(whole)
+	return whole, err
+}
+
+// stampOf reads the clock reading a snapshot's name starts with.
+func stampOf(p string) (int64, bool) {
+	stamp, _, _ := strings.Cut(filepath.Base(p), "-")
+	at, err := strconv.ParseInt(stamp, 10, 64)
+	return at, err == nil
 }
 
 // removeFile removes a pruned snapshot; a test stands in for another process.
@@ -216,9 +231,19 @@ func (s *Store) Snapshot(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	kept, err := s.snapshots()
+	if err != nil {
+		return err
+	}
 	// A clock that reads the same twice must not make a snapshot, and so a
-	// migration, impossible: the sequence keeps names apart and in order.
+	// migration, impossible: the sequence keeps names apart and in order. One
+	// that steps back must not name the new copy older than the newest kept.
 	at := s.now().UnixNano()
+	if len(kept) > 0 {
+		if newest, ok := stampOf(kept[len(kept)-1]); ok && newest >= at {
+			at = newest + 1
+		}
+	}
 	var name string
 	for seq := 0; ; seq++ {
 		if seq == 1000 {
@@ -235,19 +260,35 @@ func (s *Store) Snapshot(ctx context.Context) error {
 		f.Close()
 		break
 	}
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", name); err != nil {
+	// The copy is written beside its name and renamed over it whole, so a crash
+	// leaves an empty name, never a partial snapshot.
+	// Created first, empty and owner-only, since VACUUM INTO would make it
+	// under the process umask.
+	tmp := name + ".tmp"
+	t, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		os.Remove(name)
+		return err
+	}
+	t.Close()
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
+		os.Remove(tmp)
 		os.Remove(name)
 		return busy(err)
 	}
-	kept, err := s.snapshots()
-	if err != nil {
+	if err := os.Rename(tmp, name); err != nil {
+		os.Remove(tmp)
+		os.Remove(name)
 		return err
 	}
-	for len(kept) > s.opts.Snapshots {
-		if err := removeFile(kept[0]); err != nil {
+	if kept, err = s.snapshots(); err != nil {
+		return err
+	}
+	for i := 0; len(kept)-i > s.opts.Snapshots && kept[i] != name; i++ {
+		// Another process pruning the same copy first has lost nothing.
+		if err := removeFile(kept[i]); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		kept = kept[1:]
 	}
 	return nil
 }
@@ -259,8 +300,7 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 		return false, err
 	}
 	if len(kept) > 0 {
-		stamp, _, _ := strings.Cut(filepath.Base(kept[len(kept)-1]), "-")
-		if at, err := strconv.ParseInt(stamp, 10, 64); err == nil && s.now().Sub(time.Unix(0, at)) < interval {
+		if at, ok := stampOf(kept[len(kept)-1]); ok && s.now().Sub(time.Unix(0, at)) < interval {
 			return false, nil
 		}
 	}
@@ -404,11 +444,15 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 		if err != nil {
 			return err
 		}
-		if _, err := f.Write(append(line, '\n')); err != nil {
-			return err
+		_, err = f.Write(append(line, '\n'))
+		if err == nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-			d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
+		if err != nil {
+			// A line no row indexes, or half a line, would sit under the next.
+			f.Truncate(fi.Size())
+		}
 		return err
 	})
 }
