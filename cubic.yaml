@@ -14,7 +14,6 @@ reviews:
       - tests/fixtures/**
       - tests/behavioral-evals/**/*.persona
       - tests/behavioral-evals/**/*.jsonl
-      - tests/behavioral-evals/**/*.conf
       - tests/prompt-evals/fixtures/*/prompt.txt
       # Generated output.
       - tests/prompt-evals/results/*.json
