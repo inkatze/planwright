@@ -280,6 +280,14 @@ A fixture is refused.'
 expect "an id in a second parenthetical lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.0 (superseded by REQ-A1.9) (see REQ-A1.1) — Old [test]
 
 A fixture is refused.'
+expect "parentheticals around a joint entry's ids cover both" 0 "" "$cite
+- **REQ-A1.2** The verb SHALL hold.
+$cite" '### REQ-A1.1 (a) / REQ-A1.2 (b) — Refusal [test]
+
+A fixture is refused.'
+expect "a parenthetical before the title dash is not taken with a trailing note" 0 "" "$cite" '### REQ-A1.1 (core) — Refusal [test] (see D-3)
+
+A fixture is refused.'
 expect "one clean automated entry outweighs a prose one" 0 "" "$cite" "### REQ-A1.1 — Prose [test]
 
 A structural guard asserts the skill prose names it.
@@ -289,6 +297,7 @@ expect "a prose phrase wrapped across lines is still read" 1 '^flag	REQ-A1\.1	it
 
 A check asserts the skill
   prose names it.'
+expect "a prose phrase wrapped onto a tab-indented line is still read" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" "$(printf '### REQ-A1.1 — Prose [test]\n\nA check asserts the skill\n\tprose names it.')"
 expect "a prose phrase below an H4 still belongs to its entry" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" '### REQ-A1.1 — Prose [test]
 
 #### Method
