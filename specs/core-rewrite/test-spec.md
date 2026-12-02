@@ -108,6 +108,25 @@ Served by a local fixture release, a tampered asset and a wrong checksum are
 each refused at first use against the committed checksum pin, with no
 fallback to an unverified copy.
 
+### REQ-B1.17 — Last verified copy keeps running [test]
+
+Superseding REQ-B1.7's entry: a tampered asset and a wrong checksum are each
+refused and never run, after the retries; with a verified older copy present
+and the new version's fetch refused, the older copy runs and a warning names
+both versions; a copy that fails verification leaves the verified one in
+place; an older executable still refuses to write a newer store; through a
+fixture hook shim an older verified copy runs, and an unverified one fails
+closed.
+
+### REQ-B1.18 — No verified copy: only safety hooks block [test]
+
+With no executable present, a fixture hook on the safety list blocks with a
+message naming exactly one repair command; a fixture hook off the list skips
+with a warning and the call proceeds; changing the list in the defaults file
+changes which fixture hook blocks, with no code change; a fixture hook
+declaring a floor-kind gate and missing from the list fails the check; a
+present executable that crashes yields a deny or ask, not a skip.
+
 ### REQ-B1.8 — Bare mode refused, hook self-check [test]
 
 A launch requesting bare mode is refused; a session whose hook is disabled
@@ -153,13 +172,12 @@ The repository check fails a fixture with a top-level `bin/`, one with a
 relative-path shim, one with a shim running outside the data folder, and one
 with a release workflow missing the signing or the notice step.
 
-### REQ-B1.15 — Mirror and offline settings, reserved exit [test]
+### REQ-B1.15 — Mirror and offline settings [test]
 
-The offline setting suppresses the fetch; with no executable present a
-refused or suppressed fetch stops with the reserved exit code and its message
-on stderr and does not run shell; a hook shim's reserved exit denies; the
-kill switch selects the shell path in a fixture with no executable present; the defaults file and options reference each
-hold a row for both settings.
+The offline setting suppresses the fetch; a refused or suppressed fetch with
+no verified copy follows REQ-B1.18 and does not run shell; the defaults file
+and options reference each hold a row for both settings, the retry count and
+time bound, the safety-hook list and the repair command.
 
 ### REQ-B1.16 — Fresh-machine install record [manual]
 
@@ -491,6 +509,15 @@ every session type) and its clean close under REQ-H1.5's rule (manual).
 The switch, thrown on an operator approval record, returns a fixture session
 to the retained shell path with the engine left in shadow; the floor still
 denies afterwards; a throw without a record is refused.
+
+### REQ-H1.9 — Backup mode [test]
+
+In a fixture with no executable present, an operator record turns the mode on
+and a call is logged and deferred to the fixture permission rules; a turn-on
+without a record is refused; a call of each floor kind is still denied or
+asked; a state file or record written by a fixture session leaves the mode
+off; past the fixture clock's expiry the mode is off with no act; the
+default expiry is 1 hour in the defaults file and the options reference.
 
 ### REQ-H1.4 — Fixtures first, positive control [test]
 

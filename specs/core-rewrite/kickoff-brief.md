@@ -959,3 +959,61 @@ Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
 ten findings, every one dispositioned)
 Anchor: `96cdb41d32c6c3abb05e1dda2ec29622b6a13dc3` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 2 failure-handling re-walk (walked and signed 2026-12-02)
+
+Delta re-walkthrough on the same unmerged pull request, replacing Amendment 2's
+edit on hook exit and the kill switch with no executable (its edit (2) above,
+and the "reserved exit" passages in "Where each piece landed" and the lens
+summary, which no longer describe the bundle). Human-declared: the operator
+asked for this change on 2026-12-02 ("yes, send the changes to the core
+rewrite"). Pre-merge, so the new text amends Amendment 2's own additions in
+place; the one requirement already on main it touches, REQ-B1.7, is superseded
+by a new ID (REQ-B1.17) inside this pull request, per the format's rule.
+
+**Answers, verbatim (relayed through mission control and the hub):**
+
+- An older verified copy when the installed version cannot be fetched or
+  verified: "Yes, with a warning (Recommended)".
+- Backup mode's shipped lifetime: "1 hour (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+- The other three Amendment 2 edits (speed-check tolerance, pre-download
+  time bound, Task 1.6 before Task 1.5) were confirmed by the operator on
+  2026-12-02 ("Confirm all three (Recommended)") and not re-walked here.
+
+**What changed.** REQ-B1.17 (supersedes REQ-B1.7): retry, then keep the last
+verified copy running with a warning naming both versions; a copy that fails
+verification never runs; the shim version check no longer refuses a verified
+older copy. REQ-B1.18: with no verified copy, only hooks on the fixed
+safety-hook list block, with one repair command; the rest skip with a warning;
+a present executable that fails to decide is never a skip. REQ-H1.9 and
+Task 8.2: operator-only backup mode, off by default, expiring (1 hour
+default), floor held, calls logged. REQ-B1.12 and REQ-B1.15 reworded in place;
+Task 3 and Task 8 and the test entries follow; design D-35.
+
+**Wording differences from the operator's stated intent, shown at sign-off:**
+the log lists every call made under backup mode, not only those Claude Code
+allowed (the core is not there to know); "no verified copy" is a marker the
+fetch writes once a copy verifies.
+
+**Lens review:** a read-only lens agent over the delta (mapping, coverage,
+cross-file consistency, enforcement, fail-open paths): eight findings, all
+applied: the shim version check and the older-copy fixture; the retrier named
+and the fetch also triggered by a version difference; silence scoped to the
+no-verified-copy case; a check that the safety-hook list covers every hook
+declaring a floor gate; a present executable that fails to decide denies or
+asks; the backup mode's switch checked without the core and write-denied to
+sessions; Task 8.2 waits on Task 6; this entry added as the record.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text. One open build question, for the task
+that builds it: whether Claude Code lets the auto-mode classifier be selected
+by a settings profile for sessions already running (the spec says sessions run
+under it; Task 8.2's fixture covers new sessions).
+
+Class: meaning
+Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
+eight findings, every one dispositioned)
+Anchor: `422073cb11eb8ee3846ab5ad3297957697617681` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

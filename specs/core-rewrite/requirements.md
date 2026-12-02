@@ -197,6 +197,39 @@ guard mechanism while keeping its outcomes (D-16).
   provenance attestation, never against a checksum fetched beside the asset, and a failed verification SHALL refuse to run
   rather than fall back to an unverified copy.
   *(Cites: D-2; universal-binary Task 10 (Sources).)*
+  **Superseded-by: REQ-B1.17** (2026-12-02) — a failed fetch or verification
+  keeps the last verified copy running instead of refusing outright.
+- **REQ-B1.17** (supersedes REQ-B1.7) The delivered executable SHALL be
+  verified before first use against the checksum pin committed in the
+  repository and the release's provenance attestation, never against a
+  checksum fetched beside the asset, and a copy that fails verification SHALL
+  never run. A fetch or verification that fails SHALL first be retried by the
+  session-start fetch step itself (the shim's script, which needs no program),
+  a configured number of times within a configured time bound,
+  and when it still fails the last verified copy on the machine SHALL keep
+  running, an older version included, with a warning at each session start
+  naming the installed plugin's version and the running copy's. A newly
+  fetched copy SHALL replace the verified one only after it verifies, so a
+  failed update never removes the copy in use. REQ-B1.9's shim version check SHALL
+  refuse an executable that is unverified or that the store's version rules
+  refuse (an older executable never writes a newer store), and SHALL NOT
+  refuse a verified copy for being older than the plugin.
+  *(Cites: D-2, D-35; the operator's answers at amendment 2, 2026-12-02.)*
+- **REQ-B1.18** With no verified copy of the executable on the machine, a hook
+  SHALL block only when it is on the safety-hook list, a fixed list in the
+  configuration defaults file naming the hooks that hold a gate on one of the
+  floor's four kinds of act (REQ-D1.10); every other hook SHALL skip with a
+  warning and let the call proceed. Whether a hook holds a safety gate SHALL
+  be read from that list and never judged at run time, and a check SHALL fail
+  when a hook that declares a floor-kind gate is missing from the list. "No
+  verified copy" SHALL mean no executable carrying the marker the fetch writes
+  once a copy verifies; an executable that carries it but fails to yield a
+  decision (it crashes, cannot exec, or runs past its time limit) is
+  REQ-B1.9's case, never a skip. The settings floor's deny and ask rules
+  (REQ-D1.3) stay in force whenever a hook skips. A blocking message
+  SHALL name one repair command, the one that fetches and verifies the
+  executable again, and no other advice.
+  *(Cites: D-35, D-4; the operator's answers at amendment 2, 2026-12-02.)*
 - **REQ-B1.8** Every worker launch SHALL refuse bare mode explicitly, and every
   session the core starts SHALL check on its first tool call that the
   planwright PreToolUse hook ran, refusing to continue when it did not.
@@ -224,10 +257,15 @@ guard mechanism while keeping its outcomes (D-16).
   before anything is published.
   *(Cites: D-34; universal-binary REQ-H1.1 (Sources).)*
 - **REQ-B1.12** A session start SHALL begin fetching the executable for the
-  running platform when it is absent, quietly and without blocking: the session
+  running platform when it is absent or differs in version from the installed
+  plugin, quietly and without blocking: the session
   starts at once, the fetch ends at a configured time bound, and a failure is silent at
-  that moment, the failure surfacing only at first use by REQ-B1.7's refusal.
+  that moment when no verified copy exists, the failure surfacing only at
+  first use by REQ-B1.18's rules; the warning of REQ-B1.17, where an older
+  verified copy runs, is the one exception.
   *(Cites: D-34, D-2.)*
+  *(Amended at amendment 2 failure-handling re-walk 2026-12-02: failure
+  surfaces by REQ-B1.18.)*
 - **REQ-B1.13** The macOS CI job SHALL run a fetched executable for the first
   time with the quarantine attribute set on it, on Apple silicon, and SHALL
   fail when the program does not start within a time the job names.
@@ -243,13 +281,15 @@ guard mechanism while keeping its outcomes (D-16).
 - **REQ-B1.15** The mirror address the executable is fetched from and an
   offline switch SHALL be named settings with safe defaults in the
   configuration defaults file, each with a row in the options reference that
-  also records the reserved exit code's value; the
-  offline switch SHALL suppress the fetch, and with no executable present a
-  fetch refused or suppressed SHALL stop with one reserved exit code and its
-  message on stderr, never falling back to shell by itself, and a hook shim's reserved exit
-  SHALL deny, never allow (REQ-B1.9): shell returns only through the kill
-  switch (REQ-H1.3), which SHALL work with no executable present.
-  *(Cites: D-34, D-14.)*
+  also records the retry count and time bound (REQ-B1.17), the safety-hook
+  list (REQ-B1.18) and the repair command; the offline switch SHALL suppress
+  the fetch, and a fetch refused or suppressed SHALL follow REQ-B1.17 and
+  REQ-B1.18, never falling back to shell by itself: shell returns only through
+  the kill switch (REQ-H1.3).
+  *(Cites: D-34, D-14, D-35.)*
+  *(Amended at amendment 2 failure-handling re-walk 2026-12-02: the reserved
+  exit and the no-executable kill switch are replaced by REQ-B1.17, REQ-B1.18
+  and REQ-H1.9.)*
 - **REQ-B1.16** A fresh-machine install record, naming the machine and the
   date, SHALL be committed under `docs/`, showing a plain install fetching,
   verifying and running the executable; it is the manual check the CI install
@@ -745,6 +785,20 @@ guard mechanism while keeping its outcomes (D-16).
   platform of the CI matrix.
   *(Cites: D-34, D-14.)*
 
+- **REQ-H1.9** The core SHALL ship an operator-only backup mode, off by
+  default, for a broken core: it SHALL be turned on only by an operator
+  approval record (as REQ-H1.3's kill switch is) that the shim checks without
+  the core, its state file and the expiry setting being files a session can
+  neither write nor edit (the floor's fourth kind), and while on, sessions SHALL
+  run under Claude Code's own permission rules and its auto-mode classifier
+  instead of the core's engine, with the settings floor (REQ-D1.3) still
+  holding the four kinds of act. The mode SHALL expire on its own after a
+  configured time, shipped as 1 hour and changeable in the configuration
+  defaults file, SHALL work with no executable present, and SHALL log every
+  call made while it is on, to a file the log does not need the core to
+  write.
+  *(Cites: D-35, D-14; the operator's answers at amendment 2, 2026-12-02.)*
+
 ## REQ-I — Supersession
 
 - **REQ-I1.1** Once this spec is signed off, control-plane SHALL be marked
@@ -814,6 +868,14 @@ guard mechanism while keeping its outcomes (D-16).
   and REQ-H1.8 (side-by-side comparison, hook speed check), REQ-I1.4 and
   REQ-I1.5 (bootstrap note and check, doctrine restatement). No existing
   requirement changes meaning.
+- 2026-12-02: Amendment 2 failure-handling re-walk on the same pull request
+  (the record is in `kickoff-brief.md`). REQ-B1.17 supersedes REQ-B1.7: a
+  failed fetch or verification retries, then keeps the last verified copy
+  running with a warning, instead of refusing outright. New REQ-B1.18 (with
+  no verified copy only the listed safety hooks block, naming one repair
+  command; every other hook skips with a warning) and REQ-H1.9 (operator-only
+  backup mode). REQ-B1.12 and REQ-B1.15 reworded in place: amendment 2's
+  reserved exit and no-executable kill switch are dropped.
 
 ## Sources
 

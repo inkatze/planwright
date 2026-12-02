@@ -755,8 +755,8 @@ steps being left alone (the operator's answer at this amendment: "Only edited
 steps (Recommended)"). The bootstrap supersession
 note with its check and the doctrine restatement (REQ-I1.4, REQ-I1.5) are a
 task of their own (Task 17), landing once the executable is delivered. The
-user-set shell selector is not carried: a failed fetch stops with a reserved
-exit code and shell returns only through the kill switch (D-14).
+user-set shell selector is not carried: a failed fetch is handled by D-35
+and shell returns only through the kill switch (D-14).
 
 **Alternatives considered:**
 - Each script-moving slice builds its own comparison. Rejected because: the
@@ -766,6 +766,43 @@ exit code and shell returns only through the kill switch (D-14).
 
 **Chosen because:** every kept piece gets a requirement, a test entry and a
 task, and nothing the operator kept is dropped.
+
+### D-35: A failed fetch keeps the last verified copy; with none, only safety hooks block (N, the operator's answers at amendment 2)
+
+**Decision:** The core's program is kept in the plugin's data folder, and a
+fetched copy replaces the verified one only after it verifies (REQ-B1.17). A
+failed fetch or verification is retried by the core first, a configured number
+of times within a configured time bound; when it still fails the last verified
+copy keeps running, an older version included, with a warning at each session
+start naming both versions (the operator's answer: "Yes, with a warning
+(Recommended)"). With no verified copy at all, the hook shim itself, which
+needs no program to run, decides by a fixed list in the configuration defaults
+file (REQ-B1.18): a hook on the safety-hook list, one holding a gate on a
+floor kind (merges, messages to people, force-push or deletion of other
+branches, secrets or self-permission edits), blocks with a message naming the
+one repair command; every other hook skips with a warning. The list is data,
+never judged at run time. The backup mode (REQ-H1.9) is the operator's way
+through a broken core: an approval record, written the way the kill switch's
+is, switches a state file on with an expiry (shipped 1 hour, the operator's
+answer: "1 hour (Recommended)"); while it is valid the shim does not call the
+core, appends each call to a plain log file and defers the decision to Claude
+Code's own permission rules and auto-mode classifier under a shipped backup
+settings profile that carries the floor's four kinds; past the expiry the
+shim ignores the file and the normal rules apply again. The kill switch
+(D-14) is unchanged and needs the core.
+
+**Alternatives considered:**
+- Block every hook with no verified copy. Rejected because: a broken fetch
+  would stop all work, not only the gated acts.
+- Judge at run time which hook is a safety hook. Rejected because: the
+  operator wants a fixed list in config.
+- A kill switch that works with no program (amendment 2's first wording).
+  Rejected because: the backup mode serves the broken-core case under
+  Claude Code's own rules and logs what it allowed.
+
+**Chosen because:** work continues on the best verified copy, a missing one
+costs only the safety gates their enforcement by block, and the operator has a
+bounded, logged way past a broken core.
 
 ## Cross-cutting concerns
 

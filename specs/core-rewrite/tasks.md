@@ -213,8 +213,10 @@ working time; a go-live task's calendar time is also its shadow window
 - **Deliverables:** Release assets per platform with provenance
   attestations and the checksum pin committed in the repository, carrying
   universal-binary Task 10's delivery design; first-use fetch that verifies
-  against the committed pin and the attestation before running and refuses on
-  a failed verification, with a fetch override that points it at a local
+  against the committed pin and the attestation before running, retries a
+  failed fetch, keeps the last verified copy running with a warning naming both
+  versions, replaces it only with a copy that verifies and runs nothing that
+  fails verification, with a fetch override that points it at a local
   fixture release; a CI install job per platform on an image with no
   toolchain; one stable command name on the Bash tool's path; the shim
   form every `scripts/<name>.sh` entry point takes when its body moves into
@@ -224,32 +226,45 @@ working time; a go-live task's calendar time is also its shadow window
   on a clash; the quiet, non-blocking session-start pre-download; a macOS CI
   first-run job with the quarantine attribute set; the placement guard; the
   mirror-address and offline settings with defaults-file entries and
-  options-reference rows, and the reserved exit code of a refused fetch; the
+  options-reference rows (retry count and time bound, safety-hook list, repair
+  command); the shim's no-program path (the safety-listed hooks block with the
+  one repair command, every other hook skips with a warning); the
   committed fresh-machine install record under `docs/`.
 - **Done when:** a fresh install on each matrix platform in CI fetches,
   verifies and runs `planwright --version` and one verb with no toolchain
   present; a tampered asset and a wrong checksum served by the fixture release
-  are each refused with no fallback; the shim check fails on a fixture shim
-  that bypasses the stable name; a shim facing a mismatched executable
-  version fails closed; a release fixture whose name clashes stops before
+  are each refused and never run, the fetch retried first; with a verified
+  older copy present and the installed version's fetch refused, the older copy
+  runs and a warning names both versions, and a fetched copy that fails
+  verification leaves the verified one in place; the shim check fails on a fixture shim
+  that bypasses the stable name; a shim facing an unverified executable
+  fails closed, and through a fixture hook it runs a verified older copy;
+  a present executable that crashes yields a deny or ask, never a skip; a
+  fixture hook that declares a floor-kind gate and is missing from the
+  safety-hook list fails the list check; a release fixture whose name clashes stops before
   publishing and one without a notice file is refused; a session start with
   no executable returns at once, a pre-download running past its configured
-  time bound is ended and delays nothing, and a failed pre-download prints
-  nothing; the
+  time bound is ended and delays nothing, and a failed pre-download with no
+  verified copy prints nothing (an older verified copy's warning aside); the
   macOS first-run job fails on a fixture executable that does not start within
   its named time; the placement guard fails on each of its four fixtures (a
   top-level `bin/`, a relative-path shim, a shim running outside the data
   folder, a release workflow missing the signing or notice step); the offline
-  setting suppresses the fetch and a fetch refused or suppressed stops with the
-  reserved exit code and its message on stderr and no fallback to shell, a hook
-  shim's reserved exit denying; the defaults file and options reference each
-  hold a row for both settings and the exit code's value; the install record exists with
+  setting suppresses the fetch and a fetch refused or suppressed with no
+  verified copy leaves a fixture safety-listed hook blocking with a message
+  naming the one repair command and nothing else, and a fixture hook off the
+  list skipping with a warning and letting the call proceed, with no fallback
+  to shell; the safety-hook list is read from the defaults file, and changing
+  it changes which fixture hook blocks with no code change; the defaults file
+  and options reference each hold a row for both settings, the retry count and
+  time bound, the safety-hook list and the repair command; the install record exists with
   machine and date (a CI check confirms the file and both fields; the
   operator's own fresh install is the manual check); the task's merge base holds Task 1's merge (it may be
   built on Task 1's branch before that, launched by hand onto that branch).
 - **Dependencies:** none
-- **Citations:** D-2, D-23, D-34 · REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9,
-  REQ-B1.11, REQ-B1.12, REQ-B1.13, REQ-B1.14, REQ-B1.15, REQ-B1.16
+- **Citations:** D-2, D-23, D-34, D-35 · REQ-B1.1, REQ-B1.5, REQ-B1.9,
+  REQ-B1.11, REQ-B1.12, REQ-B1.13, REQ-B1.14, REQ-B1.15, REQ-B1.16,
+  REQ-B1.17, REQ-B1.18
 - **Estimated effort:** 2 days
 
 ### Task 3.1 — The side-by-side comparison and hook speed harness
@@ -475,8 +490,7 @@ working time; a go-live task's calendar time is also its shadow window
   of a fixture worker's group, grandchild included; the kill switch, thrown on
   a fixture approval record, returns sessions to the shell path with the
   engine left in shadow, the shell guards blocking again and the floor still
-  denying, also in a fixture with no executable present, and a throw without a
-  record is refused; with the kill switch not
+  denying, and a throw without a record is refused; with the kill switch not
   thrown, the FIFO supervisor is on no launch path; in a fixture
   with the engine live, the shell guards' decisions for the same calls are
   logged beside the engine's and block nothing (REQ-D1.13); with the live
@@ -504,6 +518,30 @@ working time; a go-live task's calendar time is also its shadow window
 - **Citations:** D-16, D-25, D-26 · REQ-D1.13, REQ-G1.9, REQ-H1.3, REQ-H1.5,
   REQ-H1.6
 - **Estimated effort:** half day
+
+### Task 8.2 — The backup mode
+
+- **Deliverables:** The operator-only backup mode: off by default, turned on
+  only by an operator approval record, a state file carrying its expiry, a
+  shipped backup settings profile that holds the floor's four kinds of act and
+  leaves the rest to Claude Code's own permission rules and auto-mode
+  classifier, the shim's backup path (no call to the core, each call appended
+  to a plain log file, the decision deferred), the expiry setting with its
+  defaults-file entry and options-reference row.
+- **Done when:** in a fixture with no executable present, a record written for
+  the operator turns the mode on and a fixture call is logged and deferred to
+  the fixture permission rules; a turn-on without a record is refused; a
+  fixture call for each of the four floor kinds is still denied or asked while
+  the mode is on; past the fixture clock's expiry the mode is off and the
+  shim's normal rules apply with no operator act; the defaults file holds the
+  expiry's row with its 1-hour default and the options reference matches; a
+  fixture check shows the mode off in a fresh checkout; a state file or record
+  written by a fixture session leaves the mode off, and the state file and
+  expiry setting are write-denied to sessions.
+- **Dependencies:** Task 3, Task 6, Task 8, Task 13.1, Task 1.6
+- **Citations:** D-14, D-35 · REQ-H1.9, REQ-H1.3, REQ-D1.3, REQ-D1.10,
+  REQ-B1.18
+- **Estimated effort:** 1 day
 
 ### Task 9 — Service mode: delivery, escalation, ownership and restart
 
