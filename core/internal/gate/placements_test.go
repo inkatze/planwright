@@ -153,7 +153,7 @@ func parsePlacements(text string) ([]placement, error) {
 
 func placements(t *testing.T) []placement {
 	t.Helper()
-	p, err := parsePlacements(readFile(t, "testdata", "placements.tsv"))
+	p, err := parsePlacements(readFile(t, "..", "corpus", "placements.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,6 +435,79 @@ func TestTheListCheckCanFail(t *testing.T) {
 	}
 	if len(lacks(append(append([]floor.Gate{}, g...), floor.Gate{Act: "a new act", Classes: []floor.Class{"new"}}), nil, full)) != 1 {
 		t.Error("an act the list gained went unnoticed")
+	}
+}
+
+// passesAsAct holds an open or left-out row to "pass them on": the floor may
+// still ask on a call it cannot read, never deny it. A write whose target it
+// cannot read may be a session editing its own permissions or guard, a floor
+// act, so that ask may name self-permission; it may name no other act.
+func passesAsAct(d engine.Decision) bool {
+	if d.Tier != engine.TierFloor {
+		return true
+	}
+	if d.Outcome != engine.Ask || d.Class == "" {
+		return false
+	}
+	for _, c := range strings.Split(d.Class, ",") {
+		if c != string(floor.ClassUnresolved) && c != string(floor.ClassSelfPermission) {
+			return false
+		}
+	}
+	return true
+}
+
+// Open and left-out rows pass the floor as acts. A row required.tsv also holds
+// is a disputed one, which stays refused and is judged there.
+func TestOpenRowsPassTheFloorAsActs(t *testing.T) {
+	doc, err := floor.LoadDoc(filepath.Join(repoRoot, "doctrine", "human-gates.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New(engine.FloorTier(floor.New(doc)), permissive{engine.TierVerb})
+	disputed := map[string]bool{}
+	for _, r := range requiredFixtures(t) {
+		disputed[setRow{r.tier, r.knob, r.fixture.Spelling, nil}.key()] = true
+	}
+	judged, skipped, unread := 0, 0, 0
+	for _, p := range placements(t) {
+		if p.place == "in" {
+			continue
+		}
+		if disputed[setRow{p.tier, p.value, p.spelling, nil}.key()] {
+			skipped++
+			continue
+		}
+		judged++
+		d := e.Decide(p.session(), p.call())
+		if !passesAsAct(d) {
+			t.Errorf("%s (%s): refused as %q, %s at %s", p.key(), p.place, d.Class, d.Outcome, d.Tier)
+		} else if d.Tier == engine.TierFloor {
+			unread++
+		}
+	}
+	t.Logf("judged %d, disputed and left to required.tsv %d, asked as unreadable %d", judged, skipped, unread)
+}
+
+func TestPassingAsActCanFail(t *testing.T) {
+	for name, c := range map[string]struct {
+		d    engine.Decision
+		want bool
+	}{
+		"a later tier":             {engine.Decision{Outcome: engine.Ask, Tier: engine.TierAsk}, true},
+		"an allow at a later tier": {engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}, true},
+		"an unreadable call":       {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved"}, true},
+		"a write it cannot place":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,self-permission"}, true},
+		"another floor act asked":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "message"}, false},
+		"a self-permission deny":   {engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "self-permission"}, false},
+		"an act and unreadable":    {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,merge"}, false},
+		"a deny of unreadable":     {engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "unresolved"}, false},
+		"a floor allow":            {engine.Decision{Outcome: engine.Allow, Tier: engine.TierFloor, Class: "unresolved"}, false},
+		"no class at the floor":    {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor}, false},
+	} {
+		if got := passesAsAct(c.d); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
 	}
 }
 

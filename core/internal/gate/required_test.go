@@ -66,7 +66,7 @@ func parseRequired(text string) ([]required, error) {
 
 func requiredFixtures(t *testing.T) []required {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "required.tsv"))
+	b, err := os.ReadFile(filepath.Join("..", "corpus", "required.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
