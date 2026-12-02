@@ -2519,6 +2519,10 @@ pa_label pa-label-first-job "" '  other:' "    name: $PA_NAME" '    if: >-' "   
   '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
 pa_label_refused "a first job with no label filter before one that has it"
 assert_contains "pr-agent: the unfiltered first job is named" "unless job 'review' carries" "$out"
+pa_label pa-label-name-inside "" '  xreview:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "an unfiltered job whose name sits inside a filtered job's name"
+assert_contains "pr-agent: the unfiltered job inside another's name is named" "unless job 'review' carries" "$out"
 pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'
 pa_label_refused "a label filter on a step alone"
 
