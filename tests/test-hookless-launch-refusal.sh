@@ -13,6 +13,7 @@
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-hookless-launch-refusal.sh
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # The fixture sets the shell options, the scratch directory `tmp` with its
 # teardown trap, `fail`, and the hermetic stream-json supervisor runner.

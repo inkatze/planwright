@@ -574,13 +574,13 @@ echo "### REQ-A1.2 — enforced by construction: the wiring, not prose, is what 
 
 # stack_commands <hooks-json> <tool-name> — the PreToolUse commands Claude
 # Code would run for <tool-name>, per the documented matcher rules: an absent
-# or empty matcher applies to every tool; otherwise the matcher is an exact
-# tool name or a regex matched against the whole name.
+# or empty matcher, or `*`, applies to every tool; otherwise the matcher is an
+# exact tool name or a regex matched against the whole name.
 stack_commands() {
   jq -r --arg t "$2" '
     .hooks.PreToolUse[]?
     | (.matcher // "") as $m
-    | select($m == "" or $m == $t or ($t | test("^(" + $m + ")$")))
+    | select($m == "" or $m == "*" or $m == $t or ($t | test("^(" + $m + ")$")))
     | .hooks[]?.command // empty' "$1"
 }
 

@@ -1797,7 +1797,7 @@ build_initial_msg() {
 # bare- and safe-mode rule (the flags and the environment variables); it is
 # asked here too so a refused launch registers nothing.
 refuse_bare() {
-  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude "$@" </dev/null >/dev/null || return 2
+  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check "$cli" "$@" </dev/null >/dev/null || return 2
   for rb_a in "$@"; do
     case $rb_a in
       --bare | -b)

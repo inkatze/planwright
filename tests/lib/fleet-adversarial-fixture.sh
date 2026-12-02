@@ -127,6 +127,8 @@ cat >"$tmp/bin/claude" <<'SHIM'
 # way a worker that finished its turn and never exited does, until the
 # fixture tree it is told to watch is gone.
 IFS= read -r line || :
+# A session with its planwright hooks on: the PreToolUse hook's heartbeat.
+[ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
 [ -n "${SHIM_EVENTS:-}" ] && cat "$SHIM_EVENTS"
 while [ -d "$SHIM_HOLD" ]; do
   sleep 1

@@ -16,6 +16,7 @@
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-hook-self-check.sh
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-streamjson-fixture.sh
 . "$here/lib/fleet-streamjson-fixture.sh" || exit 1
