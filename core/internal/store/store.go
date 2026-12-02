@@ -207,6 +207,9 @@ func (s *Store) snapshots() ([]string, error) {
 	return found, err
 }
 
+// removeFile removes a pruned snapshot; a test stands in for another process.
+var removeFile = os.Remove
+
 // Snapshot copies the store and drops the oldest copies past the kept count.
 func (s *Store) Snapshot(ctx context.Context) error {
 	dir := filepath.Join(s.opts.Dir, "snapshots")
@@ -241,7 +244,7 @@ func (s *Store) Snapshot(ctx context.Context) error {
 		return err
 	}
 	for len(kept) > s.opts.Snapshots {
-		if err := os.Remove(kept[0]); err != nil {
+		if err := removeFile(kept[0]); err != nil {
 			return err
 		}
 		kept = kept[1:]

@@ -431,3 +431,83 @@ func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 		}
 	}
 }
+
+// A clock that steps back must not make the snapshot just taken the oldest,
+// and so the one pruned: a migration would run with no copy of what it changed.
+func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 1
+	s := open(t, o)
+	ctx := context.Background()
+	if err := s.PutRule(ctx, "r", "after"); err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return clock.Add(-time.Hour) }
+	if err := s.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.snapshots()
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept %v, %v", kept, err)
+	}
+	db, err := sql.Open("sqlite", kept[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var text string
+	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "after" {
+		t.Errorf("the kept snapshot is the older one: %q, %v", text, err)
+	}
+}
+
+// Two processes pruning the same oldest snapshot: the one that finds it gone
+// has lost a harmless race, not failed its snapshot.
+func TestALostPruneRaceIsNoFailure(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 1
+	s := open(t, o)
+	removeFile = func(string) error { return os.ErrNotExist }
+	t.Cleanup(func() { removeFile = os.Remove })
+	if err := s.Snapshot(context.Background()); err != nil {
+		t.Errorf("a snapshot already pruned by another process failed this one: %v", err)
+	}
+}
+
+// A snapshot file left empty, as a crash during its copy leaves it, is no
+// snapshot: it must not stand in for a fresh one.
+func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	empty := filepath.Join(o.Dir, "snapshots", fmt.Sprintf("%020d-000.db", clock.Add(time.Hour).UnixNano()))
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return clock.Add(90 * time.Minute) }
+	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
+		t.Errorf("an empty snapshot file counted as fresh: took %v, %v", took, err)
+	}
+}
+
+// A decision whose index row cannot be written leaves the log as it was, so
+// the next line does not land after a line nothing indexes.
+func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	d := DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}
+	if err := s.LogDecision(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(o.Dir, logName)
+	before, _ := os.Stat(log)
+	if _, err := s.db.Exec("DROP TABLE decisions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogDecision(ctx, d); err == nil {
+		t.Fatal("a decision with no index was logged")
+	}
+	if after, _ := os.Stat(log); after.Size() != before.Size() {
+		t.Errorf("the log grew from %d to %d bytes with no index row", before.Size(), after.Size())
+	}
+}
