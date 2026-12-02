@@ -403,7 +403,11 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-(none yet)
+- **Task 4** — point `convergence`, step `polish`, outcome `failed`, record
+  `.claude/steps/000003/001-step-convergence.rec`; the local full suite has
+  not passed (CI on the PR head is the gate). Question: how should the
+  enforcement lens treat a superseded pointer, and is the last lens commit
+  kept or reverted?
 
 ## Deferred
 
