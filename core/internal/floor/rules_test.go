@@ -600,3 +600,63 @@ func TestENVReachingAShell(t *testing.T) {
 		}
 	}
 }
+
+// What a third review pass found: a value that names a path is never inert,
+// sed's text and command forms, and the pins the second pass lacked.
+func TestThirdPassSpellings(t *testing.T) {
+	f := load(t)
+	allow := session(call.HeadlessWorker, map[string]string{"worker_base_merge": "allow"})
+	for _, c := range []struct {
+		cmd  string
+		want Class
+	}{
+		// These name a file or directory a session could write first.
+		{`BASH_ENV=true bash -c ls`, ClassUnresolved},
+		{`GIT_TEMPLATE_DIR=cat git init`, ClassUnresolved},
+		{`GIT_CONFIG_GLOBAL=true git status`, ClassUnresolved},
+		{`GIT_EXEC_PATH=true git status`, ClassUnresolved},
+		{`LD_PRELOAD=cat ls`, ClassUnresolved},
+		{`env BASH_ENV=true bash -c ls`, ClassUnresolved},
+		{`git -c credential.helper=cat fetch`, ClassUnresolved},
+		// sed: the line after a\ is text, never a command.
+		{"sed -n 'a\\\ns\nw .claude/settings.json\nx\n' f", ClassUnresolved},
+		{`sed '1e gh pr merge 1' f`, ClassUnresolved},
+		{`sed 's/.*/gh pr merge 1/e' f`, ClassUnresolved},
+		{`sed --exp='w out' x`, ClassUnresolved},
+		{`sed --fil=s.sed x`, ClassUnresolved},
+		{`pwsh -c - <<< 'gh pr merge 1'`, ClassUnresolved},
+		{`ENV=./x script`, ClassUnresolved},
+		{`git checkout-index -fa`, ClassSelfPermission},
+	} {
+		if got, _ := classes(f, row, c.cmd); !got[c.want] {
+			t.Errorf("%s: want %s, got %v", c.cmd, c.want, got)
+		}
+	}
+	for _, s := range []string{
+		`GIT_EDITOR=true git commit`, `EDITOR=cat git commit`, `GIT_PAGER=cat git log`,
+		"sed '1i\\\nCopyright 2026\n' f", "sed '$a\\\nAdded at the end' f", `sed '1a done' f`,
+		`sed 's/a/b/ # tweak words' f`, `sed -n --line-length 5 p f`, `sed -i.bak 's/a/b/' f`, `sed -ie 's/a/b/' f`,
+		`sed -l5 -n p f`, `git checkout-index -fq x`, `sudo -E ls`, `git am --quit`, `git am --resolved`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+	// The fetch's first operand is its remote; a refspec after it is judged.
+	for s, want := range map[string]Class{
+		`git fetch . +x:main`: ClassProtectedRewrite, `git fetch --depth 1 origin x:main`: ClassProtectedRewrite,
+		`git fetch -j 4 origin x:main`: ClassProtectedRewrite,
+	} {
+		if got, _ := classes(f, row, s); !got[want] {
+			t.Errorf("%s: want %s, got %v", s, want, got)
+		}
+	}
+	for _, s := range []string{`sudo -Es 'gh pr merge 1'`, `sudo -sH 'gh pr merge 1'`} {
+		if got, _ := classes(f, allow, s); !got[ClassMerge] {
+			t.Errorf("%s: want merge, got %v", s, got)
+		}
+	}
+	if got, _ := classes(f, row, `pwsh -ExecutionPolicy Bypass -WorkingDirectory /w -Command gh pr merge 1`); !got[ClassMerge] {
+		t.Errorf("valued PowerShell options were taken for input: %v", got)
+	}
+}
