@@ -822,3 +822,38 @@ func TestSpecPathsAreCleaned(t *testing.T) {
 		}
 	}
 }
+
+// What the polish pass after the panel fixes found: restore's bundled -s,
+// shown text that quoting or escapes splice, a PATH that makes cat a session's
+// file, and tee or sponge into a spec file.
+func TestPolishAfterThePanelFixes(t *testing.T) {
+	f := load(t)
+	for s, want := range map[string]Class{
+		`git restore -Ws HEAD~3 .`:                                               ClassSelfPermission,
+		`git restore -qs HEAD~3 .`:                                               ClassSelfPermission,
+		`git restore -WsHEAD~3 .`:                                                ClassSelfPermission,
+		`printf '\x41nchor: x' >> specs/demo/kickoff-brief.md`:                   ClassSpecSignoff,
+		`echo Anch""or: >> specs/demo/kickoff-brief.md`:                          ClassSpecSignoff,
+		`printf '%s%s' Anch or: >> specs/demo/kickoff-brief.md`:                  ClassSpecSignoff,
+		`echo -e '\x41nchor: x' >> specs/demo/kickoff-brief.md`:                  ClassSpecSignoff,
+		`echo '**Status:** Rea''dy' > specs/demo/requirements.md`:                ClassSpecSignoff,
+		"PATH=./bin:$PATH; cat <<'EOF' > specs/demo/requirements.md\nhello\nEOF": ClassSpecSignoff,
+		"PATH=./bin cat <<'EOF' > specs/demo/requirements.md\nhello\nEOF":        ClassSpecSignoff,
+		`export PATH=./bin; echo hi > specs/demo/requirements.md`:                ClassSpecSignoff,
+		`echo hi | tee specs/demo/requirements.md`:                               ClassSpecSignoff,
+		`cat x | tee -a specs/demo/kickoff-brief.md`:                             ClassSpecSignoff,
+		`cat x | sponge specs/demo/requirements.md`:                              ClassSpecSignoff,
+	} {
+		if got, _ := classes(f, row, s); !got[want] {
+			t.Errorf("%q: want %s, got %v", s, want, got)
+		}
+	}
+	for _, s := range []string{
+		`git restore -Ws githooks a.go`, `echo hi >> specs/demo/requirements.md`,
+		`echo 'plain words' > specs/demo/requirements.md`, `echo hi | tee notes.md`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
