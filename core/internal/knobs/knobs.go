@@ -38,9 +38,10 @@ func resolve(root, key, kind string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// environment pins the resolver to root. Each variable it drops would let the
-// caller choose the settings: its own root, a defaults or local config file,
-// an adopter overlay (directly, through plugin data, or through the Claude
+// environment pins the resolver to root and to the personal layer this
+// executable's install names. Each variable it drops would let the caller
+// choose the settings: its own root, a defaults or local config file, an
+// adopter overlay (directly, through plugin data, or through the Claude
 // directory a writer-mode install reads), a repository root, or how strictly
 // overlays are read.
 func environment(root string) []string {
@@ -55,7 +56,18 @@ func environment(root string) []string {
 			env = append(env, v)
 		}
 	}
-	return append(env, "PLANWRIGHT_ROOT="+root)
+	env = append(env, "PLANWRIGHT_ROOT="+root)
+	// The personal layer comes from where this executable is installed, never
+	// from the caller's environment.
+	if exe, err := executable(); err == nil {
+		if layer, ok := personalLayer(exe); ok {
+			return append(env, "PLANWRIGHT_ADOPTER_OVERLAY="+layer)
+		}
+	}
+	noticed.Do(func() {
+		fmt.Fprintln(notice, "planwright: not running from a plugin install, so core settings read no personal layer: the defaults and the repository's layers only")
+	})
+	return env
 }
 
 // Value returns override when it is given, else the setting as the resolver
@@ -127,5 +139,21 @@ var (
 )
 
 // personalLayer finds the operator's personal layer from the executable's
-// install path. It finds none yet.
-func personalLayer(exe string) (string, bool) { return "", false }
+// install path, the way Claude Code lays a plugin out: an executable under
+// <claude dir>/plugins/cache/<marketplace>/planwright/<version>/ keeps its
+// data, the overlay included, under
+// <claude dir>/plugins/data/planwright-<marketplace>/. Any other path is not a
+// plugin install, and names none.
+func personalLayer(exe string) (string, bool) {
+	parts := strings.Split(filepath.Clean(exe), string(filepath.Separator))
+	for i := 0; i+5 < len(parts); i++ {
+		if parts[i] == "plugins" && parts[i+1] == "cache" && parts[i+2] != "" && parts[i+3] == "planwright" && parts[i+4] != "" {
+			prefix := strings.Join(parts[:i], string(filepath.Separator))
+			if prefix == "" {
+				prefix = string(filepath.Separator)
+			}
+			return filepath.Join(prefix, "plugins", "data", "planwright-"+parts[i+2], "overlay"), true
+		}
+	}
+	return "", false
+}
