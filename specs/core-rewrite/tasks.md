@@ -784,6 +784,12 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
+- **Task 3** — pre-flight halt, nothing built: delivery ships Task 1's
+  executable, and Task 1 (PR #1206) is not merged. The worker was launched on
+  `main`, and the policy guard refuses a worker merging
+  `origin/planwright/core-rewrite/task-1` into its branch. Question: relaunch
+  Task 3 onto Task 1's branch (its Done-when allows a hand launch there), or
+  hold it until #1206 merges?
 
 ## Deferred
 
