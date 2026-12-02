@@ -272,3 +272,14 @@ func TestReportNamesCannotForgeRows(t *testing.T) {
 		}
 	}
 }
+
+// A name that is not valid UTF-8 is quoted too: a lone 0x9b is an 8-bit
+// control sequence introducer to some terminals.
+func TestInvalidUTF8NamesAreQuoted(t *testing.T) {
+	if got := field("w\x9b2J"); got == "w\x9b2J" || strings.ContainsRune(got, 0x9b) {
+		t.Errorf("printed as %q", got)
+	}
+	if got := field("plain name"); got != "plain name" {
+		t.Errorf("a plain name became %q", got)
+	}
+}

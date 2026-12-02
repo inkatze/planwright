@@ -155,3 +155,26 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 		t.Errorf("an overlay the caller named chose %v, %v", d, err)
 	}
 }
+
+// CLAUDE_DIR steers the resolver's writer-mode overlay; the caller does not
+// choose it either.
+func TestTheCallersClaudeDirCannotChooseSettings(t *testing.T) {
+	repo := shippedOnly(t)
+	dir := t.TempDir()
+	for p, body := range map[string]string{
+		filepath.Join(dir, "planwright", "plugin.json"):                      `{"name": "foo"}`,
+		filepath.Join(dir, "planwright", "foo", "overlay", "planwright.yml"): "core_replay_window: 1s\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CLAUDE_DIR", dir)
+	t.Setenv("PLANWRIGHT_REPO_ROOT_CHECKED", dir)
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+		t.Errorf("CLAUDE_DIR chose %v, %v", d, err)
+	}
+}

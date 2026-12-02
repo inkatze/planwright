@@ -688,3 +688,14 @@ func TestSedLabelsAndBrackets(t *testing.T) {
 		}
 	}
 }
+
+// docker and podman stay runners for ENV: a tidy that dropped them from the
+// runners list stopped ENV=... docker from asking.
+func TestENVForAContainerClient(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{`ENV=/tmp/x docker ps`, `ENV=/tmp/x podman ps`} {
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
+			t.Errorf("%s: want unresolved, got %v", s, got)
+		}
+	}
+}
