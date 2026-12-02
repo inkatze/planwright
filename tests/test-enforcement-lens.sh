@@ -277,6 +277,9 @@ A fixture is refused.'
 expect "an id in a superseded-by note lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.0 (superseded by REQ-A1.1) / REQ-A1.2 — Old [test]
 
 A fixture is refused.'
+expect "an id in a second parenthetical lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.0 (superseded by REQ-A1.9) (see REQ-A1.1) — Old [test]
+
+A fixture is refused.'
 expect "one clean automated entry outweighs a prose one" 0 "" "$cite" "### REQ-A1.1 — Prose [test]
 
 A structural guard asserts the skill prose names it.
@@ -343,6 +346,19 @@ expect "two further openers on one line keep their verdict" 0 '^open-gap	REQ-A1\
 expect "a mid-line gap opener inside a wrapped record keeps its verdict" 0 '^open-gap	REQ-A1\.1	x text [*][(]Open gap: code home y$' "$cite
   *(Open gap: code home x
   text *(Open gap: code home y; held today by z.)*" "$clean_entry"
+expect "a tab-indented open gap is reported" 0 '^open-gap	REQ-A1\.1	the verb$' "$cite
+$(printf '\t')*(Open gap: code home the verb; held today by the skill.)*" "$clean_entry"
+expect "an unterminated gap closed by a tab-indented annotation is malformed" 1 "$malformed" "  *(Open gap: code home the verb; held today by the skill.
+$(printf '\t')*(Cites: D-1.)*" "$clean_entry"
+expect "a stray record outside any requirement does not reach the next one" 0 "" "$cite
+
+## Notes
+
+  *(Open gap: code home x; held today by y.
+- **REQ-A1.2** The verb SHALL hold.
+$cite" '### REQ-A1.1 / REQ-A1.2 — Refusal [test]
+
+A fixture is refused.'
 expect "a second gap on one requirement is malformed" 1 "$malformed" "$cite
 $gap
 $gap" "$clean_entry"
