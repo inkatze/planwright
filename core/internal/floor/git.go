@@ -313,14 +313,20 @@ func hasArg(args []word, s string) bool {
 	return false
 }
 
-// programKey reports a git configuration key whose value is a program or a
-// command line git runs.
 // configValue is the value of a key=value configuration word.
 func configValue(w string) string {
 	_, v, _ := strings.Cut(w, "=")
 	return v
 }
 
+// inertKey reports a key whose value is an editor or a pager, which an inert
+// value leaves harmless.
+func inertKey(key string) bool {
+	return key == "core.editor" || key == "core.pager" || key == "sequence.editor" || strings.HasPrefix(key, "pager.")
+}
+
+// programKey reports a git configuration key whose value is a program or a
+// command line git runs.
 func programKey(key string) bool {
 	switch key {
 	case "core.fsmonitor", "core.pager", "core.editor", "core.sshcommand", "core.askpass", "core.gitproxy",
@@ -360,7 +366,7 @@ func (h *hits) gitConfigArg(w word) {
 		h.ask(ClassUnresolved, "git configuration changes what a push sends or where")
 	case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".fetch"):
 		h.ask(ClassUnresolved, "git configuration changes which branches a fetch writes")
-	case (programKey(key) || strings.HasPrefix(key, "pager.")) && !(w.lit && strings.Contains(w.text, "=") && inert[configValue(w.text)]):
+	case (programKey(key) || strings.HasPrefix(key, "pager.")) && !(w.lit && inertKey(key) && strings.Contains(w.text, "=") && inert[configValue(w.text)]):
 		h.ask(ClassUnresolved, "git configuration names a program git runs")
 	}
 }

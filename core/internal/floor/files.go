@@ -210,17 +210,23 @@ func (h *hits) sedScripts(args []word) {
 	for i := 0; i < len(args); i++ {
 		t := args[i].text
 		switch {
-		case strings.HasPrefix(t, "--file"):
-			h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
-			return
-		case t == "--expression":
-			if i+1 < len(args) {
-				scripts, given = append(scripts, args[i+1]), true
+		case strings.HasPrefix(t, "--"):
+			// sed takes any unique prefix of a long option.
+			name, value, eq := strings.Cut(t, "=")
+			switch {
+			case len(name) >= len("--fi") && strings.HasPrefix("--file", name):
+				h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
+				return
+			case len(name) >= len("--e") && strings.HasPrefix("--expression", name):
+				if eq {
+					scripts, given = append(scripts, word{value, args[i].lit}), true
+				} else if i+1 < len(args) {
+					scripts, given = append(scripts, args[i+1]), true
+					i++
+				}
+			case len(name) >= len("--l") && strings.HasPrefix("--line-length", name) && !eq:
 				i++
 			}
-		case strings.HasPrefix(t, "--expression="):
-			scripts, given = append(scripts, word{strings.TrimPrefix(t, "--expression="), args[i].lit}), true
-		case strings.HasPrefix(t, "--"):
 		case len(t) > 1 && t[0] == '-':
 		letters:
 			for j := 1; j < len(t); j++ {
@@ -248,15 +254,16 @@ func (h *hits) sedScripts(args []word) {
 	}
 	for _, s := range scripts {
 		if writes, ok := sedWrites(s.text); !s.lit || !ok || writes {
-			h.ask(ClassUnresolved, "sed writes a file its script names, or the floor cannot read the script")
+			h.ask(ClassUnresolved, "sed writes a file or runs a command its script names, or the floor cannot read the script")
 			return
 		}
 	}
 }
 
 // sedWrites reads a sed script command by command and reports whether one
-// writes a file: a w or W command, or an s command's w flag, after any
-// address. ok is false for a script the reader does not follow.
+// writes a file or runs a command: a w, W or e command, or an s command's w
+// or e flag, after any address. ok is false for a script the reader does not
+// follow.
 func sedWrites(s string) (writes, ok bool) {
 	i, n := 0, len(s)
 	delimited := func(d byte) bool {
@@ -341,19 +348,36 @@ func sedWrites(s string) (writes, ok bool) {
 			}
 			d := s[i]
 			i++
-			if !delimited(d) || !delimited(d) {
+			if d == '\n' || d == '\\' || !delimited(d) || !delimited(d) {
 				return false, false
 			}
 			if c == 's' {
-				for ; i < n && !strings.ContainsRune(";\n}", rune(s[i])); i++ {
-					if s[i] == 'w' {
+				for ; i < n && strings.ContainsRune("gpiImMew0123456789", rune(s[i])); i++ {
+					if s[i] == 'w' || s[i] == 'e' {
 						return true, true
 					}
 				}
 			}
-		case 'a', 'i', 'c', '#':
+		case 'e':
+			return true, true
+		case 'a', 'i', 'c':
+			// Text, never commands: after a\ it runs to a newline no backslash
+			// escapes; in the one-line form, to the end of the line.
+			for i < n && (s[i] == ' ' || s[i] == '\t') {
+				i++
+			}
+			if i+1 < n && s[i] == '\\' && s[i+1] == '\n' {
+				i += 2
+			}
+			for i < n && s[i] != '\n' {
+				if s[i] == '\\' {
+					i++
+				}
+				i++
+			}
+		case '#':
 			toEnd("\n")
-		case 'r', 'R', 'b', 't', 'T', ':', 'e', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
+		case 'r', 'R', 'b', 't', 'T', ':', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
 			toEnd(";\n")
 		case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x':
 		default:

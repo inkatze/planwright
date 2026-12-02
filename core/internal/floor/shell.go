@@ -83,7 +83,7 @@ func (h *hits) shell(src string, depth int) {
 			h.redirect(n)
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
-				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Value) || a.Name.Value == "ENV" && startsShell(n.Args)) {
+				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV" && startsShell(n.Args)) {
 					h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 				}
 			}
@@ -107,7 +107,7 @@ func (h *hits) shell(src string, depth int) {
 			h.command(words, depth)
 		case *syntax.DeclClause:
 			for _, a := range n.Args {
-				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Value) || a.Name.Value == "ENV") {
+				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV") {
 					h.ask(ClassUnresolved, "an exported variable injects configuration or a program")
 				}
 			}
@@ -223,8 +223,16 @@ BASH_ENV PS4 PROMPT_COMMAND`)
 // that accepts what it is given, a pager that prints it.
 var inert = wordSet(`true false : cat less more`)
 
-// inertValue reports an assignment whose value is empty or inert.
-func inertValue(w *syntax.Word) bool {
+// inertible are the variables whose value is a program to run; one that
+// names a file or directory is never inert, since a session could write it.
+var inertible = wordSet(`GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_PAGER EDITOR VISUAL PAGER GIT_ASKPASS SSH_ASKPASS`)
+
+// inertValue reports an assignment to a program variable whose value is
+// empty or inert.
+func inertValue(name string, w *syntax.Word) bool {
+	if !inertible[name] {
+		return false
+	}
 	if w == nil {
 		return true
 	}
@@ -242,7 +250,7 @@ func startsShell(args []*syntax.Word) bool {
 	w := toWord(args[0])
 	name := strings.ToLower(path.Base(w.text))
 	_, wrapped := wrappers[name]
-	return !w.lit || shells[name] || wrapped
+	return !w.lit || shells[name] || wrapped || runners[name]
 }
 
 func (h *hits) redirect(r *syntax.Redirect) {
@@ -583,7 +591,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			i++
 		case name == "env" && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
 			key, value, _ := strings.Cut(a.text, "=")
-			if configEnv(key) && !(a.lit && (value == "" || inert[value])) || strings.HasPrefix(key, "$") {
+			if configEnv(key) && !(a.lit && inertible[key] && (value == "" || inert[value])) || strings.HasPrefix(key, "$") {
 				h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 			}
 			envShell = envShell || key == "ENV"
@@ -751,8 +759,8 @@ func (h *hits) powershell(args []word, depth int) {
 				}
 				text = append(text, w.text)
 			}
-			if len(text) == 0 {
-				h.ask(ClassUnresolved, "PowerShell is told to run text that is missing")
+			if len(text) == 0 || len(text) == 1 && fromInput(text[0]) {
+				h.ask(ClassUnresolved, "PowerShell is told to run text it reads from input, or none")
 				return
 			}
 			h.shell(strings.Join(text, " "), depth+1)
