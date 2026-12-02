@@ -175,12 +175,19 @@ func (h *hits) gitPaths(sub string, args []word) {
 	for _, a := range args {
 		t := a.text
 		optionValue := valued && a.lit
-		valued = !dashes && sub == "restore" && a.lit && (t == "-s" || t == "--source" || t == "--pathspec-from-file")
+		long := ""
+		if sub == "restore" && !dashes && strings.HasPrefix(t, "--") {
+			name, _, eq := strings.Cut(t, "=")
+			if long = longOption(name, restoreLong); eq {
+				long += "="
+			}
+		}
+		valued = !dashes && sub == "restore" && a.lit && (t == "-s" || long == "--source" || long == "--pathspec-from-file")
 		switch {
 		case t == "--":
 			dashes = true
 			continue
-		case sub == "restore" && (strings.HasPrefix(t, "--source") || strings.HasPrefix(t, "-s")):
+		case sub == "restore" && (strings.HasPrefix(long, "--source") || strings.HasPrefix(t, "-s")):
 			source = true
 		case sub == "read-tree" || sub == "checkout-index":
 		case !dashes && !strings.HasPrefix(t, "-"):
@@ -288,6 +295,32 @@ func (h *hits) gitOutputs(sub string, args []word) {
 	case sub == "read-tree" && hasShort(args, 'u'), sub == "checkout-index" && (hasShort(args, 'a') || hasArg(args, "--all")):
 		h.ask(ClassSelfPermission, "git "+sub+" writes the whole tree, settings included")
 	}
+}
+
+// restoreLong are git restore's long options, which git accepts by any
+// prefix that names one of them alone.
+var restoreLong = strings.Fields(`--source --staged --worktree --ignore-unmerged --overlay --no-overlay
+--quiet --recurse-submodules --no-recurse-submodules --progress --no-progress --merge --conflict --ours
+--theirs --patch --unified --inter-hunk-context --ignore-skip-worktree-bits --pathspec-from-file
+--pathspec-file-nul`)
+
+// longOption resolves a long option as git's option parser does: the exact
+// name, else the one option it is a unique prefix of; "" when it names none
+// or is ambiguous.
+func longOption(name string, opts []string) string {
+	found := ""
+	for _, o := range opts {
+		if o == name {
+			return o
+		}
+		if strings.HasPrefix(o, name) {
+			if found != "" {
+				return ""
+			}
+			found = o
+		}
+	}
+	return found
 }
 
 var cloneValued = wordSet(`-b --branch -o --origin -c --config --depth --reference --reference-if-able
