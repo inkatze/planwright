@@ -413,8 +413,10 @@ Recorded while building; not part of the signed register above.
   interpreters and scripts the session wrote; connector tools named outside
   the floor's exact list (no normalisation of their names); redaction of
   credential forms beyond the rules it has; a snapshot raced by a second
-  process migrating at the same time; and switching branches or a hard reset,
-  which rewrite tracked settings as a whole-tree restore does.
+  process migrating at the same time; the temporary file and reserved name a
+  crash during a snapshot leaves behind, never listed and never removed; and
+  switching branches or a hard reset, which rewrite tracked settings as a
+  whole-tree restore does.
 - **Fixtures first.** The fixtures were committed failing before the floor.
   No step record of that run exists, because no configured step records it;
   the evidence is the commit order on the branch.
