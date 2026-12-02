@@ -157,10 +157,11 @@ def base_state_check: .context == null and (.status // "COMPLETED") == "COMPLETE
   and (((.workflowName // "") + "/" + (.name // "")) as $id | any($base_state[]; . == $id));
 
 # A pull request in gh pr view's shape (labels[].name, author.login with
-# author.is_bot, isCrossRepository) in, whether .github/workflows/pr-agent.yml's
-# job condition skips the PR-Agent job for it out: the skip-pr-agent label
-# (matched without case, as Actions compares), a dependabot author or a head
-# from another repository. Only a skip for one of these is the opt-out; any
+# author.is_bot, isCrossRepository) in, whether the pull request's own part of
+# .github/workflows/pr-agent.yml's job condition (not the part that reads the
+# event) skips the PR-Agent job for it out: the skip-pr-agent label (matched
+# without case, as Actions compares), a dependabot author or a head from
+# another repository. Only a skip for one of these is the opt-out; any
 # other skipped PR-Agent check ran no review.
 def pr_agent_optout: any(.labels[]?; (.name // "") | ascii_downcase == "skip-pr-agent")
   or .isCrossRepository == true
