@@ -47,6 +47,9 @@ type hits struct {
 	unseen bool
 	// shadowed are the command names the script defines as functions.
 	shadowed map[string]bool
+	// redefines is set when the script sources or evaluates text or defines an
+	// alias, any of which can give a command name another meaning.
+	redefines bool
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
@@ -75,6 +78,11 @@ func (h *hits) shell(src string, depth int) {
 				w := toWord(a)
 				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
+			}
+			if len(n.Args) > 0 {
+				if w := toWord(n.Args[0]); !w.lit || evaluators[path.Base(w.text)] || path.Base(w.text) == "alias" {
+					h.redefines = true
+				}
 			}
 		case *syntax.DeclClause:
 			h.moved = true
@@ -286,8 +294,11 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 			return false
 		}
 	}
-	name := path.Base(toWord(c.Args[0]).text)
-	if h.shadowed[name] {
+	raw := toWord(c.Args[0]).text
+	name := path.Base(raw)
+	// Only the real command: a bare name or one under the system directories,
+	// never a file the session may have written, a function or an alias.
+	if raw != name && raw != "/bin/"+name && raw != "/usr/bin/"+name || h.shadowed[name] || h.redefines {
 		return false
 	}
 	switch name {
@@ -299,14 +310,28 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 				return false
 			}
 		}
+		// cat reads the one stdin the statement gives it; with more than one,
+		// the last wins, so only a single quoted heredoc or literal here-string
+		// is text the call shows.
+		var in *syntax.Redirect
 		for _, r := range st.Redirs {
 			switch r.Op.String() {
-			case "<<", "<<-":
-				// Unquoted, the delimiter lets the shell expand the body.
-				return quotedWord(r.Word)
-			case "<<<":
-				return r.Word != nil && toWord(r.Word).lit
+			case "<", "<<", "<<-", "<<<", "<&", "<>":
+				if r.N == nil || r.N.Value == "0" {
+					if in != nil {
+						return false
+					}
+					in = r
+				}
 			}
+		}
+		switch {
+		case in == nil:
+		case in.Op.String() == "<<" || in.Op.String() == "<<-":
+			// Unquoted, the delimiter lets the shell expand the body.
+			return quotedWord(in.Word)
+		case in.Op.String() == "<<<":
+			return in.Word != nil && toWord(in.Word).lit
 		}
 	}
 	return false

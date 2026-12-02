@@ -95,6 +95,9 @@ func (h *hits) writeTarget(w word, how string) {
 
 // resolved judges where a readable path lands, from the caller's facts alone.
 func (h *hits) resolved(p, how string) {
+	// A spec file named in the text is judged before any early return for a
+	// path that may have moved or climbs, on the cleaned path.
+	h.specWrite(path.Clean(p), h.unseen)
 	switch {
 	case h.moved:
 		h.ask(ClassUnresolved, how+" writes a path the command itself may have moved")
@@ -115,7 +118,6 @@ func (h *hits) resolved(p, how string) {
 		p = h.cwd + "/" + p
 	}
 	p = path.Clean(p)
-	h.specWrite(p, h.unseen)
 	h.targets = append(h.targets, p)
 	real, ok := h.paths[p]
 	if !ok {
