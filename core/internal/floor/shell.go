@@ -79,8 +79,9 @@ func (h *hits) shell(src string, depth int) {
 				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 			}
-			if len(n.Args) > 0 {
-				if w := toWord(n.Args[0]); !w.lit || evaluators[path.Base(w.text)] || path.Base(w.text) == "alias" {
+			args := pastPrefixes(n.Args)
+			if len(args) > 0 {
+				if w := toWord(args[0]); !w.lit || evaluators[path.Base(w.text)] || path.Base(w.text) == "alias" {
 					h.redefines = true
 				}
 			}
@@ -91,15 +92,15 @@ func (h *hits) shell(src string, depth int) {
 			for _, a := range n.Args {
 				h.redefines = h.redefines || strings.HasPrefix(toWord(a).text, "PATH=")
 			}
-			if len(n.Args) > 0 {
-				switch name := path.Base(toWord(n.Args[0]).text); {
+			if len(args) > 0 {
+				switch name := path.Base(toWord(args[0]).text); {
 				case name == "hash" || name == "enable":
 					// Each binds a command name directly, to a file or a builtin.
 					h.redefines = true
 				case pathSetters[name]:
 					// The variable may stand alone or come attached to a short
 					// option or a bundle (printf -vPATH, read -raPATH).
-					for _, a := range n.Args[1:] {
+					for _, a := range args[1:] {
 						t := toWord(a).text
 						h.redefines = h.redefines || t == "PATH" ||
 							len(t) > 1 && t[0] == '-' && t[1] != '-' && strings.HasSuffix(t, "PATH")
@@ -388,6 +389,21 @@ func translated(w *syntax.Word) bool {
 		}
 	}
 	return false
+}
+
+// pastPrefixes drops leading command and builtin words, with their options:
+// each runs the next word as the builtin it names.
+func pastPrefixes(args []*syntax.Word) []*syntax.Word {
+	for len(args) > 0 {
+		if name := path.Base(toWord(args[0]).text); name != "command" && name != "builtin" {
+			return args
+		}
+		args = args[1:]
+		for len(args) > 0 && strings.HasPrefix(toWord(args[0]).text, "-") {
+			args = args[1:]
+		}
+	}
+	return args
 }
 
 // pathSetters are builtins that can set a variable they are given by name.
