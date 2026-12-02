@@ -2514,6 +2514,10 @@ pa_label pa-label-second-ok "$PA_FILTER" '  other:' "    name: $PA_NAME" '    if
   '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: a later job with the filter and the name passes" 0 $?
+pa_label pa-label-second-prefixed "$PA_FILTER" '  review2:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job whose id starts with the first job's id is read as its own job" 0 $?
 pa_label pa-label-no-action "$PA_FILTER"
 sed "s/, \"labeled\"\]/]/" "$d/pr-agent.yml" >"$d/pr-agent.tmp"
 mv "$d/pr-agent.tmp" "$d/pr-agent.yml"
