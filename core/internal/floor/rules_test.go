@@ -660,3 +660,23 @@ func TestThirdPassSpellings(t *testing.T) {
 		t.Errorf("valued PowerShell options were taken for input: %v", got)
 	}
 }
+
+// sed ends a label at whitespace, and a delimiter inside a bracket
+// expression is part of the regex: a write behind either is still a write.
+func TestSedLabelsAndBrackets(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`sed -n ':x w o6' f`, `sed 't x w o' f`, `sed -n '1{b x w o}' f`, `sed -n 's/[/]/g/w o/p' f`,
+		`sed -n '/[/]/w o' f`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassUnresolved] {
+			t.Errorf("%s: want unresolved, got %v", s, got)
+		}
+	}
+	for _, s := range []string{`sed 's/[/]/X/' f`, `sed ':a;N;$!ba;s/\n/ /g' f`, `sed 's/[a-z]*/X/' f`,
+		`sed 's/[]w]/x/' f`, `sed -n '/[^/]w/p' f`} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
