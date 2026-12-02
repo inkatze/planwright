@@ -754,3 +754,27 @@ func TestPanelFixRefinements(t *testing.T) {
 		}
 	}
 }
+
+// An unquoted here-document delimiter lets the shell expand the body, so its
+// text is not what the command shows; only a quoted delimiter shows it.
+func TestUnquotedHeredocsAreUnseen(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		"cat > specs/demo/requirements.md <<EOF\n$(cat x)\nEOF",
+		"cat > specs/demo/requirements.md <<-EOF\n\t$V\nEOF",
+		"cat >> specs/demo/kickoff-brief.md <<EOF\nhello\nEOF",
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	for _, s := range []string{
+		"cat > specs/demo/requirements.md <<'EOF'\n$(cat x)\nEOF",
+		"cat > specs/demo/requirements.md <<\"EOF\"\nhello\nEOF",
+		"cat > specs/demo/requirements.md <<\\EOF\nhello\nEOF",
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: a quoted heredoc reached the floor: %v", s, got)
+		}
+	}
+}
