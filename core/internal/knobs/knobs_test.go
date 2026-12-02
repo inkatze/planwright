@@ -59,6 +59,18 @@ func TestUnreadableSettingsRefuse(t *testing.T) {
 	}
 }
 
+// A resolver asked for the key, its type and no degraded value is read; an
+// override is taken without running it.
+func TestValueReadsTheResolverOrTheOverride(t *testing.T) {
+	asked := root(t, `[ "$1 $2 $3 $4 $5" = "--key core_replay_window --type duration --no-degrade" ] && echo 7d`)
+	if v, from, err := Value(asked, "core_replay_window", "duration", ""); v != "7d" || from != "config" || err != nil {
+		t.Errorf("read %q from %q, %v", v, from, err)
+	}
+	if v, from, err := Value(root(t, "exit 9"), "core_replay_window", "duration", "2d"); v != "2d" || from != "flag" || err != nil {
+		t.Errorf("override read as %q from %q, %v", v, from, err)
+	}
+}
+
 // The caller's environment chooses neither the root nor a config file.
 func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 	elsewhere := filepath.Join(t.TempDir(), "defaults.yml")
@@ -70,19 +82,33 @@ func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 	}
 	t.Setenv("PLANWRIGHT_ROOT", t.TempDir())
 	t.Setenv("CLAUDE_PLUGIN_ROOT", t.TempDir())
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d == time.Second {
+	repo := shippedOnly(t)
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("%v, %v", d, err)
 	}
 }
 
-func TestShippedSettingsResolve(t *testing.T) {
+// shippedOnly returns the repository root with the resolver held to the
+// shipped defaults: no machine's overlay, local file or plugin data reaches
+// the test.
+func shippedOnly(t *testing.T) string {
+	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", t.TempDir())
+	for _, name := range []string{"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	return repo
+}
+
+func TestShippedSettingsResolve(t *testing.T) {
+	repo := shippedOnly(t)
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+		t.Errorf("core_replay_window resolved to %v, %v; the shipped default is 7d", d, err)
 	}
 	for _, key := range []string{"core_replay_window", "core_store_busy_timeout", "core_hook_time_limit",
 		"core_snapshot_interval", "core_decision_log_max_age", "core_prompts_max_age", "core_events_max_age"} {

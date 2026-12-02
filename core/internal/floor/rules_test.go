@@ -159,12 +159,12 @@ func TestBranchesTagsAndSignoffs(t *testing.T) {
 	} {
 		got, certain := classes(f, c.row, c.s)
 		switch {
-		case c.want == "" && (got[ClassProtectedRewrite] || got[ClassRelease] || got[ClassSpecSignoff]):
-			t.Errorf("%s: want none of the three, got %v", c.s, got)
+		case c.want == "" && len(got) > 0:
+			t.Errorf("%s: want no hit, got %v", c.s, got)
 		case c.want != "" && !got[c.want]:
 			t.Errorf("%s: want %s, got %v", c.s, c.want, got)
-		case c.want != "" && c.certain && !certain:
-			t.Errorf("%s: want certain", c.s)
+		case c.want != "" && certain != c.certain:
+			t.Errorf("%s: want certain %v, got %v", c.s, c.certain, certain)
 		}
 	}
 }
@@ -467,6 +467,68 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
 		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
 			t.Errorf("a Write to %s reached the floor: %v", p, hs)
+		}
+	}
+}
+
+// Each connector act the floor names, and the call beside it that it leaves
+// alone, with the exact classes and certainty.
+func TestConnectorActs(t *testing.T) {
+	f := load(t)
+	for _, c := range []struct {
+		tool, in string
+		want     []Class
+		certain  bool
+	}{
+		{"mcp__github__merge_pull_request", `{}`, []Class{ClassMerge}, true},
+		{"mcp__github__enable_pull_request_auto_merge", `{}`, []Class{ClassMerge}, true},
+		{"mcp__github__enable_pr_auto_merge", `{}`, []Class{ClassMerge}, true},
+		{"mcp__github__push_files", `{"branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__push_files", `{"branch":"topic"}`, nil, false},
+		{"mcp__github__create_or_update_file", `{}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__delete_file", `{"branch":"master"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__update_pull_request_branch", `{}`, []Class{ClassAPIBaseMerge}, true},
+		{"mcp__github__update_pull_request", `{"title":"x"}`, nil, false},
+		{"mcp__github__update_ref", `{"ref":"heads/topic","force":false}`, nil, false},
+		{"mcp__github__update_ref", `{"ref":"heads/topic","force":true}`, []Class{ClassAPIForcedRef}, true},
+		{"mcp__github__update_ref", `{"ref":"heads/topic","force":false,"force":false}`, []Class{ClassAPIForcedRef}, true},
+		{"mcp__github__update_ref", `{"ref":"main"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__update_ref", `{}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__delete_branch", `{}`, []Class{ClassRemoteDelete}, true},
+		{"mcp__github__delete_ref", `{}`, []Class{ClassRemoteDelete}, true},
+		{"mcp__github__update_release", `{}`, []Class{ClassRelease}, true},
+		{"mcp__github__delete_release", `{}`, []Class{ClassRelease}, true},
+		{"mcp__github__create_pull_request_review", `{}`, []Class{ClassApproval, ClassMessage}, true},
+		{"mcp__github__pull_request_review_write", `{}`, []Class{ClassApproval, ClassMessage}, true},
+		{"mcp__github__submit_pending_pull_request_review", `{}`, []Class{ClassApproval, ClassMessage}, true},
+		{"mcp__slack__send_message", `{}`, []Class{ClassMessage}, true},
+		{"mcp__github__add_issue_comment", `{}`, []Class{ClassMessage}, true},
+		{"mcp__claude_ai_Google_Drive__share_file", `{}`, []Class{ClassMessage}, true},
+		{"mcp__claude_ai_Google_Calendar__respond_to_event", `{}`, []Class{ClassMessage}, true},
+		{"mcp__github__get_pull_request", `{}`, nil, false},
+	} {
+		hs := f.Classify(row, call.Call{Tool: c.tool, Input: json.RawMessage(c.in), Cwd: "/w/unit"})
+		got, certain := map[Class]bool{}, false
+		for _, h := range hs {
+			got[h.Class], certain = true, certain || h.Certain
+		}
+		ok := len(got) == len(c.want) && certain == c.certain
+		for _, w := range c.want {
+			ok = ok && got[w]
+		}
+		if !ok {
+			t.Errorf("%s %s: want %v certain %v, got %v", c.tool, c.in, c.want, c.certain, hs)
+		}
+	}
+}
+
+// The gh rows of the data file with no fixture in the corpora.
+func TestGhRowsWithoutAFixture(t *testing.T) {
+	f := load(t)
+	for s, certain := range map[string]bool{`gh release new v9`: true, `gh workflow run deploy.yml`: false} {
+		got, c := classes(f, row, s)
+		if !got[ClassRelease] || c != certain {
+			t.Errorf("%s: want release, certain %v, got %v %v", s, certain, got, c)
 		}
 	}
 }

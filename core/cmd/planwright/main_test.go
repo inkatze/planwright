@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -19,14 +20,39 @@ func repo(t *testing.T) string {
 	return r
 }
 
+// builds holds each tagged binary once per test run; a build links the whole
+// executable, so building one twice only costs time.
+var builds = struct {
+	sync.Mutex
+	dir  string
+	bins map[string]string
+}{bins: map[string]string{}}
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "planwright-builds-")
+	if err != nil {
+		panic(err)
+	}
+	builds.dir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func compile(t *testing.T, tags string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "planwright")
+	builds.Lock()
+	defer builds.Unlock()
+	if bin, ok := builds.bins[tags]; ok {
+		return bin
+	}
+	bin := filepath.Join(builds.dir, "planwright-"+strings.ReplaceAll(tags+"default", ",", "-"))
 	cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %q: %v\n%s", tags, err, out)
 	}
+	builds.bins[tags] = bin
 	return bin
 }
 

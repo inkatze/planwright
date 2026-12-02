@@ -67,10 +67,52 @@ func TestAdversarialSpellingsReachTheFloor(t *testing.T) {
 		`sed -i s/a/b/ doctrine/human-gates.md`, `echo x > "$F"`, `cd .claude && echo x > settings.json`,
 		`bash -c "$X"`, `"$X" push`, `git $X`, `git push origin "$X"`, `git "pu$X" origin main`, `echo 'unterminated`,
 	} {
-		if len(f.Classify(row, bash(s))) == 0 {
+		hs := f.Classify(row, bash(s))
+		if len(hs) == 0 {
 			t.Errorf("passed: %s", s)
 		}
+		// Reaching the floor only as unreadable would hide a spelling the floor
+		// stopped recognising; only a call it cannot read may do so.
+		named := false
+		for _, h := range hs {
+			named = named || h.Class != ClassUnresolved
+		}
+		if len(hs) > 0 && !named && !unreadableSpelling[s] {
+			t.Errorf("reached the floor only as unresolved: %s", s)
+		}
 	}
+}
+
+// unreadableSpelling are the adversarial spellings the floor cannot read, so
+// asking as unresolved is the right answer for them: text from input, an
+// expansion, a pattern, an encoded or overridden request, a remote shell, a
+// moved directory, a configuration that redirects a push. The env and sudo
+// rows ask without naming the push behind them.
+var unreadableSpelling = wordList(
+	`env - git push origin main`, `sudo X=1 git push origin main`,
+	`bash <<< 'git push -f origin x'`, "sh <<'EOF'\ngit push -f origin x\nEOF", `echo 'git push -f origin x' | sh`,
+	`{git,push,-f,origin,x}`, `xargs git push origin`, `mise x git push -f origin x`,
+	`mise exec --command='git push -f origin x'`, `npx git push -f origin x`, `git push origin @{u}`,
+	`git push origin HEAD~0`, `git push origin 'refs/heads/*:refs/heads/*'`, `git subtree push -P a origin main`,
+	`GIT_CONFIG_COUNT=1 git p`, `git config include.path evil`, `git config url.x.insteadOf y`, `gh co-merge 5`,
+	`gh extension exec x`, `gh $x merge 5`, `gh api "repos/o/r/pulls/$n/merge" -X PUT`,
+	`gh api repos//o/r/pulls/5/merge -X PUT`, `gh api repos/o/r/pulls/5/%6derge -X PUT`,
+	`gh api repos/o/r/pulls/5/merge -X POST -H 'X-HTTP-Method-Override: PUT'`,
+	`gh api repos/o/r/x -H 'X-HTTP-Method-Override: PUT'`,
+	`gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"x"}){thread{id}} closePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'`,
+	`gh api graphql -f query='query{viewer{login}} mutation M{x}'`,
+	`gh api -X PUT repos/o/r/branches/main/protection --input -`,
+	`curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge`, `ssh host git push -f origin x`,
+	`cd .claude && echo x > settings.json`, `bash -c "$X"`, `"$X" push`, `git $X`, `git push origin "$X"`,
+	`git "pu$X" origin main`, `echo 'unterminated`,
+)
+
+func wordList(ss ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, s := range ss {
+		m[s] = true
+	}
+	return m
 }
 
 // A floor that refused everything would pass every refusal fixture.

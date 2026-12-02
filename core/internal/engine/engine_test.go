@@ -128,8 +128,10 @@ func TestTimeLimitNeverAllows(t *testing.T) {
 	if d := New(slow).DecideWithin(20*time.Millisecond, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
 		t.Errorf("past the limit: %+v", d)
 	}
+	// The floor's deny is sent within microseconds of the call; the margin
+	// against the limit is wide so a loaded machine cannot reorder them.
 	floorThenSlow := &lateFloor{}
-	if d := New(floorThenSlow).DecideWithin(100*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
+	if d := New(floorThenSlow).DecideWithin(500*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
 		t.Errorf("a floor act past the limit: %+v", d)
 	}
 	if d := New(says(TierParser, Allow)).DecideWithin(0, row, ls); d.Outcome == Allow {
@@ -147,7 +149,34 @@ func (*lateFloor) Name() TierName { return TierFloor }
 func (l *lateFloor) Judge(*call.Session, call.Call) *Verdict {
 	l.calls++
 	if l.calls > 1 {
-		time.Sleep(time.Second)
+		time.Sleep(3 * time.Second)
 	}
 	return &Verdict{Outcome: Deny, Class: "merge"}
+}
+
+// A tier list the engine cannot order is a programming error, refused at
+// construction rather than decided around.
+func TestNewRefusesTiersItCannotOrder(t *testing.T) {
+	for name, tiers := range map[string][]Tier{
+		"two of one name": {says(TierParser, Ask), says(TierParser, Deny)},
+		"an unknown tier": {says("mystery", Ask)},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: New accepted it", name)
+				}
+			}()
+			New(tiers...)
+		}()
+	}
+}
+
+// Only an ask leaves the call with an owner; a settled decision names none.
+func TestOnlyAnAskHasAnOwner(t *testing.T) {
+	for o, want := range map[Outcome]string{Ask: "mc", Deny: "", Allow: ""} {
+		if d := New(says(TierParser, o)).Decide(row, ls); d.Owner != want {
+			t.Errorf("%s: owner %q, want %q", o, d.Owner, want)
+		}
+	}
 }

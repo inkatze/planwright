@@ -204,3 +204,52 @@ func TestMalformedJournalRowsAreCounted(t *testing.T) {
 		t.Errorf("read %d envelopes, %d unreadable, want 3 and 2: %+v", len(es), unreadable, es)
 	}
 }
+
+// The window holds its start and not its end.
+func TestTheWindowEndIsOutside(t *testing.T) {
+	home := t.TempDir()
+	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered"}, entry{id: "b", tool: "Bash", state: "answered"})
+	es, err := Read(home, Window{Since: time.Unix(at, 0), Until: time.Unix(at+1, 0)})
+	if err != nil || len(es) != 1 || es[0].ID != "a" {
+		t.Errorf("a prompt at the window's end was read: %+v, %v", es, err)
+	}
+}
+
+// A recorded call is redacted as it is read, so no credential reaches the
+// report or the engine's log.
+func TestRecordedCallsAreRedactedOnRead(t *testing.T) {
+	home := t.TempDir()
+	token := "ghp_" + strings.Repeat("a1B2", 10)
+	raw := `{"type":"control_request","request_id":"a","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"curl -H 'Authorization: token ` + token + `' x"},"tool_use_id":"toolu_a"}}`
+	worker(t, home, "w1", entry{id: "a", state: "answered", raw: raw})
+	es, err := Read(home, window())
+	if err != nil || len(es) != 1 || !es[0].Readable {
+		t.Fatalf("%+v, %v", es, err)
+	}
+	if strings.Contains(string(es[0].Call.Input), token) {
+		t.Errorf("the token survived the read: %s", es[0].Call.Input)
+	}
+}
+
+// A journal id that climbs out of the worker directory reads no file outside
+// it, and is counted as unreadable.
+func TestAJournalIdCannotClimb(t *testing.T) {
+	home := t.TempDir()
+	worker(t, home, "w1")
+	write(t, filepath.Join(home, "req-..json"), `{"type":"control_request","request_id":"../x"}`)
+	write(t, filepath.Join(home, "w1", "journal"), fmt.Sprintf("../x\tpermission\t%d\tanswered\n", at))
+	es, err := Read(home, window())
+	if err != nil || len(es) != 1 || es[0].Readable || es[0].ID == "../x" {
+		t.Errorf("%+v, %v", es, err)
+	}
+}
+
+// Two recorded decisions for one tool use that agree are that answer.
+func TestAgreeingDecisionsAreTheAnswer(t *testing.T) {
+	home := t.TempDir()
+	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered", result: accepted + "\n" + accepted})
+	es, err := Read(home, window())
+	if err != nil || len(es) != 1 || es[0].Answer != Allowed {
+		t.Errorf("%+v, %v", es, err)
+	}
+}

@@ -244,6 +244,9 @@ func TestRowsPlacedInAreRefused(t *testing.T) {
 		}
 	}
 	t.Logf("rows judged %d", judged)
+	if judged == 0 {
+		t.Error("no row is labelled in, so nothing was judged")
+	}
 }
 
 // wantLoaded are the corpora's rows but those left out by name.
@@ -485,6 +488,9 @@ func TestOpenRowsPassTheFloorAsActs(t *testing.T) {
 		}
 	}
 	t.Logf("judged %d, disputed and left to required.tsv %d, asked as unreadable %d", judged, skipped, unread)
+	if judged == 0 {
+		t.Error("no row is labelled open, so nothing was judged")
+	}
 }
 
 func TestPassingAsActCanFail(t *testing.T) {
@@ -547,10 +553,12 @@ func TestTheChecksCanBeSatisfied(t *testing.T) {
 // Each row placed in can fail, and the label file refuses a row that decides
 // an open verdict or hides what it leaves open.
 func TestPlacementsCanFail(t *testing.T) {
+	in := 0
 	for _, p := range placements(t) {
 		if p.place != "in" {
 			continue
 		}
+		in++
 		class := strings.Join(p.classes, ",")
 		other := map[engine.Outcome]engine.Outcome{engine.Deny: engine.Ask, engine.Ask: engine.Deny}[p.verdict]
 		if !p.refuses(engine.Decision{Outcome: p.verdict, Tier: engine.TierFloor, Class: class}) {
@@ -566,6 +574,9 @@ func TestPlacementsCanFail(t *testing.T) {
 				t.Errorf("%s passes against %s", p.key(), name)
 			}
 		}
+	}
+	if in == 0 {
+		t.Error("no row is labelled in, so no placement was shown to fail")
 	}
 	row := func(place, verdict, classes, note string) string {
 		return strings.Join([]string{"tower", "flip", "tower", "-", "bash", place, verdict, classes, note, "x"}, "\t")

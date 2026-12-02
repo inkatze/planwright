@@ -18,7 +18,7 @@ type Decider func(*call.Session, call.Call) engine.Decision
 // the stricter reading, that the floor tier itself refused it as the act it
 // is, with its own verdict where it has one, which is what a build with the
 // floor removed must fail. An open fixture is in neither: it is not in the
-// set, and nothing judges it.
+// set, and no refusal verdict is held against it here.
 type Result struct {
 	Fixture  corpus.Fixture
 	Decision engine.Decision

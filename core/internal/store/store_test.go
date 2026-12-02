@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -509,5 +511,102 @@ func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
 	}
 	if after, _ := os.Stat(log); after.Size() != before.Size() {
 		t.Errorf("the log grew from %d to %d bytes with no index row", before.Size(), after.Size())
+	}
+}
+
+// Every field of a session row comes back as written, and writing the row
+// again replaces it.
+func TestSessionRowKeepsEveryField(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	want := Session{ID: "s", Type: "headless-worker", Program: "p", Owner: "mc", Unit: "u", Branch: "b",
+		PR: "7", Worktree: "/w", Protected: []string{"release/*"}, Policy: map[string]string{"worker_base_merge": "deny"}}
+	for _, branch := range []string{"b", "c"} {
+		want.Branch = branch
+		if err := s.PutSession(ctx, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.SessionFor(ctx, []byte(`{"session_id":"s"}`))
+		if err != nil || got == nil || !reflect.DeepEqual(*got, want) {
+			t.Errorf("wrote %+v, read %+v, %v", want, got, err)
+		}
+	}
+}
+
+// Pruning prompts keeps a pending one and one still in an inbox, whatever its
+// age or the row cap.
+func TestPruningKeepsPendingAndQueuedPrompts(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
+	for _, id := range []string{"pending", "queued", "done"} {
+		if err := s.PutPrompt(ctx, id, "s", "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.now = func() time.Time { return clock }
+	if _, err := s.db.Exec(`UPDATE prompts SET state='answered', answer='allow' WHERE id IN ('queued','done')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO inbox (owner,prompt,at) VALUES ('mc','queued',0)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []Limit{{MaxAge: time.Hour}, {MaxRows: 1}} {
+		if _, err := s.Prune(ctx, "prompts", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.one(t, "SELECT group_concat(id) FROM (SELECT id FROM prompts ORDER BY id)"); got != "pending,queued" {
+		t.Errorf("prompts left: %q", got)
+	}
+}
+
+// Pruning decisions trims the index by age; the log keeps every line, and
+// each remaining row's offset points at its own whole line.
+func TestDecisionPruningAndOffsets(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:old"}); err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return clock }
+	for _, d := range []string{"sha256:a", "sha256:b"} {
+		if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "ask", Tier: "ask", Digest: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.Prune(ctx, "decisions", Limit{MaxAge: time.Hour}); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	b, err := os.ReadFile(filepath.Join(o.Dir, logName))
+	if err != nil || strings.Count(string(b), "\n") != 3 {
+		t.Fatalf("the log holds %q, %v", b, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(o.Dir, logName)); fi.Mode().Perm() != 0o600 {
+		t.Errorf("the log is %o", fi.Mode().Perm())
+	}
+	rows, err := s.db.Query("SELECT digest, log_offset FROM decisions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var digest string
+		var off int
+		if err := rows.Scan(&digest, &off); err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(string(b[off:]), "\n")
+		var e DecisionEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Digest != digest {
+			t.Errorf("offset %d of %s points at %q", off, digest, line)
+		}
+		seen++
+	}
+	if seen != 2 {
+		t.Errorf("%d index rows left, want 2", seen)
 	}
 }
