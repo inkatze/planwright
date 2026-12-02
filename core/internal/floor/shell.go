@@ -97,8 +97,12 @@ func (h *hits) shell(src string, depth int) {
 					// Each binds a command name directly, to a file or a builtin.
 					h.redefines = true
 				case pathSetters[name]:
+					// The variable may stand alone or come attached to a short
+					// option or a bundle (printf -vPATH, read -raPATH).
 					for _, a := range n.Args[1:] {
-						h.redefines = h.redefines || toWord(a).text == "PATH"
+						t := toWord(a).text
+						h.redefines = h.redefines || t == "PATH" ||
+							len(t) > 1 && t[0] == '-' && t[1] != '-' && strings.HasSuffix(t, "PATH")
 					}
 				}
 			}
