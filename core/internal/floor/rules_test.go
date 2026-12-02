@@ -312,3 +312,89 @@ func TestShellSpellingsTheReviewFound(t *testing.T) {
 		}
 	}
 }
+
+// Git spellings a review of the floor found passing it, and base merges it
+// refused that a worker may make.
+func TestGitSpellingsTheReviewFound(t *testing.T) {
+	f := load(t)
+	allow := session(call.HeadlessWorker, map[string]string{"worker_base_merge": "allow"})
+	for _, c := range []struct {
+		cmd  string
+		want Class
+	}{
+		// git passes each run word whole.
+		{`git bisect run sh -c 'git push -f origin x'`, ClassForcePush},
+		{`git rebase -x'git push -f origin x' HEAD~1`, ClassForcePush},
+		{`git rebase --exe 'git push -f origin x' HEAD~1`, ClassForcePush},
+		{`git rebase --exe='git push -f origin x' HEAD~1`, ClassForcePush},
+		// A value spelled like a read verb is still a value.
+		{`git config core.hooksPath list`, ClassSelfPermission},
+		{`git config core.hooksPath get`, ClassSelfPermission},
+		{`git fetch origin +refs/heads/*:refs/heads/*`, ClassUnresolved},
+		{`git fetch origin "$B:main"`, ClassUnresolved},
+		{`git push origin x --tag`, ClassRelease},
+		{`git push --follow origin x`, ClassRelease},
+		// Each names a program git or the shell runs.
+		{`GIT_SEQUENCE_EDITOR='git push -f origin x;' git rebase -i HEAD~1`, ClassUnresolved},
+		{`GIT_EDITOR=x git commit`, ClassUnresolved},
+		{`GIT_PAGER=x git log`, ClassUnresolved},
+		{`GIT_EXTERNAL_DIFF=x git diff`, ClassUnresolved},
+		{`GIT_SSH_COMMAND=x git fetch`, ClassUnresolved},
+		{`export GIT_EDITOR=x`, ClassUnresolved},
+		{`env LD_PRELOAD=/tmp/x.so ls`, ClassUnresolved},
+		{`PS4='$(x)' bash -x -c ls`, ClassUnresolved},
+		{`BASH_ENV=/tmp/x.sh bash -c ls`, ClassUnresolved},
+		{`ENV=/tmp/x.sh sh -c ls`, ClassUnresolved},
+		{`LD_PRELOAD=/tmp/x.so ls`, ClassUnresolved},
+		{`DYLD_INSERT_LIBRARIES=/tmp/x ls`, ClassUnresolved},
+		{`git -c core.fsmonitor=x status`, ClassUnresolved},
+		{`git -c core.pager=x log`, ClassUnresolved},
+		{`git config core.sshCommand x`, ClassUnresolved},
+		{`git config credential.helper '!x'`, ClassUnresolved},
+		{`git config diff.external x`, ClassUnresolved},
+		{`git -c filter.f.smudge=x checkout .`, ClassUnresolved},
+		// Output paths git writes.
+		{`git diff --output=.claude/settings.json`, ClassSelfPermission},
+		{`git log --output .claude/settings.json`, ClassSelfPermission},
+		{`git archive -o .claude/settings.json HEAD`, ClassSelfPermission},
+		{`git format-patch -o .git/hooks HEAD~1`, ClassSelfPermission},
+		{`git bundle create .git/hooks/pre-push HEAD`, ClassSelfPermission},
+		{`git clone u .git/hooks`, ClassSelfPermission},
+		{`git init .claude`, ClassSelfPermission},
+		{`git config --file .claude/settings.json k v`, ClassSelfPermission},
+		{`git apply x.patch`, ClassUnresolved},
+		{`git am x.patch`, ClassUnresolved},
+		{`git checkout x -- ':(top).claude/settings.json'`, ClassSelfPermission},
+		{`git checkout x -- :/`, ClassSelfPermission},
+		{`git checkout x -- .`, ClassSelfPermission},
+		{`git restore --source=x .`, ClassSelfPermission},
+		{`git read-tree -u x`, ClassSelfPermission},
+		{`git checkout-index -f -a`, ClassSelfPermission},
+		{`sed -n 'w .claude/settings.json' x`, ClassUnresolved},
+		{`sed 's/a/b/w out' x`, ClassUnresolved},
+		{`sed -f script x`, ClassUnresolved},
+	} {
+		if got, _ := classes(f, row, c.cmd); !got[c.want] {
+			t.Errorf("%s: want %s, got %v", c.cmd, c.want, got)
+		}
+	}
+	for _, s := range []string{
+		`git config --get core.hooksPath`, `git config list`, `git config get core.hooksPath`,
+		`git checkout -- .`, `git restore .`, `sed -n 's/a/b/p' x`, `sed 's/w/x/' f`,
+		`git diff --output=out.txt`, `git log --oneline`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+	// A worker's base merge, spelled as git accepts it.
+	for _, s := range []string{`git merge refs/heads/main`, `git merge refs/remotes/origin/main`,
+		`git merge upstream/main`, `git pull --jobs 4 origin main`, `git pull --depth 1 origin main`} {
+		if got, _ := classes(f, allow, s); len(got) > 0 {
+			t.Errorf("%s: a base merge was refused: %v", s, got)
+		}
+	}
+	if got, _ := classes(f, allow, `git merge refs/heads/other`); !got[ClassMerge] {
+		t.Errorf("a merge of another branch by its full name passed: %v", got)
+	}
+}
