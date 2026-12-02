@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +113,7 @@ func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
+	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
 
 	next := append(append([]string{}, migrations...), "CREATE TABLE later (id TEXT)")
 	newer, err := openWith(context.Background(), o, next)
@@ -119,10 +122,11 @@ func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	}
 	newer.Close()
 	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
-	if len(snaps) != 1 {
-		t.Fatalf("want one snapshot, got %v", snaps)
+	if len(snaps) != len(before)+1 {
+		t.Fatalf("want one snapshot more than %v, got %v", before, snaps)
 	}
-	db, err := sql.Open("sqlite", snaps[0])
+	sort.Strings(snaps)
+	db, err := sql.Open("sqlite", snaps[len(snaps)-1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +145,7 @@ func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	if !errors.Is(err, ErrNewerStore) {
 		t.Fatalf("an older executable opened a newer store: %v", err)
 	}
-	for _, v := range []string{"schema 2", "supports 1"} {
+	for _, v := range []string{fmt.Sprintf("schema %d", len(migrations)+1), fmt.Sprintf("supports %d", len(migrations))} {
 		if !strings.Contains(err.Error(), v) {
 			t.Errorf("%q does not name %q", err, v)
 		}
@@ -156,7 +160,7 @@ func TestAFailedMigrationLeavesTheStoreAsItWas(t *testing.T) {
 		t.Fatal("a broken migration opened")
 	}
 	s := open(t, o)
-	if s.one(t, "PRAGMA user_version") != "1" || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
+	if s.one(t, "PRAGMA user_version") != fmt.Sprint(len(migrations)) || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
 		t.Error("a failed migration left a change behind")
 	}
 }
@@ -318,6 +322,36 @@ func TestPruningRecordsItself(t *testing.T) {
 	}
 	if _, err := s.Prune(ctx, "events", Limit{}); err == nil {
 		t.Error("a limit that limits nothing was accepted")
+	}
+}
+
+// A clock that reads the same twice still gives two snapshots, newest last.
+func TestSnapshotsAtOneClockReading(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 10
+	s := open(t, o)
+	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	for _, rule := range []string{"first", "second"} {
+		if err := s.PutRule(context.Background(), "r", rule); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Snapshot(context.Background()); err != nil {
+			t.Fatalf("snapshot after %s: %v", rule, err)
+		}
+	}
+	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	if len(snaps) != len(before)+2 {
+		t.Fatalf("%d snapshots, want %d", len(snaps), len(before)+2)
+	}
+	sort.Strings(snaps)
+	db, err := sql.Open("sqlite", snaps[len(snaps)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var text string
+	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "second" {
+		t.Errorf("the newest snapshot holds %q, %v", text, err)
 	}
 }
 

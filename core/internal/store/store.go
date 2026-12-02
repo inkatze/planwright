@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,12 +208,25 @@ func (s *Store) Snapshot(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	name := filepath.Join(dir, fmt.Sprintf("%020d.db", s.now().UnixNano()))
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
+	// A clock that reads the same twice must not make a snapshot, and so a
+	// migration, impossible: the sequence keeps names apart and in order.
+	at := s.now().UnixNano()
+	var name string
+	for seq := 0; ; seq++ {
+		if seq == 1000 {
+			return fmt.Errorf("store: no free snapshot name for %d", at)
+		}
+		name = filepath.Join(dir, fmt.Sprintf("%020d-%03d.db", at, seq))
+		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		f.Close()
+		break
 	}
-	f.Close()
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", name); err != nil {
 		os.Remove(name)
 		return busy(err)
@@ -237,9 +251,8 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 		return false, err
 	}
 	if len(kept) > 0 {
-		var at int64
-		if _, err := fmt.Sscanf(filepath.Base(kept[len(kept)-1]), "%d.db", &at); err == nil &&
-			s.now().Sub(time.Unix(0, at)) < interval {
+		stamp, _, _ := strings.Cut(filepath.Base(kept[len(kept)-1]), "-")
+		if at, err := strconv.ParseInt(stamp, 10, 64); err == nil && s.now().Sub(time.Unix(0, at)) < interval {
 			return false, nil
 		}
 	}
