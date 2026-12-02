@@ -88,3 +88,22 @@ func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 		t.Errorf("a key in plain text became %q", out)
 	}
 }
+
+// A key indented in YAML or a heredoc, or with spaces after its lines, is
+// redacted whole.
+func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
+	for in, keep := range map[string]string{
+		"key: |\n  -----BEGIN RSA PRIVATE KEY-----\n  MIIEsecret1\n  abcdsecret2\n  -----END RSA PRIVATE KEY-----\nnext":     "\nnext",
+		"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                  "\nnext",
+		`{"content":"key: |\n  -----BEGIN EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`: `\n"}`,
+		`{"content":"  -----BEGIN EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                      `"}`,
+	} {
+		out := Text(in)
+		if strings.Contains(out, "secret") || !strings.HasSuffix(out, keep) {
+			t.Errorf("%q became %q", in, out)
+		}
+	}
+	if out := Text(`-----BEGIN PRIVATE KEY----- gh pr merge 5`); !strings.Contains(out, "gh pr merge 5") {
+		t.Errorf("words after a bare marker were taken for the key: %q", out)
+	}
+}
