@@ -394,7 +394,8 @@ func plainWord(w *syntax.Word) bool {
 		}
 		text = p.Value
 	case *syntax.DblQuoted:
-		if len(p.Parts) > 1 {
+		// $"..." is translated through a message catalog before it is written.
+		if p.Dollar || len(p.Parts) > 1 {
 			return false
 		}
 		if len(p.Parts) == 1 {
