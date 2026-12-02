@@ -3,11 +3,16 @@ package redact
 
 import "regexp"
 
+// keyBody is what a PEM or OpenSSH key holds between its markers: base64,
+// header lines, and newlines raw or JSON-escaped. A key with no END marker
+// ends where these stop, so a quote or a shell word after it survives.
+const keyBody = `(?:[A-Za-z0-9+/=:,.\r\n-]|\\[nrt]|: )`
+
 var rules = []struct {
 	re   *regexp.Regexp
 	with string
 }{
-	{regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`), "[redacted:private-key]"},
+	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*)`), "[redacted:private-key]"},
 	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`), "[redacted:jwt]"},
 	{regexp.MustCompile(`\b(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`), "[redacted:token]"},
 	{regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), "[redacted:token]"},
