@@ -78,11 +78,20 @@ func readWorker(dir, name string, w Window) ([]Envelope, error) {
 	uses := map[string][]int{}
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 4 || f[1] != "permission" || strings.ContainsAny(f[0], "/\x00") {
+		if len(f) < 2 || f[1] != "permission" {
 			continue
 		}
-		at, err := strconv.ParseInt(f[2], 10, 64)
-		if err != nil || time.Unix(at, 0).Before(w.Since) || !time.Unix(at, 0).Before(w.Until) {
+		at, err := int64(0), errors.New("short row")
+		if len(f) >= 4 {
+			at, err = strconv.ParseInt(f[2], 10, 64)
+		}
+		if err != nil || strings.ContainsAny(f[0], "/\x00") {
+			// A malformed permission row is a prompt the record cannot show:
+			// counted as unreadable, its window unknown, never left out.
+			out = append(out, Envelope{Worker: name, ID: "-", Answer: Unknown})
+			continue
+		}
+		if time.Unix(at, 0).Before(w.Since) || !time.Unix(at, 0).Before(w.Until) {
 			continue
 		}
 		e := Envelope{Worker: name, ID: f[0], Answer: Unknown}
