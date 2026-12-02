@@ -589,7 +589,11 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 				h.ask(ClassUnresolved, name+" takes an option the floor does not know")
 			}
 			i++
-		case name == "env" && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
+		case name == "env" && a.text == "-":
+			// env - is env -i: an empty environment, then the command.
+			i++
+		// sudo, like env, takes VAR=value words before the command.
+		case (name == "env" || name == "sudo") && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
 			key, value, _ := strings.Cut(a.text, "=")
 			if configEnv(key) && !(a.lit && inertible[key] && (value == "" || inert[value])) || strings.HasPrefix(key, "$") {
 				h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
