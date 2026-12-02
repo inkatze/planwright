@@ -5,7 +5,7 @@
 # scripts/inception-seed-read.sh reads the graduated venture seeds a spec
 # root's _pending/ holds and surfaces what /spec-draft must cite. The
 # end-to-end probe (a real graduation into another repository, then this
-# reader) lives in tests/test-inception-gate.sh beside the seed writer; this
+# reader) lives in tests/test-inception-gate-seed.sh beside the seed writer; this
 # file covers the reader's own grammar, screening and refusals.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
