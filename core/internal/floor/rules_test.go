@@ -812,3 +812,13 @@ func TestShownTextAndRestorePrefixes(t *testing.T) {
 		}
 	}
 }
+
+// A spec file named through ./ or a .. is still that spec file.
+func TestSpecPathsAreCleaned(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{`cat x > ./specs/demo/requirements.md`, `cat x > specs/x/../demo/requirements.md`} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%s: want spec-signoff, got %v", s, got)
+		}
+	}
+}
