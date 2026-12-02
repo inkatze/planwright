@@ -70,7 +70,9 @@
 #                    is how the run died, as scripts/worker-death.sh read it
 #                    from the stream: `limited=<vendor>` or `cause=<token>`;
 #                    an exit row carries the pair only when the stream showed
-#                    an API error. Newline-terminated:
+#                    an API error, or as `true cause=hook-missing` when the
+#                    supervisor stopped the run (hook-heartbeat below).
+#                    Newline-terminated:
 #                    the terminator is what says the writer finished, so a row
 #                    without one is a write in flight, never a completion.
 #   hook-heartbeat   touched by the session's planwright PreToolUse hook
@@ -78,6 +80,8 @@
 #                    PLANWRIGHT_HOOK_HEARTBEAT); absent at the session's first
 #                    tool call, the run is stopped and hook-missing marks it,
 #                    its result row carrying cause=hook-missing
+#   hook-missing     the marker that stop leaves; both are cleared at each run's
+#                    start
 #   supervisor.pid / worker.pid / recover.lock / journal.lock / launch.lock
 #   supervisor.start / worker.start  when each recorded process began, so a
 #                    pid the host reissued to another process reads dead
@@ -255,7 +259,9 @@
 #       `launched <worker> dir <dir>`); --foreground runs the supervisor
 #       loop in this process (fixtures; returns the worker's exit code). A
 #       caller-supplied `--bare` (or `-b`) in the extra args is refused
-#       (exit 2): the non-bare pin is structural. Single-initiator: a launch
+#       (exit 2): the non-bare pin is structural. So are `--safe-mode` and a
+#       true CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE in the environment,
+#       through the dispatch-env wrapper's --check, before anything registers. Single-initiator: a launch
 #       already in flight for this worker, or any process this worker's state
 #       still records as alive, is refused (exit 3) rather than allowed to
 #       orphan the first one. That second arm covers a live worker under a

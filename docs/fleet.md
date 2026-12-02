@@ -816,6 +816,31 @@ closes it (below). `stream-json-persistent` is driven by the
 remain a deliberate test/early-adopter escape hatch that bypasses these
 defaults.)
 
+### Bare mode and the hook self-check
+
+Bare mode and safe mode skip every plugin hook, so a worker in either would
+run with no planwright guard. `scripts/fleet-dispatch-env.sh` refuses, for
+every session launched through it, `--bare` and `--safe-mode` ahead of the
+first `--` and a true `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE` (`1`,
+`true`, `yes` or `on`, any case) in the launch environment, exit 2 with a
+message naming what to drop; `--check` asks the same question without
+launching, and the worktree, headless and stream-json launchers ask it before
+they register anything. `--emit-launch` refuses the flags only (the environment
+is checked when the emitted line runs) and `--print` refuses neither.
+
+A session can still lose its hooks another way (`disableAllHooks`, the plugin
+disabled or not loaded). The stream-json supervisor checks for that: it hands
+the worker a heartbeat path in `PLANWRIGHT_HOOK_HEARTBEAT`, which
+`scripts/hook-heartbeat.sh`, registered in `hooks/hooks.json` as a
+`PreToolUse` hook for every tool, touches on the first call. At the worker's
+first tool call (a `can_use_tool` request, or a tool result that is not an
+error) the file must exist; when it does not, the supervisor stops the
+worker, raises an attention item naming the missing hook, and records the run
+as `exit <rc> <epoch> true cause=hook-missing`. A worker whose init event
+shows a planwright copy too old to ship the hook is not checked, and says so
+on stderr. Outside a supervised worker the hook ends at its first test and
+changes nothing; tmux and headless one-shot workers are not checked this way.
+
 ### After an upgrade: workers get the installed copy
 
 Claude Code keeps older versions in its plugin cache beside the installed
@@ -856,8 +881,9 @@ AskUserQuestion control_request becomes a decision-queue item in the
 attention store plus a durable journal receipt (a receipt that meets a busy
 journal lock is spooled beside the journal and journaled once the lock frees,
 by the next request or the supervisor's next tick), with a scan-based
-pending-age alarm that escalates overdue items — it never auto-answers and
-never kills a worker. The supervisor runs that scan itself for its own
+pending-age alarm that escalates overdue items — it never auto-answers, and
+kills a worker only when its planwright hook never ran (see *Bare mode and
+the hook self-check*). The supervisor runs that scan itself for its own
 worker on a cadence (`PLANWRIGHT_STREAMJSON_ALARM_TICK`, default 60s), so a
 receipt pending past `PLANWRIGHT_STREAMJSON_PENDING_AGE` (default 900s)
 becomes a high-priority queue item plus one notify push within a tick of
@@ -2017,7 +2043,10 @@ That is true of every event planwright registers — `PreToolUse`, `PostToolUse`
 `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `Notification`,
 `PermissionRequest`, `UserPromptSubmit`, `WorktreeRemove`. Some of them *can*
 block, but only if a handler explicitly says so; a quiet handler changes
-nothing. The `UserPromptSubmit` handler is one of two whose cost a session can
+nothing. The `PreToolUse` heartbeat (`scripts/hook-heartbeat.sh`) is quiet
+too, but its absence is not: a stream-json worker whose heartbeat never fires
+is stopped by its supervisor (see *Bare mode and the hook self-check*). The
+`UserPromptSubmit` handler is one of two whose cost a session can
 see: in a tower session it stamps the attention marker, appends a `reply` line,
 and waits up to `tower_hook_lock_wait` for the fleet lock before dropping that
 line; that wait is paid on the prompt, on top of the hook's own parsing,

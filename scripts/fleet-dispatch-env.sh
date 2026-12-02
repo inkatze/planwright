@@ -125,6 +125,13 @@
 #                                           presence of <cmd>, then exits 0
 #                                           without exec, so the dispatch reports
 #                                           a refusal before it creates a session.
+#                                           Both forms refuse bare and safe mode
+#                                           (exit 2): `--bare` or `--safe-mode`
+#                                           ahead of the first `--`, or a true
+#                                           CLAUDE_CODE_SIMPLE or
+#                                           CLAUDE_CODE_SAFE_MODE in the
+#                                           environment, since either skips every
+#                                           plugin hook.
 #   fleet-dispatch-env.sh --emit-launch <launch-argv...>
 #                                           print the pin-carrying WRAPPED launch
 #                                           command line — this wrapper's own
@@ -172,7 +179,8 @@
 # shell's not-found/not-executable convention (typically 127/126, but
 # shell-dependent — a bash acting as /bin/sh reports 126 for a missing file);
 # --print, --emit-launch, and an accepted --check exit 0; a no-command or otherwise malformed
-# invocation is a usage error, exit 2.
+# invocation is a usage error, exit 2, as is a refused bare or safe mode
+# (--emit-launch refuses the two flags, not the environment variables).
 set -u
 
 # Pin C for byte-stable behavior, consistent with the sibling scripts. A

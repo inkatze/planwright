@@ -59,7 +59,9 @@
 #     touches permission or trust is ever on it.
 #   - The launch NEVER passes `--bare`: at the verified CLI there is no
 #     explicit inverse flag, so pinning non-`--bare` means never emitting the
-#     flag, enforced here (a passthrough `--bare` is refused, exit 2) and by
+#     flag, enforced here (a passthrough `--bare` is refused, exit 2, and
+#     the dispatch-env wrapper's --check refuses `--safe-mode` and a true
+#     CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE the same way) and by
 #     the static launch-pin guard (tests/test-dispatch-launch-pin.sh), which
 #     discovers `-p`-family launch sites by the long `--print` form this
 #     primitive deliberately uses.
