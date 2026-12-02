@@ -65,6 +65,17 @@ overlays automatically — they never collide (REQ-A1.5). In **writer mode** the
 simply treated as absent and resolution falls through to the next lower layer —
 never an error.
 
+The core executable (`core/`) reads its own `core_*` settings differently: it
+finds the adopter layer only from where it is installed, never from the
+caller's environment. A plugin install under
+`<claude-dir>/plugins/cache/<marketplace>/planwright/<version>/` reads
+`<claude-dir>/plugins/data/planwright-<marketplace>/overlay`, and
+`$PLANWRIGHT_ADOPTER_OVERLAY`, `$CLAUDE_PLUGIN_DATA`, `$CLAUDE_DIR` and the
+other variables that redirect the resolver are ignored, so a session cannot
+point the core at a layer of its choosing. A build run from a checkout names no adopter layer and
+says so once on stderr; the resolver's writer-mode fallback above still
+applies to it.
+
 ### An adopter layer another tool renders
 
 If a configuration manager (Ansible, a dotfiles script, a secrets
