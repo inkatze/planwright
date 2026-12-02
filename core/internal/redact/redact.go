@@ -4,9 +4,11 @@ package redact
 import "regexp"
 
 // keyBody is what a PEM or OpenSSH key holds between its markers: base64,
-// header lines, and newlines raw or JSON-escaped. A key with no END marker
-// ends where these stop, so a quote or a shell word after it survives.
-const keyBody = `(?:[A-Za-z0-9+/=:,.\r\n-]|\\[nrt]|: )`
+// header lines, and newlines raw or JSON-escaped with any indentation or
+// trailing spaces around them. Spaces count only beside a newline, so a key
+// with no END marker ends where these stop and a quote or a shell word on
+// its marker's line survives.
+const keyBody = `(?:[A-Za-z0-9+/=:,.-]|(?:(?:[ \t]|\\t)*(?:\r?\n|(?:\\r)?\\n|\\r))+(?:[ \t]|\\t)*|: )`
 
 var rules = []struct {
 	re   *regexp.Regexp
