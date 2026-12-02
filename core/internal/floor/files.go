@@ -201,37 +201,163 @@ func (h *hits) files(full, name string, args []word) {
 	}
 }
 
-// sedWrite finds a sed w or W command, or an s command's w flag, which write
-// the file the script names.
-var sedWrite = regexp.MustCompile(`(?:^|[;{}\n]|/[gpiImMe0-9]*)\s*[wW]\s+\S`)
-
-// sedScripts asks for a sed script that writes a file, or one read from a
-// file the call does not show.
+// sedScripts asks for a sed script that writes a file, one the floor cannot
+// parse, or one read from a file the call does not show. Short options may
+// come bundled (-nf, -ne SCRIPT, -i.bak).
 func (h *hits) sedScripts(args []word) {
 	var scripts []word
 	given := false
 	for i := 0; i < len(args); i++ {
 		t := args[i].text
 		switch {
-		case t == "-f" || strings.HasPrefix(t, "--file") || strings.HasPrefix(t, "-f") && !strings.HasPrefix(t, "--"):
+		case strings.HasPrefix(t, "--file"):
 			h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
 			return
-		case t == "-e" || t == "--expression":
+		case t == "--expression":
 			if i+1 < len(args) {
 				scripts, given = append(scripts, args[i+1]), true
 				i++
 			}
 		case strings.HasPrefix(t, "--expression="):
 			scripts, given = append(scripts, word{strings.TrimPrefix(t, "--expression="), args[i].lit}), true
-		case strings.HasPrefix(t, "-"):
+		case strings.HasPrefix(t, "--"):
+		case len(t) > 1 && t[0] == '-':
+		letters:
+			for j := 1; j < len(t); j++ {
+				switch t[j] {
+				case 'i':
+					break letters // what follows is the backup suffix
+				case 'f':
+					h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
+					return
+				case 'e', 'l':
+					value := word{t[j+1:], args[i].lit}
+					if value.text == "" && i+1 < len(args) {
+						value = args[i+1]
+						i++
+					}
+					if t[j] == 'e' {
+						scripts, given = append(scripts, value), true
+					}
+					break letters
+				}
+			}
 		case !given:
 			scripts, given = append(scripts, args[i]), true
 		}
 	}
 	for _, s := range scripts {
-		if !s.lit || sedWrite.MatchString(s.text) {
-			h.ask(ClassUnresolved, "sed writes a file its script names")
+		if writes, ok := sedWrites(s.text); !s.lit || !ok || writes {
+			h.ask(ClassUnresolved, "sed writes a file its script names, or the floor cannot read the script")
 			return
+		}
+	}
+}
+
+// sedWrites reads a sed script command by command and reports whether one
+// writes a file: a w or W command, or an s command's w flag, after any
+// address. ok is false for a script the reader does not follow.
+func sedWrites(s string) (writes, ok bool) {
+	i, n := 0, len(s)
+	delimited := func(d byte) bool {
+		for i < n {
+			switch {
+			case s[i] == '\\':
+				i += 2
+			case s[i] == d:
+				i++
+				return true
+			default:
+				i++
+			}
+		}
+		return false
+	}
+	address := func() bool {
+		switch {
+		case i < n && s[i] >= '0' && s[i] <= '9':
+			for i < n && (s[i] >= '0' && s[i] <= '9' || s[i] == '~') {
+				i++
+			}
+		case i < n && s[i] == '$':
+			i++
+		case i < n && (s[i] == '/' || s[i] == '\\'):
+			d := byte('/')
+			if s[i] == '\\' {
+				if i+1 >= n {
+					return false
+				}
+				d, i = s[i+1], i+1
+			}
+			i++
+			if !delimited(d) {
+				return false
+			}
+			for i < n && (s[i] == 'I' || s[i] == 'M') {
+				i++
+			}
+		}
+		return true
+	}
+	toEnd := func(stops string) {
+		for i < n && !strings.ContainsRune(stops, rune(s[i])) {
+			i++
+		}
+	}
+	for {
+		for i < n && strings.ContainsRune(" \t\n;{}", rune(s[i])) {
+			i++
+		}
+		if i >= n {
+			return false, true
+		}
+		if !address() {
+			return false, false
+		}
+		if i < n && s[i] == ',' {
+			i++
+			if i < n && (s[i] == '+' || s[i] == '~') {
+				for i++; i < n && s[i] >= '0' && s[i] <= '9'; i++ {
+				}
+			} else if !address() {
+				return false, false
+			}
+		}
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '!') {
+			i++
+		}
+		if i >= n {
+			return false, false
+		}
+		c := s[i]
+		i++
+		switch c {
+		case '{':
+		case 'w', 'W':
+			return true, true
+		case 's', 'y':
+			if i >= n {
+				return false, false
+			}
+			d := s[i]
+			i++
+			if !delimited(d) || !delimited(d) {
+				return false, false
+			}
+			if c == 's' {
+				for ; i < n && !strings.ContainsRune(";\n}", rune(s[i])); i++ {
+					if s[i] == 'w' {
+						return true, true
+					}
+				}
+			}
+		case 'a', 'i', 'c', '#':
+			toEnd("\n")
+		case 'r', 'R', 'b', 't', 'T', ':', 'e', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
+			toEnd(";\n")
+		case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x':
+		default:
+			return false, false
 		}
 	}
 }

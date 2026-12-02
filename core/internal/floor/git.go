@@ -270,12 +270,13 @@ func (h *hits) gitOutputs(sub string, args []word) {
 	case sub == "apply" || sub == "am":
 		for _, a := range args {
 			if a.text == "--check" || a.text == "--stat" || a.text == "--numstat" || a.text == "--summary" ||
-				a.text == "--abort" || a.text == "--show-current-patch" {
+				a.text == "--abort" || a.text == "--show-current-patch" || a.text == "--continue" || a.text == "--skip" ||
+				a.text == "--quit" || a.text == "--resolved" {
 				return
 			}
 		}
 		h.ask(ClassUnresolved, "git "+sub+" writes the paths the patch names")
-	case sub == "read-tree" && hasArg(args, "-u"), sub == "checkout-index" && (hasArg(args, "-a") || hasArg(args, "--all")):
+	case sub == "read-tree" && hasShort(args, 'u'), sub == "checkout-index" && (hasShort(args, 'a') || hasArg(args, "--all")):
 		h.ask(ClassSelfPermission, "git "+sub+" writes the whole tree, settings included")
 	}
 }
@@ -293,6 +294,16 @@ func slicesContain(list []string, s string) bool {
 	return false
 }
 
+// hasShort reports a short option given alone or bundled (-fa holds -a).
+func hasShort(args []word, c byte) bool {
+	for _, a := range args {
+		if len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-' && strings.IndexByte(a.text[1:], c) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func hasArg(args []word, s string) bool {
 	for _, a := range args {
 		if a.text == s {
@@ -304,6 +315,12 @@ func hasArg(args []word, s string) bool {
 
 // programKey reports a git configuration key whose value is a program or a
 // command line git runs.
+// configValue is the value of a key=value configuration word.
+func configValue(w string) string {
+	_, v, _ := strings.Cut(w, "=")
+	return v
+}
+
 func programKey(key string) bool {
 	switch key {
 	case "core.fsmonitor", "core.pager", "core.editor", "core.sshcommand", "core.askpass", "core.gitproxy",
@@ -343,7 +360,7 @@ func (h *hits) gitConfigArg(w word) {
 		h.ask(ClassUnresolved, "git configuration changes what a push sends or where")
 	case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".fetch"):
 		h.ask(ClassUnresolved, "git configuration changes which branches a fetch writes")
-	case programKey(key) || strings.HasPrefix(key, "pager."):
+	case (programKey(key) || strings.HasPrefix(key, "pager.")) && !(w.lit && strings.Contains(w.text, "=") && inert[configValue(w.text)]):
 		h.ask(ClassUnresolved, "git configuration names a program git runs")
 	}
 }
@@ -358,6 +375,10 @@ func (h *hits) gitConfig(args []word) {
 		t := args[i].text
 		if v, ok := strings.CutPrefix(t, "--file="); ok {
 			files = append(files, word{v, args[i].lit})
+			continue
+		}
+		if len(t) > 2 && strings.HasPrefix(t, "-f") && !strings.HasPrefix(t, "--") {
+			files = append(files, word{t[2:], args[i].lit})
 			continue
 		}
 		if configValued[t] {
@@ -423,8 +444,13 @@ func (h *hits) gitRuns(sub string, args []word) {
 			}
 		case len(name) >= len("--ex") && strings.HasPrefix("--exec", name):
 			h.shellText(word{value, a.lit}, maxShellDepth-2)
-		case strings.HasPrefix(a.text, "-x") && len(a.text) > 2:
-			h.shellText(word{a.text[2:], a.lit}, maxShellDepth-2)
+		case len(a.text) > 2 && a.text[0] == '-' && a.text[1] != '-' && strings.IndexByte(a.text, 'x') > 0:
+			// -x bundled (-ix CMD) or with its value attached (-xCMD).
+			if rest := a.text[strings.IndexByte(a.text, 'x')+1:]; rest != "" {
+				h.shellText(word{rest, a.lit}, maxShellDepth-2)
+			} else if i+1 < len(args) {
+				h.shellText(args[i+1], maxShellDepth-2)
+			}
 		}
 	}
 }
@@ -602,8 +628,18 @@ func (h *hits) gitBranch(args []word) {
 // asks for one whose pattern may write one: what it writes depends on which
 // branches the source holds.
 func (h *hits) gitFetch(args []word) {
-	for _, a := range args {
+	remote := true // the first operand names the remote; refspecs follow it
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if mergeValued[a.text] {
+			i++
+			continue
+		}
 		if strings.HasPrefix(a.text, "-") {
+			continue
+		}
+		if remote {
+			remote = false
 			continue
 		}
 		_, dst, ok := strings.Cut(strings.TrimPrefix(a.text, "+"), ":")

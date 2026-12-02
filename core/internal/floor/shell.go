@@ -83,7 +83,7 @@ func (h *hits) shell(src string, depth int) {
 			h.redirect(n)
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
-				if a.Name != nil && configEnv(a.Name.Value) {
+				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Value) || a.Name.Value == "ENV" && startsShell(n.Args)) {
 					h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 				}
 			}
@@ -107,7 +107,7 @@ func (h *hits) shell(src string, depth int) {
 			h.command(words, depth)
 		case *syntax.DeclClause:
 			for _, a := range n.Args {
-				if a.Name != nil && configEnv(a.Name.Value) {
+				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Value) || a.Name.Value == "ENV") {
 					h.ask(ClassUnresolved, "an exported variable injects configuration or a program")
 				}
 			}
@@ -217,7 +217,33 @@ func configEnv(name string) bool {
 
 var programEnv = wordSet(`GIT_EXEC_PATH GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_PAGER GIT_EXTERNAL_DIFF
 GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS SSH_ASKPASS GIT_PROXY_COMMAND GIT_TEMPLATE_DIR EDITOR VISUAL PAGER
-BASH_ENV ENV PS4 PROMPT_COMMAND`)
+BASH_ENV PS4 PROMPT_COMMAND`)
+
+// inert are program values that run nothing beyond themselves: an editor
+// that accepts what it is given, a pager that prints it.
+var inert = wordSet(`true false : cat less more`)
+
+// inertValue reports an assignment whose value is empty or inert.
+func inertValue(w *syntax.Word) bool {
+	if w == nil {
+		return true
+	}
+	v := toWord(w)
+	return v.lit && (v.text == "" || inert[v.text])
+}
+
+// startsShell reports a command that may start a shell, which sources the
+// file ENV names when interactive: a shell, a wrapper, or a name that is an
+// expansion.
+func startsShell(args []*syntax.Word) bool {
+	if len(args) == 0 {
+		return false
+	}
+	w := toWord(args[0])
+	name := strings.ToLower(path.Base(w.text))
+	_, wrapped := wrappers[name]
+	return !w.lit || shells[name] || wrapped
+}
 
 func (h *hits) redirect(r *syntax.Redirect) {
 	if r.Word != nil {
@@ -500,6 +526,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 	spec := wrappers[name]
 	i, pos := 0, 0
 	viaShell := false // sudo -s and -i run the command through a shell
+	envShell := false // env set ENV, which a shell it starts sources
 	for i < len(args) {
 		a := args[i]
 		if name == "flock" {
@@ -512,10 +539,25 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 				return
 			}
 		}
-		if name == "sudo" && a.lit && (a.text == "--shell" || a.text == "--login" ||
-			len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-' && strings.ContainsAny(a.text[1:], "si") &&
-				!strings.ContainsAny(a.text[1:], "ugChprtTU")) {
+		if name == "sudo" && a.lit && (a.text == "-s" || a.text == "-i" || a.text == "--shell" || a.text == "--login") {
 			viaShell = true
+		}
+		if name == "sudo" && a.lit && len(a.text) > 2 && a.text[0] == '-' && a.text[1] != '-' {
+			// A bundle such as -su root: s or i before a valued letter runs the
+			// command through a shell; a valued letter last takes the next word.
+			for j := 1; j < len(a.text); j++ {
+				if a.text[j] == 's' || a.text[j] == 'i' {
+					viaShell = true
+				}
+				if strings.IndexByte("ugChprtTUD", a.text[j]) >= 0 {
+					if j == len(a.text)-1 {
+						i++
+					}
+					break
+				}
+			}
+			i++
+			continue
 		}
 		switch {
 		case a.text == "--":
@@ -540,9 +582,11 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			}
 			i++
 		case name == "env" && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
-			if key, _, _ := strings.Cut(a.text, "="); configEnv(key) || strings.HasPrefix(key, "$") {
+			key, value, _ := strings.Cut(a.text, "=")
+			if configEnv(key) && !(a.lit && (value == "" || inert[value])) || strings.HasPrefix(key, "$") {
 				h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
 			}
+			envShell = envShell || key == "ENV"
 			i++
 		case pos < spec.positional:
 			pos, i = pos+1, i+1
@@ -553,6 +597,12 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 run:
 	if i >= len(args) {
 		return
+	}
+	if envShell {
+		first := strings.ToLower(path.Base(args[i].text))
+		if _, wrapped := wrappers[first]; !args[i].lit || shells[first] || wrapped {
+			h.ask(ClassUnresolved, "env sets ENV for a command that may start a shell")
+		}
 	}
 	// An unlisted option's value could have been taken for the command.
 	for _, a := range args[i+1:] {
@@ -684,29 +734,45 @@ func (h *hits) shellCall(args []word, depth int) {
 // prefix of it; its text is judged as shell, which reads the external
 // commands it runs. Encoded or file input is unreadable.
 func (h *hits) powershell(args []word, depth int) {
-	for i, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		opt := strings.ToLower(a.text)
 		switch {
 		case !a.lit:
 			h.ask(ClassUnresolved, "PowerShell is given an argument that is an expansion")
 			return
 		case len(opt) > 1 && strings.HasPrefix("-command", opt):
-			if i+1 < len(args) {
-				h.shellText(args[i+1], depth)
-			} else {
-				h.ask(ClassUnresolved, "PowerShell is told to run text that is missing")
+			// PowerShell runs every word after -Command, joined.
+			text := make([]string, 0, len(args)-i)
+			for _, w := range args[i+1:] {
+				if !w.lit {
+					h.ask(ClassUnresolved, "PowerShell runs text that is an expansion")
+					return
+				}
+				text = append(text, w.text)
 			}
+			if len(text) == 0 {
+				h.ask(ClassUnresolved, "PowerShell is told to run text that is missing")
+				return
+			}
+			h.shell(strings.Join(text, " "), depth+1)
+			return
+		case powershellValued[opt] || len(opt) >= len("-ex") && strings.HasPrefix("-executionpolicy", opt):
+			i++
+		case opt == "-version" || opt == "-v" || opt == "-help" || opt == "-h" || opt == "-?":
 			return
 		case strings.HasPrefix(opt, "-e") || strings.HasPrefix(opt, "-f") || fromInput(a.text) ||
 			!strings.HasPrefix(opt, "-"):
 			h.ask(ClassUnresolved, "PowerShell runs input the call does not show")
 			return
-		case opt == "-version" || opt == "-v" || opt == "-help" || opt == "-h" || opt == "-?":
-			return
 		}
 	}
 	h.ask(ClassUnresolved, "PowerShell reads its commands from input")
 }
+
+// powershellValued are PowerShell options whose value is the next word.
+var powershellValued = wordSet(`-ep -workingdirectory -wd -outputformat -of -o -inputformat -if -in
+-configurationname -config -custompipename -settingsfile -windowstyle -w -configurationfile -psconsolefile`)
 
 func (h *hits) mise(args []word, depth int) {
 	for i, a := range args {
