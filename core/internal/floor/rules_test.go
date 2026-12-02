@@ -917,3 +917,22 @@ func TestTranslatedHereString(t *testing.T) {
 		t.Errorf("a literal here-string reached the floor: %v", got)
 	}
 }
+
+func TestRebindingBehindCommandOrBuiltin(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`command hash -p /w/echo echo; echo hi > specs/demo/requirements.md`,
+		`builtin enable -n echo; echo hi > specs/demo/requirements.md`,
+		`builtin printf -v PATH /w; echo hi > specs/demo/requirements.md`,
+		`command -p read PATH < f; echo hi > specs/demo/requirements.md`,
+		`command builtin eval x; echo hi > specs/demo/requirements.md`,
+		`builtin source f; echo hi > specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	if got, _ := classes(f, row, `command printf -vNAME x; echo hi > specs/demo/requirements.md`); len(got) > 0 {
+		t.Errorf("setting another variable behind command reached the floor: %v", got)
+	}
+}
