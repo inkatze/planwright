@@ -373,7 +373,18 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 			// Unquoted, the delimiter lets the shell expand the body.
 			return quotedWord(in.Word)
 		case in.Op.String() == "<<<":
-			return in.Word != nil && toWord(in.Word).lit
+			return in.Word != nil && toWord(in.Word).lit && !translated(in.Word)
+		}
+	}
+	return false
+}
+
+// translated reports a word with a $"..." part, which the shell replaces
+// with its message-catalog translation.
+func translated(w *syntax.Word) bool {
+	for _, p := range w.Parts {
+		if q, ok := p.(*syntax.DblQuoted); ok && q.Dollar {
+			return true
 		}
 	}
 	return false
