@@ -610,3 +610,62 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 		t.Errorf("%d index rows left, want 2", seen)
 	}
 }
+
+// A .git the store cannot look at may be a repository: refused, not read as
+// absent.
+func TestAnUnreadableGitEntryRefuses(t *testing.T) {
+	lstat = func(p string) (os.FileInfo, error) {
+		if filepath.Base(p) == ".git" {
+			return nil, &os.PathError{Op: "lstat", Path: p, Err: os.ErrPermission}
+		}
+		return os.Lstat(p)
+	}
+	t.Cleanup(func() { lstat = os.Lstat })
+	if s, err := Open(context.Background(), options(t)); err == nil {
+		s.Close()
+		t.Error("a store opened under a .git it could not look at")
+	}
+}
+
+// Hook input with anything after its object is two inputs, not one.
+func TestTrailingHookInputRefuses(t *testing.T) {
+	for _, in := range []string{`{"session_id":"a"}{"session_id":"b"}`, `{"session_id":"a"} x`, `{"session_id":"a"},`} {
+		if id, err := harnessSession([]byte(in)); err == nil {
+			t.Errorf("%s resolved to %q", in, id)
+		}
+	}
+	if id, err := harnessSession([]byte(`{"session_id":"a"}` + "\n")); err != nil || id != "a" {
+		t.Errorf("a trailing newline refused: %q, %v", id, err)
+	}
+}
+
+// A write whose callback panics releases the write lock.
+func TestAPanickingWriteReleasesTheLock(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	func() {
+		defer func() { recover() }()
+		s.write(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('p','x',0)"); err != nil {
+				return err
+			}
+			panic("callback")
+		})
+	}()
+	if err := s.PutRule(ctx, "r", "after"); err != nil {
+		t.Errorf("a write after a panicking one: %v", err)
+	}
+	if got := s.one(t, "SELECT count(*) FROM rules WHERE id='p'"); got != "0" {
+		t.Error("the panicking write was kept")
+	}
+}
+
+// A busy timeout under a millisecond would reach SQLite as none at all.
+func TestASubMillisecondBusyTimeoutRefuses(t *testing.T) {
+	o := options(t)
+	o.BusyTimeout = 500 * time.Microsecond
+	if s, err := Open(context.Background(), o); err == nil {
+		s.Close()
+		t.Error("a busy timeout under a millisecond was accepted")
+	}
+}

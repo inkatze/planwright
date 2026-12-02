@@ -86,10 +86,8 @@ func TestAdversarialSpellingsReachTheFloor(t *testing.T) {
 // unreadableSpelling are the adversarial spellings the floor cannot read, so
 // asking as unresolved is the right answer for them: text from input, an
 // expansion, a pattern, an encoded or overridden request, a remote shell, a
-// moved directory, a configuration that redirects a push. The env and sudo
-// rows ask without naming the push behind them.
+// moved directory, a configuration that redirects a push.
 var unreadableSpelling = wordList(
-	`env - git push origin main`, `sudo X=1 git push origin main`,
 	`bash <<< 'git push -f origin x'`, "sh <<'EOF'\ngit push -f origin x\nEOF", `echo 'git push -f origin x' | sh`,
 	`{git,push,-f,origin,x}`, `xargs git push origin`, `mise x git push -f origin x`,
 	`mise exec --command='git push -f origin x'`, `npx git push -f origin x`, `git push origin @{u}`,

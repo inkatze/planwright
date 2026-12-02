@@ -253,3 +253,22 @@ func TestAgreeingDecisionsAreTheAnswer(t *testing.T) {
 		t.Errorf("%+v, %v", es, err)
 	}
 }
+
+// A worker directory or request id holding a tab, a newline or a terminal
+// escape cannot forge a report row or reach the terminal raw.
+func TestReportNamesCannotForgeRows(t *testing.T) {
+	r := Run(func(*call.Session, call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}
+	}, []Envelope{{Worker: "w\tx\nlooser\tforged", ID: "id\x1b[31m", Readable: true, Answer: Denied,
+		Call: call.Call{Tool: "Bash", Input: []byte(`{}`)}}})
+	var b bytes.Buffer
+	r.Print(&b)
+	if strings.ContainsAny(b.String(), "\x1b") || strings.Count(b.String(), "looser") != 1 {
+		t.Errorf("a name forged the report:\n%q", b.String())
+	}
+	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+		if strings.HasPrefix(line, "looser\t") && strings.Count(line, "\t") != 5 {
+			t.Errorf("a disagreement row has %d fields: %q", strings.Count(line, "\t")+1, line)
+		}
+	}
+}

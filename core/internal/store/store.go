@@ -107,6 +107,9 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// lstat looks up a .git entry; a test stands in for one it cannot read.
+var lstat = os.Lstat
+
 func outsideRepository(dir string) error {
 	p := filepath.Clean(dir)
 	for existing := p; ; existing = filepath.Dir(existing) {
@@ -118,7 +121,7 @@ func outsideRepository(dir string) error {
 			return err
 		}
 		for ; ; real = filepath.Dir(real) {
-			if _, err := os.Lstat(filepath.Join(real, ".git")); err == nil {
+			if _, err := lstat(filepath.Join(real, ".git")); err == nil {
 				return fmt.Errorf("%w: %s", ErrInRepository, dir)
 			}
 			if real == filepath.Dir(real) {

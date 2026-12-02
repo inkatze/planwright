@@ -180,3 +180,21 @@ func TestOnlyAnAskHasAnOwner(t *testing.T) {
 		}
 	}
 }
+
+// countingFloor denies, and counts how often it is asked.
+type countingFloor struct{ calls int }
+
+func (*countingFloor) Name() TierName { return TierFloor }
+func (c *countingFloor) Judge(*call.Session, call.Call) *Verdict {
+	c.calls++
+	return &Verdict{Outcome: Deny, Class: "merge"}
+}
+
+// A bounded decision judges each tier once: the floor is the first tier, and
+// its deny ends the decision.
+func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
+	f := &countingFloor{}
+	if d := New(f).DecideWithin(5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
+		t.Errorf("%+v after %d floor calls", d, f.calls)
+	}
+}

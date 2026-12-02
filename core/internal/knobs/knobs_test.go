@@ -2,7 +2,9 @@ package knobs
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -120,5 +122,41 @@ func TestShippedSettingsResolve(t *testing.T) {
 		if n, err := Count(repo, key); err != nil || n < 1 {
 			t.Errorf("%s: %d, %v", key, n, err)
 		}
+	}
+}
+
+// Neither an adopter overlay, plugin data nor a repository root the caller
+// names chooses the core's settings.
+func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
+	repo := shippedOnly(t)
+	fast := []byte("core_replay_window: 1s\n")
+	adopter := t.TempDir()
+	data := t.TempDir()
+	other := t.TempDir()
+	for _, p := range []string{filepath.Join(adopter, "planwright.yml"), filepath.Join(data, "overlay", "planwright.yml"),
+		filepath.Join(other, ".claude", "planwright.yml")} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, fast, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command("git", "init", "-q", other).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", adopter)
+	t.Setenv("CLAUDE_PLUGIN_DATA", data)
+	t.Setenv("PLANWRIGHT_REPO_ROOT", other)
+	t.Setenv("PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "1")
+	for _, name := range []string{"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+		for _, kept := range environment(repo) {
+			if strings.HasPrefix(kept, name+"=") {
+				t.Errorf("%s reaches the resolver", name)
+			}
+		}
+	}
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+		t.Errorf("an overlay the caller named chose %v, %v", d, err)
 	}
 }
