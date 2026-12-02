@@ -403,16 +403,7 @@ pass. The supersession bookkeeping (Task 2) lands before the engine goes live
 
 ## Awaiting input
 
-- **Task 1.1** — the full suite has not run on this branch: its wait for the
-  machine-wide full-suite slot expired after an hour, held the whole time by
-  Task 4's full-suite run. Implemented and committed, targeted suites green,
-  no convergence pass and no PR yet. To decide: re-run the full suite here
-  once the slot is free, with the worker session record set or unset (the
-  launch-pin suite's c2 case fails in this worktree with it set, and has not
-  been seen to pass here with it unset), or let continuous integration on the
-  pull request stand in for it. Unverified on the real CLI: that a catch-all
-  PreToolUse hook fires for every tool, which the new stop relies on and only
-  fixtures have shown.
+(none yet)
 
 ## Deferred
 
