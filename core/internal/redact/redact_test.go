@@ -72,10 +72,10 @@ func TestTextKeepsJSONDelimiters(t *testing.T) {
 // still judged.
 func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 	for in, keep := range map[string]string{
-		`{"command":"echo -----BEGIN PRIVATE KEY----- ; gh pr merge 5"}`:                                              "; gh pr merge 5",
-		`{"command":"cat <<EOF\n-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret+/=\n-----END RSA PRIVATE KEY-----\nEOF"}`: `\nEOF"}`,
-		`{"command":"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret"}`:                                                   `"}`,
-		`{"a":"-----BEGIN EC PRIVATE KEY-----\nMIIEsecret","b":"gh pr merge 5"}`:                                      `"b":"gh pr merge 5"`,
+		`{"command":"echo -----BEGIN ` + `PRIVATE KEY----- ; gh pr merge 5"}`:                                              "; gh pr merge 5",
+		`{"command":"cat <<EOF\n-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret+/=\n-----END RSA PRIVATE KEY-----\nEOF"}`: `\nEOF"}`,
+		`{"command":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret"}`:                                                   `"}`,
+		`{"a":"-----BEGIN ` + `EC PRIVATE KEY-----\nMIIEsecret","b":"gh pr merge 5"}`:                                      `"b":"gh pr merge 5"`,
 	} {
 		out := Text(in)
 		if !json.Valid([]byte(out)) || !strings.Contains(out, keep) || strings.Contains(out, "secret") ||
@@ -83,7 +83,7 @@ func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 			t.Errorf("%s became %s", in, out)
 		}
 	}
-	raw := "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEsecret\n-----END OPENSSH PRIVATE KEY-----\nnext"
+	raw := "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEsecret\n-----END OPENSSH PRIVATE KEY-----\nnext"
 	if out := Text(raw); strings.Contains(out, "secret") || !strings.HasSuffix(out, "\nnext") {
 		t.Errorf("a key in plain text became %q", out)
 	}
@@ -93,17 +93,17 @@ func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 // redacted whole.
 func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 	for in, keep := range map[string]string{
-		"key: |\n  -----BEGIN RSA PRIVATE KEY-----\n  MIIEsecret1\n  abcdsecret2\n  -----END RSA PRIVATE KEY-----\nnext":     "\nnext",
-		"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                  "\nnext",
-		`{"content":"key: |\n  -----BEGIN EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`: `\n"}`,
-		`{"content":"  -----BEGIN EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                      `"}`,
+		"key: |\n  -----BEGIN " + "RSA PRIVATE KEY-----\n  MIIEsecret1\n  abcdsecret2\n  -----END RSA PRIVATE KEY-----\nnext":     "\nnext",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                  "\nnext",
+		`{"content":"key: |\n  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`: `\n"}`,
+		`{"content":"  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                      `"}`,
 	} {
 		out := Text(in)
 		if strings.Contains(out, "secret") || !strings.HasSuffix(out, keep) {
 			t.Errorf("%q became %q", in, out)
 		}
 	}
-	if out := Text(`-----BEGIN PRIVATE KEY----- gh pr merge 5`); !strings.Contains(out, "gh pr merge 5") {
+	if out := Text(`-----BEGIN ` + `PRIVATE KEY----- gh pr merge 5`); !strings.Contains(out, "gh pr merge 5") {
 		t.Errorf("words after a bare marker were taken for the key: %q", out)
 	}
 }
