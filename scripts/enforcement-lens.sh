@@ -58,7 +58,7 @@ coverage=$(awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     # Only the ids before the title dash are covered; a parenthetical or the
     # title itself may name another requirement.
     lead = head
-    if ((i = index(lead, " — ")) > 0) lead = substr(lead, 1, i - 1)
+    if (match(lead, /[ \t]—[ \t]/)) lead = substr(lead, 1, RSTART - 1)
     gsub(/\([^()]*\)/, "", lead)
     gsub(/[ \t]+/, " ", body)
     kind = "none"

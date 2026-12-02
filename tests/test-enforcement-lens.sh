@@ -274,6 +274,14 @@ A fixture is refused.'
 expect "an id after the title dash lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.2 — Carries REQ-A1.1 [test]
 
 A fixture is refused.'
+for sides in 'before' 'after' 'on both sides of'; do
+  case $sides in
+    before) dash='\t— ' ;;
+    after) dash=' —\t' ;;
+    'on both sides of') dash='\t—\t' ;;
+  esac
+  expect "an id after a title dash with a tab $sides it lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" "$(printf '### REQ-A1.2%bCarries REQ-A1.1 [test]\n\nA fixture is refused.' "$dash")"
+done
 expect "an id in a superseded-by note lends no coverage" 1 '^flag	REQ-A1\.1	no verification entry' "$cite" '### REQ-A1.0 (superseded by REQ-A1.1) / REQ-A1.2 — Old [test]
 
 A fixture is refused.'
