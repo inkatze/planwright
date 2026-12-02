@@ -91,6 +91,19 @@ func (h *hits) shell(src string, depth int) {
 			for _, a := range n.Args {
 				h.redefines = h.redefines || strings.HasPrefix(toWord(a).text, "PATH=")
 			}
+			if len(n.Args) > 0 {
+				switch name := path.Base(toWord(n.Args[0]).text); {
+				case name == "hash" || name == "enable":
+					// Each binds a command name directly, to a file or a builtin.
+					h.redefines = true
+				case pathSetters[name]:
+					for _, a := range n.Args[1:] {
+						h.redefines = h.redefines || toWord(a).text == "PATH"
+					}
+				}
+			}
+		case *syntax.WordIter:
+			h.redefines = h.redefines || n.Name != nil && n.Name.Value == "PATH"
 		case *syntax.DeclClause:
 			h.moved = true
 			for _, a := range n.Args {
@@ -361,6 +374,9 @@ func (h *hits) shownText(st *syntax.Stmt) bool {
 	}
 	return false
 }
+
+// pathSetters are builtins that can set a variable they are given by name.
+var pathSetters = wordSet(`read printf mapfile readarray getopts unset`)
 
 // plainWord reports a word that is one literal, unquoted or quoted whole,
 // holding no backslash and no %.
