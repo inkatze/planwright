@@ -888,3 +888,21 @@ func TestNamesAScriptMayRebind(t *testing.T) {
 		t.Errorf("plain echo into a spec file reached the floor: %v", got)
 	}
 }
+
+// A setter's variable can come attached to its option (printf -vNAME,
+// read -aNAME, a bundle such as read -raNAME); PATH there rebinds too.
+func TestPATHAttachedToASetterOption(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`printf -vPATH /w; echo hi > specs/demo/requirements.md`,
+		`read -aPATH < f; echo hi > specs/demo/requirements.md`,
+		`read -raPATH < f; echo hi > specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	if got, _ := classes(f, row, `printf -vNAME x; echo hi > specs/demo/requirements.md`); len(got) > 0 {
+		t.Errorf("setting another variable reached the floor: %v", got)
+	}
+}
