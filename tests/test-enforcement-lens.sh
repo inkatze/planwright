@@ -297,6 +297,9 @@ expect "a prose phrase wrapped across lines is still read" 1 '^flag	REQ-A1\.1	it
 
 A check asserts the skill
   prose names it.'
+expect "a phrase in the entry's heading is not body prose" 0 "" "$cite" '### REQ-A1.1 — Skill body size [test]
+
+A fixture is refused.'
 expect "a prose phrase wrapped onto a tab-indented line is still read" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" "$(printf '### REQ-A1.1 — Prose [test]\n\nA check asserts the skill\n\tprose names it.')"
 expect "a prose phrase below an H4 still belongs to its entry" 1 '^flag	REQ-A1\.1	its automated check reads instruction prose' "$cite" '### REQ-A1.1 — Prose [test]
 
@@ -465,6 +468,7 @@ expect "a pointer in a line's second code span leaves the requirement live" 1 "$
 $cite" '### REQ-A1.1 — Refusal [manual]
 
 Read.'
+expect "a pointer between two code spans is read" 2 '^superseded	REQ-A1\.1	REQ-A1\.9$' "  The ${bt}push${bt} verb. **Superseded-by: REQ-A1.9** (moved to ${bt}pull${bt})" "$clean_entry"
 expect "a supersede pointer naming no whole REQ leaves the requirement live" 1 "$no_auto" '  **Superseded-by: REQ-A1** (2026-11-01)' '### REQ-A1.1 — Refusal [manual]
 
 Read.'
