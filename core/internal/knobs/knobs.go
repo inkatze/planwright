@@ -38,15 +38,17 @@ func resolve(root, key, kind string) (string, error) {
 
 // environment pins the resolver to root. Each variable it drops would let the
 // caller choose the settings: its own root, a defaults or local config file,
-// an adopter overlay (directly or through plugin data), a repository root, or
-// how strictly overlays are read.
+// an adopter overlay (directly, through plugin data, or through the Claude
+// directory a writer-mode install reads), a repository root, or how strictly
+// overlays are read.
 func environment(root string) []string {
 	var env []string
 	for _, v := range os.Environ() {
 		name, _, _ := strings.Cut(v, "=")
 		switch name {
 		case "PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_LOCAL_CONFIG",
-			"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS":
+			"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "CLAUDE_DIR", "PLANWRIGHT_REPO_ROOT",
+			"PLANWRIGHT_REPO_ROOT_CHECKED", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS":
 		default:
 			env = append(env, v)
 		}
