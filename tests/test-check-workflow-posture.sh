@@ -1456,6 +1456,11 @@ sr_case sr-pass-inline "    if: $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: an inline job if with the clause passes" 0 $?
 
+# Spacing outside a string does not change what the clause compares.
+sr_case sr-pass-spaced "    if: github.event.pull_request.head.repo.full_name  ==  github.repository"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "same-repo exception: the clause with doubled spaces passes" 0 $?
+
 sr_case sr-fail-none "    runs-on-placeholder: x"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: no clause still fails" 1 $?
