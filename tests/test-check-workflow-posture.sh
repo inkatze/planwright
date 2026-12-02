@@ -1536,6 +1536,13 @@ sr_case sr-pass-string-operand "    if: github.event.pull_request.user.login != 
       && $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: a string operand with && beside the clause passes" 0 $?
+for sr_op in '||' '(' ')'; do
+  sr_case sr-pass-string-op "    if: >-
+      github.event.pull_request.user.login != 'a $sr_op b'
+      && $SR_CLAUSE"
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "same-repo exception: a string operand holding $sr_op beside the clause passes" 0 $?
+done
 
 sr_case sr-fail-later-or "    if: >-
       $SR_CLAUSE
