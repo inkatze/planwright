@@ -1122,3 +1122,61 @@ func TestShownWordsOfEveryStatement(t *testing.T) {
 		t.Errorf("%q: want a certain spec-signoff, got %v (certain %v)", s, got, certain)
 	}
 }
+
+// A checkout that makes a branch, in any spelling, names a start point and no
+// pathspec; a checkout option's separate value is not an operand.
+func TestCheckoutBranchesAndOptionValues(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`git checkout -qb "$n" "$base"`,
+		`git checkout -fb new "$base"`,
+		`git checkout -b new "$base"`,
+		`git checkout --orphan new "$base"`,
+		`git checkout -t -b new "$base"`,
+		`git checkout --track=direct -b new "$base"`,
+		`git checkout --pathspec-from-file list`,
+		`git checkout --conflict diff3 config`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary checkout reached the floor: %v", s, got)
+		}
+	}
+	for _, s := range []string{
+		`git checkout HEAD~1 --pathspec-from-file list`,
+		`git restore -s HEAD~1 planwright`,
+		`git restore -s HEAD~1 specs/demo`,
+		`git restore -s HEAD~1 Config`,
+		`git restore -s HEAD~1 doctrine`,
+		`git restore -s HEAD~1 scripts`,
+		`git restore -s HEAD~1 tests`,
+		`git restore -s HEAD~1 .config`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSelfPermission] {
+			t.Errorf("%q: want self-permission, got %v", s, got)
+		}
+	}
+}
+
+// A switch that takes the rest of its word as a value ends the in-place scan,
+// so an i in that value edits nothing; a bare -- is no in-place prefix.
+func TestInPlaceScanStopsAtValues(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`perl -V:ivsize specs/demo/requirements.md`,
+		`perl -e1if1 specs/demo/requirements.md`,
+		`perl -E1if1 specs/demo/requirements.md`,
+		`perl -mint -ne1 specs/demo/requirements.md`,
+		`perl -xdir/i specs/demo/requirements.md`,
+		`perl -d:Ti -ne1 specs/demo/requirements.md`,
+		`perl -Di -ne1 specs/demo/requirements.md`,
+		`perl -F:i -ane1 specs/demo/requirements.md`,
+		`perl -Ci -ne1 specs/demo/requirements.md`,
+		`sed -es/a/i/ specs/demo/requirements.md`,
+		`sed -li -n p specs/demo/requirements.md`,
+		`sed -n -- s/a/b/p specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: a read-only edit reached the floor: %v", s, got)
+		}
+	}
+}
