@@ -63,8 +63,8 @@ type Store struct {
 func Open(ctx context.Context, o Options) (*Store, error) { return openWith(ctx, o, migrations) }
 
 func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
-	if !filepath.IsAbs(o.Dir) || o.BusyTimeout <= 0 || o.Snapshots < 1 {
-		return nil, errors.New("store: want an absolute directory, a busy timeout and a snapshot count")
+	if !filepath.IsAbs(o.Dir) || o.BusyTimeout < time.Millisecond || o.Snapshots < 1 {
+		return nil, errors.New("store: want an absolute directory, a busy timeout of at least a millisecond and a snapshot count")
 	}
 	if o.Now == nil {
 		o.Now = time.Now
