@@ -72,10 +72,10 @@ func TestTextKeepsJSONDelimiters(t *testing.T) {
 // still judged.
 func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 	for in, keep := range map[string]string{
-		`{"command":"echo -----BEGIN PRIVATE KEY----- ; gh pr merge 5"}`:                                            "; gh pr merge 5",
+		`{"command":"echo -----BEGIN PRIVATE KEY----- ; gh pr merge 5"}`:                                              "; gh pr merge 5",
 		`{"command":"cat <<EOF\n-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret+/=\n-----END RSA PRIVATE KEY-----\nEOF"}`: `\nEOF"}`,
-		`{"command":"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret"}`:                                                  `"}`,
-		`{"a":"-----BEGIN EC PRIVATE KEY-----\nMIIEsecret","b":"gh pr merge 5"}`:                                       `"b":"gh pr merge 5"`,
+		`{"command":"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret"}`:                                                   `"}`,
+		`{"a":"-----BEGIN EC PRIVATE KEY-----\nMIIEsecret","b":"gh pr merge 5"}`:                                      `"b":"gh pr merge 5"`,
 	} {
 		out := Text(in)
 		if !json.Valid([]byte(out)) || !strings.Contains(out, keep) || strings.Contains(out, "secret") ||
