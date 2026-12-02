@@ -266,7 +266,9 @@ func (h *hits) sedScripts(args []word) {
 // follow.
 func sedWrites(s string) (writes, ok bool) {
 	i, n := 0, len(s)
-	delimited := func(d byte) bool {
+	// delimited reads to the closing delimiter d; in a regex a bracket
+	// expression is read whole, since a delimiter inside one is literal.
+	delimited := func(d byte, regex bool) bool {
 		for i < n {
 			switch {
 			case s[i] == '\\':
@@ -274,6 +276,21 @@ func sedWrites(s string) (writes, ok bool) {
 			case s[i] == d:
 				i++
 				return true
+			case regex && s[i] == '[':
+				i++
+				if i < n && s[i] == '^' {
+					i++
+				}
+				if i < n && s[i] == ']' {
+					i++
+				}
+				for i < n && s[i] != ']' {
+					i++
+				}
+				if i >= n {
+					return false
+				}
+				i++
 			default:
 				i++
 			}
@@ -297,7 +314,7 @@ func sedWrites(s string) (writes, ok bool) {
 				d, i = s[i+1], i+1
 			}
 			i++
-			if !delimited(d) {
+			if !delimited(d, true) {
 				return false
 			}
 			for i < n && (s[i] == 'I' || s[i] == 'M') {
@@ -348,7 +365,7 @@ func sedWrites(s string) (writes, ok bool) {
 			}
 			d := s[i]
 			i++
-			if d == '\n' || d == '\\' || !delimited(d) || !delimited(d) {
+			if d == '\n' || d == '\\' || !delimited(d, c == 's') || !delimited(d, false) {
 				return false, false
 			}
 			if c == 's' {
@@ -377,7 +394,13 @@ func sedWrites(s string) (writes, ok bool) {
 			}
 		case '#':
 			toEnd("\n")
-		case 'r', 'R', 'b', 't', 'T', ':', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
+		case 'b', 't', 'T', ':':
+			// A label ends at whitespace; what follows is the next command.
+			for i < n && (s[i] == ' ' || s[i] == '\t') {
+				i++
+			}
+			toEnd("; \t\n}")
+		case 'r', 'R', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
 			toEnd(";\n")
 		case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x':
 		default:
