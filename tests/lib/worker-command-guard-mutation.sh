@@ -1,14 +1,13 @@
 # shellcheck shell=bash
 # worker-command-guard-mutation.sh — the shared helper for the worker guard's
-# mutation suites (sourced, never executed). Each suite proves the suite its
-# mutants name guards a case: the mutant is a deliberately broken copy of the
-# guard that approves an unsafe case, and that suite, run against it, must
-# fail. The mutants run side by side.
+# mutation suites (sourced, never executed). A mutant is a deliberately broken
+# copy of the guard that approves an unsafe case; the suite it names, run
+# against it, must fail. The mutants run side by side.
 #
-# The sourcing suite sets ROOT and ROUTINE (and SHAPES where it uses it)
-# first, calls mutant once per mutant, then finishes with mutant_verdicts,
-# which counts every name mutant was called with. Sourcing runs setup and
-# removes the mutants' scratch on exit.
+# The sourcing suite sets ROOT and ROUTINE (and SHAPES where it uses it),
+# calls mutant once per mutant, then ends with mutant_verdicts, which counts
+# every name mutant was called with. Sourcing makes the mutants' scratch and
+# removes it on exit.
 # shellcheck disable=SC2034 # the suite reads what this sets
 LC_ALL=C
 export LC_ALL
