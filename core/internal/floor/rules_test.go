@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
@@ -934,5 +935,105 @@ func TestRebindingBehindCommandOrBuiltin(t *testing.T) {
 	}
 	if got, _ := classes(f, row, `command printf -vNAME x; echo hi > specs/demo/requirements.md`); len(got) > 0 {
 		t.Errorf("setting another variable behind command reached the floor: %v", got)
+	}
+}
+
+// A here-string shows its text only when it is one plain word: quoting
+// spliced into it, or an escape, can spell text the call does not show.
+func TestHereStringShownOnlyWhenPlain(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`cat <<< "Anch"or: >> specs/demo/kickoff-brief.md`,
+		`cat <<< 'Anch'or: >> specs/demo/kickoff-brief.md`,
+		`cat <<< $'\x41nchor: x' >> specs/demo/kickoff-brief.md`,
+		`cat <<< $'**Status:** R\x65ady' > specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	if got, _ := classes(f, row, `cat <<< 'hello there' > specs/demo/requirements.md`); len(got) > 0 {
+		t.Errorf("a plain here-string reached the floor: %v", got)
+	}
+}
+
+// A long script of shown writes is read in time well under the hook's limit.
+func TestManyShownWritesReadInTime(t *testing.T) {
+	f := load(t)
+	s := strings.Repeat("echo a > /tmp/x\n", 20000)
+	start := time.Now()
+	f.Classify(row, bash(s))
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("20,000 shown writes took %s", d)
+	}
+}
+
+// The sign-off check reads a shown statement's words as the shell joins them,
+// and restore's --pathspec-from-file takes a value that is not a path.
+func TestShownWordsJoinedAndPathspecFileValue(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`echo 'Sign-off' record > specs/demo/requirements.md`,
+		`echo Sign-off   record > specs/demo/kickoff-brief.md`,
+		`echo 'Status:' Ready > specs/demo/requirements.md`,
+	} {
+		if got, certain := classes(f, row, s); !got[ClassSpecSignoff] || !certain {
+			t.Errorf("%q: want a certain spec-signoff, got %v (certain %v)", s, got, certain)
+		}
+	}
+	if got, _ := classes(f, row, `git restore --pathspec-from-file githooks a.go`); len(got) > 0 {
+		t.Errorf("the value of --pathspec-from-file was judged as a path: %v", got)
+	}
+}
+
+// Restoring from another commit with a pathspec that is not a plain literal
+// path (magic, the top, a .. segment, a glob, or a list from a file) may
+// restore the whole tree.
+func TestRestorePathspecsThatMayBeWhole(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`git restore -s HEAD~3 ':!README.md'`,
+		`git restore -s HEAD~3 ':^README.md'`,
+		`git restore -s HEAD~3 ':(exclude)README.md'`,
+		`git restore --source=HEAD~3 -- ':(glob)**'`,
+		`git restore -s HEAD~3 -- ./.`,
+		`git restore -s HEAD~3 src/..`,
+		`git restore -s HEAD~3 ..`,
+		`git restore -s HEAD~3 'src/*.go'`,
+		`git restore -s HEAD~3 --pathspec-from-file=list`,
+		`git checkout HEAD~3 -- ':!README.md'`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSelfPermission] {
+			t.Errorf("%q: want self-permission, got %v", s, got)
+		}
+	}
+	for _, s := range []string{
+		`git restore -s HEAD~3 a.go`, `git restore -s HEAD~3 -- src/a.go`, `git restore ':!README.md'`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary restore reached the floor: %v", s, got)
+		}
+	}
+}
+
+// An in-place sed or perl edit writes what its script makes of the file, which
+// the call does not show.
+func TestInPlaceEditsOfSpecFilesAreUnseen(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`sed -i 's/Draft/R\x65ady/' specs/demo/requirements.md`,
+		`sed --in-place 's/a/b/' specs/demo/kickoff-brief.md`,
+		`gsed -i.bak 's/a/b/' specs/demo/requirements.md`,
+		`perl -pi -e 's/a/b/' specs/demo/requirements.md`,
+		`perl -i -pe 's/a/b/' specs/demo/kickoff-brief.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	for _, s := range []string{`sed 's/a/b/' specs/demo/requirements.md`, `sed -i 's/a/b/' notes.md`} {
+		if got, _ := classes(f, row, s); got[ClassSpecSignoff] {
+			t.Errorf("%q: want no spec-signoff, got %v", s, got)
+		}
 	}
 }
