@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.87.0](https://github.com/inkatze/planwright/compare/v0.86.0...v0.87.0) (2026-12-02)
+
+
+### Features
+
+* **doctrine:** mechanical-enforcement rule and its enforcement lens ([#1204](https://github.com/inkatze/planwright/issues/1204)) ([09d1a71](https://github.com/inkatze/planwright/commit/09d1a7122cb1a261f289bd8e1d1aa48cc457f7ac))
+
+
+### Bug Fixes
+
+* **fleet-streamjson:** refuse an answer file with no allow or deny ([#1199](https://github.com/inkatze/planwright/issues/1199)) ([2e21c3a](https://github.com/inkatze/planwright/commit/2e21c3a52f1c62383b830e25749f886f1ac2292f))
+
 ## [0.86.0](https://github.com/inkatze/planwright/compare/v0.85.0...v0.86.0) (2026-12-01)
 
 
