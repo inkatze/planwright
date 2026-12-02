@@ -784,6 +784,15 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
+- **Task 4.1** — the rule blocks do not fit the instruction budget: mission
+  control loads all three docs at start and the tower two of them, so blocks
+  inside the docs push mission control's start-load past its limit and the
+  tower's below the margin it was granted (`scripts/check-instructions.sh`
+  fails; everything else is built and green on the branch). Question: move
+  each block to a rule file beside its doc that no skill loads at start (the
+  check still fails when a doc gains a rule its file does not list), raise
+  the two budgets through governed relief, or keep the blocks in the docs and
+  leave them out of the word count even though sessions still read them?
 
 ## Deferred
 
