@@ -736,6 +736,37 @@ docs that changed, the signal a program uses to re-check its own rules.
 (Recommended), (b) Check questions (Recommended)"), and REQ-A1.1 requires a
 prose rule to be listed as an open gap until code refuses its violation.
 
+### D-34: The pieces kept from universal-binary get homes here (N, the operator's carry at universal-binary's amendment 1)
+
+**Decision:** When universal-binary retired its unbuilt tasks (its D-19), the
+operator kept twelve pieces and named this bundle as their owner. Delivery
+pieces ride Task 3: the release notice file and name check, the quiet
+session-start pre-download, the macOS first-run test, the placement guard, the
+mirror and offline settings and the fresh-machine install record
+(REQ-B1.11 to REQ-B1.16). The side-by-side comparison and hook speed check
+(REQ-H1.7, REQ-H1.8) are built once, as a small task of their own right after
+the shim form lands (Task 3.1), and each slice that moves a script or hook
+adds its recorded cases and passes them (the operator's answer at this
+amendment: "Build it once (Recommended)"). The fake clock and the
+workflow-step rule (REQ-A1.8, REQ-A1.9) share one small early task (Task 1.6),
+the workflow check judging only steps a pull request touches, as D-19 judges
+files, an edited step moving its inline logic into a script and untouched
+steps being left alone (the operator's answer at this amendment: "Only edited
+steps (Recommended)"). The bootstrap supersession
+note with its check and the doctrine restatement (REQ-I1.4, REQ-I1.5) are a
+task of their own (Task 17), landing once the executable is delivered. The
+user-set shell selector is not carried: a failed fetch stops with a reserved
+exit code and shell returns only through the kill switch (D-14).
+
+**Alternatives considered:**
+- Each script-moving slice builds its own comparison. Rejected because: the
+  operator chose one shared tool.
+- Fold the clock and workflow rule into Task 11. Rejected because: the
+  shadow windows and timers of Task 1.5 need the clock first.
+
+**Chosen because:** every kept piece gets a requirement, a test entry and a
+task, and nothing the operator kept is dropped.
+
 ## Cross-cutting concerns
 
 - **Decision domains crossed:** data storage (D-2, D-15), queues and async

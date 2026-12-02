@@ -894,3 +894,68 @@ Lens-pass: the delta-scoped lens review recorded above in this entry (walked
 inline, a narrow delta, no finding)
 Anchor: `d6d776469dfbd9b4c4c8c38bb881e40aeca2c1ea` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 2 (walk opened and signed 2026-12-02)
+
+Human-declared: the operator approved this walk by name at universal-binary's
+amendment sign-off on 2026-12-02: "the next walk then adds the kept pieces to
+the core plan". Scope: give each piece the operator kept from universal-binary
+(its REQ-H1.1 and D-19) a requirement, a test entry and a task. No existing
+requirement changes meaning.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the edits.
+Questions reached the operator through mission control and the hub; answers
+are recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Where the side-by-side comparison and speed tool is built: "Build it once
+  (Recommended)" (its own small task right after the shim form lands; each
+  later script-moving task adds its recorded cases and shows a clean
+  comparison).
+- How far the workflow-step rule reaches: "Only edited steps (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+
+**Where each piece landed.** Task 3: REQ-B1.11 (notice file, name check),
+REQ-B1.12 (quiet pre-download), REQ-B1.13 (macOS first run), REQ-B1.14
+(placement guard), REQ-B1.15 (mirror, offline, reserved exit), REQ-B1.16
+(fresh-machine record). New Task 3.1: REQ-H1.7 (side-by-side comparison) and
+REQ-H1.8 (hook speed), consumed by Tasks 5, 6, 10, 11, 12 and 15. New Task
+1.6: REQ-A1.8 (fake clock) and REQ-A1.9 (workflow-step rule). New Task 17:
+REQ-I1.4 (bootstrap note and check) and REQ-I1.5 (doctrine restatement).
+Design D-34 records the carry; the user-set shell selector is not carried.
+
+**Lens review:** a read-only lens agent ran over the delta (mapping, coverage,
+testability, cross-file consistency): ten findings, each dispositioned.
+Applied: Task 1.6 moved after Task 1.5 and Task 1.5 now waits on it (the clock
+must exist before the shadow windows use it); Task 1.6's Done-when checks the
+clock check over the repository's own suite; Tasks 12 and 15 cite REQ-H1.7 and
+wait on Task 3.1; REQ-B1.12's time bound is a configured setting with a
+Done-when; Task 3's Done-when covers the defaults and options rows, stderr
+message, reserved exit value and the install record's CI check; the placement
+guard's shim clause reads as "execs only the stable command name"; Task 8's
+kill-switch Done-when covers no executable present; Task 17's note goes
+through the bootstrap bundle's own signed amendment. Declined: qualifying
+"bootstrap D-34" further (already namespace-qualified), a Task 2 dependency
+for Task 17 (Task 17 records its own amendment), and widening "normative
+token" (REQ-I1.5 states its definition).
+
+**Edits that change or add to what the operator approved, for the PR top:**
+(1) REQ-H1.8's speed test is a median against the shell median plus its
+run-to-run spread, not a strict "slower on any platform" (a tolerance the
+operator did not choose; it makes the check testable on shared runners);
+(2) a hook shim's reserved exit denies, never allows, and the kill switch must
+work with no executable present (REQ-B1.15, Task 8); (3) REQ-B1.12's fetch
+time bound is a configured setting; (4) Task 1.5 now waits on Task 1.6.
+Items 1 to 3 add behaviour beyond the operator's wording.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text.
+
+Class: meaning
+Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
+ten findings, every one dispositioned)
+Anchor: `96cdb41d32c6c3abb05e1dda2ec29622b6a13dc3` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

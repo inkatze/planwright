@@ -56,6 +56,17 @@ Task 4.1's check fails when the interaction-style, tower-comms or human-gates
 doc holds a rule its rule block does not list with a test or an open gap; the
 doc form of the lens flags a fixture doc with an instruction-only rule.
 
+### REQ-A1.8 — Fake clock for time-dependent tests [test]
+
+A fixture test using the fake clock passes with the clock set forward and
+back; a fixture test reading the real clock fails Task 1.6's check.
+
+### REQ-A1.9 — Workflow steps only call scripts [test]
+
+Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
+`for` and `while`, passes a step that calls a script under `scripts/`, and
+judges only steps the diff touches.
+
 ## REQ-B — The core program and store
 
 ### REQ-B1.1 — No toolchain to install or run [test]
@@ -119,6 +130,42 @@ migration the default branch holds, and passes an appended one; a store
 migrated by one fixture build refuses to open under a build whose entry at
 the same position differs; a non-release build pointed at the operator's
 store path refuses to open it.
+
+### REQ-B1.11 — Release notice file and name check [test]
+
+A release fixture whose name clashes stops before publishing; one without a
+notice file generated from the dependency list is refused.
+
+### REQ-B1.12 — Quiet pre-download at session start [test]
+
+A fixture session start with no executable returns at once; a pre-download
+that fails prints nothing and the failure shows only at first use.
+
+### REQ-B1.13 — macOS quarantine first-run [test + manual]
+
+The macOS CI job runs a fetched fixture executable with the quarantine
+attribute set and fails when it does not start within the job's named time;
+a real-host run on Apple silicon is the manual check.
+
+### REQ-B1.14 — Placement guard [test]
+
+The repository check fails a fixture with a top-level `bin/`, one with a
+relative-path shim, one with a shim running outside the data folder, and one
+with a release workflow missing the signing or the notice step.
+
+### REQ-B1.15 — Mirror and offline settings, reserved exit [test]
+
+The offline setting suppresses the fetch; with no executable present a
+refused or suppressed fetch stops with the reserved exit code and its message
+on stderr and does not run shell; a hook shim's reserved exit denies; the
+kill switch selects the shell path in a fixture with no executable present; the defaults file and options reference each
+hold a row for both settings.
+
+### REQ-B1.16 — Fresh-machine install record [manual]
+
+The record under `docs/` exists with machine and date; a CI check confirms the
+file and its two fields are present, and the operator's own fresh install
+checks it against a real machine.
 
 ## REQ-C — The pipeline state machine
 
@@ -458,6 +505,19 @@ case, and on a case whose expected verb does not exist; a case the
 must-never-allow set also holds is raised to the operator, not allowed; every
 go-live task's record shows the check passing before its switch turned on.
 
+### REQ-H1.7 — Side-by-side comparison before a shim replaces a body [test]
+
+Task 3.1's harness passes a fixture script whose core version matches and
+fails one whose output, error kind or exit code differs; the committed
+comparison file regenerates identically; each script-moving slice's PR carries
+its comparison passing.
+
+### REQ-H1.8 — Per-call hook speed check [test]
+
+The speed check fails a fixture hook slower than its shell original and
+passes a faster one, on each platform of the matrix, judged by median over
+the fixed run count against the shell median plus its run-to-run spread.
+
 ## REQ-I — Supersession
 
 ### REQ-I1.1 — control-plane superseded [test]
@@ -476,3 +536,13 @@ bundle, after its amendment's own kickoff sign-off.
 The records superseding worker-permission-ergonomics REQ-F1.2 and
 execution-backends D-5 cite this bundle's D-7; the amendment entries exist in
 each bundle's changelog.
+
+### REQ-I1.4 — Bootstrap shell decision superseded by note [test]
+
+The check fails a fixture bundle with the superseded-by note removed and one
+whose old decision wording changed, and passes the real bundle.
+
+### REQ-I1.5 — Doctrine line reworded language-neutrally [test]
+
+A token check shows every modal verb of the original line with its duty in
+the reworded one; the docs page exists and the check aggregate passes.

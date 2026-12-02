@@ -159,8 +159,26 @@ working time; a go-live task's calendar time is also its shadow window
   passes, and is refused when it fails or names another slice; a switch-back
   record turns it off or restarts its trial; a session with no record cannot
   do either.
-- **Dependencies:** Task 1, Task 1.2
+- **Dependencies:** Task 1, Task 1.2, Task 1.6
 - **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Estimated effort:** 1 day
+
+### Task 1.6 — The fake clock and the workflow-step rule
+
+- **Deliverables:** A fake, settable clock the core's code takes as its time
+  source, and a check failing any test that reads the real clock, with the
+  repository's existing time-dependent tests moved onto the fake; the
+  workflow-step check, failing a CI workflow step the pull request touches
+  whose command block holds an `if`, `case`, `for` or `while` or calls
+  something other than a script under `scripts/`.
+- **Done when:** a fixture test using the fake clock passes with the clock set
+  forward and back; a fixture test reading the real clock fails the check;
+  the workflow check fails fixture steps holding each of the four keywords and
+  passes a step that calls a script, and judges only steps the diff touches;
+  the clock check passes over the repository's own suite after its
+  time-dependent tests moved onto the fake.
+- **Dependencies:** Task 1
+- **Citations:** D-34, D-10, D-19 · REQ-A1.8, REQ-A1.9
 - **Estimated effort:** 1 day
 
 ### Task 2 — Supersession bookkeeping
@@ -201,17 +219,55 @@ working time; a go-live task's calendar time is also its shadow window
   toolchain; one stable command name on the Bash tool's path; the shim
   form every `scripts/<name>.sh` entry point takes when its body moves into
   the core, with a check that every shim execs the stable name; the shim's
-  version check against the installed plugin manifest (D-23).
+  version check against the installed plugin manifest (D-23); the release's
+  license-notice file and release-name trademark check, stopping the release
+  on a clash; the quiet, non-blocking session-start pre-download; a macOS CI
+  first-run job with the quarantine attribute set; the placement guard; the
+  mirror-address and offline settings with defaults-file entries and
+  options-reference rows, and the reserved exit code of a refused fetch; the
+  committed fresh-machine install record under `docs/`.
 - **Done when:** a fresh install on each matrix platform in CI fetches,
   verifies and runs `planwright --version` and one verb with no toolchain
   present; a tampered asset and a wrong checksum served by the fixture release
   are each refused with no fallback; the shim check fails on a fixture shim
   that bypasses the stable name; a shim facing a mismatched executable
-  version fails closed; the task's merge base holds Task 1's merge (it may be
+  version fails closed; a release fixture whose name clashes stops before
+  publishing and one without a notice file is refused; a session start with
+  no executable returns at once, a pre-download running past its configured
+  time bound is ended and delays nothing, and a failed pre-download prints
+  nothing; the
+  macOS first-run job fails on a fixture executable that does not start within
+  its named time; the placement guard fails on each of its four fixtures (a
+  top-level `bin/`, a relative-path shim, a shim running outside the data
+  folder, a release workflow missing the signing or notice step); the offline
+  setting suppresses the fetch and a fetch refused or suppressed stops with the
+  reserved exit code and its message on stderr and no fallback to shell, a hook
+  shim's reserved exit denying; the defaults file and options reference each
+  hold a row for both settings and the exit code's value; the install record exists with
+  machine and date (a CI check confirms the file and both fields; the
+  operator's own fresh install is the manual check); the task's merge base holds Task 1's merge (it may be
   built on Task 1's branch before that, launched by hand onto that branch).
 - **Dependencies:** none
-- **Citations:** D-2, D-23 · REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9
+- **Citations:** D-2, D-23, D-34 · REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9,
+  REQ-B1.11, REQ-B1.12, REQ-B1.13, REQ-B1.14, REQ-B1.15, REQ-B1.16
 - **Estimated effort:** 2 days
+
+### Task 3.1 — The side-by-side comparison and hook speed harness
+
+- **Deliverables:** One harness, built once, that runs a moved script and its
+  shell original over recorded cases (arguments, output, error kind, exit
+  code), writes the committed comparison file, and fails on any difference; a
+  per-call speed measurement of the core's hook call against the shell one on
+  the same runner in the same run, failing CI when the core is slower on any
+  platform of the matrix; the form a slice's recorded cases take.
+- **Done when:** the harness passes a fixture script whose core version
+  matches and fails one whose output, error kind or exit code differs; the
+  committed comparison file regenerates identically; the speed check fails on
+  a fixture hook slower than its shell original and passes a faster one, on
+  each platform of the matrix.
+- **Dependencies:** Task 3
+- **Citations:** D-34, D-14 · REQ-H1.7, REQ-H1.8
+- **Estimated effort:** 1 day
 
 ### Task 4 — The mechanical-enforcement rule doc and its lens
 
@@ -261,10 +317,11 @@ working time; a go-live task's calendar time is also its shadow window
 - **Done when:** a fixture replays the hook under each session type's profile
   and finds each decision in the decision log with its input digest; on this
   host the live log shows decisions from each session type; the report runs
-  over the log and names every floor disagreement; no session's permission
+  over the log and names every floor disagreement; the hook speed check (Task 3.1)
+  passes on every platform of the matrix; no session's permission
   outcome changed.
-- **Dependencies:** Task 3, Task 1.4
-- **Citations:** D-4, D-14, D-25 · REQ-D1.1, REQ-H1.5
+- **Dependencies:** Task 3, Task 1.4, Task 3.1
+- **Citations:** D-4, D-14, D-25, D-34 · REQ-D1.1, REQ-H1.5, REQ-H1.8
 - **Estimated effort:** 1 day
 
 ### Task 5.1 — The check every operator-bound question passes
@@ -336,11 +393,12 @@ working time; a go-live task's calendar time is also its shadow window
   body file is not judged a repository write; each settings profile's
   floor rules are present and a check fails a profile missing one; the gate
   list names every human gate of the human-gates list outside the floor, and a
-  check fails when a gate row of that list is missing from it; the security
-  pass is recorded.
-- **Dependencies:** Task 1, Task 1.4
-- **Citations:** D-4, D-6, D-24, D-28 · REQ-A1.6, REQ-D1.3, REQ-D1.7,
-  REQ-D1.11, REQ-D1.12
+  check fails when a gate row of that list is missing from it; the committed
+  side-by-side comparison of the kickoff publish shim against its shell
+  original passes (Task 3.1); the security pass is recorded.
+- **Dependencies:** Task 1, Task 1.4, Task 3.1
+- **Citations:** D-4, D-6, D-24, D-28, D-34 · REQ-A1.6, REQ-D1.3, REQ-D1.7,
+  REQ-D1.11, REQ-D1.12, REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 7 — Sandboxed worker profile on one program
@@ -417,7 +475,8 @@ working time; a go-live task's calendar time is also its shadow window
   of a fixture worker's group, grandchild included; the kill switch, thrown on
   a fixture approval record, returns sessions to the shell path with the
   engine left in shadow, the shell guards blocking again and the floor still
-  denying, and a throw without a record is refused; with the kill switch not
+  denying, also in a fixture with no executable present, and a throw without a
+  record is refused; with the kill switch not
   thrown, the FIFO supervisor is on no launch path; in a fixture
   with the engine live, the shell guards' decisions for the same calls are
   logged beside the engine's and block nothing (REQ-D1.13); with the live
@@ -522,12 +581,13 @@ working time; a go-live task's calendar time is also its shadow window
   delivered; a change to a rule, follow-up, decision, ledger row, approval or
   capability row writes its text export, and a fixture rebuilds operational
   state from git, the forge fixture and the logs; the registry and lock shims
-  pass the repository's full test suite; with the live switch off no
+  pass the repository's full test suite and their committed side-by-side
+  comparison against the shell originals (Task 3.1); with the live switch off no
   session's outcome changes, and the switch refuses to turn on in a fixture
   with no clean closed window.
-- **Dependencies:** Task 8
-- **Citations:** D-13, D-15, D-16, D-25, D-32 · REQ-A1.3, REQ-B1.6, REQ-E1.7,
-  REQ-F1.1, REQ-F1.3, REQ-F1.5, REQ-H1.5
+- **Dependencies:** Task 8, Task 3.1
+- **Citations:** D-13, D-15, D-16, D-25, D-32, D-34 · REQ-A1.3, REQ-B1.6,
+  REQ-E1.7, REQ-F1.1, REQ-F1.3, REQ-F1.5, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 10.1 — The store's session path goes live
@@ -557,11 +617,13 @@ working time; a go-live task's calendar time is also its shadow window
   pass refused, an unreadable record input refused, and a copied or renamed
   recorder recording nothing; the existing audit and render outputs are
   unchanged for a valid run (the repository's step-record and step-run
-  suites); with the live switch off no session's outcome changes, and the
-  switch refuses to turn on in a fixture with no clean closed window.
-- **Dependencies:** Task 1, Task 1.3, Task 1.5
-- **Citations:** D-10, D-11, D-18, D-25 · REQ-A1.3, REQ-C1.1, REQ-C1.2,
-  REQ-C1.3, REQ-C1.4, REQ-C1.5, REQ-H1.5
+  suites) and the two shims' committed side-by-side comparison against the
+  shell originals passes (Task 3.1); with the live switch off no session's
+  outcome changes, and the switch refuses to turn on in a fixture with no
+  clean closed window.
+- **Dependencies:** Task 1, Task 1.3, Task 1.5, Task 3.1
+- **Citations:** D-10, D-11, D-18, D-25, D-34 · REQ-A1.3, REQ-C1.1, REQ-C1.2,
+  REQ-C1.3, REQ-C1.4, REQ-C1.5, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 4 days
 
 ### Task 11.1 — The step state machine goes live
@@ -589,11 +651,13 @@ working time; a go-live task's calendar time is also its shadow window
   fixture's current state; a session with a wrong or missing overlay variable
   still reads its own program's config; a pull request with a hosted-review run
   on a non-final head, with no code fix round between, reports the defect;
-  the ready-flip helper serves a flight; with the live switch off no
+  the ready-flip helper serves a flight; a script whose body moves here has
+  its committed side-by-side comparison passing (Task 3.1); with the live switch off no
   session's outcome changes, and the switch refuses to turn on in a fixture
   with no clean closed window.
-- **Dependencies:** Task 11
-- **Citations:** D-11, D-17, D-25 · REQ-C1.6, REQ-C1.8, REQ-G1.3, REQ-H1.5
+- **Dependencies:** Task 11, Task 3.1
+- **Citations:** D-11, D-17, D-25, D-34 · REQ-C1.6, REQ-C1.8, REQ-G1.3,
+  REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 2 days
 
 ### Task 12.1 — Readiness goes live
@@ -737,11 +801,13 @@ working time; a go-live task's calendar time is also its shadow window
 - **Done when:** an untouched file over budget is retried and reported, not
   failed, and a touched one fails; an unreadable usage read holds launches and
   raises an event; the tier resolver's fixtures pass; the defaults check fails
-  a fixture default change with no cited measurement; with each live switch
+  a fixture default change with no cited measurement; a script whose body
+  moves here has its committed side-by-side comparison passing (Task 3.1); with each live switch
   off no session's outcome changes, and each switch refuses to turn on in a
   fixture with no clean closed window.
-- **Dependencies:** Task 1, Task 1.5
-- **Citations:** D-17, D-19, D-25 · REQ-G1.4, REQ-G1.5, REQ-G1.6, REQ-H1.5
+- **Dependencies:** Task 1, Task 1.5, Task 3.1
+- **Citations:** D-17, D-19, D-25, D-34 · REQ-G1.4, REQ-G1.5, REQ-G1.6,
+  REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 2 days
 
 ### Task 15.1 — CI rounds, the usage ladder and model tiers go live
@@ -776,6 +842,25 @@ working time; a go-live task's calendar time is also its shadow window
   Task 12.1, Task 13.2, Task 14.1, Task 15.1, Task 5.2
 - **Citations:** D-1, D-14, D-25 · REQ-A1.2, REQ-D1.13, REQ-G1.9
 - **Estimated effort:** 2 days
+
+### Task 17 — The superseded-shell note and the language-neutral doctrine line
+
+- **Deliverables:** A superseded-by note on the bootstrap bundle's
+  portable-shell runtime decision naming this bundle's Go decision, recorded
+  by the amendment ritual with the decision's body untouched, and a check
+  failing when the note is missing or the old decision's wording changes; the
+  security-posture "stay auditable" line reworded as language-neutral criteria
+  with a docs page, keeping every normative token the original carried. It
+  lands when the Go program lands (after Task 3).
+- **Done when:** the note is recorded through the bootstrap bundle's own
+  amendment, signed off at its kickoff, and the check fails on a fixture
+  bundle with the note removed and on one whose old wording changed, and
+  passes the real bundle; a token check
+  shows every modal verb of the original line with its duty in the reworded
+  one; the docs page exists and the check aggregate passes.
+- **Dependencies:** Task 3
+- **Citations:** D-34, D-2 · REQ-I1.4, REQ-I1.5
+- **Estimated effort:** 1 day
 
 ## Awaiting input
 
