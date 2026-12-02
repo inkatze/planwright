@@ -655,7 +655,9 @@ BEGIN {
     if (indent == job_body) {
       in_jperm = 0; in_jname = 0
       if (!haskey) next
-      if (key == "name") { printf "N\t%d\t%s\t%s\n", NR, cur_job, val; in_jname = 1 }
+      # A tab inside the name would split the row: show it, so the name stays
+      # one field and can never read as the constant.
+      if (key == "name") { jname_v = val; gsub(/\t/, "\\t", jname_v); printf "N\t%d\t%s\t%s\n", NR, cur_job, jname_v; in_jname = 1 }
       if (key == "permissions") {
         if (val != "") { jobperm[cur_job] = scalar_perm(val); jobperm_n[cur_job] = 1 } else { jobperm[cur_job] = "read"; jobperm_n[cur_job] = 0; in_jperm = 1; jperm_child = -1 }
       } else if (key == "uses") {

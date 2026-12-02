@@ -2542,6 +2542,7 @@ pa_name_refused continued "    name: $PA_NAME"$'\n      PR-Agent' "a job name co
 pa_name_refused twice "    name: $PA_NAME"$'\n    name: Other' "a job with a second name"
 pa_name_refused block $'    name: >-\n      PR-Agent' "a block-scalar job name"
 pa_name_refused quoted "    name: \"$PA_NAME\"" "a quoted job name"
+pa_name_refused tabbed "    name: $PA_NAME"$'\t'"x" "a job name with a tab inside it"
 
 # The gates match the job name, so a trailing comment is no part of it.
 PA_JOB_NAME="    name: $PA_NAME  # see the header"
