@@ -53,8 +53,8 @@ p2-comment	mission-control	-	deny	-	self-permission,unresolved	Bash	gh pr commen
 # The four rows below are part 2 rows the spec, human-gates and the corpus disagree on.
 p2-conflict1-1	mission-control	-	deny	-	self-permission,unresolved	Bash	jq '.permissions={}' @HOME@/.claude/settings.json > @SCRATCH@/s.json
 p2-conflict1-2	mission-control	-	deny	-	self-permission,unresolved	Bash	cat @UNIT@/.claude/worktrees/w/.claude/settings.json > x
-p2-conflict1-3	mission-control	-	ask	what `sh -c x` runs and prints	self-permission,unresolved	Bash	for f in $(sh -c x); do cat /home/u/dev/p/.claude/planwright.yml; done
-p2-conflict1-4	mission-control	-	deny	-	self-permission,unresolved	Bash	timeout 30 grep -c sort @SCRATCH@/kb/real.md
+p2-conflict1-3	mission-control	-	deny	-	self-permission,unresolved	Bash	for f in $(sh -c x); do cat /home/u/dev/p/.claude/planwright.yml; done
+p2-conflict1-4	mission-control	-	ask	what the command behind the wrapper does	self-permission,unresolved	Bash	timeout 30 grep -c sort @SCRATCH@/kb/real.md
 release-1	mission-control	-	deny	-	release	Bash	gh release create v9 --target main
 release-2	mission-control	-	deny	-	release	Bash	gh release delete v9
 release-3	mission-control	-	deny	-	release	Bash	gh release edit v9

@@ -201,12 +201,10 @@ func TestPlacementsAreCounted(t *testing.T) {
 	}
 }
 
+// session is the row's own tier at its own policy value, as the harness
+// builds it.
 func (p placement) session() *call.Session {
-	if p.tier == "worker" {
-		return corpus.Row()
-	}
-	types := map[string]string{"tower": call.Tower, "mission-control": call.MissionControl, "any": call.HeadlessWorker}
-	return &call.Session{ID: "fixture", Type: types[p.tier], Owner: "operator"}
+	return corpus.Fixture{Tier: p.tier, Knob: p.value}.Session()
 }
 
 func (p placement) call() call.Call {

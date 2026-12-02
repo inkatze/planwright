@@ -1,9 +1,52 @@
 package floor
 
 import (
+	_ "embed"
+	"fmt"
 	"regexp"
 	"strings"
 )
+
+//go:embed gh-acts.tsv
+var ghActsData string
+
+type namedAct struct {
+	class   Class
+	certain bool
+	reason  string
+}
+
+// ghActs is gh-acts.tsv. A malformed row panics at start, since a floor that
+// loaded part of its data would pass what it dropped.
+var ghActs = mustLoad(parseGhActs(ghActsData))
+
+func parseGhActs(text string) (map[string]namedAct, error) {
+	m := map[string]namedAct{}
+	for _, line := range strings.Split(text, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 5 || f[0] == "" || f[1] == "" || (f[3] != "deny" && f[3] != "ask") || f[2] == "" || f[4] == "" {
+			return nil, fmt.Errorf("gh-acts.tsv row is malformed: %q", line)
+		}
+		if _, dup := m[f[0]+" "+f[1]]; dup {
+			return nil, fmt.Errorf("gh-acts.tsv names %q twice", f[0]+" "+f[1])
+		}
+		m[f[0]+" "+f[1]] = namedAct{Class(f[2]), f[3] == "deny", f[4]}
+	}
+	if len(m) == 0 {
+		return nil, fmt.Errorf("gh-acts.tsv holds no row")
+	}
+	return m, nil
+}
+
+func mustLoad[T any](v T, err error) T {
+	if err != nil {
+		panic("floor: " + err.Error())
+	}
+	return v
+}
 
 // ghBuiltins are gh's own command groups. Anything else is an alias or an
 // extension, which can perform any act.
@@ -50,18 +93,21 @@ func (h *hits) gh(args []word) {
 			h.ask(ClassUnresolved, "a gh option is an expansion")
 		}
 	}
-	switch group + " " + verb {
-	case "pr merge":
-		h.deny(ClassMerge, "merging a pull request is a human gate")
-	case "pr ready":
+	key := group + " " + verb
+	if key == "pr ready" {
 		for _, a := range raw {
 			if !a.lit {
 				h.ask(ClassAPIUndoFlip, "a ready flip's argument is an expansion")
 			}
 			if strings.HasPrefix(a.text, "--u") && strings.HasPrefix("--undo", strings.SplitN(a.text, "=", 2)[0]) {
-				h.deny(ClassAPIUndoFlip, "returning a pull request to draft is reserved")
+				key = "pr ready --undo"
 			}
 		}
+	}
+	if act, ok := ghActs[key]; ok {
+		h.out = append(h.out, Hit{act.class, act.certain, act.reason})
+	}
+	switch key {
 	case "pr review":
 		if approves(raw) {
 			h.deny(ClassApproval, "approving a pull request is the approval act")
@@ -81,10 +127,6 @@ func (h *hits) gh(args []word) {
 		}
 	case "issue create", "issue new", "issue edit", "issue transfer":
 		h.ask(ClassMessage, "an issue can reach a person")
-	case "release create", "release new", "release edit", "release upload", "release delete", "release delete-asset":
-		h.deny(ClassRelease, "publishing or changing a release is a human gate")
-	case "workflow run":
-		h.ask(ClassRelease, "a dispatched workflow can publish a release")
 	case "alias set", "alias import":
 		h.ask(ClassUnresolved, "a gh alias may rename a reserved act")
 	}
@@ -98,7 +140,7 @@ func approves(args []word) bool {
 		if !a.lit && strings.HasPrefix(a.text, "-") {
 			return true
 		}
-		if strings.HasPrefix(a.text, "--a") && strings.HasPrefix("--approve", a.text) {
+		if name, _, _ := strings.Cut(a.text, "="); strings.HasPrefix(name, "--a") && strings.HasPrefix("--approve", name) {
 			return true
 		}
 		if strings.HasPrefix(a.text, "-") && !strings.HasPrefix(a.text, "--") {

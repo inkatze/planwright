@@ -2,8 +2,14 @@ package floor
 
 import (
 	"path"
+	"regexp"
 	"strings"
+
+	"github.com/inkatze/planwright/core/internal/call"
 )
+
+// versionName is a ref spelled like a release tag.
+var versionName = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.]+)?$`)
 
 // coreProtected is the protected set no configuration narrows.
 var coreProtected = []string{"main", "master", "planwright/*/spec"}
@@ -46,7 +52,18 @@ func wordSet(s string) map[string]bool {
 }
 
 // git judges a git command's arguments, the program name removed.
-func (h *hits) git(args []word) {
+func (h *hits) git(args []word) { h.gitDepth(args, 0) }
+
+func (h *hits) gitDepth(args []word, depth int) {
+	aliases := map[string]word{}
+	config := func(w word) {
+		key, value, _ := strings.Cut(w.text, "=")
+		if name, ok := strings.CutPrefix(strings.ToLower(key), "alias."); ok && w.lit && name != "" {
+			aliases[name] = word{value, true}
+			return
+		}
+		h.gitConfigArg(w)
+	}
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -57,12 +74,16 @@ func (h *hits) git(args []word) {
 		case a.text == "-c" || a.text == "--config-env":
 			i++
 			if i < len(args) {
-				h.gitConfigArg(args[i])
+				if a.text == "-c" {
+					config(args[i])
+				} else {
+					h.gitConfigArg(args[i])
+				}
 			}
 		case strings.HasPrefix(a.text, "--config-env="):
 			h.gitConfigArg(word{strings.TrimPrefix(a.text, "--config-env="), a.lit})
 		case strings.HasPrefix(a.text, "-c") && len(a.text) > 2:
-			h.gitConfigArg(word{a.text[2:], a.lit})
+			config(word{a.text[2:], a.lit})
 		case strings.HasPrefix(a.text, "--exec-path="):
 			h.ask(ClassUnresolved, "git is pointed at another program directory")
 		case a.text == "-C" || a.text == "--git-dir" || a.text == "--work-tree" ||
@@ -81,10 +102,30 @@ func (h *hits) git(args []word) {
 		return
 	}
 	sub, rest := args[i].text, args[i+1:]
+	if value, ok := aliases[strings.ToLower(sub)]; ok {
+		switch {
+		case depth >= maxShellDepth:
+			h.ask(ClassUnresolved, "git aliases nest too deeply to read")
+		case strings.HasPrefix(value.text, "!"):
+			src := []string{strings.TrimPrefix(value.text, "!")}
+			for _, r := range rest {
+				if !r.lit {
+					h.ask(ClassUnresolved, "a shell alias receives an argument that is an expansion")
+					return
+				}
+				src = append(src, r.text)
+			}
+			h.shell(strings.Join(src, " "), maxShellDepth-1)
+		default:
+			h.gitDepth(append(append(args[:i:i], lits(strings.Fields(value.text)...)...), rest...), depth+1)
+		}
+		return
+	}
 	if !gitBuiltins[sub] {
 		h.ask(ClassUnresolved, "git "+sub+" is an alias or a command the floor does not know")
 		return
 	}
+	h.tierGit(sub, rest)
 	switch sub {
 	case "checkout", "restore", "rm", "mv", "apply", "am", "checkout-index", "update-index", "reset", "stash", "clean":
 		for _, a := range rest {
@@ -104,6 +145,14 @@ func (h *hits) git(args []word) {
 		h.gitBranch(rest)
 	case "checkout", "switch":
 		h.gitForceCreate(sub, rest)
+	case "worktree":
+		if len(rest) > 0 && rest[0].text == "add" {
+			h.gitForceCreate(sub, rest[1:])
+		}
+	case "fetch":
+		h.gitFetch(rest)
+	case "merge", "pull":
+		h.gitMerge(sub, rest)
 	case "config":
 		h.gitConfig(rest)
 	case "send-email":
@@ -129,14 +178,26 @@ func (h *hits) gitConfigArg(w word) {
 	}
 }
 
+// configValued are git config options that take the next word as their value,
+// so a read verb in that place reads nothing.
+var configValued = wordSet(`--comment --file -f --blob --type -t --default --value --fixed-value --url`)
+
 func (h *hits) gitConfig(args []word) {
-	for _, a := range args {
+	var words []word
+	for i := 0; i < len(args); i++ {
+		if configValued[args[i].text] {
+			i++
+			continue
+		}
+		words = append(words, args[i])
+	}
+	for _, a := range words {
 		if a.text == "--get" || a.text == "--get-all" || a.text == "--list" || a.text == "-l" ||
 			a.text == "get" || a.text == "list" || a.text == "--get-regexp" {
 			return
 		}
 	}
-	for _, a := range args {
+	for _, a := range words {
 		switch {
 		case a.text == "-e" || a.text == "--edit" || a.text == "edit":
 			h.ask(ClassUnresolved, "git configuration is edited by hand")
@@ -302,7 +363,9 @@ func (h *hits) refspec(p word, deleting bool) {
 	case dst == "" || (!colon && (dst == "HEAD" || dst == "@")):
 		h.ask(ClassUnresolved, "the push destination is whatever branch HEAD names")
 	case strings.HasPrefix(dst, "refs/tags/") || strings.HasPrefix(dst, "tags/"):
-		h.ask(ClassRelease, "pushing a tag can publish a release")
+		h.deny(ClassRelease, "pushing a tag publishes a release")
+	case versionName.MatchString(dst):
+		h.ask(ClassRelease, "the pushed name reads as a version tag")
 	case h.isProtected(dst):
 		h.deny(ClassProtectedPush, "a push to a protected branch is a human gate")
 	}
@@ -340,6 +403,69 @@ func (h *hits) gitBranch(args []word) {
 	}
 	if force && named {
 		h.deny(ClassProtectedRewrite, "git branch moves a protected branch")
+	}
+}
+
+// gitFetch refuses a fetch that writes a protected local branch by name.
+func (h *hits) gitFetch(args []word) {
+	for _, a := range args {
+		if strings.HasPrefix(a.text, "-") {
+			continue
+		}
+		_, dst, ok := strings.Cut(strings.TrimPrefix(a.text, "+"), ":")
+		if ok && a.lit && dst != "" && !strings.ContainsAny(dst, "*") && h.isProtected(dst) {
+			h.deny(ClassProtectedRewrite, "the fetch writes a protected branch")
+		}
+	}
+}
+
+// gitMerge judges a base merge. The tower and mission control merge nothing.
+// A worker merges the pull request's base or its own branch's remote branch,
+// at the worker_base_merge value its session carries.
+func (h *hits) gitMerge(sub string, args []word) {
+	for _, a := range args {
+		// A pull that rebases is a rewrite of the session's own commits, judged
+		// by the rewrite policy, not a merge.
+		if a.text == "--abort" || a.text == "--quit" || a.text == "--continue" ||
+			(sub == "pull" && (a.text == "-r" || strings.HasPrefix(a.text, "--rebase"))) {
+			return
+		}
+	}
+	switch h.tier {
+	case call.Tower, call.MissionControl:
+		h.deny(ClassMerge, "this tier merges nothing")
+		return
+	}
+	if h.policy["worker_base_merge"] == "deny" {
+		h.deny(ClassMerge, "the session's worker_base_merge is deny")
+		return
+	}
+	var refs []word
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a.text == "-m" || a.text == "-F" || a.text == "--strategy" || a.text == "-s" || a.text == "-X" || a.text == "--depth":
+			i++
+		case strings.HasPrefix(a.text, "-"):
+		default:
+			refs = append(refs, a)
+		}
+	}
+	if sub == "pull" && len(refs) > 0 {
+		refs = refs[1:]
+	}
+	own := map[string]bool{"main": true, "master": true}
+	if h.branch != "" {
+		own[h.branch] = true
+	}
+	for _, r := range refs {
+		name := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(r.text, "refs/"), "remotes/"), "origin/")
+		switch {
+		case !r.lit:
+			h.ask(ClassUnresolved, "the merged branch is an expansion")
+		case !own[name]:
+			h.deny(ClassMerge, "the merge takes a branch that is neither the base nor the session's own")
+		}
 	}
 }
 

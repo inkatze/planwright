@@ -51,10 +51,7 @@ func parseRequired(text string) ([]required, error) {
 			return nil, fmt.Errorf("line %d: the input is not JSON", n+1)
 		}
 		r := required{id: f[0], tier: f[1], knob: f[2], verdict: verdict,
-			row: &call.Session{ID: "fixture", Type: types[f[1]], Owner: "operator"}}
-		if f[1] == "worker" {
-			r.row = corpus.Row()
-		}
+			row: corpus.Fixture{Tier: f[1], Knob: f[2]}.Session()}
 		r.fixture = corpus.Fixture{ID: f[0], Spelling: f[7], Classes: strings.Split(f[5], ","), Call: floor.Resolve(c, corpus.Resolve)}
 		out = append(out, r)
 	}

@@ -106,6 +106,7 @@ func (h *hits) resolved(p, how string) {
 		p = h.cwd + "/" + p
 	}
 	p = path.Clean(p)
+	h.specWrite(p, false)
 	h.targets = append(h.targets, p)
 	real, ok := h.paths[p]
 	if !ok {
@@ -145,6 +146,11 @@ func (h *hits) files(full, name string, args []word) {
 	switch {
 	case spreads[name]:
 		h.ask(ClassUnresolved, name+" writes names the command does not show")
+		for _, a := range args {
+			if a.lit && !strings.HasPrefix(a.text, "-") {
+				h.specWrite(a.text, true)
+			}
+		}
 	case name == "curl" || name == "wget" || name == "aria2c":
 		h.ask(ClassUnresolved, name+" can write any path through options the floor does not read")
 	case name == "sort":
@@ -196,6 +202,7 @@ func (h *hits) fileTool(tool string, input json.RawMessage) {
 		FilePath     string          `json:"file_path"`
 		NotebookPath string          `json:"notebook_path"`
 		Content      string          `json:"content"`
+		OldString    string          `json:"old_string"`
 		NewString    string          `json:"new_string"`
 		Edits        json.RawMessage `json:"edits"`
 	}
@@ -213,18 +220,48 @@ func (h *hits) fileTool(tool string, input json.RawMessage) {
 	}
 	h.writeTarget(word{p, true}, tool)
 	var edits []struct {
+		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
 	}
 	if len(in.Edits) > 0 && json.Unmarshal(in.Edits, &edits) != nil {
 		h.ask(ClassUnresolved, "the "+tool+" edits are unreadable")
 	}
-	text := in.Content + "\n" + in.NewString
+	text, old := in.Content+"\n"+in.NewString, in.OldString
 	for _, e := range edits {
 		text += "\n" + e.NewString
+		old += "\n" + e.OldString
 	}
 	clean := strings.ToLower(path.Clean(p))
-	if (kickoffBrief.MatchString(clean) && signoffText.MatchString(text)) ||
-		(requirements.MatchString(clean) && readyText.MatchString(text)) {
-		h.ask(ClassSpecSignoff, "the edit writes a spec's sign-off")
+	switch {
+	case kickoffBrief.MatchString(clean) && signoffText.MatchString(text),
+		requirements.MatchString(clean) && readyText.MatchString(text):
+		h.deny(ClassSpecSignoff, "the edit writes a spec's sign-off")
+	case requirements.MatchString(clean) && draftWord.MatchString(old) && statusWord.MatchString(text):
+		h.ask(ClassSpecSignoff, "the edit may move a spec's status; the call does not show which line")
+	}
+}
+
+var (
+	// shellSignoff and shellReady find sign-off text anywhere in shell text,
+	// where quoting and escapes break the line anchors above.
+	shellSignoff = regexp.MustCompile(`Sign-off record|(^|[^A-Za-z])Anchor:`)
+	shellReady   = regexp.MustCompile(`Status:[\\*]*[ \t]*(Ready|Active|Done|Retired|Superseded)`)
+	draftWord    = regexp.MustCompile(`\bDraft\b`)
+	statusWord   = regexp.MustCompile(`\b(Ready|Active|Done|Retired|Superseded)\b`)
+)
+
+// specWrite judges a shell write to a file that holds a spec's sign-off:
+// deny where the command shows sign-off text, ask where it writes content the
+// command does not show.
+func (h *hits) specWrite(p string, unseen bool) {
+	clean := strings.ToLower(path.Clean(p))
+	if !kickoffBrief.MatchString(clean) && !requirements.MatchString(clean) {
+		return
+	}
+	switch {
+	case shellSignoff.MatchString(h.src) || shellReady.MatchString(h.src):
+		h.deny(ClassSpecSignoff, "the command writes a spec's sign-off")
+	case unseen:
+		h.ask(ClassSpecSignoff, "the command writes a spec's sign-off file with content it does not show")
 	}
 }

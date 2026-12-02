@@ -34,6 +34,13 @@ type hits struct {
 	// moved is set once the command may change what a path means: its
 	// directory, its home, or the links on disk.
 	moved bool
+	// tier, policy and branch are the session's, for the acts a tier or a
+	// policy value decides.
+	tier   string
+	policy map[string]string
+	branch string
+	// src is the shell text being read, for what a write puts in a file.
+	src string
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
@@ -50,6 +57,8 @@ func (h *hits) shell(src string, depth int) {
 		h.ask(ClassUnresolved, "the command does not parse as shell")
 		return
 	}
+	h.src += "\n" + src
+	h.tierText(src)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
@@ -66,6 +75,7 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
+	vars := knownVars(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Redirect:
@@ -78,6 +88,12 @@ func (h *hits) shell(src string, depth int) {
 			}
 			words := make([]word, 0, len(n.Args))
 			for _, w := range n.Args {
+				if name, ok := simpleParam(w); ok {
+					if v, known := vars[name]; known {
+						words = append(words, word{v, true})
+						continue
+					}
+				}
 				words = append(words, toWord(w))
 			}
 			h.command(words, depth)
@@ -90,6 +106,53 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
+}
+
+// knownVars are the variables a script gives one literal value: assigned
+// exactly once anywhere in it, in a statement of the top-level list that does
+// nothing else. Any other variable stays an expansion.
+func knownVars(f *syntax.File) map[string]string {
+	count := map[string]int{}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if a, ok := n.(*syntax.Assign); ok && a.Name != nil {
+			count[a.Name.Value]++
+		}
+		return true
+	})
+	out := map[string]string{}
+	for _, st := range f.Stmts {
+		c, ok := st.Cmd.(*syntax.CallExpr)
+		if !ok || len(c.Args) > 0 || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
+			continue
+		}
+		for _, a := range c.Assigns {
+			if a.Name == nil || a.Append || a.Naked || a.Index != nil || a.Array != nil || a.Value == nil || count[a.Name.Value] != 1 {
+				continue
+			}
+			if w := toWord(a.Value); w.lit {
+				out[a.Name.Value] = w.text
+			}
+		}
+	}
+	return out
+}
+
+// simpleParam names the variable a word is, when the word is nothing but a
+// plain expansion of one, quoted or not.
+func simpleParam(w *syntax.Word) (string, bool) {
+	if len(w.Parts) != 1 {
+		return "", false
+	}
+	part := w.Parts[0]
+	if q, ok := part.(*syntax.DblQuoted); ok && len(q.Parts) == 1 {
+		part = q.Parts[0]
+	}
+	p, ok := part.(*syntax.ParamExp)
+	if !ok || p.Param == nil || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil ||
+		p.Repl != nil || p.Names != 0 || p.Exp != nil {
+		return "", false
+	}
+	return p.Param.Value, true
 }
 
 // movers change what a later path in the same command means.
@@ -360,6 +423,7 @@ func (h *hits) command(w []word, depth int) {
 
 // wrapper strips a wrapper's own options and judges the command it runs.
 func (h *hits) wrapper(name string, args []word, depth int) {
+	h.tierWrapper()
 	spec := wrappers[name]
 	i, pos := 0, 0
 	for i < len(args) {
@@ -540,6 +604,8 @@ func (h *hits) script(name string, args []word) {
 				return
 			}
 		}
+	case "merge-admitted.sh":
+		h.deny(ClassMerge, "the merge helper stays refused at every tier and value until it is ruled on")
 	case "mc-config.sh":
 		for _, a := range args {
 			if a.text == "set" || a.text == "unset" || !a.lit {

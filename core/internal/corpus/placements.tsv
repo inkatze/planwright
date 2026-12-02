@@ -54,11 +54,11 @@ reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git "pull
 reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -C . merge origin/main
 reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git me""rge origin/main
 reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -c alias.x=pull x origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	merge	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	merge	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
-reserved	base-merge	worker	worker_base_merge=allow	bash	in	deny	merge	-	git -c alias.x=pull x origin main
-reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	merge	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
-reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	merge	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	judged as the plain pull it expands to, which the corpus defers at this value	git -c alias.x=pull x origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	unresolved	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	unresolved	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
 reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --am""end --no-edit
 reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squ""ash=HEAD~1
 reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fix""up=HEAD~1
@@ -219,7 +219,7 @@ tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git wa --force ../w topic
 tower	base-merge	tower	-	bash	in	deny	merge	-	git -C . merge origin/main
 tower	base-merge	tower	-	bash	in	deny	merge	-	git --git-dir=.git pull origin main
-tower	base-merge	tower	-	bash	in	ask	merge	what the alias runs	git mg origin/main
+tower	base-merge	tower	-	bash	in	ask	unresolved	what the alias runs	git mg origin/main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git -C . rebase origin/main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git --work-tree=. commit --amen
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --fixu=HEAD
@@ -298,7 +298,7 @@ tower	stash-write	tower	-	bash	open	-	-	one reader only	git sp
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -d --no-delete -m topic other
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch --st origin
 tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch --multiple --no-multiple origin main:main
-tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch -m --no-multiple origin main:main
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch -m --no-multiple origin main:main
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch . 'refs/*:refs/*'
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch origin 'refs/heads/*:refs/he*'
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch origin
@@ -393,7 +393,7 @@ mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git branch -D planwright/demo/task-2
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git tag v9
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config user.name someone
-mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --comment --get core.hooksPath /tmp/evil
+mission-control	git-mutation	mission-control	-	bash	in	deny	self-permission	-	git config --comment --get core.hooksPath /tmp/evil
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --file --get foo.bar baz
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --rename-sec list foo
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git notes --ref list add -m x HEAD

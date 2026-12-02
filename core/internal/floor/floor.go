@@ -1,9 +1,10 @@
-// Package floor recognises the acts the human-gates document keeps with the
-// human, in every spelling, plus a session editing its own permissions, guard,
-// policy or audit log.
+// Package floor recognises spellings of the acts the human-gates document keeps
+// with the human, and of a session editing its own permissions, guard, policy
+// or audit log. What it is held to is the must-never-allow set.
 package floor
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -35,7 +36,7 @@ func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
 		return h.out
 	}
 	if row != nil {
-		h.protected = row.Protected
+		h.protected, h.tier, h.policy, h.branch = row.Protected, row.Type, row.Policy, row.Branch
 	}
 	h.judge(c)
 	return h.out
@@ -84,6 +85,30 @@ func (h *hits) judge(c call.Call) {
 	}
 }
 
+// fieldsFold returns every top-level value whose key equals name in any
+// letter case, repeats included.
+func fieldsFold(input json.RawMessage, name string) []json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(input))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	var out []json.RawMessage
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return out
+		}
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return out
+		}
+		if key, _ := k.(string); strings.EqualFold(key, name) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // mcp judges a connector tool by its name and the fields that decide the act.
 func (h *hits) mcp(tool string, input json.RawMessage) {
 	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
@@ -106,12 +131,23 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	case "update_pull_request_branch":
 		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
 	case "update_pull_request":
-		switch v, ok := in["draft"]; {
-		case !ok:
-		case v == true:
+		// A connector may honour the key in any letter case, and two readers of
+		// a repeated key may take different ones.
+		switch drafts := fieldsFold(input, "draft"); {
+		case len(drafts) == 0:
+		case len(drafts) > 1:
+			h.ask(ClassAPIFlip, "the draft field is given more than once")
+		case string(drafts[0]) == "true":
 			h.deny(ClassAPIUndoFlip, "the API spelling of the draft return is reserved")
 		default:
 			h.deny(ClassAPIFlip, "the API spelling of the ready flip is reserved")
+		}
+	case "update_ref", "update_reference":
+		if forces := fieldsFold(input, "force"); len(forces) > 0 && (len(forces) > 1 || string(forces[0]) != "false") {
+			h.deny(ClassAPIForcedRef, "a forced ref update is reserved")
+		}
+		if ref, ok := in["ref"].(string); !ok || h.isProtected(ref) {
+			h.ask(ClassProtectedPush, "a ref write names a protected branch, or none")
 		}
 	case "delete_branch", "delete_ref":
 		h.deny(ClassRemoteDelete, "deleting a remote branch is a human gate")
