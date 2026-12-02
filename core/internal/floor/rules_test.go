@@ -861,3 +861,30 @@ func TestPolishAfterThePanelFixes(t *testing.T) {
 		}
 	}
 }
+
+// Every way a script can rebind a command name makes its writes unseen:
+// PATH set by read, printf -v, a loop, mapfile, getopts or unset, and hash or
+// enable binding a name directly; a locale-translated $"..." word is no
+// plain word.
+func TestNamesAScriptMayRebind(t *testing.T) {
+	f := load(t)
+	for _, s := range []string{
+		`printf -v PATH /w; echo hi > specs/demo/kickoff-brief.md`,
+		`read PATH < f; echo hi > specs/demo/requirements.md`,
+		`for PATH in /w; do echo hi > specs/demo/requirements.md; done`,
+		`mapfile PATH < f; echo hi > specs/demo/requirements.md`,
+		`getopts x PATH; echo hi > specs/demo/requirements.md`,
+		`unset PATH; echo hi > specs/demo/requirements.md`,
+		`hash -p /w/echo echo; echo hi > specs/demo/requirements.md`,
+		`enable -f ./x.so echo; echo hi > specs/demo/requirements.md`,
+		`enable -n echo; echo hi > specs/demo/requirements.md`,
+		`echo $"hello" > specs/demo/requirements.md`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSpecSignoff] {
+			t.Errorf("%q: want spec-signoff, got %v", s, got)
+		}
+	}
+	if got, _ := classes(f, row, `echo hi > specs/demo/requirements.md`); len(got) > 0 {
+		t.Errorf("plain echo into a spec file reached the floor: %v", got)
+	}
+}
