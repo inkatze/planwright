@@ -285,6 +285,15 @@ func sedWrites(s string) (writes, ok bool) {
 					i++
 				}
 				for i < n && s[i] != ']' {
+					// [:class:], [.coll.] and [=equiv=] nest; their ] is theirs.
+					if s[i] == '[' && i+1 < n && strings.IndexByte(":.=", s[i+1]) >= 0 {
+						end := strings.Index(s[i+2:], string(s[i+1])+"]")
+						if end < 0 {
+							return false
+						}
+						i += 2 + end + 2
+						continue
+					}
 					i++
 				}
 				if i >= n {
