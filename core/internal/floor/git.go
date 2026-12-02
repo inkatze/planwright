@@ -182,12 +182,20 @@ func (h *hits) gitPaths(sub string, args []word) {
 				long += "="
 			}
 		}
-		valued = !dashes && sub == "restore" && a.lit && (t == "-s" || long == "--source" || long == "--pathspec-from-file")
+		// A short-option bundle (-Ws, -qsREV): s names the source, taking the
+		// rest of the bundle as its value, or the next word when it is last.
+		shortSource, shortValued := false, false
+		if sub == "restore" && !dashes && len(t) > 1 && t[0] == '-' && t[1] != '-' {
+			if j := strings.IndexAny(t[1:], "sU"); j >= 0 && t[1+j] == 's' {
+				shortSource, shortValued = true, j+2 == len(t)
+			}
+		}
+		valued = !dashes && sub == "restore" && a.lit && (shortValued || long == "--source" || long == "--pathspec-from-file")
 		switch {
 		case t == "--":
 			dashes = true
 			continue
-		case sub == "restore" && (strings.HasPrefix(long, "--source") || strings.HasPrefix(t, "-s")):
+		case sub == "restore" && (strings.HasPrefix(long, "--source") || shortSource):
 			source = true
 		case sub == "read-tree" || sub == "checkout-index":
 		case !dashes && !strings.HasPrefix(t, "-"):
