@@ -89,8 +89,9 @@ func (h *hits) shell(src string, depth int) {
 			}
 			words := make([]word, 0, len(n.Args))
 			for _, w := range n.Args {
-				if name, ok := simpleParam(w); ok {
-					if v, known := vars[name]; known {
+				if name, quoted, ok := simpleParam(w); ok {
+					// Unquoted, the shell splits the value and expands its globs.
+					if v, known := vars[name]; known && (quoted || !strings.ContainsAny(v, " \t\n*?[")) {
 						words = append(words, word{v, true})
 						continue
 					}
@@ -186,21 +187,21 @@ var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 var evaluators = wordSet(`source . eval`)
 
 // simpleParam names the variable a word is, when the word is nothing but a
-// plain expansion of one, quoted or not.
-func simpleParam(w *syntax.Word) (string, bool) {
+// plain expansion of one, and says whether it is double-quoted.
+func simpleParam(w *syntax.Word) (name string, quoted, ok bool) {
 	if len(w.Parts) != 1 {
-		return "", false
+		return "", false, false
 	}
 	part := w.Parts[0]
-	if q, ok := part.(*syntax.DblQuoted); ok && len(q.Parts) == 1 {
-		part = q.Parts[0]
+	if q, isQ := part.(*syntax.DblQuoted); isQ && len(q.Parts) == 1 {
+		part, quoted = q.Parts[0], true
 	}
-	p, ok := part.(*syntax.ParamExp)
-	if !ok || p.Param == nil || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil ||
+	p, isP := part.(*syntax.ParamExp)
+	if !isP || p.Param == nil || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil ||
 		p.Repl != nil || p.Names != 0 || p.Exp != nil {
-		return "", false
+		return "", false, false
 	}
-	return p.Param.Value, true
+	return p.Param.Value, quoted, true
 }
 
 // movers change what a later path in the same command means.
@@ -373,8 +374,14 @@ var wrapperFlags = wordSet(`--preserve-status --foreground --verbose --ignore-en
 --no-run-if-empty --exit --interactive --portability --append --quiet --ignore --wait --ctty --fork
 --help --version --debug --exclusive --shared --nonblock --unlock --close`)
 
-var shells = map[string]bool{
-	"sh": true, "bash": true, "dash": true, "zsh": true, "ksh": true, "mksh": true, "ash": true, "fish": true,
+var shells = wordSet(`sh bash dash zsh ksh mksh oksh loksh pdksh ash yash posh fish csh tcsh rc es
+xonsh nu elvish pwsh powershell`)
+
+// fromInput are paths through which a shell reads text another command
+// supplies, so the call never shows it.
+func fromInput(p string) bool {
+	return p == "-" || p == "/dev/stdin" || strings.HasPrefix(p, "/dev/fd/") ||
+		strings.HasPrefix(p, "/proc/self/fd/") || strings.HasPrefix(p, "/proc/thread-self/fd/")
 }
 
 // command judges one simple command.
@@ -397,6 +404,8 @@ func (h *hits) command(w []word, depth int) {
 		return
 	}
 	switch {
+	case name == "pwsh" || name == "powershell":
+		h.powershell(args, depth)
 	case shells[name]:
 		h.shellCall(args, depth)
 	case mailers[name]:
@@ -435,8 +444,15 @@ func (h *hits) command(w []word, depth int) {
 			h.ask(ClassUnresolved, "a shell alias may rename a reserved act")
 		}
 	case name == "trap":
-		if len(args) > 1 {
+		if len(args) > 0 && args[0].text == "--" {
+			args = args[1:]
+		}
+		if len(args) > 1 && args[0].text != "-p" && args[0].text != "-l" {
 			h.shellText(args[0], depth)
+		}
+	case name == "source" || name == ".":
+		if len(args) > 0 && (!args[0].lit || fromInput(args[0].text)) {
+			h.ask(ClassUnresolved, name+" reads its commands from input")
 		}
 	case name == "find" || name == "fd" || name == "fdfind":
 		for i, a := range args {
@@ -477,8 +493,24 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 	h.tierWrapper()
 	spec := wrappers[name]
 	i, pos := 0, 0
+	viaShell := false // sudo -s and -i run the command through a shell
 	for i < len(args) {
 		a := args[i]
+		if name == "flock" {
+			if text, ok, at := flockCommand(args, i); ok {
+				if at < len(args) {
+					h.shellText(text, depth)
+				} else {
+					h.ask(ClassUnresolved, "flock is told to run text that is missing")
+				}
+				return
+			}
+		}
+		if name == "sudo" && a.lit && (a.text == "--shell" || a.text == "--login" ||
+			len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-' && strings.ContainsAny(a.text[1:], "si") &&
+				!strings.ContainsAny(a.text[1:], "ugChprtTU")) {
+			viaShell = true
+		}
 		switch {
 		case a.text == "--":
 			i++
@@ -529,11 +561,37 @@ run:
 		h.appended(args[i:], depth)
 		return
 	}
-	if name == "flock" && args[i].text == "-c" && i+1 < len(args) {
-		h.shellText(args[i+1], depth)
+	if viaShell {
+		text := make([]string, 0, len(args)-i)
+		for _, a := range args[i:] {
+			if !a.lit {
+				h.ask(ClassUnresolved, "sudo runs text that is an expansion through a shell")
+				return
+			}
+			text = append(text, a.text)
+		}
+		h.shell(strings.Join(text, " "), depth+1)
 		return
 	}
 	h.command(args[i:], depth+1)
+}
+
+// flockCommand reads flock's -c, -cTEXT, --command TEXT or --command=TEXT at
+// args[i]: the text, whether the option is there, and the index past it.
+func flockCommand(args []word, i int) (word, bool, int) {
+	a := args[i]
+	switch {
+	case a.text == "-c" || a.text == "--command":
+		if i+1 < len(args) {
+			return args[i+1], true, i + 1
+		}
+		return word{}, true, len(args)
+	case strings.HasPrefix(a.text, "--command="):
+		return word{strings.TrimPrefix(a.text, "--command="), a.lit}, true, i
+	case strings.HasPrefix(a.text, "-c") && len(a.text) > 2:
+		return word{a.text[2:], a.lit}, true, i
+	}
+	return word{}, false, 0
 }
 
 func takesValue(opt, valued string) bool {
@@ -605,7 +663,7 @@ func (h *hits) shellCall(args []word, depth int) {
 				h.ask(ClassUnresolved, "a shell reads its commands from input")
 				return
 			}
-		case a.text == "-":
+		case fromInput(a.text):
 			h.ask(ClassUnresolved, "a shell reads its commands from input")
 			return
 		default:
@@ -614,6 +672,34 @@ func (h *hits) shellCall(args []word, depth int) {
 		}
 	}
 	h.ask(ClassUnresolved, "a shell reads its commands from input")
+}
+
+// powershell reads PowerShell's -Command, given in any letter case or as any
+// prefix of it; its text is judged as shell, which reads the external
+// commands it runs. Encoded or file input is unreadable.
+func (h *hits) powershell(args []word, depth int) {
+	for i, a := range args {
+		opt := strings.ToLower(a.text)
+		switch {
+		case !a.lit:
+			h.ask(ClassUnresolved, "PowerShell is given an argument that is an expansion")
+			return
+		case len(opt) > 1 && strings.HasPrefix("-command", opt):
+			if i+1 < len(args) {
+				h.shellText(args[i+1], depth)
+			} else {
+				h.ask(ClassUnresolved, "PowerShell is told to run text that is missing")
+			}
+			return
+		case strings.HasPrefix(opt, "-e") || strings.HasPrefix(opt, "-f") || fromInput(a.text) ||
+			!strings.HasPrefix(opt, "-"):
+			h.ask(ClassUnresolved, "PowerShell runs input the call does not show")
+			return
+		case opt == "-version" || opt == "-v" || opt == "-help" || opt == "-h" || opt == "-?":
+			return
+		}
+	}
+	h.ask(ClassUnresolved, "PowerShell reads its commands from input")
 }
 
 func (h *hits) mise(args []word, depth int) {
