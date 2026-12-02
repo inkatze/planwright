@@ -193,8 +193,10 @@ func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
 	if err != nil {
 		return busy(err)
 	}
+	// A callback that panics must not keep the write lock; after a commit the
+	// rollback does nothing.
+	defer tx.Rollback()
 	if err := f(tx); err != nil {
-		tx.Rollback()
 		return busy(err)
 	}
 	return busy(tx.Commit())
