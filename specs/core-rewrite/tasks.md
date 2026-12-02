@@ -134,18 +134,31 @@ working time; a go-live task's calendar time is also its shadow window
 - **Deliverables:** One live-switch mechanism every slice registers its
   switch with: off when merged; turned on by the core itself once the slice's
   shadow record shows a clean closed window under REQ-H1.5 and the must-allow
-  check passes (Task 1.2), and never before; no session able to set it; each
+  check passes (Task 1.2), and never before save on the operator's early
+  go-live; no session able to set it; each
   turn on or off logged in the decision log and reported to the operator; a
   window still open at twice its configured length raised as an
-  Awaiting-input entry on its go-live task; the shadow-window setting with
+  Awaiting-input entry on its go-live task; a two-step switch, on for one
+  named program first and then everywhere, the second step only once the
+  first step's slice report is recorded; the operator's early go-live on an
+  approval record naming the slice (the must-allow check still passing), and
+  the operator's one-act switch back off or back to the trial; a setting that
+  turns the early go-live off or replaces it; the
+  shadow-window setting with
   REQ-H1.5's defaults.
 - **Done when:** a fixture slice's switch stays off with no closed window,
   with a floor disagreement in its window (permission-deciding slices), with
   a differing result on a named field (other slices), and with the must-allow
-  check failing, and turns on once all hold; a session's attempt to set it is
-  refused; each flip is logged and reported; a fixture window open past twice
-  its length raises the entry; with no override the setting reads REQ-H1.5's
-  default for each slice.
+  check failing, and turns on once all hold; a two-step fixture switch turns
+  on for its one program only, and stays off elsewhere until the first step's
+  slice report is recorded; a session's attempt to set it is refused; each
+  flip is logged and reported; a fixture window open past twice its length
+  raises the entry; with no override the setting reads REQ-H1.5's default for
+  each slice, the question check's included; a fixture approval record naming
+  a slice turns it on before its window closes when the must-allow check
+  passes, and is refused when it fails or names another slice; a switch-back
+  record turns it off or restarts its trial; a session with no record cannot
+  do either.
 - **Dependencies:** Task 1, Task 1.2
 - **Citations:** D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
 - **Estimated effort:** 1 day
@@ -360,10 +373,11 @@ working time; a go-live task's calendar time is also its shadow window
 
 - **Deliverables:** The profile's would-be decisions (what it would allow or
   refuse) logged by Task 5's hook, as REQ-H1.5's shadow record for this
-  slice; after a clean closed window, a measured run on one program as the
+  slice; the profile's two-step switch (REQ-H1.5): after a clean closed
+  window the core turns it on for one program, and a measured run there is the
   profile's first live use, reporting prompts per unit against the baseline
   and every toolchain command that failed inside the sandbox, with its host
-  results; then the profile live beyond that program; the slice report.
+  results; then the core turns it on everywhere; the slice report.
 - **Done when:** the profile's would-be decisions are in the decision log;
   the measured run starts only after the shadow record shows a clean closed
   window at the slice's configured length; the must-allow set passes (Task
@@ -371,8 +385,8 @@ working time; a go-live task's calendar time is also its shadow window
   commit run with no prompt, a write outside its worktree is refused by the
   OS, a shell push finds no credential, and mission control's repository
   write is refused, each recorded in the measured-run report; after that run
-  the slice report is recorded (REQ-G1.9), and only then does the profile
-  decide live beyond that program.
+  the slice report is recorded (REQ-G1.9), and only then does the core turn
+  the profile on beyond that program.
 - **Dependencies:** Task 7, Task 5, Task 1.2
 - **Citations:** D-25, D-26 · REQ-C1.5, REQ-D1.5, REQ-D1.11, REQ-G1.9,
   REQ-H1.5, REQ-H1.6
@@ -759,7 +773,7 @@ working time; a go-live task's calendar time is also its shadow window
   exists; the retirement check passes and fails on a fixture retired rule with
   no refusing fixture.
 - **Dependencies:** Task 7.1, Task 8.1, Task 9.1, Task 10.1, Task 11.1,
-  Task 12.1, Task 13.2, Task 14.1, Task 15.1
+  Task 12.1, Task 13.2, Task 14.1, Task 15.1, Task 5.2
 - **Citations:** D-1, D-14, D-25 · REQ-A1.2, REQ-D1.13, REQ-G1.9
 - **Estimated effort:** 2 days
 

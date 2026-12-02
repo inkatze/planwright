@@ -565,7 +565,11 @@ passes; no session can set it, and each turn on or off is logged and reported.
 A window is clean, for the permission-deciding slices (Tasks 7 and 8), when
 it saw every session type and no floor disagreement; for every other slice,
 when the new path's results equal the replaced path's on what the window saw.
-A window open at twice its length goes to the operator.
+A window open at twice its length goes to the operator. A switch may go live on
+one program first, then everywhere once that step's report is recorded. Only
+the operator, on a record in their own words, can switch a slice live before
+its trial ends, or back off or back to its trial, each in one act; the early
+go-live is itself a setting the operator can turn off or replace.
 Go-live tasks keep the build order of today's slices; Task 8's waits for the
 four amendment walks (Task 2) and for Task 13's approval records to be live,
 so the kill switch can be thrown from its first live day; and a measure that

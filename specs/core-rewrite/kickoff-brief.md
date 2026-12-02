@@ -835,3 +835,62 @@ Lens-pass: the lens review recorded above in this entry (spec lens set,
 delta-scoped, fan-out, two passes, every finding dispositioned)
 Anchor: `f1c3322abb0cf16b1f4e9f0e3b83b2ca320feed7` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 1 fix after review on its pull request (2026-12-02)
+
+PR-Agent left three findings on the amendment's pull request, each checked
+against the text and found real: Task 16's Dependencies omitted Task 5.2;
+Task 7.1's one-program first use had no matching step in REQ-H1.5's switch;
+REQ-H1.5 named no default trial for the question check. Mission control put
+the choice to the operator through the hub. The operator's answers, relayed
+verbatim: on how to fix, "Fix now, re-sign lines (Recommended)"; on the
+switch, "One program first (Recommended)"; on Task 16 and the question
+check's default, the operator heard both fixes (Task 5.2 added to Task 16's
+Dependencies, a 7-day default named in REQ-H1.5) and did not object, the
+re-sign showing them.
+
+**Lines changed:** REQ-H1.5 (a switch may go live on one program first, then
+everywhere, the second step only once the first step's slice report is
+recorded; the question check's default trial named as 7 days), D-25 (the same
+sentence), Task 1.5 (the two-step switch and its fixture), Task 7.1 (uses it),
+Task 16 (waits on Task 5.2), the REQ-H1.5 test entry, and a Changelog line.
+
+**Lens review:** delta-scoped, walked inline (a narrow delta of three
+findings): contract consistency, ambiguity, coverage, testability and
+cross-file consistency checked over the changed lines and what depends on
+them; no new finding. Validator: no error but the anchor this entry writes,
+the REQ-I1.1 warning as before. Lint: no issue.
+
+**Added to the fix, relayed by the hub.** Offered an operator-only "go live
+now", the operator said, verbatim: "Yes, make it flexible so it can be easily
+swapped if it ends up not working out. Also 3 days is probably enough". Drafted
+on the hub's reading: only the operator, on an approval record in their own
+words, can switch a slice live before its trial ends (the must-allow set still
+passing), or back off or back to its trial, each in one act the core performs,
+logged and reported; the question check's default trial is 3 days, not 7. Two
+readings are put to the operator at the re-sign: whether "easily swapped" also
+makes the early go-live itself a setting that can be turned off, and whether
+3 days covers the question check only or every slice added later. Lines
+changed beyond those above: REQ-H1.5 and Task 1.5 (the early go-live and the
+switch back), D-25, the REQ-H1.5 test entry, the Changelog line. An early
+go-live needs Task 13.1's approval records live, so it is not available to
+go-live tasks that run before them.
+
+**Re-sign.** The operator was shown the four changes in plain words, each with
+an example (the two-stage go-live; the operator-only early go-live and the
+one-act switch back, available once approval records are live; the question
+check's trial; the final task waiting on the question check), the two
+choices, and approve, change-first and hold options at equal weight. Answers,
+relayed by the hub as the operator's own picks, verbatim: Choice A, "Also a
+setting (Recommended)"; Choice B, "Every later step (Recommended)"; the
+re-sign, "Approve and re-sign". Applied: the early go-live is itself a setting
+the operator can turn off or replace, with no early go-live while it is off;
+the question check and any slice added later default to a 3-day trial.
+Validator: no error but the anchor this entry writes, the REQ-I1.1 warning as
+before. Lint: no issue.
+
+Class: meaning
+Lens-pass: the delta-scoped lens review recorded above in this entry (walked
+inline, a narrow delta, no finding)
+Anchor: `d6d776469dfbd9b4c4c8c38bb881e40aeca2c1ea` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

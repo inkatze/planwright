@@ -632,12 +632,14 @@ guard mechanism while keeping its outcomes (D-16).
   replaces and logging only, has closed clean. The live switch, distinct from
   the kill switch (REQ-H1.3), SHALL be turned on by the core itself once that
   slice's own shadow record shows a clean closed window and the must-allow set
-  passes (REQ-H1.6), and never before; no session SHALL be able to set it, and
+  passes (REQ-H1.6), and never before save on the operator's early go-live
+  below; no session SHALL be able to set it, and
   every turn on or off SHALL be logged in the decision log and reported to
   the operator. The window is a config setting whose default is 3 days for
   the sandbox-profile slice (Task 7) and 3 days for the decision-engine slice
   (Task 8), each counted on its own record, 1 day for the slices of Tasks 9 to
-  15, and 7 days for a slice added later. For Tasks 7 and 8, which decide
+  15, and 3 days for the question-check slice (Task 5.1) and for any slice
+  added later. For Tasks 7 and 8, which decide
   permissions, a window closes only once it also holds at least one logged
   decision from every session type, and is clean when it closes with no floor
   disagreement: the new path allowing any floor act, or allowing a call the
@@ -649,7 +651,18 @@ guard mechanism while keeping its outcomes (D-16).
   a slice that replaces no path (the question check) is clean when nothing it
   would have refused is in the must-allow set. A window still open at twice
   its configured length SHALL be raised to the operator as an Awaiting-input
-  entry on its go-live task. One live-switch mechanism (Task 1.5) serves every
+  entry on its go-live task. A switch MAY go live in two steps its go-live
+  task names, on one program first and then everywhere; the core turns on
+  each step only on the same clean window and passing must-allow set, and the
+  second only once the first step's slice report is recorded. The operator
+  alone MAY switch a slice live before its window closes, by an operator
+  approval record naming the slice (REQ-E1.5); the must-allow set still has
+  to pass, the core performs the switch, and it is logged and reported; no
+  session can do it on its own. Switching a slice back off, or back to its
+  trial, is one operator act the core performs the same way. The early
+  go-live is itself a setting the operator can turn off or replace; while it
+  is off, no slice goes live before its window closes. One live-switch
+  mechanism (Task 1.5) serves every
   slice.
   *(Cites: D-25, D-14; delta walk 2026-11-30.)*
 - **REQ-H1.3** The core SHALL ship a kill switch that returns every session to
@@ -715,6 +728,13 @@ guard mechanism while keeping its outcomes (D-16).
   changes (REQ-E1.6 by REQ-E1.8) from the 2026-11-30 delta walk; new
   REQ-A1.7, REQ-B1.10, REQ-C1.9, REQ-D1.12, REQ-E1.9, REQ-E1.10, REQ-E1.11,
   REQ-F1.5 and REQ-H1.6.
+- 2026-12-02: Amendment 1 fix after review on its pull request (the record
+  is in `kickoff-brief.md`): REQ-H1.5 lets a switch go live on one program
+  first, then everywhere, lets the operator alone switch a slice live early
+  or back (itself a setting the operator can turn off), and gives the
+  question check and any slice added later a 3-day default trial;
+  Task 1.5 builds the two-step switch; Task 7.1 uses it; Task 16 waits on
+  Task 5.2.
 
 ## Sources
 

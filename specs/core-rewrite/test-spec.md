@@ -424,12 +424,19 @@ Each slice task's fixtures run the guard corpus and the replay with its live
 switch off and find every decision equal to the path it replaces; they show
 the core turning the switch on itself only once the window closed clean and
 the must-allow set passed, a session's attempt to set it refused, and each
-turn on or off logged and reported (test). A fixture window for a slice other
+turn on or off logged and reported, and a two-step switch on for its one
+program only until the first step's report is recorded, and an operator
+approval record switching a slice live early (the must-allow set passing) or
+back, with no session able to do either, and no early go-live while its
+setting is off (test). A fixture
+window for a slice other
 than Tasks 7 and 8 is unclean when one result differs from the replaced
 path's, and a window open at twice its length raises an Awaiting-input entry
 (test). Each go-live task's record cites its shadow window (its configured
 length, by default 3 days for Task 7 and for Task 8, each on its own record,
-and 1 day for Tasks 9 to 15; for Tasks 7 and 8 at least one decision from
+1 day for Tasks 9 to 15, and 3 days for the question check and any slice
+added later; for Tasks 7 and
+8 at least one decision from
 every session type) and its clean close under REQ-H1.5's rule (manual).
 
 ### REQ-H1.3 — Kill switch [test]
