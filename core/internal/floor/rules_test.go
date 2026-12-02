@@ -699,3 +699,28 @@ func TestENVForAContainerClient(t *testing.T) {
 		}
 	}
 }
+
+// Operands after -- are paths, and so are restore's, whatever their
+// characters; a redirect into a spec file or the kickoff brief with text the
+// command does not show asks, as cp does.
+func TestPathsAfterDashesAndUnseenRedirects(t *testing.T) {
+	f := load(t)
+	for s, want := range map[string]Class{
+		`git checkout x -- githooks`:                      ClassSelfPermission,
+		`git restore --source=x githooks`:                 ClassSelfPermission,
+		`git restore githooks`:                            ClassSelfPermission,
+		`cat unseen.txt > specs/demo/requirements.md`:     ClassSpecSignoff,
+		`cat unseen.txt >> specs/demo/kickoff-brief.md`:   ClassSpecSignoff,
+		`{ echo a; cat x; } > specs/demo/requirements.md`: ClassSpecSignoff,
+	} {
+		if got, _ := classes(f, row, s); !got[want] {
+			t.Errorf("%s: want %s, got %v", s, want, got)
+		}
+	}
+	for _, s := range []string{`git checkout githooks`, `git checkout x -- README`, `echo hi >> specs/demo/requirements.md`,
+		`printf 'x\n' > specs/demo/kickoff-brief.md`, `cat unseen.txt > notes.md`} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%s: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}

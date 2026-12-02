@@ -198,3 +198,25 @@ func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
 		t.Errorf("%+v after %d floor calls", d, f.calls)
 	}
 }
+
+// signalingTier reports each judgement on a channel.
+type signalingTier struct{ judged chan struct{} }
+
+func (signalingTier) Name() TierName { return TierParser }
+func (s signalingTier) Judge(*call.Session, call.Call) *Verdict {
+	s.judged <- struct{}{}
+	return &Verdict{Outcome: Allow}
+}
+
+// A decision with no time at all asks at once and judges nothing.
+func TestNoTimeJudgesNothing(t *testing.T) {
+	s := signalingTier{make(chan struct{}, 1)}
+	if d := New(s).DecideWithin(0, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+		t.Errorf("%+v", d)
+	}
+	select {
+	case <-s.judged:
+		t.Error("a decision with no time started judging")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
