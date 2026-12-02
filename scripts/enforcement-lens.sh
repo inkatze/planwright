@@ -52,7 +52,9 @@ coverage=$(awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     sub(/[ \t]+$/, "", head)
     while (sub(/[ \t]*\([^()]*\)$/, "", head)) sub(/[ \t]+$/, "", head)
     tags = ""
-    if (match(head, /(\[[a-zA-Z +-]*\] *)+$/)) tags = substr(head, RSTART, RLENGTH)
+    if (match(head, /(\[[a-zA-Z +-]*\][ \t]*)+$/)) tags = substr(head, RSTART, RLENGTH)
+    # The record is tab-separated, so a tab left in the tags would cut them.
+    gsub(/[ \t]+/, " ", tags)
     # Only the ids before the title dash are covered; a parenthetical or the
     # title itself may name another requirement.
     lead = head

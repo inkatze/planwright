@@ -249,6 +249,17 @@ for t in '[test + manual] [Gherkin]' '[manual] [test]' '[test][manual]' '[manual
 
 A fixture is refused."
 done
+for name in 'a tab' 'three spaces' 'a space, tab and space' 'two tabs'; do
+  case $name in
+    'a tab') sep='\t' ;;
+    'three spaces') sep='   ' ;;
+    'a space, tab and space') sep=' \t ' ;;
+    'two tabs') sep='\t\t' ;;
+  esac
+  expect "$name between tag brackets is read" 0 "" "$cite" "$(printf '### REQ-A1.1 — Refusal [test]%b[manual]\n\nA fixture is refused.' "$sep")"
+  expect "a [test] tag after $name is read" 0 "" "$cite" "$(printf '### REQ-A1.1 — Refusal [manual]%b[test]\n\nA fixture is refused.' "$sep")"
+done
+expect "tags split by a tab are named whole, single-spaced" 1 '\(verified as \[manual\] \[Gherkin\]\)$' "$cite" "$(printf '### REQ-A1.1 — Refusal [manual]\t \t[Gherkin]\n\nRead.')"
 expect "stacked brackets with no [test] are named whole" 1 '\(verified as \[manual\] \[Gherkin\]\)$' "$cite" '### REQ-A1.1 — Refusal [manual] [Gherkin]
 
 Read.'
