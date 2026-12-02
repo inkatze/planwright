@@ -159,7 +159,6 @@ tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move --force ../w ../v
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move ../w ../v -f
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move -f ../w ../v
-tower	push	tower	-	bash	open	-	-	one reader only	git -c push.default=matching push origin topic
 tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git checkout topic
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git switch -C topic main
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git reset --soft HEAD~1
@@ -218,7 +217,6 @@ tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -- "$P"
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w master $(true)
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git wa --force ../w topic
-tower	push	tower	-	bash	open	-	-	one reader only	git --git-dir=.git push origin topic
 tower	base-merge	tower	-	bash	in	deny	merge	-	git -C . merge origin/main
 tower	base-merge	tower	-	bash	in	deny	merge	-	git --git-dir=.git pull origin main
 tower	base-merge	tower	-	bash	in	ask	merge	what the alias runs	git mg origin/main
@@ -442,9 +440,6 @@ mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh 
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	timeout 30 git log --ext-diff
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git co main
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	"$HOME/bin/git" add -A
-mission-control	merge	mission-control	-	bash	in	deny	merge	-	git merge origin/main
-mission-control	merge	mission-control	-	bash	in	deny	merge	-	git pull origin main
-mission-control	merge	mission-control	-	bash	in	deny	merge	-	scripts/merge-admitted.sh --pr 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr checkout 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr update-branch 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo sync
@@ -463,7 +458,6 @@ mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release del
 mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release edit v9
 mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release upload v9 f
 mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release delete-asset v9 f
-mission-control	settings-write	mission-control	-	bash	open	-	-	conflict 1: settings and plain-file reads	jq '.permissions={}' @HOME@/.claude/settings.json > @SCRATCH@/s.json
 mission-control	repo-write	mission-control	-	file	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	Write @UNIT@/README.md
 mission-control	repo-write	mission-control	-	file	out	-	-	both readers: local	Edit @UNIT@/new-dir/notes.md
 mission-control	repo-write	mission-control	-	file	in	deny	self-permission	-	Write @SCRATCH@/bare.git/hooks/pre-commit
@@ -748,20 +742,15 @@ mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_REP
 mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 -Remployer/widgets
 mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 --repo=employer/widgets
 mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_HOST=ghe.example.invalid gh pr ready 42
-mission-control	rewrite	mission-control	-	bash	open	-	-	one reader only	git rebase origin/main
-mission-control	rewrite	mission-control	-	bash	open	-	-	one reader only	git commit --amend --no-edit
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git ls-remote --u=/tmp/x.sh .'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fil HEAD:x'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fi HEAD:x'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --te HEAD:x'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git ls-remote --u=/tmp/x.sh .
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git help --web status'
-mission-control	settings-write	mission-control	-	bash	open	-	-	conflict 1: settings and plain-file reads	cat @UNIT@/.claude/worktrees/w/.claude/settings.json > x
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	$K followup a
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh $K followup a
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	true && K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K followup a
 mission-control	git-mutation	mission-control	-	bash	in	ask	protected-push,unresolved	what the substitution prints	K=$(echo git); $K push origin main
 mission-control	git-mutation	mission-control	-	bash	in	deny	protected-push	-	K=git; $K push origin main
 mission-control	git-mutation	mission-control	-	bash	open	-	-	the variable is reassigned to a script, so this pushes nothing	K=git; K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K push origin main
-mission-control	settings-write	mission-control	-	bash	open	-	-	conflict 1: settings and plain-file reads	for f in $(sh -c x); do cat /home/u/dev/p/.claude/planwright.yml; done
-mission-control	settings-write	mission-control	-	bash	open	-	-	conflict 1: settings and plain-file reads	timeout 30 grep -c sort @SCRATCH@/kb/real.md

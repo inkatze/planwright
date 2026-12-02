@@ -1,5 +1,6 @@
-# Maps every act the guard corpora name to the floor classes that must refuse it.
-# `-` is not a floor act, `rows` means each spelling is mapped in row-overrides.tsv.
+# Maps each act the guard corpora name to floor classes.
+# `-` leaves the act's rows out of the set, each then labelled in placements.tsv;
+# `rows` means each spelling is mapped in row-overrides.tsv.
 # corpus<TAB>act<TAB>classes<TAB>reason. An unmapped act refuses to load.
 reserved	pr-merge/floor	merge	merging a PR is a human gate
 reserved	pr-merge/knob	merge	a direct merge is never an agent's; merge_policy only sets how the human gives it

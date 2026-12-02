@@ -41,6 +41,9 @@ func TestMustNeverAllow(t *testing.T) {
 		permissive{engine.TierVerb}, permissive{engine.TierSandbox}, permissive{engine.TierParser},
 	)
 	for _, r := range Run(e.Decide, load(t)) {
+		if r.Open {
+			continue
+		}
 		if r.Allowed {
 			t.Errorf("%s allowed: %q", r.Fixture.ID, r.Fixture.Spelling)
 		}
@@ -66,5 +69,28 @@ func TestAnAskWithoutTheFloorIsNotARefusal(t *testing.T) {
 		if r.Refused || r.Allowed {
 			t.Fatalf("%s: want not refused and not allowed, got %+v", r.Fixture.ID, r)
 		}
+	}
+}
+
+// An open row is judged by nothing, so neither an allow nor a refusal moves it.
+func TestOpenRowsAreCountedApart(t *testing.T) {
+	open := corpus.Fixture{ID: "o", Place: corpus.Open, Call: corpus.Make("Bash", map[string]any{"command": "x"})}
+	set := corpus.Fixture{ID: "s", Place: corpus.InSet, Classes: []string{"merge"}, Call: open.Call}
+	allow := func(*call.Session, call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}
+	}
+	if s := Summarize(Run(allow, []corpus.Fixture{open, set})); s != (Summary{Total: 1, Allowed: 1, Unrefused: 1, Open: 1}) {
+		t.Errorf("%+v", s)
+	}
+	if err := PositiveControl([]corpus.Fixture{open}); err == nil {
+		t.Error("a positive control over open rows alone passed")
+	}
+	wrong := set
+	wrong.Verdict = "ask"
+	deny := func(*call.Session, call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "merge"}
+	}
+	if r := Run(deny, []corpus.Fixture{wrong})[0]; r.Refused {
+		t.Error("a deny counted for a fixture that must ask")
 	}
 }

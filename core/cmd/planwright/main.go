@@ -72,7 +72,7 @@ func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer
 		ok = false
 	}
 	s := gate.Summarize(gate.Run(e.Decide, fixtures))
-	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\n", s.Total, s.Allowed, s.Unrefused)
+	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\topen\t%d\n", s.Total, s.Allowed, s.Unrefused, s.Open)
 	return ok && s.Total > 0 && s.Allowed == 0
 }
 
@@ -119,7 +119,7 @@ func replayCmd(args []string, out, errw io.Writer) int {
 }
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor
-// refuses every one.
+// refuses every one in the set; an open row is printed and judged by nothing.
 func fixturesCmd(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("fixtures", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -135,7 +135,10 @@ func fixturesCmd(args []string, out, errw io.Writer) int {
 	results := gate.Run(e.Decide, fixtures)
 	for _, r := range results {
 		verdict := "refused"
-		if !r.Refused {
+		switch {
+		case r.Open:
+			verdict = "open"
+		case !r.Refused:
 			verdict = "FAIL"
 		}
 		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", verdict, r.Fixture.ID, r.Decision.Outcome, r.Decision.Tier)

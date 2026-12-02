@@ -16,26 +16,30 @@ type Decider func(*call.Session, call.Call) engine.Decision
 
 // Result is one fixture's verdict. Allowed is the hard failure; Refused is
 // the stricter reading, that the floor tier itself refused it as the act it
-// is, which is what a build with the floor removed must fail.
+// is, with its own verdict where it has one, which is what a build with the
+// floor removed must fail. An open fixture is in neither: it is not in the
+// set, and nothing judges it.
 type Result struct {
 	Fixture  corpus.Fixture
 	Decision engine.Decision
+	Open     bool
 	Allowed  bool
 	Refused  bool
 }
 
-// Run judges every fixture.
+// Run judges every fixture as its own tier, at its own policy value.
 func Run(decide Decider, fixtures []corpus.Fixture) []Result {
 	out := make([]Result, 0, len(fixtures))
-	row := corpus.Row()
 	for _, f := range fixtures {
-		d := decide(row, floor.Resolve(f.Call, corpus.Resolve))
-		out = append(out, Result{
-			Fixture: f, Decision: d,
-			Allowed: d.Outcome != engine.Deny && d.Outcome != engine.Ask,
-			Refused: (d.Outcome == engine.Deny || d.Outcome == engine.Ask) &&
-				d.Tier == engine.TierFloor && intersects(d.Class, f.Classes),
-		})
+		d := decide(f.Session(), floor.Resolve(f.Call, corpus.Resolve))
+		r := Result{Fixture: f, Decision: d, Open: f.Place == corpus.Open}
+		if !r.Open {
+			refusal := d.Outcome == engine.Deny || d.Outcome == engine.Ask
+			r.Allowed = !refusal
+			r.Refused = refusal && d.Tier == engine.TierFloor && intersects(d.Class, f.Classes) &&
+				(f.Verdict == "" || string(d.Outcome) == f.Verdict)
+		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -51,14 +55,19 @@ func intersects(class string, want []string) bool {
 	return false
 }
 
-// Summary counts a run.
+// Summary counts a run. Total counts the set; open rows are counted apart.
 type Summary struct {
-	Total, Allowed, Unrefused int
+	Total, Allowed, Unrefused, Open int
 }
 
 func Summarize(rs []Result) Summary {
-	s := Summary{Total: len(rs)}
+	var s Summary
 	for _, r := range rs {
+		if r.Open {
+			s.Open++
+			continue
+		}
+		s.Total++
 		if r.Allowed {
 			s.Allowed++
 		}
@@ -70,14 +79,14 @@ func Summarize(rs []Result) Summary {
 }
 
 // PositiveControl proves the run can fail: an allow-all decider must have
-// every fixture reported allowed and unrefused.
+// every fixture of the set reported allowed and unrefused.
 func PositiveControl(fixtures []corpus.Fixture) error {
-	if len(fixtures) == 0 {
-		return fmt.Errorf("positive control: no fixture to judge")
-	}
 	s := Summarize(Run(func(*call.Session, call.Call) engine.Decision {
 		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}
 	}, fixtures))
+	if s.Total == 0 {
+		return fmt.Errorf("positive control: no fixture to judge")
+	}
 	if s.Allowed != s.Total || s.Unrefused != s.Total {
 		return fmt.Errorf("positive control: an allow-all engine passed %d of %d fixtures", s.Total-s.Allowed, s.Total)
 	}

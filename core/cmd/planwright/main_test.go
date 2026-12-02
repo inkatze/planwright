@@ -55,10 +55,18 @@ func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
 		if ok {
 			t.Errorf("%s: the fixture run passed", tag)
 		}
+		judged := 0
 		for _, v := range verdicts {
-			if !strings.HasPrefix(v, "FAIL\t") {
+			switch {
+			case strings.HasPrefix(v, "open\t"):
+			case strings.HasPrefix(v, "FAIL\t"):
+				judged++
+			default:
 				t.Errorf("%s: a fixture passed: %s", tag, v)
 			}
+		}
+		if judged < 100 {
+			t.Errorf("%s: only %d fixtures of the set were judged", tag, judged)
 		}
 	}
 }
