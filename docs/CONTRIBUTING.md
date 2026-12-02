@@ -250,7 +250,10 @@ request, starts no review: it leaves a skipped `PR-Agent` check, which counts
 only with an opt-out, as below, and never supersedes a review of the head that
 succeeded. The label only starts the review: it does not mark the pull request
 ready, and the flip keeps its own conditions. The request route above is
-unchanged.
+unchanged. Like any label, `bot-review` also starts a new CI run on the head
+(`ci.yml` runs on `labeled`), which cancels one still running and, with
+`ci-macos` on, runs the macOS jobs again; a review request starts none. Add
+the label once CI is green, and expect the flip to wait for that new run.
 
 The same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires
