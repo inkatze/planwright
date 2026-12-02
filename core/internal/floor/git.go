@@ -179,8 +179,9 @@ func (h *hits) gitPaths(sub string, args []word) {
 		if a.text == "--" {
 			break
 		}
-		creates = creates || sub == "checkout" && (a.text == "-b" || a.text == "-B" || a.text == "--orphan" ||
-			a.text == "-t" || a.text == "--track" || strings.HasPrefix(a.text, "--track="))
+		short := len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-'
+		creates = creates || sub == "checkout" && (short && strings.ContainsAny(a.text[1:], "bBt") ||
+			a.text == "--orphan" || a.text == "--track" || strings.HasPrefix(a.text, "--track="))
 	}
 	for _, a := range args {
 		t := a.text
@@ -205,7 +206,8 @@ func (h *hits) gitPaths(sub string, args []word) {
 				shortSource, shortValued = true, j+2 == len(t)
 			}
 		}
-		valued = !dashes && sub == "restore" && a.lit && (shortValued || long == "--source" || long == "--pathspec-from-file")
+		valued = !dashes && a.lit && (sub == "restore" && (shortValued || long == "--source" || long == "--pathspec-from-file") ||
+			sub == "checkout" && checkoutValued(t))
 		switch {
 		case t == "--":
 			dashes = true
@@ -213,7 +215,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 		case sub == "restore" && (strings.HasPrefix(long, "--source") || shortSource):
 			source = true
 		case sub == "read-tree" || sub == "checkout-index":
-		case !dashes && !strings.HasPrefix(t, "-"):
+		case !dashes && !isValue && !strings.HasPrefix(t, "-"):
 			before = append(before, a)
 		}
 		if strings.HasPrefix(t, ":(") {
@@ -262,9 +264,17 @@ func plainPath(a word) bool {
 	return clean != "." && clean != "/" && clean != ".." && !strings.HasPrefix(clean, "../")
 }
 
+// checkoutValued reports a checkout option that takes the next word as its
+// value, by git's unique-prefix rule (--pathspec-f is shared with
+// --pathspec-file-nul).
+func checkoutValued(t string) bool {
+	return len(t) >= 3 && strings.HasPrefix("--conflict", t) ||
+		len(t) >= len("--pathspec-fr") && strings.HasPrefix("--pathspec-from-file", t)
+}
+
 // guardedDirs are the directories that hold the files protectedPath guards
 // and the specs' sign-off files.
-var guardedDirs = wordSet(`.claude .git .githooks githooks hooks config .config doctrine scripts tests specs`)
+var guardedDirs = wordSet(`.claude .git .githooks githooks hooks config .config doctrine scripts tests specs planwright`)
 
 // mayHoldGuarded reports a pathspec that may be a directory holding a guarded
 // file: one written with a trailing slash, one of guardedDirs, or a spec's own
