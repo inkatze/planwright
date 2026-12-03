@@ -1,7 +1,7 @@
 # Execution Backends — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-07-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -108,6 +108,9 @@ arm, not only the row).
 **Chosen because:** it converts the one verified deadlock (indefinite pend) into the existing
 attention-store discipline, and makes the recovery story explicit instead of implied.
 *(Amended at kickoff walkthrough 2026-07-22: decision-queue identified as the attention store.)*
+
+**Superseded-by: D-14** (2026-12-03) — scoped to its "never auto-answered" clause for
+permission requests once the core's engine is live; the rest of D-5 stands.
 
 ### D-6: `overhead` is a qualitative cost class  (N)
 
@@ -265,6 +268,34 @@ line still fails closed (the backend is never selected).
 
 **Chosen because:** additive growth with conservative defaults keeps every existing adapter
 working while making the new fields expressible.
+
+### D-14: The core's engine may answer a permission prompt, every answer logged  (N, supersedes D-5's no-auto-answer clause)
+
+**Decision:** Once core-rewrite's decision engine is live for a session type (its D-25), it
+answers a worker's `can_use_tool` permission control_request for every call it can decide
+(allow for the routine classes in policy data, deny for the floor), logging each answer; only
+an ask reaches a model or the operator, and an ask is coupled to a decision-queue item and a
+pending-age alarm exactly as D-5 defines. This supersedes D-5's clause that a permission
+request is never auto-answered, and nothing else in D-5: the supervisor still owns the stdio
+channel, no request pends unobserved (an answered request is observed by its log entry),
+AskUserQuestion requests stay 1:1 decision-queue items and are never answered by the engine,
+and crash recovery is unchanged. Until the engine is live for a session type the current guard
+stays the only evaluator and D-5 holds as written; after go-live the guard logs beside the
+engine until the operator removes it (worker-permission-ergonomics D-40). The supervisor
+itself never decides: it forwards the request to the engine and delivers the engine's answer
+as the control_response.
+
+**Alternatives considered:**
+- Leave D-5 as written. Rejected because: it forbids the engine core-rewrite D-7 needs to
+  answer prompts, and the measured cost of every prompt reaching a model or the operator is
+  the reason for that decision.
+- Let the supervisor answer from its own allowlist. Rejected because: D-5's own rejection
+  stands: a second approval engine in the supervisor duplicates a security-critical surface;
+  the one engine is core-rewrite's.
+
+**Chosen because:** it records the supersession where a reader of this bundle looks, changes no
+behaviour today, and keeps the no-pend-unobserved guarantee. Cites core-rewrite D-7, D-16, D-25 and
+REQ-I1.3.
 
 ## Cross-cutting concerns
 
