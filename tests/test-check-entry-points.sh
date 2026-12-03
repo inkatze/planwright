@@ -187,6 +187,21 @@ cp -R "$t2" "$t3"
 sed "s/^scripts\/shim.sh${TAB}library${TAB}-/scripts\/shim.sh${TAB}tests-only${TAB}no-live-caller/" "$t2/partition.tsv" >"$t3/partition.tsv"
 guard "$t3"
 expect 1 "scripts/shim.sh: a shim the partition flags" "flagged shim"
+# A core shim (one that execs the core executable) the partition flags is a
+# flagged script migrated too; the same shim on a live entry passes.
+t5="$tmp/core-shim-flagged"
+cp -R "$t2" "$t5"
+cat >"$t5/scripts/shim.sh" <<'EOF'
+#!/bin/sh
+# planwright-core-shim: replay
+exit 0
+EOF
+sed "s/^scripts\/shim.sh${TAB}library${TAB}-/scripts\/shim.sh${TAB}tests-only${TAB}no-live-caller/" "$t2/partition.tsv" >"$t5/partition.tsv"
+guard "$t5"
+expect 1 "scripts/shim.sh: a core shim the partition flags" "flagged core shim"
+cp "$t2/partition.tsv" "$t5/partition.tsv"
+guard "$t5"
+expect 0 "" "core shim on a live entry"
 
 # --- REQ-E1.2: a shim exiting with the reserved fetch-failure code ---
 t="$tmp/reserved"
