@@ -65,7 +65,7 @@ run = [
 ]
 
 [tasks."check:core-pin"]
-description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version, and on a release change matches a fresh reproducible build (scripts/check-core-pin.sh)"
+description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version; on a release change (the manifest version differs from origin/main's merge base) it matches a fresh reproducible build, and otherwise it is the merge base's byte for byte (scripts/check-core-pin.sh)"
 run = "/bin/sh scripts/check-core-pin.sh"
 
 [tasks."check:core-shims"]
@@ -120,11 +120,11 @@ description = "Run the substrate bake-off harness: `run --bakeoff <dir> --out-di
 run = "/bin/sh scripts/substrate-bakeoff.sh"
 
 [tasks."lint:shell"]
-description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang)"
+description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang), and the core launcher bin/planwright"
 run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/planwright"
 
 [tasks."lint:fmt"]
-description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob; style comes from .editorconfig; shfmt -w to fix)"
+description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob), and the core launcher bin/planwright (style comes from .editorconfig; shfmt -w to fix)"
 run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/planwright"
 
 [tasks."lint:md"]
