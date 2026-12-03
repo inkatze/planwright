@@ -352,8 +352,9 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
   library added through an existing manifest is a dependency, which the
   dependency-adoption checklist already covers. The `Adopts:` line is one
   line naming what is adopted and, as whitespace-separated tokens, the
-  repository-relative path of each manifest it brings. The list is
-  `- Label: text` bullets directly under it, one per label: `Toolchain:`,
+  repository-relative path of each manifest it brings. The
+  `**Adoption cost:**` line follows the `Adopts:` line directly and the
+  list is `- Label: text` bullets directly under it, one per label: `Toolchain:`,
   `Quality tooling:` (chosen by researching the language's maintained
   tools, with at least one `https://` source link), `CI:` (the checks
   wired into the gate and, for a manifest, its dependency-update entry),

@@ -658,3 +658,22 @@ Class: meaning
 Lens-pass: the seven-lens and three-lens confirm passes above, every finding dispositioned
 Anchor: `8042dab732fdba1dc4651e87442554fdca7e208a` — computed as
 `scripts/spec-anchor.sh specs/guard-coverage`
+
+### 2026-12-03 — adoption-cost list shape (delta re-walkthrough)
+
+Delta re-walkthrough after a PR review found REQ-I1.1 (bullets "directly
+under" `Adopts:`) and D-15 and Task 13 (an `**Adoption cost:**` list)
+describing different blocks for the validator and the tripwire to read.
+The three now say one thing: an `**Adoption cost:**` line directly after
+the `**Adopts:**` line, followed by `- Label: text` bullets. No decision,
+label or validator behaviour changes; only `requirements.md`,
+`design.md` and `tasks.md` wording moved.
+
+**Operator sign-off (relayed through mission control):** "Approve
+(Recommended)", to "approve the wording-only fix that makes three parts
+say the same thing (an 'Adoption cost:' list right under the 'Adopts:'
+line)".
+
+Class: expression-only
+Anchor: `4fd4d776e5ce3253355ddfbe173bd8e02f4b499f` — computed as
+`scripts/spec-anchor.sh specs/guard-coverage`

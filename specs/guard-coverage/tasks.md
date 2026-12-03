@@ -364,8 +364,9 @@ preference, roots are all dispatchable immediately.
 ### Task 13 — The adoption-cost record and its validator rule
 
 - **Deliverables:** `doctrine/spec-format.md`'s D-ID convention defines
-  the `**Adopts:**` line, the `**Adoption cost:**` list and its five
-  labels per REQ-I1.1 and D-15, its growth funded under the instruction
+  the `**Adopts:**` line, the `**Adoption cost:**` line directly after it
+  with its `- Label: text` bullet list and five labels per REQ-I1.1 and
+  D-15, its growth funded under the instruction
   budget by a same-doc trim; `doctrine/decision-domains.md`'s
   dependency-adoption domain adds the trigger and disposition of
   REQ-I1.2; `scripts/spec-validate.sh` errors on an `Adopts:` decision

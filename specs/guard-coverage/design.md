@@ -509,8 +509,9 @@ kickoff's confirmation; the evidence file would have warned from 96 s.
 
 **Decision:** A design decision that adopts a language, a runtime, or a
 separately built component carries an `**Adopts:**` line and an
-`**Adoption cost:**` list of the five items REQ-I1.1 names, placed after
-its `**Chosen because:**` field. Adopting means bringing a build
+`**Adoption cost:**` line, directly after it, with a `- Label: text`
+bullet list of the five items REQ-I1.1 names, placed after its
+`**Chosen because:**` field. Adopting means bringing a build
 manifest, or a language or runtime the repository does not yet build or
 run; a library added through an existing manifest is a dependency, which
 the dependency-adoption domain's existing checklist covers.
