@@ -108,9 +108,15 @@ for p in $platforms; do
 done
 mv "$out/release.sha256.new" "$out/release.sha256" || exit 1
 
-mods=$(cd "$root/core" && CGO_ENABLED=0 go list -deps \
-  -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' \
-  ./cmd/planwright) || {
+# Every platform's module set, since a dependency can be linked into one
+# platform's asset only.
+mods=$(
+  for p in $platforms; do
+    (cd "$root/core" && CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go list -deps \
+      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' \
+      ./cmd/planwright) || exit 1
+  done
+) || {
   printf '%s\n' "$me: listing the linked modules failed" >&2
   exit 1
 }
