@@ -663,7 +663,11 @@ func TestAPanickingWriteReleasesTheLock(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
 	func() {
-		defer func() { _ = recover() }()
+		defer func() {
+			if r := recover(); r != "callback" {
+				t.Fatalf("the write did not panic in its callback: %v", r)
+			}
+		}()
 		_ = s.write(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('p','x',0)"); err != nil {
 				return err
