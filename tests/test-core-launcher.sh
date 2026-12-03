@@ -328,6 +328,7 @@ case "$1 $2" in
   "release download")
     [ "${FAKE_GH_FAIL-}" != download ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
     [ "${FAKE_GH_FAIL-}" != hang ] || exec sleep 30
+    [ "${FAKE_GH_FAIL-}" != escape ] || { printf '\033]0;owned\007HTTP 500\033[2J\n' >&2; exit 1; }
     dir=''
     while [ $# -gt 0 ]; do
       case $1 in --dir) dir=$2; shift ;; esac
@@ -364,6 +365,11 @@ gh_case download download
 [ "$rc" = 69 ] || fail "gh download failure: exit $rc, want 69"
 grep -q 'HTTP 404' "$tmp/err" || fail "gh download failure: stderr does not carry gh's reason: $(cat "$tmp/err")"
 no_leftovers "$tmp/gh-download" 1.2.3 "gh download failure"
+# A failing gh's output reaches the terminal stripped of control bytes.
+gh_case escape escape
+[ "$rc" = 69 ] || fail "gh escape output: exit $rc, want 69"
+grep -q 'HTTP 500' "$tmp/err" || fail "gh escape output: gh's reason is gone: $(cat "$tmp/err")"
+if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then fail "gh escape output: a control byte reached stderr"; fi
 gh_case attest attest
 [ "$rc" = 69 ] || fail "gh attestation failure: exit $rc, want 69"
 grep -q 'attestation' "$tmp/err" || fail "gh attestation failure: stderr names no attestation"

@@ -184,12 +184,19 @@ bounded() {
   return "$b_rc"
 }
 
+# printable <text>: <text> with every control byte but the newline removed,
+# so a tool's output repeated here cannot drive the terminal.
+printable() {
+  printf '%s' "$1" | tr -d '\000-\011\013-\037\177'
+}
+
 # check_version <executable>: its --version must name this manifest's
 # version.
 check_version() {
-  got=$(bounded "$version_bound" "$1" --version 2>&1) || die "$1 failed to report its version: $got; refusing it"
+  got=$(bounded "$version_bound" "$1" --version 2>&1) \
+    || die "$1 failed to report its version: $(printable "$got"); refusing it"
   [ "$got" = "planwright $version" ] \
-    || die "$1 reports '$got' but the installed plugin is $version; refusing it"
+    || die "$1 reports '$(printable "$got")' but the installed plugin is $version; refusing it"
 }
 
 # hash_file <file> <fail>: set sum to its SHA-256, refusing through <fail>
@@ -284,7 +291,7 @@ fetch() {
 
   if [ -n "$fixture" ]; then
     cp "$fixture/$asset" "$fixture/$bundle" "$work/" 2>"$work/fetch.log" \
-      || die "the fixture release holds no $asset or $bundle: $(cat "$work/fetch.log")"
+      || die "the fixture release holds no $asset or $bundle: $(printable "$(cat "$work/fetch.log")")"
   else
     command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
     repo=${repo#https://github.com/}
@@ -296,7 +303,7 @@ fetch() {
     esac
     bounded "$download_bound" gh release download "v$version" --repo "$repo" --dir "$work" \
       --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
-      || die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
+      || die "cannot download $asset from release v$version of $repo: $(printable "$(tail -n 3 "$work/fetch.log")")"
   fi
   for f in "$asset" "$bundle"; do
     [ -f "$work/$f" ] || die "the release v$version holds no $f"
@@ -307,7 +314,7 @@ fetch() {
 
   if [ -n "$fixture" ]; then
     bounded "$attest_bound" "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
-      || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
   else
     # Signed by release-assets.yml as run for this version's tag, from that
     # tag's source, on a GitHub-hosted runner: nothing else this repository
@@ -315,7 +322,7 @@ fetch() {
     bounded "$attest_bound" gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
       --cert-identity "https://github.com/$repo/.github/workflows/release-assets.yml@refs/tags/v$version" \
       --source-ref "refs/tags/v$version" --deny-self-hosted-runners >"$work/attest.log" 2>&1 \
-      || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
   fi
 
   chmod 755 "$work/$asset" || die "cannot mark $asset executable"
