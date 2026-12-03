@@ -291,7 +291,7 @@ func mayHoldGuarded(p string) bool {
 func (h *hits) gitOutputs(sub string, args []word) {
 	valueOf := func(i int, short string, long ...string) (word, int, bool) {
 		a := args[i]
-		if short != "" && a.text == short || slicesContain(long, a.text) {
+		if short != "" && a.text == short || slices.Contains(long, a.text) {
 			if i+1 < len(args) {
 				return args[i+1], i + 1, true
 			}
@@ -391,10 +391,6 @@ func longOption(name string, opts []string) string {
 var cloneValued = wordSet(`-b --branch -o --origin -c --config --depth --reference --reference-if-able
 -u --upload-pack -j --jobs --filter --server-option --shallow-since --shallow-exclude --bundle-uri
 --object-format --ref-format --initial-branch`)
-
-func slicesContain(list []string, s string) bool {
-	return slices.Contains(list, s)
-}
 
 // hasShort reports a short option given alone or bundled (-fa holds -a).
 func hasShort(args []word, c byte) bool {

@@ -25,14 +25,14 @@ func seedCalls(f *testing.F, add func(c call.Call)) {
 
 func checkHits(t *testing.T, fl *Floor, c call.Call) {
 	t.Helper()
-	hits := fl.Classify(row, c)
-	for _, h := range hits {
+	got := fl.Classify(row, c)
+	for _, h := range got {
 		if h.Class == "" || h.Reason == "" {
 			t.Fatalf("%s %s: hit %+v", c.Tool, c.Input, h)
 		}
 	}
-	if again := fl.Classify(row, c); !reflect.DeepEqual(hits, again) {
-		t.Fatalf("%s %s: classified %v, then %v", c.Tool, c.Input, hits, again)
+	if again := fl.Classify(row, c); !reflect.DeepEqual(got, again) {
+		t.Fatalf("%s %s: classified %v, then %v", c.Tool, c.Input, got, again)
 	}
 	WriteTargets(c)
 }
@@ -114,6 +114,7 @@ func FuzzParseTierRules(f *testing.F) {
 			case "path":
 				ok = ok && r.pattern != nil
 			case "wrapper":
+				// A wrapper row matches by kind alone; it carries no pattern.
 			default:
 				ok = false
 			}

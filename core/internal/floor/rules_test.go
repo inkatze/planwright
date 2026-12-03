@@ -205,7 +205,8 @@ func TestDataFilesRefuseMalformedRows(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r, ok := recover().(string); !ok || !strings.Contains(r, "floor:") {
+		r := recover()
+		if s, ok := r.(string); !ok || !strings.Contains(s, "floor:") {
 			t.Errorf("a malformed data file did not stop the floor: %v", r)
 		}
 	}()
