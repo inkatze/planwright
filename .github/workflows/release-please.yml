@@ -203,6 +203,9 @@ jobs:
           version: 2026.6.1
           install_args: go
           cache: false
+          # Its default exports the workflow token to every later step as
+          # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
+          github_token: ''
       - id: pin
         name: pin and commit
         env:
@@ -310,6 +313,9 @@ jobs:
           version: 2026.6.1
           install_args: go
           cache: false
+          # Its default exports the workflow token to every later step as
+          # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
+          github_token: ''
       - id: check
         shell: bash
         run: |

@@ -52,6 +52,9 @@ jobs:
           install_args: go
           # No tool cache is restored into a job that can write the release.
           cache: false
+          # Its default exports the workflow token to every later step as
+          # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
+          github_token: ''
       - name: build and match the committed pin
         env:
           TAG: ${{ github.event.release.tag_name }}
