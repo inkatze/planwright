@@ -69,6 +69,8 @@ linters:
     # Complexity, at thresholds that flag only outliers.
     - gocognit
     - nestif
+    # Duplication.
+    - dupl
 
   settings:
     errcheck:
@@ -203,19 +205,22 @@ linters:
 #                     review of %w use cover the wrapping that matters.
 #   err113          - forbids fmt.Errorf without a sentinel; the core reports
 #                     errors to a person, rarely matches on them.
-#   varnamelen, nlreturn, wsl, whitespace, lll, godot, godox, funcorder,
-#   grouper, decorder, tagalign, tagliatelle, nonamedreturns, inamedparam
+#   varnamelen, nlreturn, wsl, wsl_v5, whitespace, lll, godot, godox,
+#   funcorder, grouper, decorder, tagalign, tagliatelle, nonamedreturns,
+#   inamedparam, noinlineerr
 #                   - layout and naming taste; gofmt and revive hold the style
 #                     that carries meaning.
-#   exhaustruct     - zero values are meaningful throughout the core.
+#   godoclint       - doc comments are held by revive's exported rule.
+#   exhaustruct, exhaustruct_v5
+#                   - zero values are meaningful throughout the core.
 #   mnd, goconst    - flag the literal tables the floor's rules are built from.
 #   gochecknoglobals, gochecknoinits
 #                   - the package-level compiled regexps and rule tables are
 #                     read-only by construction.
 #   ireturn         - the engine returns interfaces where callers want them.
-#   depguard, importas, gomoddirectives, goheader
+#   depguard, gomodguard_v2, importas, gomoddirectives, goheader
 #                   - no import policy or header to enforce yet.
-#   funlen, cyclop, gocyclo, maintidx, dupl
+#   funlen, cyclop, gocyclo, maintidx
 #                   - overlap gocognit and nestif, which flag the outliers
 #                     with fewer false alarms.
 #   paralleltest, tparallel
@@ -223,7 +228,7 @@ linters:
 #                     the working directory); forcing t.Parallel breaks them.
 #   testpackage     - white-box tests of unexported parsers are the norm here.
 #   prealloc        - micro-optimisation with frequent false alarms.
-#   containedctx, noinlineerr, embeddedstructfieldcheck, iotamixing,
+#   containedctx, embeddedstructfieldcheck, iotamixing,
 #   interfacebloat, dogsled, forbidigo
 #                   - nothing in the core they would catch that review does
 #                     not, at a cost in noise.
