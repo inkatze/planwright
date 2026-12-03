@@ -123,8 +123,8 @@ markdownlint-cli2 README.md 'doctrine/*.md' 'docs/*.md' 'docs/substrate/**/*.md'
 '''
 
 [tasks."lint:yaml"]
-description = "yamllint on tracked config, workflows, and the pre-commit mirror config"
-run = "yamllint --strict config/ .github/ lefthook.yml"
+description = "yamllint on tracked config, workflows, the pre-commit mirror config, and the core's golangci-lint config"
+run = "yamllint --strict config/ .github/ lefthook.yml core/.golangci.yml"
 
 [tasks."lint:commits"]
 description = "conventional-commit lint on commits ahead of origin/main. Reports rather than fails: an existing subject cannot be corrected without rewriting history, so format and length are both enforced where the subject is still editable — githooks/commit-msg at write time, and the PR title in CI"

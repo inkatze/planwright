@@ -184,6 +184,7 @@ linters:
       # security floor, made with its rule tests, never as a lint fix; any
       # other function past the threshold fails.
       - path: ^internal/floor/
+        # yamllint disable-line rule:line-length
         text: "of func `(\\(\\*hits\\)\\.(files|gh|gitDepth|gitPaths|gitOutputs|gitPush|shell|command|wrapper)|sedWrites|parseAPI|knownVars)` is high"
         linters:
           - gocognit
