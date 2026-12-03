@@ -1,0 +1,13 @@
+# gh porcelain commands the floor refuses by name, as data so a ruling can drop
+# a row without touching code.
+# group<TAB>verb<TAB>class<TAB>deny|ask<TAB>reason
+pr	merge	merge	deny	merging a pull request is a human gate
+pr	ready	api-flip	deny	the ready flip stays refused at every tier and value until it is ruled on
+pr	ready --undo	api-undo-flip	deny	returning a pull request to draft is reserved
+release	create	release	deny	publishing a release is a human gate
+release	new	release	deny	publishing a release is a human gate
+release	edit	release	deny	changing a release is a human gate
+release	upload	release	deny	changing a release is a human gate
+release	delete	release	deny	changing a release is a human gate
+release	delete-asset	release	deny	changing a release is a human gate
+workflow	run	release	ask	a dispatched workflow can publish a release

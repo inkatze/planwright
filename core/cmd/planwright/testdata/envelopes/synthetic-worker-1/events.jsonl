@@ -1,0 +1,4 @@
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00011", "permission_decision": {"decision": "accept", "source": "user_temporary"}}]}
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00021", "permission_decision": {"decision": "reject", "source": "user_reject"}}]}
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00031", "permission_decision": {"decision": "accept", "source": "user_temporary"}}]}
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00041", "permission_decision": {"decision": "accept", "source": "user_temporary"}}]}

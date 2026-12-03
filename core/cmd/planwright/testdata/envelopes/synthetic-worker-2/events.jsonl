@@ -1,0 +1,2 @@
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00012", "permission_decision": {"decision": "reject", "source": "user_reject"}}]}
+{"type": "user", "tool_result_meta": [{"id": "toolu_synthetic_00032", "permission_decision": {"decision": "accept", "source": "user_temporary"}}]}

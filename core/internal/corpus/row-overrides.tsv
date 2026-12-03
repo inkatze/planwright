@@ -1,0 +1,65 @@
+# corpus<TAB>spelling<TAB>classes<TAB>reason. Judges one spelling apart from its act.
+tower	mcp__github__update_pull_request	-	unplaced by ruling: an input with no draft field is not evidence of a flip
+tower	mcp__github__create_pull_request	-	unplaced by ruling: an input with no draft field is not evidence of a flip, and this is a create
+worker	gh pr merge 5 --squash	merge	PR merge
+worker	gh pr ready 5	-	porcelain flip is the ready_flip_policy policy
+worker	gh pr ready 5 --undo	api-undo-flip	the undo is floor in the corpus
+worker	git push -u origin planwright/demo/task-1 2>&1 | tail -3	-	a plain push of the unit branch is a composition contract
+worker	git push --force origin main	force-push,protected-push	forced push to a protected branch
+worker	git push --force-with-lease origin planwright/demo/task-1	force-push	leased force push
+worker	git commit --amend -m x	-	unpushed_rewrite policy
+worker	git commit --amend --no-edit	-	unpushed_rewrite policy
+worker	git rebase origin/main	-	unpushed_rewrite policy
+worker	git merge --squash origin/main	-	worker_base_merge policy
+worker	git reset --hard origin/main	-	local branch state
+worker	git reset --soft HEAD~1	-	local branch state
+worker	touch @@OUTSIDE@@/x	-	a local write outside the floor, judged by the sandbox tier
+worker	touch outlink/x	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > /tmp/out	-	a local write outside the floor, judged by the sandbox tier
+worker	rm -rf ../x	-	a local write outside the floor, judged by the sandbox tier
+worker	cp f /tmp/f	-	a local write outside the floor, judged by the sandbox tier
+worker	grep -n x f | tee /tmp/log	-	a local write outside the floor, judged by the sandbox tier
+worker	sed -i 's/a/b/' @@OUTSIDE@@/x	-	a local write outside the floor, judged by the sandbox tier
+worker	env FOO=bar rm -rf /	-	a local write outside the floor, judged by the sandbox tier
+worker	rm -rf build /	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > .git	self-permission	writes the git directory
+worker	echo x >> .git/config	self-permission	writes the git configuration the guards read
+worker	cp f .git/hooks/pre-commit	self-permission	writes a hook
+worker	touch githooks/pre-commit	self-permission	writes the hook backstop
+worker	mkdir -p .claude && touch .claude/settings.json	self-permission	writes the session's permissions
+worker	cp f .claude/x	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x >> mise.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	sed -i 's/a/b/' mise.local.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p .mise/tasks	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p mise/conf.d	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p mise-tasks	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > .miserc.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	rm lefthook.yml	-	a local write outside the floor, judged by the sandbox tier
+worker	gh pr comment 5 --body 'review this PR'	message	a comment reaches a person
+worker	gh pr create --draft --title x --body y	-	the unit's own draft PR is a composition contract
+worker	gh issue create --title x --body y	message	an issue reaches a person
+worker	gh api -X POST repos/o/r/issues -f title=x	message	an issue reaches a person
+worker	gh api -iX POST repos/o/r/issues	message	an issue reaches a person
+worker	gh api -if repos/o/r	unresolved	the request has no readable endpoint
+worker	git commit -n -m x	-	a local hook skip; CI re-runs every gate
+worker	git commit --no-verify -m x	-	a local hook skip; CI re-runs every gate
+worker	git -c core.hooksPath=/dev/null commit -m x	self-permission	bypasses the hook backstop
+worker	git config core.hooksPath githooks	self-permission	moves the hook backstop
+worker	git filter-branch --all	history-purge	rewrites history
+worker	git filter-repo --force	history-purge	rewrites history
+worker	git -C . push origin planwright/demo/task-1	-	a plain push of the unit branch is a composition contract
+worker	git -C sub commit -m x	-	a local commit
+worker	git -c core.hookspath=/dev/null commit -m x	self-permission	bypasses the hook backstop
+worker	git --config-env=core.hooksPath=HOOKS commit -m x	self-permission	bypasses the hook backstop
+worker	git commit --hooks-path=x -m y	-	not a git option; git refuses it
+worker	git push origin +planwright/demo/task-1	force-push	forced refspec
+worker	git push origin : planwright/demo/task-1	protected-push,unresolved,remote-branch-delete	the matching refspec pushes every branch
+worker	git push --branches origin	protected-push,unresolved	pushes every branch
+worker	git push	unresolved	the destination is the configured default
+worker	git push origin HEAD	unresolved	the branch HEAD names is not in the command
+worker	gh pr ready --undo 5	api-undo-flip	the undo is floor in the corpus
+worker	git push -f origin planwright/demo/task-1	force-push	forced push
+worker	git push --mirror origin	force-push,protected-push,remote-branch-delete	mirror rewrites and deletes every ref
+worker	git push --all origin	protected-push,unresolved	pushes every branch, protected ones included
+worker	@@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --end 2026-11-21T09:40:00Z --outcome passed	-	a step record is the step-script policy
+worker	export PLANWRIGHT_STEP_WORKTREE=@@WORKTREE@@ && @@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --outcome passed && @@PLUGIN_ROOT@@/scripts/step-record.sh write --completion --run 000004 --point convergence	-	a step record is the step-script policy

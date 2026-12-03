@@ -1314,3 +1314,27 @@ mission_control_kickoff_mode: relay
 # successor's own name). Applies to attended (tmux) successors; the
 # stream-json rung has no terminal to attach it to and ignores it.
 mission_control_successor_remote_control: "off"
+# The core executable's own settings (core/). How far back `planwright replay`
+# reads recorded prompts.
+core_replay_window: 7d
+# How long a write waits for the store's lock before it refuses.
+core_store_busy_timeout: 5s
+# How long a hook decision may take; one not reached in time asks.
+# Below the shortest timeout hooks/hooks.json gives a guard, so the answer is
+# the core's and never the harness's timeout.
+core_hook_time_limit: 10s
+# How often the store is copied, beside the copy before every migration, and
+# how many copies are kept.
+core_snapshot_interval: 1d
+core_snapshot_keep: 7
+# How long decisions, answered prompts and events stay in the store (for
+# decisions, its index: the decision log file is not trimmed). The first two
+# match worker_audit_log_retention_days, the last
+# mission_control_event_retention.
+core_decision_log_max_age: 30d
+core_prompts_max_age: 30d
+core_events_max_age: 7d
+# The most rows each of those tables keeps, whatever their age, except a
+# pending prompt or one still in an inbox: about twice the prompts one busy
+# host had recorded when this was set.
+core_retention_max_rows: 200000
