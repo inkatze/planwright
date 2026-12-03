@@ -107,8 +107,9 @@ jobs:
           version=${TAG#v}
           cp "$BUNDLE" "$RUNNER_TEMP/dist/planwright-$version.sigstore.json"
           mv "$RUNNER_TEMP/dist/NOTICE" "$RUNNER_TEMP/dist/planwright-$version-NOTICE.txt"
-          # One call with --clobber, so a re-run after a partial upload replaces
-          # the assets, the bundle and the NOTICE together rather than failing
-          # on the ones already there.
+          # --clobber, so a re-run after a partial upload replaces what is
+          # already there rather than failing on it. Files are replaced one at a
+          # time, not together; a launcher fetching in between refuses any
+          # asset that does not match the pin.
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
             "$RUNNER_TEMP"/dist/planwright-*
