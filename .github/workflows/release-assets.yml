@@ -79,4 +79,5 @@ jobs:
           # One call with --clobber, so a re-run after a partial upload replaces
           # the assets, the bundle and the NOTICE together rather than failing
           # on the ones already there.
-          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/planwright-*
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP"/dist/planwright-*
