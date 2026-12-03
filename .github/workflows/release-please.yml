@@ -224,7 +224,11 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'chore: pin the core release checksums'
           echo 'commit=true' >>"$GITHUB_OUTPUT"
-      - name: push the pin
+      # A rejected push means release-please moved the branch since the
+      # checkout: the steps below pin its new head once more, and a second
+      # rejection fails naming the remedy.
+      - id: push
+        name: push the pin
         if: steps.pin.outputs.commit == 'true'
         env:
           BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
@@ -232,5 +236,44 @@ jobs:
         shell: bash
         run: |
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/$BRANCH"; then
+            echo 'rejected=false' >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::the pin push to $BRANCH was rejected; pinning its new head once more"
+            echo 'rejected=true' >>"$GITHUB_OUTPUT"
+          fi
+      - id: repin
+        name: pin the moved branch
+        if: steps.push.outputs.rejected == 'true'
+        env:
+          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+        shell: bash
+        run: |
+          git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+          git reset --hard "refs/remotes/origin/$BRANCH"
+          /bin/sh scripts/core-dist.sh --pin
+          git add core/release.sha256
+          if git diff --cached --quiet; then
+            echo "core/release.sha256 already pins this release"
+            echo 'commit=false' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'chore: pin the core release checksums'
+          echo 'commit=true' >>"$GITHUB_OUTPUT"
+      - name: push the pin again
+        if: steps.repin.outputs.commit == 'true'
+        env:
+          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "HEAD:refs/heads/$BRANCH"
+            push origin "HEAD:refs/heads/$BRANCH" || {
+            echo "::error::the pin push to $BRANCH was rejected twice; re-run this" \
+              "workflow, or run 'mise run core:pin' on $BRANCH and push core/release.sha256"
+            exit 1
+          }
