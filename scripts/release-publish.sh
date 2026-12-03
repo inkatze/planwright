@@ -342,8 +342,8 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   # Core checksum pin (core-rewrite REQ-B1.7): in a tree that carries one, the
   # release commit's pin must match a fresh reproducible build, judged against
   # the previous release tag, or release-assets.yml attaches no assets to this
-  # tag and every install of it refuses the core. The release PR's core-pin
-  # status is posted, never required, so this is the gate that holds.
+  # tag and every install of it refuses the core. CI requires the release PR's
+  # core-pin status, so this is the last gate, not the only one.
   if git cat-file -e "$release_sha:core/release.sha256" 2>/dev/null; then
     pin_base=$latest
     if [ -z "$pin_base" ]; then

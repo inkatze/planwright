@@ -72,9 +72,9 @@ overrides all three.
   byte, so no other change can rewrite it.
 - **Before tagging.** `scripts/release-publish.sh` runs the release commit's
   own `check:core-pin` against the previous release tag, and refuses to tag
-  while the pin does not match a fresh build. The release PR's `core-pin`
-  status is posted, not required, so a stale pin can merge; this is where it
-  stops.
+  while the pin does not match a fresh build. A stale pin should not get this
+  far: CI's `lint` job on the release PR requires its `core-pin` status to be
+  green, so the PR cannot pass `check` with a pin that fails it.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
   holding no write or signing token, and refuses to attach anything unless the
   build reproduces the committed pin byte for byte. A second job, which runs no

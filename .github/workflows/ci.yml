@@ -82,6 +82,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      statuses: read
     # The bash 3.2 parse step's image.
     env:
       BASH32_IMAGE: bash:3.2@sha256:0fd7cb8499c63a3c9345e7088a9cd83bb69f6e895e83833859aff838a0312091
@@ -148,6 +149,22 @@ jobs:
       # inside it covers local runs; the strict PR-range lint is the dedicated
       # step below.
       - run: mise run check:non-test
+
+      # A release PR's core pin is judged by the `core-pin` status
+      # release-please.yml's pin-check job posts on its head, and must be green
+      # there: a stale pin that merges leaves a version nothing can tag.
+      - if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
+            --jq '[.statuses[] | select(.context == "core-pin") | .state][0] // "missing"')
+          if [ "$state" != success ]; then
+            echo "::error::the release PR's core-pin status on $HEAD_SHA is $state, not success;" \
+              "re-run this job once release-please.yml's pin-check job posts it green"
+            exit 1
+          fi
 
       # macOS ships bash 3.2 as /bin/bash and /bin/sh, and its parser rejects
       # constructs every later bash accepts, so every tracked shell file

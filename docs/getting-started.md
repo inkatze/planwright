@@ -324,7 +324,8 @@ policy and the altitude split behind it live in the doctrine.
    mode: conventional commits landing on `main` open (or update) a standing
    release PR that bumps the version of truth
    (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. CI also commits
-   the core executable's checksum pin to it and posts a `core-pin` status
+   the core executable's checksum pin to it and posts a `core-pin` status, which
+   CI requires on the release PR
    ([core delivery](core-rewrite/delivery.md)). Editing the PR corrects the
    proposal; closing it cancels. CI never creates a tag or Release.
 2. **You merge the release PR.** The merge *is* the release approval, and it
