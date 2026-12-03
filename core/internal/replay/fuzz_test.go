@@ -6,6 +6,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/inkatze/planwright/core/internal/redact"
 )
 
 // FuzzJournalRows holds every journal row to an id that names only its own
@@ -21,7 +23,7 @@ func FuzzJournalRows(f *testing.F) {
 		rows := journalRows(b)
 		want := 0
 		for line := range strings.SplitSeq(string(b), "\n") {
-			if f := strings.SplitN(line, "\t", 3); len(f) >= 2 && f[1] == "permission" {
+			if cols := strings.SplitN(line, "\t", 3); len(cols) >= 2 && cols[1] == "permission" {
 				want++
 			}
 		}
@@ -55,11 +57,19 @@ func FuzzParseRequest(f *testing.F) {
 		var r struct {
 			ID      string `json:"request_id"`
 			Request struct {
+				Tool  string          `json:"tool_name"`
 				Input json.RawMessage `json:"input"`
+				Use   string          `json:"tool_use_id"`
 			} `json:"request"`
 		}
 		if err := json.Unmarshal(b, &r); err != nil || r.ID != id {
 			t.Fatalf("%q was read for prompt %q", b, id)
+		}
+		if c.Tool != r.Request.Tool || use != r.Request.Use {
+			t.Fatalf("%q read as tool %q and use %q", b, c.Tool, use)
+		}
+		if string(c.Input) != redact.Text(string(r.Request.Input)) {
+			t.Fatalf("%q: the input was not read redacted: %s", b, c.Input)
 		}
 		if len(r.Request.Input) > 0 && !json.Valid(c.Input) {
 			t.Fatalf("%q: redaction left input that is not JSON: %s", b, c.Input)
