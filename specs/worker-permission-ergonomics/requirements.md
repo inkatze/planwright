@@ -1,7 +1,7 @@
 # Worker Permission Ergonomics — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -701,6 +701,24 @@ mechanism with one doctrine clarification of what "unattended" means (D-9).
   supervisor, or relay SHALL answer a worker's permission prompt on the
   strength of the policy.
   *(Cites: D-12, D-13; inter-orchestrator-coordination doctrine (Sources).)*
+  **Superseded-by: REQ-F1.13** (2026-12-03) — the core's decision engine
+  replaces the guard as the one evaluator, once it goes live.
+- **REQ-F1.13** (supersedes REQ-F1.2) The policy SHALL be evaluated by the
+  core's decision engine (core-rewrite REQ-D) against its own per-segment
+  command classification, never by literal-prefix matching, and once live
+  the engine SHALL be the only self-approval mechanism: no tower, supervisor, or relay
+  SHALL answer a worker's permission prompt on the strength of the policy,
+  and every prompt the engine answers SHALL be logged by the engine. The
+  worker guard SHALL remain the only evaluator, exactly as REQ-F1.1 and
+  REQ-F1.3 to REQ-F1.12 define, until the engine goes live in that session
+  type under core-rewrite's go-live rule (its D-25); from then the engine
+  evaluates the same policy and the guard runs beside it logging only until
+  core-rewrite's human-directed removal (its REQ-D1.13). The engine's outcomes
+  SHALL be the guard's: the `read-only` arm always, the `own-branch` and
+  `scratch` arms as the knob lists them, no model in the routine approval
+  path, and the deny floor (REQ-F1.9) outside every policy value.
+  *(Cites: D-40; core-rewrite D-7, D-16 and REQ-I1.3; inter-orchestrator-coordination doctrine (Sources).)*
+  *(Open gap: code home core-rewrite's engine fixture suite (its Task 8); held today by the guard's own suites and REQ-F1.2's entry.)*
 - **REQ-F1.3** The `own-branch` arm SHALL approve, beyond the read-only set,
   writes confined to the session's own unit branch and worktree: file writers
   and in-place edits (`sed -i` whose script passes the read-only `sed` script
@@ -1233,6 +1251,11 @@ mechanism with one doctrine clarification of what "unattended" means (D-9).
   meaning-class: the guard defers every step record write that sets a
   step's times by hand, and lets every other step-script call pass only on
   the worker's own worktree (REQ-F1.12; D-39). Task 23.
+- 2026-12-03 — Amendment walk via `/spec-kickoff` (brief Amendment 10),
+  meaning-class: core-rewrite's REQ-D replaces this bundle's guard
+  mechanism and its outcomes are kept; the engine becomes the one evaluator
+  of the policy once it goes live (REQ-F1.13 supersedes REQ-F1.2;
+  D-40). No task block changes.
 
 ## Sources
 
