@@ -32,10 +32,7 @@ const (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	rc := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
-	stop()
-	os.Exit(rc)
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
 
 // recorded keeps the first error writing the report, so a report cut short
@@ -128,7 +125,11 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	const setting = "core_replay_window"
-	raw, from, err := knobs.Value(ctx, *root, setting, "duration", *window)
+	// Only the settings resolver watches for a signal; held any longer, the
+	// handler would leave Ctrl-C and SIGTERM ignored while nothing reads ctx.
+	sctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	raw, from, err := knobs.Value(sctx, *root, setting, "duration", *window)
+	stop()
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
