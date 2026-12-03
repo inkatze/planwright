@@ -329,12 +329,14 @@ fetch() {
   # never newer than it.
   printf '%s\n%s\n' "$want" "$((size))" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
   mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
-  # The stored hash first: installed() wants both, so a half-done install
-  # reads as none.
-  mv "$work/planwright.sha256" "$exe.sha256" || die "cannot install $exe.sha256"
-  mv "$work/$asset" "$exe" || {
-    rm -f "$exe.sha256"
-    die "cannot install $exe"
+  # The record last, any earlier one removed first: installed() wants both,
+  # so a half-done install reads as none, and a record never stands beside
+  # an executable it was not written for.
+  rm -f "$exe.sha256"
+  mv "$work/$asset" "$exe" || die "cannot install $exe"
+  mv "$work/planwright.sha256" "$exe.sha256" || {
+    rm -f "$exe"
+    die "cannot install $exe.sha256"
   }
   for d in "$home"/*; do
     [ -d "$d" ] || continue

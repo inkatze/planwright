@@ -805,6 +805,27 @@ PATH="$tmp/failmv:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30" PLANWRIGHT_CORE_FIXTURE
   "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "failed move: exit $rc, want 69"
 no_leftovers "$tmp/h30" 1.2.3 "failed move"
+# ...and so does one whose record cannot be moved, after the executable was:
+# the executable goes in first, so a record never stands beside an
+# executable it was not written for.
+t="$tmp/t30r"
+new_tree "$t" 1.2.3
+new_release "$tmp/r30r" 1.2.3
+mkdir -p "$tmp/failmvr"
+cat >"$tmp/failmvr/mv" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$2" >>"$MV_LOG"
+case $2 in */planwright.sha256) exit 1 ;; esac
+exec /bin/mv "$@"
+EOF
+chmod +x "$tmp/failmvr/mv"
+rc=0
+MV_LOG="$tmp/t30r.mv" PATH="$tmp/failmvr:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30r" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r30r" \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "failed record move: exit $rc, want 69"
+no_leftovers "$tmp/h30r" 1.2.3 "failed record move"
+[ "$(sed -n 1p "$tmp/t30r.mv")" = "$tmp/h30r/1.2.3/$plat/planwright" ] \
+  || fail "the record was moved before the executable: $(cat "$tmp/t30r.mv")"
 
 # --- a fetch lock that cannot be released fails the call.
 t="$tmp/t31"
