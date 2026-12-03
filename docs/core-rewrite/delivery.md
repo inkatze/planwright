@@ -78,7 +78,8 @@ overrides all three.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
   holding no write or signing token, and refuses to attach anything unless the
   build reproduces the committed pin byte for byte. A second job, which runs no
-  build tool, checks the built assets against the pin again, attests their
+  build tool, checks the built assets against the pin read from the tag
+again, requires them to be exactly the pin's assets, attests their
   build provenance, and uploads the assets, the attestation bundle and a
   NOTICE of the bundled licences.
 
