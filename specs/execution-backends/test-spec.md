@@ -1,7 +1,7 @@
 # Execution Backends — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-07-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -179,7 +179,8 @@ no unauthenticated network surface.
 Supervisor shim fixture: an injected `can_use_tool` control_request produces exactly one
 decision-queue item, and advancing past the pending threshold fires the alarm; a duplicate
 delivery of the same request produces no second item (request-identity dedup, per REQ-E1.5); a
-second fixture asserts no code path auto-answers the request.
+second fixture asserts no code path auto-answers the request while the core's engine is not live
+for the session type (REQ-E1.6 governs once it is).
 
 ### REQ-E1.2 — AskUserQuestion 1:1 mapping [test]
 
@@ -209,6 +210,18 @@ Crash-window fixtures, one per clause: receipt state survives a supervisor kill 
 receipt); a pending item's alarm is re-armed after `--resume`; a `can_use_tool` arriving in
 the supervisor-down window is covered after recovery; dedup on request identity holds across
 the resume boundary; a second concurrent recovery attempt is refused (single initiator).
+
+### REQ-E1.6 — Engine-answered permission requests, asks still queued [design-level]
+
+`[design-level]`: REQ-E1.1's entry keeps standing while the engine is not live for a
+session type. For the engine, core-rewrite's own entries carry the proof: its replay and shadow
+reports and its fixture suite show each decidable request answered and logged, the
+must-never-allow set denied, and every ask surfaced. The supervisor-side checks live in this
+bundle's shim suite, once the engine is live: a fixture asserts a request the engine cannot
+decide produces exactly one decision-queue item with the alarm armed; and a stub-engine fixture
+asserts every control_response the supervisor emits for a permission request carries exactly
+the decision the engine returned (an engine that returns nothing yields no response, never a
+supervisor-made allow or deny).
 
 ## REQ-F — Idle oracle
 
