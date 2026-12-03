@@ -76,4 +76,7 @@ jobs:
           version=${TAG#v}
           cp "$BUNDLE" "$RUNNER_TEMP/dist/planwright-$version.sigstore.json"
           mv "$RUNNER_TEMP/dist/NOTICE" "$RUNNER_TEMP/dist/planwright-$version-NOTICE.txt"
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/planwright-*
+          # One call with --clobber, so a re-run after a partial upload replaces
+          # the assets, the bundle and the NOTICE together rather than failing
+          # on the ones already there.
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/planwright-*
