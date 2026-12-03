@@ -77,12 +77,31 @@ fi
 mkdir -p "$out" || exit 1
 out=$(cd "$out" && pwd -P) || exit 1
 
+# sha256_of <file>: its SHA-256; a missing or failing hasher, or output that
+# is no SHA-256, fails naming the hasher.
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
+    hasher=sha256sum
+  elif command -v shasum >/dev/null 2>&1; then
+    hasher='shasum -a 256'
   else
-    shasum -a 256 "$1" | awk '{print $1}'
+    printf '%s\n' "$me: no SHA-256 tool (sha256sum or shasum) is on PATH" >&2
+    return 1
   fi
+  # shellcheck disable=SC2086 # the hasher's command words
+  sum=$($hasher "$1") || {
+    printf '%s\n' "$me: $hasher failed on $1" >&2
+    return 1
+  }
+  sum=${sum%% *}
+  case $sum in
+    *[!0-9a-f]* | '') sum=bad ;;
+  esac
+  [ ${#sum} -eq 64 ] || {
+    printf '%s\n' "$me: $hasher printed no SHA-256 for $1" >&2
+    return 1
+  }
+  printf '%s\n' "$sum"
 }
 
 {
@@ -104,7 +123,11 @@ for p in $platforms; do
     printf '%s\n' "$me: building $asset failed" >&2
     exit 1
   }
-  printf '%s  %s\n' "$(sha256_of "$out/$asset")" "$asset" >>"$out/release.sha256.new" || exit 1
+  sum=$(sha256_of "$out/$asset") || {
+    rm -f "$out/release.sha256.new"
+    exit 1
+  }
+  printf '%s  %s\n' "$sum" "$asset" >>"$out/release.sha256.new" || exit 1
 done
 mv "$out/release.sha256.new" "$out/release.sha256" || exit 1
 
