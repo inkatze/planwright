@@ -10,6 +10,10 @@
 #   <claude-dir>/planwright/scripts/    helper scripts (incl. the resolver)
 #   <claude-dir>/planwright/config/     tracked default config
 #   <claude-dir>/planwright/templates/  shipped templates
+#   <claude-dir>/planwright/bin/        the core launcher (bin/planwright)
+#   <claude-dir>/planwright/core/release.sha256
+#                                       the checksum pin the launcher
+#                                       verifies the core executable against
 #   <claude-dir>/planwright/plugin.json plugin manifest (writer-mode namespace
 #                                       source for adopter-overlay resolution)
 #   <claude-dir>/skills/<name>/         planwright skills, when present

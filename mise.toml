@@ -65,15 +65,19 @@ run = [
 ]
 
 [tasks."check:core-pin"]
+description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version, and on a release change matches a fresh reproducible build (scripts/check-core-pin.sh)"
 run = "/bin/sh scripts/check-core-pin.sh"
 
 [tasks."check:core-shims"]
+description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own bin/, and nothing else (scripts/check-core-shims.sh)"
 run = "/bin/sh scripts/check-core-shims.sh"
 
 [tasks."core:pin"]
+description = "Rebuild the core release assets reproducibly and rewrite core/release.sha256 from them (scripts/core-dist.sh --pin)"
 run = "/bin/sh scripts/core-dist.sh --pin"
 
 [tasks."core:dist"]
+description = "Build the core release assets, their pin and NOTICE into a directory: pass --out <dir> (scripts/core-dist.sh)"
 run = "/bin/sh scripts/core-dist.sh"
 
 [tasks."test:refresh-durations"]
