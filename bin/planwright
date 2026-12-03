@@ -1,47 +1,14 @@
 #!/bin/sh
-# planwright — the one stable command name for the core executable
-# (core-rewrite D-2, D-23; REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9).
+# planwright: the one stable command name for the core executable. A skill
+# reaches it on the Bash tool's PATH; a shim execs its own tree's copy by path.
 #
-# Claude Code puts a plugin's bin/ on the Bash tool's PATH, so a skill or a
-# person reaches the core as `planwright`, and a shim (scripts/<name>.sh, see
-# scripts/check-core-shims.sh) as its own tree's bin/planwright, never by a
-# versioned path. This file is POSIX shell;
-# the executable itself never lives in the plugin tree. It is fetched on first
-# use into the plugin's data home, keyed by plugin version, OS and
-# architecture, and only after it passes, in order:
-#   1. its SHA-256 against the pin committed in this tree
-#      (core/release.sha256), never against a checksum served beside it;
-#   2. the release's provenance attestation (`gh attestation verify`, signed
-#      by this repository's release-assets workflow);
-#   3. its own --version against this tree's manifest version.
-# The verified SHA-256 and size are recorded beside the executable. Every
-# later call requires that record to be the checksum the pin names, and hashes
-# the executable against it again unless it is unchanged since its install (no
-# newer modification time than the record, the same size), so an executable
-# altered since its install, or fetched from another release or for another
-# plugin version, is refused rather than run. The --version check of step 3 is
-# not repeated: the pin names this version's asset, so a matching record
-# already settles it. A successful fetch removes
-# only versions older than this one: a newer one belongs to another install.
-#
-# Every failure exits 69, the code reserved across every shim
-# (scripts/check-entry-points.sh), with the reason on stderr and nothing left
-# installed. There is no fallback to an unverified copy.
-#
-# The data home is, first that applies: $PLANWRIGHT_CORE_HOME;
-# $CLAUDE_PLUGIN_DATA/core; for a marketplace install under
-# <claude-dir>/plugins/cache/<marketplace>/<plugin>/<version>, the same
-# <claude-dir>/plugins/data/<plugin>-<marketplace>/core the harness would give
-# (the Bash tool carries no CLAUDE_PLUGIN_DATA); else
-# ${CLAUDE_DIR:-$HOME/.claude}/planwright/<name>/core, the writer-mode home
-# scripts/fleet-state.sh also uses.
-#
-# Tests and the CI install jobs serve a local fixture release with
-# PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>, honoured only beside
-# PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only and announced on stderr: <dir>
-# holds the assets, a release.sha256 standing in for the committed pin, and an
-# executable attest-verify standing in for the attestation check (called as
-# `attest-verify <asset> <bundle>`).
+# The executable never lives in the plugin tree. It is fetched on first use
+# into the plugin's data home and runs only while it matches the pin committed
+# in this tree (core/release.sha256), never a checksum served beside it, and
+# after the release's attestation check passed. Every failure exits 69, the
+# code reserved across every shim, and leaves nothing unverified to run. The
+# steps, the data home and the test fixture release are described in
+# docs/core-rewrite/delivery.md.
 set -u
 # The executable gets the caller's locale and CDPATH back (restore_caller_env).
 caller_lc_all=${LC_ALL-} caller_lc_all_set=${LC_ALL+set}

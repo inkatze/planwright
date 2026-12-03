@@ -97,7 +97,8 @@ exec "$bin/planwright" <verb> "$@"
 only beside the test-only opt-in `PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only` and
 announced with a warning on stderr: `<dir>`
 holds the assets, a `release.sha256` standing in for the committed pin, and an
-executable `attest-verify` standing in for the attestation check. The CI
+executable `attest-verify` standing in for the attestation check (called as
+`attest-verify <asset> <bundle>`). The CI
 install jobs use it with assets built from the pull request's head
 (`scripts/core-install-smoke.sh`); `tests/test-core-launcher.sh` uses it for
 the refusal cases.
