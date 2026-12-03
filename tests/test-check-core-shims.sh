@@ -70,6 +70,7 @@ grep -q 'scripts/replay.sh' "$tmp/err" || fail "bypassing shim: the finding does
 
 # --- a shim that keeps its own bin/ on PATH but still execs a path instead
 # of the stable name fails: the exec line alone is the bypass.
+# shellcheck disable=SC2016 # the shim's own text, compared literally
 for target in '"$bin/planwright"' \
   '"$HOME/.claude/plugins/data/planwright-planwright/core/1.0.0/linux-amd64/planwright"'; do
   new_tree "$tmp/bypass2"
