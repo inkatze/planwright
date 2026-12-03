@@ -442,15 +442,11 @@ dir = "{{ config_root }}/core"
 run = 'go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'
 
 [tasks."check:go-mod"]
-description = "The core module's go.mod and go.sum are tidy (go mod tidy, run in a scratch copy, changes neither) and every downloaded module matches go.sum (go mod verify)"
+description = "The core module's go.mod and go.sum are tidy (go mod tidy -diff, which changes neither) and every downloaded module matches go.sum (go mod verify)"
 env = { GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 run = '''
-t=$(mktemp -d "${TMPDIR:-/tmp}/check-go-mod.XXXXXX") || exit 1
-trap 'rm -rf "$t"' EXIT
-cp go.mod go.sum "$t"/ && cp -R cmd internal "$t"/ || exit 1
-(cd "$t" && GOFLAGS= go mod tidy) || exit 1
-if ! diff -u go.mod "$t/go.mod" || ! diff -u go.sum "$t/go.sum"; then
+if ! GOFLAGS= go mod tidy -diff; then
   echo "check:go-mod: go.mod or go.sum is not tidy: run go mod tidy in core/" >&2
   exit 1
 fi
