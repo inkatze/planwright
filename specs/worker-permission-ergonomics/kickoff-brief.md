@@ -1596,3 +1596,94 @@ Class: meaning
 Lens-pass: Amendment 9, delta-scoped lens review above (spec lens set; every finding dispositioned)
 Anchor: `057c5ba0136dd073b83f9f745885d1a69b25988c` — computed as
 `scripts/spec-anchor.sh specs/worker-permission-ergonomics`
+
+### Amendment 10 (2026-12-03, amendment walk: the core's engine replaces the guard as the policy's evaluator)
+
+Spec path `specs/worker-permission-ergonomics`; walk started at `adf69ee8`
+with the recorded anchor matching the bundle; walkthrough date 2026-12-03.
+Mode: amendment, declared in advance by the operator for every amendment
+walk the core rewrite needs, walked by relay through mission control.
+Validator at walk start: 0 errors, 0 warnings.
+
+#### Goal and glossary (Amendment 10)
+
+Restatement: the core rewrite's decision engine will answer worker
+permission prompts, which the bundle's REQ-F1.2 forbade by making the guard
+the only approver. The delta records that the engine replaces the guard
+mechanism while every outcome is kept, and supersedes that one rule.
+Rules out: any change to what the guard approves today; any task change.
+Assumes: the guard stays the only evaluator until the engine goes live.
+Terms: *go-live* (core-rewrite's per-session-type live switch).
+Signed off: 2026-12-03
+
+#### Requirements walkthrough (Amendment 10)
+
+REQ-F1.13 is new and supersedes REQ-F1.2 (pointer on the old record, its
+body untouched). The walk found one inconsistency in the first wording,
+which cut over at the guards' removal while core-rewrite has the guards log
+only once the engine is live; fixed to cut over at go-live. Decided by the
+agent: the cut-over point (above); the tasks file stays untouched because
+its citations of REQ-F1.2 describe the guard, which stays in force.
+Signed off: 2026-12-03
+
+#### Design walkthrough (Amendment 10)
+
+D-40 is new; D-12 carries an amendment note. Every other D-ID stands.
+Signed off: 2026-12-03
+
+#### Verification approach (Amendment 10)
+
+REQ-F1.13 has a `[design-level]` entry; its code home is core-rewrite's
+engine fixture suite, recorded as an open gap on the requirement.
+REQ-F1.2's entry stands for the guard. No dead path.
+Signed off: 2026-12-03
+
+#### Task graph (Amendment 10)
+
+No task block changes.
+Signed off: 2026-12-03
+
+#### Risk register (Amendment 10)
+
+1. The two evaluators disagree between go-live and removal. Mitigation:
+   the guard logs beside the live engine, and core-rewrite's removal rule
+   needs seven clean days with no floor disagreement.
+2. A reader takes REQ-F1.2 as dead today. Mitigation: F1.13 states the guard
+   stays the only evaluator until go-live.
+
+Decision-domain gap check: `auth` is touched and decided (REQ-F1.13, D-40);
+no catalogued domain is left undecided.
+Signed off: 2026-12-03
+
+#### Lens review (Amendment 10, delta-scoped)
+
+Walked inline: the delta is one requirement, one decision and one test
+entry.
+
+| Lens | Findings | Disposition |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 1 | Applied: cut-over moved from the guards' removal to go-live, to match core-rewrite |
+| Ambiguity and interpretation forks | 0 | None |
+| Citation and coverage integrity | 1 | Declined: tasks.md citations of REQ-F1.2 stay, they describe the guard that remains in force |
+| Dead verification paths | 0 | None |
+| Decision-domain gaps | 0 | None |
+| Testability | 1 | Applied: open-gap record on REQ-F1.13 (enforcement check) |
+| Cross-file consistency | 0 | Swept for REQ-F1.2, REQ-F1.13, D-12 and D-40: changelog, pointer, notes agree |
+| Documentation and glossary drift | 0 | None |
+| Rendered-content safety and data hygiene | 0 | None |
+
+Deferred: none. Altitude check: not applicable (no pinned seed claim).
+Ship-gate check: no out-of-band fix named.
+
+#### Sign-off record (Amendment 10)
+
+Signed off 2026-12-03 by the operator, relayed through mission control: the
+sign-off question was answered "Sign off and publish (Recommended)". Delta
+on a Ready (stored) bundle: no status flip; `Last reviewed:` 2026-12-03 on
+the three files the delta touched; validator re-run with 0 errors once this
+record's anchor is written. Meaning-class: it supersedes a requirement.
+
+Class: meaning
+Lens-pass: Amendment 10, delta-scoped lens review above (spec lens set; every finding dispositioned)
+Anchor: `0f874048d3ae5222b46f92cb312f2c7ca84b95cf` — computed as
+`scripts/spec-anchor.sh specs/worker-permission-ergonomics`
