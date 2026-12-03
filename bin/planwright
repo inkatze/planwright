@@ -221,10 +221,10 @@ fetch() {
   [ -r "$root/scripts/lock-lib.sh" ] || die "cannot read $root/scripts/lock-lib.sh, which the fetch lock needs"
   # shellcheck source=scripts/lock-lib.sh
   . "$root/scripts/lock-lib.sh" || die "cannot load $root/scripts/lock-lib.sh"
-  trap 'cleanup; pw_lock_release_all' EXIT
-  trap 'cleanup; pw_lock_release_all; exit 130' INT
-  trap 'cleanup; pw_lock_release_all; exit 143' TERM
-  trap 'cleanup; pw_lock_release_all; exit 129' HUP
+  trap 'pw_lock_release_all; cleanup' EXIT
+  trap 'pw_lock_release_all; cleanup; exit 130' INT
+  trap 'pw_lock_release_all; cleanup; exit 143' TERM
+  trap 'pw_lock_release_all; cleanup; exit 129' HUP
   # A holder downloads and verifies over the network, so a waiter gets about
   # five minutes rather than the library's default.
   lock_rc=0
