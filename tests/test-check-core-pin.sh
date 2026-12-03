@@ -1,0 +1,143 @@
+#!/bin/bash
+# Tests for scripts/check-core-pin.sh — the committed checksum pin is well
+# formed, names no version but the manifest's, and on a release change (the
+# manifest version differs from the base's) matches a fresh reproducible
+# build (core-rewrite REQ-B1.7).
+#
+# The build is a stub standing in for scripts/core-dist.sh, so no toolchain
+# is needed; the real build runs where `mise run check:core-pin` runs.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-check-core-pin.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+REPO_ROOT=$(cd "$here/.." && pwd)
+G="$REPO_ROOT/scripts/check-core-pin.sh"
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+[ -x "$G" ] || fail "scripts/check-core-pin.sh missing or not executable"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-check-core-pin.XXXXXX") || fail "mktemp -d failed"
+[ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
+trap 'rm -rf "$tmp"' EXIT
+
+h() { printf '%064d' "$1"; }
+
+# pin_for <version> [<digit>]: a well-formed pin, every sum built from <digit>.
+pin_for() {
+  printf '# header\nversion %s\n' "$1"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%s  planwright-%s-%s\n' "$(h "${2:-1}")" "$1" "$p"
+  done
+}
+
+manifest() {
+  printf '{\n  "name": "planwright",\n  "version": "%s"\n}\n' "$2" >"$1/.claude-plugin/plugin.json"
+}
+
+# new_repo <dir> <base version>: a git repo whose first commit (the base)
+# carries the manifest at <base version> and an empty pin, and a stub build
+# that writes the pin pin_for gives with digit 1.
+new_repo() {
+  r=$1
+  mkdir -p "$r/.claude-plugin" "$r/core" "$r/scripts"
+  manifest "$r" "$2"
+  printf 'version none\n' >"$r/core/release.sha256"
+  cat >"$r/stub-dist" <<'EOF'
+#!/bin/bash
+# stub core-dist.sh: --version <v> --out <dir>
+v=$2 out=$4
+mkdir -p "$out"
+{
+  printf '# header\nversion %s\n' "$v"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%064d  planwright-%s-%s\n' 1 "$v" "$p"
+  done
+} >"$out/release.sha256"
+EOF
+  chmod +x "$r/stub-dist"
+  git -C "$r" init -q -b main
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid add -A
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -qm base
+  git -C "$r" branch base
+}
+
+run_g() {
+  rc=0
+  PLANWRIGHT_CORE_DIST="$1/stub-dist" "$G" --root "$1" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+
+# --- no release pinned, no release change: passes.
+new_repo "$tmp/a" 1.0.0
+run_g "$tmp/a"
+[ "$rc" = 0 ] || fail "version none: exit $rc: $(cat "$tmp/err")"
+
+# --- malformed pins fail.
+for bad in twoversions badhex missingplat extra noneentries; do
+  new_repo "$tmp/m-$bad" 1.0.0
+  case $bad in
+    twoversions) {
+      pin_for 1.0.0
+      printf 'version 1.0.0\n'
+    } >"$tmp/m-$bad/core/release.sha256" ;;
+    badhex) pin_for 1.0.0 | sed '3s/^0/Z/' >"$tmp/m-$bad/core/release.sha256" ;;
+    missingplat) pin_for 1.0.0 | grep -v darwin-arm64 >"$tmp/m-$bad/core/release.sha256" ;;
+    extra) {
+      pin_for 1.0.0
+      printf 'something else\n'
+    } >"$tmp/m-$bad/core/release.sha256" ;;
+    noneentries) printf 'version none\n%s  planwright-1.0.0-linux-amd64\n' "$(h 1)" >"$tmp/m-$bad/core/release.sha256" ;;
+  esac
+  run_g "$tmp/m-$bad"
+  [ "$rc" = 1 ] || fail "malformed pin ($bad): exit $rc, want 1"
+done
+
+# --- a pinned version other than the manifest's fails.
+new_repo "$tmp/b" 1.0.0
+pin_for 0.9.0 >"$tmp/b/core/release.sha256"
+run_g "$tmp/b"
+[ "$rc" = 1 ] || fail "pin for another version: exit $rc, want 1"
+
+# --- a release change (manifest bumped against the base) with no pin fails,
+# naming the remedy.
+new_repo "$tmp/c" 1.0.0
+manifest "$tmp/c" 1.1.0
+run_g "$tmp/c"
+[ "$rc" = 1 ] || fail "release change without a pin: exit $rc, want 1"
+grep -q 'core-dist.sh --pin' "$tmp/err" || fail "release change without a pin: no remedy named: $(cat "$tmp/err")"
+
+# --- a release change whose pin matches a fresh build passes, and a stale one
+# fails.
+new_repo "$tmp/d" 1.0.0
+manifest "$tmp/d" 1.1.0
+pin_for 1.1.0 1 >"$tmp/d/core/release.sha256"
+run_g "$tmp/d"
+[ "$rc" = 0 ] || fail "release change with a matching pin: exit $rc: $(cat "$tmp/err")"
+pin_for 1.1.0 2 >"$tmp/d/core/release.sha256"
+run_g "$tmp/d"
+[ "$rc" = 1 ] || fail "release change with a stale pin: exit $rc, want 1"
+
+# --- with no release change, the pin is not rebuilt (the tree has moved on
+# since the release it pins).
+new_repo "$tmp/e" 1.1.0
+pin_for 1.1.0 2 >"$tmp/e/core/release.sha256"
+run_g "$tmp/e"
+[ "$rc" = 0 ] || fail "no release change: exit $rc: $(cat "$tmp/err")"
+
+# --- a base that does not resolve fails closed.
+new_repo "$tmp/f" 1.0.0
+rc=0
+PLANWRIGHT_CORE_DIST="$tmp/f/stub-dist" "$G" --root "$tmp/f" --base no-such-ref >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "unresolvable base: exit $rc, want 2"
+
+echo "PASS: test-check-core-pin.sh"

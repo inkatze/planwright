@@ -1,0 +1,151 @@
+#!/bin/sh
+# core-dist.sh — build the core executable's release assets reproducibly, and
+# write the checksum pin the launcher verifies them against (core-rewrite
+# D-2, REQ-B1.1, REQ-B1.7).
+#
+# One asset per platform, named planwright-<version>-<os>-<arch>, built from
+# core/ with the toolchain mise.toml pins, without cgo, with paths trimmed and
+# no VCS stamp, the version stamped from the manifest. The same source and
+# toolchain give the same bytes on any host, which is what lets the pin be
+# written on the release PR and checked again where the release is built
+# (.github/workflows/release-assets.yml). The Go linker ad-hoc signs the
+# darwin/arm64 asset, which Apple silicon requires.
+#
+# Usage:
+#   core-dist.sh [--version <v>] --out <dir>
+#       write the assets, release.sha256 (the pin's form) and NOTICE (each
+#       linked module's licence, the Go runtime's included) into <dir>
+#   core-dist.sh [--version <v>] --pin
+#       rewrite core/release.sha256 from a fresh build
+#   --version defaults to the manifest's (.claude-plugin/plugin.json).
+# Exit codes: 0 written; 1 a build or write failed; 2 usage.
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+me=core-dist
+platforms='linux/amd64 linux/arm64 darwin/amd64 darwin/arm64'
+root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+
+usage() {
+  printf '%s\n' "usage: $me [--version <v>] (--out <dir> | --pin)" >&2
+  exit 2
+}
+
+version='' out='' pin=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --version)
+      [ $# -ge 2 ] || usage
+      version=$2
+      shift 2
+      ;;
+    --out)
+      [ $# -ge 2 ] || usage
+      out=$2
+      shift 2
+      ;;
+    --pin)
+      pin=yes
+      shift
+      ;;
+    *) usage ;;
+  esac
+done
+[ -n "$out" ] && [ -n "$pin" ] && usage
+[ -n "$out" ] || [ -n "$pin" ] || usage
+
+if [ -z "$version" ]; then
+  version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json")
+fi
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' || {
+  printf '%s\n' "$me: '$version' is not a release version" >&2
+  exit 2
+}
+command -v go >/dev/null 2>&1 || {
+  printf '%s\n' "$me: go is not on PATH (mise install go)" >&2
+  exit 1
+}
+
+scratch=''
+if [ -n "$pin" ]; then
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/core-dist.XXXXXX") || exit 1
+  trap 'rm -rf "$scratch"' EXIT
+  out=$scratch
+fi
+mkdir -p "$out" || exit 1
+out=$(cd "$out" && pwd -P) || exit 1
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+{
+  printf '%s\n' '# The SHA-256 of each core executable release asset. The launcher'
+  printf '%s\n' '# (bin/planwright) verifies a fetched asset against this file, never'
+  printf '%s\n' '# against a checksum served beside the asset. Written by'
+  printf '%s\n' '# scripts/core-dist.sh --pin on the release pull request and checked by'
+  printf '%s\n' '# scripts/check-core-pin.sh; never edit it by hand.'
+  printf 'version %s\n' "$version"
+} >"$out/release.sha256.new" || exit 1
+
+for p in $platforms; do
+  goos=${p%/*} goarch=${p#*/}
+  asset=planwright-$version-$goos-$goarch
+  (cd "$root/core" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOFLAGS='' \
+    go build -trimpath -buildvcs=false \
+    -ldflags "-s -w -buildid= -X main.version=$version" \
+    -o "$out/$asset" ./cmd/planwright) || {
+    printf '%s\n' "$me: building $asset failed" >&2
+    exit 1
+  }
+  printf '%s  %s\n' "$(sha256_of "$out/$asset")" "$asset" >>"$out/release.sha256.new" || exit 1
+done
+mv "$out/release.sha256.new" "$out/release.sha256" || exit 1
+
+mods=$(cd "$root/core" && CGO_ENABLED=0 go list -deps \
+  -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' \
+  ./cmd/planwright) || {
+  printf '%s\n' "$me: listing the linked modules failed" >&2
+  exit 1
+}
+mods=$(printf '%s\n' "$mods" | sort -u)
+{
+  printf 'planwright %s bundles the Go runtime and these modules; each licence follows.\n' "$version"
+  printf '\n== Go (the runtime and standard library)\n\n'
+  cat "$(go env GOROOT)/LICENSE"
+} >"$out/NOTICE" || exit 1
+set -f
+old_ifs=$IFS
+IFS='
+'
+for m in $mods; do
+  IFS=$old_ifs
+  # shellcheck disable=SC2086 # split the module line into path, version, dir
+  set -- $m
+  set +f
+  lic=''
+  for l in "$3"/LICENSE "$3"/LICENSE.* "$3"/LICENCE "$3"/COPYING; do
+    [ -f "$l" ] && lic=$l && break
+  done
+  [ -n "$lic" ] || {
+    printf '%s\n' "$me: $1 $2 ships no licence file" >&2
+    exit 1
+  }
+  { printf '\n== %s %s\n\n' "$1" "$2" && cat "$lic"; } >>"$out/NOTICE" || exit 1
+  set -f
+done
+IFS=$old_ifs
+set +f
+
+if [ -n "$pin" ]; then
+  cp "$out/release.sha256" "$root/core/release.sha256" || exit 1
+  printf '%s\n' "$me: pinned planwright $version in core/release.sha256"
+else
+  printf '%s\n' "$me: wrote planwright $version assets to $out"
+fi
