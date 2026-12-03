@@ -38,6 +38,12 @@ executable leaves it in place and names the directory to remove so the next
 call fetches it again. There is no fallback to an unverified copy. Concurrent
 first uses take a lock, so only one fetches.
 
+The unchanged-since-install shortcut trusts the data home: anyone able to
+write there (or to point `PLANWRIGHT_CORE_HOME` or `CLAUDE_PLUGIN_DATA`
+elsewhere) can place an executable with a matching record, as they could
+already run code as the user. The fixture release's opt-in guards against
+accident, not against such a user.
+
 In writer mode (`scripts/install.sh`) nothing puts the launcher's `bin/` on
 the Bash tool's `PATH`, so the core is reached only through the shims, which
 exec their own tree's launcher by path.
@@ -77,7 +83,10 @@ overrides all three.
   NOTICE of the bundled licences.
 
 A version whose pin says `version none`, or whose release has no assets, fails
-closed at first use.
+closed at first use. That includes the time between the release PR's merge and
+the assets' upload, when a plugin update already carries the new version. A
+tag whose build does not reproduce its pin never gets assets, and re-running
+the workflow rebuilds the same tag; the way out is the next patch release.
 
 ## Shims
 
@@ -96,7 +105,8 @@ exec "$bin/planwright" <verb> "$@"
 `PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>` serves a local fixture release, honoured
 only beside the test-only opt-in `PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only` and
 announced with a warning on stderr: `<dir>`
-holds the assets, a `release.sha256` standing in for the committed pin, and an
+holds the assets, their attestation bundle `planwright-<version>.sigstore.json`,
+a `release.sha256` standing in for the committed pin, and an
 executable `attest-verify` standing in for the attestation check (called as
 `attest-verify <asset> <bundle>`). The CI
 install jobs use it with assets built from the pull request's head

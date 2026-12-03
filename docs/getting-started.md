@@ -323,8 +323,10 @@ policy and the altitude split behind it live in the doctrine.
 1. **A release PR is proposed automatically.** release-please runs in PR-only
    mode: conventional commits landing on `main` open (or update) a standing
    release PR that bumps the version of truth
-   (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. Editing the PR
-   corrects the proposal; closing it cancels. CI never creates a tag or Release.
+   (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. CI also commits
+   the core executable's checksum pin to it and posts a `core-pin` status
+   ([core delivery](core-rewrite/delivery.md)). Editing the PR corrects the
+   proposal; closing it cancels. CI never creates a tag or Release.
 2. **You merge the release PR.** The merge *is* the release approval, and it
    stays a human act in GitHub's UI (or, under `merge_policy: on-approval`,
    your enabling auto-merge) under every `merge_policy` value: the policy class
@@ -349,7 +351,9 @@ policy and the altitude split behind it live in the doctrine.
    closes and the required check goes green; where the repository has the
    lock, the command also re-runs it on each open pull request whose latest run
    of it failed (best-effort too), since a pull request's check never re-runs
-   by itself.
+   by itself. Publishing the Release then starts the workflow that builds,
+   attests and attaches the core executable's assets; until they are attached,
+   an install of this version cannot fetch its core.
 
 Merge (step 2) and publish (step 4) are the two irreversible, externally-visible
 acts; both are always conscious human steps. planwright automates everything up
@@ -365,8 +369,11 @@ scripts/release-publish.sh
 The script is signer-agnostic and refuses **without side effects** on any safety
 gate: a dirty tree, a local `main` out of sync with `origin/main`, the target
 tag already present locally or on `origin` (idempotency), the target version not
-strictly greater than the latest release tag (monotonicity), or GitHub CI not
-green on the release commit (checked against the real external state via `gh`). A
+strictly greater than the latest release tag (monotonicity), GitHub CI not
+green on the release commit (checked against the real external state via `gh`),
+or, when the release commit carries a core checksum pin, that pin not matching
+a fresh build of the commit (this gate builds the core, so it needs the Go
+toolchain `mise.toml` pins). A
 partial publish — tag pushed but its Release missing — resumes by creating the
 Release rather than refusing. It tags the observed release-merge commit, never
 `HEAD`.

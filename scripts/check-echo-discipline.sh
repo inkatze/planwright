@@ -218,9 +218,9 @@ test), so a missing helper is the script's own refusal rather than a dash abort
 or a bash run with the sanitizer undefined. A loop over the dependency names
 that tests `<dir>/$name` counts. This rule reads bash files too.
 
-Scanned: every shell file under scripts/, tests/, and githooks/, reached either
-by shebang or by an .sh suffix, so both the extensionless githooks/ hooks and
-the sourced shebang-less libraries are covered.
+Scanned: every shell file under scripts/, tests/, githooks/, and bin/ where it
+exists, reached either by shebang or by an .sh suffix, so both the extensionless
+githooks/ hooks and the sourced shebang-less libraries are covered.
 
 Skipped by the echo rules: files whose shebang names bash, and nothing else.
 bash is the only shell here whose `echo` leaves escapes alone (absent

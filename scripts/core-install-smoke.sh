@@ -1,25 +1,14 @@
 #!/bin/sh
-# core-install-smoke.sh — a fresh install fetches, verifies and runs the real
-# core executable with no toolchain present (core-rewrite REQ-B1.1, REQ-B1.7).
+# core-install-smoke.sh: a fresh install fetches, verifies and runs the real
+# core executable with no toolchain present. It installs this tree as a
+# marketplace plugin in a scratch Claude directory, serves the assets
+# scripts/core-dist.sh built as a fixture release (its attestation check passes
+# everything; on macOS the asset carries the quarantine attribute), runs
+# `--version` and `fixtures`, then requires a tampered asset be refused with
+# 69, leaving nothing installed. Run it with PATH narrowed to what an adopter
+# has: `go` on PATH fails it.
 #
-# Lays this tree out as a marketplace install in a scratch Claude directory,
-# serves the assets scripts/core-dist.sh built as a fixture release, and runs
-# the installed bin/planwright twice: `--version` (the first use, which
-# fetches into the derived data home) and the `fixtures` verb. It then serves
-# the same release with this platform's asset tampered and requires the
-# reserved refusal (69), on the checksum, with nothing installed. On macOS the served asset
-# carries the download quarantine attribute.
-#
-# The fixture's attestation check is a pass-through: a provenance attestation
-# exists only for a published release (.github/workflows/release-assets.yml);
-# the launcher's refusal of a failed one is tests/test-core-launcher.sh's.
-#
-# Run it with PATH narrowed to what an adopter has; it fails when `go` is on
-# PATH, since a toolchain present proves nothing about its absence.
-#
-# Usage: core-install-smoke.sh <assets-dir>
-#   <assets-dir>  what `scripts/core-dist.sh --out` wrote, at this tree's
-#                 manifest version.
+# Usage: core-install-smoke.sh <assets-dir>  (what core-dist.sh --out wrote)
 # Exit codes: 0 every step held; 1 a step failed (named on stderr); 2 usage.
 set -u
 LC_ALL=C

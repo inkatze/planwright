@@ -143,7 +143,8 @@ mise run check      # the full local equivalent of the CI gate
   `scripts/*.sh` committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/` and `tests/lib/`: each rule's
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
+  exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the
   catalog's other `shell-*` rules ride shellcheck, `check:echo-discipline`

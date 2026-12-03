@@ -228,7 +228,7 @@ description = "instruction-hygiene size guard: per-file / start-load / closure w
 run = "/bin/bash scripts/check-instructions.sh --closeout"
 
 [tasks."check:comment-budget"]
-description = "comment-block budget guard: the largest contiguous comment block per file of the shell, config YAML, root tool config and workflow surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
+description = "comment-block budget guard: the largest contiguous comment block per file of the shell (bin/ included), config YAML, root tool config, workflow and local action surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
 run = "/bin/sh scripts/check-comment-budget.sh"
 
 [tasks."check:no-ci-evals"]
@@ -284,7 +284,7 @@ description = "backend capability-contract drift check: the prose contract, caps
 run = "/bin/bash scripts/check-backend-capability-drift.sh"
 
 [tasks."check:cdpath"]
-description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, or githooks/ that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
+description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, githooks/, or bin/ (where it exists) that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
 run = "/bin/bash scripts/check-cdpath.sh"
 
 [tasks."check:test-hermeticity"]
@@ -292,7 +292,7 @@ description = "test-hermeticity guard: fail a test under tests/ (fixtures exclud
 run = "/bin/bash scripts/check-test-hermeticity.sh"
 
 [tasks."check:echo-discipline"]
-description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, or githooks/ whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
+description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, githooks/, or bin/ (where it exists) whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
 run = "/bin/bash scripts/check-echo-discipline.sh"
 
 [tasks."check:shell-pipe-status"]
@@ -375,7 +375,7 @@ description = "verdict-effort guard: fail when a universal-binary verdict decisi
 run = "/bin/sh scripts/check-verdict-effort.sh"
 
 [tasks."check:entry-points"]
-description = "frozen entry-point guard: every script a skill body, a hook registration, or a tracked git hook names (the partition's entry points) must have a recorded fixture under tests/fixtures/entry-points/ and, run from a read-only copy of the tree in a clean environment, still exit, print to stdout, and write stderr as recorded; fails on an entry point without a fixture, a fixture whose entry point is gone or no longer one, a run exiting with the reserved shim fetch-failure code, and a shim (`# planwright-shim-target:`) of a script the partition flags. Computes the partition and passes it in. Record a fixture with `scripts/check-entry-points.sh --partition <file> --record <path> -- <args>` (universal-binary Task 2.1, REQ-E1.2, REQ-A1.3, D-10)"
+description = "frozen entry-point guard: every script a skill body, a hook registration, or a tracked git hook names (the partition's entry points) must have a recorded fixture under tests/fixtures/entry-points/ and, run from a read-only copy of the tree in a clean environment, still exit, print to stdout, and write stderr as recorded; fails on an entry point without a fixture, a fixture whose entry point is gone or no longer one, a run exiting with the reserved shim fetch-failure code, and a shim (`# planwright-shim-target:`) or core shim (`# planwright-core-shim:`) of a script the partition flags. Computes the partition and passes it in. Record a fixture with `scripts/check-entry-points.sh --partition <file> --record <path> -- <args>` (universal-binary Task 2.1, REQ-E1.2, REQ-A1.3, D-10)"
 run = '''
 p=$(mktemp "${TMPDIR:-/tmp}/substrate-partition.XXXXXX") || exit 5
 trap 'rm -f "$p"' EXIT
@@ -387,7 +387,7 @@ trap 'exit 143' TERM
 '''
 
 [tasks."check:lock-primitive"]
-description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, or githooks/ that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
+description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, githooks/, or bin/ (where it exists) that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
 run = "/bin/bash scripts/check-lock-primitive.sh"
 
 [tasks."check:script-invocation"]
