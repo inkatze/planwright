@@ -45,7 +45,7 @@ func FuzzTable(f *testing.F) {
 			return
 		}
 		for k, classes := range m {
-			if classes == "" || strings.Count(k, "\x00") < 1 {
+			if classes == "" || !strings.Contains(k, "\x00") {
 				t.Fatalf("%q kept key %q with classes %q", text, k, classes)
 			}
 		}
@@ -54,7 +54,7 @@ func FuzzTable(f *testing.F) {
 			if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
-			if f := strings.Split(line, "\t"); len(f) != 4 || strings.TrimSpace(f[3]) == "" {
+			if cols := strings.Split(line, "\t"); len(cols) != 4 || strings.TrimSpace(cols[3]) == "" {
 				t.Fatalf("%q accepted the row %q, which lacks four columns or a reason", text, line)
 			}
 			rows++
