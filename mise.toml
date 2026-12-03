@@ -459,14 +459,17 @@ env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 wait_for = ["check:go-coverage", "check:go-race"]
 run = '''
+list=$(go test -list '^Fuzz' ./...) || exit 1
+# Each package's targets print before its "ok <package>" line.
+pairs=$(printf '%s\n' "$list" | awk '/^Fuzz/ { t[++k] = $1; next } $1 == "ok" { for (i = 1; i <= k; i++) print $2, t[i]; k = 0 }')
 n=0
-for pkg in $(go list ./...); do
-  list=$(go test -list '^Fuzz' "$pkg") || exit 1
-  for target in $(printf '%s\n' "$list" | grep '^Fuzz'); do
-    go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-2s}" "$pkg" || exit 1
-    n=$((n + 1))
-  done
-done
+while read -r pkg target; do
+  [ -n "$target" ] || continue
+  go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-2s}" "$pkg" </dev/null || exit 1
+  n=$((n + 1))
+done <<EOF
+$pairs
+EOF
 if [ "$n" -eq 0 ]; then
   echo "check:go-fuzz: no fuzz target found" >&2
   exit 1
