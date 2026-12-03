@@ -93,6 +93,15 @@ copy_tree "$src_root/doctrine" "$dest/doctrine"
 copy_tree "$src_root/scripts" "$dest/scripts"
 copy_tree "$src_root/config" "$dest/config"
 copy_tree "$src_root/templates" "$dest/templates"
+# The core's stable command name and the pin it verifies a fetched executable
+# against; a shim reaches the bin/ beside its own scripts/.
+if [ -d "$src_root/bin" ]; then
+  copy_tree "$src_root/bin" "$dest/bin"
+fi
+if [ -f "$src_root/core/release.sha256" ]; then
+  mkdir -p -- "$dest/core"
+  cp -p "$src_root/core/release.sha256" "$dest/core/release.sha256"
+fi
 
 # Copy the plugin manifest into the namespace root so writer-mode
 # adopter-overlay resolution can derive its namespace from the manifest `name`

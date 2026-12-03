@@ -1,0 +1,220 @@
+#!/bin/sh
+# planwright — the one stable command name for the core executable
+# (core-rewrite D-2, D-23; REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9).
+#
+# Claude Code puts a plugin's bin/ on the Bash tool's PATH, so a skill, a shim
+# (scripts/<name>.sh, see scripts/check-core-shims.sh) or a person reaches the
+# core as `planwright`, never by a versioned path. This file is POSIX shell;
+# the executable itself never lives in the plugin tree. It is fetched on first
+# use into the plugin's data home, keyed by plugin version, OS and
+# architecture, and only after it passes, in order:
+#   1. its SHA-256 against the pin committed in this tree
+#      (core/release.sha256), never against a checksum served beside it;
+#   2. the release's provenance attestation (`gh attestation verify`, signed
+#      by this repository's release-assets workflow);
+#   3. its own --version against this tree's manifest version.
+# Step 3 also runs on every later call, so an executable that no longer
+# matches the installed plugin is refused rather than run.
+#
+# Every failure exits 69, the code reserved across every shim
+# (scripts/check-entry-points.sh), with the reason on stderr and nothing left
+# installed. There is no fallback to an unverified copy.
+#
+# The data home is, first that applies: $PLANWRIGHT_CORE_HOME;
+# $CLAUDE_PLUGIN_DATA/core; for a marketplace install under
+# <claude-dir>/plugins/cache/<marketplace>/<plugin>/<version>, the same
+# <claude-dir>/plugins/data/<plugin>-<marketplace>/core the harness would give
+# (the Bash tool carries no CLAUDE_PLUGIN_DATA); else
+# ${CLAUDE_DIR:-$HOME/.claude}/planwright/<name>/core, the writer-mode home
+# scripts/fleet-state.sh also uses.
+#
+# PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir> serves a local fixture release for
+# tests and the CI install jobs: <dir> holds the assets, a release.sha256 that
+# stands in for the committed pin, and an executable attest-verify that stands
+# in for the attestation check (called as `attest-verify <asset> <bundle>`).
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+me=planwright
+reserved=69
+
+die() {
+	printf '%s\n' "$me: $*" >&2
+	exit "$reserved"
+}
+
+bin_dir=$(cd "$(dirname "$0")" && pwd -P) || die "cannot resolve the launcher's own directory"
+root=$(cd "$bin_dir/.." && pwd -P) || die "cannot resolve the plugin root"
+
+# top_string <file> <key>: the top-level string value of <key> in a JSON
+# manifest, read by brace depth so a nested key (author.version) never
+# matches. Assumes one key and value per line, as every serializer writes.
+top_string() {
+	awk -v k="$2" '
+    {
+      line = $0
+      while (match(line, /[{}]|"[A-Za-z]+"[ \t]*:[ \t]*"[^"]*"/)) {
+        tok = substr(line, RSTART, RLENGTH)
+        line = substr(line, RSTART + RLENGTH)
+        if (tok == "{") depth++
+        else if (tok == "}") depth--
+        else if (depth == 1) {
+          key = tok; sub(/"[ \t]*:.*/, "", key); sub(/^"/, "", key)
+          if (key == k) { val = tok; sub(/^[^:]*:[ \t]*"/, "", val); sub(/"$/, "", val); print val; exit }
+        }
+      }
+    }' "$1"
+}
+
+manifest="$root/.claude-plugin/plugin.json"
+[ -r "$manifest" ] || manifest="$root/plugin.json"
+[ -r "$manifest" ] || die "no plugin manifest under $root"
+version=$(top_string "$manifest" version)
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' ||
+	die "the manifest version '$version' is not a release version"
+name=$(top_string "$manifest" name)
+printf '%s\n' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || die "the manifest name '$name' is not usable in a path"
+
+case $(uname -s) in
+Linux) os=linux ;;
+Darwin) os=darwin ;;
+*) die "no core executable is built for $(uname -s)" ;;
+esac
+case $(uname -m) in
+x86_64 | amd64) arch=amd64 ;;
+aarch64 | arm64) arch=arm64 ;;
+*) die "no core executable is built for $(uname -m)" ;;
+esac
+
+if [ -n "${PLANWRIGHT_CORE_HOME:-}" ]; then
+	home=$PLANWRIGHT_CORE_HOME
+elif [ -n "${CLAUDE_PLUGIN_DATA:-}" ]; then
+	home=$CLAUDE_PLUGIN_DATA/core
+else
+	case $root in
+	*/plugins/cache/*/*/*)
+		rest=${root##*/plugins/cache/}
+		mkt=${rest%%/*}
+		rest=${rest#*/}
+		plug=${rest%%/*}
+		id=$(printf '%s-%s' "$plug" "$mkt" | tr -c 'A-Za-z0-9_-' '-')
+		home=${root%%/plugins/cache/*}/plugins/data/$id/core
+		;;
+	*) home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core ;;
+	esac
+fi
+
+asset=planwright-$version-$os-$arch
+bundle=planwright-$version.sigstore.json
+exe=$home/$version/$os-$arch/planwright
+
+# check_version <executable>: its --version must name this manifest's version.
+check_version() {
+	got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got"
+	[ "$got" = "planwright $version" ] ||
+		die "$1 reports '$got' but the installed plugin is $version; remove $home/$version to fetch it again"
+}
+
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | awk '{print $1}'
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | awk '{print $1}'
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl dgst -sha256 "$1" | awk '{print $NF}'
+	else
+		return 3
+	fi
+}
+
+work=''
+cleanup() {
+	[ -n "$work" ] && rm -rf "$work"
+	work=''
+}
+
+fetch() {
+	if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
+		pin=$PLANWRIGHT_CORE_FIXTURE_RELEASE/release.sha256
+	else
+		pin=$root/core/release.sha256
+	fi
+	[ -r "$pin" ] || die "the checksum pin $pin is missing"
+	pinned=$(awk '$1 == "version" { print $2; exit }' "$pin")
+	[ "$pinned" = "$version" ] ||
+		die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
+	want=$(awk -v a="$asset" '$2 == a { print $1 }' "$pin")
+	printf '%s\n' "$want" | grep -Eq '^[0-9a-f]{64}$' || die "the pin carries no single checksum for $asset"
+
+	old_umask=$(umask)
+	umask 077
+	mkdir -p "$home" || die "cannot create the data home $home"
+	umask "$old_umask"
+	# shellcheck source=scripts/lock-lib.sh
+	. "$root/scripts/lock-lib.sh" || die "cannot load $root/scripts/lock-lib.sh"
+	trap 'cleanup; pw_lock_release_all' EXIT
+	trap 'cleanup; pw_lock_release_all; exit 130' INT
+	trap 'cleanup; pw_lock_release_all; exit 143' TERM
+	trap 'cleanup; pw_lock_release_all; exit 129' HUP
+	pw_lock_acquire "$home/.fetch.lock" || die "another fetch holds $home/.fetch.lock; try again"
+	# Another first use may have finished while this one waited.
+	if [ -x "$exe" ]; then
+		pw_lock_release "$home/.fetch.lock"
+		return 0
+	fi
+	# Holding the lock, no other fetch is live: anything left is a killed one.
+	rm -rf "$home"/.fetch.??????
+	work=$(mktemp -d "$home/.fetch.XXXXXX") || die "cannot create a fetch directory under $home"
+
+	if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
+		src=$PLANWRIGHT_CORE_FIXTURE_RELEASE
+		cp "$src/$asset" "$src/$bundle" "$work/" 2>"$work/fetch.log" ||
+			die "the fixture release holds no $asset or $bundle: $(cat "$work/fetch.log")"
+	else
+		command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
+		repo=$(top_string "$manifest" repository)
+		repo=${repo#https://github.com/}
+		repo=${repo%.git}
+		printf '%s\n' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' ||
+			die "the manifest repository does not name a GitHub repository"
+		gh release download "v$version" --repo "$repo" --dir "$work" \
+			--pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 ||
+			die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
+	fi
+
+	got=$(sha256_of "$work/$asset") || die "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $asset cannot be verified"
+	[ "$got" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
+
+	if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
+		"$src/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 ||
+			die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+	else
+		gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
+			--signer-workflow "$repo/.github/workflows/release-assets.yml" >"$work/attest.log" 2>&1 ||
+			die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+	fi
+
+	chmod 755 "$work/$asset" || die "cannot mark $asset executable"
+	# Verified above, so a download quarantine is no longer a question to ask.
+	if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+		xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
+	fi
+	check_version "$work/$asset"
+	mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
+	mv "$work/$asset" "$exe" || die "cannot install $exe"
+	for d in "$home"/*; do
+		[ -d "$d" ] || continue
+		case ${d##*/} in
+		"$version") ;;
+		[0-9]*.[0-9]*.[0-9]*) rm -rf "$d" ;;
+		esac
+	done
+	cleanup
+	pw_lock_release "$home/.fetch.lock"
+}
+
+[ -x "$exe" ] || fetch
+check_version "$exe"
+exec "$exe" "$@"
