@@ -19,7 +19,8 @@ launcher:
    in the installed tree, never against a checksum served beside the asset;
 4. checks the release's provenance attestation offline with
    `gh attestation verify --bundle`, signed by this repository's
-   `release-assets.yml` workflow;
+   `release-assets.yml` workflow run for the tag `v<version>`, from that tag's
+   source, on a GitHub-hosted runner;
 5. runs the asset's `--version` and requires the manifest's version;
 6. moves it into the plugin's data home, keyed by version and platform, with
    its verified SHA-256 stored beside it, and removes versions older than

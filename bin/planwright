@@ -278,8 +278,12 @@ fetch() {
     "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
       || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
   else
+    # Signed by release-assets.yml as run for this version's tag, from that
+    # tag's source, on a GitHub-hosted runner: nothing else this repository
+    # can sign stands in for it.
     gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
-      --signer-workflow "$repo/.github/workflows/release-assets.yml" >"$work/attest.log" 2>&1 \
+      --cert-identity "https://github.com/$repo/.github/workflows/release-assets.yml@refs/tags/v$version" \
+      --source-ref "refs/tags/v$version" --deny-self-hosted-runners >"$work/attest.log" 2>&1 \
       || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
   fi
 

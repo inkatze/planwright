@@ -352,7 +352,7 @@ gh_case ok
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "gh fetch: exit $rc: $(cat "$tmp/err")"
 grep -qx "release download v1.2.3 --repo example/planwright --dir $tmp/gh-ok/.fetch.[A-Za-z0-9]* --pattern planwright-1.2.3-$plat --pattern planwright-1.2.3.sigstore.json" "$tmp/g-ok.log" \
   || fail "gh fetch: unexpected download call: $(cat "$tmp/g-ok.log")"
-grep -qx "attestation verify $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3-$plat --bundle $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3.sigstore.json --repo example/planwright --signer-workflow example/planwright/.github/workflows/release-assets.yml" "$tmp/g-ok.log" \
+grep -qx "attestation verify $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3-$plat --bundle $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3.sigstore.json --repo example/planwright --cert-identity https://github.com/example/planwright/.github/workflows/release-assets.yml@refs/tags/v1.2.3 --source-ref refs/tags/v1.2.3 --deny-self-hosted-runners" "$tmp/g-ok.log" \
   || fail "gh fetch: unexpected attestation call: $(cat "$tmp/g-ok.log")"
 gh_case download download
 [ "$rc" = 69 ] || fail "gh download failure: exit $rc, want 69"
