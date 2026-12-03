@@ -413,21 +413,6 @@ jobs:
           path: ${{ runner.temp }}/timing-report.tsv
           overwrite: true
 
-  # The aggregate status, joining every job on every platform. It runs unless
-  # its run was cancelled, so a failed or skipped job above, or one that timed
-  # out (which reads as cancelled), fails it rather than leaving it skipped,
-  # which branch protection reads as passing. When a newer run on the same ref
-  # cancels the run, this job ends cancelled like every job of that run still
-  # waiting on its needs, not red beside the live run, and branch protection
-  # never reads cancelled as passing. A matrix job's result is success only
-  # when every one of its shards succeeded, and a failed plan skips every
-  # planned shard, which fails it too. Then it runs the timing gate
-  # (`check:test-time` in `mise run check`) over every Linux shard's report at
-  # once: the gate needs one row per test file, which only the union holds,
-  # and its budgets are the Ubuntu runner's. On a ready flip that reuses a
-  # prior run (the plan job's reuse step), the suite jobs are skipped, the gate
-  # stands on that run's evidence and names it, and the timing gate, which
-  # that run's own check job passed, does not run again.
   # The core executable's release assets, built from this head exactly as a
   # release builds them (scripts/core-dist.sh), for the core install smokes
   # below: each platform's job serves them to bin/planwright as a fixture
@@ -484,6 +469,21 @@ jobs:
       - name: core install smoke
         run: /bin/sh scripts/core-install-smoke.sh "$RUNNER_TEMP/core-release"
 
+  # The aggregate status, joining every job on every platform. It runs unless
+  # its run was cancelled, so a failed or skipped job above, or one that timed
+  # out (which reads as cancelled), fails it rather than leaving it skipped,
+  # which branch protection reads as passing. When a newer run on the same ref
+  # cancels the run, this job ends cancelled like every job of that run still
+  # waiting on its needs, not red beside the live run, and branch protection
+  # never reads cancelled as passing. A matrix job's result is success only
+  # when every one of its shards succeeded, and a failed plan skips every
+  # planned shard, which fails it too. Then it runs the timing gate
+  # (`check:test-time` in `mise run check`) over every Linux shard's report at
+  # once: the gate needs one row per test file, which only the union holds,
+  # and its budgets are the Ubuntu runner's. On a ready flip that reuses a
+  # prior run (the plan job's reuse step), the suite jobs are skipped, the gate
+  # stands on that run's evidence and names it, and the timing gate, which
+  # that run's own check job passed, does not run again.
   check:
     needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-smoke]
     if: ${{ !cancelled() }}
