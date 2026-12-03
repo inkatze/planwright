@@ -172,9 +172,9 @@ jobs:
   # the tree the tag lands on. release-please rewrites its branch on every
   # update, so this job rewrites the pin after each one: it builds the assets
   # reproducibly from the release PR's head (scripts/core-dist.sh --pin) and
-  # commits the pin there when it changed. check:core-pin fails the release
-  # PR while the pin is stale, and release-assets.yml refuses to attach assets
-  # that do not reproduce it.
+  # commits the pin there when it changed. The pin-check job below posts
+  # check:core-pin's verdict on that head, and release-assets.yml refuses to
+  # attach assets that do not reproduce the pin.
   #
   # The same originating-repository guard as the job above; the checkout is
   # the release-please branch (main plus release-please's own commit), never a
@@ -277,3 +277,63 @@ jobs:
               "workflow, or run 'mise run core:pin' on $BRANCH and push core/release.sha256"
             exit 1
           }
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+
+  # A push made with the workflow token starts no CI run, so the release PR's
+  # pinned head would carry no check of its pin. This job recomputes it there
+  # (check:core-pin against main, a fresh reproducible build) and posts the
+  # verdict as the `core-pin` commit status on that head. It holds only
+  # statuses: write, and only the step posting the status sees the token.
+  pin-check:
+    needs: pin
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.pin.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          ref: ${{ needs.pin.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          install_args: go
+          cache: false
+      - id: check
+        shell: bash
+        run: |
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          if /bin/sh scripts/check-core-pin.sh --base origin/main; then
+            echo 'state=success' >>"$GITHUB_OUTPUT"
+          else
+            echo 'state=failure' >>"$GITHUB_OUTPUT"
+          fi
+      # Posted whatever happened above, so a broken setup reads as an error
+      # on the head rather than as no status at all.
+      - name: post the core-pin status
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pin.outputs.sha }}
+          STATE: ${{ steps.check.outputs.state || 'error' }}
+        shell: bash
+        run: |
+          case $STATE in
+            success) desc='the pin matches a fresh reproducible build' ;;
+            *) desc='the pin does not match a fresh build of this head; see the run' ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=core-pin \
+            -f description="$desc" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ "$STATE" = success ]
