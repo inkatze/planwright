@@ -20,3 +20,9 @@ a7875222cacef3bd790f0558b018c7996f3ab476:tests/test-tower-queue-review.sh:generi
 a7875222cacef3bd790f0558b018c7996f3ab476:tests/test-tower-queue-review.sh:generic-api-key:153
 # Run-record token-shape scrub fixture (a GitHub-shaped token the record must scrub).
 7a1d198024dfe8cfaa750d886875a0b2c03d3955:tests/test-run-record.sh:github-pat:418
+# Core redaction test fixtures (fake private-key markers the redaction must strip).
+b842509050eed13eba404878e2e5a6291ab2f418:core/internal/redact/redact_test.go:private-key:75
+b842509050eed13eba404878e2e5a6291ab2f418:core/internal/redact/redact_test.go:private-key:77
+eac526e7a189998e1b393dab8cd1896d7b8f28b7:core/internal/redact/redact_test.go:private-key:77
+6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:96
+6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:98
