@@ -328,15 +328,23 @@ working time; a go-live task's calendar time is also its shadow window
   existing guards for every session type (headless worker, tmux session,
   tower, mission control, subagent), deciding and logging only; a shadow
   report of agreement and disagreement with the shell guards, floor
-  disagreements (REQ-H1.5's failure rule) listed first.
+  disagreements (REQ-H1.5's failure rule) listed first; the same hook
+  registered for the harness's denial event (Claude Code's
+  `PermissionDenied`), writing a decision-log entry for each core verb the
+  harness refused after the engine allowed it (session, verb, reason as
+  given, credentials redacted), logging only.
 - **Done when:** a fixture replays the hook under each session type's profile
   and finds each decision in the decision log with its input digest; on this
   host the live log shows decisions from each session type; the report runs
-  over the log and names every floor disagreement; the hook speed check (Task 3.1)
+  over the log and names every floor disagreement; a fixture denial event
+  for a core verb writes its entry with the session, verb and reason, a
+  token-shaped value in the reason is redacted, and a denial event for a
+  call that is not a core verb writes none; the hook speed check (Task 3.1)
   passes on every platform of the matrix; no session's permission
   outcome changed.
 - **Dependencies:** Task 3, Task 1.4, Task 3.1
-- **Citations:** D-4, D-14, D-25, D-34 · REQ-D1.1, REQ-H1.5, REQ-H1.8
+- **Citations:** D-4, D-14, D-25, D-34, D-39 · REQ-D1.1, REQ-E1.13, REQ-H1.5,
+  REQ-H1.8
 - **Estimated effort:** 1 day
 
 ### Task 5.1 — The check every operator-bound question passes
@@ -478,7 +486,19 @@ working time; a go-live task's calendar time is also its shadow window
   and each worker's process group; the kill switch over the retained
   pre-shim shell bodies, thrown only on an operator approval record; the
   shell guards kept running in log-only mode beside the live engine until
-  Task 16 removes them.
+  Task 16 removes them; delivery into an attended session and pushes to the
+  operator made only by the core and only from REQ-E1.12's record kinds,
+  the attended mark set from the launch records and carried to a successor
+  at handover, any other message stored and waking nothing, the engine
+  refusing a session's call to the harness's messaging and notification
+  tools aimed at an attended session or the operator, and a question
+  holding a command delivered only when the floor holds that command or the
+  question names a logged refusal, printed beside it; one failure raised
+  per program, session kind and verb while a core verb stays refused (Task
+  5's entries), printed by the doctor until it next succeeds; what ended
+  each worker turn stored by the supervisor, redacted and otherwise whole,
+  as an inbox item for the worker's owner with a prompt's states,
+  redelivery and timer.
 - **Done when:** a routine-class call is allowed with no prompt and logged; a
   floor call is denied even with the engine's policy data set to allow it; a
   policy-data entry naming a floor act is rejected at load and the previous
@@ -495,12 +515,36 @@ working time; a go-live task's calendar time is also its shadow window
   with the engine live, the shell guards' decisions for the same calls are
   logged beside the engine's and block nothing (REQ-D1.13); with the live
   switch off no session's outcome changes, and the switch refuses to turn on
-  in a fixture with no clean closed window.
+  in a fixture with no clean closed window; a fixture peer message and a
+  prompt whose owner is another session are each stored, start no turn and
+  raise no push, and are listed when the attended session asks, while a
+  prompt and a result that session owns, a question from the question path,
+  an answer record to its own question, a fired escalation, a recorded
+  failure and fixture readiness records of a ready and of a merged pull
+  request are each delivered; a session with a launch record is not
+  attended whatever argument it passes, one with none is, and so is the
+  successor that takes an attended session's place; a fixture call to the
+  messaging tool and to the notification tool, aimed at an attended session
+  and at the operator, is refused by the engine; a message the core cannot
+  place is refused with its sender told; a question holding a fenced
+  command, or a code span the parser reads as a command with an argument,
+  with no refusal named, or naming an entry of an unrelated session, is
+  returned; one naming a refusal logged for the asking session is delivered
+  with that entry's call and reason printed beside the command, and so is
+  one whose command the floor holds; two fixture refusals of one verb for
+  a program's mission control raise one failure, the doctor prints it, a
+  worker's success of that verb does not clear it and a mission control's
+  does; a fixture worker's result longer than any display
+  cap is in its owner's inbox whole with a token-shaped value redacted, is
+  redelivered until read, escalates at its timer and is still there after
+  the worker's row is gone, and a turn ended by an error, or by the process
+  ending, leaves an item saying so.
 - **Dependencies:** Task 1, Task 1.3, Task 1.4, Task 5, Task 1.5
-- **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29 · REQ-A1.3, REQ-D1.10,
-  REQ-D1.13, REQ-E1.1, REQ-E1.2, REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-F1.2,
-  REQ-H1.3, REQ-H1.5
-- **Estimated effort:** 4 days
+- **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29, D-33, D-38, D-39,
+  D-40 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-E1.1, REQ-E1.2,
+  REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-E1.12, REQ-E1.13,
+  REQ-F1.2, REQ-F1.6, REQ-H1.3, REQ-H1.5
+- **Estimated effort:** 5 days
 
 ### Task 8.1 — The engine goes live
 
@@ -599,7 +643,14 @@ working time; a go-live task's calendar time is also its shadow window
   a configured interval, acting only on REQ-F1.5's positive evidence, read
   again at the moment of acting, its retire ending the worker's whole process
   group and every process the worker started, a worktree's untracked and
-  ignored files copied to the reclaim folder before it is removed; the
+  ignored files copied to the reclaim folder before it is removed; a
+  session's retire request refused while an item of that worker is unread
+  (Task 8's items); every long-lived process planwright starts recorded
+  with its install root and started so it ends with its children, each one
+  on another root ended before its replacement starts, one that will not
+  end or runs from a root that is not installed raised as a failure; in
+  direct mode a due timer of any program fired at any session's core call;
+  the doctor's per-program lines of recorded processes and roots; the
   session path's live switch, off when merged.
 - **Done when:** a recover keeps the worker's owner in a fixture; a completed
   row is never removed while its process lives; a fixture worker that is old,
@@ -622,11 +673,22 @@ working time; a go-live task's calendar time is also its shadow window
   pass the repository's full test suite and their committed side-by-side
   comparison against the shell originals (Task 3.1); with the live switch off no
   session's outcome changes, and the switch refuses to turn on in a fixture
-  with no clean closed window.
+  with no clean closed window; a session's retire of a fixture worker with
+  an unread item is refused naming it and passes once the item is read, a
+  status of completed alone does not let it pass, and the scheduled
+  collection of a dead fixture worker with an unread item still runs and
+  leaves the item; a fixture update ends a recorded loop on the old root,
+  its child included, before the new one starts, a loop that will not end
+  is raised as a failure, and so is a recorded process whose root is not
+  the installed one; a fixture program's due escalation fires at a core
+  call made by another program's session, which is shown nothing of it;
+  the doctor prints each fixture program's recorded processes with their
+  roots, and "none" for a program with none.
 - **Dependencies:** Task 8, Task 3.1
-- **Citations:** D-13, D-15, D-16, D-25, D-32, D-34 · REQ-A1.3, REQ-B1.6,
-  REQ-E1.7, REQ-F1.1, REQ-F1.3, REQ-F1.5, REQ-H1.5, REQ-H1.7
-- **Estimated effort:** 3 days
+- **Citations:** D-13, D-15, D-16, D-25, D-32, D-34, D-40, D-41 · REQ-A1.3,
+  REQ-B1.6, REQ-E1.4, REQ-E1.7, REQ-F1.1, REQ-F1.3, REQ-F1.4, REQ-F1.5,
+  REQ-F1.6, REQ-F1.7, REQ-H1.5, REQ-H1.7
+- **Estimated effort:** 4 days
 
 ### Task 10.1 — The store's session path goes live
 
@@ -719,7 +781,19 @@ working time; a go-live task's calendar time is also its shadow window
   it is given, bound to the question it answers and delivered by the core to
   the asking session; the request ledger carried with control-plane REQ-J's
   meaning and REQ-E1.8's changes, its verification entries listed by ID in the
-  task's fixture index; handover briefs generated from the store and diffed,
+  task's fixture index; the rule store's add, supersede and withdraw verbs
+  in the core (`scripts/mc-rules.sh` kept at its path as a shim), add and
+  supersede refusing a rule with neither a review date nor the standing
+  mark, the migration marking the rules it brings in as undeclared, the
+  mark and date written to the rule's text export, the doctor printing
+  rules past their date and undeclared ones; handover
+  briefs generated from the store alone (the rules in force with their
+  marks, then open units, requests, commitments, follow-ups, duties, live
+  sessions with their owners and the unread inbox with worker results,
+  each under its own heading) and diffed, no launch path of a mission
+  control's successor taking brief text or a brief file from a session, a
+  withdrawn rule named in a carried record printed with the withdrawing
+  rule's id and date, a brief refused when the rule store cannot be read,
   take refused on a request or commitment neither acknowledged by the
   successor nor waived by an operator record; the idle-wait end and relaunch
   from a generated brief; the supervisor handover threshold from the measured
@@ -743,16 +817,31 @@ working time; a go-live task's calendar time is also its shadow window
   viewer; an answer pending at a handover is an open request in the
   successor's brief and shown again, a message typed before it was shown does
   not close it, and the operator's next message or selection after it was
-  shown does; a generated brief lists every open unit, request, commitment and
-  duty in the fixture store and prints its diff against the previous one; a
+  shown does; a generated brief lists every rule in force, open unit,
+  request, commitment, follow-up, duty, live session and unread result in
+  the fixture store and prints its diff against the previous one; a rule
+  withdrawn in the fixture store is absent from the brief's rules, and a
+  carried follow-up naming it, or naming another fixture program's
+  withdrawn rule by that program's name, shows the withdrawing rule's id
+  and date and no text of the other program's rules; each launch path of a
+  mission control's successor refuses a brief text and a brief file
+  argument; with the fixture rule store unreadable the brief is refused and
+  a failure raised; an add and a supersede with neither mark are refused, a
+  fixture rule past its review date (on the fake clock) still loads and is
+  marked in the brief and on the doctor, a rule the fixture migration
+  brought in is listed as undeclared, a rule's text export holds its mark
+  and date, and the `mc-rules.sh` shim's
+  committed side-by-side comparison against its shell original passes
+  (Task 3.1); a
   worker whose wait passes the cache lifetime ends and is relaunched from a
   generated brief in a fixture; the threshold default cites its measurement;
   with each live switch off no session's outcome changes, and each switch
   refuses to turn on in a fixture with no clean closed window.
-- **Dependencies:** Task 10, Task 11
-- **Citations:** D-8, D-12, D-16, D-17, D-25, D-30 · REQ-C1.7, REQ-E1.5,
-  REQ-E1.8, REQ-E1.10, REQ-G1.7, REQ-H1.5
-- **Estimated effort:** 4 days
+- **Dependencies:** Task 10, Task 11, Task 3.1
+- **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43 ·
+  REQ-A1.10, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.12, REQ-F1.6,
+  REQ-G1.7, REQ-H1.5, REQ-H1.7
+- **Estimated effort:** 5 days
 
 ### Task 13.1 — Approval and answer records go live
 
@@ -775,7 +864,7 @@ working time; a go-live task's calendar time is also its shadow window
   slice's configured length; the must-allow set passes (Task 1.2); once they
   decide live, the slice report is recorded (REQ-G1.9).
 - **Dependencies:** Task 13.1, Task 10.1, Task 11.1
-- **Citations:** D-12, D-25 · REQ-C1.7, REQ-E1.8, REQ-G1.9, REQ-H1.5,
+- **Citations:** D-12, D-25, D-37 · REQ-C1.10, REQ-E1.8, REQ-G1.9, REQ-H1.5,
   REQ-H1.6
 - **Estimated effort:** half day
 
@@ -802,17 +891,22 @@ working time; a go-live task's calendar time is also its shadow window
 
 - **Deliverables:** Lens selection from the reviewed diff, with later passes
   reviewing only what the previous pass changed; stop on the first pass that
-  applies nothing; a round cap and wall-clock budget as config ending the loop
-  with a recorded outcome; a measurement of where review time goes before;
+  applies nothing; the project's gates run after a pass's fixes, never once
+  per fix, a failing gate put right and run again inside the pass; a round cap and wall-clock budget as config ending the loop
+  with a recorded outcome; a measurement of where review time goes before,
+  the time spent in commit hooks named in it;
   the loop rule's live switch, off when merged.
 - **Done when:** a fixture loop whose second pass applies nothing stops there;
   a later pass's lens set covers only the files the previous pass changed;
+  in a fixture pass that applies three fixes the gates run once, after the
+  third, and a gate that fails there is run again after its fix, before the
+  pass ends;
   reaching the cap or budget records the outcome and runs no further pass; the
   before measurement is recorded; with the live switch off no session's
   outcome changes, and the switch refuses to turn on in a fixture with no
   clean closed window.
 - **Dependencies:** Task 11
-- **Citations:** D-18, D-25 · REQ-G1.1, REQ-G1.2, REQ-H1.5
+- **Citations:** D-18, D-25, D-42 · REQ-G1.1, REQ-G1.2, REQ-G1.10, REQ-H1.5
 - **Estimated effort:** 2 days
 
 ### Task 14.1 — The review-loop rule goes live
@@ -825,7 +919,7 @@ working time; a go-live task's calendar time is also its shadow window
   decides live, the before-and-after measurement is recorded as the slice
   report (REQ-G1.9).
 - **Dependencies:** Task 14, Task 11.1
-- **Citations:** D-18, D-25 · REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Citations:** D-18, D-25, D-42 · REQ-G1.9, REQ-G1.10, REQ-H1.5, REQ-H1.6
 - **Estimated effort:** half day
 
 ### Task 15 — CI rounds, the usage ladder and model tiers
@@ -868,17 +962,19 @@ working time; a go-live task's calendar time is also its shadow window
   (REQ-E1.5); the prose rules whose code homes landed retired against their
   fixtures, with a check that fails when a retired rule names no fixture or
   its fixture passes against the broken-build harness's build with that code
-  home removed.
+  home removed; on that list, the mission-control skill's instruction to
+  log each refusal by hand and the opt-in report filter.
 - **Done when:** the report shows each measure before and after; the engine's
   and the shell guards' decision records show at least 7 days in a row side
   by side, live days counted, with zero floor disagreements and a decision
   from every session type (REQ-D1.13); the shell guards are absent from every
   shipped profile only after the operator's approval record for the removal
   exists; the retirement check passes and fails on a fixture retired rule with
-  no refusing fixture.
+  no refusing fixture; the refusal-logging instruction and the report
+  filter are on the retirement list, each with its fixture.
 - **Dependencies:** Task 7.1, Task 8.1, Task 9.1, Task 10.1, Task 11.1,
   Task 12.1, Task 13.2, Task 14.1, Task 15.1, Task 5.2
-- **Citations:** D-1, D-14, D-25 · REQ-A1.2, REQ-D1.13, REQ-G1.9
+- **Citations:** D-1, D-14, D-25, D-36 · REQ-A1.2, REQ-D1.13, REQ-G1.9
 - **Estimated effort:** 2 days
 
 ### Task 17 — The superseded-shell note and the language-neutral doctrine line
@@ -927,6 +1023,15 @@ working time; a go-live task's calendar time is also its shadow window
   **Gate:** GATE(when: task 9 completed).
   Citations: D-21; the core-substrate research report (Sources).
 
+- **Questions the record already settles are returned, not asked.** The
+  question check (Task 5.1) also returns an operator-bound question that
+  asks leave for an act the engine already allows from the asking session's
+  row, or whose subject a rule in force or an earlier answer record already
+  settles, quoting the record; the session may ask again only by saying
+  what differs. Deferred because: it needs the engine deciding live to know
+  what a session may already do. Confidence: medium.
+  **Gate:** GATE(when: task 8.1 completed).
+  Citations: D-36, D-33; hub rule r-143 (Sources).
 - **Sandbox package on planwright's Linux host.** The operator-approved
   dotfiles change that adds the sandbox's missing package (D-22), routed by
   mission control; Task 7.1's host results need it. Deferred because: machine

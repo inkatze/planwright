@@ -67,6 +67,14 @@ Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
 `for` and `while`, passes a step that calls a script under `scripts/`, and
 judges only steps the diff touches.
 
+### REQ-A1.10 — A rule carries a review date or is standing [test]
+
+An add and a supersede with neither mark are refused; a rule's text export
+holds its mark and date; a fixture rule past its review date on the fake
+clock still loads, and is marked in the generated brief and printed by the
+doctor; a rule the fixture migration brought in is marked undeclared and
+printed by the doctor as such.
+
 ## REQ-B — The core program and store
 
 ### REQ-B1.1 — No toolchain to install or run [test]
@@ -221,11 +229,18 @@ A flight, a spec task and a mission-control launch with the same records get
 the same readiness verdict; readiness reads the forge fixture's current state,
 not a stored claim.
 
-### REQ-C1.7 — Generated handover, guarded take [test]
+### REQ-C1.10 — Brief from the store alone, guarded take (supersedes REQ-C1.7's entry) [test]
 
-A generated brief lists every open unit, request, commitment and duty in the
-fixture store; its diff against the previous brief is printed; take is refused
-while one request is neither acknowledged by the successor nor waived by an
+A generated brief lists every rule in force, open unit, request, commitment,
+follow-up, duty, live session and unread worker result in the fixture store;
+its diff against the previous brief is printed; a rule withdrawn in the
+fixture store is absent from the brief's rules, and a carried follow-up
+naming it, or naming another fixture program's withdrawn rule by that
+program's name, shows the withdrawing rule's id and date and no text of the
+other program's rules; each launch path of a mission control's successor
+refuses a brief text and a brief file argument; with the rule store
+unreadable the brief is refused and a failure raised; take is refused while
+one request is neither acknowledged by the successor nor waived by an
 operator record.
 
 ### REQ-C1.8 — Config from the session row [test]
@@ -398,6 +413,34 @@ never shown, and so is one the check cannot parse; a conforming one passes;
 the check reads its rules from the installed interaction-style rule block, and
 a fixture change to that block changes its verdict.
 
+### REQ-E1.12 — Into the operator's session, only what comes from a record [test]
+
+A fixture peer message and a prompt whose owner is another session are each
+stored, start no turn and raise no push, and are listed when the attended
+session asks; a prompt and a result that session owns, a question from the
+question path, an answer record to its own question, a fired escalation, a
+recorded failure and readiness records of a ready and of a merged pull
+request are each delivered; a session with a launch record is not attended
+whatever argument it passes, one with none is, and so is the successor that
+takes an attended session's place; a call to the harness's messaging tool
+and to its notification tool, aimed at an attended session and at the
+operator, is refused by the engine; a message the core cannot place is
+refused with its sender told; a question holding a fenced command, or a
+code span the parser reads as a command with an argument, is returned with
+no refusal named and with an entry of an unrelated session, and is
+delivered, the entry's call and reason printed beside the command, with a
+refusal logged for the asking session, or when the floor holds the command.
+
+### REQ-E1.13 — A refused core verb is recorded and raised by the core [test]
+
+A fixture denial event for a core verb the engine allowed writes a
+decision-log entry with the session, verb and reason, a token-shaped value
+redacted; a denial event for a call that is not a core verb writes none;
+two refusals of one verb for a program's mission control raise one failure
+naming the program, the session kind and the verb; the doctor prints it; a
+worker's success of that verb does not clear it, and a mission control's
+does.
+
 ## REQ-F — Process lifecycle
 
 ### REQ-F1.1 — One row, atomic lifecycle [test]
@@ -431,6 +474,26 @@ start time is never taken for the worker; evidence that changes before the act
 stops it; started processes are ended or named; a removed worktree's untracked
 and ignored files are in the reclaim folder; each collection and each candidate
 left running is logged.
+
+### REQ-F1.6 — A worker's result kept until its owner reads it [test]
+
+A fixture worker's result longer than any display cap is in its owner's
+inbox whole, a token-shaped value redacted, is redelivered until read and
+escalates at its timer; a turn ended by an error, or by the process ending
+with no result, leaves an item saying so; the item is still there after the
+worker's row is collected; a session's retire is refused while it is
+unread, naming it, and passes once read; a status of completed alone does
+not let it pass; the scheduled collection of a dead worker is not held.
+
+### REQ-F1.7 — Long-lived processes recorded with their root [test]
+
+A fixture update ends a recorded loop on the old root, its child included,
+before its replacement starts; one that will not end is raised as a
+failure, and so is a recorded process whose root is not the installed one;
+a fixture program's due escalation fires at a core call made by another
+program's session, which is shown nothing of it; the doctor prints each
+program's recorded processes with their roots, and "none" for a program
+with none.
 
 ## REQ-G — Cost and throughput
 
@@ -475,6 +538,12 @@ after; each slice's report is recorded in its go-live task after it decides
 live; a measure that did not move is raised to the operator as an
 Awaiting-input entry on each go-live task waiting on that slice before it is
 dispatched, as the report records.
+
+### REQ-G1.10 — A review pass runs its gates once [test]
+
+In a fixture pass that applies three fixes the gates run once, after the
+third; a gate that fails there is run again after its fix, before the pass
+ends.
 
 ## REQ-H — Migration and safety
 
