@@ -1,7 +1,7 @@
 # planwright Bootstrap — Requirements
 
-**Status:** Done
-**Last reviewed:** 2026-06-22
+**Status:** Ready
+**Last reviewed:** 2026-12-03
 **Format-version:** 1
 
 ## Goal
@@ -796,6 +796,16 @@ This is the bootstrap spec: the founding spec for building planwright v1.
   to its flip or draft-PR clause. Pointer edits only — no record body, task, or status change; the
   anchored delta is meaning-class, so the bundle parks for its reopen cycle
   (`tasks.md` Awaiting input).
+- 2026-12-03 (post-activation amendment, bootstrap amendment 8; reopen cycle
+  Done to Draft, recorded in the kickoff brief) — D-34 (portable POSIX/bash
+  runtime) carries a superseded-by note naming core-rewrite D-2 (one prebuilt Go
+  executable), scoped to the core: shell stays only as thin shims that exec it.
+  The note is a pointer edit with D-34's body untouched. No REQ, task or
+  test-spec change: REQ-K1.5's "portable runtime (POSIX/bash)" parenthetical is
+  deliberately left as written, read through the note, as the operator chose
+  (note only). The check that fails when the note is missing or D-34's wording
+  changes, and the security-posture rewording, are core-rewrite Task 17's code
+  work.
 
 ## Sources
 

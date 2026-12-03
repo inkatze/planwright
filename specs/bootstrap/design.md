@@ -1,7 +1,7 @@
 # planwright Bootstrap — Design
 
-**Status:** Done
-**Last reviewed:** 2026-06-22
+**Status:** Ready
+**Last reviewed:** 2026-12-03
 **Format-version:** 1
 
 Decision log for building planwright v1. Each decision carries a Decision,
@@ -574,6 +574,9 @@ where feasible, compatible with macOS bash 3.2 and BSD tooling).
 **Chosen because:** zero extra runtime for adopters beyond a shell + git + gh; matches
 pair-flow's shell scripts and Claude Code hook norms. Heavier logic (gate parsing) is
 awkward but tractable in shell + awk.
+
+**Superseded-by: core-rewrite D-2** (2026-12-03) — scoped to the core: one prebuilt Go
+executable replaces the shell implementation, and shell stays only as thin shims that exec it.
 
 ### D-35: GitHub-only via `gh` for v1, with graceful degradation  (N)
 

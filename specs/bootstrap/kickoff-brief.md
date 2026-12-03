@@ -1586,3 +1586,63 @@ is row 12 below.
 | 13 | `~/.claude/` writer upgrade/cleanup story was deferred to "the packaging-finalization task" (placeholder in `install.sh` and README). | Decision: resolve the placeholder by **documenting** the clean-reinstall upgrade procedure (delete `~/.claude/planwright/` then re-run the writer) in onboarding + README + the `install.sh` header, rather than adding delete logic to the writer (deleting under `~/.claude` is a mild destructive op; a documented manual clean-reinstall is the honest, proportionate v1 resolution). Plugin installs get upgrades natively via the marketplace. |
 | 14 | Contribution doc placement vs planwright's own lint coverage. | GitHub recognizes `CONTRIBUTING.md` in repo root, `.github/`, **or `docs/`**. Placed at `docs/CONTRIBUTING.md` so it inherits planwright's `lint:md` + `check-doc-links` coverage (both scan `docs/*.md`) without touching shared lint config — a contribution doc that planwright's own guards do not lint would be exactly the gap planwright exists to prevent. |
 | 15 | *(Appended at polish iteration 2.)* The documented "install as a plugin" path (`/plugin marketplace add inkatze/planwright` → `/plugin install planwright@planwright`) does **not** work with only `.claude-plugin/plugin.json` — the marketplace flow requires a `.claude-plugin/marketplace.json` (confirmed via the claude-code docs + the `claude plugin validate` CLI; the repo had none), so the capstone's "a clean machine can install both ways" Done-when was unmet. | Added `.claude-plugin/marketplace.json` (marketplace `planwright` hosting plugin `planwright` at `source: "./"`, the repo root), validated with `claude plugin validate .` (passes), wired into CI `lint:json`. Marketplace name == plugin name keeps the documented `planwright@planwright` correct. Surfaced by the polish completeness-critic pass; grounded against current Claude Code plugin/marketplace docs, not model memory. |
+
+## Amendment 8 — D-34 superseded-by note (delta re-walkthrough, 2026-12-03)
+
+**Mode:** Amendment (meaning-class, human-declared), carrying the spec part of
+core-rewrite Task 17. The bundle was Done, so it was reopened to Draft and the
+sign-off flips it back to Ready (reopen cycle); every task is Completed, so
+nothing becomes dispatchable. The previously recorded anchors predate the
+current anchor extraction, so freshness was not comparable; this entry
+re-anchors the whole bundle.
+
+**Intent (delta):** D-34 (implementation runtime is portable POSIX/bash) gains
+`**Superseded-by: core-rewrite D-2**`, scoped to the core: one prebuilt Go
+executable replaces the shell implementation and shell stays only as thin
+shims that exec it. D-34's body is untouched. Edits: `design.md` (the note),
+`requirements.md` (dated Changelog entry), status and `Last reviewed:` on all
+four files.
+
+**Knock-on decision (operator, via mission control):** note only. REQ-K1.5's
+"portable runtime (POSIX/bash)" parenthetical stays as written and is read
+through the note; no new requirement, no test-spec change. Evidence gathered
+before the choice: the validator passes with the note; no check, lint or
+doctrine reads REQ-K1.5 as a constraint on non-shell code (the shellcheck,
+shfmt and bash 3.2 lints are shell-glob-scoped, and a Go tree already exists
+under `core/` with CI green); no other requirement or task assumes the shell
+runtime (completed tasks' "portable-shell" deliverable wording is history).
+Residual: a strict reader could say the Go executable does not satisfy the
+parenthetical; option B (a replacement requirement) would remove that and was
+declined.
+
+**Out of scope (core-rewrite Task 17's code work):** the check that fails when
+the note is missing or D-34's wording changes, the security-posture doctrine
+rewording, and its docs page.
+
+### Amendment 8 lens review pass (delta-scoped; walked inline)
+
+Inline, not fanned out: a one-note, docs-only delta (discovery-rigor
+proportionality).
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Correctness, logic, edge cases | none | The note's scope matches core-rewrite D-2 (Go core, shell shims). |
+| Security | none | No data introduced. |
+| Error handling and failure modes | none | No behavior change. |
+| Performance | n/a | Spec text. |
+| Concurrency / state | none | Anchor moves; written last. |
+| Naming, readability, structure | none | Note follows the in-bundle `Superseded-by:` shape with a namespace qualifier. |
+| Documentation | none | Changelog entry added; REQ-K1.5 left as written by decision. |
+| Tests / verification | none | No requirement added or changed, so no test-spec pairing owed. |
+| Cross-file consistency | 1 | Qualified citation `core-rewrite D-2` confirmed to resolve to "One prebuilt Go executable with SQLite embedded". REQ-K1.5 parenthetical recorded as a known residual above. |
+
+**Dispositions:** the one finding is a confirmed citation (no edit); the
+residual is accepted by the operator's note-only choice.
+Decision-domains gap check: no catalogued domain touched.
+
+Signed off: 2026-12-03
+
+Class: meaning
+Lens-pass: recorded above (this section), findings dispositioned 2026-12-03.
+Anchor: `daa40c620263348292dd2311c470b5aacc90ca57` — computed as
+`scripts/spec-anchor.sh specs/bootstrap`
