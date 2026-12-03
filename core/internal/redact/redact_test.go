@@ -59,6 +59,28 @@ func TestTextKeepsOrdinaryText(t *testing.T) {
 	}
 }
 
+// Envelopes are stored as JSON text, where a line break or tab before a token
+// is the escape `\n` or `\t`: the letter before the token must not shield it.
+func TestTextRemovesCredentialsAfterAJSONEscape(t *testing.T) {
+	long := strings.Repeat("a1B2", 10)
+	for _, secret := range []string{
+		"ghp_" + long, "github_pat_" + long, "sk-ant-" + long, "sk-" + long, "xoxb-" + long,
+		"AKIA" + strings.Repeat("A", 16), "AIza" + strings.Repeat("b", 35), "eyJ" + long + "." + long + "." + long,
+	} {
+		for _, esc := range []string{`\n`, `\t`, `\r`, `\f`, `\b`, `\\`, `\"`, `\/`, `\u000a`, `\u001B`} {
+			in := `{"command":"echo hi` + esc + secret + `"}`
+			out := Text(in)
+			if strings.Contains(out, secret) || !json.Valid([]byte(out)) || !strings.Contains(out, esc+"[redacted") {
+				t.Errorf("%s became %s", in, out)
+			}
+		}
+	}
+	in := `{"command":"curl -H @- <<EOF\nBearer ` + long + `\nEOF"}`
+	if out := Text(in); strings.Contains(out, long) || !strings.Contains(out, `\nBearer [redacted]\nEOF`) {
+		t.Errorf("%s became %s", in, out)
+	}
+}
+
 // A redaction that broke the JSON around it would make a record unreadable.
 func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`

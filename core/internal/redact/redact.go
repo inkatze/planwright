@@ -10,17 +10,23 @@ import "regexp"
 // its marker's line survives.
 const keyBody = `(?:[A-Za-z0-9+/=:,.-]|(?:(?:[ \t]|\\t)*(?:\r?\n|(?:\\r)?\\n|\\r))+(?:[ \t]|\\t)*|: )`
 
+// start is where a credential may begin: the start of the text, a character
+// that is not part of a word, or a JSON string escape. A word boundary alone
+// misses the escapes, since `\n` before a token ends in a letter. It is
+// captured, and the replacement keeps it.
+const start = `(^|[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4})`
+
 var rules = []struct {
 	re   *regexp.Regexp
 	with string
 }{
 	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*)`), "[redacted:private-key]"},
-	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`), "[redacted:jwt]"},
-	{regexp.MustCompile(`\b(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`), "[redacted:token]"},
-	{regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), "[redacted:token]"},
-	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}`), "[redacted:aws-key-id]"},
-	{regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`), "[redacted:token]"},
-	{regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), "$1 [redacted]"},
+	{regexp.MustCompile(start + `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`), "${1}[redacted:jwt]"},
+	{regexp.MustCompile(start + `(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`), "${1}[redacted:token]"},
+	{regexp.MustCompile(start + `sk-[A-Za-z0-9_-]{20,}`), "${1}[redacted:token]"},
+	{regexp.MustCompile(start + `(?:AKIA|ASIA)[0-9A-Z]{16}`), "${1}[redacted:aws-key-id]"},
+	{regexp.MustCompile(start + `AIza[A-Za-z0-9_-]{35}`), "${1}[redacted:token]"},
+	{regexp.MustCompile(`(?i)` + start + `(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), "${1}${2} [redacted]"},
 	{regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), "$1[redacted]@"},
 	{regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), "$1=[redacted]"},
 }
