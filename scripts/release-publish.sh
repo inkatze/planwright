@@ -338,6 +338,31 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   elif [ "$ci_verdict" != "green" ]; then
     die "ci gate: GitHub CI is not green on the release commit $release_sha (verdict: ${ci_verdict:-unknown})"
   fi
+
+  # Core checksum pin (core-rewrite REQ-B1.7): in a tree that carries one, the
+  # release commit's pin must match a fresh reproducible build, judged against
+  # the previous release tag, or release-assets.yml attaches no assets to this
+  # tag and every install of it refuses the core. The release PR's core-pin
+  # status is posted, never required, so this is the gate that holds.
+  if git cat-file -e "$release_sha:core/release.sha256" 2>/dev/null; then
+    pin_base=$latest
+    if [ -z "$pin_base" ]; then
+      pin_base=$(git rev-parse -q --verify "$release_sha^1") \
+        || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
+    fi
+    pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
+      || die "core pin gate: could not create a scratch directory"
+    trap 'git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1; rm -rf "$pin_scratch"' EXIT
+    git worktree add -q --detach "$pin_scratch/tree" "$release_sha" >/dev/null 2>&1 \
+      || die "core pin gate: could not check out $release_sha to judge its pin"
+    [ -r "$pin_scratch/tree/scripts/check-core-pin.sh" ] \
+      || die "core pin gate: $release_sha carries core/release.sha256 but no scripts/check-core-pin.sh"
+    /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_base" >&2 \
+      || die "core pin gate: core/release.sha256 at $release_sha does not hold against $pin_base (above); fix the pin on main before tagging"
+    git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
+    rm -rf "$pin_scratch"
+    trap - EXIT
+  fi
 fi
 
 # --- Create + verify + push the tag (skipped on any recovery path) ----------

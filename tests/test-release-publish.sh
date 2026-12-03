@@ -1658,6 +1658,64 @@ ERR=$(/bin/bash "$tmp/no-sanitizer/release-publish.sh" 2>&1 >/dev/null) || RC=$?
 assert_eq "broken-install: a missing sanitizer exits 1, not usage" "$RC" "1"
 assert_contains "broken-install: the refusal names the missing helper" "$ERR" "echo-safety.sh is missing"
 
+# A tree carrying the core checksum pin publishes only while the release
+# commit's pin matches a fresh build, judged against the previous release
+# tag; a stale pin refuses before any tag exists. A stub build stands in for
+# scripts/core-dist.sh and logs that it ran.
+pin_tree() {
+  local d="$1" v="$2" p
+  mkdir -p "$d/core" "$d/scripts"
+  cp "$here/../scripts/check-core-pin.sh" "$d/scripts/"
+  if [ "$v" = none ]; then
+    printf 'version none\n' >"$d/core/release.sha256"
+  else
+    {
+      printf 'version %s\n' "$v"
+      for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+        printf '%064d  planwright-%s-%s\n' 1 "$v" "$p"
+      done
+    } >"$d/core/release.sha256"
+  fi
+}
+cat >"$tmp/stub-core-dist" <<'EOF'
+#!/bin/bash
+# stub core-dist.sh: --version <v> --out <dir>
+v=$2 out=$4
+printf '%s\n' "$v" >>"$STUB_DIST_LOG"
+mkdir -p "$out"
+{
+  printf 'version %s\n' "$v"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%064d  planwright-%s-%s\n' 1 "$v" "$p"
+  done
+} >"$out/release.sha256"
+EOF
+chmod +x "$tmp/stub-core-dist"
+for pin_case in good stale; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  gc "$r" tag -a -m v0.1.0 v0.1.0
+  gc "$r" push -q origin v0.1.0 2>/dev/null
+  if [ "$pin_case" = good ]; then pin_tree "$r" 0.2.0; fi
+  seed_version "$r" 0.2.0
+  : >"$tmp/stub-dist.log"
+  run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
+    PLANWRIGHT_CORE_DIST="$tmp/stub-core-dist" STUB_DIST_LOG="$tmp/stub-dist.log"
+  if [ "$pin_case" = good ]; then
+    assert_eq "core-pin/good: exit 0" "$RC" "0"
+    want "core-pin/good: tag pushed" origin_has_tag "$r" v0.2.0
+    assert_eq "core-pin/good: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+  else
+    assert_ne "core-pin/stale: exits non-zero" "$RC" "0"
+    assert_contains "core-pin/stale: names the core pin" "$ERR" "core pin"
+    deny "core-pin/stale: no local tag" local_has_tag "$r" v0.2.0
+    deny "core-pin/stale: no tag pushed" origin_has_tag "$r" v0.2.0
+    deny "core-pin/stale: no Release created" gh_called "$LOG" "release create"
+  fi
+done
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1

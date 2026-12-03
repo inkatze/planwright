@@ -63,6 +63,11 @@ overrides all three.
 - **Outside a release change.** With the manifest version unchanged against
   the base, `check:core-pin` requires the pin to be the merge base's byte for
   byte, so no other change can rewrite it.
+- **Before tagging.** `scripts/release-publish.sh` runs the release commit's
+  own `check:core-pin` against the previous release tag, and refuses to tag
+  while the pin does not match a fresh build. The release PR's `core-pin`
+  status is posted, not required, so a stale pin can merge; this is where it
+  stops.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
   holding no write or signing token, and refuses to attach anything unless the
   build reproduces the committed pin byte for byte. A second job, which runs no
