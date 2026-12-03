@@ -78,27 +78,22 @@ func readWorker(dir, name string, w Window) ([]Envelope, error) {
 	}
 	var out []Envelope
 	uses := map[string][]int{}
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) < 2 || f[1] != "permission" {
-			continue
-		}
-		at, err := int64(0), errors.New("short row")
-		if len(f) >= 4 {
-			at, err = strconv.ParseInt(f[2], 10, 64)
-		}
-		if err != nil || strings.ContainsAny(f[0], "/\x00") {
+	for _, row := range journalRows(b) {
+		if row.malformed {
 			// A malformed permission row is a prompt the record cannot show:
 			// counted as unreadable, its window unknown, never left out.
 			out = append(out, Envelope{Worker: name, ID: "-", Answer: Unknown})
 			continue
 		}
-		if time.Unix(at, 0).Before(w.Since) || !time.Unix(at, 0).Before(w.Until) {
+		if at := time.Unix(row.at, 0); at.Before(w.Since) || !at.Before(w.Until) {
 			continue
 		}
-		e := Envelope{Worker: name, ID: f[0], Answer: Unknown}
-		if use := e.load(filepath.Join(dir, "req-"+f[0]+".json")); use != "" && f[3] == "answered" {
-			uses[use] = append(uses[use], len(out))
+		e := Envelope{Worker: name, ID: row.id, Answer: Unknown}
+		if req, err := os.ReadFile(filepath.Join(dir, "req-"+row.id+".json")); err == nil {
+			var use string
+			if e.Call, use, e.Readable = parseRequest(req, row.id); e.Readable && use != "" && row.answered {
+				uses[use] = append(uses[use], len(out))
+			}
 		}
 		out = append(out, e)
 	}
@@ -117,12 +112,40 @@ func readWorker(dir, name string, w Window) ([]Envelope, error) {
 	return out, nil
 }
 
-// load reads one request, redacted, and returns its tool use id.
-func (e *Envelope) load(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
+// journalRow is one permission row of a worker's journal.
+type journalRow struct {
+	id        string
+	at        int64
+	answered  bool
+	malformed bool
+}
+
+// journalRows reads the permission rows of a journal. A row whose id could
+// name another file, or whose time does not parse, is malformed.
+func journalRows(b []byte) []journalRow {
+	var out []journalRow
+	for line := range strings.SplitSeq(string(b), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 2 || f[1] != "permission" {
+			continue
+		}
+		if len(f) < 4 || strings.ContainsAny(f[0], "/\x00") {
+			out = append(out, journalRow{malformed: true})
+			continue
+		}
+		at, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			out = append(out, journalRow{malformed: true})
+			continue
+		}
+		out = append(out, journalRow{id: f[0], at: at, answered: f[3] == "answered"})
 	}
+	return out
+}
+
+// parseRequest reads one recorded request for the prompt id: the call,
+// redacted, and its tool use id. A record of anything else is unreadable.
+func parseRequest(b []byte, id string) (c call.Call, use string, ok bool) {
 	var r struct {
 		Type    string `json:"type"`
 		ID      string `json:"request_id"`
@@ -133,31 +156,35 @@ func (e *Envelope) load(path string) string {
 			Use     string          `json:"tool_use_id"`
 		} `json:"request"`
 	}
-	if json.Unmarshal(b, &r) != nil || r.Type != "control_request" || r.ID != e.ID || r.Request.Subtype != "can_use_tool" {
-		return ""
+	if json.Unmarshal(b, &r) != nil || r.Type != "control_request" || r.ID != id || r.Request.Subtype != "can_use_tool" {
+		return call.Call{}, "", false
 	}
-	e.Readable = true
-	e.Call = call.Call{Tool: r.Request.Tool, Input: json.RawMessage(redact.Text(string(r.Request.Input)))}
-	return r.Request.Use
+	return call.Call{Tool: r.Request.Tool, Input: json.RawMessage(redact.Text(string(r.Request.Input)))}, r.Request.Use, true
 }
 
-// readAnswers finds each tool use's recorded permission decision. A decision
-// a person did not make, or two that differ, is unknown.
+// readAnswers finds each tool use's recorded permission decision in the
+// events file at path; an absent file answers nothing.
 func readAnswers(path string, uses map[string][]int) (map[string]Answer, error) {
-	out := map[string]Answer{}
-	for use := range uses {
-		out[use] = Unknown
-	}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return out, nil
+		return answers(strings.NewReader(""), uses)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	return answers(f, uses)
+}
+
+// answers reads events for each tool use's permission decision. A decision a
+// person did not make, or two that differ, is unknown.
+func answers(events io.Reader, uses map[string][]int) (map[string]Answer, error) {
+	out := map[string]Answer{}
+	for use := range uses {
+		out[use] = Unknown
+	}
 	seen := map[string]bool{}
-	r := bufio.NewReader(f)
+	r := bufio.NewReader(events)
 	for {
 		line, err := r.ReadBytes('\n')
 		var ev struct {
