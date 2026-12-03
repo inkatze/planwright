@@ -92,6 +92,7 @@ case \${1-} in
     printf '%s\n' "planwright $rv" ;;
   fixtures) printf '%s\n' "fixtures ran" ;;
   env) printf '%s\n' "LC_ALL=\${LC_ALL-<unset>} CDPATH=\${CDPATH-<unset>}" ;;
+  root) printf '%s\n' "\${PLANWRIGHT_ROOT-<unset>}" ;;
   *) printf '%s\n' "ran: \$*" ;;
 esac
 EOF
@@ -717,6 +718,14 @@ run_l "$t" "$tmp/h25" "$tmp/r25" --version
 [ "$rc" = 69 ] || fail "failing --version: exit $rc, want 69"
 grep -q 'failed to report its version' "$tmp/err" || fail "failing --version: $(cat "$tmp/err")"
 no_leftovers "$tmp/h25" 1.2.3 "failing --version"
+
+# --- the executable is told its own tree's root, whatever the caller set.
+t="$tmp/t42"
+new_tree "$t" 1.2.3
+new_release "$tmp/r42" 1.2.3
+PLANWRIGHT_ROOT=/elsewhere run_l "$t" "$tmp/h42" "$tmp/r42" root
+[ "$rc" = 0 ] || fail "root: exit $rc: $(cat "$tmp/err")"
+[ "$(cat "$tmp/out")" = "$(cd "$t" && pwd -P)" ] || fail "root: the executable was told '$(cat "$tmp/out")'"
 
 # --- an empty LC_ALL comes back empty, not unset.
 rc=0

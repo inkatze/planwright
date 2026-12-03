@@ -386,4 +386,7 @@ fi
 # A newer plugin version's fetch may prune this one between the checks and here.
 [ -x "$exe" ] || refuse "$exe is not executable; remove $home/$version to fetch it again"
 restore_caller_env
+# The core reads its settings from this tree, never one the caller names.
+PLANWRIGHT_ROOT=$root
+export PLANWRIGHT_ROOT
 exec "$exe" "$@"
