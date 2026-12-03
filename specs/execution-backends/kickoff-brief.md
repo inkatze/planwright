@@ -497,8 +497,8 @@ Decided by the agent: a new requirement rather than leaving REQ-E1.1
 contradicting the decision; no task blocks added or removed.
 
 Lens pass: one read-only agent, delta-scoped. Four findings, all applied:
-Task 2's Done-when no-auto-answer check and the test-spec REQ-E1.1 fixture
-scoped to "while the engine is not live" (Task 2 citations gain D-14 and
+Task 4's Done-when no-auto-answer check and the test-spec REQ-E1.1 fixture
+scoped to "while the engine is not live" (Task 4 citations gain D-14 and
 REQ-E1.6); REQ-E1.6's verification pinned (engine side in core-rewrite's
 suite, supervisor side a stub-engine fixture in this bundle's shim suite);
 core-rewrite D-25 added to the citations; REQ-E1.6 moved into numeric order.
