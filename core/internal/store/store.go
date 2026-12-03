@@ -470,17 +470,19 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 		return err
 	}
 	return s.write(ctx, func(tx *sql.Tx) (err error) {
-		f, err := os.OpenFile(filepath.Join(s.opts.Dir, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		path := filepath.Join(s.opts.Dir, logName)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}
-		// A line the file system did not take whole must not be indexed.
-		defer func() { err = errors.Join(err, f.Close()) }()
 		fi, err := f.Stat()
 		if err != nil {
-			return err
+			return errors.Join(err, f.Close())
 		}
+		// A line the file system did not take whole, a failed close
+		// included, must not be indexed.
 		_, err = f.Write(append(line, '\n'))
+		err = errors.Join(err, f.Close())
 		if err == nil {
 			_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
 				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
@@ -489,7 +491,7 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 			// The log keeps only lines a row indexes, whole. A commit that
 			// fails after this returns can still leave one unindexed line;
 			// readers go by the index, never by the file alone.
-			if terr := f.Truncate(fi.Size()); terr != nil {
+			if terr := os.Truncate(path, fi.Size()); terr != nil {
 				err = errors.Join(err, terr)
 			}
 		}
