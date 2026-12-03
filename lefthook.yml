@@ -59,8 +59,10 @@ pre-commit:
 
     # The core's fast linters, gofmt and goimports among them, on commits that
     # stage Go code; lint:go in `mise run check` runs every linter. The whole
-    # module is linted, since a change in one file can break another.
+    # module is linted, since a change in one file can break another. A shell
+    # without golangci-lint on PATH skips it, as a missing convenience must
+    # never block a commit (githooks/pre-commit).
     - name: go-lint
       root: core/
       glob: "core/**/*.go"
-      run: golangci-lint run --fast-only ./...
+      run: command -v golangci-lint >/dev/null 2>&1 || exit 0; golangci-lint run --fast-only ./...
