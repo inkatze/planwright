@@ -7,7 +7,7 @@
 # the installed bin/planwright twice: `--version` (the first use, which
 # fetches into the derived data home) and the `fixtures` verb. It then serves
 # the same release with this platform's asset tampered and requires the
-# reserved refusal (69) with nothing installed. On macOS the served asset
+# reserved refusal (69), on the checksum, with nothing installed. On macOS the served asset
 # carries the download quarantine attribute.
 #
 # The fixture's attestation check is a pass-through: a provenance attestation
@@ -85,7 +85,9 @@ printf '%s\n' "$me: fetched, verified and ran $asset"
 
 "$inst/bin/planwright" fixtures --root "$inst" >"$scratch/fixtures.out" 2>"$scratch/err" \
   || die 1 "the fixtures verb failed: $(tail -n 5 "$scratch/err")"
-printf '%s\n' "$me: the fixtures verb ran ($(wc -l <"$scratch/fixtures.out" | tr -d ' ') verdicts)"
+verdicts=$(wc -l <"$scratch/fixtures.out" | tr -d ' ')
+[ "$verdicts" -gt 0 ] || die 1 "the fixtures verb printed no verdicts"
+printf '%s\n' "$me: the fixtures verb ran ($verdicts verdicts)"
 
 rm -rf "$home"
 serve "$scratch/tampered"
@@ -94,5 +96,7 @@ rc=0
 PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/tampered" \
   "$inst/bin/planwright" --version >"$scratch/out" 2>"$scratch/err" || rc=$?
 [ "$rc" = 69 ] || die 1 "a tampered asset exited $rc, want the reserved 69"
+grep -q 'does not match the checksum pinned' "$scratch/err" \
+  || die 1 "a tampered asset was refused for another reason: $(cat "$scratch/err")"
 [ ! -e "$home/$version/$os-$arch/planwright" ] || die 1 "a tampered asset was installed"
 printf '%s\n' "$me: a tampered $asset was refused"
