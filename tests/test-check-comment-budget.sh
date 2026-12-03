@@ -637,7 +637,7 @@ else
   fail "lefthook.yml has no comment-budget job over {staged_files}"
 fi
 for g in '"scripts/*.sh"' '"tests/*.sh"' '"githooks/*"' '"hooks/*.sh"' '"config/*.{yml,yaml}"' \
-  '"lefthook.yml"' '"mise.toml"' '".github/workflows/*.{yml,yaml}"'; do
+  '"lefthook.yml"' '"mise.toml"' '".github/workflows/*.{yml,yaml}"' '"bin/*"' '".github/actions/*.{yml,yaml}"'; do
   if grep -qF -- "- $g" "$TMP/job"; then ok "the pre-commit job globs $g"; else fail "the pre-commit job does not glob $g"; fi
 done
 ci="$REPO_ROOT/.github/workflows/ci.yml"
