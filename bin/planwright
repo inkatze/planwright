@@ -150,10 +150,44 @@ refuse() {
   die "$*"
 }
 
+# Wall-clock bounds in seconds, so a stalled holder cannot keep the fetch
+# lock: the wait for it, the download, the attestation check and the version
+# run. The test-only opt-in may shorten them all to one value.
+wait_bound=300 download_bound=180 attest_bound=60 version_bound=20
+if [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ]; then
+  case ${PLANWRIGHT_CORE_FIXTURE_BOUND:-} in
+    '' | *[!0-9]*) ;;
+    *) wait_bound=$PLANWRIGHT_CORE_FIXTURE_BOUND download_bound=$wait_bound attest_bound=$wait_bound version_bound=$wait_bound ;;
+  esac
+fi
+
+# bounded <seconds> <command...>: run it, terminating it past <seconds>.
+bounded_pid=''
+bounded() {
+  b_secs=$1
+  shift
+  "$@" &
+  bounded_pid=$!
+  (
+    sleep "$b_secs" &
+    b_sleep=$!
+    trap 'kill "$b_sleep" 2>/dev/null; exit 0' TERM
+    wait "$b_sleep"
+    kill -TERM "$bounded_pid" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 &
+  b_dog=$!
+  b_rc=0
+  wait "$bounded_pid" || b_rc=$?
+  bounded_pid=''
+  kill -TERM "$b_dog" 2>/dev/null
+  wait "$b_dog" 2>/dev/null
+  return "$b_rc"
+}
+
 # check_version <executable>: its --version must name this manifest's
 # version.
 check_version() {
-  got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got; refusing it"
+  got=$(bounded "$version_bound" "$1" --version 2>&1) || die "$1 failed to report its version: $got; refusing it"
   [ "$got" = "planwright $version" ] \
     || die "$1 reports '$got' but the installed plugin is $version; refusing it"
 }
@@ -209,6 +243,7 @@ installed() {
 
 work=''
 cleanup() {
+  [ -z "$bounded_pid" ] || kill -TERM "$bounded_pid" 2>/dev/null
   [ -n "$work" ] && rm -rf "$work"
   work=''
 }
@@ -225,10 +260,14 @@ fetch() {
   trap 'pw_lock_release_all; cleanup; exit 130' INT
   trap 'pw_lock_release_all; cleanup; exit 143' TERM
   trap 'pw_lock_release_all; cleanup; exit 129' HUP
-  # A holder downloads and verifies over the network, so a waiter gets about
-  # five minutes rather than the library's default.
-  lock_rc=0
-  pw_lock_acquire "$home/.fetch.lock" 15000 || lock_rc=$?
+  # A holder downloads and verifies over the network, so a waiter keeps
+  # trying until a wall-clock deadline, whatever the host's sleep granularity.
+  deadline=$(($(date +%s) + wait_bound))
+  while :; do
+    lock_rc=0
+    pw_lock_acquire "$home/.fetch.lock" 50 || lock_rc=$?
+    [ "$lock_rc" = 1 ] && [ "$(date +%s)" -lt "$deadline" ] || break
+  done
   case $lock_rc in
     0) ;;
     1) die "another fetch holds $home/.fetch.lock; try again" ;;
@@ -255,7 +294,7 @@ fetch() {
       ?*/?*) ;;
       *) die "the manifest repository does not name a GitHub repository" ;;
     esac
-    gh release download "v$version" --repo "$repo" --dir "$work" \
+    bounded "$download_bound" gh release download "v$version" --repo "$repo" --dir "$work" \
       --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
       || die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
   fi
@@ -267,13 +306,13 @@ fetch() {
   [ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
 
   if [ -n "$fixture" ]; then
-    "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
+    bounded "$attest_bound" "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
       || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
   else
     # Signed by release-assets.yml as run for this version's tag, from that
     # tag's source, on a GitHub-hosted runner: nothing else this repository
     # can sign stands in for it.
-    gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
+    bounded "$attest_bound" gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
       --cert-identity "https://github.com/$repo/.github/workflows/release-assets.yml@refs/tags/v$version" \
       --source-ref "refs/tags/v$version" --deny-self-hosted-runners >"$work/attest.log" 2>&1 \
       || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"

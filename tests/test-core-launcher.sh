@@ -86,6 +86,7 @@ new_release() {
   cat >"$r/planwright-$v-$plat" <<EOF
 #!/bin/sh
 [ -z "\${PW_TEST_CALLS-}" ] || printf '%s\n' "\$*" >>"\$PW_TEST_CALLS"
+[ -z "\${PW_TEST_VERSION_HANG-}" ] || [ "\${1-}" != --version ] || exec sleep 30
 case \${1-} in
   --version | version)
     printf '%s\n' "planwright $rv" ;;
@@ -100,6 +101,7 @@ EOF
 d=$(cd "$(dirname "$0")" && pwd)
 printf '%s\n' "$1" >>"$d/attest.log"
 [ ! -e "$d/attest-slow" ] || sleep 1
+[ ! -e "$d/attest-hang" ] || exec sleep 30
 [ ! -e "$d/attest-fail" ]
 EOF
   chmod +x "$r/attest-verify"
@@ -324,6 +326,7 @@ printf '%s\n' "$*" >>"$FAKE_GH_LOG"
 case "$1 $2" in
   "release download")
     [ "${FAKE_GH_FAIL-}" != download ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+    [ "${FAKE_GH_FAIL-}" != hang ] || exec sleep 30
     dir=''
     while [ $# -gt 0 ]; do
       case $1 in --dir) dir=$2; shift ;; esac
@@ -560,7 +563,7 @@ for code in 1 2; do
   new_release "$tmp/r18-$code" 1.2.3
   printf 'pw_lock_acquire() { return %s; }\npw_lock_release() { :; }\npw_lock_release_all() { :; }\n' "$code" \
     >"$t/scripts/lock-lib.sh"
-  run_l "$t" "$tmp/h18-$code" "$tmp/r18-$code" --version
+  PLANWRIGHT_CORE_FIXTURE_BOUND=1 run_l "$t" "$tmp/h18-$code" "$tmp/r18-$code" --version
   [ "$rc" = 69 ] || fail "lock code $code: exit $rc, want 69"
   cp "$tmp/err" "$tmp/err18-$code"
 done
@@ -803,23 +806,63 @@ PATH="$tmp/failmv:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30" PLANWRIGHT_CORE_FIXTURE
 [ "$rc" = 69 ] || fail "failed move: exit $rc, want 69"
 no_leftovers "$tmp/h30" 1.2.3 "failed move"
 
-# --- a fetch lock that cannot be released fails the call, and a fetch waits
-# longer for the lock than the library's default budget.
+# --- a fetch lock that cannot be released fails the call.
 t="$tmp/t31"
 new_tree "$t" 1.2.3
 new_release "$tmp/r31" 1.2.3
-# shellcheck disable=SC2016 # the stub's own text
-printf 'pw_lock_acquire() { printf "%%s\\n" "${2-}" >"$PW_TEST_TRIES"; return 0; }\npw_lock_release() { return 1; }\npw_lock_release_all() { :; }\n' \
+printf 'pw_lock_acquire() { return 0; }\npw_lock_release() { return 1; }\npw_lock_release_all() { :; }\n' \
   >"$t/scripts/lock-lib.sh"
-rc=0
-PW_TEST_TRIES="$tmp/t31.tries" PLANWRIGHT_CORE_HOME="$tmp/h31" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r31" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+run_l "$t" "$tmp/h31" "$tmp/r31" --version
 [ "$rc" = 69 ] || fail "unreleasable lock: exit $rc, want 69"
 grep -q 'cannot release' "$tmp/err" || fail "unreleasable lock: $(cat "$tmp/err")"
-default_tries=$(sed -n 's/^PW_LOCK_MAX_TRIES=\([0-9]*\)$/\1/p' "$REPO_ROOT/scripts/lock-lib.sh")
-tries=$(cat "$tmp/t31.tries")
-case $tries in '' | *[!0-9]*) fail "the fetch passed no wait budget: '$tries'" ;; esac
-[ "$tries" -gt "$default_tries" ] || fail "the fetch waits $tries tries, no longer than the default $default_tries"
+
+# --- a busy fetch lock is waited for until a wall-clock deadline, not a
+# count of tries that a host sleeping whole seconds stretches to hours.
+t="$tmp/t31w"
+new_tree "$t" 1.2.3
+new_release "$tmp/r31w" 1.2.3
+# shellcheck disable=SC2016 # the stub's own text
+printf 'pw_lock_acquire() { printf x >>"$PW_TEST_TRIES"; return 1; }\npw_lock_release() { :; }\npw_lock_release_all() { :; }\n' \
+  >"$t/scripts/lock-lib.sh"
+: >"$tmp/t31w.tries"
+start=$(date +%s)
+PW_TEST_TRIES="$tmp/t31w.tries" PLANWRIGHT_CORE_FIXTURE_BOUND=2 run_l "$t" "$tmp/h31w" "$tmp/r31w" --version
+took=$(($(date +%s) - start))
+[ "$rc" = 69 ] || fail "busy lock: exit $rc, want 69"
+grep -q 'another fetch holds' "$tmp/err" || fail "busy lock: $(cat "$tmp/err")"
+[ "$(wc -c <"$tmp/t31w.tries")" -gt 1 ] || fail "busy lock: the lock was tried only once before the deadline"
+[ "$took" -ge 2 ] && [ "$took" -lt 10 ] || fail "busy lock: gave up after ${took}s, want the 2s deadline"
+
+# --- a stalled download, attestation check or version run is stopped at its
+# bound, refused with the reserved code, and leaves nothing behind.
+bound_case() {
+  [ "$rc" = 69 ] || fail "$1: exit $rc, want 69"
+  [ "$took" -lt 15 ] || fail "$1: took ${took}s, so the bound did not stop it"
+  grep -q "$2" "$tmp/err" || fail "$1: stderr names no $2: $(cat "$tmp/err")"
+  [ ! -s "$tmp/out" ] || fail "$1: something ran: $(cat "$tmp/out")"
+}
+t="$tmp/t40"
+new_tree "$t" 1.2.3
+new_release "$tmp/r40" 1.2.3
+: >"$tmp/r40/attest-hang"
+start=$(date +%s)
+PLANWRIGHT_CORE_FIXTURE_BOUND=1 run_l "$t" "$tmp/h40" "$tmp/r40" fixtures
+took=$(($(date +%s) - start))
+bound_case "stalled attestation" attestation
+no_leftovers "$tmp/h40" 1.2.3 "stalled attestation"
+t="$tmp/t41"
+new_tree "$t" 1.2.3
+new_release "$tmp/r41" 1.2.3
+start=$(date +%s)
+PW_TEST_VERSION_HANG=1 PLANWRIGHT_CORE_FIXTURE_BOUND=1 run_l "$t" "$tmp/h41" "$tmp/r41" fixtures
+took=$(($(date +%s) - start))
+bound_case "stalled version run" 'version'
+no_leftovers "$tmp/h41" 1.2.3 "stalled version run"
+start=$(date +%s)
+PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case hang hang
+took=$(($(date +%s) - start))
+bound_case "stalled download" download
+no_leftovers "$tmp/gh-hang" 1.2.3 "stalled download"
 
 # --- a data home whose path a hasher would escape (a backslash) still
 # verifies, since the executable is hashed from stdin.

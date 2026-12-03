@@ -36,7 +36,8 @@ exits 69 (the code reserved across every shim) with the reason on stderr. A
 failed fetch leaves nothing installed; a later call that refuses an installed
 executable leaves it in place and names the directory to remove so the next
 call fetches it again. There is no fallback to an unverified copy. Concurrent
-first uses take a lock, so only one fetches.
+first uses take a lock, so only one fetches; the wait for it, the download,
+the attestation check and the version run each stop at a wall-clock bound.
 
 The unchanged-since-install shortcut trusts the data home: anyone able to
 write there (or to point `PLANWRIGHT_CORE_HOME` or `CLAUDE_PLUGIN_DATA`
