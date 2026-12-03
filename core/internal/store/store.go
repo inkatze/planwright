@@ -469,7 +469,7 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *sql.Tx) (err error) {
+	return s.write(ctx, func(tx *sql.Tx) error {
 		path := filepath.Join(s.opts.Dir, logName)
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
