@@ -211,8 +211,8 @@ sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` 
 the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. The core install smoke
 (`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
 executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)
-runs in a toolchain-free Debian container in the `core-smoke` job, which `check` requires, and in
-the `macos-smoke` and `alpine-smoke` jobs. CI also runs a parse
+runs in toolchain-free Debian and Alpine containers in the `core-smoke` job, which `check`
+requires with `core-dist`, and in the `macos-smoke` job. CI also runs a parse
 of every tracked shell file (outside `tests/fixtures/bash32/`) under the real
 bash 3.2, a step of the `lint` job in Docker's official `bash:3.2` image pinned by
 digest in `.github/workflows/ci.yml`. To reproduce the parse, set

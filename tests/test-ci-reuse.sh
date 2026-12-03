@@ -190,12 +190,12 @@ mac_step() {
 # gate <REUSE_RUN> <MAC_RUN> <test> <alpine> <macos-suite> <macos-smoke>
 # [<alpine-smoke>]: the check job's gate step, lint and plan succeeded unless
 # GATE_LINT or GATE_PLAN says otherwise; the Alpine smoke takes the Alpine
-# suite's result unless given its own, and the core smoke the test job's
-# unless GATE_CORE_SMOKE gives one.
+# suite's result unless given its own, and the core build and smoke the test
+# job's unless GATE_CORE_DIST or GATE_CORE_SMOKE gives one.
 gate() {
   LINT_RESULT="${GATE_LINT-success}" PLAN_RESULT="${GATE_PLAN-success}" REUSE_RUN="$1" MAC_RUN="$2" \
     TEST_RESULT="$3" ALPINE_RESULT="$4" MACOS_RESULT="$5" MACOS_SMOKE_RESULT="$6" \
-    ALPINE_SMOKE_RESULT="${7-$4}" CORE_SMOKE_RESULT="${GATE_CORE_SMOKE-$3}" \
+    ALPINE_SMOKE_RESULT="${7-$4}" CORE_SMOKE_RESULT="${GATE_CORE_SMOKE-$3}" CORE_DIST_RESULT="${GATE_CORE_DIST-$3}" \
     GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=acme/widgets \
     GITHUB_STEP_SUMMARY="$STUB_DIR/gate-summary" \
     bash -e "$tmp/step-gate.sh" >"$STUB_DIR/gate-log" 2>&1
@@ -272,6 +272,13 @@ GATE_CORE_SMOKE=failure gate 900 false skipped skipped skipped skipped
 assert_eq "skip: a core smoke that ran and failed still fails the gate" 1 "$gate_rc"
 GATE_CORE_SMOKE=skipped gate 900 false success skipped skipped skipped
 assert_eq "skip: a skipped core smoke beside a suite job that ran fails the gate" 1 "$gate_rc"
+# The core build is judged the same way: it must pass on a run that ran it.
+GATE_CORE_DIST=failure gate "" true success success success success
+assert_eq "no reuse: a failed core build fails the gate" 1 "$gate_rc"
+GATE_CORE_DIST=skipped gate 900 false skipped skipped skipped skipped
+assert_eq "skip: a skipped core build stands on the reused run" 0 "$gate_rc"
+GATE_CORE_DIST=failure gate 900 false skipped skipped skipped skipped
+assert_eq "skip: a core build that ran and failed still fails the gate" 1 "$gate_rc"
 
 # The newest qualifying run wins; one that does not qualify is passed over.
 new_case newest

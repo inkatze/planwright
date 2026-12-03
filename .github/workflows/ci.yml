@@ -436,13 +436,18 @@ jobs:
           # bump it with the version.
           sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
           install_args: go
+      # Keyed on the toolchain itself rather than all of mise.toml, so a task
+      # edit keeps the cache and a toolchain bump never restores another's.
+      - id: go
+        run: echo "version=$(go env GOVERSION)" >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: core-go-${{ runner.os }}-${{ hashFiles('mise.toml', 'core/go.mod', 'core/go.sum') }}
-          restore-keys: core-go-${{ runner.os }}-
+          # yamllint disable-line rule:line-length
+          key: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-${{ hashFiles('core/go.mod', 'core/go.sum') }}
+          restore-keys: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-
       - run: /bin/sh scripts/core-dist.sh --out "$RUNNER_TEMP/core-release"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
@@ -451,18 +456,30 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  # glibc with no toolchain at all: a stock Debian slim image, no Go,
-  # compiler or package manager installed into it.
+  # Stock images with no toolchain at all, nothing installed into them:
+  # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
+  # tools). Alpine's runs here rather than in alpine-smoke, so that job's
+  # install smoke does not wait on the core build.
   core-smoke:
+    name: core-smoke (${{ matrix.libc }})
     needs: [plan, core-dist]
     if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libc: glibc
+            # yamllint disable-line rule:line-length
+            image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          - libc: musl
+            # yamllint disable-line rule:line-length
+            image: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     container:
-      # yamllint disable-line rule:line-length
-      image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      image: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
@@ -488,7 +505,8 @@ jobs:
   # stands on that run's evidence and names it, and the timing gate, which
   # that run's own check job passed, does not run again.
   check:
-    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-smoke]
+    # yamllint disable-line rule:line-length
+    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -504,10 +522,11 @@ jobs:
           MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
           ALPINE_RESULT: ${{ needs.alpine-suite.result }}
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
+          CORE_DIST_RESULT: ${{ needs.core-dist.result }}
           CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
-          echo "core-smoke: $CORE_SMOKE_RESULT"
+          echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
           echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
           echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
           echo "reuse_run: ${REUSE_RUN:-none}"
@@ -516,7 +535,7 @@ jobs:
           if [ -n "$REUSE_RUN" ] && [ "$TEST_RESULT" = skipped ] \
             && [ "$ALPINE_RESULT" = skipped ] && [ "$ALPINE_SMOKE_RESULT" = skipped ] \
             && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ] \
-            && [ "$CORE_SMOKE_RESULT" = skipped ]; then
+            && [ "$CORE_DIST_RESULT" = skipped ] && [ "$CORE_SMOKE_RESULT" = skipped ]; then
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
             msg="suite jobs: reused from run $REUSE_RUN (same head, base and workflow): $url"
             echo "$msg"
@@ -526,6 +545,7 @@ jobs:
             ALPINE_SMOKE_RESULT=success
             MACOS_RESULT=success
             MACOS_SMOKE_RESULT=success
+            CORE_DIST_RESULT=success
             CORE_SMOKE_RESULT=success
           fi
           # A macOS job is skipped only on a draft run that planned no macOS;
@@ -538,7 +558,8 @@ jobs:
           [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
             && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
             && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
-            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_SMOKE_RESULT" = success ]
+            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
+            && [ "$CORE_SMOKE_RESULT" = success ]
 
       - if: ${{ needs.plan.outputs.reuse_run == '' }}
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -809,7 +830,7 @@ jobs:
   # image: it needs the Claude CLI and none of the suite's toolchain, so it
   # carries only its own setup and the suite shards no longer repeat it.
   alpine-smoke:
-    needs: [plan, core-dist]
+    needs: plan
     # The same plan-job verdict as alpine-suite: a ready flip reusing a prior
     # run skips it with the suite jobs.
     if: ${{ needs.plan.outputs.suite_run == 'true' }}
@@ -836,12 +857,5 @@ jobs:
         run: |
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude --version
-      - name: "setup: the core release assets"
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
-        with:
-          name: core-release
-          path: /tmp/core-release
       - name: install smoke
-        run: |
-          su suite -c '/bin/sh scripts/install-smoke.sh'
-          su suite -c '/bin/sh scripts/core-install-smoke.sh /tmp/core-release'
+        run: su suite -c '/bin/sh scripts/install-smoke.sh'
