@@ -68,6 +68,38 @@ run_g "$tmp/bypass"
 [ "$rc" = 1 ] || fail "bypassing shim: exit $rc, want 1"
 grep -q 'scripts/replay.sh' "$tmp/err" || fail "bypassing shim: the finding does not name the file"
 
+# --- a shim that keeps its own bin/ on PATH but still execs a path instead
+# of the stable name fails: the exec line alone is the bypass.
+for target in '"$bin/planwright"' \
+  '"$HOME/.claude/plugins/data/planwright-planwright/core/1.0.0/linux-amd64/planwright"'; do
+  new_tree "$tmp/bypass2"
+  T=$target awk '/^exec planwright / { print "exec " ENVIRON["T"] " replay \"$@\""; next } { print }' \
+    "$tmp/bypass2/scripts/replay.sh" >"$tmp/s"
+  mv "$tmp/s" "$tmp/bypass2/scripts/replay.sh"
+  grep -q '^PATH=\$bin:\$PATH$' "$tmp/bypass2/scripts/replay.sh" || fail "bypass2 fixture lost its PATH line"
+  run_g "$tmp/bypass2"
+  [ "$rc" = 1 ] || fail "shim exec'ing $target: exit $rc, want 1"
+  rm -rf "$tmp/bypass2"
+done
+
+# --- a shim under another interpreter fails, its code otherwise exact.
+new_tree "$tmp/shebang"
+sed '1s|^#!/bin/sh$|#!/bin/bash|' "$tmp/shebang/scripts/replay.sh" >"$tmp/s"
+mv "$tmp/s" "$tmp/shebang/scripts/replay.sh"
+run_g "$tmp/shebang"
+[ "$rc" = 1 ] || fail "shim under #!/bin/bash: exit $rc, want 1"
+grep -q 'first line is #!/bin/sh' "$tmp/err" || fail "shim under #!/bin/bash: the finding does not name the first line"
+
+# --- a script that cannot be read is a finding, never a skipped non-shim.
+new_tree "$tmp/unreadable"
+chmod 000 "$tmp/unreadable/scripts/plain.sh"
+if [ ! -r "$tmp/unreadable/scripts/plain.sh" ]; then
+  run_g "$tmp/unreadable"
+  [ "$rc" = 1 ] || fail "unreadable script: exit $rc, want 1"
+  grep -q 'scripts/plain.sh: cannot be read' "$tmp/err" || fail "unreadable script: the finding does not name it"
+fi
+chmod 644 "$tmp/unreadable/scripts/plain.sh"
+
 # --- a shim doing anything beside the exec fails.
 new_tree "$tmp/extra"
 awk '{ print } /^export PATH$/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay.sh" >"$tmp/s"
@@ -128,5 +160,26 @@ printf 'version 1.0.0\n%s  planwright-1.0.0-%s-%s\n' "$s" "$os" "$arch" >"$t/rel
 out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
   "$t/scripts/replay.sh" --window 1h) || fail "shim through the launcher: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim through the launcher printed: $out"
+
+# --- the shim's own bin/ wins over another `planwright` earlier on PATH.
+mkdir -p "$tmp/decoy"
+printf '#!/bin/sh\necho decoy\n' >"$tmp/decoy/planwright"
+chmod +x "$tmp/decoy/planwright"
+out=$(PATH="$tmp/decoy:/usr/bin:/bin" PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
+  "$t/scripts/replay.sh" --window 1h) || fail "shim beside a decoy: exit $?"
+[ "$out" = "verb: replay --window 1h" ] || fail "shim beside a decoy reached: $out"
+
+# --- a shim facing an executable of another version fails closed with the
+# reserved code, and the verb never runs.
+cat >"$tmp/home/1.0.0/$os-$arch/planwright" <<'EOF'
+#!/bin/sh
+case $1 in --version) echo "planwright 0.9.0" ;; *) echo "verb ran: $*" ;; esac
+EOF
+rc=0
+out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
+  "$t/scripts/replay.sh" --window 1h 2>"$tmp/err") || rc=$?
+[ "$rc" = 69 ] || fail "shim facing a skewed executable: exit $rc, want 69"
+[ -z "$out" ] || fail "shim facing a skewed executable ran the verb: $out"
+grep -q "reports 'planwright 0.9.0'" "$tmp/err" || fail "shim facing a skewed executable: stderr does not name the skew"
 
 echo "PASS: test-check-core-shims.sh"

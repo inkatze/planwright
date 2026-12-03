@@ -62,9 +62,18 @@ finding() {
 shims=0
 for f in "$root"/scripts/*.sh; do
   [ -f "$f" ] || continue
-  grep -q '^#[[:space:]]*planwright-core-shim:' "$f" || continue
-  shims=$((shims + 1))
   rel=scripts/${f##*/}
+  marked=0
+  grep -q '^#[[:space:]]*planwright-core-shim:' "$f" || marked=$?
+  case $marked in
+    0) ;;
+    1) continue ;;
+    *)
+      finding "$rel: cannot be read, so whether it is a shim is unknown"
+      continue
+      ;;
+  esac
+  shims=$((shims + 1))
   verb=$(sed -n 's/^#[[:space:]]*planwright-core-shim:[[:space:]]*//p' "$f")
   if [ "$(printf '%s\n' "$verb" | wc -l | tr -d ' ')" != 1 ] \
     || ! printf '%s\n' "$verb" | grep -Eq '^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$'; then
