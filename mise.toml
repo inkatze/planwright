@@ -22,6 +22,9 @@ lefthook = "2.1.11"
 # contributor or CI job that never touches core/ still installs it; an
 # adopter never does, since the core ships prebuilt.
 go = "1.27.4"
+# Lints the core under core/ (lint:go, core/.golangci.yml). Built with a Go
+# at least as new as the pin above, or it refuses the module.
+golangci-lint = "2.15.0"
 
 [env]
 # Self-hosting: this checkout, and each worktree of it through its own tracked
@@ -423,16 +426,98 @@ run = "/bin/sh scripts/obs-render.sh"
 description = "gitleaks over the full git history (redacted so a found secret never lands in logs)"
 run = "gitleaks detect --no-banner --redact --source ."
 
+[tasks."lint:go"]
+description = "golangci-lint over the core executable under core/, the default build and the broken-build harness's tags: the linters and the reason each other one stays off are in core/.golangci.yml"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = [
+  'golangci-lint run ./...',
+  'golangci-lint run --build-tags planwright_allowall,planwright_nofloor ./...',
+]
+
+[tasks."scan:go-vuln"]
+description = "govulncheck over the core executable: fails on a known vulnerability its code can reach, in a dependency or in the standard library of the pinned Go. Fetches the tool and the vulnerability database, so it needs the network"
+env = { GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = 'go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'
+
+[tasks."check:go-mod"]
+description = "The core module's go.mod and go.sum are tidy (go mod tidy, run in a scratch copy, changes neither) and every downloaded module matches go.sum (go mod verify)"
+env = { GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = '''
+t=$(mktemp -d "${TMPDIR:-/tmp}/check-go-mod.XXXXXX") || exit 1
+trap 'rm -rf "$t"' EXIT
+cp go.mod go.sum "$t"/ && cp -R cmd internal "$t"/ || exit 1
+(cd "$t" && GOFLAGS= go mod tidy) || exit 1
+if ! diff -u go.mod "$t/go.mod" || ! diff -u go.sum "$t/go.sum"; then
+  echo "check:go-mod: go.mod or go.sum is not tidy: run go mod tidy in core/" >&2
+  exit 1
+fi
+go mod verify
+'''
+
+[tasks."check:go-fuzz"]
+description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 10s), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for the coverage and race runs, whose timing tests a saturated machine would slow"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+wait_for = ["check:go-coverage", "check:go-race"]
+run = '''
+n=0
+for pkg in $(go list ./...); do
+  for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz'); do
+    go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-10s}" "$pkg" || exit 1
+    n=$((n + 1))
+  done
+done
+if [ "$n" -eq 0 ]; then
+  echo "check:go-fuzz: no fuzz target found" >&2
+  exit 1
+fi
+'''
+
+[tasks."check:go-coverage"]
+description = "The core's statement coverage, every package's tests counted across the whole module, stays at or above the floor this task sets: raise it with coverage, never lower it to pass"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly", COVERAGE_FLOOR = "88.9" }
+dir = "{{ config_root }}/core"
+run = '''
+t=$(mktemp -d "${TMPDIR:-/tmp}/check-go-coverage.XXXXXX") || exit 1
+trap 'rm -rf "$t"' EXIT
+go test -count=1 -coverpkg=./... -coverprofile="$t/cover.out" ./... || exit 1
+total=$(go tool cover -func="$t/cover.out" | awk '$1 == "total:" { sub(/%$/, "", $3); print $3 }')
+if [ -z "$total" ]; then
+  echo "check:go-coverage: the coverage report holds no total" >&2
+  exit 1
+fi
+if ! awk -v t="$total" -v f="$COVERAGE_FLOOR" 'BEGIN { exit !(t + 0 >= f + 0) }'; then
+  echo "check:go-coverage: statement coverage $total% is under the floor of $COVERAGE_FLOOR%" >&2
+  exit 1
+fi
+echo "check:go-coverage: $total% (floor $COVERAGE_FLOOR%)"
+'''
+
+[tasks."check:go-race"]
+description = "The core's tests under the race detector. The detector needs cgo and a C compiler, so this runs apart from the cgo-free build"
+env = { CGO_ENABLED = "1", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = 'go test -race -count=1 ./...'
+
+[tasks."check:go"]
+description = "The core's Go quality gate beside check:core: lint, the vulnerability scan, module tidiness, the fuzz targets and the coverage floor. CI's core job runs it; the race detector, which needs cgo, is check:go-race, CI's core-race job"
+depends = ["lint:go", "scan:go-vuln", "check:go-mod", "check:go-fuzz", "check:go-coverage"]
+
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
 depends = [
   "test",
   "check:test-time",
   "check:non-test",
+  "check:go",
+  "check:go-race",
 ]
 
 [tasks."check:non-test"]
-description = "Every gate in `check` except the test suite and its timing gate: what CI's lint job runs while the shard jobs run the suite (.github/workflows/ci.yml)"
+description = "Every gate in `check` except the test suite and its timing gate and the core's Go quality gate: what CI's lint job runs while the shard jobs run the suite and the core jobs run check:go and check:go-race (.github/workflows/ci.yml)"
 depends = [
   "lint:shell",
   "lint:fmt",

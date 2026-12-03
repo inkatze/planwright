@@ -56,3 +56,11 @@ pre-commit:
         - "mise.toml"
         - ".github/workflows/*.{yml,yaml}"
       run: /bin/sh scripts/check-comment-budget.sh {staged_files}
+
+    # The core's fast linters, gofmt and goimports among them, on commits that
+    # stage Go code; lint:go in `mise run check` runs every linter. The whole
+    # module is linted, since a change in one file can break another.
+    - name: go-lint
+      root: core/
+      glob: "core/**/*.go"
+      run: golangci-lint run --fast-only ./...
