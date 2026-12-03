@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 // Class names one floor act family.
 type Class string
 
+// The act families the floor refuses.
 const (
 	ClassMerge            Class = "merge"
 	ClassApproval         Class = "approval-act"
@@ -94,7 +96,7 @@ func ParseDoc(text string) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(list, "\n") {
+	for line := range strings.SplitSeq(list, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "|") {
 			continue
@@ -118,7 +120,7 @@ func ParseDoc(text string) (*Doc, error) {
 		}
 	}
 	if len(d.Gates) == 0 {
-		return nil, fmt.Errorf("human-gates list names no human gate")
+		return nil, errors.New("human-gates list names no human gate")
 	}
 	if err := d.bindSentence(text, "## The floor", floorSentence, floorItems); err != nil {
 		return nil, err

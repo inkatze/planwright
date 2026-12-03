@@ -1,28 +1,27 @@
 package engine
 
 import (
-	"time"
+	"context"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
 
-// DecideWithin bounds a decision. One not reached in time asks; it never
-// allows. The floor is the first tier and its deny ends the decision, so a
-// floor act denied in time is denied, with each tier judged once.
-func (e *Engine) DecideWithin(limit time.Duration, row *call.Session, c call.Call) Decision {
+// DecideContext bounds a decision by ctx. One not reached before ctx is done
+// asks; it never allows. The floor is the first tier and its deny ends the
+// decision, so a floor act denied in time is denied, with each tier judged
+// once.
+func (e *Engine) DecideContext(ctx context.Context, row *call.Session, c call.Call) Decision {
 	late := Decision{Outcome: Ask, Tier: TierAsk, Class: "time-limit", Owner: ownerOf(row), Digest: Digest(row, c),
 		Reason: "no decision was reached within the hook's time limit"}
-	if limit <= 0 {
+	if ctx.Err() != nil {
 		return late
 	}
 	full := make(chan Decision, 1)
 	go func() { full <- e.Decide(row, c) }()
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
 	select {
 	case d := <-full:
 		return d
-	case <-timer.C:
+	case <-ctx.Done():
 		return late
 	}
 }

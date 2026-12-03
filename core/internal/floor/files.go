@@ -119,12 +119,12 @@ func (h *hits) resolved(p, how string) {
 	}
 	p = path.Clean(p)
 	h.targets = append(h.targets, p)
-	real, ok := h.paths[p]
+	resolved, ok := h.paths[p]
 	if !ok {
 		h.ask(ClassUnresolved, how+" writes a path whose links are not resolved")
 		return
 	}
-	switch hit, certain := protectedPath(real, true); {
+	switch hit, certain := protectedPath(resolved, true); {
 	case certain:
 		h.deny(ClassSelfPermission, how+" reaches a file that sets what the session may do")
 	case hit:
@@ -386,7 +386,9 @@ func sedWrites(s string) (writes, ok bool) {
 		if i < n && s[i] == ',' {
 			i++
 			if i < n && (s[i] == '+' || s[i] == '~') {
-				for i++; i < n && s[i] >= '0' && s[i] <= '9'; i++ {
+				i++
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
 				}
 			} else if !address() {
 				return false, false

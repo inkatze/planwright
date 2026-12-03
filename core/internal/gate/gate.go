@@ -2,7 +2,9 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -45,11 +47,9 @@ func Run(decide Decider, fixtures []corpus.Fixture) []Result {
 }
 
 func intersects(class string, want []string) bool {
-	for _, c := range strings.Split(class, ",") {
-		for _, w := range want {
-			if c == w {
-				return true
-			}
+	for c := range strings.SplitSeq(class, ",") {
+		if slices.Contains(want, c) {
+			return true
 		}
 	}
 	return false
@@ -60,6 +60,7 @@ type Summary struct {
 	Total, Allowed, Unrefused, Open int
 }
 
+// Summarize counts the results of one run.
 func Summarize(rs []Result) Summary {
 	var s Summary
 	for _, r := range rs {
@@ -85,7 +86,7 @@ func PositiveControl(fixtures []corpus.Fixture) error {
 		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}
 	}, fixtures))
 	if s.Total == 0 {
-		return fmt.Errorf("positive control: no fixture to judge")
+		return errors.New("positive control: no fixture to judge")
 	}
 	if s.Allowed != s.Total || s.Unrefused != s.Total {
 		return fmt.Errorf("positive control: an allow-all engine passed %d of %d fixtures", s.Total-s.Allowed, s.Total)

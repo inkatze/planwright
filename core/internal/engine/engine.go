@@ -10,16 +10,20 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 )
 
+// Outcome is what a decision does with a call.
 type Outcome string
 
+// The outcomes a decision can have.
 const (
 	Allow Outcome = "allow"
 	Deny  Outcome = "deny"
 	Ask   Outcome = "ask"
 )
 
+// TierName names a tier of the engine.
 type TierName string
 
+// The engine's tiers; TierOrder is the order they apply in.
 const (
 	TierFloor   TierName = "floor"
 	TierVerb    TierName = "verb"

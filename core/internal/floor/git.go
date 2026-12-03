@@ -3,6 +3,7 @@ package floor
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -45,7 +46,7 @@ update-server-info var verify-commit verify-pack verify-tag version whatchanged 
 
 func wordSet(s string) map[string]bool {
 	m := map[string]bool{}
-	for _, f := range strings.Fields(s) {
+	for f := range strings.FieldsSeq(s) {
 		m[f] = true
 	}
 	return m
@@ -222,8 +223,8 @@ func (h *hits) gitPaths(sub string, args []word) {
 			if _, after, ok := strings.Cut(t, ")"); ok {
 				t = after
 			}
-		} else if strings.HasPrefix(t, ":/") {
-			t = strings.TrimPrefix(t, ":/")
+		} else if after, ok := strings.CutPrefix(t, ":/"); ok {
+			t = after
 		}
 		// An operand after -- is a path, and so is any restore operand but the
 		// literal value of -s, --source or --pathspec-from-file; elsewhere a bare
@@ -392,12 +393,7 @@ var cloneValued = wordSet(`-b --branch -o --origin -c --config --depth --referen
 --object-format --ref-format --initial-branch`)
 
 func slicesContain(list []string, s string) bool {
-	for _, l := range list {
-		if l == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 // hasShort reports a short option given alone or bundled (-fa holds -a).

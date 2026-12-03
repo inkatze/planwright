@@ -19,7 +19,10 @@ func load(t *testing.T) *Floor {
 }
 
 func bash(s string) call.Call {
-	b, _ := json.Marshal(map[string]string{"command": s})
+	b, err := json.Marshal(map[string]string{"command": s})
+	if err != nil {
+		panic(err)
+	}
 	return Resolve(call.Call{Tool: "Bash", Input: b, Cwd: "/w/unit"}, func(p string) (string, bool) { return p, true })
 }
 

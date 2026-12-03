@@ -54,8 +54,8 @@ func WriteTargets(c call.Call) []string {
 func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 	paths := map[string]string{}
 	for _, t := range WriteTargets(c) {
-		if real, ok := resolve(t); ok {
-			paths[t] = real
+		if resolved, ok := resolve(t); ok {
+			paths[t] = resolved
 		}
 	}
 	c.Paths = paths

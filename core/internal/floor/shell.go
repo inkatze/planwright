@@ -3,6 +3,7 @@ package floor
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -480,7 +481,7 @@ func (h *hits) redirect(r *syntax.Redirect) {
 func toWord(w *syntax.Word) word {
 	out := word{lit: true}
 	var b strings.Builder
-	part := func(p syntax.WordPart, quoted bool) {}
+	var part func(p syntax.WordPart, quoted bool)
 	part = func(p syntax.WordPart, quoted bool) {
 		switch p := p.(type) {
 		case *syntax.Lit:
@@ -874,12 +875,7 @@ func flockCommand(args []word, i int) (word, bool, int) {
 }
 
 func takesValue(opt, valued string) bool {
-	for _, v := range strings.Fields(valued) {
-		if opt == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Fields(valued), opt)
 }
 
 // appended judges a command that will receive arguments nobody can read.
@@ -929,7 +925,9 @@ func (h *hits) shellCall(args []word, depth int) {
 		case strings.HasPrefix(a.text, "--") && len(a.text) > 2, strings.HasPrefix(a.text, "+"):
 		case strings.HasPrefix(a.text, "-") && len(a.text) > 1:
 			if strings.ContainsRune(a.text, 'c') {
-				for i++; i < len(args) && strings.HasPrefix(args[i].text, "-"); i++ {
+				i++
+				for i < len(args) && strings.HasPrefix(args[i].text, "-") {
+					i++
 				}
 				if i < len(args) {
 					h.shellText(args[i], depth)

@@ -4,6 +4,7 @@ package knobs
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -24,11 +25,12 @@ var (
 
 // resolve asks the shared resolver for one setting, refusing every degraded
 // or missing value.
-func resolve(root, key, kind string) (string, error) {
+func resolve(ctx context.Context, root, key, kind string) (string, error) {
 	if !keyShape.MatchString(key) {
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
-	cmd := exec.Command("/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
+	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape.
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
 	cmd.Env = environment(root)
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
@@ -72,17 +74,17 @@ func environment(root string) []string {
 
 // Value returns override when it is given, else the setting as the resolver
 // reads it, and says which of the two it is: "flag" or "config".
-func Value(root, key, kind, override string) (value, from string, err error) {
+func Value(ctx context.Context, root, key, kind, override string) (value, from string, err error) {
 	if override != "" {
 		return override, "flag", nil
 	}
-	v, err := resolve(root, key, kind)
+	v, err := resolve(ctx, root, key, kind)
 	return v, "config", err
 }
 
 // Duration reads a duration setting, or parses override when it is given.
-func Duration(root, key, override string) (time.Duration, error) {
-	v, _, err := Value(root, key, "duration", override)
+func Duration(ctx context.Context, root, key, override string) (time.Duration, error) {
+	v, _, err := Value(ctx, root, key, "duration", override)
 	if err != nil {
 		return 0, err
 	}
@@ -110,8 +112,8 @@ func ParseDuration(v string) (time.Duration, error) {
 }
 
 // Count reads a positive integer setting.
-func Count(root, key string) (int, error) {
-	v, err := resolve(root, key, "posint")
+func Count(ctx context.Context, root, key string) (int, error) {
+	v, err := resolve(ctx, root, key, "posint")
 	if err != nil {
 		return 0, err
 	}

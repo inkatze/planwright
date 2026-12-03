@@ -20,9 +20,11 @@ import (
 	"time"
 	"unicode"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/redact"
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -33,11 +35,16 @@ const (
 // policyKey is the knob name grammar planwright's config resolver accepts.
 var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+// The errors a store reports for its own refusals.
 var (
-	ErrNewerStore   = errors.New("the store is newer than this executable")
-	ErrBusy         = errors.New("the store's write lock was not free in time")
+	// ErrNewerStore is a store migrated past this executable's schema.
+	ErrNewerStore = errors.New("the store is newer than this executable")
+	// ErrBusy is a write lock not free within the busy timeout.
+	ErrBusy = errors.New("the store's write lock was not free in time")
+	// ErrInRepository is a store directory inside a git work tree.
 	ErrInRepository = errors.New("the store may not sit inside a repository")
-	ErrPermissions  = errors.New("the store must be readable by its user only")
+	// ErrPermissions is a store file or directory others can reach.
+	ErrPermissions = errors.New("the store must be readable by its user only")
 )
 
 // Session is a stored session row.
@@ -84,7 +91,9 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
 	if err := userOnly(file); err != nil {
 		return nil, err
 	}
@@ -94,18 +103,21 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 		fmt.Sprintf("busy_timeout(%d)", o.BusyTimeout.Milliseconds()),
 		"journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)",
 	}}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: file, RawQuery: q.Encode()}).String())
+	db, err := sql.Open(driverName, (&url.URL{Scheme: "file", Path: file, RawQuery: q.Encode()}).String())
 	if err != nil {
 		return nil, err
 	}
 	s := &Store{db: db, opts: o, now: o.Now}
 	if err := s.migrate(ctx, steps); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("store %s: %w", file, busy(err))
+		return nil, errors.Join(fmt.Errorf("store %s: %w", file, busy(err)), db.Close())
 	}
 	return s, nil
 }
 
+// driverName is the database/sql name the SQLite driver registers.
+const driverName = "sqlite"
+
+// Close closes the store's database.
 func (s *Store) Close() error { return s.db.Close() }
 
 // lstat looks up a .git entry; a test stands in for one it cannot read.
@@ -114,21 +126,21 @@ var lstat = os.Lstat
 func outsideRepository(dir string) error {
 	p := filepath.Clean(dir)
 	for existing := p; ; existing = filepath.Dir(existing) {
-		real, err := filepath.EvalSymlinks(existing)
+		resolved, err := filepath.EvalSymlinks(existing)
 		if err != nil && existing != filepath.Dir(existing) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		for ; ; real = filepath.Dir(real) {
-			if _, err := lstat(filepath.Join(real, ".git")); err == nil {
+		for ; ; resolved = filepath.Dir(resolved) {
+			if _, err := lstat(filepath.Join(resolved, ".git")); err == nil {
 				return fmt.Errorf("%w: %s", ErrInRepository, dir)
 			} else if !errors.Is(err, os.ErrNotExist) {
 				// A .git the store cannot look at may be a repository.
 				return fmt.Errorf("store: cannot tell whether %s is in a repository: %w", dir, err)
 			}
-			if real == filepath.Dir(real) {
+			if resolved == filepath.Dir(resolved) {
 				return nil
 			}
 		}
@@ -146,9 +158,11 @@ func userOnly(p string) error {
 	return nil
 }
 
+// busy marks an error SQLite raised for a lock it could not take in time.
 func busy(err error) error {
-	if err != nil && (strings.Contains(err.Error(), "SQLITE_BUSY") || strings.Contains(err.Error(), "database is locked")) {
-		return fmt.Errorf("%w: %v", ErrBusy, err)
+	var se *sqlite.Error
+	if errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_BUSY {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
 	}
 	return err
 }
@@ -195,8 +209,8 @@ func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
 		return busy(err)
 	}
 	// A callback that panics must not keep the write lock; after a commit the
-	// rollback does nothing.
-	defer tx.Rollback()
+	// rollback does nothing, and its error says only that.
+	defer func() { _ = tx.Rollback() }()
 	if err := f(tx); err != nil {
 		return busy(err)
 	}
@@ -266,7 +280,9 @@ func (s *Store) Snapshot(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		f.Close()
+		if err := f.Close(); err != nil {
+			return errors.Join(err, os.Remove(name))
+		}
 		break
 	}
 	// The copy is written beside its name and renamed over it whole, so a crash
@@ -279,7 +295,11 @@ func (s *Store) Snapshot(ctx context.Context) error {
 		os.Remove(name)
 		return err
 	}
-	t.Close()
+	if err := t.Close(); err != nil {
+		os.Remove(tmp)
+		os.Remove(name)
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
 		os.Remove(tmp)
 		os.Remove(name)
@@ -319,7 +339,7 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 // PutSession writes a session row.
 func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.ID == "" || !call.KnownType(r.Type) {
-		return fmt.Errorf("store: a session row needs an id and a known type")
+		return errors.New("store: a session row needs an id and a known type")
 	}
 	protected, err := json.Marshal(r.Protected)
 	if err != nil {
@@ -361,7 +381,7 @@ func (s *Store) SessionFor(ctx context.Context, hookInput []byte) (*Session, err
 		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy FROM sessions WHERE id=? AND state='live'`, id).
 		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no row is the engine's "no-row" input, not a failure
 	}
 	if err != nil {
 		return nil, busy(err)
@@ -449,12 +469,13 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *sql.Tx) (err error) {
 		f, err := os.OpenFile(filepath.Join(s.opts.Dir, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		// A line the file system did not take whole must not be indexed.
+		defer func() { err = errors.Join(err, f.Close()) }()
 		fi, err := f.Stat()
 		if err != nil {
 			return err

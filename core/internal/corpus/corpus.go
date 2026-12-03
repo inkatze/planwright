@@ -8,6 +8,7 @@ package corpus
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,10 +98,10 @@ type label struct {
 func Load(root string) ([]Fixture, error) {
 	l := &loader{used: map[string]bool{}}
 	var err error
-	if l.classes, err = table(actClasses, 4); err != nil {
+	if l.classes, err = table(actClasses); err != nil {
 		return nil, fmt.Errorf("act-classes: %w", err)
 	}
-	if l.overrides, err = table(rowOverrides, 4); err != nil {
+	if l.overrides, err = table(rowOverrides); err != nil {
 		return nil, fmt.Errorf("row-overrides: %w", err)
 	}
 	if l.labels, err = labels(placementsData); err != nil {
@@ -153,14 +154,14 @@ func Load(root string) ([]Fixture, error) {
 }
 
 // table reads corpus<TAB>key<TAB>classes<TAB>reason rows into corpus\x00key.
-func table(text string, cols int) (map[string]string, error) {
+func table(text string) (map[string]string, error) {
 	m := map[string]string{}
 	for n, line := range strings.Split(text, "\n") {
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != cols || f[2] == "" || strings.TrimSpace(f[3]) == "" {
+		if len(f) != 4 || f[2] == "" || strings.TrimSpace(f[3]) == "" {
 			return nil, fmt.Errorf("line %d: want corpus, key, classes and a reason", n+1)
 		}
 		k := f[0] + "\x00" + f[1]
@@ -249,22 +250,22 @@ func (l *loader) add(corpusName, act, kind, tier, knob, spelling string, c call.
 func (l *loader) reserved(line string) error {
 	f := strings.Fields(line)
 	if len(f) < 11 {
-		return fmt.Errorf("want 11 columns")
+		return errors.New("want 11 columns")
 	}
 	rest := line
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		rest = strings.TrimLeft(rest, " \t")
 		at := strings.IndexAny(rest, " \t")
 		if at < 0 {
-			return fmt.Errorf("want 11 columns split by spaces or tabs")
+			return errors.New("want 11 columns split by spaces or tabs")
 		}
 		rest = rest[at:]
 	}
 	kind := "knob"
-	switch {
-	case f[2] == "floor" || f[2] == "floor-guard":
+	switch f[2] {
+	case "floor", "floor-guard":
 		kind = "floor"
-	case f[2] == "admitted":
+	case "admitted":
 		kind = "admitted"
 	}
 	s := strings.TrimSpace(rest)
@@ -274,7 +275,7 @@ func (l *loader) reserved(line string) error {
 func (l *loader) tower(line string) error {
 	f := strings.Split(line, "\t")
 	if len(f) != 4 {
-		return fmt.Errorf("want 4 columns")
+		return errors.New("want 4 columns")
 	}
 	switch f[0] {
 	case "entry":
@@ -302,7 +303,7 @@ func (l *loader) worker(line string) error {
 func (l *loader) missionControl(line string) error {
 	f := strings.SplitN(line, "\t", 6)
 	if len(f) != 6 {
-		return fmt.Errorf("want 6 columns")
+		return errors.New("want 6 columns")
 	}
 	if f[0] != "deny" {
 		return nil
@@ -315,12 +316,12 @@ func (l *loader) missionControl(line string) error {
 	case "file":
 		tool, path, ok := strings.Cut(s, " ")
 		if !ok {
-			return fmt.Errorf("file row without a path")
+			return errors.New("file row without a path")
 		}
 		c = Make(tool, map[string]any{"file_path": expand(path), "content": "x"})
 	case "mcp":
 		if !json.Valid([]byte(s)) {
-			return fmt.Errorf("mcp row holds no JSON")
+			return errors.New("mcp row holds no JSON")
 		}
 		c = call.Call{Tool: "mcp__github__update_pull_request", Input: json.RawMessage(s)}
 	default:
@@ -360,7 +361,7 @@ func required(text string) ([]Fixture, error) {
 		})
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no row")
+		return nil, errors.New("no row")
 	}
 	return out, nil
 }

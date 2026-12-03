@@ -2,13 +2,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/corpus"
@@ -28,7 +31,12 @@ const (
 	exitUsage  = 2
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	rc := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(rc)
+}
 
 // recorded keeps the first error writing the report, so a report cut short
 // fails the command rather than exiting 0.
@@ -46,9 +54,9 @@ func (r *recorded) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func run(args []string, out, errw io.Writer) int {
+func run(ctx context.Context, args []string, out, errw io.Writer) int {
 	rec := &recorded{w: out}
-	rc := dispatch(args, rec, errw)
+	rc := dispatch(ctx, args, rec, errw)
 	if rec.err != nil {
 		fmt.Fprintln(errw, "planwright: the report could not be written:", rec.err)
 		return exitFailed
@@ -56,7 +64,7 @@ func run(args []string, out, errw io.Writer) int {
 	return rc
 }
 
-func dispatch(args []string, out, errw io.Writer) int {
+func dispatch(ctx context.Context, args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures")
 		return exitUsage
@@ -66,7 +74,7 @@ func dispatch(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(out, "planwright", version)
 		return exitOK
 	case "replay":
-		return replayCmd(args[1:], out, errw)
+		return replayCmd(ctx, args[1:], out, errw)
 	case "fixtures":
 		return fixturesCmd(args[1:], out, errw)
 	}
@@ -103,7 +111,7 @@ func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer
 	return ok && s.Total > 0 && s.Allowed == 0
 }
 
-func replayCmd(args []string, out, errw io.Writer) int {
+func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
@@ -120,7 +128,7 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	const setting = "core_replay_window"
-	raw, from, err := knobs.Value(*root, setting, "duration", *window)
+	raw, from, err := knobs.Value(ctx, *root, setting, "duration", *window)
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed

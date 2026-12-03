@@ -25,6 +25,7 @@ import (
 // Answer is what the prompt's owner answered.
 type Answer string
 
+// The answers a recorded prompt can carry.
 const (
 	Allowed Answer = "allow"
 	Denied  Answer = "deny"

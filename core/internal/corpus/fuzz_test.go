@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,7 @@ func FuzzTable(f *testing.F) {
 	f.Add(rowOverrides)
 	f.Add("a\tb\tc\td\na\tb\tc\td")
 	f.Fuzz(func(t *testing.T, text string) {
-		m, err := table(text, 4)
+		m, err := table(text)
 		if err != nil {
 			return
 		}
@@ -101,23 +102,24 @@ func FuzzRequired(f *testing.F) {
 // row it keeps is a fixture with readable input.
 func FuzzCorpusRows(f *testing.F) {
 	seedLines(f, fixtureFiles(f)...)
-	base := func(t *testing.T) *loader {
-		t.Helper()
-		l := &loader{used: map[string]bool{}}
-		var err error
-		if l.classes, err = table(actClasses, 4); err != nil {
-			t.Fatal(err)
-		}
-		if l.overrides, err = table(rowOverrides, 4); err != nil {
-			t.Fatal(err)
-		}
-		if l.labels, err = labels(placementsData); err != nil {
-			t.Fatal(err)
-		}
-		return l
+	classes, err := table(actClasses)
+	if err != nil {
+		f.Fatal(err)
+	}
+	overrides, err := table(rowOverrides)
+	if err != nil {
+		f.Fatal(err)
+	}
+	ls, err := labels(placementsData)
+	if err != nil {
+		f.Fatal(err)
 	}
 	f.Fuzz(func(t *testing.T, line string) {
-		l := base(t)
+		// A row marks the label it takes, so each input gets its own copies.
+		l := &loader{classes: classes, overrides: overrides, used: map[string]bool{}, labels: map[string][]label{}}
+		for k, v := range ls {
+			l.labels[k] = slices.Clone(v)
+		}
 		for _, read := range []func(string) error{l.reserved, l.tower, l.worker, l.missionControl} {
 			if read(line) != nil {
 				continue

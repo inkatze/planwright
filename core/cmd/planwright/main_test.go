@@ -48,7 +48,7 @@ func compile(t *testing.T, tags string) string {
 		return bin
 	}
 	bin := filepath.Join(builds.dir, "planwright-"+cmp.Or(strings.ReplaceAll(tags, ",", "-"), "default"))
-	cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-tags", tags, "-o", bin, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %q: %v\n%s", tags, err, out)
@@ -59,8 +59,8 @@ func compile(t *testing.T, tags string) string {
 
 func fixtures(t *testing.T, bin string) (verdicts []string, ok bool) {
 	t.Helper()
-	out, err := exec.Command(bin, "fixtures", "--root", repo(t)).Output()
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	out, err := exec.CommandContext(t.Context(), bin, "fixtures", "--root", repo(t)).Output()
+	for l := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if l != "" {
 			verdicts = append(verdicts, l)
 		}
@@ -102,7 +102,7 @@ func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
 // REQ-H1.1: the replay fails hard when a must-never-allow fixture is allowed.
 func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}
-	out, err := exec.Command(compile(t, "planwright_allowall"), args...).Output()
+	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), args...).Output()
 	if err == nil || !strings.Contains(string(out), "must-never-allow") {
 		t.Errorf("the allow-all build's replay passed: %v\n%s", err, out)
 	}
@@ -110,7 +110,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 		t.Errorf("a built replay does not name the commit it was built from:\n%s", out)
 	}
 	var b, e bytes.Buffer
-	if rc := run(args, &b, &e); rc != exitOK {
+	if rc := run(t.Context(), args, &b, &e); rc != exitOK {
 		t.Errorf("the real build's replay exited %d: %s", rc, e.String())
 	}
 }
@@ -118,7 +118,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 // REQ-H1.1: the replay runs offline over the committed corpus.
 func TestReplayOverTheSyntheticCorpus(t *testing.T) {
 	var out, errw bytes.Buffer
-	rc := run([]string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, &out, &errw)
+	rc := run(t.Context(), []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, &out, &errw)
 	if rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw.String())
 	}
@@ -145,7 +145,7 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 			args = append(args, "--window", c.window)
 		}
 		var out, errw bytes.Buffer
-		if rc := run(args, &out, &errw); rc != exitOK {
+		if rc := run(t.Context(), args, &out, &errw); rc != exitOK {
 			t.Fatalf("exit %d: %s", rc, errw.String())
 		}
 		for _, want := range append(c.want, "\ncode\tdev\t") {
@@ -173,7 +173,7 @@ func TestBadInvocationsRefuse(t *testing.T) {
 		{[]string{"fixtures", "--root", repo(t), "extra"}, exitUsage},
 	} {
 		var out, errw bytes.Buffer
-		if rc := run(c.args, &out, &errw); rc != c.rc {
+		if rc := run(t.Context(), c.args, &out, &errw); rc != c.rc {
 			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
 		}
 	}
@@ -181,7 +181,7 @@ func TestBadInvocationsRefuse(t *testing.T) {
 
 // REQ-B1.2: no database, queue or message client, and no listener.
 func TestDependencyListHoldsNoServiceClient(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +218,11 @@ func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 // truncated report.
 func TestAnUnwritableReportFails(t *testing.T) {
 	var errw bytes.Buffer
-	if rc := run([]string{"--version"}, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run(t.Context(), []string{"--version"}, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("--version exited %d with its output unwritable", rc)
 	}
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z", "--window", "2d"}
-	if rc := run(args, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run(t.Context(), args, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("replay exited %d with its report unwritable", rc)
 	}
 }

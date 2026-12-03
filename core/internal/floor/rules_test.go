@@ -205,7 +205,7 @@ func TestDataFilesRefuseMalformedRows(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "floor:") {
+		if r, ok := recover().(string); !ok || !strings.Contains(r, "floor:") {
 			t.Errorf("a malformed data file did not stop the floor: %v", r)
 		}
 	}()
@@ -454,7 +454,10 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 		"/w/unit/.git/refs/heads/main": true, "/repo/.git/worktrees/x/config.worktree": true,
 		"/w/unit/mise.toml": false, "/w/unit/lefthook.yml": false,
 	} {
-		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		in, err := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
 		hs := f.Classify(row, c)
 		if len(hs) == 0 || hs[0].Class != ClassSelfPermission || hs[0].Certain != certain {
@@ -465,7 +468,10 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 		t.Errorf("a redirect into mise.toml: want self-permission, got %v", got)
 	}
 	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs"} {
-		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		in, err := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
 			t.Errorf("a Write to %s reached the floor: %v", p, hs)
 		}
@@ -959,6 +965,9 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 
 // A long script of shown writes is read in time well under the hook's limit.
 func TestManyShownWritesReadInTime(t *testing.T) {
+	if raceEnabled {
+		t.Skip("a wall-clock budget is not measured under the race detector")
+	}
 	f := load(t)
 	s := strings.Repeat("echo a > /tmp/x\n", 20000)
 	start := time.Now()
