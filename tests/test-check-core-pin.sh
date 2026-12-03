@@ -133,12 +133,42 @@ pin_for 1.1.0 2 >"$tmp/d/core/release.sha256"
 run_g "$tmp/d"
 [ "$rc" = 1 ] || fail "release change with a stale pin: exit $rc, want 1"
 
+# rebase_pin <repo> <version> <digit>: commit that pin onto the base.
+rebase_pin() {
+  pin_for "$2" "$3" >"$1/core/release.sha256"
+  git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -qam "pin $2"
+  git -C "$1" branch -f base
+}
+
 # --- with no release change, the pin is not rebuilt (the tree has moved on
-# since the release it pins).
+# since the release it pins), but it must be the base's, byte for byte.
 new_repo "$tmp/e" 1.1.0
-pin_for 1.1.0 2 >"$tmp/e/core/release.sha256"
+rebase_pin "$tmp/e" 1.1.0 2
 run_g "$tmp/e"
 [ "$rc" = 0 ] || fail "no release change: exit $rc: $(cat "$tmp/err")"
+pin_for 1.1.0 3 >"$tmp/e/core/release.sha256"
+run_g "$tmp/e"
+[ "$rc" = 1 ] || fail "no release change, pin rewritten: exit $rc, want 1"
+grep -q 'merge base' "$tmp/err" || fail "no release change, pin rewritten: $(cat "$tmp/err")"
+{
+  pin_for 1.1.0 2
+  printf '# a comment\n'
+} >"$tmp/e/core/release.sha256"
+run_g "$tmp/e"
+[ "$rc" = 1 ] || fail "no release change, pin edited: exit $rc, want 1"
+
+# --- a base with no pin (its introduction) admits only `version none`.
+new_repo "$tmp/i" 1.1.0
+git -C "$tmp/i" rm -q core/release.sha256
+git -C "$tmp/i" -c user.name=t -c user.email=t@example.invalid commit -qm 'no pin'
+git -C "$tmp/i" branch -f base
+mkdir -p "$tmp/i/core"
+printf 'version none\n' >"$tmp/i/core/release.sha256"
+run_g "$tmp/i"
+[ "$rc" = 0 ] || fail "pin introduced as version none: exit $rc: $(cat "$tmp/err")"
+pin_for 1.1.0 2 >"$tmp/i/core/release.sha256"
+run_g "$tmp/i"
+[ "$rc" = 1 ] || fail "pin introduced with a version and no release change: exit $rc, want 1"
 
 # --- a release change whose build fails is a finding, never a pass.
 new_repo "$tmp/g" 1.0.0

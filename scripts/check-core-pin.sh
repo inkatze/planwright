@@ -11,7 +11,8 @@
 # merge base with --base, as on the release pull request), the pin must equal,
 # byte for byte, the release.sha256 a fresh reproducible build of this tree
 # writes. Otherwise the tree has moved on since the release it pins, so no
-# rebuild is compared.
+# rebuild is compared, but the pin must be the merge base's byte for byte
+# (`version none` where the base has none): only a release rewrites it.
 #
 # Usage: check-core-pin.sh [--root <dir>] [--base <rev>]
 #   --root  the repository to check; default the one holding this script.
@@ -97,15 +98,23 @@ mb=$(git -C "$root" merge-base "$base" HEAD) || {
   exit 2
 }
 before=$(git -C "$root" show "$mb:.claude-plugin/plugin.json" | manifest_version)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/check-core-pin.XXXXXX") || exit 2
+trap 'rm -rf "$scratch"' EXIT
 if [ "$before" = "$current" ]; then
+  if git -C "$root" cat-file -e "$mb:core/release.sha256" 2>/dev/null; then
+    git -C "$root" show "$mb:core/release.sha256" >"$scratch/base-pin" || exit 2
+    cmp -s "$scratch/base-pin" "$pin" \
+      || fail "core/release.sha256 differs from the merge base's with $base, but only a release change rewrites it; restore it with git checkout $mb -- core/release.sha256"
+  else
+    [ "$pinned" = none ] \
+      || fail "core/release.sha256 pins $pinned, but the merge base with $base has no pin and this change releases nothing; introduce it as 'version none'"
+  fi
   printf '%s\n' "$me: pin holds (version $pinned; no release change against $base)"
   exit 0
 fi
 
 [ "$pinned" = "$current" ] \
   || fail "this change releases $current but core/release.sha256 pins $pinned; $remedy"
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/check-core-pin.XXXXXX") || exit 2
-trap 'rm -rf "$scratch"' EXIT
 "$dist" --version "$current" --out "$scratch/dist" >"$scratch/log" 2>&1 \
   || fail "the reproducible build failed: $(tail -n 5 "$scratch/log")"
 cmp -s "$scratch/dist/release.sha256" "$pin" \
