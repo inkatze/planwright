@@ -1,0 +1,77 @@
+---
+# The core executable's release assets (core-rewrite D-2, REQ-B1.1,
+# REQ-B1.7; universal-binary D-9's delivery design).
+#
+# scripts/release-publish.sh publishes the GitHub Release on the signed tag.
+# This workflow then rebuilds the assets from that tag with
+# scripts/core-dist.sh and attaches them only if the build reproduces, byte for
+# byte, the checksum pin the tag's tree commits (core/release.sha256, written
+# on the release pull request by release-please.yml's pin job). A mismatch
+# publishes nothing: the launcher (bin/planwright) then refuses that version
+# rather than run an asset nobody pinned. Each asset gets a build-provenance
+# attestation, uploaded beside it as planwright-<version>.sigstore.json for
+# the launcher's offline `gh attestation verify --bundle`, with the NOTICE the
+# build writes.
+#
+# Assets are attached after publication, which immutable releases would
+# refuse; the repository does not enable them. Enabling them means creating
+# the release as a draft in release-publish.sh and publishing it here.
+#
+# "on" is quoted so yamllint's truthy rule does not flag the key.
+name: release-assets
+
+"on":
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # The tag the release names, never a branch head; credentials are not
+      # left in .git/config, since the upload below passes its token itself.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          install_args: go
+      - name: build and match the committed pin
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=${TAG#v}
+          /bin/sh scripts/core-dist.sh --version "$version" --out "$RUNNER_TEMP/dist"
+          if ! cmp "$RUNNER_TEMP/dist/release.sha256" core/release.sha256; then
+            echo "$TAG does not rebuild to core/release.sha256; publishing no assets" >&2
+            diff "$RUNNER_TEMP/dist/release.sha256" core/release.sha256 >&2
+            exit 1
+          fi
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/planwright-*
+      - name: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          version=${TAG#v}
+          cp "$BUNDLE" "$RUNNER_TEMP/dist/planwright-$version.sigstore.json"
+          mv "$RUNNER_TEMP/dist/NOTICE" "$RUNNER_TEMP/dist/planwright-$version-NOTICE.txt"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/planwright-*

@@ -154,7 +154,8 @@ jobs:
       #
       # Pinned to a full commit SHA (supply-chain discipline; risk register
       # row 6). Bump the SHA and the version comment together.
-      - if: steps.window-check.outputs.open == 'false'
+      - id: release
+        if: steps.window-check.outputs.open == 'false'
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -162,3 +163,60 @@ jobs:
           manifest-file: .release-please-manifest.json
           # PR-only: maintain the release PR, never tag or cut a Release.
           skip-github-release: true
+    outputs:
+      pr: ${{ steps.release.outputs.pr }}
+
+  # The core executable's checksum pin for the version the release PR
+  # proposes (core-rewrite REQ-B1.7): the launcher verifies a fetched asset
+  # against core/release.sha256 in the installed tree, so the pin must be in
+  # the tree the tag lands on. release-please rewrites its branch on every
+  # update, so this job rewrites the pin after each one: it builds the assets
+  # reproducibly from the release PR's head (scripts/core-dist.sh --pin) and
+  # commits the pin there when it changed. check:core-pin fails the release
+  # PR while the pin is stale, and release-assets.yml refuses to attach assets
+  # that do not reproduce it.
+  #
+  # The same originating-repository guard as the job above; the checkout is
+  # the release-please branch (main plus release-please's own commit), never a
+  # head a pull request supplies, and credentials stay out of .git/config: the
+  # push passes the token for that one command.
+  pin:
+    needs: release-please
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.release-please.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          persist-credentials: false
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          install_args: go
+      - name: pin and commit
+        env:
+          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          case $BRANCH in
+            release-please--*) ;;
+            *) echo "refusing to pin onto '$BRANCH', not a release-please branch" >&2; exit 1 ;;
+          esac
+          /bin/sh scripts/core-dist.sh --pin
+          git add core/release.sha256
+          if git diff --cached --quiet; then
+            echo "core/release.sha256 already pins this release"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'chore: pin the core release checksums'
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/$BRANCH"
