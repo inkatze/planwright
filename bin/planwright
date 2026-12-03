@@ -49,8 +49,8 @@ me=planwright
 reserved=69
 
 die() {
-	printf '%s\n' "$me: $*" >&2
-	exit "$reserved"
+  printf '%s\n' "$me: $*" >&2
+  exit "$reserved"
 }
 
 bin_dir=$(cd "$(dirname "$0")" && pwd -P) || die "cannot resolve the launcher's own directory"
@@ -62,7 +62,7 @@ root=$(cd "$bin_dir/.." && pwd -P) || die "cannot resolve the plugin root"
 # (author.version) never matches; assumes one key and value per line, as
 # every serializer writes.
 manifest_fields() {
-	awk '
+  awk '
     {
       line = $0
       while (match(line, /[{}]|"[A-Za-z]+"[ \t]*:[ \t]*"[^"]*"/)) {
@@ -83,34 +83,34 @@ manifest_fields() {
 # valid_version <v>: X.Y.Z, digits only, with an optional -suffix or +suffix
 # of letters, digits, dots and hyphens.
 valid_version() {
-	vv_core=${1%%[-+]*}
-	vv_rest=${1#"$vv_core"}
-	case $vv_core in
-	*[!0-9.]* | .* | *. | *..* | *.*.*.*) return 1 ;;
-	*.*.*) ;;
-	*) return 1 ;;
-	esac
-	case $vv_rest in
-	'') ;;
-	?) return 1 ;;
-	?*[!0-9A-Za-z.-]*) return 1 ;;
-	esac
+  vv_core=${1%%[-+]*}
+  vv_rest=${1#"$vv_core"}
+  case $vv_core in
+    *[!0-9.]* | .* | *. | *..* | *.*.*.*) return 1 ;;
+    *.*.*) ;;
+    *) return 1 ;;
+  esac
+  case $vv_rest in
+    '') ;;
+    ?) return 1 ;;
+    ?*[!0-9A-Za-z.-]*) return 1 ;;
+  esac
 }
 
 # older_than <a> <b>: valid version a's X.Y.Z is numerically below b's.
 older_than() {
-	ot_a=${1%%[-+]*}. ot_b=${2%%[-+]*}.
-	while [ -n "$ot_a" ]; do
-		[ "${ot_a%%.*}" -lt "${ot_b%%.*}" ] && return 0
-		[ "${ot_a%%.*}" -gt "${ot_b%%.*}" ] && return 1
-		ot_a=${ot_a#*.} ot_b=${ot_b#*.}
-	done
-	return 1
+  ot_a=${1%%[-+]*}. ot_b=${2%%[-+]*}.
+  while [ -n "$ot_a" ]; do
+    [ "${ot_a%%.*}" -lt "${ot_b%%.*}" ] && return 0
+    [ "${ot_a%%.*}" -gt "${ot_b%%.*}" ] && return 1
+    ot_a=${ot_a#*.} ot_b=${ot_b#*.}
+  done
+  return 1
 }
 
 is_sha256() {
-	case $1 in *[!0-9a-f]*) return 1 ;; esac
-	[ ${#1} -eq 64 ]
+  case $1 in *[!0-9a-f]*) return 1 ;; esac
+  [ ${#1} -eq 64 ]
 }
 
 manifest="$root/.claude-plugin/plugin.json"
@@ -118,46 +118,46 @@ manifest="$root/.claude-plugin/plugin.json"
 [ -r "$manifest" ] || die "no plugin manifest under $root"
 fields=$(manifest_fields "$manifest") || die "cannot read $manifest"
 {
-	IFS= read -r version
-	IFS= read -r name
-	IFS= read -r repo
+  IFS= read -r version
+  IFS= read -r name
+  IFS= read -r repo
 } <<EOF
 $fields
 EOF
 version=${version#x} name=${name#x} repo=${repo#x}
 valid_version "$version" || die "the manifest version '$version' is not a release version"
 case $name in
-'' | [!A-Za-z0-9]* | *[!A-Za-z0-9_-]*) die "the manifest name '$name' is not usable in a path" ;;
+  '' | [!A-Za-z0-9]* | *[!A-Za-z0-9_-]*) die "the manifest name '$name' is not usable in a path" ;;
 esac
 
 platform=$(uname -sm) || die "uname failed"
 case ${platform%% *} in
-Linux) os=linux ;;
-Darwin) os=darwin ;;
-*) die "no core executable is built for ${platform%% *}" ;;
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "no core executable is built for ${platform%% *}" ;;
 esac
 case ${platform##* } in
-x86_64 | amd64) arch=amd64 ;;
-aarch64 | arm64) arch=arm64 ;;
-*) die "no core executable is built for ${platform##* }" ;;
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "no core executable is built for ${platform##* }" ;;
 esac
 
 if [ -n "${PLANWRIGHT_CORE_HOME:-}" ]; then
-	home=$PLANWRIGHT_CORE_HOME
+  home=$PLANWRIGHT_CORE_HOME
 elif [ -n "${CLAUDE_PLUGIN_DATA:-}" ]; then
-	home=$CLAUDE_PLUGIN_DATA/core
+  home=$CLAUDE_PLUGIN_DATA/core
 else
-	case $root in
-	*/plugins/cache/*/*/*)
-		rest=${root##*/plugins/cache/}
-		mkt=${rest%%/*}
-		rest=${rest#*/}
-		plug=${rest%%/*}
-		id=$(printf '%s-%s' "$plug" "$mkt" | tr -c 'A-Za-z0-9_-' '-')
-		home=${root%%/plugins/cache/*}/plugins/data/$id/core
-		;;
-	*) home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core ;;
-	esac
+  case $root in
+    */plugins/cache/*/*/*)
+      rest=${root##*/plugins/cache/}
+      mkt=${rest%%/*}
+      rest=${rest#*/}
+      plug=${rest%%/*}
+      id=$(printf '%s-%s' "$plug" "$mkt" | tr -c 'A-Za-z0-9_-' '-')
+      home=${root%%/plugins/cache/*}/plugins/data/$id/core
+      ;;
+    *) home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core ;;
+  esac
 fi
 
 asset=planwright-$version-$os-$arch
@@ -167,155 +167,155 @@ exe=$home/$version/$os-$arch/planwright
 # check_version <executable> <hint>: its --version must name this manifest's
 # version; <hint> ends the refusal.
 check_version() {
-	got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got$2"
-	[ "$got" = "planwright $version" ] ||
-		die "$1 reports '$got' but the installed plugin is $version$2"
+  got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got$2"
+  [ "$got" = "planwright $version" ] \
+    || die "$1 reports '$got' but the installed plugin is $version$2"
 }
 
 # hash_file <file>: set sum to its SHA-256, refusing a missing hasher, a
 # failed one, and output that is no SHA-256.
 hash_file() {
-	if command -v sha256sum >/dev/null 2>&1; then
-		hasher=sha256sum
-	elif command -v shasum >/dev/null 2>&1; then
-		hasher='shasum -a 256'
-	elif command -v openssl >/dev/null 2>&1; then
-		hasher='openssl dgst -sha256'
-	else
-		die "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
-	fi
-	# shellcheck disable=SC2086 # the hasher's command words
-	sum=$($hasher "$1") || die "$hasher failed on $1"
-	case $hasher in
-	openssl*) sum=${sum##* } ;;
-	*) sum=${sum%% *} ;;
-	esac
-	is_sha256 "$sum" || die "$hasher printed no SHA-256 for $1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    hasher=sha256sum
+  elif command -v shasum >/dev/null 2>&1; then
+    hasher='shasum -a 256'
+  elif command -v openssl >/dev/null 2>&1; then
+    hasher='openssl dgst -sha256'
+  else
+    die "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
+  fi
+  # shellcheck disable=SC2086 # the hasher's command words
+  sum=$($hasher "$1") || die "$hasher failed on $1"
+  case $hasher in
+    openssl*) sum=${sum##* } ;;
+    *) sum=${sum%% *} ;;
+  esac
+  is_sha256 "$sum" || die "$hasher printed no SHA-256 for $1"
 }
 
 installed() {
-	[ -x "$exe" ] && [ -r "$exe.sha256" ]
+  [ -x "$exe" ] && [ -r "$exe.sha256" ]
 }
 
 work=''
 cleanup() {
-	[ -n "$work" ] && rm -rf "$work"
-	work=''
+  [ -n "$work" ] && rm -rf "$work"
+  work=''
 }
 
 fetch() {
-	fixture=''
-	if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
-		[ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ] ||
-			die "PLANWRIGHT_CORE_FIXTURE_RELEASE is set, but a fixture release stands in for the committed pin and the attestation check, so it is honoured only beside PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only; unset it to fetch the published release"
-		fixture=$PLANWRIGHT_CORE_FIXTURE_RELEASE
-		printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
-		pin=$fixture/release.sha256
-	else
-		pin=$root/core/release.sha256
-	fi
-	[ -r "$pin" ] || die "the checksum pin $pin is missing"
-	pinned=$(awk '$1 == "version" { print $2; exit }' "$pin")
-	[ "$pinned" = "$version" ] ||
-		die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
-	want=$(awk -v a="$asset" '$2 == a { n++; s = $1 } END { if (n > 1) print "more"; else print s }' "$pin")
-	[ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
-	is_sha256 "$want" || die "the pin carries no checksum for $asset"
+  fixture=''
+  if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
+    [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ] \
+      || die "PLANWRIGHT_CORE_FIXTURE_RELEASE is set, but a fixture release stands in for the committed pin and the attestation check, so it is honoured only beside PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only; unset it to fetch the published release"
+    fixture=$PLANWRIGHT_CORE_FIXTURE_RELEASE
+    printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
+    pin=$fixture/release.sha256
+  else
+    pin=$root/core/release.sha256
+  fi
+  [ -r "$pin" ] || die "the checksum pin $pin is missing"
+  pinned=$(awk '$1 == "version" { print $2; exit }' "$pin")
+  [ "$pinned" = "$version" ] \
+    || die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
+  want=$(awk -v a="$asset" '$2 == a { n++; s = $1 } END { if (n > 1) print "more"; else print s }' "$pin")
+  [ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
+  is_sha256 "$want" || die "the pin carries no checksum for $asset"
 
-	old_umask=$(umask)
-	umask 077
-	mkdir -p "$home" || die "cannot create the data home $home"
-	umask "$old_umask"
-	[ -r "$root/scripts/lock-lib.sh" ] || die "cannot read $root/scripts/lock-lib.sh, which the fetch lock needs"
-	# shellcheck source=scripts/lock-lib.sh
-	. "$root/scripts/lock-lib.sh" || die "cannot load $root/scripts/lock-lib.sh"
-	trap 'cleanup; pw_lock_release_all' EXIT
-	trap 'cleanup; pw_lock_release_all; exit 130' INT
-	trap 'cleanup; pw_lock_release_all; exit 143' TERM
-	trap 'cleanup; pw_lock_release_all; exit 129' HUP
-	lock_rc=0
-	pw_lock_acquire "$home/.fetch.lock" || lock_rc=$?
-	case $lock_rc in
-	0) ;;
-	1) die "another fetch holds $home/.fetch.lock; try again" ;;
-	*) die "cannot take the fetch lock $home/.fetch.lock (lock error $lock_rc, not another fetch)" ;;
-	esac
-	# Another first use may have finished while this one waited.
-	if installed; then
-		pw_lock_release "$home/.fetch.lock"
-		return 0
-	fi
-	# Holding the lock, no other fetch is live: anything left is a killed one.
-	rm -rf "$home"/.fetch.??????
-	work=$(mktemp -d "$home/.fetch.XXXXXX") || die "cannot create a fetch directory under $home"
+  old_umask=$(umask)
+  umask 077
+  mkdir -p "$home" || die "cannot create the data home $home"
+  umask "$old_umask"
+  [ -r "$root/scripts/lock-lib.sh" ] || die "cannot read $root/scripts/lock-lib.sh, which the fetch lock needs"
+  # shellcheck source=scripts/lock-lib.sh
+  . "$root/scripts/lock-lib.sh" || die "cannot load $root/scripts/lock-lib.sh"
+  trap 'cleanup; pw_lock_release_all' EXIT
+  trap 'cleanup; pw_lock_release_all; exit 130' INT
+  trap 'cleanup; pw_lock_release_all; exit 143' TERM
+  trap 'cleanup; pw_lock_release_all; exit 129' HUP
+  lock_rc=0
+  pw_lock_acquire "$home/.fetch.lock" || lock_rc=$?
+  case $lock_rc in
+    0) ;;
+    1) die "another fetch holds $home/.fetch.lock; try again" ;;
+    *) die "cannot take the fetch lock $home/.fetch.lock (lock error $lock_rc, not another fetch)" ;;
+  esac
+  # Another first use may have finished while this one waited.
+  if installed; then
+    pw_lock_release "$home/.fetch.lock"
+    return 0
+  fi
+  # Holding the lock, no other fetch is live: anything left is a killed one.
+  rm -rf "$home"/.fetch.??????
+  work=$(mktemp -d "$home/.fetch.XXXXXX") || die "cannot create a fetch directory under $home"
 
-	if [ -n "$fixture" ]; then
-		cp "$fixture/$asset" "$fixture/$bundle" "$work/" 2>"$work/fetch.log" ||
-			die "the fixture release holds no $asset or $bundle: $(cat "$work/fetch.log")"
-	else
-		command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
-		repo=${repo#https://github.com/}
-		repo=${repo%.git}
-		case $repo in
-		/* | */ | */*/* | *[!A-Za-z0-9_./-]*) die "the manifest repository does not name a GitHub repository" ;;
-		?*/?*) ;;
-		*) die "the manifest repository does not name a GitHub repository" ;;
-		esac
-		gh release download "v$version" --repo "$repo" --dir "$work" \
-			--pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 ||
-			die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
-	fi
+  if [ -n "$fixture" ]; then
+    cp "$fixture/$asset" "$fixture/$bundle" "$work/" 2>"$work/fetch.log" \
+      || die "the fixture release holds no $asset or $bundle: $(cat "$work/fetch.log")"
+  else
+    command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
+    repo=${repo#https://github.com/}
+    repo=${repo%.git}
+    case $repo in
+      /* | */ | */*/* | *[!A-Za-z0-9_./-]*) die "the manifest repository does not name a GitHub repository" ;;
+      ?*/?*) ;;
+      *) die "the manifest repository does not name a GitHub repository" ;;
+    esac
+    gh release download "v$version" --repo "$repo" --dir "$work" \
+      --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
+      || die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
+  fi
 
-	hash_file "$work/$asset"
-	[ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
+  hash_file "$work/$asset"
+  [ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
 
-	if [ -n "$fixture" ]; then
-		"$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 ||
-			die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
-	else
-		gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
-			--signer-workflow "$repo/.github/workflows/release-assets.yml" >"$work/attest.log" 2>&1 ||
-			die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
-	fi
+  if [ -n "$fixture" ]; then
+    "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
+      || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+  else
+    gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
+      --signer-workflow "$repo/.github/workflows/release-assets.yml" >"$work/attest.log" 2>&1 \
+      || die "the provenance attestation of $asset did not verify: $(tail -n 3 "$work/attest.log")"
+  fi
 
-	chmod 755 "$work/$asset" || die "cannot mark $asset executable"
-	# Verified above, so a download quarantine is no longer a question to ask.
-	if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
-		xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
-	fi
-	check_version "$work/$asset" "; refusing it"
-	printf '%s\n' "$want" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
-	mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
-	# The stored hash first: installed() wants both, so a half-done install
-	# reads as none.
-	mv "$work/planwright.sha256" "$exe.sha256" || die "cannot install $exe.sha256"
-	mv "$work/$asset" "$exe" || die "cannot install $exe"
-	for d in "$home"/*; do
-		[ -d "$d" ] || continue
-		valid_version "${d##*/}" && older_than "${d##*/}" "$version" && rm -rf "$d"
-	done
-	cleanup
-	pw_lock_release "$home/.fetch.lock"
+  chmod 755 "$work/$asset" || die "cannot mark $asset executable"
+  # Verified above, so a download quarantine is no longer a question to ask.
+  if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+    xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
+  fi
+  check_version "$work/$asset" "; refusing it"
+  printf '%s\n' "$want" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
+  mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
+  # The stored hash first: installed() wants both, so a half-done install
+  # reads as none.
+  mv "$work/planwright.sha256" "$exe.sha256" || die "cannot install $exe.sha256"
+  mv "$work/$asset" "$exe" || die "cannot install $exe"
+  for d in "$home"/*; do
+    [ -d "$d" ] || continue
+    valid_version "${d##*/}" && older_than "${d##*/}" "$version" && rm -rf "$d"
+  done
+  cleanup
+  pw_lock_release "$home/.fetch.lock"
 }
 
 restore_caller_env() {
-	if [ -n "$caller_lc_all_set" ]; then
-		LC_ALL=$caller_lc_all
-		export LC_ALL
-	else
-		unset LC_ALL
-	fi
-	if [ -n "$caller_cdpath_set" ]; then
-		CDPATH=$caller_cdpath
-		export CDPATH
-	fi
+  if [ -n "$caller_lc_all_set" ]; then
+    LC_ALL=$caller_lc_all
+    export LC_ALL
+  else
+    unset LC_ALL
+  fi
+  if [ -n "$caller_cdpath_set" ]; then
+    CDPATH=$caller_cdpath
+    export CDPATH
+  fi
 }
 
 installed || fetch
 IFS= read -r stored <"$exe.sha256" || die "cannot read $exe.sha256"
 hash_file "$exe"
-[ "$sum" = "$stored" ] ||
-	die "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
+[ "$sum" = "$stored" ] \
+  || die "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
 check_version "$exe" "; remove $home/$version to fetch it again"
 # A newer plugin version's fetch may prune this one between the checks and here.
 [ -x "$exe" ] || die "$exe was removed while starting (a newer plugin version pruned it); run the command again"
