@@ -30,17 +30,17 @@ var rules = []struct {
 	{regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), "$1[redacted]@"},
 }
 
-const credentialName = `(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=`
+const nameEquals = `(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=`
 
 // assigned matches a credential-named variable's value, capturing the name,
 // the opening quote and the value. Inside a JSON string a raw `"` can only
 // close it, so the raw double-quoted shape refuses to start at JSON syntax,
 // and every shape takes an escape pair whole, so JSON stays valid.
 var assigned = []*regexp.Regexp{
-	regexp.MustCompile(credentialName + `(\\")((?:\\\\\\"|[^"\\]|\\[^"]){6,})`),
-	regexp.MustCompile(credentialName + `(')((?:[^'"\\]|\\.){6,})`),
-	regexp.MustCompile(credentialName + `(")([^\s,:\]}"\\][^"\\]{5,})`),
-	regexp.MustCompile(credentialName + `()((?:[^\s"'\\&;]|\\[^nrtfbu"\s]){6,})`),
+	regexp.MustCompile(nameEquals + `(\\")((?:\\\\\\"|[^"\\]|\\[^"]){6,})`),
+	regexp.MustCompile(nameEquals + `(')((?:[^'"\\]|\\.){6,})`),
+	regexp.MustCompile(nameEquals + `(")([^\s,:\]}"\\][^"\\]{5,})`),
+	regexp.MustCompile(nameEquals + `()((?:[^\s"'\\&;]|\\[^nrtfbu"\s]){6,})`),
 }
 
 // variable is a value that names a shell variable rather than holding one.
