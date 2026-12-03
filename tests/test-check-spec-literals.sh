@@ -84,6 +84,18 @@ run
 expect 1 "a literal in githooks/ fails" "githooks/pre-commit:3:"
 
 fixture
+mkdir -p "$tmp/r/bin"
+printf '#!/bin/sh\nls specs/\n' >"$tmp/r/bin/launcher"
+run
+expect 1 "a literal in bin/, where it exists, fails" "bin/launcher:2:"
+
+fixture
+mkdir -p "$tmp/r/.github/actions/pin"
+printf 'runs:\n  using: composite\n  steps:\n    - run: ls specs/\n' >"$tmp/r/.github/actions/pin/action.yml"
+run
+expect 1 "a literal in a local action, where they exist, fails" ".github/actions/pin/action.yml:4:"
+
+fixture
 printf '\n[tasks.lint]\nrun = "lint specs/"\n' >>"$tmp/r/mise.toml"
 run
 expect 1 "a literal in a single-line mise run body fails" 'mise.toml:9: run = "lint specs/"'
