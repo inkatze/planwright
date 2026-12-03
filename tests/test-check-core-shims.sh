@@ -39,10 +39,8 @@ new_tree() {
 #!/bin/sh
 # planwright-core-shim: replay
 # Replays a window of recorded prompts through the core.
-bin=$(cd "$(dirname "$0")/../bin" && pwd -P) || exit 69
-PATH=$bin:$PATH
-export PATH
-exec planwright replay "$@"
+bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
+exec "$bin/planwright" replay "$@"
 EOF
   chmod +x "$1/scripts/plain.sh" "$1/scripts/replay.sh"
 }
@@ -68,16 +66,19 @@ run_g "$tmp/bypass"
 [ "$rc" = 1 ] || fail "bypassing shim: exit $rc, want 1"
 grep -q 'scripts/replay.sh' "$tmp/err" || fail "bypassing shim: the finding does not name the file"
 
-# --- a shim that keeps its own bin/ on PATH but still execs a path instead
-# of the stable name fails: the exec line alone is the bypass.
+# --- a shim that resolves its own bin/ but execs anything other than the
+# launcher there fails: the exec line alone is the bypass. A bare
+# `planwright` resolves from the caller's PATH, which may hold another
+# install's launcher.
 # shellcheck disable=SC2016 # the shim's own text, compared literally
-for target in '"$bin/planwright"' \
+for target in planwright \
   '"$HOME/.claude/plugins/data/planwright-planwright/core/1.0.0/linux-amd64/planwright"'; do
   new_tree "$tmp/bypass2"
-  T=$target awk '/^exec planwright / { print "exec " ENVIRON["T"] " replay \"$@\""; next } { print }' \
+  T=$target awk '/^exec "\$bin\/planwright" / { print "exec " ENVIRON["T"] " replay \"$@\""; next } { print }' \
     "$tmp/bypass2/scripts/replay.sh" >"$tmp/s"
   mv "$tmp/s" "$tmp/bypass2/scripts/replay.sh"
-  grep -q '^PATH=\$bin:\$PATH$' "$tmp/bypass2/scripts/replay.sh" || fail "bypass2 fixture lost its PATH line"
+  grep -q '^bin=' "$tmp/bypass2/scripts/replay.sh" || fail "bypass2 fixture lost its bin line"
+  grep -q '"\$bin/planwright"' "$tmp/bypass2/scripts/replay.sh" && fail "bypass2 fixture kept the launcher exec"
   run_g "$tmp/bypass2"
   [ "$rc" = 1 ] || fail "shim exec'ing $target: exit $rc, want 1"
   rm -rf "$tmp/bypass2"
@@ -103,22 +104,24 @@ chmod 644 "$tmp/unreadable/scripts/plain.sh"
 
 # --- a shim doing anything beside the exec fails.
 new_tree "$tmp/extra"
-awk '{ print } /^export PATH$/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay.sh" >"$tmp/s"
+awk '{ print } /^bin=/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/extra/scripts/replay.sh"
 run_g "$tmp/extra"
 [ "$rc" = 1 ] || fail "shim with an extra command: exit $rc, want 1"
 
 # --- a shim exec'ing a verb other than its marker names fails.
 new_tree "$tmp/verb"
-sed 's/^exec planwright replay/exec planwright fixtures/' "$tmp/verb/scripts/replay.sh" >"$tmp/s"
+# shellcheck disable=SC2016 # the shim's own text
+sed 's|^exec "$bin/planwright" replay|exec "$bin/planwright" fixtures|' "$tmp/verb/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/verb/scripts/replay.sh"
 run_g "$tmp/verb"
 [ "$rc" = 1 ] || fail "shim with a mismatched verb: exit $rc, want 1"
 
 # --- a shim resolving the launcher from PATH alone (no ../bin) fails: it
-# could reach another install's launcher and its version check.
+# could reach another install's launcher and its pin.
 new_tree "$tmp/path"
-grep -v '^bin=\|^PATH=\|^export PATH' "$tmp/path/scripts/replay.sh" >"$tmp/s"
+# shellcheck disable=SC2016 # the shim's own text
+grep -v '^bin=' "$tmp/path/scripts/replay.sh" | sed 's|^exec "$bin/planwright"|exec planwright|' >"$tmp/s"
 mv "$tmp/s" "$tmp/path/scripts/replay.sh"
 run_g "$tmp/path"
 [ "$rc" = 1 ] || fail "shim without its own bin: exit $rc, want 1"
@@ -133,7 +136,8 @@ run_g "$tmp/marker"
 # --- a verb outside the lowercase form fails even when the exec matches it,
 # so only the verb's own check can refuse it.
 new_tree "$tmp/upper"
-sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay/; s/^exec planwright replay/exec planwright Replay/' \
+# shellcheck disable=SC2016 # the shim's own text
+sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay/; s|^exec "$bin/planwright" replay|exec "$bin/planwright" Replay|' \
   "$tmp/upper/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/upper/scripts/replay.sh"
 run_g "$tmp/upper"
@@ -188,13 +192,23 @@ out=$(PATH="$tmp/decoy:/usr/bin:/bin" PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGH
   "$t/scripts/replay.sh" --window 1h) || fail "shim beside a decoy: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim beside a decoy reached: $out"
 
-# --- a shim facing an executable of another version fails closed with the
-# reserved code, and the verb never runs.
+# --- a relative call finds its own bin/ whatever the caller's CDPATH: a
+# decoy tree on CDPATH holding scripts/ and bin/planwright is never reached.
+mkdir -p "$tmp/cdecoy/scripts" "$tmp/cdecoy/bin"
+printf '#!/bin/sh\necho cdpath decoy\n' >"$tmp/cdecoy/bin/planwright"
+chmod +x "$tmp/cdecoy/bin/planwright"
+out=$(cd "$t" && CDPATH="$tmp/cdecoy" PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" \
+  PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
+  scripts/replay.sh --window 1h) || fail "relative shim under CDPATH: exit $?"
+[ "$out" = "verb: replay --window 1h" ] || fail "relative shim under CDPATH reached: $out"
+
+# --- a shim facing an executable from another release fails closed with
+# the reserved code, and the verb never runs.
 cat >"$tmp/home/1.0.0/$os-$arch/planwright" <<'EOF'
 #!/bin/sh
 case $1 in --version) echo "planwright 0.9.0" ;; *) echo "verb ran: $*" ;; esac
 EOF
-# Its stored hash matches, so the version check is what refuses it.
+# Its stored hash matches it, so the pin is what refuses it.
 skewed="$tmp/home/1.0.0/$os-$arch/planwright"
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$skewed" | awk '{print $1}' >"$skewed.sha256"
@@ -206,6 +220,6 @@ out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTUR
   "$t/scripts/replay.sh" --window 1h 2>"$tmp/err") || rc=$?
 [ "$rc" = 69 ] || fail "shim facing a skewed executable: exit $rc, want 69"
 [ -z "$out" ] || fail "shim facing a skewed executable ran the verb: $out"
-grep -q "reports 'planwright 0.9.0'" "$tmp/err" || fail "shim facing a skewed executable: stderr does not name the skew"
+grep -q 'is not the asset' "$tmp/err" || fail "shim facing a skewed executable: not refused against the pin: $(cat "$tmp/err")"
 
 echo "PASS: test-check-core-shims.sh"

@@ -40,7 +40,7 @@ first uses take a lock, so only one fetches.
 
 In writer mode (`scripts/install.sh`) nothing puts the launcher's `bin/` on
 the Bash tool's `PATH`, so the core is reached only through the shims, which
-put their own tree's `bin/` first.
+exec their own tree's launcher by path.
 
 The data home is `$CLAUDE_PLUGIN_DATA/core` when the harness sets it, the same
 `~/.claude/plugins/data/<plugin>-<marketplace>/core` derived from the install
@@ -81,10 +81,8 @@ becomes a shim of exactly this form, which `check:core-shims` enforces:
 ```sh
 #!/bin/sh
 # planwright-core-shim: <verb>
-bin=$(cd "$(dirname "$0")/../bin" && pwd -P) || exit 69
-PATH=$bin:$PATH
-export PATH
-exec planwright <verb> "$@"
+bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
+exec "$bin/planwright" <verb> "$@"
 ```
 
 ## Testing against a local release

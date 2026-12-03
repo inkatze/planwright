@@ -2,9 +2,10 @@
 # planwright — the one stable command name for the core executable
 # (core-rewrite D-2, D-23; REQ-B1.1, REQ-B1.5, REQ-B1.7, REQ-B1.9).
 #
-# Claude Code puts a plugin's bin/ on the Bash tool's PATH, so a skill, a shim
-# (scripts/<name>.sh, see scripts/check-core-shims.sh) or a person reaches the
-# core as `planwright`, never by a versioned path. This file is POSIX shell;
+# Claude Code puts a plugin's bin/ on the Bash tool's PATH, so a skill or a
+# person reaches the core as `planwright`, and a shim (scripts/<name>.sh, see
+# scripts/check-core-shims.sh) as its own tree's bin/planwright, never by a
+# versioned path. This file is POSIX shell;
 # the executable itself never lives in the plugin tree. It is fetched on first
 # use into the plugin's data home, keyed by plugin version, OS and
 # architecture, and only after it passes, in order:

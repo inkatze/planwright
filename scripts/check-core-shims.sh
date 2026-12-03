@@ -6,14 +6,13 @@
 # A shim is a script under scripts/ carrying a `# planwright-core-shim: <verb>`
 # line. Under a `#!/bin/sh` first line, its code (every line neither blank nor
 # a comment) must be exactly, in order:
-#   bin=$(cd "$(dirname "$0")/../bin" && pwd -P) || exit 69
-#   PATH=$bin:$PATH
-#   export PATH
-#   exec planwright <verb> "$@"
-# Its own tree's bin/ comes first, so the launcher (bin/planwright, which must
-# be present and executable) checks the executable against the same install's
-# manifest; nothing runs before or after the exec, so no body survives beside
-# a shim. 69 is the code reserved across every shim (check-entry-points.sh).
+#   bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
+#   exec "$bin/planwright" <verb> "$@"
+# It execs its own tree's launcher (bin/planwright, which must be present and
+# executable) by path, so the launcher checks the executable against the same
+# install's manifest and pin whatever the caller's PATH or CDPATH; nothing
+# runs before or after the exec, so no body survives beside a shim. 69 is the
+# code reserved across every shim (check-entry-points.sh).
 #
 # Usage: check-core-shims.sh [--root <dir>]
 #   --root  the tree to check; default the repository holding this script.
@@ -59,20 +58,33 @@ finding() {
 [ -f "$root/bin/planwright" ] && [ -x "$root/bin/planwright" ] \
   || finding "bin/planwright is missing or not executable: shims have no stable name to exec"
 
-shims=0
+# Unreadable scripts are findings: whether one is a shim is unknown.
+unread=0
 for f in "$root"/scripts/*.sh; do
   [ -f "$f" ] || continue
-  rel=scripts/${f##*/}
-  marked=0
-  grep -q '^#[[:space:]]*planwright-core-shim:' "$f" || marked=$?
-  case $marked in
-    0) ;;
-    1) continue ;;
-    *)
-      finding "$rel: cannot be read, so whether it is a shim is unknown"
-      continue
-      ;;
+  [ -r "$f" ] && continue
+  finding "scripts/${f##*/}: cannot be read, so whether it is a shim is unknown"
+  unread=1
+done
+# One search over every script for the marker, not a process per script.
+marked=''
+set -- "$root"/scripts/*.sh
+if [ -e "$1" ]; then
+  marked=$(grep -l '^#[[:space:]]*planwright-core-shim:' "$@" 2>/dev/null)
+  case $? in
+    0 | 1) ;;
+    *) [ "$unread" = 1 ] || finding "cannot search scripts/ for shim markers" ;;
   esac
+fi
+
+shims=0
+set -f
+old_ifs=$IFS
+IFS='
+'
+for f in $marked; do
+  IFS=$old_ifs
+  rel=scripts/${f##*/}
   shims=$((shims + 1))
   verb=$(sed -n 's/^#[[:space:]]*planwright-core-shim:[[:space:]]*//p' "$f")
   if [ "$(printf '%s\n' "$verb" | wc -l | tr -d ' ')" != 1 ] \
@@ -83,14 +95,14 @@ for f in "$root"/scripts/*.sh; do
   [ "$(sed -n 1p "$f")" = '#!/bin/sh' ] || finding "$rel: a shim's first line is #!/bin/sh"
   # shellcheck disable=SC2016 # the shim's own text, compared literally
   want=$(printf '%s\n' \
-    'bin=$(cd "$(dirname "$0")/../bin" && pwd -P) || exit 69' \
-    'PATH=$bin:$PATH' \
-    'export PATH' \
-    "exec planwright $verb \"\$@\"")
+    'bin=$(CDPATH='"''"' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69' \
+    "exec \"\$bin/planwright\" $verb \"\$@\"")
   got=$(grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$')
   [ "$got" = "$want" ] \
-    || finding "$rel: a shim's code is exactly its own bin/ on PATH and \`exec planwright $verb \"\$@\"\`, nothing else"
+    || finding "$rel: a shim's code is exactly its own bin/ resolved and \`exec \"\$bin/planwright\" $verb \"\$@\"\`, nothing else"
 done
+IFS=$old_ifs
+set +f
 
 if [ "$findings" -gt 0 ]; then
   printf '%s\n' "$me: $findings finding(s) over $shims shim(s)" >&2
