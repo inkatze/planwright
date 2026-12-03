@@ -597,6 +597,15 @@ gated=$(awk '
 named=$(tr ' ' '\n' <"$tmp/step-reuse.sh" | awk 'f { print; f = 0 } /^--(matrix-)?job$/ { f = 1 }' | sort | tr '\n' ' ')
 assert_eq "the reuse step names every job the plan can skip" "alpine-smoke alpine-suite core-dist core-smoke macos-smoke macos-suite test " "$gated"
 assert_eq "the reuse step requires exactly those jobs" "$gated" "$named"
+# A --job is matched by its exact run name, so it must run under its id: a
+# matrix or a `name:` would rename its runs and the lookup would never match.
+single=$(tr ' ' '\n' <"$tmp/step-reuse.sh" | awk 'f { print; f = 0 } /^--job$/ { f = 1 }' | sort | tr '\n' ' ')
+renamed=$(awk -v want=" $single" '
+  /^  [a-z][a-z0-9-]*:$/ { j = substr($0, 3, length($0) - 3); next }
+  /^  [^ ]/ { j = "" }
+  j != "" && index(want, " " j " ") && /^    (name|strategy):/ { print j }
+' "$CI_YML" | sort -u | tr '\n' ' ')
+assert_eq "every --job the reuse step names runs under its own id" "" "$renamed"
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
   grep -qF 'reuse_run: ${{ steps.reuse.outputs.reuse_run }}' "$CI_YML"

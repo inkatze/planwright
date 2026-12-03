@@ -681,7 +681,8 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the core smoke runs on the build it is handed" "$(job_block core-smoke)" 'needs: [plan, core-dist]'
   assert_contains "the check job reads the core build's result" "$check_block" 'CORE_DIST_RESULT: ${{ needs.core-dist.result }}'
   assert_contains "the check job fails unless the core build passed" "$check_block" '&& [ "$CORE_DIST_RESULT" = success ]'
-  assert_contains "the core smoke covers musl and busybox as well as glibc" "$(job_block core-smoke)" 'image: ${{ matrix.image }}'
+  assert_contains "the core smoke covers glibc" "$(job_block core-smoke)" '"$GLIBC_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
+  assert_contains "the core smoke covers musl and busybox" "$(job_block core-smoke)" '"$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
   assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
   assert_contains "the check job fails unless the macOS suite passed" "$check_block" \
     '&& [ "$MACOS_RESULT" = success ]'
