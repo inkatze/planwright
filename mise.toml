@@ -64,6 +64,18 @@ run = [
   'for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do GOOS="${p%/*}" GOARCH="${p#*/}" go build ./... || exit 1; done',
 ]
 
+[tasks."check:core-pin"]
+run = "/bin/sh scripts/check-core-pin.sh"
+
+[tasks."check:core-shims"]
+run = "/bin/sh scripts/check-core-shims.sh"
+
+[tasks."core:pin"]
+run = "/bin/sh scripts/core-dist.sh --pin"
+
+[tasks."core:dist"]
+run = "/bin/sh scripts/core-dist.sh"
+
 [tasks."test:refresh-durations"]
 description = "Refresh config/test-durations.tsv, the table the suite's queue order, CI shard split, and shard planner read, from the timing reports of the last five main CI runs whose shard jobs all passed (warning when the last twenty completed runs hold fewer), each file taking its median time; needs a signed-in gh. On demand only, never in check or CI"
 run = "/bin/bash scripts/refresh-test-durations-ci.sh"
@@ -105,11 +117,11 @@ run = "/bin/sh scripts/substrate-bakeoff.sh"
 
 [tasks."lint:shell"]
 description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang)"
-run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/*"
+run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/planwright"
 
 [tasks."lint:fmt"]
 description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob; style comes from .editorconfig; shfmt -w to fix)"
-run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/*"
+run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/planwright"
 
 [tasks."lint:md"]
 description = "markdownlint on prose, the dated substrate snapshots under docs/substrate/ included (the spec root, from scripts/resolve-root.sh, gets the scoped relaxation from a .markdownlint.jsonc it carries, specs/.markdownlint.jsonc by default; the _observations accumulator is data, excluded)"
@@ -493,6 +505,8 @@ depends = [
   "check:sidedness",
   "check:backend-capability-drift",
   "check:core",
+  "check:core-pin",
+  "check:core-shims",
   "check:specs",
   "scan:secrets",
 ]
