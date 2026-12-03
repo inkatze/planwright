@@ -465,7 +465,8 @@ wait_for = ["check:go-coverage", "check:go-race"]
 run = '''
 n=0
 for pkg in $(go list ./...); do
-  for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz'); do
+  list=$(go test -list '^Fuzz' "$pkg") || exit 1
+  for target in $(printf '%s\n' "$list" | grep '^Fuzz'); do
     go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-10s}" "$pkg" || exit 1
     n=$((n + 1))
   done
