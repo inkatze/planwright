@@ -149,7 +149,7 @@ func personalLayer(exe string) (string, bool) {
 	for i := 0; i+5 < len(parts); i++ {
 		if parts[i] == "plugins" && parts[i+1] == "cache" && parts[i+2] != "" && parts[i+3] == "planwright" && parts[i+4] != "" {
 			prefix := strings.Join(parts[:i], string(filepath.Separator))
-			if prefix == "" {
+			if i > 0 && prefix == "" {
 				prefix = string(filepath.Separator)
 			}
 			return filepath.Join(prefix, "plugins", "data", "planwright-"+parts[i+2], "overlay"), true
