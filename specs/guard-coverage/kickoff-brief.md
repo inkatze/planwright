@@ -554,3 +554,107 @@ Class: meaning
 Lens-pass: delta-scoped lens review above, inline, every finding dispositioned
 Anchor: `0f1c004cab8e04f545de33fdc858c48973bb46c6` — computed as
 `scripts/spec-anchor.sh specs/guard-coverage`
+
+### 2026-12-03 — amendment 1, stack adoption (amendment walk)
+
+Amendment walk of the Active bundle, opened by mission control after the
+core executable landed in Go with only `gofmt` and `go vet`. The delta:
+REQ-I1.1 to REQ-I1.4, REQ-H1.4 superseding REQ-H1.1, D-15 to D-17 (D-17
+superseding D-13 in part), Tasks 13 to 15, their test-spec entries, a
+Goal paragraph, scope lines and a Sources entry. Stored status stays
+Ready (Active is derived).
+
+**Walk history.** A first draft (per-folder declarations over ten guard
+classes, waivers, research refresh timers, a language-idiom lens) was
+walked to a sign-off question and rejected by the operator as targeted
+and piling up. The operator ordered the reshape: the fix at plan time,
+a cheap manifest tripwire, tooling set up once per language, freshness
+from a dependency-update bot, the rest dropped. The first draft's
+answers (all four layers; waiver expiry) are void with it. The reshape
+was walked under the operator's new standing rule that every proposal
+states the failure it prevents, its frequency, its cost and what it
+removes.
+
+**Why the first draft piled up.** It treated the brief's four proposed
+layers as requirements instead of locating where the Go decision failed,
+it priced nothing (frequency and upkeep were never measured), and its
+lens set only hunted gaps, so each finding added a rule.
+
+**Operator decision (sign-off, hub picklist 2026-12-03):** "Dependabot
+(Recommended)": sign off with weekly grouped Dependabot for Go modules
+and GitHub Actions, the plan-time adoption cost, the manifest tripwire
+and fixtures out of detection, with the cuts as listed.
+
+**Agent decisions (decided X, because Y):**
+
+1. This spec owns the plan-time rule, domain prompt and validator rule
+   (not format-grammar), because the `Adopts:` line is the contract both
+   the validator and the tripwire read.
+2. The tripwire is planwright's own check, not a guard-catalog entry,
+   because the one incident is planwright's and adopters get the
+   plan-time rule through the validator.
+3. A baseline config line over a diff-only check, because a diff check
+   needs the base commit in every CI checkout and cannot run locally.
+4. A spec counts as signed off when its brief records an anchor, so a
+   spec reopened to Draft keeps covering what it adopted.
+5. The `Quality tooling:` link check stays, because the operator asked
+   for researched tooling with sources.
+6. The five labels are defined once, in the spec format; the domain
+   points at them.
+7. No catalog entry replaces the removed pinned-action entry, because
+   nothing on record shows an adopter missing Dependabot.
+8. Dependabot posture: `chore(deps)` messages (no release bump), minor
+   and patch grouped, majors separate, read-only token and no secrets on
+   its pull requests, `mise.toml` pins hand-bumped.
+
+**Gap check** (decision-domains): dependency adoption (D-15, D-17),
+security posture (Dependabot's token and human merge, D-17), CI and
+quality gates (D-16), configuration (the baseline knob, D-16),
+documentation (spec format, options reference, CONTRIBUTING, Tasks 13
+and 14). No crossed domain left undecided.
+
+**Risk rows:**
+
+| Risk | Disposition |
+| --- | --- |
+| A baseline path added later bypasses the tripwire | Accepted: a one-line diff a reviewer sees (D-16) |
+| A manifest-less language escapes the tripwire | Accepted: the domain prompt covers it; the one on record was tooled (D-16) |
+| An author fails to mark an adoption | The tripwire fails the pull request that brings its manifest |
+| Dependabot pull-request load | Weekly and grouped: about two pull requests a week to merge |
+| `spec-format` growth under the instruction budget | Funded by a same-doc trim (Task 13) |
+
+**Lens passes.** The first draft's two passes are superseded with it.
+The reshaped delta took a seven-lens pass (delete-or-simplify weighted
+equally with contract, ambiguity, citation, decision domains,
+testability and cross-file), then a three-lens confirm pass
+(simplify, ambiguity, cross-file) on the simplified delta.
+
+| Lens | Pass | Outcome |
+| --- | --- | --- |
+| Delete or simplify | both | Applied: mapping file, shared helper, `--manifests` mode, catalog entries for the tripwire and for Dependabot, the sixth record item and duplicated label lists cut |
+| Contract | first | Applied: REQ-I1.2 adds to the domain rather than replacing it; no format version change |
+| Ambiguity | both | Applied: adopting defined, `Adopts:` and list syntax, signed-off spec, tracked files, baseline default and layers |
+| Citation | first | Applied: Sources wording on core-rewrite's cross-cutting list; test-spec Superseded-by line |
+| Decision domains | first | Applied: Dependabot token, release and merge posture in D-17 |
+| Testability | both | Applied: grep-checkable Done-when clauses, no-regression validator sweep, unevaluable clauses deleted |
+| Cross-file | both | Applied: names unified, coverage note, tasks intro, in-scope and D-1 annotations |
+
+**Declined with rationale:** dropping the `Quality tooling:` link check
+(the operator asked for sources); a diff-only tripwire (decision 3);
+serialising Tasks 14 and 15 over `tests/test-builder-guards.sh` (their
+edits there are disjoint). Undispositioned findings: none.
+
+**Checks.** Altitude: D-15 records the split (doctrine, capability,
+mechanism, local value). Ship-gate: no gated item; Go's own tooling is
+out of scope, landing in its own unit. Enforcement: REQ-I1.2 is flagged
+design-level; declined as a doctrine prompt whose mechanical halves are
+REQ-I1.1 (the validator) and REQ-I1.3 (the tripwire); REQ-C1.1 and
+REQ-E1.3 are pre-existing flags.
+
+**Cites the changelog line:** the 2026-12-03 `## Changelog` entries in
+`requirements.md` and `design.md`.
+
+Class: meaning
+Lens-pass: the seven-lens and three-lens confirm passes above, every finding dispositioned
+Anchor: `8042dab732fdba1dc4651e87442554fdca7e208a` — computed as
+`scripts/spec-anchor.sh specs/guard-coverage`

@@ -1,7 +1,7 @@
 # Guard Coverage — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-11-14
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -24,6 +24,9 @@ entries for the guard classes that generalize across adopter repos
 *mechanism* — the concrete checks, hooks, and tests shipped in this repo;
 *local value* — the budget numbers and the hashed purged-identifier seed
 list, which never enter core.
+*(Amended at amendment 1 2026-12-03: the pinned-action freshness entry
+is removed, Dependabot keeping pins fresh instead (D-17); D-15 extends
+this split to stack adoption.)*
 
 **Alternatives considered:**
 - Mechanism-only spec (ship `check:test-time`, skip the doctrine
@@ -454,6 +457,11 @@ posture, and the doc/dogfooding registration surfaces added.)*
 **Chosen because:** capability-vs-style: the mechanisms generalize (core
 catalog), the values are local (this repo's config).
 
+**Superseded-by: D-17** (2026-12-03), in part — the pinned-action-freshness
+entry gives way to a dependency-update bot; the test-time budget and
+CDPATH entries, the registration check and every other property above
+stand.
+
 ### D-14: An early-warning band ahead of the per-file budget  (N)
 
 **Decision:** `check:test-time` adds a warning band under the per-file
@@ -497,7 +505,157 @@ that turns the conscious-bump rule into a decision made before the release
 commit instead of on it. The 80% value is a drafting default awaiting the
 kickoff's confirmation; the evidence file would have warned from 96 s.
 
+### D-15: The adoption cost lives on the decision that adopts a language  (N)
+
+**Decision:** A design decision that adopts a language, a runtime, or a
+separately built component carries an `**Adopts:**` line and an
+`**Adoption cost:**` list of the five items REQ-I1.1 names, placed after
+its `**Chosen because:**` field. Adopting means bringing a build
+manifest, or a language or runtime the repository does not yet build or
+run; a library added through an existing manifest is a dependency, which
+the dependency-adoption domain's existing checklist covers.
+`doctrine/spec-format.md` defines the line and the list in the D-ID
+convention as an additive rule (no format version change), and
+`scripts/spec-validate.sh` errors on an `Adopts:` decision whose list
+misses an item, holds an empty one, or has no `https://` link in
+`Quality tooling:`. The validator already runs at kickoff pre-flight and
+blocks sign-off on errors at Ready and Active, so a bundle cannot be
+signed off with the cost missing. Whether a decision adopts something is
+judgment, so the prompt is doctrine: the dependency-adoption domain in
+`doctrine/decision-domains.md` adds the trigger and one disposition
+pointing at the spec format, so the five labels are defined in one
+place, and the kickoff gap check already walks every domain. The quality tooling is researched
+once, at adoption, by the adopting spec's author, as Go's was when the
+operator asked; the guard catalog's per-language entries stay starting
+points.
+
+This spec owns all three pieces, touching `doctrine/spec-format.md`,
+`doctrine/decision-domains.md` and `scripts/spec-validate.sh`, rather than
+handing the validator rule to format-grammar: the `Adopts:` line the
+validator checks is the line the tripwire (D-16) reads, so one contract
+split across two specs would need two amendments kept in step, and
+format-grammar's scope is the parse grammar (fences, headers,
+duplicates), not content rules.
+
+Altitude, extending D-1: *doctrine* — the domain trigger and the field
+definition; *capability* — the validator rule and the tripwire;
+*mechanism* — planwright's `check:stack-adoption`; *local value* — each
+spec's adoption record and the baseline.
+
+**Alternatives considered:**
+- Per-folder tooling declarations with ten guard classes, waivers and
+  research refresh timers (this amendment's first draft). Rejected
+  because: they add upkeep in every folder of every repository against
+  one recorded incident, and they fire after the code exists rather than
+  at the decision that went wrong.
+- A completeness contract on the guard catalog's language entries.
+  Rejected because: a static list goes stale, and the operator asked for
+  tooling researched when a language is adopted.
+- A kickoff check item only, with no validator rule. Rejected because:
+  the operator asked for sign-off to be refused without the cost, and a
+  check item ends in a disposition a reviewer can accept as a risk.
+- A language-idiom lens in the review fan-out. Rejected because: no
+  recorded incident is an idiom slip a lens would catch, and tooling
+  chosen at adoption covers the language's mechanical checks.
+- Ownership in format-grammar. Rejected because: see above.
+
+**Chosen because:** the recorded failure is a decision (core-rewrite's
+Go decision) that crossed the dependency-adoption domain, whose checklist
+never asks about tooling, CI or ownership; asking the question and
+refusing sign-off without its answer is the smallest change that would
+have stopped it.
+
+### D-16: A build-manifest tripwire, and fixtures out of detection  (N)
+
+**Decision:** `scripts/check-stack-adoption.sh` lists tracked build
+manifests with `git ls-files` (the names REQ-I1.3 lists, at any depth,
+excluding `fixtures`, `testdata` and `vendor` path segments) and fails
+when one is named neither as a whitespace-separated token on an
+`**Adopts:**` line of a signed-off spec (its kickoff brief records an
+anchor, so a spec reopened to Draft keeps covering what it adopted) nor
+in the `stack_adoption_baseline` knob: space-separated
+repository-relative paths (a path with a space cannot be listed), empty
+in `config/defaults.yml`, set in the tracked `.claude/planwright.yml`,
+read through `scripts/config-get.sh`, with an options-reference row. CI
+sees only the tracked layers; a machine-local override changes only that
+machine's local run. The failure names each manifest and both ways to
+cover it. With no spec root only the baseline covers; a spec root that
+exists but cannot be read fails closed. planwright runs it as
+`check:stack-adoption` in the `check` aggregate, with `core/go.mod` in
+its baseline, Go's tooling being fixed by its own unit. Adding a
+baseline path later is a one-line diff a reviewer sees; nothing
+mechanical stops it, an accepted residual. Separately,
+`scripts/builder-guards.sh` adds `fixtures` and `testdata` to the path
+segments its detection prunes, which already holds `vendor`.
+
+**Alternatives considered:**
+- A guard-catalog entry shipping the check to adopters. Rejected for
+  now because: the one recorded incident is planwright's own, adopters
+  already get the plan-time rule through the spec validator, and an entry
+  brings a doctrine paragraph, dogfood and schema rows to keep.
+- Fail only on manifests a pull request adds, with no baseline. Rejected
+  because: it needs the base commit in every CI checkout and cannot run
+  in a local `mise run check`, while the baseline is one config line.
+- A mapping file from each manifest to its spec and decision. Rejected
+  because: the `Adopts:` line already names the manifest, so a second
+  list only duplicates it.
+- Detect languages by file extension too. Rejected because: the one
+  recorded incident brought a manifest, the manifest-less language on
+  record (the TypeScript mod) was tooled correctly, and extensions need a
+  per-repository ignore list for every data and prose type.
+- No tripwire, the plan-time rule alone. Rejected because: the plan-time
+  rule depends on someone marking the decision; the tripwire fails the
+  first pull request that brings an unmarked manifest.
+
+**Chosen because:** one small script and one config line catch every
+new manifest, whether a new language or a second project in an existing
+one, at the pull request that brings it, and point at the decision that
+must carry its cost.
+
+### D-17: Dependency freshness by Dependabot  (N)
+
+**Decision:** planwright commits `.github/dependabot.yml` enabling
+version updates for the `gomod` ecosystem at `/core` and for
+`github-actions`, checked weekly, minor and patch updates grouped into one
+pull request per configured directory and majors left separate, with
+`chore(deps)` commit messages so release-please cuts no release for them.
+The core guard catalog's `pinned-action-freshness` breadth entry, its
+comment block, its doctrine paragraph, its dogfood mention and the test
+rows asserting it are removed; no catalog entry replaces it. Each update
+is a pull request a human merges. Dependabot pull requests run with a
+read-only token and no repository secrets, and the existing Dependabot
+handling in `.github/workflows/pr-agent.yml`, `scripts/check-runs.jq` and
+`scripts/mc-readiness.sh` already covers them. An adopter overlay that
+still names the removed entry meets the existing malformed-overlay
+handling. Tool versions pinned in `mise.toml` are outside Dependabot's
+reach and stay hand-bumped when a toolchain changes. A later adoption
+that brings a manifest adds its ecosystem to the file, named in its
+adoption record's `CI:` item.
+*(Supersedes D-13 in part: the pinned-action-freshness entry; the
+test-time budget and CDPATH entries and every other part of D-13
+stand.)*
+
+**Alternatives considered:**
+- Renovate. Rejected for now because: it also reads `mise.toml`, but it
+  needs a third-party app with write access to the repository, a posture
+  change for a public repository with no recorded stale-tool incident.
+- Keep the signal-only pinned-action entry. Rejected because: it was
+  catalogued and never run here, and a bot pull request replaces the
+  signal with the fix.
+- A catalog entry recommending Dependabot to adopters. Rejected because:
+  nothing on record shows an adopter missing it, and it would be one more
+  entry to keep.
+
+**Chosen because:** Dependabot is GitHub's own bot, configured by one
+committed file, so freshness costs one weekly pull request per ecosystem
+to merge and no infrastructure; the July objection to auto-bumping, a
+silent pin bump, does not apply to a pull request a human merges.
+
 ## Changelog
+
+- 2026-12-03 (amendment 1, meaning-class): D-15 to D-17 added for stack
+  adoption, D-17 superseding D-13 in part; REQ-I1.1 to REQ-I1.4,
+  REQ-H1.4 and Tasks 13 to 15 deliver them.
 
 - 2026-11-13 (reopened by `/spec-draft`, meaning-class): D-14 added and
   D-8 marked superseded in part; REQ-E1.4 and Task 12 deliver it. The
