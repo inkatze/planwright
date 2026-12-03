@@ -97,7 +97,7 @@ sha256_of() {
 for p in $platforms; do
   goos=${p%/*} goarch=${p#*/}
   asset=planwright-$version-$goos-$goarch
-  (cd "$root/core" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOFLAGS='' \
+  (cd "$root/core" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOFLAGS='' GOAMD64='' GOARM64='' GOEXPERIMENT='' \
     go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -X main.version=$version" \
     -o "$out/$asset" ./cmd/planwright) || {
