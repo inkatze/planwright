@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.88.0](https://github.com/inkatze/planwright/compare/v0.87.0...v0.88.0) (2026-12-03)
+
+
+### Features
+
+* **core:** add the core executable with its decision engine, floor and offline replay ([#1206](https://github.com/inkatze/planwright/issues/1206)) ([26d0c9d](https://github.com/inkatze/planwright/commit/26d0c9dcadf3e465e7720cf15a574f23db25ee93))
+* start the PR-Agent review from a bot-review label ([#1195](https://github.com/inkatze/planwright/issues/1195)) ([4cb496c](https://github.com/inkatze/planwright/commit/4cb496caab7c1a888340a71084bc7055d0cf5cf0))
+
+
+### Bug Fixes
+
+* ignore the core redaction test-fixture keys in the secret scan ([#1209](https://github.com/inkatze/planwright/issues/1209)) ([c06349a](https://github.com/inkatze/planwright/commit/c06349a3dab6be03fd60890b353005eb32c48d4f))
+
 ## [0.87.0](https://github.com/inkatze/planwright/compare/v0.86.0...v0.87.0) (2026-12-02)
 
 
