@@ -638,8 +638,10 @@ lint_block="$(job_block lint)"
 # The expected strings are workflow text, so `$` and `${{` in them are literal.
 # shellcheck disable=SC2016
 {
-  assert_contains "ci.yml has an aggregate check job needing lint, plan, test, and every platform job" "$check_block" \
-    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]"
+  assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, and every platform job" "$check_block" \
+    "needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]"
+  assert_contains "the check job fails unless both core jobs passed" "$check_block" \
+    '&& [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ]'
   assert_contains "the check job runs whatever its needs did, unless its run was cancelled" "$check_block" 'if: ${{ !cancelled() }}'
   assert_contains "the check job fails unless lint and the plan passed" "$check_block" \
     '[ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ]'

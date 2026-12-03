@@ -3,11 +3,12 @@
 # prescribes runs on every PR. `mise run check`, the aggregate gate
 # contributors run locally, runs here split across parallel jobs, with tool
 # versions pinned in mise.toml (contributor/CI parity by construction): the
-# lint job runs `check:non-test` (every gate but the suite), the plan job
-# picks how many shards the suite needs, one test job runs each shard, the
-# macOS and Alpine jobs run the suite in shards of their own, and the `check`
-# job joins them all and judges the suite's timing over every Linux shard's
-# report. The status branch protection and the
+# lint job runs `check:non-test` (every gate but the suite and the core's Go
+# gate), the core jobs run that Go gate, the plan job picks how many shards
+# the suite needs, one test job runs each shard, the macOS and Alpine jobs run
+# the suite in shards of their own, and the `check` job joins them all and
+# judges the suite's timing over every Linux shard's report. The status
+# branch protection and the
 # ready-flip tooling read is `check`, so that job id must not change. The bash
 # 3.2 parse step needs Docker, so it runs here only. Actions are pinned to
 # full commit SHAs (supply-chain discipline per the security posture).
@@ -413,6 +414,36 @@ jobs:
           path: ${{ runner.temp }}/timing-report.tsv
           overwrite: true
 
+  # The core's Go quality gate, `check:go` (golangci-lint, govulncheck, module
+  # tidiness, the fuzz targets and the coverage floor), and its race-detector
+  # run, `check:go-race`, which needs cgo and so runs apart from the cgo-free
+  # build. Like lint, both run on every event, a reused ready flip included.
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+      # Pin rationale: see the lint job.
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+
+      - run: mise run check:go
+
+  core-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+      # Pin rationale: see the lint job.
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+
+      - run: mise run check:go-race
+
   # The aggregate status, joining every job on every platform. It runs unless
   # its run was cancelled, so a failed or skipped job above, or one that timed
   # out (which reads as cancelled), fails it rather than leaving it skipped,
@@ -429,7 +460,7 @@ jobs:
   # stands on that run's evidence and names it, and the timing gate, which
   # that run's own check job passed, does not run again.
   check:
-    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]
+    needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -437,6 +468,8 @@ jobs:
       - id: gate
         env:
           LINT_RESULT: ${{ needs.lint.result }}
+          CORE_RESULT: ${{ needs.core.result }}
+          CORE_RACE_RESULT: ${{ needs.core-race.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
           MAC_RUN: ${{ needs.plan.outputs.mac_run }}
@@ -447,6 +480,7 @@ jobs:
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
+          echo "core: $CORE_RESULT; core-race: $CORE_RACE_RESULT"
           echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
           echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
           echo "reuse_run: ${REUSE_RUN:-none}"
@@ -473,6 +507,7 @@ jobs:
             MACOS_SMOKE_RESULT=success
           fi
           [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
+            && [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ] \
             && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
             && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
             && [ "$ALPINE_SMOKE_RESULT" = success ]
