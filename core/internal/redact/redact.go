@@ -26,15 +26,39 @@ var rules = []struct {
 	{regexp.MustCompile(start + `sk-[A-Za-z0-9_-]{20,}`), "${1}[redacted:token]"},
 	{regexp.MustCompile(start + `(?:AKIA|ASIA)[0-9A-Z]{16}`), "${1}[redacted:aws-key-id]"},
 	{regexp.MustCompile(start + `AIza[A-Za-z0-9_-]{35}`), "${1}[redacted:token]"},
-	{regexp.MustCompile(`(?i)` + start + `(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), "${1}${2} [redacted]"},
+	{regexp.MustCompile(`(?i)` + start + `(bearer|basic|token)(?:\s|\\[nrt])+(?:[A-Za-z0-9._~+/=-]|\\/){20,}`), "${1}${2} [redacted]"},
 	{regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), "$1[redacted]@"},
-	{regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), "$1=[redacted]"},
 }
+
+const credentialName = `(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=`
+
+// assigned matches a credential-named variable's value, capturing the name,
+// the opening quote and the value. Inside a JSON string a raw `"` can only
+// close it, so the raw double-quoted shape refuses to start at JSON syntax,
+// and every shape takes an escape pair whole, so JSON stays valid.
+var assigned = []*regexp.Regexp{
+	regexp.MustCompile(credentialName + `(\\")((?:\\\\\\"|[^"\\]|\\[^"]){6,})`),
+	regexp.MustCompile(credentialName + `(')((?:[^'"\\]|\\.){6,})`),
+	regexp.MustCompile(credentialName + `(")([^\s,:\]}"\\][^"\\]{5,})`),
+	regexp.MustCompile(credentialName + `()((?:[^\s"'\\&;]|\\[^nrtfbu"\s]){6,})`),
+}
+
+// variable is a value that names a shell variable rather than holding one.
+var variable = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
 
 // Text returns s with every credential it recognises replaced.
 func Text(s string) string {
 	for _, r := range rules {
 		s = r.re.ReplaceAllString(s, r.with)
+	}
+	for _, re := range assigned {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			g := re.FindStringSubmatch(m)
+			if variable.MatchString(g[3]) {
+				return m
+			}
+			return g[1] + "=" + g[2] + "[redacted]"
+		})
 	}
 	return s
 }

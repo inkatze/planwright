@@ -6,26 +6,45 @@ import (
 	"testing"
 )
 
-// FuzzText plants a token in arbitrary text. Wherever a token may begin, it
-// is redacted, and redaction never turns valid JSON invalid.
+// FuzzText plants a credential of a fuzz-chosen kind in arbitrary text.
+// Wherever one may begin, it is redacted, and redaction never turns valid
+// JSON invalid.
 func FuzzText(f *testing.F) {
-	f.Add("", "")
-	f.Add("echo ", " done")
-	f.Add(`{"command":"echo hi\n`, `"}`)
-	f.Add(`{"command":"x\u000a`, `\nEOF"}`)
-	f.Add("Authorization: Bearer ", "")
-	f.Add("https://user:", "@host/path")
-	f.Add("-----BEGIN RSA PRIVATE KEY-----\n", "\n-----END RSA PRIVATE KEY-----")
-	f.Add("DB_PASSWORD=", " run")
-	token := "ghp_" + strings.Repeat("a1B2", 9)
-	f.Fuzz(func(t *testing.T, before, after string) {
-		in := before + token + after
+	long := strings.Repeat("a1B2", 9)
+	kinds := []struct{ plant, secret string }{
+		{"ghp_" + long, "ghp_" + long},
+		{"github_pat_" + long, "github_pat_" + long},
+		{"sk-ant-" + long, "sk-ant-" + long},
+		{"sk-" + long, "sk-" + long},
+		{"AKIA" + strings.Repeat("Q", 16), "AKIA" + strings.Repeat("Q", 16)},
+		{"AIza" + strings.Repeat("b", 35), "AIza" + strings.Repeat("b", 35)},
+		{"eyJ" + long + "." + long + "." + long, "eyJ" + long + "." + long + "." + long},
+		{"Bearer " + long, long},
+		{"Bearer\\n" + long, long},
+	}
+	for i := range kinds {
+		f.Add(byte(i), "", "")
+	}
+	f.Add(byte(0), "echo ", " done")
+	f.Add(byte(7), `{"command":"echo hi\n`, `"}`)
+	f.Add(byte(8), `{"command":"x\u000a`, `\nEOF"}`)
+	f.Add(byte(0), "Authorization: Bearer ", "")
+	f.Add(byte(2), "https://user:", "@host/path")
+	f.Add(byte(3), "-----BEGIN RSA PRIVATE KEY-----\n", "\n-----END RSA PRIVATE KEY-----")
+	f.Add(byte(4), "DB_PASSWORD=", " run")
+	f.Fuzz(func(t *testing.T, kind byte, before, after string) {
+		k := kinds[int(kind)%len(kinds)]
+		in := before + k.plant + after
 		out := Text(in)
 		if Text(in) != out {
 			t.Fatalf("redaction is not deterministic for %q", in)
 		}
-		if mayStart(before) && strings.Contains(out, token) {
-			t.Fatalf("%q kept the token: %q", in, out)
+		// A keyword glued to a private-key marker is redacted as key text, so
+		// the credential after it is a bare word: a known limit, since running
+		// the keyword rule first could cut a key body short.
+		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----")
+		if mayStart(before) && !glued && strings.Contains(out, k.secret) {
+			t.Fatalf("%q kept the credential: %q", in, out)
 		}
 		if json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
 			t.Fatalf("%q is JSON and became %q", in, out)

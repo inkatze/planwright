@@ -75,9 +75,56 @@ func TestTextRemovesCredentialsAfterAJSONEscape(t *testing.T) {
 			}
 		}
 	}
-	in := `{"command":"curl -H @- <<EOF\nBearer ` + long + `\nEOF"}`
-	if out := Text(in); strings.Contains(out, long) || !strings.Contains(out, `\nBearer [redacted]\nEOF`) {
-		t.Errorf("%s became %s", in, out)
+	for _, esc := range []string{`\n`, `\t`, `\r`, `\f`, `\b`, `\\`, `\"`, `\/`, `\u000a`, `\u001B`} {
+		in := `{"command":"curl -H @- <<EOF` + esc + `Bearer ` + long + `\nEOF"}`
+		out := Text(in)
+		if strings.Contains(out, long) || !json.Valid([]byte(out)) || !strings.Contains(out, esc+`Bearer [redacted]\nEOF`) {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// A credential split from its keyword by an escaped line break, or holding an
+// escaped slash, is still one credential.
+func TestBearerCredentialsSurviveNoJSONEscape(t *testing.T) {
+	long := strings.Repeat("a1B2", 10)
+	for _, in := range []string{
+		`{"h":"Authorization: Bearer\n` + long + `"}`,
+		`{"h":"Authorization: Bearer \r\n ` + long + `"}`,
+		`{"h":"Bearer ` + long[:12] + `\/` + long[12:] + `"}`,
+	} {
+		out := Text(in)
+		if strings.Contains(out, long[:12]) || strings.Contains(out, long[12:]) || !json.Valid([]byte(out)) {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// An assigned credential is redacted whole however it is quoted, raw or as a
+// JSON string, and whatever it holds; only a bare variable reference stays.
+func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"command":"export PASSWORD=\"hunter2 hunter2\" && run"}`: `{"command":"export PASSWORD=\"[redacted]\" && run"}`,
+		`{"command":"API_KEY='abc def ghi' run"}`:                  `{"command":"API_KEY='[redacted]' run"}`,
+		`{"command":"secret=ab$cdefghijkl run"}`:                   `{"command":"secret=[redacted] run"}`,
+		`{"command":"secret=abc\\defghijkl run"}`:                  `{"command":"secret=[redacted] run"}`,
+		`{"command":"TOKEN=\"abc\\\"defghij\" run"}`:               `{"command":"TOKEN=\"[redacted]\" run"}`,
+		`export PASSWORD="hunter2 hunter2" x`:                      `export PASSWORD="[redacted]" x`,
+		`export PASSWORD='hunter2 hunter2' x`:                      `export PASSWORD='[redacted]' x`,
+		`DB_PASSWORD=pa$$w0rd!x run`:                               `DB_PASSWORD=[redacted] run`,
+	} {
+		out := Text(in)
+		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
+			t.Errorf("%s became %s, want %s", in, out, want)
+		}
+	}
+	for _, in := range []string{
+		`TOKEN=$GITHUB_TOKEN run`, `TOKEN="${GITHUB_TOKEN}" run`, `{"command":"TOKEN=\"$GITHUB_TOKEN\" run"}`,
+		`{"a":"TOKEN=","b":1234567,"c":"x"}`, `["PASSWORD=", 1234567, "x"]`,
+	} {
+		if out := Text(in); out != in {
+			t.Errorf("%s became %s", in, out)
+		}
 	}
 }
 
