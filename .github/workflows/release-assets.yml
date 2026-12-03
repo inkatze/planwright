@@ -50,6 +50,8 @@ jobs:
         with:
           version: 2026.6.1
           install_args: go
+          # No tool cache is restored into a job that can write the release.
+          cache: false
       - name: build and match the committed pin
         env:
           TAG: ${{ github.event.release.tag_name }}

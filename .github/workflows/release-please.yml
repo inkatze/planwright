@@ -178,8 +178,10 @@ jobs:
   #
   # The same originating-repository guard as the job above; the checkout is
   # the release-please branch (main plus release-please's own commit), never a
-  # head a pull request supplies, and credentials stay out of .git/config: the
-  # push passes the token for that one command.
+  # head a pull request supplies. The job's token can write contents and
+  # nothing else, and only the push step sees it: the build runs without it,
+  # credentials stay out of .git/config, and no tool cache is restored into
+  # this privileged job.
   pin:
     needs: release-please
     if: >-
@@ -189,6 +191,8 @@ jobs:
       needs.release-please.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
@@ -198,10 +202,11 @@ jobs:
         with:
           version: 2026.6.1
           install_args: go
-      - name: pin and commit
+          cache: false
+      - id: pin
+        name: pin and commit
         env:
           BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           case $BRANCH in
@@ -212,11 +217,20 @@ jobs:
           git add core/release.sha256
           if git diff --cached --quiet; then
             echo "core/release.sha256 already pins this release"
+            echo 'commit=false' >>"$GITHUB_OUTPUT"
             exit 0
           fi
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'chore: pin the core release checksums'
+          echo 'commit=true' >>"$GITHUB_OUTPUT"
+      - name: push the pin
+        if: steps.pin.outputs.commit == 'true'
+        env:
+          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH"
