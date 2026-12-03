@@ -72,8 +72,9 @@ jobs:
         with:
           name: core-release
           path: ${{ runner.temp }}/dist
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
+          overwrite: true
 
   attest:
     needs: build

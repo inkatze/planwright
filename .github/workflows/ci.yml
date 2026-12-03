@@ -472,6 +472,7 @@ jobs:
           path: ${{ runner.temp }}/core-release
           retention-days: 3
           if-no-files-found: error
+          overwrite: true
 
   # Stock images with no toolchain at all, nothing installed into them:
   # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
