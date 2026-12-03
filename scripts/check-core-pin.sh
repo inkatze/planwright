@@ -20,8 +20,8 @@
 # PLANWRIGHT_CORE_DIST names the build command in place of
 #   scripts/core-dist.sh (tests); it is called as
 #   `<cmd> --version <v> --out <dir>`.
-# Exit codes: 0 the pin holds; 1 a finding, named on stderr; 2 usage, or the
-#   base does not resolve.
+# Exit codes: 0 the pin holds; 1 a finding, named on stderr; 2 usage, the
+#   base does not resolve, or the build failed.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -118,8 +118,10 @@ fi
 
 [ "$pinned" = "$current" ] \
   || fail "this change releases $current but core/release.sha256 pins $pinned; $remedy"
-"$dist" --version "$current" --out "$scratch/dist" >"$scratch/log" 2>&1 \
-  || fail "the reproducible build failed: $(tail -n 5 "$scratch/log")"
+"$dist" --version "$current" --out "$scratch/dist" >"$scratch/log" 2>&1 || {
+  printf '%s\n' "$me: the reproducible build failed, so the pin cannot be judged: $(tail -n 5 "$scratch/log")" >&2
+  exit 2
+}
 cmp -s "$scratch/dist/release.sha256" "$pin" \
   || fail "core/release.sha256 does not match a fresh build of this tree; $remedy"
 printf '%s\n' "$me: pin holds (version $pinned matches a fresh build)"

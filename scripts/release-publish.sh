@@ -15,7 +15,10 @@
 #      tag absent locally and on `origin` (idempotency); the target strictly
 #      greater than the latest release tag (monotonicity; vacuous on the first
 #      release); GitHub CI green on the release SHA, checked against the real
-#      external state via `gh` (REQ-D1.3). Idempotency exception: a tag already
+#      external state via `gh` (REQ-D1.3); and, in a tree carrying core/, the
+#      release commit's core/release.sha256 matching a fresh reproducible
+#      build (its own scripts/check-core-pin.sh against the previous release
+#      tag). Idempotency exception: a tag already
 #      pushed whose GitHub Release is absent (a partial publish) resumes by
 #      creating the Release rather than refusing. On that resume the tag is first
 #      HARDENED (release-hardening REQ-B1.1/B1.2, D-3): the ORIGIN tag object is
@@ -339,28 +342,45 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
     die "ci gate: GitHub CI is not green on the release commit $release_sha (verdict: ${ci_verdict:-unknown})"
   fi
 
-  # Core checksum pin (core-rewrite REQ-B1.7): in a tree that carries one, the
-  # release commit's pin must match a fresh reproducible build, judged against
-  # the previous release tag, or release-assets.yml attaches no assets to this
-  # tag and every install of it refuses the core. CI requires the release PR's
-  # core-pin status, so this is the last gate, not the only one.
-  if git cat-file -e "$release_sha:core/release.sha256" 2>/dev/null; then
+  # Core checksum pin: in a tree that carries the core, the release commit's
+  # pin must match a fresh reproducible build, judged against the previous
+  # release tag, or release-assets.yml attaches no assets to this tag and every
+  # install of it refuses the core. CI requires the release PR's core-pin
+  # status, so this is the last gate, not the only one. The tag is fetched,
+  # since the monotonicity gate above read it from origin, and the check runs
+  # with no inherited build override.
+  if git cat-file -e "$release_sha:core" 2>/dev/null; then
     pin_base=$latest
-    if [ -z "$pin_base" ]; then
+    if [ -n "$pin_base" ]; then
+      git fetch -q --no-tags origin "refs/tags/$pin_base:refs/tags/$pin_base" \
+        || die "core pin gate: could not fetch the previous release tag $pin_base from origin to judge the pin against"
+    else
       pin_base=$(git rev-parse -q --verify "$release_sha^1") \
         || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
     fi
     pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
       || die "core pin gate: could not create a scratch directory"
-    trap 'git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1; rm -rf "$pin_scratch"' EXIT
+    pin_cleanup() {
+      git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
+      rm -rf "$pin_scratch"
+      git worktree prune >/dev/null 2>&1
+    }
+    trap pin_cleanup EXIT
     git worktree add -q --detach "$pin_scratch/tree" "$release_sha" >/dev/null 2>&1 \
       || die "core pin gate: could not check out $release_sha to judge its pin"
     [ -r "$pin_scratch/tree/scripts/check-core-pin.sh" ] \
-      || die "core pin gate: $release_sha carries core/release.sha256 but no scripts/check-core-pin.sh"
-    /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_base" >&2 \
-      || die "core pin gate: core/release.sha256 at $release_sha does not hold against $pin_base (above); fix the pin on main before tagging"
-    git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
-    rm -rf "$pin_scratch"
+      || die "core pin gate: $release_sha carries core/ but no scripts/check-core-pin.sh"
+    pin_rc=0
+    (
+      unset PLANWRIGHT_CORE_DIST
+      exec /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_base"
+    ) >&2 || pin_rc=$?
+    case $pin_rc in
+      0) ;;
+      1) die "core pin gate: core/release.sha256 at $release_sha does not hold against $pin_base (above); fix the pin on main before tagging" ;;
+      *) die "core pin gate: could not judge core/release.sha256 at $release_sha against $pin_base (check-core-pin exited $pin_rc, above); fix the cause and re-run" ;;
+    esac
+    pin_cleanup
     trap - EXIT
   fi
 fi

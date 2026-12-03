@@ -76,6 +76,17 @@ command -v go >/dev/null 2>&1 || {
   printf '%s\n' "$me: go is not on PATH (mise install go)" >&2
   exit 1
 }
+# Another toolchain builds other bytes, which would read as a stale pin.
+want_go=$(sed -n 's/^go[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$root/mise.toml" | sed -n 1p)
+[ -n "$want_go" ] || {
+  printf '%s\n' "$me: cannot read the pinned go version from $root/mise.toml" >&2
+  exit 1
+}
+have_go=$(go env GOVERSION) || have_go=unknown
+[ "$have_go" = "go$want_go" ] || {
+  printf '%s\n' "$me: go is $have_go but mise.toml pins go $want_go, which alone reproduces the pin (mise install go)" >&2
+  exit 1
+}
 
 scratch='' stage=''
 trap 'rm -rf ${stage:+"$stage"} ${scratch:+"$scratch"}' EXIT

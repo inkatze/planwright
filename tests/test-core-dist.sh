@@ -51,11 +51,19 @@ case $1 in
     printf 'asset %s %s\n' "$GOOS" "$GOARCH" >"$o"
     ;;
   list) [ -z "${STUB_MODULE-}" ] || printf '%s\n' "$STUB_MODULE" ;;
-  env) printf '%s\n' "$STUB_GOROOT" ;;
+  env)
+    case ${2-} in
+      GOVERSION) printf '%s\n' "$STUB_GOVERSION" ;;
+      *) printf '%s\n' "$STUB_GOROOT" ;;
+    esac
+    ;;
   *) exit 2 ;;
 esac
 EOF
 chmod +x "$stub/go"
+# The stub reports the toolchain mise.toml pins unless a case says otherwise.
+STUB_GOVERSION=go$(sed -n 's/^go[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO_ROOT/mise.toml")
+export STUB_GOVERSION
 
 # A PATH of the system tools minus every hasher, for the hasher cases.
 nohash=$(path_without "$tmp/nohash-bin" sha256sum shasum 'shasum5*' go) || fail "cannot build a PATH without hashers"
@@ -99,6 +107,7 @@ grep -q '^module licence$' "$tmp/lic/NOTICE" || fail "licensed module: the NOTIC
 # --- --pin writes the pin into the tree it belongs to.
 mkdir -p "$tmp/tree/scripts" "$tmp/tree/core"
 cp "$D" "$tmp/tree/scripts/core-dist.sh"
+cp "$REPO_ROOT/mise.toml" "$tmp/tree/"
 rc=0
 PATH="$stub:$nohash:$PATH" STUB_GOROOT="$tmp/goroot" /bin/sh "$tmp/tree/scripts/core-dist.sh" --version 1.2.3 --pin \
   >"$tmp/out" 2>"$tmp/err" || rc=$?
@@ -176,6 +185,13 @@ grep -q 'is not a release version' "$tmp/err" || fail "two version lines: $(cat 
 STUB_FAIL=darwin/amd64 run_d "$stub:$nohash:$PATH" "$tmp/failed"
 [ "$rc" = 1 ] || fail "failed build: exit $rc, want 1"
 [ -z "$(ls -A "$tmp/failed")" ] || fail "failed build: left $(ls -A "$tmp/failed")"
+
+# --- a Go other than the one mise.toml pins fails naming both, rather than
+# build bytes that read as a stale pin, and writes nothing.
+STUB_GOVERSION=go1.0.0 run_d "$stub:$nohash:$PATH" "$tmp/othergo"
+[ "$rc" = 1 ] || fail "another go: exit $rc, want 1"
+grep -q "go1.0.0 but mise.toml pins go ${STUB_GOVERSION#go}" "$tmp/err" || fail "another go: $(cat "$tmp/err")"
+[ -z "$(ls -A "$tmp/othergo" 2>/dev/null)" ] || fail "another go: left $(ls -A "$tmp/othergo")"
 
 # --- an --out path a hasher would escape (a backslash) still pins, since
 # each asset is hashed from stdin.

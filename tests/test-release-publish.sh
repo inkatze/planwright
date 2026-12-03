@@ -1658,62 +1658,101 @@ ERR=$(/bin/bash "$tmp/no-sanitizer/release-publish.sh" 2>&1 >/dev/null) || RC=$?
 assert_eq "broken-install: a missing sanitizer exits 1, not usage" "$RC" "1"
 assert_contains "broken-install: the refusal names the missing helper" "$ERR" "echo-safety.sh is missing"
 
-# A tree carrying the core checksum pin publishes only while the release
-# commit's pin matches a fresh build, judged against the previous release
-# tag; a stale pin refuses before any tag exists. A stub build stands in for
-# scripts/core-dist.sh and logs that it ran.
+# A tree carrying the core publishes only while the release commit's pin
+# matches a fresh build of that commit, judged against the previous release
+# tag; anything else refuses before any tag exists. The tree's own
+# scripts/core-dist.sh is a stub writing every sum as the digit in its
+# STUB_SUM file (or failing on `fail`), and logging that it ran.
+cat >"$tmp/stub-core-dist" <<'EOF'
+#!/bin/bash
+# stub core-dist.sh: --version <v> --out <dir>
+v=$2 out=$4
+printf '%s\n' "$v" >>"$STUB_DIST_LOG"
+n=$(cat "$(dirname "$0")/STUB_SUM")
+[ "$n" != fail ] || { echo "go: build failed" >&2; exit 1; }
+mkdir -p "$out"
+{
+  printf 'version %s\n' "$v"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
+  done
+} >"$out/release.sha256"
+EOF
+chmod +x "$tmp/stub-core-dist"
+# An override that would pass any pin, for the case that must ignore it.
+cat >"$tmp/pass-core-dist" <<'EOF'
+#!/bin/bash
+mkdir -p "$4"
+cp core/release.sha256 "$4/release.sha256"
+EOF
+chmod +x "$tmp/pass-core-dist"
+# pin_tree <dir> <version|none> [<digit>]: the pin, the checker and the stub.
 pin_tree() {
-  local d="$1" v="$2" p
+  local d="$1" v="$2" n="${3:-1}" p
   mkdir -p "$d/core" "$d/scripts"
   cp "$here/../scripts/check-core-pin.sh" "$d/scripts/"
+  cp "$tmp/stub-core-dist" "$d/scripts/core-dist.sh"
+  printf '1\n' >"$d/scripts/STUB_SUM"
   if [ "$v" = none ]; then
     printf 'version none\n' >"$d/core/release.sha256"
   else
     {
       printf 'version %s\n' "$v"
       for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-        printf '%064d  planwright-%s-%s\n' 1 "$v" "$p"
+        printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
       done
     } >"$d/core/release.sha256"
   fi
 }
-cat >"$tmp/stub-core-dist" <<'EOF'
-#!/bin/bash
-# stub core-dist.sh: --version <v> --out <dir>
-v=$2 out=$4
-printf '%s\n' "$v" >>"$STUB_DIST_LOG"
-mkdir -p "$out"
-{
-  printf 'version %s\n' "$v"
-  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-    printf '%064d  planwright-%s-%s\n' 1 "$v" "$p"
-  done
-} >"$out/release.sha256"
-EOF
-chmod +x "$tmp/stub-core-dist"
-for pin_case in good stale; do
+for pin_case in good stale untagged-base override no-build no-pin; do
   r="$tmp/core-pin-$pin_case"
   new_repo "$r"
   pin_tree "$r" none
   seed_version "$r" 0.1.0
   gc "$r" tag -a -m v0.1.0 v0.1.0
   gc "$r" push -q origin v0.1.0 2>/dev/null
-  if [ "$pin_case" = good ]; then pin_tree "$r" 0.2.0; fi
+  case $pin_case in
+    good | untagged-base) pin_tree "$r" 0.2.0 ;;
+    override) pin_tree "$r" 0.2.0 2 ;;
+    no-build)
+      pin_tree "$r" 0.2.0
+      printf 'fail\n' >"$r/scripts/STUB_SUM"
+      ;;
+    no-pin)
+      pin_tree "$r" 0.2.0
+      rm "$r/core/release.sha256"
+      printf 'module example.invalid/core\n' >"$r/core/go.mod"
+      ;;
+  esac
   seed_version "$r" 0.2.0
+  # The previous release tag lives on origin only: the gate must fetch it.
+  [ "$pin_case" != untagged-base ] || gc "$r" tag -d v0.1.0 >"$tmp/tag-d.log"
   : >"$tmp/stub-dist.log"
-  run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
-    PLANWRIGHT_CORE_DIST="$tmp/stub-core-dist" STUB_DIST_LOG="$tmp/stub-dist.log"
-  if [ "$pin_case" = good ]; then
-    assert_eq "core-pin/good: exit 0" "$RC" "0"
-    want "core-pin/good: tag pushed" origin_has_tag "$r" v0.2.0
-    assert_eq "core-pin/good: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
-  else
-    assert_ne "core-pin/stale: exits non-zero" "$RC" "0"
-    assert_contains "core-pin/stale: names the core pin" "$ERR" "core pin"
-    deny "core-pin/stale: no local tag" local_has_tag "$r" v0.2.0
-    deny "core-pin/stale: no tag pushed" origin_has_tag "$r" v0.2.0
-    deny "core-pin/stale: no Release created" gh_called "$LOG" "release create"
-  fi
+  set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist"
+  run_publish "$r" "$@"
+  case $pin_case in
+    good | untagged-base)
+      assert_eq "core-pin/$pin_case: exit 0" "$RC" "0"
+      want "core-pin/$pin_case: tag pushed" origin_has_tag "$r" v0.2.0
+      assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+      ;;
+    *)
+      assert_ne "core-pin/$pin_case: exits non-zero" "$RC" "0"
+      assert_contains "core-pin/$pin_case: names the core pin" "$ERR" "core pin"
+      deny "core-pin/$pin_case: no local tag" local_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no tag pushed" origin_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no Release created" gh_called "$LOG" "release create"
+      ;;
+  esac
+  case $pin_case in
+    stale | override | no-pin)
+      assert_contains "core-pin/$pin_case: says the pin does not hold" "$ERR" "does not hold"
+      ;;
+    no-build)
+      assert_contains "core-pin/no-build: says the pin could not be judged" "$ERR" "could not judge"
+      ;;
+  esac
 done
 
 if [ "$failures" -gt 0 ]; then

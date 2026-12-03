@@ -189,7 +189,7 @@ manifest "$tmp/g" 1.1.0
 pin_for 1.1.0 1 >"$tmp/g/core/release.sha256"
 printf '#!/bin/sh\necho "go: build failed" >&2\nexit 1\n' >"$tmp/g/stub-dist"
 run_g "$tmp/g"
-[ "$rc" = 1 ] || fail "release change with a failing build: exit $rc, want 1"
+[ "$rc" = 2 ] || fail "release change with a failing build: exit $rc, want 2 (not judged)"
 grep -q 'reproducible build failed' "$tmp/err" || fail "release change with a failing build: $(cat "$tmp/err")"
 
 # --- a missing pin fails.
