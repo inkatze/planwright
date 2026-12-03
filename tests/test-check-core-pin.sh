@@ -83,7 +83,7 @@ run_g "$tmp/a"
 [ "$rc" = 0 ] || fail "version none: exit $rc: $(cat "$tmp/err")"
 
 # --- malformed pins fail.
-for bad in twoversions badhex missingplat extra noneentries; do
+for bad in twoversions badhex missingplat extra noneentries dupplat otherver; do
   new_repo "$tmp/m-$bad" 1.0.0
   case $bad in
     twoversions) {
@@ -97,7 +97,13 @@ for bad in twoversions badhex missingplat extra noneentries; do
       printf 'something else\n'
     } >"$tmp/m-$bad/core/release.sha256" ;;
     noneentries) printf 'version none\n%s  planwright-1.0.0-linux-amd64\n' "$(h 1)" >"$tmp/m-$bad/core/release.sha256" ;;
+    dupplat) {
+      pin_for 1.0.0
+      printf '%s  planwright-1.0.0-linux-amd64\n' "$(h 2)"
+    } >"$tmp/m-$bad/core/release.sha256" ;;
+    otherver) pin_for 1.0.0 | sed 's/planwright-1\.0\.0-darwin-arm64$/planwright-0.9.0-darwin-arm64/' >"$tmp/m-$bad/core/release.sha256" ;;
   esac
+  [ "$(pin_for 1.0.0)" != "$(cat "$tmp/m-$bad/core/release.sha256")" ] || fail "malformed pin ($bad): the fixture is a good pin"
   run_g "$tmp/m-$bad"
   [ "$rc" = 1 ] || fail "malformed pin ($bad): exit $rc, want 1"
 done
@@ -133,6 +139,21 @@ new_repo "$tmp/e" 1.1.0
 pin_for 1.1.0 2 >"$tmp/e/core/release.sha256"
 run_g "$tmp/e"
 [ "$rc" = 0 ] || fail "no release change: exit $rc: $(cat "$tmp/err")"
+
+# --- a release change whose build fails is a finding, never a pass.
+new_repo "$tmp/g" 1.0.0
+manifest "$tmp/g" 1.1.0
+pin_for 1.1.0 1 >"$tmp/g/core/release.sha256"
+printf '#!/bin/sh\necho "go: build failed" >&2\nexit 1\n' >"$tmp/g/stub-dist"
+run_g "$tmp/g"
+[ "$rc" = 1 ] || fail "release change with a failing build: exit $rc, want 1"
+grep -q 'reproducible build failed' "$tmp/err" || fail "release change with a failing build: $(cat "$tmp/err")"
+
+# --- a missing pin fails.
+new_repo "$tmp/h" 1.0.0
+rm "$tmp/h/core/release.sha256"
+run_g "$tmp/h"
+[ "$rc" = 1 ] || fail "missing pin: exit $rc, want 1"
 
 # --- a base that does not resolve fails closed.
 new_repo "$tmp/f" 1.0.0

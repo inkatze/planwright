@@ -74,7 +74,7 @@ EOF
 # new_release <dir> <version> [<reported version>]: a fixture release whose
 # asset reports <reported version>, with its pin, a bundle, and an
 # attestation verifier that logs each call and passes unless a file named
-# attest-fail sits beside it.
+# attest-fail sits beside it; one named attest-slow makes it take a second.
 new_release() {
   r=$1 v=$2 rv=${3:-$2}
   mkdir -p "$r"
@@ -91,6 +91,7 @@ EOF
 #!/bin/sh
 d=$(cd "$(dirname "$0")" && pwd)
 printf '%s\n' "$1" >>"$d/attest.log"
+[ ! -e "$d/attest-slow" ] || sleep 1
 [ ! -e "$d/attest-fail" ]
 EOF
   chmod +x "$r/attest-verify"
@@ -226,10 +227,12 @@ run_l "$t" "$tmp/h8" "$tmp/r8" --version
 [ "$rc" = 0 ] || fail "superseded: exit $rc"
 [ ! -e "$tmp/h8/1.2.2" ] && [ ! -e "$tmp/h8/0.9.0" ] || fail "superseded versions were kept"
 
-# --- two concurrent first uses serialize: one fetch, both run.
+# --- two concurrent first uses serialize: one fetch, both run. The slow
+# verifier holds the first fetch inside the lock while the second arrives.
 t="$tmp/t9"
 new_tree "$t" 1.2.3
 new_release "$tmp/r9" 1.2.3
+: >"$tmp/r9/attest-slow"
 for i in 1 2; do
   (
     PLANWRIGHT_CORE_HOME="$tmp/h9" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r9" \
@@ -263,6 +266,78 @@ PATH=$nohash PLANWRIGHT_CORE_HOME="$tmp/h10" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t
 [ "$rc" = 69 ] || fail "no hasher: exit $rc, want 69: $(cat "$tmp/err")"
 grep -q 'sha256' "$tmp/err" || fail "no hasher: stderr names no hasher"
 no_leftovers "$tmp/h10" 1.2.3 "no hasher"
+
+# --- with no fixture release, the launcher fetches with `gh release
+# download` and verifies with `gh attestation verify`, against the tree's own
+# committed pin. A fake gh logs its arguments, serves FAKE_GH_SRC, and fails
+# the step FAKE_GH_FAIL names.
+fakegh="$tmp/fakegh"
+mkdir -p "$fakegh"
+cat >"$fakegh/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_GH_LOG"
+case "$1 $2" in
+  "release download")
+    [ "${FAKE_GH_FAIL-}" != download ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+    dir=''
+    while [ $# -gt 0 ]; do
+      case $1 in --dir) dir=$2; shift ;; esac
+      shift
+    done
+    cp "$FAKE_GH_SRC"/planwright-* "$dir/"
+    ;;
+  "attestation verify")
+    [ "${FAKE_GH_FAIL-}" != attest ] || { echo "verification failed" >&2; exit 1; }
+    ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$fakegh/gh"
+# gh_case <name> [<FAKE_GH_FAIL>]: a tree pinning the release the fake serves.
+gh_case() {
+  t="$tmp/g-$1"
+  new_tree "$t" 1.2.3
+  new_release "$tmp/gr-$1" 1.2.3
+  cp "$tmp/gr-$1/release.sha256" "$t/core/release.sha256"
+  : >"$tmp/g-$1.log"
+  rc=0
+  PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-$1.log" FAKE_GH_SRC="$tmp/gr-$1" FAKE_GH_FAIL="${2-}" \
+    PLANWRIGHT_CORE_HOME="$tmp/gh-$1" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+gh_case ok
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "gh fetch: exit $rc: $(cat "$tmp/err")"
+grep -qx "release download v1.2.3 --repo example/planwright --dir $tmp/gh-ok/.fetch.[A-Za-z0-9]* --pattern planwright-1.2.3-$plat --pattern planwright-1.2.3.sigstore.json" "$tmp/g-ok.log" \
+  || fail "gh fetch: unexpected download call: $(cat "$tmp/g-ok.log")"
+grep -qx "attestation verify $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3-$plat --bundle $tmp/gh-ok/.fetch.[A-Za-z0-9]*/planwright-1.2.3.sigstore.json --repo example/planwright --signer-workflow example/planwright/.github/workflows/release-assets.yml" "$tmp/g-ok.log" \
+  || fail "gh fetch: unexpected attestation call: $(cat "$tmp/g-ok.log")"
+gh_case download download
+[ "$rc" = 69 ] || fail "gh download failure: exit $rc, want 69"
+grep -q 'HTTP 404' "$tmp/err" || fail "gh download failure: stderr does not carry gh's reason: $(cat "$tmp/err")"
+no_leftovers "$tmp/gh-download" 1.2.3 "gh download failure"
+gh_case attest attest
+[ "$rc" = 69 ] || fail "gh attestation failure: exit $rc, want 69"
+grep -q 'attestation' "$tmp/err" || fail "gh attestation failure: stderr names no attestation"
+[ ! -s "$tmp/out" ] || fail "gh attestation failure: something ran: $(cat "$tmp/out")"
+no_leftovers "$tmp/gh-attest" 1.2.3 "gh attestation failure"
+# ...and with no gh on PATH at all, it refuses naming gh.
+nogh="$tmp/nogh-bin"
+mkdir -p "$nogh"
+for d in /usr/bin /bin; do
+  for f in "$d"/*; do
+    n=${f##*/}
+    [ "$n" = gh ] && continue
+    [ -e "$nogh/$n" ] || ln -s "$f" "$nogh/$n"
+  done
+done
+t="$tmp/g-nogh"
+new_tree "$t" 1.2.3
+new_release "$tmp/gr-nogh" 1.2.3
+cp "$tmp/gr-nogh/release.sha256" "$t/core/release.sha256"
+rc=0
+PATH=$nogh PLANWRIGHT_CORE_HOME="$tmp/gh-nogh" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "no gh: exit $rc, want 69"
+grep -q 'gh is needed' "$tmp/err" || fail "no gh: stderr does not name gh: $(cat "$tmp/err")"
+no_leftovers "$tmp/gh-nogh" 1.2.3 "no gh"
 
 # --- the data home: CLAUDE_PLUGIN_DATA when set, else derived from a
 # marketplace install's cache path, so the Bash tool (which carries no
