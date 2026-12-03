@@ -731,6 +731,7 @@ run_l "$t" "$tmp/h29" "$tmp/r29" --version
 [ "$rc" = 0 ] || fail "prune race setup: exit $rc: $(cat "$tmp/err")"
 touch -t 203001010000 "$tmp/h29/1.2.3/$plat/planwright"
 mkdir -p "$tmp/prunehash"
+# shellcheck disable=SC2016 # the stub's own text
 printf '#!/bin/sh\nrm -f "$PW_TEST_EXE"\nexit 1\n' >"$tmp/prunehash/sha256sum"
 chmod +x "$tmp/prunehash/sha256sum"
 rc=0
@@ -746,6 +747,7 @@ t="$tmp/t30"
 new_tree "$t" 1.2.3
 new_release "$tmp/r30" 1.2.3
 mkdir -p "$tmp/failmv"
+# shellcheck disable=SC2016 # the stub's own text
 printf '#!/bin/sh\ncase $2 in */planwright) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/failmv/mv"
 chmod +x "$tmp/failmv/mv"
 rc=0
@@ -759,6 +761,7 @@ no_leftovers "$tmp/h30" 1.2.3 "failed move"
 t="$tmp/t31"
 new_tree "$t" 1.2.3
 new_release "$tmp/r31" 1.2.3
+# shellcheck disable=SC2016 # the stub's own text
 printf 'pw_lock_acquire() { printf "%%s\\n" "${2-}" >"$PW_TEST_TRIES"; return 0; }\npw_lock_release() { return 1; }\npw_lock_release_all() { :; }\n' \
   >"$t/scripts/lock-lib.sh"
 rc=0
