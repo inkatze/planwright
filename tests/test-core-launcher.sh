@@ -34,6 +34,8 @@ fail() {
 
 [ -x "$L" ] || fail "bin/planwright missing or not executable"
 
+# The PATH a hasher stub delegates to, captured before any stub dir joins it.
+real_path=$PATH
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-launcher.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
@@ -84,9 +86,9 @@ new_release() {
   mkdir -p "$r"
   cat >"$r/planwright-$v-$plat" <<EOF
 #!/bin/sh
+[ -z "\${PW_TEST_CALLS-}" ] || printf '%s\n' "\$*" >>"\$PW_TEST_CALLS"
 case \${1-} in
   --version | version)
-    [ -z "\${PW_TEST_VANISH-}" ] || rm -f "\$0"
     printf '%s\n' "planwright $rv" ;;
   fixtures) printf '%s\n' "fixtures ran" ;;
   env) printf '%s\n' "LC_ALL=\${LC_ALL-<unset>} CDPATH=\${CDPATH-<unset>}" ;;
@@ -468,16 +470,55 @@ run_l "$t" "$tmp/h14b" "$tmp/r14b" fixtures
 [ "$(wc -l <"$tmp/r14b/attest.log" | tr -d ' ')" = 2 ] || fail "no stored hash: the executable was not fetched again"
 
 # --- an executable removed between its checks and the exec (a concurrent
-# prune) is refused rather than exec'd as a missing file.
+# prune) is refused rather than exec'd as a missing file: the hasher stub
+# hashes it, then removes it.
 t="$tmp/t15"
 new_tree "$t" 1.2.3
 new_release "$tmp/r15" 1.2.3
 run_l "$t" "$tmp/h15" "$tmp/r15" --version
+touch -t 203001010000 "$tmp/h15/1.2.3/$plat/planwright"
+mkdir -p "$tmp/vanishhash"
+# shellcheck disable=SC2016 # the stub's own text
+printf '#!/bin/sh\nPATH=$PW_TEST_REALPATH\nif command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi || exit 1\nrm -f "$PW_TEST_EXE"\n' \
+  >"$tmp/vanishhash/sha256sum"
+chmod +x "$tmp/vanishhash/sha256sum"
 rc=0
-PW_TEST_VANISH=1 PLANWRIGHT_CORE_HOME="$tmp/h15" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15" \
+PATH="$tmp/vanishhash:$PATH" PW_TEST_REALPATH=$real_path PW_TEST_EXE="$tmp/h15/1.2.3/$plat/planwright" \
+  PLANWRIGHT_CORE_HOME="$tmp/h15" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15" \
   "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "vanished executable: exit $rc, want 69: $(cat "$tmp/err")"
-grep -q 'removed' "$tmp/err" || fail "vanished executable: stderr does not say it was removed: $(cat "$tmp/err")"
+grep -q 'was removed while starting' "$tmp/err" || fail "vanished executable: stderr does not say it was removed: $(cat "$tmp/err")"
+
+# --- a later call runs the executable once and, while it is unchanged since
+# its install (no newer modification time, the same size), does not hash it
+# again; a newer modification time brings the hash back.
+t="$tmp/t15b"
+new_tree "$t" 1.2.3
+new_release "$tmp/r15b" 1.2.3
+mkdir -p "$tmp/counthash"
+# shellcheck disable=SC2016 # the stub's own text
+printf '#!/bin/sh\nprintf x >>"$PW_TEST_HASHES"\nPATH=$PW_TEST_REALPATH\nif command -v sha256sum >/dev/null 2>&1; then exec sha256sum; fi\nexec shasum -a 256\n' \
+  >"$tmp/counthash/sha256sum"
+chmod +x "$tmp/counthash/sha256sum"
+# count_run <args...>: run the launcher on h15b through the counting hasher.
+count_run() {
+  : >"$tmp/t15b.hashes"
+  : >"$tmp/t15b.calls"
+  rc=0
+  PATH="$tmp/counthash:$PATH" PW_TEST_REALPATH=$real_path PW_TEST_HASHES="$tmp/t15b.hashes" \
+    PW_TEST_CALLS="$tmp/t15b.calls" PLANWRIGHT_CORE_HOME="$tmp/h15b" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15b" \
+    "$t/bin/planwright" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+count_run --version
+[ "$rc" = 0 ] || fail "unchanged executable setup: exit $rc: $(cat "$tmp/err")"
+count_run fixtures
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "unchanged executable: exit $rc: $(cat "$tmp/err")"
+[ ! -s "$tmp/t15b.hashes" ] || fail "an unchanged executable was hashed again"
+[ "$(cat "$tmp/t15b.calls")" = fixtures ] || fail "a call ran the executable other than once: $(cat "$tmp/t15b.calls")"
+touch -t 203001010000 "$tmp/h15b/1.2.3/$plat/planwright"
+count_run fixtures
+[ "$rc" = 0 ] || fail "touched executable: exit $rc: $(cat "$tmp/err")"
+[ -s "$tmp/t15b.hashes" ] || fail "an executable modified after its install was not hashed again"
 
 # --- the executable gets the caller's LC_ALL and CDPATH back, set or unset.
 t="$tmp/t16"

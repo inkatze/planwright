@@ -26,9 +26,12 @@ launcher:
    its verified SHA-256 stored beside it, and removes versions older than
    this one (a newer one belongs to another install).
 
-Every later call hashes the executable against that stored SHA-256 and
-repeats step 5 before running it, and the executable gets the caller's
-`LC_ALL` and `CDPATH` back. Any failure
+Every later call requires the stored SHA-256 to be the one the pin names, so
+an executable from another release or a test fixture never runs, and hashes
+the executable against it again unless it is unchanged since its install (no
+newer modification time than the record, the same size). Step 5 is not
+repeated, since a record matching the pin already names this version's asset.
+The executable gets the caller's `LC_ALL` and `CDPATH` back. Any failure
 exits 69 (the code reserved across every shim) with the reason on stderr. A
 failed fetch leaves nothing installed; a later call that refuses an installed
 executable leaves it in place and names the directory to remove so the next

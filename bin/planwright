@@ -13,11 +13,14 @@
 #   2. the release's provenance attestation (`gh attestation verify`, signed
 #      by this repository's release-assets workflow);
 #   3. its own --version against this tree's manifest version.
-# The verified SHA-256 is stored beside the executable. Every later call
-# requires that record to be the checksum the pin names, hashes the
-# executable against it and repeats step 3 before running it, so an
-# executable altered since its install, fetched from another release, or one
-# that no longer matches the installed plugin, is refused rather than run. A successful fetch removes
+# The verified SHA-256 and size are recorded beside the executable. Every
+# later call requires that record to be the checksum the pin names, and hashes
+# the executable against it again unless it is unchanged since its install (no
+# newer modification time than the record, the same size), so an executable
+# altered since its install, or fetched from another release or for another
+# plugin version, is refused rather than run. The --version check of step 3 is
+# not repeated: the pin names this version's asset, so a matching record
+# already settles it. A successful fetch removes
 # only versions older than this one: a newer one belongs to another install.
 #
 # Every failure exits 69, the code reserved across every shim
@@ -54,8 +57,11 @@ die() {
   exit "$reserved"
 }
 
-bin_dir=$(cd "$(dirname "$0")" && pwd -P) || die "cannot resolve the launcher's own directory"
-root=$(cd "$bin_dir/.." && pwd -P) || die "cannot resolve the plugin root"
+case $0 in
+  */*) self_dir=${0%/*} ;;
+  *) self_dir=. ;;
+esac
+root=$(cd -P -- "$self_dir/.." && pwd -P) || die "cannot resolve the plugin root from $0"
 
 # manifest_fields <file>: the top-level string values of version, name and
 # repository, one per line in that order, each prefixed with x so an absent
@@ -176,13 +182,12 @@ refuse() {
   die "$*"
 }
 
-# check_version <executable> <hint> <fail>: its --version must name this
-# manifest's version; <hint> ends the refusal, made through <fail> (die or
-# refuse).
+# check_version <executable>: its --version must name this manifest's
+# version.
 check_version() {
-  got=$("$1" --version 2>&1) || "$3" "$1 failed to report its version: $got$2"
+  got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got; refusing it"
   [ "$got" = "planwright $version" ] \
-    || "$3" "$1 reports '$got' but the installed plugin is $version$2"
+    || die "$1 reports '$got' but the installed plugin is $version; refusing it"
 }
 
 # hash_file <file> <fail>: set sum to its SHA-256, refusing through <fail>
@@ -311,8 +316,11 @@ fetch() {
   if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
   fi
-  check_version "$work/$asset" "; refusing it" die
-  printf '%s\n' "$want" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
+  check_version "$work/$asset"
+  size=$(wc -c <"$work/$asset") || die "cannot measure $asset"
+  # The record is written after the asset, so an unchanged executable is
+  # never newer than it.
+  printf '%s\n%s\n' "$want" "$((size))" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
   mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
   # The stored hash first: installed() wants both, so a half-done install
   # reads as none.
@@ -343,13 +351,29 @@ restore_caller_env() {
 }
 
 installed || fetch
-IFS= read -r stored <"$exe.sha256" || refuse "cannot read $exe.sha256"
+stored='' size=''
+{
+  IFS= read -r stored
+  IFS= read -r size
+} <"$exe.sha256" || [ -n "$stored" ] || refuse "cannot read $exe.sha256"
 [ "$stored" = "$want" ] \
   || refuse "$exe is not the asset $pin pins for planwright $version; refusing it (remove $home/$version to fetch it again)"
-hash_file "$exe" refuse
-[ "$sum" = "$stored" ] \
-  || refuse "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
-check_version "$exe" "; remove $home/$version to fetch it again" refuse
+# Hashing costs every call; an executable not modified since its record was
+# written, at the recorded size, keeps the hash checked then. A record with
+# no size (an older install) or a failed look is hashed in full.
+changed=yes
+case $size in
+  '' | *[!0-9]*) ;;
+  *)
+    newer=$(find "$exe" \( -newer "$exe.sha256" -o ! -size "${size}c" \) -print) || newer=failed
+    [ -n "$newer" ] || changed=''
+    ;;
+esac
+if [ -n "$changed" ]; then
+  hash_file "$exe" refuse
+  [ "$sum" = "$stored" ] \
+    || refuse "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
+fi
 # A newer plugin version's fetch may prune this one between the checks and here.
 [ -x "$exe" ] || refuse "$exe is not executable; remove $home/$version to fetch it again"
 restore_caller_env
