@@ -7,11 +7,11 @@
 # gate), the core jobs run that Go gate, the plan job picks how many shards
 # the suite needs, one test job runs each shard, the macOS and Alpine jobs run
 # the suite in shards of their own, and the `check` job joins them all and
-# judges the suite's timing over every Linux shard's report. The status
-# branch protection and the
-# ready-flip tooling read is `check`, so that job id must not change. The bash
-# 3.2 parse step needs Docker, so it runs here only. Actions are pinned to
-# full commit SHAs (supply-chain discipline per the security posture).
+# judges the suite's timing over every Linux shard's report. The status branch
+# protection and the ready-flip tooling read is `check`, so that job id must
+# not change. The bash 3.2 parse step needs Docker, so it runs here only.
+# Actions are pinned to full commit SHAs (supply-chain discipline per the
+# security posture).
 #
 # "on" is quoted so yamllint's truthy rule (which this repo runs on
 # .github/) does not flag the key.
@@ -421,6 +421,8 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      PLANWRIGHT_FUZZTIME: 10s
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
 
@@ -428,6 +430,15 @@ jobs:
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
         with:
           version: 2026.6.1
+
+      # mise.toml holds the Go pin, so it keys the cache with go.sum.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: core-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
 
       - run: mise run check:go
 
@@ -441,6 +452,13 @@ jobs:
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
         with:
           version: 2026.6.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: core-race-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
 
       - run: mise run check:go-race
 

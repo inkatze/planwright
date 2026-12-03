@@ -458,7 +458,7 @@ go mod verify
 '''
 
 [tasks."check:go-fuzz"]
-description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 10s), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for the coverage and race runs, whose timing tests a saturated machine would slow"
+description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets 10s), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for the coverage and race runs, whose timing tests a saturated machine would slow"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 wait_for = ["check:go-coverage", "check:go-race"]
@@ -467,7 +467,7 @@ n=0
 for pkg in $(go list ./...); do
   list=$(go test -list '^Fuzz' "$pkg") || exit 1
   for target in $(printf '%s\n' "$list" | grep '^Fuzz'); do
-    go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-10s}" "$pkg" || exit 1
+    go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-2s}" "$pkg" || exit 1
     n=$((n + 1))
   done
 done

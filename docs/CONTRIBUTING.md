@@ -185,7 +185,8 @@ mise run check      # the full local equivalent of the CI gate
   workflow files, and the advisory emit-sidedness report;
 - the core executable's Go gate under `core/`: `check:go` (golangci-lint,
   govulncheck, module tidiness, every fuzz target for `PLANWRIGHT_FUZZTIME`
-  each, and a statement-coverage floor raised with coverage, never lowered)
+  each (2s locally, 10s in CI), and a statement-coverage floor raised with
+  coverage, never lowered)
   and `check:go-race` (the tests under the race detector). The vulnerability
   scan needs the network, and the race run needs cgo and a C compiler.
 
