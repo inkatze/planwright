@@ -155,9 +155,13 @@ else
       rest=${rest#*/}
       plug=${rest%%/*}
       id=$(printf '%s-%s' "$plug" "$mkt" | tr -c 'A-Za-z0-9_-' '-')
-      home=${root%%/plugins/cache/*}/plugins/data/$id/core
+      home=${root%/plugins/cache/*}/plugins/data/$id/core
       ;;
-    *) home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core ;;
+    *)
+      [ -n "${CLAUDE_DIR:-}" ] || [ -n "${HOME:-}" ] \
+        || die "neither CLAUDE_DIR nor HOME is set, so the data home has no place; set PLANWRIGHT_CORE_HOME"
+      home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core
+      ;;
   esac
 fi
 
@@ -165,16 +169,26 @@ asset=planwright-$version-$os-$arch
 bundle=planwright-$version.sigstore.json
 exe=$home/$version/$os-$arch/planwright
 
-# check_version <executable> <hint>: its --version must name this manifest's
-# version; <hint> ends the refusal.
-check_version() {
-  got=$("$1" --version 2>&1) || die "$1 failed to report its version: $got$2"
-  [ "$got" = "planwright $version" ] \
-    || die "$1 reports '$got' but the installed plugin is $version$2"
+# refuse <reason>: die naming <reason>, or, when the installed executable
+# has gone meanwhile, the prune that removed it.
+refuse() {
+  [ -e "$exe" ] || die "$exe was removed while starting (a newer plugin version pruned it); run the command again"
+  die "$*"
 }
 
-# hash_file <file>: set sum to its SHA-256, refusing a missing hasher, a
-# failed one, and output that is no SHA-256.
+# check_version <executable> <hint> <fail>: its --version must name this
+# manifest's version; <hint> ends the refusal, made through <fail> (die or
+# refuse).
+check_version() {
+  got=$("$1" --version 2>&1) || "$3" "$1 failed to report its version: $got$2"
+  [ "$got" = "planwright $version" ] \
+    || "$3" "$1 reports '$got' but the installed plugin is $version$2"
+}
+
+# hash_file <file> <fail>: set sum to its SHA-256, refusing through <fail>
+# (die or refuse) a missing hasher, a failed one, and output that is no
+# SHA-256. The file is read from stdin, so its name never reaches the
+# hasher's output, which escapes a name holding a backslash or newline.
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
     hasher=sha256sum
@@ -183,15 +197,15 @@ hash_file() {
   elif command -v openssl >/dev/null 2>&1; then
     hasher='openssl dgst -sha256'
   else
-    die "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
+    "$2" "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
   fi
   # shellcheck disable=SC2086 # the hasher's command words
-  sum=$($hasher "$1") || die "$hasher failed on $1"
+  sum=$($hasher <"$1") || "$2" "$hasher failed on $1"
   case $hasher in
     openssl*) sum=${sum##* } ;;
     *) sum=${sum%% *} ;;
   esac
-  is_sha256 "$sum" || die "$hasher printed no SHA-256 for $1"
+  is_sha256 "$sum" || "$2" "$hasher printed no SHA-256 for $1"
 }
 
 # The pin is read on every call, not only at a fetch: an installed executable
@@ -238,8 +252,10 @@ fetch() {
   trap 'cleanup; pw_lock_release_all; exit 130' INT
   trap 'cleanup; pw_lock_release_all; exit 143' TERM
   trap 'cleanup; pw_lock_release_all; exit 129' HUP
+  # A holder downloads and verifies over the network, so a waiter gets about
+  # five minutes rather than the library's default.
   lock_rc=0
-  pw_lock_acquire "$home/.fetch.lock" || lock_rc=$?
+  pw_lock_acquire "$home/.fetch.lock" 15000 || lock_rc=$?
   case $lock_rc in
     0) ;;
     1) die "another fetch holds $home/.fetch.lock; try again" ;;
@@ -247,7 +263,7 @@ fetch() {
   esac
   # Another first use may have finished while this one waited.
   if installed; then
-    pw_lock_release "$home/.fetch.lock"
+    pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
     return 0
   fi
   # Holding the lock, no other fetch is live: anything left is a killed one.
@@ -270,8 +286,11 @@ fetch() {
       --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
       || die "cannot download $asset from release v$version of $repo: $(tail -n 3 "$work/fetch.log")"
   fi
+  for f in "$asset" "$bundle"; do
+    [ -f "$work/$f" ] || die "the release v$version holds no $f"
+  done
 
-  hash_file "$work/$asset"
+  hash_file "$work/$asset" die
   [ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
 
   if [ -n "$fixture" ]; then
@@ -292,19 +311,22 @@ fetch() {
   if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
   fi
-  check_version "$work/$asset" "; refusing it"
+  check_version "$work/$asset" "; refusing it" die
   printf '%s\n' "$want" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
   mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
   # The stored hash first: installed() wants both, so a half-done install
   # reads as none.
   mv "$work/planwright.sha256" "$exe.sha256" || die "cannot install $exe.sha256"
-  mv "$work/$asset" "$exe" || die "cannot install $exe"
+  mv "$work/$asset" "$exe" || {
+    rm -f "$exe.sha256"
+    die "cannot install $exe"
+  }
   for d in "$home"/*; do
     [ -d "$d" ] || continue
     valid_version "${d##*/}" && older_than "${d##*/}" "$version" && rm -rf "$d"
   done
   cleanup
-  pw_lock_release "$home/.fetch.lock"
+  pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
 }
 
 restore_caller_env() {
@@ -321,14 +343,14 @@ restore_caller_env() {
 }
 
 installed || fetch
-IFS= read -r stored <"$exe.sha256" || die "cannot read $exe.sha256"
+IFS= read -r stored <"$exe.sha256" || refuse "cannot read $exe.sha256"
 [ "$stored" = "$want" ] \
-  || die "$exe is not the asset $pin pins for planwright $version; refusing it (remove $home/$version to fetch it again)"
-hash_file "$exe"
+  || refuse "$exe is not the asset $pin pins for planwright $version; refusing it (remove $home/$version to fetch it again)"
+hash_file "$exe" refuse
 [ "$sum" = "$stored" ] \
-  || die "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
-check_version "$exe" "; remove $home/$version to fetch it again"
+  || refuse "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
+check_version "$exe" "; remove $home/$version to fetch it again" refuse
 # A newer plugin version's fetch may prune this one between the checks and here.
-[ -x "$exe" ] || die "$exe was removed while starting (a newer plugin version pruned it); run the command again"
+[ -x "$exe" ] || refuse "$exe is not executable; remove $home/$version to fetch it again"
 restore_caller_env
 exec "$exe" "$@"

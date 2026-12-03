@@ -329,6 +329,7 @@ case "$1 $2" in
       shift
     done
     cp "$FAKE_GH_SRC"/planwright-* "$dir/"
+    [ "${FAKE_GH_FAIL-}" != nobundle ] || rm -f "$dir"/*.sigstore.json
     ;;
   "attestation verify")
     [ "${FAKE_GH_FAIL-}" != attest ] || { echo "verification failed" >&2; exit 1; }
@@ -701,5 +702,91 @@ printf '# tampered\n' >>"$tmp/r27/planwright-1.2.3-$plat"
 mkdir -p "$tmp/h27/1.2.2/$plat"
 run_l "$t" "$tmp/h27" "$tmp/r27" --version
 [ "$rc" = 69 ] && [ -d "$tmp/h27/1.2.2" ] || fail "a refused fetch pruned an older version (exit $rc)"
+
+# --- a download gh reports as done but missing the bundle is refused.
+gh_case nobundle nobundle
+[ "$rc" = 69 ] || fail "download without the bundle: exit $rc, want 69"
+grep -q 'holds no' "$tmp/err" || fail "download without the bundle: $(cat "$tmp/err")"
+no_leftovers "$tmp/gh-nobundle" 1.2.3 "download without the bundle"
+
+# --- with no data home source and HOME unset, it refuses with the reserved
+# code and names what to set, rather than the shell's unset-variable error.
+t="$tmp/t28"
+new_tree "$t" 1.2.3
+new_release "$tmp/r28" 1.2.3
+rc=0
+(
+  unset HOME CLAUDE_DIR
+  PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r28" "$t/bin/planwright" --version
+) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "HOME unset: exit $rc, want 69: $(cat "$tmp/err")"
+grep -q 'PLANWRIGHT_CORE_HOME' "$tmp/err" || fail "HOME unset: stderr names no remedy: $(cat "$tmp/err")"
+
+# --- an executable a concurrent prune removes while its checksum is checked
+# is reported as removed, not as a hasher failure.
+t="$tmp/t29"
+new_tree "$t" 1.2.3
+new_release "$tmp/r29" 1.2.3
+run_l "$t" "$tmp/h29" "$tmp/r29" --version
+[ "$rc" = 0 ] || fail "prune race setup: exit $rc: $(cat "$tmp/err")"
+touch -t 203001010000 "$tmp/h29/1.2.3/$plat/planwright"
+mkdir -p "$tmp/prunehash"
+printf '#!/bin/sh\nrm -f "$PW_TEST_EXE"\nexit 1\n' >"$tmp/prunehash/sha256sum"
+chmod +x "$tmp/prunehash/sha256sum"
+rc=0
+PATH="$tmp/prunehash:$PATH" PW_TEST_EXE="$tmp/h29/1.2.3/$plat/planwright" \
+  PLANWRIGHT_CORE_HOME="$tmp/h29" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r29" \
+  "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "prune race: exit $rc, want 69"
+grep -q 'was removed while starting' "$tmp/err" || fail "prune race: $(cat "$tmp/err")"
+
+# --- an install whose executable cannot be moved into place leaves no
+# stored hash behind.
+t="$tmp/t30"
+new_tree "$t" 1.2.3
+new_release "$tmp/r30" 1.2.3
+mkdir -p "$tmp/failmv"
+printf '#!/bin/sh\ncase $2 in */planwright) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/failmv/mv"
+chmod +x "$tmp/failmv/mv"
+rc=0
+PATH="$tmp/failmv:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r30" \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "failed move: exit $rc, want 69"
+no_leftovers "$tmp/h30" 1.2.3 "failed move"
+
+# --- a fetch lock that cannot be released fails the call, and a fetch waits
+# longer for the lock than the library's default budget.
+t="$tmp/t31"
+new_tree "$t" 1.2.3
+new_release "$tmp/r31" 1.2.3
+printf 'pw_lock_acquire() { printf "%%s\\n" "${2-}" >"$PW_TEST_TRIES"; return 0; }\npw_lock_release() { return 1; }\npw_lock_release_all() { :; }\n' \
+  >"$t/scripts/lock-lib.sh"
+rc=0
+PW_TEST_TRIES="$tmp/t31.tries" PLANWRIGHT_CORE_HOME="$tmp/h31" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r31" \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "unreleasable lock: exit $rc, want 69"
+grep -q 'cannot release' "$tmp/err" || fail "unreleasable lock: $(cat "$tmp/err")"
+default_tries=$(sed -n 's/^PW_LOCK_MAX_TRIES=\([0-9]*\)$/\1/p' "$REPO_ROOT/scripts/lock-lib.sh")
+tries=$(cat "$tmp/t31.tries")
+case $tries in '' | *[!0-9]*) fail "the fetch passed no wait budget: '$tries'" ;; esac
+[ "$tries" -gt "$default_tries" ] || fail "the fetch waits $tries tries, no longer than the default $default_tries"
+
+# --- a data home whose path a hasher would escape (a backslash) still
+# verifies, since the executable is hashed from stdin.
+t="$tmp/t32"
+new_tree "$t" 1.2.3
+new_release "$tmp/r32" 1.2.3
+run_l "$t" "$tmp/h\\32" "$tmp/r32" fixtures
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "backslash home: exit $rc: $(cat "$tmp/err")"
+
+# --- a Claude directory whose own path holds plugins/cache/ derives the home
+# from the install's cache path, the last one.
+t="$tmp/plugins/cache/x/claude/plugins/cache/mkt/planwright/1.2.3"
+new_tree "$t" 1.2.3
+new_release "$tmp/r33" 1.2.3
+rc=0
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r33" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ -x "$tmp/plugins/cache/x/claude/plugins/data/planwright-mkt/core/1.2.3/$plat/planwright" ] \
+  || fail "nested cache path: exit $rc, home not under the install's own Claude directory"
 
 echo "PASS: test-core-launcher.sh"
