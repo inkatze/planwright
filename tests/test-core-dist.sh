@@ -39,8 +39,11 @@ mkdir -p "$stub" "$tmp/goroot"
 printf 'Go licence\n' >"$tmp/goroot/LICENSE"
 cat >"$stub/go" <<'EOF'
 #!/bin/sh
+[ -z "${STUB_LOG-}" ] || printf '%s %s %s %s\n' "$1" "${GOENV-unset}" "${GOWORK-unset}" "${GOTOOLCHAIN-unset}" >>"$STUB_LOG"
 case $1 in
   build)
+    [ "${STUB_FAIL-}" != "$GOOS/$GOARCH" ] || exit 1
+    [ -z "${STUB_SLEEP-}" ] || sleep "$STUB_SLEEP"
     while [ $# -gt 0 ]; do
       case $1 in -o) o=$2; shift ;; esac
       shift
@@ -142,5 +145,57 @@ for mode in fail junk; do
     grep -q 'sha256sum printed no SHA-256' "$tmp/err" || fail "hasher junk: $(cat "$tmp/err")"
   fi
 done
+
+# --- every go call runs with the caller's go env file, workspace and
+# toolchain switching off, so none can change the bytes.
+STUB_LOG="$tmp/env.log" GOENV="$tmp/goenv" GOWORK="$tmp/go.work" GOTOOLCHAIN=go1.99.0 \
+  run_d "$stub:$nohash:$PATH" "$tmp/env"
+[ "$rc" = 0 ] || fail "go env: exit $rc: $(cat "$tmp/err")"
+grep -v '^env ' "$tmp/env.log" | grep -v ' off off local$' >"$tmp/out" && fail "go env: a call ran with the caller's settings: $(cat "$tmp/out")"
+grep -q '^build ' "$tmp/env.log" || fail "go env: no build was logged"
+
+# --- --pin builds no NOTICE: nothing lists the linked modules.
+: >"$tmp/pin.log"
+rc=0
+PATH="$stub:$nohash:$PATH" STUB_LOG="$tmp/pin.log" STUB_GOROOT="$tmp/goroot" \
+  /bin/sh "$tmp/tree/scripts/core-dist.sh" --version 1.2.3 --pin >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "--pin without NOTICE: exit $rc: $(cat "$tmp/err")"
+! grep -q '^list ' "$tmp/pin.log" || fail "--pin listed the linked modules for a NOTICE it discards"
+
+# --- a manifest with two top-level-looking version lines is refused, not
+# read as a two-line version.
+mkdir -p "$tmp/tree/.claude-plugin"
+printf '{\n  "version": "1.2.3",\n  "version": "9.9.9"\n}\n' >"$tmp/tree/.claude-plugin/plugin.json"
+rc=0
+(cd "$tmp" && PATH="$stub:$nohash:$PATH" STUB_GOROOT="$tmp/goroot" /bin/sh "$tmp/tree/scripts/core-dist.sh" --out "$tmp/twov") \
+  >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "two version lines: exit $rc, want 2"
+grep -q 'is not a release version' "$tmp/err" || fail "two version lines: $(cat "$tmp/err")"
+
+# --- a failed build leaves nothing of itself in --out.
+STUB_FAIL=darwin/amd64 run_d "$stub:$nohash:$PATH" "$tmp/failed"
+[ "$rc" = 1 ] || fail "failed build: exit $rc, want 1"
+[ -z "$(ls -A "$tmp/failed")" ] || fail "failed build: left $(ls -A "$tmp/failed")"
+
+# --- an --out path a hasher would escape (a backslash) still pins, since
+# each asset is hashed from stdin.
+run_d "$stub:$nohash:$PATH" "$tmp/back\\slash"
+[ "$rc" = 0 ] || fail "backslash out: exit $rc: $(cat "$tmp/err")"
+
+# --- a terminated --pin run removes its scratch build.
+mkdir -p "$tmp/tmpdir"
+(
+  PATH="$stub:$nohash:$PATH" STUB_SLEEP=2 STUB_GOROOT="$tmp/goroot" TMPDIR="$tmp/tmpdir" \
+    /bin/sh "$tmp/tree/scripts/core-dist.sh" --version 1.2.3 --pin >"$tmp/out" 2>"$tmp/err" &
+  pid=$!
+  i=0
+  while [ -z "$(ls -A "$tmp/tmpdir")" ] && [ "$i" -lt 100 ]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+  kill -TERM "$pid"
+  wait "$pid"
+) || :
+[ -z "$(ls -A "$tmp/tmpdir")" ] || fail "terminated --pin left its scratch: $(ls -A "$tmp/tmpdir")"
 
 echo "PASS: test-core-dist.sh"

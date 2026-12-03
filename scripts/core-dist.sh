@@ -16,13 +16,18 @@
 #       write the assets, release.sha256 (the pin's form) and NOTICE (each
 #       linked module's licence, the Go runtime's included) into <dir>
 #   core-dist.sh [--version <v>] --pin
-#       rewrite core/release.sha256 from a fresh build
+#       rewrite core/release.sha256 from a fresh build (no NOTICE)
 #   --version defaults to the manifest's (.claude-plugin/plugin.json).
-# Exit codes: 0 written; 1 a build or write failed; 2 usage.
+# Exit codes: 0 written; 1 a build or write failed, leaving nothing in
+#   <dir>; 2 usage.
 set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# The caller's go env file, workspace and toolchain switching would each
+# change what is built, so none applies.
+GOENV=off GOWORK=off GOTOOLCHAIN=local
+export GOENV GOWORK GOTOOLCHAIN
 
 me=core-dist
 platforms='linux/amd64 linux/arm64 darwin/amd64 darwin/arm64'
@@ -59,6 +64,10 @@ done
 if [ -z "$version" ]; then
   version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json")
 fi
+case $version in
+  *'
+'*) version="$(printf '%s' "$version" | tr '\n' ' ')" ;;
+esac
 printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' || {
   printf '%s\n' "$me: '$version' is not a release version" >&2
   exit 2
@@ -68,14 +77,20 @@ command -v go >/dev/null 2>&1 || {
   exit 1
 }
 
-scratch=''
+scratch='' stage=''
+trap 'rm -rf ${stage:+"$stage"} ${scratch:+"$scratch"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 if [ -n "$pin" ]; then
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/core-dist.XXXXXX") || exit 1
-  trap 'rm -rf "$scratch"' EXIT
   out=$scratch
 fi
 mkdir -p "$out" || exit 1
 out=$(cd "$out" && pwd -P) || exit 1
+# Everything is written here first and moved into <dir> only once complete,
+# so a failed build leaves nothing of itself there.
+stage=$(mktemp -d "$out/.core-dist.XXXXXX") || exit 1
 
 # sha256_of <file>: its SHA-256; a missing or failing hasher, or output that
 # is no SHA-256, fails naming the hasher.
@@ -88,8 +103,10 @@ sha256_of() {
     printf '%s\n' "$me: no SHA-256 tool (sha256sum or shasum) is on PATH" >&2
     return 1
   fi
+  # From stdin, so the file name never reaches the output, which a hasher
+  # escapes when the name holds a backslash or newline.
   # shellcheck disable=SC2086 # the hasher's command words
-  sum=$($hasher "$1") || {
+  sum=$($hasher <"$1") || {
     printf '%s\n' "$me: $hasher failed on $1" >&2
     return 1
   }
@@ -111,7 +128,7 @@ sha256_of() {
   printf '%s\n' '# scripts/core-dist.sh --pin on the release pull request and checked by'
   printf '%s\n' '# scripts/check-core-pin.sh; never edit it by hand.'
   printf 'version %s\n' "$version"
-} >"$out/release.sha256.new" || exit 1
+} >"$stage/release.sha256" || exit 1
 
 for p in $platforms; do
   goos=${p%/*} goarch=${p#*/}
@@ -119,17 +136,19 @@ for p in $platforms; do
   (cd "$root/core" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOFLAGS='' GOAMD64='' GOARM64='' GOEXPERIMENT='' \
     go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -X main.version=$version" \
-    -o "$out/$asset" ./cmd/planwright) || {
+    -o "$stage/$asset" ./cmd/planwright) || {
     printf '%s\n' "$me: building $asset failed" >&2
     exit 1
   }
-  sum=$(sha256_of "$out/$asset") || {
-    rm -f "$out/release.sha256.new"
-    exit 1
-  }
-  printf '%s  %s\n' "$sum" "$asset" >>"$out/release.sha256.new" || exit 1
+  sum=$(sha256_of "$stage/$asset") || exit 1
+  printf '%s  %s\n' "$sum" "$asset" >>"$stage/release.sha256" || exit 1
 done
-mv "$out/release.sha256.new" "$out/release.sha256" || exit 1
+
+if [ -n "$pin" ]; then
+  cp "$stage/release.sha256" "$root/core/release.sha256" || exit 1
+  printf '%s\n' "$me: pinned planwright $version in core/release.sha256"
+  exit 0
+fi
 
 # Every platform's module set, since a dependency can be linked into one
 # platform's asset only.
@@ -148,7 +167,7 @@ mods=$(printf '%s\n' "$mods" | sort -u)
   printf 'planwright %s bundles the Go runtime and these modules; each licence follows.\n' "$version"
   printf '\n== Go (the runtime and standard library)\n\n'
   cat "$(go env GOROOT)/LICENSE"
-} >"$out/NOTICE" || exit 1
+} >"$stage/NOTICE" || exit 1
 set -f
 old_ifs=$IFS
 IFS='
@@ -166,15 +185,13 @@ for m in $mods; do
     printf '%s\n' "$me: $1 $2 ships no licence file" >&2
     exit 1
   }
-  { printf '\n== %s %s\n\n' "$1" "$2" && cat "$lic"; } >>"$out/NOTICE" || exit 1
+  { printf '\n== %s %s\n\n' "$1" "$2" && cat "$lic"; } >>"$stage/NOTICE" || exit 1
   set -f
 done
 IFS=$old_ifs
 set +f
 
-if [ -n "$pin" ]; then
-  cp "$out/release.sha256" "$root/core/release.sha256" || exit 1
-  printf '%s\n' "$me: pinned planwright $version in core/release.sha256"
-else
-  printf '%s\n' "$me: wrote planwright $version assets to $out"
-fi
+for f in "$stage"/*; do
+  mv -f "$f" "$out/" || exit 1
+done
+printf '%s\n' "$me: wrote planwright $version assets to $out"
