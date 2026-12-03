@@ -56,6 +56,17 @@ Task 4.1's check fails when the interaction-style, tower-comms or human-gates
 doc holds a rule its rule block does not list with a test or an open gap; the
 doc form of the lens flags a fixture doc with an instruction-only rule.
 
+### REQ-A1.8 — Fake clock for time-dependent tests [test]
+
+A fixture test using the fake clock passes with the clock set forward and
+back; a fixture test reading the real clock fails Task 1.6's check.
+
+### REQ-A1.9 — Workflow steps only call scripts [test]
+
+Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
+`for` and `while`, passes a step that calls a script under `scripts/`, and
+judges only steps the diff touches.
+
 ## REQ-B — The core program and store
 
 ### REQ-B1.1 — No toolchain to install or run [test]
@@ -97,6 +108,25 @@ Served by a local fixture release, a tampered asset and a wrong checksum are
 each refused at first use against the committed checksum pin, with no
 fallback to an unverified copy.
 
+### REQ-B1.17 — Last verified copy keeps running [test]
+
+Superseding REQ-B1.7's entry: a tampered asset and a wrong checksum are each
+refused and never run, after the retries; with a verified older copy present
+and the new version's fetch refused, the older copy runs and a warning names
+both versions; a copy that fails verification leaves the verified one in
+place; an older executable still refuses to write a newer store; through a
+fixture hook shim an older verified copy runs, and an unverified one fails
+closed.
+
+### REQ-B1.18 — No verified copy: only safety hooks block [test]
+
+With no executable present, a fixture hook on the safety list blocks with a
+message naming exactly one repair command; a fixture hook off the list skips
+with a warning and the call proceeds; changing the list in the defaults file
+changes which fixture hook blocks, with no code change; a fixture hook
+declaring a floor-kind gate and missing from the list fails the check; a
+present executable that crashes yields a deny or ask, not a skip.
+
 ### REQ-B1.8 — Bare mode refused, hook self-check [test]
 
 A launch requesting bare mode is refused; a session whose hook is disabled
@@ -119,6 +149,41 @@ migration the default branch holds, and passes an appended one; a store
 migrated by one fixture build refuses to open under a build whose entry at
 the same position differs; a non-release build pointed at the operator's
 store path refuses to open it.
+
+### REQ-B1.11 — Release notice file and name check [test]
+
+A release fixture whose name clashes stops before publishing; one without a
+notice file generated from the dependency list is refused.
+
+### REQ-B1.12 — Quiet pre-download at session start [test]
+
+A fixture session start with no executable returns at once; a pre-download
+that fails prints nothing and the failure shows only at first use.
+
+### REQ-B1.13 — macOS quarantine first-run [test + manual]
+
+The macOS CI job runs a fetched fixture executable with the quarantine
+attribute set and fails when it does not start within the job's named time;
+a real-host run on Apple silicon is the manual check.
+
+### REQ-B1.14 — Placement guard [test]
+
+The repository check fails a fixture with a top-level `bin/`, one with a
+relative-path shim, one with a shim running outside the data folder, and one
+with a release workflow missing the signing or the notice step.
+
+### REQ-B1.15 — Mirror and offline settings [test]
+
+The offline setting suppresses the fetch; a refused or suppressed fetch with
+no verified copy follows REQ-B1.18 and does not run shell; the defaults file
+and options reference each hold a row for both settings, the retry count and
+time bound, the safety-hook list and the repair command.
+
+### REQ-B1.16 — Fresh-machine install record [manual]
+
+The record under `docs/` exists with machine and date; a CI check confirms the
+file and its two fields are present, and the operator's own fresh install
+checks it against a real machine.
 
 ## REQ-C — The pipeline state machine
 
@@ -445,6 +510,15 @@ The switch, thrown on an operator approval record, returns a fixture session
 to the retained shell path with the engine left in shadow; the floor still
 denies afterwards; a throw without a record is refused.
 
+### REQ-H1.9 — Backup mode [test]
+
+In a fixture with no executable present, an operator record turns the mode on
+and a call is logged and deferred to the fixture permission rules; a turn-on
+without a record is refused; a call of each floor kind is still denied or
+asked; a state file or record written by a fixture session leaves the mode
+off; past the fixture clock's expiry the mode is off with no act; the
+default expiry is 1 hour in the defaults file and the options reference.
+
 ### REQ-H1.4 — Fixtures first, positive control [test]
 
 Each policy and guard task's PR carries the step record of its fixture run
@@ -457,6 +531,19 @@ Task 1.2's check fails on a fixture engine that refuses or asks about one
 case, and on a case whose expected verb does not exist; a case the
 must-never-allow set also holds is raised to the operator, not allowed; every
 go-live task's record shows the check passing before its switch turned on.
+
+### REQ-H1.7 — Side-by-side comparison before a shim replaces a body [test]
+
+Task 3.1's harness passes a fixture script whose core version matches and
+fails one whose output, error kind or exit code differs; the committed
+comparison file regenerates identically; each script-moving slice's PR carries
+its comparison passing.
+
+### REQ-H1.8 — Per-call hook speed check [test]
+
+The speed check fails a fixture hook slower than its shell original and
+passes a faster one, on each platform of the matrix, judged by median over
+the fixed run count against the shell median plus its run-to-run spread.
 
 ## REQ-I — Supersession
 
@@ -476,3 +563,13 @@ bundle, after its amendment's own kickoff sign-off.
 The records superseding worker-permission-ergonomics REQ-F1.2 and
 execution-backends D-5 cite this bundle's D-7; the amendment entries exist in
 each bundle's changelog.
+
+### REQ-I1.4 — Bootstrap shell decision superseded by note [test]
+
+The check fails a fixture bundle with the superseded-by note removed and one
+whose old decision wording changed, and passes the real bundle.
+
+### REQ-I1.5 — Doctrine line reworded language-neutrally [test]
+
+A token check shows every modal verb of the original line with its duty in
+the reworded one; the docs page exists and the check aggregate passes.
