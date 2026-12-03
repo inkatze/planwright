@@ -28,23 +28,37 @@ launcher:
 Every later call hashes the executable against that stored SHA-256 and
 repeats step 5 before running it, and the executable gets the caller's
 `LC_ALL` and `CDPATH` back. Any failure
-exits 69 (the code reserved across every shim) with the reason on stderr, and
-leaves nothing installed. There is no fallback to an unverified copy. Concurrent
+exits 69 (the code reserved across every shim) with the reason on stderr. A
+failed fetch leaves nothing installed; a later call that refuses an installed
+executable leaves it in place and names the directory to remove so the next
+call fetches it again. There is no fallback to an unverified copy. Concurrent
 first uses take a lock, so only one fetches.
+
+In writer mode (`scripts/install.sh`) nothing puts the launcher's `bin/` on
+the Bash tool's `PATH`, so the core is reached only through the shims, which
+put their own tree's `bin/` first.
 
 The data home is `$CLAUDE_PLUGIN_DATA/core` when the harness sets it, the same
 `~/.claude/plugins/data/<plugin>-<marketplace>/core` derived from the install
 path when it does not (the Bash tool carries no `CLAUDE_PLUGIN_DATA`), and
-`~/.claude/planwright/planwright/core` for a writer-mode install.
-`PLANWRIGHT_CORE_HOME` overrides all three.
+otherwise (a writer-mode install, or a checkout run in place)
+`<claude-dir>/planwright/<name>/core`, where `<claude-dir>` is `$CLAUDE_DIR`
+or `~/.claude` and `<name>` is the manifest's. `PLANWRIGHT_CORE_HOME`
+overrides all three.
 
 ## How a release gets its assets
 
 - **On the release pull request.** After release-please updates its branch,
   the `pin` job in `release-please.yml` builds the assets reproducibly
   (`scripts/core-dist.sh --pin`) and commits `core/release.sha256` to the
-  branch. `check:core-pin` fails the pull request while the pin does not match
-  a fresh build of its tree.
+  branch, re-pinning once if release-please moves the branch under the push.
+  The `pin-check` job then runs `check:core-pin` on the pinned head and posts
+  the result as its `core-pin` commit status, since a push made with the
+  workflow's token starts no CI run of its own. `check:core-pin` fails while
+  the pin does not match a fresh build of its tree.
+- **Outside a release change.** With the manifest version unchanged against
+  the base, `check:core-pin` requires the pin to be the merge base's byte for
+  byte, so no other change can rewrite it.
 - **On publication.** `release-assets.yml` rebuilds from the tag, refuses to
   attach anything unless the build reproduces the committed pin byte for byte,
   attests the assets' build provenance, and uploads the assets, the
