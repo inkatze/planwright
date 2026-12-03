@@ -102,11 +102,17 @@ printf '%s\n' "$1" >>"$d/attest.log"
 [ ! -e "$d/attest-fail" ]
 EOF
   chmod +x "$r/attest-verify"
+  new_release_pin "$r" "$v"
+}
+
+# new_release_pin <dir> <version>: rewrite a fixture release's pin from its
+# asset as it stands.
+new_release_pin() {
   {
     printf '# fixture pin\n'
-    printf 'version %s\n' "$v"
-    printf '%s  planwright-%s-%s\n' "$(sha "$r/planwright-$v-$plat")" "$v" "$plat"
-  } >"$r/release.sha256"
+    printf 'version %s\n' "$2"
+    printf '%s  planwright-%s-%s\n' "$(sha "$1/planwright-$2-$plat")" "$2" "$plat"
+  } >"$1/release.sha256"
 }
 
 # run_l <tree> <home> <release> <args...>: run the launcher, capturing
@@ -227,8 +233,38 @@ sha "$tmp/h7b/1.2.3/$plat/planwright" >"$tmp/h7b/1.2.3/$plat/planwright.sha256"
 run_l "$t" "$tmp/h7b" "$tmp/r7b" fixtures
 [ "$rc" = 69 ] || fail "installed version skew: exit $rc, want 69"
 grep -q 'SKEWED RAN' "$tmp/out" && fail "installed version skew: the mismatched executable ran"
-grep -q '1.2.2' "$tmp/err" || fail "installed version skew: stderr names no version"
+grep -q 'is not the asset' "$tmp/err" || fail "installed version skew: not refused against the pin: $(cat "$tmp/err")"
 grep -q "remove $tmp/h7b/1.2.3" "$tmp/err" || fail "installed version skew: no removal hint: $(cat "$tmp/err")"
+
+# --- an installed executable is held to the pin on every call: one fetched
+# from another release of the same version is refused, unrun...
+t="$tmp/t7c"
+new_tree "$t" 1.2.3
+new_release "$tmp/r7c" 1.2.3
+new_release "$tmp/r7c-other" 1.2.3
+printf '# another build\n' >>"$tmp/r7c-other/planwright-1.2.3-$plat"
+new_release_pin "$tmp/r7c-other" 1.2.3
+run_l "$t" "$tmp/h7c" "$tmp/r7c-other" --version
+[ "$rc" = 0 ] || fail "other release setup: exit $rc: $(cat "$tmp/err")"
+run_l "$t" "$tmp/h7c" "$tmp/r7c" fixtures
+[ "$rc" = 69 ] || fail "other release: exit $rc, want 69"
+[ ! -s "$tmp/out" ] || fail "other release: the executable ran: $(cat "$tmp/out")"
+grep -q 'is not the asset' "$tmp/err" || fail "other release: $(cat "$tmp/err")"
+# ...and so is a fixture install left in a home a real run later uses.
+t="$tmp/t7d"
+new_tree "$t" 1.2.3
+new_release "$tmp/r7d" 1.2.3
+new_release "$tmp/r7d-real" 1.2.3
+printf '# the published build\n' >>"$tmp/r7d-real/planwright-1.2.3-$plat"
+new_release_pin "$tmp/r7d-real" 1.2.3
+cp "$tmp/r7d-real/release.sha256" "$t/core/release.sha256"
+run_l "$t" "$tmp/h7d" "$tmp/r7d" --version
+[ "$rc" = 0 ] || fail "fixture leftover setup: exit $rc: $(cat "$tmp/err")"
+rc=0
+PLANWRIGHT_CORE_HOME="$tmp/h7d" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "fixture leftover: exit $rc, want 69"
+[ ! -s "$tmp/out" ] || fail "fixture leftover: the fixture executable ran: $(cat "$tmp/out")"
+grep -q 'is not the asset' "$tmp/err" || fail "fixture leftover: $(cat "$tmp/err")"
 
 # --- a successful install removes superseded versions.
 t="$tmp/t8"
