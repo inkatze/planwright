@@ -81,7 +81,7 @@ for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
   fi
   grep -qx "${s%% *}  $a" "$tmp/ok/release.sha256" || fail "build: the pin's sum for $a is not its asset's"
 done
-[ ! -e "$tmp/ok/release.sha256.new" ] || fail "build: the scratch pin was left"
+[ -z "$(find "$tmp/ok" -name '.core-dist.*')" ] || fail "build: its staging directory was left"
 
 # --- a linked module with no licence file fails the build.
 mkdir -p "$tmp/mod"
@@ -138,7 +138,7 @@ for mode in fail junk; do
   [ "$rc" = 1 ] || fail "hasher $mode: exit $rc, want 1"
   grep -q 'sha256sum' "$tmp/err" || fail "hasher $mode: stderr names no hasher: $(cat "$tmp/err")"
   [ ! -e "$tmp/h-$mode/release.sha256" ] || fail "hasher $mode: a pin was written: $(cat "$tmp/h-$mode/release.sha256")"
-  [ ! -e "$tmp/h-$mode/release.sha256.new" ] || fail "hasher $mode: the scratch pin was left"
+  [ -z "$(find "$tmp/h-$mode" -name '.core-dist.*')" ] || fail "hasher $mode: its staging directory was left"
   if [ "$mode" = fail ]; then
     grep -q 'sha256sum failed on' "$tmp/err" || fail "hasher fail: $(cat "$tmp/err")"
   else
@@ -193,9 +193,13 @@ mkdir -p "$tmp/tmpdir"
     sleep 0.05
     i=$((i + 1))
   done
+  seen=no
+  [ -z "$(ls -A "$tmp/tmpdir")" ] || seen=yes
   kill -TERM "$pid"
   wait "$pid"
+  printf '%s %s\n' "$seen" "$?" >"$tmp/term.status"
 ) || :
+[ "$(cat "$tmp/term.status")" = "yes 143" ] || fail "terminated --pin: scratch seen and exit status: $(cat "$tmp/term.status"), want yes 143"
 [ -z "$(ls -A "$tmp/tmpdir")" ] || fail "terminated --pin left its scratch: $(ls -A "$tmp/tmpdir")"
 
 echo "PASS: test-core-dist.sh"

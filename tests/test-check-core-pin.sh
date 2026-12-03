@@ -235,9 +235,13 @@ mkdir -p "$tmp/sigtmp"
     sleep 0.05
     i=$((i + 1))
   done
+  seen=no
+  [ -z "$(ls -A "$tmp/sigtmp")" ] || seen=yes
   kill -TERM "$pid"
   wait "$pid"
+  printf '%s %s\n' "$seen" "$?" >"$tmp/term.status"
 ) || :
+[ "$(cat "$tmp/term.status")" = "yes 143" ] || fail "terminated check: scratch seen and exit status: $(cat "$tmp/term.status"), want yes 143"
 [ -z "$(ls -A "$tmp/sigtmp")" ] || fail "a terminated check left its scratch: $(ls -A "$tmp/sigtmp")"
 
 echo "PASS: test-check-core-pin.sh"

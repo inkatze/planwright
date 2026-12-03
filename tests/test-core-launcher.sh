@@ -1,13 +1,12 @@
 #!/bin/bash
-# Tests for bin/planwright — the stable command name that fetches the core
-# executable on first use, verifies it against the committed pin and the
-# release's attestation, and checks its version on every call
+# Tests for bin/planwright: it fetches the core executable on first use,
+# verifies it against the committed pin, the release's attestation and its
+# version, and holds every later call to the pin
 # (core-rewrite REQ-B1.7, REQ-B1.9, REQ-B1.1).
 #
-# Every case serves a local fixture release through the fetch override, with
-# a shell script standing in for the executable, so no toolchain is needed;
-# the real executable is covered by the CI install jobs
-# (scripts/core-install-smoke.sh).
+# Every case serves a local fixture release, with a shell script standing in
+# for the executable, so no toolchain is needed; the CI install jobs
+# (scripts/core-install-smoke.sh) cover the real executable.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-core-launcher.sh
@@ -221,22 +220,22 @@ run_l "$t" "$tmp/h7" "$tmp/r7" fixtures
 grep -q '9.0.0' "$tmp/err" || fail "version skew at fetch: stderr names no version"
 grep -q 'remove' "$tmp/err" && fail "version skew at fetch: the hint names a removal, but nothing was installed: $(cat "$tmp/err")"
 no_leftovers "$tmp/h7" 1.2.3 "version skew at fetch"
-# ...and an installed executable whose version no longer matches the manifest
-# (a plugin update under a cached executable at the same key) also fails.
+# ...and an installed executable replaced by another version's, its record
+# rewritten to name it, is refused against the pin, never by a version check.
 new_release "$tmp/r7b" 1.2.3
 run_l "$t" "$tmp/h7b" "$tmp/r7b" --version
-[ "$rc" = 0 ] || fail "version skew setup: exit $rc"
+[ "$rc" = 0 ] || fail "replaced install setup: exit $rc"
 cat >"$tmp/h7b/1.2.3/$plat/planwright" <<'EOF'
 #!/bin/sh
 case ${1-} in --version) printf '%s\n' "planwright 1.2.2" ;; *) printf '%s\n' "SKEWED RAN" ;; esac
 EOF
-# The stored hash names it, so only the version check stands between it and a run.
+# Its record names it, so only the record's comparison with the pin refuses it.
 sha "$tmp/h7b/1.2.3/$plat/planwright" >"$tmp/h7b/1.2.3/$plat/planwright.sha256"
 run_l "$t" "$tmp/h7b" "$tmp/r7b" fixtures
-[ "$rc" = 69 ] || fail "installed version skew: exit $rc, want 69"
-grep -q 'SKEWED RAN' "$tmp/out" && fail "installed version skew: the mismatched executable ran"
-grep -q 'is not the asset' "$tmp/err" || fail "installed version skew: not refused against the pin: $(cat "$tmp/err")"
-grep -q "remove $tmp/h7b/1.2.3" "$tmp/err" || fail "installed version skew: no removal hint: $(cat "$tmp/err")"
+[ "$rc" = 69 ] || fail "replaced install: exit $rc, want 69"
+grep -q 'SKEWED RAN' "$tmp/out" && fail "replaced install: the replacement ran"
+grep -q 'is not the asset' "$tmp/err" || fail "replaced install: not refused against the pin: $(cat "$tmp/err")"
+grep -q "remove $tmp/h7b/1.2.3" "$tmp/err" || fail "replaced install: no removal hint: $(cat "$tmp/err")"
 
 # --- an installed executable is held to the pin on every call: one fetched
 # from another release of the same version is refused, unrun...
@@ -459,7 +458,7 @@ run_l "$t" "$tmp/h14" "$tmp/r14" fixtures
 [ "$rc" = 69 ] || fail "altered install: exit $rc, want 69"
 grep -q 'ALTERED RAN' "$tmp/out" && fail "altered install: the altered executable ran"
 grep -q 'checksum' "$tmp/err" || fail "altered install: stderr names no checksum: $(cat "$tmp/err")"
-# ...and one with no stored hash (an older install) is fetched again.
+# ...and one with no record is fetched again.
 t="$tmp/t14b"
 new_tree "$t" 1.2.3
 new_release "$tmp/r14b" 1.2.3
@@ -519,6 +518,13 @@ touch -t 203001010000 "$tmp/h15b/1.2.3/$plat/planwright"
 count_run fixtures
 [ "$rc" = 0 ] || fail "touched executable: exit $rc: $(cat "$tmp/err")"
 [ -s "$tmp/t15b.hashes" ] || fail "an executable modified after its install was not hashed again"
+# A changed size brings the hash back even with the modification time put back.
+count_run fixtures
+printf '#\n' >>"$tmp/h15b/1.2.3/$plat/planwright"
+touch -r "$tmp/h15b/1.2.3/$plat/planwright.sha256" "$tmp/h15b/1.2.3/$plat/planwright"
+count_run fixtures
+[ "$rc" = 69 ] || fail "resized executable: exit $rc, want 69: $(cat "$tmp/err")"
+[ -s "$tmp/t15b.hashes" ] || fail "an executable whose size changed was not hashed again"
 
 # --- the executable gets the caller's LC_ALL and CDPATH back, set or unset.
 t="$tmp/t16"

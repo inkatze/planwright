@@ -37,16 +37,6 @@ assert_contains() {
       ;;
   esac
 }
-assert_lacks() {
-  case "$2" in
-    *"$3"*)
-      echo "FAIL: $1 (output mentioned '$3'): $2" >&2
-      failures=$((failures + 1))
-      ;;
-    *) echo "ok: $1" ;;
-  esac
-}
-
 assert_not_contains() {
   case "$2" in
     *"$3"*)
@@ -692,7 +682,7 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the check job reads the core build's result" "$check_block" 'CORE_DIST_RESULT: ${{ needs.core-dist.result }}'
   assert_contains "the check job fails unless the core build passed" "$check_block" '&& [ "$CORE_DIST_RESULT" = success ]'
   assert_contains "the core smoke covers musl and busybox as well as glibc" "$(job_block core-smoke)" 'image: ${{ matrix.image }}'
-  assert_lacks "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
+  assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
   assert_contains "the check job fails unless the macOS suite passed" "$check_block" \
     '&& [ "$MACOS_RESULT" = success ]'
   assert_contains "the check job fails unless the macOS smoke and the Alpine suite passed" "$check_block" \
