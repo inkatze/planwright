@@ -282,7 +282,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" --event "$EVENT" --action "$ACTION" \
             --evidence "$EVIDENCE" --matrix-job test --matrix-job alpine-suite \
             --matrix-job macos-suite --job macos-smoke \
-            --job alpine-smoke >>"$GITHUB_OUTPUT"
+            --job alpine-smoke --job core-dist --job core-smoke >>"$GITHUB_OUTPUT"
 
       # Where the macOS jobs run (docs/ci-self-hosted-mac.md). The offload
       # Mac's self-hosted runner takes them only when the repository variable
@@ -432,7 +432,12 @@ jobs:
   # release builds them (scripts/core-dist.sh), for the core install smokes
   # below: each platform's job serves them to bin/planwright as a fixture
   # release on an image or PATH with no toolchain (core-rewrite REQ-B1.1).
+  # Suite jobs, so a ready flip reusing a prior run skips them with the rest.
+  # The Go build and module caches only speed the build: its bytes do not
+  # depend on them, which is what lets the release pin be checked anywhere.
   core-dist:
+    needs: plan
+    if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -443,6 +448,13 @@ jobs:
         with:
           version: 2026.6.1
           install_args: go
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: core-go-${{ runner.os }}-${{ hashFiles('mise.toml', 'core/go.mod', 'core/go.sum') }}
+          restore-keys: core-go-${{ runner.os }}-
       - run: /bin/sh scripts/core-dist.sh --out "$RUNNER_TEMP/core-release"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
@@ -454,7 +466,8 @@ jobs:
   # glibc with no toolchain at all: a stock Debian slim image, no Go,
   # compiler or package manager installed into it.
   core-smoke:
-    needs: core-dist
+    needs: [plan, core-dist]
+    if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -499,7 +512,8 @@ jobs:
           # ran is judged on its own result.
           if [ -n "$REUSE_RUN" ] && [ "$TEST_RESULT" = skipped ] \
             && [ "$ALPINE_RESULT" = skipped ] && [ "$ALPINE_SMOKE_RESULT" = skipped ] \
-            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
+            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ] \
+            && [ "$CORE_SMOKE_RESULT" = skipped ]; then
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
             msg="suite jobs: reused from run $REUSE_RUN (same head, base and workflow): $url"
             echo "$msg"
@@ -509,6 +523,7 @@ jobs:
             ALPINE_SMOKE_RESULT=success
             MACOS_RESULT=success
             MACOS_SMOKE_RESULT=success
+            CORE_SMOKE_RESULT=success
           fi
           # A macOS job is skipped only on a draft run that planned no macOS;
           # the ready-flip readiness check still wants them green on the head.

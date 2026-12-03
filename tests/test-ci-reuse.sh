@@ -104,7 +104,7 @@ jobs_with() {
   _names="lint plan"
   for _i in 1 2 3; do _names="$_names|test (shard $_i/3)|alpine-suite (shard $_i/3)"; done
   for _i in 1 2 3 4; do _names="$_names|macos-suite (shard $_i/4)"; done
-  _names="$_names|macos-smoke|alpine-smoke|check"
+  _names="$_names|macos-smoke|alpine-smoke|core-dist|core-smoke|check"
   _j=""
   _ifs=$IFS
   IFS='|'
@@ -188,13 +188,14 @@ mac_step() {
 }
 
 # gate <REUSE_RUN> <MAC_RUN> <test> <alpine> <macos-suite> <macos-smoke>
-# [<alpine-smoke>]: the check job's gate step, lint, plan and the core smoke
-# succeeded unless GATE_LINT, GATE_PLAN or GATE_CORE_SMOKE says otherwise; the
-# Alpine smoke takes the Alpine suite's result unless given its own.
+# [<alpine-smoke>]: the check job's gate step, lint and plan succeeded unless
+# GATE_LINT or GATE_PLAN says otherwise; the Alpine smoke takes the Alpine
+# suite's result unless given its own, and the core smoke the test job's
+# unless GATE_CORE_SMOKE gives one.
 gate() {
   LINT_RESULT="${GATE_LINT-success}" PLAN_RESULT="${GATE_PLAN-success}" REUSE_RUN="$1" MAC_RUN="$2" \
     TEST_RESULT="$3" ALPINE_RESULT="$4" MACOS_RESULT="$5" MACOS_SMOKE_RESULT="$6" \
-    ALPINE_SMOKE_RESULT="${7-$4}" CORE_SMOKE_RESULT="${GATE_CORE_SMOKE-success}" \
+    ALPINE_SMOKE_RESULT="${7-$4}" CORE_SMOKE_RESULT="${GATE_CORE_SMOKE-$3}" \
     GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=acme/widgets \
     GITHUB_STEP_SUMMARY="$STUB_DIR/gate-summary" \
     bash -e "$tmp/step-gate.sh" >"$STUB_DIR/gate-log" 2>&1
@@ -259,11 +260,18 @@ assert_eq "no reuse: every job green passes the gate" 0 "$gate_rc"
 assert_lacks "no reuse: the gate names no reused run" "actions/runs/" "$(cat "$STUB_DIR/gate-log")"
 gate "" false success success skipped skipped
 assert_eq "no reuse: a draft's macOS skip still passes the gate" 0 "$gate_rc"
-# The core install smoke runs on every run, a reused one included.
+# The core install smoke is a suite job: it must pass on a run that ran it,
+# and a reused run stands for it only with every suite job skipped.
 GATE_CORE_SMOKE=failure gate "" true success success success success
 assert_eq "no reuse: a failed core smoke fails the gate" 1 "$gate_rc"
+GATE_CORE_SMOKE=skipped gate "" true success success success success
+assert_eq "no reuse: a skipped core smoke fails the gate" 1 "$gate_rc"
 GATE_CORE_SMOKE=skipped gate 900 false skipped skipped skipped skipped
-assert_eq "skip: a skipped core smoke fails the gate on the reused run too" 1 "$gate_rc"
+assert_eq "skip: a skipped core smoke stands on the reused run" 0 "$gate_rc"
+GATE_CORE_SMOKE=failure gate 900 false skipped skipped skipped skipped
+assert_eq "skip: a core smoke that ran and failed still fails the gate" 1 "$gate_rc"
+GATE_CORE_SMOKE=skipped gate 900 false success skipped skipped skipped
+assert_eq "skip: a skipped core smoke beside a suite job that ran fails the gate" 1 "$gate_rc"
 
 # The newest qualifying run wins; one that does not qualify is passed over.
 new_case newest
@@ -409,6 +417,18 @@ green_prior
 write_jobs 900 "$(jobs_with "alpine-smoke=-")"
 run_lookup pull_request ready_for_review
 assert_no_reuse "a prior run with no Alpine smoke job"
+
+# The core install smoke is a suite job too: reused only when it succeeded.
+new_case core-smoke-red
+green_prior
+write_jobs 900 "$(jobs_with "core-smoke=failure")"
+run_lookup pull_request ready_for_review
+assert_no_reuse "a prior run whose core smoke failed"
+new_case core-smoke-missing
+green_prior
+write_jobs 900 "$(jobs_with "core-smoke=-")"
+run_lookup pull_request ready_for_review
+assert_no_reuse "a prior run with no core smoke job"
 
 new_case missing-shard
 green_prior
@@ -568,7 +588,7 @@ gated=$(awk '
   /^    if: \$\{\{ needs\.plan\.outputs\.(suite_run|mac_run) == .true. \}\}$/ { print j }
 ' "$CI_YML" | sort | tr '\n' ' ')
 named=$(tr ' ' '\n' <"$tmp/step-reuse.sh" | awk 'f { print; f = 0 } /^--(matrix-)?job$/ { f = 1 }' | sort | tr '\n' ' ')
-assert_eq "the reuse step names every job the plan can skip" "alpine-smoke alpine-suite macos-smoke macos-suite test " "$gated"
+assert_eq "the reuse step names every job the plan can skip" "alpine-smoke alpine-suite core-dist core-smoke macos-smoke macos-suite test " "$gated"
 assert_eq "the reuse step requires exactly those jobs" "$gated" "$named"
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
