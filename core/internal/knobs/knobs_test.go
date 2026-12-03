@@ -215,6 +215,7 @@ func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":       "/home/u/.claude/plugins/data/planwright-acme/overlay",
 		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":       "/srv/claude-config/plugins/data/planwright-inline/overlay",
+		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                        "plugins/data/planwright-acme/overlay",
 		"/home/u/dev/planwright/core/planwright":                                    "",
 		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":             "",
 		"/home/u/.claude/plugins/cache/acme/planwright":                             "",

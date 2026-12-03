@@ -31,7 +31,7 @@ func FuzzParseDuration(f *testing.F) {
 func FuzzPersonalLayer(f *testing.F) {
 	for _, s := range []string{
 		"/home/u/.claude/plugins/cache/m/planwright/0.1.0/bin/planwright",
-		"/plugins/cache/m/planwright/1/x", "/usr/local/bin/planwright", "plugins/cache//planwright/1/x",
+		"/plugins/cache/m/planwright/1/x", "plugins/cache/m/planwright/1/x", "/usr/local/bin/planwright", "plugins/cache//planwright/1/x",
 		"/a/plugins/cache/m/planwright/1/plugins/cache/n/planwright/2/x", "",
 	} {
 		f.Add(s)
