@@ -1,8 +1,9 @@
 # Control plane — Test Spec
 
-**Status:** Ready
-**Last reviewed:** 2026-11-19
+**Status:** Superseded
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
+**Superseded-by:** specs/core-rewrite/
 **Execution:** derived — see the status render
 
 Coverage mix: slice one is verified almost entirely by `[test]`: language-neutral

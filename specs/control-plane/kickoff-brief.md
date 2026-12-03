@@ -428,3 +428,41 @@ Class: meaning
 Lens-pass: this entry (delta review, all findings dispositioned)
 Anchor: `c15a141b7d5ed16b4864485f42981d35a2e336eb` — computed as
 `scripts/spec-anchor.sh specs/control-plane`
+
+### Amendment 3, 2026-12-02
+
+Scope: supersession of this bundle by specs/core-rewrite/ (that bundle's
+supersession task, first of its four amendments), a delta walk of the status
+move and the disposition of every requirement and task. Decisions put to the
+operator one at a time through their mission control:
+
+1. The unbuilt queue, reconciliation loop and thin hub: "Keep defer"; the
+   reconciliation loop's revisit trigger is "as soon as the core's readiness
+   loops are live" ("Early trigger (Recommended)").
+2. Four requirements the core does not state: "Per item (Recommended)":
+   skills keep their judgment and the layering with `explain` deferred; the
+   per-verdict policy digest and language-neutral contracts dropped. Log
+   hygiene and locked appends were found already covered by the core and are
+   carried.
+
+Recorded: status Superseded with the pointer on all four files; Task 1 stands;
+Tasks 2 to 5.4 carried; Tasks 6 to 25 deferred; the per-requirement ledger is
+the changelog entry in `requirements.md`; the new reference bullets are in
+`tasks.md`. No requirement or decision body was edited.
+
+Lens pass: one read-only agent, delta-scoped (mapping accuracy, coverage of
+every requirement and task, citation validity, header consistency). Two
+findings, both applied (a missing core task in a citation; an over-broad
+claim that the core carries the safety group, narrowed and the uncovered
+items put to the operator); one minor note applied (layering, `explain` and
+the policy digest are not restated by the core). None declined.
+
+Signed off by the operator, 2026-12-02, relayed by the hub in their own words
+("Sign off (Recommended)"), after the approval summary. The status flip to
+Superseded is the operator's terminal act at this walk; `Last reviewed:` is
+2026-12-02 on all four spec files. Validator: no errors.
+
+Class: meaning
+Lens-pass: this entry (delta review, all findings dispositioned)
+Anchor: `1155eb72e7c1513900d4ec87c695177bd983eccc` — computed as
+`scripts/spec-anchor.sh specs/control-plane`
