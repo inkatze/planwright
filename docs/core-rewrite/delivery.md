@@ -59,7 +59,8 @@ overrides all three.
   The `pin-check` job then runs `check:core-pin` on the pinned head and posts
   the result as its `core-pin` commit status, since a push made with the
   workflow's token starts no CI run of its own. `check:core-pin` fails while
-  the pin does not match a fresh build of its tree.
+  the pin does not match a fresh build of its tree; when the `pin` job itself
+  failed, the status is `error` on the branch's head.
 - **Outside a release change.** With the manifest version unchanged against
   the base, `check:core-pin` requires the pin to be the merge base's byte for
   byte, so no other change can rewrite it.

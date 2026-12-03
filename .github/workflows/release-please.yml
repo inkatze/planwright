@@ -193,6 +193,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
@@ -210,69 +212,50 @@ jobs:
           # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
           github_token: ''
       - id: pin
-        name: pin and commit
-        env:
-          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
-        shell: bash
-        run: |
-          case $BRANCH in
-            release-please--*) ;;
-            *) echo "refusing to pin onto '$BRANCH', not a release-please branch" >&2; exit 1 ;;
-          esac
-          /bin/sh scripts/core-dist.sh --pin
-          git add core/release.sha256
-          if git diff --cached --quiet; then
-            echo "core/release.sha256 already pins this release"
-            echo 'commit=false' >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git -c user.name='github-actions[bot]' \
-            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m 'chore: pin the core release checksums'
-          echo 'commit=true' >>"$GITHUB_OUTPUT"
-      # A rejected push means release-please moved the branch since the
-      # checkout: the steps below pin its new head once more, and a second
-      # rejection fails naming the remedy.
+        uses: ./.github/actions/core-pin-commit
+        with:
+          branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+      # A rejected push is read as release-please moving the branch only when
+      # the branch's remote head is no longer the one pinned; then the steps
+      # below pin its new head once more. Any other rejection fails here.
       - id: push
         name: push the pin
         if: steps.pin.outputs.commit == 'true'
         env:
-          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          pinned_on=$(git rev-parse HEAD^)
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH"; then
-            echo 'rejected=false' >>"$GITHUB_OUTPUT"
-          else
-            echo "::warning::the pin push to $BRANCH was rejected; pinning its new head once more"
-            echo 'rejected=true' >>"$GITHUB_OUTPUT"
+            echo 'moved=false' >>"$GITHUB_OUTPUT"
+            exit 0
           fi
-      - id: repin
-        name: pin the moved branch
-        if: steps.push.outputs.rejected == 'true'
-        env:
-          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$remote" ] && [ "$remote" != "$pinned_on" ]; then
+            echo "::warning::release-please moved $BRANCH under the pin push;" \
+              "pinning its new head once more"
+            echo 'moved=true' >>"$GITHUB_OUTPUT"
+          else
+            echo "::error::the pin push to $BRANCH was rejected though the branch did not" \
+              "move; see the push output above"
+            exit 1
+          fi
+      - name: take the moved branch
+        if: steps.push.outputs.moved == 'true'
         shell: bash
         run: |
           git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
           git reset --hard "refs/remotes/origin/$BRANCH"
-          /bin/sh scripts/core-dist.sh --pin
-          git add core/release.sha256
-          if git diff --cached --quiet; then
-            echo "core/release.sha256 already pins this release"
-            echo 'commit=false' >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git -c user.name='github-actions[bot]' \
-            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m 'chore: pin the core release checksums'
-          echo 'commit=true' >>"$GITHUB_OUTPUT"
+      - id: repin
+        if: steps.push.outputs.moved == 'true'
+        uses: ./.github/actions/core-pin-commit
+        with:
+          branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
       - name: push the pin again
         if: steps.repin.outputs.commit == 'true'
         env:
-          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
@@ -291,15 +274,19 @@ jobs:
   # A push made with the workflow token starts no CI run, so the release PR's
   # pinned head would carry no check of its pin. This job recomputes it there
   # (check:core-pin against main, a fresh reproducible build) and posts the
-  # verdict as the `core-pin` commit status on that head. It holds only
-  # statuses: write, and only the step posting the status sees the token.
+  # verdict as the `core-pin` commit status on that head. When the pin job
+  # failed, it posts `error` on the branch's head instead, so a failed pin
+  # never reads as no status at all. It holds only statuses: write, and only
+  # the step posting the status sees the token.
   pin-check:
-    needs: pin
+    needs: [release-please, pin]
     if: >-
+      !cancelled() &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
-      needs.pin.outputs.sha != ''
+      needs.release-please.result == 'success' &&
+      needs.release-please.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -308,10 +295,14 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
-          ref: ${{ needs.pin.outputs.sha }}
+          # yamllint disable-line rule:line-length
+          ref: ${{ needs.pin.outputs.sha || fromJSON(needs.release-please.outputs.pr).headBranchName }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      - if: needs.pin.result == 'success'
+        uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
         with:
           version: 2026.6.1
           # The linux-x64 mise binary's SHA-256 (jdx/mise's SHASUMS256.txt);
@@ -323,6 +314,7 @@ jobs:
           # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
           github_token: ''
       - id: check
+        if: needs.pin.result == 'success'
         shell: bash
         run: |
           git fetch origin +refs/heads/main:refs/remotes/origin/main
@@ -331,19 +323,22 @@ jobs:
           else
             echo 'state=failure' >>"$GITHUB_OUTPUT"
           fi
-      # Posted whatever happened above, so a broken setup reads as an error
-      # on the head rather than as no status at all.
+      # Posted whatever happened above, so a failed pin or a broken setup
+      # reads as an error on the head rather than as no status at all.
       - name: post the core-pin status
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.pin.outputs.sha }}
+          SHA: ${{ steps.head.outputs.sha }}
+          PIN_RESULT: ${{ needs.pin.result }}
           STATE: ${{ steps.check.outputs.state || 'error' }}
         shell: bash
         run: |
-          case $STATE in
-            success) desc='the pin matches a fresh reproducible build' ;;
-            *) desc='the pin does not match a fresh build of this head; see the run' ;;
+          case $PIN_RESULT:$STATE in
+            success:success) desc='the pin matches a fresh reproducible build' ;;
+            success:failure) desc='the pin does not match a fresh build of this head' ;;
+            success:*) desc='the pin check could not run' ;;
+            *) STATE=error desc='the pin job failed, so this head carries no checked pin' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=core-pin \
             -f description="$desc" \
