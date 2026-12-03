@@ -32,6 +32,9 @@ func resolve(ctx context.Context, root, key, kind string) (string, error) {
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape.
 	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
 	cmd.Env = environment(root)
+	// A cancel kills only the shell; a child it started can hold the output
+	// pipes open, and Run would wait on it without this bound.
+	cmd.WaitDelay = time.Second
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
 	if err := cmd.Run(); err != nil {

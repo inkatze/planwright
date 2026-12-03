@@ -2,6 +2,7 @@ package knobs
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,21 @@ func TestUnreadableSettingsRefuse(t *testing.T) {
 	}
 	if _, err := Duration(t.Context(), root(t, "echo 7d"), "Core; rm", ""); err == nil {
 		t.Error("a malformed name reached the resolver")
+	}
+}
+
+// A cancelled lookup returns even while a command the resolver started still
+// holds its output open.
+func TestACancelledLookupDoesNotWaitOnTheResolversChildren(t *testing.T) {
+	dir := root(t, "sleep 5; echo 7d")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
+		t.Errorf("a cancelled lookup resolved to %v", d)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("the cancelled lookup took %v", took)
 	}
 }
 
