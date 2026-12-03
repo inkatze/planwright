@@ -783,3 +783,89 @@ Class: meaning
 Lens-pass: section 9, "Amendment — the Alpine scope may span several jobs", "Lens review pass (delta-scoped, spec class)"
 Anchor: `623c163dcb5a4ad38c29c44b7df6d1c53e85c9e1` — computed as
 `scripts/spec-anchor.sh specs/universal-binary`
+
+### Amendment — the unbuilt verdict and migration work retired into core-rewrite (meaning-class, 2026-12-02)
+
+**Mode:** post-merge amendment on its own spec PR (meaning-class, per
+REQ-A3.3), operator-declared in advance through the standing ask for every
+amendment walk the core rewrite needs; branch
+`planwright/universal-binary/amendment-1`. Walked from spec commit
+`6c220eb3`; the validator reported only the stale-anchor error before the
+walk's edits.
+
+**What changed.** core-rewrite chose one Go executable for the whole script
+layer, so the unbuilt Tasks 9, 11, 12, 13 and 14 are retired by Out-of-scope
+reference bullets citing `specs/core-rewrite/`, and Task 10's delivery design
+is recorded as carried into that bundle's Task 3. REQ-H1.1 supersedes
+fifteen requirements and names each one's fate; D-19 records the decision and
+supersedes D-8, D-15 and D-18, with amendment annotations on D-9, D-10, D-14
+and D-16. Landed Tasks 1 to 8 are untouched. Operator decisions (relayed by
+the hub, each taken as given): per-kind verdicts dropped; the release notice
+file and name check, the quiet pre-download, the macOS quarantine test, the
+placement guard, the mirror and offline settings and the fresh-machine record
+all kept; the side-by-side comparison and hook speed check kept; the
+injectable clock kept and the helper consolidation dropped; the workflow rule
+kept and the dev-check migration dropped; the doctrine restatement kept as a
+task of its own; the bootstrap supersession note and guard kept; the user-set
+shell selector dropped for core-rewrite's kill switch; the native-Windows idea
+parked until the Go delivery lands and the operator records a request.
+
+**Spec edits:** `requirements.md` (fifteen `Superseded-by` pointers, REQ-H1.1,
+Changelog entry); `design.md` (D-19, pointers and annotations);
+`tasks.md` (Deferred and Awaiting entries for the retired tasks removed,
+six Out-of-scope reference bullets, one Awaiting entry for the carried
+pieces, the Windows gate reworded); `test-spec.md` (fifteen entries marked
+superseded, REQ-H1.1 entry, coverage-mix note). `Last reviewed:` bumped on
+all four files.
+
+**Design ledger.** D-8, D-15, D-18 superseded by D-19; D-9, D-10, D-14, D-16
+amended (carried); every other D-ID confirmed, rationale intact.
+
+**Carried pieces core-rewrite does not yet state** (checked on origin/main at
+`6c220eb3`; its amendment-1 branch is merged there; no other open
+core-rewrite amendment branch exists): release notice file and name check
+(REQ-F1.2, Task 10); quiet session-start pre-download (REQ-F1.2, Task 10);
+macOS quarantine first-run test (REQ-F1.6, Task 10); placement guard
+(REQ-F1.1, Task 10); mirror-address and offline settings (REQ-F1.4, Task 10);
+committed fresh-machine install record (REQ-F1.5, Task 10); side-by-side
+comparison against the shell original (REQ-E1.3, Tasks 11 and 12); per-call
+hook speed check (REQ-B1.5, Task 12); injectable clock and its check
+(REQ-E1.4, Task 13); workflow-step rule and its check (REQ-E1.4, Task 14);
+substrate-neutral safety-doctrine restatement and docs page (REQ-D1.3,
+Task 9); bootstrap supersession note and guard (REQ-D1.2, Task 9).
+
+#### Lens review pass (delta-scoped, spec class, 2026-12-02)
+
+Path: inline, declared; the delta is one added requirement, one decision,
+mark-ups and retirements, small enough for a single walk per
+`kickoff-verification`, with a self-critique pass after the edits.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 1 | F1: the coverage-mix paragraph still described the retired guards as this bundle's |
+| Ambiguity and interpretation forks | 1 | F2: the Windows gate named the retired verdict amendment |
+| Citation and coverage integrity | 2 | F3: Changelog named a range, not each superseded REQ; F4: qualified citations to core-rewrite D-2, D-16, REQ-B1.5, REQ-B1.7, REQ-H1.3, REQ-H1.5, REQ-I1.2 read and resolve |
+| Dead verification paths | 1 | F5: carried pieces have no home in core-rewrite yet (tracked by the Task 10 Awaiting entry) |
+| Decision-domain gaps | none | no catalogued domain newly touched |
+| Testability | none | REQ-H1.1 is design-level, verified at re-sign-off |
+| Cross-file consistency | 1 | F6: Awaiting-input grammar rejected a non-task bullet |
+| Documentation and glossary drift | none | |
+| Rendered-content safety, performance, concurrency, error handling | n/a | prose contract |
+
+Altitude check (REQ-H1.3): not applicable; the altitude record stands.
+Ship-gate check (REQ-L1.4): no out-of-band fix named.
+
+**Dispositions** (operator, 2026-12-02): F1 applied (note in the coverage
+mix); F2 applied after the operator chose the new gate (Go delivery landed
+plus a recorded Windows request); F3 applied (each REQ named); F4 no change
+needed; F5 deferred to the core-rewrite amendment the hub routes, tracked by
+the Awaiting entry; F6 applied (entry filed under Task 10).
+
+**Post-lens sweep.** Retired Task 9 to 14 ids remain cited by earlier brief
+sections (append-only) and by the Task blocks, which stay by format. No other
+stale reference.
+
+Class: meaning
+Lens-pass: section 10, "Amendment — the unbuilt verdict and migration work retired into core-rewrite", "Lens review pass (delta-scoped, spec class, 2026-12-02)"
+Anchor: `e83a4802be062a45250658c4f1651b0ef0067f20` — computed as
+`scripts/spec-anchor.sh specs/universal-binary`

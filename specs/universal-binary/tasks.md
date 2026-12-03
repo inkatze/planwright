@@ -1,7 +1,7 @@
 # Universal Binary — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-11-04
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -595,59 +595,20 @@ Task 4: no floor-forbidden failures.
 - **Task 8** — post-pr step `cubic-pr` halted (record
   `.claude/steps/000001/008-done-post-pr.rec`): the operator's secondary
   review stands in for cubic until its quota returns, then the ready flip.
-- **Task 9** — mints no dev-check verdict until the operator answers the
-  case for a dev-check bake-off recorded by Task 8 under the dev-check
-  section of `docs/substrate-screen.md`: no admitted candidate is screened
-  out, and the tier differs from the library and skill-called pair on
-  audience and auditability, so neither inheritance nor screen settlement
-  applies (recommended: add the bake-off on the instruction guard's
-  manifest parse and charged closure through the amendment ritual).
+- **Task 10** — carried pieces await a home in core-rewrite: REQ-H1.1 and D-19 carry
+  pieces that specs/core-rewrite/ does not yet state; its own amendment
+  gives each a home, and the list is in this amendment's pull request.
 
 ## Deferred
 
-- **Task 10** parks until a verdict selects a compiled artifact for at
-  least one adopter tier; the pipeline is designed (D-9) but building it
-  for no artifact would be work with no consumer. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a compiled artifact for an adopter tier
-  (hook, skill-called, or library).
-  Citations: D-9, D-18 · REQ-E1.1.
-- **Task 11** parks until the library or skill-called tier's verdict
-  selects a non-shell substrate and Task 10 has delivered it. Confidence:
-  high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a non-shell substrate for the library
-  or the skill-called tier, and Task 10 has delivered the artifact for
-  that tier.
-  Citations: D-10, D-18 · REQ-E1.1.
-- **Task 12** parks until the hook tier's verdict selects a non-shell
-  substrate and Task 10 has delivered it. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a non-shell substrate for the hook
-  tier, and Task 10 has delivered the artifact for that tier.
-  Citations: D-10, D-18 · REQ-E1.1.
-- **Task 13** parks until a verdict keeps at least one adopter tier on
-  shell; its consolidation work is the migration for that tier and is
-  wasted on a tier that leaves shell. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) keeps an adopter tier (hook, skill-called, or
-  library) on shell.
-  Citations: D-11, D-12, D-18 · REQ-E1.4.
-- **Task 14** parks until the dev-check tier's verdict is recorded, whether
-  inherited, screen-settled, or measured. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) covers the dev-check tier, whether minted for
-  it, inherited under REQ-C1.3, or settled by the screen.
-  Citations: D-5, D-18 · REQ-E1.1.
 - **Native Windows through Git Bash.** A compiled artifact would make the
   script layer runnable where the platform host already supports Windows,
   but no planwright document promises it and the operator did not select it
   for the matrix. Confidence: medium.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a compiled artifact for an adopter
-  tier, and a Windows request is recorded by the operator under
-  `specs/_pending/`.
-  Citations: D-13, D-18.
+  **Gate:** the Go program's delivery (specs/core-rewrite/ Task 3) has
+  landed for the current platforms, and a Windows request is recorded by
+  the operator under `specs/_pending/`.
+  Citations: D-13, D-19.
 
 ## Out of scope
 
@@ -656,3 +617,32 @@ Task 4: no floor-forbidden failures.
   entry points are frozen (REQ-E1.2). Instruction-headroom relief that
   follows from procedure moving into scripts is a side effect, not a
   deliverable.
+
+- **Task 9 — retired by specs/core-rewrite/ (REQ-H1.1).** The per-tier
+  verdict amendment, doctrine restatement and cost-benefit record are
+  replaced by that bundle's single Go decision (its D-2); the bake-off data
+  stands as its evidence. The doctrine restatement and the bootstrap
+  supersession guard are carried there as a task of their own, and the
+  open dev-check bake-off question is moot.
+  Citations: D-19 · REQ-H1.1.
+- **Task 10 — carried into specs/core-rewrite/ Task 3 (REQ-H1.1).** The
+  delivery design (D-9) is carried whole, with the release notice file and
+  name check, the quiet pre-download, the macOS quarantine test, the
+  placement guard, the mirror and offline settings and the fresh-machine
+  record; the user-set shell selector is dropped.
+  Citations: D-9, D-19 · REQ-H1.1.
+- **Task 11 — retired by specs/core-rewrite/ (REQ-H1.1).** Shims stay as
+  that bundle's REQ-B1.5; the side-by-side comparison is carried to its
+  migration slices; the selector is dropped for its kill switch.
+  Citations: D-10, D-19 · REQ-H1.1.
+- **Task 12 — retired by specs/core-rewrite/ (REQ-H1.1).** The hook-tier
+  shims and per-call speed check are carried to its migration slices.
+  Citations: D-10, D-14, D-19 · REQ-H1.1.
+- **Task 13 — retired by specs/core-rewrite/ (REQ-H1.1).** The duplicate
+  helper consolidation is retired; the injectable clock for time-dependent
+  tests and its check are carried.
+  Citations: D-11, D-19 · REQ-H1.1.
+- **Task 14 — retired by specs/core-rewrite/ (REQ-H1.1).** The dev-check
+  migration or tidy is retired; the workflow rule (step command blocks call
+  a script and hold no if, case, for or while) and its check are carried.
+  Citations: D-5, D-19 · REQ-H1.1.
