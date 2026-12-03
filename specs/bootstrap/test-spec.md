@@ -1,6 +1,6 @@
 # planwright Bootstrap — Test Spec
 
-**Status:** Ready
+**Status:** Done
 **Last reviewed:** 2026-12-03
 **Format-version:** 1
 

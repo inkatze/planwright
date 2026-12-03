@@ -1590,9 +1590,10 @@ is row 12 below.
 ## Amendment 8 — D-34 superseded-by note (delta re-walkthrough, 2026-12-03)
 
 **Mode:** Amendment (meaning-class, human-declared), carrying the spec part of
-core-rewrite Task 17. The bundle was Done, so it was reopened to Draft and the
-sign-off flips it back to Ready (reopen cycle); every task is Completed, so
-nothing becomes dispatchable. The previously recorded anchors predate the
+core-rewrite Task 17. The bundle stays Done, as the operator chose (a Ready
+version-1 bundle fails the repository's own format-version check, and the
+October pointer edits to this bundle likewise left its status alone); every task
+is Completed, so nothing becomes dispatchable. The previously recorded anchors predate the
 current anchor extraction, so freshness was not comparable; this entry
 re-anchors the whole bundle.
 
@@ -1644,5 +1645,5 @@ Signed off: 2026-12-03
 
 Class: meaning
 Lens-pass: recorded above (this section), findings dispositioned 2026-12-03.
-Anchor: `daa40c620263348292dd2311c470b5aacc90ca57` — computed as
+Anchor: `d5efcfac89e6eb8df29781cfd6e930af826c4c67` — computed as
 `scripts/spec-anchor.sh specs/bootstrap`
