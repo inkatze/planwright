@@ -1,24 +1,19 @@
 #!/bin/sh
 # check-core-shims.sh — every scripts/<name>.sh entry point whose body has
 # moved into the core is a shim that execs the stable command name, and
-# nothing else (core-rewrite REQ-B1.5, D-2, D-23).
+# nothing else.
 #
 # A shim is a script under scripts/ carrying a `# planwright-core-shim: <verb>`
-# line. Its code (every line that is neither blank nor a comment) must be,
-# exactly and in order:
-#
+# line. Under a `#!/bin/sh` first line, its code (every line neither blank nor
+# a comment) must be exactly, in order:
 #   bin=$(cd "$(dirname "$0")/../bin" && pwd -P) || exit 69
 #   PATH=$bin:$PATH
 #   export PATH
 #   exec planwright <verb> "$@"
-#
-# under a `#!/bin/sh` first line. The shim puts its own tree's bin/ first, so
-# the launcher it reaches checks the executable against the manifest of the
-# same install (bin/planwright); it never names a versioned path, and it does
-# nothing before or after the exec, so an entry point cannot keep a body
-# beside its shim. 69 is the code reserved across every shim
-# (scripts/check-entry-points.sh). The launcher itself must be present and
-# executable.
+# Its own tree's bin/ comes first, so the launcher (bin/planwright, which must
+# be present and executable) checks the executable against the same install's
+# manifest; nothing runs before or after the exec, so no body survives beside
+# a shim. 69 is the code reserved across every shim (check-entry-points.sh).
 #
 # Usage: check-core-shims.sh [--root <dir>]
 #   --root  the tree to check; default the repository holding this script.
