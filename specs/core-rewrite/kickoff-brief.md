@@ -367,6 +367,66 @@ Signed off: 2026-11-28 (with the operator's final sign-off below)
 
 Signed off: 2026-11-28 (with the operator's final sign-off below)
 
+### Execution findings (Task 1)
+
+Recorded while building; not part of the signed register above.
+
+- **Dependencies.** Versions, licences, the FTS5 check and the cross-builds
+  are in `docs/core-rewrite/dependencies.md`. Sources were the modules' own
+  text, the Go module cache and local builds; no outside survey of
+  alternatives was made, since D-2 decided them.
+- **Links.** A write through a symbolic link cannot be judged from the call
+  alone, and the guard corpus holds many. The engine takes resolved paths as
+  an input and asks for a write without one; Task 5's hook must supply them.
+- **Security pass.** An adversarial table beyond the guard corpora found
+  spellings the floor passed; each is closed and kept as a test. Not covered:
+  code run by an interpreter or a script the session wrote, which the floor
+  does not read and later tiers must refuse. That pass predates the rules for
+  tiers, policy values, call-defined aliases, script variables, base merges,
+  fetches and the tier data files, so it covered none of them.
+- **Security pass over those rules.** A second table found spellings they
+  passed, each closed and kept as a test: an alias named like a git command
+  (git runs the command), an alias whose words are quoted, a variable the
+  script may set some other way (read, a loop, unset, printf -v, arithmetic,
+  a defaulting expansion, sourced or evaluated text, a read before its
+  assignment), a pull whose last rebase option is off, `git merge -`, a
+  pull's or fetch's refspec writing a protected branch (a pattern asks), fetch
+  refspecs set by `-c`, attached and clustered `-B` and `--force-create`
+  spellings, the tower's push through send-pack, mission control's rebase
+  through a pull, and its settings reads through quoting, a redirect or a
+  file tool. Not covered: a glob that expands to a settings file, git
+  configuration written by an earlier command (the floor sees one call), the
+  tower's pushes through the forge API or connector, and a `push … tag <name>`
+  spelling, which asks rather than denies.
+- **Review of the floor.** A review pass found further spellings, each closed
+  and kept as a test: shell wrappers and shells (flock's command option, trap
+  after `--`, sudo -s and -i, a shell reading /dev/stdin, unlisted shells), an
+  unquoted variable the shell splits, git's run words (bisect run, rebase
+  exec), a config value spelled like a read verb, unreadable fetch refspecs,
+  tag-push prefixes, program-valued environment variables and git
+  configuration, paths git writes by name, git apply and am, pathspec magic
+  and whole-tree restores from another commit, sed's write command, gh pr
+  update-branch, gh repo sync, repository settings writes, six guard paths,
+  and a private key redacted past its JSON string. It also fixed false base
+  merge denies and four store failures (a backwards clock, a lost prune race,
+  partial snapshots, a log line with no index row). Not covered: code run by
+  interpreters and scripts the session wrote; connector tools named outside
+  the floor's exact list (no normalisation of their names); redaction of
+  credential forms beyond the rules it has; a snapshot raced by a second
+  process migrating at the same time; the temporary file and reserved name a
+  crash during a snapshot leaves behind, never listed and never removed; and
+  switching branches or a hard reset, which rewrite tracked settings as a
+  whole-tree restore does.
+- **Fixtures first.** The fixtures were committed failing before the floor.
+  No step record of that run exists, because no configured step records it;
+  the evidence is the commit order on the branch.
+- **Replay answers.** The fleet's answer verb (`scripts/fleet-streamjson.sh`)
+  records no allow or deny; the session's own events do, as the permission
+  decision on each tool result, and the replay reads them there.
+- **Settings cost.** One setting read through the shell resolver takes about
+  half a second here, too slow to repeat inside a hook. Task 5 needs to read
+  them another way.
+
 ## Sign-off
 
 ### Lens review

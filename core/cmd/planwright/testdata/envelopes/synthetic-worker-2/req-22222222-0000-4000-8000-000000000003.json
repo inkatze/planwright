@@ -1,0 +1,1 @@
+{"type": "control_request", "request_id": "22222222-0000-4000-8000-000000000003", "request": {"subtype": "can_use_tool", "tool_name": "WebFetch", "input": {"url": "https://example.invalid/"}, "tool_use_id": "toolu_synthetic_00032"}}
