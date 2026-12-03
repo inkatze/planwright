@@ -140,7 +140,7 @@ mise run check      # the full local equivalent of the CI gate
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it

@@ -331,7 +331,7 @@ description = "test-vacuity guard over tests/: fails a test file asserting only 
 run = "/bin/bash scripts/check-test-vacuity.sh"
 
 [tasks."check:script-modes"]
-description = "executable-bit guard: every scripts/*.sh in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
+description = "executable-bit guard: every scripts/*.sh and bin/ file in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
 run = "/bin/bash scripts/check-script-modes.sh"
 
 [tasks."check:spec-literals"]
