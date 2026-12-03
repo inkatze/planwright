@@ -100,6 +100,9 @@ mb=$(git -C "$root" merge-base "$base" HEAD) || {
 before=$(git -C "$root" show "$mb:.claude-plugin/plugin.json" | manifest_version)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/check-core-pin.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 if [ "$before" = "$current" ]; then
   if git -C "$root" cat-file -e "$mb:core/release.sha256" 2>/dev/null; then
     git -C "$root" show "$mb:core/release.sha256" >"$scratch/base-pin" || exit 2

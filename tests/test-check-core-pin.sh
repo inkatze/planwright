@@ -218,4 +218,26 @@ rc=0
 PLANWRIGHT_CORE_DIST="$tmp/f/stub-dist" "$G" --root "$tmp/f" --base unrelated >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "base with no shared history: exit $rc, want 2: $(cat "$tmp/err")"
 
+# --- a terminated check removes its scratch build.
+new_repo "$tmp/sig" 1.0.0
+manifest "$tmp/sig" 1.1.0
+pin_for 1.1.0 >"$tmp/sig/core/release.sha256"
+git -C "$tmp/sig" -c user.name=t -c user.email=t@example.invalid commit -qam release
+printf '#!/bin/sh\nsleep 2\nexec "%s" "$@"\n' "$tmp/sig/stub-dist" >"$tmp/sig/slow-dist"
+chmod +x "$tmp/sig/slow-dist"
+mkdir -p "$tmp/sigtmp"
+(
+  PLANWRIGHT_CORE_DIST="$tmp/sig/slow-dist" TMPDIR="$tmp/sigtmp" \
+    "$G" --root "$tmp/sig" --base base >"$tmp/out" 2>"$tmp/err" &
+  pid=$!
+  i=0
+  while [ -z "$(ls -A "$tmp/sigtmp")" ] && [ "$i" -lt 100 ]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+  kill -TERM "$pid"
+  wait "$pid"
+) || :
+[ -z "$(ls -A "$tmp/sigtmp")" ] || fail "a terminated check left its scratch: $(ls -A "$tmp/sigtmp")"
+
 echo "PASS: test-check-core-pin.sh"

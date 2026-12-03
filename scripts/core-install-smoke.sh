@@ -52,6 +52,9 @@ asset=planwright-$version-$os-$arch
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/core-install-smoke.XXXXXX") || die 1 "mktemp -d failed"
 trap 'rm -rf "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 inst=$scratch/claude/plugins/cache/planwright/planwright/$version
 mkdir -p "$inst" || die 1 "cannot create $inst"
