@@ -32,16 +32,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  assets:
+  # The build holds no write token and no OIDC token: only the attest job
+  # below can sign or upload, and it runs no build tool.
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
-      # The tag the release names, never a branch head; credentials are not
-      # left in .git/config, since the upload below passes its token itself.
+      # The tag the release names, never a branch head.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
@@ -53,7 +52,7 @@ jobs:
           # bump it with the version.
           sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
           install_args: go
-          # No tool cache is restored into a job that can write the release.
+          # No tool cache is restored into a release build.
           cache: false
           # Its default exports the workflow token to every later step as
           # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
@@ -69,6 +68,32 @@ jobs:
             diff "$RUNNER_TEMP/dist/release.sha256" core/release.sha256 >&2
             exit 1
           fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/dist
+      # The build matched these bytes to the pin the tag commits; check them
+      # again here, so what is signed is what was matched.
+      - name: match the downloaded assets to their pin
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          grep -v '^#' release.sha256 | grep -v '^version ' | sha256sum -c --strict -
       - id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:

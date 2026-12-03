@@ -59,10 +59,12 @@ overrides all three.
 - **Outside a release change.** With the manifest version unchanged against
   the base, `check:core-pin` requires the pin to be the merge base's byte for
   byte, so no other change can rewrite it.
-- **On publication.** `release-assets.yml` rebuilds from the tag, refuses to
-  attach anything unless the build reproduces the committed pin byte for byte,
-  attests the assets' build provenance, and uploads the assets, the
-  attestation bundle and a NOTICE of the bundled licences.
+- **On publication.** `release-assets.yml` rebuilds from the tag in a job
+  holding no write or signing token, and refuses to attach anything unless the
+  build reproduces the committed pin byte for byte. A second job, which runs no
+  build tool, checks the built assets against the pin again, attests their
+  build provenance, and uploads the assets, the attestation bundle and a
+  NOTICE of the bundled licences.
 
 A version whose pin says `version none`, or whose release has no assets, fails
 closed at first use.
