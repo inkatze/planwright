@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests for scripts/check-core-pin.sh — the committed checksum pin is well
-# formed, names no version but the manifest's, and on a release change (the
+# formed, names no version but the manifest's, on a release change (the
 # manifest version differs from the base's) matches a fresh reproducible
-# build (core-rewrite REQ-B1.7).
+# build, and otherwise is the merge base's byte for byte (core-rewrite
+# REQ-B1.7).
 #
 # The build is a stub standing in for scripts/core-dist.sh, so no toolchain
 # is needed; the real build runs where `mise run check:core-pin` runs.
@@ -30,6 +31,9 @@ fail() {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-check-core-pin.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'rm -rf "$tmp"' EXIT
+# Fixture commits read no global or system git config (signing, hooks).
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 
 h() { printf '%064d' "$1"; }
 
@@ -104,8 +108,17 @@ for bad in twoversions badhex missingplat extra noneentries dupplat otherver; do
     otherver) pin_for 1.0.0 | sed 's/planwright-1\.0\.0-darwin-arm64$/planwright-0.9.0-darwin-arm64/' >"$tmp/m-$bad/core/release.sha256" ;;
   esac
   [ "$(pin_for 1.0.0)" != "$(cat "$tmp/m-$bad/core/release.sha256")" ] || fail "malformed pin ($bad): the fixture is a good pin"
+  # On the base too, so only the form check can refuse it.
+  git -C "$tmp/m-$bad" -c user.name=t -c user.email=t@example.invalid commit -qam "bad pin"
+  git -C "$tmp/m-$bad" branch -f base
   run_g "$tmp/m-$bad"
   [ "$rc" = 1 ] || fail "malformed pin ($bad): exit $rc, want 1"
+  case $bad in
+    twoversions) want='exactly one version line' ;;
+    noneentries) want='pins no version but carries asset lines' ;;
+    *) want='must hold exactly one <sha256>' ;;
+  esac
+  grep -qF "$want" "$tmp/err" || fail "malformed pin ($bad): refused for another reason: $(cat "$tmp/err")"
 done
 
 # --- a pinned version other than the manifest's fails.
@@ -190,5 +203,19 @@ new_repo "$tmp/f" 1.0.0
 rc=0
 PLANWRIGHT_CORE_DIST="$tmp/f/stub-dist" "$G" --root "$tmp/f" --base no-such-ref >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "unresolvable base: exit $rc, want 2"
+
+# --- usage errors and a base sharing no history exit 2.
+for args in '--bogus' '--root' '--base'; do
+  rc=0
+  # shellcheck disable=SC2086 # one or two words of arguments
+  "$G" $args >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 2 ] || fail "usage ($args): exit $rc, want 2"
+done
+git -C "$tmp/f" checkout -q --orphan unrelated
+git -C "$tmp/f" -c user.name=t -c user.email=t@example.invalid commit -qm unrelated
+git -C "$tmp/f" checkout -q main
+rc=0
+PLANWRIGHT_CORE_DIST="$tmp/f/stub-dist" "$G" --root "$tmp/f" --base unrelated >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "base with no shared history: exit $rc, want 2: $(cat "$tmp/err")"
 
 echo "PASS: test-check-core-pin.sh"

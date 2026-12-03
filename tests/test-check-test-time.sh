@@ -639,7 +639,7 @@ lint_block="$(job_block lint)"
 # shellcheck disable=SC2016
 {
   assert_contains "ci.yml has an aggregate check job needing lint, plan, test, and every platform job" "$check_block" \
-    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]"
+    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-smoke]"
   assert_contains "the check job runs whatever its needs did, unless its run was cancelled" "$check_block" 'if: ${{ !cancelled() }}'
   assert_contains "the check job fails unless lint and the plan passed" "$check_block" \
     '[ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ]'
@@ -677,6 +677,9 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the check job reads the Alpine suite's result" "$check_block" 'ALPINE_RESULT: ${{ needs.alpine-suite.result }}'
   assert_contains "the check job reads the Alpine smoke's result" "$check_block" 'ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}'
   assert_contains "the check job fails unless the Alpine smoke passed" "$check_block" '&& [ "$ALPINE_SMOKE_RESULT" = success ]'
+  assert_contains "the check job reads the core smoke's result" "$check_block" 'CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}'
+  assert_contains "the check job fails unless the core smoke passed" "$check_block" '&& [ "$CORE_SMOKE_RESULT" = success ]'
+  assert_contains "the core smoke runs on the build it is handed" "$(job_block core-smoke)" 'needs: [plan, core-dist]'
   assert_contains "the check job fails unless the macOS suite passed" "$check_block" \
     '&& [ "$MACOS_RESULT" = success ]'
   assert_contains "the check job fails unless the macOS smoke and the Alpine suite passed" "$check_block" \

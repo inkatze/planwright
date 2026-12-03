@@ -130,6 +130,16 @@ mv "$tmp/s" "$tmp/marker/scripts/replay.sh"
 run_g "$tmp/marker"
 [ "$rc" = 1 ] || fail "malformed marker: exit $rc, want 1"
 
+# --- a verb outside the lowercase form fails even when the exec matches it,
+# so only the verb's own check can refuse it.
+new_tree "$tmp/upper"
+sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay/; s/^exec planwright replay/exec planwright Replay/' \
+  "$tmp/upper/scripts/replay.sh" >"$tmp/s"
+mv "$tmp/s" "$tmp/upper/scripts/replay.sh"
+run_g "$tmp/upper"
+[ "$rc" = 1 ] || fail "uppercase verb: exit $rc, want 1"
+grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "uppercase verb: refused for another reason: $(cat "$tmp/err")"
+
 # --- no launcher, or one not executable, fails closed.
 new_tree "$tmp/nolauncher"
 chmod -x "$tmp/nolauncher/bin/planwright"
@@ -138,8 +148,16 @@ run_g "$tmp/nolauncher"
 
 # --- a shim runs through the launcher: with a fixture release served, the
 # good shim reaches the verb.
-case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; esac
-case $(uname -m) in x86_64 | amd64) arch=amd64 ;; *) arch=arm64 ;; esac
+case $(uname -s) in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) fail "unsupported OS: $(uname -s)" ;;
+esac
+case $(uname -m) in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) fail "unsupported architecture: $(uname -m)" ;;
+esac
 t="$tmp/run"
 new_tree "$t"
 mkdir -p "$t/.claude-plugin" "$t/rel"

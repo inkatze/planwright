@@ -19,6 +19,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/no-timeout-path.sh
+. "$here/lib/no-timeout-path.sh"
 REPO_ROOT=$(cd "$here/.." && pwd)
 L="$REPO_ROOT/bin/planwright"
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME PLANWRIGHT_CORE_FIXTURE_RELEASE
@@ -119,6 +121,7 @@ run_l() {
 
 no_leftovers() {
   [ ! -e "$1/$2/$plat/planwright" ] || fail "$3: an unverified executable was left installed"
+  [ ! -e "$1/$2/$plat/planwright.sha256" ] || fail "$3: a stored hash was left installed"
   for d in "$1"/.fetch.*; do
     [ -e "$d" ] && fail "$3: a fetch directory was left behind: $d"
   done
@@ -198,6 +201,7 @@ new_tree "$t" 1.2.3
 rc=0
 PLANWRIGHT_CORE_HOME="$tmp/h6b" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "committed pin without a release: exit $rc, want 69"
+grep -q "the pin names 'none'" "$tmp/err" || fail "committed pin without a release: $(cat "$tmp/err")"
 [ ! -e "$tmp/h6b/1.2.3" ] || fail "committed pin without a release: something was installed"
 
 # --- an executable reporting another version fails closed and is not run.
@@ -260,15 +264,7 @@ done
 [ "$(wc -l <"$tmp/r9/attest.log" | tr -d ' ')" = 1 ] || fail "concurrent first uses fetched more than once"
 
 # --- no hasher on PATH fails closed rather than skipping verification.
-nohash="$tmp/nohash-bin"
-mkdir -p "$nohash"
-for d in /usr/bin /bin; do
-  for f in "$d"/*; do
-    n=${f##*/}
-    case $n in sha256sum | shasum | shasum5* | openssl) continue ;; esac
-    [ -e "$nohash/$n" ] || ln -s "$f" "$nohash/$n"
-  done
-done
+nohash=$(path_without "$tmp/nohash-bin" sha256sum shasum 'shasum5*' openssl) || fail "cannot build a PATH without hashers"
 t="$tmp/t10"
 new_tree "$t" 1.2.3
 new_release "$tmp/r10" 1.2.3
@@ -332,15 +328,7 @@ grep -q 'attestation' "$tmp/err" || fail "gh attestation failure: stderr names n
 [ ! -s "$tmp/out" ] || fail "gh attestation failure: something ran: $(cat "$tmp/out")"
 no_leftovers "$tmp/gh-attest" 1.2.3 "gh attestation failure"
 # ...and with no gh on PATH at all, it refuses naming gh.
-nogh="$tmp/nogh-bin"
-mkdir -p "$nogh"
-for d in /usr/bin /bin; do
-  for f in "$d"/*; do
-    n=${f##*/}
-    [ "$n" = gh ] && continue
-    [ -e "$nogh/$n" ] || ln -s "$f" "$nogh/$n"
-  done
-done
+nogh=$(path_without "$tmp/nogh-bin" gh) || fail "cannot build a PATH without gh"
 t="$tmp/g-nogh"
 new_tree "$t" 1.2.3
 new_release "$tmp/gr-nogh" 1.2.3
@@ -526,8 +514,156 @@ for mode in fail junk; do
     "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" = 69 ] || fail "hasher $mode: exit $rc, want 69"
   grep -q 'does not match' "$tmp/err" && fail "hasher $mode: read as a mismatch: $(cat "$tmp/err")"
-  grep -q 'sha256sum' "$tmp/err" || fail "hasher $mode: stderr names no hasher: $(cat "$tmp/err")"
+  if [ "$mode" = fail ]; then
+    grep -q 'sha256sum failed on' "$tmp/err" || fail "hasher fail: stderr does not say it failed: $(cat "$tmp/err")"
+  else
+    grep -q 'sha256sum printed no SHA-256' "$tmp/err" || fail "hasher junk: stderr does not say so: $(cat "$tmp/err")"
+  fi
   no_leftovers "$tmp/h20-$mode" 1.2.3 "hasher $mode"
 done
+
+# --- with only openssl to hash, a fetch still verifies and runs.
+if command -v openssl >/dev/null 2>&1; then
+  onlyssl=$(path_without "$tmp/onlyssl-bin" sha256sum shasum 'shasum5*') || fail "cannot build an openssl-only PATH"
+  t="$tmp/t21"
+  new_tree "$t" 1.2.3
+  new_release "$tmp/r21" 1.2.3
+  rc=0
+  PATH=$onlyssl PLANWRIGHT_CORE_HOME="$tmp/h21" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r21" \
+    "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "openssl only: exit $rc: $(cat "$tmp/err")"
+fi
+
+# --- the data home is private to its owner.
+[ -n "$(find "$tmp/h1" -maxdepth 0 -type d -perm 700)" ] || fail "the data home is not private: $(ls -ld "$tmp/h1")"
+
+# --- the data home sources rank PLANWRIGHT_CORE_HOME, then
+# CLAUDE_PLUGIN_DATA, then the marketplace path.
+t="$tmp/claude2/plugins/cache/mkt/planwright/1.2.3"
+new_tree "$t" 1.2.3
+new_release "$tmp/r22" 1.2.3
+rc=0
+PLANWRIGHT_CORE_HOME="$tmp/h22" CLAUDE_PLUGIN_DATA="$tmp/pd22" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ -x "$tmp/h22/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/pd22" ] \
+  || fail "PLANWRIGHT_CORE_HOME does not win: exit $rc"
+rc=0
+CLAUDE_PLUGIN_DATA="$tmp/pd22" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ -x "$tmp/pd22/core/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/claude2/plugins/data" ] \
+  || fail "CLAUDE_PLUGIN_DATA does not win over the marketplace path: exit $rc"
+# ...and a marketplace name outside [A-Za-z0-9_-] is made safe in the id.
+t="$tmp/claude3/plugins/cache/mk.t/planwright/1.2.3"
+new_tree "$t" 1.2.3
+rc=0
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ -x "$tmp/claude3/plugins/data/planwright-mk-t/core/1.2.3/$plat/planwright" ] \
+  || fail "marketplace id not sanitised: exit $rc: $(ls "$tmp/claude3/plugins/data" 2>&1)"
+
+# --- a nested version key ahead of the top-level one is never read as it.
+t="$tmp/t23"
+new_tree "$t" 1.2.3
+cat >"$t/.claude-plugin/plugin.json" <<'EOF'
+{
+  "author": { "name": "x", "version": "0.0.1" },
+  "name": "planwright",
+  "version": "1.2.3"
+}
+EOF
+new_release "$tmp/r23" 1.2.3
+run_l "$t" "$tmp/h23" "$tmp/r23" --version
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "planwright 1.2.3" ] || fail "nested version key: exit $rc: $(cat "$tmp/err")"
+
+# --- a manifest version or name unusable in a path is refused before any fetch.
+for bad in 'version:1.2' 'version:../1.2.3' 'version:1.2.3-' 'name:a/b' 'name:-x'; do
+  t="$tmp/t24"
+  rm -rf "$t"
+  new_tree "$t" 1.2.3
+  key=${bad%%:*} val=${bad#*:}
+  sed "s|^  \"$key\": \"[^\"]*\"|  \"$key\": \"$val\"|" "$t/.claude-plugin/plugin.json" >"$t/m.json"
+  mv "$t/m.json" "$t/.claude-plugin/plugin.json"
+  new_release "$tmp/r24" 1.2.3
+  run_l "$t" "$tmp/h24" "$tmp/r24" --version
+  [ "$rc" = 69 ] || fail "manifest $bad: exit $rc, want 69"
+  grep -q "manifest $key" "$tmp/err" || fail "manifest $bad: stderr names no $key: $(cat "$tmp/err")"
+  [ ! -e "$tmp/r24/attest.log" ] || fail "manifest $bad: a fetch ran"
+done
+
+# --- the manifest repository is cleaned for gh, and refused when it names no
+# GitHub repository, before anything is downloaded.
+for case_repo in 'git:https://github.com/example/planwright.git' 'other:https://gitlab.com/example/planwright' 'none:'; do
+  name=${case_repo%%:*} url=${case_repo#*:}
+  t="$tmp/g-repo-$name"
+  new_tree "$t" 1.2.3
+  if [ -n "$url" ]; then
+    sed "s|^  \"repository\": \"[^\"]*\"|  \"repository\": \"$url\"|" "$t/.claude-plugin/plugin.json" >"$t/m.json"
+  else
+    grep -v '"repository"' "$t/.claude-plugin/plugin.json" | sed 's|"version": "0.0.1" },|"version": "0.0.1" }|' >"$t/m.json"
+  fi
+  mv "$t/m.json" "$t/.claude-plugin/plugin.json"
+  new_release "$tmp/gr-repo-$name" 1.2.3
+  cp "$tmp/gr-repo-$name/release.sha256" "$t/core/release.sha256"
+  : >"$tmp/g-repo-$name.log"
+  rc=0
+  PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-repo-$name.log" FAKE_GH_SRC="$tmp/gr-repo-$name" \
+    PLANWRIGHT_CORE_HOME="$tmp/gh-repo-$name" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  if [ "$name" = git ]; then
+    [ "$rc" = 0 ] || fail "repository with .git: exit $rc: $(cat "$tmp/err")"
+    grep -q -- '--repo example/planwright --dir' "$tmp/g-repo-$name.log" || fail "repository with .git: $(cat "$tmp/g-repo-$name.log")"
+  else
+    [ "$rc" = 69 ] || fail "repository $name: exit $rc, want 69"
+    grep -q 'GitHub repository' "$tmp/err" || fail "repository $name: $(cat "$tmp/err")"
+    [ ! -s "$tmp/g-repo-$name.log" ] || fail "repository $name: gh was called: $(cat "$tmp/g-repo-$name.log")"
+  fi
+done
+
+# --- an executable whose --version itself fails is refused.
+t="$tmp/t25"
+new_tree "$t" 1.2.3
+new_release "$tmp/r25" 1.2.3
+printf '#!/bin/sh\necho "planwright 1.2.3"\nexit 1\n' >"$tmp/r25/planwright-1.2.3-$plat"
+{
+  printf 'version 1.2.3\n'
+  printf '%s  planwright-1.2.3-%s\n' "$(sha "$tmp/r25/planwright-1.2.3-$plat")" "$plat"
+} >"$tmp/r25/release.sha256"
+run_l "$t" "$tmp/h25" "$tmp/r25" --version
+[ "$rc" = 69 ] || fail "failing --version: exit $rc, want 69"
+grep -q 'failed to report its version' "$tmp/err" || fail "failing --version: $(cat "$tmp/err")"
+no_leftovers "$tmp/h25" 1.2.3 "failing --version"
+
+# --- an empty LC_ALL comes back empty, not unset.
+rc=0
+LC_ALL='' PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
+  "$tmp/t16/bin/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL= CDPATH=<unset>" ] || fail "empty LC_ALL: got $(cat "$tmp/out")"
+
+# --- a relative call resolves its own tree whatever the caller's CDPATH.
+mkdir -p "$tmp/decoy/bin"
+rc=0
+(
+  cd "$tmp/t16" || exit 99
+  CDPATH="$tmp/decoy" PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
+    bin/planwright --version
+) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "planwright 1.2.3" ] || fail "relative call under CDPATH: exit $rc: $(cat "$tmp/err")"
+
+# --- a killed fetch's directory is cleared by the next fetch, and only
+# version directories older than this one are pruned, even by name.
+t="$tmp/t26"
+new_tree "$t" 1.2.3
+new_release "$tmp/r26" 1.2.3
+mkdir -p "$tmp/h26/.fetch.abcdef" "$tmp/h26/0" "$tmp/h26/1.0" "$tmp/h26/notes"
+run_l "$t" "$tmp/h26" "$tmp/r26" --version
+[ "$rc" = 0 ] || fail "leftover fetch: exit $rc: $(cat "$tmp/err")"
+[ ! -e "$tmp/h26/.fetch.abcdef" ] || fail "a killed fetch's directory was left"
+[ -d "$tmp/h26/0" ] && [ -d "$tmp/h26/1.0" ] && [ -d "$tmp/h26/notes" ] || fail "a directory that names no version was pruned"
+# ...and a refused fetch prunes nothing.
+t="$tmp/t27"
+new_tree "$t" 1.2.3
+new_release "$tmp/r27" 1.2.3
+printf '# tampered\n' >>"$tmp/r27/planwright-1.2.3-$plat"
+mkdir -p "$tmp/h27/1.2.2/$plat"
+run_l "$t" "$tmp/h27" "$tmp/r27" --version
+[ "$rc" = 69 ] && [ -d "$tmp/h27/1.2.2" ] || fail "a refused fetch pruned an older version (exit $rc)"
 
 echo "PASS: test-core-launcher.sh"

@@ -16,6 +16,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/no-timeout-path.sh
+. "$here/lib/no-timeout-path.sh"
 REPO_ROOT=$(cd "$here/.." && pwd)
 D="$REPO_ROOT/scripts/core-dist.sh"
 
@@ -45,7 +47,7 @@ case $1 in
     done
     printf 'asset %s %s\n' "$GOOS" "$GOARCH" >"$o"
     ;;
-  list) ;;
+  list) [ -z "${STUB_MODULE-}" ] || printf '%s\n' "$STUB_MODULE" ;;
   env) printf '%s\n' "$STUB_GOROOT" ;;
   *) exit 2 ;;
 esac
@@ -53,15 +55,7 @@ EOF
 chmod +x "$stub/go"
 
 # A PATH of the system tools minus every hasher, for the hasher cases.
-nohash="$tmp/nohash-bin"
-mkdir -p "$nohash"
-for d in /usr/bin /bin; do
-  for f in "$d"/*; do
-    n=${f##*/}
-    case $n in sha256sum | shasum | shasum5* | go) continue ;; esac
-    [ -e "$nohash/$n" ] || ln -s "$f" "$nohash/$n"
-  done
-done
+nohash=$(path_without "$tmp/nohash-bin" sha256sum shasum 'shasum5*' go) || fail "cannot build a PATH without hashers"
 
 run_d() {
   rc=0
@@ -74,6 +68,51 @@ run_d "$stub:$nohash:$PATH" "$tmp/ok"
 [ "$(grep -c '^version 1.2.3$' "$tmp/ok/release.sha256")" = 1 ] || fail "build: no version line"
 lines=$(grep -Ec '^[0-9a-f]{64}  planwright-1\.2\.3-(linux|darwin)-(amd64|arm64)$' "$tmp/ok/release.sha256")
 [ "$lines" = 4 ] || fail "build: $lines well-formed sum lines, want 4: $(cat "$tmp/ok/release.sha256")"
+# ...each the sum of the asset it names.
+for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+  a=planwright-1.2.3-$p
+  if command -v sha256sum >/dev/null 2>&1; then
+    s=$(sha256sum "$tmp/ok/$a")
+  else
+    s=$(shasum -a 256 "$tmp/ok/$a")
+  fi
+  grep -qx "${s%% *}  $a" "$tmp/ok/release.sha256" || fail "build: the pin's sum for $a is not its asset's"
+done
+[ ! -e "$tmp/ok/release.sha256.new" ] || fail "build: the scratch pin was left"
+
+# --- a linked module with no licence file fails the build.
+mkdir -p "$tmp/mod"
+rc=0
+STUB_MODULE="example.com/m v1.0.0 $tmp/mod" run_d "$stub:$nohash:$PATH" "$tmp/nolic"
+[ "$rc" = 1 ] || fail "unlicensed module: exit $rc, want 1"
+grep -q 'example.com/m v1.0.0 ships no licence' "$tmp/err" || fail "unlicensed module: $(cat "$tmp/err")"
+! grep -qs 'example.com/m' "$tmp/nolic/NOTICE" || fail "unlicensed module: the NOTICE names it"
+# ...and a licensed one lands in the NOTICE.
+printf 'module licence\n' >"$tmp/mod/LICENSE"
+STUB_MODULE="example.com/m v1.0.0 $tmp/mod" run_d "$stub:$nohash:$PATH" "$tmp/lic"
+[ "$rc" = 0 ] || fail "licensed module: exit $rc: $(cat "$tmp/err")"
+grep -q '^module licence$' "$tmp/lic/NOTICE" || fail "licensed module: the NOTICE lacks its licence"
+
+# --- --pin writes the pin into the tree it belongs to.
+mkdir -p "$tmp/tree/scripts" "$tmp/tree/core"
+cp "$D" "$tmp/tree/scripts/core-dist.sh"
+rc=0
+PATH="$stub:$nohash:$PATH" STUB_GOROOT="$tmp/goroot" /bin/sh "$tmp/tree/scripts/core-dist.sh" --version 1.2.3 --pin \
+  >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "--pin: exit $rc: $(cat "$tmp/err")"
+diff "$tmp/tree/core/release.sha256" "$tmp/ok/release.sha256" >"$tmp/out" || fail "--pin: the pin differs from --out's: $(cat "$tmp/out")"
+
+# --- usage errors exit 2, run from the copied tree and inside the scratch
+# directory, so no regression can write into this repository. Each case names
+# a valid version, so only the check under test can refuse it.
+for args in '--version 1.2.3 --out x --pin' '--pin --version 1.2' '--pin --version ../1.2.3' '--version 1.2.3' '--version 1.2.3 --bogus'; do
+  rc=0
+  # shellcheck disable=SC2086 # the words of each case's arguments
+  (cd "$tmp" && PATH="$stub:$nohash:$PATH" STUB_GOROOT="$tmp/goroot" /bin/sh "$tmp/tree/scripts/core-dist.sh" $args) >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 2 ] || fail "usage ($args): exit $rc, want 2"
+  grep -q '^usage: \|is not a release version' "$tmp/err" || fail "usage ($args): refused for another reason: $(cat "$tmp/err")"
+done
+[ ! -e "$tmp/x" ] || fail "usage (--out x --pin): a build ran"
 
 # --- no hasher on PATH fails, naming it, and writes no pin.
 run_d "$stub:$nohash" "$tmp/none"
@@ -96,6 +135,12 @@ for mode in fail junk; do
   [ "$rc" = 1 ] || fail "hasher $mode: exit $rc, want 1"
   grep -q 'sha256sum' "$tmp/err" || fail "hasher $mode: stderr names no hasher: $(cat "$tmp/err")"
   [ ! -e "$tmp/h-$mode/release.sha256" ] || fail "hasher $mode: a pin was written: $(cat "$tmp/h-$mode/release.sha256")"
+  [ ! -e "$tmp/h-$mode/release.sha256.new" ] || fail "hasher $mode: the scratch pin was left"
+  if [ "$mode" = fail ]; then
+    grep -q 'sha256sum failed on' "$tmp/err" || fail "hasher fail: $(cat "$tmp/err")"
+  else
+    grep -q 'sha256sum printed no SHA-256' "$tmp/err" || fail "hasher junk: $(cat "$tmp/err")"
+  fi
 done
 
 echo "PASS: test-core-dist.sh"
