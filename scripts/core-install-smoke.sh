@@ -75,7 +75,7 @@ serve() {
 serve "$scratch/release"
 home=$scratch/claude/plugins/data/planwright-planwright/core
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME
-export PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/release"
+export PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
 
 out=$("$inst/bin/planwright" --version 2>"$scratch/err") \
   || die 1 "first use failed: $(cat "$scratch/err")"

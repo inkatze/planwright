@@ -158,7 +158,7 @@ else
   s=$(shasum -a 256 "$t/rel/planwright-1.0.0-$os-$arch" | awk '{print $1}')
 fi
 printf 'version 1.0.0\n%s  planwright-1.0.0-%s-%s\n' "$s" "$os" "$arch" >"$t/rel/release.sha256"
-out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
+out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
   "$t/scripts/replay.sh" --window 1h) || fail "shim through the launcher: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim through the launcher printed: $out"
 
@@ -166,7 +166,7 @@ out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTUR
 mkdir -p "$tmp/decoy"
 printf '#!/bin/sh\necho decoy\n' >"$tmp/decoy/planwright"
 chmod +x "$tmp/decoy/planwright"
-out=$(PATH="$tmp/decoy:/usr/bin:/bin" PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
+out=$(PATH="$tmp/decoy:/usr/bin:/bin" PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
   "$t/scripts/replay.sh" --window 1h) || fail "shim beside a decoy: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim beside a decoy reached: $out"
 
@@ -176,8 +176,15 @@ cat >"$tmp/home/1.0.0/$os-$arch/planwright" <<'EOF'
 #!/bin/sh
 case $1 in --version) echo "planwright 0.9.0" ;; *) echo "verb ran: $*" ;; esac
 EOF
+# Its stored hash matches, so the version check is what refuses it.
+skewed="$tmp/home/1.0.0/$os-$arch/planwright"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "$skewed" | awk '{print $1}' >"$skewed.sha256"
+else
+  shasum -a 256 "$skewed" | awk '{print $1}' >"$skewed.sha256"
+fi
 rc=0
-out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" \
+out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
   "$t/scripts/replay.sh" --window 1h 2>"$tmp/err") || rc=$?
 [ "$rc" = 69 ] || fail "shim facing a skewed executable: exit $rc, want 69"
 [ -z "$out" ] || fail "shim facing a skewed executable ran the verb: $out"

@@ -21,10 +21,13 @@ launcher:
    `gh attestation verify --bundle`, signed by this repository's
    `release-assets.yml` workflow;
 5. runs the asset's `--version` and requires the manifest's version;
-6. moves it into the plugin's data home, keyed by version and platform, and
-   removes older versions.
+6. moves it into the plugin's data home, keyed by version and platform, with
+   its verified SHA-256 stored beside it, and removes versions older than
+   this one (a newer one belongs to another install).
 
-Every later call repeats step 5 before running the executable. Any failure
+Every later call hashes the executable against that stored SHA-256 and
+repeats step 5 before running it, and the executable gets the caller's
+`LC_ALL` and `CDPATH` back. Any failure
 exits 69 (the code reserved across every shim) with the reason on stderr, and
 leaves nothing installed. There is no fallback to an unverified copy. Concurrent
 first uses take a lock, so only one fetches.
@@ -66,7 +69,9 @@ exec planwright <verb> "$@"
 
 ## Testing against a local release
 
-`PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>` serves a local fixture release: `<dir>`
+`PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>` serves a local fixture release, honoured
+only beside the test-only opt-in `PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only` and
+announced with a warning on stderr: `<dir>`
 holds the assets, a `release.sha256` standing in for the committed pin, and an
 executable `attest-verify` standing in for the attestation check. The CI
 install jobs use it with assets built from the pull request's head

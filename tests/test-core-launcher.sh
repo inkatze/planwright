@@ -22,6 +22,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$here/.." && pwd)
 L="$REPO_ROOT/bin/planwright"
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME PLANWRIGHT_CORE_FIXTURE_RELEASE
+# The fixture release is honoured only beside this second, test-only opt-in.
+export PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
 
 fail() {
   echo "FAIL: $1" >&2
@@ -81,8 +83,11 @@ new_release() {
   cat >"$r/planwright-$v-$plat" <<EOF
 #!/bin/sh
 case \${1-} in
-  --version | version) printf '%s\n' "planwright $rv" ;;
+  --version | version)
+    [ -z "\${PW_TEST_VANISH-}" ] || rm -f "\$0"
+    printf '%s\n' "planwright $rv" ;;
   fixtures) printf '%s\n' "fixtures ran" ;;
+  env) printf '%s\n' "LC_ALL=\${LC_ALL-<unset>} CDPATH=\${CDPATH-<unset>}" ;;
   *) printf '%s\n' "ran: \$*" ;;
 esac
 EOF
@@ -202,6 +207,7 @@ new_release "$tmp/r7" 1.2.3 9.0.0
 run_l "$t" "$tmp/h7" "$tmp/r7" fixtures
 [ "$rc" = 69 ] || fail "version skew at fetch: exit $rc, want 69"
 grep -q '9.0.0' "$tmp/err" || fail "version skew at fetch: stderr names no version"
+grep -q 'remove' "$tmp/err" && fail "version skew at fetch: the hint names a removal, but nothing was installed: $(cat "$tmp/err")"
 no_leftovers "$tmp/h7" 1.2.3 "version skew at fetch"
 # ...and an installed executable whose version no longer matches the manifest
 # (a plugin update under a cached executable at the same key) also fails.
@@ -212,20 +218,26 @@ cat >"$tmp/h7b/1.2.3/$plat/planwright" <<'EOF'
 #!/bin/sh
 case ${1-} in --version) printf '%s\n' "planwright 1.2.2" ;; *) printf '%s\n' "SKEWED RAN" ;; esac
 EOF
+# The stored hash names it, so only the version check stands between it and a run.
+sha "$tmp/h7b/1.2.3/$plat/planwright" >"$tmp/h7b/1.2.3/$plat/planwright.sha256"
 run_l "$t" "$tmp/h7b" "$tmp/r7b" fixtures
 [ "$rc" = 69 ] || fail "installed version skew: exit $rc, want 69"
 grep -q 'SKEWED RAN' "$tmp/out" && fail "installed version skew: the mismatched executable ran"
 grep -q '1.2.2' "$tmp/err" || fail "installed version skew: stderr names no version"
+grep -q "remove $tmp/h7b/1.2.3" "$tmp/err" || fail "installed version skew: no removal hint: $(cat "$tmp/err")"
 
 # --- a successful install removes superseded versions.
 t="$tmp/t8"
 new_tree "$t" 1.2.3
 new_release "$tmp/r8" 1.2.3
-mkdir -p "$tmp/h8/1.2.2/$plat" "$tmp/h8/0.9.0/$plat"
+mkdir -p "$tmp/h8/1.2.2/$plat" "$tmp/h8/0.9.0/$plat" "$tmp/h8/1.10.0/$plat" "$tmp/h8/2.0.0/$plat"
 : >"$tmp/h8/1.2.2/$plat/planwright"
 run_l "$t" "$tmp/h8" "$tmp/r8" --version
 [ "$rc" = 0 ] || fail "superseded: exit $rc"
 [ ! -e "$tmp/h8/1.2.2" ] && [ ! -e "$tmp/h8/0.9.0" ] || fail "superseded versions were kept"
+# ...but a newer one, another plugin install's, stays, compared numerically
+# (1.10.0 is newer than 1.2.3).
+[ -d "$tmp/h8/1.10.0" ] && [ -d "$tmp/h8/2.0.0" ] || fail "a newer version was pruned"
 
 # --- two concurrent first uses serialize: one fetch, both run. The slow
 # verifier holds the first fetch inside the lock while the second arrives.
@@ -385,5 +397,137 @@ if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
     fail "quarantined asset: the installed executable kept its quarantine attribute"
   fi
 fi
+
+# --- the fixture release without its test-only opt-in is refused before
+# anything is fetched or verified, and with it a notice says so.
+t="$tmp/t13"
+new_tree "$t" 1.2.3
+new_release "$tmp/r13" 1.2.3
+rc=0
+(
+  unset PLANWRIGHT_CORE_FIXTURE_OPT_IN
+  PLANWRIGHT_CORE_HOME="$tmp/h13" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r13" \
+    "$t/bin/planwright" --version
+) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "fixture without opt-in: exit $rc, want 69"
+grep -q 'PLANWRIGHT_CORE_FIXTURE_OPT_IN' "$tmp/err" || fail "fixture without opt-in: stderr names no opt-in: $(cat "$tmp/err")"
+[ ! -e "$tmp/r13/attest.log" ] || fail "fixture without opt-in: the fixture was used"
+no_leftovers "$tmp/h13" 1.2.3 "fixture without opt-in"
+rc=0
+PLANWRIGHT_CORE_HOME="$tmp/h13" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r13" PLANWRIGHT_CORE_FIXTURE_OPT_IN=yes \
+  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "fixture with a wrong opt-in value: exit $rc, want 69"
+run_l "$t" "$tmp/h13" "$tmp/r13" --version
+[ "$rc" = 0 ] || fail "fixture with opt-in: exit $rc: $(cat "$tmp/err")"
+grep -q "test-only fixture release $tmp/r13" "$tmp/err" || fail "fixture with opt-in: no notice on stderr: $(cat "$tmp/err")"
+
+# --- an installed executable altered after its install is refused, unrun.
+t="$tmp/t14"
+new_tree "$t" 1.2.3
+new_release "$tmp/r14" 1.2.3
+run_l "$t" "$tmp/h14" "$tmp/r14" --version
+[ "$rc" = 0 ] || fail "altered install setup: exit $rc"
+printf 'echo ALTERED RAN\n' >>"$tmp/h14/1.2.3/$plat/planwright"
+run_l "$t" "$tmp/h14" "$tmp/r14" fixtures
+[ "$rc" = 69 ] || fail "altered install: exit $rc, want 69"
+grep -q 'ALTERED RAN' "$tmp/out" && fail "altered install: the altered executable ran"
+grep -q 'checksum' "$tmp/err" || fail "altered install: stderr names no checksum: $(cat "$tmp/err")"
+# ...and one with no stored hash (an older install) is fetched again.
+t="$tmp/t14b"
+new_tree "$t" 1.2.3
+new_release "$tmp/r14b" 1.2.3
+run_l "$t" "$tmp/h14b" "$tmp/r14b" --version
+rm "$tmp/h14b/1.2.3/$plat/planwright.sha256"
+run_l "$t" "$tmp/h14b" "$tmp/r14b" fixtures
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "no stored hash: exit $rc: $(cat "$tmp/err")"
+[ "$(wc -l <"$tmp/r14b/attest.log" | tr -d ' ')" = 2 ] || fail "no stored hash: the executable was not fetched again"
+
+# --- an executable removed between its checks and the exec (a concurrent
+# prune) is refused rather than exec'd as a missing file.
+t="$tmp/t15"
+new_tree "$t" 1.2.3
+new_release "$tmp/r15" 1.2.3
+run_l "$t" "$tmp/h15" "$tmp/r15" --version
+rc=0
+PW_TEST_VANISH=1 PLANWRIGHT_CORE_HOME="$tmp/h15" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15" \
+  "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "vanished executable: exit $rc, want 69: $(cat "$tmp/err")"
+grep -q 'removed' "$tmp/err" || fail "vanished executable: stderr does not say it was removed: $(cat "$tmp/err")"
+
+# --- the executable gets the caller's LC_ALL and CDPATH back, set or unset.
+t="$tmp/t16"
+new_tree "$t" 1.2.3
+new_release "$tmp/r16" 1.2.3
+run_l "$t" "$tmp/h16" "$tmp/r16" --version
+rc=0
+(
+  unset LC_ALL CDPATH
+  PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" "$t/bin/planwright" env
+) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL=<unset> CDPATH=<unset>" ] \
+  || fail "caller env unset: exit $rc, got $(cat "$tmp/out")"
+rc=0
+LC_ALL=en_US.UTF-8 CDPATH=/nowhere PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
+  "$t/bin/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL=en_US.UTF-8 CDPATH=/nowhere" ] \
+  || fail "caller env set: exit $rc, got $(cat "$tmp/out")"
+
+# --- error paths keep the reserved code and name their cause: a missing
+# lock library...
+t="$tmp/t17"
+new_tree "$t" 1.2.3
+new_release "$tmp/r17" 1.2.3
+rm "$t/scripts/lock-lib.sh"
+run_l "$t" "$tmp/h17" "$tmp/r17" --version
+[ "$rc" = 69 ] || fail "missing lock library: exit $rc, want 69"
+grep -q 'lock-lib.sh' "$tmp/err" || fail "missing lock library: stderr names no library: $(cat "$tmp/err")"
+# ...a live holder (1) and a lock error (2), told apart...
+for code in 1 2; do
+  t="$tmp/t18-$code"
+  new_tree "$t" 1.2.3
+  new_release "$tmp/r18-$code" 1.2.3
+  printf 'pw_lock_acquire() { return %s; }\npw_lock_release() { :; }\npw_lock_release_all() { :; }\n' "$code" \
+    >"$t/scripts/lock-lib.sh"
+  run_l "$t" "$tmp/h18-$code" "$tmp/r18-$code" --version
+  [ "$rc" = 69 ] || fail "lock code $code: exit $rc, want 69"
+  cp "$tmp/err" "$tmp/err18-$code"
+done
+grep -q 'another fetch holds' "$tmp/err18-1" || fail "lock busy: $(cat "$tmp/err18-1")"
+grep -q 'another fetch holds' "$tmp/err18-2" && fail "lock error read as a live holder: $(cat "$tmp/err18-2")"
+grep -q 'cannot take' "$tmp/err18-2" || fail "lock error: $(cat "$tmp/err18-2")"
+# ...and a pin naming the asset twice, even with the same sum.
+t="$tmp/t19"
+new_tree "$t" 1.2.3
+new_release "$tmp/r19" 1.2.3
+grep "planwright-1.2.3-$plat" "$tmp/r19/release.sha256" >"$tmp/r19/dup"
+cat "$tmp/r19/dup" >>"$tmp/r19/release.sha256"
+run_l "$t" "$tmp/h19" "$tmp/r19" --version
+[ "$rc" = 69 ] || fail "duplicate pin line: exit $rc, want 69"
+grep -q 'more than one' "$tmp/err" || fail "duplicate pin line: $(cat "$tmp/err")"
+no_leftovers "$tmp/h19" 1.2.3 "duplicate pin line"
+
+# --- a hasher that fails, or prints no SHA-256, is refused as such rather
+# than read as a checksum mismatch.
+for mode in fail junk; do
+  fh="$tmp/fakehash-$mode"
+  mkdir -p "$fh"
+  if [ "$mode" = fail ]; then
+    printf '#!/bin/sh\necho "sha256sum: read error" >&2\nexit 1\n' >"$fh/sha256sum"
+  else
+    # shellcheck disable=SC2016 # the stub's own $1
+    printf '#!/bin/sh\necho "abc  $1"\n' >"$fh/sha256sum"
+  fi
+  chmod +x "$fh/sha256sum"
+  t="$tmp/t20-$mode"
+  new_tree "$t" 1.2.3
+  new_release "$tmp/r20-$mode" 1.2.3
+  rc=0
+  PATH="$fh:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h20-$mode" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r20-$mode" \
+    "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 69 ] || fail "hasher $mode: exit $rc, want 69"
+  grep -q 'does not match' "$tmp/err" && fail "hasher $mode: read as a mismatch: $(cat "$tmp/err")"
+  grep -q 'sha256sum' "$tmp/err" || fail "hasher $mode: stderr names no hasher: $(cat "$tmp/err")"
+  no_leftovers "$tmp/h20-$mode" 1.2.3 "hasher $mode"
+done
 
 echo "PASS: test-core-launcher.sh"
