@@ -182,13 +182,20 @@ mise run check      # the full local equivalent of the CI gate
   can never exist only in CI logs;
 - the instruction-budget guard over skills and doctrine, the comment-block
   budget guard over the comments in shell, config YAML, root tool config and
-  workflow files, and the advisory emit-sidedness report.
+  workflow files, and the advisory emit-sidedness report;
+- the core executable's Go gate under `core/`: `check:go` (golangci-lint,
+  govulncheck, module tidiness, every fuzz target for `PLANWRIGHT_FUZZTIME`
+  each, and a statement-coverage floor raised with coverage, never lowered)
+  and `check:go-race` (the tests under the race detector). The vulnerability
+  scan needs the network, and the race run needs cgo and a C compiler.
 
 The `check` task's `depends` list in `mise.toml`, with the `check:non-test`
 aggregate it names, is the authoritative inventory; the two registration
 guards are what keep it complete. GitHub Actions runs the same gate on every
 pull request, split across parallel jobs: a `lint` job runs `check:non-test`,
-a `plan` job picks the shard count (`scripts/run-tests.sh --plan-shards`,
+a `core` job runs `check:go` and a `core-race` job `check:go-race`, both on
+every event, a reused ready flip included, a `plan` job picks the shard count
+(`scripts/run-tests.sh --plan-shards`,
 below), one `test` job runs each shard of the suite (`scripts/run-tests.sh
 --shard <i>/<N>`), the `macos-suite` and `alpine-suite` jobs run the suite
 in shards of their own on macOS (the system bash 3.2 and BSD userland; a
