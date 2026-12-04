@@ -206,8 +206,9 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 			continue
 		}
 		quote, value := s[at+g[2]:at+g[3]], s[at+g[4]:at+g[5]]
-		// A name inside a quoted string, as a JSON record's member is, ends its
-		// value where that string closes, which no joined word does. A word
+		// A name inside a quoted string, as a JSON record's member is, is left
+		// to the other shapes, which end its value where that string closes, so
+		// text the shell glues on after the close is not redacted. A word
 		// holding no quote that would close it was misread, so it stays joined.
 		if sh.whole && (!joined(value, sh.inJSON) || closes(value, quoted[i], sh.inJSON)) {
 			// A word left to the other shapes is left whole: a name inside it
