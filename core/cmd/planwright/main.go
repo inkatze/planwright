@@ -128,15 +128,12 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	const setting = "core_replay_window"
-	// Only the settings resolver watches for a signal; held any longer, the
+	// Only the settings lookup watches for a signal; held any longer, the
 	// handler would leave Ctrl-C and SIGTERM ignored while nothing reads ctx.
-	sctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	raw, from, err := knobs.Value(sctx, *root, setting, "duration", *window)
-	stop()
-	// stop cancels with context.Canceled itself; a caught signal's cause is
-	// its own error, which errors.Is also reads as Canceled.
-	//nolint:errorlint // identity tells the two causes apart.
-	if cause := context.Cause(sctx); cause != nil && cause != context.Canceled && ctx.Err() == nil {
+	var raw, from string
+	if interrupted(ctx, func(c context.Context) {
+		raw, from, err = knobs.Value(c, *root, setting, "duration", *window)
+	}) {
 		fmt.Fprintln(errw, "planwright: replay: interrupted")
 		return exitInterrupted
 	}
@@ -172,6 +169,38 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// interrupted runs f with a context that a SIGINT or SIGTERM cancels, and
+// reports whether one arrived before f returned, including one f returned
+// ahead of: signal.Stop waits for a delivery already under way, which the
+// last receive then reads.
+func interrupted(ctx context.Context, f func(context.Context)) bool {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	fctx, cancel := context.WithCancel(ctx)
+	caught := make(chan bool, 1)
+	go func() {
+		select {
+		case <-sig:
+			cancel()
+			caught <- true
+		case <-fctx.Done():
+			caught <- false
+		}
+	}()
+	f(fctx)
+	signal.Stop(sig)
+	cancel()
+	if <-caught {
+		return true
+	}
+	select {
+	case <-sig:
+		return true
+	default:
+		return false
+	}
 }
 
 // revision names the commit the binary was built from, marked +dirty when the

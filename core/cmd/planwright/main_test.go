@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -174,27 +175,37 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes"))
-	var errw bytes.Buffer
-	cmd.Stderr = &errw
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(started); err == nil {
-			break
+	// A terminal's Ctrl-C signals the whole foreground process group.
+	for name, send := range map[string]func(pid int) error{
+		"the process": func(pid int) error { return syscall.Kill(pid, syscall.SIGINT) },
+		"its group":   func(pid int) error { return syscall.Kill(-pid, syscall.SIGINT) },
+	} {
+		if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the settings resolver never started")
+		cmd := exec.CommandContext(t.Context(), compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes"))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		var errw bytes.Buffer
+		cmd.Stderr = &errw
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	err := cmd.Wait()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 130 || !strings.Contains(errw.String(), "interrupted") {
-		t.Errorf("an interrupted replay ended %v: %s", err, errw.String())
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the settings resolver never started", name)
+			}
+		}
+		if err := send(cmd.Process.Pid); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.Wait()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != exitInterrupted || !strings.Contains(errw.String(), "interrupted") {
+			t.Errorf("a replay interrupted through %s ended %v: %s", name, err, errw.String())
+		}
 	}
 }
 
