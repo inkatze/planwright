@@ -1028,6 +1028,37 @@ interrupted_case() {
 interrupted_case download
 interrupted_case version
 
+# --- a launcher killed outright (KILL, so no cleanup runs) leaves a watchdog
+# that signals nothing once its bound passes: the pid it holds is no longer
+# the launcher's to stop, and may be reused.
+t="$tmp/g-killed"
+new_tree "$t" 1.2.3
+new_release "$tmp/gr-killed" 1.2.3
+cp "$tmp/gr-killed/release.sha256" "$t/core/release.sha256"
+pidfile="$tmp/killed.pid"
+: >"$tmp/killed.log"
+PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/killed.log" FAKE_GH_SRC="$tmp/gr-killed" FAKE_GH_FAIL=hang \
+  PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=1 \
+  PLANWRIGHT_CORE_HOME="$tmp/h-killed" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+lpid=$!
+i=0
+until [ -s "$pidfile" ] || [ "$i" -ge 100 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -s "$pidfile" ] || fail "killed launcher: the stalled download never started: $(cat "$tmp/err")"
+kill -KILL "$lpid"
+wait "$lpid" 2>"$tmp/kill.err"
+sleep 3
+if kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err"; then
+  kill -KILL "$(cat "$pidfile")"
+else
+  fail "killed launcher: its watchdog signalled the pid it held after the launcher was gone"
+fi
+if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
+  fail "killed launcher: its watchdog outlived the bound: $(cat "$tmp/left")"
+fi
+
 # --- a launcher started with TERM ignored (as some supervisors start their
 # children) still stops its watchdogs at once, never waiting out a bound.
 t="$tmp/t-noterm"
