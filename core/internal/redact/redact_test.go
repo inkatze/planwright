@@ -222,6 +222,7 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`echo "password=abc defghij"`:                         `echo "password=[redacted] defghij"`,
 		`echo "password=ab'cdefghij" && echo 'x'`:             `echo "password=[redacted]" && echo 'x'`,
 		`curl -d "password=ab'cdefghij&user=bob" https://h`:   `curl -d "password=[redacted]" https://h`,
+		`{"c":"curl -d \"password=ab'cdefghij&user=bob\""}`:   `{"c":"curl -d \"password=[redacted]\""}`,
 		`bash -c "PASSWORD=ab'cdefghij gh pr view 5"`:         `bash -c "PASSWORD=[redacted]"`,
 		`echo "password=abcdefghij"`:                          `echo "password=[redacted]"`,
 		`sh -c "export PASSWORD='s3cr3t pass' && run"`:        `sh -c "export PASSWORD=[redacted] && run"`,
@@ -273,6 +274,24 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		"echo \"x\ny\" TOKEN='abcdef\nghi\\' ; bash -c \"PASSWORD=ab'cdefgh'\"": "echo \"x\ny\" TOKEN='[redacted]' ; bash -c \"PASSWORD=[redacted]\"",
 		// An escaped quote the other shapes take keeps the commands after it.
 		`bash -c "password=abcdefgh\"; rm -rf /; \""`: `bash -c "password=[redacted]; rm -rf /; \""`,
+		// Every shell operator ends an unquoted value.
+		`bash -c "password=abc|sh"`:        `bash -c "password=[redacted]|sh"`,
+		`bash -c "password=abc&&rm -rf /"`: `bash -c "password=[redacted]&&rm -rf /"`,
+		`bash -c "password=abc>out"`:       `bash -c "password=[redacted]>out"`,
+		`bash -c "password=abc<in"`:        `bash -c "password=[redacted]<in"`,
+		// An escaped operator outside the value's own quote is part of the value.
+		`bash -c "password=a\;b\"c d\" x"`: `bash -c "password=[redacted] x"`,
+		// An escape or a `$` before a quote outside the outer string is read so.
+		`bash -c $"'password=abc def"`:          `bash -c $"'password=[redacted] def"`,
+		`bash -c \'"password=ab'cd"`:            `bash -c \'"password=[redacted]'cd"`,
+		`bash -c "echo '"\ "password=ab\"cd x"`: `bash -c "echo '"\ "password=[redacted] x"`,
+		// Without an operator, a quote left open at the outer close is read to it.
+		`bash -c "password=a'b c"'d'`: `bash -c "password=[redacted]"'d'`,
+		// A name a line break puts inside a quote by one reading is not cut out of
+		// the value it may belong to.
+		"PASSWORD='first\nsecond_token=' rm -rf / '":                                   "PASSWORD='[redacted]' rm -rf / '",
+		"password=\"abcdef\ntoken=\" rm -rf / \"":                                      "password=\"[redacted]\" rm -rf / \"",
+		`{"c":"export SECRET=\"line1\nline2 api_token=\" && rm -rf / && echo \"ok\""}`: `{"c":"export SECRET=\"[redacted]\" && rm -rf / && echo \"ok\""}`,
 		// A `$'...'` part blinds the nested reading only to the end of its word,
 		// and of its JSON string.
 		`echo $'x' ; bash -c "PASSWORD=ab'cd efgh"`:    `echo $'x' ; bash -c "PASSWORD=[redacted]"`,
@@ -300,6 +319,11 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// value opens and closes, is a command to a shell that reads it again.
 		`bash -c 'password=abc$\(rm -rf /)'`, `{"command":"bash -c 'eval password=abc$\\(rm -rf /\\)'"}`,
 		`bash -c "eval password=x\" ; rm -rf / ; \""`, `x="password=abc\";rm -rf /;y=\"z"`,
+		// An operator in a quote the value leaves open, closed by text glued on
+		// after the outer close, reaches the nested shell as a command.
+		`bash -c "password=a'b ; rm -rf /"' ; eval $password'`, `{"c":"bash -c \"password=a'b ; rm -rf /\"' ; eval $password'"}`,
+		`bash -c 'password=a"b ; rm -rf /'\"' ; eval $password'`,
+		`bash -c "eval password=x\" && rm -rf / && \""`, `bash -c "eval password=x\"|sh\""`,
 		// Nor does what such a string hands on, so a value later in its word is
 		// left too.
 		`bash -c $'echo \x27'"; password=abc' ; rm -rf / ; echo ok"`,
