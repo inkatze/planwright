@@ -526,8 +526,9 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
 - **The local-only backups folder:** `.claude/backups.local/` in any
   checkout, gitignored by `.claude/*.local/`, where files that must never
   leave the machine (employer material, for one) are kept. The rules (the
-  folder itself and everything under it, so a `Grep` or `Glob` rooted at
-  the folder is refused too) are root-anchored with a leading `**`, so they
+  folder itself and everything under it, since Claude Code checks a `Grep` or
+  `Glob` against the directory it searches, best effort; one rooted above
+  the folder is not refused) are root-anchored with a leading `**`, so they
   reach the primary checkout above a worktree on every machine without
   naming a per-machine path. Only the worker profile carries them: mission
   control reads the folder. They bind the file tools and, through MB-9, the

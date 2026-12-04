@@ -199,7 +199,7 @@ fi
 for other in tower mission-control; do
   if jq -e '[.permissions.deny[]? | select(contains("backups.local"))] | length == 0' \
     "$REPO_ROOT/config/$other-settings.json" >/dev/null; then
-    ok "the $other profile leaves the backups folder readable"
+    ok "the $other profile carries no backups.local deny"
   else
     fail "the $other profile denies the backups folder, which mission control reads"
   fi
