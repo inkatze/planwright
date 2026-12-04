@@ -681,6 +681,18 @@ proc_cwd() {
   fi
 }
 
+# cmdline_args <cmdline file>: sets pr_args to the file's NUL-separated
+# elements, each led by a space, control characters read as spaces. No fork:
+# a busy host has many rows. A failed read (the process ended mid-read) leaves
+# the variable as it was, so it is cleared before each one: a stale element
+# would satisfy the `|| [ -n ... ]` test on every pass and spin the loop.
+cmdline_args() {
+  pr_args=''
+  while pr_a=''; IFS= read -r -d '' pr_a || [ -n "$pr_a" ]; do
+    pr_args="$pr_args ${pr_a//[[:cntrl:]]/ }"
+  done 2>/dev/null <"$1"
+}
+
 # proc_rows: this user's process rows that name the launcher, the
 # stream-json shape, /dev/null or infinity (the holder candidates), as
 # `<pid> <ppid> <start> <argv...>` with <start> one
@@ -706,10 +718,7 @@ proc_rows() {
       shift 19
       # One line per row: a control character inside an element would
       # otherwise start a row of its own.
-      pr_args=''
-      while IFS= read -r -d '' pr_a || [ -n "$pr_a" ]; do
-        pr_args="$pr_args ${pr_a//[[:cntrl:]]/ }"
-      done 2>/dev/null <"$pr_f"
+      cmdline_args "$pr_f"
       [ -n "$pr_args" ] || continue
       printf '%s %s t%s%s\n' "${pr_d##*/}" "$pr_ppid" "$1" "$pr_args"
     done <<EOF

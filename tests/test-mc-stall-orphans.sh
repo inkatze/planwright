@@ -364,6 +364,47 @@ esac
 mc_run mc-stall.sh orphans --program
 expect_rc "orphans takes no program" 2
 
+# The listing reads a process's command line element by element. A read that
+# fails (the process ended mid-read) leaves the element variable as it was, so
+# a loop that tests it after the failure never ends. The function is lifted
+# out of the script and run with a stale element seeded and a directory for a
+# command line, which fails every read; it must return, not spin.
+printf '%s\n' "pr_a=stale" "$(sed -n '/^cmdline_args() {$/,/^}$/p' "$repo_root/scripts/mc-stall.sh")" >"$tmp/cmdline-args.sh"
+printf 'ps\000-x\001y\000last' >"$tmp/cmdline-ok"
+mkdir -p "$tmp/cmdline-dir"
+# shellcheck disable=SC2016 # the generated scripts' own text
+printf '%s\n' "cmdline_args '$tmp/cmdline-ok'" 'printf "args=[%s]\n" "$pr_args"' >"$tmp/cmdline-args-ok.sh"
+# shellcheck disable=SC2016 # the generated scripts' own text
+printf '%s\n' "cmdline_args '$tmp/cmdline-dir'" 'printf "args=[%s]\n" "$pr_args"' >"$tmp/cmdline-args-dir.sh"
+cat "$tmp/cmdline-args.sh" "$tmp/cmdline-args-ok.sh" >"$tmp/cmdline-run-ok.sh"
+cat "$tmp/cmdline-args.sh" "$tmp/cmdline-args-dir.sh" >"$tmp/cmdline-run-dir.sh"
+for ca_case in ok dir; do
+  /bin/bash "$tmp/cmdline-run-$ca_case.sh" >"$tmp/cmdline-$ca_case.out" 2>&1 &
+  ca_pid=$!
+  ca_waited=0
+  while kill -0 "$ca_pid" 2>/dev/null && [ "$ca_waited" -lt 100 ]; do
+    sleep 0.1
+    ca_waited=$((ca_waited + 1))
+  done
+  if kill -0 "$ca_pid" 2>/dev/null; then
+    kill -KILL "$ca_pid"
+    wait "$ca_pid" 2>/dev/null
+    fail "reading a command line ($ca_case) never returned"
+  else
+    wait "$ca_pid" 2>/dev/null
+    ca_out=$(cat "$tmp/cmdline-$ca_case.out")
+    case $ca_case in
+      ok) ca_want='args=[ ps -x y last]' ;;
+      dir) ca_want='args=[]' ;;
+    esac
+    if [ "$ca_out" = "$ca_want" ]; then
+      ok "a command line is read to its last element, control characters as spaces ($ca_case)"
+    else
+      fail "a command line read ($ca_case) gave '$ca_out', want '$ca_want'"
+    fi
+  fi
+done
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1
