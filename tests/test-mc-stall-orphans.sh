@@ -369,17 +369,13 @@ expect_rc "orphans takes no program" 2
 # a loop that tests it after the failure never ends. The function is lifted
 # out of the script and run with a stale element seeded and a directory for a
 # command line, which fails every read; it must return, not spin.
-printf '%s\n' "pr_a=stale" "$(sed -n '/^cmdline_args() {$/,/^}$/p' "$repo_root/scripts/mc-stall.sh")" >"$tmp/cmdline-args.sh"
+# shellcheck disable=SC2016 # the generated script's own text
+printf '%s\n' "pr_a=stale" "$(sed -n '/^cmdline_args() {$/,/^}$/p' "$repo_root/scripts/mc-stall.sh")" \
+  'cmdline_args "$1"' 'printf "args=[%s]\n" "$pr_args"' >"$tmp/cmdline-args.sh"
 printf 'ps\000-x\001y\000last' >"$tmp/cmdline-ok"
 mkdir -p "$tmp/cmdline-dir"
-# shellcheck disable=SC2016 # the generated scripts' own text
-printf '%s\n' "cmdline_args '$tmp/cmdline-ok'" 'printf "args=[%s]\n" "$pr_args"' >"$tmp/cmdline-args-ok.sh"
-# shellcheck disable=SC2016 # the generated scripts' own text
-printf '%s\n' "cmdline_args '$tmp/cmdline-dir'" 'printf "args=[%s]\n" "$pr_args"' >"$tmp/cmdline-args-dir.sh"
-cat "$tmp/cmdline-args.sh" "$tmp/cmdline-args-ok.sh" >"$tmp/cmdline-run-ok.sh"
-cat "$tmp/cmdline-args.sh" "$tmp/cmdline-args-dir.sh" >"$tmp/cmdline-run-dir.sh"
 for ca_case in ok dir; do
-  /bin/bash "$tmp/cmdline-run-$ca_case.sh" >"$tmp/cmdline-$ca_case.out" 2>&1 &
+  /bin/bash "$tmp/cmdline-args.sh" "$tmp/cmdline-$ca_case" >"$tmp/cmdline-$ca_case.out" 2>&1 &
   ca_pid=$!
   ca_waited=0
   while kill -0 "$ca_pid" 2>/dev/null && [ "$ca_waited" -lt 100 ]; do
