@@ -39,9 +39,11 @@ jobs:
           ref: refs/tags/${{ github.event.release.tag_name }}
           fetch-depth: 0
           persist-credentials: false
-      # Only a tag on the default branch's history is built, so a v* tag a
-      # writer pushes onto any other commit gets no assets the launcher would
-      # accept. The fetch is anonymous: the repository is public.
+      # Only a tag on the default branch's history is built, which stops a
+      # tag pushed by mistake onto another commit. It cannot stop a writer: a
+      # release runs the tagged commit's own copy of this file, so the v* tag
+      # ruleset is what limits who can tag. The fetch is anonymous: the
+      # repository is public.
       - name: the tag is on the default branch
         env:
           TAG: ${{ github.event.release.tag_name }}
