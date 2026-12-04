@@ -21,15 +21,18 @@
 #   wall-clock  the check aggregate's wall-clock on recent successful pushes
 #               to main: the ci workflow runs the gate as parallel jobs, the
 #               lint job's `mise run check:non-test` step beside one
-#               `mise run test -- --shard` step per test shard, so a run's
-#               wall-clock is the slowest of those steps, the time the gate's
-#               own work kept the `check` status waiting (runner setup and the
-#               aggregate's report read excluded). Read from a committed
-#               capture (below), as median, min and max seconds over the
-#               captured runs. A capture taken before the suite was sharded
-#               (its `#` line names the check job's `mise run check` step)
-#               timed every gate in one serial step, so its seconds do not
-#               compare with a sharded capture's.
+#               `mise run test -- --shard` step per test shard and, where a
+#               run has them, the core jobs' `mise run check:go` and
+#               `check:go-race` steps, so a run's wall-clock is the slowest
+#               of those steps, the time the gate's own work kept the `check`
+#               status waiting (runner setup and the aggregate's report read
+#               excluded). Read from a committed capture (below), as median,
+#               min and max seconds over the captured runs. A capture taken
+#               before the suite was sharded (its `#` line names the check
+#               job's `mise run check` step) timed every gate in one serial
+#               step, and one taken before the core jobs (its `#` line names
+#               no core step) left them out, so neither's seconds compare
+#               with a later capture's.
 #   hand-backs  worker runs ended by a human hand-back that a test-flakiness
 #               observation attributes to a load-sensitive test failure,
 #               bucketed by the month of that observation: the hand-back
@@ -203,6 +206,8 @@ if [ "$capture" -eq 1 ]; then
     secs=$(cd "$repo_root" && gh run view "$run" --json jobs --jq '
       def secs: (.completedAt | fromdateiso8601) - (.startedAt | fromdateiso8601);
       [.jobs[] | select(.name == "lint") | .steps[] | select(.name == "Run mise run check:non-test") | secs] as $lint
+      | [.jobs[] | select(.name == "core" or .name == "core-race") | .steps[]
+         | select(.name == "Run mise run check:go" or .name == "Run mise run check:go-race") | secs] as $core
       | [.jobs[] | select(.name | test("^test \\(shard [1-9][0-9]*/[1-9][0-9]*\\)$"))] as $shards
       | [$shards[] | .name | capture("/(?<n>[0-9]+)\\)$").n | tonumber] | unique as $ns
       | [$shards[] | [.steps[] | select(.name | startswith("Run mise run test ")) | secs]
@@ -210,7 +215,7 @@ if [ "$capture" -eq 1 ]; then
       | if ($lint | length) == 1 and ($ns | length) == 1
           and ([$shards[] | .name] | unique | length) == $ns[0]
           and ($shards | length) == $ns[0] and ($tests | length) == $ns[0]
-        then $lint + $tests | max else empty end') \
+        then $lint + $tests + $core | max else empty end') \
       || fail_closed "gh could not read run $run"
     case $run in *[!0-9]* | "") fail_closed "a run id is not numeric" ;; esac
     case $created in
@@ -225,7 +230,7 @@ $picked
 EOF
   {
     # shellcheck disable=SC2016 # the backticks are literal Markdown, not a substitution
-    printf '# ci workflow, slowest of the lint and test shard gate steps: successful pushes to main\n'
+    printf '# ci workflow, slowest of the lint, core and test shard gate steps: successful pushes to main\n'
     printf '# run\tcreated\tsha\tseconds\n'
     cat "$work/capture"
   } >"$work/out" || fail_closed "the capture could not be written"
