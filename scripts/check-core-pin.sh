@@ -56,7 +56,7 @@ while [ $# -gt 0 ]; do
 done
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 [ -n "$root" ] || root=$(cd "$script_dir/.." && pwd -P) || exit 2
-dist=${PLANWRIGHT_CORE_DIST:-$script_dir/core-dist.sh}
+dist=${PLANWRIGHT_CORE_DIST:-$root/scripts/core-dist.sh}
 pin=$root/core/release.sha256
 remedy='run scripts/core-dist.sh --pin (mise run core:pin) and commit core/release.sha256'
 

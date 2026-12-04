@@ -171,6 +171,19 @@ rc=0
 PLANWRIGHT_CORE_PIN_BUILD=status "$G" --root "$tmp/d" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 1 ] || fail "rebuild left to the status, pin for another version: exit $rc, want 1"
 
+# --- with no override, --root builds the tree it checks, with that tree's
+# own scripts/core-dist.sh, never the one beside this checker.
+new_repo "$tmp/own" 1.0.0
+manifest "$tmp/own" 1.1.0
+cp "$tmp/own/stub-dist" "$tmp/own/scripts/core-dist.sh"
+printf '# header\nversion 1.1.0\n' >"$tmp/own/core/release.sha256"
+for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+  printf '%064d  planwright-1.1.0-%s\n' 1 "$p" >>"$tmp/own/core/release.sha256"
+done
+rc=0
+"$G" --root "$tmp/own" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "--root builds its own tree: exit $rc: $(cat "$tmp/err")"
+
 # rebase_pin <repo> <version> <digit>: commit that pin onto the base.
 rebase_pin() {
   pin_for "$2" "$3" >"$1/core/release.sha256"
