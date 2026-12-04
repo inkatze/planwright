@@ -29,6 +29,9 @@ const (
 	exitOK     = 0
 	exitFailed = 1
 	exitUsage  = 2
+	// exitInterrupted is the shell's status for a command stopped by SIGINT,
+	// used for a caught SIGTERM too.
+	exitInterrupted = 130
 )
 
 func main() {
@@ -130,6 +133,13 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	sctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	raw, from, err := knobs.Value(sctx, *root, setting, "duration", *window)
 	stop()
+	// stop cancels with context.Canceled itself; a caught signal's cause is
+	// its own error, which errors.Is also reads as Canceled.
+	//nolint:errorlint // identity tells the two causes apart.
+	if cause := context.Cause(sctx); cause != nil && cause != context.Canceled && ctx.Err() == nil {
+		fmt.Fprintln(errw, "planwright: replay: interrupted")
+		return exitInterrupted
+	}
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed

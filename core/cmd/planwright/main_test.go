@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func repo(t *testing.T) string {
@@ -153,6 +155,46 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 				t.Errorf("window %q: the report lacks %q:\n%s", c.window, want, out.String())
 			}
 		}
+	}
+}
+
+// An interrupt while replay reads its settings stops it with the shell's
+// interrupt status, neither as a plain failure nor unnoticed.
+func TestReplayStopsOnAnInterrupt(t *testing.T) {
+	root, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	for _, d := range []string{"doctrine", "tests"} {
+		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolver := ": > '" + started + "'\nexec sleep 30\n"
+	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes"))
+	var errw bytes.Buffer
+	cmd.Stderr = &errw
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the settings resolver never started")
+		}
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 130 || !strings.Contains(errw.String(), "interrupted") {
+		t.Errorf("an interrupted replay ended %v: %s", err, errw.String())
 	}
 }
 
