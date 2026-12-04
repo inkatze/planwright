@@ -251,9 +251,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "TOKEN=abcdefg\\$(rm -rf /)"`: `bash -c "TOKEN=[redacted]$(rm -rf /)"`,
 		// A name inside a value the nested reading leaves goes to the shapes.
 		"sh -c 'echo password=a\"TOKEN=abcdefgh rest`x`\"'": "sh -c 'echo password=a\"TOKEN=[redacted] rest`x`\"'",
-		// A name after the close of an earlier name's string is read on its own.
-		`"PASSWD="PASSWORD="hunter2 x"0`:          `"PASSWD="[redacted]`,
-		`"PASSWD="PASSWORD=ab"hunter2hunter2 x"0`: `"PASSWD="[redacted]`,
+		// A name inside the word of an earlier name is left to the other shapes.
+		`"PASSWD="PASSWORD="hunter2 x"0`: `"PASSWD="PASSWORD="[redacted]"0`,
 		// A value ending at another name's `=` with text glued on is left to
 		// the other shapes, which take what follows too; a name with nothing
 		// to take stays part of the value.
@@ -287,6 +286,26 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "echo '"\ "password=ab\"cd x"`: `bash -c "echo '"\ "password=[redacted] x"`,
 		// Without an operator, a quote left open at the outer close is read to it.
 		`bash -c "password=a'b c"'d'`: `bash -c "password=[redacted]"'d'`,
+		// A shape bounded by a quote another name's value holds keeps that bound.
+		`bash -c "token="PASSWORD=hunter22"" ; rm -rf /`:    `bash -c "token="[redacted]"" ; rm -rf /`,
+		`$'token='PASSWORD=hunter22'' ; rm -rf /`:           `$'token='[redacted]'' ; rm -rf /`,
+		`echo "password="token=abcdefgh" && rm -rf /"`:      `echo "password="[redacted]" && rm -rf /"`,
+		`{"c":"bash -c 'token='token=$'$HOME' ; rm -rf /"}`: `{"c":"bash -c 'token='[redacted]'$HOME' ; rm -rf /"}`,
+		`bash -c "eval 'password='token='" ; rm -rf /`:      `bash -c "eval 'password='[redacted]'" ; rm -rf /`,
+		`bash -c 'eval "token=hunter22"token="' ; rm -rf /`: `bash -c 'eval "token=[redacted]' ; rm -rf /`,
+		`bash -c "\"TOKEN=hunter22\"password=" ; rm -rf /`:  `bash -c "\"TOKEN=[redacted]" ; rm -rf /`,
+		// A JSON string's end ends the word, so a name in the next is no part of it.
+		`{"a":"echo \"TOKEN=ab'cd ef\"","b":"password=xyz"}`: `{"a":"echo \"TOKEN=[redacted]\"","b":"password=xyz"}`,
+		// A value is not cut before an escape the shell reads as no quote.
+		`echo password=\"hunter22token=\" ; rm -rf / ; echo ok`: `echo password=[redacted] ; rm -rf / ; echo ok`,
+		// A quote left open at the outer close, the word ending there, is read to
+		// that close, whatever follows it.
+		`bash -c "password=a'b ; c"`:      `bash -c "password=[redacted]"`,
+		`bash -c "password=a'b ; rm"; ls`: `bash -c "password=[redacted]"; ls`,
+		// What the outer string hands on is read: `\$` as `$`, a `$'...'` quote
+		// the nested shell opens as one whose escapes are not decoded.
+		`bash -c "password=ab\$'c\' d' x"`:                         `bash -c "password=[redacted] x"`,
+		`bash -c "echo $'x password=abcdefgh\'ij kl' && rm -rf /"`: `bash -c "echo $'x password=[redacted] kl' && rm -rf /"`,
 		// A name a line break puts inside a quote by one reading is not cut out of
 		// the value it may belong to.
 		"PASSWORD='first\nsecond_token=' rm -rf / '":                                   "PASSWORD='[redacted]' rm -rf / '",

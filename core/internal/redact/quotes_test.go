@@ -185,6 +185,12 @@ func TestFreeMarkIsANoncharacterTheTextLacks(t *testing.T) {
 	if out := Text(in); out != all.String()+` echo "password=[redacted]"` {
 		t.Errorf("text holding every mark became %q", out)
 	}
+	// Such text gets the other shapes' reading alone, which leaves a value
+	// holding a space.
+	in = all.String() + ` echo "password=abc defghij"`
+	if out := Text(in); out != in {
+		t.Errorf("text holding every mark became %q", out)
+	}
 }
 
 // readNested is the text of the value nestedValue reads at the start of s,
