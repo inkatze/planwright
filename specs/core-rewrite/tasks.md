@@ -391,9 +391,15 @@ working time; a go-live task's calendar time is also its shadow window
   its body read from a file and written only to the forge, and refusing a
   person's pull request without an approval record for that exact text; the
   message verb refusing a person as recipient without an approval record; the
-  kickoff publish bound as REQ-D1.7 states (the core's own push command, the
+  kickoff publish bound as REQ-D1.15 states (the core's own push command; the
   operator's sign-off record for that exact branch and commit, once per
-  record), `scripts/kickoff-spec-push.sh` kept at its path as a shim; the push verb judging the
+  record; and, onto a branch it published, a clean merge of main with no
+  further record), `scripts/kickoff-spec-push.sh` kept at its path as a
+  shim; a redirected transport refused only for a git setting from the
+  repository, the worktree or the call; each refusal of a verb outside the
+  floor a declared kind naming the verb or the kind of session that may
+  act, the acts with no agent path listed and printed by the doctor
+  (REQ-D1.16); the push verb judging the
   destination refs git resolves (a pre-push check inside the verb); fixtures
   for the 2026-11-27 bypasses (option swallow, brace and glob expansion of
   option words) and every push spelling in the guard-coverage corpus; the
@@ -417,7 +423,16 @@ working time; a go-live task's calendar time is also its shadow window
   is refused by the verb whatever its spelling; the verb pushes the unit's own
   branch; the kickoff publish pushes a spec branch only with a matching
   sign-off record for that branch and commit, and a second push on the same
-  record, another commit, another branch or no record is refused; a verb
+  record, another commit, another branch or no record is refused, save a
+  fast-forward of clean merges of main onto a branch it published, which
+  passes with no record, while a merge whose tree is not the clean merge of
+  its parents, a merge of another branch, or any other commit on top is
+  refused; the 2026-12-04 push passes as a fixture (a replaced ssh command
+  set in the user's git configuration), and the same setting in the
+  repository's or the worktree's configuration or on the call is refused; a
+  check fails a verb's refusal kind outside the floor that names no path
+  and is not on the no-agent-path list, and one whose text names the
+  operator; a verb
   given an identifier outside its row is refused; the review verb posts a
   comment review from a file on the unit's own pull request, refuses an
   approving or changes-requested review, and on a person's pull request
@@ -438,8 +453,8 @@ working time; a go-live task's calendar time is also its shadow window
   side-by-side comparison of the kickoff publish shim against its shell
   original passes (Task 3.1); the security pass is recorded.
 - **Dependencies:** Task 1, Task 1.4, Task 3.1
-- **Citations:** D-4, D-6, D-24, D-28, D-34, D-44 · REQ-A1.6, REQ-D1.3,
-  REQ-D1.7, REQ-D1.11, REQ-D1.14, REQ-H1.7
+- **Citations:** D-4, D-6, D-24, D-28, D-34, D-44, D-45 · REQ-A1.6,
+  REQ-D1.3, REQ-D1.15, REQ-D1.16, REQ-D1.11, REQ-D1.14, REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 7 — Sandboxed worker profile on one program
@@ -507,13 +522,14 @@ working time; a go-live task's calendar time is also its shadow window
   pre-shim shell bodies, thrown only on an operator approval record; the
   shell guards kept running in log-only mode beside the live engine until
   Task 16 removes them; delivery into an attended session and pushes to the
-  operator made only by the core and only from REQ-E1.12's record kinds,
+  operator made only by the core and only from REQ-E1.17's record kinds,
   the attended mark set from the launch records and carried to a successor
   at handover, any other message stored and waking nothing, the engine
   refusing a session's call to the harness's messaging and notification
   tools aimed at an attended session or the operator, and a question
-  holding a command delivered only when the floor holds that command or the
-  question names a logged refusal, printed beside it; one failure raised
+  holding a command delivered only when the floor holds that command, any
+  other returned to its session; each refusal of the engine outside the
+  floor a declared kind naming its path (REQ-D1.16); one failure raised
   per program, session kind and verb while a core verb stays refused (Task
   5's entries), printed by the doctor until it next succeeds; what ended
   each worker turn stored by the supervisor, redacted and otherwise whole,
@@ -557,10 +573,10 @@ working time; a go-live task's calendar time is also its shadow window
   and at the operator, is refused by the engine; a message the core cannot
   place is refused with its sender told; a question holding a fenced
   command, or a code span the parser reads as a command with an argument,
-  with no refusal named, or naming an entry of an unrelated session, is
-  returned; one naming a refusal logged for the asking session is delivered
-  with that entry's call and reason printed beside the command, and so is
-  one whose command the floor holds; two fixture refusals of one verb for
+  is returned to its session, a refusal logged for that session named in
+  it or not, and is delivered only when the floor holds its command; a
+  check fails an engine refusal kind outside the floor that names no path
+  and is not on the no-agent-path list; two fixture refusals of one verb for
   a program's mission control raise one failure, the doctor prints it, a
   worker's success of that verb does not clear it and a mission control's
   does; a fixture worker's result longer than any display
@@ -577,8 +593,9 @@ working time; a go-live task's calendar time is also its shadow window
   unread is listed in the successor's brief and read once.
 - **Dependencies:** Task 1, Task 1.3, Task 1.4, Task 5, Task 1.5
 - **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29, D-33, D-38, D-39,
-  D-40, D-44 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-E1.1, REQ-E1.2,
-  REQ-E1.14, REQ-E1.15, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-E1.12, REQ-E1.13,
+  D-40, D-44, D-45 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-D1.16,
+  REQ-E1.1, REQ-E1.2,
+  REQ-E1.14, REQ-E1.15, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-E1.17, REQ-E1.13,
   REQ-F1.2, REQ-F1.6, REQ-H1.3, REQ-H1.5
 - **Estimated effort:** 5 days
 
@@ -839,9 +856,11 @@ working time; a go-live task's calendar time is also its shadow window
   or on an operator record; the rule store's add, supersede and withdraw verbs
   in the core (`scripts/mc-rules.sh` kept at its path as a shim), add and
   supersede refusing a rule with neither a review date nor the standing
-  mark, the migration marking the rules it brings in as undeclared, the
-  mark and date written to the rule's text export, the doctor printing
-  rules past their date and undeclared ones; handover
+  mark, and one that does not say what it replaces (a rule in force the
+  same call retires, or nothing), the migration marking the rules it brings
+  in as undeclared, the mark, date and declaration written to the rule's
+  text export, the doctor printing rules past their date, undeclared ones
+  and how many rules in force replace nothing; handover
   briefs generated from the store alone (the rules in force with their
   marks, then open units, requests, commitments, follow-ups, duties, live
   sessions with their owners and the unread inbox with worker results,
@@ -888,7 +907,10 @@ working time; a go-live task's calendar time is also its shadow window
   and date and no text of the other program's rules; each launch path of a
   mission control's successor refuses a brief text and a brief file
   argument; with the fixture rule store unreadable the brief is refused and
-  a failure raised; an add and a supersede with neither mark are refused, a
+  a failure raised; an add and a supersede with neither mark are refused,
+  as is one with no declaration of what it replaces and one naming a rule
+  the call does not retire, while one declaring nothing is stored and
+  counted on the doctor; a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration
   brought in is listed as undeclared, a rule's text export holds its mark
@@ -901,7 +923,7 @@ working time; a go-live task's calendar time is also its shadow window
   refuses to turn on in a fixture with no clean closed window.
 - **Dependencies:** Task 10, Task 11, Task 3.1
 - **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43,
-  D-44 · REQ-A1.10, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.12,
+  D-44, D-45 · REQ-A1.11, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.17,
   REQ-E1.16, REQ-F1.6, REQ-G1.7, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 5 days
 

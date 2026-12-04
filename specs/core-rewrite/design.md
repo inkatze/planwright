@@ -147,7 +147,7 @@ work, and the parser tier fails closed for hosts that lack it.
 
 **Decision:** Push, pull-request writes, ready flip, merge admission, thread
 replies, messages, planwright's own records and the kickoff's publish of a
-signed spec or amendment branch (bound as REQ-D1.7 states) are typed verbs of the core
+signed spec or amendment branch (bound as REQ-D1.15 states) are typed verbs of the core
 (CLI first, an MCP face optional), running outside the sandbox, holding the
 credential, and validating arguments against the session's row (its unit
 branch, its pull request, its program). The push verb runs git itself and
@@ -1243,7 +1243,7 @@ Judged and not added:
   refused on a host with no sandbox (REQ-D1.11), and on a sandbox host a
   shell call finds no credential.
 - Sending every operator push through the hub (hub rule r-191). Since
-  REQ-E1.12 only the core pushes the operator, from records; no program's
+  REQ-E1.17 only the core pushes the operator, from records; no program's
   session can push them directly.
 
 **Alternatives considered:**
@@ -1262,6 +1262,119 @@ a gap (2026-12-04: "Build it now (Recommended)"), and chose that the
 landing hold, by default, holds at the program's slot count, over holding
 on any unready pull request and over leaving it a written rule
 (2026-12-04: "Hold at slot count (Recommended)").
+
+### D-45: One principle and a removal list; then the bundle freezes (N, the operator's ask at amendment 5; supersedes D-6, D-37, D-38 and D-39 in part)
+
+**Decision:** Agents finish every act except the ones the floor holds (a
+merge, a message to a person, a force-push or deletion of another branch, a
+secret, a session's own permissions or posture; D-24), and a refusal names
+where the act goes, never the operator. Amendment 5 states that once and
+removes what contradicted it or stood in for it; nothing is added below
+without naming what it removes. After this amendment signs, this bundle
+takes no further amendment until it is code-complete, except a safety fix
+that cannot wait.
+
+Removed, each with what replaces it and when it goes:
+
+1. *The shown-refusal case of the command check* (REQ-E1.12, and D-38's "or
+   when it names a logged refusal", with their fixture). Replaced by: a
+   command reaches the operator only for an act the floor holds
+   (REQ-E1.17). Goes: in this text at sign-off, in code with Task 8.
+2. *"Every other spec-branch push stays refused", for a merge of main*
+   (REQ-D1.7, D-6). Replaced by: the publish verb also pushes a clean merge
+   of main onto a branch it published, with no further record (REQ-D1.15).
+   Goes: in this text at sign-off, in code with Task 6. Until then the
+   spec's kickoff session publishes such a merge through the publish
+   script, the path that worked on 2026-12-04.
+3. *A transport check that reads the operator's own git configuration* (the
+   shell guard's; REQ-D1.7 named no levels, so a port would carry it).
+   Replaced by: only a setting from the repository, the worktree or the
+   call refuses a push (REQ-D1.15). Goes: with Task 6, shown by replaying
+   the 2026-12-04 push on the host where it failed (REQ-E1.16). The shell
+   guard is not changed for it: hub rule r-177 bars push-guard changes
+   before the rewrite, and the kickoff path works today.
+4. *Refusals that name the operator as the remedy* (the shell guard closes
+   its fail-closed refusals with "or leave the act to the operator";
+   nothing in this bundle forbade the same in the core). Replaced by: a
+   refusal outside the floor names the verb or the kind of session that may
+   act, or the act is on a printed list of acts with no agent path
+   (REQ-D1.16). Goes: with the guards, at Task 16.
+5. *"The operator's to withdraw"* (D-37, D-38 and D-39 each leave the rules
+   they make moot to the operator, and D-44 retires three rules "as prose"
+   naming no one). Replaced by: this list. The operator's sign-off of this
+   amendment is their yes to each line, and the hub withdraws each clause
+   when its line says.
+6. *The hand-over clauses of the programs' rules:* "one prepared command"
+   in hub rules r-122 and r-158 and in planwright program rule r-40, the
+   handing over of the ready-flip command in hub rule r-155, and hub rule
+   r-200's "nothing else is retried after a refusal", which named another
+   session and so forbade the path that worked. Replaced by: the principle
+   as one rule in the hub's store, declared as replacing those clauses.
+   Goes: at sign-off. That one rule goes in its turn once REQ-E1.17 and
+   REQ-D1.16 are live and the 2026-12-04 push has been replayed.
+7. *Hub rule r-143 as prose.* Replaced by: a rule is not stored without
+   saying what it replaces, or that it replaces nothing (REQ-A1.11). Goes:
+   when Task 13's verbs are live.
+8. *Session notes that say to hand a command over, or to stop at a
+   refusal* (named in the brief's amendment 5 entry). Replaced by: the one
+   note that states the principle. Goes: at sign-off. Notes sit outside the
+   store, which REQ-A1.11 states as a gap.
+
+- *Failure prevented:* the operator is handed an act an agent could have
+  finished, and each incident is answered by a rule added beside the last.
+- *How often:* the hub's store holds a line of such rules from r-3
+  (2026-11-07) to r-196 (2026-12-03, withdrawn the same week), amendment 3
+  added a check on top, and the 2026-12-04 push failed with all of it in
+  force: the session stopped at the first refusal, as r-200 told it to, and
+  the check would have delivered the command because a refusal was shown.
+- *Cost:* one case and its fixture leave the delivery check; the publish
+  verb accepts one more push shape, judged by the merge check the shell
+  guard already runs; each refusal kind gains a path and one test reads
+  them all; the rule verbs gain one required argument.
+- *Removes:* the eight lines above.
+
+Stated as gaps, with no mechanism invented: what a session writes in a turn
+of its own, a claim about the operator's device among it; a question that
+hands over work in plain words with no command; whether a refused session
+takes the path its refusal names; whether a rule named as replaced is of
+the same kind; and notes kept outside the store.
+
+Judged and not added:
+
+- The core taking a refused act to the named path by itself. The two
+  refusals of 2026-12-04 do not occur under items 2 and 3, and a dispatcher
+  for refused acts is a new mechanism with no second incident behind it.
+- A record of the device the operator is on. Under item 1 only a floor act
+  reaches them with a command, so there is no other command whose device
+  would matter.
+- A change to the shell guard now (item 3).
+- The open inputs of the Dec 6 batch (hub follow-ups f-182 to f-196). Each
+  is covered by amendment 3 or 4, replaced here (the command half of f-187,
+  and f-196), or not this bundle's; the brief's amendment 5 entry holds
+  the line for each. One is in no text: answer and status calls that hang
+  on an unresponsive worker stream (f-194). It stalls a mission control and
+  hands the operator nothing, so it stays a follow-up for Task 8's
+  supervisor to weigh.
+
+**Alternatives considered:**
+- Keep the shown-refusal case and ask for more before it applies (the
+  named path tried, or two refusals). Rejected because: it is still a
+  stopping rule a session satisfies by trying less.
+- Deliver no command at all, floor acts included. Rejected because: a
+  merge is the operator's, and they asked for merge commands in one block.
+- A new sign-off for each merge of main onto a signed branch. Rejected
+  because: it asks the operator to approve content main already holds.
+- Refuse a rule that replaces nothing. Rejected because: a rule on a new
+  subject replaces nothing, and refusing it would send the operator's own
+  new rule back to them.
+
+**Chosen because:** the operator asked for it (hub, 2026-12-04: "get to the
+bottom of both and fix it"; "I see your solution is to keep piling on"; "I
+just want to work without dumb unnecessary blockers"), chose both a sweep
+for further gaps and a consolidation followed by a freeze, and approved the
+sweep's findings and this removal list before the walk (2026-12-04: "Go
+(Recommended)"). The freeze has no mechanism: an amendment is declared by
+the operator, so it is theirs to keep or lift.
 
 ## Cross-cutting concerns
 

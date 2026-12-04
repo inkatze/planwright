@@ -67,10 +67,13 @@ Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
 `for` and `while`, passes a step that calls a script under `scripts/`, and
 judges only steps the diff touches.
 
-### REQ-A1.10 — A rule carries a review date or is standing [test]
+### REQ-A1.11 — A rule carries its mark and says what it replaces (supersedes REQ-A1.10's entry) [test]
 
-An add and a supersede with neither mark are refused; a rule's text export
-holds its mark and date; a fixture rule past its review date on the fake
+An add and a supersede with neither mark are refused, as is one with no
+declaration of what it replaces and one naming a rule the call does not
+retire; one declaring nothing is stored, and the doctor's count of rules in
+force that replace nothing rises by one; a rule's text export holds its
+mark, date and declaration; a fixture rule past its review date on the fake
 clock still loads, and is marked in the generated brief and printed by the
 doctor; a rule the fixture migration brought in is marked undeclared and
 printed by the doctor as such.
@@ -327,14 +330,29 @@ force-push or deletion hold or cannot be read, and nothing for
 one holding all three; the engine's live switch refuses that repository
 without an operator approval record and turns on with one.
 
-### REQ-D1.7 — Push judges resolved refs [test]
+### REQ-D1.15 — Push judges resolved refs, and a published spec branch follows main (supersedes REQ-D1.7's entry) [test]
 
 Every push fixture targeting a protected or foreign branch (the 2026-11-27
 option-swallow and brace or glob forms, and every push spelling in the
 guard-coverage corpus) is refused; the unit's own branch pushes; the kickoff
 publish pushes a spec branch only through the core's push command with the
 operator's sign-off record for that branch and commit, and a reused record,
-another commit, another branch or a missing record is refused.
+another commit, another branch or a missing record is refused, save a
+fast-forward of clean merges of the default branch onto a branch the verb
+published, which passes with no record; a merge whose tree differs from the
+clean merge of its parents, a merge of a branch other than the default one,
+and any other commit on top are each refused. The 2026-12-04 push is a
+fixture: a replaced ssh command set in the user's git configuration refuses
+nothing, and the same setting in the repository's or the worktree's
+configuration, or on the call, is refused.
+
+### REQ-D1.16 — A refusal names the path, never the operator [test]
+
+A check reads every refusal kind the engine and the verbs declare: one
+outside the floor's four kinds that names neither a verb nor a kind of
+session, and is not on the list of acts with no agent path, fails it, and
+so does one whose text names the operator; a floor refusal passes; the
+doctor prints the list.
 
 ### REQ-D1.8 — Parser tier fails closed [test]
 
@@ -436,7 +454,7 @@ never shown, and so is one the check cannot parse; a conforming one passes;
 the check reads its rules from the installed interaction-style rule block, and
 a fixture change to that block changes its verdict.
 
-### REQ-E1.12 — Into the operator's session, only what comes from a record [test]
+### REQ-E1.17 — Into the operator's session, only what comes from a record (supersedes REQ-E1.12's entry) [test]
 
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
@@ -449,10 +467,10 @@ takes an attended session's place; a call to the harness's messaging tool
 and to its notification tool, aimed at an attended session and at the
 operator, is refused by the engine; a message the core cannot place is
 refused with its sender told; a question holding a fenced command, or a
-code span the parser reads as a command with an argument, is returned with
-no refusal named and with an entry of an unrelated session, and is
-delivered, the entry's call and reason printed beside the command, with a
-refusal logged for the asking session, or when the floor holds the command.
+code span the parser reads as a command with an argument, is returned to
+its session, with no refusal named and with a refusal logged for the asking
+session named alike, and is delivered only when the floor holds the
+command.
 
 ### REQ-E1.13 — A refused core verb is recorded and raised by the core [test]
 
