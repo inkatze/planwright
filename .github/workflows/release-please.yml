@@ -51,8 +51,8 @@ name: release-please
 
 # Least-privilege, no secrets: the default GITHUB_TOKEN with exactly the two
 # scopes release-please needs to open and maintain the PR (the pin jobs
-# declare their own, narrower ones). No PAT, no stored
-# secret — consistent with D-4's zero-CI-secrets posture (risk register row 3).
+# declare their own, narrower ones). No PAT, no stored secret — consistent
+# with D-4's zero-CI-secrets posture (risk register row 3).
 permissions:
   contents: write
   pull-requests: write
@@ -182,7 +182,7 @@ jobs:
   # The same originating-repository guard as the job above; the checkout is
   # the release-please branch (main plus release-please's own commit), never a
   # head a pull request supplies. The job's token can write contents and
-  # nothing else, and only the push step sees it: the build runs without it,
+  # nothing else, and only the push steps see it: the build runs without it,
   # credentials stay out of .git/config, and no tool cache is restored into
   # this privileged job.
   pin:
