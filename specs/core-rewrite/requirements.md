@@ -754,50 +754,81 @@ guard mechanism while keeping its outcomes (D-16).
   arrival, closure with cited evidence, the handover check, the re-read at
   every wake) SHALL be carried into the core with control-plane REQ-J's
   meaning, with these changes:
-  - Every operator message SHALL be stored whole with its time by the hook
-    that receives it, before the receiving turn acts on it and with no
-    session asked to log it, only token-shaped values, email addresses and
-    phone numbers masked; unmasked text is never stored. A launch brief, a
-    handover brief, a steer or a relay that carries an operator message
-    SHALL carry that whole text, quoted, never a paraphrase alone.
-  - An operator message that asks for a change or reports a problem, or
-    whose kind is unclear, SHALL stay open until evidence of its outcome is
-    recorded beside the operator's words and the operator has seen that
-    outcome. The evidence is what the ask names (a check, a pull request's
-    state, an artifact; for anything that can be seen, an image), read by
-    the core from its source: a session's or a worker's word that it is
-    done SHALL never be it, and neither a merged pull request, a reply nor
-    a passing check SHALL close a request whose outcome the operator has
-    not seen. The core SHALL show the outcome to the operator as an item of
-    its own (REQ-E1.17), in the session that received the ask or the one
-    holding its name now, holding the operator's words, the outcome and its
-    evidence and nothing else. The operator has seen it once their next
-    message or selection comes after that item was shown; what a session
-    writes of an outcome in a turn of its own, a link inside a longer
-    message among it, is never the showing. A plain question closes once
-    the operator has had its answer.
+  - Every operator message typed into a session that has a row, a worker's
+    included, and every selection the operator makes (the question and the
+    chosen option's whole text, REQ-E1.10), SHALL be stored whole with its
+    time by the hook that receives it, before the receiving turn acts on it
+    and with no session asked to log it, only token-shaped values, email
+    addresses and phone numbers masked; unmasked text is never stored. A
+    selection is an operator message for every rule here.
+  - A launch by a session SHALL name the record of the store it serves (a
+    request, a follow-up, a spec or a unit of one, a duty, a release, or
+    the program whose mission control it starts) and SHALL be refused
+    naming none. Where a launch brief, a handover brief, a steer or a relay
+    names a request, the core SHALL itself set that request's stored words
+    into it, quoted and whole; none SHALL carry a paraphrase alone.
+  - A session MAY record the asks a message holds, each a quoted span of
+    its stored words; each ask then has its own evidence, outcome item and
+    close, and the message closes only when each has. A message with no
+    asks recorded is one ask.
+  - An ask that asks for a change or reports a problem, or whose kind is
+    unclear, SHALL stay open until evidence of its outcome is recorded
+    beside the operator's words and the operator has seen that outcome. The
+    evidence is what the ask names (a check, a pull request's state, an
+    artifact; for anything that can be seen, an image), read by the core
+    from its source: a session's or a worker's word that it is done SHALL
+    never be it, and neither a merged pull request, a reply nor a passing
+    check SHALL close an ask whose outcome the operator has not seen. The
+    core SHALL show the outcome to the operator as an item of its own
+    (REQ-E1.17), in the session that received the ask or the one holding
+    its name now, holding the ask's words, the outcome and a pointer to its
+    evidence and nothing else, within a length bound (a config setting); an
+    ask whose words pass that bound SHALL NOT close whole, its asks being
+    recorded first. The operator has seen it once their next message or
+    selection in that session comes after the item was shown there, and no
+    more outcome items than a set number (a config setting) SHALL be shown
+    between two of the operator's messages, the rest waiting for the next.
+    What a session writes of an outcome in a turn of its own, a link inside
+    a longer message among it, is never the showing. A plain question
+    closes once the operator has had its answer.
   - A request that is parked, or put after another step, stays open:
     becoming a follow-up SHALL NOT close it, and the follow-up is raised
     when due (REQ-E1.18).
   - The list of open requests a wake carries SHALL show, for each, the
     latest record of work that names it, read from the store: none, a relay
     not yet read, a relay read, a session launched with whether its first
-    turn has run, or a pull request.
+    turn has run, or a pull request. An open request SHALL be raised, as
+    REQ-E1.18 raises a follow-up, when REQ-E1.15's timer passes while that
+    record is none, a relay not yet read or a launched session whose first
+    turn has not run; and whatever its work, one open past its window is
+    raised and pushed to the operator as control-plane REQ-J1.9 has it.
   - The close of a request that reports a problem SHALL also name the
     record that carries the fix for that kind of failure (a pull request, a
     rule, or a follow-up, the one in the program that owns the fix where
-    another program does) and SHALL be refused without it.
-  - A commitment to the operator that carries a date (REQ-C1.10's
-    commitments) SHALL name the request it serves. If that request is still
-    open when the date arrives, the commitment SHALL be raised as REQ-E1.18
-    raises a follow-up, and the core SHALL show the operator, unasked, that
-    the date was missed, and the new date once one is recorded; the raised
-    item closes only on a new date or the request's close.
+    another program does) and SHALL be refused without it, or when the core
+    does not find that record where it is named (this program's store, the
+    forge, or the other program's store). The core checks that the record
+    exists, and no more.
+  - A request MAY carry a date, and a commitment to the operator that
+    carries one (REQ-C1.10's commitments) SHALL name the request it serves.
+    If the request is still open when either date arrives, it SHALL be
+    raised as REQ-E1.18 raises a follow-up, and the core SHALL show the
+    operator, unasked, that the date was missed, and the new date once one
+    is recorded; the raised item closes only on a new date or the request's
+    close. A request whose stored words hold a word of time or urgency (a
+    list kept as data) and that carries no date SHALL be marked so in the
+    wake's list.
   - A closed request SHALL reopen, by a verb that names what changed, when
     something shown to the operator under it is withdrawn or found wrong; a
     question withdrawn after it was shown SHALL be reopened by the core
     itself. The change SHALL be shown as an outcome is shown, and the
     request closes again only as above.
+  - A request to retire a session that is not a mission control SHALL be
+    refused, naming each, while a request that session received is open and
+    the session's owner (REQ-E1.14's order) has not read the inbox item
+    that carries it; when such a session's process ends by itself the core
+    SHALL make those items. A mission control's are held by its successor's
+    take (REQ-C1.10).
   - The operator has had an answer once their next message or selection
     comes after they were shown it. An answer to the operator still pending
     when a session hands over SHALL be an open request in the ledger,
@@ -807,15 +838,26 @@ guard mechanism while keeping its outcomes (D-16).
   - The ledger and its text export SHALL live in the program home, never in
     a repository, as control-plane REQ-J1.4 requires. The export SHALL list
     the requests that report a problem, open and closed, each with what its
-    close named, so a spec's draft or amendment reads them at the source.
+    close named. The core SHALL record each export it writes with its
+    digest and time, and the kickoff publish verb (REQ-D1.15) SHALL refuse
+    a sign-off whose brief entry names neither the digest of an export of
+    that repository's program no older than a set age (a config setting)
+    nor, where the repository has no program, the word none.
 
-  Whether a session records a commitment it makes in its own words, calls
-  the reopen verb when it finds a shown result wrong or marks a report of a
-  problem as one, whether the fix a close names fits the kind of failure,
-  and whether a drafter reads the export, are outside what code can judge
-  (open gaps, D-45).
+  These failures can still recur, being outside what code can judge (open
+  gaps, D-45): a session that records fewer asks than a message holds, or
+  weighs an aside of the operator's as its main ask; one that names the
+  wrong record for a launch, or hands a request on in a relay that does not
+  name it (the request then shows no work and is raised); a commitment a
+  session makes in its own words and does not record, or a date in the
+  operator's words that no listed word marks; a session that does not call
+  the reopen verb when it finds a shown result wrong, or does not mark a
+  report of a problem as one; a fix that does not fit the kind of failure
+  its close names; and a drafter who does not read the export the sign-off
+  names.
   *(Cites: D-45, D-16; REQ-A1.1; control-plane REQ-J (Sources); delta walk
-  2026-11-30; the 2026-12-04 audits of dropped asks (Sources).)*
+  2026-11-30; the 2026-12-04 audits of dropped asks and their coverage
+  check (Sources).)*
 - **REQ-E1.7** Event dedupe at the source (repeat, stale and off-order events
   dropped before they wake a session, routine events coalesced, drops counted)
   SHALL be carried into the core with control-plane REQ-D's meaning.
@@ -890,7 +932,8 @@ guard mechanism while keeping its outcomes (D-16).
   deliver only what comes from one of these records: a prompt or a result
   whose owner under REQ-E1.14 is that session (REQ-F1.6), and a due
   follow-up that it owns (REQ-E1.18); the outcome of a request of the
-  operator's, its reopening and a missed date of it (REQ-E1.19); a
+  operator's, its reopening, a missed date of it and its raise to that
+  session (REQ-E1.19); a
   question put to
   the operator through the selector or relay that REQ-E1.11 governs, and
   the answer record to a question that session asked (REQ-E1.10); an
@@ -1563,3 +1606,12 @@ guard mechanism while keeping its outcomes (D-16).
   have to push you for the actual fix?", then "both, with the stopgap
   starting tomorrow morning" (the stopgap is the hub's, outside this
   bundle); and "I'm still worried the amendment won't be complete again".
+  The hub's independent coverage check of the draft against those audits
+  (2026-12-04) held the sign-off on ten gaps, each folded into REQ-E1.19
+  and D-45: a message holding several asks closed as one; no raise for an
+  ask nobody works; what "seen" is bound to; a session retired holding an
+  open request; what the fix record of a correction is checked for; a
+  brief's link to its request; three items left as prose; selections; a
+  real-host check of the capture hook; and which removal-list lines replace
+  a practice. On what counts as seen the operator chose "Accept that
+  definition (Recommended)" over an acknowledgement on each item.

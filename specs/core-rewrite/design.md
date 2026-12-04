@@ -1357,45 +1357,68 @@ Removed, each with what replaces it and when it goes:
 
 10. *An ask closed, or left unreported, on a record the operator never
    saw* (REQ-E1.8 closed one on evidence "someone looked at"; the hub
-   reported an outcome when asked). Replaced by: the request closes only
-   once the operator has seen its outcome, shown by the core as an item of
-   its own that holds their words, the outcome and its evidence; the
-   evidence is read at its source and is never a worker's word
-   (REQ-E1.19). Seen means their next message or selection after that item
-   was shown, the meaning REQ-E1.8 already gave an answer; a line or a link
-   in a session's own longer message is not the showing. Capture itself is
-   not new: control-plane REQ-J's hook stores every operator message at
-   arrival and REQ-E1.8 carried it, twice approved and not yet built. Goes:
-   in this text at sign-off, in code with Task 13. The operator's stopgap
-   until then is the hub's, outside this bundle.
+   reported an outcome when asked). Replaced by: the ask closes only once
+   the operator has seen its outcome, shown by the core as an item of its
+   own, short by a bound, that holds the ask's words, the outcome and a
+   pointer to its evidence; the evidence is read at its source and is
+   never a worker's word (REQ-E1.19). Seen means their next message or
+   selection in the session where that item was shown, the meaning
+   REQ-E1.8 already gave an answer; a line or a link in a session's own
+   longer message is not the showing, and only a set number of items is
+   shown between two of their messages. A message holding several asks
+   closes ask by ask, and one too long for the item cannot close whole.
+   Capture itself is not new: control-plane REQ-J's hook stores every
+   operator message at arrival and REQ-E1.8 carried it, twice approved and
+   not yet built; it now reaches a message typed into any session and a
+   selection, and is checked once by hand on a real host. Goes: in this
+   text at sign-off, in code with Task 13. The operator's stopgap until
+   then is the hub's, outside this bundle.
 11. *The operator's words carried as a paraphrase* (REQ-E1.8 named the
-   handover brief and the steer only). Replaced by: the same check on a
-   launch brief and a relay too (REQ-E1.19). Goes: with Task 13.
+   handover brief and the steer only, and said nothing of how either is
+   tied to a request). An addition: a launch names the record it serves or
+   is refused, and where a brief, a steer or a relay names a request the
+   core sets its stored words in itself (REQ-E1.19). Goes: with Task 13.
 12. *"On its way" as a hub's own status line, and a parked step kept in a
-   session's memory.* Replaced by: the wake's list of open requests shows
-   the latest record of work that names each, and a parked request stays
-   open, becoming a follow-up closing nothing (REQ-E1.19; control-plane
-   REQ-J1.5 let a request close as the follow-up it became). Goes: with
-   Task 13.
+   session's memory.* Replaced by: a parked request stays open, becoming a
+   follow-up closing nothing (control-plane REQ-J1.5 let a request close as
+   the follow-up it became). An addition: the wake's list shows the latest
+   record of work that names each open request, and one with no work
+   started (none, a relay unread, a launched session whose first turn
+   never ran) is raised at the timer (REQ-E1.19, REQ-E1.18's item). Goes:
+   with Task 13.
 13. *A correction logged by the session that received it* (hub follow-up
    f-182's proposal that each mission control classify and log one; hub
    rule r-60's "record it and route a detector upstream", as prose).
    Replaced by: the message is captured on arrival like any other, and the
-   close of a problem report is refused without the record that carries
-   the fix for that kind of failure (REQ-E1.19). Goes: with Task 13; r-60's
-   clause then, superseded by the hub.
+   close of a problem report is refused without a record of the fix for
+   that kind of failure, which the core checks exists where it is named
+   and no more (REQ-E1.19). Goes: with Task 13; r-60's clause then,
+   superseded by the hub.
 14. *A dated promise carried in the brief and raised by nothing at its
-   date* (REQ-C1.10's commitments). Replaced by: a dated commitment names
-   its request, and at a missed date it is raised as a due follow-up is and
-   the operator is shown it, unasked, with the new date once recorded
+   date* (REQ-C1.10's commitments). An addition: a request may carry a
+   date and a dated commitment names its request; at a missed date it is
+   raised as a due follow-up is and the operator is shown it, unasked,
+   with the new date once recorded; a request whose words hold a listed
+   word of time or urgency and no date is marked in the wake's list
    (REQ-E1.19, REQ-E1.18's item). Goes: with Task 13.
-15. *A withdrawn or corrected result that stays closed.* Replaced by: the
-   request reopens and the change is shown as an outcome is, the core
-   reopening it itself for a question withdrawn after it was shown
-   (REQ-E1.19). Goes: with Task 13.
-16. *Spec and amendment inputs chosen by what a hub passes on.* Replaced
-   by: the ledger's export lists every problem report with what its close
-   named, to be read at the source (REQ-E1.19). Goes: with Task 13.
+15. *A withdrawn or corrected result that stays closed, and a session
+   retired while it holds an open request.* An addition: the request
+   reopens and the change is shown as an outcome is, the core reopening it
+   itself for a question withdrawn after it was shown; and a session that
+   is not a mission control is not retired until its owner has read the
+   requests it holds (REQ-E1.19, on REQ-F1.6's pattern for a worker's
+   result). Goes: with Task 13.
+16. *Spec and amendment inputs chosen by what a hub passes on.* An
+   addition: the ledger's export lists every problem report with what its
+   close named, and the kickoff publish verb refuses a sign-off whose brief
+   entry names no recent export's digest (REQ-E1.19). The check shows the
+   export was made, not that it was read. Goes: with Task 13.
+
+Items 10 to 16 are the request ledger's. By this list's own test only
+items 10, 12 and 13 take text or a rule away. Items 11, 14, 15 and 16, and
+item 12's list of work, replace a practice and no rule or code: each is an
+addition, made on the audits' evidence and the operator's direction, and
+is named here as one.
 
 - *Failure prevented:* the operator is handed an act an agent could have
   finished, an ask is dropped or closed unseen, and each incident is
@@ -1416,7 +1439,9 @@ Removed, each with what replaces it and when it goes:
   a supersede does; the inbox gains one kind of row; the ledger's close
   gains one condition (the outcome item shown, then the operator's next
   message) and one field for a problem report, its open list one column,
-  and the core one more thing it shows the operator unasked.
+  a request an optional date and optional asks, a launch one required
+  argument, the kickoff publish verb one check, and the core one more
+  thing it shows the operator unasked.
 - *Limits of the three cases:* the default branch going back to a state
   the signed branch's history holds (a revert, or the spec's folder
   deleted) passes the third case and the signed text is kept, the pull
@@ -1433,11 +1458,15 @@ command; whether a refused session takes the path its refusal carries; the path 
 a refusal no fixture of the suite draws; what a check added to the code
 removes, which only the review of the bundle adding it can ask; whether a
 rule declared as replaced is of the same kind; notes kept outside the
-store; a commitment a session makes in its own words and does not record;
-whether a session calls the reopen verb when it finds a shown result
-wrong, or marks a report of a problem as one; whether the fix a close
-names fits the kind of failure; and whether a drafter reads the ledger's
-export, a skill's instruction and no check. The freeze itself is the operator's decision, held by
+store; and the ledger's residual misses, which can recur with items 10 to
+16 built (REQ-E1.19 lists them): a session that records fewer asks than a
+message holds, or weighs an aside of the operator's as its main ask; one
+that names the wrong record for a launch or hands a request on in a relay
+that does not name it; a commitment made in a session's own words and not
+recorded, or a date no listed word marks; a shown result found wrong and
+not reopened, or a report of a problem not marked as one; a fix that does
+not fit the kind of failure; and a drafter who does not read the export
+the sign-off names. The freeze itself is the operator's decision, held by
 nothing in the code.
 
 Judged and not added:
@@ -1448,8 +1477,12 @@ Judged and not added:
 - A list of refusal kinds, or of acts with no agent path, printed by the
   doctor. The path is a field of the refusal, and an act only the operator
   can clear is already a row of REQ-D1.14's gate list.
-- A new item for an overdue request of the operator's. Control-plane
-  REQ-J1.9's unanswered window, carried by REQ-E1.19, already raises one.
+- A new kind of item for an overdue request of the operator's. REQ-E1.19
+  raises one through REQ-E1.18's item and keeps control-plane REQ-J1.9's
+  window and push as they were signed.
+- Binding the fix a correction's close names to a kind or cause field. No
+  list of kinds of failure exists to check it against, so the check is
+  that the record exists, and the fit is a stated gap.
 - A prompt at each operator turn asking the session to classify it (hub
   follow-up f-182). Capture needs no classification, and the kind matters
   only at the close, where REQ-E1.19 asks for it.

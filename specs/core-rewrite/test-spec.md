@@ -434,38 +434,66 @@ mismatched commit, a reused single-use record, an expired scope and a missing
 record are each refused; a record write attempted by a model session (an
 argument rather than a harness-delivered answer) is refused.
 
-### REQ-E1.19 — Request ledger carried, closed only on an outcome the operator has seen (supersedes REQ-E1.8's entry) [test]
+### REQ-E1.19 — Request ledger carried, closed only on an outcome the operator has seen (supersedes REQ-E1.8's entry) [test + manual]
 
 control-plane REQ-J's verification entries are carried as fixtures over the
 store, listed by ID in Task 13's fixture index. An operator message with a
-token, an email address and a phone number is stored whole by the receiving
-hook, before the fixture turn acts and with no call from the session, with
-only those masked and its time, and the stored form fails a check if the
-unmasked value appears; a launch brief, a handover brief, a steer and a
-relay carrying it each hold its whole text quoted, and each holding a
-paraphrase alone is refused. Closing a feedback message (or one of unclear
-kind) is refused on a worker's result text or a session's word, on a merged
-pull request, a reply or a passing check before the outcome item was shown,
-on evidence the core cannot read at its source, on evidence for a visible
-outcome with no image, and while the operator's next message or selection
-has not come after the outcome item was shown; it closes once it has. The
-outcome item holds the operator's words, the outcome and its evidence, is
-delivered to the session that received the ask and after a fixture handover
-to the one holding its name, and a session's own turn text naming the
-outcome counts as no showing. A request marked parked and one that became a
-follow-up are each still open and listed. The wake's list shows for fixture
-requests each state of work: none, a relay unread, a relay read, a session
-launched before and after its first turn, and a pull request. Closing a
-problem report without the record of its fix, or naming a record the store
-does not hold, is refused. A fixture commitment with a date and no request
-is refused; one whose request is open at its date on the fake clock is
-raised to its owner and shown to the operator with no call from a session,
-its new date shown when recorded, and one whose request closed before the
-date raises nothing. The reopen verb reopens a closed request and its
-change is shown as an outcome is; a fixture question withdrawn after it was
-shown reopens with no call from a session; one withdrawn before it was
-shown does not. The export lists open and closed problem reports with what
-each close named. A
+token, an email address and a phone number, typed into a mission control
+and into a worker, and a selection with its question and chosen option, are
+each stored whole by the receiving hook, before the fixture turn acts and
+with no call from the session, with only those values masked and its time,
+and the stored form fails a check if an unmasked value appears. A launch
+naming no record is refused, and one naming a record the store does not
+hold; a launch brief, a handover brief, a steer and a relay naming a
+request each hold its whole stored words quoted, set there by the core, and
+each holding a paraphrase alone is refused. A message with two asks
+recorded, each a span of its words (a span not in the message is refused),
+stays open when one ask closes and closes when both have, each with its own
+outcome item; one evidence record cited for one ask closes no other.
+Closing an ask (a feedback message or one of unclear kind) is refused on a
+worker's result text or a session's word, on a merged pull request, a reply
+or a passing check before the outcome item was shown, on evidence the core
+cannot read at its source, on evidence for a visible outcome with no image,
+whole when its words pass the item's bound, and while the operator's next
+message or selection in that session has not come after the outcome item
+was shown there (a message typed into another session does not count); it
+closes once it has. The outcome item holds the ask's words, the outcome and
+a pointer to its evidence within the bound, is delivered to the session
+that received the ask and after a fixture handover to the one holding its
+name, and a session's own turn text naming the outcome counts as no
+showing; with more outcomes waiting than the set number, one message of the
+operator's marks only those shown as seen and the rest are shown after it.
+A request marked parked and one that became a follow-up are each still open
+and listed. The wake's list shows for fixture requests each state of work:
+none, a relay unread, a relay read, a session launched before and after its
+first turn, and a pull request; at the timer on the fake clock a request
+with none, with a relay unread and with a launched session whose first turn
+never ran is each raised to its owner and escalated as a due follow-up is,
+one with a relay read or a pull request is not, and one open past its
+window is raised and pushed whatever its work. Closing a problem report
+without the record of its fix is refused, as is naming a record absent from
+this program's store, from the fixture forge and from another fixture
+program's store; one present in each closes it. A fixture commitment with a
+date and no request is refused; a request open at its own date, and one
+open at its commitment's, on the fake clock is raised to its owner and
+shown to the operator with no call from a session, its new date shown when
+recorded, and one closed before the date raises nothing; a request whose
+words hold a listed word of time and no date is marked in the wake's list,
+and one with a date is not. The reopen verb reopens a closed request and
+its change is shown as an outcome is; a fixture question withdrawn after it
+was shown reopens with no call from a session; one withdrawn before it was
+shown does not. A request to retire a fixture worker holding an open
+request is refused, naming it, until its owner has read the item carrying
+it, and a fixture worker whose process ends leaves that item with its
+owner. The export lists open and closed problem reports with what each
+close named, and each export is recorded with its digest and time; a
+sign-off publish whose brief entry names no digest, an unknown one or one
+older than the set age is refused, one naming a recorded digest passes, and
+the word none passes only for a repository with no program. Manual, on a
+real host and recorded with the host and the harness version: a message the
+operator types into an attended mission control and into a worker, and a
+selector answer, each appear in the ledger before that turn's first tool
+call. A
 plain question stays open until the operator's next message or selection
 after its answer was shown. An answer pending at a handover is an open request
 in the successor's picture (a take without it is refused) and is shown again;
