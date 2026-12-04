@@ -135,10 +135,11 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	if sig := interrupted(ctx, func(c context.Context) {
 		raw, from, err = knobs.Value(c, *root, setting, "duration", *window)
 	}); sig != nil {
-		fmt.Fprintln(errw, "planwright: replay: interrupted by", sig)
 		if sig == syscall.SIGHUP {
+			fmt.Fprintln(errw, "planwright: replay: hung up")
 			return exitHangup
 		}
+		fmt.Fprintln(errw, "planwright: replay: interrupted")
 		return exitInterrupted
 	}
 	if err != nil {
@@ -176,13 +177,18 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 }
 
 // interrupted runs f with a context that a SIGINT, SIGTERM or SIGHUP cancels,
-// and returns the signal that arrived before f returned, nil when none did,
-// including one f returned ahead of: signal.Stop waits for a delivery already
-// under way, which the last receive then reads. A hangup is caught too, so
-// the cancel still ends what f started.
+// and returns the signal that arrived before f returned, including one f
+// returned ahead of (signal.Stop waits for a delivery already under way,
+// which the last receive then reads), or nil when none did. A hangup is
+// caught too, so the cancel still ends what f started. A signal the process
+// started with ignored, as nohup leaves SIGHUP, stays ignored.
 func interrupted(ctx context.Context, f func(context.Context)) os.Signal {
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			signal.Notify(sig, s)
+		}
+	}
 	fctx, cancel := context.WithCancel(ctx)
 	caught := make(chan os.Signal, 1)
 	go func() {

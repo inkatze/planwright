@@ -179,21 +179,28 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A terminal's Ctrl-C signals the whole foreground process group, and a
-	// closing terminal hangs it up.
+	// closing terminal hangs it up; under nohup a hangup is ignored.
 	for _, c := range []struct {
-		name string
-		to   func(pid int) int
-		sig  syscall.Signal
-		want int
+		name   string
+		to     func(pid int) int
+		sigs   []syscall.Signal
+		nohup  bool
+		want   int
+		saying string
 	}{
-		{"an interrupt to the process", func(pid int) int { return pid }, syscall.SIGINT, exitInterrupted},
-		{"an interrupt to its group", func(pid int) int { return -pid }, syscall.SIGINT, exitInterrupted},
-		{"a hangup to its group", func(pid int) int { return -pid }, syscall.SIGHUP, exitHangup},
+		{"an interrupt to the process", func(pid int) int { return pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
+		{"an interrupt to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
+		{"a hangup to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP}, false, exitHangup, "hung up"},
+		{"an ignored hangup, then an interrupt", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP, syscall.SIGINT}, true, exitInterrupted, "interrupted"},
 	} {
 		if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes"))
+		args := []string{compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")}
+		if c.nohup {
+			args = append([]string{"/bin/sh", "-c", `trap "" HUP; exec "$0" "$@"`}, args...)
+		}
+		cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		var errw bytes.Buffer
 		cmd.Stderr = &errw
@@ -212,12 +219,17 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 				t.Fatalf("%s: the settings resolver never started", c.name)
 			}
 		}
-		if err := syscall.Kill(c.to(cmd.Process.Pid), c.sig); err != nil {
-			t.Fatal(err)
+		for i, sig := range c.sigs {
+			if i > 0 {
+				time.Sleep(200 * time.Millisecond)
+			}
+			if err := syscall.Kill(c.to(cmd.Process.Pid), sig); err != nil {
+				t.Fatal(err)
+			}
 		}
 		err := cmd.Wait()
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), "interrupted") {
+		if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), c.saying) {
 			t.Errorf("a replay stopped by %s ended %v: %s", c.name, err, errw.String())
 		}
 		for deadline := time.Now().Add(5 * time.Second); syscall.Kill(resolverPid, 0) == nil; time.Sleep(20 * time.Millisecond) {
