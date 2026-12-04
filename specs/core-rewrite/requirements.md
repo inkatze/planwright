@@ -831,7 +831,9 @@ guard mechanism while keeping its outcomes (D-16).
     successor takes what it held: that session sorts the operator's
     messages that arrive there after the takeover and makes the close
     call, and a message that arrived there before the takeover is a row of
-    its own and blocks nothing. The operator has seen it once their next message or selection in that
+    its own and blocks nothing, one stamped at the moment of takeover
+    counting as after it. A close call from a session that no longer holds
+    the ask SHALL be refused. The operator has seen it once their next message or selection in that
     session comes after the item was shown there, and no more items than
     `outcome_items_per_message` (3 by default) SHALL be shown between two
     of the operator's messages, the rest waiting for the next. An item not seen when REQ-E1.15's timer
