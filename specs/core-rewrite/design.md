@@ -835,6 +835,13 @@ One piece waits until after code-complete, as a Deferred bullet in
 `tasks.md`: returning a question the record already settles. It needs the
 engine live to tell what a session may already do.
 
+Eight further gaps a review of the whole plan found (a release published
+with no code gate, a change to what the operator sees marked ready unseen,
+the main branch resting on the forge's rule alone when the core is down,
+programs pushing the operator directly, and four smaller ones) are a
+different topic and go to their own amendment, next (the operator's answer
+at the walk, 2026-12-03: "Own amendment next (Recommended)").
+
 Judged and not added:
 
 - Logging operator corrections. REQ-E1.8 already stores every operator
