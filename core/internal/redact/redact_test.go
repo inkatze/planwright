@@ -400,11 +400,45 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		strings.Repeat("password=[redacted]", 4000),
 		`sh -c '` + strings.Repeat("password=$", 4000) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, 4000) + `$(x)'`,
 		strings.Repeat(`'token=a"$(x)"'`, 4000),
+		// Just inside both bounds, each name closing the nested shell's quote
+		// and its word running on to the end of the text.
+		underBounds(`bash -c "echo `, `'password=' `, `"`),
+		underBounds(`{"c":"bash -c \"echo `, `'password=' `, `\""}`),
+		underBounds(`sh -c 'echo `, `"token=" `, `'`),
 	} {
 		start := time.Now()
 		Text(in)
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("a %d-byte input took %v", len(in), took)
+		}
+	}
+}
+
+// underBounds repeats name maxNames times between head and tail, padding each
+// so the text stays just under maxNamedLen.
+func underBounds(head, name, tail string) string {
+	pad := (maxNamedLen-len(head)-len(tail))/maxNames - len(name)
+	return head + strings.Repeat(name+strings.Repeat("x", pad), maxNames) + tail
+}
+
+// Text holding a credential name past either bound is redacted whole, and
+// stays valid JSON when it was.
+func TestTextPastItsBoundsIsRedactedWhole(t *testing.T) {
+	names := func(n int) string { return strings.Repeat("password=abcdefgh ", n) }
+	long := func(n int) string { return "password=abcdefgh " + strings.Repeat("x", n-len("password=abcdefgh ")) }
+	for in, want := range map[string]string{
+		names(maxNames + 1):                          "[redacted]",
+		`{"c":"` + names(maxNames+1) + `"}`:          `"[redacted]"`,
+		long(maxNamedLen + 1):                        "[redacted]",
+		`{"c":"` + long(maxNamedLen-7) + `"}`:        `"[redacted]"`,
+		names(maxNames):                              strings.Repeat("password=[redacted] ", maxNames),
+		long(maxNamedLen):                            "password=[redacted] " + strings.Repeat("x", maxNamedLen-len("password=abcdefgh ")),
+		`{"c":"` + long(maxNamedLen-8) + `"}`:        `{"c":"password=[redacted] ` + strings.Repeat("x", maxNamedLen-8-len("password=abcdefgh ")) + `"}`,
+		strings.Repeat("x ", maxNamedLen):            strings.Repeat("x ", maxNamedLen),
+		"ghp_" + strings.Repeat("a1B2", maxNamedLen): "[redacted:token]",
+	} {
+		if got := Text(in); got != want {
+			t.Errorf("a %d-byte input became %.60q, want %.60q", len(in), got, want)
 		}
 	}
 }

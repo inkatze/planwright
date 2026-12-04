@@ -158,6 +158,15 @@ var (
 	variables = regexp.MustCompile(`^(?:\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}))+$`)
 )
 
+// Reading a name's value scans the rest of its word, so the cost grows with
+// names times length. Past either bound, text holding a name is redacted
+// whole, which no input can stall and nothing redacts less than; the bounds sit
+// well past the largest tool inputs the fleet's logs hold.
+const (
+	maxNamedLen = 64 << 10
+	maxNames    = 256
+)
+
 // Text returns s with every credential it recognises replaced.
 func Text(s string) string {
 	for _, r := range rules {
@@ -173,6 +182,12 @@ func Text(s string) string {
 		return s
 	}
 	shapes, isJSON := inText, json.Valid([]byte(s))
+	if len(s) > maxNamedLen || len(names) > maxNames {
+		if isJSON {
+			return `"[redacted]"`
+		}
+		return "[redacted]"
+	}
 	if isJSON {
 		shapes = inJSON
 	}
