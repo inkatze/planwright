@@ -1013,7 +1013,10 @@ a refusal without being told.
 ended each turn (the result text, or the error, or that the process ended
 with neither) as an inbox item for the worker's owner, in the same table
 and with the same states, redelivery and timer as a prompt (D-9),
-credentials redacted first (D-23). The item outlives the worker's row. A
+credentials redacted first (D-23). The owner is the session that launched
+the worker, recorded at launch; an item for a program's mission control
+goes to whoever holds that name when it is delivered. The item outlives
+the worker's row. A
 session's request to retire a worker is refused while an item of it is
 unread; the core's own cleanup of work proven dead (D-32) is not held,
 because nothing it removes holds the item.
@@ -1024,14 +1027,23 @@ because nothing it removes holds the item.
   the decisions it was waiting on were never seen, and the hub took the
   worker for dead). Kept at one incident because it cost the operator's
   decisions a day and adds no new kind of mechanism: it is a row in the
-  inbox.
+  inbox. Two more of the same class, reported from another host on
+  2026-12-04: a worker launched for a program with no mission control
+  raised an unowned-worker event on every prompt and could be answered
+  only by taking it over; and a mission control replaced twice in a day
+  left every stored address stale (this draft's own report first went to a
+  session that had handed over).
 - *Cost:* one item kind in the inbox and one precondition on retire.
-- *Removes:* retirement on status alone, and reading a worker's capture
-  file by hand to learn what it said.
+- *Removes:* retirement on status alone, reading a worker's capture file
+  by hand to learn what it said, answering by takeover a worker that never
+  had an owner, and looking up a program's holder before each send.
 
 **Alternatives considered:**
 - Hold cleanup too while a result is unread. Rejected because: it would
   change D-32's rule for no gain once the item outlives the row.
+- A send verb that looks up a program's holder for the caller. Rejected
+  because: results and prompts are delivered by the core to an owner it
+  resolves itself, so no caller needs an address to look up.
 - Store the item with no timer. Rejected because: a result its owner never
   reads is the incident, and the timer is the only thing that ends it.
 

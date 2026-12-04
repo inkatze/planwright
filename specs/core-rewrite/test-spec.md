@@ -483,7 +483,11 @@ escalates at its timer; a turn ended by an error, or by the process ending
 with no result, leaves an item saying so; the item is still there after the
 worker's row is collected; a session's retire is refused while it is
 unread, naming it, and passes once read; a status of completed alone does
-not let it pass; the scheduled collection of a dead worker is not held.
+not let it pass; the scheduled collection of a dead worker is not held. A
+worker launched by a session of a program with no mission control is owned
+by that session, and its prompts and result reach it with no takeover and
+no unowned event; an item for a program's mission control stored before a
+handover is delivered to the session holding the name after it.
 
 ### REQ-F1.7 — Long-lived processes recorded with their root [test]
 

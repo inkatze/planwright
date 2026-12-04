@@ -714,7 +714,13 @@ guard mechanism while keeping its outcomes (D-16).
   gave; or that the process ended with neither), redacted as REQ-B1.9
   requires and otherwise whole, as an inbox item for the worker's owner,
   with the delivered and read states, the redelivery and the escalation
-  timer REQ-E1.3 and REQ-E1.4 give a prompt. The item SHALL outlive the
+  timer REQ-E1.3 and REQ-E1.4 give a prompt. A worker's owner is the session
+  that launched it, recorded in the worker's row at launch, so a worker
+  launched for a program with no mission control is owned by its launcher
+  and is never unowned. Where the owner is a program's mission control, an
+  item SHALL be delivered to whichever session holds that program's name at
+  the moment of delivery, never to a stored session address, so a handover
+  strands nothing and no sender keeps an address. The item SHALL outlive the
   worker's row. A session's request to retire a worker SHALL be refused
   while an item of that worker is unread, naming it; a status of completed
   SHALL never by itself be grounds to retire. The core's own collection of

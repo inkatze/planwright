@@ -498,7 +498,9 @@ working time; a go-live task's calendar time is also its shadow window
   5's entries), printed by the doctor until it next succeeds; what ended
   each worker turn stored by the supervisor, redacted and otherwise whole,
   as an inbox item for the worker's owner with a prompt's states,
-  redelivery and timer.
+  redelivery and timer, the owner being the launching session recorded at
+  launch, and an item for a program's mission control delivered to the
+  session holding that name at delivery.
 - **Done when:** a routine-class call is allowed with no prompt and logged; a
   floor call is denied even with the engine's policy data set to allow it; a
   policy-data entry naming a floor act is rejected at load and the previous
@@ -538,7 +540,11 @@ working time; a go-live task's calendar time is also its shadow window
   cap is in its owner's inbox whole with a token-shaped value redacted, is
   redelivered until read, escalates at its timer and is still there after
   the worker's row is gone, and a turn ended by an error, or by the process
-  ending, leaves an item saying so.
+  ending, leaves an item saying so; a fixture worker launched by a session
+  of a program with no mission control has that session as its owner, its
+  prompts and result reach it with no takeover and no unowned event; an
+  item for a fixture program's mission control, stored before a handover,
+  is delivered to the successor that holds the name after it.
 - **Dependencies:** Task 1, Task 1.3, Task 1.4, Task 5, Task 1.5
 - **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29, D-33, D-38, D-39,
   D-40 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-E1.1, REQ-E1.2,
