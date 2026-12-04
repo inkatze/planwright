@@ -523,6 +523,15 @@ gets a `Read(...)` deny:
   `/proc/<pid>/task/<tid>/environ`. The Read tool cannot read the worker's own
   `/proc/self/environ` either, and the command guard defers `/proc/self/environ`,
   bare `env` and bare `printenv`.
+- **The local-only backups folder:** `.claude/backups.local/` in any
+  checkout, gitignored by `.claude/*.local/`, where files that must never
+  leave the machine (employer material, for one) are kept. The rule is root-anchored with a leading `**`,
+  so it reaches the primary checkout above a worktree on every machine
+  without naming a per-machine path. Only the worker profile carries it:
+  mission control reads the folder. Claude Code also applies it to the file
+  commands it recognizes (MB-9), but any other program a Bash command runs
+  (`cp`, `tar`, an interpreter) still reaches the folder; only an OS-level
+  sandbox closes that.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (the home's credential files, `/etc/shadow`, `/dev/fd`). The
   file tools and the static `ls` and `stat` allow rules never reach the guard,
