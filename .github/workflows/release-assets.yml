@@ -75,17 +75,6 @@ jobs:
             diff "$RUNNER_TEMP/dist/release.sha256" core/release.sha256 >&2
             exit 1
           fi
-      # A release left without assets fails closed for every install of it,
-      # so say so where the publisher looks, not only in a red job.
-      - name: report the release has no core assets
-        if: failure()
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          msg="$TAG has no core assets: every install of it refuses the core"
-          msg="$msg until a release whose build reproduces its pin"
-          echo "::error title=no core assets::$msg"
-          echo "$msg" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: core-release
@@ -149,3 +138,22 @@ jobs:
           # asset that does not match the pin.
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
             "$RUNNER_TEMP"/dist/planwright-*
+
+  # A release left without assets fails closed for every install of it, so
+  # say so where the publisher looks, whichever step of either job failed,
+  # not only in a red job.
+  report:
+    needs: [build, attest]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: report the release has no core assets
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          msg="$TAG has no core assets: every install of it refuses the core"
+          msg="$msg until a release whose build reproduces its pin"
+          echo "::error title=no core assets::$msg"
+          echo "$msg" >>"$GITHUB_STEP_SUMMARY"
