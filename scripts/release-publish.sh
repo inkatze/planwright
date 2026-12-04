@@ -351,6 +351,12 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   # ref rather than refs/tags, and the check runs with no inherited build
   # override or skip.
   if git cat-file -e "$release_sha:core" 2>/dev/null; then
+    # core-dist.sh and bin/planwright take one -prerelease or +build suffix,
+    # never both, so a version SemVer allows can still be one the core cannot
+    # be built or installed at; keep this grammar in step with theirs.
+    core_version_re='^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
+    [[ $target =~ $core_version_re ]] \
+      || die "core pin gate: $target is valid SemVer but not a version the core builds (one -prerelease or +build suffix, not both); release another version"
     pin_base=$latest pin_ref=''
     pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
       || die "core pin gate: could not create a scratch directory"
