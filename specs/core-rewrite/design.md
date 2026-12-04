@@ -966,8 +966,10 @@ an open gap, its intended home the harness's message display.
 
 **Chosen because:** the operator chose it at the walk (hub picklist,
 2026-12-03: "Strict (Recommended)", over one batch an hour and over leaving
-it as today), and a session that is not woken writes nothing, which is the
-one point code controls.
+it as today; on a command in a question, "Refusal shown or sent back
+(Recommended)", over never showing a command and over no check), and a
+session that is not woken writes nothing, which is the one point code
+controls.
 
 ### D-39: A refused core verb is recorded and raised by the core (N, amendment 3)
 
