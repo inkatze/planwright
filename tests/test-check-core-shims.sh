@@ -84,6 +84,15 @@ for target in planwright \
   rm -rf "$tmp/bypass2"
 done
 
+# ...even when the first script in glob order is a dangling symlink, which
+# must not stop the marker search.
+new_tree "$tmp/dangling"
+cp "$tmp/bypass/scripts/replay.sh" "$tmp/dangling/scripts/replay.sh"
+ln -s "$tmp/dangling/no-such-target" "$tmp/dangling/scripts/aaa.sh"
+run_g "$tmp/dangling"
+[ "$rc" = 1 ] || fail "dangling first script: exit $rc, want 1"
+grep -q 'scripts/replay.sh' "$tmp/err" || fail "dangling first script: the bypassing shim went unchecked: $(cat "$tmp/err")"
+
 # --- a shim under another interpreter fails, its code otherwise exact.
 new_tree "$tmp/shebang"
 sed '1s|^#!/bin/sh$|#!/bin/bash|' "$tmp/shebang/scripts/replay.sh" >"$tmp/s"

@@ -69,7 +69,8 @@ done
 # One search over every script for the marker, not a process per script.
 marked=''
 set -- "$root"/scripts/*.sh
-if [ -e "$1" ]; then
+# An unmatched glob stays literal; a dangling symlink still matched.
+if [ -e "$1" ] || [ -L "$1" ]; then
   marked=$(grep -l '^#[[:space:]]*planwright-core-shim:' "$@" 2>/dev/null)
   case $? in
     0 | 1) ;;
