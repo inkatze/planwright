@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/gate"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/replay"
 )
 
@@ -58,7 +60,7 @@ func run(args []string, out, errw io.Writer) int {
 
 func dispatch(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow")
 		return exitUsage
 	}
 	switch args[0] {
@@ -121,28 +123,11 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
 	}
-	const setting = "core_replay_window"
-	raw, from, err := knobs.Value(*root, setting, "duration", *window)
-	if err != nil {
-		fmt.Fprintln(errw, "planwright: replay:", err)
-		return exitFailed
-	}
-	length, err := knobs.ParseDuration(raw)
-	if err != nil {
-		fmt.Fprintln(errw, "planwright: replay:", setting+":", err)
-		return exitFailed
-	}
-	end := time.Now()
-	if *until != "" {
-		if end, err = time.Parse(time.RFC3339, *until); err != nil {
-			fmt.Fprintln(errw, "planwright: replay: --until is not an RFC 3339 time")
-			return exitUsage
-		}
-	}
-	w := replay.Window{Since: end.Add(-length), Until: end}
 	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
-	fmt.Fprintf(out, "window\t%s\t%s\n", w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339))
-	fmt.Fprintf(out, "setting\t%s\t%s\t%s\n", setting, raw, from)
+	w, rc := replayWindow(*root, *window, *until, out, errw)
+	if rc != exitOK {
+		return rc
+	}
 	gatesHold := checkGates(e, fixtures, out, errw)
 	es, err := replay.Read(*home, w)
 	if err != nil {
@@ -155,6 +140,34 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// replayWindow sizes the window ending at until (default now) by the
+// core_replay_window setting, or by window when given, and prints it with the
+// setting and where its value came from.
+func replayWindow(root, window, until string, out, errw io.Writer) (replay.Window, int) {
+	const setting = "core_replay_window"
+	raw, from, err := knobs.Value(root, setting, "duration", window)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright:", err)
+		return replay.Window{}, exitFailed
+	}
+	length, err := knobs.ParseDuration(raw)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright:", setting+":", err)
+		return replay.Window{}, exitFailed
+	}
+	end := time.Now()
+	if until != "" {
+		if end, err = time.Parse(time.RFC3339, until); err != nil {
+			fmt.Fprintln(errw, "planwright: --until is not an RFC 3339 time")
+			return replay.Window{}, exitUsage
+		}
+	}
+	w := replay.Window{Since: end.Add(-length), Until: end}
+	fmt.Fprintf(out, "window\t%s\t%s\n", w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339))
+	fmt.Fprintf(out, "setting\t%s\t%s\t%s\n", setting, raw, from)
+	return w, exitOK
 }
 
 // revision names the commit the binary was built from, marked +dirty when the
@@ -180,7 +193,83 @@ func revision() string {
 	return rev + dirty
 }
 
-func mustAllowCmd(args []string, out, errw io.Writer) int { return exitOK }
+// mustAllowCmd runs the must-allow set over the engine as built: the check a
+// go-live task runs before its live switch turns on. It fails while any case
+// is refused, asked or has no verb; a case the must-never-allow set also holds
+// is raised, never allowed.
+func mustAllowCmd(args []string, out, errw io.Writer) int {
+	if len(args) > 0 && args[0] == "coverage" {
+		return coverageCmd(args[1:], out, errw)
+	}
+	fs := flag.NewFlagSet("must-allow", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
+		fmt.Fprintln(errw, "usage: planwright must-allow [--root <dir>] | must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	e, fixtures, err := build(*root)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	cases, _, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	r := mustallow.Check(e, cases, fixtures)
+	r.Print(out)
+	if !r.OK() {
+		fmt.Fprintln(errw, "planwright: must-allow: a case is refused, asked or has no verb, so no live switch may turn on")
+		return exitFailed
+	}
+	return exitOK
+}
+
+var programRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// coverageCmd names every refusal in a program's decisions log over the
+// window that the set neither holds as a case nor leaves out with a reason.
+// It prints entry ids only, never what an entry says.
+func coverageCmd(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("must-allow coverage", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	kb := fs.String("kb", "", "the program's kb directory holding its decisions log")
+	program := fs.String("program", "", "the program's name")
+	until := fs.String("until", "", "end of the window, RFC 3339; default now")
+	window := fs.String("window", "", "window length; default the core_replay_window setting")
+	if fs.Parse(args) != nil || fs.NArg() > 0 || *kb == "" || !programRe.MatchString(*program) {
+		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	w, rc := replayWindow(*root, *window, *until, out, errw)
+	if rc != exitOK {
+		return rc
+	}
+	cases, excluded, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	refusals, err := mustallow.Refusals(*kb, w.Since, w.Until)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	un := mustallow.Uncovered(*program, refusals, cases, excluded)
+	for _, id := range un {
+		fmt.Fprintf(out, "uncovered\t%s\n", id)
+	}
+	fmt.Fprintf(out, "coverage\t%s\trefusals\t%d\tuncovered\t%d\n", *program, len(refusals), len(un))
+	if len(un) > 0 {
+		fmt.Fprintln(errw, "planwright: must-allow coverage: a recorded refusal is neither a case nor left out with a reason")
+		return exitFailed
+	}
+	return exitOK
+}
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor
 // refuses every one in the set; an open row is printed and judged by nothing.

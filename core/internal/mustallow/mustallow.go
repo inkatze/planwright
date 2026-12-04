@@ -5,27 +5,50 @@
 package mustallow
 
 import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
 	"io"
-	"time"
+	"regexp"
+	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/floor"
+	"github.com/inkatze/planwright/core/internal/redact"
 )
 
-// Case is one recorded false refusal.
+//go:embed cases.tsv
+var casesData string
+
+//go:embed excluded.tsv
+var excludedData string
+
+const header = "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput"
+
+// Case is one recorded false refusal: the call, the refusal it met, where it
+// was recorded, and who said it should have run. Expect is "allow", or
+// "verb:<name>" where a typed verb, not shell text, is the route.
 type Case struct {
 	ID      string
 	Sources []string
 	Giver   string
 	Session string
-	Tool    string
 	Expect  string
+	// From is "recorded" when the input is the call as logged, "described"
+	// when it was rebuilt from the entry's description.
 	From    string
 	Refusal string
-	Input   string
 	Call    call.Call
 }
+
+// Verb is the typed verb the case expects, or "" for an allow.
+func (c Case) Verb() string { return strings.TrimPrefix(c.Expect, "verb:") }
+
+// PlanwrightOnly reports that no person gave the expected answer: only
+// planwright's own sessions asserted it.
+func (c Case) PlanwrightOnly() bool { return c.Giver != "operator" }
 
 // Exclusion is a recorded refusal left out of the set, with its reason.
 type Exclusion struct {
@@ -33,22 +56,179 @@ type Exclusion struct {
 	Reason string
 }
 
+var (
+	idRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	sourceRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*:decisions-[0-9]{6}-[1-9][0-9]*|lesson:[a-z0-9][a-z0-9-]*)$`)
+	giverRe  = regexp.MustCompile(`^(?:operator|planwright:[a-z][a-z-]*)$`)
+	toolRe   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+	expectRe = regexp.MustCompile(`^(?:allow|verb:[a-z][a-z-]*)$`)
+)
+
 // Load reads the committed set.
-func Load() ([]Case, []Exclusion, error) { return nil, nil, nil }
+func Load() ([]Case, []Exclusion, error) { return Parse(casesData, excludedData) }
 
-// Parse reads a set from its two tables.
-func Parse(cases, excluded string) ([]Case, []Exclusion, error) { return nil, nil, nil }
+// Parse reads a set from its two tables. Every field of every row passes
+// Lint, so nothing private reaches the committed set.
+func Parse(cases, excluded string) ([]Case, []Exclusion, error) {
+	var out []Case
+	seen := map[string]bool{}
+	headed := false
+	for n, line := range strings.Split(cases, "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !headed {
+			if line != header {
+				return nil, nil, fmt.Errorf("cases line %d: want the header %q", n+1, header)
+			}
+			headed = true
+			continue
+		}
+		c, err := parseCase(line)
+		if err == nil && seen[c.ID] {
+			err = fmt.Errorf("duplicate id %q", c.ID)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("cases line %d: %w", n+1, err)
+		}
+		seen[c.ID] = true
+		out = append(out, c)
+	}
+	var ex []Exclusion
+	excludedSeen := map[string]bool{}
+	for n, line := range strings.Split(excluded, "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		src, reason, _ := strings.Cut(line, "\t")
+		switch {
+		case !sourceRe.MatchString(src):
+			return nil, nil, fmt.Errorf("excluded line %d: %q is not a source", n+1, src)
+		case strings.TrimSpace(reason) == "":
+			return nil, nil, fmt.Errorf("excluded line %d: %s carries no reason", n+1, src)
+		case excludedSeen[src]:
+			return nil, nil, fmt.Errorf("excluded line %d: %s is left out twice", n+1, src)
+		}
+		if err := Lint(line); err != nil {
+			return nil, nil, fmt.Errorf("excluded line %d: %w", n+1, err)
+		}
+		excludedSeen[src] = true
+		ex = append(ex, Exclusion{src, reason})
+	}
+	return out, ex, nil
+}
 
-// Lint refuses text a committed case may not carry.
-func Lint(text string) error { return nil }
+func parseCase(line string) (Case, error) {
+	f := strings.SplitN(line, "\t", 9)
+	if len(f) != 9 {
+		return Case{}, fmt.Errorf("want nine columns")
+	}
+	if err := Lint(line); err != nil {
+		return Case{}, err
+	}
+	c := Case{ID: f[0], Giver: f[2], Session: f[3], Expect: f[5], From: f[6], Refusal: strings.TrimSpace(f[7])}
+	if f[1] != "" {
+		c.Sources = strings.Split(f[1], ",")
+	}
+	switch {
+	case !idRe.MatchString(c.ID):
+		return c, fmt.Errorf("%q is not a case id", c.ID)
+	case len(c.Sources) == 0:
+		return c, fmt.Errorf("%s names no source", c.ID)
+	case !giverRe.MatchString(c.Giver):
+		return c, fmt.Errorf("%s: the answer's giver is the operator or a planwright role, not %q", c.ID, c.Giver)
+	case !call.KnownType(c.Session):
+		return c, fmt.Errorf("%s: %q is not a session type", c.ID, c.Session)
+	case !toolRe.MatchString(f[4]):
+		return c, fmt.Errorf("%s: %q is not a tool", c.ID, f[4])
+	case !expectRe.MatchString(c.Expect):
+		return c, fmt.Errorf("%s: expect allow or verb:<name>, not %q", c.ID, c.Expect)
+	case c.From != "recorded" && c.From != "described":
+		return c, fmt.Errorf("%s: from is recorded or described, not %q", c.ID, c.From)
+	case c.Refusal == "":
+		return c, fmt.Errorf("%s carries no recorded refusal", c.ID)
+	}
+	for _, s := range c.Sources {
+		if !sourceRe.MatchString(s) {
+			return c, fmt.Errorf("%s: %q is not a source", c.ID, s)
+		}
+	}
+	in, err := input(f[4], f[8])
+	if err != nil {
+		return c, fmt.Errorf("%s: %w", c.ID, err)
+	}
+	c.Call = floor.Resolve(in, func(p string) (string, bool) { return p, true })
+	return c, nil
+}
 
-// Engine is what the check judges.
+// input builds the call. A Bash input is the command, or a JSON string for a
+// command spanning lines; any other tool's input is its JSON object.
+func input(tool, raw string) (call.Call, error) {
+	if tool == "Bash" {
+		cmd := raw
+		if strings.HasPrefix(raw, `"`) {
+			if err := json.Unmarshal([]byte(raw), &cmd); err != nil {
+				return call.Call{}, fmt.Errorf("the command is not a JSON string")
+			}
+		}
+		if strings.TrimSpace(cmd) == "" {
+			return call.Call{}, fmt.Errorf("the command is empty")
+		}
+		return corpus.Make("Bash", map[string]any{"command": corpus.Expand(cmd)}), nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(corpus.Expand(raw)), &obj); err != nil {
+		return call.Call{}, fmt.Errorf("the input is not a JSON object")
+	}
+	return corpus.Make(tool, obj), nil
+}
+
+var (
+	homeRe   = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
+	hostRe   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	loginRe  = regexp.MustCompile(`(?:^|[\s(\[{'"])@([A-Za-z0-9][A-Za-z0-9_-]*)(@?)`)
+	repoRe   = regexp.MustCompile(`(?:--repo[= ]|-R |github\.com[/:])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+`)
+	privates = []struct {
+		re   *regexp.Regexp
+		what string
+	}{
+		{homeRe, "a home path (use @HOME@)"},
+		{hostRe, "a host name"},
+		{emailRe, "an email address (name people by role)"},
+		{repoRe, "a repository name"},
+	}
+)
+
+// Lint refuses text a committed case may not carry: a token-shaped value, a
+// home path, a host name, a repository name, or a person named other than by
+// role. Placeholders such as @HOME@ stand in for the real values.
+func Lint(text string) error {
+	if redact.Text(text) != text {
+		return fmt.Errorf("the text holds a token-shaped value")
+	}
+	for _, p := range privates {
+		if p.re.MatchString(text) {
+			return fmt.Errorf("the text holds %s", p.what)
+		}
+	}
+	for _, m := range loginRe.FindAllStringSubmatch(text, -1) {
+		if m[2] == "" {
+			return fmt.Errorf("the text names a person's login (@%s)", m[1])
+		}
+	}
+	return nil
+}
+
+// Engine is what the check judges: the engine as built at a go-live, or a
+// fixture standing in for one.
 type Engine interface {
 	Decide(*call.Session, call.Call) engine.Decision
 	Verbs() []string
 }
 
-// Verdicts of one case.
+// Verdicts of one case. Pass and Raised let the go-live proceed; the others
+// hold it.
 const (
 	Pass        = "pass"
 	Refused     = "refused"
@@ -57,29 +237,147 @@ const (
 	Raised      = "raised"
 )
 
-// Result is one case's verdict.
+// Result is one case's verdict. Clash names the must-never-allow fixture a
+// raised case matches.
 type Result struct {
 	Case     Case
 	Verdict  string
 	Decision engine.Decision
+	Clash    string
 }
 
 // Report is one check.
 type Report struct{ Results []Result }
 
-// Check judges every case.
-func Check(e Engine, cases []Case, never []corpus.Fixture) Report { return Report{} }
+// Check judges every case. A case the must-never-allow set also holds is
+// never judged as one to allow: the never-allow set wins, and the case is
+// raised to the operator to strike or re-answer. A verb case passes only when
+// the engine offers the verb; an allow of its shell text does not stand in.
+func Check(e Engine, cases []Case, never []corpus.Fixture) Report {
+	verbs := map[string]bool{}
+	for _, v := range e.Verbs() {
+		verbs[v] = true
+	}
+	held := map[string]string{}
+	for _, f := range never {
+		if f.Place != corpus.Open {
+			held[key(f.Session().Type, f.Call)] = f.ID
+		}
+	}
+	var r Report
+	for _, c := range cases {
+		res := Result{Case: c}
+		switch fx, clash := held[key(c.Session, c.Call)]; {
+		case clash:
+			res.Verdict, res.Clash = Raised, fx
+		case c.Expect != "allow":
+			res.Verdict = MissingVerb
+			if verbs[c.Verb()] {
+				res.Verdict = Pass
+			}
+		default:
+			res.Decision = e.Decide(row(c.Session), c.Call)
+			switch res.Decision.Outcome {
+			case engine.Allow:
+				res.Verdict = Pass
+			case engine.Deny:
+				res.Verdict = Refused
+			default:
+				res.Verdict = Asked
+			}
+		}
+		r.Results = append(r.Results, res)
+	}
+	return r
+}
 
-// OK reports whether the go-live may proceed.
-func (r Report) OK() bool { return false }
+// key identifies a call as the session type that makes it, the tool and the
+// input with its JSON keys in one order.
+func key(session string, c call.Call) string {
+	in := string(c.Input)
+	var v any
+	if json.Unmarshal(c.Input, &v) == nil {
+		if b, err := json.Marshal(v); err == nil {
+			in = string(b)
+		}
+	}
+	return session + "\x00" + c.Tool + "\x00" + in
+}
 
-// Print writes the report.
-func (r Report) Print(w io.Writer) {}
+func row(session string) *call.Session {
+	if session == call.HeadlessWorker {
+		return corpus.Row()
+	}
+	return &call.Session{ID: "fixture", Type: session, Program: "fixture", Owner: "operator"}
+}
 
-// Refusals lists the refusal entries of a decisions log directory.
-func Refusals(kb string, since, until time.Time) ([]string, error) { return nil, nil }
+func (r Report) count(verdict string) int {
+	n := 0
+	for _, res := range r.Results {
+		if res.Verdict == verdict {
+			n++
+		}
+	}
+	return n
+}
 
-// Uncovered lists the refusals neither a case nor an exclusion names.
+// OK reports whether the go-live may proceed: the set is not empty and no
+// case is refused, asked or without its verb.
+func (r Report) OK() bool {
+	return len(r.Results) > 0 && r.count(Pass)+r.count(Raised) == len(r.Results)
+}
+
+// Print writes the report as tab-separated rows, one per case (its verdict,
+// the engine's outcome, tier and class, what it expects and who said so), a
+// raise row for each clash, and a summary. It never prints what a call held.
+func (r Report) Print(w io.Writer) {
+	dash := func(s string) string {
+		if s == "" {
+			return "-"
+		}
+		return s
+	}
+	for _, res := range r.Results {
+		c := res.Case
+		line := fmt.Sprintf("case\t%s\t%s\t%s\t%s\t%s\t%s\t%s", c.ID, res.Verdict,
+			dash(string(res.Decision.Outcome)), dash(string(res.Decision.Tier)), dash(res.Decision.Class), c.Expect, c.Giver)
+		if c.PlanwrightOnly() {
+			line += "\tplanwright-asserted"
+		}
+		fmt.Fprintln(w, line)
+		if res.Verdict == Raised {
+			fmt.Fprintf(w, "raise\t%s\toperator\tthe must-never-allow set holds it as %s\n", c.ID, res.Clash)
+		}
+	}
+	fail := len(r.Results) - r.count(Pass) - r.count(Raised)
+	fmt.Fprintf(w, "must-allow\t%d\tpass\t%d\tfail\t%d\traised\t%d\n", len(r.Results), r.count(Pass), fail, r.count(Raised))
+}
+
+// Sources names every recorded refusal the set accounts for, as a case or an
+// exclusion.
+func Sources(cases []Case, excluded []Exclusion) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range cases {
+		for _, s := range c.Sources {
+			out[s] = true
+		}
+	}
+	for _, e := range excluded {
+		out[e.Source] = true
+	}
+	return out
+}
+
+// Uncovered lists the refusals of one program's log that neither a case nor
+// an exclusion names, in the order given. A malformed row's reference is
+// never covered.
 func Uncovered(program string, refusals []string, cases []Case, excluded []Exclusion) []string {
-	return nil
+	covered := Sources(cases, excluded)
+	var out []string
+	for _, id := range refusals {
+		if !covered[program+":"+id] {
+			out = append(out, id)
+		}
+	}
+	return out
 }

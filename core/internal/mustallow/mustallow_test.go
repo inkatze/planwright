@@ -234,7 +234,7 @@ func TestTheRedactionCheckRefusesPrivateText(t *testing.T) {
 	row := func(refusal, input string) string {
 		return head + "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\t" + refusal + "\t" + input + "\n"
 	}
-	if _, _, err := Parse(row("denied", "cat @HOME@/.config/x.yml"), ""); err != nil {
+	if _, _, err := Parse(row("denied", "cat @HOME@/.config/x.yml @UNIT@/.claude/planwright.local.yml"), ""); err != nil {
 		t.Fatalf("a placeholder home path was refused: %v", err)
 	}
 	for name, text := range map[string]string{
