@@ -211,8 +211,8 @@ func TestBadInvocationsRefuse(t *testing.T) {
 // CI runs it over fixture builds only, never the tiers not yet built.
 func TestMustAllowOverAFixtureBuild(t *testing.T) {
 	out, err := exec.Command(compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
-	if err == nil {
-		t.Errorf("the check passed with no typed verb built:\n%s", out)
+	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != exitFailed {
+		t.Errorf("the check with no typed verb built ended %v, want exit %d:\n%s", err, exitFailed, out)
 	}
 	s := string(out)
 	for _, want := range []string{`(?m)^case\t[^\t]+\tpass\t`, `(?m)^case\t[^\t]+\tmissing-verb\t`, `(?m)^must-allow\t`} {
@@ -226,12 +226,14 @@ func TestMustAllowOverAFixtureBuild(t *testing.T) {
 }
 
 // REQ-H1.6: coverage names every refusal in the window that is neither a case
-// nor left out with a reason, by entry id only.
+// nor left out with a reason, by entry id only; one the committed set holds is
+// covered.
 func TestMustAllowCoverage(t *testing.T) {
 	kb := t.TempDir()
 	log := "# format: 1\n" +
 		"decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\tsecret words\t-\tdenial - -: noted\tnone\t-\n" +
-		"decisions-209901-2\t2099-01-02T00:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n"
+		"decisions-209901-2\t2099-01-02T00:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n" +
+		"decisions-202611-168\t2099-01-03T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n"
 	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +244,9 @@ func TestMustAllowCoverage(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "uncovered\tdecisions-209901-1\n") || strings.Contains(out.String(), "secret words") {
 		t.Errorf("the report:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "coverage\tplanwright\trefusals\t2\tuncovered\t1\n") {
+		t.Errorf("the committed set's case did not cover its refusal:\n%s", out.String())
 	}
 	if !strings.Contains(out.String(), "window\t2098-12-29T00:00:00Z\t2099-01-05T00:00:00Z\n") {
 		t.Errorf("the report does not name its window:\n%s", out.String())

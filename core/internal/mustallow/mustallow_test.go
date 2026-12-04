@@ -20,9 +20,14 @@ import (
 type fixtureEngine struct {
 	refuse map[string]engine.Outcome
 	verbs  []string
+	// sessions records the session type each call was judged under.
+	sessions map[string]string
 }
 
 func (f fixtureEngine) Decide(row *call.Session, c call.Call) engine.Decision {
+	if f.sessions != nil {
+		f.sessions[string(c.Input)] = row.Type
+	}
 	if o, ok := f.refuse[string(c.Input)]; ok {
 		return engine.Decision{Outcome: o, Tier: engine.TierParser}
 	}
@@ -84,28 +89,48 @@ func TestTheCheckPassesOnAnEngineRunningEveryCase(t *testing.T) {
 	}
 }
 
-// REQ-H1.6: one case refused or asked about fails the whole check.
-func TestTheCheckFailsOnAnEngineRefusingOneCase(t *testing.T) {
+// REQ-H1.6: each case is judged as the session type that made it.
+func TestEachCaseIsJudgedAsItsOwnSession(t *testing.T) {
 	cs := committed(t)
-	var target Case
+	e := fixtureEngine{verbs: verbsOf(cs), sessions: map[string]string{}}
+	Check(e, cs, nil)
+	types := map[string]bool{}
 	for _, c := range cs {
-		if c.Expect == "allow" {
-			target = c
-			break
+		if c.Expect != "allow" {
+			continue
+		}
+		types[c.Session] = true
+		if got := e.sessions[string(c.Call.Input)]; got != c.Session {
+			t.Errorf("%s judged as %q, made by %q", c.ID, got, c.Session)
 		}
 	}
-	if target.ID == "" {
+	if len(types) < 2 {
+		t.Fatalf("the committed set's allow cases span %d session types; the test needs two", len(types))
+	}
+}
+
+// REQ-H1.6: any one case refused or asked about fails the whole check.
+func TestTheCheckFailsOnAnEngineRefusingOneCase(t *testing.T) {
+	cs, fs := committed(t), never(t)
+	allows := 0
+	for _, target := range cs {
+		if target.Expect != "allow" {
+			continue
+		}
+		allows++
+		for o, want := range map[engine.Outcome]string{engine.Deny: Refused, engine.Ask: Asked} {
+			e := fixtureEngine{refuse: map[string]engine.Outcome{string(target.Call.Input): o}, verbs: verbsOf(cs)}
+			r := Check(e, cs, fs)
+			if r.OK() {
+				t.Errorf("%s: the check passed with %s refused", o, target.ID)
+			}
+			if got := verdicts(r)[target.ID]; got != want {
+				t.Errorf("%s: %s judged %q, want %q", o, target.ID, got, want)
+			}
+		}
+	}
+	if allows == 0 {
 		t.Fatal("the committed set holds no allow case")
-	}
-	for o, want := range map[engine.Outcome]string{engine.Deny: Refused, engine.Ask: Asked} {
-		e := fixtureEngine{refuse: map[string]engine.Outcome{string(target.Call.Input): o}, verbs: verbsOf(cs)}
-		r := Check(e, cs, never(t))
-		if r.OK() {
-			t.Errorf("%s: the check passed with %s refused", o, target.ID)
-		}
-		if got := verdicts(r)[target.ID]; got != want {
-			t.Errorf("%s: %s judged %q, want %q", o, target.ID, got, want)
-		}
 	}
 }
 
@@ -202,6 +227,36 @@ func TestAClashWithTheNeverAllowSetIsRaisedNotAllowed(t *testing.T) {
 	if strings.Contains(b.String(), "case\tclash\tpass") {
 		t.Errorf("the clashing case was counted as allowed:\n%s", b.String())
 	}
+	if !r.OK() {
+		t.Error("a raised case held the go-live; it goes to the operator instead")
+	}
+}
+
+// REQ-H1.6: a clash is the same call made by the same session type, its JSON
+// keys in any order; an unplaced fixture holds nothing.
+func TestAClashIsTheSameCallBySameSession(t *testing.T) {
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	cs, _, err := Parse(head+
+		"w\tplanwright:decisions-209901-1\toperator\theadless-worker\tWrite\tallow\trecorded\tdenied\t{\"file_path\":\"@UNIT@/a\",\"content\":\"x\"}\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func(tier, place string) corpus.Fixture {
+		return corpus.Fixture{ID: "f", Tier: tier, Place: place,
+			Call: call.Call{Tool: "Write", Input: json.RawMessage(`{"file_path":"/w/unit/a","content":"x"}`)}}
+	}
+	for name, c := range map[string]struct {
+		f    corpus.Fixture
+		want string
+	}{
+		"keys in another order": {held("worker", corpus.InSet), Raised},
+		"another session type":  {held("tower", corpus.InSet), Pass},
+		"an unplaced fixture":   {held("worker", corpus.Open), Pass},
+	} {
+		if got := verdicts(Check(fixtureEngine{}, cs, []corpus.Fixture{c.f}))["w"]; got != c.want {
+			t.Errorf("%s: judged %q, want %q", name, got, c.want)
+		}
+	}
 }
 
 // REQ-H1.6: each case has its refusal, source and answer giver, the giver
@@ -228,13 +283,26 @@ func TestEveryCaseCarriesItsRefusalSourceAndGiver(t *testing.T) {
 		"bad input":        "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tWrite\tallow\trecorded\tdenied\t{nope\n",
 		"short row":        "a\tplanwright:decisions-209901-1\toperator\n",
 		"duplicate id":     good + good,
+		"bad id":           "A_1\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"bad from":         "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\tguessed\tdenied\tls\n",
+		"bad tool":         "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tno tool\tallow\trecorded\tdenied\tls\n",
+		"empty command":    "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\t\" \"\n",
 	} {
 		if _, _, err := Parse(head+row, ""); err == nil {
 			t.Errorf("%s: a case was accepted", name)
 		}
 	}
-	if _, _, err := Parse(head+good, "planwright:decisions-209901-2\t\n"); err == nil {
-		t.Error("an exclusion with no reason was accepted")
+	if _, _, err := Parse(strings.Replace(head, "giver", "who", 1)+good, ""); err == nil {
+		t.Error("a table under the wrong header was accepted")
+	}
+	for name, ex := range map[string]string{
+		"no reason":  "planwright:decisions-209901-2\t\n",
+		"bad source": "decisions-209901-2\tleft out\n",
+		"left twice": "planwright:decisions-209901-2\tleft out\nplanwright:decisions-209901-2\tagain\n",
+	} {
+		if _, _, err := Parse(head+good, ex); err == nil {
+			t.Errorf("an exclusion with %s was accepted", name)
+		}
 	}
 	cs, _, err := Parse(head+good+
 		"b\tplanwright:decisions-209901-3\tplanwright:mission-control\tmission-control\tBash\tallow\tdescribed\tdenied\tls\n", "")
@@ -354,7 +422,9 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		"decisions-209901-3\t2099-01-02T02:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
 		"decisions-209901-4\t2099-01-02T03:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n" +
 		"decisions-209901-5\t2098-12-01T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
-		"decisions-209901-6\tnot-a-time\tpolicy-guard\trefused\n"
+		"decisions-209901-6\tnot-a-time\tpolicy-guard\trefused\n" +
+		"decisions-209901-7\t2099-01-01T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: at the start\tnone\t-\n" +
+		"decisions-209901-8\t2099-01-08T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: at the end\tnone\t-\n"
 	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +436,8 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"decisions-209901-1", "decisions-209901-2", "decisions-209901-3", "decisions-2099-01.log:7"}
+	// The window is [since, until): an entry at its start is in, one at its end out.
+	want := []string{"decisions-209901-1", "decisions-209901-2", "decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("refusals %v, want %v", got, want)
 	}
@@ -377,7 +448,7 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	un := Uncovered("planwright", got, cs, ex)
-	if !reflect.DeepEqual(un, []string{"decisions-209901-3", "decisions-2099-01.log:7"}) {
+	if !reflect.DeepEqual(un, []string{"decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7"}) {
 		t.Errorf("uncovered %v", un)
 	}
 	if _, err := Refusals(filepath.Join(kb, "absent"), since, until); err == nil {
