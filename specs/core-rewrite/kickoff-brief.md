@@ -427,6 +427,29 @@ Recorded while building; not part of the signed register above.
   half a second here, too slow to repeat inside a hook. Task 5 needs to read
   them another way.
 
+### Execution findings (Task 1.2)
+
+Recorded while building; not part of the signed register above.
+
+- **Sources.** Mission control limited the set to the planwright program's
+  own decisions log; the other programs' logs on this host were not read
+  beyond a count, and no generic lesson from another machine is in yet.
+  `planwright must-allow coverage` shows every refusal of the planwright
+  log's window held as a case or left out with its reason.
+- **Classifier refusals.** Refusals by the harness's auto-mode classifier are
+  left out: neither the engine nor a planwright guard made them, so no go-live
+  can change them.
+- **Clash reading.** A case clashes with the must-never-allow set when a
+  fixture holds the same call for the same session type; it is raised and
+  never judged as one to allow. A case the floor refuses in another spelling
+  fails the check instead, so a too-wide floor shows at every go-live.
+- **The floor today.** The floor Task 1 merged denies one case (mission
+  control reading a worktree's local config) and asks on five more, reading
+  them as settings acts or failing to resolve a write target; the floor's
+  narrowing (Task 1.4) and the later tiers are what let them pass.
+- **Verb names.** The one verb case names `kickoff-publish`, after D-6's act;
+  Task 6 renames the case if its verb is called otherwise.
+
 ## Sign-off
 
 ### Lens review
