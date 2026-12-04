@@ -642,6 +642,12 @@ core_race_block="$(job_block core-race)"
 {
   assert_contains "the core job runs the core's Go gate" "$core_block" "run: mise run check:go"
   assert_contains "the core-race job runs the race detector" "$core_race_block" "run: mise run check:go-race"
+  assert_contains "the core job's checkout keeps no token" "$core_block" "persist-credentials: false"
+  assert_contains "the core-race job's checkout keeps no token" "$core_race_block" "persist-credentials: false"
+  assert_contains "the core job warms its Go cache from an older key" "$core_block" "restore-keys: core-go-"
+  assert_contains "the core-race job warms its Go cache from an older key" "$core_race_block" "restore-keys: core-race-go-"
+  assert_contains "the core job keeps a failed fuzz run's inputs" "$core_block" "path: core/**/testdata/fuzz/**"
+  assert_contains "the core job uploads them only when it failed" "$core_block" "if: failure()"
   assert_contains "the check job reads the core job's result" "$check_block" 'CORE_RESULT: ${{ needs.core.result }}'
   assert_contains "the check job reads the core-race job's result" "$check_block" \
     'CORE_RACE_RESULT: ${{ needs.core-race.result }}'
