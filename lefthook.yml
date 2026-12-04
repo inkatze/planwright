@@ -19,7 +19,7 @@
 # lefthook is NOT this repo's hooks manager. guard-coverage D-2 chose four
 # tracked scripts under githooks/, wired once per clone by
 # scripts/wire-githooks.sh, and explicitly rejected adopting a hooks manager;
-# that decision stands. lefthook is only the runner for the job below, reached
+# that decision stands. lefthook is only the runner for the jobs below, reached
 # through githooks/pre-commit, so the install step stays the one already
 # documented in docs/CONTRIBUTING.md and no second wiring mechanism exists.
 #

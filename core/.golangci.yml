@@ -182,7 +182,7 @@ linters:
         linters:
           - gosec
       # The floor's command recognisers that predate this lint: each walks a
-      # command's arguments in one pass. Splitting one is a change to the
+      # command or script in one pass. Splitting one is a change to the
       # security floor, made with its rule tests, never as a lint fix; any
       # other function past the threshold fails.
       - path: ^internal/floor/
@@ -218,7 +218,7 @@ linters:
 #                   - the package-level compiled regexps and rule tables are
 #                     read-only by construction.
 #   ireturn         - the engine returns interfaces where callers want them.
-#   depguard, gomodguard_v2, importas, gomoddirectives, goheader
+#   depguard, gomodguard, gomodguard_v2, importas, gomoddirectives, goheader
 #                   - no import policy or header to enforce yet.
 #   funlen, cyclop, gocyclo, maintidx
 #                   - overlap gocognit and nestif, which flag the outliers

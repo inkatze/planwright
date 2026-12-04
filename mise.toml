@@ -23,7 +23,8 @@ lefthook = "2.1.11"
 # adopter never does, since the core ships prebuilt.
 go = "1.27.4"
 # Lints the core under core/ (lint:go, core/.golangci.yml). Built with a Go
-# at least as new as the pin above, or it refuses the module.
+# of at least the module's language version (major.minor), or it refuses the
+# module.
 golangci-lint = "2.15.0"
 
 [env]
@@ -454,7 +455,7 @@ go mod verify
 '''
 
 [tasks."check:go-fuzz"]
-description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets 10s), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for check:core and the coverage and race runs, whose timing tests a saturated machine would slow"
+description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets its own), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for check:core and the coverage and race runs, whose timing tests a saturated machine would slow"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 wait_for = ["check:core", "check:go-coverage", "check:go-race"]
@@ -517,7 +518,7 @@ depends = [
 ]
 
 [tasks."check:non-test"]
-description = "Every gate in `check` except the test suite and its timing gate and the core's Go quality gate: what CI's lint job runs while the shard jobs run the suite and the core jobs run check:go and check:go-race (.github/workflows/ci.yml)"
+description = "Every gate in `check` except the test suite and its timing gate, check:go and check:go-race (check:core stays here): what CI's lint job runs while the shard jobs run the suite and the core jobs run check:go and check:go-race (.github/workflows/ci.yml)"
 depends = [
   "lint:shell",
   "lint:fmt",
