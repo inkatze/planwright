@@ -96,15 +96,15 @@ func FuzzText(f *testing.F) {
 		// shape, as the code reads them; the readings have their own tests.
 		// A name inside such a left word of an earlier name is skipped with
 		// it, a known limit: the other shapes may stop at a quote before it.
-		// A name inside the value some shape reads for an earlier name in a
-		// quoted string is swallowed with it, a known limit that matches main.
+		// A name inside the value the other shapes read for an earlier name in a
+		// quoted string is swallowed with it, a known limit.
 		// Text holding every placeholder mark gets the shapes' reading alone.
 		left := false
+		isJSON := json.Valid([]byte(in))
 		if strings.HasPrefix(k.name, "assigned") {
-			left = insideQuotedReach(in, len(before), json.Valid([]byte(in)))
+			left = insideQuotedReach(in, len(before), isJSON)
 		}
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
-			isJSON := json.Valid([]byte(in))
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
 			outer, inner := openQuotes(in, [][]int{{len(before)}}, isJSON)
 			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok && freeMark(in) != "" {
@@ -170,17 +170,19 @@ func wholeShape(isJSON bool) *regexp.Regexp {
 }
 
 // insideQuotedReach reports whether the name at in[at] lies inside the value
-// that some shape reads for an earlier name sitting in a quoted string, a
-// known limit: that value is taken whole, and the credential the swallowed name
-// holds is left when the quote it opened closes before it.
+// that the other shapes read for an earlier name sitting in a quoted string
+// whose value quotedNames leaves them, a known limit: a shape reads that value
+// past the close of the quote the earlier name sits in, so a credential glued
+// on after the close is left.
 func insideQuotedReach(in string, at int, isJSON bool) bool {
 	names := nameEnd.FindAllStringIndex(in, -1)
 	outer, _ := openQuotes(in, names, isJSON)
+	ends := quotedValues(in, names, isJSON)
 	for i, n := range names {
 		if n[1] > at {
 			break
 		}
-		if outer[i].open() != 0 && shapeReach(in, n[1], isJSON) > at {
+		if outer[i].open() != 0 && ends[i] < 0 && shapeReach(in, n[1], isJSON) > at {
 			return true
 		}
 	}
@@ -231,4 +233,37 @@ func insideLeftWord(in string, at int, isJSON bool) bool {
 		done = n[1] + g[1]
 	}
 	return false
+}
+
+// The oracle excuses a leak only where an earlier quoted name's value
+// swallowed the credential's name; one just outside that class stays checked.
+func TestOracleExemptionEdge(t *testing.T) {
+	const secret = "a1B2a1B2a1B2a1B2a1B2"
+	for _, tc := range []struct {
+		before, after string
+		excused       bool
+	}{
+		{`"PASSWD="'`, ``, true},
+		{`"PASSWD="'`, `0`, true},
+		{`"PASSWD=\"'`, ``, true},
+		// An earlier name outside quotes is not swallowed by the exemption.
+		{`PASSWD=x"'`, ``, false},
+		{`PASSWD=ab"c'`, ``, false},
+		{`echo PASSWD="'`, ``, false},
+		// Nor is one in a quoted string whose value the quoted pass takes, or
+		// whose value ends before the credential.
+		{`bash -c "PASSWD=ab" `, ``, false},
+		{`"PASSWD=ab"sh -c "x`, ``, false},
+		{`"PASSWD=a b"'`, ``, false},
+		{`bash -c "PASSWD=x "'`, ``, false},
+		{``, ``, false},
+	} {
+		in := tc.before + `PASSWORD="` + secret + ` x"` + tc.after
+		if got := insideQuotedReach(in, len(tc.before), json.Valid([]byte(in))); got != tc.excused {
+			t.Errorf("%q: excused is %v, want %v", in, got, tc.excused)
+		}
+		if !tc.excused && strings.Contains(Text(in), secret) {
+			t.Errorf("%q kept the credential", in)
+		}
+	}
 }
