@@ -872,8 +872,9 @@ Judged and not added:
   this bundle already names as prose.
 
 **Chosen because:** the operator asked for a core fix (hub, 2026-12-03:
-"What's the point if we only fix it for this session?"), and each piece
-lands where its data already lives.
+"What's the point if we only fix it for this session?"), chose to build all
+seven before code-complete (walk, 2026-12-03: "All seven now
+(Recommended)"), and each piece lands where its data already lives.
 
 ### D-37: The successor brief is the store's, never a session's text (N, amendment 3; supersedes D-12 in part)
 
@@ -963,8 +964,10 @@ an open gap, its intended home the harness's message display.
 - A check at the end of each turn. Rejected because: a stop hook can only
   make the session go on; the text is already shown.
 
-**Chosen because:** a session that is not woken writes nothing, and that is
-the one point code controls.
+**Chosen because:** the operator chose it at the walk (hub picklist,
+2026-12-03: "Strict (Recommended)", over one batch an hour and over leaving
+it as today), and a session that is not woken writes nothing, which is the
+one point code controls.
 
 ### D-39: A refused core verb is recorded and raised by the core (N, amendment 3)
 
