@@ -848,9 +848,8 @@ at the walk, 2026-12-03: "Own amendment next (Recommended)").
 Judged and not added:
 
 - Logging operator corrections. REQ-E1.8 (since REQ-E1.19) already stores
-  every operator
-  message whole and keeps it open until its outcome is shown, so no session
-  has to remember to log one.
+  every operator message whole and keeps it open until its outcome is
+  shown, so no session has to remember to log one.
 - A check for a stale snapshot. The panel reads the store and shows when
   each record was last read (REQ-C1.9), so there is no snapshot.
 - A detector for a mission control that has gone quiet. The record holds no
@@ -1370,8 +1369,9 @@ Removed, each with what replaces it and when it goes:
    messages; one left unseen moves to the program's mission control, then
    the hub's, then a push, which is separate from the overdue push, so one
    request can bring both. Only an ask brings an item, and a question
-   answered late or at length its answer item: a row closed as asking for nothing (a "yes", an "ok", a
-   selection that starts no work) brings none, and a plain question
+   answered late or past the bound its answer item: a row closed as asking
+   for nothing (a "yes", an "ok", a selection that starts no work) brings
+   none, and a plain question
    answered in the next turn brings none, both listed in one status line,
    so the ledger does not fill the operator's session. The receiving
    session names the kind at the close, and a row with none named is an
@@ -1395,11 +1395,13 @@ Removed, each with what replaces it and when it goes:
    later correction with them (REQ-E1.19). A message attached later is
    delivered by the core to the live sessions launched for that request,
    none of which retires with it unread, and an ask's close call is
-   refused while a message of the operator's that arrived in its session
-   after it and before that call is unsorted; once the session that
-   received an ask has ended, its owner holds it and does that sorting. The words
-   go into nothing that leaves the host or lies under a repository. Goes:
-   with Task 13.
+   refused while a message of the operator's that arrived in the session
+   holding it, after the ask reached that session and before that call,
+   is unsorted. When the session holding an ask ends, its owner takes it
+   over (a mission control's successor in its turn), sorts the messages
+   that arrive after the takeover and makes the close call; messages from
+   before the takeover block nothing. The words go into nothing that
+   leaves the host or lies under a repository. Goes: with Task 13.
 12. *"On its way" as a hub's own status line, and a parked step kept in a
    session's memory.* Replaced by: a parked request stays open, becoming a
    follow-up closing nothing (control-plane REQ-J1.5 let a request close as
@@ -1626,9 +1628,14 @@ refused for a record the store does not hold; the outcome of a retired
 worker's ask shown in its owner's session; who sorts a later message and
 which messages block a close; and quoted words carrying no answer or
 approval. They took all eight as proposed (hub, 2026-12-04: "Accept all
-eight (Recommended)"). That a retired worker's ask is then held by its
-owner's session, which sorts later messages and makes the close call, is
-the hub's reading of the sixth of them, stated in the requirement.
+eight (Recommended)"). The sixth said only where a retired worker's
+outcome is shown; who then holds the ask was an extension, put to them as
+its own point: when the worker holding a request retires, its owning
+mission control takes the request over, sorts their later messages into
+it and closes it, their messages from before the takeover do not block
+the close, and a mission control that hands over passes the request to
+its successor. They accepted it (hub, 2026-12-04: "Accept
+(Recommended)").
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
 

@@ -821,15 +821,17 @@ guard mechanism while keeping its outcomes (D-16).
     (`outcome_item_max_chars`, 600 by default); an ask whose words pass
     that bound SHALL NOT close whole, its asks being recorded first. The
     call that records an ask's evidence (its close call) SHALL also be
-    refused while an operator message that arrived after it and before
-    that call, in the session that holds it, is neither attached to a
-    request, closed, nor marked as an ask of its own by that session (the
-    verb that attaches), so a later correction is sorted before the work
-    it corrects is called done. Where the session that received an ask has
-    ended, its owner under REQ-E1.14's order holds it from then on: that
-    session sorts the operator's messages that arrive there after it took
-    the ask, and makes the close call. The
-    operator has seen it once their next message or selection in that
+    refused while an operator message that arrived in the session that
+    holds the ask, after the ask reached that session and before that
+    call, is neither attached to a request, closed, nor marked as an ask
+    of its own by that session (the verb that attaches), so a later
+    correction is sorted before the work it corrects is called done. Where
+    the session that holds an ask ends, its owner under REQ-E1.14's order
+    takes it over, each time that happens, and a mission control's
+    successor takes what it held: that session sorts the operator's
+    messages that arrive there after the takeover and makes the close
+    call, and a message that arrived there before the takeover is a row of
+    its own and blocks nothing. The operator has seen it once their next message or selection in that
     session comes after the item was shown there, and no more items than
     `outcome_items_per_message` (3 by default) SHALL be shown between two
     of the operator's messages, the rest waiting for the next. An item not seen when REQ-E1.15's timer

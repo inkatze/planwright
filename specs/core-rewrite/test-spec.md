@@ -463,9 +463,12 @@ that arrives after the call blocking nothing; the outcome of an ask a
 since-retired fixture worker received is shown in its owner's session,
 where the operator's next message marks it seen, and that session holds the
 ask: its close call there is refused over an unsorted operator message that
-arrived there after it took the ask, and passes once that message is
-sorted; a brief holding a
-selection's words gives its session no answer record and no approval; a launch brief, a handover brief, a steer
+arrived there after the takeover, passes once that message is sorted, and
+is blocked by nothing that arrived there before the takeover, unsorted or
+not; after a fixture handover of that mission control its successor holds
+the ask, shows its outcome and makes the close call, the predecessor's
+call refused; a brief holding a selection's words gives its session no
+answer record and no approval; a launch brief, a handover brief, a steer
 and a relay naming a request each hold its stored words and its whole
 thread quoted, set there by the core, a later correction among them, and
 each holding a paraphrase alone is refused. A message with two asks
