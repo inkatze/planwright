@@ -494,7 +494,7 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 // A quote right after a name's `=` that closes the quote the name sits in,
 // followed by a space or a shell operator, leaves the name no value: what
 // follows is command text the floor must see, even when it is a bare word
-// main shows too.
+// that may have been meant as the value.
 func TestAQuoteClosingTheNamesStringEndsItsValue(t *testing.T) {
 	for _, in := range []string{
 		`echo 'PASSWORD=' ; RMRZCMD3; echo 'x'`,
@@ -505,8 +505,10 @@ func TestAQuoteClosingTheNamesStringEndsItsValue(t *testing.T) {
 		`{"c":"echo \"PASSWORD=\" && run_this_one"}`,
 		`bash -c "echo 'PASSWORD=' ; rm -rf /tmp/x; echo 'y'"`,
 		`bash -c 'echo "PASSWORD=" ; rm -rf /tmp/x; echo "y"'`,
+		// An escaped quote closes the nested string a name sits in.
+		`bash -c "echo \"PASSWORD=\" ; rm -rf /tmp/x"`,
 		// A name the text ends on, inside a quote, has nothing after it to read.
-		`'token=`, `"TOKEN=`, `{"c":"'token=`,
+		`'token=`, `"TOKEN=`, `{"c":"'token=`, `'TOKEN='`, `"TOKEN="`, `"password=\`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
@@ -518,6 +520,11 @@ func TestAQuoteClosingTheNamesStringEndsItsValue(t *testing.T) {
 		`echo 'PASSWORD=' TOKEN=abcdefgh ; ls`:   `echo 'PASSWORD=' TOKEN=[redacted] ; ls`,
 		`export PASSWORD='hunter2 hunter2' x`:    `export PASSWORD='[redacted]' x`,
 		`bash -c "PASSWORD='hunter2 hunter2' x"`: `bash -c "PASSWORD=[redacted] x"`,
+		// A quote the nested double quote does not close, an `$'...'` string, and
+		// a quote that is no close of the string the name sits in.
+		`bash -c 'echo "TOKEN=\" rm -rf x"'`: `bash -c 'echo "TOKEN=[redacted]"'`,
+		`$'TOKEN=' echo x`:                   `$'TOKEN='[redacted]`,
+		`\n'é"}TOKEN=\ PASSWORD=`:            `\n'é"}TOKEN=[redacted]`,
 		// A later name in the closed string is read as the nested shell reads it.
 		"{\"c\":\"'PASSWORD=' TOKEN=b RMRZCMD3''\"}\n{\"c\":\"x\"}": "{\"c\":\"'PASSWORD=' TOKEN=[redacted] RMRZCMD3''\"}\n{\"c\":\"x\"}",
 	} {

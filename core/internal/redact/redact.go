@@ -270,8 +270,8 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 // closesNamesQuote reports whether the quote at s[at], right after a name's
 // `=`, closes the quote the name sits in, the shell's own (q) or the nested
 // shell's (inner), with a space or shell operator after it. The name then has
-// no value, and what follows is command text: shown, as main shows it, even
-// when it is a bare word that may have been meant as the value.
+// no value, and what follows is command text: shown, even when it is a bare
+// word that may have been meant as the value.
 func closesNamesQuote(s string, at int, q, inner quoteState, inJSON bool) bool {
 	if q.open() == 0 || q.ansi || at >= len(s) {
 		return false
@@ -296,8 +296,8 @@ func closesNamesQuote(s string, at int, q, inner quoteState, inJSON bool) bool {
 	if at+n >= len(s) {
 		return false
 	}
-	next, _, edge := shellByte(s, at+n, inJSON)
-	return !edge && strings.IndexByte(stops, next) >= 0
+	next, _, _ := shellByte(s, at+n, inJSON)
+	return strings.IndexByte(stops, next) >= 0
 }
 
 // markAt is where each mark in s starts, then len(s).
