@@ -867,7 +867,7 @@ working time; a go-live task's calendar time is also its shadow window
   operator message there is unsorted; evidence read at its source, never a
   worker's word; a parked request kept open; the latest record of work on
   each open request in the wake's list, and the raise of one with no work
-  started or past `request_overdue_window`, with its repeat, the three
+  started or past `request_overdue_window`, and its per-window push, the three
   defaults (that window, `outcome_item_max_chars` and
   `outcome_items_per_message`) confirmed against the shadow record; the
   close of a problem report naming a record of its fix that exists; a date
