@@ -241,20 +241,10 @@ var maskPlaceholders = func() *strings.Replacer {
 }()
 
 var (
-	homeRe  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
-	hostRe  = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	loginRe = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9_-]*)`)
-	// afterAtRe is the whole run a name@host form puts after its @.
-	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
-	// versionRe is what may follow the @ of name@version: latest, a bare
-	// number, or a v-prefixed or dotted number with an optional prerelease
-	// and build suffix. Case matters: a name that merely reads like a version
-	// (V2, Latest) is a host.
-	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)$`)
-	// ipv4Re is four dotted numbers, which versionRe reads as a version but
-	// which names a machine.
-	ipv4Re   = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}$`)
+	homeRe   = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
+	hostRe   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	loginRe  = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9_-]*)`)
 	repoRe   = regexp.MustCompile(`(?:--repo[= ]|-R |github\.com[/:])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+`)
 	privates = []struct {
 		re   *regexp.Regexp
@@ -267,9 +257,22 @@ var (
 	}
 )
 
+var (
+	// afterAtRe is the whole run a name@host form puts after its @.
+	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
+	// versionRe is what may follow the @ of name@version: latest, a bare
+	// number, or a v-prefixed or dotted number with an optional prerelease
+	// and build suffix. Case matters: a name that merely reads like a version
+	// (V2, Latest) is a host.
+	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)$`)
+	// ipv4Re is four dotted numbers, which versionRe reads as a version but
+	// which names a machine.
+	ipv4Re = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}$`)
+)
+
 // Lint refuses text a committed case may not carry: a token-shaped value, a
-// home path, a host name, a repository name, or a person named other than by
-// role. Placeholders such as @HOME@ stand in for the real values.
+// home path, a host name, a repository name, a person named other than by
+// role, or a name@host form whose part after the @ is no version. Placeholders such as @HOME@ stand in for the real values.
 func Lint(text string) error {
 	if redact.Text(text) != text {
 		return fmt.Errorf("the text holds a token-shaped value")

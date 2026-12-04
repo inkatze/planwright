@@ -441,7 +441,7 @@ func TestAnAddressFormPassesOnlyWithAVersionAfterTheAt(t *testing.T) {
 	for _, bad := range []string{
 		"ssh user@host", "scp jd@build-box:/x", "git@forge:x", "x@build", "x@Latest", "x@LATEST", "x@V2", "x@v", "x@vx1",
 		"pkg@1.2.3.", "pkg@1.2.", "pkg@1..2", "pkg@1.2.3-", "pkg@1.2.3-rc..1", "x@2-build", "x@1a", "x@1.2a",
-		"jd@192.168.1.5", "jd@10.0.0.5", "jd@1.2.3.4", "ok@1.2.3 then jd@box", "a@1.2.3@host",
+		"x@2_box", "jd@1.2.3_box", "jd@192.168.1.5", "jd@10.0.0.5", "jd@1.2.3.4", "ok@1.2.3 then jd@box", "a@1.2.3@host",
 	} {
 		if err := Lint(bad); err == nil {
 			t.Errorf("%q accepted", bad)
