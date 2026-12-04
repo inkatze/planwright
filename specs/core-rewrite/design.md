@@ -1250,7 +1250,9 @@ Judged and not added:
 
 **Chosen because:** the operator sent these gaps to their own amendment
 (walk, 2026-12-03: "Own amendment next (Recommended)") and asked for it to
-be drafted on 2026-12-04.
+be drafted on 2026-12-04. At this amendment's walk the operator chose to
+build the operator-facing readiness condition now rather than record it as
+a gap (2026-12-04: "Build it now (Recommended)").
 
 ## Cross-cutting concerns
 
