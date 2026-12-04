@@ -5,30 +5,37 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
-var entryRe = regexp.MustCompile(`^decisions-[0-9]{6}-[1-9][0-9]*$`)
+var (
+	entryRe   = regexp.MustCompile(`^decisions-[0-9]{6}-[1-9][0-9]*$`)
+	segmentRe = regexp.MustCompile(`^decisions-[0-9]{4}-[0-9]{2}\.log$`)
+)
 
 // Refusals lists the refusal entries a mission-control program's decisions
 // log holds for the window [since, until): the entries whose grounds open with
-// "denial", by id, in log order. A row it cannot read is listed by file and
-// line, so it is never left out unseen. The log's layout is
+// "denial", by id, in log order. A row or segment it cannot read is listed by
+// file and line, quoted, so it is never left out unseen. The log's layout is
 // scripts/mc-kb.sh's.
 func Refusals(kb string, since, until time.Time) ([]string, error) {
-	segments, err := filepath.Glob(filepath.Join(kb, "decisions-*.log"))
+	entries, err := os.ReadDir(kb)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(kb); err != nil {
-		return nil, err
-	}
-	sort.Strings(segments)
 	var out []string
-	for _, seg := range segments {
-		b, err := os.ReadFile(seg)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "decisions-") || !strings.HasSuffix(name, ".log") {
+			continue
+		}
+		if !segmentRe.MatchString(name) {
+			out = append(out, strconv.Quote(name))
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(kb, name))
 		if err != nil {
 			return nil, err
 		}
@@ -42,7 +49,7 @@ func Refusals(kb string, since, until time.Time) ([]string, error) {
 				at, err = time.Parse(time.RFC3339, f[1])
 			}
 			if len(f) < 6 || err != nil || !entryRe.MatchString(f[0]) {
-				out = append(out, fmt.Sprintf("%s:%d", filepath.Base(seg), n+1))
+				out = append(out, fmt.Sprintf("%s:%d", name, n+1))
 				continue
 			}
 			if at.Before(since) || !at.Before(until) || !strings.HasPrefix(f[5], "denial") {

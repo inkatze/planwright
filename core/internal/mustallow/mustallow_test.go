@@ -301,3 +301,25 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		t.Error("an absent log directory read as empty")
 	}
 }
+
+// A directory name is a path, never a pattern, and a segment whose name is not
+// a month's is listed quoted, so it can neither hide nor forge a report row.
+func TestCoverageReadsTheDirectoryLiterally(t *testing.T) {
+	kb := filepath.Join(t.TempDir(), "kb[1]")
+	if err := os.Mkdir(kb, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := "decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n"
+	for name, body := range map[string]string{"decisions-2099-01.log": log, "decisions-x\ny.log": log} {
+		if err := os.WriteFile(filepath.Join(kb, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Refusals(kb, time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2099, 1, 8, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"decisions-209901-1", `"decisions-x\ny.log"`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("refusals %q, want %q", got, want)
+	}
+}
