@@ -248,6 +248,9 @@ func TestMustAllowCoverage(t *testing.T) {
 	if !strings.Contains(out.String(), "coverage\tplanwright\trefusals\t2\tuncovered\t1\n") {
 		t.Errorf("the committed set's case did not cover its refusal:\n%s", out.String())
 	}
+	if !strings.HasPrefix(out.String(), "code\tdev\t") {
+		t.Errorf("the report does not open with the code that read the set:\n%s", out.String())
+	}
 	if !strings.Contains(out.String(), "window\t2098-12-29T00:00:00Z\t2099-01-05T00:00:00Z\n") {
 		t.Errorf("the report does not name its window:\n%s", out.String())
 	}

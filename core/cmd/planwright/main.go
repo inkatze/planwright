@@ -248,6 +248,7 @@ func coverageCmd(args []string, out, errw io.Writer) int {
 	if rc != exitOK {
 		return rc
 	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
 	fmt.Fprint(out, rows)
 	cases, excluded, err := mustallow.Load()
 	if err != nil {
