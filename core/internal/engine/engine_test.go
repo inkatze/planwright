@@ -241,6 +241,36 @@ func TestAnUnboundedOrCancelledDecisionAsks(t *testing.T) {
 	if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
 		t.Errorf("cancelled: %+v", d)
 	}
+	unbounded, stop := context.WithCancel(context.Background())
+	stop()
+	if d := New(says(TierParser, Allow)).DecideContext(unbounded, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
+		t.Errorf("cancelled with no deadline: %+v", d)
+	}
+}
+
+// heldTier judges only once it is released, saying when it has started.
+type heldTier struct{ started, release chan struct{} }
+
+func (heldTier) Name() TierName { return TierParser }
+func (h heldTier) Judge(*call.Session, call.Call) *Verdict {
+	close(h.started)
+	<-h.release
+	return &Verdict{Outcome: Allow}
+}
+
+// A cancel that lands while a tier is judging is named a cancel, not a time
+// limit.
+func TestACancelWhileJudgingIsNamedACancel(t *testing.T) {
+	h := heldTier{make(chan struct{}), make(chan struct{})}
+	defer close(h.release)
+	ctx, cancel := context.WithCancel(within(t, time.Minute))
+	go func() {
+		<-h.started
+		cancel()
+	}()
+	if d := New(h).DecideContext(ctx, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
+		t.Errorf("%+v", d)
+	}
 }
 
 // within is a context done after limit, or already done when limit is not

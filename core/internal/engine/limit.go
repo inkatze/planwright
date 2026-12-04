@@ -21,11 +21,11 @@ func (e *Engine) DecideContext(ctx context.Context, row *call.Session, c call.Ca
 		}
 		return unreached("time-limit", "no decision was reached within the hook's time limit")
 	}
-	if _, ok := ctx.Deadline(); !ok {
-		return unreached("time-limit", "the decision was given no time limit to be reached within")
-	}
 	if ctx.Err() != nil {
 		return late()
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return unreached("time-limit", "the decision was given no time limit to be reached within")
 	}
 	full := make(chan Decision, 1)
 	go func() { full <- e.Decide(row, c) }()
