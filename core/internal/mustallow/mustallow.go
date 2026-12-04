@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -212,11 +214,11 @@ func lintDecoded(v any) error {
 			}
 		}
 	case map[string]any:
-		for k, x := range v {
+		for _, k := range slices.Sorted(maps.Keys(v)) {
 			if err := Lint(k); err != nil {
 				return err
 			}
-			if err := lintDecoded(x); err != nil {
+			if err := lintDecoded(v[k]); err != nil {
 				return err
 			}
 		}

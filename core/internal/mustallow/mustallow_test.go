@@ -384,8 +384,17 @@ func TestTheRedactionCheckReadsDecodedInput(t *testing.T) {
 	if _, _, err := Parse(row("Bash", `"cat @HOME@/x\nls @UNIT@"`), ""); err != nil {
 		t.Fatalf("a placeholder in a JSON command was refused: %v", err)
 	}
+	// Two faults in one object report the same one every run.
+	two := row("Write", `{"b":"`+`\`+`u0040alice","a":"\/home\/alice"}`)
+	_, _, first := Parse(two, "")
+	for i := 0; i < 50 && first != nil; i++ {
+		if _, _, err := Parse(two, ""); err == nil || err.Error() != first.Error() {
+			t.Fatalf("the same row failed as %v, then as %v", first, err)
+		}
+	}
 	for name, text := range map[string]string{
 		"escaped slashes":       row("Bash", `"ls \/home\/alice"`),
+		"an escaped key":        row("Write", `{"file_path":"@UNIT@/x","\/home\/alice":"x"}`),
 		"unicode slashes":       row("Bash", `"ls `+u+`home`+u+`alice"`),
 		"a path after newline":  row("Bash", `"cd x\n/home/alice/bin/run"`),
 		"a token after newline": row("Bash", `"echo\nghp_abcdefghijklmnopqrstuvwxyz0123456789"`),
