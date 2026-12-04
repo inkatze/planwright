@@ -1400,7 +1400,10 @@ easier to narrow down when it's not allowed instead of a whitelist"), asked
 what closing the dropped-change case would cost ("How bad would be to
 support the slip?"), and, shown both checks run on the 2026-12-04 history,
 chose the one that passes it ("History check (Recommended)", over the
-three-way merge check and over no third case). The
+three-way merge check and over no third case). On when the hand-over
+clauses of item 6 go, they chose sign-off with one rule in their place
+("At sign-off, one rule (Recommended)", over waiting for the code and over
+no replacing rule). The
 freeze has no mechanism: an amendment is declared by the operator, so it is
 theirs to keep or lift.
 
