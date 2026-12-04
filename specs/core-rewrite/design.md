@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -31,7 +31,7 @@ and every later group cites a code home.
   of checks; each fix closes one case and the class stays open.
 - Doctrine only (sharper instructions). Rejected because: the recorded
   failures are agents not following instructions they already have.
-- A machine-local fix for this host. Rejected because: hub rule r-46 requires
+- A machine-local fix for this host. Rejected because: planwright program rule r-46 requires
   every operating gap to be fixed in planwright's shipped defaults.
 
 **Chosen because:** the failure is a design assumption (sessions can hold the
@@ -528,7 +528,7 @@ the session's own copy runs with no prompt, outward acts go through the typed
 verbs. The floor judges a call by the act it performs, working out the short
 names and settings the call itself defines; a call it cannot work out asks,
 and the ask names each kind it may be. Every other human gate the list names
-is held by a named mechanism (REQ-D1.12: the forge's branch rules, a verb's
+is held by a named mechanism (REQ-D1.14: the forge's branch rules, a verb's
 validation, an approval record), listed with it in Task 6, or recorded as an
 open gap until its mechanism exists. Task 1 builds and merges the signed,
 larger floor; a small task after it (Task 1.4) narrows it to the four kinds
@@ -851,7 +851,7 @@ Judged and not added:
   each record was last read (REQ-C1.9), so there is no snapshot.
 - A detector for a mission control that has gone quiet. The record holds no
   incident of one; a quiet mission control with something unanswered is
-  already REQ-E1.4's timer, which D-41 makes fire host-wide.
+  already REQ-E1.15's timer, which D-41 makes fire host-wide.
 - Inferring a refusal from a call that never returned. An interrupted turn
   looks the same, and the logged refusals are classifier denials, which the
   harness reports.
@@ -1023,7 +1023,7 @@ and with the same states, redelivery and timer as a prompt (D-9),
 credentials redacted first (D-23). The owner is recorded at launch: the
 session that launched the worker, or the mission-control role when the
 launcher holds a program's name, so a handover changes no owner; when an
-owning session is retired, REQ-E1.3's order takes over. An item for the
+owning session is retired, REQ-E1.14's order takes over. An item for the
 role goes to whoever holds the name when it is delivered. The item outlives
 the worker's row. A
 session's request to retire a worker is refused while an item of it is
@@ -1155,6 +1155,113 @@ listed by the doctor. Nothing is raised to the operator for it.
 down decides its kind from their words (walk, 2026-12-03: "Session decides
 (Recommended)", over being asked each time and over no kinds), and the mark
 is made at the one moment the writer knows which kind of rule it is.
+
+### D-44: The plan review's gaps, each closed where its data already lives (N, amendment 4)
+
+**Decision:** The gaps a review of the whole plan found after amendment 3
+are closed by extending tasks the bundle already has, each held to hub rule
+r-143 (the failure, how often, the cost, what it removes); no task and no
+floor kind is added.
+
+1. *An open gap holds back the guards' removal* (REQ-D1.14; Tasks 6
+   and 16). Failure: REQ-D1.12 let a gate rest as an open gap with no end,
+   and Task 16 could then remove the shell guard that was holding it. How
+   often: not yet, as no guard has been removed; it would happen once, at
+   Task 16, for every gate still a gap. Cost: one check over Task 6's gate
+   list. Removes: REQ-D1.12's design-level verification, now a test. No
+   record waives it: a gate still a gap keeps the guards, which is the
+   operator's "the old guards stay until the core replaces them" (D-24).
+2. *Publishing a release* (REQ-D1.14; Task 6). Failure: an irreversible
+   human gate held only by the shell guards, so it would be an open gap,
+   and under item 1 hold the guards' removal for good. The publish stays an
+   agent act (hub rule r-51: once the operator merges a release pull
+   request, a launched release worker publishes it); the operator's merge
+   of that pull request is the gate. How often: agents have published every
+   release since 2026-11-13; none before its pull request merged is in the
+   record. Cost: the push verb pushes a tag only for a release worker and
+   only for the version a merged release pull request carries, the release
+   creation goes through a verb with the same check, a refusal fixture per
+   condition. Removes: the release row's dependence on the guards.
+3. *The forge's rules read, not assumed* (REQ-D1.14; Tasks 6 and 8.1).
+   Failure: with the core down or in backup mode on a host with no sandbox,
+   only the forge's rule stops a push to main, and nothing checks that the
+   rule exists. How often: the 2026-11-27 push bypasses were push spellings
+   the guards let through with no prompt; behind them on the default branch
+   stood only the forge's rule. Cost: one read of the forge's rules at the
+   doctor, one condition on the engine's live switch. Removes: nothing; it
+   replaces an assumption with a read.
+4. *The escalation hub before the operator* (REQ-E1.14, REQ-E1.15; Tasks 8
+   and 9). Failure: the shipped shell raises what a program's mission
+   control left unanswered to the hub first (the escalation-hub setting),
+   telling the hub who is waiting and for how long, not what was asked; the
+   core's owner order and timer dropped that step, so moving to the core
+   would push the operator from every program. The hub owning a prompt
+   whose program has no live mission control is new: otherwise that prompt
+   goes straight to the operator. How often: every escalation once the core
+   is live. Cost: one step in an order Tasks 8 and 9 already build.
+   Removes: nothing; it keeps a step the shell has from being lost in the
+   move.
+5. *A refusal closes as fixed only on its replay* (REQ-E1.16; Task 13).
+   Failure: a follow-up about a refused call is closed on a session's word
+   and the call keeps failing. How often: hub rule r-118 was given after the
+   operator was "always told it's fixed only to keep failing". Cost: one
+   digest column and one closure condition in the ledger. The digest names
+   the exact call and the session's kind because r-118 asks that the same
+   case pass: a different call, or the same call allowed for a session of
+   another kind, proves nothing about the one refused. Removes: r-118 as
+   prose for the cases the decision log holds; other bugs stay under it.
+6. *One launch admission check* (REQ-G1.11; Task 15). Failure: hub rule
+   r-87 (land before launching) is prose, and in code it would be a third
+   hold beside the usage ladder and the host-wide bound, each with its own
+   refusal; the host-wide bound had no home in this bundle at all. How
+   often: r-87 was given on 2026-11-14 after a run of drafts and no merges,
+   and r-180 still has to name it. Cost: one check reading three inputs,
+   with the launch script's operator-asked pass carried unchanged. Removes:
+   two separate holds and refusals in the launch script and r-87 as prose.
+7. *Operator-facing changes ready only on the operator's record*
+   (REQ-C1.11; Task 12). Failure: a change to what the operator sees is
+   marked ready on reviews alone. How often: hub rule r-23 was given after
+   one such change, on 2026-11-09. Cost: one readiness condition reading a
+   path list that is empty unless a repository fills it. Removes: r-23 as
+   prose, except whether the operator saw the change running, which the
+   record cannot show (an open gap).
+8. *Rule citations that outlive their ids* (expression-only). The Sources
+   entries give each cited rule its date and words and say where it went;
+   two program rules cited as hub rules are named as program rules.
+
+Judged and not added:
+
+- A fifth floor kind for a plain push to main. The operator chose four
+  (D-24); the forge's rule, now read, holds it.
+- Guarding another session's unpushed local branch. No incident is
+  recorded, and the sandbox writes the shared git directory where every
+  branch lives, so it would need a per-branch rule the sandbox lacks.
+- A doctor check of the forge's rule on release tags. planwright's
+  repository has one (read 2026-12-04, repository admins exempt), and the
+  push verb's check holds the gate whether or not a repository has one.
+- A refusal of release calls in shell text. Outward acts in shell text are
+  refused on a host with no sandbox (REQ-D1.11), and on a sandbox host a
+  shell call finds no credential.
+- Sending every operator push through the hub (hub rule r-191). Since
+  REQ-E1.12 only the core pushes the operator, from records; no program's
+  session can push them directly.
+
+**Alternatives considered:**
+- One new task holding all of them. Rejected because: each lands where its
+  data already lives (the gate list, the verbs, the inbox, the ledger, the
+  readiness computation, the usage ladder).
+- Leave r-23, r-87 and r-118 as prose. Rejected because: REQ-A1.1 makes a
+  correctness rule that is only prose an open gap, and each has a code home
+  this bundle already builds.
+
+**Chosen because:** the operator sent these gaps to their own amendment
+(walk, 2026-12-03: "Own amendment next (Recommended)") and asked for it to
+be drafted on 2026-12-04. At this amendment's walk the operator chose to
+build the operator-facing readiness condition now rather than record it as
+a gap (2026-12-04: "Build it now (Recommended)"), and chose that the
+landing hold, by default, holds at the program's slot count, over holding
+on any unready pull request and over leaving it a written rule
+(2026-12-04: "Hold at slot count (Recommended)").
 
 ## Cross-cutting concerns
 

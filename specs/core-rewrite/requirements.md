@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -144,7 +144,7 @@ guard mechanism while keeping its outcomes (D-16).
   record (REQ-E1.5), and only where human-gates lets the operator's yes
   authorize it. The decision engine's floor (REQ-D1.10) holds the four kinds
   of act no policy layer can allow; every other human gate is held by a named
-  mechanism (REQ-D1.12), never by an agent's instruction.
+  mechanism (REQ-D1.14), never by an agent's instruction.
   *(Cites: D-24; human-gates REQ-A1.1, REQ-A1.2, REQ-C1.1 (Sources); the
   operator's direction, hub rule r-135 (Sources).)*
 - **REQ-A1.5** planwright's doctrine SHALL carry the mechanical-enforcement
@@ -375,6 +375,14 @@ guard mechanism while keeping its outcomes (D-16).
   is neither acknowledged by the successor nor waived by an operator
   approval record.
   *(Cites: D-37, D-12; REQ-A1.3; hub rules r-83 and r-124 (Sources).)*
+- **REQ-C1.11** Readiness (REQ-C1.6) SHALL show a pull request not ready
+  while its diff touches a path the repository's configuration lists as
+  operator-facing (`operator_facing_paths`, shipped empty) and no operator
+  approval record (REQ-E1.5) for its ready flip names its current head.
+  Whether the operator saw the change running before answering is outside
+  what the record shows: an open gap whose intended home is the question
+  check (REQ-E1.11).
+  *(Cites: D-44, D-11; REQ-A1.1; hub rule r-23 (Sources).)*
 - **REQ-C1.8** The core SHALL resolve a session's configuration from that
   session's own row, never from inherited environment, so a session can never
   read another program's configuration.
@@ -491,6 +499,32 @@ guard mechanism while keeping its outcomes (D-16).
   or an operator approval record (REQ-E1.5). A gate with no such mechanism
   SHALL be recorded as an open gap under REQ-A1.1, naming its intended home.
   *(Cites: D-24; REQ-A1.1.)*
+  **Superseded-by: REQ-D1.14** (2026-12-04) — an open gap holds back the
+  shell guards' removal, the forge's rules are read rather than assumed, and
+  publishing a release gets its named mechanism, a release worker's publish
+  after its pull request merged.
+- **REQ-D1.14** (supersedes REQ-D1.12) Every human gate the floor does not
+  hold (REQ-D1.10) SHALL be held by a named mechanism, never by an
+  instruction: the forge's rules where they cover the act, a typed verb's
+  validation (REQ-D1.11, REQ-D1.7), or an operator approval record
+  (REQ-E1.5). A gate with no such mechanism SHALL be recorded as an open gap
+  under REQ-A1.1, naming its intended home, and the shell guards SHALL NOT
+  be removed (REQ-D1.13) while any gate is so recorded. The forge's rules
+  SHALL be read from the forge, never assumed: the doctor SHALL print each
+  repository whose default branch the forge does not hold against a direct
+  push, a force-push and a deletion, a rule that cannot be read counting as
+  not held, and the engine SHALL NOT go live for such a repository unless
+  an operator approval record accepts it.
+  Publishing a release stays an agent act: a launched release worker
+  fast-forwards main and runs the release script. The core SHALL allow it
+  only once the forge shows that release's pull request merged: the push
+  verb SHALL push a release's version tag, and the verb that creates the
+  forge's release SHALL create it, only for a release worker's session (a
+  session whose launch record names the release it publishes) and only for
+  the version
+  that merged pull request carries, and the push verb SHALL refuse every
+  other tag push.
+  *(Cites: D-44, D-24; REQ-A1.1; human-gates and hub rule r-51 (Sources).)*
 - **REQ-D1.7** The push verb SHALL judge the destination git itself resolves
   (the refs a pre-push check receives), never the command's spelling, so that
   option swallowing, brace or glob expansion, ordering, config redirection or
@@ -554,11 +588,40 @@ guard mechanism while keeping its outcomes (D-16).
   config setting). A prompt's owner is the asking session's owner, else its
   program's mission control, else the operator.
   *(Cites: D-9; hub follow-ups f-45 and f-48 (Sources).)*
+  **Superseded-by: REQ-E1.14** (2026-12-04) — the escalation hub's mission
+  control comes before the operator.
+- **REQ-E1.14** (supersedes REQ-E1.3) A prompt that still needs an answer
+  SHALL be stored whole (no display truncation) with its owner, and SHALL
+  reach that owner's inbox with delivered, read and answered states and
+  redelivery until acknowledged; in service mode delivery SHALL take
+  seconds, not a wake cycle (the bound a config setting). A prompt's owner
+  is the asking session's owner, else its program's mission control, else
+  the escalation hub's mission control, else the operator. The escalation
+  hub is the program the `mission_control_escalation_hub` setting names,
+  counted only while its mission control is live and when it is not the
+  asking session's own program.
+  *(Cites: D-44, D-9; hub follow-ups f-45 and f-48 and the escalation-hub
+  setting (Sources).)*
 - **REQ-E1.4** Every pending prompt SHALL carry an escalation timer whoever
   owns it, ending in an operator push, and a program SHALL see only its own
   sessions' prompts. The timer is recorded in both modes; it fires on time in
   service mode and at the next core call in direct mode.
   *(Cites: D-9; obs:ef47a4ed.)*
+  **Superseded-by: REQ-E1.15** (2026-12-04) — a prompt is raised to the
+  escalation hub before it reaches the operator, and the hub sees what is
+  raised to it.
+- **REQ-E1.15** (supersedes REQ-E1.4) Every pending prompt SHALL carry an
+  escalation timer whoever owns it. At the timer it SHALL be raised to the
+  escalation hub's mission control (REQ-E1.14) when that is not its owner,
+  and it SHALL end in an operator push at twice the timer; with no
+  escalation hub, or with the hub's mission control as its owner, the push
+  comes at the timer. A program SHALL see only its own sessions' prompts,
+  save that the escalation hub's mission control sees a prompt it owns, and
+  of a prompt raised to it only the program, the asking session and how
+  long it has waited, never its text. The timer is recorded in both modes;
+  it fires on time in service mode and at the next core call in direct
+  mode.
+  *(Cites: D-44, D-9; obs:ef47a4ed; the escalation-hub setting (Sources).)*
 - **REQ-E1.5** An operator approval SHALL be a record the core writes itself
   from the operator's own answer (a selector answer or typed reply the harness
   delivers, never an argument a model supplies), carrying the operator's
@@ -634,10 +697,10 @@ guard mechanism while keeping its outcomes (D-16).
   successor that takes such a session's place at a handover; the mark comes
   from those records, never from an argument. Into an attended session, and
   as a push to the operator, the core SHALL deliver only what comes from one
-  of these records: a prompt or a result whose owner under REQ-E1.3 is that
+  of these records: a prompt or a result whose owner under REQ-E1.14 is that
   session (REQ-F1.6); a question put to the operator through the selector
   or relay that REQ-E1.11 governs, and the answer record to a question that
-  session asked (REQ-E1.10); an escalation REQ-E1.4's timer fires; a failure
+  session asked (REQ-E1.10); an escalation REQ-E1.15's timer fires; a failure
   the core itself recorded (a step record whose outcome is failed,
   REQ-C1.10, REQ-E1.13, REQ-F1.7); and a pull request the readiness
   computation shows ready to merge or merged (REQ-C1.6). No verb SHALL let a
@@ -659,6 +722,8 @@ guard mechanism while keeping its outcomes (D-16).
   display.
   *(Cites: D-38; REQ-A1.1, REQ-E1.7; hub follow-ups f-184 and f-187
   (Sources).)*
+  *(Amended at amendment 4 2026-12-04: the owner and the timer are
+  REQ-E1.14's and REQ-E1.15's, which supersede REQ-E1.3 and REQ-E1.4.)*
 - **REQ-E1.13** The core SHALL record every refusal by the harness of one of
   the core's own verbs after the engine allowed the call, from the harness's
   denial event (Claude Code's `PermissionDenied` hook, which fires when its
@@ -670,6 +735,17 @@ guard mechanism while keeping its outcomes (D-16).
   once as a failure naming the program, the session kind and the verb
   (REQ-E1.12), and the doctor SHALL print it.
   *(Cites: D-39; hub rules r-83 and r-172 (Sources).)*
+- **REQ-E1.16** The decision log SHALL record, beside each entry's input
+  digest (REQ-D1.1), a call digest: a digest of the session's kind, the
+  tool and the input fields the engine judges, without the rest of the
+  session row. A request or follow-up
+  opened over a decision-log entry recording a refusal (the engine's, or the
+  harness's under REQ-E1.13) SHALL carry that entry's call digest, and SHALL
+  close as fixed only on a later entry in the same host's decision log with
+  the same call digest, an allowing outcome and no harness refusal recorded
+  for it, cited in the closure, or on an operator approval record. One
+  opened over no entry closes as REQ-E1.8 says.
+  *(Cites: D-44, D-16; REQ-A1.1; hub rule r-118 (Sources).)*
 
 ## REQ-F — Process lifecycle
 
@@ -714,13 +790,14 @@ guard mechanism while keeping its outcomes (D-16).
   gave; or that the process ended with neither), redacted as REQ-B1.9
   requires and otherwise whole, as an inbox item for the worker's owner,
   with the delivered and read states, the redelivery and the escalation
-  timer REQ-E1.3 and REQ-E1.4 give a prompt. A worker's owner is recorded in
+  timer REQ-E1.14 and REQ-E1.15 give a prompt. A worker's owner is recorded in
   its row at launch: the session that launched it, or, when the launcher
   holds a program's mission-control name, that role, whoever holds the name.
   A worker launched for a program with no mission control is so owned by
-  its launcher and counts as a session of its launcher's program (REQ-E1.4).
-  When an owning session's row is retired, REQ-E1.3's order applies (the
-  program's mission control, else the operator). An item owned by the
+  its launcher and counts as a session of its launcher's program (REQ-E1.15).
+  When an owning session's row is retired, REQ-E1.14's order applies (the
+  program's mission control, else the escalation hub's, else the operator).
+  An item owned by the
   mission-control role SHALL be delivered to whichever session holds that
   program's name at the moment of delivery, never to a stored session
   address; one already delivered and unread at a handover is the same item
@@ -730,6 +807,8 @@ guard mechanism while keeping its outcomes (D-16).
   SHALL never by itself be grounds to retire. The core's own collection of
   work proven dead (REQ-F1.5) is not held by it.
   *(Cites: D-40, D-9; hub follow-up f-188 (Sources).)*
+  *(Amended at amendment 4 2026-12-04: the owner order is REQ-E1.14's and
+  the timer REQ-E1.15's, which supersede REQ-E1.3 and REQ-E1.4.)*
 - **REQ-F1.7** Every long-lived process planwright starts other than a
   session (the daemon, and a runner or a duty's loop wherever one is still
   started) SHALL be a recorded
@@ -740,13 +819,15 @@ guard mechanism while keeping its outcomes (D-16).
   replacement starts, so two versions never watch one program; one the core
   cannot end, and one found running from a root that is not the installed
   one, SHALL be raised as a failure (REQ-E1.12). In direct mode a due timer
-  of any program (REQ-E1.4) SHALL fire at the next core call by any session
+  of any program (REQ-E1.15) SHALL fire at the next core call by any session
   on the host, whatever its program, that session being shown nothing of the
   other program; with no session calling nothing fires, which is the
   liveness only service mode adds (REQ-B1.3). The doctor SHALL print, per
   program, its recorded long-lived processes with their roots, or that it
   has none.
   *(Cites: D-41, D-13; REQ-F1.3, REQ-F1.4; hub follow-up f-187 (Sources).)*
+  *(Amended at amendment 4 2026-12-04: the timer is REQ-E1.15's, which
+  supersedes REQ-E1.4.)*
 
 ## REQ-G — Cost and throughput
 
@@ -762,7 +843,7 @@ guard mechanism while keeping its outcomes (D-16).
   once per pull request, on the final head before the ready flip, plus once
   after each fix round that changes code, and the readiness computation SHALL
   report any other run as a defect.
-  *(Cites: D-17; hub rule r-59 (Sources).)*
+  *(Cites: D-17; planwright program rule r-59 (Sources).)*
 - **REQ-G1.4** A per-file test-time budget SHALL fail a pull request only for a
   file its diff against the merge base touches; an untouched file over budget SHALL be
   retried once and then reported, not failed.
@@ -772,6 +853,26 @@ guard mechanism while keeping its outcomes (D-16).
   unreadable or refused usage or load read SHALL hold launches and raise an
   event, never read as zero.
   *(Cites: D-17; obs:281716e8, obs:f8cb8d43.)*
+  **Superseded-by: REQ-G1.11** (2026-12-04) — the usage ladder becomes one
+  input to a single launch admission check.
+- **REQ-G1.11** (supersedes REQ-G1.5) Every launch SHALL pass one admission
+  check in the core, which reads together the usage ladder
+  (quota-handling's), the host-wide bound on live working sessions
+  (`fleet_host_max_live_workers`) and the program's landing hold, and
+  refuses with one message naming each input that held. The ladder and the
+  bound SHALL hold the launch kinds `scripts/mission-control-launch.sh`
+  holds with them, carried by its side-by-side comparison (REQ-H1.7). The
+  landing hold SHALL refuse a launch that would open a new pull request
+  while the program's open pull requests that readiness (REQ-C1.6) shows
+  not ready to merge number at least the `launch_landing_hold` setting,
+  shipped as the program's `fleet_max_parallel_units`; a launch onto an
+  existing pull request is never held by it. The check SHALL fail closed:
+  an unreadable or refused input holds the launch and raises an event,
+  never read as zero or as clear. The launch script's operator-asked pass,
+  recorded before the launch, SHALL pass the ladder, the bound and the
+  landing hold, never an unreadable input.
+  *(Cites: D-44, D-17; REQ-A1.3; obs:281716e8, obs:f8cb8d43; hub rule r-87
+  (Sources).)*
 - **REQ-G1.6** Model and effort tiers SHALL be resolved by the core per launch
   kind and per step, and a shipped default SHALL change only with the
   measured cost and catch data that justify it, cited in the change.
@@ -1008,6 +1109,23 @@ guard mechanism while keeping its outcomes (D-16).
   rule carries a review date or is standing). New REQ-G1.10 (a review
   pass's gates run once). Tasks 5, 8, 10, 13, 13.2, 14, 14.1 and 16 carry
   them; no task is added.
+- 2026-12-04: Amendment 4, drafted for its walk with the operator (the
+  record goes in `kickoff-brief.md`'s amendment log at sign-off). The gaps a
+  review of the whole plan found: REQ-D1.14 supersedes REQ-D1.12 (an open
+  gap holds back the guards' removal, the forge's rules read, a release
+  published by a release worker only after its pull request merged);
+  REQ-E1.14 and REQ-E1.15 supersede REQ-E1.3 and REQ-E1.4 (the escalation
+  hub before the operator); REQ-G1.11 supersedes
+  REQ-G1.5 (one launch admission check with a landing hold); new REQ-C1.11
+  (operator-facing changes ready only on the operator's record) and
+  REQ-E1.16 (a refusal closes as fixed only on its replay). REQ-F1.6's
+  restatement of the owner order now follows REQ-E1.14. Expression-only:
+  pointers to the superseded requirements in REQ-A1.6, REQ-E1.12, REQ-F1.6,
+  REQ-F1.7 and design D-24, D-36 and D-40 name their successors; the
+  Sources entries for hub rules carry each rule's date and words and say
+  where it went; REQ-G1.3 and design D-1's alternatives name the program
+  rule they cite as one. Tasks 6, 8, 8.1, 9, 9.1, 10, 12, 13, 15 and 16
+  carry them; no task is added.
 
 ## Sources
 
@@ -1046,10 +1164,15 @@ guard mechanism while keeping its outcomes (D-16).
 - **The 2026-11-27 push bypasses:** an `--end-of-options` option swallow and
   brace or glob expansion of push option words, both reaching main with no
   prompt (planwright pull request #1191).
-- **Hub rules** r-46 (every operating gap fixed in planwright's shipped
-  defaults), r-59 (PR-Agent sparing use), r-104 (the freeze this spec
-  ends), r-111 (the narrow worker allow-list exception), r-114 (the
-  panel-review cap).
+- **planwright program rules** (the planwright program's rule store, not
+  the hub's): r-46 (2026-11-07: every gap found in operating planwright is
+  fixed in planwright's shipped defaults, scripts, duties and docs), r-59
+  (2026-11-17: PR-Agent runs once per pull request, on its final head).
+- **Hub rules**, each standing on its date and words: r-104 (2026-11-23:
+  the freeze this spec ends; replaced by r-119 on 2026-11-30), r-111
+  (2026-11-24: the narrow worker allow-list exception; retired with the
+  freeze on 2026-12-03), r-114 (2026-11-26: the panel-review cap; carried
+  as r-199 on 2026-12-03).
 - **Pending notes** (read, not consumed: each stays with its owning bundle):
   `deterministic-worker-approvals.md`, `worker-permission-ergonomics-amendment.md`,
   `isolated-remote-workers.md`, `review-effectiveness-research.md`,
@@ -1068,7 +1191,9 @@ guard mechanism while keeping its outcomes (D-16).
   messages to people, force-push or deletion of other branches (spec branches
   included), and secrets or an agent editing its own permissions or guards;
   everything else runs, local work with no prompt and outward acts through
-  the typed verbs; the old guards stay until the core replaces them.
+  the typed verbs; the old guards stay until the core replaces them. The
+  rule was merged into hub rule r-177 on 2026-12-03; the words and date
+  above stand without its id.
 - **The operator's amendment 3 ask** (hub, 2026-12-03, the hub's decision
   log, entries decisions-202612-99 to decisions-202612-102): "what is any
   hub good for if they are never able to correctly handle their workers";
@@ -1095,6 +1220,32 @@ guard mechanism while keeping its outcomes (D-16).
   three operator-stated deadlines in the planwright program's dates file,
   met by 2026-12-03 and still raising a deadline event each day, the
   deadline script having no verb that closes a date.
+- **Amendment 4's evidence** (this host, read 2026-12-04): a review of the
+  whole plan after amendment 3 found eight gaps, which the operator sent to
+  their own amendment (D-36). Hub rules: r-23 (2026-11-09: a change to what
+  the operator sees stays a draft until they have seen it running and said
+  yes), r-87 (2026-11-14: landing comes before launching, no new draft
+  while the program's open pull requests are red, unreviewed or waiting on
+  CI; still named by r-180 on 2026-12-03), r-118 (2026-11-30: nothing is
+  called fixed until the case that failed passes on the machine where it
+  failed, on the installed version; "I'm always told it's fixed only to
+  keep failing"), r-191 (2026-12-03: other programs bring operator-bound
+  asks to the hub, which alone pushes the operator), r-51 (2026-11-13:
+  publishing a planwright release is the hub's, never the operator's; once
+  the operator merges a release pull request, a launched release worker
+  fast-forwards main and runs the release script; "You were publishing for
+  me all this time, what happened?"). The forge's rules on planwright's
+  repository, read 2026-12-04: one on the default branch (pull request
+  required, no force-push, no deletion) and one on `v*` tags (no creation,
+  update or deletion, repository admins exempt). The operator's answer at
+  the approval, 2026-12-04: "Yes I approve that but i wonder if I'm
+  approving a rule that would prevent pushes", the hub having proposed the
+  release worker's publish in place of a refusal. The escalation-hub
+  setting: `mission_control_escalation_hub` in the configuration defaults
+  file, read by the shell escalation script, which raises what a program's
+  mission control left unanswered to the hub first and to the operator at
+  twice the window. The launch script's two holds (usage and host-wide
+  bound), each with its own refusal (`scripts/mission-control-launch.sh`).
 - **Claude Code hooks reference** (official documentation, read 2026-12-03):
   a `PermissionDenied` event fires when the auto-mode classifier denies a
   call, carrying the tool name, input, call id and reason, and does not
