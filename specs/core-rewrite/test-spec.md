@@ -319,8 +319,11 @@ holds an open-gap row (Task 16); a release worker's push of a merged
 release pull request's version tag and its release creation pass, and the
 same from another session kind, for an open release pull request, for
 another version or with the forge unreadable is refused, as is any other
-tag push; a branch push is judged as before; the doctor prints a fixture repository whose forge rules lack a
-direct-push, force-push or deletion hold or cannot be read, and nothing for
+tag push; a branch push is judged as before; the release script, run
+against a fixture core, makes its tag push, release creation and pull
+request relabel through the verbs and none from shell text; the doctor
+prints a fixture repository whose forge rules lack a direct-push,
+force-push or deletion hold or cannot be read, and nothing for
 one holding all three; the engine's live switch refuses that repository
 without an operator approval record and turns on with one.
 

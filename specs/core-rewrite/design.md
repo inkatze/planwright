@@ -1180,8 +1180,8 @@ floor kind is added.
    release since 2026-11-13; none before its pull request merged is in the
    record. Cost: the push verb pushes a tag only for a release worker and
    only for the version a merged release pull request carries, the release
-   creation goes through a verb with the same check, one refusal fixture
-   each. Removes: the release row's dependence on the guards.
+   creation goes through a verb with the same check, a refusal fixture per
+   condition. Removes: the release row's dependence on the guards.
 3. *The forge's rules read, not assumed* (REQ-D1.14; Tasks 6 and 8.1).
    Failure: with the core down or in backup mode on a host with no sandbox,
    only the forge's rule stops a push to main, and nothing checks that the

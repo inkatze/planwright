@@ -407,8 +407,9 @@ working time; a go-live task's calendar time is also its shadow window
   below; the push verb pushing a tag, and a release verb creating the
   forge's release, only for a release worker's session and only for the
   version a merged release pull request carries (the forge read at the
-  call), `scripts/release-publish.sh` calling them for its tag push and
-  release creation, and the push verb refusing every other tag; the
+  call), `scripts/release-publish.sh` making each of its outward acts (the
+  tag push, the release creation, the release pull request's relabel)
+  through the verbs, and the push verb refusing every other tag; the
   forge's rules read for each repository's default branch (direct
   push, force-push, deletion), with a doctor line for each repository where
   one is missing.
@@ -429,7 +430,9 @@ working time; a go-live task's calendar time is also its shadow window
   release creation, pass, while the same from another session kind, for a
   release pull request still open, for another version, or with the forge
   unreadable is refused, and so is any other tag push; a branch push is
-  judged as before; the doctor prints a fixture repository
+  judged as before; the release script, run against a fixture core, makes
+  its tag push, release creation and relabel through the verbs and none
+  from shell text; the doctor prints a fixture repository
   whose forge rules lack any one of the three holds, or cannot be read, and
   nothing for one holding all three; the committed
   side-by-side comparison of the kickoff publish shim against its shell

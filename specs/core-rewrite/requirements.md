@@ -519,9 +519,11 @@ guard mechanism while keeping its outcomes (D-16).
   fast-forwards main and runs the release script. The core SHALL allow it
   only once the forge shows that release's pull request merged: the push
   verb SHALL push a release's version tag, and the verb that creates the
-  forge's release SHALL create it, only for a release worker's session and
-  only for the version that merged pull request carries, and the push verb
-  SHALL refuse every other tag push.
+  forge's release SHALL create it, only for a release worker's session (a
+  session whose launch record names the release it publishes) and only for
+  the version
+  that merged pull request carries, and the push verb SHALL refuse every
+  other tag push.
   *(Cites: D-44, D-24; REQ-A1.1; human-gates and hub rule r-51 (Sources).)*
 - **REQ-D1.7** The push verb SHALL judge the destination git itself resolves
   (the refs a pre-push check receives), never the command's spelling, so that
@@ -1111,8 +1113,9 @@ guard mechanism while keeping its outcomes (D-16).
   record goes in `kickoff-brief.md`'s amendment log at sign-off). The gaps a
   review of the whole plan found: REQ-D1.14 supersedes REQ-D1.12 (an open
   gap holds back the guards' removal, the forge's rules read, a release
-  published by a release worker only after its pull request merged); REQ-E1.14 and REQ-E1.15 supersede REQ-E1.3 and
-  REQ-E1.4 (the escalation hub before the operator); REQ-G1.11 supersedes
+  published by a release worker only after its pull request merged);
+  REQ-E1.14 and REQ-E1.15 supersede REQ-E1.3 and REQ-E1.4 (the escalation
+  hub before the operator); REQ-G1.11 supersedes
   REQ-G1.5 (one launch admission check with a landing hold); new REQ-C1.11
   (operator-facing changes ready only on the operator's record) and
   REQ-E1.16 (a refusal closes as fixed only on its replay). REQ-F1.6's

@@ -1161,3 +1161,120 @@ Lens-pass: the read-only lens agents recorded above in this entry
 (delta-scoped, three rounds, every finding dispositioned)
 Anchor: `b6cad9562056cbb60bf66849b87ad01a63ecad57` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 4 (walk opened and signed 2026-12-04)
+
+Human-declared: at amendment 3's walk the operator sent the gaps a review of
+the whole plan found to their own amendment ("Own amendment next
+(Recommended)"), and on 2026-12-04 asked through the hub for it to be drafted
+and walked. Drafted on amendment 3's signed branch, which is not yet merged,
+so this amendment builds on its text. Scope: eight gaps, each added to a task
+the bundle already has; no task and no floor kind is added. Four records are
+superseded: REQ-D1.12 by REQ-D1.14, REQ-E1.3 by REQ-E1.14, REQ-E1.4 by
+REQ-E1.15, REQ-G1.5 by REQ-G1.11.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the
+edits. Hub rules r-23, r-51, r-87, r-118 and r-191 were read from the hub's
+rule store; the planwright program's rule loader refused ("program
+'planwright' is not configured"), so its rules were read from its store
+file. Questions reached the operator through mission control and the hub;
+answers are recorded as relayed. No harness-provided decision log was
+present, so the structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Whether to build the operator-facing readiness condition now or record it
+  as a gap: "Build it now (Recommended)".
+- How strict the landing hold is by default: "Hold at slot count
+  (Recommended)".
+- Sign-off: "Yes I approve that but i wonder if I'm approving a rule that
+  would prevent pushes". "That" was the hub's proposal: everything as
+  drafted except the release point, which became "publishing a release
+  stays an agent act (a launched release worker fast-forwards main and runs
+  release-publish.sh, per the hub's standing rule), allowed in code only
+  after the operator has merged that release's PR; the core's push command
+  still refuses every other tag push". Class: change of meaning (the
+  approval question asked for approval as a change of meaning).
+- The operator's worry about pushes: checked against the text before
+  signing and relayed to mission control; no requirement of this amendment
+  restricts a branch push.
+
+**Recorded reading (the release gate).** human-gates names publishing a
+release a human gate, and REQ-A1.6 lets code perform a human-gate act only
+on an operator approval record. For releases, the operator's merge of the
+release pull request is the human act that gate requires, and no further
+approval record is asked for: the operator approved wording that names the
+merge as the gating act ("allowed in code only after the operator has
+merged that release's PR") and asks for no extra yes, which is hub rule
+r-51 (once the operator merges a release pull request, a launched release
+worker publishes it). Mission control settled the reading on that ground on
+2026-12-04. That the human-gates release row's wording does not yet match
+is an observation carried by mission control, outside this bundle.
+
+**Where each piece landed** (design D-44 gives each one's failure, how
+often, cost and what it removes, and what was judged and left out).
+REQ-D1.14: Tasks 6, 8.1 and 16. REQ-E1.14 and REQ-E1.15: Tasks 8 and 9,
+with citations moved in Tasks 9.1 and 10. REQ-E1.16: Task 13. REQ-G1.11:
+Task 15, which now also depends on Tasks 10 and 12. REQ-C1.11: Task 12.
+Pointers to the superseded records in REQ-A1.6, REQ-E1.12, REQ-F1.6,
+REQ-F1.7 and design D-24, D-36 and D-40 now name their successors; REQ-F1.6
+restated the old owner order and now follows REQ-E1.14 (an amendment
+annotation on amendment 3's unmerged text, so amendment 3's pull request
+merges first). Expression-only: the Sources give each cited rule its date
+and words and say where it went; two program rules cited as hub rules are
+named as program rules.
+
+**Lens review:** read-only lens agents in the foreground, with a
+delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and stale references. Round one
+over the draft: two agents, sixteen findings. Applied: the shell-text
+release refusal and its place in the must-never-allow set dropped; the
+ledger-based launch bypass replaced by the launch script's existing
+operator-asked pass, which removed a dependency on Task 13; D-44's
+evidence and "removes" claims corrected; the call digest names the
+session's kind; a hub-owned prompt pushes the operator at the timer; an
+unreadable forge rule counts as not held, with the accept path tested; the
+hub sees a raised prompt's program, session and wait but not its text, as
+the shipped escalation does; stale pointers moved; a program rule's
+attribution fixed; fixtures added for the hub's listing, digest equality,
+the engine's accept path and the empty path list; the changelog's task list
+completed. Declined, with the reason in D-44: an operator waiver of the
+guards' removal while a gap is open (the old guards stay until the core
+replaces them), and a looser match than the exact call for closing as fixed
+(r-118 asks that the same case pass); and adding words to REQ-E1.12's
+delivery list, whose fired-escalation kind already covers a raised prompt.
+Round two over the release revision: one agent, five findings. Applied: the
+release worker defined by its launch record; the release script's other
+outward act (its relabel of the release pull request) routed through the
+verbs, with a fixture running the script against a fixture core; D-44's
+fixture wording; two lines re-wrapped. Declined: adding the release acts to
+REQ-D1.11's merged list, which already requires every outward act to go
+through a verb, so REQ-D1.14 naming the verb is enough.
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the human-gates
+wording is mission control's observation. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements, and REQ-D1.12's flag is gone with it. Open gaps
+stated in the text rather than closed: whether the operator saw a change
+running before saying yes (REQ-C1.11). Decision-domains: the delta crosses
+authorization and configuration, both already decided (D-4, D-24, the
+config-knob seam); no undecided domain. Stale-reference sweep: the four
+superseded records are cited only by their successors, their own bullets,
+the changelog, and decision text that relies on parts that stand.
+
+**Edits that add to what the operator approved, for the PR top:** the
+release worker's other outward act (the relabel) goes through the verbs;
+the hub sees a raised prompt without its text; the launch script's
+operator-asked pass is carried unchanged into the one admission check.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text, and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, two rounds, every finding dispositioned)
+Anchor: `41713f0c7b77f5722feb0bb9f2988771c6e1afe0` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
