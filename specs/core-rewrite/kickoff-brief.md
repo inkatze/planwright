@@ -446,7 +446,9 @@ Recorded while building; not part of the signed register above.
 - **The floor today.** The floor Task 1 merged denies one case (mission
   control reading a worktree's local config) and asks on five more, reading
   them as settings acts or failing to resolve a write target; the floor's
-  narrowing (Task 1.4) and the later tiers are what let them pass.
+  narrowing (Task 1.4) is what lets those pass. Every other allow case falls
+  through to the closing ask, since no tier allows anything yet; the later
+  tiers are what let them pass.
 - **Verb names.** The one verb case names `kickoff-publish`, after D-6's act;
   Task 6 renames the case if its verb is called otherwise.
 

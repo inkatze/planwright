@@ -17,10 +17,10 @@ var (
 
 // Refusals lists the refusal entries a mission-control program's decisions
 // log holds for the window [since, until): the entries whose grounds open with
-// "denial", by id, in log order. A row or segment it cannot read is listed by
-// file and line, quoted, so it is never left out unseen, and a directory
-// holding no log at all is an error, never a log with no refusal. The log's
-// layout is scripts/mc-kb.sh's.
+// "denial", by id, in log order. A row it cannot read is listed as file:line,
+// and a segment whose name is not a month's by that name, quoted, so neither is
+// left out unseen; a directory holding no log at all is an error, never a log
+// with no refusal. The log's layout is scripts/mc-kb.sh's.
 func Refusals(kb string, since, until time.Time) ([]string, error) {
 	entries, err := os.ReadDir(kb)
 	if err != nil {
