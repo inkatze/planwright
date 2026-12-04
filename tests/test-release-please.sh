@@ -671,6 +671,30 @@ else
 fi
 rm -f "$excl_fixture"
 
+# --- The release PR carries only signed commits --------------------------------
+# Main refuses an unsigned commit, so the pin cannot be pushed over git from the
+# runner: it goes through the API, which GitHub signs, and the pin-check job
+# fails the core-pin status when any commit on the branch is unverified.
+PIN_ACTION="$REPO_ROOT/.github/actions/core-pin-commit/action.yml"
+for src in "$WORKFLOW" "$PIN_ACTION"; do
+  label="${src#"$REPO_ROOT"/}"
+  if grep -v '^[[:space:]]*#' "$src" | grep -qE 'git[^|;&]*[[:space:]](push|commit)([[:space:]]|$)'; then
+    fail "signed: $label pushes or commits over git, which leaves the pin unsigned"
+  else
+    pass "signed: $label neither pushes nor commits over git"
+  fi
+done
+if grep -v '^[[:space:]]*#' "$WORKFLOW" | grep -q 'scripts/signed-commit-file\.sh'; then
+  pass "signed: the pin job commits through scripts/signed-commit-file.sh"
+else
+  fail "signed: the pin job does not commit through scripts/signed-commit-file.sh"
+fi
+if grep -v '^[[:space:]]*#' "$WORKFLOW" | grep -q 'scripts/check-commits-signed\.sh'; then
+  pass "signed: the pin-check job runs scripts/check-commits-signed.sh"
+else
+  fail "signed: the pin-check job does not run scripts/check-commits-signed.sh"
+fi
+
 # --- JSON validity for every shipped config/manifest -------------------------
 for j in "$CONFIG" "$MANIFEST" "$TEMPLATE_CONFIG" "$TEMPLATE_MANIFEST"; do
   label="${j#"$REPO_ROOT"/}"
