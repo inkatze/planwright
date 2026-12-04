@@ -214,6 +214,7 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 	for _, in := range []string{
 		strings.Repeat("password=abc", 4000), `{"c":"` + strings.Repeat("password=abc", 4000) + `"}`,
 		strings.Repeat(`password="$(x)"`, 3000),
+		`echo "` + strings.Repeat("password=ab'c", 4000), `{"c":"echo \"` + strings.Repeat("password=ab'c", 4000) + `"}`,
 	} {
 		start := time.Now()
 		Text(in)
