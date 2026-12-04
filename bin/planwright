@@ -174,8 +174,9 @@ fi
 # then KILL after a grace) and saying so on stderr. cleanup stops the command
 # and its watchdog both, so neither outlives an interrupted launcher; call it
 # in this shell, never in $(...), or cleanup cannot see them. The watchdog is
-# stopped with USR1, since a TERM ignored on entry could not be trapped. A
-# launcher killed outright runs no cleanup, so the watchdog signals nothing
+# stopped with USR1, since a TERM ignored on entry could not be trapped; a
+# launcher started with USR1 ignored instead waits out each step's bound, a
+# delay but never a wrong verdict. A launcher killed outright runs no cleanup, so the watchdog signals nothing
 # once the launcher ($$) is gone: the pid it holds may then be reused.
 bounded_pid='' bounded_dog=''
 bounded() {
