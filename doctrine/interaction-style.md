@@ -128,10 +128,11 @@ questions.
 ### Progress indicator
 
 Every interaction names where the session stands: the current phase and the
-total, plus the step within it when phases are long (for example,
-`[Requirements 3/6 — group B of D]`). The operator never has to ask "how much
-is left?". When a phase's length is unknowable up front (elicitation can
-grow), say so and give the count of what is known.
+total, plus the step within it when phases are long, in plain words in the
+turn's text or the selector's header ("Requirements, question 3 of 6"), never
+in a question's text, an option label or an option description. The operator
+never has to ask "how much is left?". When a phase's length is unknowable up
+front (elicitation can grow), say so and give the count of what is known.
 
 ### Progressive disclosure
 
@@ -178,11 +179,8 @@ option at equal prominence, and no option is pre-selected as a default (a
 grounded recommendation may be marked, never pre-selected). Generic labels that
 send the operator back to unseen context — OK, Yes, No, a bare "Approve?" — are
 banned; the question stem restates in full what is being decided. Deeper detail
-may be offered as an optional in-band layer, but the choice stays answerable
-without it: the layer is supplementary, never load-bearing. The structural half
-of this rule (a consequence on every option, an explicit reject, no
-pre-selected default, no generic labels) is machine-checkable by
-`scripts/check-confirmation.sh`.
+follows the optional in-band layer rule above. The structural half of this
+rule is machine-checkable by `scripts/check-confirmation.sh`.
 
 ### Running summary
 
