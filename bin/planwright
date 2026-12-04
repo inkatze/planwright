@@ -207,6 +207,8 @@ bounded() {
   b_fired=0
   wait "$bounded_dog" 2>/dev/null || b_fired=$?
   bounded_dog=''
+  # A step that succeeded is never reported timed out, even when the
+  # watchdog fired at the instant it finished.
   [ "$b_fired" != 3 ] || [ "$b_rc" = 0 ] || printf '%s\n' "timed out after ${b_secs}s" >&2
   return "$b_rc"
 }

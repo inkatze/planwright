@@ -15,12 +15,13 @@
 #      tag absent locally and on `origin` (idempotency); the target strictly
 #      greater than the latest release tag (monotonicity; vacuous on the first
 #      release); GitHub CI green on the release SHA, checked against the real
-#      external state via `gh` (REQ-D1.3); and, in a tree carrying core/, the
-#      release commit's core/release.sha256 matching a fresh reproducible
-#      build (its own scripts/check-core-pin.sh against the previous release
-#      tag, or, on a first release, the release commit's parent). Idempotency
-#      exception: a tag already pushed whose GitHub Release is absent (a
-#      partial publish) resumes by
+#      external state via `gh` (REQ-D1.3); and, in a tree carrying core/, a
+#      version the core can be built at (one -prerelease or +build suffix,
+#      not both) and the release commit's core/release.sha256 matching a fresh
+#      reproducible build (its own scripts/check-core-pin.sh against the
+#      previous release tag, or, on a first release, the release commit's
+#      parent). Idempotency exception: a tag already pushed whose GitHub
+#      Release is absent (a partial publish) resumes by
 #      creating the Release rather than refusing. On that resume the tag is first
 #      HARDENED (release-hardening REQ-B1.1/B1.2, D-3): the ORIGIN tag object is
 #      fetched into a reserved verification ref (never the same-named local tag),

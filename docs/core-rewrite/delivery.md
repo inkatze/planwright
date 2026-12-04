@@ -70,17 +70,22 @@ overrides all three.
   posts the result as its `core-pin` commit status, since a push made with the
   workflow's token starts no CI run of its own. `check:core-pin` fails while
   the pin does not match a fresh build of its tree; when the `pin` job itself
-  failed, the status is `error` on the branch's head.
+  failed, the status is `error` on the branch's head. CI's `core-dist` job
+  also builds the PR merged into its base and requires the pin to match that
+  build, so a core change the base gained after the pin was written fails
+  before the merge.
 - **Outside a release change.** With the manifest version unchanged against
   the base, `check:core-pin` requires the pin to be the merge base's byte for
   byte, so no other change can rewrite it.
-- **Before tagging.** `scripts/release-publish.sh` runs the release commit's
-  own `check:core-pin` against the previous release tag (with none, against
-  the release commit's parent), and refuses to tag
-  while the pin does not match a fresh build. A stale pin should not get this
-  far: CI's `lint` job on the release PR requires its `core-pin` status to be
-  green, so the PR cannot pass `check` with a pin that fails it, and its
-  own `check:core-pin` skips the rebuild there.
+- **Before tagging.** `scripts/release-publish.sh` refuses a version the
+  core cannot be built at (one `-prerelease` or `+build` suffix, not both),
+  runs the release commit's own `check:core-pin` against the previous
+  release tag (with none, against the release commit's parent), and refuses
+  to tag while the pin does not match a fresh build. A stale pin should not
+  get this far: CI's `lint` job on the release PR requires its `core-pin`
+  status to be green, so the PR cannot pass `check` with a pin that fails
+  it, and its own `check:core-pin` leaves the rebuild to that status and to
+  the `core-dist` job's build of the merge.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
   holding no write or signing token, only when the tag is on the default
   branch's history, and refuses to attach anything unless the
