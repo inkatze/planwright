@@ -218,7 +218,7 @@ func freeMark(s string) string {
 // that starts at a mark was redacted already and is left.
 func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
-	outer, _ := openQuotes(s, names, inJSON)
+	outer, inner := openQuotes(s, names, inJSON)
 	marks := markAt(s, mark)
 	done, skip := 0, 0
 	for i, m := range names {
@@ -249,6 +249,9 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if !sh.whole && quote != "'" && variable.MatchString(value) {
 			continue
 		}
+		if closesNamesQuote(s, at, outer[i], inner[i], inJSON) {
+			continue
+		}
 		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
 		if end <= at+len(quote) {
 			continue
@@ -262,6 +265,39 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 	}
 	b.WriteString(s[done:])
 	return b.String(), true
+}
+
+// closesNamesQuote reports whether the quote at s[at], right after a name's
+// `=`, closes the quote the name sits in, the shell's own (q) or the nested
+// shell's (inner), with a space or shell operator after it. The name then has
+// no value, and what follows is command text: shown, as main shows it, even
+// when it is a bare word that may have been meant as the value.
+func closesNamesQuote(s string, at int, q, inner quoteState, inJSON bool) bool {
+	if q.open() == 0 || q.ansi || at >= len(s) {
+		return false
+	}
+	c, n, edge := shellByte(s, at, inJSON)
+	if edge {
+		return false
+	}
+	if c != q.open() {
+		// A double-quoted string hands an escaped quote on as a quote.
+		if q.double && c == '\\' && at+n < len(s) {
+			d, m, e := shellByte(s, at+n, inJSON)
+			if e || d != '"' {
+				return false
+			}
+			c, n = d, n+m
+		}
+		if inner.open() == 0 || inner.ansi || c != inner.open() {
+			return false
+		}
+	}
+	if at+n >= len(s) {
+		return false
+	}
+	next, _, edge := shellByte(s, at+n, inJSON)
+	return !edge && strings.IndexByte(stops, next) >= 0
 }
 
 // markAt is where each mark in s starts, then len(s).
@@ -527,9 +563,13 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
 			ok, end = false, max(end, names[i+1][1])
 		}
-		if ok {
+		switch {
+		case ok:
 			ends[i], skip = end, end
-		} else {
+		case closesNamesQuote(s, m[1], outer[i], inner[i], inJSON):
+			// The other shapes leave a name with no value too.
+			skip = end
+		default:
 			skip = max(end, shapeReach(s, m[1], inJSON))
 		}
 	}

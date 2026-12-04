@@ -296,11 +296,11 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "\"TOKEN=hunter22\"password=" ; rm -rf /`:  `bash -c "\"TOKEN=[redacted]" ; rm -rf /`,
 		// A JSON string's end ends the word, so a name in the next is no part of it.
 		`{"a":"echo \"TOKEN=ab'cd ef\"","b":"password=xyz"}`: `{"a":"echo \"TOKEN=[redacted]\"","b":"password=xyz"}`,
-		// A name within what the other shapes read as an earlier name's value is
-		// left with it.
-		`bash -c "echo 'token=' password='hunter22'" ; rm -rf /`:           `bash -c "echo 'token=[redacted]'" ; rm -rf /`,
-		`bash -c 'echo "token=" password="hunter22"' ; rm -rf /`:           `bash -c 'echo "token=[redacted]"' ; rm -rf /`,
-		`{"c":"bash -c \"echo 'token=' password='hunter22'\" ; rm -rf /"}`: `{"c":"bash -c \"echo 'token=[redacted]'\" ; rm -rf /"}`,
+		// A quote closing the nested string an earlier name sits in leaves that
+		// name no value, so a later name is read on its own.
+		`bash -c "echo 'token=' password='hunter22'" ; rm -rf /`:           `bash -c "echo 'token=' password=[redacted]" ; rm -rf /`,
+		`bash -c 'echo "token=" password="hunter22"' ; rm -rf /`:           `bash -c 'echo "token=" password=[redacted]' ; rm -rf /`,
+		`{"c":"bash -c \"echo 'token=' password='hunter22'\" ; rm -rf /"}`: `{"c":"bash -c \"echo 'token=' password=[redacted]\" ; rm -rf /"}`,
 		// Two names in one word are both left to the other shapes.
 		`bash -c 'eval "token="password="hunter22""' ; rm -rf /`: `bash -c 'eval "token=[redacted]' ; rm -rf /`,
 		// An escape is read as the shell reads it, through JSON's escapes.
@@ -488,5 +488,41 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 	}
 	if out := Text(`-----BEGIN ` + `PRIVATE KEY----- gh pr merge 5`); !strings.Contains(out, "gh pr merge 5") {
 		t.Errorf("words after a bare marker were taken for the key: %q", out)
+	}
+}
+
+// A quote right after a name's `=` that closes the quote the name sits in,
+// followed by a space or a shell operator, leaves the name no value: what
+// follows is command text the floor must see, even when it is a bare word
+// main shows too.
+func TestAQuoteClosingTheNamesStringEndsItsValue(t *testing.T) {
+	for _, in := range []string{
+		`echo 'PASSWORD=' ; RMRZCMD3; echo 'x'`,
+		`echo 'PASSWORD=' hunter2`,
+		`echo "PASSWORD=" && rm -rf /tmp/x`,
+		`echo "PASSWORD="|rm -rf /tmp/x; echo "y"`,
+		`{"c":"echo 'PASSWORD=' ; RMRZCMD3; echo 'x'"}`,
+		`{"c":"echo \"PASSWORD=\" && run_this_one"}`,
+		`bash -c "echo 'PASSWORD=' ; rm -rf /tmp/x; echo 'y'"`,
+		`bash -c 'echo "PASSWORD=" ; rm -rf /tmp/x; echo "y"'`,
+		// A name the text ends on, inside a quote, has nothing after it to read.
+		`'token=`, `"TOKEN=`, `{"c":"'token=`,
+	} {
+		if out := Text(in); out != in {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+	// A value glued on after the close is the name's, and is still redacted.
+	for in, want := range map[string]string{
+		`echo 'PASSWORD='hunter2hunter2 x`:       `echo 'PASSWORD='[redacted]`,
+		`echo 'PASSWORD=' TOKEN=abcdefgh ; ls`:   `echo 'PASSWORD=' TOKEN=[redacted] ; ls`,
+		`export PASSWORD='hunter2 hunter2' x`:    `export PASSWORD='[redacted]' x`,
+		`bash -c "PASSWORD='hunter2 hunter2' x"`: `bash -c "PASSWORD=[redacted] x"`,
+		// A later name in the closed string is read as the nested shell reads it.
+		"{\"c\":\"'PASSWORD=' TOKEN=b RMRZCMD3''\"}\n{\"c\":\"x\"}": "{\"c\":\"'PASSWORD=' TOKEN=[redacted] RMRZCMD3''\"}\n{\"c\":\"x\"}",
+	} {
+		if got := Text(in); got != want {
+			t.Errorf("%s became %s, want %s", in, got, want)
+		}
 	}
 }
