@@ -1755,6 +1755,47 @@ for pin_case in good stale untagged-base override no-build no-pin; do
   esac
 done
 
+# With no previous release tag, the release commit's parent is the base: a
+# first release still has its pin judged by a fresh build.
+for pin_case in first-good first-stale; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  # first-stale pins sums its build does not write.
+  if [ "$pin_case" = first-good ]; then pin_tree "$r" 0.2.0; else pin_tree "$r" 0.2.0 2; fi
+  seed_version "$r" 0.2.0
+  : >"$tmp/stub-dist.log"
+  run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+  if [ "$pin_case" = first-good ]; then
+    assert_eq "core-pin/first-good: exit 0" "$RC" "0"
+    want "core-pin/first-good: tag pushed" origin_has_tag "$r" v0.2.0
+  else
+    assert_ne "core-pin/first-stale: exits non-zero" "$RC" "0"
+    assert_contains "core-pin/first-stale: says the pin does not hold" "$ERR" "does not hold"
+    deny "core-pin/first-stale: no tag pushed" origin_has_tag "$r" v0.2.0
+  fi
+done
+
+# Resuming a release whose tag is already pushed creates only its Release: the
+# pin was judged before that tag existed, so it is not rebuilt again.
+r="$tmp/core-pin-resume"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+gc "$r" tag -a -m v0.2.0 v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+gc "$r" tag -d v0.2.0 >"$tmp/tag-d.log"
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/resume: exit 0" "$RC" "0"
+want "core-pin/resume: the Release is created" gh_called "$LOG" "release create"
+assert_eq "core-pin/resume: no rebuild judged the pin again" "$(cat "$tmp/stub-dist.log")" ""
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1

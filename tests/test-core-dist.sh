@@ -43,6 +43,8 @@ cat >"$stub/go" <<'EOF'
   "${GOFLAGS-}" "${GOFIPS140-}" "${GODEBUG-}" >>"$STUB_LOG"
 case $1 in
   build)
+    [ -z "${STUB_BUILD_LOG-}" ] || printf '%s/%s cgo=%s [%s] [%s] [%s] %s\n' "$GOOS" "$GOARCH" "${CGO_ENABLED-unset}" \
+      "${GOAMD64-}" "${GOARM64-}" "${GOEXPERIMENT-}" "$*" >>"$STUB_BUILD_LOG"
     [ "${STUB_FAIL-}" != "$GOOS/$GOARCH" ] || exit 1
     [ -z "${STUB_SLEEP-}" ] || sleep "$STUB_SLEEP"
     while [ $# -gt 0 ]; do
@@ -168,6 +170,20 @@ STUB_LOG="$tmp/env.log" GOENV="$tmp/goenv" GOWORK="$tmp/go.work" GOTOOLCHAIN=go1
 grep -v '^env ' "$tmp/env.log" | grep -v ' off off local \[\] \[\] \[\]$' >"$tmp/out" && fail "go env: a call ran with the caller's settings: $(cat "$tmp/out")"
 grep -q '^build ' "$tmp/env.log" || fail "go env: no build was logged"
 grep -q '^list ' "$tmp/env.log" || fail "go env: no module list was logged"
+
+# --- every platform builds without cgo, with the caller's microarchitecture
+# levels and experiments cleared, paths trimmed, no VCS stamp, no build id and
+# the version stamped: what lets two hosts build the same bytes.
+STUB_BUILD_LOG="$tmp/build.log" CGO_ENABLED=1 GOAMD64=v3 GOARM64=v9.0 GOEXPERIMENT=boringcrypto \
+  run_d "$stub:$nohash:$PATH" "$tmp/flags"
+[ "$rc" = 0 ] || fail "build flags: exit $rc: $(cat "$tmp/err")"
+[ "$(grep -c '' "$tmp/build.log")" = 4 ] || fail "build flags: want 4 builds, got: $(cat "$tmp/build.log")"
+for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  grep -q "^$p cgo=0 \[\] \[\] \[\] " "$tmp/build.log" || fail "build flags: $p kept the caller's cgo or levels: $(cat "$tmp/build.log")"
+done
+for want in ' -trimpath ' ' -buildvcs=false ' ' -buildid= ' ' -X main.version=1.2.3'; do
+  [ "$(grep -c -e "$want" "$tmp/build.log")" = 4 ] || fail "build flags: not every build carries '$want': $(cat "$tmp/build.log")"
+done
 
 # --- a licence file named LICENSE-<kind>, and a module directory holding a
 # space, still land in the NOTICE.

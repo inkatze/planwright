@@ -108,6 +108,8 @@ if [ ! -r "$tmp/unreadable/scripts/plain.sh" ]; then
   run_g "$tmp/unreadable"
   [ "$rc" = 1 ] || fail "unreadable script: exit $rc, want 1"
   grep -q 'scripts/plain.sh: cannot be read' "$tmp/err" || fail "unreadable script: the finding does not name it"
+else
+  printf '%s\n' 'skip: unreadable script (this user reads a mode-000 file, as root does)'
 fi
 chmod 644 "$tmp/unreadable/scripts/plain.sh"
 
@@ -117,6 +119,7 @@ awk '{ print } /^bin=/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay
 mv "$tmp/s" "$tmp/extra/scripts/replay.sh"
 run_g "$tmp/extra"
 [ "$rc" = 1 ] || fail "shim with an extra command: exit $rc, want 1"
+grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim with an extra command: refused for another reason: $(cat "$tmp/err")"
 
 # --- a shim exec'ing a verb other than its marker names fails.
 new_tree "$tmp/verb"
@@ -125,6 +128,7 @@ sed 's|^exec "$bin/planwright" replay|exec "$bin/planwright" fixtures|' "$tmp/ve
 mv "$tmp/s" "$tmp/verb/scripts/replay.sh"
 run_g "$tmp/verb"
 [ "$rc" = 1 ] || fail "shim with a mismatched verb: exit $rc, want 1"
+grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim with a mismatched verb: refused for another reason: $(cat "$tmp/err")"
 
 # --- a shim resolving the launcher from PATH alone (no ../bin) fails: it
 # could reach another install's launcher and its pin.
@@ -134,6 +138,7 @@ grep -v '^bin=' "$tmp/path/scripts/replay.sh" | sed 's|^exec "$bin/planwright"|e
 mv "$tmp/s" "$tmp/path/scripts/replay.sh"
 run_g "$tmp/path"
 [ "$rc" = 1 ] || fail "shim without its own bin: exit $rc, want 1"
+grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim without its own bin: refused for another reason: $(cat "$tmp/err")"
 
 # --- a malformed marker fails rather than being skipped.
 new_tree "$tmp/marker"
@@ -141,6 +146,7 @@ sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay;rm/' "$tm
 mv "$tmp/s" "$tmp/marker/scripts/replay.sh"
 run_g "$tmp/marker"
 [ "$rc" = 1 ] || fail "malformed marker: exit $rc, want 1"
+grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "malformed marker: refused for another reason: $(cat "$tmp/err")"
 
 # --- a verb outside the lowercase form fails even when the exec matches it,
 # so only the verb's own check can refuse it.

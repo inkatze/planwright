@@ -50,6 +50,8 @@ case $(uname -m) in
   *) fail "unsupported test arch $(uname -m)" ;;
 esac
 plat="$os-$arch"
+# A modification time past any install this suite makes, years ahead of now.
+future=$(($(date +%Y) + 5))01010000
 
 sha() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -93,6 +95,12 @@ case \${1-} in
   fixtures) printf '%s\n' "fixtures ran" ;;
   env) printf '%s\n' "LC_ALL=\${LC_ALL-<unset>} CDPATH=\${CDPATH-<unset>}" ;;
   root) printf '%s\n' "\${PLANWRIGHT_ROOT-<unset>}" ;;
+  status)
+    printf 'status:'
+    printf ' [%s]' "\$@"
+    printf '\n'
+    exit 3
+    ;;
   *) printf '%s\n' "ran: \$*" ;;
 esac
 EOF
@@ -502,7 +510,7 @@ t="$tmp/t15"
 new_tree "$t" 1.2.3
 new_release "$tmp/r15" 1.2.3
 run_l "$t" "$tmp/h15" "$tmp/r15" --version
-touch -t 203001010000 "$tmp/h15/1.2.3/$plat/planwright"
+touch -t "$future" "$tmp/h15/1.2.3/$plat/planwright"
 mkdir -p "$tmp/vanishhash"
 # shellcheck disable=SC2016 # the stub's own text
 printf '#!/bin/sh\nPATH=$PW_TEST_REALPATH\nif command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi || exit 1\nrm -f "$PW_TEST_EXE"\n' \
@@ -541,7 +549,7 @@ count_run fixtures
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "unchanged executable: exit $rc: $(cat "$tmp/err")"
 [ ! -s "$tmp/t15b.hashes" ] || fail "an unchanged executable was hashed again"
 [ "$(cat "$tmp/t15b.calls")" = fixtures ] || fail "a call ran the executable other than once: $(cat "$tmp/t15b.calls")"
-touch -t 203001010000 "$tmp/h15b/1.2.3/$plat/planwright"
+touch -t "$future" "$tmp/h15b/1.2.3/$plat/planwright"
 count_run fixtures
 [ "$rc" = 0 ] || fail "touched executable: exit $rc: $(cat "$tmp/err")"
 [ -s "$tmp/t15b.hashes" ] || fail "an executable modified after its install was not hashed again"
@@ -750,6 +758,15 @@ PLANWRIGHT_ROOT=/elsewhere run_l "$t" "$tmp/h42" "$tmp/r42" root
 [ "$rc" = 0 ] || fail "root: exit $rc: $(cat "$tmp/err")"
 [ "$(cat "$tmp/out")" = "$(cd "$t" && pwd -P)" ] || fail "root: the executable was told '$(cat "$tmp/out")'"
 
+# --- the executable's exit status and arguments come back unchanged, its
+# failure never read as the launcher's own.
+t="$tmp/t43"
+new_tree "$t" 1.2.3
+new_release "$tmp/r43" 1.2.3
+run_l "$t" "$tmp/h43" "$tmp/r43" status 'a b' c
+[ "$rc" = 3 ] || fail "exit status: exit $rc, want the executable's 3: $(cat "$tmp/err")"
+[ "$(cat "$tmp/out")" = "status: [status] [a b] [c]" ] || fail "exit status: the executable was given '$(cat "$tmp/out")'"
+
 # --- an empty LC_ALL comes back empty, not unset.
 rc=0
 LC_ALL='' PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
@@ -811,7 +828,7 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r29" 1.2.3
 run_l "$t" "$tmp/h29" "$tmp/r29" --version
 [ "$rc" = 0 ] || fail "prune race setup: exit $rc: $(cat "$tmp/err")"
-touch -t 203001010000 "$tmp/h29/1.2.3/$plat/planwright"
+touch -t "$future" "$tmp/h29/1.2.3/$plat/planwright"
 mkdir -p "$tmp/prunehash"
 # shellcheck disable=SC2016 # the stub's own text
 printf '#!/bin/sh\nrm -f "$PW_TEST_EXE"\nexit 1\n' >"$tmp/prunehash/sha256sum"
@@ -909,7 +926,7 @@ new_release "$tmp/r41" 1.2.3
 start=$(date +%s)
 PW_TEST_VERSION_HANG=1 PLANWRIGHT_CORE_FIXTURE_BOUND=1 run_l "$t" "$tmp/h41" "$tmp/r41" fixtures
 took=$(($(date +%s) - start))
-bound_case "stalled version run" 'version'
+bound_case "stalled version run" 'failed to report its version'
 no_leftovers "$tmp/h41" 1.2.3 "stalled version run"
 start=$(date +%s)
 PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case hang hang

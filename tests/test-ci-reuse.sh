@@ -436,6 +436,17 @@ green_prior
 write_jobs 900 "$(jobs_with "core-smoke=-")"
 run_lookup pull_request ready_for_review
 assert_no_reuse "a prior run with no core smoke job"
+# So is the core build the smoke installs from.
+new_case core-dist-red
+green_prior
+write_jobs 900 "$(jobs_with "core-dist=failure")"
+run_lookup pull_request ready_for_review
+assert_no_reuse "a prior run whose core build failed"
+new_case core-dist-missing
+green_prior
+write_jobs 900 "$(jobs_with "core-dist=-")"
+run_lookup pull_request ready_for_review
+assert_no_reuse "a prior run with no core build job"
 
 new_case missing-shard
 green_prior
