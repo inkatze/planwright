@@ -142,6 +142,10 @@ mise run check      # the full local equivalent of the CI gate
   test before every source of `scripts/echo-safety.sh`, and every
   `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
+- the core gates: `check:core-pin` (the committed checksum pin
+  `core/release.sha256` is well formed and, off a release, stays the merge
+  base's) and `check:core-shims` (every core shim only execs its own tree's
+  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's

@@ -75,7 +75,8 @@ overrides all three.
   the base, `check:core-pin` requires the pin to be the merge base's byte for
   byte, so no other change can rewrite it.
 - **Before tagging.** `scripts/release-publish.sh` runs the release commit's
-  own `check:core-pin` against the previous release tag, and refuses to tag
+  own `check:core-pin` against the previous release tag (with none, against
+  the release commit's parent), and refuses to tag
   while the pin does not match a fresh build. A stale pin should not get this
   far: CI's `lint` job on the release PR requires its `core-pin` status to be
   green, so the PR cannot pass `check` with a pin that fails it, and its

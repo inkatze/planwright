@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-script-modes.sh — every shipped scripts/*.sh, and bin/planwright,
+# check-script-modes.sh — every shipped scripts/*.sh and bin/ file
 # carries the file mode its first line declares.
 #
 # A script committed at 100644 runs through `bash <path>` and nowhere else:
