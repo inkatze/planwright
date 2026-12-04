@@ -282,4 +282,41 @@ mkdir -p "$tmp/sigtmp"
 [ "$(cat "$tmp/term.status")" = "yes 143" ] || fail "terminated check: scratch seen and exit status: $(cat "$tmp/term.status"), want yes 143"
 [ -z "$(ls -A "$tmp/sigtmp")" ] || fail "a terminated check left its scratch: $(ls -A "$tmp/sigtmp")"
 
+# --- on a release PR, ci.yml's core-dist job judges the pin against its own
+# build of the PR merged into its base (HEAD^1 in that checkout), so a core
+# change the base gained after the pin was written fails CI. The step's body
+# is read out of the real ci.yml and run in a fixture shaped like that
+# checkout.
+step=$(awk '
+  $0 == "      - id: release-pin" { in_step = 1; next }
+  in_step && /^      - / { exit }
+  in_step && /^  [a-z]/ { exit }
+  in_step && $0 == "        run: |" { in_run = 1; next }
+  in_run {
+    if ($0 != "" && $0 !~ /^          /) exit
+    print substr($0, 11)
+  }' "$REPO_ROOT/.github/workflows/ci.yml")
+[ -n "$step" ] || fail "release PR pin: ci.yml has no \`- id: release-pin\` step with a \`run: |\` body"
+grep -A2 '^      - id: release-pin$' "$REPO_ROOT/.github/workflows/ci.yml" \
+  | grep -qF "startsWith(github.head_ref, 'release-please--')" \
+  || fail "release PR pin: the release-pin step does not run on release PRs"
+new_repo "$tmp/rp" 1.0.0
+cp "$G" "$tmp/rp/scripts/check-core-pin.sh"
+manifest "$tmp/rp" 1.1.0
+pin_for 1.1.0 1 >"$tmp/rp/core/release.sha256"
+git -C "$tmp/rp" -c user.name=t -c user.email=t@example.invalid add -A
+git -C "$tmp/rp" -c user.name=t -c user.email=t@example.invalid commit -qm "merge"
+mkdir -p "$tmp/rp-temp/core-release"
+for n in 1 2; do
+  pin_for 1.1.0 "$n" >"$tmp/rp-temp/core-release/release.sha256"
+  rc=0
+  (cd "$tmp/rp" && RUNNER_TEMP="$tmp/rp-temp" bash -e -c "$step") >"$tmp/out" 2>&1 || rc=$?
+  if [ "$n" = 1 ]; then
+    [ "$rc" = 0 ] || fail "release PR pin matching the merge build: exit $rc: $(cat "$tmp/out")"
+  else
+    [ "$rc" != 0 ] || fail "release PR pin differing from the merge build: passed"
+    grep -q '::error::' "$tmp/out" || fail "release PR pin differing from the merge build: no error annotation: $(cat "$tmp/out")"
+  fi
+done
+
 echo "PASS: test-check-core-pin.sh"

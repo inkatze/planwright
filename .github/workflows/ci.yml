@@ -453,9 +453,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Depth 2, so the release-pin step below can name the merge's base.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
         with:
           version: 2026.6.1
@@ -483,6 +485,20 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           overwrite: true
+      # A release PR's pin is written from its branch head, and the lint job
+      # leaves its rebuild to the core-pin status posted there. This build is
+      # of the PR merged into its base, so a core change the base gained after
+      # the pin was written fails here, before the merge, not at the tag.
+      - id: release-pin
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        run: |
+          if ! /bin/sh scripts/check-core-pin.sh --base HEAD^1 \
+            --dist "$RUNNER_TEMP/core-release"; then
+            echo "::error::core/release.sha256 does not match a build of this release PR merged" \
+              "into its base, which gained core changes after the pin was written; update the" \
+              "release branch and pin it again (mise run core:pin) before merging"
+            exit 1
+          fi
 
   # Stock images with no toolchain at all, nothing installed into them:
   # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
