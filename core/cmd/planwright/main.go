@@ -180,8 +180,9 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 // and returns the signal that arrived before f returned, including one f
 // returned ahead of (signal.Stop waits for a delivery already under way,
 // which the last receive then reads), or nil when none did. A hangup is
-// caught too, so the cancel still ends what f started. A signal the process
-// started with ignored, as nohup leaves SIGHUP, stays ignored.
+// caught too, so the cancel still ends what f started. A hangup or interrupt
+// the process started with ignored, as nohup or a background job leaves it,
+// stays ignored; Go keeps no other inherited ignore.
 func interrupted(ctx context.Context, f func(context.Context)) os.Signal {
 	sig := make(chan os.Signal, 1)
 	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
