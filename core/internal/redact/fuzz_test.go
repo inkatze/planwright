@@ -175,16 +175,13 @@ func insideLeftWord(in string, at int, isJSON bool) bool {
 	}
 	outer, _ := openQuotes(in, names, isJSON)
 	marks := markAt(in, mark)
-	whole := inText[0].re
-	if isJSON {
-		whole = inJSON[0].re
-	}
+	whole := wholeShape(isJSON)
 	done, skip := 0, 0
 	for i, n := range names {
 		if n[0] >= at {
 			break
 		}
-		if n[0] < done || n[0] < skip || mark != "" && strings.HasPrefix(in[n[1]:], mark) {
+		if n[0] < done || n[0] < skip {
 			continue
 		}
 		for len(marks) > 1 && marks[0] < n[1] {

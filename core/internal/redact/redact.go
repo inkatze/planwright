@@ -213,9 +213,10 @@ func freeMark(s string) string {
 }
 
 // assign redacts each value in s that follows one of the credential names
-// found at names in shape, reporting whether it redacted any. A value
-// starting with mark was redacted already, and no value runs into one: the
-// quotes it replaced may have been what bounded the value.
+// found at names in shape, reporting whether it redacted any. No value runs
+// into a mark, so one starting with it, redacted already, is left, and no
+// other runs into its placeholder: the quotes that replaced may have been
+// what bounded the value.
 func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
 	outer, _ := openQuotes(s, names, inJSON)
@@ -223,7 +224,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 	done, skip := 0, 0
 	for i, m := range names {
 		at := m[1]
-		if m[0] < done || m[0] < skip || mark != "" && strings.HasPrefix(s[at:], mark) {
+		if m[0] < done || m[0] < skip {
 			continue
 		}
 		for len(marks) > 1 && marks[0] < at {
@@ -249,7 +250,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if !sh.whole && quote != "'" && variable.MatchString(value) {
 			continue
 		}
-		end := cutAt(s[:limit], names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
+		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
 		if end <= at+len(quote) {
 			continue
 		}
@@ -489,6 +490,28 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 	return b.String(), true
 }
 
+// wholeShape is the joined-word shape, for JSON or for text.
+func wholeShape(isJSON bool) *regexp.Regexp {
+	if isJSON {
+		return inJSON[0].re
+	}
+	return inText[0].re
+}
+
+// shapeReach is the furthest any shape reads a value starting at s[at].
+func shapeReach(s string, at int, isJSON bool) int {
+	shapes, end := inText, at
+	if isJSON {
+		shapes = inJSON
+	}
+	for _, sh := range shapes {
+		if g := sh.re.FindStringIndex(s[at:]); g != nil {
+			end = max(end, at+g[1])
+		}
+	}
+	return end
+}
+
 // quotedValues is where the value of each of names ends when quotedNames
 // takes it, -1 for one it leaves to the other shapes.
 func quotedValues(s string, names [][]int, inJSON bool) []int {
@@ -497,20 +520,27 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 	skip := 0
 	for i, m := range names {
 		ends[i] = -1
-		if m[0] < skip || outer[i].open() == 0 {
+		if m[0] < skip {
+			continue
+		}
+		// A name in what the other shapes read as the value of a name this
+		// pass leaves, as one outside quotes, is part of that value.
+		if outer[i].open() == 0 {
+			skip = shapeReach(s, m[1], inJSON)
 			continue
 		}
 		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
 		// A value holding another name, or whose word runs straight on into
 		// one, may be part of that name's word, so both are left to the other
-		// shapes.
-		if i+1 < len(names) && (names[i+1][0] < end || oneWord(s, end, names[i+1][0], inJSON)) {
+		// shapes; oneWord holds for a name starting inside the value.
+		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
 			ok, end = false, max(end, names[i+1][1])
 		}
-		// A name inside a value it declined is part of that value.
 		skip = end
 		if ok {
 			ends[i] = end
+		} else {
+			skip = max(end, shapeReach(s, m[1], inJSON))
 		}
 	}
 	return ends
@@ -576,11 +606,8 @@ func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool)
 	return end, r.taken()
 }
 
-// oneWord reports whether s[from:to] is a run with no shell word stop.
+// oneWord reports whether no shell word stop lies from s[from] to s[to].
 func oneWord(s string, from, to int, inJSON bool) bool {
-	if from > to {
-		return false
-	}
 	for i := from; i < to; {
 		c, n, edge := shellByte(s, i, inJSON)
 		if edge || strings.IndexByte(stops, c) >= 0 {

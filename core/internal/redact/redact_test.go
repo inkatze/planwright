@@ -296,11 +296,11 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "\"TOKEN=hunter22\"password=" ; rm -rf /`:  `bash -c "\"TOKEN=[redacted]" ; rm -rf /`,
 		// A JSON string's end ends the word, so a name in the next is no part of it.
 		`{"a":"echo \"TOKEN=ab'cd ef\"","b":"password=xyz"}`: `{"a":"echo \"TOKEN=[redacted]\"","b":"password=xyz"}`,
-		// No value runs past a quoted name's placeholder, whose quotes may have
-		// bounded it.
-		`bash -c "echo 'token=' password='hunter22'" ; rm -rf /`:           `bash -c "echo 'token='[redacted][redacted]" ; rm -rf /`,
-		`bash -c 'echo "token=" password="hunter22"' ; rm -rf /`:           `bash -c 'echo "token="[redacted][redacted]' ; rm -rf /`,
-		`{"c":"bash -c \"echo 'token=' password='hunter22'\" ; rm -rf /"}`: `{"c":"bash -c \"echo 'token='[redacted][redacted]\" ; rm -rf /"}`,
+		// A name within what the other shapes read as an earlier name's value is
+		// left with it.
+		`bash -c "echo 'token=' password='hunter22'" ; rm -rf /`:           `bash -c "echo 'token=[redacted]'" ; rm -rf /`,
+		`bash -c 'echo "token=" password="hunter22"' ; rm -rf /`:           `bash -c 'echo "token=[redacted]"' ; rm -rf /`,
+		`{"c":"bash -c \"echo 'token=' password='hunter22'\" ; rm -rf /"}`: `{"c":"bash -c \"echo 'token=[redacted]'\" ; rm -rf /"}`,
 		// Two names in one word are both left to the other shapes.
 		`bash -c 'eval "token="password="hunter22""' ; rm -rf /`: `bash -c 'eval "token=[redacted]' ; rm -rf /`,
 		// An escape is read as the shell reads it, through JSON's escapes.
@@ -314,6 +314,16 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`sh -c 'echo "password=ab\'`: `sh -c 'echo "password=[redacted]\'`,
 		// A line break ends the value, even escaped.
 		"bash -c \"password=ab\\\ncd x\"": "bash -c \"password=[redacted]\\\ncd x\"",
+		// A name in the quoted value of a name outside quotes is part of that value.
+		`DB_PASSWORD="p@ss;secret=x;rest" psql`:           `DB_PASSWORD="[redacted]" psql`,
+		`password=abc"token='hunter22'" ; rm -rf /`:       `password=[redacted] ; rm -rf /`,
+		`passwd=abc"token=xyz" ; rm -rf /`:                `passwd=[redacted] ; rm -rf /`,
+		`{"c":"password=\"token=abc(def)\" ; rm -rf /"}`:  `{"c":"password=\"[redacted]\" ; rm -rf /"}`,
+		`PASSWORD=x bash -c "token=hunter22 && rm -rf /"`: `PASSWORD=x bash -c "token=[redacted] && rm -rf /"`,
+		`password='p@ss secret=hunter22 rest`:             `password='[redacted]`,
+		`{"c":"password=\"p@ss secret=hunter22 rest"}`:    `{"c":"password=\"[redacted]"}`,
+		// Every name inside a value left to the other shapes is left with it.
+		`echo "TOKEN=ab'PASSWORD=x SECRET=hunter22 ef'$(id)"`: `echo "TOKEN=[redacted]$(id)"`,
 		// A value is not cut before an escape the shell reads as no quote.
 		`echo password=\"hunter22token=\" ; rm -rf / ; echo ok`: `echo password=[redacted] ; rm -rf / ; echo ok`,
 		// A quote left open at the outer close, the word ending there, is read to
