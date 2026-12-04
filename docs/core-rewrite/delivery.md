@@ -1,0 +1,129 @@
+# Delivering the core executable
+
+The core is one `planwright` executable, prebuilt per platform. Nobody
+installs a toolchain for it: the plugin ships a small shell launcher,
+`bin/planwright`, and the launcher fetches the executable the first time it
+runs.
+
+## What happens on first use
+
+Claude Code puts the plugin's `bin/` on the Bash tool's `PATH`, so a skill or
+a shim runs `planwright <verb>`. On first use for a plugin version the
+launcher:
+
+1. reads the version from the installed manifest and picks the asset for this
+   OS and architecture (`planwright-<version>-<os>-<arch>`);
+2. downloads it and its attestation bundle from the GitHub Release `v<version>`
+   with `gh release download`;
+3. checks the asset's SHA-256 against `core/release.sha256`, the pin committed
+   in the installed tree, never against a checksum served beside the asset;
+4. checks the release's provenance attestation offline with
+   `gh attestation verify --bundle`, signed by this repository's
+   `release-assets.yml` workflow run for the tag `v<version>`, from that tag's
+   source, on a GitHub-hosted runner;
+5. runs the asset's `--version` and requires the manifest's version;
+6. moves it into the plugin's data home, keyed by version and platform, with
+   its verified SHA-256 stored beside it, and removes versions older than
+   this one (a newer one belongs to another install).
+
+Every later call requires the stored SHA-256 to be the one the pin names, so
+an executable from another release or a test fixture never runs, and hashes
+the executable against it again unless it is unchanged since its install (no
+newer modification time than the record, the same size). Step 5 is not
+repeated, since a record matching the pin already names this version's asset.
+The executable gets the caller's `LC_ALL` and `CDPATH` back, and
+`PLANWRIGHT_ROOT` set to the launcher's own tree whatever the caller set, so
+the core reads that install's settings. Any failure
+exits 69 (the code reserved across every shim) with the reason on stderr. A
+failed fetch leaves nothing installed; a later call that refuses an installed
+executable leaves it in place and names the directory to remove so the next
+call fetches it again. There is no fallback to an unverified copy. Concurrent
+first uses take a lock, so only one fetches; the wait for it, the download,
+the attestation check and the version run each stop at a wall-clock bound.
+
+The unchanged-since-install shortcut trusts the data home: anyone able to
+write there (or to point `PLANWRIGHT_CORE_HOME` or `CLAUDE_PLUGIN_DATA`
+elsewhere) can place an executable with a matching record, as they could
+already run code as the user. The fixture release's opt-in guards against
+accident, not against such a user.
+
+In writer mode (`scripts/install.sh`) nothing puts the launcher's `bin/` on
+the Bash tool's `PATH`, so the core is reached only through the shims, which
+exec their own tree's launcher by path.
+
+The data home is `$CLAUDE_PLUGIN_DATA/core` when the harness sets it, the same
+`~/.claude/plugins/data/<plugin>-<marketplace>/core` derived from the install
+path when it does not (the Bash tool carries no `CLAUDE_PLUGIN_DATA`), and
+otherwise (a writer-mode install, or a checkout run in place)
+`<claude-dir>/planwright/<name>/core`, where `<claude-dir>` is `$CLAUDE_DIR`
+or `~/.claude` and `<name>` is the manifest's. `PLANWRIGHT_CORE_HOME`
+overrides all three.
+
+## How a release gets its assets
+
+- **On the release pull request.** After release-please updates its branch,
+  the `pin` job in `release-please.yml` builds the assets reproducibly
+  (`scripts/core-dist.sh --out`, the build kept for `pin-check`) and commits
+  its `release.sha256` as `core/release.sha256` to the branch, re-pinning once if release-please moves the branch under the push.
+  The `pin-check` job then runs `check:core-pin` on the pinned head, against
+  the build the `pin` job wrote the pin from rather than a second build, and
+  posts the result as its `core-pin` commit status, since a push made with the
+  workflow's token starts no CI run of its own. `check:core-pin` fails while
+  the pin does not match a fresh build of its tree; when the `pin` job itself
+  failed, the status is `error` on the branch's head. CI's `core-dist` job
+  also builds the PR merged into its base and requires the pin to match that
+  build, so a core change the base gained after the pin was written fails
+  before the merge.
+- **Outside a release change.** With the manifest version unchanged against
+  the base, `check:core-pin` requires the pin to be the merge base's byte for
+  byte, so no other change can rewrite it.
+- **Before tagging.** `scripts/release-publish.sh` refuses a version the
+  core cannot be built at (one `-prerelease` or `+build` suffix, not both),
+  runs the release commit's own `check:core-pin` against the previous
+  release tag (with none, against the release commit's parent), and refuses
+  to tag while the pin does not match a fresh build. A stale pin should not
+  get this far: CI's `lint` job on the release PR requires its `core-pin`
+  status to be green, so the PR cannot pass `check` with a pin that fails
+  it, and its own `check:core-pin` leaves the rebuild to that status and to
+  the `core-dist` job's build of the merge.
+- **On publication.** `release-assets.yml` rebuilds from the tag in a job
+  holding no write or signing token, only when the tag is on the default
+  branch's history, and refuses to attach anything unless the
+  build reproduces the committed pin byte for byte. A second job, which runs no
+  build tool, checks the built assets against the pin read from the tag
+  again, requires them to be exactly the pin's assets, attests their
+  build provenance, and uploads the assets, the attestation bundle and a
+  NOTICE of the bundled licences.
+
+A version whose pin says `version none`, or whose release has no assets, fails
+closed at first use. That includes the time between the release PR's merge and
+the assets' upload, when a plugin update already carries the new version. A
+tag whose build does not reproduce its pin never gets assets, and re-running
+the workflow rebuilds the same tag; the way out is the next patch release.
+
+## Shims
+
+When a `scripts/<name>.sh` entry point's body moves into the core, the script
+becomes a shim of exactly this form, which `check:core-shims` enforces:
+
+```sh
+#!/bin/sh
+# planwright-core-shim: <verb>
+bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
+exec "$bin/planwright" <verb> "$@"
+```
+
+## Testing against a local release
+
+`PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>` serves a local fixture release, honoured
+only beside the test-only opt-in `PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only` and
+announced with a warning on stderr: `<dir>`
+holds the assets, their attestation bundle `planwright-<version>.sigstore.json`,
+a `release.sha256` standing in for the committed pin, and an
+executable `attest-verify` standing in for the attestation check (called as
+`attest-verify <asset> <bundle>`). The CI
+install jobs use it with assets built from the pull request's head
+(`scripts/core-install-smoke.sh`); `tests/test-core-launcher.sh` uses it for
+the refusal cases. Beside the same opt-in,
+`PLANWRIGHT_CORE_FIXTURE_BOUND=<seconds>` sets every wall-clock bound to
+`<seconds>`, for the timeout cases.

@@ -1,16 +1,16 @@
 # Guard Coverage — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-14
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
-Coverage mix (REQ-E1.4 added 2026-11-13, a `[test]`; the counts below predate it): most verify `[test]` (automated, running
-in this repo's CI via `mise run check` or the test suite), one is pure
-`[manual]` (the fork-PR audit, a human-reviewed record), one is pure
-`[design-level]` (the doctrine amendment), and four are mixed
-(`A1.3`, `B1.2`, `H1.1`, `H1.2`). Mixed tags mark REQs whose
-verification spans paths. Every guard's fixtures include a
+Coverage mix: most verify `[test]` (automated, running in this repo's
+CI via `mise run check` or the test suite), one is pure `[manual]` (the
+fork-PR audit, a human-reviewed record), two are pure `[design-level]`
+(the doctrine amendment and the decision-domain prompt, `I1.2`), and
+mixed tags (`A1.3`, `B1.2`, `H1.2`, and the superseded `H1.1`) mark REQs
+whose verification spans paths. Every guard's fixtures include a
 vacuous-input case per REQ-H1.3.
 
 ## REQ-A — Worker permission-deny hardening
@@ -210,6 +210,9 @@ and category enum membership `[test]`; the signal-only (no auto-bump)
 and degraded-network (loud unknown) framing is reviewed against D-13 at
 kickoff `[design-level]`.
 
+**Superseded-by: REQ-H1.4** (2026-12-03) — the entry is removed;
+REQ-H1.4's Dependabot check replaces this one.
+
 ### REQ-H1.2 — guard registration sweep and standing check [test + design-level]
 
 A standing check asserts every `check:`/`lint:`/`scan:` task is wired
@@ -231,3 +234,46 @@ missing README (F1.1), a zero-file shebang enumeration
 for the CDPATH check (G1.2), a zero-task parse for the registration
 check (H1.2), or a failed fixture setup — rather than passing
 vacuously.
+
+### REQ-H1.4 — dependency freshness by a bot [test]
+
+`.github/dependabot.yml` passes `yamllint` and holds
+`package-ecosystem: gomod`, `directory: /core`,
+`package-ecosystem: github-actions`, `interval: weekly`, `groups:`,
+`update-types:` and `prefix: chore(deps)`; no `pinned-action-freshness`
+remains under `config/`, `doctrine/` or `scripts/` `[test]`.
+
+## REQ-I — Stack adoption
+
+### REQ-I1.1 — the adoption-cost record [test]
+
+A fixture decision with `Adopts:` and all five items, with a link in
+`Quality tooling:`, validates clean, `Release: none` included; one
+missing each label in turn, holding an empty item, or with no link
+reports an error naming the decision and the item; a decision without
+`Adopts:` is untouched; every bundle in `specs/` reports no error it
+does not report on `main` `[test]`.
+
+### REQ-I1.2 — the decision-domain prompt [design-level]
+
+The dependency-adoption domain's added trigger and its disposition
+pointing at the spec format read as REQ-I1.2 words them, reviewed at the
+Task 13 PR against D-15; the kickoff gap check walks every domain
+already, so no new mechanism needs a test `[design-level]`.
+
+### REQ-I1.3 — the build-manifest tripwire [test]
+
+A fixture repository gaining a `go.mod` or a second `package.json` fails
+with a message naming the manifest and both ways to cover it; the path
+as a token on an `Adopts:` line of a spec whose brief records an anchor
+passes, of one whose brief records none does not, and a baseline path
+passes; `fixtures`, `testdata` and `vendor` segments are ignored by whole
+segment; with no spec root, an empty baseline passes a manifest-free
+repository and fails one with a manifest; an unreadable spec root fails
+closed; the real tree passes in the `check` aggregate `[test]`.
+
+### REQ-I1.4 — fixtures out of detection [test]
+
+The builder run on a fixture tree with a Rust sample under
+`tests/fixtures/` recommends no Rust guard, and run on planwright lists
+neither `format-rust` nor `lint-rust` `[test]`.

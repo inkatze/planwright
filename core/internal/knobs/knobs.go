@@ -142,17 +142,25 @@ var (
 // install path, the way Claude Code lays a plugin out: an executable under
 // <claude dir>/plugins/cache/<marketplace>/planwright/<version>/ keeps its
 // data, the overlay included, under
-// <claude dir>/plugins/data/planwright-<marketplace>/. Any other path is not a
-// plugin install, and names none.
+// <claude dir>/plugins/data/planwright-<marketplace>/. The launcher installs
+// the executable under that data home, in its core/ directory, which names
+// the same layer. Any other path is not a plugin install, and names none.
 func personalLayer(exe string) (string, bool) {
 	parts := strings.Split(filepath.Clean(exe), string(filepath.Separator))
+	layer := func(i int, id string) (string, bool) {
+		prefix := strings.Join(parts[:i], string(filepath.Separator))
+		if prefix == "" {
+			prefix = string(filepath.Separator)
+		}
+		return filepath.Join(prefix, "plugins", "data", id, "overlay"), true
+	}
 	for i := 0; i+5 < len(parts); i++ {
 		if parts[i] == "plugins" && parts[i+1] == "cache" && parts[i+2] != "" && parts[i+3] == "planwright" && parts[i+4] != "" {
-			prefix := strings.Join(parts[:i], string(filepath.Separator))
-			if prefix == "" {
-				prefix = string(filepath.Separator)
-			}
-			return filepath.Join(prefix, "plugins", "data", "planwright-"+parts[i+2], "overlay"), true
+			return layer(i, "planwright-"+parts[i+2])
+		}
+		if parts[i] == "plugins" && parts[i+1] == "data" && len(parts[i+2]) > len("planwright-") &&
+			strings.HasPrefix(parts[i+2], "planwright-") && parts[i+3] == "core" {
+			return layer(i, parts[i+2])
 		}
 	}
 	return "", false
