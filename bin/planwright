@@ -246,11 +246,24 @@ else
   pin=$root/core/release.sha256
 fi
 [ -r "$pin" ] || die "the checksum pin $pin is missing"
-pinned=$(awk '$1 == "version" { print $2; exit }' "$pin")
+# One read for the pinned version and this asset's sum, each prefixed with x
+# so an absent one still holds its line.
+pin_fields=$(awk -v a="$asset" '
+  $1 == "version" && !seen { v = $2; seen = 1 }
+  $2 == a { n++; s = $1 }
+  END { print "x" v; if (n > 1) print "more"; else print "x" s }' "$pin") \
+  || die "cannot read the checksum pin $pin"
+{
+  IFS= read -r pinned
+  IFS= read -r want
+} <<EOF
+$pin_fields
+EOF
+pinned=${pinned#x}
 [ "$pinned" = "$version" ] \
   || die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
-want=$(awk -v a="$asset" '$2 == a { n++; s = $1 } END { if (n > 1) print "more"; else print s }' "$pin")
 [ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
+want=${want#x}
 is_sha256 "$want" || die "the pin carries no checksum for $asset"
 
 installed() {
