@@ -344,7 +344,7 @@ opening a PR. Classify each handoff:
   Needs-human-judgment forks — into the PR body. A queued meaning-class spec
   fork is `halted` and stops PR creation whatever the posture: contract drift,
   governed by the meaning-class refusal below.
-- **Safety stop** (wider-suite failure, loop detection, iteration cap): `failed`;
+- **Safety stop** (the step's own, e.g. `/polish`'s *Safety conditions*): `failed`;
   the branch may be known-broken, so open no PR over it.
 - **Hard-disqualifier finding** left unresolved: `halted`, for human direction.
 
