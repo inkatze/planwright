@@ -32,7 +32,10 @@
 #               job's `mise run check` step) timed every gate in one serial
 #               step, and one taken before the core jobs (its `#` line names
 #               no core step) left them out, so neither's seconds compare
-#               with a later capture's.
+#               with a later capture's. The `#` line names the script that
+#               took the capture, not its runs: a capture over runs from
+#               before the core jobs, or from both sides of their arrival,
+#               names the core step all the same.
 #   hand-backs  worker runs ended by a human hand-back that a test-flakiness
 #               observation attributes to a load-sensitive test failure,
 #               bucketed by the month of that observation: the hand-back
@@ -44,8 +47,9 @@
 # newest --runs (default 10) successful push runs of the ci workflow on main
 # created on or before the as-of date, one `run<TAB>created<TAB>sha<TAB>seconds`
 # row each, read through `gh` (fewer runs than asked fails, and so does a run
-# missing any of those steps, as every run from before the suite was sharded
-# is, since its single check step times a different thing). The capture is the
+# missing the lint step or any test shard step, as every run from before the
+# suite was sharded is, since its single check step times a different thing;
+# the core steps count only where a run has them). The capture is the
 # record of truth: committed, so the snapshot regenerates offline and
 # byte-identically, while a later capture for the same date may differ (runs
 # re-run or expire).

@@ -161,6 +161,8 @@ func userOnly(p string) error {
 // busy marks an error SQLite raised for a lock it could not take in time.
 func busy(err error) error {
 	var se *sqlite.Error
+	// An extended result code keeps its primary code in the low byte, so the
+	// mask also takes SQLite's SQLITE_BUSY_* variants.
 	if errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_BUSY {
 		return fmt.Errorf("%w: %w", ErrBusy, err)
 	}

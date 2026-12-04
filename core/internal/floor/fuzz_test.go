@@ -34,6 +34,7 @@ func checkHits(t *testing.T, fl *Floor, c call.Call) {
 	if again := fl.Classify(row, c); !reflect.DeepEqual(got, again) {
 		t.Fatalf("%s %s: classified %v, then %v", c.Tool, c.Input, got, again)
 	}
+	// WriteTargets reads the same input; the call holds it to not panicking.
 	WriteTargets(c)
 }
 

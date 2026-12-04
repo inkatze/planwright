@@ -260,7 +260,8 @@ jobs:
       # read off the merge commit the checkout holds, and the evidence job
       # uploads an artifact under that name; the lookup matches it exactly,
       # and anything short of a full match, a failed or slow lookup included,
-      # runs every job. lint always runs, and the check job names the run.
+      # runs every job. lint and the core jobs always run, and the check job
+      # names the run.
       - id: evidence
         if: github.event_name == 'pull_request'
         env:
