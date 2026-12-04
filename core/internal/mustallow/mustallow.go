@@ -241,10 +241,20 @@ var maskPlaceholders = func() *strings.Replacer {
 }()
 
 var (
-	homeRe   = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
-	hostRe   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
-	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	loginRe  = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9_-]*)`)
+	homeRe  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
+	hostRe  = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
+	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	loginRe = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9_-]*)`)
+	// afterAtRe is the whole run a name@host form puts after its @.
+	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
+	// versionRe is what may follow the @ of name@version: latest, a bare
+	// number, or a v-prefixed or dotted number with an optional prerelease
+	// and build suffix. Case matters: a name that merely reads like a version
+	// (V2, Latest) is a host.
+	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)$`)
+	// ipv4Re is four dotted numbers, which versionRe reads as a version but
+	// which names a machine.
+	ipv4Re   = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}$`)
 	repoRe   = regexp.MustCompile(`(?:--repo[= ]|-R |github\.com[/:])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+`)
 	privates = []struct {
 		re   *regexp.Regexp
@@ -277,11 +287,20 @@ func Lint(text string) error {
 	masked := maskPlaceholders.Replace(text)
 	for _, m := range loginRe.FindAllStringSubmatchIndex(masked, -1) {
 		if m[0] > 0 && addressByte(masked[m[0]-1]) {
-			continue // the @ of an address, which emailRe judges
+			after := afterAtRe.FindString(masked[m[0]:])
+			if versionLike(after[1:]) {
+				continue // name@version
+			}
+			return fmt.Errorf("the text holds name%s, which is not a version", after)
 		}
 		return fmt.Errorf("the text names a person's login (@%s)", masked[m[2]:m[3]])
 	}
 	return nil
+}
+
+// versionLike reports what may follow the @ of name@version.
+func versionLike(s string) bool {
+	return versionRe.MatchString(s) && !ipv4Re.MatchString(s)
 }
 
 // addressByte reports a byte an address's local part may end in.

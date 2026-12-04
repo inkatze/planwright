@@ -413,7 +413,7 @@ func TestTheRedactionCheckReadsDecodedInput(t *testing.T) {
 // REQ-H1.6: a person's login is refused wherever it stands, and only the
 // placeholders the corpora substitute pass as @NAME@.
 func TestTheRedactionCheckFindsEveryLogin(t *testing.T) {
-	for _, ok := range []string{"cat @HOME@/x @SCRATCH@/y @UNIT@/z", "ls @@OUTSIDE@@ @@PLUGIN_ROOT@@ @@WORKTREE@@", "git log HEAD@{1}", "git@forge:x"} {
+	for _, ok := range []string{"cat @HOME@/x @SCRATCH@/y @UNIT@/z", "ls @@OUTSIDE@@ @@PLUGIN_ROOT@@ @@WORKTREE@@", "git log HEAD@{1}"} {
 		if err := Lint(ok); err != nil {
 			t.Errorf("%q refused: %v", ok, err)
 		}
@@ -421,6 +421,28 @@ func TestTheRedactionCheckFindsEveryLogin(t *testing.T) {
 	for _, bad := range []string{"gh pr edit 3 --add-reviewer=@alice", "cc:@alice", "a,@alice", "ping @alice@", "cat @HOME@@alice", "(@alice)",
 		// Spellings no placeholder has: nothing would expand them.
 		"cat @WORKTREE@/x", "ls @OUTSIDE@", "cat @@HOME@@/x"} {
+		if err := Lint(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// REQ-H1.6: text of the form name@host passes only when what follows the @
+// looks like a version; anything else may name a login on a machine.
+func TestAnAddressFormPassesOnlyWithAVersionAfterTheAt(t *testing.T) {
+	for _, ok := range []string{
+		"npm i pkg@1.2.3", "run tool@v2", "pull x@latest", "x@2", "x@v1.2", "x@0.0.1",
+		"pkg@1.2.3-rc1", "pkg@1.2.3-rc.1", "pkg@1.2.3+build.5", "pkg@1.2.3-beta.2+sha.9", "tool@v2-rc1", "x@1.2.3.4.5", "a@1.0 b@v3, c@latest",
+	} {
+		if err := Lint(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"ssh user@host", "scp jd@build-box:/x", "git@forge:x", "x@build", "x@Latest", "x@LATEST", "x@V2", "x@v", "x@vx1",
+		"pkg@1.2.3.", "pkg@1.2.", "pkg@1..2", "pkg@1.2.3-", "pkg@1.2.3-rc..1", "x@2-build", "x@1a", "x@1.2a",
+		"jd@192.168.1.5", "jd@10.0.0.5", "jd@1.2.3.4", "ok@1.2.3 then jd@box", "a@1.2.3@host",
+	} {
 		if err := Lint(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
