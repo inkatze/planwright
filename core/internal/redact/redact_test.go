@@ -165,6 +165,15 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		// A word may hold JSON when the name opens it.
 		`SECRET_JSON={"client_secret":"abcdefghijkl"} run`: `SECRET_JSON=[redacted] run`,
 		`PASSWORD=ab"hunter2longsecret x"] run`:            `PASSWORD=[redacted] run`,
+		// A quote the shell has closed, or never opened, does not shield a word
+		// holding no character that would close it.
+		`{"command":"cat <<EOF\nit's done\nEOF\nTOKEN=ab\"cd ef\"gh run"}`: `{"command":"cat <<EOF\nit's done\nEOF\nTOKEN=[redacted] run"}`,
+		`{"command":"echo hi # don't\nTOKEN=ab\"cd ef\"gh run"}`:           `{"command":"echo hi # don't\nTOKEN=[redacted] run"}`,
+		`echo $'it\'s' TOKEN=ab"cd ef"gh run`:                              `echo $'it\'s' TOKEN=[redacted] run`,
+		`echo "$(echo "it's")" TOKEN=ab"cd ef"gh run`:                      `echo "$(echo "it's")" TOKEN=[redacted] run`,
+		`{"command":"echo $'it\\'s' PASSWORD=$'s3cretvalue' run"}`:         `{"command":"echo $'it\\'s' PASSWORD=[redacted] run"}`,
+		// Nor does one a line before left open, read either way.
+		"echo \"line one\nline two\" TOKEN=ab\"cd ef\"gh run": "echo \"line one\nline two\" TOKEN=[redacted] run",
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
