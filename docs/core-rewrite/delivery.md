@@ -77,10 +77,11 @@ overrides all three.
   far: CI's `lint` job on the release PR requires its `core-pin` status to be
   green, so the PR cannot pass `check` with a pin that fails it.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
-  holding no write or signing token, and refuses to attach anything unless the
+  holding no write or signing token, only when the tag is on the default
+  branch's history, and refuses to attach anything unless the
   build reproduces the committed pin byte for byte. A second job, which runs no
   build tool, checks the built assets against the pin read from the tag
-again, requires them to be exactly the pin's assets, attests their
+  again, requires them to be exactly the pin's assets, attests their
   build provenance, and uploads the assets, the attestation bundle and a
   NOTICE of the bundled licences.
 

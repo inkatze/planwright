@@ -40,11 +40,26 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The tag the release names, never a branch head.
+      # The tag the release names, never a branch head; full history for the
+      # ancestry check below.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
+          fetch-depth: 0
           persist-credentials: false
+      # Only a tag on the default branch's history is built, so a v* tag a
+      # writer pushes onto any other commit gets no assets the launcher would
+      # accept. The fetch is anonymous: the repository is public.
+      - name: the tag is on the default branch
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$DEFAULT:refs/remotes/origin/$DEFAULT"
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT"; then
+            echo "::error::$TAG is not on $DEFAULT's history; publishing no assets"
+            exit 1
+          fi
       - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
         with:
           version: 2026.6.1
