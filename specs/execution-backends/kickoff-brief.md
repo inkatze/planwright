@@ -475,3 +475,41 @@ the change this entry re-anchors against.
 Class: expression-only
 Anchor: `a692604c2efa327db26b9c9f3e9ce944d7f830d6` — computed as
 `scripts/spec-anchor.sh specs/execution-backends`
+
+### Amendment 1, 2026-12-03
+
+Scope: the execution-backends part of core-rewrite's supersession task (that
+bundle's REQ-I1.3, D-7, D-16), a delta walk declared in advance by the
+operator and relayed through mission control. Walk started with the recorded
+anchor matching the bundle; validator at walk start: 0 errors, 0 warnings.
+
+Recorded: D-14 is new and supersedes D-5's clause that a permission request
+is never auto-answered, effective per session type only once core-rewrite's
+engine is live (its D-25); REQ-E1.6 is new and supersedes REQ-E1.1 on the same
+terms (pointers on the old records, bodies untouched). Until go-live the
+guard stays the only evaluator and D-5 and REQ-E1.1 hold; after go-live the
+guard logs beside the engine until the operator removes it, matching
+worker-permission-ergonomics amendment 10. Asks (AskUserQuestion, requests
+the engine cannot decide) still queue with the alarm; the supervisor never
+decides itself. Every other D-ID and REQ stands.
+
+Decided by the agent: a new requirement rather than leaving REQ-E1.1
+contradicting the decision; no task blocks added or removed.
+
+Lens pass: one read-only agent, delta-scoped. Four findings, all applied:
+Task 4's Done-when no-auto-answer check and the test-spec REQ-E1.1 fixture
+scoped to "while the engine is not live" (Task 4 citations gain D-14 and
+REQ-E1.6); REQ-E1.6's verification pinned (engine side in core-rewrite's
+suite, supervisor side a stub-engine fixture in this bundle's shim suite);
+core-rewrite D-25 added to the citations; REQ-E1.6 moved into numeric order.
+None declined.
+
+Signed off by the operator, 2026-12-03, relayed by the hub in their own words
+("Sign off and publish (Recommended)"), after the approval summary.
+`Last reviewed:` is 2026-12-03 on requirements, design and test-spec; the
+tasks file's Last reviewed is bumped too. Validator: no errors.
+
+Class: meaning
+Lens-pass: this entry (delta review, all findings dispositioned)
+Anchor: `b1f88847d80422630f054f92bc23ab9e8f36c3c7` — computed as
+`scripts/spec-anchor.sh specs/execution-backends`

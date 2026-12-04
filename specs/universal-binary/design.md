@@ -1,7 +1,7 @@
 # Universal Binary — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-09-09
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -245,6 +245,8 @@ migration tasks depend on the amendment.
 **Chosen because:** the verdict is where opinion could re-enter; routing
 it through sign-off keeps the method honest.
 
+**Superseded-by: D-19** (2026-12-02) — the per-tier verdicts, their cost-benefit records and the parked verdict-conditional tasks are retired in favour of specs/core-rewrite/ D-2.
+
 ### D-9: Compiled artifacts ship as attested release assets fetched once into the plugin data directory  (N)
 
 **Decision:** If a verdict selects a compiled artifact, CI cross-compiles
@@ -311,6 +313,11 @@ release carries a NOTICE file generated from the dependency list; and the
 shipped asset and docs page use a release name checked for trademark
 collision.)*
 
+*(Amended at amendment 2026-12-02: the delivery design is carried into
+specs/core-rewrite/ Task 3 under D-19; the shim's shell-selector message is
+dropped, a failed fetch stopping with the reserved exit code and shell
+returning only through that bundle's operator-approved kill switch.)*
+
 ### D-10: Migration is a strangler behind frozen entry points  (N)
 
 **Decision:** Every entry point a skill, a hook registration, or a tracked
@@ -345,6 +352,11 @@ removal is proposed until the operator names the tier, the question is
 re-put at the first release after parity, and the differential suite's
 cost is a line in the cost-benefit record until then; REQ-E1.3 carries
 the wording.)*
+
+*(Amended at amendment 2026-12-02: the strangler shims, side-by-side
+comparison and human-directed removal are carried into specs/core-rewrite/
+under D-19; the user-set selector is dropped for that bundle's kill
+switch.)*
 
 ### D-11: The lock baseline uses an atomic-create primitive with an owner token  (N)
 
@@ -458,6 +470,9 @@ win or lose is set by what it forks, not by what it is written in. The hook
 registration's native condition field is the zero-cost fast path in front
 of any hook process, whichever substrate wins.
 
+*(Amended at amendment 2026-12-02: the per-call hook speed check is carried
+into specs/core-rewrite/ under D-19.)*
+
 ### D-15: The cost-benefit model  (N)
 
 **Decision:** A shipped script computes the maintenance-cost baseline from
@@ -494,6 +509,8 @@ equal weight; it states a break-even condition or that none exists.
 at all; costing the do-nothing option at equal weight is the balance rule
 the interaction doctrine already imposes, applied to a design record.
 
+**Superseded-by: D-19** (2026-12-02) — the per-tier verdicts, their cost-benefit records and the parked verdict-conditional tasks are retired in favour of specs/core-rewrite/ D-2.
+
 ### D-16: The auditability criteria go to doctrine; the method stays in the spec  (N)
 
 **Decision:** The security-posture line that scripts are plain portable
@@ -517,6 +534,10 @@ operator decides at that bundle's kickoff whether it moves to doctrine.
 
 **Chosen because:** the criteria are a rule and rules live in doctrine;
 the method is a procedure this bundle owns.
+
+*(Amended at amendment 2026-12-02: the substrate-neutral restatement and the
+bootstrap supersession note and guard are carried into specs/core-rewrite/
+as a task of its own under D-19.)*
 
 ### D-17: Prototypes are promotable  (N)
 
@@ -549,6 +570,34 @@ verdict selects a compiled artifact" and a human judges the verdict anyway.
 
 **Chosen because:** free-text gates are the grammar's own escape for a
 condition it cannot say, surfaced to a human rather than evaluated.
+
+**Superseded-by: D-19** (2026-12-02) — the per-tier verdicts, their cost-benefit records and the parked verdict-conditional tasks are retired in favour of specs/core-rewrite/ D-2.
+
+### D-19: The unbuilt verdict and migration work is retired into core-rewrite  (N)
+
+**Decision:** The verdict, delivery and migration tasks this bundle had not
+built (Tasks 9 to 14) are retired, each by a reference bullet under Out of
+scope citing `specs/core-rewrite/`; the landed Tasks 1 to 8 and the
+bake-off data stand as that bundle's evidence and constraint. Core-rewrite
+chose one Go executable for every tier (its D-2), so per-tier verdicts are
+moot (D-8, D-15, D-18 superseded). The Task 10 delivery design (D-9) is
+carried into core-rewrite's Task 3, and the operator carried the pieces
+named in REQ-H1.1 with it: the notice file and name check, the quiet
+pre-download, the macOS quarantine test, the placement guard, the mirror
+and offline settings and the fresh-machine record. The user-set shell
+selector is dropped for core-rewrite's kill switch. The side-by-side
+comparison and hook speed check (D-10, D-14), the injectable clock, the
+workflow rule, the doctrine restatement and the bootstrap supersession
+guard are carried to core-rewrite, whose own amendment gives each its home.
+
+**Alternatives considered:**
+- Keep the verdict tasks and mint per-tier verdicts anyway. Rejected
+  because: the operator dropped them; one decision replaces them.
+- Delete the retired task blocks. Rejected because: format-version 2
+  keeps a retired block and parks it by a reference bullet.
+
+**Chosen because:** one bundle owns the substrate and its delivery, and
+nothing landed is lost.
 
 ## Cross-cutting concerns
 

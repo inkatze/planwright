@@ -72,7 +72,8 @@ Record the resolved mode in every iteration summary.
    Agent-resolvable bucket is unavailable for the whole run.
 4. **Initialize the loop ledger**: an iteration counter at zero, plus the
    record of every finding the loop has already dispositioned (applied,
-   resolved, applied pending sign-off, declined, queued).
+   resolved, applied pending sign-off, declined, queued); an entry applied on
+   the branch also records the commit it landed in.
 
 ## Iteration loop
 
@@ -149,7 +150,8 @@ emits empty `none` tables):
 | Condition | Trigger |
 | --- | --- |
 | Wider-suite failure | The project's full test/lint/type-check suite fails after an iteration's fixes and the failure cannot be resolved within the findings' own scope. |
-| Loop detection | A finding the ledger records as applied on the branch (applied, resolved, or applied pending sign-off) is re-discovered in a later iteration (same location, same rule or description; the ledger exception above). |
+| Loop detection | A finding the ledger records as applied on the branch is re-discovered in a later iteration (same location, same rule or description; the ledger exception above). |
+| Self-regression | A new finding is a regression introduced by the previous iteration's own fix commit, as the ledger records it: the finding names that commit, or the defect it flags is absent at that commit's parent and present at the commit itself. A regression the run caused ranks above every other finding, so the run ends after that iteration, its handoff naming the commit, rather than iterating toward the cap. |
 | Iteration cap | Ten iterations completed without convergence. |
 | Dirty tree | Pre-flight found uncommitted changes (stops before iteration one). |
 

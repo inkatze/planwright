@@ -204,7 +204,7 @@ it; written incrementally, one section to disk as signed). It covers components
 1–7; the rest (sign-off section, amendment log) are written by the
 sign-off flow below, not walked. Every exchange follows the `interaction-style`
 rules
-(progress indicator `[section <n>/7]`, small bites, selectors with a
+(progress indicator `section <n>/7`, small bites, selectors with a
 recommendation, delta-plus-open running summary after each section) and
 **instantiates the three disciplines in-band, and emits the structured
 decision/transcript log the eval grades, per `kickoff-dialogue`** (REQ-F1.1,

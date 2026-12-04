@@ -6,3 +6,4 @@
 #
 # file	figure	reason
 design.md	3.2	the macOS system bash version D-13 names, a platform fact, not a measured figure
+design.md	2	the spec format version, not a cost figure

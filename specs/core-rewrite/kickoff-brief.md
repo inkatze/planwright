@@ -367,6 +367,91 @@ Signed off: 2026-11-28 (with the operator's final sign-off below)
 
 Signed off: 2026-11-28 (with the operator's final sign-off below)
 
+### Execution findings (Task 1)
+
+Recorded while building; not part of the signed register above.
+
+- **Dependencies.** Versions, licences, the FTS5 check and the cross-builds
+  are in `docs/core-rewrite/dependencies.md`. Sources were the modules' own
+  text, the Go module cache and local builds; no outside survey of
+  alternatives was made, since D-2 decided them.
+- **Links.** A write through a symbolic link cannot be judged from the call
+  alone, and the guard corpus holds many. The engine takes resolved paths as
+  an input and asks for a write without one; Task 5's hook must supply them.
+- **Security pass.** An adversarial table beyond the guard corpora found
+  spellings the floor passed; each is closed and kept as a test. Not covered:
+  code run by an interpreter or a script the session wrote, which the floor
+  does not read and later tiers must refuse. That pass predates the rules for
+  tiers, policy values, call-defined aliases, script variables, base merges,
+  fetches and the tier data files, so it covered none of them.
+- **Security pass over those rules.** A second table found spellings they
+  passed, each closed and kept as a test: an alias named like a git command
+  (git runs the command), an alias whose words are quoted, a variable the
+  script may set some other way (read, a loop, unset, printf -v, arithmetic,
+  a defaulting expansion, sourced or evaluated text, a read before its
+  assignment), a pull whose last rebase option is off, `git merge -`, a
+  pull's or fetch's refspec writing a protected branch (a pattern asks), fetch
+  refspecs set by `-c`, attached and clustered `-B` and `--force-create`
+  spellings, the tower's push through send-pack, mission control's rebase
+  through a pull, and its settings reads through quoting, a redirect or a
+  file tool. Not covered: a glob that expands to a settings file, git
+  configuration written by an earlier command (the floor sees one call), the
+  tower's pushes through the forge API or connector, and a `push … tag <name>`
+  spelling, which asks rather than denies.
+- **Review of the floor.** A review pass found further spellings, each closed
+  and kept as a test: shell wrappers and shells (flock's command option, trap
+  after `--`, sudo -s and -i, a shell reading /dev/stdin, unlisted shells), an
+  unquoted variable the shell splits, git's run words (bisect run, rebase
+  exec), a config value spelled like a read verb, unreadable fetch refspecs,
+  tag-push prefixes, program-valued environment variables and git
+  configuration, paths git writes by name, git apply and am, pathspec magic
+  and whole-tree restores from another commit, sed's write command, gh pr
+  update-branch, gh repo sync, repository settings writes, six guard paths,
+  and a private key redacted past its JSON string. It also fixed false base
+  merge denies and four store failures (a backwards clock, a lost prune race,
+  partial snapshots, a log line with no index row). Not covered: code run by
+  interpreters and scripts the session wrote; connector tools named outside
+  the floor's exact list (no normalisation of their names); redaction of
+  credential forms beyond the rules it has; a snapshot raced by a second
+  process migrating at the same time; the temporary file and reserved name a
+  crash during a snapshot leaves behind, never listed and never removed; and
+  switching branches or a hard reset, which rewrite tracked settings as a
+  whole-tree restore does.
+- **Fixtures first.** The fixtures were committed failing before the floor.
+  No step record of that run exists, because no configured step records it;
+  the evidence is the commit order on the branch.
+- **Replay answers.** The fleet's answer verb (`scripts/fleet-streamjson.sh`)
+  records no allow or deny; the session's own events do, as the permission
+  decision on each tool result, and the replay reads them there.
+- **Settings cost.** One setting read through the shell resolver takes about
+  half a second here, too slow to repeat inside a hook. Task 5 needs to read
+  them another way.
+
+### Execution findings (Task 1.2)
+
+Recorded while building; not part of the signed register above.
+
+- **Sources.** Mission control limited the set to the planwright program's
+  own decisions log; the other programs' logs on this host were not read
+  beyond a count, and no generic lesson from another machine is in yet.
+  `planwright must-allow coverage` shows every refusal of the planwright
+  log's window held as a case or left out with its reason.
+- **Classifier refusals.** Refusals by the harness's auto-mode classifier are
+  left out: neither the engine nor a planwright guard made them, so no go-live
+  can change them.
+- **Clash reading.** A case clashes with the must-never-allow set when a
+  fixture holds the same call for the same session type; it is raised and
+  never judged as one to allow. A case the floor refuses in another spelling
+  fails the check instead, so a too-wide floor shows at every go-live.
+- **The floor today.** The floor Task 1 merged denies one case (mission
+  control reading a worktree's local config) and asks on five more, reading
+  them as settings acts or failing to resolve a write target; the floor's
+  narrowing (Task 1.4) is what lets those pass. Every other allow case falls
+  through to the closing ask, since no tier allows anything yet; the later
+  tiers are what let them pass.
+- **Verb names.** The one verb case names `kickoff-publish`, after D-6's act;
+  Task 6 renames the case if its verb is called otherwise.
+
 ## Sign-off
 
 ### Lens review
@@ -893,4 +978,511 @@ Class: meaning
 Lens-pass: the delta-scoped lens review recorded above in this entry (walked
 inline, a narrow delta, no finding)
 Anchor: `d6d776469dfbd9b4c4c8c38bb881e40aeca2c1ea` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 2 (walk opened and signed 2026-12-02)
+
+Human-declared: the operator approved this walk by name at universal-binary's
+amendment sign-off on 2026-12-02: "the next walk then adds the kept pieces to
+the core plan". Scope: give each piece the operator kept from universal-binary
+(its REQ-H1.1 and D-19) a requirement, a test entry and a task. No existing
+requirement changes meaning.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the edits.
+Questions reached the operator through mission control and the hub; answers
+are recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Where the side-by-side comparison and speed tool is built: "Build it once
+  (Recommended)" (its own small task right after the shim form lands; each
+  later script-moving task adds its recorded cases and shows a clean
+  comparison).
+- How far the workflow-step rule reaches: "Only edited steps (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+
+**Where each piece landed.** Task 3: REQ-B1.11 (notice file, name check),
+REQ-B1.12 (quiet pre-download), REQ-B1.13 (macOS first run), REQ-B1.14
+(placement guard), REQ-B1.15 (mirror, offline, reserved exit), REQ-B1.16
+(fresh-machine record). New Task 3.1: REQ-H1.7 (side-by-side comparison) and
+REQ-H1.8 (hook speed), consumed by Tasks 5, 6, 10, 11, 12 and 15. New Task
+1.6: REQ-A1.8 (fake clock) and REQ-A1.9 (workflow-step rule). New Task 17:
+REQ-I1.4 (bootstrap note and check) and REQ-I1.5 (doctrine restatement).
+Design D-34 records the carry; the user-set shell selector is not carried.
+
+**Lens review:** a read-only lens agent ran over the delta (mapping, coverage,
+testability, cross-file consistency): ten findings, each dispositioned.
+Applied: Task 1.6 moved after Task 1.5 and Task 1.5 now waits on it (the clock
+must exist before the shadow windows use it); Task 1.6's Done-when checks the
+clock check over the repository's own suite; Tasks 12 and 15 cite REQ-H1.7 and
+wait on Task 3.1; REQ-B1.12's time bound is a configured setting with a
+Done-when; Task 3's Done-when covers the defaults and options rows, stderr
+message, reserved exit value and the install record's CI check; the placement
+guard's shim clause reads as "execs only the stable command name"; Task 8's
+kill-switch Done-when covers no executable present; Task 17's note goes
+through the bootstrap bundle's own signed amendment. Declined: qualifying
+"bootstrap D-34" further (already namespace-qualified), a Task 2 dependency
+for Task 17 (Task 17 records its own amendment), and widening "normative
+token" (REQ-I1.5 states its definition).
+
+**Edits that change or add to what the operator approved, for the PR top:**
+(1) REQ-H1.8's speed test is a median against the shell median plus its
+run-to-run spread, not a strict "slower on any platform" (a tolerance the
+operator did not choose; it makes the check testable on shared runners);
+(2) a hook shim's reserved exit denies, never allows, and the kill switch must
+work with no executable present (REQ-B1.15, Task 8); (3) REQ-B1.12's fetch
+time bound is a configured setting; (4) Task 1.5 now waits on Task 1.6.
+Items 1 to 3 add behaviour beyond the operator's wording.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text.
+
+Class: meaning
+Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
+ten findings, every one dispositioned)
+Anchor: `96cdb41d32c6c3abb05e1dda2ec29622b6a13dc3` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 2 failure-handling re-walk (walked and signed 2026-12-02)
+
+Delta re-walkthrough on the same unmerged pull request, replacing Amendment 2's
+edit on hook exit and the kill switch with no executable (its edit (2) above,
+and the "reserved exit" passages in "Where each piece landed" and the lens
+summary, which no longer describe the bundle). Human-declared: the operator
+asked for this change on 2026-12-02 ("yes, send the changes to the core
+rewrite"). Pre-merge, so the new text amends Amendment 2's own additions in
+place; the one requirement already on main it touches, REQ-B1.7, is superseded
+by a new ID (REQ-B1.17) inside this pull request, per the format's rule.
+
+**Answers, verbatim (relayed through mission control and the hub):**
+
+- An older verified copy when the installed version cannot be fetched or
+  verified: "Yes, with a warning (Recommended)".
+- Backup mode's shipped lifetime: "1 hour (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+- The other three Amendment 2 edits (speed-check tolerance, pre-download
+  time bound, Task 1.6 before Task 1.5) were confirmed by the operator on
+  2026-12-02 ("Confirm all three (Recommended)") and not re-walked here.
+
+**What changed.** REQ-B1.17 (supersedes REQ-B1.7): retry, then keep the last
+verified copy running with a warning naming both versions; a copy that fails
+verification never runs; the shim version check no longer refuses a verified
+older copy. REQ-B1.18: with no verified copy, only hooks on the fixed
+safety-hook list block, with one repair command; the rest skip with a warning;
+a present executable that fails to decide is never a skip. REQ-H1.9 and
+Task 8.2: operator-only backup mode, off by default, expiring (1 hour
+default), floor held, calls logged. REQ-B1.12 and REQ-B1.15 reworded in place;
+Task 3 and Task 8 and the test entries follow; design D-35.
+
+**Wording differences from the operator's stated intent, shown at sign-off:**
+the log lists every call made under backup mode, not only those Claude Code
+allowed (the core is not there to know); "no verified copy" is a marker the
+fetch writes once a copy verifies.
+
+**Lens review:** a read-only lens agent over the delta (mapping, coverage,
+cross-file consistency, enforcement, fail-open paths): eight findings, all
+applied: the shim version check and the older-copy fixture; the retrier named
+and the fetch also triggered by a version difference; silence scoped to the
+no-verified-copy case; a check that the safety-hook list covers every hook
+declaring a floor gate; a present executable that fails to decide denies or
+asks; the backup mode's switch checked without the core and write-denied to
+sessions; Task 8.2 waits on Task 6; this entry added as the record.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text. One open build question, for the task
+that builds it: whether Claude Code lets the auto-mode classifier be selected
+by a settings profile for sessions already running (the spec says sessions run
+under it; Task 8.2's fixture covers new sessions).
+
+Class: meaning
+Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
+eight findings, every one dispositioned)
+Anchor: `422073cb11eb8ee3846ab5ad3297957697617681` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 3 (walk opened and signed 2026-12-03)
+
+Human-declared: the operator asked at the hub on 2026-12-03 for a fix in the
+core for mission control handing them its own work, and approved this
+amendment by name at the end of its walk. Scope: seven pieces, each added to
+a task the bundle already has; no task is added. Two records are superseded:
+REQ-C1.7 by REQ-C1.10 and, in part, D-12 by D-37.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the edits.
+Questions reached the operator through mission control and the hub; answers
+are recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Whether all seven pieces are built before the core is code-complete: "All
+  seven now (Recommended)".
+- How strictly the session the operator works in is kept to recorded items:
+  "Strict (Recommended)".
+- A question that hands the operator a command: "Refusal shown or sent back
+  (Recommended)".
+- Who decides whether a rule carries a review date or is standing: "Session
+  decides (Recommended)".
+- The eight further gaps the plan review found: "Own amendment next
+  (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+
+**Where each piece landed.** REQ-E1.13 (a core verb the harness refuses is
+recorded and raised by the core): Tasks 5 and 8. REQ-C1.10 (the successor's
+brief from the store alone, supersedes REQ-C1.7): Tasks 13 and 13.2; Task 13 also takes
+the rule store's verbs into the core. REQ-E1.12 (only recorded items reach
+the session the operator works in): Tasks 8 and 13. REQ-A1.10 (a rule
+carries a review date or is standing): Task 13. REQ-F1.6 (a worker's result
+stays in its owner's inbox until read): Tasks 8, 10 and 13. REQ-F1.7 (long-lived
+processes recorded with the version they run; due timers fire host-wide):
+Task 10. REQ-G1.10 (a review pass runs its gates once): Tasks 14 and 14.1. Design D-36 to D-43 give each piece its failure, how often the record
+shows it, its cost and what it removes, and list what was judged and left
+out. One piece is deferred until the engine is live (the Deferred entry in
+`tasks.md`): returning a question the record already settles.
+
+**Lens review:** read-only lens agents in the foreground, in three rounds,
+with a delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and interface accuracy against the
+harness's documented hooks. Round one judged the first draft overbuilt; that
+draft was discarded and rewritten smaller, which cut declared report classes,
+an inferred-refusal rule, an idle detector, per-fix checks and a closing
+whole-branch pass (each listed under D-36 as judged and not added). Round two
+over the rewrite: ten findings, all applied. Round three over the text added
+during the walk (the worker-owner sentences): six findings, all applied: the
+owner is the launching session or the mission-control role, REQ-E1.3's order
+applies once an owning session is retired, a worker of a program with no
+mission control counts under its launcher's program, an item unread at a
+handover is read once, the fixtures assert where the item is, and the report
+from another host has a Sources line. No finding was declined or deferred.
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the eight further
+gaps are a later amendment (D-36), and the plan review's fixes outside the
+spec are mission control's follow-ups, not this bundle's. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements; REQ-E1.12 records its one open gap (text a session
+writes in its own turn) in its own text. Stale-reference sweep: REQ-C1.7 and
+D-12 are cited only by their superseding records, their own bullets, and by
+REQ and task lines that rely on the parts of D-12 that stand.
+
+**Edits that add to what the operator approved, for the PR top:** none beyond
+the seven pieces as asked. Three limits are stated in the text rather than
+closed: text a session writes in its own turn cannot be hidden by any hook
+(REQ-E1.12); a refusal is recorded only where the harness reports it, which
+is the classifier's denial and not a dialog answer or a deny rule
+(REQ-E1.13); a rule past its review date stays in force and is shown, never
+withdrawn by the core (REQ-A1.10).
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text, and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, three rounds, every finding dispositioned)
+Anchor: `b6cad9562056cbb60bf66849b87ad01a63ecad57` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 4 (walk opened and signed 2026-12-04)
+
+Human-declared: at amendment 3's walk the operator sent the gaps a review of
+the whole plan found to their own amendment ("Own amendment next
+(Recommended)"), and on 2026-12-04 asked through the hub for it to be drafted
+and walked. Drafted on amendment 3's signed branch, which is not yet merged,
+so this amendment builds on its text. Scope: eight gaps, each added to a task
+the bundle already has; no task and no floor kind is added. Four records are
+superseded: REQ-D1.12 by REQ-D1.14, REQ-E1.3 by REQ-E1.14, REQ-E1.4 by
+REQ-E1.15, REQ-G1.5 by REQ-G1.11.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the
+edits. Hub rules r-23, r-51, r-87, r-118 and r-191 were read from the hub's
+rule store; the planwright program's rule loader refused ("program
+'planwright' is not configured"), so its rules were read from its store
+file. Questions reached the operator through mission control and the hub;
+answers are recorded as relayed. No harness-provided decision log was
+present, so the structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Whether to build the operator-facing readiness condition now or record it
+  as a gap: "Build it now (Recommended)".
+- How strict the landing hold is by default: "Hold at slot count
+  (Recommended)".
+- Sign-off: "Yes I approve that but i wonder if I'm approving a rule that
+  would prevent pushes". "That" was the hub's proposal: everything as
+  drafted except the release point, which became "publishing a release
+  stays an agent act (a launched release worker fast-forwards main and runs
+  release-publish.sh, per the hub's standing rule), allowed in code only
+  after the operator has merged that release's PR; the core's push command
+  still refuses every other tag push". Class: change of meaning (the
+  approval question asked for approval as a change of meaning).
+- The operator's worry about pushes: checked against the text before
+  signing and relayed to mission control; no requirement of this amendment
+  restricts a branch push.
+
+**Recorded reading (the release gate).** human-gates names publishing a
+release a human gate, and REQ-A1.6 lets code perform a human-gate act only
+on an operator approval record. For releases, the operator's merge of the
+release pull request is the human act that gate requires, and no further
+approval record is asked for: the operator approved wording that names the
+merge as the gating act ("allowed in code only after the operator has
+merged that release's PR") and asks for no extra yes, which is hub rule
+r-51 (once the operator merges a release pull request, a launched release
+worker publishes it). Mission control settled the reading on that ground on
+2026-12-04. That the human-gates release row's wording does not yet match
+is an observation carried by mission control, outside this bundle.
+
+**Where each piece landed** (design D-44 gives each one's failure, how
+often, cost and what it removes, and what was judged and left out).
+REQ-D1.14: Tasks 6, 8.1 and 16. REQ-E1.14 and REQ-E1.15: Tasks 8 and 9,
+with citations moved in Tasks 9.1 and 10. REQ-E1.16: Task 13. REQ-G1.11:
+Task 15, which now also depends on Tasks 10 and 12. REQ-C1.11: Task 12.
+Pointers to the superseded records in REQ-A1.6, REQ-E1.12, REQ-F1.6,
+REQ-F1.7 and design D-24, D-36 and D-40 now name their successors; REQ-F1.6
+restated the old owner order and now follows REQ-E1.14 (an amendment
+annotation on amendment 3's unmerged text, so amendment 3's pull request
+merges first). Expression-only: the Sources give each cited rule its date
+and words and say where it went; two program rules cited as hub rules are
+named as program rules.
+
+**Lens review:** read-only lens agents in the foreground, with a
+delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and stale references. Round one
+over the draft: two agents, sixteen findings. Applied: the shell-text
+release refusal and its place in the must-never-allow set dropped; the
+ledger-based launch bypass replaced by the launch script's existing
+operator-asked pass, which removed a dependency on Task 13; D-44's
+evidence and "removes" claims corrected; the call digest names the
+session's kind; a hub-owned prompt pushes the operator at the timer; an
+unreadable forge rule counts as not held, with the accept path tested; the
+hub sees a raised prompt's program, session and wait but not its text, as
+the shipped escalation does; stale pointers moved; a program rule's
+attribution fixed; fixtures added for the hub's listing, digest equality,
+the engine's accept path and the empty path list; the changelog's task list
+completed. Declined, with the reason in D-44: an operator waiver of the
+guards' removal while a gap is open (the old guards stay until the core
+replaces them), and a looser match than the exact call for closing as fixed
+(r-118 asks that the same case pass); and adding words to REQ-E1.12's
+delivery list, whose fired-escalation kind already covers a raised prompt.
+Round two over the release revision: one agent, five findings. Applied: the
+release worker defined by its launch record; the release script's other
+outward act (its relabel of the release pull request) routed through the
+verbs, with a fixture running the script against a fixture core; D-44's
+fixture wording; two lines re-wrapped. Declined: adding the release acts to
+REQ-D1.11's merged list, which already requires every outward act to go
+through a verb, so REQ-D1.14 naming the verb is enough.
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the human-gates
+wording is mission control's observation. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements, and REQ-D1.12's flag is gone with it. Open gaps
+stated in the text rather than closed: whether the operator saw a change
+running before saying yes (REQ-C1.11). Decision-domains: the delta crosses
+authorization and configuration, both already decided (D-4, D-24, the
+config-knob seam); no undecided domain. Stale-reference sweep: the four
+superseded records are cited only by their successors, their own bullets,
+the changelog, and decision text that relies on parts that stand.
+
+**Edits that add to what the operator approved, for the PR top:** the
+release worker's other outward act (the relabel) goes through the verbs;
+the hub sees a raised prompt without its text; the launch script's
+operator-asked pass is carried unchanged into the one admission check.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text, and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, two rounds, every finding dispositioned)
+Anchor: `41713f0c7b77f5722feb0bb9f2988771c6e1afe0` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 5 (walk opened and signed 2026-12-04)
+
+Human-declared: on 2026-12-04 the operator asked through the hub for the
+cause of two failures to be found and fixed (an act handed to them that an
+agent could have finished, and a false claim about their device), named the
+piling-on of rules as a third, and chose both a sweep for further gaps and a
+consolidation followed by a freeze, as one job and one walk. Drafted on main
+after amendment 4 merged. Scope: one principle and a removal list (design
+D-45, which gives each line's replacement and when it goes); no task and no
+floor kind is added. Superseded: REQ-A1.10 by REQ-A1.11, REQ-D1.7 by
+REQ-D1.15, REQ-E1.8 by REQ-E1.19, REQ-E1.12 by REQ-E1.17, and D-6, D-37,
+D-38, D-39, D-43 and D-44 in part by D-45. New: REQ-D1.16 and REQ-E1.18.
+
+**Pre-flight.** Derived Active; the recorded anchor matched and the validator
+reported no error before the edits; the tasks the delta touches (6, 8 and
+13) were unstarted. Both rule stores were read from their files. Questions
+reached the operator through mission control and the hub; answers are
+recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- The sweep's findings and the removal list, shown before the walk: "Go
+  (Recommended)".
+- When a command may reach the operator, changing their amendment 3 answer
+  "Refusal shown or sent back": "Only acts that are yours (Recommended)".
+- Who brings a signed spec branch up to date with main: "I think it would be
+  easier to narrow down when it's not allowed instead of a whitelist"; then
+  "How bad would be to support the slip?"; "Yes" to a redraft with the hub's
+  three-way check recommended, which was then run on the 2026-12-04 history
+  and refused it; and, shown both checks' results, "History check
+  (Recommended)".
+- When the hand-over clauses of the standing rules go: "At sign-off, one rule
+  (Recommended)".
+- How strictly a new rule says what it replaces: first "is this about prose
+  only rules or even the one that will become code" (the hub answered that it
+  covers the rule stores only, which REQ-A1.11 states), then "Name it or say
+  'nothing' (Recommended)".
+- The request ledger, on the hub's proposal to capture every message at
+  arrival and close an item only once its outcome is seen: "both, with the
+  stopgap starting tomorrow morning", and "I'm still worried the amendment
+  won't be complete again". The hub relayed nine items; its stopgap is
+  outside this bundle.
+- What counts as having seen an outcome: "1", the option "Accept that
+  definition (Recommended)".
+- A short message that needs several things done: "Known miss, words shown
+  (Recommended)".
+- Sign-off: first "agents can merge though, no?" (the hub answered from
+  REQ-D1.10: only merges they have not turned on are held, the merge classes
+  they enabled keep merging, and spec pull requests and sign-off items stay
+  theirs), then "Sign off (Recommended)". Class: change of meaning (the
+  sign-off question said so).
+- After the sign-off, eight points of a lens pass that changed meaning, put
+  to them with a proposal on each: "Accept all eight (Recommended)". One
+  extension of the sixth (who holds a retired worker's request): "Accept
+  (Recommended)". This entry is written, and the branch published, under the
+  sign-off above, on mission control's relay that the hub's last check of the
+  resulting text came back clear.
+
+**The rule for the hub's store** (D-45 item 6), its words: "Agents finish
+every act except the ones reserved for the operator: a merge the operator
+has not turned on, a message to a person, a force-push to or deletion of
+another branch (spec branches included), and secrets, credentials or a
+session's edit of its own permissions, guard, policy or audit log. A refusal
+of any other act re-routes it to the path the refusal names; it never hands
+the act to the operator."
+
+**Withdrawn at sign-off, by the hub:** the hand-over clauses of hub rules
+r-122, r-158, r-155 and r-200 and of planwright program rule r-40, each rule
+superseded by itself without the clause. Withdrawn later, with the code that
+replaces them: hub rule r-143 and r-60's "record it and route a detector
+upstream" (Task 13), and the rule above once REQ-E1.17 and REQ-D1.16 are
+live and the 2026-12-04 push has been replayed.
+
+**Session notes retired at sign-off** (D-45 item 8): `drivable-handoff-instinct`,
+`flip-request-means-flip-not-sync`, `no-manual-quests-for-operator`,
+`spec-publish-should-be-agent-path`, and the half of
+`spec-branch-sync-has-no-agent-path` that hands the push over; the one note
+that states the principle, `refusal-names-the-route`, replaces them.
+
+**Where each piece landed.** REQ-D1.15 and REQ-D1.16: Task 6, the refusal's
+path field also Task 8. REQ-E1.17: Task 8. REQ-A1.11, REQ-E1.18 and
+REQ-E1.19: Task 13, with Task 13.2's citation following. Pointers to the
+superseded records in REQ-C1.10, REQ-D1.14, REQ-E1.13, REQ-E1.16, REQ-F1.7
+and REQ-I1.1, and in design D-6, D-36 and D-44, name their successors.
+
+**The open inputs the sweep read** (hub and program follow-ups f-182 to
+f-196). f-182 (corrections not logged): REQ-E1.19 captures every message on
+arrival and its close of a problem report names the fix. f-184 (routine
+turns in the operator's pane) and f-188 (a finished worker's result never
+read): amendment 3, now REQ-E1.17 and REQ-F1.6. f-186 (where polish time
+goes): amendment 3. f-187: its command half is replaced here (REQ-E1.17),
+its runner half is amendment 3's. f-196 (a refusal read as a dead end):
+REQ-D1.16. f-194 (calls that hang on an unresponsive worker stream): in no
+text, left for Task 8's supervisor to weigh. Not this bundle's, each staying
+a follow-up of its program: f-183 (the hub's rule sort), f-185 (another
+bundle's amendment), f-189 (a machine-setup pull request after Task 9),
+f-190 (panel-review latency), f-191 (a shell guard pattern), f-192 (the
+shipped package's dev file), f-193 (a cost scan's partial read) and f-195
+(two verbs of the shell event script). None of these eight hands the
+operator an act.
+
+**Lens review:** read-only lens agents in the foreground, with a
+delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and stale references. Round one over
+the walked draft, five agents. Applied: REQ-D1.16's registry of refusal
+kinds and its doctor print removed as a new mechanism; undefined terms
+defined (the spec's directory, the forge head's history, the session and its
+row, a due follow-up); REQ-E1.18 narrowed to follow-ups; REQ-A1.11's
+mechanics corrected; the floor's wording aligned to REQ-D1.10; superseded
+markers and Sources traceability added. Declined: adding D-45 to Task 16's
+citations (the guards and the shell runner leave at Task 16 whatever this
+amendment says); removing the amendment annotations (the bundle's
+convention); cutting the doctor's count of rules that declare nothing (the
+operator chose it); cutting REQ-A1.11's scope sentence (the hub asked for
+it); trimming the quoted answers in D-45 (the bundle's convention); dropping
+REQ-D1.15's "Every other spec-branch push stays refused" (it bounds the
+exception). Round two over the rewritten requirements, one agent: no
+blocking finding, five to fix and six minor. Applied: the supersede call's
+declaration; the spec's folder and a commit without it; the session's repair
+of a path both sides changed, and of a merge main moved past; where a
+session kind and an approval record are defined for a refusal's path; a
+follow-up due on an event as well as a date, its owner when no session holds
+the name, and what its hub is shown; fixtures for a new spec, a deleted
+folder, a repointed configuration and a refusal's path. Declined: a Task 8
+fixture for the due follow-up's delivery (Task 13 builds the item, and Task
+8 precedes it); a fourth refuse-case for main deleting a spec's folder
+(stated as a limit in D-45, the history check being the operator's choice).
+
+The request ledger's text (REQ-E1.19, D-45 items 10 to 16) was added after
+those rounds, at the operator's direction, and was read independently by the
+hub's checker against its audits of dropped asks in seven rounds, each of
+whose points was folded in or cut with grounds: three mechanisms the checker
+flagged as yielding less than they cost were cut (D-45, judged and not
+added). A final lens agent then read that text against itself, its test
+entry, Task 13, D-45 and the requirements it leans on: one blocking finding
+(a leftover of the superseded closing rule in Task 13) and the rest
+smaller. Applied without the operator: the leftover, one
+self-contradicting sentence, one stale pointer (REQ-I1.1) and two missing
+fixtures. Put to the operator and accepted as proposed: the eight that
+changed meaning, and the takeover extension (the answers above). Declined: a
+fixture for a mission control's requests held by its successor's take
+(REQ-C1.10's own entry tests that refusal).
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the shell guard
+is not changed for the transport check (hub rule r-177), the kickoff
+session's publish script being the path that works until Task 6, and the
+operator's ledger stopgap is the hub's. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements. Open gaps are stated in the text rather than
+closed: D-45 lists them, REQ-E1.17 and REQ-E1.19 each close with their own.
+Decision-domains: the delta crosses authorization, queues, data storage and
+configuration, each already decided (D-4, D-9, D-15, D-24, the config-knob
+seam); no undecided domain. Stale-reference sweep: the superseded records
+are cited only by their successors, their own bullets, the changelog, the
+Sources and decision text that relies on parts that stand.
+
+**Limits the operator was shown, for the PR top:** what a session writes in
+a turn of its own is unchecked; a session can still misjudge a message (the
+accepted known miss among it); main going back to a state the signed
+branch's history holds passes the sync and keeps the signed text; news in a
+peer's message that asks for nothing reaches the operator only if a session
+reports it; three defaults are the drafter's picks for Task 13 to confirm
+(`request_overdue_window`, `outcome_item_max_chars`,
+`outcome_items_per_message`); and none of this is live until its tasks
+merge. After this entry the bundle takes no further amendment until every
+task of it has merged, except a safety fix that cannot wait, which the
+operator judges.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text beyond the two sync checks run read-only
+on the 2026-12-04 history (Sources), and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, two rounds and a final pass over the ledger's text, every
+finding dispositioned)
+Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`

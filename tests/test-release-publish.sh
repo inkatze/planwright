@@ -1658,6 +1658,224 @@ ERR=$(/bin/bash "$tmp/no-sanitizer/release-publish.sh" 2>&1 >/dev/null) || RC=$?
 assert_eq "broken-install: a missing sanitizer exits 1, not usage" "$RC" "1"
 assert_contains "broken-install: the refusal names the missing helper" "$ERR" "echo-safety.sh is missing"
 
+# A tree carrying the core publishes only while the release commit's pin
+# matches a fresh build of that commit, judged against the previous release
+# tag; anything else refuses before any tag exists. The tree's own
+# scripts/core-dist.sh is a stub writing every sum as the digit in its
+# STUB_SUM file (or failing on `fail`), and logging that it ran.
+cat >"$tmp/stub-core-dist" <<'EOF'
+#!/bin/bash
+# stub core-dist.sh: --version <v> --out <dir>
+v=$2 out=$4
+printf '%s\n' "$v" >>"$STUB_DIST_LOG"
+n=$(cat "$(dirname "$0")/STUB_SUM")
+[ "$n" != fail ] || { echo "go: build failed" >&2; exit 1; }
+mkdir -p "$out"
+{
+  printf 'version %s\n' "$v"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
+  done
+} >"$out/release.sha256"
+EOF
+chmod +x "$tmp/stub-core-dist"
+# An override that would pass any pin, for the case that must ignore it.
+cat >"$tmp/pass-core-dist" <<'EOF'
+#!/bin/bash
+mkdir -p "$4"
+cp core/release.sha256 "$4/release.sha256"
+EOF
+chmod +x "$tmp/pass-core-dist"
+# pin_tree <dir> <version|none> [<digit>]: the pin, the checker and the stub.
+pin_tree() {
+  local d="$1" v="$2" n="${3:-1}" p
+  mkdir -p "$d/core" "$d/scripts"
+  cp "$here/../scripts/check-core-pin.sh" "$d/scripts/"
+  cp "$tmp/stub-core-dist" "$d/scripts/core-dist.sh"
+  printf '1\n' >"$d/scripts/STUB_SUM"
+  if [ "$v" = none ]; then
+    printf 'version none\n' >"$d/core/release.sha256"
+  else
+    {
+      printf 'version %s\n' "$v"
+      for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+        printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
+      done
+    } >"$d/core/release.sha256"
+  fi
+}
+for pin_case in good stale untagged-base local-tag-differs override no-build no-pin no-checker no-scratch; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  gc "$r" tag -a -m v0.1.0 v0.1.0
+  gc "$r" push -q origin v0.1.0 2>/dev/null
+  case $pin_case in
+    good | untagged-base | local-tag-differs) pin_tree "$r" 0.2.0 ;;
+    override) pin_tree "$r" 0.2.0 2 ;;
+    no-build)
+      pin_tree "$r" 0.2.0
+      printf 'fail\n' >"$r/scripts/STUB_SUM"
+      ;;
+    no-pin)
+      pin_tree "$r" 0.2.0
+      rm "$r/core/release.sha256"
+      printf 'module example.invalid/core\n' >"$r/core/go.mod"
+      ;;
+    no-checker)
+      pin_tree "$r" 0.2.0
+      rm "$r/scripts/check-core-pin.sh"
+      ;;
+    no-scratch) pin_tree "$r" 0.2.0 ;;
+  esac
+  seed_version "$r" 0.2.0
+  # The previous release tag lives on origin only: the gate must fetch it.
+  [ "$pin_case" != untagged-base ] || gc "$r" tag -d v0.1.0 >"$tmp/tag-d.log"
+  # A local tag of the base's name on another commit is the caller's; the gate
+  # judges origin's and leaves the local one alone.
+  [ "$pin_case" != local-tag-differs ] || gc "$r" tag -f v0.1.0 HEAD >"$tmp/tag-f.log"
+  # Another session's worktree whose directory is missing for now is not the
+  # gate's to prune.
+  if [ "$pin_case" = good ]; then
+    gc "$r" worktree add -q --detach "$tmp/core-pin-away" HEAD 2>"$tmp/wt-add.log"
+    rm -rf "$tmp/core-pin-away"
+  fi
+  : >"$tmp/stub-dist.log"
+  set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
+  [ "$pin_case" != no-scratch ] || set -- "$@" TMPDIR="$tmp/no-such-dir"
+  run_publish "$r" "$@"
+  case $pin_case in
+    good | untagged-base | local-tag-differs)
+      assert_eq "core-pin/$pin_case: exit 0" "$RC" "0"
+      want "core-pin/$pin_case: tag pushed" origin_has_tag "$r" v0.2.0
+      assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+      assert_eq "core-pin/$pin_case: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
+      ;;
+    *)
+      assert_ne "core-pin/$pin_case: exits non-zero" "$RC" "0"
+      assert_contains "core-pin/$pin_case: names the core pin" "$ERR" "core pin"
+      deny "core-pin/$pin_case: no local tag" local_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no tag pushed" origin_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no Release created" gh_called "$LOG" "release create"
+      ;;
+  esac
+  case $pin_case in
+    good)
+      assert_contains "core-pin/good: another worktree's registration is kept" \
+        "$(git -C "$r" worktree list --porcelain)" "$tmp/core-pin-away"
+      ;;
+    untagged-base) deny "core-pin/untagged-base: the gate left no local tag of the base" local_has_tag "$r" v0.1.0 ;;
+    local-tag-differs)
+      assert_eq "core-pin/local-tag-differs: the local tag is untouched" \
+        "$(git -C "$r" rev-parse "v0.1.0^{commit}")" "$(git -C "$r" rev-parse "v0.2.0^{commit}")"
+      ;;
+  esac
+  case $pin_case in
+    stale | override | no-pin)
+      assert_contains "core-pin/$pin_case: says the pin does not hold" "$ERR" "does not hold"
+      ;;
+    no-build)
+      assert_contains "core-pin/no-build: says the pin could not be judged" "$ERR" "could not judge"
+      ;;
+    no-checker)
+      assert_contains "core-pin/no-checker: names the missing checker" "$ERR" "no scripts/check-core-pin.sh"
+      ;;
+    no-scratch)
+      assert_contains "core-pin/no-scratch: names the scratch directory" "$ERR" "could not create a scratch directory"
+      assert_eq "core-pin/no-scratch: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
+      ;;
+  esac
+done
+
+# A tree without core/ publishes with no pin gate at all, its checker and
+# build stub present but never run.
+r="$tmp/core-pin-no-core"
+new_repo "$r"
+pin_tree "$r" none
+rm -r "$r/core"
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/no-core: exit 0" "$RC" "0"
+want "core-pin/no-core: tag pushed" origin_has_tag "$r" v0.2.0
+assert_eq "core-pin/no-core: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
+
+# A version SemVer allows but the core cannot be built at (a prerelease with
+# build metadata) is refused before anything is built or tagged.
+r="$tmp/core-pin-unbuildable"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+pin_tree "$r" 0.2.0-rc.1+b5
+seed_version "$r" 0.2.0-rc.1+b5
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_ne "core-pin/unbuildable: exits non-zero" "$RC" "0"
+assert_contains "core-pin/unbuildable: says the core cannot be built at it" "$ERR" "not a version the core builds"
+assert_eq "core-pin/unbuildable: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
+deny "core-pin/unbuildable: no tag pushed" origin_has_tag "$r" v0.2.0-rc.1+b5
+# ...while a version with one suffix the core takes publishes.
+r="$tmp/core-pin-prerelease"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+pin_tree "$r" 0.2.0-rc.1
+seed_version "$r" 0.2.0-rc.1
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/prerelease: exit 0" "$RC" "0"
+want "core-pin/prerelease: tag pushed" origin_has_tag "$r" v0.2.0-rc.1
+
+# With no previous release tag, the release commit's parent is the base: a
+# first release still has its pin judged by a fresh build.
+for pin_case in first-good first-stale; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  # first-stale pins sums its build does not write.
+  if [ "$pin_case" = first-good ]; then pin_tree "$r" 0.2.0; else pin_tree "$r" 0.2.0 2; fi
+  seed_version "$r" 0.2.0
+  : >"$tmp/stub-dist.log"
+  run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+  if [ "$pin_case" = first-good ]; then
+    assert_eq "core-pin/first-good: exit 0" "$RC" "0"
+    want "core-pin/first-good: tag pushed" origin_has_tag "$r" v0.2.0
+  else
+    assert_ne "core-pin/first-stale: exits non-zero" "$RC" "0"
+    assert_contains "core-pin/first-stale: says the pin does not hold" "$ERR" "does not hold"
+    deny "core-pin/first-stale: no tag pushed" origin_has_tag "$r" v0.2.0
+  fi
+done
+
+# Resuming a release whose tag is already pushed creates only its Release: the
+# pin was judged before that tag existed, so it is not rebuilt again.
+r="$tmp/core-pin-resume"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+gc "$r" tag -a -m v0.2.0 v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+gc "$r" tag -d v0.2.0 >"$tmp/tag-d.log"
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/resume: exit 0" "$RC" "0"
+want "core-pin/resume: the Release is created" gh_called "$LOG" "release create"
+assert_eq "core-pin/resume: no rebuild judged the pin again" "$(cat "$tmp/stub-dist.log")" ""
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1

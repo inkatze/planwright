@@ -91,7 +91,8 @@
 # BASHOPTS in the environment, or by an option name built at run time is
 # unseen, and any matching shopt line counts wherever it sits.
 #
-# Scope is every shell file under scripts/, tests/, and githooks/, reached
+# Scope is every shell file under scripts/, tests/, githooks/, and bin/ where
+# it exists (the launcher; an adopter tree may have none), reached
 # either by shebang or by an .sh suffix. Neither test alone is enough: the
 # githooks/ hooks are extensionless, and the sourced libraries carry a
 # `# shellcheck shell=` line instead of a shebang.
@@ -217,9 +218,9 @@ test), so a missing helper is the script's own refusal rather than a dash abort
 or a bash run with the sanitizer undefined. A loop over the dependency names
 that tests `<dir>/$name` counts. This rule reads bash files too.
 
-Scanned: every shell file under scripts/, tests/, and githooks/, reached either
-by shebang or by an .sh suffix, so both the extensionless githooks/ hooks and
-the sourced shebang-less libraries are covered.
+Scanned: every shell file under scripts/, tests/, githooks/, and bin/ where it
+exists, reached either by shebang or by an .sh suffix, so both the extensionless
+githooks/ hooks and the sourced shebang-less libraries are covered.
 
 Skipped by the echo rules: files whose shebang names bash, and nothing else.
 bash is the only shell here whose `echo` leaves escapes alone (absent
@@ -280,7 +281,9 @@ trap 'rm -rf "$work"' EXIT
 # runs, so it still has to be scanned, but descending through a symlinked
 # directory would walk a tree outside the root and report its files as if they
 # lived here. Those are refused below instead.
-for dir in $SCOPE_DIRS; do
+scan_dirs=$SCOPE_DIRS
+if [ -d "$root/bin" ]; then scan_dirs="$scan_dirs bin"; fi
+for dir in $scan_dirs; do
   if ! find -P "$root/$dir" \( -type f -o -type l \) -print0 >>"$work/all" 2>"$work/err"; then
     fail_closed "find failed under $safe_root/$dir: $(sanitize_printable "$(cat "$work/err")" "(unprintable)")"
   fi
@@ -392,7 +395,7 @@ while IFS= read -r -d '' file; do
 done <"$work/all"
 
 [ "$count" -gt 0 ] \
-  || fail_closed "no sh-interpreted shell files found under $SCOPE_DIRS in $safe_root — a broken enumeration, not a clean tree"
+  || fail_closed "no sh-interpreted shell files found under $scan_dirs in $safe_root — a broken enumeration, not a clean tree"
 
 # One awk pass over the whole list, as a shell tokenizer rather than a line
 # regex. Nothing weaker distinguishes the four shapes that matter: an `echo` is

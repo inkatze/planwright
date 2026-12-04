@@ -1,7 +1,7 @@
 # planwright Bootstrap — Test Spec
 
 **Status:** Done
-**Last reviewed:** 2026-06-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 1
 
 Every REQ is pinned to at least one verification path. Types: **test** (automated),
