@@ -704,6 +704,10 @@ jobs:
           "$mise_bin" run test -- --shard "$SHARD/$SHARDS"
 
   macos-smoke:
+    # The core install smoke here needs core-dist's assets, so a failed core
+    # build skips this job's install smoke too. That is accepted: the failed
+    # core-dist already turns CI red, and a separate macOS core smoke job
+    # would take a second Mac runner slot every run.
     needs: [plan, core-dist]
     if: ${{ needs.plan.outputs.mac_run == 'true' }}
     # yamllint disable-line rule:line-length
