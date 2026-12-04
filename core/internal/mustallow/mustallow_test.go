@@ -288,6 +288,22 @@ func TestTheRedactionCheckRefusesPrivateText(t *testing.T) {
 	}
 }
 
+// REQ-H1.6: a comment ships in the binary with the set, so it is held to the
+// same check as a row.
+func TestTheRedactionCheckReadsComments(t *testing.T) {
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	good := "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n"
+	if _, _, err := Parse("# @HOME@ stands in for the home path\n"+head+good, "# a reason per row\n"); err != nil {
+		t.Fatalf("a clean comment was refused: %v", err)
+	}
+	if _, _, err := Parse("# read from /home/alice/notes\n"+head+good, ""); err == nil {
+		t.Error("a cases comment carrying a home path was accepted")
+	}
+	if _, _, err := Parse(head+good, "# ask someone@example.com\n"); err == nil {
+		t.Error("an exclusions comment carrying an email address was accepted")
+	}
+}
+
 // REQ-H1.6: every recorded refusal in the window is a case or carries its
 // stated reason for leaving it out.
 func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {

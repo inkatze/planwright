@@ -72,13 +72,16 @@ var (
 // Load reads the committed set.
 func Load() ([]Case, []Exclusion, error) { return Parse(casesData, excludedData) }
 
-// Parse reads a set from its two tables. Every field of every row passes
-// Lint, so nothing private reaches the committed set.
+// Parse reads a set from its two tables. Every line, its comments included,
+// passes Lint, so nothing private reaches the committed set.
 func Parse(cases, excluded string) ([]Case, []Exclusion, error) {
 	var out []Case
 	seen := map[string]bool{}
 	headed := false
 	for n, line := range strings.Split(cases, "\n") {
+		if err := Lint(line); err != nil {
+			return nil, nil, fmt.Errorf("cases line %d: %w", n+1, err)
+		}
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -102,6 +105,9 @@ func Parse(cases, excluded string) ([]Case, []Exclusion, error) {
 	var ex []Exclusion
 	excludedSeen := map[string]bool{}
 	for n, line := range strings.Split(excluded, "\n") {
+		if err := Lint(line); err != nil {
+			return nil, nil, fmt.Errorf("excluded line %d: %w", n+1, err)
+		}
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -114,9 +120,6 @@ func Parse(cases, excluded string) ([]Case, []Exclusion, error) {
 		case excludedSeen[src]:
 			return nil, nil, fmt.Errorf("excluded line %d: %s is left out twice", n+1, src)
 		}
-		if err := Lint(line); err != nil {
-			return nil, nil, fmt.Errorf("excluded line %d: %w", n+1, err)
-		}
 		excludedSeen[src] = true
 		ex = append(ex, Exclusion{src, reason})
 	}
@@ -127,9 +130,6 @@ func parseCase(line string) (Case, error) {
 	f := strings.SplitN(line, "\t", 9)
 	if len(f) != 9 {
 		return Case{}, fmt.Errorf("want nine columns")
-	}
-	if err := Lint(line); err != nil {
-		return Case{}, err
 	}
 	c := Case{ID: f[0], Giver: f[2], Session: f[3], Expect: f[5], From: f[6], Refusal: strings.TrimSpace(f[7])}
 	if f[1] != "" {
