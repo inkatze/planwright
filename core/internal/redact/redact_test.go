@@ -390,16 +390,18 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 	}
 }
 
-// A long word holding many credential names is read in one pass.
+// A long word holding many credential names is read in one pass. Each input
+// holds as many names as read at all, so the bound does not redact it whole.
 func TestManyNamesInOneWordReadInTime(t *testing.T) {
+	const n = maxNames
 	for _, in := range []string{
-		strings.Repeat("password=abc", 4000), `{"c":"` + strings.Repeat("password=abc", 4000) + `"}`,
-		strings.Repeat(`password="$(x)"`, 3000),
-		`echo "` + strings.Repeat("password=ab'c", 4000), `{"c":"echo \"` + strings.Repeat("password=ab'c", 4000) + `"}`,
-		`bash -c "` + strings.Repeat("'password=a'", 4000) + `"`, `{"c":"bash -c \"` + strings.Repeat("'password=a'", 4000) + `\""}`,
-		strings.Repeat("password=[redacted]", 4000),
-		`sh -c '` + strings.Repeat("password=$", 4000) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, 4000) + `$(x)'`,
-		strings.Repeat(`'token=a"$(x)"'`, 4000),
+		strings.Repeat("password=abc", n), `{"c":"` + strings.Repeat("password=abc", n) + `"}`,
+		strings.Repeat(`password="$(x)"`, n),
+		`echo "` + strings.Repeat("password=ab'c", n), `{"c":"echo \"` + strings.Repeat("password=ab'c", n) + `"}`,
+		`bash -c "` + strings.Repeat("'password=a'", n) + `"`, `{"c":"bash -c \"` + strings.Repeat("'password=a'", n) + `\""}`,
+		strings.Repeat("password=[redacted]", n),
+		`sh -c '` + strings.Repeat("password=$", n) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, n) + `$(x)'`,
+		strings.Repeat(`'token=a"$(x)"'`, n),
 		// Just inside both bounds, each name closing the nested shell's quote
 		// and its word running on to the end of the text.
 		underBounds(`bash -c "echo `, `'password=' `, `"`),
@@ -407,9 +409,12 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		underBounds(`sh -c 'echo `, `"token=" `, `'`),
 	} {
 		start := time.Now()
-		Text(in)
+		out := Text(in)
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("a %d-byte input took %v", len(in), took)
+		}
+		if out == "[redacted]" || out == `"[redacted]"` {
+			t.Errorf("a %d-byte input was redacted whole, so its read was not timed", len(in))
 		}
 	}
 }

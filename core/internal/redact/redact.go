@@ -160,8 +160,10 @@ var (
 
 // Reading a name's value scans the rest of its word, so the cost grows with
 // names times length. Past either bound, text holding a name is redacted
-// whole, which no input can stall and nothing redacts less than; the bounds sit
-// well past the largest tool inputs the fleet's logs hold.
+// whole: that caps the product, so the read takes seconds at the bounds rather
+// than growing with the input, and nothing is redacted less. Text just under
+// both bounds can still take several seconds; the bounds sit well past the
+// largest tool inputs the fleet's logs hold.
 const (
 	maxNamedLen = 64 << 10
 	maxNames    = 256
