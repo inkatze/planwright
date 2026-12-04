@@ -156,6 +156,27 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 	}
 }
 
+// A bad window names the command it failed in and leaves no partial report on
+// stdout.
+func TestABadWindowNamesItsCommand(t *testing.T) {
+	kb := t.TempDir()
+	for name, args := range map[string][]string{
+		"replay":              {"replay", "--envelopes", kb, "--root", repo(t), "--until", "later"},
+		"must-allow coverage": {"must-allow", "coverage", "--kb", kb, "--program", "planwright", "--root", repo(t), "--window", "soon"},
+	} {
+		var out, errw bytes.Buffer
+		if rc := run(args, &out, &errw); rc == exitOK {
+			t.Errorf("%s: a bad window exited 0", name)
+		}
+		if out.Len() != 0 {
+			t.Errorf("%s: a bad window printed a partial report:\n%s", name, out.String())
+		}
+		if !strings.HasPrefix(errw.String(), "planwright: "+name+": ") {
+			t.Errorf("%s: the error does not name its command: %q", name, errw.String())
+		}
+	}
+}
+
 func TestBadInvocationsRefuse(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct {

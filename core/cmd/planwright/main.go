@@ -123,11 +123,12 @@ func replayCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
 	}
-	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
-	w, rc := replayWindow(*root, *window, *until, out, errw)
+	w, rows, rc := replayWindow("replay", *root, *window, *until, errw)
 	if rc != exitOK {
 		return rc
 	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	fmt.Fprint(out, rows)
 	gatesHold := checkGates(e, fixtures, out, errw)
 	es, err := replay.Read(*home, w)
 	if err != nil {
@@ -143,31 +144,32 @@ func replayCmd(args []string, out, errw io.Writer) int {
 }
 
 // replayWindow sizes the window ending at until (default now) by the
-// core_replay_window setting, or by window when given, and prints it with the
-// setting and where its value came from.
-func replayWindow(root, window, until string, out, errw io.Writer) (replay.Window, int) {
+// core_replay_window setting, or by window when given. Its rows name the window,
+// the setting and where its value came from; a failure is reported as cmd's.
+func replayWindow(cmd, root, window, until string, errw io.Writer) (replay.Window, string, int) {
 	const setting = "core_replay_window"
+	prefix := "planwright: " + cmd + ":"
 	raw, from, err := knobs.Value(root, setting, "duration", window)
 	if err != nil {
-		fmt.Fprintln(errw, "planwright:", err)
-		return replay.Window{}, exitFailed
+		fmt.Fprintln(errw, prefix, err)
+		return replay.Window{}, "", exitFailed
 	}
 	length, err := knobs.ParseDuration(raw)
 	if err != nil {
-		fmt.Fprintln(errw, "planwright:", setting+":", err)
-		return replay.Window{}, exitFailed
+		fmt.Fprintln(errw, prefix, setting+":", err)
+		return replay.Window{}, "", exitFailed
 	}
 	end := time.Now()
 	if until != "" {
 		if end, err = time.Parse(time.RFC3339, until); err != nil {
-			fmt.Fprintln(errw, "planwright: --until is not an RFC 3339 time")
-			return replay.Window{}, exitUsage
+			fmt.Fprintln(errw, prefix, "--until is not an RFC 3339 time")
+			return replay.Window{}, "", exitUsage
 		}
 	}
 	w := replay.Window{Since: end.Add(-length), Until: end}
-	fmt.Fprintf(out, "window\t%s\t%s\n", w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339))
-	fmt.Fprintf(out, "setting\t%s\t%s\t%s\n", setting, raw, from)
-	return w, exitOK
+	rows := fmt.Sprintf("window\t%s\t%s\nsetting\t%s\t%s\t%s\n",
+		w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339), setting, raw, from)
+	return w, rows, exitOK
 }
 
 // revision names the commit the binary was built from, marked +dirty when the
@@ -245,10 +247,11 @@ func coverageCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
 		return exitUsage
 	}
-	w, rc := replayWindow(*root, *window, *until, out, errw)
+	w, rows, rc := replayWindow("must-allow coverage", *root, *window, *until, errw)
 	if rc != exitOK {
 		return rc
 	}
+	fmt.Fprint(out, rows)
 	cases, excluded, err := mustallow.Load()
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
