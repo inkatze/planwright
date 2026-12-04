@@ -315,13 +315,17 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// A line break ends the value, even escaped.
 		"bash -c \"password=ab\\\ncd x\"": "bash -c \"password=[redacted]\\\ncd x\"",
 		// A name in the quoted value of a name outside quotes is part of that value.
-		`DB_PASSWORD="p@ss;secret=x;rest" psql`:           `DB_PASSWORD="[redacted]" psql`,
-		`password=abc"token='hunter22'" ; rm -rf /`:       `password=[redacted] ; rm -rf /`,
-		`passwd=abc"token=xyz" ; rm -rf /`:                `passwd=[redacted] ; rm -rf /`,
-		`{"c":"password=\"token=abc(def)\" ; rm -rf /"}`:  `{"c":"password=\"[redacted]\" ; rm -rf /"}`,
+		`DB_PASSWORD="p@ss;secret=x;rest" psql`:          `DB_PASSWORD="[redacted]" psql`,
+		`password=abc"token='hunter22'" ; rm -rf /`:      `password=[redacted] ; rm -rf /`,
+		`passwd=abc"token=xyz" ; rm -rf /`:               `passwd=[redacted] ; rm -rf /`,
+		`{"c":"password=\"token=abc(def)\" ; rm -rf /"}`: `{"c":"password=\"[redacted]\" ; rm -rf /"}`,
+		`password='p@ss secret=hunter22 rest`:            `password='[redacted]`,
+		`{"c":"password=\"p@ss secret=hunter22 rest"}`:   `{"c":"password=\"[redacted]"}`,
+		// The furthest any shape reads is the value's reach, whichever matches last.
+		`password=abcdefg"d e secret=hunter22"y`: `password=[redacted]`,
+		`password=api_key=' password=hunter33'`:  `password=[redacted]`,
+		// A separate later name is read on its own.
 		`PASSWORD=x bash -c "token=hunter22 && rm -rf /"`: `PASSWORD=x bash -c "token=[redacted] && rm -rf /"`,
-		`password='p@ss secret=hunter22 rest`:             `password='[redacted]`,
-		`{"c":"password=\"p@ss secret=hunter22 rest"}`:    `{"c":"password=\"[redacted]"}`,
 		// Every name inside a value left to the other shapes is left with it.
 		`echo "TOKEN=ab'PASSWORD=x SECRET=hunter22 ef'$(id)"`: `echo "TOKEN=[redacted]$(id)"`,
 		// A value is not cut before an escape the shell reads as no quote.

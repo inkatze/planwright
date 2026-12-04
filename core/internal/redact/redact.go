@@ -214,9 +214,8 @@ func freeMark(s string) string {
 
 // assign redacts each value in s that follows one of the credential names
 // found at names in shape, reporting whether it redacted any. No value runs
-// into a mark, so one starting with it, redacted already, is left, and no
-// other runs into its placeholder: the quotes that replaced may have been
-// what bounded the value.
+// into a mark: the quotes a placeholder replaced may have bounded it. One
+// that starts at a mark was redacted already and is left.
 func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
 	outer, _ := openQuotes(s, names, inJSON)
@@ -490,14 +489,6 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 	return b.String(), true
 }
 
-// wholeShape is the joined-word shape, for JSON or for text.
-func wholeShape(isJSON bool) *regexp.Regexp {
-	if isJSON {
-		return inJSON[0].re
-	}
-	return inText[0].re
-}
-
 // shapeReach is the furthest any shape reads a value starting at s[at].
 func shapeReach(s string, at int, isJSON bool) int {
 	shapes, end := inText, at
@@ -536,9 +527,8 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
 			ok, end = false, max(end, names[i+1][1])
 		}
-		skip = end
 		if ok {
-			ends[i] = end
+			ends[i], skip = end, end
 		} else {
 			skip = max(end, shapeReach(s, m[1], inJSON))
 		}

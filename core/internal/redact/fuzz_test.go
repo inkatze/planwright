@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -103,11 +104,7 @@ func FuzzText(f *testing.F) {
 			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok && freeMark(in) != "" {
 				left = end <= len(before)+strings.Index(k.plant, k.secret)
 			} else {
-				whole := inText[0].re
-				if isJSON {
-					whole = inJSON[0].re
-				}
-				word := whole.FindStringSubmatch(in[value:])[2]
+				word := wholeShape(isJSON).FindStringSubmatch(in[value:])[2]
 				left = !joined(word, isJSON) || closes(word, outer[0], isJSON)
 			}
 			left = left || insideLeftWord(in, len(before), isJSON)
@@ -156,6 +153,14 @@ func isHex(s string) bool {
 		}
 	}
 	return true
+}
+
+// wholeShape is the joined-word shape, for JSON or for text.
+func wholeShape(isJSON bool) *regexp.Regexp {
+	if isJSON {
+		return inJSON[0].re
+	}
+	return inText[0].re
 }
 
 // insideLeftWord reports whether the name at in[at] lies inside the word of
