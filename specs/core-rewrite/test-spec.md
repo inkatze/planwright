@@ -496,14 +496,15 @@ a pull request is not; one open past `request_overdue_window` is raised and
 pushed once whatever its work (two fixtures carry the audited words, "over
 the weekend" and "somewhat urgent", with a pull request open and no date
 set), a second overdue one adds no second push, and one combined push
-follows each further window. Closing a
+follows each further window, naming how many are open and the oldest. Closing a
 problem report without the record of its fix is refused, as is naming a
 record absent from this program's store and from the fixture forge; one
 present in either closes it. A fixture
 commitment with a date and no request is refused; a request open at its own
 date, and one open at its commitment's, is raised to its owner and shown to
 the operator with no call from a session, its new date shown when recorded,
-and one closed before the date raises nothing. The reopen
+the raised item staying until that date or the request's close, and one
+closed before the date raises nothing. The reopen
 verb reopens a closed request and its change is shown as an outcome is; a
 fixture question withdrawn after it was shown reopens with no call from a
 session; one withdrawn before it was shown does not. A request to retire a

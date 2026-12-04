@@ -926,9 +926,9 @@ working time; a go-live task's calendar time is also its shadow window
   there or on an operator record; a follow-up opened over no entry closes
   as before; an operator message is stored whole with its time,
   masked, and a brief and a steer each carry it whole; a merged pull request,
-  a reply or a passing check offered alone as closure of a feedback message is
-  refused, as is evidence for a visible outcome with no image or no named
-  viewer; an answer pending at a handover is an open request in the
+  a reply or a passing check offered as closure of a feedback message before
+  its outcome item was shown is refused, as is evidence for a visible
+  outcome with no image; an answer pending at a handover is an open request in the
   successor's brief and shown again, a message typed before it was shown does
   not close it, and the operator's next message or selection after it was
   shown does; a generated brief lists every rule in force, open unit,

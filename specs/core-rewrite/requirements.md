@@ -798,7 +798,8 @@ guard mechanism while keeping its outcomes (D-16).
     of these two kinds SHALL be listed in one line of the receiving
     session's next status, a count and each one's first words (control-plane
     REQ-J1.5), so a change closed as a question or as nothing is in front
-    of the operator; no other row brings the operator an item.
+    of the operator; these two kinds bring the operator nothing beyond
+    that line and the answer item.
   - An ask (a row that asks for a change or reports a problem, or whose
     kind is unclear) SHALL stay open until evidence of its outcome is
     recorded beside the operator's words and the operator has seen that
@@ -1324,10 +1325,12 @@ guard mechanism while keeping its outcomes (D-16).
   Superseded with a pointer to this bundle; its landed baseline (Task 1)
   stands; its fail-closed, prose-retirement, policy-as-data, dedupe, safety
   and request-ledger meaning SHALL be carried by REQ-A1.2, REQ-A1.3,
-  REQ-E1.1, REQ-E1.8, REQ-E1.7 and REQ-H1.3; and every other requirement and
+  REQ-E1.1, REQ-E1.19, REQ-E1.7 and REQ-H1.3; and every other requirement and
   stub task of it SHALL be named as carried, dropped or deferred in its
   supersession amendment (Task 2).
   *(Cites: D-16.)*
+  *(Amended at amendment 5 2026-12-04: the ledger's meaning is carried by
+  REQ-E1.19, which supersedes REQ-E1.8.)*
 - **REQ-I1.2** universal-binary's unbuilt verdict and migration tasks (Tasks 9
   to 14 at this sign-off) SHALL be retired by an amendment of that bundle
   citing this one, its landed baselines and bake-off data standing as this
@@ -1441,7 +1444,7 @@ guard mechanism while keeping its outcomes (D-16).
   owner and the escalation timer); new design D-45, which supersedes D-6,
   D-37, D-38, D-39, D-43 and D-44 in part. Expression-only:
   pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13,
-  REQ-E1.16 and REQ-F1.7, and in design D-6 and D-44, name their successors.
+  REQ-E1.16, REQ-F1.7 and REQ-I1.1, and in design D-6 and D-44, name their successors.
   Tasks 6, 8 and 13 carry them, Task 13.2's citation following; no task is
   added. After this amendment signs, this
   bundle takes no further amendment until every task of it has merged,
