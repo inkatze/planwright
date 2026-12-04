@@ -635,9 +635,16 @@ check_block="$(job_block check)"
 test_block="$(job_block test)"
 plan_block="$(job_block plan)"
 lint_block="$(job_block lint)"
+core_block="$(job_block core)"
+core_race_block="$(job_block core-race)"
 # The expected strings are workflow text, so `$` and `${{` in them are literal.
 # shellcheck disable=SC2016
 {
+  assert_contains "the core job runs the core's Go gate" "$core_block" "run: mise run check:go"
+  assert_contains "the core-race job runs the race detector" "$core_race_block" "run: mise run check:go-race"
+  assert_contains "the check job reads the core job's result" "$check_block" 'CORE_RESULT: ${{ needs.core.result }}'
+  assert_contains "the check job reads the core-race job's result" "$check_block" \
+    'CORE_RACE_RESULT: ${{ needs.core-race.result }}'
   assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, and every platform job" "$check_block" \
     "needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]"
   assert_contains "the check job fails unless both core jobs passed" "$check_block" \
@@ -658,7 +665,7 @@ lint_block="$(job_block lint)"
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
-  assert_contains "the lint job runs every other gate" "$lint_block" "mise run check:non-test"
+  assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
 }
 
 # ---------------------------------------------------------------------------
