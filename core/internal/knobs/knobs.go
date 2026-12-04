@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -32,8 +33,13 @@ func resolve(ctx context.Context, root, key, kind string) (string, error) {
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape.
 	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
 	cmd.Env = environment(root)
-	// A cancel kills only the shell; a child it started can hold the output
-	// pipes open, and Run would wait on it without this bound.
+	// The resolver runs in its own process group, which a cancel kills whole,
+	// so nothing it started outlives the lookup, and a terminal's Ctrl-C
+	// reaches only this process, which decides what an interrupt means. A
+	// child that left the group can still hold the output pipes open, and Run
+	// would wait on it without the bound.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw

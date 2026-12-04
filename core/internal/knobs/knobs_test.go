@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -76,6 +78,37 @@ func TestACancelledLookupDoesNotWaitOnTheResolversChildren(t *testing.T) {
 	}
 	if took := time.Since(start); took > 4*time.Second {
 		t.Errorf("the cancelled lookup took %v", took)
+	}
+}
+
+// A cancelled lookup leaves nothing the resolver started running.
+func TestACancelledLookupEndsTheResolversChildren(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	dir := root(t, "sleep 30 &\necho $! > '"+pidfile+"'\nwait\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if b, err := os.ReadFile(pidfile); err == nil && strings.HasSuffix(string(b), "\n") {
+				break
+			}
+		}
+		cancel()
+	}()
+	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
+		t.Fatalf("a cancelled lookup resolved to %v", d)
+	}
+	b, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the resolver's child %d outlived the cancelled lookup", pid)
+		}
 	}
 }
 
