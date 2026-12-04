@@ -223,8 +223,8 @@ func mustAllowCmd(args []string, out, errw io.Writer) int {
 	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
 	r := mustallow.Check(e, cases, fixtures)
 	r.Print(out)
-	if !r.OK() {
-		fmt.Fprintln(errw, "planwright: must-allow: a case is refused, asked or has no verb, so no live switch may turn on")
+	if why := r.Failure(); why != "" {
+		fmt.Fprintln(errw, "planwright: must-allow:", why+", so no live switch may turn on")
 		return exitFailed
 	}
 	return exitOK

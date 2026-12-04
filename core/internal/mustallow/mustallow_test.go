@@ -109,6 +109,24 @@ func TestTheCheckFailsOnAnEngineRefusingOneCase(t *testing.T) {
 	}
 }
 
+// An empty set holds every go-live, and says so rather than blaming a case.
+func TestAnEmptySetFailsByName(t *testing.T) {
+	r := Check(fixtureEngine{}, nil, nil)
+	if r.OK() {
+		t.Fatal("an empty set passed")
+	}
+	if got := r.Failure(); !strings.Contains(got, "no case") {
+		t.Errorf("an empty set fails as %q", got)
+	}
+	cs := committed(t)
+	if got := Check(fixtureEngine{verbs: verbsOf(cs)}, cs, nil).Failure(); got != "" {
+		t.Errorf("a passing check names a failure: %q", got)
+	}
+	if got := Check(fixtureEngine{}, cs, nil).Failure(); !strings.Contains(got, "refused, asked or has no verb") {
+		t.Errorf("a failing case reads %q", got)
+	}
+}
+
 // REQ-H1.6: a missing verb is a failing case, never a dropped one.
 func TestACaseWhoseVerbDoesNotExistFails(t *testing.T) {
 	cs := committed(t)

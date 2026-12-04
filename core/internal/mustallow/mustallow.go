@@ -324,7 +324,18 @@ func (r Report) count(verdict string) int {
 // OK reports whether the go-live may proceed: the set is not empty and no
 // case is refused, asked or without its verb.
 func (r Report) OK() bool {
-	return len(r.Results) > 0 && r.count(Pass)+r.count(Raised) == len(r.Results)
+	return r.Failure() == ""
+}
+
+// Failure says why the go-live may not proceed, or "" when it may.
+func (r Report) Failure() string {
+	switch {
+	case len(r.Results) == 0:
+		return "the set holds no case"
+	case r.count(Pass)+r.count(Raised) != len(r.Results):
+		return "a case is refused, asked or has no verb"
+	}
+	return ""
 }
 
 // Print writes the report as tab-separated rows, one per case (its verdict,
