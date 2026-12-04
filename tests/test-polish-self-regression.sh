@@ -1,27 +1,12 @@
 #!/bin/bash
-# Tests for /polish's self-regression stop: a run whose own fix commits keep
-# breaking things ends at the round that shows it, rather than iterating to
-# the round cap.
-#
-# This is a PROSE TETHER, in the shape tests/test-handoff-projection.sh uses:
-# the rule lives in instructions an agent reads, and the behavioural lane
-# (tests/prompt-evals) runs on demand, never in CI. What CI can hold is that
-# the rule stays stated where the loop reads it and that the parent skill
-# classifies the stop like the other safety stops.
-#
-# What is covered here:
-#   - /polish's Safety conditions table carries a Self-regression row;
-#   - the row is decided from what the round already carries: the run's own
-#     fix commits as the ledger records them, attributed by the finding's own
-#     text or by the defect being absent at that commit's parent and present
-#     at the commit, and such a regression ranks as the round's top finding;
-#   - the stop ends the run after the round rather than at the cap, its
-#     handoff naming the commit;
-#   - /execute-task classifies a polish safety stop by pointing at that table,
-#     so a row added there is classified without a second edit.
-#
-# Runs standalone under /bin/bash (the bash 3.2 floor):
-#   ./tests/test-polish-self-regression.sh
+# /polish's self-regression stop: a run whose own fixes keep breaking things
+# ends at the round that shows it, not at the round cap. A PROSE TETHER, in
+# the shape tests/test-handoff-projection.sh uses: the rule lives in
+# instructions an agent reads, and the behavioural lane (tests/prompt-evals)
+# runs on demand, never in CI. What CI can hold is that every clause of the
+# rule stays stated where the loop reads it (one assertion each, labelled
+# below) and that /execute-task classifies the stop from polish's table rather
+# than a copied list, so a new row needs no second edit.
 #
 # `set -u` without `-e`: this suite accumulates failures and reports them all.
 set -u
