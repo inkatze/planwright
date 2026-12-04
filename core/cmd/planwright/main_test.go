@@ -177,6 +177,16 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 	}
 }
 
+// Coverage, like the commands that build the engine, refuses to run with no
+// root rather than resolve its window setting from the working directory.
+func TestCoverageNeedsARoot(t *testing.T) {
+	var out, errw bytes.Buffer
+	args := []string{"must-allow", "coverage", "--root", "", "--kb", t.TempDir(), "--program", "planwright", "--window", "1d"}
+	if rc := run(args, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
+		t.Errorf("coverage with no root exited %d: %q", rc, errw.String())
+	}
+}
+
 func TestBadInvocationsRefuse(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct {

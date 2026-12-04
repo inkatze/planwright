@@ -79,9 +79,11 @@ func dispatch(args []string, out, errw io.Writer) int {
 
 // build loads the floor source and the fixtures. A floor that cannot load is
 // an error, never an engine without one.
+var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
+
 func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if root == "" {
-		return nil, nil, errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
+		return nil, nil, errNoRoot
 	}
 	doc, err := floor.LoadDoc(filepath.Join(root, "doctrine", "human-gates.md"))
 	if err != nil {
@@ -148,6 +150,10 @@ func replayCmd(args []string, out, errw io.Writer) int {
 func replayWindow(cmd, root, window, until string, errw io.Writer) (replay.Window, string, int) {
 	const setting = "core_replay_window"
 	prefix := "planwright: " + cmd + ":"
+	if root == "" {
+		fmt.Fprintln(errw, prefix, errNoRoot)
+		return replay.Window{}, "", exitFailed
+	}
 	raw, from, err := knobs.Value(root, setting, "duration", window)
 	if err != nil {
 		fmt.Fprintln(errw, prefix, err)
