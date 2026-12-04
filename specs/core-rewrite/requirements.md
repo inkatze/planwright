@@ -501,7 +501,8 @@ guard mechanism while keeping its outcomes (D-16).
   *(Cites: D-24; REQ-A1.1.)*
   **Superseded-by: REQ-D1.14** (2026-12-04) — an open gap holds back the
   shell guards' removal, the forge's rules are read rather than assumed, and
-  publishing a release gets its named mechanism.
+  publishing a release gets its named mechanism, a release worker's publish
+  after its pull request merged.
 - **REQ-D1.14** (supersedes REQ-D1.12) Every human gate the floor does not
   hold (REQ-D1.10) SHALL be held by a named mechanism, never by an
   instruction: the forge's rules where they cover the act, a typed verb's
@@ -514,10 +515,14 @@ guard mechanism while keeping its outcomes (D-16).
   push, a force-push and a deletion, a rule that cannot be read counting as
   not held, and the engine SHALL NOT go live for such a repository unless
   an operator approval record accepts it.
-  Publishing a release SHALL be held by the push verb refusing every tag
-  and by no verb publishing a release, so the release stays the operator's
-  own act.
-  *(Cites: D-44, D-24; REQ-A1.1; human-gates (Sources).)*
+  Publishing a release stays an agent act: a launched release worker
+  fast-forwards main and runs the release script. The core SHALL allow it
+  only once the forge shows that release's pull request merged: the push
+  verb SHALL push a release's version tag, and the verb that creates the
+  forge's release SHALL create it, only for a release worker's session and
+  only for the version that merged pull request carries, and the push verb
+  SHALL refuse every other tag push.
+  *(Cites: D-44, D-24; REQ-A1.1; human-gates and hub rule r-51 (Sources).)*
 - **REQ-D1.7** The push verb SHALL judge the destination git itself resolves
   (the refs a pre-push check receives), never the command's spelling, so that
   option swallowing, brace or glob expansion, ordering, config redirection or
@@ -1105,8 +1110,8 @@ guard mechanism while keeping its outcomes (D-16).
 - 2026-12-04: Amendment 4, drafted for its walk with the operator (the
   record goes in `kickoff-brief.md`'s amendment log at sign-off). The gaps a
   review of the whole plan found: REQ-D1.14 supersedes REQ-D1.12 (an open
-  gap holds back the guards' removal, the forge's rules read, a release held
-  by the push verb); REQ-E1.14 and REQ-E1.15 supersede REQ-E1.3 and
+  gap holds back the guards' removal, the forge's rules read, a release
+  published by a release worker only after its pull request merged); REQ-E1.14 and REQ-E1.15 supersede REQ-E1.3 and
   REQ-E1.4 (the escalation hub before the operator); REQ-G1.11 supersedes
   REQ-G1.5 (one launch admission check with a landing hold); new REQ-C1.11
   (operator-facing changes ready only on the operator's record) and
@@ -1222,9 +1227,17 @@ guard mechanism while keeping its outcomes (D-16).
   called fixed until the case that failed passes on the machine where it
   failed, on the installed version; "I'm always told it's fixed only to
   keep failing"), r-191 (2026-12-03: other programs bring operator-bound
-  asks to the hub, which alone pushes the operator). The forge's rules on
-  planwright's repository: one rule set, on the default branch only
-  (pull request required, no force-push, no deletion). The escalation-hub
+  asks to the hub, which alone pushes the operator), r-51 (2026-11-13:
+  publishing a planwright release is the hub's, never the operator's; once
+  the operator merges a release pull request, a launched release worker
+  fast-forwards main and runs the release script; "You were publishing for
+  me all this time, what happened?"). The forge's rules on planwright's
+  repository, read 2026-12-04: one on the default branch (pull request
+  required, no force-push, no deletion) and one on `v*` tags (no creation,
+  update or deletion, repository admins exempt). The operator's answer at
+  the approval, 2026-12-04: "Yes I approve that but i wonder if I'm
+  approving a rule that would prevent pushes", the hub having proposed the
+  release worker's publish in place of a refusal. The escalation-hub
   setting: `mission_control_escalation_hub` in the configuration defaults
   file, read by the shell escalation script, which raises what a program's
   mission control left unanswered to the hub first and to the operator at

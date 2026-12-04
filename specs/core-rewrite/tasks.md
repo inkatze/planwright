@@ -403,9 +403,13 @@ working time; a go-live task's calendar time is also its shadow window
   the list of every human gate the human-gates list names and the floor does
   not hold, each with the mechanism holding it (the forge's branch rules, a
   verb's validation, an approval record) or an open-gap record naming its
-  intended home (REQ-D1.14), its release row naming the push verb's refusal
-  of every tag and the absence of a release verb; the push verb refusing a
-  tag; the forge's rules read for each repository's default branch (direct
+  intended home (REQ-D1.14), its release row naming the release check
+  below; the push verb pushing a tag, and a release verb creating the
+  forge's release, only for a release worker's session and only for the
+  version a merged release pull request carries (the forge read at the
+  call), `scripts/release-publish.sh` calling them for its tag push and
+  release creation, and the push verb refusing every other tag; the
+  forge's rules read for each repository's default branch (direct
   push, force-push, deletion), with a doctor line for each repository where
   one is missing.
 - **Done when:** every push fixture that targets a protected or foreign branch
@@ -420,8 +424,12 @@ working time; a go-live task's calendar time is also its shadow window
   body file is not judged a repository write; each settings profile's
   floor rules are present and a check fails a profile missing one; the gate
   list names every human gate of the human-gates list outside the floor, and a
-  check fails when a gate row of that list is missing from it; a tag push
-  through the push verb is refused; the doctor prints a fixture repository
+  check fails when a gate row of that list is missing from it; a release
+  worker's push of a merged release pull request's version tag, and its
+  release creation, pass, while the same from another session kind, for a
+  release pull request still open, for another version, or with the forge
+  unreadable is refused, and so is any other tag push; a branch push is
+  judged as before; the doctor prints a fixture repository
   whose forge rules lack any one of the three holds, or cannot be read, and
   nothing for one holding all three; the committed
   side-by-side comparison of the kickoff publish shim against its shell

@@ -1173,11 +1173,15 @@ floor kind is added.
    operator's "the old guards stay until the core replaces them" (D-24).
 2. *Publishing a release* (REQ-D1.14; Task 6). Failure: an irreversible
    human gate held only by the shell guards, so it would be an open gap,
-   and under item 1 hold the guards' removal for good. How often: never in
-   the record. Cost: the push verb refuses a tag, with one refusal fixture.
-   Removes: the release row's dependence on the guards. No verb publishes a
-   release: the publish is the operator's own signed act, and human-gates
-   lets tooling automate up to it, never through it.
+   and under item 1 hold the guards' removal for good. The publish stays an
+   agent act (hub rule r-51: once the operator merges a release pull
+   request, a launched release worker publishes it); the operator's merge
+   of that pull request is the gate. How often: agents have published every
+   release since 2026-11-13; none before its pull request merged is in the
+   record. Cost: the push verb pushes a tag only for a release worker and
+   only for the version a merged release pull request carries, the release
+   creation goes through a verb with the same check, one refusal fixture
+   each. Removes: the release row's dependence on the guards.
 3. *The forge's rules read, not assumed* (REQ-D1.14; Tasks 6 and 8.1).
    Failure: with the core down or in backup mode on a host with no sandbox,
    only the forge's rule stops a push to main, and nothing checks that the
@@ -1232,10 +1236,12 @@ Judged and not added:
 - Guarding another session's unpushed local branch. No incident is
   recorded, and the sandbox writes the shared git directory where every
   branch lives, so it would need a per-branch rule the sandbox lacks.
-- A forge rule on release tags, or a refusal of release calls in shell
-  text. The push verb's tag refusal already holds the gate; outward acts in
-  shell text are refused on a host with no sandbox (REQ-D1.11), and on a
-  sandbox host a shell call finds no credential.
+- A doctor check of the forge's rule on release tags. planwright's
+  repository has one (read 2026-12-04, repository admins exempt), and the
+  push verb's check holds the gate whether or not a repository has one.
+- A refusal of release calls in shell text. Outward acts in shell text are
+  refused on a host with no sandbox (REQ-D1.11), and on a sandbox host a
+  shell call finds no credential.
 - Sending every operator push through the hub (hub rule r-191). Since
   REQ-E1.12 only the core pushes the operator, from records; no program's
   session can push them directly.
