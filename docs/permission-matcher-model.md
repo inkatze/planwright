@@ -427,7 +427,7 @@ The worker profile allows the `Read`, `Edit`, and `Write` tools everywhere, and
 those calls never reach the worker command guard. So the paths the guard's
 own-branch arm refuses, by name or by worktree containment, the profile refuses
 to the file tools with `Edit(...)` denies, and the one read the guard refuses
-gets a `Read(...)` deny:
+gets a `Read(...)` deny, as does one folder the guard does not name:
 
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
@@ -525,13 +525,17 @@ gets a `Read(...)` deny:
   bare `env` and bare `printenv`.
 - **The local-only backups folder:** `.claude/backups.local/` in any
   checkout, gitignored by `.claude/*.local/`, where files that must never
-  leave the machine (employer material, for one) are kept. The rule is root-anchored with a leading `**`,
-  so it reaches the primary checkout above a worktree on every machine
-  without naming a per-machine path. Only the worker profile carries it:
-  mission control reads the folder. Claude Code also applies it to the file
-  commands it recognizes (MB-9), but any other program a Bash command runs
-  (`cp`, `tar`, an interpreter) still reaches the folder; only an OS-level
-  sandbox closes that.
+  leave the machine (employer material, for one) are kept. The rules (the
+  folder itself and everything under it, so a `Grep` or `Glob` rooted at
+  the folder is refused too) are root-anchored with a leading `**`, so they
+  reach the primary checkout above a worktree on every machine without
+  naming a per-machine path. Only the worker profile carries them: mission
+  control reads the folder. They bind the file tools and, through MB-9, the
+  file commands Claude Code recognizes. The shell side stays open: the
+  command guard approves its read-only verbs (`grep`, `jq`, `wc`) on the
+  folder as on any path, and the static `ls` and `stat` allows list it;
+  only an OS-level sandbox closes that. A recased spelling on a
+  case-insensitive filesystem stays open too (MA-2).
 - **What these rules do not cover:** the other secret locations the command
   guard defers (the home's credential files, `/etc/shadow`, `/dev/fd`). The
   file tools and the static `ls` and `stat` allow rules never reach the guard,

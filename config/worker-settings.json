@@ -142,6 +142,7 @@
       "Edit(//**/etc/gitconfig)",
       "Read(//proc/*/environ)",
       "Read(//proc/*/task/*/environ)",
+      "Read(//**/.claude/backups.local)",
       "Read(//**/.claude/backups.local/**)",
       "mcp__github__merge_pull_request",
       "mcp__github__push_files",
