@@ -217,14 +217,15 @@ core_only_root() {
     [ -e "$co_e" ] || [ -L "$co_e" ] || continue
     [ -d "$co_e" ] && [ ! -L "$co_e" ] || return 1
     if [ "${co_e##*/}" != core ]; then
+      co_ns=0
       for co_n in "$co_e"/* "$co_e"/.[!.]* "$co_e"/..?*; do
         [ -e "$co_n" ] || [ -L "$co_n" ] || continue
         [ "${co_n##*/}" = core ] && [ -d "$co_n" ] && [ ! -L "$co_n" ] || return 1
-        co_seen=1
+        co_ns=1
       done
-    else
-      co_seen=1
+      [ "$co_ns" -eq 1 ] || return 1
     fi
+    co_seen=1
   done
   [ "$co_seen" -eq 1 ]
 }
