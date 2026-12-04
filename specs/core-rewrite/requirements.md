@@ -812,15 +812,18 @@ guard mechanism while keeping its outcomes (D-16).
     done SHALL never be it, and neither a merged pull request, a reply nor
     a passing check SHALL close an ask whose outcome the operator has not
     seen. The core SHALL show the outcome to the operator as an item of its
-    own (REQ-E1.17), in the session that received the ask or the one
-    holding its name now, holding the ask's words, the outcome and a
+    own (REQ-E1.17), in the session that received the ask, the one holding
+    its name now, or, where that session has ended, its owner under
+    REQ-E1.14's order, holding the ask's words, the outcome and a
     pointer to its evidence and nothing else, within a length bound
     (`outcome_item_max_chars`, 600 by default); an ask whose words pass
-    that bound SHALL NOT close whole, its asks being recorded first. An
-    ask's close SHALL also be refused while an operator message that
-    arrived after it, in the session that holds it, is neither attached to
-    a request, closed, nor marked as an ask of its own, so a later
-    correction is sorted before the work it corrects is called done. The
+    that bound SHALL NOT close whole, its asks being recorded first. The
+    call that records an ask's evidence SHALL also be refused while an
+    operator message that arrived after it and before that call, in the
+    session that holds it, is neither attached to a request, closed, nor
+    marked as an ask of its own by that session (the verb that attaches),
+    so a later correction is sorted before the work it corrects is called
+    done. The
     operator has seen it once their next message or selection in that
     session comes after the item was shown there, and no more items than
     `outcome_items_per_message` (3 by default) SHALL be shown between two
@@ -840,9 +843,11 @@ guard mechanism while keeping its outcomes (D-16).
     turn has run, or a pull request. An open request SHALL be raised, as
     REQ-E1.18 raises a follow-up, when REQ-E1.15's timer passes while that
     record is none, a relay not yet read or a launched session whose first
-    turn has not run. Whatever its work, a request open past the
-    `request_overdue_window` setting (one day by default) SHALL be raised
-    the same way and pushed to the operator once, and while any stays
+    turn has not run. Whatever its work, one whose outcome item is shown
+    and not yet seen included, a request open past the
+    `request_overdue_window` setting (one day by default, one window for
+    every kind of request) SHALL be raised the same way and pushed to the
+    operator once, and while any stays
     overdue one combined push per program SHALL follow each further
     window, naming how many are open and the oldest. Task 13 confirms this
     default and the two above against the ledger's shadow record.

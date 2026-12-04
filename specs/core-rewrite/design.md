@@ -1502,7 +1502,9 @@ Judged and not added:
   can clear is already a row of REQ-D1.14's gate list.
 - A new kind of item for an overdue request of the operator's. REQ-E1.19
   raises one through REQ-E1.18's item and keeps control-plane REQ-J1.9's
-  window and push as they were signed.
+  push, once for each request, with one window for every kind of request
+  and the repeat on that window, the settings read as this bundle's others
+  are.
 - An item for every message. A "yes" or a selection that starts no work
   would bring the operator one each; such a row closes on a reason, shown
   in a status line.
@@ -1610,7 +1612,16 @@ On a short message that needs several things done, where one part can be
 reported and the request close once they have seen it, they accepted the
 miss with their words shown beside the outcome and no new rule (hub,
 2026-12-04: "Known miss, words shown (Recommended)", over a wording check
-and over confirming every closing).
+and over confirming every closing). After their sign-off a lens pass over
+the ledger's text found eight points that changed meaning, put to them
+with a proposal on each: one push for each overdue request, as signed; a
+request shown and not yet seen still overdue; one window for every kind
+of request; a peer's message closed on an answer or a reason; a launch
+refused for a record the store does not hold; the outcome of a retired
+worker's ask shown in its owner's session; who sorts a later message and
+which messages block a close; and quoted words carrying no answer or
+approval. They took all eight as proposed (hub, 2026-12-04: "Accept all
+eight (Recommended)").
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
 

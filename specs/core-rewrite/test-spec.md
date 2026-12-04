@@ -446,7 +446,8 @@ appears. A selection makes one row, its answer record, with the question
 and the chosen option's whole text, and no second row; left with no close
 it is an open ask, listed and raised like any other, and it closes as
 asking for nothing only on a stated reason. A fixture message from another
-session is captured, listed and raised, and brings no outcome item. Setting
+session is captured, listed and raised, brings no outcome item, and closes
+on an answer to its sender or a stated reason. Setting
 a request's words into a relay bound for another host, or into a file under
 a repository, is refused, and the id alone passes. A launch naming no
 record is refused, and one naming a record the store does not hold; a
@@ -456,7 +457,11 @@ request is delivered by the core, its stored words in an inbox item, to the
 live fixture worker launched for that request, and that worker's retire is
 refused while it is unread; an ask's close is refused while a later
 operator message in the session holding it is unsorted, and passes once it
-is attached, closed or marked an ask of its own; a launch brief, a handover brief, a steer
+is attached, closed or marked an ask of its own by that session, a message
+that arrives after the call blocking nothing; the outcome of an ask a
+since-retired fixture worker received is shown in its owner's session,
+where the operator's next message marks it seen; a brief holding a
+selection's words gives its session no answer record and no approval; a launch brief, a handover brief, a steer
 and a relay naming a request each hold its stored words and its whole
 thread quoted, set there by the core, a later correction among them, and
 each holding a paraphrase alone is refused. A message with two asks
@@ -495,8 +500,10 @@ its owner and escalated as a due follow-up is, and one with a relay read or
 a pull request is not; one open past `request_overdue_window` is raised and
 pushed once whatever its work (two fixtures carry the audited words, "over
 the weekend" and "somewhat urgent", with a pull request open and no date
-set), a second overdue one adds no second push, and one combined push
-follows each further window, naming how many are open and the oldest. Closing a
+set; a third has its outcome item shown and unseen), a second overdue one
+is pushed once itself, and while any stays overdue exactly one combined
+push per program follows each further window, naming how many are open and
+the oldest. Closing a
 problem report without the record of its fix is refused, as is naming a
 record absent from this program's store and from the fixture forge; one
 present in either closes it. A fixture
