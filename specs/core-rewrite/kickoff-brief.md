@@ -1077,3 +1077,87 @@ Lens-pass: the read-only lens agent recorded above in this entry (delta-scoped,
 eight findings, every one dispositioned)
 Anchor: `422073cb11eb8ee3846ab5ad3297957697617681` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 3 (walk opened and signed 2026-12-03)
+
+Human-declared: the operator asked at the hub on 2026-12-03 for a fix in the
+core for mission control handing them its own work, and approved this
+amendment by name at the end of its walk. Scope: seven pieces, each added to
+a task the bundle already has; no task is added. Two records are superseded:
+REQ-C1.7 by REQ-C1.10 and, in part, D-12 by D-37.
+
+**Pre-flight.** Derived Active; the recorded anchor matched before the edits.
+Questions reached the operator through mission control and the hub; answers
+are recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- Whether all seven pieces are built before the core is code-complete: "All
+  seven now (Recommended)".
+- How strictly the session the operator works in is kept to recorded items:
+  "Strict (Recommended)".
+- A question that hands the operator a command: "Refusal shown or sent back
+  (Recommended)".
+- Who decides whether a rule carries a review date or is standing: "Session
+  decides (Recommended)".
+- The eight further gaps the plan review found: "Own amendment next
+  (Recommended)".
+- Sign-off: "Approve (Recommended)"; class: change of meaning.
+
+**Where each piece landed.** REQ-E1.13 (a core verb the harness refuses is
+recorded and raised by the core): Tasks 5 and 8. REQ-C1.10 (the successor's
+brief from the store alone, supersedes REQ-C1.7): Tasks 13 and 13.2; Task 13 also takes
+the rule store's verbs into the core. REQ-E1.12 (only recorded items reach
+the session the operator works in): Tasks 8 and 13. REQ-A1.10 (a rule
+carries a review date or is standing): Task 13. REQ-F1.6 (a worker's result
+stays in its owner's inbox until read): Tasks 8, 10 and 13. REQ-F1.7 (long-lived
+processes recorded with the version they run; due timers fire host-wide):
+Task 10. REQ-G1.10 (a review pass runs its gates once): Tasks 14 and 14.1. Design D-36 to D-43 give each piece its failure, how often the record
+shows it, its cost and what it removes, and list what was judged and left
+out. One piece is deferred until the engine is live (the Deferred entry in
+`tasks.md`): returning a question the record already settles.
+
+**Lens review:** read-only lens agents in the foreground, in three rounds,
+with a delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and interface accuracy against the
+harness's documented hooks. Round one judged the first draft overbuilt; that
+draft was discarded and rewritten smaller, which cut declared report classes,
+an inferred-refusal rule, an idle detector, per-fix checks and a closing
+whole-branch pass (each listed under D-36 as judged and not added). Round two
+over the rewrite: ten findings, all applied. Round three over the text added
+during the walk (the worker-owner sentences): six findings, all applied: the
+owner is the launching session or the mission-control role, REQ-E1.3's order
+applies once an owning session is retired, a worker of a program with no
+mission control counts under its launcher's program, an item unread at a
+handover is read once, the fixtures assert where the item is, and the report
+from another host has a Sources line. No finding was declined or deferred.
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the eight further
+gaps are a later amendment (D-36), and the plan review's fixes outside the
+spec are mission control's follow-ups, not this bundle's. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements; REQ-E1.12 records its one open gap (text a session
+writes in its own turn) in its own text. Stale-reference sweep: REQ-C1.7 and
+D-12 are cited only by their superseding records, their own bullets, and by
+REQ and task lines that rely on the parts of D-12 that stand.
+
+**Edits that add to what the operator approved, for the PR top:** none beyond
+the seven pieces as asked. Three limits are stated in the text rather than
+closed: text a session writes in its own turn cannot be hidden by any hook
+(REQ-E1.12); a refusal is recorded only where the harness reports it, which
+is the classifier's denial and not a dialog answer or a deny rule
+(REQ-E1.13); a rule past its review date stays in force and is shown, never
+withdrawn by the core (REQ-A1.10).
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text, and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, three rounds, every finding dispositioned)
+Anchor: `b6cad9562056cbb60bf66849b87ad01a63ecad57` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
