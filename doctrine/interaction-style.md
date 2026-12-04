@@ -176,12 +176,13 @@ not restating everything.
 **Confirmations.** A confirmation is that self-contained rule applied to an
 approval, so each option restates its own action and consequence and the choice
 is answerable from the option set alone. It carries an explicit reject-or-defer
-option at equal prominence, and no option is pre-selected as a default (a
-grounded recommendation may be marked, never pre-selected). Generic labels that
-send the operator back to unseen context — OK, Yes, No, a bare "Approve?" — are
-banned; the question stem restates in full what is being decided. Deeper detail
-follows the in-band layer rule under *Self-contained*. The structure above is
-machine-checkable by `scripts/check-confirmation.sh`.
+option at equal prominence, and no option is pre-selected as a default. Generic
+labels that send the operator back to unseen context — OK, Yes, No, a bare
+"Approve?" — are banned; the question stem restates in full what is being decided. Deeper detail
+follows the in-band layer rule under *Self-contained*. The structural half
+of this rule (a consequence on every option, an explicit reject, no pre-selected
+default, no generic labels) is machine-checkable by
+`scripts/check-confirmation.sh`.
 
 ### Running summary
 
