@@ -204,6 +204,8 @@ done
 IFS=$old_ifs
 set +f
 
+# mktemp -d made the stage 0700; the output is an ordinary directory.
+chmod 755 "$stage" || exit 1
 [ ! -d "$out" ] || rmdir "$out" || exit 1
 mv "$stage" "$out" || exit 1
 stage=''

@@ -79,6 +79,7 @@ run_d() {
 # --- the pin holds one 64-hex sum per platform.
 run_d "$stub:$nohash:$PATH" "$tmp/ok"
 [ "$rc" = 0 ] || fail "build: exit $rc: $(cat "$tmp/err")"
+case $(ls -ld "$tmp/ok") in drwxr-xr-x*) ;; *) fail "build: --out is not mode 755: $(ls -ld "$tmp/ok")" ;; esac
 [ "$(grep -c '^version 1.2.3$' "$tmp/ok/release.sha256")" = 1 ] || fail "build: no version line"
 lines=$(grep -Ec '^[0-9a-f]{64}  planwright-1\.2\.3-(linux|darwin)-(amd64|arm64)$' "$tmp/ok/release.sha256")
 [ "$lines" = 4 ] || fail "build: $lines well-formed sum lines, want 4: $(cat "$tmp/ok/release.sha256")"
