@@ -484,10 +484,13 @@ with no result, leaves an item saying so; the item is still there after the
 worker's row is collected; a session's retire is refused while it is
 unread, naming it, and passes once read; a status of completed alone does
 not let it pass; the scheduled collection of a dead worker is not held. A
-worker launched by a session of a program with no mission control is owned
-by that session, and its prompts and result reach it with no takeover and
-no unowned event; an item for a program's mission control stored before a
-handover is delivered to the session holding the name after it.
+worker launched for a program with no mission control has its launcher as
+owner: its prompts and result are in the launcher's inbox and it is listed
+under the launcher's program only; once the launcher's row is retired its
+next item goes by REQ-E1.3's order. An item for a program's mission-control
+role stored before a handover is delivered to the session holding the name
+after it, and one delivered to the predecessor and unread is listed in the
+successor's brief and read once.
 
 ### REQ-F1.7 — Long-lived processes recorded with their root [test]
 

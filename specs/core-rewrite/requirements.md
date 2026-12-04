@@ -714,13 +714,17 @@ guard mechanism while keeping its outcomes (D-16).
   gave; or that the process ended with neither), redacted as REQ-B1.9
   requires and otherwise whole, as an inbox item for the worker's owner,
   with the delivered and read states, the redelivery and the escalation
-  timer REQ-E1.3 and REQ-E1.4 give a prompt. A worker's owner is the session
-  that launched it, recorded in the worker's row at launch, so a worker
-  launched for a program with no mission control is owned by its launcher
-  and is never unowned. Where the owner is a program's mission control, an
-  item SHALL be delivered to whichever session holds that program's name at
-  the moment of delivery, never to a stored session address, so a handover
-  strands nothing and no sender keeps an address. The item SHALL outlive the
+  timer REQ-E1.3 and REQ-E1.4 give a prompt. A worker's owner is recorded in
+  its row at launch: the session that launched it, or, when the launcher
+  holds a program's mission-control name, that role, whoever holds the name.
+  A worker launched for a program with no mission control is so owned by
+  its launcher and counts as a session of its launcher's program (REQ-E1.4).
+  When an owning session's row is retired, REQ-E1.3's order applies (the
+  program's mission control, else the operator). An item owned by the
+  mission-control role SHALL be delivered to whichever session holds that
+  program's name at the moment of delivery, never to a stored session
+  address; one already delivered and unread at a handover is the same item
+  in the successor's brief (REQ-C1.10), read once. The item SHALL outlive the
   worker's row. A session's request to retire a worker SHALL be refused
   while an item of that worker is unread, naming it; a status of completed
   SHALL never by itself be grounds to retire. The core's own collection of
@@ -1081,7 +1085,10 @@ guard mechanism while keeping its outcomes (D-16).
   (corrections not logged), f-184 (routine turns in the operator's pane),
   f-186 (where polish time goes), f-187 (commands handed to the operator, a
   runner that does not move itself onto a new version) and f-188 (a
-  finished worker's result never read); the previous version's watcher
+  finished worker's result never read); two generic gaps reported from
+  another host in work-hub batch 0122 (a worker with no owner answerable
+  only by takeover; a mission-control address stale within the hour); the
+  previous version's watcher
   loops found running beside the new runner on three programs; planwright
   program rules r-57, r-59 and r-60, each past the date in its own text and
   still loaded into the 2026-12-03 briefs with no check printing anything;

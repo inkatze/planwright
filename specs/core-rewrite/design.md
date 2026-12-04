@@ -1020,9 +1020,11 @@ a refusal without being told.
 ended each turn (the result text, or the error, or that the process ended
 with neither) as an inbox item for the worker's owner, in the same table
 and with the same states, redelivery and timer as a prompt (D-9),
-credentials redacted first (D-23). The owner is the session that launched
-the worker, recorded at launch; an item for a program's mission control
-goes to whoever holds that name when it is delivered. The item outlives
+credentials redacted first (D-23). The owner is recorded at launch: the
+session that launched the worker, or the mission-control role when the
+launcher holds a program's name, so a handover changes no owner; when an
+owning session is retired, REQ-E1.3's order takes over. An item for the
+role goes to whoever holds the name when it is delivered. The item outlives
 the worker's row. A
 session's request to retire a worker is refused while an item of it is
 unread; the core's own cleanup of work proven dead (D-32) is not held,
@@ -1034,8 +1036,8 @@ because nothing it removes holds the item.
   the decisions it was waiting on were never seen, and the hub took the
   worker for dead). Kept at one incident because it cost the operator's
   decisions a day and adds no new kind of mechanism: it is a row in the
-  inbox. Two more of the same class, reported from another host on
-  2026-12-04: a worker launched for a program with no mission control
+  inbox. Two more of the same class, reported from another host (work-hub
+  batch 0122, Sources): a worker launched for a program with no mission control
   raised an unowned-worker event on every prompt and could be answered
   only by taking it over; and a mission control replaced twice in a day
   left every stored address stale (this draft's own report first went to a
