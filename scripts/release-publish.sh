@@ -18,8 +18,9 @@
 #      external state via `gh` (REQ-D1.3); and, in a tree carrying core/, the
 #      release commit's core/release.sha256 matching a fresh reproducible
 #      build (its own scripts/check-core-pin.sh against the previous release
-#      tag). Idempotency exception: a tag already
-#      pushed whose GitHub Release is absent (a partial publish) resumes by
+#      tag, or, on a first release, the release commit's parent). Idempotency
+#      exception: a tag already pushed whose GitHub Release is absent (a
+#      partial publish) resumes by
 #      creating the Release rather than refusing. On that resume the tag is first
 #      HARDENED (release-hardening REQ-B1.1/B1.2, D-3): the ORIGIN tag object is
 #      fetched into a reserved verification ref (never the same-named local tag),
@@ -344,12 +345,12 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
 
   # Core checksum pin: in a tree that carries the core, the release commit's
   # pin must match a fresh reproducible build, judged against the previous
-  # release tag, or release-assets.yml attaches no assets to this tag and every
-  # install of it refuses the core. CI requires the release PR's core-pin
-  # status, so this is the last gate, not the only one. The tag is fetched
-  # from origin, as the monotonicity gate above read it, into a verification
-  # ref rather than refs/tags, and the check runs with no inherited build
-  # override or skip.
+  # release tag (or, on a first release, the release commit's parent), or
+  # release-assets.yml attaches no assets to this tag and every install of it
+  # refuses the core. CI requires the release PR's core-pin status, so this is
+  # the last gate, not the only one. The tag is fetched from origin, as the
+  # monotonicity gate above read it, into a verification ref rather than
+  # refs/tags, and the check runs with no inherited build override or skip.
   if git cat-file -e "$release_sha:core" 2>/dev/null; then
     # core-dist.sh and bin/planwright take one -prerelease or +build suffix,
     # never both, so a version SemVer allows can still be one the core cannot
