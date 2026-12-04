@@ -83,6 +83,15 @@ older_than() {
   return 1
 }
 
+# superseded <v>: valid version v is one this install replaces: an older
+# X.Y.Z, or a prerelease of this release's own X.Y.Z.
+superseded() {
+  older_than "$1" "$version" && return 0
+  [ "$1" != "$version" ] && [ "${1%%[-+]*}" = "${version%%[-+]*}" ] || return 1
+  case ${1%%+*} in *-*) ;; *) return 1 ;; esac
+  case ${version%%+*} in *-*) return 1 ;; esac
+}
+
 is_sha256() {
   case $1 in *[!0-9a-f]*) return 1 ;; esac
   [ ${#1} -eq 64 ]
@@ -347,7 +356,7 @@ fetch() {
   }
   for d in "$home"/*; do
     [ -d "$d" ] || continue
-    valid_version "${d##*/}" && older_than "${d##*/}" "$version" && rm -rf "$d"
+    valid_version "${d##*/}" && superseded "${d##*/}" && rm -rf "$d"
   done
   cleanup
   pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"

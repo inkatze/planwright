@@ -282,6 +282,23 @@ run_l "$t" "$tmp/h8" "$tmp/r8" --version
 # ...but a newer one, another plugin install's, stays, compared numerically
 # (1.10.0 is newer than 1.2.3).
 [ -d "$tmp/h8/1.10.0" ] && [ -d "$tmp/h8/2.0.0" ] || fail "a newer version was pruned"
+# ...and a prerelease of the release installed goes too, while a prerelease
+# installed beside another of the same release, or a newer one, stays.
+t="$tmp/t8p"
+new_tree "$t" 1.2.3
+new_release "$tmp/r8p" 1.2.3
+mkdir -p "$tmp/h8p/1.2.3-rc.1/$plat" "$tmp/h8p/1.2.4-rc.1/$plat"
+run_l "$t" "$tmp/h8p" "$tmp/r8p" --version
+[ "$rc" = 0 ] || fail "superseded prerelease: exit $rc"
+[ ! -e "$tmp/h8p/1.2.3-rc.1" ] || fail "a prerelease of the installed release was kept"
+[ -d "$tmp/h8p/1.2.4-rc.1" ] || fail "a newer prerelease was pruned"
+t="$tmp/t8q"
+new_tree "$t" 1.2.3-rc.2
+new_release "$tmp/r8q" 1.2.3-rc.2
+mkdir -p "$tmp/h8q/1.2.3-rc.1/$plat"
+run_l "$t" "$tmp/h8q" "$tmp/r8q" --version
+[ "$rc" = 0 ] || fail "prerelease beside a prerelease: exit $rc: $(cat "$tmp/err")"
+[ -d "$tmp/h8q/1.2.3-rc.1" ] || fail "a prerelease was pruned by another prerelease of its release"
 
 # --- two concurrent first uses serialize: one fetch, both run. The slow
 # verifier holds the first fetch inside the lock while the second arrives.
