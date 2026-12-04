@@ -393,8 +393,9 @@ working time; a go-live task's calendar time is also its shadow window
   message verb refusing a person as recipient without an approval record; the
   kickoff publish bound as REQ-D1.15 states (the core's own push command; the
   operator's sign-off record for that exact branch and commit, once per
-  record; and, onto a branch it published, a clean merge of main with no
-  further record), `scripts/kickoff-spec-push.sh` kept at its path as a
+  record; and, onto a branch it published, a fast-forward bringing in main
+  with no further record, refused in REQ-D1.15's three cases),
+  `scripts/kickoff-spec-push.sh` kept at its path as a
   shim; a redirected transport refused only for a git setting from the
   repository, the worktree or the call; each refusal of a verb outside the
   floor a declared kind naming the verb or the kind of session that may
@@ -424,11 +425,14 @@ working time; a go-live task's calendar time is also its shadow window
   branch; the kickoff publish pushes a spec branch only with a matching
   sign-off record for that branch and commit, and a second push on the same
   record, another commit, another branch or no record is refused, save a
-  fast-forward of clean merges of main onto a branch it published, which
-  passes with no record, while a merge whose tree is not the clean merge of
-  its parents, a merge of another branch, or any other commit on top is
-  refused; the 2026-12-04 push passes as a fixture (a replaced ssh command
-  set in the user's git configuration), and the same setting in the
+  fast-forward bringing main onto a branch it published, which passes with
+  no record, a fixture of the 2026-12-04 history among them (a merge that
+  conflicted in the spec's files, the signed side kept), and is refused in
+  each of three fixtures: the spec's files changed, a path outside them
+  holding content of neither the branch nor main, and main's version of
+  the spec found at no commit of the branch's history; that push also
+  passes with a replaced ssh command
+  set in the user's git configuration, and the same setting in the
   repository's or the worktree's configuration or on the call is refused; a
   check fails a verb's refusal kind outside the floor that names no path
   and is not on the no-agent-path list, and one whose text names the

@@ -338,13 +338,18 @@ guard-coverage corpus) is refused; the unit's own branch pushes; the kickoff
 publish pushes a spec branch only through the core's push command with the
 operator's sign-off record for that branch and commit, and a reused record,
 another commit, another branch or a missing record is refused, save a
-fast-forward of clean merges of the default branch onto a branch the verb
-published, which passes with no record; a merge whose tree differs from the
-clean merge of its parents, a merge of a branch other than the default one,
-and any other commit on top are each refused. The 2026-12-04 push is a
-fixture: a replaced ssh command set in the user's git configuration refuses
-nothing, and the same setting in the repository's or the worktree's
-configuration, or on the call, is refused.
+fast-forward bringing the default branch onto a branch the verb published,
+which passes with no record: one where the default branch never touched the
+spec's files, and a fixture of the 2026-12-04 history, where the merge
+conflicted in the spec's files, the signed side was kept, and the default
+branch's spec files are those of an earlier commit of the branch. It is
+refused in three fixtures: the spec's files under the pushed head differ
+from the published head's; a path outside them holds content of neither the
+branch nor the default branch; and the default branch adds a line to the
+spec that no commit of the branch's history holds. A replaced ssh command
+set in the user's git configuration refuses none of the passing pushes, and
+the same setting in the repository's or the worktree's configuration, or on
+the call, is refused.
 
 ### REQ-D1.16 — A refusal names the path, never the operator [test]
 

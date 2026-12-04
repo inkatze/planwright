@@ -1281,9 +1281,12 @@ Removed, each with what replaces it and when it goes:
    command reaches the operator only for an act the floor holds
    (REQ-E1.17). Goes: in this text at sign-off, in code with Task 8.
 2. *"Every other spec-branch push stays refused", for a merge of main*
-   (REQ-D1.7, D-6). Replaced by: the publish verb also pushes a clean merge
-   of main onto a branch it published, with no further record (REQ-D1.15).
-   Goes: in this text at sign-off, in code with Task 6. Until then the
+   (REQ-D1.7, D-6). Replaced by: the publish verb also brings a branch it
+   published up to date with main, with no further record, unless one of
+   three cases refuses it: the signed spec text would change; the push
+   carries content that is neither the signed branch's nor main's; or
+   main's version of the spec is not one the signed branch was built on
+   (REQ-D1.15). Goes: in this text at sign-off, in code with Task 6. Until then the
    spec's kickoff session publishes such a merge through the publish
    script, the path that worked on 2026-12-04.
 3. *A transport check that reads the operator's own git configuration* (the
@@ -1328,8 +1331,8 @@ Removed, each with what replaces it and when it goes:
   force: the session stopped at the first refusal, as r-200 told it to, and
   the check would have delivered the command because a refusal was shown.
 - *Cost:* one case and its fixture leave the delivery check; the publish
-  verb accepts one more push shape, judged by the merge check the shell
-  guard already runs; each refusal kind gains a path and one test reads
+  verb accepts one more push shape, judged by three comparisons of file
+  trees; each refusal kind gains a path and one test reads
   them all; the rule verbs gain one required argument.
 - *Removes:* the eight lines above.
 
@@ -1364,6 +1367,20 @@ Judged and not added:
   merge is the operator's, and they asked for merge commands in one block.
 - A new sign-off for each merge of main onto a signed branch. Rejected
   because: it asks the operator to approve content main already holds.
+- Allow only a clean merge of main. Rejected because: the 2026-12-04 merge
+  conflicted in the spec's own files and was still safe, the signed text
+  coming out unchanged; the operator asked for the cases that refuse
+  rather than a list of what passes.
+- Judge whether the signed text already holds main's change by a three-way
+  merge of the spec's files. Rejected because: run on the 2026-12-04
+  history it conflicts in every spec file, amendment 4 having edited lines
+  amendment 3 added, so it refuses the case it was meant to pass. Looking
+  for main's exact spec files in the signed branch's history passes that
+  case and refuses a constructed one where main adds a line the signed
+  text lacks.
+- No third case. Rejected because: a sync that keeps the signed text would
+  then drop a change main made to the same spec, seen only in the pull
+  request's diff.
 - Refuse a rule that replaces nothing. Rejected because: a rule on a new
   subject replaces nothing, and refusing it would send the operator's own
   new rule back to them.
@@ -1376,7 +1393,14 @@ sweep's findings and this removal list before the walk (2026-12-04: "Go
 (Recommended)"). At the walk the operator chose that a command reaches them
 only for an act the floor holds, changing their amendment 3 answer
 "Refusal shown or sent back" (2026-12-04: "Only acts that are yours
-(Recommended)", over keeping that answer and over no commands at all). The
+(Recommended)", over keeping that answer and over no commands at all). On
+who brings a signed spec branch up to date with main they asked for the
+cases that refuse in place of a list of what passes ("I think it would be
+easier to narrow down when it's not allowed instead of a whitelist"), asked
+what closing the dropped-change case would cost ("How bad would be to
+support the slip?"), and, shown both checks run on the 2026-12-04 history,
+chose the one that passes it ("History check (Recommended)", over the
+three-way merge check and over no third case). The
 freeze has no mechanism: an amendment is declared by the operator, so it is
 theirs to keep or lift.
 

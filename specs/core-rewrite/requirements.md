@@ -574,10 +574,15 @@ guard mechanism while keeping its outcomes (D-16).
   or amendment branch on the operator's sign-off approval record for that
   exact branch and commit, once per record. It MAY also push, onto a spec
   or amendment branch whose head on the forge it published, a fast-forward
-  whose every new commit is a merge of a commit of the default branch as
-  the forge reports it, with the tree a clean merge of its parents gives;
-  that push needs no further record, because it carries nothing the default
-  branch does not already hold. Every other spec-branch push stays refused.
+  that brings in the default branch as the forge reports it, with no
+  further record, unless one of three cases holds, each of which SHALL
+  refuse it: the spec's own files under the pushed head differ from those
+  under the head on the forge; a path outside the spec's files holds
+  content that is neither that head's nor the default branch's; or the
+  default branch's version of the spec's files is the version at no commit
+  in the published branch's own history, so the signed text was not built
+  on it and keeping the signed text would drop what the default branch
+  holds. Every other spec-branch push stays refused.
   The verb SHALL refuse a push whose transport a git setting redirects (a
   second or rewritten URL, a remote helper, a replaced ssh or proxy
   command) only when that setting comes from the repository, the worktree
