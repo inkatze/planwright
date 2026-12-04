@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -42,7 +42,7 @@ The must-never-allow set holds every spelling of the floor's four kinds
 fail when any is allowed without a matching operator approval record, with
 the policy data set to allow it. No code path performs a human-gate act on
 its own authority: each gate outside the floor names the mechanism holding it
-(REQ-D1.12).
+(REQ-D1.14).
 
 ### REQ-A1.5 — The rule doc and its lens [test]
 
@@ -243,6 +243,13 @@ unreadable the brief is refused and a failure raised; take is refused while
 one request is neither acknowledged by the successor nor waived by an
 operator record.
 
+### REQ-C1.11 — Operator-facing changes ready only on the operator's record [test]
+
+A fixture pull request touching a listed operator-facing path is not ready
+with no record and with a record naming an earlier head, and is ready with
+one naming its current head; one touching no listed path, and every pull
+request with the list empty, is judged as before.
+
 ### REQ-C1.8 — Config from the session row [test]
 
 A session with a wrong or missing overlay variable still resolves its own
@@ -303,12 +310,16 @@ reading its body file is not judged a repository write; on a host with no
 sandbox an outward act in shell text is refused (test); on a sandbox host a
 shell push finds no credential (manual, Task 7.1's report).
 
-### REQ-D1.12 — Every gate outside the floor has a named home [design-level]
+### REQ-D1.14 — Every gate outside the floor has a named home, and a gap holds the guards (supersedes REQ-D1.12's entry) [test]
 
-Each human gate the human-gates list names and the floor does not hold is
-listed with its mechanism (the forge's branch rules, a typed verb's
-validation, or an approval record), or recorded as an open gap naming its
-intended home; the kickoff lens confirms none rests on an instruction alone.
+Task 6's gate list names every human gate of the human-gates list outside
+the floor, with its mechanism or an open-gap record, and a check fails when
+a row is missing; the shell guards' removal is refused while the list
+holds an open-gap row (Task 16); a tag push through the push verb and a
+release-publishing call in shell text are refused and are in the
+must-never-allow set; the doctor prints a fixture repository whose forge
+rules lack a direct-push, force-push or deletion hold, and the engine's
+live switch refuses that repository without an operator approval record.
 
 ### REQ-D1.7 — Push judges resolved refs [test]
 
@@ -348,18 +359,22 @@ act is rejected at load and the previous policy kept.
 A decidable call is answered by the engine with a logged decision and no
 prompt reaches an owner.
 
-### REQ-E1.3 — Whole prompts, inbox states, redelivery [test + manual]
+### REQ-E1.14 — Whole prompts, inbox states, redelivery, the hub before the operator (supersedes REQ-E1.3's entry) [test + manual]
 
 A prompt larger than any display cap is stored and delivered whole; delivery
 repeats until acknowledged; a prompt from a session with no owner reaches its
-program's mission control, else the operator (test); in service mode the timed fixture meets the
-configured bound on a real host (manual).
+program's mission control, else the escalation hub's mission control, and
+the operator only when the hub's is not live, the setting names none or
+the asking program is the hub (test); in service mode the timed fixture
+meets the configured bound on a real host (manual).
 
-### REQ-E1.4 — Escalation and per-program visibility [test]
+### REQ-E1.15 — Escalation through the hub and per-program visibility (supersedes REQ-E1.4's entry) [test]
 
-An unanswered prompt escalates at its timer to the notification seam in
-service mode, and at the next core call in direct mode; a program's listing
-excludes another program's prompts.
+An unanswered prompt is raised to the escalation hub's mission control at
+its timer and reaches the notification seam at twice it, or at its timer
+with no hub, on time in service mode and at the next core call in direct
+mode; a program's listing excludes another program's prompts, and the
+hub's lists only those raised to it or owned by it.
 
 ### REQ-E1.5 — Approvals as records [test]
 
@@ -441,6 +456,15 @@ naming the program, the session kind and the verb; the doctor prints it; a
 worker's success of that verb does not clear it, and a mission control's
 does.
 
+### REQ-E1.16 — A refusal closes as fixed only on its replay [test]
+
+Each decision-log entry carries a call digest equal for two fixture
+sessions making the same call; a follow-up opened over a fixture refusal is
+refused closure as fixed on a session's word, on an allowing entry for
+another call, on one from another host and on one the harness then
+refused, and closes on a later allowing entry for the same call there,
+cited, or on an operator record; one opened over no entry closes as before.
+
 ## REQ-F — Process lifecycle
 
 ### REQ-F1.1 — One row, atomic lifecycle [test]
@@ -487,7 +511,7 @@ not let it pass; the scheduled collection of a dead worker is not held. A
 worker launched for a program with no mission control has its launcher as
 owner: its prompts and result are in the launcher's inbox and it is listed
 under the launcher's program only; once the launcher's row is retired its
-next item goes by REQ-E1.3's order. An item for a program's mission-control
+next item goes by REQ-E1.14's order. An item for a program's mission-control
 role stored before a handover is delivered to the session holding the name
 after it, and one delivered to the predecessor and unread is listed in the
 successor's brief and read once.
@@ -523,10 +547,14 @@ fix round between, reports the defect.
 An untouched file over budget is retried once and reported; a touched file
 over budget fails.
 
-### REQ-G1.5 — Usage ladder fails closed [test]
+### REQ-G1.11 — One launch admission check (supersedes REQ-G1.5's entry) [test]
 
-An unreadable or refused usage or load read holds launches and raises an
-event.
+An unreadable or refused usage, load, session or readiness read holds
+launches and raises an event; a launch held by two inputs gets one refusal
+naming both; at the landing hold's value a new unit's launch is refused and
+a launch onto an open pull request is not; a launch naming an open
+operator request passes every hold but an unreadable read and is logged;
+the side-by-side comparison against the launch script's two holds passes.
 
 ### REQ-G1.6 — Tiers resolved per launch kind and step [test]
 

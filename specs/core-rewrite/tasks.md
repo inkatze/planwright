@@ -1,7 +1,7 @@
 # Core rewrite — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -403,7 +403,11 @@ working time; a go-live task's calendar time is also its shadow window
   the list of every human gate the human-gates list names and the floor does
   not hold, each with the mechanism holding it (the forge's branch rules, a
   verb's validation, an approval record) or an open-gap record naming its
-  intended home (REQ-D1.12).
+  intended home (REQ-D1.14), its release row naming the push verb's refusal
+  of every tag and the absence of a release verb; the push verb refusing a
+  tag; the forge's rules read for each repository's default branch (direct
+  push, force-push, deletion), with a doctor line for each repository where
+  one is missing.
 - **Done when:** every push fixture that targets a protected or foreign branch
   is refused by the verb whatever its spelling; the verb pushes the unit's own
   branch; the kickoff publish pushes a spec branch only with a matching
@@ -416,12 +420,16 @@ working time; a go-live task's calendar time is also its shadow window
   body file is not judged a repository write; each settings profile's
   floor rules are present and a check fails a profile missing one; the gate
   list names every human gate of the human-gates list outside the floor, and a
-  check fails when a gate row of that list is missing from it; the committed
+  check fails when a gate row of that list is missing from it; a tag push
+  through the push verb and a release-publishing call in shell text are
+  each in the must-never-allow set and refused; the doctor prints a fixture
+  repository whose forge rules lack any one of the three holds, and nothing
+  for one holding all three; the committed
   side-by-side comparison of the kickoff publish shim against its shell
   original passes (Task 3.1); the security pass is recorded.
 - **Dependencies:** Task 1, Task 1.4, Task 3.1
-- **Citations:** D-4, D-6, D-24, D-28, D-34 · REQ-A1.6, REQ-D1.3, REQ-D1.7,
-  REQ-D1.11, REQ-D1.12, REQ-H1.7
+- **Citations:** D-4, D-6, D-24, D-28, D-34, D-44 · REQ-A1.6, REQ-D1.3,
+  REQ-D1.7, REQ-D1.11, REQ-D1.14, REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 7 — Sandboxed worker profile on one program
@@ -481,7 +489,9 @@ working time; a go-live task's calendar time is also its shadow window
   engine's own shadow record shows a clean closed window; the prompts table
   storing prompts and their answers whole, refusing an answer the delivery
   channel cannot carry whole; the owner inbox with delivered, read and
-  answered states and redelivery; per-program prompt visibility; the
+  answered states and redelivery; the owner order of REQ-E1.14, the
+  escalation hub's mission control before the operator; per-program prompt
+  visibility, save the escalation hub's for what reaches it; the
   supervisor spawning the installed `claude`, owning its pipes with one writer
   and each worker's process group; the kill switch over the retained
   pre-shim shell bodies, thrown only on an operator approval record; the
@@ -500,7 +510,7 @@ working time; a go-live task's calendar time is also its shadow window
   as an inbox item for the worker's owner with a prompt's states,
   redelivery and timer, the owner recorded at launch (the launching
   session, or the mission-control role when the launcher holds a program's
-  name), REQ-E1.3's order applying once an owning session is retired, and
+  name), REQ-E1.14's order applying once an owning session is retired, and
   an item for the role delivered to the session holding that name at
   delivery.
 - **Done when:** a routine-class call is allowed with no prompt and logged; a
@@ -510,7 +520,11 @@ working time; a go-live task's calendar time is also its shadow window
   redelivered until acknowledged; an answer longer than any display or frame
   cap is stored and delivered whole, and one the channel cannot carry is
   refused with the sender told; a program cannot list another program's
-  prompts; a large frame write does not interleave and stop ends every process
+  prompts; a prompt from a fixture program with no live mission control
+  reaches the escalation hub's mission control, and the operator only when
+  the hub's is not live, the setting names none or the program is the hub
+  itself; the hub lists a prompt it owns and no other program's; a large
+  frame write does not interleave and stop ends every process
   of a fixture worker's group, grandchild included; the kill switch, thrown on
   a fixture approval record, returns sessions to the shell path with the
   engine left in shadow, the shell guards blocking again and the floor still
@@ -546,14 +560,14 @@ working time; a go-live task's calendar time is also its shadow window
   program with no mission control has its launcher as owner, its prompts
   and result are in the launcher's inbox, and it is listed under the
   launcher's program only; once the launcher's row is retired its next
-  item goes by REQ-E1.3's order; an item for a fixture program's
+  item goes by REQ-E1.14's order; an item for a fixture program's
   mission-control role, stored before a handover, is delivered to the
   successor holding the name, and one delivered to the predecessor and
   unread is listed in the successor's brief and read once.
 - **Dependencies:** Task 1, Task 1.3, Task 1.4, Task 5, Task 1.5
 - **Citations:** D-4, D-7, D-9, D-13, D-14, D-25, D-29, D-33, D-38, D-39,
-  D-40 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-E1.1, REQ-E1.2,
-  REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-E1.12, REQ-E1.13,
+  D-40, D-44 · REQ-A1.3, REQ-C1.6, REQ-D1.10, REQ-D1.13, REQ-E1.1, REQ-E1.2,
+  REQ-E1.14, REQ-E1.15, REQ-E1.9, REQ-E1.10, REQ-E1.11, REQ-E1.12, REQ-E1.13,
   REQ-F1.2, REQ-F1.6, REQ-H1.3, REQ-H1.5
 - **Estimated effort:** 5 days
 
@@ -566,12 +580,16 @@ working time; a go-live task's calendar time is also its shadow window
   approval records can be written live (Task 13.1), so the kill switch can be
   thrown on a real record from the first live day; the shadow record shows a
   clean closed window at the slice's configured length; the must-allow set
-  passes (Task 1.2); with the engine live, the shell guards' decisions for the
+  passes (Task 1.2); the engine goes live for a repository only once the
+  forge's rules hold its default branch against a direct push, a force-push
+  and a deletion (Task 6's read), or an operator approval record accepts
+  their absence, and the switch refuses a fixture repository with neither;
+  with the engine live, the shell guards' decisions for the
   same calls are logged beside the engine's and block nothing; once it decides
   live, its slice report is recorded (REQ-G1.9).
 - **Dependencies:** Task 8, Task 7.1, Task 2, Task 13.1, Task 1.2
-- **Citations:** D-16, D-25, D-26 · REQ-D1.13, REQ-G1.9, REQ-H1.3, REQ-H1.5,
-  REQ-H1.6
+- **Citations:** D-16, D-25, D-26, D-44 · REQ-D1.13, REQ-D1.14, REQ-G1.9,
+  REQ-H1.3, REQ-H1.5, REQ-H1.6
 - **Estimated effort:** half day
 
 ### Task 8.2 — The backup mode
@@ -604,15 +622,19 @@ working time; a go-live task's calendar time is also its shadow window
   unit, launchd agent) shipped as data, installing one staying the operator's
   dotfiles act (D-22), enabled only through a recorded operator yes; its local
   socket usable by its own user only, the caller's row taken from the
-  harness's identity (D-23); push delivery to owners within seconds; an escalation timer on every pending prompt ending in an operator
-  push; duties on timers; process ownership with cgroup scopes on Linux;
+  harness's identity (D-23); push delivery to owners within seconds; an
+  escalation timer on every pending prompt, raising it to the escalation
+  hub's mission control and ending in an operator push (REQ-E1.15); duties
+  on timers; process ownership with cgroup scopes on Linux;
   re-exec onto the installed version after an update and new sessions on the
   installed root; the doctor's per-host capability lines; the daemon's live
   switch, off when merged.
 - **Done when:** in a fixture daemon started by the test harness, a prompt
   reaches its owner's inbox within the configured bound in a timed fixture;
-  an unanswered prompt escalates to the notification seam at its timer, and
-  in direct mode at the next core call; the engine and verb fixture suites
+  an unanswered prompt is raised to a fixture escalation hub's mission
+  control at its timer and reaches the notification seam at twice it, or
+  at its timer with no hub configured, and in direct mode at the next core
+  call; the engine and verb fixture suites
   give identical decisions in direct and service mode; a socket call naming
   another session's id is judged as the harness's session; a simulated update
   moves the daemon and new sessions onto the new root with no stale-root
@@ -623,8 +645,8 @@ working time; a go-live task's calendar time is also its shadow window
   off no session's outcome changes, and the switch refuses to turn on in a
   fixture with no clean closed window.
 - **Dependencies:** Task 8
-- **Citations:** D-3, D-9, D-13, D-23, D-25, D-29 · REQ-B1.3, REQ-B1.4,
-  REQ-B1.9, REQ-E1.3, REQ-E1.4, REQ-E1.9, REQ-F1.4, REQ-H1.5
+- **Citations:** D-3, D-9, D-13, D-23, D-25, D-29, D-44 · REQ-B1.3,
+  REQ-B1.4, REQ-B1.9, REQ-E1.14, REQ-E1.15, REQ-E1.9, REQ-F1.4, REQ-H1.5
 - **Estimated effort:** 3 days
 
 ### Task 9.1 — Service mode goes live
@@ -639,7 +661,7 @@ working time; a go-live task's calendar time is also its shadow window
   real update leaves no stale-root session unraised, both recorded in the
   task's PR; once it decides live, its slice report is recorded (REQ-G1.9).
 - **Dependencies:** Task 9, Task 8.1
-- **Citations:** D-3, D-25 · REQ-B1.4, REQ-E1.3, REQ-F1.4, REQ-G1.9,
+- **Citations:** D-3, D-25 · REQ-B1.4, REQ-E1.14, REQ-F1.4, REQ-G1.9,
   REQ-H1.5, REQ-H1.6
 - **Estimated effort:** half day
 
@@ -697,7 +719,7 @@ working time; a go-live task's calendar time is also its shadow window
   roots, and "none" for a program with none.
 - **Dependencies:** Task 8, Task 3.1
 - **Citations:** D-13, D-15, D-16, D-25, D-32, D-34, D-40, D-41 · REQ-A1.3,
-  REQ-B1.6, REQ-E1.4, REQ-E1.7, REQ-F1.1, REQ-F1.3, REQ-F1.4, REQ-F1.5,
+  REQ-B1.6, REQ-E1.15, REQ-E1.7, REQ-F1.1, REQ-F1.3, REQ-F1.4, REQ-F1.5,
   REQ-F1.6, REQ-F1.7, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 4 days
 
@@ -755,11 +777,17 @@ working time; a go-live task's calendar time is also its shadow window
   mission-control launches; configuration resolved from the session's row;
   the ready-flip helper and the readiness check as callers of it; the
   hosted-review run rule (once on the final head, once after each code fix
-  round) reported as a readiness defect when broken; the computation's live
-  switch, off when merged.
+  round) reported as a readiness defect when broken; a pull request whose
+  diff touches a configured operator-facing path shown not ready until an
+  operator approval record for its ready flip names its current head, the
+  path list's defaults-file entry (empty) and options-reference row; the
+  computation's live switch, off when merged.
 - **Done when:** a flight, a spec task and a mission-control launch with the
   same records produce the same readiness verdict, read from the forge
-  fixture's current state; a session with a wrong or missing overlay variable
+  fixture's current state; a fixture pull request touching a listed path is
+  not ready with no record and with a record naming an earlier head, and is
+  ready with one naming its current head, and one touching no listed path
+  is judged as before; a session with a wrong or missing overlay variable
   still reads its own program's config; a pull request with a hosted-review run
   on a non-final head, with no code fix round between, reports the defect;
   the ready-flip helper serves a flight; a script whose body moves here has
@@ -767,8 +795,8 @@ working time; a go-live task's calendar time is also its shadow window
   session's outcome changes, and the switch refuses to turn on in a fixture
   with no clean closed window.
 - **Dependencies:** Task 11, Task 3.1
-- **Citations:** D-11, D-17, D-25, D-34 · REQ-C1.6, REQ-C1.8, REQ-G1.3,
-  REQ-H1.5, REQ-H1.7
+- **Citations:** D-11, D-17, D-25, D-34, D-44 · REQ-C1.6, REQ-C1.8,
+  REQ-C1.11, REQ-G1.3, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 2 days
 
 ### Task 12.1 — Readiness goes live
@@ -792,7 +820,11 @@ working time; a go-live task's calendar time is also its shadow window
   it is given, bound to the question it answers and delivered by the core to
   the asking session; the request ledger carried with control-plane REQ-J's
   meaning and REQ-E1.8's changes, its verification entries listed by ID in the
-  task's fixture index; the rule store's add, supersede and withdraw verbs
+  task's fixture index; the decision log's call digest beside its input
+  digest (a forward migration), a request or follow-up opened over a
+  logged refusal carrying it and closing as fixed only on a later allowing
+  entry of the same host with the same call digest and no harness refusal,
+  or on an operator record; the rule store's add, supersede and withdraw verbs
   in the core (`scripts/mc-rules.sh` kept at its path as a shim), add and
   supersede refusing a rule with neither a review date nor the standing
   mark, the migration marking the rules it brings in as undeclared, the
@@ -821,7 +853,11 @@ working time; a go-live task's calendar time is also its shadow window
   home, and a write under a repository path is refused; a request captured on
   arrival survives a handover and
   blocks take until acknowledged or waived, and a closure without cited
-  evidence is refused; an operator message is stored whole with its time,
+  evidence is refused; a follow-up opened over a fixture refusal is refused
+  closure as fixed on a session's word, on an allowing entry for another
+  call, on one from another host, and on one the harness then refused, and
+  closes on a later allowing entry for the same call there or on an
+  operator record; a follow-up opened over no entry closes as before; an operator message is stored whole with its time,
   masked, and a brief and a steer each carry it whole; a merged pull request,
   a reply or a passing check offered alone as closure of a feedback message is
   refused, as is evidence for a visible outcome with no image or no named
@@ -849,9 +885,9 @@ working time; a go-live task's calendar time is also its shadow window
   with each live switch off no session's outcome changes, and each switch
   refuses to turn on in a fixture with no clean closed window.
 - **Dependencies:** Task 10, Task 11, Task 3.1
-- **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43 ·
-  REQ-A1.10, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.12, REQ-F1.6,
-  REQ-G1.7, REQ-H1.5, REQ-H1.7
+- **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43,
+  D-44 · REQ-A1.10, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.12,
+  REQ-E1.16, REQ-F1.6, REQ-G1.7, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 5 days
 
 ### Task 13.1 — Approval and answer records go live
@@ -937,21 +973,33 @@ working time; a go-live task's calendar time is also its shadow window
 
 - **Deliverables:** The per-file test-time budget (`scripts/check-test-time.sh`)
   judging only files the pull request's diff touches, with one retry for an
-  untouched file; the usage ladder in the core failing closed on an
-  unreadable or refused read; model and effort tiers resolved by the core per
+  untouched file; one launch admission check in the core reading the usage
+  ladder, the host-wide bound and the landing hold together, failing closed
+  on an unreadable or refused read and refusing with one message naming
+  each input that held, `scripts/mission-control-launch.sh` calling it in
+  place of its own two holds; the landing hold's setting with its
+  defaults-file entry and options-reference row; a launch naming an open
+  operator request passing the holds, logged; model and effort tiers resolved by the core per
   launch kind and step; a defaults check failing a shipped default change
   that cites no measurement; each mechanism's live switch, off when merged.
 - **Done when:** an untouched file over budget is retried and reported, not
-  failed, and a touched one fails; an unreadable usage read holds launches and
-  raises an event; the tier resolver's fixtures pass; the defaults check fails
+  failed, and a touched one fails; an unreadable usage, load, session or
+  readiness read holds launches and raises an event; a fixture launch held
+  by two inputs at once gets one refusal naming both; with the program's
+  not-ready pull requests at the landing hold's value a new unit's launch
+  is refused and a launch onto one of those pull requests is not; a launch
+  naming an open operator request passes every hold but an unreadable read
+  and is logged, and one naming a closed or unknown request does not; the
+  admission check's committed side-by-side comparison against the launch
+  script's two holds passes (Task 3.1); the tier resolver's fixtures pass; the defaults check fails
   a fixture default change with no cited measurement; a script whose body
   moves here has its committed side-by-side comparison passing (Task 3.1); with each live switch
   off no session's outcome changes, and each switch refuses to turn on in a
   fixture with no clean closed window.
-- **Dependencies:** Task 1, Task 1.5, Task 3.1
-- **Citations:** D-17, D-19, D-25, D-34 · REQ-G1.4, REQ-G1.5, REQ-G1.6,
-  REQ-H1.5, REQ-H1.7
-- **Estimated effort:** 2 days
+- **Dependencies:** Task 1, Task 1.5, Task 3.1, Task 10, Task 12, Task 13
+- **Citations:** D-17, D-19, D-25, D-34, D-44 · REQ-A1.3, REQ-E1.8,
+  REQ-G1.4, REQ-G1.11, REQ-G1.6, REQ-H1.5, REQ-H1.7
+- **Estimated effort:** 3 days
 
 ### Task 15.1 — CI rounds, the usage ladder and model tiers go live
 
@@ -980,12 +1028,15 @@ working time; a go-live task's calendar time is also its shadow window
   by side, live days counted, with zero floor disagreements and a decision
   from every session type (REQ-D1.13); the shell guards are absent from every
   shipped profile only after the operator's approval record for the removal
-  exists; the retirement check passes and fails on a fixture retired rule with
+  exists; the removal is refused while Task 6's gate list holds an open-gap
+  row, and a check fails on a fixture gate list holding one; the retirement
+  check passes and fails on a fixture retired rule with
   no refusing fixture; the refusal-logging instruction and the report
   filter are on the retirement list, each with its fixture.
 - **Dependencies:** Task 7.1, Task 8.1, Task 9.1, Task 10.1, Task 11.1,
   Task 12.1, Task 13.2, Task 14.1, Task 15.1, Task 5.2
-- **Citations:** D-1, D-14, D-25, D-36 · REQ-A1.2, REQ-D1.13, REQ-G1.9
+- **Citations:** D-1, D-14, D-25, D-36, D-44 · REQ-A1.2, REQ-D1.13,
+  REQ-D1.14, REQ-G1.9
 - **Estimated effort:** 2 days
 
 ### Task 17 — The superseded-shell note and the language-neutral doctrine line
