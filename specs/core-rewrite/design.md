@@ -1252,7 +1252,10 @@ Judged and not added:
 (walk, 2026-12-03: "Own amendment next (Recommended)") and asked for it to
 be drafted on 2026-12-04. At this amendment's walk the operator chose to
 build the operator-facing readiness condition now rather than record it as
-a gap (2026-12-04: "Build it now (Recommended)").
+a gap (2026-12-04: "Build it now (Recommended)"), and chose that the
+landing hold, by default, holds at the program's slot count, over holding
+on any unready pull request and over leaving it a written rule
+(2026-12-04: "Hold at slot count (Recommended)").
 
 ## Cross-cutting concerns
 
