@@ -39,7 +39,8 @@ mkdir -p "$stub" "$tmp/goroot"
 printf 'Go licence\n' >"$tmp/goroot/LICENSE"
 cat >"$stub/go" <<'EOF'
 #!/bin/sh
-[ -z "${STUB_LOG-}" ] || printf '%s %s %s %s\n' "$1" "${GOENV-unset}" "${GOWORK-unset}" "${GOTOOLCHAIN-unset}" >>"$STUB_LOG"
+[ -z "${STUB_LOG-}" ] || printf '%s %s %s %s [%s] [%s] [%s]\n' "$1" "${GOENV-unset}" "${GOWORK-unset}" "${GOTOOLCHAIN-unset}" \
+  "${GOFLAGS-}" "${GOFIPS140-}" "${GODEBUG-}" >>"$STUB_LOG"
 case $1 in
   build)
     [ "${STUB_FAIL-}" != "$GOOS/$GOARCH" ] || exit 1
@@ -89,7 +90,7 @@ for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
   fi
   grep -qx "${s%% *}  $a" "$tmp/ok/release.sha256" || fail "build: the pin's sum for $a is not its asset's"
 done
-[ -z "$(find "$tmp/ok" -name '.core-dist.*')" ] || fail "build: its staging directory was left"
+[ -z "$(find "$tmp" -maxdepth 2 -name '.core-dist.*')" ] || fail "build: its staging directory was left"
 
 # --- a linked module with no licence file fails the build.
 mkdir -p "$tmp/mod"
@@ -113,6 +114,7 @@ PATH="$stub:$nohash:$PATH" STUB_GOROOT="$tmp/goroot" /bin/sh "$tmp/tree/scripts/
   >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] || fail "--pin: exit $rc: $(cat "$tmp/err")"
 diff "$tmp/tree/core/release.sha256" "$tmp/ok/release.sha256" >"$tmp/out" || fail "--pin: the pin differs from --out's: $(cat "$tmp/out")"
+[ "$(ls -A "$tmp/tree/core")" = release.sha256 ] || fail "--pin: left beside the pin: $(ls -A "$tmp/tree/core")"
 
 # --- usage errors exit 2, run from the copied tree and inside the scratch
 # directory, so no regression can write into this repository. Each case names
@@ -147,7 +149,7 @@ for mode in fail junk; do
   [ "$rc" = 1 ] || fail "hasher $mode: exit $rc, want 1"
   grep -q 'sha256sum' "$tmp/err" || fail "hasher $mode: stderr names no hasher: $(cat "$tmp/err")"
   [ ! -e "$tmp/h-$mode/release.sha256" ] || fail "hasher $mode: a pin was written: $(cat "$tmp/h-$mode/release.sha256")"
-  [ -z "$(find "$tmp/h-$mode" -name '.core-dist.*')" ] || fail "hasher $mode: its staging directory was left"
+  [ -z "$(find "$tmp" -maxdepth 2 -name '.core-dist.*')" ] || fail "hasher $mode: its staging directory was left"
   if [ "$mode" = fail ]; then
     grep -q 'sha256sum failed on' "$tmp/err" || fail "hasher fail: $(cat "$tmp/err")"
   else
@@ -155,13 +157,33 @@ for mode in fail junk; do
   fi
 done
 
-# --- every go call runs with the caller's go env file, workspace and
-# toolchain switching off, so none can change the bytes.
+# --- every go build and list runs with the caller's go env file, workspace,
+# toolchain switching, flags, FIPS module and GODEBUG off, so none can change
+# the bytes or the module list.
+printf 'module licence\n' >"$tmp/mod/LICENSE"
 STUB_LOG="$tmp/env.log" GOENV="$tmp/goenv" GOWORK="$tmp/go.work" GOTOOLCHAIN=go1.99.0 \
+  GOFLAGS=-mod=mod GOFIPS140=latest GODEBUG=x=1 STUB_MODULE="example.com/m v1.0.0 $tmp/mod" \
   run_d "$stub:$nohash:$PATH" "$tmp/env"
 [ "$rc" = 0 ] || fail "go env: exit $rc: $(cat "$tmp/err")"
-grep -v '^env ' "$tmp/env.log" | grep -v ' off off local$' >"$tmp/out" && fail "go env: a call ran with the caller's settings: $(cat "$tmp/out")"
+grep -v '^env ' "$tmp/env.log" | grep -v ' off off local \[\] \[\] \[\]$' >"$tmp/out" && fail "go env: a call ran with the caller's settings: $(cat "$tmp/out")"
 grep -q '^build ' "$tmp/env.log" || fail "go env: no build was logged"
+grep -q '^list ' "$tmp/env.log" || fail "go env: no module list was logged"
+
+# --- a licence file named LICENSE-<kind>, and a module directory holding a
+# space, still land in the NOTICE.
+mkdir -p "$tmp/mod mit"
+printf 'mit licence\n' >"$tmp/mod mit/LICENSE-MIT"
+STUB_MODULE="example.com/mit v1.0.0 $tmp/mod mit" run_d "$stub:$nohash:$PATH" "$tmp/mit"
+[ "$rc" = 0 ] || fail "LICENSE-MIT in a spaced path: exit $rc: $(cat "$tmp/err")"
+grep -q '^mit licence$' "$tmp/mit/NOTICE" || fail "LICENSE-MIT in a spaced path: the NOTICE lacks it"
+
+# --- an --out that already holds files is refused before any build, since
+# its contents could not be replaced all at once.
+mkdir -p "$tmp/full"
+: >"$tmp/full/keep"
+run_d "$stub:$nohash:$PATH" "$tmp/full"
+[ "$rc" = 2 ] || fail "non-empty --out: exit $rc, want 2"
+[ "$(ls -A "$tmp/full")" = keep ] || fail "non-empty --out: its contents changed: $(ls -A "$tmp/full")"
 
 # --- --pin builds no NOTICE: nothing lists the linked modules.
 : >"$tmp/pin.log"
@@ -184,7 +206,7 @@ grep -q 'is not a release version' "$tmp/err" || fail "two version lines: $(cat 
 # --- a failed build leaves nothing of itself in --out.
 STUB_FAIL=darwin/amd64 run_d "$stub:$nohash:$PATH" "$tmp/failed"
 [ "$rc" = 1 ] || fail "failed build: exit $rc, want 1"
-[ -z "$(ls -A "$tmp/failed")" ] || fail "failed build: left $(ls -A "$tmp/failed")"
+[ ! -e "$tmp/failed" ] || fail "failed build: left $(ls -A "$tmp/failed")"
 
 # --- a Go other than the one mise.toml pins fails naming both, rather than
 # build bytes that read as a stale pin, and writes nothing.

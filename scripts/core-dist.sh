@@ -19,15 +19,16 @@
 #       rewrite core/release.sha256 from a fresh build (no NOTICE)
 #   --version defaults to the manifest's (.claude-plugin/plugin.json).
 # Exit codes: 0 written; 1 a build or write failed, leaving nothing in
-#   <dir>; 2 usage.
+#   <dir>; 2 usage, an --out that already holds files included.
 set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
-# The caller's go env file, workspace and toolchain switching would each
-# change what is built, so none applies.
-GOENV=off GOWORK=off GOTOOLCHAIN=local
-export GOENV GOWORK GOTOOLCHAIN
+# The caller's go env file, workspace, toolchain switching, flags, FIPS
+# module and GODEBUG would each change what is built or listed, so none
+# applies.
+GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS='' GOFIPS140='' GODEBUG=''
+export GOENV GOWORK GOTOOLCHAIN GOFLAGS GOFIPS140 GODEBUG
 
 me=core-dist
 platforms='linux/amd64 linux/arm64 darwin/amd64 darwin/arm64'
@@ -88,20 +89,26 @@ have_go=$(go env GOVERSION) || have_go=unknown
   exit 1
 }
 
-scratch='' stage=''
-trap 'rm -rf ${stage:+"$stage"} ${scratch:+"$scratch"}' EXIT
+scratch='' stage='' pin_tmp=''
+trap 'rm -rf ${stage:+"$stage"} ${scratch:+"$scratch"} ${pin_tmp:+"$pin_tmp"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 if [ -n "$pin" ]; then
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/core-dist.XXXXXX") || exit 1
-  out=$scratch
+  out=$scratch/dist
 fi
-mkdir -p "$out" || exit 1
-out=$(cd "$out" && pwd -P) || exit 1
-# Everything is written here first and moved into <dir> only once complete,
-# so a failed build leaves nothing of itself there.
-stage=$(mktemp -d "$out/.core-dist.XXXXXX") || exit 1
+if [ -e "$out" ] && { [ ! -d "$out" ] || [ -n "$(ls -A "$out")" ]; }; then
+  printf '%s\n' "$me: --out $out must be a new or empty directory" >&2
+  exit 2
+fi
+parent=$(dirname -- "$out") && base=$(basename -- "$out") || exit 1
+mkdir -p "$parent" || exit 1
+parent=$(cd "$parent" && pwd -P) || exit 1
+out=$parent/$base
+# Everything is written here first and renamed to <dir> whole once complete,
+# so <dir> holds all of a build or nothing of it.
+stage=$(mktemp -d "$parent/.core-dist.XXXXXX") || exit 1
 
 # sha256_of <file>: its SHA-256; a missing or failing hasher, or output that
 # is no SHA-256, fails naming the hasher.
@@ -156,7 +163,10 @@ for p in $platforms; do
 done
 
 if [ -n "$pin" ]; then
-  cp "$stage/release.sha256" "$root/core/release.sha256" || exit 1
+  pin_tmp=$(mktemp "$root/core/.release.sha256.XXXXXX") || exit 1
+  chmod 644 "$pin_tmp" && cp "$stage/release.sha256" "$pin_tmp" \
+    && mv -f "$pin_tmp" "$root/core/release.sha256" || exit 1
+  pin_tmp=''
   printf '%s\n' "$me: pinned planwright $version in core/release.sha256"
   exit 0
 fi
@@ -185,24 +195,26 @@ IFS='
 '
 for m in $mods; do
   IFS=$old_ifs
-  # shellcheck disable=SC2086 # split the module line into path, version, dir
-  set -- $m
+  # Path and version hold no space; the directory may.
+  mpath=${m%% *} rest=${m#* }
+  mver=${rest%% *} mdir=${rest#* }
   set +f
   lic=''
-  for l in "$3"/LICENSE "$3"/LICENSE.* "$3"/LICENCE "$3"/COPYING; do
+  for l in "$mdir"/LICENSE "$mdir"/LICENSE.* "$mdir"/LICENSE-* "$mdir"/LICENCE "$mdir"/LICENCE.* \
+    "$mdir"/COPYING "$mdir"/COPYING.*; do
     [ -f "$l" ] && lic=$l && break
   done
   [ -n "$lic" ] || {
-    printf '%s\n' "$me: $1 $2 ships no licence file" >&2
+    printf '%s\n' "$me: $mpath $mver ships no licence file" >&2
     exit 1
   }
-  { printf '\n== %s %s\n\n' "$1" "$2" && cat "$lic"; } >>"$stage/NOTICE" || exit 1
+  { printf '\n== %s %s\n\n' "$mpath" "$mver" && cat "$lic"; } >>"$stage/NOTICE" || exit 1
   set -f
 done
 IFS=$old_ifs
 set +f
 
-for f in "$stage"/*; do
-  mv -f "$f" "$out/" || exit 1
-done
+[ ! -d "$out" ] || rmdir "$out" || exit 1
+mv "$stage" "$out" || exit 1
+stage=''
 printf '%s\n' "$me: wrote planwright $version assets to $out"
