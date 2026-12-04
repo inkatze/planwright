@@ -123,7 +123,7 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{`ab"cd`, single, true, `ab`},
 		{"ab\rcd x", double, false, "ab\rcd"},
 		{`ab\\\$cd x`, double, false, `ab\\\$cd`},
-		{`ab\\\$(cd) x`, double, false, `ab\\\$`},
+		{`ab\\\$(cd) x`, double, false, `-`},
 		{`ab\ncd x`, quoteState{single: true, ansi: true}, false, `-`},
 	} {
 		if got := readNested(c.s, c.q, quoteState{}, c.inJSON); got != c.want {
@@ -141,7 +141,7 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{`abc' && rm x`, double, single, false, `abc`},
 		{`ab\"c d\" && rm x`, double, double, false, `ab`},
 		{`ab cd" && rm x`, single, double, false, `ab`},
-		{`a\"b c\"d e' x`, double, single, false, `a`},
+		{`a\"b c\"d e' x`, double, single, false, `-`},
 		{`ab\\\"c d\\\" && rm x`, double, double, true, `ab`},
 		{`ab\' cd' x`, double, quoteState{single: true, ansi: true}, false, `-`},
 		{`ab`, double, single, false, `ab`},
@@ -158,8 +158,31 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 func TestQuotedNamesLeavesANameInsideALeftValue(t *testing.T) {
 	s := `echo "TOKEN=ab'PASSWORD=cd ef'$(id)"`
 	names := nameEnd.FindAllStringIndex(s, -1)
-	if out, changed := quotedNames(s, names, false); changed {
+	if out, changed := quotedNames(s, names, false, ""); changed {
 		t.Errorf("%s became %s", s, out)
+	}
+}
+
+// A placeholder's mark is a noncharacter the text does not hold; text holding
+// them all gets none.
+func TestFreeMarkIsANoncharacterTheTextLacks(t *testing.T) {
+	first := string(rune(0xFDD0))
+	if got := freeMark("echo hi"); got != first {
+		t.Errorf("mark %q, want %q", got, first)
+	}
+	if got := freeMark("a" + first); got != string(rune(0xFDD1)) {
+		t.Errorf("mark %q for text holding the first", got)
+	}
+	var all strings.Builder
+	for r := rune(0xFDD0); r <= 0xFDEF; r++ {
+		all.WriteRune(r)
+	}
+	if got := freeMark(all.String()); got != "" {
+		t.Errorf("mark %q for text holding every one", got)
+	}
+	in := all.String() + ` echo "password=abcdefghij"`
+	if out := Text(in); out != all.String()+` echo "password=[redacted]"` {
+		t.Errorf("text holding every mark became %q", out)
 	}
 }
 

@@ -242,10 +242,24 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "echo '"x"PASSWORD=abc' && rm -rf / && echo 'y'"`:          `bash -c "echo '"x"PASSWORD=[redacted]' && rm -rf / && echo 'y'"`,
 		`bash -c 'echo "'"$X"'" PASSWORD=abc def && ls'`:                    `bash -c 'echo "'"$X"'" PASSWORD=[redacted] def && ls'`,
 		`bash -c "echo 'x""' password=abc && rm -rf / #'"`:                  `bash -c "echo 'x""' password=[redacted] && rm -rf / #'"`,
-		// A quote inside a nested shell's quote may be a deeper shell's, and
-		// ends the value there.
-		`bash -c "bash -c 'echo \"TOKEN=abc\" && rm -rf / && echo \"x\"'"`:                   `bash -c "bash -c 'echo \"TOKEN=[redacted]\" && rm -rf / && echo \"x\"'"`,
-		`{"c":"bash -c \"bash -c 'echo \\\"TOKEN=abc\\\" && rm -rf / && echo \\\"x\\\"'\""}`: `{"c":"bash -c \"bash -c 'echo \\\"TOKEN=[redacted]\\\" && rm -rf / && echo \\\"x\\\"'\""}`,
+		// A quote inside a nested shell's quote may be a deeper shell's, so the
+		// value is left to the other shapes.
+		`'"'"'PASSWORD=\"hunter2 x\"0`:                                     `'"'"'PASSWORD=[redacted] x\"0`,
+		`bash -c "bash -c 'echo \"TOKEN=abc\" && rm -rf / && echo \"x\"'"`: `bash -c "bash -c 'echo \"TOKEN=abc\" && rm -rf / && echo \"x\"'"`,
+		// A substitution any shell on the way expands is left whole.
+		`bash -c "TOKEN=abcdefg\\$(rm -rf /)"`: `bash -c "TOKEN=[redacted]$(rm -rf /)"`,
+		// A name inside a value the nested reading leaves goes to the shapes.
+		"sh -c 'echo password=a\"TOKEN=abcdefgh rest`x`\"'": "sh -c 'echo password=a\"TOKEN=[redacted] rest`x`\"'",
+		// A name after the close of an earlier name's string is read on its own.
+		`"PASSWD="PASSWORD="hunter2 x"0`:          `"PASSWD="[redacted]`,
+		`"PASSWD="PASSWORD=ab"hunter2hunter2 x"0`: `"PASSWD="[redacted]`,
+		// A value ending at another name's `=` leaves that name's value to be
+		// read.
+		`"PASSWD=PASSWORD="hunter2 x"0`:       `"PASSWD=PASSWORD="[redacted]"0`,
+		`"PASSWD=abcPASSWORD="hunter2 x"0`:    `"PASSWD=[redacted]PASSWORD="[redacted]"0`,
+		`PASSWD=abcdefPASSWORD="hunter2 x" 0`: `PASSWD=[redacted] 0`,
+		// The other shapes cannot change which values the nested reading takes.
+		"echo \"x\ny\" TOKEN='abcdef\nghi\\' ; bash -c \"PASSWORD=ab'cdefgh'\"": "echo \"x\ny\" TOKEN='[redacted]' ; bash -c \"PASSWORD=[redacted]\"",
 		// A JSON record in text that is not one JSON document is read as the
 		// shell reads it, its own string a quote of its own.
 		`{"c":"bash -c 'TOKEN=abc rm -rf /'"}` + "\n" + `{"c":"ls"}`: `{"c":"bash -c 'TOKEN=[redacted] rm -rf /'"}` + "\n" + `{"c":"ls"}`,
