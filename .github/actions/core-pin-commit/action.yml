@@ -1,10 +1,12 @@
 ---
 # Rewrite core/release.sha256 on a checked-out release-please branch from a
 # fresh reproducible build written to <out> (scripts/core-dist.sh --out), and
-# commit it when it changed. The build stays in <out> for the pin-check job to
+# report whether it changed. The build stays in <out> for the pin-check job to
 # compare. release-please.yml's pin job runs it on the checked-out head and
-# once more if release-please moved the branch under the push. It is handed no
-# token and pushes nothing.
+# once more if release-please moved the branch under the commit. It commits
+# nothing: a commit made here would be unsigned, which main refuses, so the job
+# commits the file through the API (scripts/signed-commit-file.sh), where GitHub
+# signs it. It is handed no token.
 name: core-pin-commit
 description: Pin the core release checksums on a release-please branch
 inputs:
@@ -15,9 +17,9 @@ inputs:
     description: The directory the build is written to, replaced if present.
     required: true
 outputs:
-  commit:
-    description: "'true' when a pin commit was made, else 'false'."
-    value: ${{ steps.pin.outputs.commit }}
+  changed:
+    description: "'true' when core/release.sha256 changed, else 'false'."
+    value: ${{ steps.pin.outputs.changed }}
 runs:
   using: composite
   steps:
@@ -34,13 +36,9 @@ runs:
         rm -rf -- "$OUT"
         /bin/sh scripts/core-dist.sh --out "$OUT"
         cp "$OUT/release.sha256" core/release.sha256
-        git add core/release.sha256
-        if git diff --cached --quiet; then
+        if git diff --quiet -- core/release.sha256; then
           echo "core/release.sha256 already pins this release"
-          echo 'commit=false' >>"$GITHUB_OUTPUT"
+          echo 'changed=false' >>"$GITHUB_OUTPUT"
           exit 0
         fi
-        git -c user.name='github-actions[bot]' \
-          -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-          commit -m 'chore: pin the core release checksums'
-        echo 'commit=true' >>"$GITHUB_OUTPUT"
+        echo 'changed=true' >>"$GITHUB_OUTPUT"
