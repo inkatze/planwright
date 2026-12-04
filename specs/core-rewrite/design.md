@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-02
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -290,6 +290,9 @@ supervisor's handover threshold comes from the measured cost-per-turn curve.
 
 **Chosen because:** a generated brief is cheap enough to hand over earlier,
 which cuts the cost of every later turn, and complete by construction.
+
+**Superseded-by: D-37** (2026-12-03) — scoped to the brief's sources: the
+store alone, the rules in force included, and no brief text from a session.
 
 ### D-13: The supervisor lives in the core and owns its processes (N)
 
@@ -803,6 +806,355 @@ shim ignores the file and the normal rules apply again. The kill switch
 **Chosen because:** work continues on the best verified copy, a missing one
 costs only the safety gates their enforcement by block, and the operator has a
 bounded, logged way past a broken core.
+
+### D-36: One failure class, seven pieces, each replacing something (N, the operator's ask at amendment 3)
+
+**Decision:** Amendment 3 answers one failure class, mission control turning
+the operator into its worker, with mechanisms in the core and no new prose.
+Each piece is held to hub rule r-143: the failure it prevents, how often the
+record shows it, what it costs to build and run, and what it removes; a
+piece that removes nothing is not here. Ranked by how often the failure
+happened against what the fix costs, with the task that carries each (no
+task is added):
+
+1. A refused core verb is recorded and raised by the core (D-39; Tasks 5
+   and 8).
+2. The successor brief comes from the store alone (D-37; Task 13).
+3. Into the session the operator works in, only what comes from a record
+   (D-38; Task 8).
+4. A rule carries a review date or is standing (D-43; Task 13).
+5. A worker's result is kept until its owner has read it (D-40; Tasks 8
+   and 10).
+6. Every long-lived process is recorded with the version it runs (D-41;
+   Task 10).
+7. A review pass runs its gates once (D-42; Task 14). It is a cost measure,
+   not part of the class, taken now because Task 14 is not yet built and
+   polish is the largest measured wait.
+
+One piece waits until after code-complete, as a Deferred bullet in
+`tasks.md`: returning a question the record already settles. It needs the
+engine live to tell what a session may already do.
+
+Eight further gaps a review of the whole plan found (a release published
+with no code gate, a change to what the operator sees marked ready unseen,
+the main branch resting on the forge's rule alone when the core is down,
+programs pushing the operator directly, and four smaller ones) are a
+different topic and go to their own amendment, next (the operator's answer
+at the walk, 2026-12-03: "Own amendment next (Recommended)").
+
+Judged and not added:
+
+- Logging operator corrections. REQ-E1.8 already stores every operator
+  message whole and keeps it open until its outcome is shown, so no session
+  has to remember to log one.
+- A check for a stale snapshot. The panel reads the store and shows when
+  each record was last read (REQ-C1.9), so there is no snapshot.
+- A detector for a mission control that has gone quiet. The record holds no
+  incident of one; a quiet mission control with something unanswered is
+  already REQ-E1.4's timer, which D-41 makes fire host-wide.
+- Inferring a refusal from a call that never returned. An interrupted turn
+  looks the same, and the logged refusals are classifier denials, which the
+  harness reports.
+- A whole-branch pass to close a review loop, checks scoped per fix, and
+  resuming a halted loop. REQ-G1.1 already narrows later passes; the first
+  two add machinery the measured wait does not need, and the record gives
+  no count for the third.
+- A verb to close a met deadline. This bundle holds no deadline store, so
+  one would be new scope; the smaller fix is outside it: record such a date
+  as a follow-up, which already closes on a done-condition (a merged pull
+  request among them), and stop keeping a second dated list.
+- Raising overdue rules to the operator as a decision. Marking them where
+  the rules are read is enough to act on, and a list of rules to rule on is
+  work handed to the operator.
+
+**Alternatives considered:**
+- A rule per incident in the programs' rule stores. Rejected because: that
+  is what was done for three weeks (hub rules r-83 and r-172, and the
+  reporting and unblock-first rules), and the operator named it: "Your
+  solution is another pile on and ad-hoc".
+- One new task holding all seven. Rejected because: each piece belongs to
+  the code an existing task already builds (the hook, the inbox, the
+  sessions table, the brief generator, the review loop).
+- A new spec. Rejected because: every piece is REQ-A1.1 applied to rules
+  this bundle already names as prose.
+
+**Chosen because:** the operator asked for a core fix (hub, 2026-12-03:
+"What's the point if we only fix it for this session?"), chose to build all
+seven before code-complete (walk, 2026-12-03: "All seven now
+(Recommended)"), and each piece lands where its data already lives.
+
+### D-37: The successor brief is the store's, never a session's text (N, amendment 3; supersedes D-12 in part)
+
+**Decision:** The brief a mission control's successor starts from is
+generated by the core from the store alone: the program's rules in force,
+and, under their own headings as records, open units, requests,
+commitments, follow-ups, duties, live sessions with their owners and the
+predecessor's unread inbox, worker results included. No launch of a
+successor takes brief text or a brief file from a session, whatever verb
+launches it. What a predecessor wants carried it records in the store, and
+the brief carries the record under its heading, so a rule appears as a rule
+only in the rules section. A withdrawn rule is never printed as in force,
+and where a carried record names one, the brief prints the withdrawing
+rule's id and date beside it. A brief is refused only when the rule store
+cannot be read. D-12's diff, guarded take and idle-wait relaunch stand.
+
+- *Failure prevented:* a hand-written brief carries a withdrawn rule
+  forward, and each successor copies it from the last.
+- *How often:* four of the dotfiles program's successor briefs cite hub
+  rule r-83, one of them written on 2026-12-01, after r-124 withdrew it on
+  2026-11-30; that mission control's answers to its own workers were
+  refused and it then stopped trying.
+- *Cost:* the generator is already Task 13's; this adds the rule,
+  follow-up and session sections and removes an argument from the launch
+  path. Task 13 also moves the rule store's verbs into the core, which the
+  bundle had left to no task.
+- *Removes:* hand-written successor briefs. The "every successor brief
+  carries this rule" clauses in the operator's program rules then have
+  nothing to do, and are the operator's to withdraw. A stored follow-up can
+  still paraphrase a rule; it is printed as a follow-up, not as a rule.
+
+**Alternatives considered:**
+- Refuse a brief that cites a withdrawn rule (the hub's first form).
+  Rejected because: with no session text in the brief the citation can only
+  sit in a stored record, where naming a withdrawn rule is history; and a
+  refused handover strands the mission control, which sends its work back
+  to the operator.
+- Keep a free-text section for what the store cannot hold. Rejected
+  because: that section is where r-83 lived.
+
+**Chosen because:** a rules section read from the store at that moment
+cannot hold a rule the store has withdrawn.
+
+### D-38: Into the operator's session, only what comes from a record (N, amendment 3)
+
+**Decision:** The core, not a session, decides what is delivered into an
+attended session or pushed to the operator, and each delivery comes from a
+record: a prompt or result of a worker that session owns, a question asked
+through the checked question path (D-33), an escalation a timer fired, a
+failure the core recorded, or a pull request the readiness computation
+shows ready or merged. No verb carries a session's own text there, and the
+engine refuses a session's call to the harness's own messaging and
+notification tools aimed there; any other message is stored and wakes
+nothing. An attended session is one a person started, or the successor that
+takes its place; the mark comes from the launch records, never from an
+argument. A question that holds a command is delivered only when the
+command is one the floor holds anyway, or when it names a logged refusal,
+which the core prints beside the command, so the operator sees what was
+refused before being handed its replacement. The gate is on what
+reaches the session, because no Claude Code hook can hide text a session
+already wrote; what an attended session writes in a turn of its own stays
+an open gap, its intended home the harness's message display.
+
+- *Failure prevented:* peer relays and approvals start turns in the
+  operator's pane, the turns bury the operator's own actions, and commands
+  are handed over without the agent path being tried.
+- *How often:* 17 operator corrections were logged at the hub on 2026-12-03
+  alone ("easy to miss actions I should take into an infinite wall of
+  text"; "they call me chore master 5000"); the same correction is hub rule
+  r-7, from 2026-11-07.
+- *Cost:* the delivery path and the engine are Task 8's; this adds the list
+  of record kinds, two tool names to the engine's refusals, and one lookup
+  in the decision log.
+- *Removes:* peer relays into the operator's session, and the opt-in report
+  filter (`mc-inbox.sh report`), which only worked when a session chose to
+  call it. tower-comms' rule on what an unasked turn carries stays, as the
+  open gap for a session's own turn. The operator's reporting and
+  unblock-first program rules are theirs to withdraw once this is live.
+
+**Alternatives considered:**
+- One report verb taking a class a session declares (decision, blocker,
+  failure, landing). Rejected because: a session that mislabels a relay is
+  delivered; a class read from the record cannot be mislabelled.
+- Hide routine turns at display time through the harness's message-display
+  hook. Rejected because: it replaces a message's text only, the tool calls
+  of the turn still fill the pane, and the turn still costs a model turn.
+- A check at the end of each turn. Rejected because: a stop hook can only
+  make the session go on; the text is already shown.
+
+**Chosen because:** the operator chose it at the walk (hub picklist,
+2026-12-03: "Strict (Recommended)", over one batch an hour and over leaving
+it as today; on a command in a question, "Refusal shown or sent back
+(Recommended)", over never showing a command and over no check), and a
+session that is not woken writes nothing, which is the one point code
+controls.
+
+### D-39: A refused core verb is recorded and raised by the core (N, amendment 3)
+
+**Decision:** When the harness refuses a core verb the engine allowed, the
+core writes the decision-log entry itself, from the harness's denial event
+(Claude Code's `PermissionDenied` hook, which carries the call's id and the
+classifier's reason). While a verb stays refused for one kind of session
+in a program, the core raises it once as a failure naming the program, the
+session kind and the verb, and the doctor prints it until the verb next
+succeeds for that kind there, so a worker's success never hides a mission
+control's refusal.
+
+- *Failure prevented:* a mission control that cannot do its main job shows
+  as nothing, and another session quietly absorbs its work.
+- *How often:* 155 classifier denials are logged across six programs'
+  decision logs in November and December 2026, each written by a session
+  that remembered to; the dotfiles mission control's refused answers led to
+  the three-week workaround of hub rules r-83 and r-172.
+- *Cost:* one more hook event on the shadow hook Task 5 registers, and one
+  raise on the path Task 8 builds.
+- *Removes:* the mission-control skill's instruction to log each refusal by
+  hand, and the hub as the place such a gap is found. The dotfiles clause
+  of hub rule r-172 is then the operator's to withdraw.
+
+**Alternatives considered:**
+- Also infer a refusal from an allowed call that never returned. Rejected
+  because: an interrupted turn looks the same and would raise a false
+  failure.
+- Escalate that session's pending prompts at once. Rejected because: the
+  raise already tells the operator, and the prompts keep their own timers.
+- A list of which verbs matter per session kind. Rejected because: every
+  core verb is a deliberate act; one raise per program and verb is already
+  quiet.
+
+**Chosen because:** the core sees its own verbs at the hook, so it can know
+a refusal without being told.
+
+### D-40: A worker's result is an inbox item until its owner reads it (N, amendment 3)
+
+**Decision:** The supervisor, which owns the worker's pipes, stores what
+ended each turn (the result text, or the error, or that the process ended
+with neither) as an inbox item for the worker's owner, in the same table
+and with the same states, redelivery and timer as a prompt (D-9),
+credentials redacted first (D-23). The owner is recorded at launch: the
+session that launched the worker, or the mission-control role when the
+launcher holds a program's name, so a handover changes no owner; when an
+owning session is retired, REQ-E1.3's order takes over. An item for the
+role goes to whoever holds the name when it is delivered. The item outlives
+the worker's row. A
+session's request to retire a worker is refused while an item of it is
+unread; the core's own cleanup of work proven dead (D-32) is not held,
+because nothing it removes holds the item.
+
+- *Failure prevented:* a worker is retired on a status of completed and its
+  final message is never read.
+- *How often:* once in the record (2026-12-03: a planning worker's link and
+  the decisions it was waiting on were never seen, and the hub took the
+  worker for dead). Kept at one incident because it cost the operator's
+  decisions a day and adds no new kind of mechanism: it is a row in the
+  inbox. Two more of the same class, reported from another host (work-hub
+  batch 0122, Sources): a worker launched for a program with no mission control
+  raised an unowned-worker event on every prompt and could be answered
+  only by taking it over; and a mission control replaced twice in a day
+  left every stored address stale (this draft's own report first went to a
+  session that had handed over).
+- *Cost:* one item kind in the inbox and one precondition on retire.
+- *Removes:* retirement on status alone, reading a worker's capture file
+  by hand to learn what it said, answering by takeover a worker that never
+  had an owner, and looking up a program's holder before each send.
+
+**Alternatives considered:**
+- Hold cleanup too while a result is unread. Rejected because: it would
+  change D-32's rule for no gain once the item outlives the row.
+- A send verb that looks up a program's holder for the caller. Rejected
+  because: results and prompts are delivered by the core to an owner it
+  resolves itself, so no caller needs an address to look up.
+- Store the item with no timer. Rejected because: a result its owner never
+  reads is the incident, and the timer is the only thing that ends it.
+
+**Chosen because:** today's supervisor records only a result's subtype and
+time, so the text is lost with the session.
+
+### D-41: Every long-lived process is recorded with the version it runs (N, amendment 3)
+
+**Decision:** The daemon, and a runner or duty loop wherever one is still
+started (sessions keep D-13's own rules), is a recorded process (D-13) carrying the install root it runs
+from, started so the core can end it with its children. Moving onto a new
+install ends every recorded process on another root before its replacement
+starts; one the core cannot end, or finds on a root that is not installed,
+is raised as a failure. In direct mode a due timer of any program fires at
+the next core call by any session on the host, so a program with nothing
+running of its own is still heard from while anything on the host runs.
+The doctor prints each program's recorded processes with their roots, or
+that it has none.
+
+- *Failure prevented:* a program is watched by two versions at once, or by
+  nothing, and no signal says so.
+- *How often:* on 2026-12-03, after that day's update, three programs each
+  still ran the previous version's seven loops, left behind by a runner
+  that was killed without its loop groups; one runner was alive on the
+  host, for one of six programs, and three programs had no watcher process
+  at all.
+- *Cost:* the sessions table and timers are Tasks 8 to 10's; this adds a
+  root column, ending a process with its children, and one doctor section.
+- *Removes:* the kill-and-restart handed to the operator at each release,
+  and loops started in groups nothing recorded.
+
+**Alternatives considered:**
+- A doctor line only. Rejected because: the doctor runs when someone asks,
+  and an unwatched program is one nobody is asking about.
+- Find stray loops by scanning the process table. Rejected because:
+  REQ-F1.3 forbids inferring liveness from a scan; processes the core never
+  recorded are a one-time cleanup, not a mechanism.
+
+**Chosen because:** REQ-F1.4 already makes moving onto a new install the
+core's job; this names what it must own to do it.
+
+### D-42: A review pass runs its gates once (N, amendment 3)
+
+**Decision:** Inside a review pass the project's gates run after the
+pass's fixes are applied, never once per fix; a failing gate is put right
+and run again inside that pass. D-18's lens sizing, its narrowing of later passes to what
+the previous pass changed, its stop on a pass that applies nothing, and its
+round cap and wall-clock budget stand unchanged.
+
+- *Failure prevented:* most of a polish run is spent waiting on gates run
+  again after every fix.
+- *How often:* five runs in 24 hours to 2026-12-03 took 278 minutes (median
+  57); about 68% of it was test, lint and gate runs and commits after each
+  fix, and the lens fan-out about 13%.
+- *Cost:* one ordering rule in the loop Task 14 builds; the measurement
+  Task 14 already takes also names the time spent in commit hooks.
+- *Removes:* a full gate run per fix.
+
+**Alternatives considered:**
+- Checks scoped to each fix's files, with full gates at the end. Rejected
+  because: it needs a map from files to checks that no project is asked to
+  keep, and one run per pass already removes the measured wait.
+- One commit per pass. Rejected because: a fix that needs sign-off keeps
+  its own commit.
+
+**Chosen because:** the measured wait is the gates, not the reviewing.
+
+### D-43: A rule carries a review date or is standing (N, amendment 3)
+
+**Decision:** Adding or superseding a rule in a program's rule store
+requires one of two marks, with no default: a review date, or standing. A
+rule past its date stays in force and is marked in the handover brief and
+on the doctor. Rules the migration brings in are marked undeclared and
+listed by the doctor. Nothing is raised to the operator for it.
+
+- *Failure prevented:* a rule written as a workaround, or for a window that
+  has ended, keeps loading as if it were permanent.
+- *How often:* three planwright program rules were past the date in their
+  own text and still loaded into every brief on 2026-12-03 (one of them 17
+  days past) with no check printing anything, and hub rule r-83 stood for
+  17 days with no review. The same class shows in the operator's stated
+  deadlines: three dates met by 2026-12-03 still raise a deadline event
+  every day, because the dates file has no verb that closes one.
+- *Cost:* one required argument on two verbs, one column and one doctor
+  line.
+- *Removes:* for every rule written from then on, a date that lives only
+  in the rule's prose, and "until then this rule is the stopgap" as a
+  promise nothing checks. Rules already stored are only listed as
+  undeclared; pruning them stays a one-time act.
+
+**Alternatives considered:**
+- Drop a rule from the load at its date. Rejected because: a rule that
+  vanishes changes behaviour with no one deciding it.
+- An optional review date. Rejected because: an optional field is filled
+  only when a session remembers to.
+- A review event instead of a date. Rejected because: no timer can tell
+  when free text has happened.
+
+**Chosen because:** the operator chose that the session writing the rule
+down decides its kind from their words (walk, 2026-12-03: "Session decides
+(Recommended)", over being asked each time and over no kinds), and the mark
+is made at the one moment the writer knows which kind of rule it is.
 
 ## Cross-cutting concerns
 
