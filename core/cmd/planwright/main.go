@@ -77,10 +77,10 @@ func dispatch(args []string, out, errw io.Writer) int {
 	return exitUsage
 }
 
-// build loads the floor source and the fixtures. A floor that cannot load is
-// an error, never an engine without one.
 var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
 
+// build loads the floor source and the fixtures. A floor that cannot load is
+// an error, never an engine without one.
 func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if root == "" {
 		return nil, nil, errNoRoot
