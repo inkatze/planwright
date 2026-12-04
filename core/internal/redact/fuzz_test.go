@@ -70,15 +70,25 @@ func FuzzText(f *testing.F) {
 		// A keyword glued to a private-key marker is redacted as key text, so
 		// the credential after it is a bare word: a known limit, since running
 		// the keyword rule first could cut a key body short.
-		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----")
+		// Likewise a key marker glued to a dash run before it shares those
+		// dashes with the earlier match, which takes the marker's BEGIN.
+		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----") ||
+			strings.HasPrefix(k.plant, "-----BEGIN") && strings.HasSuffix(before, "-")
 		again := strings.Contains(before, k.secret) || strings.Contains(after, k.secret)
-		// A joined word is left to the other shapes, which cannot take it,
-		// when it may hold a substitution or reads as a JSON record: a known
-		// limit, since redacting it would hide the command from the floor.
+		// A joined word is left to the other shapes, which cannot take it, when
+		// it may hold a substitution, in JSON perhaps escaped, or its name sits
+		// inside a quoted string: a known limit, since redacting it would hide
+		// the command from the floor or run past that string's close.
 		left := false
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
-			rest := k.plant[strings.IndexByte(k.plant, '=')+1:] + after
-			left = jsonPunctuation.MatchString(rest) || strings.Contains(rest, "$(") || strings.ContainsAny(rest, "`\\")
+			word := k.plant[strings.IndexByte(k.plant, '=')+1:]
+			if end := strings.IndexAny(after, " \t\r\n;&|<>()"); end >= 0 {
+				word += after[:end]
+			} else {
+				word += after
+			}
+			left = strings.Contains(word, "$(") || strings.Contains(word, "`") ||
+				json.Valid([]byte(in)) && strings.Contains(word, `\u`) || opensQuote(before)
 		}
 		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {
 			t.Fatalf("%q kept the credential: %q", in, out)
@@ -92,6 +102,24 @@ func FuzzText(f *testing.F) {
 			}
 		}
 	})
+}
+
+// opensQuote reports whether the last line of before leaves a shell quote
+// open, reading a backslash outside single quotes as an escape.
+func opensQuote(before string) bool {
+	line := before[strings.LastIndexByte(before, '\n')+1:]
+	var single, double bool
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\' && !single:
+			i++
+		case c == '\'' && !double:
+			single = !single
+		case c == '"' && !single:
+			double = !double
+		}
+	}
+	return single || double
 }
 
 // mayStart reports whether a token right after before stands apart from

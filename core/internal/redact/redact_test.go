@@ -162,6 +162,9 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`SECRET=ab"cdefgh ij" PASSWORD='hunter2 x' TOKEN=qwertyuiop run`:               `SECRET=[redacted] PASSWORD='[redacted]' TOKEN=[redacted] run`,
 		`{"command":"TOKEN=abcdefghij PASSWORD=\"hunter2 x\" API_KEY='ab cd ef' run"}`: `{"command":"TOKEN=[redacted] PASSWORD=\"[redacted]\" API_KEY='[redacted]' run"}`,
 		`{"command":"PASSWORD=$'abc\\ndefgh' run"}`:                                    `{"command":"PASSWORD=[redacted] run"}`,
+		// A word may hold JSON when the name opens it.
+		`SECRET_JSON={"client_secret":"abcdefghijkl"} run`: `SECRET_JSON=[redacted] run`,
+		`PASSWORD=ab"hunter2longsecret x"] run`:            `PASSWORD=[redacted] run`,
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -183,6 +186,9 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		// JSON records that are not one JSON document are not one shell word.
 		"{\"command\":\"PASSWORD=ab\"}\n{\"command\":\"gh pr merge 5\",\"x\":\"y\"}",
 		`{"a":"TOKEN=x1","b":"gh pr merge 5 && rm -rf /","c":"z"}{`,
+		`["TOKEN=x1",1,"gh pr merge 5"]` + "\n" + `["y"]`, `{"a":["TOKEN=x1",null,"rm -rf /tmp/x"]}` + "\n{}",
+		// A name inside a quoted shell string ends its value where it closes.
+		`{"command":"echo \"TOKEN=x1\" && gh \"y\""}`, `echo "TOKEN=x1" && gh "y"`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)

@@ -149,10 +149,6 @@ var (
 		{re: regexp.MustCompile(`^()((?:` + unquoted + `|\\.)(?:` + unquoted + `|` + dollar + `|\\.){5,})`)},
 	}
 	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
-	// jsonPunctuation is quotes around JSON's own syntax, a member or element
-	// boundary or an object's or array's edge, which in plain text marks a
-	// JSON record rather than a shell word.
-	jsonPunctuation = regexp.MustCompile(`"\s*[,:]\s*["{\[]|"\s*[}\]]|[{\[]\s*"`)
 )
 
 // variable is a value that names a shell variable rather than holding one,
@@ -195,8 +191,12 @@ func Text(s string) string {
 // found at names in shape, reporting whether it redacted any.
 func assign(s string, names [][]int, sh shape) (string, bool) {
 	var b strings.Builder
+	var quoted []bool
+	if sh.whole {
+		quoted = insideQuotes(s, names, sh.inJSON)
+	}
 	done, skip := 0, 0
-	for _, m := range names {
+	for i, m := range names {
 		at := m[1]
 		if m[0] < done || m[0] < skip {
 			continue
@@ -206,7 +206,9 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 			continue
 		}
 		quote, value := s[at+g[2]:at+g[3]], s[at+g[4]:at+g[5]]
-		if sh.whole && !joined(value, sh.inJSON) {
+		// A name inside a quoted string, as a JSON record's member is, ends its
+		// value where that string closes, which no joined word does.
+		if sh.whole && (quoted[i] || !joined(value, sh.inJSON)) {
 			// A word left to the other shapes is left whole: a name inside it
 			// would only scan the rest of it again.
 			skip = at + g[1]
@@ -226,21 +228,78 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 	return b.String(), true
 }
 
+// insideQuotes reports, for each of names in order, whether it sits inside a
+// quoted shell string: in plain text one opened earlier on its line, in JSON
+// one opened earlier in its JSON string, read through the JSON escapes. One
+// pass serves every name.
+func insideQuotes(s string, names [][]int, inJSON bool) []bool {
+	out := make([]bool, len(names))
+	var single, double, escaped, inString bool
+	reset := func() { single, double, escaped = false, false, false }
+	shell := func(c byte) {
+		switch {
+		case escaped:
+			escaped = false
+		case c == '\\' && !single:
+			escaped = true
+		case c == '\'' && !double:
+			single = !single
+		case c == '"' && !single:
+			double = !double
+		}
+	}
+	i := 0
+	for k, m := range names {
+		for i < m[0] && i < len(s) {
+			c := s[i]
+			switch {
+			case !inJSON && c == '\n':
+				reset()
+				i++
+			case !inJSON:
+				shell(c)
+				i++
+			case c == '"':
+				inString = !inString
+				reset()
+				i++
+			case !inString:
+				i++
+			case c == '\\' && i+1 < len(s) && s[i+1] == 'u' && i+6 <= len(s):
+				switch strings.ToLower(s[i+2 : i+6]) {
+				case "0022":
+					shell('"')
+				case "0027":
+					shell('\'')
+				case "005c":
+					shell('\\')
+				default:
+					shell('u')
+				}
+				i += 6
+			case c == '\\' && i+1 < len(s):
+				shell(s[i+1])
+				i += 2
+			default:
+				shell(c)
+				i++
+			}
+		}
+		out[k] = single || double
+	}
+	return out
+}
+
 // joined reports whether a whole word is one the other shapes would cut
 // short: quoted parts joined to more, or a `$'...'` string. A substitution
 // in it, however JSON escapes it, leaves it to them, so the floor still reads
-// the command; so does a word naming only variables, and in plain text one
-// that reads as JSON.
+// the command; so does a word naming only variables.
 func joined(word string, inJSON bool) bool {
 	if len(word) < 6 || !strings.ContainsAny(word, `"'`) || onePart.MatchString(word) {
 		return false
 	}
 	shell := word
-	if inJSON {
-		if json.Unmarshal([]byte(`"`+word+`"`), &shell) != nil {
-			return false
-		}
-	} else if jsonPunctuation.MatchString(word) {
+	if inJSON && json.Unmarshal([]byte(`"`+word+`"`), &shell) != nil {
 		return false
 	}
 	if strings.Contains(shell, "$(") || strings.Contains(shell, "`") {
