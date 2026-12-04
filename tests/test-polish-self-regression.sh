@@ -13,8 +13,10 @@
 #   - /polish's Safety conditions table carries a Self-regression row;
 #   - the row is decided from what the round already carries: the run's own
 #     fix commits as the ledger records them, attributed by the finding's own
-#     text or by the behaviour's absence at that commit's parent;
-#   - the stop ends the run after the round rather than at the cap;
+#     text or by the defect being absent at that commit's parent and present
+#     at the commit, and such a regression ranks as the round's top finding;
+#   - the stop ends the run after the round rather than at the cap, its
+#     handoff naming the commit;
 #   - /execute-task classifies a polish safety stop by pointing at that table,
 #     so a row added there is classified without a second edit.
 #
@@ -69,10 +71,16 @@ else
       "$row" "previous iteration.*fix commit.*ledger|ledger.*previous iteration.*fix commit"
     text_matches "polish: attribution comes from the finding naming the commit" \
       "$row" "names (that|the) commit"
-    text_matches "polish: or from the behaviour's absence at the commit's parent" \
-      "$row" "parent"
+    text_matches "polish: or from the defect's absence at the commit's parent" \
+      "$row" "absent at that commit's parent"
+    text_matches "polish: and its presence at the commit itself" \
+      "$row" "present at the commit itself"
+    text_matches "polish: a regression the run caused is the round's top finding" \
+      "$row" "ranks above every other finding"
     text_matches "polish: the stop ends the run after that round" \
       "$row" "after (that|this) (round|iteration)"
+    text_matches "polish: the handoff names the regressing commit" \
+      "$row" "handoff naming the commit"
   fi
 fi
 
