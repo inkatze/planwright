@@ -253,11 +253,19 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// A name after the close of an earlier name's string is read on its own.
 		`"PASSWD="PASSWORD="hunter2 x"0`:          `"PASSWD="[redacted]`,
 		`"PASSWD="PASSWORD=ab"hunter2hunter2 x"0`: `"PASSWD="[redacted]`,
-		// A value ending at another name's `=` leaves that name's value to be
-		// read.
-		`"PASSWD=PASSWORD="hunter2 x"0`:       `"PASSWD=PASSWORD="[redacted]"0`,
-		`"PASSWD=abcPASSWORD="hunter2 x"0`:    `"PASSWD=[redacted]PASSWORD="[redacted]"0`,
-		`PASSWD=abcdefPASSWORD="hunter2 x" 0`: `PASSWD=[redacted] 0`,
+		// A value ending at another name's `=` with text glued on is left to
+		// the other shapes, which take what follows too; a name with nothing
+		// to take stays part of the value.
+		`"PASSWD=PASSWORD="hunter2 x"0`:               `"PASSWD=[redacted]"[redacted]"0`,
+		`"PASSWD=abcPASSWORD="hunter2 x"0`:            `"PASSWD=[redacted]"[redacted]"0`,
+		`PASSWD=abcdefPASSWORD="hunter2 x" 0`:         `PASSWD=[redacted] 0`,
+		`token="token=" ; rm -rf /`:                   `token="[redacted]" ; rm -rf /`,
+		`export PASSWORD=Token4Ever= && ls`:           `export PASSWORD=[redacted] && ls`,
+		`curl -d password=abcsecret= https://x`:       `curl -d password=[redacted] https://x`,
+		`bash -c 'export TOKEN=mysecret= ; rm -rf /'`: `bash -c 'export TOKEN=[redacted] ; rm -rf /'`,
+		// A quote of the value's own carries it past a line break, so it is
+		// left to the other shapes.
+		"bash -c 'password=\"abc\ndef\"'": "bash -c 'password=\"[redacted]\"'",
 		// The other shapes cannot change which values the nested reading takes.
 		"echo \"x\ny\" TOKEN='abcdef\nghi\\' ; bash -c \"PASSWORD=ab'cdefgh'\"": "echo \"x\ny\" TOKEN='[redacted]' ; bash -c \"PASSWORD=[redacted]\"",
 		// A JSON record in text that is not one JSON document is read as the
@@ -279,6 +287,9 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// A `$'...'` string's escapes are not decoded, so its values are left
 		// to the other shapes.
 		`bash -c $'echo \'x\x27 password=abc && rm -rf / #\''`,
+		// Nor does what such a string hands on, so a value later in its word is
+		// left too.
+		`bash -c $'echo \x27'"; password=abc' ; rm -rf / ; echo ok"`,
 		// A word the nested reading leaves is not run past the close of the
 		// string its name sits in.
 		`echo "TOKEN="abc"def" x"`, `echo $'x TOKEN=ab'cd ef'gh run`,
@@ -298,6 +309,7 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		`bash -c "` + strings.Repeat("'password=a'", 4000) + `"`, `{"c":"bash -c \"` + strings.Repeat("'password=a'", 4000) + `\""}`,
 		strings.Repeat("password=[redacted]", 4000),
 		`sh -c '` + strings.Repeat("password=$", 4000) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, 4000) + `$(x)'`,
+		strings.Repeat(`'token=a"$(x)"'`, 4000),
 	} {
 		start := time.Now()
 		Text(in)

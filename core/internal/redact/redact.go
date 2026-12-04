@@ -217,11 +217,8 @@ func freeMark(s string) string {
 // starting with mark was redacted already.
 func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
-	var outer []quoteState
-	if sh.whole {
-		outer, _ = openQuotes(s, names, inJSON)
-	}
-	done, skip := 0, 0
+	outer, _ := openQuotes(s, names, inJSON)
+	done, skip, word := 0, 0, 0
 	for i, m := range names {
 		at := m[1]
 		if m[0] < done || m[0] < skip || mark != "" && strings.HasPrefix(s[at:], mark) {
@@ -240,9 +237,11 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if sh.whole && (!joined(value, inJSON) || closes(value, outer[i], inJSON)) {
 			// A word left to the other shapes is left whole: a name inside it
 			// would only scan the rest of it again. A name after the close of
-			// its name's string stands outside that string, so it is read.
-			skip = at + g[1]
-			if c := closeAt(value, outer[i], inJSON); c >= 0 {
+			// its name's string stands outside that string, so it is read,
+			// once per word, which keeps the scans linear.
+			first := m[0] >= word
+			skip, word = at+g[1], at+g[1]
+			if c := closeAt(value, outer[i], inJSON); first && c >= 0 {
 				skip = at + g[4] + c
 			}
 			continue
@@ -250,17 +249,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if !sh.whole && quote != "'" && variable.MatchString(value) {
 			continue
 		}
-		// A value ending at another name's `=` stops before that name, whose
-		// own value follows and is read next.
-		end := at + g[1]
-		for _, n := range names[i+1:] {
-			if n[0] >= end {
-				break
-			}
-			if n[1] == end {
-				end = n[0]
-			}
-		}
+		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh)
 		if end <= at+len(quote) {
 			continue
 		}
@@ -273,6 +262,23 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 	}
 	b.WriteString(s[done:])
 	return b.String(), true
+}
+
+// cutAt is where a value ending at end stops: before a later name, unquoted,
+// whose `=` ends the value and which the shape gives a value of its own, so
+// that value is read next rather than left after a swallowed name. A name
+// with nothing to take, as before a space or a substitution, stays part of
+// the value.
+func cutAt(s string, later [][]int, outer []quoteState, end int, sh shape) int {
+	for j, n := range later {
+		if n[0] >= end {
+			break
+		}
+		if n[1] == end && outer[j].open() == 0 && sh.re.MatchString(s[end:]) {
+			return n[0]
+		}
+	}
+	return end
 }
 
 // quoteState is the shell's reading of the quotes it has seen. A `$'...'`
@@ -334,11 +340,13 @@ func (q *quoteState) open() byte {
 // read within each of its strings, through its escapes. One pass serves
 // every name. inner is, for a name inside a quote, the reading of the shell
 // the word holding that quoted string is handed to: quoted parts joined into
-// one word reach it as one text.
+// one word reach it as one text. A `$'...'` part, whose escapes are not
+// decoded, leaves that reading unknown for the rest of its word, reported as
+// a `$'...'` quote, which nestedValue leaves.
 func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState) {
 	outer, inner = make([]quoteState, len(names)), make([]quoteState, len(names))
 	var carried, line, nested quoteState
-	inString := false
+	inString, blind := false, false
 	i := 0
 	for k, m := range names {
 		for i < m[0] && i < len(s) {
@@ -348,6 +356,7 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 			case edge:
 				inString = !inString
 				carried, line, nested = quoteState{}, quoteState{}, quoteState{}
+				blind = false
 				continue
 			case inJSON && !inString:
 				continue
@@ -358,10 +367,13 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 				switch {
 				case carried.open() != 0 || carried.escaped || carried.dollar:
 				case !escaped && strings.IndexByte(stops, c) >= 0:
-					nested = quoteState{}
+					nested, blind = quoteState{}, false
 				default:
 					nested.read(c)
 				}
+			} else if carried.ansi {
+				blind = true
+				carried.read(c)
 			} else if got, closed := carried.pass(c); !closed {
 				for j := range len(got) {
 					nested.read(got[j])
@@ -375,7 +387,10 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 		}
 		if carried.open() == line.open() {
 			outer[k] = quoteState{single: carried.single, double: carried.double, ansi: carried.ansi}
-			if carried.open() != 0 {
+			switch {
+			case carried.open() != 0 && blind:
+				inner[k] = quoteState{single: true, ansi: true}
+			case carried.open() != 0:
 				inner[k] = quoteState{single: nested.single, double: nested.double, ansi: nested.ansi}
 			}
 		}
@@ -434,8 +449,8 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 			continue
 		}
 		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
-		// A value ending at another name's `=` would swallow that name, whose
-		// own value follows, so both are left to the other shapes.
+		// A value ending at another name's `=` may have swallowed a name whose
+		// own value follows, so it is left to the other shapes.
 		for _, n := range names[i+1:] {
 			if n[0] >= end {
 				break
@@ -468,8 +483,9 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 // in. It returns where the value ends, and false for a value it leaves to the
 // other shapes: an empty one, one naming only variables, one holding a
 // substitution, which the floor must still read, one in a `$'...'` string,
-// whose escapes it does not decode, and one a level deeper holding a quote,
-// which may be a deeper shell's.
+// whose escapes it does not decode, one a level deeper holding a quote,
+// which may be a deeper shell's, and one whose own quote runs past a line
+// break.
 func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool) {
 	r := valueReader{inner: inner, enclosed: inner.open() != 0}
 	if q.ansi || r.enclosed && inner.ansi {
@@ -483,6 +499,11 @@ func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool)
 			from = end
 		}
 		c, n, edge := shellByte(s, end, inJSON)
+		// A quote of the value's own carries it on past a line break, which
+		// the value is not read past.
+		if c == '\n' && r.word.open() != 0 {
+			return end + n, false
+		}
 		if edge || c == '\n' {
 			return from, r.taken()
 		}

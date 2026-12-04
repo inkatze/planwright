@@ -92,12 +92,13 @@ func FuzzText(f *testing.F) {
 		// run past that string's close. Where the name sits is read by
 		// openQuotes, its value by nestedValue, and the word by the joined-word
 		// shape, as the code reads them; the readings have their own tests.
+		// Text holding every placeholder mark gets the shapes' reading alone.
 		left := false
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
 			isJSON := json.Valid([]byte(in))
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
 			outer, inner := openQuotes(in, [][]int{{len(before)}}, isJSON)
-			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok {
+			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok && freeMark(in) != "" {
 				left = end <= len(before)+strings.Index(k.plant, k.secret)
 			} else {
 				whole := inText[0].re
