@@ -242,6 +242,10 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "echo '"x"PASSWORD=abc' && rm -rf / && echo 'y'"`:          `bash -c "echo '"x"PASSWORD=[redacted]' && rm -rf / && echo 'y'"`,
 		`bash -c 'echo "'"$X"'" PASSWORD=abc def && ls'`:                    `bash -c 'echo "'"$X"'" PASSWORD=[redacted] def && ls'`,
 		`bash -c "echo 'x""' password=abc && rm -rf / #'"`:                  `bash -c "echo 'x""' password=[redacted] && rm -rf / #'"`,
+		// A quote inside a nested shell's quote may be a deeper shell's, and
+		// ends the value there.
+		`bash -c "bash -c 'echo \"TOKEN=abc\" && rm -rf / && echo \"x\"'"`:                   `bash -c "bash -c 'echo \"TOKEN=[redacted]\" && rm -rf / && echo \"x\"'"`,
+		`{"c":"bash -c \"bash -c 'echo \\\"TOKEN=abc\\\" && rm -rf / && echo \\\"x\\\"'\""}`: `{"c":"bash -c \"bash -c 'echo \\\"TOKEN=[redacted]\\\" && rm -rf / && echo \\\"x\\\"'\""}`,
 		// A JSON record in text that is not one JSON document is read as the
 		// shell reads it, its own string a quote of its own.
 		`{"c":"bash -c 'TOKEN=abc rm -rf /'"}` + "\n" + `{"c":"ls"}`: `{"c":"bash -c 'TOKEN=[redacted] rm -rf /'"}` + "\n" + `{"c":"ls"}`,
@@ -261,6 +265,9 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// A `$'...'` string's escapes are not decoded, so its values are left
 		// to the other shapes.
 		`bash -c $'echo \'x\x27 password=abc && rm -rf / #\''`,
+		// A word the nested reading leaves is not run past the close of the
+		// string its name sits in.
+		`echo "TOKEN="abc"def" x"`, `echo $'x TOKEN=ab'cd ef'gh run`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
@@ -276,6 +283,7 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		`echo "` + strings.Repeat("password=ab'c", 4000), `{"c":"echo \"` + strings.Repeat("password=ab'c", 4000) + `"}`,
 		`bash -c "` + strings.Repeat("'password=a'", 4000) + `"`, `{"c":"bash -c \"` + strings.Repeat("'password=a'", 4000) + `\""}`,
 		strings.Repeat("password=[redacted]", 4000),
+		`sh -c '` + strings.Repeat("password=$", 4000) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, 4000) + `$(x)'`,
 	} {
 		start := time.Now()
 		Text(in)

@@ -131,7 +131,7 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		}
 	}
 	// A name inside a quote the nested shell opened ends its value at that
-	// quote's close.
+	// quote's close, or at any quote, which may be a deeper shell's.
 	for _, c := range []struct {
 		s        string
 		q, inner quoteState
@@ -141,8 +141,11 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{`abc' && rm x`, double, single, false, `abc`},
 		{`ab\"c d\" && rm x`, double, double, false, `ab`},
 		{`ab cd" && rm x`, single, double, false, `ab`},
-		{`a\"b c\"d e' x`, double, single, false, `a\"b c\"d`},
+		{`a\"b c\"d e' x`, double, single, false, `a`},
 		{`ab\\\"c d\\\" && rm x`, double, double, true, `ab`},
+		{`ab\' cd' x`, double, quoteState{single: true, ansi: true}, false, `-`},
+		{`ab`, double, single, false, `ab`},
+		{`ab\`, double, single, false, `ab`},
 	} {
 		if got := readNested(c.s, c.q, c.inner, c.inJSON); got != c.want {
 			t.Errorf("%s inside %+v, then %+v, reads %s, want %s", c.s, c.q, c.inner, got, c.want)
