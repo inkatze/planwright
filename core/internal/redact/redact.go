@@ -431,8 +431,12 @@ func unicodeEscape(hex string) byte {
 	return byte(r)
 }
 
-// stops are the bytes that end an unquoted shell word.
-const stops = " \t\n;&|()<>"
+// stops are the bytes that end an unquoted shell word, operators those
+// that start a command.
+const (
+	operators = ";&|()<>"
+	stops     = " \t\n" + operators
+)
 
 // quotedNames redacts the value of each name in s that sits inside a quoted
 // string, as `bash -c "..."` hands a command to a nested shell, reading it as
@@ -484,8 +488,8 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 // other shapes: an empty one, one naming only variables, one holding a
 // substitution, which the floor must still read, one in a `$'...'` string,
 // whose escapes it does not decode, one a level deeper holding a quote,
-// which may be a deeper shell's, and one whose own quote runs past a line
-// break.
+// which may be a deeper shell's, one whose own quote runs past a line
+// break, and one whose own closed quote holds a shell operator.
 func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool) {
 	r := valueReader{inner: inner, enclosed: inner.open() != 0}
 	if q.ansi || r.enclosed && inner.ansi {
@@ -534,6 +538,7 @@ type valueReader struct {
 	word     quoteState
 	value    []byte
 	dollar   bool
+	operator bool
 }
 
 // feed reads the text the outer string hands on for one of its bytes,
@@ -565,13 +570,21 @@ func (r *valueReader) step(b byte) (stop, leave bool) {
 	if b == '`' || b == '(' && r.dollar || r.enclosed && (b == '\'' || b == '"') {
 		return false, true
 	}
-	if !r.word.escaped && r.word.open() == 0 && strings.IndexByte(stops, b) >= 0 {
+	quoted := r.word.open() != 0
+	if !r.word.escaped && !quoted && strings.IndexByte(stops, b) >= 0 {
 		return true, false
 	}
+	// A shell operator inside a quote the value opens is a command to any
+	// shell that reads the value again, as eval does, so a value whose such
+	// quote closes is left to the other shapes.
+	r.operator = r.operator || quoted && strings.IndexByte(operators, b) >= 0
 	r.word.read(b)
+	if quoted && r.word.open() == 0 && r.operator {
+		return false, true
+	}
 	// A `$(` counts however it is escaped, as the joined-word check counts
-	// it: a shell further out may expand it.
-	r.dollar = b == '$'
+	// it, even with a backslash between: a shell further out may expand it.
+	r.dollar = b == '$' || r.dollar && b == '\\'
 	r.value = append(r.value, b)
 	return false, false
 }

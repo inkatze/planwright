@@ -33,6 +33,7 @@ func TestOpenQuotesReadsTheShellQuoteState(t *testing.T) {
 		{`{"c":"echo \u0027TOKEN=x"}`, true, `'`},
 		{`{"c":"echo \u005C\u0022TOKEN=x"}`, true, `-`},
 		{`{"c":"echo \u0041\"TOKEN=x"}`, true, `"`},
+		{`{"c":"echo \u0122\"TOKEN=x"}`, true, `"`},
 		{`{"c":"it's\u000ATOKEN=x"}`, true, `-`},
 		{`{"c":"it's\nTOKEN=x"}`, true, `-`},
 		{`{"c":"\\\"TOKEN=x"}`, true, `-`},
