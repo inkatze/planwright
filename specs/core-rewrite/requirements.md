@@ -178,23 +178,25 @@ guard mechanism while keeping its outcomes (D-16).
   replaces, or that it replaces nothing.
 - **REQ-A1.11** (supersedes REQ-A1.10) A rule added to a program's rule
   store, or superseding one there, SHALL carry either a review date or the
-  mark standing, and SHALL say what it replaces: a rule in force in that
-  store which the same call withdraws or supersedes, or the mark nothing.
+  mark standing, and SHALL declare what it replaces: the id of a rule in
+  force in that store, which the call thereby retires, or the word nothing.
   The verbs that add or supersede a rule SHALL refuse one with neither a
-  date nor standing, one with no such declaration, and one naming a rule
-  the call does not retire; there is no default for either. The mark, the
-  date and the declaration SHALL be part of the rule's text export
+  date nor standing, one with no declaration, and one declaring a rule that
+  is not in force in that store; there is no default for either. The mark,
+  the date and the declaration SHALL be part of the rule's text export
   (REQ-B1.6). A rule past its review date SHALL stay in force, SHALL be
   marked as past it in the handover brief (REQ-C1.10) and SHALL be printed
-  by the doctor, which SHALL also print how many rules in force replace
-  nothing. A rule the store's migration brings in with neither mark SHALL
-  be marked undeclared by the migration and printed by the doctor as such.
+  by the doctor, which SHALL also print how many rules in force declare
+  nothing. A rule the store's migration brings in SHALL be marked
+  undeclared for whichever of the two it lacks, its earlier replaces field
+  not counting as a declaration, SHALL be printed by the doctor as such and
+  SHALL NOT be counted as declaring nothing.
   This covers the rules in the programs' rule stores only: a rule this
   bundle moves into code is retired by the removal list that names it
   (D-45), and a check added to the code says what it removes in the bundle
-  that adds it. Whether a named rule is of the same kind as the one
+  that adds it. Whether a declared rule is of the same kind as the one
   replacing it, and a note a session keeps outside the store, are outside
-  what the verbs can judge: open gaps with no intended home in this bundle.
+  what the verbs can judge (open gaps, D-45).
   *(Cites: D-45, D-43; REQ-A1.1; hub rules r-83 and r-143 (Sources).)*
 
 ## REQ-B — The core program and store
@@ -575,33 +577,43 @@ guard mechanism while keeping its outcomes (D-16).
   included) SHALL be refused, with two exceptions, each only through the
   core's own push command. The kickoff publish verb MAY push a signed spec
   or amendment branch on the operator's sign-off approval record for that
-  exact branch and commit, once per record. It MAY also push, onto a spec
-  or amendment branch whose head on the forge it published, a fast-forward
-  that brings in the default branch as the forge reports it, with no
+  exact branch and commit, once per record. It MAY also push, for the
+  session whose row names that branch (REQ-D1.11) and onto a spec or
+  amendment branch already on the forge, a fast-forward of its head there
+  that brings in the default branch's tip as the forge reports it, with no
   further record, unless one of three cases holds, each of which SHALL
-  refuse it: the spec's own files under the pushed head differ from those
-  under the head on the forge; a path outside the spec's files holds
-  content that is neither that head's nor the default branch's; or the
-  default branch's version of the spec's files is the version at no commit
-  in the published branch's own history, so the signed text was not built
-  on it and keeping the signed text would drop what the default branch
-  holds. Every other spec-branch push stays refused.
+  refuse it. The spec's directory is every file under the spec's own
+  folder, the kickoff brief included, compared as one whole. First: the
+  spec's directory under the pushed head differs from the one under the
+  head on the forge. Second: a path outside the spec's directory differs,
+  under the pushed head, from that path both under the head on the forge
+  and under the default branch's tip. Third: the default branch's tip holds
+  a spec's directory equal to the one at no commit reachable from the head
+  on the forge, so the signed text was not built on it and keeping the
+  signed text would drop what the default branch holds. A push refused in
+  the first or third case needs a new sign-off record, the operator's at a
+  walk; one refused in the second is the session's to repair. Every other
+  spec-branch push stays refused.
   The verb SHALL refuse a push whose transport a git setting redirects (a
   second or rewritten URL, a remote helper, a replaced ssh or proxy
-  command) only when that setting comes from the repository, the worktree
-  or the call itself, the places a session can write; a setting in the
-  user's or the system's git configuration SHALL refuse no push.
+  command) only when the file or place that setting is read from is the
+  repository's or the worktree's configuration or the call itself, its
+  arguments and environment, an environment that repoints the user's or
+  the system's configuration included; a setting read from the user's or
+  the system's own configuration SHALL refuse no push on those grounds. A
+  session's own write to that configuration is an act outside its worktree
+  and is judged as one (REQ-D1.4).
   *(Cites: D-45, D-6; hub follow-up f-54, the 2026-11-27 push bypasses and
   the 2026-12-04 sync push (Sources); obs:5408541c.)*
-- **REQ-D1.16** A refusal by the engine or by a verb, of an act the floor
-  does not hold (REQ-D1.10), SHALL name the verb or the kind of session
-  that may perform the act, and SHALL NOT name the operator as its remedy.
-  Each such refusal SHALL be a declared kind carrying that path, and a
-  check SHALL fail a kind that carries none unless it is listed as an act
-  with no agent path; the doctor SHALL print that list. Whether the refused
-  session then takes the named path is outside what the core can force: an
-  open gap, of which the core records the refusal (REQ-E1.13, REQ-D1.1) and
-  delivers no command for it (REQ-E1.17).
+- **REQ-D1.16** Every refusal the engine returns for a call, and every
+  refusal a typed verb returns (REQ-D1.11), of an act the floor does not
+  hold (REQ-D1.10), SHALL carry a path, as a field of the refusal and not
+  as free text: the verb, or the kind of session (REQ-E1.13's kinds), that
+  may perform the act, or the operator approval record the act needs where
+  REQ-D1.14's gate list holds it by one. No refusal SHALL offer the
+  operator's running of a command as its path. A check SHALL fail a
+  refusal that carries no path, and one whose path names a verb or a kind
+  of session the core does not have.
   *(Cites: D-45; REQ-A1.1; hub follow-up f-196 and the 2026-12-04 sync push
   (Sources).)*
 - **REQ-D1.8** Where the parser tier decides, it SHALL parse the command into
@@ -799,8 +811,8 @@ guard mechanism while keeping its outcomes (D-16).
   handover; the mark comes from those records, never from an argument. Into
   an attended session, and as a push to the operator, the core SHALL
   deliver only what comes from one of these records: a prompt or a result
-  whose owner under REQ-E1.14 is that session (REQ-F1.6), and a request or
-  follow-up past its due time that it owns (REQ-E1.18); a question put to
+  whose owner under REQ-E1.14 is that session (REQ-F1.6), and a follow-up
+  past its due date that it owns (REQ-E1.18); a question put to
   the operator through the selector or relay that REQ-E1.11 governs, and
   the answer record to a question that session asked (REQ-E1.10); an
   escalation REQ-E1.15's timer fires; a failure the core itself recorded (a
@@ -815,8 +827,9 @@ guard mechanism while keeping its outcomes (D-16).
   its sender told. A question whose text holds a command (a fenced code
   block, or a code span the shell parser reads as a command with an
   argument) SHALL be delivered only when the engine itself would hold that
-  command on the floor for the asking session (REQ-D1.10); any other SHALL
-  be returned to its session, never shown, whatever refusal it names. What
+  command on the floor for the asking session (REQ-D1.10); any other, one
+  whose act the floor cannot work out among them, SHALL be returned to its
+  session, never shown, whatever refusal it names. What
   an attended session writes in a turn of its own (a command, or a claim
   about the operator's device or setup, among it), and a question that
   hands the operator work in plain words with no command, are outside what
@@ -848,17 +861,15 @@ guard mechanism while keeping its outcomes (D-16).
   for it, cited in the closure, or on an operator approval record. One
   opened over no entry closes as REQ-E1.8 says.
   *(Cites: D-44, D-16; REQ-A1.1; hub rule r-118 (Sources).)*
-- **REQ-E1.18** A request in the ledger (REQ-E1.8), or a follow-up, that
-  carries a due time and is still open past it SHALL be an inbox item for
-  its owner, with the delivered and read states, the redelivery and the
-  escalation timer REQ-E1.14 and REQ-E1.15 give a prompt. Its owner is the
-  session that recorded or accepted it, or, when that session holds a
-  program's mission-control name, that role, whoever holds the name at the
-  moment of delivery, never a stored session address (REQ-F1.6). Passing an
-  open request or follow-up to another session or program SHALL neither
-  close it nor move its due time: it closes only as REQ-E1.8 and REQ-E1.16
-  say. One with no due time raises nothing by a timer; it stays in the
-  handover brief (REQ-C1.10) and in the re-read at each wake (REQ-E1.8).
+- **REQ-E1.18** A follow-up in a program's store that carries a due date
+  and is still open after it SHALL be an inbox item, one per follow-up and
+  date, with the states, the redelivery and the escalation REQ-E1.14 and
+  REQ-E1.15 give a prompt, the timer running from the due date and the
+  escalation hub shown of it what REQ-E1.15 shows of a prompt. Its owner is
+  that program's mission-control role, whoever holds the name at the moment
+  of delivery, never a stored session address (REQ-F1.6). The item SHALL
+  close when the follow-up closes; relaying a follow-up to another session
+  or program SHALL neither close it nor move its date.
   *(Cites: D-45, D-40, D-9; REQ-A1.1; the 2026-12-04 stalls (Sources).)*
 
 ## REQ-F — Process lifecycle
@@ -1251,14 +1262,15 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-D1.7 (an agent brings a published spec branch up to date with main,
   and the operator's own git configuration refuses no push); REQ-A1.11
   supersedes REQ-A1.10 (a rule says what it replaces, or nothing); new
-  REQ-D1.16 (a refusal names the path, never the operator) and REQ-E1.18
-  (a request or follow-up past its due time is an inbox item with an owner
-  and the escalation timer). Expression-only:
+  REQ-D1.16 (a refusal carries the path, never a command for the operator)
+  and REQ-E1.18 (a follow-up past its due date is an inbox item with an
+  owner and the escalation timer); new design D-45, which supersedes D-6,
+  D-37, D-38, D-39, D-43 and D-44 in part. Expression-only:
   pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13
   and REQ-F1.7, and in design D-6 and D-44, name their successors. Tasks 6,
   8 and 13 carry them; no task is added. After this amendment signs, this
-  bundle takes no further amendment until it is code-complete, except a
-  safety fix that cannot wait (D-45).
+  bundle takes no further amendment until every task of it has merged,
+  except a safety fix that cannot wait, which the operator judges (D-45).
 
 ## Sources
 
@@ -1398,7 +1410,8 @@ guard mechanism while keeping its outcomes (D-16).
 - **Amendment 5's evidence** (this host, read 2026-12-04). The operator's
   ask at the hub (the hub's decision log, 2026-12-03 and 2026-12-04): "they
   call me chore master 5000"; "you were quick to give up and ALWAYS default
-  to give me chores; i told you the command won't work and you gaslit me";
+  to give me chores; i told you the command won't work ... I need you to
+  get to the bottom of both and fix it";
   "I see your solution is to keep piling on. Add that as another big failure
   that need fixing"; "I just want to work without dumb unnecessary
   blockers", and, offered a consolidation followed by a freeze or a sweep
@@ -1415,15 +1428,26 @@ guard mechanism while keeping its outcomes (D-16).
   refused, as it changes no repository; the hub then handed the operator a
   command and claimed their device could run it, which it could not; the
   path the first refusal had named, that spec's kickoff session running the
-  publish script, was tried only after a second complaint, and worked. The
-  hub's rules read that day: r-122, r-155 and r-158 each carried a clause
-  handing the operator one prepared command, as did planwright program rule
+  publish script, was tried only after a second complaint, and worked. Two
+  checks were run on that history at the walk, read-only: a three-way merge
+  of the spec's files conflicts in each of them (amendment 4 had edited
+  lines amendment 3 added), while main's spec directory is identical to
+  the one at an earlier commit of the signed branch, amendment 3's
+  sign-off; in a constructed case where main adds a line the signed text
+  lacks, main's directory matches no commit of the branch. The
+  hub's rules read that day: the line of rules on handing work over runs
+  from r-3 (2026-11-07) to r-196 (2026-12-03, since withdrawn); r-122,
+  r-155 and r-158 each carried a clause
+  handing the operator a prepared command, as did planwright program rule
   r-40; r-200 (2026-12-03) said nothing is retried after a refusal, by
   another session included; r-143 (2026-12-03: every proposed solution says
   what it removes or replaces) named its own enforcement as an input to
   this bundle; r-177 (2026-12-03) bars push-guard changes before the
-  rewrite. Hub follow-up f-196 (work-hub batch 0122: a guard's refusal read
-  as a dead end). **The 2026-12-04 stalls** (the hub's report at the walk;
+  rewrite. Hub follow-ups f-182 to f-196, the open inputs the sweep read,
+  f-194 (answer and status calls that hang on an unresponsive worker
+  stream) and f-196 (work-hub batch 0122: a guard's refusal read as a dead
+  end) among them. The operator's earlier rule that merge commands come as
+  one block (hub rule r-170, 2026-12-03). **The 2026-12-04 stalls** (the hub's report at the walk;
   the operator: "why did you wait until I prompted you?"): a machine update
   the operator had asked for did not run for hours, its follow-up's due
   event having gone to a program whose mission control was being replaced,

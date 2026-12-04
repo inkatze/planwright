@@ -169,6 +169,9 @@ names.
 **Superseded-by: D-28** (2026-12-01) — scoped to the verb list: a
 pull-request review is its own verb.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to spec-branch pushes: a
+spec branch on the forge is also brought up to date with main.
+
 ### D-7: The engine answers prompts itself, every answer logged (N)
 
 **Decision:** The engine answers a worker's permission prompt for every call
@@ -925,6 +928,9 @@ cannot be read. D-12's diff, guarded take and idle-wait relaunch stand.
 **Chosen because:** a rules section read from the store at that moment
 cannot hold a rule the store has withdrawn.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rules
+this makes moot: the hub, on D-45's removal list.
+
 ### D-38: Into the operator's session, only what comes from a record (N, amendment 3)
 
 **Decision:** The core, not a session, decides what is delivered into an
@@ -978,6 +984,10 @@ it as today; on a command in a question, "Refusal shown or sent back
 session that is not woken writes nothing, which is the one point code
 controls.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to a question that holds a
+command: the logged-refusal case and its lookup are removed, and the rules
+this makes moot are withdrawn by the hub on D-45's removal list.
+
 ### D-39: A refused core verb is recorded and raised by the core (N, amendment 3)
 
 **Decision:** When the harness refuses a core verb the engine allowed, the
@@ -1013,6 +1023,9 @@ control's refusal.
 
 **Chosen because:** the core sees its own verbs at the hook, so it can know
 a refusal without being told.
+
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rule
+clause this makes moot: the hub, on D-45's removal list.
 
 ### D-40: A worker's result is an inbox item until its owner reads it (N, amendment 3)
 
@@ -1156,6 +1169,9 @@ down decides its kind from their words (walk, 2026-12-03: "Session decides
 (Recommended)", over being asked each time and over no kinds), and the mark
 is made at the one moment the writer knows which kind of rule it is.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to what a rule carries: it
+also declares what it replaces, or nothing.
+
 ### D-44: The plan review's gaps, each closed where its data already lives (N, amendment 4)
 
 **Decision:** The gaps a review of the whole plan found after amendment 3
@@ -1263,16 +1279,17 @@ landing hold, by default, holds at the program's slot count, over holding
 on any unready pull request and over leaving it a written rule
 (2026-12-04: "Hold at slot count (Recommended)").
 
-### D-45: One principle and a removal list; then the bundle freezes (N, the operator's ask at amendment 5; supersedes D-6, D-37, D-38 and D-39 in part)
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rules
+this retires as prose: the hub, on D-45's removal list.
 
-**Decision:** Agents finish every act except the ones the floor holds (a
-merge, a message to a person, a force-push or deletion of another branch, a
-secret, a session's own permissions or posture; D-24), and a refusal names
-where the act goes, never the operator. Amendment 5 states that once and
-removes what contradicted it or stood in for it; nothing is added below
-without naming what it removes. After this amendment signs, this bundle
-takes no further amendment until it is code-complete, except a safety fix
-that cannot wait.
+### D-45: One principle and a removal list; then the bundle freezes (N, the operator's ask at amendment 5; supersedes D-6, D-37, D-38, D-39, D-43 and D-44 in part)
+
+**Decision:** Agents finish every act except the four kinds the floor holds
+(REQ-D1.10, D-24), and a refusal outside the floor carries where the act
+goes, never a command for the operator. Nothing is added below without
+naming what it removes. After this amendment signs, this bundle takes no
+further amendment until every task of it has merged, except a safety fix
+that cannot wait, which the operator judges.
 
 Removed, each with what replaces it and when it goes:
 
@@ -1281,27 +1298,32 @@ Removed, each with what replaces it and when it goes:
    command reaches the operator only for an act the floor holds
    (REQ-E1.17). Goes: in this text at sign-off, in code with Task 8.
 2. *"Every other spec-branch push stays refused", for a merge of main*
-   (REQ-D1.7, D-6). Replaced by: the publish verb also brings a branch it
-   published up to date with main, with no further record, unless one of
+   (REQ-D1.7, D-6). Replaced by: the kickoff publish verb also brings a
+   spec branch already on the forge up to date with main, for the session
+   whose row names the branch and with no further record, unless one of
    three cases refuses it: the signed spec text would change; the push
-   carries content that is neither the signed branch's nor main's; or
-   main's version of the spec is not one the signed branch was built on
-   (REQ-D1.15). Goes: in this text at sign-off, in code with Task 6. Until then the
-   spec's kickoff session publishes such a merge through the publish
-   script, the path that worked on 2026-12-04.
+   carries content that is neither the branch's nor main's; or main's
+   version of the spec is not one the signed branch was built on
+   (REQ-D1.15). A refusal in the first or third case needs a new sign-off,
+   which is the operator's. Goes: in this text at sign-off, in code with
+   Task 6. Until then the spec's kickoff session publishes such a merge
+   through the publish script, the path that worked on 2026-12-04.
 3. *A transport check that reads the operator's own git configuration* (the
    shell guard's; REQ-D1.7 named no levels, so a port would carry it).
-   Replaced by: only a setting from the repository, the worktree or the
-   call refuses a push (REQ-D1.15). Goes: with Task 6, shown by replaying
-   the 2026-12-04 push on the host where it failed (REQ-E1.16). The shell
-   guard is not changed for it: hub rule r-177 bars push-guard changes
-   before the rewrite, and the kickoff path works today.
-4. *Refusals that name the operator as the remedy* (the shell guard closes
-   its fail-closed refusals with "or leave the act to the operator";
-   nothing in this bundle forbade the same in the core). Replaced by: a
-   refusal outside the floor names the verb or the kind of session that may
-   act, or the act is on a printed list of acts with no agent path
-   (REQ-D1.16). Goes: with the guards, at Task 16.
+   Replaced by: only a setting read from the repository, the worktree or
+   the call refuses a push (REQ-D1.15). Goes: with Task 6 and its fixture;
+   the refusal counts as fixed only on its replay on the host where it
+   failed (REQ-E1.16). The shell guard is not changed for it: hub rule
+   r-177 bars push-guard changes before the rewrite, and the kickoff path
+   works today.
+4. *Refusals that offer the operator as the way out* (the shell guard
+   closes its fail-closed refusals with "or leave the act to the
+   operator"). Replaced by: a refusal outside the floor carries, as a field
+   and not as free text, the verb or the kind of session that may act, or
+   the approval record the act needs where the gate list of REQ-D1.14
+   already holds it by one (REQ-D1.16). No list or registry is added: the
+   path is a field of the refusal the engine and the verbs already return.
+   Goes: with the guards, at Task 16.
 5. *"The operator's to withdraw"* (D-37, D-38 and D-39 each leave the rules
    they make moot to the operator, and D-44 retires three rules "as prose"
    naming no one). Replaced by: this list. The operator's sign-off of this
@@ -1311,29 +1333,26 @@ Removed, each with what replaces it and when it goes:
    in hub rules r-122 and r-158 and in planwright program rule r-40, the
    handing over of the ready-flip command in hub rule r-155, and hub rule
    r-200's "nothing else is retried after a refusal", which named another
-   session and so forbade the path that worked. Replaced by: the principle
-   as one rule in the hub's store, declared as replacing those clauses.
-   Goes: at sign-off. That one rule goes in its turn once REQ-E1.17 and
-   REQ-D1.16 are live and the 2026-12-04 push has been replayed.
+   session and so forbade the path that worked. Replaced by: each of those
+   rules superseded by itself without the clause, in its own store, and the
+   principle stored once, in the hub's. Goes: at sign-off, by the hub. The
+   principle's rule goes in its turn once REQ-E1.17 and REQ-D1.16 are live
+   and the 2026-12-04 push has been replayed (REQ-E1.16).
 7. *Hub rule r-143 as prose.* Replaced by: a rule is not stored without
-   saying what it replaces, or that it replaces nothing (REQ-A1.11). Goes:
-   when Task 13's verbs are live.
+   declaring what it replaces, or that it replaces nothing (REQ-A1.11).
+   Goes: when Task 13's verbs are live.
 8. *Session notes that say to hand a command over, or to stop at a
-   refusal* (named in the brief's amendment 5 entry). Replaced by: the one
-   note that states the principle. Goes: at sign-off. Notes sit outside the
-   store, which REQ-A1.11 states as a gap.
+   refusal* (the brief's amendment 5 entry names them). Replaced by: the
+   one note that states the principle. Goes: at sign-off.
 9. *A due follow-up raised as an event to a stored program address, and a
-   relay counted as the outcome.* Finishing an act includes not letting an
-   accepted one go quiet: a request stays open until its outcome is
-   recorded (REQ-E1.8, unchanged), and one past its due time, or a
-   follow-up past its, becomes an item in its owner's inbox with the
-   redelivery and escalation timer a prompt has, owned by the
-   mission-control role and not a session's address (REQ-E1.18). This is
-   one more kind of row in D-40's inbox and D-44's order, not a mechanism
-   of its own. A session's reply that ends its turn is already such a row
-   (REQ-F1.6), which is what covers this walk's own stall. Goes: in code
-   with Task 13, the due-follow-up event leaving with the shell runner at
-   Task 16.
+   relay counted as the outcome.* A follow-up past its due date becomes an
+   item in the inbox of its program's mission-control role, with the
+   redelivery and escalation a prompt has (REQ-E1.18): one more kind of row
+   in D-40's inbox. An operator's request already stays open until its
+   outcome is recorded (REQ-E1.8), and a launched session's reply that ends
+   its turn is already such a row (REQ-F1.6, a kickoff session being a
+   worker its mission control launched). Goes: in code with Task 13, the
+   due-follow-up event leaving with the shell runner at Task 16.
 
 - *Failure prevented:* the operator is handed an act an agent could have
   finished, and each incident is answered by a rule added beside the last.
@@ -1347,33 +1366,37 @@ Removed, each with what replaces it and when it goes:
   about 54 minutes.
 - *Cost:* one case and its fixture leave the delivery check; the publish
   verb accepts one more push shape, judged by three comparisons of file
-  trees; each refusal kind gains a path and one test reads
-  them all; the rule verbs gain one required argument; the inbox gains one
-  kind of row.
-- *Removes:* the numbered lines above.
+  trees; a refusal gains one field and one test reads them; the rule verbs
+  gain one required argument; the inbox gains one kind of row.
 
-Stated as gaps, with no mechanism invented: what a session writes in a turn
-of its own, a claim about the operator's device among it; a question that
-hands over work in plain words with no command; whether a refused session
-takes the path its refusal names; whether a rule named as replaced is of
-the same kind; and notes kept outside the store.
+Stated as gaps, with no mechanism invented and no code home this bundle can
+name: what a session writes in a turn of its own, a claim about the
+operator's device among it (a floor act's command can still meet a device
+that cannot run it); a question that hands over work in plain words with no
+command; whether a refused session takes the path its refusal carries;
+whether a rule declared as replaced is of the same kind; and notes kept
+outside the store. The freeze itself is the operator's decision, held by
+nothing in the code.
 
 Judged and not added:
 
 - The core taking a refused act to the named path by itself. The two
   refusals of 2026-12-04 do not occur under items 2 and 3, and a dispatcher
   for refused acts is a new mechanism with no second incident behind it.
-- A record of the device the operator is on. Under item 1 only a floor act
-  reaches them with a command, so there is no other command whose device
-  would matter.
-- A change to the shell guard now (item 3).
-- The open inputs of the Dec 6 batch (hub follow-ups f-182 to f-196). Each
-  is covered by amendment 3 or 4, replaced here (the command half of f-187,
-  and f-196), or not this bundle's; the brief's amendment 5 entry holds
-  the line for each. One is in no text: answer and status calls that hang
-  on an unresponsive worker stream (f-194). It stalls a mission control and
-  hands the operator nothing, so it stays a follow-up for Task 8's
-  supervisor to weigh.
+- A list of refusal kinds, or of acts with no agent path, printed by the
+  doctor. The path is a field of the refusal, and an act only the operator
+  can clear is already a row of REQ-D1.14's gate list.
+- An item for an overdue request of the operator's. The record holds no
+  stall of one that REQ-E1.8's open ledger did not show; the stall was a
+  follow-up's.
+- A record of the device the operator is on (the gap above).
+- The open inputs the sweep read (hub follow-ups f-182 to f-196, Sources).
+  Each is covered by amendment 3 or 4, replaced here (the command half of
+  f-187, and f-196), or not this bundle's; the brief's amendment 5 entry
+  holds the line for each. One is in no text: answer and status calls that
+  hang on an unresponsive worker stream (f-194). It stalls a mission
+  control and hands the operator nothing, so it stays a follow-up for
+  Task 8's supervisor to weigh.
 
 **Alternatives considered:**
 - Keep the shown-refusal case and ask for more before it applies (the
@@ -1397,6 +1420,11 @@ Judged and not added:
 - No third case. Rejected because: a sync that keeps the signed text would
   then drop a change main made to the same spec, seen only in the pull
   request's diff.
+- Count a setting in the user's git configuration as redirecting a push on
+  a host with no sandbox, where a session could write it. Rejected because:
+  it would refuse the 2026-12-04 push again on the host where it failed,
+  and a session's write there is already an act outside its worktree
+  (REQ-D1.4).
 - Refuse a rule that replaces nothing. Rejected because: a rule on a new
   subject replaces nothing, and refusing it would send the operator's own
   new rule back to them.
@@ -1423,9 +1451,9 @@ no replacing rule). On how strictly a new rule says what it replaces, they
 chose the declaration ("Name it or say 'nothing' (Recommended)", over
 refusing a rule that replaces nothing and over no check), having asked
 whether it reaches rules that become code; it does not (REQ-A1.11: the
-rule stores only, rules moved into code retiring by this list). The
-freeze has no mechanism: an amendment is declared by the operator, so it is
-theirs to keep or lift.
+rule stores only, rules moved into code retiring by this list). An
+amendment is declared by the operator, so the freeze is theirs to keep or
+lift.
 
 ## Cross-cutting concerns
 

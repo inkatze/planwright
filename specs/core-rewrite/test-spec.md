@@ -67,16 +67,19 @@ Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
 `for` and `while`, passes a step that calls a script under `scripts/`, and
 judges only steps the diff touches.
 
-### REQ-A1.11 — A rule carries its mark and says what it replaces (supersedes REQ-A1.10's entry) [test]
+### REQ-A1.11 — A rule carries its mark and declares what it replaces (supersedes REQ-A1.10's entry) [test]
 
 An add and a supersede with neither mark are refused, as is one with no
-declaration of what it replaces and one naming a rule the call does not
-retire; one declaring nothing is stored, and the doctor's count of rules in
-force that replace nothing rises by one; a rule's text export holds its
-mark, date and declaration; a fixture rule past its review date on the fake
-clock still loads, and is marked in the generated brief and printed by the
-doctor; a rule the fixture migration brought in is marked undeclared and
-printed by the doctor as such.
+declaration of what it replaces and one declaring a withdrawn rule, an
+unknown id or a rule of another program's store; one declaring a rule in
+force is stored and that rule is retired; one declaring nothing is stored,
+and the doctor's count of rules in force that declare nothing rises by one;
+a rule's text export holds its mark, date and declaration; a fixture rule
+past its review date on the fake clock still loads, and is marked in the
+generated brief and printed by the doctor; a rule the fixture migration
+brought in with a mark and an earlier replaces field is marked undeclared
+for its declaration, one with neither for both, each is printed by the
+doctor as such, and neither moves the count.
 
 ## REQ-B — The core program and store
 
@@ -338,26 +341,36 @@ guard-coverage corpus) is refused; the unit's own branch pushes; the kickoff
 publish pushes a spec branch only through the core's push command with the
 operator's sign-off record for that branch and commit, and a reused record,
 another commit, another branch or a missing record is refused, save a
-fast-forward bringing the default branch onto a branch the verb published,
-which passes with no record: one where the default branch never touched the
-spec's files, and a fixture of the 2026-12-04 history, where the merge
-conflicted in the spec's files, the signed side was kept, and the default
-branch's spec files are those of an earlier commit of the branch. It is
-refused in three fixtures: the spec's files under the pushed head differ
-from the published head's; a path outside them holds content of neither the
-branch nor the default branch; and the default branch adds a line to the
-spec that no commit of the branch's history holds. A replaced ssh command
-set in the user's git configuration refuses none of the passing pushes, and
-the same setting in the repository's or the worktree's configuration, or on
-the call, is refused.
+fast-forward bringing the default branch's tip onto a spec branch already on
+the forge, which passes with no record for the session whose row names the
+branch: one where the default branch never touched the spec's directory, a
+second one on top of the first, and a fixture of the 2026-12-04 history,
+where the merge conflicted in the spec's directory, the signed side was
+kept, and the default branch's spec directory is the one at an earlier
+commit of the branch. It is refused for a session whose row names another
+branch, when the default branch moved after the merge, and in these
+fixtures: the spec's directory under the pushed head differs from the one
+under the forge's head (a changed file, and an added one); a path outside it
+differs from both the forge's head and the default branch's tip (changed
+content, and a deletion); the default branch adds a line to the spec that no
+commit reachable from the forge's head holds; and each file of the default
+branch's spec directory matches some commit of the branch while the
+directory as a whole matches none. The refusals of the first and last two
+carry the sign-off record as their path (REQ-D1.16). Each redirecting
+setting (a second URL, a rewritten URL, a remote helper, a replaced ssh
+command, a proxy command) read from the user's or the system's git
+configuration refuses none of the passing pushes; the same setting read
+from the repository's or the worktree's configuration, on the call, in the
+call's environment, or from a user configuration the environment repoints
+at a file of the repository, is refused.
 
-### REQ-D1.16 — A refusal names the path, never the operator [test]
+### REQ-D1.16 — A refusal carries the path, never a command for the operator [test]
 
-A check reads every refusal kind the engine and the verbs declare: one
-outside the floor's four kinds that names neither a verb nor a kind of
-session, and is not on the list of acts with no agent path, fails it, and
-so does one whose text names the operator; a floor refusal passes; the
-doctor prints the list.
+A check drives every refusal the engine and the typed verbs can return: one
+outside the floor's four kinds whose path field is empty fails it, as does
+one whose path names a verb or a kind of session the core does not have;
+one naming a verb, a kind of session, or an approval record of a gate on
+REQ-D1.14's list passes; a floor refusal is not held to it.
 
 ### REQ-D1.8 — Parser tier fails closed [test]
 
@@ -463,8 +476,8 @@ a fixture change to that block changes its verdict.
 
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
-session asks; a prompt and a result that session owns, a request past its
-due time that it owns, a question from the
+session asks; a prompt and a result that session owns, a follow-up past
+its due date owned by the role it holds, a question from the
 question path, an answer record to its own question, a fired escalation, a
 recorded failure and readiness records of a ready and of a merged pull
 request are each delivered; a session with a launch record is not attended
@@ -474,9 +487,11 @@ and to its notification tool, aimed at an attended session and at the
 operator, is refused by the engine; a message the core cannot place is
 refused with its sender told; a question holding a fenced command, or a
 code span the parser reads as a command with an argument, is returned to
-its session, with no refusal named and with a refusal logged for the asking
-session named alike, and is delivered only when the floor holds the
-command.
+its session, a refusal logged for the asking session named in it or not,
+and is delivered only when the floor holds the command for that session: one
+command the floor holds for one fixture session and not for another is
+delivered from the first and returned to the second, and a command whose
+act the floor cannot work out is returned.
 
 ### REQ-E1.13 — A refused core verb is recorded and raised by the core [test]
 
@@ -498,15 +513,16 @@ from another session kind, from another host, and on one the harness then
 refused, and closes on a later allowing entry for the same call there,
 cited, or on an operator record; one opened over no entry closes as before.
 
-### REQ-E1.18 — An open request or follow-up past its due time is raised [test]
+### REQ-E1.18 — A follow-up past its due date is raised [test]
 
-A fixture follow-up and a fixture request past their due time on the fake
-clock each become an inbox item for their owner, redelivered until read,
-raised to the escalation hub's mission control at the timer and ending in an
-operator push at twice it; one owned by a mission-control role reaches the
-session holding the name after a fixture handover, never the predecessor's
-address; one passed to another program stays open with its due time; one
-with no due time raises nothing and is listed in the generated brief.
+A fixture follow-up still open after its due date on the fake clock, and
+not one read at the date exactly or closed before it, becomes one inbox item
+for its program's mission-control role, delivered, redelivered until read,
+and escalated as REQ-E1.15 escalates a prompt, from the due date, the
+escalation hub shown no more of it than of a prompt; after a fixture
+handover it reaches the session holding the name, never the predecessor's
+address; relayed to another program it stays open with its date; it closes
+when the follow-up closes, and a second timer pass makes no second item.
 
 ## REQ-F — Process lifecycle
 
