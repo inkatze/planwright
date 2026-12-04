@@ -171,10 +171,11 @@ jobs:
   # against core/release.sha256 in the installed tree, so the pin must be in
   # the tree the tag lands on. release-please rewrites its branch on every
   # update, so this job rewrites the pin after each one: it builds the assets
-  # reproducibly from the release PR's head (scripts/core-dist.sh --pin) and
-  # commits the pin there when it changed. The pin-check job below posts
-  # check:core-pin's verdict on that head, and release-assets.yml refuses to
-  # attach assets that do not reproduce the pin.
+  # reproducibly from the release PR's head and commits the pin there when it
+  # changed, handing on the build's own release.sha256 as an output. The
+  # pin-check job below posts check:core-pin's verdict on that head against
+  # it, and release-assets.yml refuses to attach assets that do not
+  # reproduce the pin.
   #
   # The same originating-repository guard as the job above; the checkout is
   # the release-please branch (main plus release-please's own commit), never a
@@ -215,6 +216,7 @@ jobs:
         uses: ./.github/actions/core-pin-commit
         with:
           branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          out: ${{ runner.temp }}/core-release
       # A rejected push is read as release-please moving the branch only when
       # the branch's remote head is no longer the one pinned; then the steps
       # below pin its new head once more. Any other rejection fails here.
@@ -254,6 +256,7 @@ jobs:
         uses: ./.github/actions/core-pin-commit
         with:
           branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          out: ${{ runner.temp }}/core-release
       - name: push the pin again
         if: steps.repin.outputs.commit == 'true'
         env:
@@ -270,13 +273,25 @@ jobs:
           }
       - id: head
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      # The pin of the build the head's pin was written from, the last one,
+      # handed on as an output: an artifact download in this privileged
+      # workflow is the poisoning path check:workflow-posture refuses.
+      - id: build
+        shell: bash
+        run: |
+          {
+            echo 'pin<<PIN_EOF'
+            cat "$RUNNER_TEMP/core-release/release.sha256"
+            echo 'PIN_EOF'
+          } >>"$GITHUB_OUTPUT"
     outputs:
       sha: ${{ steps.head.outputs.sha }}
+      build_pin: ${{ steps.build.outputs.pin }}
 
   # A push made with the workflow token starts no CI run, so the release PR's
-  # pinned head would carry no check of its pin. This job recomputes it there
-  # (check:core-pin against main, a fresh reproducible build) and posts the
-  # verdict as the `core-pin` commit status on that head, which ci.yml's lint
+  # pinned head would carry no check of its pin. This job runs check:core-pin
+  # there against main, comparing the pin job's build rather than building
+  # again, and posts the verdict as the `core-pin` commit status on that head, which ci.yml's lint
   # job requires green on the release PR. When the pin job
   # failed, it posts `error` on the branch's head instead, so a failed pin
   # never reads as no status at all. It holds only statuses: write, and only
@@ -304,28 +319,23 @@ jobs:
           persist-credentials: false
       - id: head
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-      - if: needs.pin.result == 'success'
-        uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
-        with:
-          version: 2026.6.1
-          # The linux-x64 mise binary's SHA-256 (jdx/mise's SHASUMS256.txt);
-          # bump it with the version.
-          sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
-          install_args: go
-          cache: false
-          # Its default exports the workflow token to every later step as
-          # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
-          github_token: ''
       - id: check
         if: needs.pin.result == 'success'
+        env:
+          BUILD_PIN: ${{ needs.pin.outputs.build_pin }}
         shell: bash
         run: |
+          mkdir -p "$RUNNER_TEMP/core-release"
+          printf '%s\n' "$BUILD_PIN" >"$RUNNER_TEMP/core-release/release.sha256"
           git fetch origin +refs/heads/main:refs/remotes/origin/main
-          if /bin/sh scripts/check-core-pin.sh --base origin/main; then
-            echo 'state=success' >>"$GITHUB_OUTPUT"
-          else
-            echo 'state=failure' >>"$GITHUB_OUTPUT"
-          fi
+          rc=0
+          /bin/sh scripts/check-core-pin.sh --base origin/main \
+            --dist "$RUNNER_TEMP/core-release" || rc=$?
+          case $rc in
+            0) echo 'state=success' >>"$GITHUB_OUTPUT" ;;
+            1) echo 'state=failure' >>"$GITHUB_OUTPUT" ;;
+            *) echo 'state=error' >>"$GITHUB_OUTPUT" ;;
+          esac
       # Posted whatever happened above, so a failed pin or a broken setup
       # reads as an error on the head rather than as no status at all.
       - name: post the core-pin status
@@ -338,8 +348,8 @@ jobs:
         shell: bash
         run: |
           case $PIN_RESULT:$STATE in
-            success:success) desc='the pin matches a fresh reproducible build' ;;
-            success:failure) desc='the pin does not match a fresh build of this head' ;;
+            success:success) desc="the pin matches the pin job's reproducible build" ;;
+            success:failure) desc="the pin does not match the pin job's build of this head" ;;
             success:*) desc='the pin check could not run' ;;
             *) STATE=error desc='the pin job failed, so this head carries no checked pin' ;;
           esac

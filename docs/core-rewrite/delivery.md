@@ -63,8 +63,9 @@ overrides all three.
   the `pin` job in `release-please.yml` builds the assets reproducibly
   (`scripts/core-dist.sh --pin`) and commits `core/release.sha256` to the
   branch, re-pinning once if release-please moves the branch under the push.
-  The `pin-check` job then runs `check:core-pin` on the pinned head and posts
-  the result as its `core-pin` commit status, since a push made with the
+  The `pin-check` job then runs `check:core-pin` on the pinned head, against
+  the build the `pin` job wrote the pin from rather than a second build, and
+  posts the result as its `core-pin` commit status, since a push made with the
   workflow's token starts no CI run of its own. `check:core-pin` fails while
   the pin does not match a fresh build of its tree; when the `pin` job itself
   failed, the status is `error` on the branch's head.
@@ -75,7 +76,8 @@ overrides all three.
   own `check:core-pin` against the previous release tag, and refuses to tag
   while the pin does not match a fresh build. A stale pin should not get this
   far: CI's `lint` job on the release PR requires its `core-pin` status to be
-  green, so the PR cannot pass `check` with a pin that fails it.
+  green, so the PR cannot pass `check` with a pin that fails it, and its
+  own `check:core-pin` skips the rebuild there.
 - **On publication.** `release-assets.yml` rebuilds from the tag in a job
   holding no write or signing token, only when the tag is on the default
   branch's history, and refuses to attach anything unless the

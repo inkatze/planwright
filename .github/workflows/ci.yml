@@ -148,7 +148,12 @@ jobs:
       # (enforced, REQ-A2.1), and the full-history gitleaks scan. lint:commits
       # inside it covers local runs; the strict PR-range lint is the dedicated
       # step below.
-      - run: mise run check:non-test
+      # On a release PR, check:core-pin leaves the pin's cold rebuild to the
+      # core-pin status the next step requires.
+      - env:
+          # yamllint disable-line rule:line-length
+          PLANWRIGHT_CORE_PIN_BUILD: ${{ startsWith(github.head_ref, 'release-please--') && 'status' || '' }}
+        run: mise run check:non-test
 
       # A release PR's core pin is judged by the `core-pin` status
       # release-please.yml's pin-check job posts on its head, and must be green

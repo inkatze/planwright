@@ -145,6 +145,31 @@ run_g "$tmp/d"
 pin_for 1.1.0 2 >"$tmp/d/core/release.sha256"
 run_g "$tmp/d"
 [ "$rc" = 1 ] || fail "release change with a stale pin: exit $rc, want 1"
+# ...and a build already made is compared in place of a fresh one, with no
+# build run: --dist names its directory.
+mkdir -p "$tmp/d-dist"
+pin_for 1.1.0 2 >"$tmp/d-dist/release.sha256"
+rc=0
+PLANWRIGHT_CORE_DIST=/nonexistent "$G" --root "$tmp/d" --base base --dist "$tmp/d-dist" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "--dist matching the pin: exit $rc: $(cat "$tmp/err")"
+pin_for 1.1.0 3 >"$tmp/d-dist/release.sha256"
+rc=0
+"$G" --root "$tmp/d" --base base --dist "$tmp/d-dist" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 1 ] || fail "--dist differing from the pin: exit $rc, want 1"
+rm "$tmp/d-dist/release.sha256"
+rc=0
+"$G" --root "$tmp/d" --base base --dist "$tmp/d-dist" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "--dist with no pin in it: exit $rc, want 2 (not judged)"
+# ...and PLANWRIGHT_CORE_PIN_BUILD=status leaves a release change's rebuild
+# to the core-pin status, still checking the pin's form and version.
+rc=0
+PLANWRIGHT_CORE_PIN_BUILD=status PLANWRIGHT_CORE_DIST=/nonexistent "$G" --root "$tmp/d" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "rebuild left to the status: exit $rc: $(cat "$tmp/err")"
+grep -q 'core-pin status' "$tmp/out" || fail "rebuild left to the status: not said: $(cat "$tmp/out")"
+pin_for 1.0.0 2 >"$tmp/d/core/release.sha256"
+rc=0
+PLANWRIGHT_CORE_PIN_BUILD=status "$G" --root "$tmp/d" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 1 ] || fail "rebuild left to the status, pin for another version: exit $rc, want 1"
 
 # rebase_pin <repo> <version> <digit>: commit that pin onto the base.
 rebase_pin() {

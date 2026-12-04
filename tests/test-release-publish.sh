@@ -1729,7 +1729,7 @@ for pin_case in good stale untagged-base override no-build no-pin; do
   [ "$pin_case" != untagged-base ] || gc "$r" tag -d v0.1.0 >"$tmp/tag-d.log"
   : >"$tmp/stub-dist.log"
   set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
-  [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist"
+  [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
   run_publish "$r" "$@"
   case $pin_case in
     good | untagged-base)

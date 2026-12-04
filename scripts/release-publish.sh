@@ -348,7 +348,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   # install of it refuses the core. CI requires the release PR's core-pin
   # status, so this is the last gate, not the only one. The tag is fetched,
   # since the monotonicity gate above read it from origin, and the check runs
-  # with no inherited build override.
+  # with no inherited build override or skip.
   if git cat-file -e "$release_sha:core" 2>/dev/null; then
     pin_base=$latest
     if [ -n "$pin_base" ]; then
@@ -372,7 +372,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
       || die "core pin gate: $release_sha carries core/ but no scripts/check-core-pin.sh"
     pin_rc=0
     (
-      unset PLANWRIGHT_CORE_DIST
+      unset PLANWRIGHT_CORE_DIST PLANWRIGHT_CORE_PIN_BUILD
       exec /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_base"
     ) >&2 || pin_rc=$?
     case $pin_rc in

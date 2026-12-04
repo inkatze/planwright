@@ -14,9 +14,13 @@
 # rebuild is compared, but the pin must be the merge base's byte for byte
 # (`version none` where the base has none): only a release rewrites it.
 #
-# Usage: check-core-pin.sh [--root <dir>] [--base <rev>]
+# Usage: check-core-pin.sh [--root <dir>] [--base <rev>] [--dist <dir>]
 #   --root  the repository to check; default the one holding this script.
 #   --base  the branch a change is judged against; default origin/main.
+#   --dist  a build of this tree already made (scripts/core-dist.sh --out),
+#           compared in place of a fresh one.
+# PLANWRIGHT_CORE_PIN_BUILD=status leaves a release change's rebuild to the
+#   release PR's core-pin status, which CI requires there.
 # PLANWRIGHT_CORE_DIST names the build command in place of
 #   scripts/core-dist.sh (tests); it is called as
 #   `<cmd> --version <v> --out <dir>`.
@@ -29,19 +33,23 @@ unset CDPATH
 
 me=check-core-pin
 platforms='linux-amd64 linux-arm64 darwin-amd64 darwin-arm64'
-root='' base=origin/main
+root='' base=origin/main dist_dir=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --root | --base)
+    --root | --base | --dist)
       [ $# -ge 2 ] || {
         printf '%s\n' "$me: $1 needs a value" >&2
         exit 2
       }
-      if [ "$1" = --root ]; then root=$2; else base=$2; fi
+      case $1 in
+        --root) root=$2 ;;
+        --base) base=$2 ;;
+        *) dist_dir=$2 ;;
+      esac
       shift 2
       ;;
     *)
-      printf '%s\n' "usage: $me [--root <dir>] [--base <rev>]" >&2
+      printf '%s\n' "usage: $me [--root <dir>] [--base <rev>] [--dist <dir>]" >&2
       exit 2
       ;;
   esac
@@ -118,6 +126,20 @@ fi
 
 [ "$pinned" = "$current" ] \
   || fail "this change releases $current but core/release.sha256 pins $pinned; $remedy"
+if [ -n "$dist_dir" ]; then
+  [ -r "$dist_dir/release.sha256" ] || {
+    printf '%s\n' "$me: $dist_dir holds no release.sha256, so the pin cannot be judged" >&2
+    exit 2
+  }
+  cmp -s "$dist_dir/release.sha256" "$pin" \
+    || fail "core/release.sha256 does not match the build in $dist_dir; $remedy"
+  printf '%s\n' "$me: pin holds (version $pinned matches the build in $dist_dir)"
+  exit 0
+fi
+if [ "${PLANWRIGHT_CORE_PIN_BUILD:-}" = status ]; then
+  printf '%s\n' "$me: pin is well formed for $pinned; its rebuild is left to the release PR's core-pin status"
+  exit 0
+fi
 "$dist" --version "$current" --out "$scratch/dist" >"$scratch/log" 2>&1 || {
   printf '%s\n' "$me: the reproducible build failed, so the pin cannot be judged: $(tail -n 5 "$scratch/log")" >&2
   exit 2
