@@ -40,6 +40,8 @@ while [ $# -gt 0 ]; do
 done
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 [ -n "$root" ] || root=$(cd "$script_dir/.." && pwd -P) || exit 2
+# A test-only stand-in for the build, called as `<cmd> --version <v> --out
+# <dir>`; release-publish.sh unsets it so a publish always builds for real.
 dist=${PLANWRIGHT_CORE_DIST:-$root/scripts/core-dist.sh}
 pin=$root/core/release.sha256
 remedy='run scripts/core-dist.sh --pin (mise run core:pin) and commit core/release.sha256'

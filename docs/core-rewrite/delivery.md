@@ -31,7 +31,9 @@ an executable from another release or a test fixture never runs, and hashes
 the executable against it again unless it is unchanged since its install (no
 newer modification time than the record, the same size). Step 5 is not
 repeated, since a record matching the pin already names this version's asset.
-The executable gets the caller's `LC_ALL` and `CDPATH` back. Any failure
+The executable gets the caller's `LC_ALL` and `CDPATH` back, and
+`PLANWRIGHT_ROOT` set to the launcher's own tree whatever the caller set, so
+the core reads that install's settings. Any failure
 exits 69 (the code reserved across every shim) with the reason on stderr. A
 failed fetch leaves nothing installed; a later call that refuses an installed
 executable leaves it in place and names the directory to remove so the next
@@ -61,8 +63,8 @@ overrides all three.
 
 - **On the release pull request.** After release-please updates its branch,
   the `pin` job in `release-please.yml` builds the assets reproducibly
-  (`scripts/core-dist.sh --pin`) and commits `core/release.sha256` to the
-  branch, re-pinning once if release-please moves the branch under the push.
+  (`scripts/core-dist.sh --out`, the build kept for `pin-check`) and commits
+  its `release.sha256` as `core/release.sha256` to the branch, re-pinning once if release-please moves the branch under the push.
   The `pin-check` job then runs `check:core-pin` on the pinned head, against
   the build the `pin` job wrote the pin from rather than a second build, and
   posts the result as its `core-pin` commit status, since a push made with the
@@ -116,4 +118,6 @@ executable `attest-verify` standing in for the attestation check (called as
 `attest-verify <asset> <bundle>`). The CI
 install jobs use it with assets built from the pull request's head
 (`scripts/core-install-smoke.sh`); `tests/test-core-launcher.sh` uses it for
-the refusal cases.
+the refusal cases. Beside the same opt-in,
+`PLANWRIGHT_CORE_FIXTURE_BOUND=<seconds>` sets every wall-clock bound to
+`<seconds>`, for the timeout cases.

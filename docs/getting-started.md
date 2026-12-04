@@ -372,8 +372,8 @@ gate: a dirty tree, a local `main` out of sync with `origin/main`, the target
 tag already present locally or on `origin` (idempotency), the target version not
 strictly greater than the latest release tag (monotonicity), GitHub CI not
 green on the release commit (checked against the real external state via `gh`),
-or, when the release commit carries a core checksum pin, that pin not matching
-a fresh build of the commit (this gate builds the core, so it needs the Go
+or, when the release commit carries the core (`core/`), its checksum pin
+missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
 toolchain `mise.toml` pins). A
 partial publish — tag pushed but its Release missing — resumes by creating the
 Release rather than refusing. It tags the observed release-merge commit, never
