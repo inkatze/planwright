@@ -1350,13 +1350,56 @@ Removed, each with what replaces it and when it goes:
    item in the inbox of its program's mission-control role, with the
    redelivery and escalation a prompt has (REQ-E1.18): one more kind of row
    in D-40's inbox. An operator's request already stays open until its
-   outcome is recorded (REQ-E1.8), and a launched session's reply that ends
+   outcome is seen (REQ-E1.19), and a launched session's reply that ends
    its turn is already such a row (REQ-F1.6, a kickoff session being a
    worker its mission control launched). Goes: in code with Task 13, the
    due-follow-up event leaving with the shell runner at Task 16.
 
+10. *An ask closed, or left unreported, on a record the operator never
+   saw* (REQ-E1.8 closed one on evidence "someone looked at"; the hub
+   reported an outcome when asked). Replaced by: the request closes only
+   once the operator has seen its outcome, shown by the core as an item of
+   its own that holds their words, the outcome and its evidence; the
+   evidence is read at its source and is never a worker's word
+   (REQ-E1.19). Seen means their next message or selection after that item
+   was shown, the meaning REQ-E1.8 already gave an answer; a line or a link
+   in a session's own longer message is not the showing. Capture itself is
+   not new: control-plane REQ-J's hook stores every operator message at
+   arrival and REQ-E1.8 carried it, twice approved and not yet built. Goes:
+   in this text at sign-off, in code with Task 13. The operator's stopgap
+   until then is the hub's, outside this bundle.
+11. *The operator's words carried as a paraphrase* (REQ-E1.8 named the
+   handover brief and the steer only). Replaced by: the same check on a
+   launch brief and a relay too (REQ-E1.19). Goes: with Task 13.
+12. *"On its way" as a hub's own status line, and a parked step kept in a
+   session's memory.* Replaced by: the wake's list of open requests shows
+   the latest record of work that names each, and a parked request stays
+   open, becoming a follow-up closing nothing (REQ-E1.19; control-plane
+   REQ-J1.5 let a request close as the follow-up it became). Goes: with
+   Task 13.
+13. *A correction logged by the session that received it* (hub follow-up
+   f-182's proposal that each mission control classify and log one; hub
+   rule r-60's "record it and route a detector upstream", as prose).
+   Replaced by: the message is captured on arrival like any other, and the
+   close of a problem report is refused without the record that carries
+   the fix for that kind of failure (REQ-E1.19). Goes: with Task 13; r-60's
+   clause then, superseded by the hub.
+14. *A dated promise carried in the brief and raised by nothing at its
+   date* (REQ-C1.10's commitments). Replaced by: a dated commitment names
+   its request, and at a missed date it is raised as a due follow-up is and
+   the operator is shown it, unasked, with the new date once recorded
+   (REQ-E1.19, REQ-E1.18's item). Goes: with Task 13.
+15. *A withdrawn or corrected result that stays closed.* Replaced by: the
+   request reopens and the change is shown as an outcome is, the core
+   reopening it itself for a question withdrawn after it was shown
+   (REQ-E1.19). Goes: with Task 13.
+16. *Spec and amendment inputs chosen by what a hub passes on.* Replaced
+   by: the ledger's export lists every problem report with what its close
+   named, to be read at the source (REQ-E1.19). Goes: with Task 13.
+
 - *Failure prevented:* the operator is handed an act an agent could have
-  finished, and each incident is answered by a rule added beside the last.
+  finished, an ask is dropped or closed unseen, and each incident is
+  answered by a rule added beside the last.
 - *How often:* the hub's store holds a line of such rules from r-3
   (2026-11-07) to r-196 (2026-12-03, withdrawn the same week), amendment 3
   added a check on top, and the 2026-12-04 push failed with all of it in
@@ -1364,12 +1407,16 @@ Removed, each with what replaces it and when it goes:
   the check would have delivered the command because a refusal was shown.
   On the same day two accepted acts went quiet until the operator asked
   (item 9): a machine update for hours, and this amendment's walk for
-  about 54 minutes.
+  about 54 minutes. The hub's audits of 2026-12-04 count about 50 dropped
+  asks in about 300 since 2026-11-07 (items 10 to 16; Sources).
 - *Cost:* one case and its fixture leave the delivery check; the publish
   verb accepts one more push shape, judged by three comparisons of file
   trees; a refusal gains one field and one test reads them; the add verb
   gains one required argument, and an add that names a rule retires it as
-  a supersede does; the inbox gains one kind of row.
+  a supersede does; the inbox gains one kind of row; the ledger's close
+  gains one condition (the outcome item shown, then the operator's next
+  message) and one field for a problem report, its open list one column,
+  and the core one more thing it shows the operator unasked.
 - *Limits of the three cases:* the default branch going back to a state
   the signed branch's history holds (a revert, or the spec's folder
   deleted) passes the third case and the signed text is kept, the pull
@@ -1385,8 +1432,12 @@ that cannot run it); a question that hands over work in plain words with no
 command; whether a refused session takes the path its refusal carries; the path of
 a refusal no fixture of the suite draws; what a check added to the code
 removes, which only the review of the bundle adding it can ask; whether a
-rule declared as replaced is of the same kind; and notes kept outside the
-store. The freeze itself is the operator's decision, held by
+rule declared as replaced is of the same kind; notes kept outside the
+store; a commitment a session makes in its own words and does not record;
+whether a session calls the reopen verb when it finds a shown result
+wrong, or marks a report of a problem as one; whether the fix a close
+names fits the kind of failure; and whether a drafter reads the ledger's
+export, a skill's instruction and no check. The freeze itself is the operator's decision, held by
 nothing in the code.
 
 Judged and not added:
@@ -1397,9 +1448,14 @@ Judged and not added:
 - A list of refusal kinds, or of acts with no agent path, printed by the
   doctor. The path is a field of the refusal, and an act only the operator
   can clear is already a row of REQ-D1.14's gate list.
-- An item for an overdue request of the operator's. The record holds no
-  stall of one that REQ-E1.8's open ledger did not show; the stall was a
-  follow-up's.
+- A new item for an overdue request of the operator's. Control-plane
+  REQ-J1.9's unanswered window, carried by REQ-E1.19, already raises one.
+- A prompt at each operator turn asking the session to classify it (hub
+  follow-up f-182). Capture needs no classification, and the kind matters
+  only at the close, where REQ-E1.19 asks for it.
+- An acknowledgement the operator must give each outcome. Their next
+  message or selection after it was shown is the acknowledgement, so
+  seeing an outcome is never a chore of its own.
 - A record of the device the operator is on (the gap above).
 - The open inputs the sweep read (hub follow-ups f-182 to f-196, Sources).
   Each is covered by amendment 3 or 4, replaced here (the command half of
@@ -1462,7 +1518,13 @@ no replacing rule). On how strictly a new rule says what it replaces, they
 chose the declaration ("Name it or say 'nothing' (Recommended)", over
 refusing a rule that replaces nothing and over no check), having asked
 whether it reaches rules that become code; it does not (REQ-A1.11: the
-rule stores only, rules moved into code retiring by this list). An
+rule stores only, rules moved into code retiring by this list). Items 10
+to 16 are the operator's direction through the hub before sign-off
+(2026-12-04: "both, with the stopgap starting tomorrow morning", to the
+hub's proposal that every message be captured at arrival and an item close
+only once its outcome is seen; then "I'm still worried the amendment won't
+be complete again", on which the hub added the worker's word, the dated
+commitment and the corrected result). An
 amendment is declared by the operator, so the freeze is theirs to keep or
 lift.
 

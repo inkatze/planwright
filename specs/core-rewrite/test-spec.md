@@ -434,16 +434,38 @@ mismatched commit, a reused single-use record, an expired scope and a missing
 record are each refused; a record write attempted by a model session (an
 argument rather than a harness-delivered answer) is refused.
 
-### REQ-E1.8 — Request ledger carried, with its changes (supersedes REQ-E1.6's entry) [test]
+### REQ-E1.19 — Request ledger carried, closed only on an outcome the operator has seen (supersedes REQ-E1.8's entry) [test]
 
 control-plane REQ-J's verification entries are carried as fixtures over the
 store, listed by ID in Task 13's fixture index. An operator message with a
-token, an email address and a phone number is stored whole with only those
-masked and its time, and the stored form fails a check if the unmasked value
-appears; a brief and a steer carrying it hold its whole text, and one holding
-a paraphrase alone is refused. Closing a feedback message (or one of unclear
-kind) on a merged pull request, a reply or a passing check alone is refused,
-and on evidence for a visible outcome with no image or no named viewer. A
+token, an email address and a phone number is stored whole by the receiving
+hook, before the fixture turn acts and with no call from the session, with
+only those masked and its time, and the stored form fails a check if the
+unmasked value appears; a launch brief, a handover brief, a steer and a
+relay carrying it each hold its whole text quoted, and each holding a
+paraphrase alone is refused. Closing a feedback message (or one of unclear
+kind) is refused on a worker's result text or a session's word, on a merged
+pull request, a reply or a passing check before the outcome item was shown,
+on evidence the core cannot read at its source, on evidence for a visible
+outcome with no image, and while the operator's next message or selection
+has not come after the outcome item was shown; it closes once it has. The
+outcome item holds the operator's words, the outcome and its evidence, is
+delivered to the session that received the ask and after a fixture handover
+to the one holding its name, and a session's own turn text naming the
+outcome counts as no showing. A request marked parked and one that became a
+follow-up are each still open and listed. The wake's list shows for fixture
+requests each state of work: none, a relay unread, a relay read, a session
+launched before and after its first turn, and a pull request. Closing a
+problem report without the record of its fix, or naming a record the store
+does not hold, is refused. A fixture commitment with a date and no request
+is refused; one whose request is open at its date on the fake clock is
+raised to its owner and shown to the operator with no call from a session,
+its new date shown when recorded, and one whose request closed before the
+date raises nothing. The reopen verb reopens a closed request and its
+change is shown as an outcome is; a fixture question withdrawn after it was
+shown reopens with no call from a session; one withdrawn before it was
+shown does not. The export lists open and closed problem reports with what
+each close named. A
 plain question stays open until the operator's next message or selection
 after its answer was shown. An answer pending at a handover is an open request
 in the successor's picture (a take without it is refused) and is shown again;
@@ -484,7 +506,8 @@ a fixture change to that block changes its verdict.
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
 session asks; a prompt and a result that session owns, a due follow-up
-owned by the role it holds, a question from the
+owned by the role it holds, the outcome, the reopening and a missed date of
+a request of the operator's (REQ-E1.19), a question from the
 question path, an answer record to its own question, a fired escalation, a
 recorded failure and readiness records of a ready and of a merged pull
 request are each delivered; a session with a launch record is not attended

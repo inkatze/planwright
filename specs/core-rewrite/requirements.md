@@ -747,6 +747,75 @@ guard mechanism while keeping its outcomes (D-16).
   - The ledger and its text export SHALL live in the program home, never in
     a repository, as control-plane REQ-J1.4 requires.
   *(Cites: D-16; control-plane REQ-J (Sources); delta walk 2026-11-30.)*
+  **Superseded-by: REQ-E1.19** (2026-12-04) — an ask closes only once the
+  operator has seen its outcome, never on a worker's word, and a parked
+  step, a missed date and a corrected result each stay on the ledger.
+- **REQ-E1.19** (supersedes REQ-E1.8) The request ledger (capture on
+  arrival, closure with cited evidence, the handover check, the re-read at
+  every wake) SHALL be carried into the core with control-plane REQ-J's
+  meaning, with these changes:
+  - Every operator message SHALL be stored whole with its time by the hook
+    that receives it, before the receiving turn acts on it and with no
+    session asked to log it, only token-shaped values, email addresses and
+    phone numbers masked; unmasked text is never stored. A launch brief, a
+    handover brief, a steer or a relay that carries an operator message
+    SHALL carry that whole text, quoted, never a paraphrase alone.
+  - An operator message that asks for a change or reports a problem, or
+    whose kind is unclear, SHALL stay open until evidence of its outcome is
+    recorded beside the operator's words and the operator has seen that
+    outcome. The evidence is what the ask names (a check, a pull request's
+    state, an artifact; for anything that can be seen, an image), read by
+    the core from its source: a session's or a worker's word that it is
+    done SHALL never be it, and neither a merged pull request, a reply nor
+    a passing check SHALL close a request whose outcome the operator has
+    not seen. The core SHALL show the outcome to the operator as an item of
+    its own (REQ-E1.17), in the session that received the ask or the one
+    holding its name now, holding the operator's words, the outcome and its
+    evidence and nothing else. The operator has seen it once their next
+    message or selection comes after that item was shown; what a session
+    writes of an outcome in a turn of its own, a link inside a longer
+    message among it, is never the showing. A plain question closes once
+    the operator has had its answer.
+  - A request that is parked, or put after another step, stays open:
+    becoming a follow-up SHALL NOT close it, and the follow-up is raised
+    when due (REQ-E1.18).
+  - The list of open requests a wake carries SHALL show, for each, the
+    latest record of work that names it, read from the store: none, a relay
+    not yet read, a relay read, a session launched with whether its first
+    turn has run, or a pull request.
+  - The close of a request that reports a problem SHALL also name the
+    record that carries the fix for that kind of failure (a pull request, a
+    rule, or a follow-up, the one in the program that owns the fix where
+    another program does) and SHALL be refused without it.
+  - A commitment to the operator that carries a date (REQ-C1.10's
+    commitments) SHALL name the request it serves. If that request is still
+    open when the date arrives, the commitment SHALL be raised as REQ-E1.18
+    raises a follow-up, and the core SHALL show the operator, unasked, that
+    the date was missed, and the new date once one is recorded; the raised
+    item closes only on a new date or the request's close.
+  - A closed request SHALL reopen, by a verb that names what changed, when
+    something shown to the operator under it is withdrawn or found wrong; a
+    question withdrawn after it was shown SHALL be reopened by the core
+    itself. The change SHALL be shown as an outcome is shown, and the
+    request closes again only as above.
+  - The operator has had an answer once their next message or selection
+    comes after they were shown it. An answer to the operator still pending
+    when a session hands over SHALL be an open request in the ledger,
+    carried whole to the successor and shown again, and SHALL close only
+    then, so a message typed before the successor shows it does not close
+    it.
+  - The ledger and its text export SHALL live in the program home, never in
+    a repository, as control-plane REQ-J1.4 requires. The export SHALL list
+    the requests that report a problem, open and closed, each with what its
+    close named, so a spec's draft or amendment reads them at the source.
+
+  Whether a session records a commitment it makes in its own words, calls
+  the reopen verb when it finds a shown result wrong or marks a report of a
+  problem as one, whether the fix a close names fits the kind of failure,
+  and whether a drafter reads the export, are outside what code can judge
+  (open gaps, D-45).
+  *(Cites: D-45, D-16; REQ-A1.1; control-plane REQ-J (Sources); delta walk
+  2026-11-30; the 2026-12-04 audits of dropped asks (Sources).)*
 - **REQ-E1.7** Event dedupe at the source (repeat, stale and off-order events
   dropped before they wake a session, routine events coalesced, drops counted)
   SHALL be carried into the core with control-plane REQ-D's meaning.
@@ -820,7 +889,9 @@ guard mechanism while keeping its outcomes (D-16).
   an attended session, and as a push to the operator, the core SHALL
   deliver only what comes from one of these records: a prompt or a result
   whose owner under REQ-E1.14 is that session (REQ-F1.6), and a due
-  follow-up that it owns (REQ-E1.18); a question put to
+  follow-up that it owns (REQ-E1.18); the outcome of a request of the
+  operator's, its reopening and a missed date of it (REQ-E1.19); a
+  question put to
   the operator through the selector or relay that REQ-E1.11 governs, and
   the answer record to a question that session asked (REQ-E1.10); an
   escalation REQ-E1.15's timer fires; a failure the core itself recorded (a
@@ -867,8 +938,10 @@ guard mechanism while keeping its outcomes (D-16).
   close as fixed only on a later entry in the same host's decision log with
   the same call digest, an allowing outcome and no harness refusal recorded
   for it, cited in the closure, or on an operator approval record. One
-  opened over no entry closes as REQ-E1.8 says.
+  opened over no entry closes as REQ-E1.19 says.
   *(Cites: D-44, D-16; REQ-A1.1; hub rule r-118 (Sources).)*
+  *(Amended at amendment 5 2026-12-04: the ledger's close is REQ-E1.19's,
+  which supersedes REQ-E1.8.)*
 - **REQ-E1.18** A follow-up in a program's store that is open and due (the
   day its trigger names has arrived, or the event it names has been
   recorded, as the store's own due check reports) SHALL be an inbox item,
@@ -1273,14 +1346,18 @@ guard mechanism while keeping its outcomes (D-16).
   floor holds; the shown-refusal case is removed); REQ-D1.15 supersedes
   REQ-D1.7 (an agent brings a published spec branch up to date with main,
   and the operator's own git configuration refuses no push); REQ-A1.11
-  supersedes REQ-A1.10 (a rule says what it replaces, or nothing); new
+  supersedes REQ-A1.10 (a rule says what it replaces, or nothing);
+  REQ-E1.19 supersedes REQ-E1.8 (an ask closes only once the operator has
+  seen its outcome, never on a worker's word, and a parked step, a missed
+  date and a corrected result stay on the ledger); new
   REQ-D1.16 (a refusal carries the path, never a command for the operator)
   and REQ-E1.18 (a due follow-up still open is an inbox item with an
   owner and the escalation timer); new design D-45, which supersedes D-6,
   D-37, D-38, D-39, D-43 and D-44 in part. Expression-only:
-  pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13
-  and REQ-F1.7, and in design D-6 and D-44, name their successors. Tasks 6,
-  8 and 13 carry them; no task is added. After this amendment signs, this
+  pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13,
+  REQ-E1.16 and REQ-F1.7, and in design D-6 and D-44, name their successors.
+  Tasks 6, 8 and 13 carry them, Task 13.2's citation following; no task is
+  added. After this amendment signs, this
   bundle takes no further amendment until every task of it has merged,
   except a safety fix that cannot wait, which the operator judges (D-45).
 
@@ -1470,3 +1547,19 @@ guard mechanism while keeping its outcomes (D-16).
   rule check, the operator asked before answering whether it covers rules
   that become code ("is this about prose only rules or even the one that
   will become code"); the hub answered that it covers the rule stores only.
+  **The 2026-12-04 audits of dropped asks** (the hub's, read whole at the
+  walk; kept in the hub's program home, never in a repository): about 50
+  misses in about 300 asks since 2026-11-07, by cause, most first: lost
+  across a handover or recorded and not recalled; not reported unless
+  asked; work handed to the operator; a worker's "done" accepted unchecked;
+  a dated commitment slipped with no new plan; no ledger entry for the ask;
+  a delegated act reported as on its way that had not started; a direct
+  question or correction skipped; words paraphrased or buried; a step put
+  "after" another with no item; a result withdrawn with the operator never
+  told. A request ledger had been approved twice (hub decisions of
+  2026-11-19 and 2026-11-30) and not built. The operator on the hub's
+  proposal to capture every message at arrival and close an item only once
+  its outcome is seen: "would that really fix the root cause?", "why did I
+  have to push you for the actual fix?", then "both, with the stopgap
+  starting tomorrow morning" (the stopgap is the hub's, outside this
+  bundle); and "I'm still worried the amendment won't be complete again".

@@ -853,7 +853,14 @@ working time; a go-live task's calendar time is also its shadow window
   the answer record, written by the core from the operator's own answer where
   it is given, bound to the question it answers and delivered by the core to
   the asking session; the request ledger carried with control-plane REQ-J's
-  meaning and REQ-E1.8's changes, its verification entries listed by ID in the
+  meaning and REQ-E1.19's changes (the outcome shown to the operator as an
+  item of the core's own and the request closing only once they have seen
+  it; evidence read at its source, never a worker's word; a parked request
+  kept open; the latest record of work on each open request in the wake's
+  list; the close of a problem report naming the record of its fix; a dated
+  commitment raised and shown at a missed date; the reopen verb, and a
+  withdrawn question reopened by the core; the export's list of problem
+  reports), its verification entries listed by ID in the
   task's fixture index; the decision log's call digest beside its input
   digest (a forward migration), a request or follow-up opened over a
   logged refusal carrying it and closing as fixed only on a later allowing
@@ -924,7 +931,11 @@ working time; a go-live task's calendar time is also its shadow window
   retires it and one declaring nothing is stored and counted on the
   doctor; a fixture follow-up due on the fake clock, and one due on a
   recorded event, pass
-  the fixtures REQ-E1.18's test-spec entry lists; a
+  the fixtures REQ-E1.18's test-spec entry lists; the ledger passes the
+  fixtures REQ-E1.19's test-spec entry lists (a close refused on a worker's
+  word and before the operator has seen the outcome item, a parked request
+  still open, a missed date shown unasked, a reopened request shown again);
+  a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration
   brought in is listed as undeclared, a rule's text export holds its mark,
@@ -937,7 +948,7 @@ working time; a go-live task's calendar time is also its shadow window
   refuses to turn on in a fixture with no clean closed window.
 - **Dependencies:** Task 10, Task 11, Task 3.1
 - **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43,
-  D-44, D-45 · REQ-A1.11, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.17,
+  D-44, D-45 · REQ-A1.11, REQ-C1.10, REQ-E1.5, REQ-E1.19, REQ-E1.10, REQ-E1.17,
   REQ-E1.18,
   REQ-E1.16, REQ-F1.6, REQ-G1.7, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 5 days
@@ -963,7 +974,7 @@ working time; a go-live task's calendar time is also its shadow window
   slice's configured length; the must-allow set passes (Task 1.2); once they
   decide live, the slice report is recorded (REQ-G1.9).
 - **Dependencies:** Task 13.1, Task 10.1, Task 11.1
-- **Citations:** D-12, D-25, D-37 · REQ-C1.10, REQ-E1.8, REQ-G1.9, REQ-H1.5,
+- **Citations:** D-12, D-25, D-37 · REQ-C1.10, REQ-E1.19, REQ-G1.9, REQ-H1.5,
   REQ-H1.6
 - **Estimated effort:** half day
 
