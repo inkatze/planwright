@@ -463,7 +463,8 @@ a fixture change to that block changes its verdict.
 
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
-session asks; a prompt and a result that session owns, a question from the
+session asks; a prompt and a result that session owns, a request past its
+due time that it owns, a question from the
 question path, an answer record to its own question, a fired escalation, a
 recorded failure and readiness records of a ready and of a merged pull
 request are each delivered; a session with a launch record is not attended
@@ -496,6 +497,16 @@ session's word, on an allowing entry for another call, for the same call
 from another session kind, from another host, and on one the harness then
 refused, and closes on a later allowing entry for the same call there,
 cited, or on an operator record; one opened over no entry closes as before.
+
+### REQ-E1.18 — An open request or follow-up past its due time is raised [test]
+
+A fixture follow-up and a fixture request past their due time on the fake
+clock each become an inbox item for their owner, redelivered until read,
+raised to the escalation hub's mission control at the timer and ending in an
+operator push at twice it; one owned by a mission-control role reaches the
+session holding the name after a fixture handover, never the predecessor's
+address; one passed to another program stays open with its due time; one
+with no due time raises nothing and is listed in the generated brief.
 
 ## REQ-F — Process lifecycle
 

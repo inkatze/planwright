@@ -857,7 +857,11 @@ working time; a go-live task's calendar time is also its shadow window
   digest (a forward migration), a request or follow-up opened over a
   logged refusal carrying it and closing as fixed only on a later allowing
   entry of the same host with the same call digest and no harness refusal,
-  or on an operator record; the rule store's add, supersede and withdraw verbs
+  or on an operator record; a request or follow-up still open past its due
+  time stored as an inbox item for its owner (the recording session, or
+  the mission-control role), with a prompt's redelivery and escalation
+  timer, passing it on neither closing it nor moving its due time
+  (REQ-E1.18); the rule store's add, supersede and withdraw verbs
   in the core (`scripts/mc-rules.sh` kept at its path as a shim), add and
   supersede refusing a rule with neither a review date nor the standing
   mark, and one that does not say what it replaces (a rule in force the
@@ -914,7 +918,12 @@ working time; a go-live task's calendar time is also its shadow window
   a failure raised; an add and a supersede with neither mark are refused,
   as is one with no declaration of what it replaces and one naming a rule
   the call does not retire, while one declaring nothing is stored and
-  counted on the doctor; a
+  counted on the doctor; a fixture follow-up and a fixture request past
+  their due time on the fake clock each become an inbox item, are raised
+  to the escalation hub's mission control at the timer, reach the session
+  holding the mission-control name after a fixture handover, and stay open
+  with their due time when passed to another program, while one with no
+  due time raises nothing; a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration
   brought in is listed as undeclared, a rule's text export holds its mark
@@ -928,6 +937,7 @@ working time; a go-live task's calendar time is also its shadow window
 - **Dependencies:** Task 10, Task 11, Task 3.1
 - **Citations:** D-8, D-12, D-16, D-17, D-25, D-30, D-34, D-37, D-43,
   D-44, D-45 · REQ-A1.11, REQ-C1.10, REQ-E1.5, REQ-E1.8, REQ-E1.10, REQ-E1.17,
+  REQ-E1.18,
   REQ-E1.16, REQ-F1.6, REQ-G1.7, REQ-H1.5, REQ-H1.7
 - **Estimated effort:** 5 days
 

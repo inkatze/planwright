@@ -189,9 +189,12 @@ guard mechanism while keeping its outcomes (D-16).
   by the doctor, which SHALL also print how many rules in force replace
   nothing. A rule the store's migration brings in with neither mark SHALL
   be marked undeclared by the migration and printed by the doctor as such.
-  Whether a named rule is of the same kind as the one replacing it, and a
-  note a session keeps outside the store, are outside what the verbs can
-  judge: open gaps with no intended home in this bundle.
+  This covers the rules in the programs' rule stores only: a rule this
+  bundle moves into code is retired by the removal list that names it
+  (D-45), and a check added to the code says what it removes in the bundle
+  that adds it. Whether a named rule is of the same kind as the one
+  replacing it, and a note a session keeps outside the store, are outside
+  what the verbs can judge: open gaps with no intended home in this bundle.
   *(Cites: D-45, D-43; REQ-A1.1; hub rules r-83 and r-143 (Sources).)*
 
 ## REQ-B — The core program and store
@@ -796,7 +799,8 @@ guard mechanism while keeping its outcomes (D-16).
   handover; the mark comes from those records, never from an argument. Into
   an attended session, and as a push to the operator, the core SHALL
   deliver only what comes from one of these records: a prompt or a result
-  whose owner under REQ-E1.14 is that session (REQ-F1.6); a question put to
+  whose owner under REQ-E1.14 is that session (REQ-F1.6), and a request or
+  follow-up past its due time that it owns (REQ-E1.18); a question put to
   the operator through the selector or relay that REQ-E1.11 governs, and
   the answer record to a question that session asked (REQ-E1.10); an
   escalation REQ-E1.15's timer fires; a failure the core itself recorded (a
@@ -844,6 +848,18 @@ guard mechanism while keeping its outcomes (D-16).
   for it, cited in the closure, or on an operator approval record. One
   opened over no entry closes as REQ-E1.8 says.
   *(Cites: D-44, D-16; REQ-A1.1; hub rule r-118 (Sources).)*
+- **REQ-E1.18** A request in the ledger (REQ-E1.8), or a follow-up, that
+  carries a due time and is still open past it SHALL be an inbox item for
+  its owner, with the delivered and read states, the redelivery and the
+  escalation timer REQ-E1.14 and REQ-E1.15 give a prompt. Its owner is the
+  session that recorded or accepted it, or, when that session holds a
+  program's mission-control name, that role, whoever holds the name at the
+  moment of delivery, never a stored session address (REQ-F1.6). Passing an
+  open request or follow-up to another session or program SHALL neither
+  close it nor move its due time: it closes only as REQ-E1.8 and REQ-E1.16
+  say. One with no due time raises nothing by a timer; it stays in the
+  handover brief (REQ-C1.10) and in the re-read at each wake (REQ-E1.8).
+  *(Cites: D-45, D-40, D-9; REQ-A1.1; the 2026-12-04 stalls (Sources).)*
 
 ## REQ-F — Process lifecycle
 
@@ -1235,7 +1251,9 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-D1.7 (an agent brings a published spec branch up to date with main,
   and the operator's own git configuration refuses no push); REQ-A1.11
   supersedes REQ-A1.10 (a rule says what it replaces, or nothing); new
-  REQ-D1.16 (a refusal names the path, never the operator). Expression-only:
+  REQ-D1.16 (a refusal names the path, never the operator) and REQ-E1.18
+  (a request or follow-up past its due time is an inbox item with an owner
+  and the escalation timer). Expression-only:
   pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13
   and REQ-F1.7, and in design D-6 and D-44, name their successors. Tasks 6,
   8 and 13 carry them; no task is added. After this amendment signs, this
@@ -1405,4 +1423,14 @@ guard mechanism while keeping its outcomes (D-16).
   what it removes or replaces) named its own enforcement as an input to
   this bundle; r-177 (2026-12-03) bars push-guard changes before the
   rewrite. Hub follow-up f-196 (work-hub batch 0122: a guard's refusal read
-  as a dead end).
+  as a dead end). **The 2026-12-04 stalls** (the hub's report at the walk;
+  the operator: "why did you wait until I prompted you?"): a machine update
+  the operator had asked for did not run for hours, its follow-up's due
+  event having gone to a program whose mission control was being replaced,
+  while the hub counted the event's relay as the outcome; and this
+  amendment's own walk sat for about 54 minutes on an asked question,
+  because the asking session's reply ended its turn, was no pending prompt,
+  and nothing raised it past the mission control that missed it. On the
+  rule check, the operator asked before answering whether it covers rules
+  that become code ("is this about prose only rules or even the one that
+  will become code"); the hub answered that it covers the rule stores only.

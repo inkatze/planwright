@@ -1322,6 +1322,18 @@ Removed, each with what replaces it and when it goes:
    refusal* (named in the brief's amendment 5 entry). Replaced by: the one
    note that states the principle. Goes: at sign-off. Notes sit outside the
    store, which REQ-A1.11 states as a gap.
+9. *A due follow-up raised as an event to a stored program address, and a
+   relay counted as the outcome.* Finishing an act includes not letting an
+   accepted one go quiet: a request stays open until its outcome is
+   recorded (REQ-E1.8, unchanged), and one past its due time, or a
+   follow-up past its, becomes an item in its owner's inbox with the
+   redelivery and escalation timer a prompt has, owned by the
+   mission-control role and not a session's address (REQ-E1.18). This is
+   one more kind of row in D-40's inbox and D-44's order, not a mechanism
+   of its own. A session's reply that ends its turn is already such a row
+   (REQ-F1.6), which is what covers this walk's own stall. Goes: in code
+   with Task 13, the due-follow-up event leaving with the shell runner at
+   Task 16.
 
 - *Failure prevented:* the operator is handed an act an agent could have
   finished, and each incident is answered by a rule added beside the last.
@@ -1330,11 +1342,15 @@ Removed, each with what replaces it and when it goes:
   added a check on top, and the 2026-12-04 push failed with all of it in
   force: the session stopped at the first refusal, as r-200 told it to, and
   the check would have delivered the command because a refusal was shown.
+  On the same day two accepted acts went quiet until the operator asked
+  (item 9): a machine update for hours, and this amendment's walk for
+  about 54 minutes.
 - *Cost:* one case and its fixture leave the delivery check; the publish
   verb accepts one more push shape, judged by three comparisons of file
   trees; each refusal kind gains a path and one test reads
-  them all; the rule verbs gain one required argument.
-- *Removes:* the eight lines above.
+  them all; the rule verbs gain one required argument; the inbox gains one
+  kind of row.
+- *Removes:* the numbered lines above.
 
 Stated as gaps, with no mechanism invented: what a session writes in a turn
 of its own, a claim about the operator's device among it; a question that
@@ -1403,7 +1419,11 @@ chose the one that passes it ("History check (Recommended)", over the
 three-way merge check and over no third case). On when the hand-over
 clauses of item 6 go, they chose sign-off with one rule in their place
 ("At sign-off, one rule (Recommended)", over waiting for the code and over
-no replacing rule). The
+no replacing rule). On how strictly a new rule says what it replaces, they
+chose the declaration ("Name it or say 'nothing' (Recommended)", over
+refusing a rule that replaces nothing and over no check), having asked
+whether it reaches rules that become code; it does not (REQ-A1.11: the
+rule stores only, rules moved into code retiring by this list). The
 freeze has no mechanism: an amendment is declared by the operator, so it is
 theirs to keep or lift.
 
