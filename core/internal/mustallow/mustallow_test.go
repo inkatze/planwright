@@ -318,6 +318,9 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 	if _, err := Refusals(filepath.Join(kb, "absent"), since, until); err == nil {
 		t.Error("an absent log directory read as empty")
 	}
+	if _, err := Refusals(t.TempDir(), since, until); err == nil {
+		t.Error("a directory holding no decisions log read as one with no refusal")
+	}
 }
 
 // A directory name is a path, never a pattern, and a segment whose name is not
