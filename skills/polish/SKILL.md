@@ -151,7 +151,7 @@ emits empty `none` tables):
 | --- | --- |
 | Wider-suite failure | The project's full test/lint/type-check suite fails after an iteration's fixes and the failure cannot be resolved within the findings' own scope. |
 | Loop detection | A finding the ledger records as applied on the branch is re-discovered in a later iteration (same location, same rule or description; the ledger exception above). |
-| Self-regression | A new finding is a regression introduced by the previous iteration's own fix commit, as the ledger records it: the finding names that commit, or the defect it flags is absent at that commit's parent. A regression the run caused ranks above every other finding, so the run ends after that iteration, its handoff naming the commit, rather than iterating toward the cap. |
+| Self-regression | A new finding is a regression introduced by the previous iteration's own fix commit, as the ledger records it: the finding names that commit, or the defect it flags is absent at that commit's parent and present at the commit itself. A regression the run caused ranks above every other finding, so the run ends after that iteration, its handoff naming the commit, rather than iterating toward the cap. |
 | Iteration cap | Ten iterations completed without convergence. |
 | Dirty tree | Pre-flight found uncommitted changes (stops before iteration one). |
 
