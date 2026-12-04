@@ -230,8 +230,9 @@ core_only_root() {
 }
 
 # try_arm <arm> <dir>: emit on a content-bearing directory, else warn and
-# return so the next arm is tried; an unset arm and an absent writer-mode
-# directory return silently. Under --all a content-bearing arm is printed and
+# return so the next arm is tried; an unset arm, an absent writer-mode
+# directory and a writer-mode directory holding only the installed core
+# return silently. Under --all a content-bearing arm is printed and
 # the walk goes on.
 try_arm() {
   [ -n "$2" ] || return 0
