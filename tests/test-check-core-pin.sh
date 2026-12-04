@@ -314,16 +314,30 @@ pin_for 1.1.0 1 >"$tmp/rp/core/release.sha256"
 git -C "$tmp/rp" -c user.name=t -c user.email=t@example.invalid add -A
 git -C "$tmp/rp" -c user.name=t -c user.email=t@example.invalid commit -qm "merge"
 mkdir -p "$tmp/rp-temp/core-release"
-for n in 1 2; do
-  pin_for 1.1.0 "$n" >"$tmp/rp-temp/core-release/release.sha256"
+# The annotation names the kind of failure: a pin that does not hold, or
+# one the check could not judge (here, a build with no release.sha256).
+for n in 1 2 none; do
+  if [ "$n" = none ]; then
+    rm "$tmp/rp-temp/core-release/release.sha256"
+  else
+    pin_for 1.1.0 "$n" >"$tmp/rp-temp/core-release/release.sha256"
+  fi
   rc=0
   (cd "$tmp/rp" && RUNNER_TEMP="$tmp/rp-temp" bash -e -c "$step") >"$tmp/out" 2>&1 || rc=$?
-  if [ "$n" = 1 ]; then
-    [ "$rc" = 0 ] || fail "release PR pin matching the merge build: exit $rc: $(cat "$tmp/out")"
-  else
-    [ "$rc" != 0 ] || fail "release PR pin differing from the merge build: passed"
-    grep -q '::error::' "$tmp/out" || fail "release PR pin differing from the merge build: no error annotation: $(cat "$tmp/out")"
-  fi
+  case $n in
+    1) [ "$rc" = 0 ] || fail "release PR pin matching the merge build: exit $rc: $(cat "$tmp/out")" ;;
+    2)
+      [ "$rc" != 0 ] || fail "release PR pin differing from the merge build: passed"
+      grep -q '::error::.*does not hold' "$tmp/out" \
+        || fail "release PR pin differing from the merge build: no annotation saying it does not hold: $(cat "$tmp/out")"
+      ;;
+    none)
+      [ "$rc" != 0 ] || fail "release PR pin with no merge build: passed"
+      grep -q '::error::.*could not be judged' "$tmp/out" \
+        || fail "release PR pin with no merge build: no annotation saying it could not be judged: $(cat "$tmp/out")"
+      if grep -q 'does not hold' "$tmp/out"; then fail "release PR pin with no merge build: annotated as a pin that does not hold"; fi
+      ;;
+  esac
 done
 
 echo "PASS: test-check-core-pin.sh"

@@ -157,7 +157,8 @@ jobs:
 
       # A release PR's core pin is judged by the `core-pin` status
       # release-please.yml's pin-check job posts on its head, and must be green
-      # there: a stale pin that merges leaves a version nothing can tag.
+      # there: a stale pin that merges leaves a version nothing can tag. The
+      # core-dist job's release-pin step also judges it against the merge.
       - if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -492,13 +493,24 @@ jobs:
       - id: release-pin
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
         run: |
-          if ! /bin/sh scripts/check-core-pin.sh --base HEAD^1 \
-            --dist "$RUNNER_TEMP/core-release"; then
-            echo "::error::core/release.sha256 does not match a build of this release PR merged" \
-              "into its base, which gained core changes after the pin was written; update the" \
-              "release branch and pin it again (mise run core:pin) before merging"
-            exit 1
-          fi
+          rc=0
+          /bin/sh scripts/check-core-pin.sh --base HEAD^1 \
+            --dist "$RUNNER_TEMP/core-release" || rc=$?
+          case $rc in
+            0) ;;
+            1)
+              echo "::error::core/release.sha256 does not hold against a build of this release PR" \
+                "merged into its base (the reason is above); if the base gained core changes" \
+                "after the pin was written, update the release branch and pin it again" \
+                "(mise run core:pin) before merging"
+              exit 1
+              ;;
+            *)
+              echo "::error::the release pin could not be judged against a build of this PR" \
+                "merged into its base (check-core-pin exited $rc, above)"
+              exit 1
+              ;;
+          esac
 
   # Stock images with no toolchain at all, nothing installed into them:
   # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
