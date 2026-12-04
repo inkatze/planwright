@@ -30,8 +30,9 @@ const (
 	exitFailed = 1
 	exitUsage  = 2
 	// exitInterrupted is the shell's status for a command stopped by SIGINT,
-	// used for a caught SIGTERM too.
+	// used for a caught SIGTERM too, and exitHangup its status for SIGHUP.
 	exitInterrupted = 130
+	exitHangup      = 129
 )
 
 func main() {
@@ -131,10 +132,13 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	// Only the settings lookup watches for a signal; held any longer, the
 	// handler would leave Ctrl-C and SIGTERM ignored while nothing reads ctx.
 	var raw, from string
-	if interrupted(ctx, func(c context.Context) {
+	if sig := interrupted(ctx, func(c context.Context) {
 		raw, from, err = knobs.Value(c, *root, setting, "duration", *window)
-	}) {
-		fmt.Fprintln(errw, "planwright: replay: interrupted")
+	}); sig != nil {
+		fmt.Fprintln(errw, "planwright: replay: interrupted by", sig)
+		if sig == syscall.SIGHUP {
+			return exitHangup
+		}
 		return exitInterrupted
 	}
 	if err != nil {
@@ -171,35 +175,36 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	return exitOK
 }
 
-// interrupted runs f with a context that a SIGINT or SIGTERM cancels, and
-// reports whether one arrived before f returned, including one f returned
-// ahead of: signal.Stop waits for a delivery already under way, which the
-// last receive then reads.
-func interrupted(ctx context.Context, f func(context.Context)) bool {
+// interrupted runs f with a context that a SIGINT, SIGTERM or SIGHUP cancels,
+// and returns the signal that arrived before f returned, nil when none did,
+// including one f returned ahead of: signal.Stop waits for a delivery already
+// under way, which the last receive then reads. A hangup is caught too, so
+// the cancel still ends what f started.
+func interrupted(ctx context.Context, f func(context.Context)) os.Signal {
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	fctx, cancel := context.WithCancel(ctx)
-	caught := make(chan bool, 1)
+	caught := make(chan os.Signal, 1)
 	go func() {
 		select {
-		case <-sig:
+		case s := <-sig:
 			cancel()
-			caught <- true
+			caught <- s
 		case <-fctx.Done():
-			caught <- false
+			caught <- nil
 		}
 	}()
 	f(fctx)
 	signal.Stop(sig)
 	cancel()
-	if <-caught {
-		return true
+	if s := <-caught; s != nil {
+		return s
 	}
 	select {
-	case <-sig:
-		return true
+	case s := <-sig:
+		return s
 	default:
-		return false
+		return nil
 	}
 }
 

@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -171,14 +173,21 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	resolver := ": > '" + started + "'\nexec sleep 30\n"
+	resolver := "echo $$ > '" + started + "'\nexec sleep 30\n"
 	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A terminal's Ctrl-C signals the whole foreground process group.
-	for name, send := range map[string]func(pid int) error{
-		"the process": func(pid int) error { return syscall.Kill(pid, syscall.SIGINT) },
-		"its group":   func(pid int) error { return syscall.Kill(-pid, syscall.SIGINT) },
+	// A terminal's Ctrl-C signals the whole foreground process group, and a
+	// closing terminal hangs it up.
+	for _, c := range []struct {
+		name string
+		to   func(pid int) int
+		sig  syscall.Signal
+		want int
+	}{
+		{"an interrupt to the process", func(pid int) int { return pid }, syscall.SIGINT, exitInterrupted},
+		{"an interrupt to its group", func(pid int) int { return -pid }, syscall.SIGINT, exitInterrupted},
+		{"a hangup to its group", func(pid int) int { return -pid }, syscall.SIGHUP, exitHangup},
 	} {
 		if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
@@ -190,22 +199,54 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
+		var resolverPid int
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if _, err := os.Stat(started); err == nil {
+			if b, err := os.ReadFile(started); err == nil && strings.HasSuffix(string(b), "\n") {
+				if resolverPid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
+					t.Fatal(err)
+				}
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: the settings resolver never started", name)
+				t.Fatalf("%s: the settings resolver never started", c.name)
 			}
 		}
-		if err := send(cmd.Process.Pid); err != nil {
+		if err := syscall.Kill(c.to(cmd.Process.Pid), c.sig); err != nil {
 			t.Fatal(err)
 		}
 		err := cmd.Wait()
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != exitInterrupted || !strings.Contains(errw.String(), "interrupted") {
-			t.Errorf("a replay interrupted through %s ended %v: %s", name, err, errw.String())
+		if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), "interrupted") {
+			t.Errorf("a replay stopped by %s ended %v: %s", c.name, err, errw.String())
 		}
+		for deadline := time.Now().Add(5 * time.Second); syscall.Kill(resolverPid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Errorf("%s: the settings resolver outlived replay", c.name)
+				break
+			}
+		}
+	}
+}
+
+// A signal that lands as the watched work returns is still reported; a
+// cancelled caller or no signal at all reports none.
+func TestInterruptedSeesASignalFromTheLastMoment(t *testing.T) {
+	for range 20 {
+		if got := interrupted(t.Context(), func(context.Context) {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+				t.Fatal(err)
+			}
+		}); got != os.Interrupt {
+			t.Fatalf("a signal sent as the work returned was read as %v", got)
+		}
+	}
+	if got := interrupted(t.Context(), func(context.Context) {}); got != nil {
+		t.Errorf("no signal was read as %v", got)
+	}
+	parent, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := interrupted(parent, func(c context.Context) { <-c.Done() }); got != nil {
+		t.Errorf("a cancelled caller was read as %v", got)
 	}
 }
 
