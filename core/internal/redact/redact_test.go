@@ -17,6 +17,9 @@ func TestTextRemovesCredentials(t *testing.T) {
 		"slack":             "xoxb-" + long,
 		"slack app":         "xapp-" + long,
 		"aws key id":        "AKIA" + strings.Repeat("A", 16),
+		"aws session key":   "ASIA" + strings.Repeat("Q", 16),
+		"basic":             long + "xyz",
+		"token header":      long + "xyz",
 		"gitlab":            "glpat-" + long,
 		"1password":         "ops_" + long,
 		"google":            "AIza" + strings.Repeat("b", 35),
@@ -29,6 +32,10 @@ func TestTextRemovesCredentials(t *testing.T) {
 		switch name {
 		case "bearer":
 			in = "Authorization: Bearer " + secret
+		case "basic":
+			in = "Authorization: Basic " + secret
+		case "token header":
+			in = "Authorization: token " + secret
 		case "url password":
 			in = "https://user:" + secret + "@host/path"
 		case "assigned password":
@@ -126,6 +133,25 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`{"command":"PASSWORD=hunter2\\ hunter2 x"}`:                   `{"command":"PASSWORD=[redacted] x"}`,
 		`PASSWORD=abcdef\\ gh pr merge 5`:                              `PASSWORD=[redacted] gh pr merge 5`,
 		`{"command":"PASSWORD=abcdef\\\\ gh pr merge 5"}`:              `{"command":"PASSWORD=[redacted] gh pr merge 5"}`,
+		// Quoted and unquoted parts the shell joins into one word.
+		`PASSWORD=hunter2"more secret" run`:                          `PASSWORD=[redacted] run`,
+		`PASSWORD=ab"cdefgh ijk" run`:                                `PASSWORD=[redacted] run`,
+		`PASSWORD="abc"defghijk run`:                                 `PASSWORD=[redacted] run`,
+		`PASSWORD="$PRE"secretvalue1 run`:                            `PASSWORD=[redacted] run`,
+		`PASSWORD=$'s3cretvalue' run`:                                `PASSWORD=[redacted] run`,
+		`{"command":"PASSWORD=\"ab\"cdsecretij run"}`:                `{"command":"PASSWORD=[redacted] run"}`,
+		`{"command":"PASSWORD=ab'cd ef'ghij run"}`:                   `{"command":"PASSWORD=[redacted] run"}`,
+		`{"command":"PASSWORD=p\u00e4sswordsecret run"}`:             `{"command":"PASSWORD=[redacted] run"}`,
+		`{"command":"PASSWORD=passw\u00f6rdsecret\u0026\u0026 run"}`: `{"command":"PASSWORD=[redacted]\u0026\u0026 run"}`,
+		// A substitution after the value stays whole.
+		`PASSWORD=abcdef$(cmd) run`: `PASSWORD=[redacted]$(cmd) run`,
+		// A name inside a value is part of the value.
+		`PASSWORD=abcTOKEN=defghijk x`: `PASSWORD=[redacted] x`,
+		// Every keyword, however its letters are cased.
+		`AWS_ACCESS_KEY=abcdefghij run`: `AWS_ACCESS_KEY=[redacted] run`,
+		`PASSWD=abcdefghij run`:         `PASSWD=[redacted] run`,
+		`PAſſWORD=abcdefghij run`:       `PAſſWORD=[redacted] run`,
+		`STRIPE_APIKEY=abcdefghij run`:  `STRIPE_APIKEY=[redacted] run`,
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -137,7 +163,8 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`{"a":"TOKEN=","b":1234567,"c":"x"}`, `["PASSWORD=", 1234567, "x"]`,
 		// Shell syntax stays whole, so the floor still reads the command.
 		`GITHUB_TOKEN=$(security find-generic-password -w) gh pr merge 5`, `TOKEN=$GH_TOKEN|gh pr merge 5`,
-		`TOKEN=abc$(cat f)defgh gh pr merge 5`,
+		`TOKEN=abc$(cat f)defgh gh pr merge 5`, `TOKEN=$GH_TOKEN$(cat f) gh pr merge 5`, `TOKEN=$HOME/bin$(id) x`,
+		`{"command":"TOKEN=$GH_TOKEN$(cat f) gh pr merge 5"}`, `PASSWORD="ab"$(id)cdefgh x`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
@@ -153,6 +180,16 @@ func TestURLEncodedCredentialsAreRedacted(t *testing.T) {
 		"https://h/?q=x%3Dghp_" + long, "h=Authorization%3A%20Bearer%20" + long, "q=%22sk-" + long + "%22",
 	} {
 		if out := Text(in); strings.Contains(out, long) {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+	tail := strings.Repeat("Z9y8", 10)
+	for _, in := range []string{
+		"h=Authorization%3A%20Bearer%20abc%2F" + long, "h=Bearer%20" + long + "%2B" + tail, "Authorization: baſic " + long,
+		`{"u":"https:\/\/user:` + long + `@host\/x"}`,
+	} {
+		out := Text(in)
+		if strings.Contains(out, long) || strings.Contains(out, tail) || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
 			t.Errorf("%s became %s", in, out)
 		}
 	}
@@ -192,12 +229,20 @@ func TestPrivateKeysStayInsideTheirString(t *testing.T) {
 // redacted whole.
 func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 	for in, keep := range map[string]string{
-		"key: |\n  -----BEGIN " + "RSA PRIVATE KEY-----\n  MIIEsecret1\n  abcdsecret2\n  -----END RSA PRIVATE KEY-----\nnext":     "\nnext",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                  "\nnext",
-		`{"content":"key: |\n  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`: `\n"}`,
-		`{"content":"  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                      `"}`,
-		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000aMIIEsecret1\u000asecret2\u000a-----END RSA PRIVATE KEY-----\u000anext"}`: `\u000anext"}`,
-		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000D\u000AMIIEsecret1\u000d\u000asecret2"}`:                                  `"}`,
+		"key: |\n  -----BEGIN " + "RSA PRIVATE KEY-----\n  MIIEsecret1\n  abcdsecret2\n  -----END RSA PRIVATE KEY-----\nnext":                         "\nnext",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                                      "\nnext",
+		`{"content":"key: |\n  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`:                     `\n"}`,
+		`{"content":"  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                                          `"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000aMIIEsecret1\u000asecret2\u000a-----END RSA PRIVATE KEY-----\u000anext"}`:                     `\u000anext"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000D\u000AMIIEsecret1\u000d\u000asecret2"}`:                                                      `"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000dMIIEsecret1\u000dsecret2"}`:                                                                  `"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEab\/cdsecret\n-----END RSA PRIVATE KEY-----"}`:                                               `"}`,
+		"-----BEGIN " + "RSA PRIVATE KEY-----\rMIIEsecret1\rsecret2\r-----END RSA PRIVATE KEY-----\rnext":                                             "\rnext",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB12\n\nMIIEsecret\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
+		// A key cut off before its END marker does not hide the next one.
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret2\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
+		// A key in a JSON document that is itself a JSON string.
+		`{"content":"{\n  \"private_key\": \"-----BEGIN ` + `PRIVATE KEY-----\\nMIIEsecret1\\nab\\/secret2\\n-----END PRIVATE KEY-----\\n\"\n}"}`: `\\n\"\n}"}`,
 	} {
 		out := Text(in)
 		if strings.Contains(out, "secret") || !strings.HasSuffix(out, keep) {

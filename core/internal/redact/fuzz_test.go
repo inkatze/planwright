@@ -11,41 +11,57 @@ import (
 // JSON invalid.
 func FuzzText(f *testing.F) {
 	long := strings.Repeat("a1B2", 9)
-	kinds := []struct{ plant, secret string }{
-		{"ghp_" + long, "ghp_" + long},
-		{"github_pat_" + long, "github_pat_" + long},
-		{"sk-ant-" + long, "sk-ant-" + long},
-		{"sk-" + long, "sk-" + long},
-		{"AKIA" + strings.Repeat("Q", 16), "AKIA" + strings.Repeat("Q", 16)},
-		{"AIza" + strings.Repeat("b", 35), "AIza" + strings.Repeat("b", 35)},
-		{"eyJ" + long + "." + long + "." + long, "eyJ" + long + "." + long + "." + long},
-		{"Bearer " + long, long},
-		{"Bearer\\n" + long, long},
-		{"Bearer%20" + long, long},
-		{"PASSWORD=" + long, long},
-		{`PASSWORD="` + long + ` x"`, long},
-		{"PASSWORD='" + long + " x'", long},
-		{`PASSWORD=\"` + long + ` x\"`, long},
-		{"https://u:" + long + "@h", long},
-		{"-----BEGIN RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
+	kinds := []struct{ name, plant, secret string }{
+		{"github", "ghp_" + long, "ghp_" + long},
+		{"github fine-grained", "github_pat_" + long, "github_pat_" + long},
+		{"anthropic", "sk-ant-" + long, "sk-ant-" + long},
+		{"openai", "sk-" + long, "sk-" + long},
+		{"aws", "AKIA" + strings.Repeat("Q", 16), "AKIA" + strings.Repeat("Q", 16)},
+		{"google", "AIza" + strings.Repeat("b", 35), "AIza" + strings.Repeat("b", 35)},
+		{"jwt", "eyJ" + long + "." + long + "." + long, "eyJ" + long + "." + long + "." + long},
+		{"bearer", "Bearer " + long, long},
+		{"bearer escaped", "Bearer\\n" + long, long},
+		{"bearer encoded", "Bearer%20%2B" + long, long},
+		{"assigned", "PASSWORD=" + long, long},
+		{"assigned quoted", `PASSWORD="` + long + ` x"`, long},
+		{"assigned single", "PASSWORD='" + long + " x'", long},
+		{"assigned escaped", `PASSWORD=\"` + long + ` x\"`, long},
+		{"assigned joined", `PASSWORD=ab"` + long + ` x"`, long},
+		{"assigned ansi", "PASSWORD=$'" + long + "'", long},
+		{"url", "https://u:" + long + "@h", long},
+		{"url escaped", `https:\/\/u:` + long + "@h", long},
+		{"key", "-----BEGIN RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
+		{"key cr", "-----BEGIN RSA PRIVATE KEY-----\r" + long + "\r-----END RSA PRIVATE KEY-----", long},
+	}
+	kind := func(name string) byte {
+		for i, k := range kinds {
+			if k.name == name {
+				return byte(i)
+			}
+		}
+		f.Fatalf("no credential kind %q", name)
+		return 0
 	}
 	for i := range kinds {
 		f.Add(byte(i), "", "")
 	}
-	f.Add(byte(0), "echo ", " done")
-	f.Add(byte(7), `{"command":"echo hi\n`, `"}`)
-	f.Add(byte(8), `{"command":"x\u000a`, `\nEOF"}`)
-	f.Add(byte(0), "Authorization: Bearer ", "")
-	f.Add(byte(2), "https://user:", "@host/path")
-	f.Add(byte(3), "-----BEGIN RSA PRIVATE KEY-----\n", "\n-----END RSA PRIVATE KEY-----")
-	f.Add(byte(4), "DB_PASSWORD=", " run")
-	f.Add(byte(0), "q=x%3D", "")
-	f.Add(byte(10), `{"command":"export `, ` && run"}`)
-	f.Add(byte(12), `{"command":"`, ` run"}`)
-	f.Add(byte(12), "PASSWD=", "0")
-	f.Add(byte(8), "ſ", "0")
-	f.Fuzz(func(t *testing.T, kind byte, before, after string) {
-		k := kinds[int(kind)%len(kinds)]
+	f.Add(kind("github"), "echo ", " done")
+	f.Add(kind("bearer"), `{"command":"echo hi\n`, `"}`)
+	f.Add(kind("bearer escaped"), `{"command":"x\u000a`, `\nEOF"}`)
+	f.Add(kind("github"), "Authorization: Bearer ", "")
+	f.Add(kind("url"), "curl ", "/path")
+	f.Add(kind("url escaped"), `{"u":"`, `\/x"}`)
+	f.Add(kind("key"), `{"content":"`, `\nnext"}`)
+	f.Add(kind("key cr"), "key: ", "\rnext")
+	f.Add(kind("assigned"), "DB_", " run")
+	f.Add(kind("github"), "q=x%3D", "")
+	f.Add(kind("assigned"), `{"command":"export `, ` && run"}`)
+	f.Add(kind("assigned single"), `{"command":"`, ` run"}`)
+	f.Add(kind("assigned joined"), `{"command":"`, ` run"}`)
+	f.Add(kind("assigned single"), "PASSWD=", "0")
+	f.Add(kind("bearer escaped"), "ſ", "0")
+	f.Fuzz(func(t *testing.T, which byte, before, after string) {
+		k := kinds[int(which)%len(kinds)]
 		in := before + k.plant + after
 		out := Text(in)
 		if Text(in) != out {
