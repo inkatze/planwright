@@ -856,25 +856,26 @@ working time; a go-live task's calendar time is also its shadow window
   meaning and REQ-E1.19's changes (capture in every session with a row, a
   selection one row with its answer record; stored words kept on the host
   and out of repositories; a launch naming the record it serves, a
-  request's thread, and the core setting a named request's words and
+  request's thread, an attached message delivered to the live sessions
+  launched for it, and the core setting a named request's words and
   thread into a brief, steer or relay; the asks of a message as spans, each
   closed by itself; the three closes, a row asking for nothing and a plain
   question answered in the next turn bringing no item and one status line;
   the outcome shown to the operator as a bounded item of the core's own,
   the ask closing only once they have seen it in that session, an unseen
-  item moving up REQ-E1.14's order; evidence read at its source, never a
+  item moving up REQ-E1.14's order, an ask's close refused while a later
+  operator message there is unsorted; evidence read at its source, never a
   worker's word; a parked request kept open; the latest record of work on
   each open request in the wake's list, and the raise of one with no work
-  started or past `request_overdue_window`, with its repeat, both defaults
-  confirmed against the shadow record; the close of a problem report
-  naming a record of its fix that exists; a date on a request or its
-  commitment raised and shown when missed, and a request with a word of
-  time and no date marked and raised once; the reopen verb, and a
-  withdrawn question reopened by the core; a session not retired while its
-  owner has not read a request it holds; the export's list of problem
-  reports, each export recorded, and the kickoff publish verb of Task 6
-  refusing a sign-off that does not name a recent export and a line for
-  each of its open reports), its verification entries listed by ID in the
+  started or past `request_overdue_window`, with its repeat, the three
+  defaults (that window, `outcome_item_max_chars` and
+  `outcome_items_per_message`) confirmed against the shadow record; the
+  close of a problem report naming a record of its fix that exists; a date
+  on a request or its commitment raised and shown when missed; the reopen
+  verb, and a withdrawn question reopened by the core; a session not
+  retired while its owner has not read a request it holds or it has not
+  read a thread message; the export's list of problem reports), its
+  verification entries listed by ID in the
   task's fixture index; the decision log's call digest beside its input
   digest (a forward migration), a request or follow-up opened over a
   logged refusal carrying it and closing as fixed only on a later allowing
@@ -952,9 +953,9 @@ working time; a go-live task's calendar time is also its shadow window
   and one status line, a later correction quoted in a brief through its
   request's thread, a request with no work started raised at the timer, a
   parked request still open, a missed date shown unasked, a reopened
-  request shown again, a worker not retired while holding an open request,
-  a sign-off publish refused without a recent export's digest and a line
-  for each open report),
+  request shown again, a worker not retired while holding an open request
+  or an unread thread message, an ask not closed over an unsorted later
+  message),
   and its manual capture record on a real host is committed; a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration

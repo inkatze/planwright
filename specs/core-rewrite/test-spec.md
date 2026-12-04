@@ -451,7 +451,12 @@ a request's words into a relay bound for another host, or into a file under
 a repository, is refused, and the id alone passes. A launch naming no
 record is refused, and one naming a record the store does not hold; a
 message typed into a session launched for a request is attached to its
-thread and is a row of its own; a launch brief, a handover brief, a steer
+thread and is a row of its own; a later message a session attaches to a
+request is delivered by the core, its stored words in an inbox item, to the
+live fixture worker launched for that request, and that worker's retire is
+refused while it is unread; an ask's close is refused while a later
+operator message in the session holding it is unsorted, and passes once it
+is attached, closed or marked an ask of its own; a launch brief, a handover brief, a steer
 and a relay naming a request each hold its stored words and its whole
 thread quoted, set there by the core, a later correction among them, and
 each holding a paraphrase alone is refused. A message with two asks
@@ -469,14 +474,14 @@ message, or a row with no kind named) is refused on a worker's result text
 or a session's word, on a merged pull request, a reply or a passing check
 before the outcome item was shown, on evidence the core cannot read at its
 source, on evidence for a visible outcome with no image, whole when its
-words pass the item's bound, and while the operator's next message or
+words pass `outcome_item_max_chars`, and while the operator's next message or
 selection in that session has not come after the outcome item was shown
 there (a message typed into another session does not count); it closes once
 it has. The outcome item holds the ask's words, the outcome and a pointer
 to its evidence within the bound, is delivered to the session that received
 the ask and after a fixture handover to the one holding its name, and a
 session's own turn text naming the outcome counts as no showing; with more
-outcomes waiting than the set number, one message of the operator's marks
+outcomes waiting than `outcome_items_per_message`, one message of the operator's marks
 only those shown as seen and the rest are shown after it; an item unseen at
 the timer on the fake clock is shown in the program's mission control, then
 in the escalation hub's with its words whole, a message of the operator's
@@ -488,31 +493,24 @@ and a pull request; at the timer a request with none, with a relay unread
 and with a launched session whose first turn never ran is each raised to
 its owner and escalated as a due follow-up is, and one with a relay read or
 a pull request is not; one open past `request_overdue_window` is raised and
-pushed once whatever its work, a second overdue one adds no second push,
-and one combined push follows each `request_overdue_repeat`. Closing a
+pushed once whatever its work (two fixtures carry the audited words, "over
+the weekend" and "somewhat urgent", with a pull request open and no date
+set), a second overdue one adds no second push, and one combined push
+follows each further window. Closing a
 problem report without the record of its fix is refused, as is naming a
-record absent from this program's store, from the fixture forge and from
-another fixture program's store; one present in each closes it. A fixture
+record absent from this program's store and from the fixture forge; one
+present in either closes it. A fixture
 commitment with a date and no request is refused; a request open at its own
 date, and one open at its commitment's, is raised to its owner and shown to
 the operator with no call from a session, its new date shown when recorded,
-and one closed before the date raises nothing; a request whose words hold a
-listed word of time and no date is marked in the wake's list and raised
-once at the timer, not again at the next, the item closing on a date or a
-reason, and one with a date is neither marked nor so raised. The reopen
+and one closed before the date raises nothing. The reopen
 verb reopens a closed request and its change is shown as an outcome is; a
 fixture question withdrawn after it was shown reopens with no call from a
 session; one withdrawn before it was shown does not. A request to retire a
 fixture worker holding an open request is refused, naming it, until its
 owner has read the item carrying it, and a fixture worker whose process
 ends leaves that item with its owner. The export lists open and closed
-problem reports with what each close named, and each export is recorded
-with its digest and time; a sign-off publish whose brief entry names no
-digest, an unknown one, one older than the set age, or one with an open
-problem report of that export left without a requirement, a task or the
-word none, is refused; one naming a recorded digest and each open report
-passes, and the word none in place of a digest passes only for a repository
-with no program. Manual, on a real host and recorded with the host and the
+problem reports with what each close named. Manual, on a real host and recorded with the host and the
 harness version: a message the operator types into an attended mission
 control and into a worker, and a selector answer, each appear in the ledger
 before that turn's first tool call. An answer pending at a handover is an

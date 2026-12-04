@@ -1374,7 +1374,9 @@ Removed, each with what replaces it and when it goes:
    session names the kind at the close, and a row with none named is an
    ask. A message holding several asks closes ask by ask, and one too long
    for the item cannot close whole. A request open past a day, by default,
-   is raised and pushed whatever its work (`request_overdue_window`).
+   is raised and pushed whatever its work (`request_overdue_window`), and
+   the item's length and the number shown between two messages are named
+   settings with defaults (600 characters, 3).
    Capture itself is not new: control-plane REQ-J's hook stores every
    operator message at arrival and REQ-E1.8 carried it, twice approved and
    not yet built; it now reaches a message typed into any session and a
@@ -1387,8 +1389,12 @@ Removed, each with what replaces it and when it goes:
    is refused; a message typed into a session launched for a request joins
    that request's thread; and where a brief, a steer or a relay names a
    request the core sets its stored words and whole thread in itself, a
-   later correction with them (REQ-E1.19). The words go into nothing that
-   leaves the host or lies under a repository. Goes: with Task 13.
+   later correction with them (REQ-E1.19). A message attached later is
+   delivered by the core to the live sessions launched for that request,
+   none of which retires with it unread, and an ask does not close while a
+   later message of the operator's in its session is unsorted. The words
+   go into nothing that leaves the host or lies under a repository. Goes:
+   with Task 13.
 12. *"On its way" as a hub's own status line, and a parked step kept in a
    session's memory.* Replaced by: a parked request stays open, becoming a
    follow-up closing nothing (control-plane REQ-J1.5 let a request close as
@@ -1402,17 +1408,15 @@ Removed, each with what replaces it and when it goes:
    rule r-60's "record it and route a detector upstream", as prose).
    Replaced by: the message is captured on arrival like any other, and the
    close of a problem report is refused without a record of the fix for
-   that kind of failure, which the core checks exists where it is named
-   and no more (REQ-E1.19). Goes: with Task 13; r-60's clause then,
+   that kind of failure, which the core checks exists on the forge or in
+   the program's own store and no more (REQ-E1.19). Goes: with Task 13; r-60's clause then,
    superseded by the hub.
 14. *A dated promise carried in the brief and raised by nothing at its
    date* (REQ-C1.10's commitments). An addition: a request may carry a
    date and a dated commitment names its request; at a missed date it is
    raised as a due follow-up is and the operator is shown it, unasked,
-   with the new date once recorded; a request whose words hold a listed
-   word of time or urgency and no date is marked in the wake's list and
-   raised once at the timer, until it has a date or a reason for none
-   (REQ-E1.19, REQ-E1.18's item). Goes: with Task 13.
+   with the new date once recorded (REQ-E1.19, REQ-E1.18's item). Goes:
+   with Task 13.
 15. *A withdrawn or corrected result that stays closed, and a session
    retired while it holds an open request.* An addition: the request
    reopens and the change is shown as an outcome is, the core reopening it
@@ -1422,11 +1426,7 @@ Removed, each with what replaces it and when it goes:
    result). Goes: with Task 13.
 16. *Spec and amendment inputs chosen by what a hub passes on.* An
    addition: the ledger's export lists every problem report with what its
-   close named, and the kickoff publish verb refuses a sign-off whose brief
-   entry does not name a recent export's digest and, for each problem
-   report open in it, by id alone, a requirement, a task or the word none
-   (REQ-E1.19). The check shows each report was given a line, not that it
-   was read. Goes: with Task 13.
+   close named, to be read at the source (REQ-E1.19). Goes: with Task 13.
 
 Items 10 to 16 are the request ledger's. By this list's own test only
 items 10, 12 and 13 take text or a rule away. Items 11, 14, 15 and 16, and
@@ -1454,9 +1454,9 @@ is named here as one.
   gains one condition (the outcome item shown, then the operator's next
   message) and one field for a problem report, its open list one column,
   a request an optional date, optional asks and a thread, a launch one
-  required argument, the kickoff publish verb one check, two settings for
-  the overdue window and its repeat, and the core one more thing it shows
-  the operator unasked.
+  required argument, three settings (the overdue window, the item's
+  length, the items shown between two messages), and the core one more
+  thing it shows the operator unasked.
 - *Limits of the three cases:* the default branch going back to a state
   the signed branch's history holds (a revert, or the spec's folder
   deleted) passes the third case and the signed text is kept, the pull
@@ -1478,12 +1478,13 @@ store; and the ledger's residual misses, which can recur with items 10 to
 message holds, closes a short ask of several parts on evidence of one, or
 weighs an aside of the operator's as its main ask; one that names the
 wrong kind at a close; one that names the wrong record for a launch or
-hands a request on in a relay that does not name it; a later note typed
-into a session not launched for its request and not attached; a
-commitment made in a session's own words and not recorded, or a date no
-listed word marks; a shown result found wrong and not reopened, or a
+hands a request on in a relay that does not name it; a later note sorted
+to the wrong request, or marked an ask of its own when it corrects
+another; a commitment made in a session's own words and not recorded, or
+a date in the operator's words that no session sets (the request is still
+raised at the window); a shown result found wrong and not reopened, or a
 report of a problem not marked as one; a fix that does not fit the kind of
-failure; a drafter who cites a problem report without reading it; news for
+failure; a drafter who does not read the export; news for
 the operator in a peer's message that holds no ask (the audits' work-hub
 messages reported only when asked: such a message is captured, listed and
 raised, and shown only if the session reports it); and text a peer types
@@ -1507,6 +1508,14 @@ Judged and not added:
 - A mask for employer or personal data in a stored message. No pattern
   finds it; the words stay in the program home and go into nothing that
   leaves the host or enters a repository.
+- A list of words of time or urgency that marks and raises a dateless
+  request. A request open past a day is raised whatever its words, which
+  catches "over the weekend" on the second day with no data file.
+- A sign-off refused unless its brief names the export's digest and a
+  line for each open problem report. It would show each report got a
+  line, not that it was read, for a record format, a setting and a check.
+- Looking a correction's fix up in another program's store. The follow-up
+  that hands the fix on is in the program's own store.
 - Binding the fix a correction's close names to a kind or cause field. No
   list of kinds of failure exists to check it against, so the check is
   that the record exists, and the fit is a stated gap.

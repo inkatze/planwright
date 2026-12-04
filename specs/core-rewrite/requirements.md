@@ -775,7 +775,9 @@ guard mechanism while keeping its outcomes (D-16).
     naming none. An operator message typed into a session launched for a
     request SHALL be attached by the core to that request's thread, and a
     session MAY attach a later message to an earlier request; an attached
-    message stays a row of its own. Where a launch brief, a handover brief,
+    message stays a row of its own, and the core SHALL deliver it, its
+    stored words in an inbox item, to every live session launched for that
+    request. Where a launch brief, a handover brief,
     a steer or a relay names a request, the core SHALL itself set that
     request's stored words and its whole thread into it, quoted; none SHALL
     carry a paraphrase alone.
@@ -808,13 +810,17 @@ guard mechanism while keeping its outcomes (D-16).
     seen. The core SHALL show the outcome to the operator as an item of its
     own (REQ-E1.17), in the session that received the ask or the one
     holding its name now, holding the ask's words, the outcome and a
-    pointer to its evidence and nothing else, within a length bound (a
-    config setting); an ask whose words pass that bound SHALL NOT close
-    whole, its asks being recorded first. The operator has seen it once
-    their next message or selection in that session comes after the item
-    was shown there, and no more items than a set number (a config
-    setting) SHALL be shown between two of the operator's messages, the
-    rest waiting for the next. An item not seen when REQ-E1.15's timer
+    pointer to its evidence and nothing else, within a length bound
+    (`outcome_item_max_chars`, 600 by default); an ask whose words pass
+    that bound SHALL NOT close whole, its asks being recorded first. An
+    ask's close SHALL also be refused while an operator message that
+    arrived after it, in the session that holds it, is neither attached to
+    a request, closed, nor marked as an ask of its own, so a later
+    correction is sorted before the work it corrects is called done. The
+    operator has seen it once their next message or selection in that
+    session comes after the item was shown there, and no more items than
+    `outcome_items_per_message` (3 by default) SHALL be shown between two
+    of the operator's messages, the rest waiting for the next. An item not seen when REQ-E1.15's timer
     passes SHALL be shown in the next session of REQ-E1.14's order (the
     program's mission control, then the escalation hub's, the item whole
     there), where the operator's next message counts the same, and SHALL
@@ -833,27 +839,23 @@ guard mechanism while keeping its outcomes (D-16).
     turn has not run. Whatever its work, a request open past the
     `request_overdue_window` setting (one day by default) SHALL be raised
     the same way and pushed to the operator once, and while any stays
-    overdue one combined push per program SHALL follow each
-    `request_overdue_repeat` (one day by default), naming how many are
-    open and the oldest. Task 13 confirms both defaults against the
-    ledger's shadow record.
+    overdue one combined push per program SHALL follow each further
+    window, naming how many are open and the oldest. Task 13 confirms this
+    default and the two above against the ledger's shadow record.
   - The close of a request that reports a problem SHALL also name the
-    record that carries the fix for that kind of failure (a pull request, a
-    rule, or a follow-up, the one in the program that owns the fix where
-    another program does) and SHALL be refused without it, or when the core
-    does not find that record where it is named (this program's store, the
-    forge, or the other program's store). The core checks that the record
-    exists, and no more.
+    record that carries the fix for that kind of failure (a pull request,
+    or a rule or a follow-up of this program's store, the follow-up that
+    hands it on where another program owns the fix) and SHALL be refused
+    without it, or when the core does not find that record on the forge or
+    in this program's store. The core checks that the record exists, and
+    no more.
   - A request MAY carry a date, and a commitment to the operator that
     carries one (REQ-C1.10's commitments) SHALL name the request it serves.
     If the request is still open when either date arrives, it SHALL be
     raised as REQ-E1.18 raises a follow-up, and the core SHALL show the
     operator, unasked, that the date was missed, and the new date once one
     is recorded; the raised item closes only on a new date or the request's
-    close. A request whose stored words hold a word of time or urgency (a
-    list kept as data) and that carries no date SHALL be marked so in the
-    wake's list and raised once, at REQ-E1.15's timer, the item closing on
-    a date or a stated reason for none.
+    close.
   - A closed request SHALL reopen, by a verb that names what changed, when
     something shown to the operator under it is withdrawn or found wrong; a
     question withdrawn after it was shown SHALL be reopened by the core
@@ -862,7 +864,8 @@ guard mechanism while keeping its outcomes (D-16).
   - A request to retire a session that is not a mission control SHALL be
     refused, naming each, while a request that session received is open and
     the session's owner (REQ-E1.14's order) has not read the inbox item
-    that carries it; when such a session's process ends by itself the core
+    that carries it, or while a thread message delivered to that session
+    is unread by it; when such a session's process ends by itself the core
     SHALL make those items. A mission control's are held by its successor's
     take (REQ-C1.10).
   - The operator has had an answer once their next message or selection
@@ -874,13 +877,7 @@ guard mechanism while keeping its outcomes (D-16).
   - The ledger and its text export SHALL live in the program home, never in
     a repository, as control-plane REQ-J1.4 requires. The export SHALL list
     the requests that report a problem, open and closed, each with what its
-    close named. The core SHALL record each export it writes with its
-    digest and time, and the kickoff publish verb (REQ-D1.15) SHALL refuse
-    a sign-off whose brief entry does not name the digest of an export of
-    that repository's program no older than a set age (a config setting)
-    and, for each problem report open in that export, by its id alone, a
-    requirement or a task of the bundle or the word none; where the
-    repository has no program the entry names the word none.
+    close named, so a spec's draft or amendment reads them at the source.
 
   These failures can still recur, being outside what code can judge (open
   gaps, D-45): a session that records fewer asks than a message holds,
@@ -889,14 +886,14 @@ guard mechanism while keeping its outcomes (D-16).
   operator's as its main ask; one that names the wrong kind at a close (the
   status line shows it); one that names the wrong record for a launch, or
   hands a request on in a relay that does not name it (the request then
-  shows no work and is raised); a later note on a request's topic typed
-  into a session not launched for it and not attached; a commitment a
-  session makes in its own words and does not record, or a date in the
-  operator's words that no listed word marks; a session that does not call
+  shows no work and is raised); a later note on a request's topic sorted
+  to the wrong request, or marked an ask of its own when it corrects
+  another; a commitment a session makes in its own words and does not
+  record, or a date in the operator's words that a session does not set
+  (the request is still raised at the window); a session that does not call
   the reopen verb when it finds a shown result wrong, or does not mark a
   report of a problem as one; a fix that does not fit the kind of failure
-  its close names; a drafter who cites a problem report without reading
-  it; news for the operator in a peer's message that holds no ask, which
+  its close names; a drafter who does not read the export; news for the operator in a peer's message that holds no ask, which
   reaches them only if the session reports it; and text a peer types into
   a session's own input, stored as the operator's.
   *(Cites: D-45, D-16; REQ-A1.1; control-plane REQ-J (Sources); delta walk
@@ -1664,4 +1661,8 @@ guard mechanism while keeping its outcomes (D-16).
   a selection as one row; a peer's message; who names a row's kind; the
   operator's load from an item per message; an item never seen; each open
   problem report addressed at a sign-off; what stored words may hold; and
-  a short ask of several parts.
+  a short ask of several parts. A third round held it on a correction
+  typed after a launch and on unnamed settings, and flagged three
+  mechanisms as more than they yield (a word list for dateless requests,
+  a sign-off check on the export, a fix looked up in another program's
+  store), each then cut (D-45, judged and not added).
