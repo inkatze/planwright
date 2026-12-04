@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTextRemovesCredentials(t *testing.T) {
@@ -11,6 +12,9 @@ func TestTextRemovesCredentials(t *testing.T) {
 	for name, secret := range map[string]string{
 		"github token":      "ghp_" + long,
 		"github server":     "ghs_" + long,
+		"github oauth":      "gho_" + long,
+		"github user":       "ghu_" + long,
+		"github refresh":    "ghr_" + long,
 		"fine-grained":      "github_pat_" + long,
 		"anthropic":         "sk-ant-" + long,
 		"openai shape":      "sk-" + long,
@@ -136,6 +140,7 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		// Quoted and unquoted parts the shell joins into one word.
 		`PASSWORD=hunter2"more secret" run`:                          `PASSWORD=[redacted] run`,
 		`PASSWORD=ab"cdefgh ijk" run`:                                `PASSWORD=[redacted] run`,
+		`PASSWORD=ab"hunter2 x", run`:                                `PASSWORD=[redacted] run`,
 		`PASSWORD="abc"defghijk run`:                                 `PASSWORD=[redacted] run`,
 		`PASSWORD="$PRE"secretvalue1 run`:                            `PASSWORD=[redacted] run`,
 		`PASSWORD=$'s3cretvalue' run`:                                `PASSWORD=[redacted] run`,
@@ -152,6 +157,11 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`PASSWD=abcdefghij run`:         `PASSWD=[redacted] run`,
 		`PAſſWORD=abcdefghij run`:       `PAſſWORD=[redacted] run`,
 		`STRIPE_APIKEY=abcdefghij run`:  `STRIPE_APIKEY=[redacted] run`,
+		// Several names, each value in its own shape.
+		`PASSWORD="hunter2 x" TOKEN=abcdefghij run`:                                    `PASSWORD="[redacted]" TOKEN=[redacted] run`,
+		`SECRET=ab"cdefgh ij" PASSWORD='hunter2 x' TOKEN=qwertyuiop run`:               `SECRET=[redacted] PASSWORD='[redacted]' TOKEN=[redacted] run`,
+		`{"command":"TOKEN=abcdefghij PASSWORD=\"hunter2 x\" API_KEY='ab cd ef' run"}`: `{"command":"TOKEN=[redacted] PASSWORD=\"[redacted]\" API_KEY='[redacted]' run"}`,
+		`{"command":"PASSWORD=$'abc\\ndefgh' run"}`:                                    `{"command":"PASSWORD=[redacted] run"}`,
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -165,9 +175,31 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`GITHUB_TOKEN=$(security find-generic-password -w) gh pr merge 5`, `TOKEN=$GH_TOKEN|gh pr merge 5`,
 		`TOKEN=abc$(cat f)defgh gh pr merge 5`, `TOKEN=$GH_TOKEN$(cat f) gh pr merge 5`, `TOKEN=$HOME/bin$(id) x`,
 		`{"command":"TOKEN=$GH_TOKEN$(cat f) gh pr merge 5"}`, `PASSWORD="ab"$(id)cdefgh x`,
+		`PASSWORD=ab"$(id)"cdefgh x`, "PASSWORD=ab\"`id`\"cdefgh x", `PASSWORD=a"b" x`,
+		// However JSON escapes it.
+		`{"command":"PASSWORD=ab\"x\u0060id\u0060\" run"}`, `{"command":"PASSWORD=ab\"x$\u0028id)\" run"}`,
+		// A word that only joins variables names no credential.
+		`TOKEN="$PREFIX"$SUFFIX run`, `{"command":"TOKEN=\"$A\"\"$B\" run"}`,
+		// JSON records that are not one JSON document are not one shell word.
+		"{\"command\":\"PASSWORD=ab\"}\n{\"command\":\"gh pr merge 5\",\"x\":\"y\"}",
+		`{"a":"TOKEN=x1","b":"gh pr merge 5 && rm -rf /","c":"z"}{`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// A long word holding many credential names is read in one pass.
+func TestManyNamesInOneWordReadInTime(t *testing.T) {
+	for _, in := range []string{
+		strings.Repeat("password=abc", 4000), `{"c":"` + strings.Repeat("password=abc", 4000) + `"}`,
+		strings.Repeat(`password="$(x)"`, 3000),
+	} {
+		start := time.Now()
+		Text(in)
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("a %d-byte input took %v", len(in), took)
 		}
 	}
 }

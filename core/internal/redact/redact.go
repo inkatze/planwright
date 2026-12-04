@@ -70,7 +70,7 @@ var rules = []rule{
 		fold:  true,
 	},
 	{
-		re:    regexp.MustCompile(`(:(?:/|\\/){2}[^/\s:@"']*:)[^@\s/"']+@`),
+		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)[^@\s/"']+@`),
 		with:  "$1[redacted]@",
 		hints: []string{"://", `:\/\/`},
 	},
@@ -103,24 +103,30 @@ const jsonShellPair = `\\\\\\\\|\\\\\\"|\\\\[^\\"]|\\/`
 const nonASCII = `\\u(?:00[89A-Fa-f][0-9A-Fa-f]|0[1-9A-Fa-f][0-9A-Fa-f]{2}|[1-9A-Fa-f][0-9A-Fa-f]{3})`
 
 // The quoted parts of a shell word: single, double, and the double quotes
-// JSON escapes, which pass a shell escape (`\"`, `\\`) through whole.
+// JSON escapes, which pass a shell escape (`\"`, `\\`) through whole. In plain
+// text a joined word's quoted part ends at its line, since text that is not
+// valid JSON may still hold JSON records, one to a line.
 const (
 	inSingle     = `'[^']*'`
 	inDouble     = `"(?:[^"\\]|\\.)*"`
+	lineSingle   = `'[^'\n]*'`
+	lineDouble   = `"(?:[^"\\\n]|\\.)*"`
 	escapedBody  = `(?:\\\\\\\\|\\\\\\"|[^"\\]|\\[^"])`
 	jsonSingle   = `'(?:[^'"\\]|\\.)*'`
 	jsonDouble   = `\\"` + escapedBody + `*\\"`
-	ansiText     = `\$'(?:[^'\\]|\\.)*'`
+	ansiText     = `\$'(?:[^'\\\n]|\\.)*'`
 	ansiJSON     = `\$'(?:[^'"\\]|\\.)*'`
 	jsonBareChar = unquoted + `|` + jsonShellPair + `|` + nonASCII
 )
 
 // shape is how a value may follow a credential's `=`, capturing the opening
 // quote the redaction keeps and the value it replaces. A whole shape is a
-// word joining quoted and unquoted parts, which is redacted whole.
+// word joining quoted and unquoted parts, which is redacted whole; inJSON
+// says its text is a JSON string's escaped content.
 type shape struct {
-	re    *regexp.Regexp
-	whole bool
+	re     *regexp.Regexp
+	whole  bool
+	inJSON bool
 }
 
 // The value shapes, tried in order right after a name's `=`. In JSON the shell
@@ -130,23 +136,31 @@ type shape struct {
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
 	inJSON       = []shape{
-		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true},
+		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true, inJSON: true},
 		{re: escapedQuote},
 		{re: regexp.MustCompile(`^(')((?:[^'"\\]|\\.){6,})`)},
 		{re: regexp.MustCompile(`^()((?:` + jsonBareChar + `)(?:` + jsonBareChar + `|` + dollar + `){5,})`)},
 	}
 	inText = []shape{
-		{re: regexp.MustCompile(`^()((?:` + ansiText + `|` + inDouble + `|` + inSingle + `|` + dollar + `|\\.|` + unquoted + `)+)`), whole: true},
+		{re: regexp.MustCompile(`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + unquoted + `)+)`), whole: true},
 		{re: escapedQuote},
 		{re: regexp.MustCompile(`^(')([^']{6,})`)},
 		{re: regexp.MustCompile(`^(")((?:[^"\\]|\\.){6,})`)},
 		{re: regexp.MustCompile(`^()((?:` + unquoted + `|\\.)(?:` + unquoted + `|` + dollar + `|\\.){5,})`)},
 	}
 	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
+	// jsonPunctuation is quotes around JSON's own syntax, a member or element
+	// boundary or an object's or array's edge, which in plain text marks a
+	// JSON record rather than a shell word.
+	jsonPunctuation = regexp.MustCompile(`"\s*[,:]\s*["{\[]|"\s*[}\]]|[{\[]\s*"`)
 )
 
-// variable is a value that names a shell variable rather than holding one.
-var variable = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+// variable is a value that names a shell variable rather than holding one,
+// and variables a word that only joins such names.
+var (
+	variable  = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+	variables = regexp.MustCompile(`^(?:\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}))+$`)
+)
 
 // Text returns s with every credential it recognises replaced.
 func Text(s string) string {
@@ -181,10 +195,10 @@ func Text(s string) string {
 // found at names in shape, reporting whether it redacted any.
 func assign(s string, names [][]int, sh shape) (string, bool) {
 	var b strings.Builder
-	done := 0
+	done, skip := 0, 0
 	for _, m := range names {
 		at := m[1]
-		if m[0] < done {
+		if m[0] < done || m[0] < skip {
 			continue
 		}
 		g := sh.re.FindStringSubmatchIndex(s[at:])
@@ -192,7 +206,13 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 			continue
 		}
 		quote, value := s[at+g[2]:at+g[3]], s[at+g[4]:at+g[5]]
-		if sh.whole && !joined(value) || !sh.whole && quote != "'" && variable.MatchString(value) {
+		if sh.whole && !joined(value, sh.inJSON) {
+			// A word left to the other shapes is left whole: a name inside it
+			// would only scan the rest of it again.
+			skip = at + g[1]
+			continue
+		}
+		if !sh.whole && quote != "'" && variable.MatchString(value) {
 			continue
 		}
 		b.WriteString(s[done:at])
@@ -208,10 +228,30 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 
 // joined reports whether a whole word is one the other shapes would cut
 // short: quoted parts joined to more, or a `$'...'` string. A substitution
-// in it leaves it to them, so the floor still reads the command.
-func joined(word string) bool {
-	return len(word) >= 6 && strings.ContainsAny(word, `"'`) && !onePart.MatchString(word) &&
-		!strings.Contains(word, "$(") && !strings.Contains(word, "`")
+// in it, however JSON escapes it, leaves it to them, so the floor still reads
+// the command; so does a word naming only variables, and in plain text one
+// that reads as JSON.
+func joined(word string, inJSON bool) bool {
+	if len(word) < 6 || !strings.ContainsAny(word, `"'`) || onePart.MatchString(word) {
+		return false
+	}
+	shell := word
+	if inJSON {
+		if json.Unmarshal([]byte(`"`+word+`"`), &shell) != nil {
+			return false
+		}
+	} else if jsonPunctuation.MatchString(word) {
+		return false
+	}
+	if strings.Contains(shell, "$(") || strings.Contains(shell, "`") {
+		return false
+	}
+	for part := range strings.SplitSeq(shell, `"`) {
+		if part != "" && !variables.MatchString(part) {
+			return true
+		}
+	}
+	return false
 }
 
 // mayHold reports whether s holds one of hints. Folded, it also passes text
