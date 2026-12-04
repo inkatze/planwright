@@ -159,26 +159,50 @@ func isHex(s string) bool {
 }
 
 // insideLeftWord reports whether the name at in[at] lies inside the word of
-// an earlier name that the joined-word shape leaves, as assign reads it.
+// an earlier name that the joined-word shape leaves, as assign reads it after
+// quotedNames.
 func insideLeftWord(in string, at int, isJSON bool) bool {
+	mark := freeMark(in)
 	names := nameEnd.FindAllStringIndex(in, -1)
+	if mark != "" {
+		for i, end := range quotedValues(in, names, isJSON) {
+			if end >= 0 && end <= at {
+				at += len(mark+"[redacted]") - (end - names[i][1])
+			}
+		}
+		in, _ = quotedNames(in, names, isJSON, mark)
+		names = nameEnd.FindAllStringIndex(in, -1)
+	}
 	outer, _ := openQuotes(in, names, isJSON)
+	marks := markAt(in, mark)
 	whole := inText[0].re
 	if isJSON {
 		whole = inJSON[0].re
 	}
+	done, skip := 0, 0
 	for i, n := range names {
 		if n[0] >= at {
 			break
 		}
-		g := whole.FindStringSubmatchIndex(in[n[1]:])
-		if len(g) < 6 || n[1]+g[1] <= at {
+		if n[0] < done || n[0] < skip || mark != "" && strings.HasPrefix(in[n[1]:], mark) {
+			continue
+		}
+		for len(marks) > 1 && marks[0] < n[1] {
+			marks = marks[1:]
+		}
+		g := whole.FindStringSubmatchIndex(in[n[1]:max(marks[0], n[1])])
+		if len(g) < 6 {
 			continue
 		}
 		word := in[n[1]+g[4] : n[1]+g[5]]
 		if !joined(word, isJSON) || closes(word, outer[i], isJSON) {
-			return true
+			if n[1]+g[1] > at {
+				return true
+			}
+			skip = n[1] + g[1]
+			continue
 		}
+		done = n[1] + g[1]
 	}
 	return false
 }

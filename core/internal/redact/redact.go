@@ -214,17 +214,23 @@ func freeMark(s string) string {
 
 // assign redacts each value in s that follows one of the credential names
 // found at names in shape, reporting whether it redacted any. A value
-// starting with mark was redacted already.
+// starting with mark was redacted already, and no value runs into one: the
+// quotes it replaced may have been what bounded the value.
 func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
 	outer, _ := openQuotes(s, names, inJSON)
+	marks := markAt(s, mark)
 	done, skip := 0, 0
 	for i, m := range names {
 		at := m[1]
 		if m[0] < done || m[0] < skip || mark != "" && strings.HasPrefix(s[at:], mark) {
 			continue
 		}
-		g := sh.re.FindStringSubmatchIndex(s[at:])
+		for len(marks) > 1 && marks[0] < at {
+			marks = marks[1:]
+		}
+		limit := max(marks[0], at)
+		g := sh.re.FindStringSubmatchIndex(s[at:limit])
 		if g == nil {
 			continue
 		}
@@ -243,7 +249,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if !sh.whole && quote != "'" && variable.MatchString(value) {
 			continue
 		}
-		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
+		end := cutAt(s[:limit], names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
 		if end <= at+len(quote) {
 			continue
 		}
@@ -256,6 +262,20 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 	}
 	b.WriteString(s[done:])
 	return b.String(), true
+}
+
+// markAt is where each mark in s starts, then len(s).
+func markAt(s, mark string) []int {
+	var at []int
+	for i := 0; mark != ""; {
+		j := strings.Index(s[i:], mark)
+		if j < 0 {
+			break
+		}
+		at = append(at, i+j)
+		i += j + len(mark)
+	}
+	return append(at, len(s))
 }
 
 // cutAt is where a value ending at end stops: before a later name, surely
@@ -322,7 +342,7 @@ func (q *quoteState) pass(c byte) (out string, closed bool) {
 		return "", true
 	case q.escaped:
 		return "", false
-	case escaped && q.double && strings.IndexByte("\"\\$`", c) < 0:
+	case escaped && strings.IndexByte("\"\\$`", c) < 0:
 		return `\` + string(c), false
 	}
 	return string(c), false
@@ -452,33 +472,13 @@ const (
 // quotes opened within it, and text the shell glues on after the close of a
 // quote the name sits in.
 func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, bool) {
-	outer, inner := openQuotes(s, names, inJSON)
 	var b strings.Builder
-	done, skip := 0, 0
-	for i, m := range names {
-		if m[0] < skip || outer[i].open() == 0 {
+	done := 0
+	for i, end := range quotedValues(s, names, inJSON) {
+		if end < 0 {
 			continue
 		}
-		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
-		// A value ending at another name's `=` may have swallowed a name whose
-		// own value follows, so it is left to the other shapes.
-		for _, n := range names[i+1:] {
-			if n[0] >= end {
-				break
-			}
-			ok = ok && n[1] != end
-		}
-		// A value whose word runs on into another name may be part of that
-		// name's word, so both are left to the other shapes.
-		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
-			ok = false
-		}
-		// A name inside a value it declined is part of that value.
-		skip = end
-		if !ok {
-			continue
-		}
-		b.WriteString(s[done:m[1]])
+		b.WriteString(s[done:names[i][1]])
 		b.WriteString(mark + "[redacted]")
 		done = end
 	}
@@ -487,6 +487,33 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 	}
 	b.WriteString(s[done:])
 	return b.String(), true
+}
+
+// quotedValues is where the value of each of names ends when quotedNames
+// takes it, -1 for one it leaves to the other shapes.
+func quotedValues(s string, names [][]int, inJSON bool) []int {
+	outer, inner := openQuotes(s, names, inJSON)
+	ends := make([]int, len(names))
+	skip := 0
+	for i, m := range names {
+		ends[i] = -1
+		if m[0] < skip || outer[i].open() == 0 {
+			continue
+		}
+		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
+		// A value holding another name, or whose word runs straight on into
+		// one, may be part of that name's word, so both are left to the other
+		// shapes.
+		if i+1 < len(names) && (names[i+1][0] < end || oneWord(s, end, names[i+1][0], inJSON)) {
+			ok, end = false, max(end, names[i+1][1])
+		}
+		// A name inside a value it declined is part of that value.
+		skip = end
+		if ok {
+			ends[i] = end
+		}
+	}
+	return ends
 }
 
 // nestedValue reads the value at s[at] of a name inside the quoted string q,
@@ -549,8 +576,11 @@ func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool)
 	return end, r.taken()
 }
 
-// oneWord reports whether s[from:to] holds no shell word stop.
+// oneWord reports whether s[from:to] is a run with no shell word stop.
 func oneWord(s string, from, to int, inJSON bool) bool {
+	if from > to {
+		return false
+	}
 	for i := from; i < to; {
 		c, n, edge := shellByte(s, i, inJSON)
 		if edge || strings.IndexByte(stops, c) >= 0 {

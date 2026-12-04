@@ -296,6 +296,24 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "\"TOKEN=hunter22\"password=" ; rm -rf /`:  `bash -c "\"TOKEN=[redacted]" ; rm -rf /`,
 		// A JSON string's end ends the word, so a name in the next is no part of it.
 		`{"a":"echo \"TOKEN=ab'cd ef\"","b":"password=xyz"}`: `{"a":"echo \"TOKEN=[redacted]\"","b":"password=xyz"}`,
+		// No value runs past a quoted name's placeholder, whose quotes may have
+		// bounded it.
+		`bash -c "echo 'token=' password='hunter22'" ; rm -rf /`:           `bash -c "echo 'token='[redacted][redacted]" ; rm -rf /`,
+		`bash -c 'echo "token=" password="hunter22"' ; rm -rf /`:           `bash -c 'echo "token="[redacted][redacted]' ; rm -rf /`,
+		`{"c":"bash -c \"echo 'token=' password='hunter22'\" ; rm -rf /"}`: `{"c":"bash -c \"echo 'token='[redacted][redacted]\" ; rm -rf /"}`,
+		// Two names in one word are both left to the other shapes.
+		`bash -c 'eval "token="password="hunter22""' ; rm -rf /`: `bash -c 'eval "token=[redacted]' ; rm -rf /`,
+		// An escape is read as the shell reads it, through JSON's escapes.
+		`{"c":"echo password=\"$(id)ab\u0022token=\"hunter22 x\" run"}`: `{"c":"echo password=\"[redacted]token=\"[redacted]\" run"}`,
+		// A JSON string's end resets the nested reading too.
+		`{"a":"x \"echo 'y","b":"\"PASSWORD=ab'cd efgh\" x"}`: `{"a":"x \"echo 'y","b":"\"PASSWORD=[redacted]\" x"}`,
+		// A backslash the outer string escapes reaches the nested shell as one.
+		`bash -c "password=ab\\\" cd" x`: `bash -c "password=[redacted] cd" x`,
+		// An escape the text ends on stays out of the value.
+		`sh -c 'echo "password=ab\`:  `sh -c 'echo "password=[redacted]\`,
+		`sh -c 'echo "password=ab\'`: `sh -c 'echo "password=[redacted]\'`,
+		// A line break ends the value, even escaped.
+		"bash -c \"password=ab\\\ncd x\"": "bash -c \"password=[redacted]\\\ncd x\"",
 		// A value is not cut before an escape the shell reads as no quote.
 		`echo password=\"hunter22token=\" ; rm -rf / ; echo ok`: `echo password=[redacted] ; rm -rf / ; echo ok`,
 		// A quote left open at the outer close, the word ending there, is read to
@@ -343,6 +361,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "password=a'b ; rm -rf /"' ; eval $password'`, `{"c":"bash -c \"password=a'b ; rm -rf /\"' ; eval $password'"}`,
 		`bash -c 'password=a"b ; rm -rf /'\"' ; eval $password'`,
 		`bash -c "eval password=x\" && rm -rf / && \""`, `bash -c "eval password=x\"|sh\""`,
+		// A value of quotes alone holds no credential.
+		`bash -c "token=\"'\"" ; rm -rf /`,
 		// Nor does what such a string hands on, so a value later in its word is
 		// left too.
 		`bash -c $'echo \x27'"; password=abc' ; rm -rf / ; echo ok"`,
