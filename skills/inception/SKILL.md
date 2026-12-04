@@ -208,7 +208,7 @@ the first question, and repeated in the handoff (REQ-H1.5).
 ## The elicitation
 
 Seven phases, each one or more small exchanges. Every turn opens with the
-progress indicator (Inception 3/7, disciplines, plus the step within the
+progress indicator (Inception 3/7: disciplines, plus the step within the
 phase when it runs long) and follows the turn projection: decisions and
 questions first, at most one decision cluster per turn. Mine the seeds before
 asking anything they already answer (REQ-B1.2), and carry the clerical weight:
