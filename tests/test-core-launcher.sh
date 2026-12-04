@@ -113,6 +113,7 @@ EOF
 d=$(cd "$(dirname "$0")" && pwd)
 printf '%s\n' "$1" >>"$d/attest.log"
 [ ! -e "$d/attest-slow" ] || sleep 1
+[ ! -e "$d/attest-slow2" ] || sleep 2
 [ ! -e "$d/attest-hang" ] || exec sleep 30
 [ ! -e "$d/attest-fail" ]
 EOF
@@ -374,6 +375,7 @@ case "$1 $2" in
     ;;
   "attestation verify")
     [ "${FAKE_GH_FAIL-}" != attest ] || { echo "verification failed" >&2; exit 1; }
+    [ "${FAKE_GH_FAIL-}" != slowattest ] || sleep 2
     ;;
   *) exit 2 ;;
 esac
@@ -950,6 +952,23 @@ PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case stubborn stubborn
 took=$(($(date +%s) - start))
 bound_case "download ignoring TERM" download
 no_leftovers "$tmp/gh-stubborn" 1.2.3 "download ignoring TERM"
+
+# --- the bound override applies only beside the test-only opt-in, and only
+# as whole seconds: a 2s attestation check outlasts a 1-second override the
+# launcher must ignore.
+t="$tmp/t-bnum"
+new_tree "$t" 1.2.3
+new_release "$tmp/r-bnum" 1.2.3
+: >"$tmp/r-bnum/attest-slow2"
+PLANWRIGHT_CORE_FIXTURE_BOUND=1s run_l "$t" "$tmp/h-bnum" "$tmp/r-bnum" fixtures
+[ "$rc" = 0 ] || fail "bound override 1s: not whole seconds, yet it was applied: $(cat "$tmp/err")"
+rc=0
+(
+  unset PLANWRIGHT_CORE_FIXTURE_OPT_IN
+  PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case slowattest slowattest
+  printf '%s\n' "$rc" >"$tmp/bopt.rc"
+)
+[ "$(cat "$tmp/bopt.rc")" = 0 ] || fail "bound override without the opt-in was applied: $(cat "$tmp/err")"
 
 # --- an interrupted launcher leaves nothing it started behind: neither the
 # stalled command (which records its pid) nor a watchdog that could signal

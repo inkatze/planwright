@@ -148,6 +148,32 @@ run_g "$tmp/marker"
 [ "$rc" = 1 ] || fail "malformed marker: exit $rc, want 1"
 grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "malformed marker: refused for another reason: $(cat "$tmp/err")"
 
+# --- a marker naming no verb, and two marker lines in one shim, fail.
+new_tree "$tmp/noverb"
+sed 's/^# planwright-core-shim: replay$/# planwright-core-shim:/' "$tmp/noverb/scripts/replay.sh" >"$tmp/s"
+mv "$tmp/s" "$tmp/noverb/scripts/replay.sh"
+run_g "$tmp/noverb"
+[ "$rc" = 1 ] || fail "marker without a verb: exit $rc, want 1"
+grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "marker without a verb: refused for another reason: $(cat "$tmp/err")"
+new_tree "$tmp/twomarkers"
+awk '{ print } /^# planwright-core-shim: replay$/ { print "# planwright-core-shim: fixtures" }' \
+  "$tmp/twomarkers/scripts/replay.sh" >"$tmp/s"
+mv "$tmp/s" "$tmp/twomarkers/scripts/replay.sh"
+run_g "$tmp/twomarkers"
+[ "$rc" = 1 ] || fail "two marker lines: exit $rc, want 1"
+grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "two marker lines: refused for another reason: $(cat "$tmp/err")"
+
+# --- usage errors and a root with no scripts/ exit 2, never as a finding.
+rc=0
+"$G" --root >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] && grep -q 'needs a directory' "$tmp/err" || fail "--root with no value: exit $rc: $(cat "$tmp/err")"
+rc=0
+"$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] && grep -q '^usage:' "$tmp/err" || fail "unknown option: exit $rc: $(cat "$tmp/err")"
+mkdir -p "$tmp/noscripts"
+run_g "$tmp/noscripts"
+[ "$rc" = 2 ] && grep -q 'has no scripts/ directory' "$tmp/err" || fail "root with no scripts/: exit $rc: $(cat "$tmp/err")"
+
 # --- a verb outside the lowercase form fails even when the exec matches it,
 # so only the verb's own check can refuse it.
 new_tree "$tmp/upper"

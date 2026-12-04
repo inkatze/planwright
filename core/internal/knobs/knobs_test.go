@@ -204,9 +204,11 @@ func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 		"/home/u/.claude/plugins/data/other-acme/core/1.0.0/linux-amd64/planwright":             "",
 		"/home/u/.claude/plugins/data/planwright-/core/1.0.0/linux-amd64/planwright":            "",
 		"/home/u/.claude/plugins/data/planwright-acme/bin/planwright":                           "",
-		"/home/u/dev/planwright/core/planwright":                                                "",
-		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":                         "",
-		"/home/u/.claude/plugins/cache/acme/planwright":                                         "",
+		// A writer-mode install's data home names no adopter layer.
+		"/home/u/.claude/planwright/planwright/core/1.2.3/linux-amd64/planwright": "",
+		"/home/u/dev/planwright/core/planwright":                                  "",
+		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":           "",
+		"/home/u/.claude/plugins/cache/acme/planwright":                           "",
 	} {
 		if got, ok := personalLayer(exe); got != want || ok != (want != "") {
 			t.Errorf("%s: got %q %v, want %q", exe, got, ok, want)
