@@ -63,11 +63,12 @@ func TestTextKeepsOrdinaryText(t *testing.T) {
 // is the escape `\n` or `\t`: the letter before the token must not shield it.
 func TestTextRemovesCredentialsAfterAJSONEscape(t *testing.T) {
 	long := strings.Repeat("a1B2", 10)
+	escapes := []string{`\n`, `\t`, `\r`, `\f`, `\b`, `\\`, `\"`, `\/`, `\u000a`, `\u001B`}
 	for _, secret := range []string{
 		"ghp_" + long, "github_pat_" + long, "sk-ant-" + long, "sk-" + long, "xoxb-" + long,
 		"AKIA" + strings.Repeat("A", 16), "AIza" + strings.Repeat("b", 35), "eyJ" + long + "." + long + "." + long,
 	} {
-		for _, esc := range []string{`\n`, `\t`, `\r`, `\f`, `\b`, `\\`, `\"`, `\/`, `\u000a`, `\u001B`} {
+		for _, esc := range escapes {
 			in := `{"command":"echo hi` + esc + secret + `"}`
 			out := Text(in)
 			if strings.Contains(out, secret) || !json.Valid([]byte(out)) || !strings.Contains(out, esc+"[redacted") {
@@ -75,7 +76,7 @@ func TestTextRemovesCredentialsAfterAJSONEscape(t *testing.T) {
 			}
 		}
 	}
-	for _, esc := range []string{`\n`, `\t`, `\r`, `\f`, `\b`, `\\`, `\"`, `\/`, `\u000a`, `\u001B`} {
+	for _, esc := range escapes {
 		in := `{"command":"curl -H @- <<EOF` + esc + `Bearer ` + long + `\nEOF"}`
 		out := Text(in)
 		if strings.Contains(out, long) || !json.Valid([]byte(out)) || !strings.Contains(out, esc+`Bearer [redacted]\nEOF`) {
@@ -114,6 +115,17 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`export PASSWORD='hunter2 hunter2' x`:                          `export PASSWORD='[redacted]' x`,
 		`DB_PASSWORD=pa$$w0rd!x run`:                                   `DB_PASSWORD=[redacted] run`,
 		"SECRET=abcdef`id` gh pr merge 5":                              "SECRET=[redacted]`id` gh pr merge 5",
+		`export PASSWORD="p\$ssw0rd123" x`:                             `export PASSWORD="[redacted]" x`,
+		`export PASSWORD="abcdefg\"hij" x`:                             `export PASSWORD="[redacted]" x`,
+		`export PASSWORD=" spaced secret" x`:                           `export PASSWORD="[redacted]" x`,
+		`export PASSWORD=",:]}abcdef" x`:                               `export PASSWORD="[redacted]" x`,
+		`export PASSWORD='ab"cdefg' x`:                                 `export PASSWORD='[redacted]' x`,
+		`PASSWORD='$ecretPass1' x`:                                     `PASSWORD='[redacted]' x`,
+		`{"command":"PASSWORD='$ecretPass1' x"}`:                       `{"command":"PASSWORD='[redacted]' x"}`,
+		`PASSWORD=hunter2\ hunter2 x`:                                  `PASSWORD=[redacted] x`,
+		`{"command":"PASSWORD=hunter2\\ hunter2 x"}`:                   `{"command":"PASSWORD=[redacted] x"}`,
+		`PASSWORD=abcdef\\ gh pr merge 5`:                              `PASSWORD=[redacted] gh pr merge 5`,
+		`{"command":"PASSWORD=abcdef\\\\ gh pr merge 5"}`:              `{"command":"PASSWORD=[redacted] gh pr merge 5"}`,
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -128,6 +140,19 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`TOKEN=abc$(cat f)defgh gh pr merge 5`,
 	} {
 		if out := Text(in); out != in {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// A URL-encoded byte before a credential, or a URL-encoded space after its
+// keyword, does not shield it.
+func TestURLEncodedCredentialsAreRedacted(t *testing.T) {
+	long := strings.Repeat("a1B2", 10)
+	for _, in := range []string{
+		"https://h/?q=x%3Dghp_" + long, "h=Authorization%3A%20Bearer%20" + long, "q=%22sk-" + long + "%22",
+	} {
+		if out := Text(in); strings.Contains(out, long) {
 			t.Errorf("%s became %s", in, out)
 		}
 	}
@@ -171,6 +196,8 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1 \nabcdsecret2\t\n-----END RSA PRIVATE KEY-----\nnext":                  "\nnext",
 		`{"content":"key: |\n  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1\n  secret2\n  -----END EC PRIVATE KEY-----\n"}`: `\n"}`,
 		`{"content":"  -----BEGIN ` + `EC PRIVATE KEY-----\n  MIIEsecret1"}`:                                                      `"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000aMIIEsecret1\u000asecret2\u000a-----END RSA PRIVATE KEY-----\u000anext"}`: `\u000anext"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\u000D\u000AMIIEsecret1\u000d\u000asecret2"}`:                                  `"}`,
 	} {
 		out := Text(in)
 		if strings.Contains(out, "secret") || !strings.HasSuffix(out, keep) {

@@ -21,6 +21,13 @@ func FuzzText(f *testing.F) {
 		{"eyJ" + long + "." + long + "." + long, "eyJ" + long + "." + long + "." + long},
 		{"Bearer " + long, long},
 		{"Bearer\\n" + long, long},
+		{"Bearer%20" + long, long},
+		{"PASSWORD=" + long, long},
+		{`PASSWORD="` + long + ` x"`, long},
+		{"PASSWORD='" + long + " x'", long},
+		{`PASSWORD=\"` + long + ` x\"`, long},
+		{"https://u:" + long + "@h", long},
+		{"-----BEGIN RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
 	}
 	for i := range kinds {
 		f.Add(byte(i), "", "")
@@ -32,6 +39,11 @@ func FuzzText(f *testing.F) {
 	f.Add(byte(2), "https://user:", "@host/path")
 	f.Add(byte(3), "-----BEGIN RSA PRIVATE KEY-----\n", "\n-----END RSA PRIVATE KEY-----")
 	f.Add(byte(4), "DB_PASSWORD=", " run")
+	f.Add(byte(0), "q=x%3D", "")
+	f.Add(byte(10), `{"command":"export `, ` && run"}`)
+	f.Add(byte(12), `{"command":"`, ` run"}`)
+	f.Add(byte(12), "PASSWD=", "0")
+	f.Add(byte(8), "ſ", "0")
 	f.Fuzz(func(t *testing.T, kind byte, before, after string) {
 		k := kinds[int(kind)%len(kinds)]
 		in := before + k.plant + after
@@ -43,7 +55,8 @@ func FuzzText(f *testing.F) {
 		// the credential after it is a bare word: a known limit, since running
 		// the keyword rule first could cut a key body short.
 		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----")
-		if mayStart(before) && !glued && strings.Contains(out, k.secret) {
+		again := strings.Contains(before, k.secret) || strings.Contains(after, k.secret)
+		if mayStart(before) && !glued && !again && strings.Contains(out, k.secret) {
 			t.Fatalf("%q kept the credential: %q", in, out)
 		}
 		if json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -58,8 +71,8 @@ func FuzzText(f *testing.F) {
 }
 
 // mayStart reports whether a token right after before stands apart from
-// it, as the rules read it: at the start, after a non-word byte, or after a
-// JSON escape.
+// it, as the rules read it: at the start, after a non-word byte, a JSON
+// escape or a URL-encoded byte.
 func mayStart(before string) bool {
 	if before == "" {
 		return true
@@ -70,6 +83,9 @@ func mayStart(before string) bool {
 		return true
 	}
 	n := len(before)
+	if n >= 3 && before[n-3] == '%' && isHex(before[n-2:]) {
+		return true
+	}
 	if n >= 2 && before[n-2] == '\\' && strings.IndexByte("nrtfb", c) >= 0 {
 		return true
 	}
