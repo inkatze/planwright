@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,6 +220,26 @@ func TestNoTimeJudgesNothing(t *testing.T) {
 	case <-s.judged:
 		t.Error("a decision with no time started judging")
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// A decision given no deadline asks at once rather than waiting unbounded,
+// and one cancelled says it was cancelled, not timed out.
+func TestAnUnboundedOrCancelledDecisionAsks(t *testing.T) {
+	s := signalingTier{make(chan struct{}, 1)}
+	if d := New(s).DecideContext(context.Background(), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+		t.Errorf("no deadline: %+v", d)
+	}
+	select {
+	case <-s.judged:
+		t.Error("a decision with no deadline started judging")
+	default:
+	}
+	ctx, cancel := context.WithCancel(within(t, 5*time.Second))
+	cancel()
+	d := New(says(TierParser, Allow)).DecideContext(ctx, row, ls)
+	if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
+		t.Errorf("cancelled: %+v", d)
 	}
 }
 
