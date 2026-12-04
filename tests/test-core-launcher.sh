@@ -88,7 +88,10 @@ new_release() {
   cat >"$r/planwright-$v-$plat" <<EOF
 #!/bin/sh
 [ -z "\${PW_TEST_CALLS-}" ] || printf '%s\n' "\$*" >>"\$PW_TEST_CALLS"
-[ -z "\${PW_TEST_VERSION_HANG-}" ] || [ "\${1-}" != --version ] || exec sleep 30
+if [ -n "\${PW_TEST_VERSION_HANG-}" ] && [ "\${1-}" = --version ]; then
+  [ -z "\${PW_TEST_PIDFILE-}" ] || printf '%s\n' "\$\$" >"\$PW_TEST_PIDFILE"
+  exec sleep 30
+fi
 case \${1-} in
   --version | version)
     printf '%s\n' "planwright $rv" ;;
@@ -352,7 +355,10 @@ printf '%s\n' "$*" >>"$FAKE_GH_LOG"
 case "$1 $2" in
   "release download")
     [ "${FAKE_GH_FAIL-}" != download ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
-    [ "${FAKE_GH_FAIL-}" != hang ] || exec sleep 30
+    if [ "${FAKE_GH_FAIL-}" = hang ]; then
+      [ -z "${PW_TEST_PIDFILE-}" ] || printf '%s\n' "$$" >"$PW_TEST_PIDFILE"
+      exec sleep 30
+    fi
     [ "${FAKE_GH_FAIL-}" != stubborn ] || {
       trap '' TERM
       exec sleep 30
@@ -945,27 +951,76 @@ took=$(($(date +%s) - start))
 bound_case "download ignoring TERM" download
 no_leftovers "$tmp/gh-stubborn" 1.2.3 "download ignoring TERM"
 
-# --- an interrupted launcher leaves no watchdog behind to signal a pid later.
-t="$tmp/g-int"
+# --- an interrupted launcher leaves nothing it started behind: neither the
+# stalled command (which records its pid) nor a watchdog that could signal
+# that pid later. Both bounded steps a first use can stall in are covered.
+command -v pgrep >"$tmp/pgrep.path" || fail "interrupted launcher: this suite needs pgrep"
+interrupted_case() {
+  name=$1
+  pidfile="$tmp/$name.pid"
+  : >"$tmp/$name.log"
+  case $name in
+    download)
+      t="$tmp/g-int-$name"
+      new_tree "$t" 1.2.3
+      new_release "$tmp/gr-int-$name" 1.2.3
+      cp "$tmp/gr-int-$name/release.sha256" "$t/core/release.sha256"
+      PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/$name.log" FAKE_GH_SRC="$tmp/gr-int-$name" FAKE_GH_FAIL=hang \
+        PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=8 \
+        PLANWRIGHT_CORE_HOME="$tmp/h-int-$name" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+      ;;
+    version)
+      t="$tmp/t-int-$name"
+      new_tree "$t" 1.2.3
+      new_release "$tmp/r-int-$name" 1.2.3
+      PW_TEST_VERSION_HANG=1 PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=8 \
+        PLANWRIGHT_CORE_HOME="$tmp/h-int-$name" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-int-$name" \
+        "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+      ;;
+  esac
+  lpid=$!
+  i=0
+  until [ -s "$pidfile" ] || [ "$i" -ge 100 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  [ -s "$pidfile" ] || fail "interrupted $name: the stalled step never started: $(cat "$tmp/err")"
+  kill -0 "$lpid" 2>"$tmp/kill.err" || fail "interrupted $name: the launcher exited before the interrupt: $(cat "$tmp/err")"
+  start=$(date +%s)
+  kill -TERM "$lpid"
+  lrc=0
+  wait "$lpid" || lrc=$?
+  took=$(($(date +%s) - start))
+  [ "$lrc" = 143 ] || fail "interrupted $name: exit $lrc, want 143: $(cat "$tmp/err")"
+  [ "$took" -lt 5 ] || fail "interrupted $name: took ${took}s to stop, so the interrupt waited out the step's bound"
+  i=0
+  while kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err" && [ "$i" -lt 30 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err"; then
+    fail "interrupted $name: the stalled step outlived the launcher"
+  fi
+  if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
+    fail "interrupted $name: a process of the launcher outlived it: $(cat "$tmp/left")"
+  fi
+}
+interrupted_case download
+interrupted_case version
+
+# --- a launcher started with TERM ignored (as some supervisors start their
+# children) still stops its watchdogs at once, never waiting out a bound.
+t="$tmp/t-noterm"
 new_tree "$t" 1.2.3
-new_release "$tmp/gr-int" 1.2.3
-cp "$tmp/gr-int/release.sha256" "$t/core/release.sha256"
-: >"$tmp/g-int.log"
-PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-int.log" FAKE_GH_SRC="$tmp/gr-int" FAKE_GH_FAIL=hang \
-  PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only PLANWRIGHT_CORE_FIXTURE_BOUND=6 \
-  PLANWRIGHT_CORE_HOME="$tmp/gh-int" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
-lpid=$!
-i=0
-until grep -q '^release download' "$tmp/g-int.log" || [ "$i" -ge 100 ]; do
-  sleep 0.1
-  i=$((i + 1))
-done
-kill -TERM "$lpid"
-wait "$lpid" || true
-sleep 1
-if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
-  fail "interrupted launcher: a process of it outlived it: $(cat "$tmp/left")"
-fi
+new_release "$tmp/r-noterm" 1.2.3
+start=$(date +%s)
+rc=0
+PLANWRIGHT_CORE_FIXTURE_BOUND=4 PLANWRIGHT_CORE_HOME="$tmp/h-noterm" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-noterm" \
+  /bin/sh -c 'trap "" TERM; exec "$1" fixtures' _ "$t/bin/planwright" >"$tmp/out" 2>"$tmp/err" || rc=$?
+took=$(($(date +%s) - start))
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "TERM ignored: exit $rc: $(cat "$tmp/err")"
+[ "$took" -lt 4 ] || fail "TERM ignored: took ${took}s, so a watchdog ran out its bound"
+if grep -q 'timed out' "$tmp/err"; then fail "TERM ignored: a step that finished was reported timed out"; fi
 
 # --- a data home whose path a hasher would escape (a backslash) still
 # verifies, since the executable is hashed from stdin.

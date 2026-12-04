@@ -172,7 +172,9 @@ fi
 
 # bounded <seconds> <command...>: run it, stopping it past <seconds> (TERM,
 # then KILL after a grace) and saying so on stderr. cleanup stops the command
-# and its watchdog both, so neither outlives an interrupted launcher.
+# and its watchdog both, so neither outlives an interrupted launcher; call it
+# in this shell, never in $(...), or cleanup cannot see them. The watchdog is
+# stopped with USR1, since a TERM ignored on entry could not be trapped.
 bounded_pid='' bounded_dog=''
 bounded() {
   b_secs=$1
@@ -181,7 +183,7 @@ bounded() {
   bounded_pid=$!
   (
     fired=0 b_sleep=''
-    trap 'kill "$b_sleep" 2>/dev/null; exit "$fired"' TERM
+    trap 'kill "$b_sleep" 2>/dev/null; exit "$fired"' USR1
     sleep "$b_secs" &
     b_sleep=$!
     wait "$b_sleep"
@@ -197,11 +199,11 @@ bounded() {
   b_rc=0
   wait "$bounded_pid" || b_rc=$?
   bounded_pid=''
-  kill -TERM "$bounded_dog" 2>/dev/null
+  kill -USR1 "$bounded_dog" 2>/dev/null
   b_fired=0
   wait "$bounded_dog" 2>/dev/null || b_fired=$?
   bounded_dog=''
-  [ "$b_fired" != 3 ] || printf '%s\n' "timed out after ${b_secs}s" >&2
+  [ "$b_fired" != 3 ] || [ "$b_rc" = 0 ] || printf '%s\n' "timed out after ${b_secs}s" >&2
   return "$b_rc"
 }
 
@@ -214,8 +216,9 @@ printable() {
 # check_version <executable>: its --version must name this manifest's
 # version.
 check_version() {
-  got=$(bounded "$version_bound" "$1" --version 2>&1) \
-    || die "$1 failed to report its version: $(printable "$got"); refusing it"
+  bounded "$version_bound" "$1" --version >"$work/version.log" 2>&1 \
+    || die "$1 failed to report its version: $(printable "$(cat "$work/version.log")"); refusing it"
+  got=$(cat "$work/version.log")
   [ "$got" = "planwright $version" ] \
     || die "$1 reports '$(printable "$got")' but the installed plugin is $version; refusing it"
 }
@@ -285,7 +288,7 @@ installed() {
 work=''
 cleanup() {
   [ -z "$bounded_pid" ] || kill -TERM "$bounded_pid" 2>/dev/null
-  [ -z "$bounded_dog" ] || kill -TERM "$bounded_dog" 2>/dev/null
+  [ -z "$bounded_dog" ] || kill -USR1 "$bounded_dog" 2>/dev/null
   [ -n "$work" ] && rm -rf "$work"
   work=''
 }
