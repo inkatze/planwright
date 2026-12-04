@@ -1,21 +1,13 @@
 ---
-# The core executable's release assets (core-rewrite D-2, REQ-B1.1,
-# REQ-B1.7; universal-binary D-9's delivery design).
+# The core executable's release assets. After scripts/release-publish.sh
+# publishes the Release on the signed tag, this rebuilds them from that tag
+# with scripts/core-dist.sh and attaches them, each with a build-provenance
+# bundle (planwright-<version>.sigstore.json) and the NOTICE, only if they
+# match byte for byte the pin the tag commits (core/release.sha256). A
+# mismatch publishes nothing, and the launcher refuses an unpinned version.
 #
-# scripts/release-publish.sh publishes the GitHub Release on the signed tag.
-# This workflow then rebuilds the assets from that tag with
-# scripts/core-dist.sh and attaches them only if the build reproduces, byte for
-# byte, the checksum pin the tag's tree commits (core/release.sha256, written
-# on the release pull request by release-please.yml's pin job). A mismatch
-# publishes nothing: the launcher (bin/planwright) then refuses that version
-# rather than run an asset nobody pinned. Each asset gets a build-provenance
-# attestation, uploaded beside it as planwright-<version>.sigstore.json for
-# the launcher's offline `gh attestation verify --bundle`, with the NOTICE the
-# build writes.
-#
-# Assets are attached after publication, which immutable releases would
-# refuse; the repository does not enable them. Enabling them means creating
-# the release as a draft in release-publish.sh and publishing it here.
+# Attaching after publication rules out immutable releases; enabling them
+# means release-publish.sh creating a draft that this workflow publishes.
 #
 # "on" is quoted so yamllint's truthy rule does not flag the key.
 name: release-assets

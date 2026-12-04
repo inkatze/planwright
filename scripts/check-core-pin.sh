@@ -1,31 +1,15 @@
 #!/bin/sh
 # check-core-pin.sh — the committed checksum pin (core/release.sha256) is the
-# one the launcher can trust (core-rewrite REQ-B1.7, D-2).
-#
-# Always: the pin holds one `version` line and, unless that version is
-# `none` (no release pinned yet), exactly one `<sha256>  <asset>` line per
-# platform scripts/core-dist.sh builds, and nothing else but comments; a
-# pinned version is the manifest's.
-#
-# On a release change (the manifest version differs from the one at the
-# merge base with --base, as on the release pull request), the pin must equal,
-# byte for byte, the release.sha256 a fresh reproducible build of this tree
-# writes. Otherwise the tree has moved on since the release it pins, so no
-# rebuild is compared, but the pin must be the merge base's byte for byte
-# (`version none` where the base has none): only a release rewrites it.
+# one the launcher can trust: one `version` line (the manifest's, or `none`)
+# and, unless none, one `<sha256>  <asset>` line per core-dist.sh platform.
+# On a release change (the manifest version differs from the --base merge
+# base's) it must equal a reproducible build's release.sha256 byte for byte;
+# otherwise it must be the merge base's, since only a release rewrites it.
 #
 # Usage: check-core-pin.sh [--root <dir>] [--base <rev>] [--dist <dir>]
-#   --root  the repository to check; default the one holding this script.
-#   --base  the branch a change is judged against; default origin/main.
-#   --dist  a build of this tree already made (scripts/core-dist.sh --out),
-#           compared in place of a fresh one.
-# PLANWRIGHT_CORE_PIN_BUILD=status leaves a release change's rebuild to the
-#   release PR's core-pin status, which CI requires there.
-# PLANWRIGHT_CORE_DIST names the build command in place of
-#   scripts/core-dist.sh (tests); it is called as
-#   `<cmd> --version <v> --out <dir>`.
-# Exit codes: 0 the pin holds; 1 a finding, named on stderr; 2 usage, the
-#   base does not resolve, or the build failed.
+#   --base defaults to origin/main; --dist compares a core-dist.sh --out build.
+#   PLANWRIGHT_CORE_PIN_BUILD=status defers the rebuild to the core-pin status.
+# Exit codes: 0 holds; 1 a finding, on stderr; 2 usage, bad base, failed build.
 set -u
 LC_ALL=C
 export LC_ALL

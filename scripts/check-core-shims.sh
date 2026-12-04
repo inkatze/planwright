@@ -1,23 +1,15 @@
 #!/bin/sh
-# check-core-shims.sh — every scripts/<name>.sh entry point whose body has
-# moved into the core is a shim that execs the stable command name, and
-# nothing else.
-#
-# A shim is a script under scripts/ carrying a `# planwright-core-shim: <verb>`
-# line. Under a `#!/bin/sh` first line, its code (every line neither blank nor
-# a comment) must be exactly, in order:
+# check-core-shims.sh — every scripts/*.sh carrying a
+# `# planwright-core-shim: <verb>` line is, under a `#!/bin/sh` first line,
+# exactly these two code lines and nothing else:
 #   bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
 #   exec "$bin/planwright" <verb> "$@"
-# It execs its own tree's launcher (bin/planwright, which must be present and
-# executable) by path, so the launcher checks the executable against the same
-# install's manifest and pin whatever the caller's PATH or CDPATH; nothing
-# runs before or after the exec, so no body survives beside a shim. 69 is the
-# code reserved across every shim (check-entry-points.sh).
+# so it runs its own tree's launcher by path whatever PATH or CDPATH say, and
+# no body survives beside it. 69 is every shim's code (check-entry-points.sh).
 #
-# Usage: check-core-shims.sh [--root <dir>]
-#   --root  the tree to check; default the repository holding this script.
-# Exit codes: 0 every shim conforms (none is a pass); 1 a finding, each named
-#   on stderr; 2 usage or an unreadable tree.
+# Usage: check-core-shims.sh [--root <dir>]   (default: this script's repo)
+# Exit codes: 0 every shim conforms (none is a pass); 1 findings, on stderr;
+#   2 usage or an unreadable tree.
 set -u
 LC_ALL=C
 export LC_ALL

@@ -1,25 +1,14 @@
 #!/bin/sh
-# core-dist.sh — build the core executable's release assets reproducibly, and
-# write the checksum pin the launcher verifies them against (core-rewrite
-# D-2, REQ-B1.1, REQ-B1.7).
+# core-dist.sh — build the core executable's release assets reproducibly and
+# write the checksum pin the launcher verifies them against: one
+# planwright-<version>-<os>-<arch> per platform from core/, with mise.toml's
+# Go, no cgo, trimmed paths and no VCS stamp, so any host builds the same bytes.
 #
-# One asset per platform, named planwright-<version>-<os>-<arch>, built from
-# core/ with the toolchain mise.toml pins, without cgo, with paths trimmed and
-# no VCS stamp, the version stamped from the manifest. The same source and
-# toolchain give the same bytes on any host, which is what lets the pin be
-# written on the release PR and checked again where the release is built
-# (.github/workflows/release-assets.yml). The Go linker ad-hoc signs the
-# darwin/arm64 asset, which Apple silicon requires.
-#
-# Usage:
-#   core-dist.sh [--version <v>] --out <dir>
-#       write the assets, release.sha256 (the pin's form) and NOTICE (each
-#       linked module's licence, the Go runtime's included) into <dir>
-#   core-dist.sh [--version <v>] --pin
-#       rewrite core/release.sha256 from a fresh build (no NOTICE)
-#   --version defaults to the manifest's (.claude-plugin/plugin.json).
-# Exit codes: 0 written; 1 a build or write failed, leaving nothing in
-#   <dir>; 2 usage, an --out that already holds files included.
+# Usage: core-dist.sh [--version <v>] (--out <dir> | --pin)
+#   --out      write the assets, release.sha256 and NOTICE into an empty <dir>
+#   --pin      rewrite core/release.sha256 from a fresh build
+#   --version  default the manifest's (.claude-plugin/plugin.json)
+# Exit codes: 0 written; 1 a build or write failed, leaving no <dir>; 2 usage.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -31,6 +20,7 @@ GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS='' GOFIPS140='' GODEBUG=''
 export GOENV GOWORK GOTOOLCHAIN GOFLAGS GOFIPS140 GODEBUG
 
 me=core-dist
+# The Go linker ad-hoc signs darwin/arm64 itself, as Apple silicon requires.
 platforms='linux/amd64 linux/arm64 darwin/amd64 darwin/arm64'
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 

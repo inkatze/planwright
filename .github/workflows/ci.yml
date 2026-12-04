@@ -438,7 +438,7 @@ jobs:
   # The core executable's release assets, built from this head exactly as a
   # release builds them (scripts/core-dist.sh), for the core install smokes
   # below: each platform's job serves them to bin/planwright as a fixture
-  # release on an image or PATH with no toolchain (core-rewrite REQ-B1.1).
+  # release on an image or PATH with no toolchain.
   # Suite jobs, so a ready flip reusing a prior run skips them with the rest.
   # The Go build and module caches only speed the build: its bytes do not
   # depend on them, which is what lets the release pin be checked anywhere.

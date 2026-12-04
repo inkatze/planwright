@@ -15,7 +15,8 @@
 # (scripts/release-publish.sh, Task 4), never CI (REQ-C1.3). Merging the
 # release PR is the release approval and stays a human act unless the
 # operator enabled the `release` class in `auto_merge_classes`; no path in
-# this workflow merges it (REQ-C1.4).
+# this workflow merges it (REQ-C1.4). Its pin and pin-check jobs only add the
+# core's checksum pin to that PR and post the pin's verdict on it.
 #
 # THE UNTAGGED WINDOW (release-hardening Task 9; REQ-H1.1, D-13; obs:fd6c2f4f):
 # this workflow fires when `ci` completes on main, which is precisely the window
@@ -49,7 +50,8 @@ name: release-please
     branches: [main]
 
 # Least-privilege, no secrets: the default GITHUB_TOKEN with exactly the two
-# scopes release-please needs to open and maintain the PR. No PAT, no stored
+# scopes release-please needs to open and maintain the PR (the pin jobs
+# declare their own, narrower ones). No PAT, no stored
 # secret — consistent with D-4's zero-CI-secrets posture (risk register row 3).
 permissions:
   contents: write
@@ -167,9 +169,9 @@ jobs:
       pr: ${{ steps.release.outputs.pr }}
 
   # The core executable's checksum pin for the version the release PR
-  # proposes (core-rewrite REQ-B1.7): the launcher verifies a fetched asset
-  # against core/release.sha256 in the installed tree, so the pin must be in
-  # the tree the tag lands on. release-please rewrites its branch on every
+  # proposes: the launcher verifies a fetched asset against
+  # core/release.sha256 in the installed tree, so the pin must be in the tree
+  # the tag lands on. release-please rewrites its branch on every
   # update, so this job rewrites the pin after each one: it builds the assets
   # reproducibly from the release PR's head and commits the pin there when it
   # changed, handing on the build's own release.sha256 as an output. The
@@ -291,8 +293,8 @@ jobs:
   # A push made with the workflow token starts no CI run, so the release PR's
   # pinned head would carry no check of its pin. This job runs check:core-pin
   # there against main, comparing the pin job's build rather than building
-  # again, and posts the verdict as the `core-pin` commit status on that head, which ci.yml's lint
-  # job requires green on the release PR. When the pin job
+  # again, and posts the verdict as the `core-pin` commit status on that head,
+  # which ci.yml's lint job requires green on the release PR. When the pin job
   # failed, it posts `error` on the branch's head instead, so a failed pin
   # never reads as no status at all. It holds only statuses: write, and only
   # the step posting the status sees the token.
