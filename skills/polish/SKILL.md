@@ -72,8 +72,8 @@ Record the resolved mode in every iteration summary.
    Agent-resolvable bucket is unavailable for the whole run.
 4. **Initialize the loop ledger**: an iteration counter at zero, plus the
    record of every finding the loop has already dispositioned (applied,
-   resolved, applied pending sign-off, declined, queued), each one applied on
-   the branch with the commit it landed in.
+   resolved, applied pending sign-off, declined, queued); an entry applied on
+   the branch also records the commit it landed in.
 
 ## Iteration loop
 
