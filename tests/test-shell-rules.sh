@@ -117,6 +117,16 @@ else
 fi
 
 fresh_root "$root"
+mkdir -p "$root/bin" || exit 1
+printf '%s\n' '#!/bin/sh' 'f=$(mktemp) || exit 2' >"$root/bin/launcher"
+run_rule shell-mktemp-template "$root"
+if [ "$rc" -eq 1 ]; then
+  pass "a bin/ file is scanned where bin/ exists"
+else
+  fail "a bin/ file was not scanned (exit $rc): $out"
+fi
+
+fresh_root "$root"
 printf '%s\n' 'f=$(mktemp) || exit 2' >"$root/tests/lib/helper.sh"
 run_rule shell-mktemp-template "$root"
 if [ "$rc" -eq 1 ]; then

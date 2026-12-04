@@ -1,0 +1,6 @@
+# The SHA-256 of each core executable release asset. The launcher
+# (bin/planwright) verifies a fetched asset against this file, never
+# against a checksum served beside the asset. Written by
+# scripts/core-dist.sh (--out on the release pull request, --pin
+# locally) and checked by scripts/check-core-pin.sh; never edit it by hand.
+version none

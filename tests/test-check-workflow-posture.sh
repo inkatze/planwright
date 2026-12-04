@@ -1750,8 +1750,8 @@ grep -qE 'MACOS_RESULT" = skipped' "$CI_YML"
 assert_exit "the aggregate check job accepts a macOS skip only by that verdict" 0 $?
 n_suite="$(grep -cF "if: \${{ needs.plan.outputs.suite_run == 'true' }}" "$CI_YML")"
 suite_rc=1
-[ "$n_suite" = 3 ] && suite_rc=0
-assert_exit "ci.yml gates exactly the test and the two Alpine jobs on the plan job's suite_run" 0 "$suite_rc"
+[ "$n_suite" = 5 ] && suite_rc=0
+assert_exit "ci.yml gates exactly the test, the two Alpine and the two core jobs on the plan job's suite_run" 0 "$suite_rc"
 
 # The default argument resolves to the repo's workflow directory, so a bare
 # invocation from anywhere gives the same verdict as the explicit one.

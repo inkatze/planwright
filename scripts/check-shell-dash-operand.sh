@@ -12,7 +12,7 @@ SR_RULE=shell-dash-operand
 SR_USAGE='check-shell-dash-operand.sh — flag a positional operand with no -- guard.
 
 Usage:
-  check-shell-dash-operand.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-dash-operand.sh [<root>]   scan scripts/, githooks/, tests/lib/, bin/ (if present)
   check-shell-dash-operand.sh --help
 
 Flagged: cd, pushd, mkdir, rmdir, rm, touch, cp, mv, ln, chmod, chown or
