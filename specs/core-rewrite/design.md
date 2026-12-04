@@ -1455,7 +1455,8 @@ Judged and not added:
   only at the close, where REQ-E1.19 asks for it.
 - An acknowledgement the operator must give each outcome. Their next
   message or selection after it was shown is the acknowledgement, so
-  seeing an outcome is never a chore of its own.
+  seeing an outcome is never a chore of its own (the operator's choice,
+  2026-12-04, below).
 - A record of the device the operator is on (the gap above).
 - The open inputs the sweep read (hub follow-ups f-182 to f-196, Sources).
   Each is covered by amendment 3 or 4, replaced here (the command half of
@@ -1524,9 +1525,13 @@ to 16 are the operator's direction through the hub before sign-off
 hub's proposal that every message be captured at arrival and an item close
 only once its outcome is seen; then "I'm still worried the amendment won't
 be complete again", on which the hub added the worker's word, the dated
-commitment and the corrected result). An
-amendment is declared by the operator, so the freeze is theirs to keep or
-lift.
+commitment and the corrected result). On what counts as the operator
+having seen an outcome (item 10), they chose their next message or
+selection after the core shows it as an item of its own, with no separate
+acknowledgement (hub, 2026-12-04: "1", the option "Accept that definition
+(Recommended)", over "Require an explicit acknowledgement on each item").
+An amendment is declared by the operator, so the freeze is theirs to keep
+or lift.
 
 ## Cross-cutting concerns
 
