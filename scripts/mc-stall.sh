@@ -688,7 +688,10 @@ proc_cwd() {
 # would satisfy the `|| [ -n ... ]` test on every pass and spin the loop.
 cmdline_args() {
   pr_args=''
-  while pr_a=''; IFS= read -r -d '' pr_a || [ -n "$pr_a" ]; do
+  while
+    pr_a=''
+    IFS= read -r -d '' pr_a || [ -n "$pr_a" ]
+  do
     pr_args="$pr_args ${pr_a//[[:cntrl:]]/ }"
   done 2>/dev/null <"$1"
 }
