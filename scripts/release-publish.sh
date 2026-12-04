@@ -352,6 +352,15 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   # override or skip.
   if git cat-file -e "$release_sha:core" 2>/dev/null; then
     pin_base=$latest pin_ref=''
+    pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
+      || die "core pin gate: could not create a scratch directory"
+    pin_cleanup() {
+      git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
+      rm -rf "$pin_scratch"
+      git worktree prune >/dev/null 2>&1
+      [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
+    }
+    trap pin_cleanup EXIT
     if [ -n "$pin_base" ]; then
       pin_ref="refs/release-verify/$pin_base"
       git fetch -q --no-tags origin "+refs/tags/$pin_base:$pin_ref" \
@@ -362,15 +371,6 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
         || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
       pin_rev=$pin_base
     fi
-    pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
-      || die "core pin gate: could not create a scratch directory"
-    pin_cleanup() {
-      git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
-      rm -rf "$pin_scratch"
-      git worktree prune >/dev/null 2>&1
-      [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
-    }
-    trap pin_cleanup EXIT
     git worktree add -q --detach "$pin_scratch/tree" "$release_sha" >/dev/null 2>&1 \
       || die "core pin gate: could not check out $release_sha to judge its pin"
     [ -r "$pin_scratch/tree/scripts/check-core-pin.sh" ] \

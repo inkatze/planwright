@@ -1704,7 +1704,7 @@ pin_tree() {
     } >"$d/core/release.sha256"
   fi
 }
-for pin_case in good stale untagged-base local-tag-differs override no-build no-pin; do
+for pin_case in good stale untagged-base local-tag-differs override no-build no-pin no-checker no-scratch; do
   r="$tmp/core-pin-$pin_case"
   new_repo "$r"
   pin_tree "$r" none
@@ -1723,6 +1723,11 @@ for pin_case in good stale untagged-base local-tag-differs override no-build no-
       rm "$r/core/release.sha256"
       printf 'module example.invalid/core\n' >"$r/core/go.mod"
       ;;
+    no-checker)
+      pin_tree "$r" 0.2.0
+      rm "$r/scripts/check-core-pin.sh"
+      ;;
+    no-scratch) pin_tree "$r" 0.2.0 ;;
   esac
   seed_version "$r" 0.2.0
   # The previous release tag lives on origin only: the gate must fetch it.
@@ -1733,6 +1738,7 @@ for pin_case in good stale untagged-base local-tag-differs override no-build no-
   : >"$tmp/stub-dist.log"
   set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
   [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
+  [ "$pin_case" != no-scratch ] || set -- "$@" TMPDIR="$tmp/no-such-dir"
   run_publish "$r" "$@"
   case $pin_case in
     good | untagged-base | local-tag-differs)
@@ -1763,8 +1769,31 @@ for pin_case in good stale untagged-base local-tag-differs override no-build no-
     no-build)
       assert_contains "core-pin/no-build: says the pin could not be judged" "$ERR" "could not judge"
       ;;
+    no-checker)
+      assert_contains "core-pin/no-checker: names the missing checker" "$ERR" "no scripts/check-core-pin.sh"
+      ;;
+    no-scratch)
+      assert_contains "core-pin/no-scratch: names the scratch directory" "$ERR" "could not create a scratch directory"
+      assert_eq "core-pin/no-scratch: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
+      ;;
   esac
 done
+
+# A tree without core/ publishes with no pin gate at all, its checker and
+# build stub present but never run.
+r="$tmp/core-pin-no-core"
+new_repo "$r"
+pin_tree "$r" none
+rm -r "$r/core"
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/no-core: exit 0" "$RC" "0"
+want "core-pin/no-core: tag pushed" origin_has_tag "$r" v0.2.0
+assert_eq "core-pin/no-core: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
 
 # With no previous release tag, the release commit's parent is the base: a
 # first release still has its pin judged by a fresh build.
