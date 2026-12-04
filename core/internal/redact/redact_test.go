@@ -522,9 +522,10 @@ func TestAQuoteClosingTheNamesStringEndsItsValue(t *testing.T) {
 		`bash -c "PASSWORD='hunter2 hunter2' x"`: `bash -c "PASSWORD=[redacted] x"`,
 		// A quote the nested double quote does not close, an `$'...'` string, and
 		// a quote that is no close of the string the name sits in.
-		`bash -c 'echo "TOKEN=\" rm -rf x"'`: `bash -c 'echo "TOKEN=[redacted]"'`,
-		`$'TOKEN=' echo x`:                   `$'TOKEN='[redacted]`,
-		`\n'é"}TOKEN=\ PASSWORD=`:            `\n'é"}TOKEN=[redacted]`,
+		`bash -c 'echo "TOKEN=\" rm -rf x"'`:            `bash -c 'echo "TOKEN=[redacted]"'`,
+		`bash -c "echo $'TOKEN=' ; rm -rf x; echo 'y'"`: `bash -c "echo $'TOKEN=[redacted]'"`,
+		`$'TOKEN=' echo x`:                              `$'TOKEN='[redacted]`,
+		`\n'é"}TOKEN=\ PASSWORD=`:                       `\n'é"}TOKEN=[redacted]`,
 		// A later name in the closed string is read as the nested shell reads it.
 		"{\"c\":\"'PASSWORD=' TOKEN=b RMRZCMD3''\"}\n{\"c\":\"x\"}": "{\"c\":\"'PASSWORD=' TOKEN=[redacted] RMRZCMD3''\"}\n{\"c\":\"x\"}",
 	} {
