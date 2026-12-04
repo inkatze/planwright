@@ -363,7 +363,6 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
     pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
       || die "core pin gate: could not create a scratch directory"
     pin_cleanup() {
-      git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
       rm -rf "$pin_scratch"
       [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
     }
@@ -372,13 +371,18 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
       pin_ref="refs/release-verify/$pin_base"
       git fetch -q --no-tags origin "+refs/tags/$pin_base:$pin_ref" \
         || die "core pin gate: could not fetch the previous release tag $pin_base from origin to judge the pin against"
-      pin_rev=$pin_ref
+      pin_rev=$(git rev-parse -q --verify "$pin_ref") \
+        || die "core pin gate: could not resolve the fetched release tag $pin_base"
     else
       pin_base=$(git rev-parse -q --verify "$release_sha^1") \
         || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
       pin_rev=$pin_base
     fi
-    git worktree add -q --detach "$pin_scratch/tree" "$release_sha" >/dev/null 2>&1 \
+    # A shared clone rather than a worktree: the check reads both revisions
+    # through the clone's alternates, and the repository registers nothing.
+    { git clone -q --shared --no-checkout --no-tags "$(git rev-parse --show-toplevel)" \
+      "$pin_scratch/tree" && git -C "$pin_scratch/tree" checkout -q --detach "$release_sha"; } \
+      >/dev/null 2>&1 \
       || die "core pin gate: could not check out $release_sha to judge its pin"
     [ -r "$pin_scratch/tree/scripts/check-core-pin.sh" ] \
       || die "core pin gate: $release_sha carries core/ but no scripts/check-core-pin.sh"
