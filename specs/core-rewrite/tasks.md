@@ -853,28 +853,7 @@ working time; a go-live task's calendar time is also its shadow window
   the answer record, written by the core from the operator's own answer where
   it is given, bound to the question it answers and delivered by the core to
   the asking session; the request ledger carried with control-plane REQ-J's
-  meaning and REQ-E1.19's changes (capture in every session with a row, a
-  selection one row with its answer record; stored words kept on the host
-  and out of repositories; a launch naming the record it serves, a
-  request's thread, an attached message delivered to the live sessions
-  launched for it, and the core setting a named request's words and
-  thread into a brief, steer or relay; the asks of a message as spans, each
-  closed by itself; the three closes, a row asking for nothing and a plain
-  question answered in the next turn bringing no item and one status line;
-  the outcome shown to the operator as a bounded item of the core's own,
-  the ask closing only once they have seen it in that session, an unseen
-  item moving up REQ-E1.14's order, an ask's close refused while a later
-  operator message there is unsorted; evidence read at its source, never a
-  worker's word; a parked request kept open; the latest record of work on
-  each open request in the wake's list, and the raise of one with no work
-  started or past `request_overdue_window`, and its per-window push, the three
-  defaults (that window, `outcome_item_max_chars` and
-  `outcome_items_per_message`) confirmed against the shadow record; the
-  close of a problem report naming a record of its fix that exists; a date
-  on a request or its commitment raised and shown when missed; the reopen
-  verb, and a withdrawn question reopened by the core; a session not
-  retired while its owner has not read a request it holds or it has not
-  read a thread message; the export's list of problem reports), its
+  meaning and every change REQ-E1.19 lists, its
   verification entries listed by ID in the
   task's fixture index; the decision log's call digest beside its input
   digest (a forward migration), a request or follow-up opened over a
@@ -946,16 +925,8 @@ working time; a go-live task's calendar time is also its shadow window
   retires it and one declaring nothing is stored and counted on the
   doctor; a fixture follow-up due on the fake clock, and one due on a
   recorded event, pass
-  the fixtures REQ-E1.18's test-spec entry lists; the ledger passes the
-  fixtures REQ-E1.19's test-spec entry lists (a close refused on a worker's
-  word and before the operator has seen the outcome item, a message of two
-  asks open until both close, twenty acknowledgements closed with no item
-  and one status line, a later correction quoted in a brief through its
-  request's thread, a request with no work started raised at the timer, a
-  parked request still open, a missed date shown unasked, a reopened
-  request shown again, a worker not retired while holding an open request
-  or an unread thread message, an ask not closed over an unsorted later
-  message),
+  the fixtures REQ-E1.18's test-spec entry lists; the ledger passes every
+  fixture REQ-E1.19's test-spec entry lists,
   and its manual capture record on a real host is committed; a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration

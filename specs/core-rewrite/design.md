@@ -847,7 +847,8 @@ at the walk, 2026-12-03: "Own amendment next (Recommended)").
 
 Judged and not added:
 
-- Logging operator corrections. REQ-E1.8 already stores every operator
+- Logging operator corrections. REQ-E1.8 (since REQ-E1.19) already stores
+  every operator
   message whole and keeps it open until its outcome is shown, so no session
   has to remember to log one.
 - A check for a stale snapshot. The panel reads the store and shows when
@@ -1364,10 +1365,12 @@ Removed, each with what replaces it and when it goes:
    never a worker's word (REQ-E1.19). Seen means their next message or
    selection in the session where that item was shown, the meaning
    REQ-E1.8 already gave an answer; a line or a link in a session's own
-   longer message is not the showing, and only a set number of items is
-   shown between two of their messages; one left unseen moves to the
-   program's mission control, then the hub's, then a push. Only an ask
-   brings an item: a row closed as asking for nothing (a "yes", an "ok", a
+   longer message is not the showing, and no more than
+   `outcome_items_per_message` items are shown between two of their
+   messages; one left unseen moves to the program's mission control, then
+   the hub's, then a push, which is separate from the overdue push, so one
+   request can bring both. Only an ask brings an item, and a question
+   answered late or at length its answer item: a row closed as asking for nothing (a "yes", an "ok", a
    selection that starts no work) brings none, and a plain question
    answered in the next turn brings none, both listed in one status line,
    so the ledger does not fill the operator's session. The receiving
@@ -1391,8 +1394,10 @@ Removed, each with what replaces it and when it goes:
    request the core sets its stored words and whole thread in itself, a
    later correction with them (REQ-E1.19). A message attached later is
    delivered by the core to the live sessions launched for that request,
-   none of which retires with it unread, and an ask does not close while a
-   later message of the operator's in its session is unsorted. The words
+   none of which retires with it unread, and an ask's close call is
+   refused while a message of the operator's that arrived in its session
+   after it and before that call is unsorted; once the session that
+   received an ask has ended, its owner holds it and does that sorting. The words
    go into nothing that leaves the host or lies under a repository. Goes:
    with Task 13.
 12. *"On its way" as a hub's own status line, and a parked step kept in a
@@ -1621,7 +1626,9 @@ refused for a record the store does not hold; the outcome of a retired
 worker's ask shown in its owner's session; who sorts a later message and
 which messages block a close; and quoted words carrying no answer or
 approval. They took all eight as proposed (hub, 2026-12-04: "Accept all
-eight (Recommended)").
+eight (Recommended)"). That a retired worker's ask is then held by its
+owner's session, which sorts later messages and makes the close call, is
+the hub's reading of the sixth of them, stated in the requirement.
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
 

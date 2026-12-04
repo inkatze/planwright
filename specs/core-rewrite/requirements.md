@@ -764,7 +764,8 @@ guard mechanism while keeping its outcomes (D-16).
     option's whole text, never a second capture. A message from another
     session or host is captured as control-plane REQ-J1.1 has it and held
     to the same list and raise below; it closes as control-plane REQ-J1.5
-    has it (an answer to its sender, or a stated reason), never on an
+    has it (an answer to its sender, or, where it asks for nothing, a
+    stated reason), never on an
     outcome item, and what in it needs the operator reaches them as a
     question (REQ-E1.11).
   - Stored words can hold what no mask catches (pasted data of an employer
@@ -774,8 +775,9 @@ guard mechanism while keeping its outcomes (D-16).
   - A launch by a session SHALL name the record of the store it serves (a
     request, a follow-up, a spec or a unit of one, a duty, a release, or
     the program whose mission control it starts) and SHALL be refused
-    naming none, or one the store does not hold. An operator message typed into a session launched for a
-    request SHALL be attached by the core to that request's thread, and a
+    naming none, or one the store does not hold. An operator message typed
+    into a session launched for a request SHALL be attached by the core to
+    that request's thread, and a
     session MAY attach a later message to an earlier request; an attached
     message stays a row of its own, and the core SHALL deliver it, its
     stored words in an inbox item, to every live session launched for that
@@ -818,12 +820,15 @@ guard mechanism while keeping its outcomes (D-16).
     pointer to its evidence and nothing else, within a length bound
     (`outcome_item_max_chars`, 600 by default); an ask whose words pass
     that bound SHALL NOT close whole, its asks being recorded first. The
-    call that records an ask's evidence SHALL also be refused while an
-    operator message that arrived after it and before that call, in the
-    session that holds it, is neither attached to a request, closed, nor
-    marked as an ask of its own by that session (the verb that attaches),
-    so a later correction is sorted before the work it corrects is called
-    done. The
+    call that records an ask's evidence (its close call) SHALL also be
+    refused while an operator message that arrived after it and before
+    that call, in the session that holds it, is neither attached to a
+    request, closed, nor marked as an ask of its own by that session (the
+    verb that attaches), so a later correction is sorted before the work
+    it corrects is called done. Where the session that received an ask has
+    ended, its owner under REQ-E1.14's order holds it from then on: that
+    session sorts the operator's messages that arrive there after it took
+    the ask, and makes the close call. The
     operator has seen it once their next message or selection in that
     session comes after the item was shown there, and no more items than
     `outcome_items_per_message` (3 by default) SHALL be shown between two
@@ -849,7 +854,9 @@ guard mechanism while keeping its outcomes (D-16).
     every kind of request) SHALL be raised the same way and pushed to the
     operator once, and while any stays
     overdue one combined push per program SHALL follow each further
-    window, naming how many are open and the oldest. Task 13 confirms this
+    window, naming how many are open and the oldest. The overdue push is
+    separate from the push an unseen outcome item ends in: one request can
+    bring the operator both. Task 13 confirms this
     default and the two above against the ledger's shadow record.
   - The close of a request that reports a problem SHALL also name the
     record that carries the fix for that kind of failure (a pull request,
@@ -1452,7 +1459,8 @@ guard mechanism while keeping its outcomes (D-16).
   owner and the escalation timer); new design D-45, which supersedes D-6,
   D-37, D-38, D-39, D-43 and D-44 in part. Expression-only:
   pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13,
-  REQ-E1.16, REQ-F1.7 and REQ-I1.1, and in design D-6 and D-44, name their successors.
+  REQ-E1.16, REQ-F1.7 and REQ-I1.1, and in design D-6, D-36 and D-44, name
+  their successors.
   Tasks 6, 8 and 13 carry them, Task 13.2's citation following; no task is
   added. After this amendment signs, this
   bundle takes no further amendment until every task of it has merged,
