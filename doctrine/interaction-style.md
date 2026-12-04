@@ -130,7 +130,7 @@ questions.
 Every interaction names where the session stands: the current phase and the
 total, plus the step within it when phases are long, in plain words in the
 selector's header while one is open, else in the turn's text ("Requirements,
-question 3 of 6"), never in a question's text, an option label or an option
+phase 3 of 6"), never in a question's text, an option label or an option
 description. The
 operator never has to ask "how much is left?". When a phase's length is
 unknowable up front (elicitation can grow), say so and give the count of what is known.
