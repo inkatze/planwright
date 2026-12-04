@@ -227,6 +227,7 @@ jobs:
         run: |
           pinned_on=$(git rev-parse HEAD^)
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
           if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH"; then
             echo 'moved=false' >>"$GITHUB_OUTPUT"
@@ -260,6 +261,7 @@ jobs:
         shell: bash
         run: |
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH" || {
             echo "::error::the pin push to $BRANCH was rejected twice; re-run this" \
