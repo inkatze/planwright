@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"time"
 
@@ -230,8 +229,6 @@ func mustAllowCmd(args []string, out, errw io.Writer) int {
 	return exitOK
 }
 
-var programRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-
 // coverageCmd names every refusal in a program's decisions log over the
 // window that the set neither holds as a case nor leaves out with a reason.
 // It prints entry ids only, never what an entry says.
@@ -243,7 +240,7 @@ func coverageCmd(args []string, out, errw io.Writer) int {
 	program := fs.String("program", "", "the program's name")
 	until := fs.String("until", "", "end of the window, RFC 3339; default now")
 	window := fs.String("window", "", "window length; default the core_replay_window setting")
-	if fs.Parse(args) != nil || fs.NArg() > 0 || *kb == "" || !programRe.MatchString(*program) {
+	if fs.Parse(args) != nil || fs.NArg() > 0 || *kb == "" || !mustallow.Program(*program) {
 		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
 		return exitUsage
 	}

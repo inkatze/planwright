@@ -62,11 +62,12 @@ type Exclusion struct {
 }
 
 var (
-	idRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	sourceRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*:decisions-[0-9]{6}-[1-9][0-9]*|lesson:[a-z0-9][a-z0-9-]*)$`)
-	giverRe  = regexp.MustCompile(`^(?:operator|planwright:[a-z][a-z-]*)$`)
-	toolRe   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
-	expectRe = regexp.MustCompile(`^(?:allow|verb:[a-z][a-z-]*)$`)
+	idRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	programRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	sourceRe  = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*:decisions-[0-9]{6}-[1-9][0-9]*|lesson:[a-z0-9][a-z0-9-]*)$`)
+	giverRe   = regexp.MustCompile(`^(?:operator|planwright:[a-z][a-z-]*)$`)
+	toolRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+	expectRe  = regexp.MustCompile(`^(?:allow|verb:[a-z][a-z-]*)$`)
 )
 
 // Load reads the committed set.
@@ -431,6 +432,9 @@ func Sources(cases []Case, excluded []Exclusion) map[string]bool {
 	}
 	return out
 }
+
+// Program reports whether name is a program name a source can carry.
+func Program(name string) bool { return programRe.MatchString(name) }
 
 // Uncovered lists the refusals of one program's log that neither a case nor
 // an exclusion names, in the order given. A malformed row's reference is
