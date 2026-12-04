@@ -329,6 +329,21 @@ func TestTheRedactionCheckReadsDecodedInput(t *testing.T) {
 	}
 }
 
+// REQ-H1.6: a person's login is refused wherever it stands, and only the
+// placeholders the corpora substitute pass as @NAME@.
+func TestTheRedactionCheckFindsEveryLogin(t *testing.T) {
+	for _, ok := range []string{"cat @HOME@/x @SCRATCH@/y @UNIT@/z", "ls @@OUTSIDE@@ @@PLUGIN_ROOT@@ @@WORKTREE@@", "git log HEAD@{1}", "git@forge:x"} {
+		if err := Lint(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"gh pr edit 3 --add-reviewer=@alice", "cc:@alice", "a,@alice", "ping @alice@", "cat @HOME@@alice", "(@alice)"} {
+		if err := Lint(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
 // REQ-H1.6: every recorded refusal in the window is a case or carries its
 // stated reason for leaving it out.
 func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {

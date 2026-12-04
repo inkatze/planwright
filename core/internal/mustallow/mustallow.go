@@ -223,11 +223,14 @@ func lintDecoded(v any) error {
 	return nil
 }
 
+// placeholders are the names corpus.Expand substitutes, written @NAME@.
+var placeholders = map[string]bool{"HOME": true, "SCRATCH": true, "UNIT": true, "OUTSIDE": true, "PLUGIN_ROOT": true, "WORKTREE": true}
+
 var (
 	homeRe   = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
 	hostRe   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|lan|internal|corp|intranet|home\.arpa)(?:[^a-z0-9_.-]|$)`)
 	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	loginRe  = regexp.MustCompile(`(?:^|[\s(\[{'"])@([A-Za-z0-9][A-Za-z0-9_-]*)(@?)`)
+	loginRe  = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9_-]*)`)
 	repoRe   = regexp.MustCompile(`(?:--repo[= ]|-R |github\.com[/:])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+`)
 	privates = []struct {
 		re   *regexp.Regexp
@@ -252,12 +255,22 @@ func Lint(text string) error {
 			return fmt.Errorf("the text holds %s", p.what)
 		}
 	}
-	for _, m := range loginRe.FindAllStringSubmatch(text, -1) {
-		if m[2] == "" {
-			return fmt.Errorf("the text names a person's login (@%s)", m[1])
+	for _, m := range loginRe.FindAllStringSubmatchIndex(text, -1) {
+		start, end, name := m[0], m[1], text[m[2]:m[3]]
+		if start > 0 && addressByte(text[start-1]) {
+			continue // the @ of an address, which emailRe judges
 		}
+		if end < len(text) && text[end] == '@' && placeholders[name] {
+			continue
+		}
+		return fmt.Errorf("the text names a person's login (@%s)", name)
 	}
 	return nil
+}
+
+// addressByte reports a byte an address's local part may end in.
+func addressByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.IndexByte("._%+-", b) >= 0
 }
 
 // Engine is what the check judges: the engine as built at a go-live, or a
