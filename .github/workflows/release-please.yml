@@ -310,15 +310,15 @@ jobs:
       sha: ${{ steps.head.outputs.sha }}
       build_pin: ${{ steps.build.outputs.pin }}
 
-  # A push made with the workflow token starts no CI run, so the release PR's
+  # A commit made with the workflow token starts no CI run, so the release PR's
   # pinned head would carry no check of its pin. This job runs check:core-pin
   # there against main, comparing the pin job's build rather than building
   # again, and posts the verdict as the `core-pin` commit status on that head,
   # which ci.yml's lint job requires green on the release PR. The same status
   # fails when any commit on the branch is one GitHub does not verify. When
   # the pin job failed, it posts `error` on the branch's head instead, so a
-  # failed pin never reads as no status at all. It holds only statuses: write, and only
-  # the step posting the status sees the token.
+  # failed pin never reads as no status at all. It holds only statuses: write,
+  # and only the signature check and the step posting the status see the token.
   pin-check:
     needs: [release-please, pin]
     if: >-

@@ -678,7 +678,10 @@ rm -f "$excl_fixture"
 PIN_ACTION="$REPO_ROOT/.github/actions/core-pin-commit/action.yml"
 for src in "$WORKFLOW" "$PIN_ACTION"; do
   label="${src#"$REPO_ROOT"/}"
-  if grep -v '^[[:space:]]*#' "$src" | grep -qE 'git[^|;&]*[[:space:]](push|commit)([[:space:]]|$)'; then
+  # A git call is split across continuation lines (`git -c ... \` then
+  # `push ...`), so the lines are joined before the match.
+  if grep -v '^[[:space:]]*#' "$src" | awk '{ if (sub(/\\$/, "")) buf = buf $0; else { print buf $0; buf = "" } }' \
+    | grep -qE '(^|[^[:alnum:]_.-])git[[:space:]][^|;&]*[[:space:]](push|commit)([[:space:]]|$)'; then
     fail "signed: $label pushes or commits over git, which leaves the pin unsigned"
   else
     pass "signed: $label neither pushes nor commits over git"

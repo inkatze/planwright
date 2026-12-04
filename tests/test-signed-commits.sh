@@ -46,7 +46,10 @@ case $2 in
     exit "$(cat "$CASE/graphql.rc")"
     ;;
   repos/*/git/ref/*) cat "$CASE/head" ;;
-  repos/*/compare/*) cat "$CASE/compare" ;;
+  repos/*/compare/*)
+    if [ -f "$CASE/compare.fail" ]; then exit 1; fi
+    cat "$CASE/compare"
+    ;;
   *) exit 64 ;;
 esac
 STUB
@@ -118,6 +121,25 @@ run /bin/sh "$SIGN" $SIGN_ARGS
 grep -q 'Resource not accessible' "$CASE/errout" || fail "the refusal's reason was not shown"
 echo "PASS: a refusal with the branch head unchanged exits 1 and says why"
 
+newcase ref-unreadable
+printf '{"errors":[{"message":"Resource not accessible"}]}\n' >"$CASE/graphql"
+printf '1\n' >"$CASE/graphql.rc"
+sign_args
+# shellcheck disable=SC2086 # the argument words
+run /bin/sh "$SIGN" $SIGN_ARGS
+[ "$rc" = 1 ] || fail "a refusal with an unreadable branch head exited $rc, not 1"
+echo "PASS: a refusal whose branch head cannot be read exits 1, never 3"
+
+newcase relative-file
+printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"%s"}}}}\n' "$NEW" >"$CASE/graphql"
+rc=0
+(cd "$CASE" && /bin/sh "$SIGN" --repo o/r --branch b --expect "$OLD" --file release.sha256 --message m) \
+  >"$CASE/out" 2>"$CASE/errout" || rc=$?
+[ "$rc" = 0 ] || fail "a relative --file exited $rc: $(cat "$CASE/errout")"
+[ "$(jq -r '.variables.input.fileChanges.additions[0].path' "$CASE/request")" = release.sha256 ] \
+  || fail "a relative --file is not sent under the same relative path"
+echo "PASS: a relative --file is committed under the same path"
+
 newcase no-oid
 printf '{"data":{"createCommitOnBranch":null}}\n' >"$CASE/graphql"
 printf '%s\n' "$OLD" >"$CASE/head"
@@ -165,8 +187,22 @@ compare 3 true false true
 run /bin/sh "$CHECK" $check_args
 [ "$rc" = 1 ] || fail "an unsigned commit exited $rc, not 1"
 grep -q 'c1 unsigned: subject 1' "$CASE/errout" || fail "the unsigned commit was not named: $(cat "$CASE/errout")"
-grep -q 'c0\|c2' "$CASE/errout" && fail "a verified commit was named as unsigned"
+if grep -qE '^c[02] ' "$CASE/errout"; then fail "a verified commit was named as unsigned"; fi
 echo "PASS: an unsigned commit fails and is named alone"
+
+newcase no-verification
+jq -n '{total_commits: 1, commits: [{sha: "c0", commit: {message: "subject"}}]}' >"$CASE/compare"
+# shellcheck disable=SC2086 # the argument words
+run /bin/sh "$CHECK" $check_args
+[ "$rc" = 1 ] || fail "a commit with no verification object exited $rc, not 1"
+echo "PASS: a commit carrying no verification object is not treated as signed"
+
+newcase compare-refused
+: >"$CASE/compare.fail"
+# shellcheck disable=SC2086 # the argument words
+run /bin/sh "$CHECK" $check_args
+[ "$rc" = 2 ] || fail "a refused comparison exited $rc, not 2"
+echo "PASS: a comparison gh cannot read fails closed"
 
 newcase truncated
 compare 5 true true
