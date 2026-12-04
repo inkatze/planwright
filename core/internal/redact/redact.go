@@ -191,7 +191,7 @@ func Text(s string) string {
 // found at names in shape, reporting whether it redacted any.
 func assign(s string, names [][]int, sh shape) (string, bool) {
 	var b strings.Builder
-	var quoted []byte
+	var quoted []quoteState
 	if sh.whole {
 		quoted = openQuotes(s, names, sh.inJSON)
 	}
@@ -230,7 +230,8 @@ func assign(s string, names [][]int, sh shape) (string, bool) {
 }
 
 // quoteState is the shell's reading of the quotes it has seen. A `$'...'`
-// string is single-quoted but reads a backslash as an escape.
+// string is single-quoted but reads a backslash as an escape; `$$` is a
+// parameter, so a quote after it opens a plain string.
 type quoteState struct{ single, double, escaped, ansi, dollar bool }
 
 func (q *quoteState) read(c byte) {
@@ -247,7 +248,7 @@ func (q *quoteState) read(c byte) {
 	case c == '"' && !q.single:
 		q.double = !q.double
 	case c == '$' && !q.single && !q.double:
-		q.dollar = true
+		q.dollar = !dollar
 	}
 }
 
@@ -262,13 +263,13 @@ func (q *quoteState) open() byte {
 }
 
 // openQuotes reports, for each of names in order, the shell quote it sits
-// inside, or 0 for none. The text is read two ways at once, carrying a quote
+// inside, none when its open is 0. The text is read two ways at once, carrying a quote
 // across lines as the shell does and afresh at each line as prose with a
 // stray apostrophe needs, and a quote counts only where both agree. JSON is
 // read within each of its strings, through its escapes. One pass serves
 // every name.
-func openQuotes(s string, names [][]int, inJSON bool) []byte {
-	out := make([]byte, len(names))
+func openQuotes(s string, names [][]int, inJSON bool) []quoteState {
+	out := make([]quoteState, len(names))
 	var carried, line quoteState
 	inString := false
 	i := 0
@@ -301,8 +302,8 @@ func openQuotes(s string, names [][]int, inJSON bool) []byte {
 			}
 			i += n
 		}
-		if q := carried.open(); q == line.open() {
-			out[k] = q
+		if carried.open() == line.open() {
+			out[k] = quoteState{single: carried.single, double: carried.double, ansi: carried.ansi}
 		}
 	}
 	return out
@@ -324,14 +325,23 @@ func unicodeEscape(hex string) byte {
 	return 'u'
 }
 
-// closes reports whether a word holds the quote q, which would close the
-// string its name sits inside.
-func closes(word string, q byte, inJSON bool) bool {
-	if q == 0 {
+// closes reports whether a word closes the quoted string q its name sits
+// inside, read as the shell reads it, so an escaped quote does not.
+func closes(word string, q quoteState, inJSON bool) bool {
+	if q.open() == 0 {
 		return false
 	}
 	shell, ok := shellText(word, inJSON)
-	return !ok || strings.IndexByte(shell, q) >= 0
+	if !ok {
+		return true
+	}
+	for i := range len(shell) {
+		q.read(shell[i])
+		if q.open() == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // shellText is a word as the shell reads it: in JSON, decoded first.

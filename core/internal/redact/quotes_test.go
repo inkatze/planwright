@@ -22,6 +22,8 @@ func TestOpenQuotesReadsTheShellQuoteState(t *testing.T) {
 		{`echo $'it\'s' TOKEN=x`, false, `-`},
 		{`echo $'it\'s TOKEN=x`, false, `'`},
 		{`echo \$'a' TOKEN=x`, false, `-`},
+		{`echo $$'a\' TOKEN=x`, false, `-`},
+		{`echo $$$'a\' TOKEN=x`, false, `'`},
 		{`echo "$'a" TOKEN=x`, false, `-`},
 		{"echo \"a\nTOKEN=x", false, `-`},
 		{"echo 'a\nb' TOKEN=x", false, `-`},
@@ -50,8 +52,8 @@ func TestOpenQuotesReadsTheShellQuoteState(t *testing.T) {
 		if len(got) != len(c.want) {
 			t.Fatalf("%s: %d names, want %d", c.s, len(got), len(c.want))
 		}
-		for i, q := range got {
-			want := c.want[i]
+		for i, st := range got {
+			q, want := st.open(), c.want[i]
 			if want == '-' {
 				want = 0
 			}
@@ -64,21 +66,27 @@ func TestOpenQuotesReadsTheShellQuoteState(t *testing.T) {
 
 // A word shields its name only by holding the quote that would close it.
 func TestClosesReadsTheWordAsTheShellDoes(t *testing.T) {
+	single, double := quoteState{single: true}, quoteState{double: true}
 	for _, c := range []struct {
 		word   string
-		q      byte
+		q      quoteState
 		inJSON bool
 		want   bool
 	}{
-		{`ab"cd`, 0, false, false},
-		{`ab"cd`, '"', false, true},
-		{`ab"cd`, '\'', false, false},
-		{`ab\u0027cd`, '\'', true, true},
-		{`ab\"cd`, '"', true, true},
-		{`ab\qcd`, '"', true, true},
+		{`ab"cd`, quoteState{}, false, false},
+		{`ab"cd`, double, false, true},
+		{`ab"cd`, single, false, false},
+		{`ab\"cd`, double, false, false},
+		{`ab\"cd"x`, double, false, true},
+		{`ab\'cd`, single, false, true},
+		{`ab\'cd`, quoteState{single: true, ansi: true}, false, false},
+		{`ab\u0027cd`, single, true, true},
+		{`ab\"cd`, double, true, true},
+		{`ab\\\"cd`, double, true, false},
+		{`ab\qcd`, double, true, true},
 	} {
 		if got := closes(c.word, c.q, c.inJSON); got != c.want {
-			t.Errorf("%s closing %q is %v, want %v", c.word, c.q, got, c.want)
+			t.Errorf("%s closing %+v is %v, want %v", c.word, c.q, got, c.want)
 		}
 	}
 }
