@@ -315,11 +315,11 @@ shell push finds no credential (manual, Task 7.1's report).
 Task 6's gate list names every human gate of the human-gates list outside
 the floor, with its mechanism or an open-gap record, and a check fails when
 a row is missing; the shell guards' removal is refused while the list
-holds an open-gap row (Task 16); a tag push through the push verb and a
-release-publishing call in shell text are refused and are in the
-must-never-allow set; the doctor prints a fixture repository whose forge
-rules lack a direct-push, force-push or deletion hold, and the engine's
-live switch refuses that repository without an operator approval record.
+holds an open-gap row (Task 16); a tag push through the push verb is
+refused; the doctor prints a fixture repository whose forge rules lack a
+direct-push, force-push or deletion hold or cannot be read, and nothing for
+one holding all three; the engine's live switch refuses that repository
+without an operator approval record and turns on with one.
 
 ### REQ-D1.7 — Push judges resolved refs [test]
 
@@ -371,10 +371,12 @@ meets the configured bound on a real host (manual).
 ### REQ-E1.15 — Escalation through the hub and per-program visibility (supersedes REQ-E1.4's entry) [test]
 
 An unanswered prompt is raised to the escalation hub's mission control at
-its timer and reaches the notification seam at twice it, or at its timer
-with no hub, on time in service mode and at the next core call in direct
-mode; a program's listing excludes another program's prompts, and the
-hub's lists only those raised to it or owned by it.
+its timer and reaches the notification seam at twice it, and at its timer
+with no hub or with the hub as its owner, on time in service mode and at
+the next core call in direct mode; a program's listing excludes another
+program's prompts; the hub's lists a prompt it owns with its text, one
+raised to it with only its program, asking session and wait, and no
+other.
 
 ### REQ-E1.5 — Approvals as records [test]
 
@@ -458,10 +460,11 @@ does.
 
 ### REQ-E1.16 — A refusal closes as fixed only on its replay [test]
 
-Each decision-log entry carries a call digest equal for two fixture
-sessions making the same call; a follow-up opened over a fixture refusal is
-refused closure as fixed on a session's word, on an allowing entry for
-another call, on one from another host and on one the harness then
+Each decision-log entry carries a call digest, equal for two fixture
+sessions of one kind making the same call and different across kinds; a
+follow-up opened over a fixture refusal is refused closure as fixed on a
+session's word, on an allowing entry for another call, for the same call
+from another session kind, from another host, and on one the harness then
 refused, and closes on a later allowing entry for the same call there,
 cited, or on an operator record; one opened over no entry closes as before.
 
@@ -552,9 +555,9 @@ over budget fails.
 An unreadable or refused usage, load, session or readiness read holds
 launches and raises an event; a launch held by two inputs gets one refusal
 naming both; at the landing hold's value a new unit's launch is refused and
-a launch onto an open pull request is not; a launch naming an open
-operator request passes every hold but an unreadable read and is logged;
-the side-by-side comparison against the launch script's two holds passes.
+a launch onto an open pull request is not; an operator-asked launch,
+recorded first, passes every hold but an unreadable read, and one whose
+record cannot be written is refused; the side-by-side comparison against the launch script's two holds passes.
 
 ### REQ-G1.6 — Tiers resolved per launch kind and step [test]
 

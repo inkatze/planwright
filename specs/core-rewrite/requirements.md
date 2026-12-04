@@ -144,7 +144,7 @@ guard mechanism while keeping its outcomes (D-16).
   record (REQ-E1.5), and only where human-gates lets the operator's yes
   authorize it. The decision engine's floor (REQ-D1.10) holds the four kinds
   of act no policy layer can allow; every other human gate is held by a named
-  mechanism (REQ-D1.12), never by an agent's instruction.
+  mechanism (REQ-D1.14), never by an agent's instruction.
   *(Cites: D-24; human-gates REQ-A1.1, REQ-A1.2, REQ-C1.1 (Sources); the
   operator's direction, hub rule r-135 (Sources).)*
 - **REQ-A1.5** planwright's doctrine SHALL carry the mechanical-enforcement
@@ -511,8 +511,9 @@ guard mechanism while keeping its outcomes (D-16).
   be removed (REQ-D1.13) while any gate is so recorded. The forge's rules
   SHALL be read from the forge, never assumed: the doctor SHALL print each
   repository whose default branch the forge does not hold against a direct
-  push, a force-push and a deletion, and the engine SHALL NOT go live for
-  such a repository unless an operator approval record accepts it.
+  push, a force-push and a deletion, a rule that cannot be read counting as
+  not held, and the engine SHALL NOT go live for such a repository unless
+  an operator approval record accepts it.
   Publishing a release SHALL be held by the push verb refusing every tag
   and by no verb publishing a release, so the release stays the operator's
   own act.
@@ -605,12 +606,14 @@ guard mechanism while keeping its outcomes (D-16).
 - **REQ-E1.15** (supersedes REQ-E1.4) Every pending prompt SHALL carry an
   escalation timer whoever owns it. At the timer it SHALL be raised to the
   escalation hub's mission control (REQ-E1.14) when that is not its owner,
-  and it SHALL end in an operator push at twice the timer, or at the timer
-  when there is no escalation hub to raise it to. A program SHALL see only
-  its own sessions' prompts, save that the escalation hub's mission control
-  sees a prompt raised to it or owned by it. The timer is recorded in both
-  modes; it fires on time in service mode and at the next core call in
-  direct mode.
+  and it SHALL end in an operator push at twice the timer; with no
+  escalation hub, or with the hub's mission control as its owner, the push
+  comes at the timer. A program SHALL see only its own sessions' prompts,
+  save that the escalation hub's mission control sees a prompt it owns, and
+  of a prompt raised to it only the program, the asking session and how
+  long it has waited, never its text. The timer is recorded in both modes;
+  it fires on time in service mode and at the next core call in direct
+  mode.
   *(Cites: D-44, D-9; obs:ef47a4ed; the escalation-hub setting (Sources).)*
 - **REQ-E1.5** An operator approval SHALL be a record the core writes itself
   from the operator's own answer (a selector answer or typed reply the harness
@@ -687,10 +690,10 @@ guard mechanism while keeping its outcomes (D-16).
   successor that takes such a session's place at a handover; the mark comes
   from those records, never from an argument. Into an attended session, and
   as a push to the operator, the core SHALL deliver only what comes from one
-  of these records: a prompt or a result whose owner under REQ-E1.3 is that
+  of these records: a prompt or a result whose owner under REQ-E1.14 is that
   session (REQ-F1.6); a question put to the operator through the selector
   or relay that REQ-E1.11 governs, and the answer record to a question that
-  session asked (REQ-E1.10); an escalation REQ-E1.4's timer fires; a failure
+  session asked (REQ-E1.10); an escalation REQ-E1.15's timer fires; a failure
   the core itself recorded (a step record whose outcome is failed,
   REQ-C1.10, REQ-E1.13, REQ-F1.7); and a pull request the readiness
   computation shows ready to merge or merged (REQ-C1.6). No verb SHALL let a
@@ -712,6 +715,8 @@ guard mechanism while keeping its outcomes (D-16).
   display.
   *(Cites: D-38; REQ-A1.1, REQ-E1.7; hub follow-ups f-184 and f-187
   (Sources).)*
+  *(Amended at amendment 4 2026-12-04: the owner and the timer are
+  REQ-E1.14's and REQ-E1.15's, which supersede REQ-E1.3 and REQ-E1.4.)*
 - **REQ-E1.13** The core SHALL record every refusal by the harness of one of
   the core's own verbs after the engine allowed the call, from the harness's
   denial event (Claude Code's `PermissionDenied` hook, which fires when its
@@ -724,8 +729,9 @@ guard mechanism while keeping its outcomes (D-16).
   (REQ-E1.12), and the doctor SHALL print it.
   *(Cites: D-39; hub rules r-83 and r-172 (Sources).)*
 - **REQ-E1.16** The decision log SHALL record, beside each entry's input
-  digest (REQ-D1.1), a call digest: a digest of the tool and the input
-  fields the engine judges, without the session row. A request or follow-up
+  digest (REQ-D1.1), a call digest: a digest of the session's kind, the
+  tool and the input fields the engine judges, without the rest of the
+  session row. A request or follow-up
   opened over a decision-log entry recording a refusal (the engine's, or the
   harness's under REQ-E1.13) SHALL carry that entry's call digest, and SHALL
   close as fixed only on a later entry in the same host's decision log with
@@ -777,11 +783,11 @@ guard mechanism while keeping its outcomes (D-16).
   gave; or that the process ended with neither), redacted as REQ-B1.9
   requires and otherwise whole, as an inbox item for the worker's owner,
   with the delivered and read states, the redelivery and the escalation
-  timer REQ-E1.3 and REQ-E1.4 give a prompt. A worker's owner is recorded in
+  timer REQ-E1.14 and REQ-E1.15 give a prompt. A worker's owner is recorded in
   its row at launch: the session that launched it, or, when the launcher
   holds a program's mission-control name, that role, whoever holds the name.
   A worker launched for a program with no mission control is so owned by
-  its launcher and counts as a session of its launcher's program (REQ-E1.4).
+  its launcher and counts as a session of its launcher's program (REQ-E1.15).
   When an owning session's row is retired, REQ-E1.14's order applies (the
   program's mission control, else the escalation hub's, else the operator).
   An item owned by the
@@ -794,8 +800,8 @@ guard mechanism while keeping its outcomes (D-16).
   SHALL never by itself be grounds to retire. The core's own collection of
   work proven dead (REQ-F1.5) is not held by it.
   *(Cites: D-40, D-9; hub follow-up f-188 (Sources).)*
-  *(Amended at amendment 4 2026-12-04: the owner order is REQ-E1.14's,
-  which supersedes REQ-E1.3.)*
+  *(Amended at amendment 4 2026-12-04: the owner order is REQ-E1.14's and
+  the timer REQ-E1.15's, which supersede REQ-E1.3 and REQ-E1.4.)*
 - **REQ-F1.7** Every long-lived process planwright starts other than a
   session (the daemon, and a runner or a duty's loop wherever one is still
   started) SHALL be a recorded
@@ -806,13 +812,15 @@ guard mechanism while keeping its outcomes (D-16).
   replacement starts, so two versions never watch one program; one the core
   cannot end, and one found running from a root that is not the installed
   one, SHALL be raised as a failure (REQ-E1.12). In direct mode a due timer
-  of any program (REQ-E1.4) SHALL fire at the next core call by any session
+  of any program (REQ-E1.15) SHALL fire at the next core call by any session
   on the host, whatever its program, that session being shown nothing of the
   other program; with no session calling nothing fires, which is the
   liveness only service mode adds (REQ-B1.3). The doctor SHALL print, per
   program, its recorded long-lived processes with their roots, or that it
   has none.
   *(Cites: D-41, D-13; REQ-F1.3, REQ-F1.4; hub follow-up f-187 (Sources).)*
+  *(Amended at amendment 4 2026-12-04: the timer is REQ-E1.15's, which
+  supersedes REQ-E1.4.)*
 
 ## REQ-G — Cost and throughput
 
@@ -853,10 +861,9 @@ guard mechanism while keeping its outcomes (D-16).
   shipped as the program's `fleet_max_parallel_units`; a launch onto an
   existing pull request is never held by it. The check SHALL fail closed:
   an unreadable or refused input holds the launch and raises an event,
-  never read as zero or as clear. A launch naming a request of the
-  operator's open in the ledger (REQ-E1.8) SHALL pass the ladder, the bound
-  and the landing hold, never an unreadable input, and the pass SHALL be
-  logged.
+  never read as zero or as clear. The launch script's operator-asked pass,
+  recorded before the launch, SHALL pass the ladder, the bound and the
+  landing hold, never an unreadable input.
   *(Cites: D-44, D-17; REQ-A1.3; obs:281716e8, obs:f8cb8d43; hub rule r-87
   (Sources).)*
 - **REQ-G1.6** Model and effort tiers SHALL be resolved by the core per launch
@@ -1104,11 +1111,13 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-G1.5 (one launch admission check with a landing hold); new REQ-C1.11
   (operator-facing changes ready only on the operator's record) and
   REQ-E1.16 (a refusal closes as fixed only on its replay). REQ-F1.6's
-  restatement of the owner order now points at REQ-E1.14. Expression-only:
-  the Sources entries for hub rules now carry each rule's date and words and
-  say where it went, and REQ-G1.3 names the program rule it cites as one.
-  Tasks 6, 8, 8.1, 9, 12, 13, 15 and 16 carry them; no task
-  is added.
+  restatement of the owner order now follows REQ-E1.14. Expression-only:
+  pointers to the superseded requirements in REQ-A1.6, REQ-E1.12, REQ-F1.6,
+  REQ-F1.7 and design D-24, D-36 and D-40 name their successors; the
+  Sources entries for hub rules carry each rule's date and words and say
+  where it went; REQ-G1.3 and design D-1's alternatives name the program
+  rule they cite as one. Tasks 6, 8, 8.1, 9, 9.1, 10, 12, 13, 15 and 16
+  carry them; no task is added.
 
 ## Sources
 
