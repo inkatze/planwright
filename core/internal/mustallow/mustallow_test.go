@@ -109,6 +109,15 @@ func TestTheCheckFailsOnAnEngineRefusingOneCase(t *testing.T) {
 	}
 }
 
+func TestAnAllowCaseNamesNoVerb(t *testing.T) {
+	if v := (Case{Expect: "allow"}).Verb(); v != "" {
+		t.Errorf("an allow case names the verb %q", v)
+	}
+	if v := (Case{Expect: "verb:kickoff-publish"}).Verb(); v != "kickoff-publish" {
+		t.Errorf("a verb case names %q", v)
+	}
+}
+
 // An empty set holds every go-live, and says so rather than blaming a case.
 func TestAnEmptySetFailsByName(t *testing.T) {
 	r := Check(fixtureEngine{}, nil, nil)

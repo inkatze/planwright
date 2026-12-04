@@ -44,7 +44,12 @@ type Case struct {
 }
 
 // Verb is the typed verb the case expects, or "" for an allow.
-func (c Case) Verb() string { return strings.TrimPrefix(c.Expect, "verb:") }
+func (c Case) Verb() string {
+	if v, ok := strings.CutPrefix(c.Expect, "verb:"); ok {
+		return v
+	}
+	return ""
+}
 
 // PlanwrightOnly reports that no person gave the expected answer: only
 // planwright's own sessions asserted it.
