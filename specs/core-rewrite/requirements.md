@@ -1380,10 +1380,14 @@ guard mechanism while keeping its outcomes (D-16).
   that need fixing"; "I just want to work without dumb unnecessary
   blockers", and, offered a consolidation followed by a freeze or a sweep
   for more gaps, "Should we do the first two?". **The 2026-12-04 sync
-  push:** a worker's push of a clean merge of main onto amendment 4's
-  published branch was refused, because the shell guard's transport check
-  (`signoff_transport_stock` in `scripts/policy-guard.sh`) reads git
-  settings at every level and this host sets `core.sshcommand` in the
+  push:** a worker's push of a merge of main onto amendment 4's published
+  branch was refused. The merge had conflicted in the spec's own files (main
+  held amendment 3 as one squashed commit), and the worker resolved it by
+  keeping the signed side: the pushed result left the spec folder identical
+  to the signed commit and everything else identical to main. The refusal
+  came first from the shell guard's transport check
+  (`signoff_transport_stock` in `scripts/policy-guard.sh`), which reads git
+  settings at every level, this host setting `core.sshcommand` in the
   operator's own global configuration; mission control's own push was
   refused, as it changes no repository; the hub then handed the operator a
   command and claimed their device could run it, which it could not; the
