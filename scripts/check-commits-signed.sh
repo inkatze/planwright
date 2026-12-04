@@ -33,6 +33,9 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 [ -n "$repo" ] && [ -n "$base" ] && [ -n "$head" ] || usage
+case $head in
+  *[!0-9a-f]*) usage ;;
+esac
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/check-commits-signed.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT

@@ -228,6 +228,9 @@ echo "PASS: an unreadable comparison fails closed"
 newcase usage-check
 run /bin/sh "$CHECK" --repo o/r
 [ "$rc" = 2 ] || fail "missing arguments exited $rc, not 2"
+compare 1 true
+run /bin/sh "$CHECK" --repo o/r --base main --head "main?per_page=1"
+[ "$rc" = 2 ] || fail "a --head that is not a commit oid exited $rc, not 2"
 echo "PASS: bad arguments exit 2"
 
 echo "PASS: test-signed-commits.sh"
