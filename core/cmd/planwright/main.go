@@ -231,7 +231,8 @@ func mustAllowCmd(args []string, out, errw io.Writer) int {
 
 // coverageCmd names every refusal in a program's decisions log over the
 // window that the set neither holds as a case nor leaves out with a reason.
-// It prints entry ids only, never what an entry says.
+// It prints entry ids, or the position of a row or segment it cannot read,
+// never what an entry says.
 func coverageCmd(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("must-allow coverage", flag.ContinueOnError)
 	fs.SetOutput(errw)
