@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -231,11 +232,18 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 // A signal that lands as the watched work returns is still reported; a
 // cancelled caller or no signal at all reports none.
 func TestInterruptedSeesASignalFromTheLastMoment(t *testing.T) {
+	// The test's own subscription keeps a SIGINT from ending the test binary,
+	// and tells the work when the runtime has taken its signal, so it returns
+	// in the moment before the watcher may have read it.
+	taken := make(chan os.Signal, 1)
+	signal.Notify(taken, syscall.SIGINT)
+	defer signal.Stop(taken)
 	for range 20 {
 		if got := interrupted(t.Context(), func(context.Context) {
 			if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 				t.Fatal(err)
 			}
+			<-taken
 		}); got != os.Interrupt {
 			t.Fatalf("a signal sent as the work returned was read as %v", got)
 		}
