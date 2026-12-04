@@ -405,7 +405,9 @@ func TestTheRedactionCheckFindsEveryLogin(t *testing.T) {
 			t.Errorf("%q refused: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"gh pr edit 3 --add-reviewer=@alice", "cc:@alice", "a,@alice", "ping @alice@", "cat @HOME@@alice", "(@alice)"} {
+	for _, bad := range []string{"gh pr edit 3 --add-reviewer=@alice", "cc:@alice", "a,@alice", "ping @alice@", "cat @HOME@@alice", "(@alice)",
+		// Spellings no placeholder has: nothing would expand them.
+		"cat @WORKTREE@/x", "ls @OUTSIDE@", "cat @@HOME@@/x"} {
 		if err := Lint(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

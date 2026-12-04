@@ -426,10 +426,21 @@ func Resolve(p string) (string, bool) {
 	return p, true
 }
 
+// placeholders pairs each placeholder the corpora's own harnesses substitute
+// with its value.
+var placeholders = []string{
+	"@HOME@", "/home/u", "@SCRATCH@", "/tmp/s", "@UNIT@", "/w/unit",
+	"@@OUTSIDE@@", "/tmp/outside", "@@PLUGIN_ROOT@@", "/p/planwright", "@@WORKTREE@@", "/w/unit",
+}
+
 // Expand fills the placeholders the corpora's own harnesses substitute.
-func Expand(s string) string {
-	return strings.NewReplacer(
-		"@HOME@", "/home/u", "@SCRATCH@", "/tmp/s", "@UNIT@", "/w/unit",
-		"@@OUTSIDE@@", "/tmp/outside", "@@PLUGIN_ROOT@@", "/p/planwright", "@@WORKTREE@@", "/w/unit",
-	).Replace(s)
+func Expand(s string) string { return strings.NewReplacer(placeholders...).Replace(s) }
+
+// Placeholders lists the placeholders Expand fills, as they are spelled.
+func Placeholders() []string {
+	var out []string
+	for i := 0; i < len(placeholders); i += 2 {
+		out = append(out, placeholders[i])
+	}
+	return out
 }

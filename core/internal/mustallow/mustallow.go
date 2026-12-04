@@ -224,8 +224,28 @@ func lintDecoded(v any) error {
 	return nil
 }
 
-// placeholders are the names corpus.Expand substitutes, written @NAME@.
-var placeholders = map[string]bool{"HOME": true, "SCRATCH": true, "UNIT": true, "OUTSIDE": true, "PLUGIN_ROOT": true, "WORKTREE": true}
+// placeholderRe finds what is spelled like a placeholder; only the spellings
+// corpus.Expand fills are ones.
+var placeholderRe = regexp.MustCompile(`@+[A-Z][A-Z_]*@+`)
+
+// placeholders masks each placeholder corpus.Expand fills, so the login scan
+// never reads one as a login.
+var placeholders = func() *strings.Replacer {
+	var pairs []string
+	for _, p := range corpus.Placeholders() {
+		pairs = append(pairs, p, "/")
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
+func placeholder(s string) bool {
+	for _, p := range corpus.Placeholders() {
+		if s == p {
+			return true
+		}
+	}
+	return false
+}
 
 var (
 	homeRe   = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.@-])(?:/home/|/Users/|/root(?:/|\b))`)
@@ -256,15 +276,17 @@ func Lint(text string) error {
 			return fmt.Errorf("the text holds %s", p.what)
 		}
 	}
-	for _, m := range loginRe.FindAllStringSubmatchIndex(text, -1) {
-		start, end, name := m[0], m[1], text[m[2]:m[3]]
-		if start > 0 && addressByte(text[start-1]) {
+	for _, p := range placeholderRe.FindAllString(text, -1) {
+		if !placeholder(p) {
+			return fmt.Errorf("the text holds %s, which is no placeholder", p)
+		}
+	}
+	masked := placeholders.Replace(text)
+	for _, m := range loginRe.FindAllStringSubmatchIndex(masked, -1) {
+		if m[0] > 0 && addressByte(masked[m[0]-1]) {
 			continue // the @ of an address, which emailRe judges
 		}
-		if end < len(text) && text[end] == '@' && placeholders[name] {
-			continue
-		}
-		return fmt.Errorf("the text names a person's login (@%s)", name)
+		return fmt.Errorf("the text names a person's login (@%s)", masked[m[2]:m[3]])
 	}
 	return nil
 }
