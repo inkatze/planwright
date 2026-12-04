@@ -1821,6 +1821,19 @@ assert_ne "core-pin/unbuildable: exits non-zero" "$RC" "0"
 assert_contains "core-pin/unbuildable: says the core cannot be built at it" "$ERR" "not a version the core builds"
 assert_eq "core-pin/unbuildable: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
 deny "core-pin/unbuildable: no tag pushed" origin_has_tag "$r" v0.2.0-rc.1+b5
+# ...while a version with one suffix the core takes publishes.
+r="$tmp/core-pin-prerelease"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+pin_tree "$r" 0.2.0-rc.1
+seed_version "$r" 0.2.0-rc.1
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/prerelease: exit 0" "$RC" "0"
+want "core-pin/prerelease: tag pushed" origin_has_tag "$r" v0.2.0-rc.1
 
 # With no previous release tag, the release commit's parent is the base: a
 # first release still has its pin judged by a fresh build.

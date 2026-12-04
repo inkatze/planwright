@@ -300,6 +300,13 @@ step=$(awk '
 grep -A2 '^      - id: release-pin$' "$REPO_ROOT/.github/workflows/ci.yml" \
   | grep -qF "startsWith(github.head_ref, 'release-please--')" \
   || fail "release PR pin: the release-pin step does not run on release PRs"
+# HEAD^1 resolves only with the merge's parents fetched.
+awk '
+  /^  core-dist:$/ { in_job = 1; next }
+  in_job && /^  [a-z]/ { exit }
+  in_job && /^          fetch-depth: 2$/ { found = 1 }
+  END { exit !found }' "$REPO_ROOT/.github/workflows/ci.yml" \
+  || fail "release PR pin: the core-dist job's checkout does not fetch depth 2"
 new_repo "$tmp/rp" 1.0.0
 cp "$G" "$tmp/rp/scripts/check-core-pin.sh"
 manifest "$tmp/rp" 1.1.0

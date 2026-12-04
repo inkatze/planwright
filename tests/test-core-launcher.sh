@@ -1021,6 +1021,12 @@ interrupted_case() {
   if kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err"; then
     fail "interrupted $name: the stalled step outlived the launcher"
   fi
+  # The watchdog ends on its own signal, so give it the same grace.
+  i=0
+  while pgrep -f "$t/bin/planwright" >"$tmp/left" && [ "$i" -lt 30 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
   if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
     fail "interrupted $name: a process of the launcher outlived it: $(cat "$tmp/left")"
   fi
@@ -1037,8 +1043,11 @@ new_release "$tmp/gr-killed" 1.2.3
 cp "$tmp/gr-killed/release.sha256" "$t/core/release.sha256"
 pidfile="$tmp/killed.pid"
 : >"$tmp/killed.log"
+# The 3s bound leaves room to kill the launcher before it, on a slow host
+# too; the watchdog's exit (after the bound, plus the grace had it fired)
+# is waited for before the stalled pid is judged.
 PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/killed.log" FAKE_GH_SRC="$tmp/gr-killed" FAKE_GH_FAIL=hang \
-  PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=1 \
+  PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=3 \
   PLANWRIGHT_CORE_HOME="$tmp/h-killed" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
 lpid=$!
 i=0
@@ -1049,15 +1058,17 @@ done
 [ -s "$pidfile" ] || fail "killed launcher: the stalled download never started: $(cat "$tmp/err")"
 kill -KILL "$lpid"
 wait "$lpid" 2>"$tmp/kill.err"
-sleep 3
-if kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err"; then
-  kill -KILL "$(cat "$pidfile")"
-else
-  fail "killed launcher: its watchdog signalled the pid it held after the launcher was gone"
-fi
+i=0
+while pgrep -f "$t/bin/planwright" >"$tmp/left" && [ "$i" -lt 100 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
 if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
   fail "killed launcher: its watchdog outlived the bound: $(cat "$tmp/left")"
 fi
+kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err" \
+  || fail "killed launcher: its watchdog signalled the pid it held after the launcher was gone"
+kill -KILL "$(cat "$pidfile")"
 
 # --- a launcher started with TERM ignored (as some supervisors start their
 # children) still stops its watchdogs at once, never waiting out a bound.
@@ -1066,11 +1077,11 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r-noterm" 1.2.3
 start=$(date +%s)
 rc=0
-PLANWRIGHT_CORE_FIXTURE_BOUND=4 PLANWRIGHT_CORE_HOME="$tmp/h-noterm" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-noterm" \
+PLANWRIGHT_CORE_FIXTURE_BOUND=20 PLANWRIGHT_CORE_HOME="$tmp/h-noterm" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-noterm" \
   /bin/sh -c 'trap "" TERM; exec "$1" fixtures' _ "$t/bin/planwright" >"$tmp/out" 2>"$tmp/err" || rc=$?
 took=$(($(date +%s) - start))
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "TERM ignored: exit $rc: $(cat "$tmp/err")"
-[ "$took" -lt 4 ] || fail "TERM ignored: took ${took}s, so a watchdog ran out its bound"
+[ "$took" -lt 10 ] || fail "TERM ignored: took ${took}s, so a watchdog ran out its 20s bound"
 if grep -q 'timed out' "$tmp/err"; then fail "TERM ignored: a step that finished was reported timed out"; fi
 
 # --- a data home whose path a hasher would escape (a backslash) still
