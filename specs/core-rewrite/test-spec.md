@@ -67,13 +67,21 @@ Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
 `for` and `while`, passes a step that calls a script under `scripts/`, and
 judges only steps the diff touches.
 
-### REQ-A1.10 — A rule carries a review date or is standing [test]
+### REQ-A1.11 — A rule carries its mark and declares what it replaces (supersedes REQ-A1.10's entry) [test]
 
-An add and a supersede with neither mark are refused; a rule's text export
-holds its mark and date; a fixture rule past its review date on the fake
-clock still loads, and is marked in the generated brief and printed by the
-doctor; a rule the fixture migration brought in is marked undeclared and
-printed by the doctor as such.
+An add and a supersede with neither mark are refused, as is an add with no
+declaration of what it replaces and one declaring a withdrawn rule, an
+unknown id or a rule of another program's store; an add declaring a rule in
+force is stored and that rule is retired, as a supersede retires the rule it
+supersedes, its export naming that rule as its declaration; an add declaring
+nothing is stored,
+and the doctor's count of rules in force that declare nothing rises by one;
+a rule's text export holds its mark, date and declaration; a fixture rule
+past its review date on the fake clock still loads, and is marked in the
+generated brief and printed by the doctor; a rule the fixture migration
+brought in with a mark and an earlier replaces field is marked undeclared
+for its declaration, one with neither for both, each is printed by the
+doctor as such, and neither moves the count.
 
 ## REQ-B — The core program and store
 
@@ -327,14 +335,49 @@ force-push or deletion hold or cannot be read, and nothing for
 one holding all three; the engine's live switch refuses that repository
 without an operator approval record and turns on with one.
 
-### REQ-D1.7 — Push judges resolved refs [test]
+### REQ-D1.15 — Push judges resolved refs, and a published spec branch follows main (supersedes REQ-D1.7's entry) [test]
 
 Every push fixture targeting a protected or foreign branch (the 2026-11-27
 option-swallow and brace or glob forms, and every push spelling in the
 guard-coverage corpus) is refused; the unit's own branch pushes; the kickoff
 publish pushes a spec branch only through the core's push command with the
 operator's sign-off record for that branch and commit, and a reused record,
-another commit, another branch or a missing record is refused.
+another commit, another branch or a missing record is refused, save a
+fast-forward bringing the default branch's tip onto a spec branch already on
+the forge, which passes with no record for the session whose row names the
+branch: one where the default branch never touched the spec's directory, a
+second one on top of the first, one for a new spec whose folder the default
+branch does not hold, one where the default branch deleted a folder the
+branch's history also once lacked (the signed text kept), and a fixture of
+the 2026-12-04 history, where the merge conflicted in the spec's directory,
+the signed side was kept, and the default branch's spec directory is the
+one at an earlier commit of the branch. It is refused for a session whose
+row names another branch, when the default branch moved after the merge
+(the refusal's path the same session's push verb), where a path outside the
+spec's directory that both sides changed holds their merge (and passes once
+it holds the default branch's side), and in these fixtures: the spec's directory under the pushed head differs from the one
+under the forge's head (a changed file, and an added one); a path outside it
+differs from both the forge's head and the default branch's tip (changed
+content, and a deletion); the default branch adds a line to the spec that no
+commit reachable from the forge's head holds; and each file of the default
+branch's spec directory matches some commit of the branch while the
+directory as a whole matches none. The refusals of the first and last two
+carry the sign-off record as their path (REQ-D1.16). Each redirecting
+setting (a second URL, a rewritten URL, a remote helper, a replaced ssh
+command, a proxy command) read from the user's or the system's git
+configuration refuses none of the passing pushes; the same setting read
+from the repository's or the worktree's configuration, on the call, in the
+call's environment, or from a user configuration the environment repoints
+at another file (one in the repository, and one outside it), is refused.
+
+### REQ-D1.16 — A refusal carries the path, never a command for the operator [test]
+
+A check reads every refusal the suite's fixtures draw from the engine and
+the typed verbs (one no fixture draws is a stated gap, D-45): one
+outside the floor's four kinds whose path field is empty fails it, as does
+one whose path names a verb or a kind of session the core does not have;
+one naming a verb, a kind of session, or an approval record of a gate on
+REQ-D1.14's list passes; a floor refusal is not held to it.
 
 ### REQ-D1.8 — Parser tier fails closed [test]
 
@@ -391,19 +434,104 @@ mismatched commit, a reused single-use record, an expired scope and a missing
 record are each refused; a record write attempted by a model session (an
 argument rather than a harness-delivered answer) is refused.
 
-### REQ-E1.8 — Request ledger carried, with its changes (supersedes REQ-E1.6's entry) [test]
+### REQ-E1.19 — Request ledger carried, closed only on an outcome the operator has seen (supersedes REQ-E1.8's entry) [test + manual]
 
 control-plane REQ-J's verification entries are carried as fixtures over the
 store, listed by ID in Task 13's fixture index. An operator message with a
-token, an email address and a phone number is stored whole with only those
-masked and its time, and the stored form fails a check if the unmasked value
-appears; a brief and a steer carrying it hold its whole text, and one holding
-a paraphrase alone is refused. Closing a feedback message (or one of unclear
-kind) on a merged pull request, a reply or a passing check alone is refused,
-and on evidence for a visible outcome with no image or no named viewer. A
-plain question stays open until the operator's next message or selection
-after its answer was shown. An answer pending at a handover is an open request
-in the successor's picture (a take without it is refused) and is shown again;
+token, an email address and a phone number, typed into a mission control
+and into a worker, is stored whole by the receiving hook, before the
+fixture turn acts and with no call from the session, with only those values
+masked and its time, and the stored form fails a check if an unmasked value
+appears. A selection makes one row, its answer record, with the question
+and the chosen option's whole text, and no second row; left with no close
+it is an open ask, listed and raised like any other, and it closes as
+asking for nothing only on a stated reason. A fixture message from another
+session is captured, listed and raised, brings no outcome item, and closes
+on an answer to its sender, or on a stated reason only where it asks for
+nothing. Setting
+a request's words into a relay bound for another host, or into a file under
+a repository, is refused, and the id alone passes. A launch naming no
+record is refused, and one naming a record the store does not hold; a
+message typed into a session launched for a request is attached to its
+thread and is a row of its own; a later message a session attaches to a
+request is delivered by the core, its stored words in an inbox item, to the
+live fixture worker launched for that request, and that worker's retire is
+refused while it is unread; an ask's close call is refused while a later
+operator message in the session holding it is unsorted, and passes once it
+is attached, closed or marked an ask of its own by that session, a message
+that arrives after the call blocking nothing; the outcome of an ask a
+since-retired fixture worker received is shown in its owner's session,
+where the operator's next message marks it seen, and that session holds the
+ask: its close call there is refused over an unsorted operator message that
+arrived there after the takeover, passes once that message is sorted, and
+is blocked by nothing that arrived there before the takeover, unsorted or
+not; after a fixture handover of that mission control its successor holds
+the ask, shows its outcome and makes the close call, the predecessor's
+call refused; a brief holding a selection's words gives its session no
+answer record and no approval; a launch brief, a handover brief, a steer
+and a relay naming a request each hold its stored words and its whole
+thread quoted, set there by the core, a later correction among them, and
+each holding a paraphrase alone is refused. A message with two asks
+recorded, each a span of its words (a span not in the message is refused),
+stays open when one ask closes and closes when both have, each with its own
+outcome item; one evidence record cited for one ask closes no other. A row
+closed as asking for nothing, with a reason, brings no item, and with no
+reason is refused; a plain question answered in the next turn within the
+bound closes at the operator's next message there with no item; one
+answered three turns later, and one answered in a turn past the bound, each
+bring an answer item and close as an outcome does; a fixture of twenty
+acknowledgements and selections so closed brings no item and one status
+line holding their count and first words. Closing an ask (a feedback
+message, or a row with no kind named) is refused on a worker's result text
+or a session's word, on a merged pull request, a reply or a passing check
+before the outcome item was shown, on evidence the core cannot read at its
+source, on evidence for a visible outcome with no image, whole when its
+words pass `outcome_item_max_chars`, and while the operator's next message or
+selection in that session has not come after the outcome item was shown
+there (a message typed into another session does not count); it closes once
+it has. The outcome item holds the ask's words, the outcome and a pointer
+to its evidence within the bound, is delivered to the session that received
+the ask and after a fixture handover to the one holding its name, and a
+session's own turn text naming the outcome counts as no showing; with more
+outcomes waiting than `outcome_items_per_message`, one message of the operator's marks
+only those shown as seen and the rest are shown after it; an item unseen at
+the timer on the fake clock is shown in the program's mission control, then
+in the escalation hub's with its words whole, a message of the operator's
+there marks it seen, and unseen still it ends in a push. A request marked
+parked and one that became a follow-up are each still open and listed. The
+wake's list shows for fixture requests each state of work: none, a relay
+unread, a relay read, a session launched before and after its first turn,
+and a pull request; at the timer a request with none, with a relay unread
+and with a launched session whose first turn never ran is each raised to
+its owner and escalated as a due follow-up is, and one with a relay read or
+a pull request is not; one open past `request_overdue_window` is raised and
+pushed once whatever its work (two fixtures carry the audited words, "over
+the weekend" and "somewhat urgent", with a pull request open and no date
+set; a third has its outcome item shown and unseen, and brings both that
+item's push at the timer's end and its own overdue push), a second overdue
+one
+is pushed once itself, and while any stays overdue exactly one combined
+push per program follows each further window, naming how many are open and
+the oldest. Closing a
+problem report without the record of its fix is refused, as is naming a
+record absent from this program's store and from the fixture forge; one
+present in either closes it. A fixture
+commitment with a date and no request is refused; a request open at its own
+date, and one open at its commitment's, is raised to its owner and shown to
+the operator with no call from a session, its new date shown when recorded,
+the raised item staying until that date or the request's close, and one
+closed before the date raises nothing. The reopen
+verb reopens a closed request and its change is shown as an outcome is; a
+fixture question withdrawn after it was shown reopens with no call from a
+session; one withdrawn before it was shown does not. A request to retire a
+fixture worker holding an open request is refused, naming it, until its
+owner has read the item carrying it, and a fixture worker whose process
+ends leaves that item with its owner. The export lists open and closed
+problem reports with what each close named. Manual, on a real host and recorded with the host and the
+harness version: a message the operator types into an attended mission
+control and into a worker, and a selector answer, each appear in the ledger
+before that turn's first tool call. An answer pending at a handover is an
+open request in the successor's picture (a take without it is refused) and is shown again;
 a message typed before it was shown does not close it. A write of the ledger
 or its text export under a repository path is refused.
 
@@ -436,11 +564,13 @@ never shown, and so is one the check cannot parse; a conforming one passes;
 the check reads its rules from the installed interaction-style rule block, and
 a fixture change to that block changes its verdict.
 
-### REQ-E1.12 — Into the operator's session, only what comes from a record [test]
+### REQ-E1.17 — Into the operator's session, only what comes from a record (supersedes REQ-E1.12's entry) [test]
 
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
-session asks; a prompt and a result that session owns, a question from the
+session asks; a prompt and a result that session owns, a due follow-up
+owned by the role it holds, the outcome, the reopening and a missed date of
+a request of the operator's (REQ-E1.19), a question from the
 question path, an answer record to its own question, a fired escalation, a
 recorded failure and readiness records of a ready and of a merged pull
 request are each delivered; a session with a launch record is not attended
@@ -449,10 +579,12 @@ takes an attended session's place; a call to the harness's messaging tool
 and to its notification tool, aimed at an attended session and at the
 operator, is refused by the engine; a message the core cannot place is
 refused with its sender told; a question holding a fenced command, or a
-code span the parser reads as a command with an argument, is returned with
-no refusal named and with an entry of an unrelated session, and is
-delivered, the entry's call and reason printed beside the command, with a
-refusal logged for the asking session, or when the floor holds the command.
+code span the parser reads as a command with an argument, is returned to
+its session, a refusal logged for the asking session named in it or not,
+and is delivered only when the floor holds the command for that session: one
+command the floor holds for one fixture session and not for another is
+delivered from the first and returned to the second, and a command whose
+act the floor cannot work out is returned.
 
 ### REQ-E1.13 — A refused core verb is recorded and raised by the core [test]
 
@@ -473,6 +605,21 @@ session's word, on an allowing entry for another call, for the same call
 from another session kind, from another host, and on one the harness then
 refused, and closes on a later allowing entry for the same call there,
 cited, or on an operator record; one opened over no entry closes as before.
+
+### REQ-E1.18 — A due follow-up still open is raised [test]
+
+A fixture follow-up still open on the day its trigger names on the fake
+clock, and one whose named event is recorded, and not one a day early, one
+whose event is not recorded or one closed before, each becomes one inbox
+item for its program's mission-control role, delivered, redelivered until
+read, and escalated as REQ-E1.15 escalates a prompt, from when it fell due,
+the escalation hub shown only its program and its wait; after a fixture
+handover it reaches the session holding the name, never the predecessor's
+address, and with no session holding the name it goes to the next in
+REQ-E1.14's order; relayed to another program it stays open, with its
+trigger, in the inbox it was in; it closes when the follow-up closes or its
+trigger is changed to a later day, and a second timer pass makes no second
+item.
 
 ## REQ-F — Process lifecycle
 

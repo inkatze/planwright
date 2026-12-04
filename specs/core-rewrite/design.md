@@ -147,7 +147,7 @@ work, and the parser tier fails closed for hosts that lack it.
 
 **Decision:** Push, pull-request writes, ready flip, merge admission, thread
 replies, messages, planwright's own records and the kickoff's publish of a
-signed spec or amendment branch (bound as REQ-D1.7 states) are typed verbs of the core
+signed spec or amendment branch (bound as REQ-D1.15 states) are typed verbs of the core
 (CLI first, an MCP face optional), running outside the sandbox, holding the
 credential, and validating arguments against the session's row (its unit
 branch, its pull request, its program). The push verb runs git itself and
@@ -168,6 +168,9 @@ names.
 
 **Superseded-by: D-28** (2026-12-01) — scoped to the verb list: a
 pull-request review is its own verb.
+
+**Superseded-by: D-45** (2026-12-04) — scoped to spec-branch pushes: a
+spec branch on the forge is also brought up to date with main.
 
 ### D-7: The engine answers prompts itself, every answer logged (N)
 
@@ -844,9 +847,9 @@ at the walk, 2026-12-03: "Own amendment next (Recommended)").
 
 Judged and not added:
 
-- Logging operator corrections. REQ-E1.8 already stores every operator
-  message whole and keeps it open until its outcome is shown, so no session
-  has to remember to log one.
+- Logging operator corrections. REQ-E1.8 (since REQ-E1.19) already stores
+  every operator message whole and keeps it open until its outcome is
+  shown, so no session has to remember to log one.
 - A check for a stale snapshot. The panel reads the store and shows when
   each record was last read (REQ-C1.9), so there is no snapshot.
 - A detector for a mission control that has gone quiet. The record holds no
@@ -925,6 +928,9 @@ cannot be read. D-12's diff, guarded take and idle-wait relaunch stand.
 **Chosen because:** a rules section read from the store at that moment
 cannot hold a rule the store has withdrawn.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rules
+this makes moot: the hub, on D-45's removal list.
+
 ### D-38: Into the operator's session, only what comes from a record (N, amendment 3)
 
 **Decision:** The core, not a session, decides what is delivered into an
@@ -978,6 +984,10 @@ it as today; on a command in a question, "Refusal shown or sent back
 session that is not woken writes nothing, which is the one point code
 controls.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to a question that holds a
+command: the logged-refusal case and its lookup are removed, and the rules
+this makes moot are withdrawn by the hub on D-45's removal list.
+
 ### D-39: A refused core verb is recorded and raised by the core (N, amendment 3)
 
 **Decision:** When the harness refuses a core verb the engine allowed, the
@@ -1013,6 +1023,9 @@ control's refusal.
 
 **Chosen because:** the core sees its own verbs at the hook, so it can know
 a refusal without being told.
+
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rule
+clause this makes moot: the hub, on D-45's removal list.
 
 ### D-40: A worker's result is an inbox item until its owner reads it (N, amendment 3)
 
@@ -1156,6 +1169,9 @@ down decides its kind from their words (walk, 2026-12-03: "Session decides
 (Recommended)", over being asked each time and over no kinds), and the mark
 is made at the one moment the writer knows which kind of rule it is.
 
+**Superseded-by: D-45** (2026-12-04) — scoped to what a rule carries: it
+also declares what it replaces, or nothing.
+
 ### D-44: The plan review's gaps, each closed where its data already lives (N, amendment 4)
 
 **Decision:** The gaps a review of the whole plan found after amendment 3
@@ -1243,7 +1259,7 @@ Judged and not added:
   refused on a host with no sandbox (REQ-D1.11), and on a sandbox host a
   shell call finds no credential.
 - Sending every operator push through the hub (hub rule r-191). Since
-  REQ-E1.12 only the core pushes the operator, from records; no program's
+  REQ-E1.17 only the core pushes the operator, from records; no program's
   session can push them directly.
 
 **Alternatives considered:**
@@ -1262,6 +1278,366 @@ a gap (2026-12-04: "Build it now (Recommended)"), and chose that the
 landing hold, by default, holds at the program's slot count, over holding
 on any unready pull request and over leaving it a written rule
 (2026-12-04: "Hold at slot count (Recommended)").
+
+**Superseded-by: D-45** (2026-12-04) — scoped to who withdraws the rules
+this retires as prose: the hub, on D-45's removal list.
+
+### D-45: One principle and a removal list; then the bundle freezes (N, the operator's ask at amendment 5; supersedes D-6, D-37, D-38, D-39, D-43 and D-44 in part)
+
+**Decision:** Agents finish every act except the four kinds the floor holds
+(REQ-D1.10, D-24), and a refusal outside the floor carries where the act
+goes, never a command for the operator. Nothing is added below without
+naming what it removes. After this amendment signs, this bundle takes no
+further amendment until every task of it has merged, except a safety fix
+that cannot wait, which the operator judges.
+
+Removed, each with what replaces it and when it goes:
+
+1. *The shown-refusal case of the command check* (REQ-E1.12, and D-38's "or
+   when it names a logged refusal", with their fixture). Replaced by: a
+   command reaches the operator only for an act the floor holds
+   (REQ-E1.17). Goes: in this text at sign-off, in code with Task 8.
+2. *"Every other spec-branch push stays refused", for a merge of main*
+   (REQ-D1.7, D-6). Replaced by: the kickoff publish verb also brings a
+   spec branch already on the forge up to date with main, for the session
+   whose row names the branch and with no further record, unless one of
+   three cases refuses it: the signed spec text would change; the push
+   carries content that is neither the branch's nor main's; or main's
+   version of the spec is not one the signed branch was built on
+   (REQ-D1.15). A refusal in the first or third case needs a new sign-off,
+   which is the operator's. Goes: in this text at sign-off, in code with
+   Task 6. Until then the spec's kickoff session publishes such a merge
+   through the publish script, the path that worked on 2026-12-04.
+3. *A transport check that reads the operator's own git configuration* (the
+   shell guard's; REQ-D1.7 named no levels, so a port would carry it).
+   Replaced by: only a setting read from the repository, the worktree or
+   the call refuses a push (REQ-D1.15). Goes: with Task 6 and its fixture;
+   the refusal counts as fixed only on its replay on the host where it
+   failed (REQ-E1.16). The shell guard is not changed for it: hub rule
+   r-177 bars push-guard changes before the rewrite, and the kickoff path
+   works today.
+4. *Refusals that offer the operator as the way out* (the shell guard
+   closes its fail-closed refusals with "or leave the act to the
+   operator"). Replaced by: a refusal outside the floor carries, as a field
+   and not as free text, the verb or the kind of session that may act, or
+   the approval record the act needs where the gate list of REQ-D1.14
+   already holds it by one (REQ-D1.16). No list or registry is added: the
+   path is a field of the refusal the engine and the verbs already return.
+   Goes: with the guards, at Task 16.
+5. *"The operator's to withdraw"* (D-37, D-38 and D-39 each leave the rules
+   they make moot to the operator, and D-44 retires three rules "as prose"
+   naming no one). Replaced by: this list. The operator's sign-off of this
+   amendment is their yes to each line, and the hub withdraws each clause
+   when its line says.
+6. *The hand-over clauses of the programs' rules:* "one prepared command"
+   in hub rules r-122 and r-158 and in planwright program rule r-40, the
+   handing over of the ready-flip command in hub rule r-155, and hub rule
+   r-200's "nothing else is retried after a refusal", which named another
+   session and so forbade the path that worked. Replaced by: each of those
+   rules superseded by itself without the clause, in its own store, and the
+   principle stored once, in the hub's. Goes: at sign-off, by the hub. The
+   principle's rule goes in its turn once REQ-E1.17 and REQ-D1.16 are live
+   and the 2026-12-04 push has been replayed (REQ-E1.16).
+7. *Hub rule r-143 as prose.* Replaced by: a rule is not stored without
+   declaring what it replaces, or that it replaces nothing (REQ-A1.11).
+   Goes: when Task 13's verbs are live.
+8. *Session notes that say to hand a command over, or to stop at a
+   refusal* (the brief's amendment 5 entry names them). Replaced by: the
+   one note that states the principle. Goes: at sign-off.
+9. *A due follow-up raised as an event to a stored program address, and a
+   relay counted as the outcome.* A due follow-up still open (its day
+   arrived or its event recorded, the store's own due check) becomes an
+   item in the inbox of its program's mission-control role, with the
+   redelivery and escalation a prompt has (REQ-E1.18): one more kind of row
+   in D-40's inbox. An operator's request already stays open until its
+   outcome is seen (REQ-E1.19), and a launched session's reply that ends
+   its turn is already such a row (REQ-F1.6, a kickoff session being a
+   worker its mission control launched). Goes: in code with Task 13, the
+   due-follow-up event leaving with the shell runner at Task 16.
+
+10. *An ask closed, or left unreported, on a record the operator never
+   saw* (REQ-E1.8 closed one on evidence "someone looked at"; the hub
+   reported an outcome when asked). Replaced by: the ask closes only once
+   the operator has seen its outcome, shown by the core as an item of its
+   own, short by a bound, that holds the ask's words, the outcome and a
+   pointer to its evidence; the evidence is read at its source and is
+   never a worker's word (REQ-E1.19). Seen means their next message or
+   selection in the session where that item was shown, the meaning
+   REQ-E1.8 already gave an answer; a line or a link in a session's own
+   longer message is not the showing, and no more than
+   `outcome_items_per_message` items are shown between two of their
+   messages; one left unseen moves to the program's mission control, then
+   the hub's, then a push, which is separate from the overdue push, so one
+   request can bring both. Only an ask brings an item, and a question
+   answered late or past the bound its answer item: a row closed as asking
+   for nothing (a "yes", an "ok", a selection that starts no work) brings
+   none, and a plain question
+   answered in the next turn brings none, both listed in one status line,
+   so the ledger does not fill the operator's session. The receiving
+   session names the kind at the close, and a row with none named is an
+   ask. A message holding several asks closes ask by ask, and one too long
+   for the item cannot close whole. A request open past a day, by default,
+   is raised and pushed whatever its work (`request_overdue_window`), and
+   the item's length and the number shown between two messages are named
+   settings with defaults (600 characters, 3).
+   Capture itself is not new: control-plane REQ-J's hook stores every
+   operator message at arrival and REQ-E1.8 carried it, twice approved and
+   not yet built; it now reaches a message typed into any session and a
+   selection, and is checked once by hand on a real host. Goes: in this
+   text at sign-off, in code with Task 13. The operator's stopgap until
+   then is the hub's, outside this bundle.
+11. *The operator's words carried as a paraphrase* (REQ-E1.8 named the
+   handover brief and the steer only, and said nothing of how either is
+   tied to a request). An addition: a launch names the record it serves or
+   is refused; a message typed into a session launched for a request joins
+   that request's thread; and where a brief, a steer or a relay names a
+   request the core sets its stored words and whole thread in itself, a
+   later correction with them (REQ-E1.19). A message attached later is
+   delivered by the core to the live sessions launched for that request,
+   none of which retires with it unread, and an ask's close call is
+   refused while a message of the operator's that arrived in the session
+   holding it, after the ask reached that session and before that call,
+   is unsorted. When the session holding an ask ends, its owner takes it
+   over (a mission control's successor in its turn), sorts the messages
+   that arrive after the takeover and makes the close call; messages from
+   before the takeover block nothing. The words go into nothing that
+   leaves the host or lies under a repository. Goes: with Task 13.
+12. *"On its way" as a hub's own status line, and a parked step kept in a
+   session's memory.* Replaced by: a parked request stays open, becoming a
+   follow-up closing nothing (control-plane REQ-J1.5 let a request close as
+   the follow-up it became). An addition: the wake's list shows the latest
+   record of work that names each open request, and one with no work
+   started (none, a relay unread, a launched session whose first turn
+   never ran) is raised at the timer (REQ-E1.19, REQ-E1.18's item). Goes:
+   with Task 13.
+13. *A correction logged by the session that received it* (hub follow-up
+   f-182's proposal that each mission control classify and log one; hub
+   rule r-60's "record it and route a detector upstream", as prose).
+   Replaced by: the message is captured on arrival like any other, and the
+   close of a problem report is refused without a record of the fix for
+   that kind of failure, which the core checks exists on the forge or in
+   the program's own store and no more (REQ-E1.19). Goes: with Task 13; r-60's clause then,
+   superseded by the hub.
+14. *A dated promise carried in the brief and raised by nothing at its
+   date* (REQ-C1.10's commitments). An addition: a request may carry a
+   date and a dated commitment names its request; at a missed date it is
+   raised as a due follow-up is and the operator is shown it, unasked,
+   with the new date once recorded (REQ-E1.19, REQ-E1.18's item). Goes:
+   with Task 13.
+15. *A withdrawn or corrected result that stays closed, and a session
+   retired while it holds an open request.* An addition: the request
+   reopens and the change is shown as an outcome is, the core reopening it
+   itself for a question withdrawn after it was shown; and a session that
+   is not a mission control is not retired until its owner has read the
+   requests it holds (REQ-E1.19, on REQ-F1.6's pattern for a worker's
+   result). Goes: with Task 13.
+16. *Spec and amendment inputs chosen by what a hub passes on.* An
+   addition: the ledger's export lists every problem report with what its
+   close named, to be read at the source (REQ-E1.19). Goes: with Task 13.
+
+Items 10 to 16 are the request ledger's. By this list's own test only
+items 10, 12 and 13 take text or a rule away. Items 11, 14, 15 and 16, and
+item 12's list of work, replace a practice and no rule or code: each is an
+addition, made on the audits' evidence and the operator's direction, and
+is named here as one.
+
+- *Failure prevented:* the operator is handed an act an agent could have
+  finished, an ask is dropped or closed unseen, and each incident is
+  answered by a rule added beside the last.
+- *How often:* the hub's store holds a line of such rules from r-3
+  (2026-11-07) to r-196 (2026-12-03, withdrawn the same week), amendment 3
+  added a check on top, and the 2026-12-04 push failed with all of it in
+  force: the session stopped at the first refusal, as r-200 told it to, and
+  the check would have delivered the command because a refusal was shown.
+  On the same day two accepted acts went quiet until the operator asked
+  (item 9): a machine update for hours, and this amendment's walk for
+  about 54 minutes. The hub's audits of 2026-12-04 count about 50 dropped
+  asks in about 300 since 2026-11-07 (items 10 to 16; Sources).
+- *Cost:* one case and its fixture leave the delivery check; the publish
+  verb accepts one more push shape, judged by three comparisons of file
+  trees; a refusal gains one field and one test reads them; the add verb
+  gains one required argument, and an add that names a rule retires it as
+  a supersede does; the inbox gains one kind of row; the ledger's close
+  gains one condition (the outcome item shown, then the operator's next
+  message) and one field for a problem report, its open list one column,
+  a request an optional date, optional asks and a thread, a launch one
+  required argument, three settings (the overdue window, the item's
+  length, the items shown between two messages), and the core one more
+  thing it shows the operator unasked.
+- *Limits of the three cases:* the default branch going back to a state
+  the signed branch's history holds (a revert, or the spec's folder
+  deleted) passes the third case and the signed text is kept, the pull
+  request's diff showing it and the merge being the operator's; and a file
+  outside the spec that both the branch and the default branch changed
+  refuses the sync until the session takes the default branch's side of it
+  and carries its own change on another branch.
+
+Stated as gaps, with no mechanism invented and no code home this bundle can
+name: what a session writes in a turn of its own, a claim about the
+operator's device among it (a floor act's command can still meet a device
+that cannot run it); a question that hands over work in plain words with no
+command; whether a refused session takes the path its refusal carries; the path of
+a refusal no fixture of the suite draws; what a check added to the code
+removes, which only the review of the bundle adding it can ask; whether a
+rule declared as replaced is of the same kind; notes kept outside the
+store; and the ledger's residual misses, which can recur with items 10 to
+16 built (REQ-E1.19 lists them): a session that records fewer asks than a
+message holds, closes a short ask of several parts on evidence of one (the
+operator's accepted known miss, below), or weighs an aside of the
+operator's as its main ask; one that names the
+wrong kind at a close; one that names the wrong record for a launch or
+hands a request on in a relay that does not name it; a later note sorted
+to the wrong request, or marked an ask of its own when it corrects
+another; a commitment made in a session's own words and not recorded, or
+a date in the operator's words that no session sets (the request is still
+raised at the window); a shown result found wrong and not reopened, or a
+report of a problem not marked as one; a fix that does not fit the kind of
+failure; a drafter who does not read the export; news for
+the operator in a peer's message that holds no ask (the audits' work-hub
+messages reported only when asked: such a message is captured, listed and
+raised, and shown only if the session reports it); and text a peer types
+into a session's own input, stored as the operator's. The freeze itself is the operator's decision, held by
+nothing in the code.
+
+Judged and not added:
+
+- The core taking a refused act to the named path by itself. The two
+  refusals of 2026-12-04 do not occur under items 2 and 3, and a dispatcher
+  for refused acts is a new mechanism with no second incident behind it.
+- A list of refusal kinds, or of acts with no agent path, printed by the
+  doctor. The path is a field of the refusal, and an act only the operator
+  can clear is already a row of REQ-D1.14's gate list.
+- A new kind of item for an overdue request of the operator's. REQ-E1.19
+  raises one through REQ-E1.18's item and keeps control-plane REQ-J1.9's
+  push, once for each request, with one window for every kind of request
+  and the repeat on that window, the settings read as this bundle's others
+  are.
+- An item for every message. A "yes" or a selection that starts no work
+  would bring the operator one each; such a row closes on a reason, shown
+  in a status line.
+- A mask for employer or personal data in a stored message. No pattern
+  finds it; the words stay in the program home and go into nothing that
+  leaves the host or enters a repository.
+- A wording check that makes a message with "and", a list or several
+  questions be split before it closes, and a confirmation the operator
+  gives each closing. The first would not have caught the audited case,
+  one phrase covering three repositories, and misfires on ordinary
+  sentences; the second is the acknowledgement on each item the operator
+  declined. They chose the known miss (below).
+- A list of words of time or urgency that marks and raises a dateless
+  request. A request open past a day is raised whatever its words, which
+  catches "over the weekend" on the second day with no data file.
+- A sign-off refused unless its brief names the export's digest and a
+  line for each open problem report. It would show each report got a
+  line, not that it was read, for a record format, a setting and a check.
+- Looking a correction's fix up in another program's store. The follow-up
+  that hands the fix on is in the program's own store.
+- Binding the fix a correction's close names to a kind or cause field. No
+  list of kinds of failure exists to check it against, so the check is
+  that the record exists, and the fit is a stated gap.
+- A prompt at each operator turn asking the session to classify it (hub
+  follow-up f-182). Capture needs no classification, and the kind matters
+  only at the close, where REQ-E1.19 asks for it.
+- An acknowledgement the operator must give each outcome. Their next
+  message or selection after it was shown is the acknowledgement, so
+  seeing an outcome is never a chore of its own (the operator's choice,
+  2026-12-04, below).
+- A record of the device the operator is on (the gap above).
+- The open inputs the sweep read (hub follow-ups f-182 to f-196, Sources).
+  Each is covered by amendment 3 or 4, replaced here (the command half of
+  f-187, and f-196), or not this bundle's; the brief's amendment 5 entry
+  holds the line for each. One is in no text: answer and status calls that
+  hang on an unresponsive worker stream (f-194). It stalls a mission
+  control and hands the operator nothing, so it stays a follow-up for
+  Task 8's supervisor to weigh.
+
+**Alternatives considered:**
+- Keep the shown-refusal case and ask for more before it applies (the
+  named path tried, or two refusals). Rejected because: it is still a
+  stopping rule a session satisfies by trying less.
+- Deliver no command at all, floor acts included. Rejected because: a
+  merge is the operator's, and they asked for merge commands in one block.
+- A new sign-off for each merge of main onto a signed branch. Rejected
+  because: it asks the operator to approve content main already holds.
+- Allow only a clean merge of main. Rejected because: the 2026-12-04 merge
+  conflicted in the spec's own files and was still safe, the signed text
+  coming out unchanged; the operator asked for the cases that refuse
+  rather than a list of what passes.
+- Judge whether the signed text already holds main's change by a three-way
+  merge of the spec's files. Rejected because: run on the 2026-12-04
+  history it conflicts in every spec file, amendment 4 having edited lines
+  amendment 3 added, so it refuses the case it was meant to pass. Looking
+  for main's exact spec files in the signed branch's history passes that
+  case and refuses a constructed one where main adds a line the signed
+  text lacks.
+- No third case. Rejected because: a sync that keeps the signed text would
+  then drop a change main made to the same spec, seen only in the pull
+  request's diff.
+- Count a setting in the user's git configuration as redirecting a push on
+  a host with no sandbox, where a session could write it. Rejected because:
+  it would refuse the 2026-12-04 push again on the host where it failed,
+  and a session's write there is already an act outside its worktree
+  (REQ-D1.4).
+- Refuse a rule that replaces nothing. Rejected because: a rule on a new
+  subject replaces nothing, and refusing it would send the operator's own
+  new rule back to them.
+
+**Chosen because:** the operator asked for it (hub, 2026-12-04: "get to the
+bottom of both and fix it"; "I see your solution is to keep piling on"; "I
+just want to work without dumb unnecessary blockers"), chose both a sweep
+for further gaps and a consolidation followed by a freeze, and approved the
+sweep's findings and this removal list before the walk (2026-12-04: "Go
+(Recommended)"). At the walk the operator chose that a command reaches them
+only for an act the floor holds, changing their amendment 3 answer
+"Refusal shown or sent back" (2026-12-04: "Only acts that are yours
+(Recommended)", over keeping that answer and over no commands at all). On
+who brings a signed spec branch up to date with main they asked for the
+cases that refuse in place of a list of what passes ("I think it would be
+easier to narrow down when it's not allowed instead of a whitelist"), asked
+what closing the dropped-change case would cost ("How bad would be to
+support the slip?"), and, shown both checks run on the 2026-12-04 history,
+chose the one that passes it ("History check (Recommended)", over the
+three-way merge check and over no third case). On when the hand-over
+clauses of item 6 go, they chose sign-off with one rule in their place
+("At sign-off, one rule (Recommended)", over waiting for the code and over
+no replacing rule). On how strictly a new rule says what it replaces, they
+chose the declaration ("Name it or say 'nothing' (Recommended)", over
+refusing a rule that replaces nothing and over no check), having asked
+whether it reaches rules that become code; it does not (REQ-A1.11: the
+rule stores only, rules moved into code retiring by this list). Items 10
+to 16 are the operator's direction through the hub before sign-off
+(2026-12-04: "both, with the stopgap starting tomorrow morning", to the
+hub's proposal that every message be captured at arrival and an item close
+only once its outcome is seen; then "I'm still worried the amendment won't
+be complete again", on which the hub added the worker's word, the dated
+commitment and the corrected result). On what counts as the operator
+having seen an outcome (item 10), they chose their next message or
+selection after the core shows it as an item of its own, with no separate
+acknowledgement (hub, 2026-12-04: "1", the option "Accept that definition
+(Recommended)", over "Require an explicit acknowledgement on each item").
+On a short message that needs several things done, where one part can be
+reported and the request close once they have seen it, they accepted the
+miss with their words shown beside the outcome and no new rule (hub,
+2026-12-04: "Known miss, words shown (Recommended)", over a wording check
+and over confirming every closing). After their sign-off a lens pass over
+the ledger's text found eight points that changed meaning, put to them
+with a proposal on each: one push for each overdue request, as signed; a
+request shown and not yet seen still overdue; one window for every kind
+of request; a peer's message closed on an answer or a reason; a launch
+refused for a record the store does not hold; the outcome of a retired
+worker's ask shown in its owner's session; who sorts a later message and
+which messages block a close; and quoted words carrying no answer or
+approval. They took all eight as proposed (hub, 2026-12-04: "Accept all
+eight (Recommended)"). The sixth said only where a retired worker's
+outcome is shown; who then holds the ask was an extension, put to them as
+its own point: when the worker holding a request retires, its owning
+mission control takes the request over, sorts their later messages into
+it and closes it, their messages from before the takeover do not block
+the close, and a mission control that hands over passes the request to
+its successor. They accepted it (hub, 2026-12-04: "Accept
+(Recommended)").
+An amendment is declared by the operator, so the freeze is theirs to keep
+or lift.
 
 ## Cross-cutting concerns
 

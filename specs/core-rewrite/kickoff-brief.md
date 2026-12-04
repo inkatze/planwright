@@ -1278,3 +1278,186 @@ Lens-pass: the read-only lens agents recorded above in this entry
 (delta-scoped, two rounds, every finding dispositioned)
 Anchor: `41713f0c7b77f5722feb0bb9f2988771c6e1afe0` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 5 (walk opened and signed 2026-12-04)
+
+Human-declared: on 2026-12-04 the operator asked through the hub for the
+cause of two failures to be found and fixed (an act handed to them that an
+agent could have finished, and a false claim about their device), named the
+piling-on of rules as a third, and chose both a sweep for further gaps and a
+consolidation followed by a freeze, as one job and one walk. Drafted on main
+after amendment 4 merged. Scope: one principle and a removal list (design
+D-45, which gives each line's replacement and when it goes); no task and no
+floor kind is added. Superseded: REQ-A1.10 by REQ-A1.11, REQ-D1.7 by
+REQ-D1.15, REQ-E1.8 by REQ-E1.19, REQ-E1.12 by REQ-E1.17, and D-6, D-37,
+D-38, D-39, D-43 and D-44 in part by D-45. New: REQ-D1.16 and REQ-E1.18.
+
+**Pre-flight.** Derived Active; the recorded anchor matched and the validator
+reported no error before the edits; the tasks the delta touches (6, 8 and
+13) were unstarted. Both rule stores were read from their files. Questions
+reached the operator through mission control and the hub; answers are
+recorded as relayed. No harness-provided decision log was present, so the
+structured transcript mirror is skipped for this run.
+
+**Answers, verbatim:**
+
+- The sweep's findings and the removal list, shown before the walk: "Go
+  (Recommended)".
+- When a command may reach the operator, changing their amendment 3 answer
+  "Refusal shown or sent back": "Only acts that are yours (Recommended)".
+- Who brings a signed spec branch up to date with main: "I think it would be
+  easier to narrow down when it's not allowed instead of a whitelist"; then
+  "How bad would be to support the slip?"; "Yes" to a redraft with the hub's
+  three-way check recommended, which was then run on the 2026-12-04 history
+  and refused it; and, shown both checks' results, "History check
+  (Recommended)".
+- When the hand-over clauses of the standing rules go: "At sign-off, one rule
+  (Recommended)".
+- How strictly a new rule says what it replaces: first "is this about prose
+  only rules or even the one that will become code" (the hub answered that it
+  covers the rule stores only, which REQ-A1.11 states), then "Name it or say
+  'nothing' (Recommended)".
+- The request ledger, on the hub's proposal to capture every message at
+  arrival and close an item only once its outcome is seen: "both, with the
+  stopgap starting tomorrow morning", and "I'm still worried the amendment
+  won't be complete again". The hub relayed nine items; its stopgap is
+  outside this bundle.
+- What counts as having seen an outcome: "1", the option "Accept that
+  definition (Recommended)".
+- A short message that needs several things done: "Known miss, words shown
+  (Recommended)".
+- Sign-off: first "agents can merge though, no?" (the hub answered from
+  REQ-D1.10: only merges they have not turned on are held, the merge classes
+  they enabled keep merging, and spec pull requests and sign-off items stay
+  theirs), then "Sign off (Recommended)". Class: change of meaning (the
+  sign-off question said so).
+- After the sign-off, eight points of a lens pass that changed meaning, put
+  to them with a proposal on each: "Accept all eight (Recommended)". One
+  extension of the sixth (who holds a retired worker's request): "Accept
+  (Recommended)". This entry is written, and the branch published, under the
+  sign-off above, on mission control's relay that the hub's last check of the
+  resulting text came back clear.
+
+**The rule for the hub's store** (D-45 item 6), its words: "Agents finish
+every act except the ones reserved for the operator: a merge the operator
+has not turned on, a message to a person, a force-push to or deletion of
+another branch (spec branches included), and secrets, credentials or a
+session's edit of its own permissions, guard, policy or audit log. A refusal
+of any other act re-routes it to the path the refusal names; it never hands
+the act to the operator."
+
+**Withdrawn at sign-off, by the hub:** the hand-over clauses of hub rules
+r-122, r-158, r-155 and r-200 and of planwright program rule r-40, each rule
+superseded by itself without the clause. Withdrawn later, with the code that
+replaces them: hub rule r-143 and r-60's "record it and route a detector
+upstream" (Task 13), and the rule above once REQ-E1.17 and REQ-D1.16 are
+live and the 2026-12-04 push has been replayed.
+
+**Session notes retired at sign-off** (D-45 item 8): `drivable-handoff-instinct`,
+`flip-request-means-flip-not-sync`, `no-manual-quests-for-operator`,
+`spec-publish-should-be-agent-path`, and the half of
+`spec-branch-sync-has-no-agent-path` that hands the push over; the one note
+that states the principle, `refusal-names-the-route`, replaces them.
+
+**Where each piece landed.** REQ-D1.15 and REQ-D1.16: Task 6, the refusal's
+path field also Task 8. REQ-E1.17: Task 8. REQ-A1.11, REQ-E1.18 and
+REQ-E1.19: Task 13, with Task 13.2's citation following. Pointers to the
+superseded records in REQ-C1.10, REQ-D1.14, REQ-E1.13, REQ-E1.16, REQ-F1.7
+and REQ-I1.1, and in design D-6, D-36 and D-44, name their successors.
+
+**The open inputs the sweep read** (hub and program follow-ups f-182 to
+f-196). f-182 (corrections not logged): REQ-E1.19 captures every message on
+arrival and its close of a problem report names the fix. f-184 (routine
+turns in the operator's pane) and f-188 (a finished worker's result never
+read): amendment 3, now REQ-E1.17 and REQ-F1.6. f-186 (where polish time
+goes): amendment 3. f-187: its command half is replaced here (REQ-E1.17),
+its runner half is amendment 3's. f-196 (a refusal read as a dead end):
+REQ-D1.16. f-194 (calls that hang on an unresponsive worker stream): in no
+text, left for Task 8's supervisor to weigh. Not this bundle's, each staying
+a follow-up of its program: f-183 (the hub's rule sort), f-185 (another
+bundle's amendment), f-189 (a machine-setup pull request after Task 9),
+f-190 (panel-review latency), f-191 (a shell guard pattern), f-192 (the
+shipped package's dev file), f-193 (a cost scan's partial read) and f-195
+(two verbs of the shell event script). None of these eight hands the
+operator an act.
+
+**Lens review:** read-only lens agents in the foreground, with a
+delete-or-simplify lens weighted equally with cross-file consistency,
+coverage and testability, enforcement, and stale references. Round one over
+the walked draft, five agents. Applied: REQ-D1.16's registry of refusal
+kinds and its doctor print removed as a new mechanism; undefined terms
+defined (the spec's directory, the forge head's history, the session and its
+row, a due follow-up); REQ-E1.18 narrowed to follow-ups; REQ-A1.11's
+mechanics corrected; the floor's wording aligned to REQ-D1.10; superseded
+markers and Sources traceability added. Declined: adding D-45 to Task 16's
+citations (the guards and the shell runner leave at Task 16 whatever this
+amendment says); removing the amendment annotations (the bundle's
+convention); cutting the doctor's count of rules that declare nothing (the
+operator chose it); cutting REQ-A1.11's scope sentence (the hub asked for
+it); trimming the quoted answers in D-45 (the bundle's convention); dropping
+REQ-D1.15's "Every other spec-branch push stays refused" (it bounds the
+exception). Round two over the rewritten requirements, one agent: no
+blocking finding, five to fix and six minor. Applied: the supersede call's
+declaration; the spec's folder and a commit without it; the session's repair
+of a path both sides changed, and of a merge main moved past; where a
+session kind and an approval record are defined for a refusal's path; a
+follow-up due on an event as well as a date, its owner when no session holds
+the name, and what its hub is shown; fixtures for a new spec, a deleted
+folder, a repointed configuration and a refusal's path. Declined: a Task 8
+fixture for the due follow-up's delivery (Task 13 builds the item, and Task
+8 precedes it); a fourth refuse-case for main deleting a spec's folder
+(stated as a limit in D-45, the history check being the operator's choice).
+
+The request ledger's text (REQ-E1.19, D-45 items 10 to 16) was added after
+those rounds, at the operator's direction, and was read independently by the
+hub's checker against its audits of dropped asks in seven rounds, each of
+whose points was folded in or cut with grounds: three mechanisms the checker
+flagged as yielding less than they cost were cut (D-45, judged and not
+added). A final lens agent then read that text against itself, its test
+entry, Task 13, D-45 and the requirements it leans on: one blocking finding
+(a leftover of the superseded closing rule in Task 13) and the rest
+smaller. Applied without the operator: the leftover, one
+self-contradicting sentence, one stale pointer (REQ-I1.1) and two missing
+fixtures. Put to the operator and accepted as proposed: the eight that
+changed meaning, and the takeover extension (the answers above). Declined: a
+fixture for a mission control's requests held by its successor's take
+(REQ-C1.10's own entry tests that refusal).
+
+Check items within the pass. Altitude: no trigger in the Sources, not
+applicable. Ship-gate: the bundle names no out-of-band fix; the shell guard
+is not changed for the transport check (hub rule r-177), the kickoff
+session's publish script being the path that works until Task 6, and the
+operator's ledger stopgap is the hub's. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements. Open gaps are stated in the text rather than
+closed: D-45 lists them, REQ-E1.17 and REQ-E1.19 each close with their own.
+Decision-domains: the delta crosses authorization, queues, data storage and
+configuration, each already decided (D-4, D-9, D-15, D-24, the config-knob
+seam); no undecided domain. Stale-reference sweep: the superseded records
+are cited only by their successors, their own bullets, the changelog, the
+Sources and decision text that relies on parts that stand.
+
+**Limits the operator was shown, for the PR top:** what a session writes in
+a turn of its own is unchecked; a session can still misjudge a message (the
+accepted known miss among it); main going back to a state the signed
+branch's history holds passes the sync and keeps the signed text; news in a
+peer's message that asks for nothing reaches the operator only if a session
+reports it; three defaults are the drafter's picks for Task 13 to confirm
+(`request_overdue_window`, `outcome_item_max_chars`,
+`outcome_items_per_message`); and none of this is live until its tasks
+merge. After this entry the bundle takes no further amendment until every
+task of it has merged, except a safety fix that cannot wait, which the
+operator judges.
+
+Validator: no error but the anchor this entry writes. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no code
+was built or run against this text beyond the two sync checks run read-only
+on the 2026-12-04 history (Sources), and the convergence loop was not run on
+it (a spec-only change).
+
+Class: meaning
+Lens-pass: the read-only lens agents recorded above in this entry
+(delta-scoped, two rounds and a final pass over the ledger's text, every
+finding dispositioned)
+Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
