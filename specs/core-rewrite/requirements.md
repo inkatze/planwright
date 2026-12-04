@@ -763,8 +763,10 @@ guard mechanism while keeping its outcomes (D-16).
     writes (REQ-E1.10) is its arrival, holding the question and the chosen
     option's whole text, never a second capture. A message from another
     session or host is captured as control-plane REQ-J1.1 has it and held
-    to the same list and raise below; it gets no outcome item, and what in
-    it needs the operator reaches them as a question (REQ-E1.11).
+    to the same list and raise below; it closes as control-plane REQ-J1.5
+    has it (an answer to its sender, or a stated reason), never on an
+    outcome item, and what in it needs the operator reaches them as a
+    question (REQ-E1.11).
   - Stored words can hold what no mask catches (pasted data of an employer
     or of a person). They SHALL stay in the program home, and the core
     SHALL set them into nothing that leaves the host or lies under a
@@ -772,7 +774,7 @@ guard mechanism while keeping its outcomes (D-16).
   - A launch by a session SHALL name the record of the store it serves (a
     request, a follow-up, a spec or a unit of one, a duty, a release, or
     the program whose mission control it starts) and SHALL be refused
-    naming none. An operator message typed into a session launched for a
+    naming none, or one the store does not hold. An operator message typed into a session launched for a
     request SHALL be attached by the core to that request's thread, and a
     session MAY attach a later message to an earlier request; an attached
     message stays a row of its own, and the core SHALL deliver it, its
@@ -780,7 +782,8 @@ guard mechanism while keeping its outcomes (D-16).
     request. Where a launch brief, a handover brief,
     a steer or a relay names a request, the core SHALL itself set that
     request's stored words and its whole thread into it, quoted; none SHALL
-    carry a paraphrase alone.
+    carry a paraphrase alone. Words so set are a quotation: they carry no
+    answer and no approval (REQ-E1.10, REQ-E1.5).
   - A session MAY record the asks a message holds, each a quoted span of
     its stored words; each ask then has its own outcome item and its own
     close citing evidence for that ask, an evidence record cited for one
