@@ -287,6 +287,7 @@ func TestEveryCaseCarriesItsRefusalSourceAndGiver(t *testing.T) {
 		"bad from":         "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\tguessed\tdenied\tls\n",
 		"bad tool":         "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tno tool\tallow\trecorded\tdenied\tls\n",
 		"empty command":    "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\t\" \"\n",
+		"null input":       "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tWrite\tallow\trecorded\tdenied\tnull\n",
 	} {
 		if _, _, err := Parse(head+row, ""); err == nil {
 			t.Errorf("%s: a case was accepted", name)

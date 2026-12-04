@@ -193,7 +193,7 @@ func input(tool, raw string) (call.Call, error) {
 		return call.Call{}, err
 	}
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(corpus.Expand(raw)), &obj); err != nil {
+	if err := json.Unmarshal([]byte(corpus.Expand(raw)), &obj); err != nil || obj == nil {
 		return call.Call{}, fmt.Errorf("the input is not a JSON object")
 	}
 	return corpus.Make(tool, obj), nil
