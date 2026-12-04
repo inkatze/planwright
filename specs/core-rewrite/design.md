@@ -852,6 +852,10 @@ Judged and not added:
   resuming a halted loop. REQ-G1.1 already narrows later passes; the first
   two add machinery the measured wait does not need, and the record gives
   no count for the third.
+- A verb to close a met deadline. This bundle holds no deadline store, so
+  one would be new scope; the smaller fix is outside it: record such a date
+  as a follow-up, which already closes on a done-condition (a merged pull
+  request among them), and stop keeping a second dated list.
 - Raising overdue rules to the operator as a decision. Marking them where
   the rules are read is enough to act on, and a list of rules to rule on is
   work handed to the operator.
@@ -1103,7 +1107,9 @@ listed by the doctor. Nothing is raised to the operator for it.
 - *How often:* three planwright program rules were past the date in their
   own text and still loaded into every brief on 2026-12-03 (one of them 17
   days past) with no check printing anything, and hub rule r-83 stood for
-  17 days with no review.
+  17 days with no review. The same class shows in the operator's stated
+  deadlines: three dates met by 2026-12-03 still raise a deadline event
+  every day, because the dates file has no verb that closes one.
 - *Cost:* one required argument on two verbs, one column and one doctor
   line.
 - *Removes:* for every rule written from then on, a date that lives only

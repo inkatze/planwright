@@ -1078,7 +1078,10 @@ guard mechanism while keeping its outcomes (D-16).
   finished worker's result never read); the previous version's watcher
   loops found running beside the new runner on three programs; planwright
   program rules r-57, r-59 and r-60, each past the date in its own text and
-  still loaded into the 2026-12-03 briefs with no check printing anything.
+  still loaded into the 2026-12-03 briefs with no check printing anything;
+  three operator-stated deadlines in the planwright program's dates file,
+  met by 2026-12-03 and still raising a deadline event each day, the
+  deadline script having no verb that closes a date.
 - **Claude Code hooks reference** (official documentation, read 2026-12-03):
   a `PermissionDenied` event fires when the auto-mode classifier denies a
   call, carrying the tool name, input, call id and reason, and does not
