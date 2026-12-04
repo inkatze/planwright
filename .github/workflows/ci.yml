@@ -166,8 +166,11 @@ jobs:
           state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
             --jq '[.statuses[] | select(.context == "core-pin") | .state][0] // "missing"')
           if [ "$state" != success ]; then
+            # A re-run replays this event, so it reads $HEAD_SHA again.
             echo "::error::the release PR's core-pin status on $HEAD_SHA is $state, not success;" \
-              "re-run this job once release-please.yml's pin-check job posts it green"
+              "once release-please.yml's pin-check job posts it green, re-run this job" \
+              "if the PR's head is still $HEAD_SHA, or start a fresh run on the new head" \
+              "(re-add a label)"
             exit 1
           fi
 
