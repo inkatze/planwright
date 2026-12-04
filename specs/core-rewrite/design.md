@@ -1142,8 +1142,10 @@ listed by the doctor. Nothing is raised to the operator for it.
 - A review event instead of a date. Rejected because: no timer can tell
   when free text has happened.
 
-**Chosen because:** the mark is made at the one moment the writer knows
-which kind of rule it is.
+**Chosen because:** the operator chose that the session writing the rule
+down decides its kind from their words (walk, 2026-12-03: "Session decides
+(Recommended)", over being asked each time and over no kinds), and the mark
+is made at the one moment the writer knows which kind of rule it is.
 
 ## Cross-cutting concerns
 
