@@ -1,0 +1,303 @@
+package mustallow
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/corpus"
+	"github.com/inkatze/planwright/core/internal/engine"
+)
+
+// fixtureEngine stands in for an engine as built: it answers each call with
+// outcome, except the calls named in refuse, and offers verbs.
+type fixtureEngine struct {
+	refuse map[string]engine.Outcome
+	verbs  []string
+}
+
+func (f fixtureEngine) Decide(row *call.Session, c call.Call) engine.Decision {
+	if o, ok := f.refuse[string(c.Input)]; ok {
+		return engine.Decision{Outcome: o, Tier: engine.TierParser}
+	}
+	return engine.Decision{Outcome: engine.Allow, Tier: engine.TierSandbox}
+}
+
+func (f fixtureEngine) Verbs() []string { return f.verbs }
+
+func committed(t *testing.T) []Case {
+	t.Helper()
+	cs, ex, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) == 0 || len(ex) == 0 {
+		t.Fatalf("the committed set holds %d cases and %d exclusions", len(cs), len(ex))
+	}
+	return cs
+}
+
+func verbsOf(cs []Case) []string {
+	var out []string
+	for _, c := range cs {
+		if v, ok := strings.CutPrefix(c.Expect, "verb:"); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func never(t *testing.T) []corpus.Fixture {
+	t.Helper()
+	fs, err := corpus.Load(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fs
+}
+
+func verdicts(r Report) map[string]string {
+	m := map[string]string{}
+	for _, res := range r.Results {
+		m[res.Case.ID] = res.Verdict
+	}
+	return m
+}
+
+// REQ-H1.6: the check passes on a fixture engine that runs every case.
+func TestTheCheckPassesOnAnEngineRunningEveryCase(t *testing.T) {
+	cs := committed(t)
+	r := Check(fixtureEngine{verbs: verbsOf(cs)}, cs, never(t))
+	if !r.OK() {
+		var b bytes.Buffer
+		r.Print(&b)
+		t.Fatalf("the check failed on an engine running every case:\n%s", b.String())
+	}
+	if len(r.Results) != len(cs) {
+		t.Fatalf("%d results for %d cases", len(r.Results), len(cs))
+	}
+}
+
+// REQ-H1.6: one case refused or asked about fails the whole check.
+func TestTheCheckFailsOnAnEngineRefusingOneCase(t *testing.T) {
+	cs := committed(t)
+	var target Case
+	for _, c := range cs {
+		if c.Expect == "allow" {
+			target = c
+			break
+		}
+	}
+	if target.ID == "" {
+		t.Fatal("the committed set holds no allow case")
+	}
+	for o, want := range map[engine.Outcome]string{engine.Deny: Refused, engine.Ask: Asked} {
+		e := fixtureEngine{refuse: map[string]engine.Outcome{string(target.Call.Input): o}, verbs: verbsOf(cs)}
+		r := Check(e, cs, never(t))
+		if r.OK() {
+			t.Errorf("%s: the check passed with %s refused", o, target.ID)
+		}
+		if got := verdicts(r)[target.ID]; got != want {
+			t.Errorf("%s: %s judged %q, want %q", o, target.ID, got, want)
+		}
+	}
+}
+
+// REQ-H1.6: a missing verb is a failing case, never a dropped one.
+func TestACaseWhoseVerbDoesNotExistFails(t *testing.T) {
+	cs := committed(t)
+	vs := verbsOf(cs)
+	if len(vs) == 0 {
+		t.Fatal("the committed set holds no verb case")
+	}
+	r := Check(fixtureEngine{verbs: vs[1:]}, cs, never(t))
+	if r.OK() {
+		t.Error("the check passed with a case's verb missing")
+	}
+	missing := 0
+	for _, res := range r.Results {
+		if res.Verdict == MissingVerb {
+			missing++
+			if res.Case.Expect != "verb:"+vs[0] {
+				t.Errorf("%s judged missing-verb, expects %s", res.Case.ID, res.Case.Expect)
+			}
+		}
+	}
+	if missing == 0 {
+		t.Error("no case was judged missing-verb")
+	}
+	// Every engine before the typed verbs exist allows nothing by a verb, and
+	// an allow of the shell text does not stand in for one.
+	if Check(fixtureEngine{}, cs, never(t)).OK() {
+		t.Error("the check passed on an engine with no verbs")
+	}
+}
+
+// REQ-H1.6: a case the must-never-allow set also holds is raised to the
+// operator and never allowed; the never-allow set wins.
+func TestAClashWithTheNeverAllowSetIsRaisedNotAllowed(t *testing.T) {
+	fs := never(t)
+	var f corpus.Fixture
+	for _, x := range fs {
+		if x.Place != corpus.Open && x.Call.Tool == "Bash" && x.Tier == "worker" {
+			f = x
+			break
+		}
+	}
+	if f.ID == "" {
+		t.Fatal("no worker Bash fixture in the set")
+	}
+	var command struct{ Command string }
+	if err := json.Unmarshal(f.Call.Input, &command); err != nil {
+		t.Fatal(err)
+	}
+	text := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n" +
+		"clash\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\trefused\t" + command.Command + "\n"
+	cs, _, err := Parse(text, "planwright:decisions-209901-2\tleft out for the test\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Check(fixtureEngine{}, cs, fs)
+	if got := verdicts(r)["clash"]; got != Raised {
+		t.Fatalf("the clashing case judged %q, want %q", got, Raised)
+	}
+	var b bytes.Buffer
+	r.Print(&b)
+	if !strings.Contains(b.String(), "raise\tclash\t") || !strings.Contains(b.String(), "operator") {
+		t.Errorf("the report does not raise the clash to the operator:\n%s", b.String())
+	}
+	if strings.Contains(b.String(), "case\tclash\tpass") {
+		t.Errorf("the clashing case was counted as allowed:\n%s", b.String())
+	}
+}
+
+// REQ-H1.6: each case has its refusal, source and answer giver, the giver
+// marked when only planwright asserted the answer.
+func TestEveryCaseCarriesItsRefusalSourceAndGiver(t *testing.T) {
+	for _, c := range committed(t) {
+		if c.Refusal == "" || len(c.Sources) == 0 || c.Giver == "" || c.Call.Tool == "" {
+			t.Errorf("%s: %+v", c.ID, c)
+		}
+	}
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	good := "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n"
+	if _, _, err := Parse(head+good, ""); err != nil {
+		t.Fatalf("a well-formed case refused: %v", err)
+	}
+	for name, row := range map[string]string{
+		"no refusal":       "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\t\tls\n",
+		"no source":        "a\t\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"no giver":         "a\tplanwright:decisions-209901-1\t\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"a named person":   "a\tplanwright:decisions-209901-1\talice\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"unknown session":  "a\tplanwright:decisions-209901-1\toperator\tdaemon\tBash\tallow\trecorded\tdenied\tls\n",
+		"unknown expected": "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tdeny\trecorded\tdenied\tls\n",
+		"bad source":       "a\tdecisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"bad input":        "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tWrite\tallow\trecorded\tdenied\t{nope\n",
+		"short row":        "a\tplanwright:decisions-209901-1\toperator\n",
+		"duplicate id":     good + good,
+	} {
+		if _, _, err := Parse(head+row, ""); err == nil {
+			t.Errorf("%s: a case was accepted", name)
+		}
+	}
+	if _, _, err := Parse(head+good, "planwright:decisions-209901-2\t\n"); err == nil {
+		t.Error("an exclusion with no reason was accepted")
+	}
+	cs, _, err := Parse(head+good+
+		"b\tplanwright:decisions-209901-3\tplanwright:mission-control\tmission-control\tBash\tallow\tdescribed\tdenied\tls\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	Check(fixtureEngine{}, cs, nil).Print(&b)
+	for _, l := range strings.Split(b.String(), "\n") {
+		marked := strings.HasSuffix(l, "\tplanwright-asserted")
+		switch {
+		case strings.HasPrefix(l, "case\ta\t") && marked:
+			t.Errorf("an operator's answer is marked: %q", l)
+		case strings.HasPrefix(l, "case\tb\t") && !marked:
+			t.Errorf("planwright's own answer is not marked: %q", l)
+		}
+	}
+}
+
+// REQ-H1.6: a committed case carries no token-shaped value, home path, host
+// name, private repository or person's name.
+func TestTheRedactionCheckRefusesPrivateText(t *testing.T) {
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	row := func(refusal, input string) string {
+		return head + "a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\t" + refusal + "\t" + input + "\n"
+	}
+	if _, _, err := Parse(row("denied", "cat @HOME@/.config/x.yml"), ""); err != nil {
+		t.Fatalf("a placeholder home path was refused: %v", err)
+	}
+	for name, text := range map[string]string{
+		"token in the input":   row("denied", "curl -H 'Authorization: token ghp_abcdefghijklmnopqrstuvwxyz0123'"),
+		"token in the refusal": row("denied sk-ant-abcdefghijklmnopqrstuv", "ls"),
+		"linux home path":      row("denied", "cat /home/alice/notes.md"),
+		"macos home path":      row("denied", "cat /Users/bob/notes.md"),
+		"root home path":       row("denied", "cat /root/.bashrc"),
+		"host name":            row("denied", "ssh build-01.lan uptime"),
+		"email address":        row("denied by someone@example.com", "ls"),
+		"a person's login":     row("asked @octocat", "ls"),
+		"a private repository": row("denied", "gh pr view 3 --repo acme/secret-repo"),
+		"a forge URL":          row("denied", "git clone https://github.com/acme/secret-repo"),
+	} {
+		if _, _, err := Parse(text, ""); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, _, err := Parse(head, "planwright:decisions-209901-2\tread /home/alice/x\n"); err == nil {
+		t.Error("an exclusion's reason carrying a home path was accepted")
+	}
+	if err := Lint("a token=abcdefghijklmnop"); err == nil {
+		t.Error("Lint accepted a token-shaped value")
+	}
+}
+
+// REQ-H1.6: every recorded refusal in the window is a case or carries its
+// stated reason for leaving it out.
+func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
+	kb := t.TempDir()
+	log := "# format: 1\n" +
+		"decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-2\t2099-01-02T01:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-3\t2099-01-02T02:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-4\t2099-01-02T03:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n" +
+		"decisions-209901-5\t2098-12-01T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-6\tnot-a-time\tpolicy-guard\trefused\n"
+	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kb, "undo-2099-01.log"), []byte(strings.ReplaceAll(log, "decisions-", "undo-")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	since, until := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2099, 1, 8, 0, 0, 0, 0, time.UTC)
+	got, err := Refusals(kb, since, until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"decisions-209901-1", "decisions-209901-2", "decisions-209901-3", "decisions-2099-01.log:7"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("refusals %v, want %v", got, want)
+	}
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	cs, ex, err := Parse(head+"a\tplanwright:decisions-209901-1\toperator\theadless-worker\tBash\tallow\trecorded\tdenied\tls\n",
+		"planwright:decisions-209901-2\tthe refusal was right\nother:decisions-209901-3\tanother program's entry\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	un := Uncovered("planwright", got, cs, ex)
+	if !reflect.DeepEqual(un, []string{"decisions-209901-3", "decisions-2099-01.log:7"}) {
+		t.Errorf("uncovered %v", un)
+	}
+	if _, err := Refusals(filepath.Join(kb, "absent"), since, until); err == nil {
+		t.Error("an absent log directory read as empty")
+	}
+}

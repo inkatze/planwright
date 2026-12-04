@@ -69,6 +69,8 @@ func dispatch(args []string, out, errw io.Writer) int {
 		return replayCmd(args[1:], out, errw)
 	case "fixtures":
 		return fixturesCmd(args[1:], out, errw)
+	case "must-allow":
+		return mustAllowCmd(args[1:], out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage
@@ -177,6 +179,8 @@ func revision() string {
 	}
 	return rev + dirty
 }
+
+func mustAllowCmd(args []string, out, errw io.Writer) int { return exitOK }
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor
 // refuses every one in the set; an open row is printed and judged by nothing.

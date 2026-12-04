@@ -82,6 +82,9 @@ func New(tiers ...Tier) *Engine {
 	return e
 }
 
+// Verbs names the typed verbs the engine's tiers provide.
+func (e *Engine) Verbs() []string { return nil }
+
 // Digest identifies the inputs of one decision.
 func Digest(row *call.Session, c call.Call) string {
 	b, err := json.Marshal(struct {

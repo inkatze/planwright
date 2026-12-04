@@ -171,11 +171,64 @@ func TestBadInvocationsRefuse(t *testing.T) {
 		{[]string{"replay", "--envelopes", filepath.Join(dir, "absent"), "--root", repo(t), "--window", "1d"}, exitFailed},
 		{[]string{"fixtures", "--root", dir}, exitFailed},
 		{[]string{"fixtures", "--root", repo(t), "extra"}, exitUsage},
+		{[]string{"must-allow", "--root", repo(t), "extra"}, exitUsage},
+		{[]string{"must-allow", "--root", dir}, exitFailed},
+		{[]string{"must-allow", "coverage", "--program", "planwright"}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", dir}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", dir, "--program", "Bad/Name"}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", filepath.Join(dir, "absent"), "--program", "planwright", "--root", repo(t), "--window", "1d"}, exitFailed},
 	} {
 		var out, errw bytes.Buffer
 		if rc := run(c.args, &out, &errw); rc != c.rc {
 			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
 		}
+	}
+}
+
+// REQ-H1.6: the must-allow check, run over a fixture build that allows every
+// call, passes each allow case and fails each case whose verb does not exist.
+// CI runs it over fixture builds only, never the tiers not yet built.
+func TestMustAllowOverAFixtureBuild(t *testing.T) {
+	out, err := exec.Command(compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
+	if err == nil {
+		t.Errorf("the check passed with no typed verb built:\n%s", out)
+	}
+	s := string(out)
+	for _, want := range []string{`(?m)^case\t[^\t]+\tpass\t`, `(?m)^case\t[^\t]+\tmissing-verb\t`, `(?m)^must-allow\t`} {
+		if !regexp.MustCompile(want).MatchString(s) {
+			t.Errorf("the report lacks %s:\n%s", want, s)
+		}
+	}
+	if regexp.MustCompile(`(?m)^case\t[^\t]+\t(refused|asked)\t`).MatchString(s) {
+		t.Errorf("an allow-all build refused a case:\n%s", s)
+	}
+}
+
+// REQ-H1.6: coverage names every refusal in the window that is neither a case
+// nor left out with a reason, by entry id only.
+func TestMustAllowCoverage(t *testing.T) {
+	kb := t.TempDir()
+	log := "# format: 1\n" +
+		"decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\tsecret words\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-2\t2099-01-02T00:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n"
+	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"must-allow", "coverage", "--root", repo(t), "--kb", kb, "--program", "planwright", "--until", "2099-01-05T00:00:00Z", "--window", "7d"}
+	var out, errw bytes.Buffer
+	if rc := run(args, &out, &errw); rc != exitFailed {
+		t.Errorf("coverage with an uncovered refusal exited %d", rc)
+	}
+	if !strings.Contains(out.String(), "uncovered\tdecisions-209901-1\n") || strings.Contains(out.String(), "secret words") {
+		t.Errorf("the report:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "window\t2098-12-29T00:00:00Z\t2099-01-05T00:00:00Z\n") {
+		t.Errorf("the report does not name its window:\n%s", out.String())
+	}
+	out.Reset()
+	args[len(args)-3] = "2099-01-01T12:00:00Z"
+	if rc := run(args, &out, &errw); rc != exitOK {
+		t.Errorf("coverage of a window holding no refusal exited %d:\n%s", rc, out.String())
 	}
 }
 
