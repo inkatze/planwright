@@ -447,8 +447,13 @@ description = "The core module's go.mod and go.sum are tidy (go mod tidy -diff, 
 env = { GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 run = '''
-if ! GOFLAGS= go mod tidy -diff; then
-  echo "check:go-mod: go.mod or go.sum is not tidy: run go mod tidy in core/" >&2
+if ! diff=$(GOFLAGS= go mod tidy -diff); then
+  if [ -n "$diff" ]; then
+    printf '%s\n' "$diff"
+    echo "check:go-mod: go.mod or go.sum is not tidy: run go mod tidy in core/" >&2
+  else
+    echo "check:go-mod: go mod tidy -diff failed before it could compare (its error is above)" >&2
+  fi
   exit 1
 fi
 go mod verify
