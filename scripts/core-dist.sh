@@ -133,8 +133,8 @@ sha256_of() {
   printf '%s\n' '# The SHA-256 of each core executable release asset. The launcher'
   printf '%s\n' '# (bin/planwright) verifies a fetched asset against this file, never'
   printf '%s\n' '# against a checksum served beside the asset. Written by'
-  printf '%s\n' '# scripts/core-dist.sh --pin on the release pull request and checked by'
-  printf '%s\n' '# scripts/check-core-pin.sh; never edit it by hand.'
+  printf '%s\n' '# scripts/core-dist.sh (--out on the release pull request, --pin'
+  printf '%s\n' '# locally) and checked by scripts/check-core-pin.sh; never edit it by hand.'
   printf 'version %s\n' "$version"
 } >"$stage/release.sha256" || exit 1
 
