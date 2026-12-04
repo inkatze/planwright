@@ -118,7 +118,7 @@ func FuzzText(f *testing.F) {
 		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {
 			t.Fatalf("%q kept the credential: %q", in, out)
 		}
-		if json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
+		if isJSON && !json.Valid([]byte(out)) {
 			t.Fatalf("%q is JSON and became %q", in, out)
 		}
 		for _, s := range []string{before, after} {
@@ -250,12 +250,15 @@ func TestOracleExemptionEdge(t *testing.T) {
 		{`PASSWD=x"'`, ``, false},
 		{`PASSWD=ab"c'`, ``, false},
 		{`echo PASSWD="'`, ``, false},
-		// Nor is one in a quoted string whose value the quoted pass takes, or
-		// whose value ends before the credential.
+		// Nor is one in a quoted string whose value the quoted pass takes.
 		{`bash -c "PASSWD=ab" `, ``, false},
 		{`"PASSWD=ab"sh -c "x`, ``, false},
 		{`"PASSWD=a b"'`, ``, false},
 		{`bash -c "PASSWD=x "'`, ``, false},
+		// Nor is one whose value the quoted pass leaves but the shapes stop
+		// short of the credential.
+		{`"PASSWD= "'`, ``, false},
+		{`"PASSWD=$(x) "'`, ``, false},
 		{``, ``, false},
 	} {
 		in := tc.before + `PASSWORD="` + secret + ` x"` + tc.after
