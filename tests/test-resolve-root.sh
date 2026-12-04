@@ -170,6 +170,34 @@ run base CLAUDE_DIR="$tmp/claudedir-empty" "$SH" "$RESOLVER" install
 assert_eq "install: a content-less writer-mode directory is skipped" "$REPO_ROOT" "$out"
 assert_contains "install: a content-less writer-mode directory warns" "writer-mode" "$err"
 
+# A writer-mode root holding only the installed core (the launcher's data
+# home) is skipped silently; any other unusable content still warns.
+mkdir -p "$tmp/claudedir-coreonly/planwright/planwright/core/1.2.3"
+run base CLAUDE_DIR="$tmp/claudedir-coreonly" "$SH" "$RESOLVER" install
+assert_eq "install: a writer-mode root holding only the namespaced core is skipped" \
+  "$REPO_ROOT" "$out"
+assert_empty "install: a writer-mode root holding only the namespaced core is silent" "$err"
+
+mkdir -p "$tmp/claudedir-coreonly-flat/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-coreonly-flat" "$SH" "$RESOLVER" install
+assert_empty "install: a writer-mode root holding only core/ is silent" "$err"
+
+mkdir -p "$tmp/claudedir-coreplus/planwright/planwright/core" "$tmp/claudedir-coreplus/planwright/stray"
+: >"$tmp/claudedir-coreplus/planwright/stray/x"
+run base CLAUDE_DIR="$tmp/claudedir-coreplus" "$SH" "$RESOLVER" install
+assert_contains "install: a writer-mode root with a stray directory beside core warns" \
+  "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-corefile/planwright/core"
+: >"$tmp/claudedir-corefile/planwright/notes.txt"
+run base CLAUDE_DIR="$tmp/claudedir-corefile" "$SH" "$RESOLVER" install
+assert_contains "install: a writer-mode root with a stray file beside core warns" \
+  "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nscore/planwright/planwright/core" "$tmp/claudedir-nscore/planwright/planwright/other"
+run base CLAUDE_DIR="$tmp/claudedir-nscore" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace holding more than core warns" "writer-mode" "$err"
+
 run base PLANWRIGHT_ROOT="$tmp/no-such-root" CLAUDE_PLUGIN_ROOT="$tmp/plugin" \
   "$SH" "$RESOLVER" install
 assert_eq "install: a nonexistent explicit arm is skipped" "$tmp/plugin" "$out"

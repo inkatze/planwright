@@ -207,6 +207,28 @@ skip_warn() {
   say "WARNING skipping the $1 root '$2': $3"
 }
 
+# core_only_root <dir>: succeed when <dir> holds only the installed core
+# (bin/planwright's data home): a core/ directory, or namespace directories
+# that each hold nothing but core/. Such a root has nothing for the chain to
+# use and is no misconfiguration, so it is skipped without a warning.
+core_only_root() {
+  co_seen=0
+  for co_e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    [ -e "$co_e" ] || [ -L "$co_e" ] || continue
+    [ -d "$co_e" ] && [ ! -L "$co_e" ] || return 1
+    if [ "${co_e##*/}" != core ]; then
+      for co_n in "$co_e"/* "$co_e"/.[!.]* "$co_e"/..?*; do
+        [ -e "$co_n" ] || [ -L "$co_n" ] || continue
+        [ "${co_n##*/}" = core ] && [ -d "$co_n" ] && [ ! -L "$co_n" ] || return 1
+        co_seen=1
+      done
+    else
+      co_seen=1
+    fi
+  done
+  [ "$co_seen" -eq 1 ]
+}
+
 # try_arm <arm> <dir>: emit on a content-bearing directory, else warn and
 # return so the next arm is tried; an unset arm and an absent writer-mode
 # directory return silently. Under --all a content-bearing arm is printed and
@@ -221,6 +243,9 @@ try_arm() {
     return 0
   fi
   if [ ! -d "$2" ] || { [ ! -d "$2/doctrine" ] && [ ! -d "$2/scripts" ]; }; then
+    if [ "$1" = writer-mode ] && core_only_root "$2"; then
+      return 0
+    fi
     skip_warn "$1" "$2" "not a directory holding doctrine/ or scripts/"
     return 0
   fi
