@@ -1704,7 +1704,7 @@ pin_tree() {
     } >"$d/core/release.sha256"
   fi
 }
-for pin_case in good stale untagged-base override no-build no-pin; do
+for pin_case in good stale untagged-base local-tag-differs override no-build no-pin; do
   r="$tmp/core-pin-$pin_case"
   new_repo "$r"
   pin_tree "$r" none
@@ -1712,7 +1712,7 @@ for pin_case in good stale untagged-base override no-build no-pin; do
   gc "$r" tag -a -m v0.1.0 v0.1.0
   gc "$r" push -q origin v0.1.0 2>/dev/null
   case $pin_case in
-    good | untagged-base) pin_tree "$r" 0.2.0 ;;
+    good | untagged-base | local-tag-differs) pin_tree "$r" 0.2.0 ;;
     override) pin_tree "$r" 0.2.0 2 ;;
     no-build)
       pin_tree "$r" 0.2.0
@@ -1727,15 +1727,19 @@ for pin_case in good stale untagged-base override no-build no-pin; do
   seed_version "$r" 0.2.0
   # The previous release tag lives on origin only: the gate must fetch it.
   [ "$pin_case" != untagged-base ] || gc "$r" tag -d v0.1.0 >"$tmp/tag-d.log"
+  # A local tag of the base's name on another commit is the caller's; the gate
+  # judges origin's and leaves the local one alone.
+  [ "$pin_case" != local-tag-differs ] || gc "$r" tag -f v0.1.0 HEAD >"$tmp/tag-f.log"
   : >"$tmp/stub-dist.log"
   set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
   [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
   run_publish "$r" "$@"
   case $pin_case in
-    good | untagged-base)
+    good | untagged-base | local-tag-differs)
       assert_eq "core-pin/$pin_case: exit 0" "$RC" "0"
       want "core-pin/$pin_case: tag pushed" origin_has_tag "$r" v0.2.0
       assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+      assert_eq "core-pin/$pin_case: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
       ;;
     *)
       assert_ne "core-pin/$pin_case: exits non-zero" "$RC" "0"
@@ -1743,6 +1747,13 @@ for pin_case in good stale untagged-base override no-build no-pin; do
       deny "core-pin/$pin_case: no local tag" local_has_tag "$r" v0.2.0
       deny "core-pin/$pin_case: no tag pushed" origin_has_tag "$r" v0.2.0
       deny "core-pin/$pin_case: no Release created" gh_called "$LOG" "release create"
+      ;;
+  esac
+  case $pin_case in
+    untagged-base) deny "core-pin/untagged-base: the gate left no local tag of the base" local_has_tag "$r" v0.1.0 ;;
+    local-tag-differs)
+      assert_eq "core-pin/local-tag-differs: the local tag is untouched" \
+        "$(git -C "$r" rev-parse "v0.1.0^{commit}")" "$(git -C "$r" rev-parse "v0.2.0^{commit}")"
       ;;
   esac
   case $pin_case in

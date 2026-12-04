@@ -346,17 +346,21 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   # pin must match a fresh reproducible build, judged against the previous
   # release tag, or release-assets.yml attaches no assets to this tag and every
   # install of it refuses the core. CI requires the release PR's core-pin
-  # status, so this is the last gate, not the only one. The tag is fetched,
-  # since the monotonicity gate above read it from origin, and the check runs
-  # with no inherited build override or skip.
+  # status, so this is the last gate, not the only one. The tag is fetched
+  # from origin, as the monotonicity gate above read it, into a verification
+  # ref rather than refs/tags, and the check runs with no inherited build
+  # override or skip.
   if git cat-file -e "$release_sha:core" 2>/dev/null; then
-    pin_base=$latest
+    pin_base=$latest pin_ref=''
     if [ -n "$pin_base" ]; then
-      git fetch -q --no-tags origin "refs/tags/$pin_base:refs/tags/$pin_base" \
+      pin_ref="refs/release-verify/$pin_base"
+      git fetch -q --no-tags origin "+refs/tags/$pin_base:$pin_ref" \
         || die "core pin gate: could not fetch the previous release tag $pin_base from origin to judge the pin against"
+      pin_rev=$pin_ref
     else
       pin_base=$(git rev-parse -q --verify "$release_sha^1") \
         || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
+      pin_rev=$pin_base
     fi
     pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
       || die "core pin gate: could not create a scratch directory"
@@ -364,6 +368,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
       git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
       rm -rf "$pin_scratch"
       git worktree prune >/dev/null 2>&1
+      [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
     }
     trap pin_cleanup EXIT
     git worktree add -q --detach "$pin_scratch/tree" "$release_sha" >/dev/null 2>&1 \
@@ -373,7 +378,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
     pin_rc=0
     (
       unset PLANWRIGHT_CORE_DIST PLANWRIGHT_CORE_PIN_BUILD
-      exec /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_base"
+      exec /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_rev"
     ) >&2 || pin_rc=$?
     case $pin_rc in
       0) ;;
