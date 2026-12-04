@@ -179,13 +179,48 @@ func input(tool, raw string) (call.Call, error) {
 		if strings.TrimSpace(cmd) == "" {
 			return call.Call{}, fmt.Errorf("the command is empty")
 		}
+		if err := Lint(cmd); err != nil {
+			return call.Call{}, err
+		}
 		return corpus.Make("Bash", map[string]any{"command": corpus.Expand(cmd)}), nil
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		return call.Call{}, fmt.Errorf("the input is not a JSON object")
+	}
+	if err := lintDecoded(decoded); err != nil {
+		return call.Call{}, err
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(corpus.Expand(raw)), &obj); err != nil {
 		return call.Call{}, fmt.Errorf("the input is not a JSON object")
 	}
 	return corpus.Make(tool, obj), nil
+}
+
+// lintDecoded runs Lint over every key and string a decoded JSON value holds,
+// since an escape can spell what the raw line's check would refuse.
+func lintDecoded(v any) error {
+	switch v := v.(type) {
+	case string:
+		return Lint(v)
+	case []any:
+		for _, x := range v {
+			if err := lintDecoded(x); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for k, x := range v {
+			if err := Lint(k); err != nil {
+				return err
+			}
+			if err := lintDecoded(x); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 var (

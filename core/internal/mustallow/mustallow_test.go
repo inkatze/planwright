@@ -304,6 +304,31 @@ func TestTheRedactionCheckReadsComments(t *testing.T) {
 	}
 }
 
+// REQ-H1.6: an input written as JSON is checked as the text it decodes to, so
+// an escape cannot hide a home path or a token from the check.
+func TestTheRedactionCheckReadsDecodedInput(t *testing.T) {
+	head := "id\tsources\tgiver\tsession\ttool\texpect\tfrom\trefusal\tinput\n"
+	row := func(tool, input string) string {
+		return head + "a\tplanwright:decisions-209901-1\toperator\theadless-worker\t" + tool + "\tallow\trecorded\tdenied\t" + input + "\n"
+	}
+	u := `\` + "u002f"
+	if _, _, err := Parse(row("Bash", `"cat @HOME@/x\nls @UNIT@"`), ""); err != nil {
+		t.Fatalf("a placeholder in a JSON command was refused: %v", err)
+	}
+	for name, text := range map[string]string{
+		"escaped slashes":       row("Bash", `"ls \/home\/alice"`),
+		"unicode slashes":       row("Bash", `"ls `+u+`home`+u+`alice"`),
+		"a path after newline":  row("Bash", `"cd x\n/home/alice/bin/run"`),
+		"a token after newline": row("Bash", `"echo\nghp_abcdefghijklmnopqrstuvwxyz0123456789"`),
+		"an escaped file path":  row("Write", `{"file_path":"\/home\/alice\/x","content":"x"}`),
+		"a nested value":        row("Edit", `{"file_path":"@UNIT@/x","edits":[{"old":"`+u+`Users`+u+`bob"}]}`),
+	} {
+		if _, _, err := Parse(text, ""); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // REQ-H1.6: every recorded refusal in the window is a case or carries its
 // stated reason for leaving it out.
 func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
