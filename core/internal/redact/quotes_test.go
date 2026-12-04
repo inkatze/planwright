@@ -48,7 +48,7 @@ func TestOpenQuotesReadsTheShellQuoteState(t *testing.T) {
 			names = append(names, []int{at + i, at + i + len("TOKEN")})
 			at += i + 1
 		}
-		got := openQuotes(c.s, names, c.inJSON)
+		got, _ := openQuotes(c.s, names, c.inJSON)
 		if len(got) != len(c.want) {
 			t.Fatalf("%s: %d names, want %d", c.s, len(got), len(c.want))
 		}
@@ -121,14 +121,68 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{`ab\tcd`, double, true, `ab`},
 		{`ab\"cd`, double, true, `ab`},
 		{`ab"cd`, single, true, `ab`},
+		{"ab\rcd x", double, false, "ab\rcd"},
+		{`ab\\\$cd x`, double, false, `ab\\\$cd`},
+		{`ab\\\$(cd) x`, double, false, `ab\\\$`},
+		{`ab\ncd x`, quoteState{single: true, ansi: true}, false, `ab`},
 	} {
-		end, ok := nestedValue(c.s, 0, c.q, c.inJSON)
-		got := c.s[:end]
-		if !ok {
-			got = "-"
-		}
-		if got != c.want {
+		if got := readNested(c.s, c.q, quoteState{}, c.inJSON); got != c.want {
 			t.Errorf("%s inside %+v reads %s, want %s", c.s, c.q, got, c.want)
+		}
+	}
+	// A name inside a quote the nested shell opened ends its value at that
+	// quote's close.
+	for _, c := range []struct {
+		s        string
+		q, inner quoteState
+		inJSON   bool
+		want     string
+	}{
+		{`abc' && rm x`, double, single, false, `abc`},
+		{`ab\"c d\" && rm x`, double, double, false, `ab`},
+		{`ab cd" && rm x`, single, double, false, `ab cd`},
+		{`ab\\\"c d\\\" && rm x`, double, double, true, `ab`},
+	} {
+		if got := readNested(c.s, c.q, c.inner, c.inJSON); got != c.want {
+			t.Errorf("%s inside %+v, then %+v, reads %s, want %s", c.s, c.q, c.inner, got, c.want)
+		}
+	}
+}
+
+// A name inside a value quotedNames leaves is part of that value, so it is
+// left too, whatever its own reading.
+func TestQuotedNamesLeavesANameInsideALeftValue(t *testing.T) {
+	s := `echo "TOKEN=ab'PASSWORD=cd ef'$(id)"`
+	names := nameEnd.FindAllStringIndex(s, -1)
+	if out, changed := quotedNames(s, names, false); changed {
+		t.Errorf("%s became %s", s, out)
+	}
+}
+
+// readNested is the text of the value nestedValue reads at the start of s,
+// - for one it leaves.
+func readNested(s string, q, inner quoteState, inJSON bool) string {
+	end, ok := nestedValue(s, 0, q, inner, inJSON)
+	if !ok {
+		return "-"
+	}
+	return s[:end]
+}
+
+// The nested shell's quote state at a name is read through the outer quote.
+func TestOpenQuotesReadsTheNestedShellsQuotes(t *testing.T) {
+	for s, want := range map[string]byte{
+		`bash -c "echo 'TOKEN=x`:            '\'',
+		`bash -c "echo \"TOKEN=x`:           '"',
+		`bash -c "echo 'a' TOKEN=x`:         0,
+		`sh -c 'echo "TOKEN=x`:              '"',
+		`echo 'TOKEN=x`:                     0,
+		`{"c":"bash -c \"echo 'TOKEN=x\""}`: '\'',
+	} {
+		at := strings.Index(s, "TOKEN")
+		_, inner := openQuotes(s, [][]int{{at, at + len("TOKEN")}}, strings.HasPrefix(s, "{"))
+		if got := inner[0].open(); got != want {
+			t.Errorf("%s: the nested shell's quote is %q, want %q", s, got, want)
 		}
 	}
 }

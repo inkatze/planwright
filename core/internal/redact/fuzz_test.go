@@ -83,27 +83,31 @@ func FuzzText(f *testing.F) {
 		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----") ||
 			strings.HasPrefix(k.plant, "-----BEGIN") && strings.HasSuffix(before, "-")
 		again := strings.Contains(before, k.secret) || strings.Contains(after, k.secret)
-		// A joined word outside quotes is left to the other shapes, which cannot
-		// take it, when it may hold a substitution, in JSON perhaps escaped: a
-		// known limit, since redacting it would hide the command from the floor.
 		// Inside a quoted string, a value read as the nested shell reads it may
-		// end before the credential, or hold a substitution and be kept. Where
-		// the name sits is read by openQuotes, and its value by nestedValue,
-		// whose readings of the shell their own tests check.
+		// end before the credential. A joined word the nested reading leaves,
+		// or one outside quotes, is left to the other shapes, which cannot take
+		// it, when it may hold a substitution, in JSON perhaps escaped, or its
+		// name sits inside a quoted string the word goes on to close: a known
+		// limit, since redacting it would hide the command from the floor or
+		// run past that string's close. Where the name sits is read by
+		// openQuotes, and its value by nestedValue, whose readings of the shell
+		// their own tests check.
 		left := false
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
 			isJSON := json.Valid([]byte(in))
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
-			if q := openQuotes(in, [][]int{{len(before)}}, isJSON)[0]; q.open() != 0 {
-				end, ok := nestedValue(in, value, q, isJSON)
-				left = !ok || end <= len(before)+strings.Index(k.plant, k.secret)
-			} else {
+			outer, inner := openQuotes(in, [][]int{{len(before)}}, isJSON)
+			end, ok := nestedValue(in, value, outer[0], inner[0], isJSON)
+			switch {
+			case outer[0].open() != 0 && ok:
+				left = end <= len(before)+strings.Index(k.plant, k.secret)
+			default:
 				word := in[value:]
 				if end := strings.IndexAny(after, " \t\r\n;&|<>()"); end >= 0 {
 					word = in[value : len(before)+len(k.plant)+end]
 				}
 				left = strings.Contains(word, "$(") || strings.Contains(word, "`") ||
-					isJSON && strings.Contains(word, `\u`)
+					isJSON && strings.Contains(word, `\u`) || closes(word, outer[0], isJSON)
 			}
 		}
 		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {
