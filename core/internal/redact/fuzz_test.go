@@ -86,28 +86,26 @@ func FuzzText(f *testing.F) {
 		// Inside a quoted string, a value read as the nested shell reads it may
 		// end before the credential. A joined word the nested reading leaves,
 		// or one outside quotes, is left to the other shapes, which cannot take
-		// it, when it may hold a substitution, in JSON perhaps escaped, or its
+		// it, when it may hold a substitution, however JSON escapes it, or its
 		// name sits inside a quoted string the word goes on to close: a known
 		// limit, since redacting it would hide the command from the floor or
 		// run past that string's close. Where the name sits is read by
-		// openQuotes, and its value by nestedValue, whose readings of the shell
-		// their own tests check.
+		// openQuotes, its value by nestedValue, and the word by the joined-word
+		// shape, as the code reads them; the readings have their own tests.
 		left := false
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
 			isJSON := json.Valid([]byte(in))
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
 			outer, inner := openQuotes(in, [][]int{{len(before)}}, isJSON)
-			end, ok := nestedValue(in, value, outer[0], inner[0], isJSON)
-			switch {
-			case outer[0].open() != 0 && ok:
+			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok {
 				left = end <= len(before)+strings.Index(k.plant, k.secret)
-			default:
-				word := in[value:]
-				if end := strings.IndexAny(after, " \t\r\n;&|<>()"); end >= 0 {
-					word = in[value : len(before)+len(k.plant)+end]
+			} else {
+				whole := inText[0].re
+				if isJSON {
+					whole = inJSON[0].re
 				}
-				left = strings.Contains(word, "$(") || strings.Contains(word, "`") ||
-					isJSON && strings.Contains(word, `\u`) || closes(word, outer[0], isJSON)
+				word := whole.FindStringSubmatch(in[value:])[2]
+				left = !joined(word, isJSON) || closes(word, outer[0], isJSON)
 			}
 		}
 		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {

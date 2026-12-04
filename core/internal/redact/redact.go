@@ -123,12 +123,10 @@ const (
 
 // shape is how a value may follow a credential's `=`, capturing the opening
 // quote the redaction keeps and the value it replaces. A whole shape is a
-// word joining quoted and unquoted parts, which is redacted whole; inJSON
-// says its text is a JSON string's escaped content.
+// word joining quoted and unquoted parts, which is redacted whole.
 type shape struct {
-	re     *regexp.Regexp
-	whole  bool
-	inJSON bool
+	re    *regexp.Regexp
+	whole bool
 }
 
 // The value shapes, tried in order right after a name's `=`. In JSON the shell
@@ -138,7 +136,7 @@ type shape struct {
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
 	inJSON       = []shape{
-		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true, inJSON: true},
+		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true},
 		{re: escapedQuote},
 		{re: regexp.MustCompile(`^(')((?:[^'"\\]|\\.){6,})`)},
 		{re: regexp.MustCompile(`^()((?:` + jsonBareChar + `)(?:` + jsonBareChar + `|` + dollar + `){5,})`)},
@@ -178,50 +176,51 @@ func Text(s string) string {
 	if isJSON {
 		shapes = inJSON
 	}
-	if t, changed := quotedNames(s, names, isJSON); changed {
-		s, names = t, nameEnd.FindAllStringIndex(t, -1)
-	}
 	// Shape by shape, so a quoted value is taken before a bare one, which
 	// would otherwise run into the quoted value's name. The names are found
-	// again only when a shape changed the text.
+	// again only when a shape changed the text. A value quotedNames takes is
+	// left to it, last, so no shape runs past where the nested shell ends it.
 	for _, sh := range shapes {
-		if t, changed := assign(s, names, sh); changed {
+		if t, changed := assign(s, names, sh, isJSON); changed {
 			s, names = t, nameEnd.FindAllStringIndex(t, -1)
 		}
+	}
+	if t, changed := quotedNames(s, names, isJSON); changed {
+		s = t
 	}
 	return s
 }
 
 // assign redacts each value in s that follows one of the credential names
 // found at names in shape, reporting whether it redacted any.
-func assign(s string, names [][]int, sh shape) (string, bool) {
+func assign(s string, names [][]int, sh shape, inJSON bool) (string, bool) {
 	var b strings.Builder
-	var quoted []quoteState
-	if sh.whole {
-		quoted, _ = openQuotes(s, names, sh.inJSON)
-	}
-	done, skip := 0, 0
+	outer, inner := openQuotes(s, names, inJSON)
+	done, skip, taken := 0, 0, 0
 	for i, m := range names {
 		at := m[1]
-		if m[0] < done || m[0] < skip {
+		// A name whose value starts inside a value quotedNames takes is part
+		// of it.
+		if m[0] < done || m[0] < skip || at < taken {
 			continue
+		}
+		if outer[i].open() != 0 {
+			if end, ok := nestedValue(s, at, outer[i], inner[i], inJSON); ok {
+				taken = end
+				continue
+			}
 		}
 		g := sh.re.FindStringSubmatchIndex(s[at:])
 		if g == nil {
 			continue
 		}
 		quote, value := s[at+g[2]:at+g[3]], s[at+g[4]:at+g[5]]
-		// A value quotedNames redacted ended where the nested shell ends it;
-		// taking more would run past a quote it closed.
-		if strings.HasPrefix(value, "[redacted]") {
-			continue
-		}
-		// A name inside a quoted string whose value quotedNames left, as one
+		// A name inside a quoted string whose value quotedNames leaves, as one
 		// holding a substitution, is left to the other shapes when its word
 		// closes that string: they take only its leading plain run. A word
 		// holding no quote that would close it was misread, so it stays
 		// joined.
-		if sh.whole && (!joined(value, sh.inJSON) || closes(value, quoted[i], sh.inJSON)) {
+		if sh.whole && (!joined(value, inJSON) || closes(value, outer[i], inJSON)) {
 			// A word left to the other shapes is left whole: a name inside it
 			// would only scan the rest of it again.
 			skip = at + g[1]
@@ -266,26 +265,17 @@ func (q *quoteState) read(c byte) {
 
 // pass reads c as the shell reading a string in quote state q does, and
 // returns what that string hands a nested shell for it: nothing for an
-// escaping backslash, the backslash too before a byte double quotes do not
-// escape, and in a `$'...'` string the byte an escape stands for. closed
-// reports that c closed the string.
+// escaping backslash, and the backslash too before a byte double quotes do
+// not escape. A `$'...'` string's escapes are not decoded. closed reports
+// that c closed the string.
 func (q *quoteState) pass(c byte) (out string, closed bool) {
-	escaped, ansi := q.escaped, q.ansi
+	escaped := q.escaped
 	q.read(c)
 	switch {
 	case q.open() == 0:
 		return "", true
 	case q.escaped:
 		return "", false
-	case escaped && ansi:
-		switch c {
-		case 'n':
-			return "\n", false
-		case 't':
-			return "\t", false
-		case 'r':
-			return "\r", false
-		}
 	case escaped && q.double && strings.IndexByte("\"\\$`", c) < 0:
 		return `\` + string(c), false
 	}
@@ -308,7 +298,8 @@ func (q *quoteState) open() byte {
 // stray apostrophe needs, and a quote counts only where both agree. JSON is
 // read within each of its strings, through its escapes. One pass serves
 // every name. inner is, for a name inside a quote, the reading of the shell
-// that quoted string is handed to.
+// the word holding that quoted string is handed to: quoted parts joined into
+// one word reach it as one text.
 func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState) {
 	outer, inner = make([]quoteState, len(names)), make([]quoteState, len(names))
 	var carried, line, nested quoteState
@@ -321,14 +312,21 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 			switch {
 			case edge:
 				inString = !inString
-				carried, line = quoteState{}, quoteState{}
+				carried, line, nested = quoteState{}, quoteState{}, quoteState{}
 				continue
 			case inJSON && !inString:
 				continue
 			}
 			if carried.open() == 0 {
+				escaped := carried.escaped
 				carried.read(c)
-				nested = quoteState{}
+				switch {
+				case carried.open() != 0 || carried.escaped || carried.dollar:
+				case !escaped && strings.IndexByte(stops, c) >= 0:
+					nested = quoteState{}
+				default:
+					nested.read(c)
+				}
 			} else if got, closed := carried.pass(c); !closed {
 				for j := range len(got) {
 					nested.read(got[j])
@@ -385,11 +383,15 @@ func unicodeEscape(hex string) byte {
 	return byte(r)
 }
 
+// stops are the bytes that end an unquoted shell word.
+const stops = " \t\n;&|()<>"
+
 // quotedNames redacts the value of each name in s that sits inside a quoted
 // string, as `bash -c "..."` hands a command to a nested shell, reading it as
 // that shell does (see nestedValue), and reports whether it redacted any. It
-// leaves the words after the value's first inner space, and text the shell
-// glues on after the close of the quote the name sits in.
+// leaves what follows the value's first space or shell operator outside the
+// quotes opened within it, and text the shell glues on after the close of the
+// quote the name sits in.
 func quotedNames(s string, names [][]int, inJSON bool) (string, bool) {
 	outer, inner := openQuotes(s, names, inJSON)
 	var b strings.Builder
@@ -415,58 +417,100 @@ func quotedNames(s string, names [][]int, inJSON bool) (string, bool) {
 	return b.String(), true
 }
 
-// nestedValue reads the value at s[at] of a name inside the quoted string q
-// as the nested shell given that string reads it, inner being that shell's
-// quote state at the name: through its own quotes, to its first space or
-// shell operator outside them, never past a line break, q's close, or the
-// close of the inner quote the name sits in. It returns where the value
-// ends, and false for a value it leaves to the other shapes: an empty one,
-// one naming only variables, and one holding a substitution, which the floor
-// must still read.
+// nestedValue reads the value at s[at] of a name inside the quoted string q,
+// inner being the nested shell's quote state at the name. A name the nested
+// shell reads unquoted has its value read as that shell reads it; one inside
+// a quote of its own is read a level deeper still, as text that quote hands
+// on. Either way the value runs through the quotes opened within it, to its
+// first space or shell operator outside them, never past a line break or the
+// close of a quote the name sits in. It returns where the value ends, and
+// false for a value it leaves to the other shapes: an empty one, one naming
+// only variables, one holding a substitution, which the floor must still
+// read, and one in a `$'...'` string, whose escapes it does not decode.
 func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool) {
-	within := inner.open()
-	var value []byte
-	dollar := false
-	// from is where the byte being read began, with the escape handing it on,
-	// which is where the value ends when that byte stops it.
+	r := valueReader{inner: inner, enclosed: inner.open() != 0}
+	if q.ansi || r.enclosed && inner.ansi {
+		return at, false
+	}
+	// from is where the byte being read began, with any escape handing it
+	// on, which is where the value ends when that byte stops it.
 	end, from := at, at
 	for end < len(s) {
-		if !q.escaped {
+		if !q.escaped && !r.inner.escaped {
 			from = end
 		}
 		c, n, edge := shellByte(s, end, inJSON)
 		if edge || c == '\n' {
-			return from, taken(value)
+			return from, r.taken()
 		}
 		got, closed := q.pass(c)
 		if closed {
-			return from, taken(value)
+			return from, r.taken()
 		}
-		for j := range len(got) {
-			b := got[j]
-			if b == '`' || b == '(' && dollar {
-				return end + n, false
-			}
-			if inner.open() == 0 && !inner.escaped && strings.IndexByte(" \t\n;&|()<>", b) >= 0 {
-				return from, taken(value)
-			}
-			escaped := inner.escaped
-			inner.read(b)
-			if within != 0 && inner.open() == 0 {
-				return from, taken(value)
-			}
-			dollar = b == '$' && !escaped
-			value = append(value, b)
+		switch stop, sub := r.feed(got); {
+		case sub:
+			return end + n, false
+		case stop:
+			return from, r.taken()
 		}
 		end += n
 	}
-	return end, taken(value)
+	if q.escaped || r.inner.escaped {
+		return from, r.taken()
+	}
+	return end, r.taken()
 }
 
-// taken reports whether a value read as shell text holds a credential:
-// something other than variable names.
-func taken(value []byte) bool {
-	return len(value) > 0 && !onlyVariables(string(value))
+// valueReader reads a quoted name's value from the text its outer string
+// hands on: through inner, the quote the name sits in when enclosed, then as
+// a shell word.
+type valueReader struct {
+	inner    quoteState
+	enclosed bool
+	word     quoteState
+	value    []byte
+	dollar   bool
+}
+
+// feed reads the text the outer string hands on for one of its bytes,
+// reporting whether it ends the value or begins a substitution.
+func (r *valueReader) feed(got string) (stop, sub bool) {
+	for j := range len(got) {
+		text := got[j : j+1]
+		if r.enclosed {
+			var closed bool
+			if text, closed = r.inner.pass(got[j]); closed {
+				return true, false
+			}
+		}
+		for k := range len(text) {
+			if stop, sub = r.step(text[k]); stop || sub {
+				return stop, sub
+			}
+		}
+	}
+	return false, false
+}
+
+// step reads a byte of the value's own shell word.
+func (r *valueReader) step(b byte) (stop, sub bool) {
+	if b == '`' || b == '(' && r.dollar {
+		return false, true
+	}
+	if r.word.open() == 0 && !r.word.escaped && strings.IndexByte(stops, b) >= 0 {
+		return true, false
+	}
+	escaped := r.word.escaped
+	r.word.read(b)
+	r.dollar = b == '$' && !escaped
+	r.value = append(r.value, b)
+	return false, false
+}
+
+// taken reports whether the value read holds a credential: something other
+// than variable names.
+func (r *valueReader) taken() bool {
+	return len(r.value) > 0 && !onlyVariables(string(r.value))
 }
 
 // onlyVariables reports whether shell text, its double quotes aside, only

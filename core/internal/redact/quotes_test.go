@@ -92,7 +92,7 @@ func TestClosesReadsTheWordAsTheShellDoes(t *testing.T) {
 }
 
 // A quoted name's value is read as the shell handed the string reads it.
-// want is the value's text, - for a value kept.
+// want is the value's text, - for one it leaves to the other shapes.
 func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 	single, double := quoteState{single: true}, quoteState{double: true}
 	for _, c := range []struct {
@@ -110,7 +110,7 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{"ab\ncd", double, false, `ab`},
 		{`ab cd`, single, false, `ab`},
 		{`ab"c d"e'f`, single, false, `ab"c d"e`},
-		{`ab\'cd' x`, quoteState{single: true, ansi: true}, false, `ab\'cd`},
+		{`ab\'cd' x`, quoteState{single: true, ansi: true}, false, `-`},
 		{`ab$(id)`, double, false, `-`},
 		{"ab`id`", double, false, `-`},
 		{`ab'$(id)'`, double, false, `-`},
@@ -124,7 +124,7 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{"ab\rcd x", double, false, "ab\rcd"},
 		{`ab\\\$cd x`, double, false, `ab\\\$cd`},
 		{`ab\\\$(cd) x`, double, false, `ab\\\$`},
-		{`ab\ncd x`, quoteState{single: true, ansi: true}, false, `ab`},
+		{`ab\ncd x`, quoteState{single: true, ansi: true}, false, `-`},
 	} {
 		if got := readNested(c.s, c.q, quoteState{}, c.inJSON); got != c.want {
 			t.Errorf("%s inside %+v reads %s, want %s", c.s, c.q, got, c.want)
@@ -140,7 +140,8 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 	}{
 		{`abc' && rm x`, double, single, false, `abc`},
 		{`ab\"c d\" && rm x`, double, double, false, `ab`},
-		{`ab cd" && rm x`, single, double, false, `ab cd`},
+		{`ab cd" && rm x`, single, double, false, `ab`},
+		{`a\"b c\"d e' x`, double, single, false, `a\"b c\"d`},
 		{`ab\\\"c d\\\" && rm x`, double, double, true, `ab`},
 	} {
 		if got := readNested(c.s, c.q, c.inner, c.inJSON); got != c.want {
@@ -178,6 +179,11 @@ func TestOpenQuotesReadsTheNestedShellsQuotes(t *testing.T) {
 		`sh -c 'echo "TOKEN=x`:              '"',
 		`echo 'TOKEN=x`:                     0,
 		`{"c":"bash -c \"echo 'TOKEN=x\""}`: '\'',
+		// Quoted parts joined into one word reach the nested shell as one.
+		`bash -c "echo 'x""' TOKEN=x`:     0,
+		`bash -c 'echo "'"$X"'TOKEN=x`:    '"',
+		`bash -c "echo '"x"TOKEN=x`:       '\'',
+		`bash -c "echo 'x" "echo TOKEN=x`: 0,
 	} {
 		at := strings.Index(s, "TOKEN")
 		_, inner := openQuotes(s, [][]int{{at, at + len("TOKEN")}}, strings.HasPrefix(s, "{"))
