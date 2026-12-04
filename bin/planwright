@@ -207,10 +207,11 @@ bounded() {
   return "$b_rc"
 }
 
-# printable <text>: <text> with every control byte but the newline removed,
-# so a tool's output repeated here cannot drive the terminal.
+# printable <text>: <text> with every byte outside printable ASCII but the
+# newline removed, so a tool's output repeated here cannot drive the
+# terminal, a UTF-8 C1 control (CSI as C2 9B) included.
 printable() {
-  printf '%s' "$1" | tr -d '\000-\011\013-\037\177'
+  printf '%s' "$1" | tr -cd '\n\040-\176'
 }
 
 # check_version <executable>: its --version must name this manifest's

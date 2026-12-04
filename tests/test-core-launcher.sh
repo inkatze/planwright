@@ -364,7 +364,7 @@ case "$1 $2" in
       trap '' TERM
       exec sleep 30
     }
-    [ "${FAKE_GH_FAIL-}" != escape ] || { printf '\033]0;owned\007HTTP 500\033[2J\n' >&2; exit 1; }
+    [ "${FAKE_GH_FAIL-}" != escape ] || { printf '\033]0;owned\007HTTP 500\033[2J\302\2332J\n' >&2; exit 1; }
     dir=''
     while [ $# -gt 0 ]; do
       case $1 in --dir) dir=$2; shift ;; esac
@@ -407,6 +407,7 @@ gh_case escape escape
 [ "$rc" = 69 ] || fail "gh escape output: exit $rc, want 69"
 grep -q 'HTTP 500' "$tmp/err" || fail "gh escape output: gh's reason is gone: $(cat "$tmp/err")"
 if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then fail "gh escape output: a control byte reached stderr"; fi
+if LC_ALL=C grep -q "$(printf '\302\233')" "$tmp/err"; then fail "gh escape output: a UTF-8 C1 control (CSI) reached stderr"; fi
 gh_case attest attest
 [ "$rc" = 69 ] || fail "gh attestation failure: exit $rc, want 69"
 grep -q 'attestation' "$tmp/err" || fail "gh attestation failure: stderr names no attestation"
