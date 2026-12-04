@@ -580,7 +580,8 @@ working time; a go-live task's calendar time is also its shadow window
   is returned to its session, a refusal logged for that session named in
   it or not, and is delivered only when the floor holds its command for the
   asking session; a check fails an engine refusal outside the floor that
-  carries no path; two fixture refusals of one verb for
+  carries no path, and one whose path names a verb or a kind of session
+  the core does not have; two fixture refusals of one verb for
   a program's mission control raise one failure, the doctor prints it, a
   worker's success of that verb does not clear it and a mission control's
   does; a fixture worker's result longer than any display
@@ -857,10 +858,10 @@ working time; a go-live task's calendar time is also its shadow window
   digest (a forward migration), a request or follow-up opened over a
   logged refusal carrying it and closing as fixed only on a later allowing
   entry of the same host with the same call digest and no harness refusal,
-  or on an operator record; a follow-up still open after its due date
+  or on an operator record; a due follow-up still open
   stored as an inbox item for its program's mission-control role, with a
   prompt's redelivery and escalation, closing with the follow-up, a relay
-  neither closing it nor moving its date (REQ-E1.18); the rule store's
+  neither closing it nor changing its trigger (REQ-E1.18); the rule store's
   add, supersede and withdraw verbs
   in the core (`scripts/mc-rules.sh` kept at its path as a shim, its
   callers in the shipped skills and scripts passing the declaration), add
@@ -918,15 +919,16 @@ working time; a go-live task's calendar time is also its shadow window
   mission control's successor refuses a brief text and a brief file
   argument; with the fixture rule store unreadable the brief is refused and
   a failure raised; an add and a supersede with neither mark are refused,
-  as is one with no declaration of what it replaces and one declaring a
+  as is an add with no declaration of what it replaces and one declaring a
   rule not in force in that store, while one declaring a rule in force
   retires it and one declaring nothing is stored and counted on the
-  doctor; a fixture follow-up past its due date on the fake clock passes
+  doctor; a fixture follow-up due on the fake clock, and one due on a
+  recorded event, pass
   the fixtures REQ-E1.18's test-spec entry lists; a
   fixture rule past its review date (on the fake clock) still loads and is
   marked in the brief and on the doctor, a rule the fixture migration
-  brought in is listed as undeclared, a rule's text export holds its mark
-  and date, and the `mc-rules.sh` shim's
+  brought in is listed as undeclared, a rule's text export holds its mark,
+  date and declaration, and the `mc-rules.sh` shim's
   committed side-by-side comparison against its shell original passes
   (Task 3.1); a
   worker whose wait passes the cache lifetime ends and is relaunched from a

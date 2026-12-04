@@ -180,9 +180,11 @@ guard mechanism while keeping its outcomes (D-16).
   store, or superseding one there, SHALL carry either a review date or the
   mark standing, and SHALL declare what it replaces: the id of a rule in
   force in that store, which the call thereby retires, or the word nothing.
-  The verbs that add or supersede a rule SHALL refuse one with neither a
-  date nor standing, one with no declaration, and one declaring a rule that
-  is not in force in that store; there is no default for either. The mark,
+  A superseding rule's declaration is the rule it supersedes, and it takes
+  no other. The verbs that add or supersede a rule SHALL refuse one with
+  neither a date nor standing, an added one with no declaration, and one
+  declaring a rule that is not in force in that store; there is no default
+  for either. The mark,
   the date and the declaration SHALL be part of the rule's text export
   (REQ-B1.6). A rule past its review date SHALL stay in force, SHALL be
   marked as past it in the handover brief (REQ-C1.10) and SHALL be printed
@@ -193,10 +195,10 @@ guard mechanism while keeping its outcomes (D-16).
   SHALL NOT be counted as declaring nothing.
   This covers the rules in the programs' rule stores only: a rule this
   bundle moves into code is retired by the removal list that names it
-  (D-45), and a check added to the code says what it removes in the bundle
-  that adds it. Whether a declared rule is of the same kind as the one
-  replacing it, and a note a session keeps outside the store, are outside
-  what the verbs can judge (open gaps, D-45).
+  (D-45). What a check added to the code removes, whether a declared rule
+  is of the same kind as the one replacing it, and a note a session keeps
+  outside the store, are outside what the verbs can judge (open gaps,
+  D-45).
   *(Cites: D-45, D-43; REQ-A1.1; hub rules r-83 and r-143 (Sources).)*
 
 ## REQ-B — The core program and store
@@ -582,8 +584,10 @@ guard mechanism while keeping its outcomes (D-16).
   amendment branch already on the forge, a fast-forward of its head there
   that brings in the default branch's tip as the forge reports it, with no
   further record, unless one of three cases holds, each of which SHALL
-  refuse it. The spec's directory is every file under the spec's own
-  folder, the kickoff brief included, compared as one whole. First: the
+  refuse it. The spec's directory is every file under the folder of the
+  spec the branch names, the kickoff brief included, compared as one
+  whole; a commit with no such folder holds an empty one, a state like any
+  other. First: the
   spec's directory under the pushed head differs from the one under the
   head on the forge. Second: a path outside the spec's directory differs,
   under the pushed head, from that path both under the head on the forge
@@ -592,8 +596,11 @@ guard mechanism while keeping its outcomes (D-16).
   on the forge, so the signed text was not built on it and keeping the
   signed text would drop what the default branch holds. A push refused in
   the first or third case needs a new sign-off record, the operator's at a
-  walk; one refused in the second is the session's to repair. Every other
-  spec-branch push stays refused.
+  walk; one refused in the second, or because the default branch moved
+  after the merge, is the session's to repair (where both the branch and
+  the default branch changed a path outside the spec's directory, by
+  taking the default branch's side of it and carrying its own change on
+  another branch). Every other spec-branch push stays refused.
   The verb SHALL refuse a push whose transport a git setting redirects (a
   second or rewritten URL, a remote helper, a replaced ssh or proxy
   command) only when the file or place that setting is read from is the
@@ -608,9 +615,10 @@ guard mechanism while keeping its outcomes (D-16).
 - **REQ-D1.16** Every refusal the engine returns for a call, and every
   refusal a typed verb returns (REQ-D1.11), of an act the floor does not
   hold (REQ-D1.10), SHALL carry a path, as a field of the refusal and not
-  as free text: the verb, or the kind of session (REQ-E1.13's kinds), that
-  may perform the act, or the operator approval record the act needs where
-  REQ-D1.14's gate list holds it by one. No refusal SHALL offer the
+  as free text: the verb, or the kind of session (one of the kinds the
+  core's session rows carry, REQ-E1.16), that may perform the act, or the
+  operator approval record the act needs where REQ-D1.14's gate list or
+  REQ-D1.15 holds it by one. No refusal SHALL offer the
   operator's running of a command as its path. A check SHALL fail a
   refusal that carries no path, and one whose path names a verb or a kind
   of session the core does not have.
@@ -811,8 +819,8 @@ guard mechanism while keeping its outcomes (D-16).
   handover; the mark comes from those records, never from an argument. Into
   an attended session, and as a push to the operator, the core SHALL
   deliver only what comes from one of these records: a prompt or a result
-  whose owner under REQ-E1.14 is that session (REQ-F1.6), and a follow-up
-  past its due date that it owns (REQ-E1.18); a question put to
+  whose owner under REQ-E1.14 is that session (REQ-F1.6), and a due
+  follow-up that it owns (REQ-E1.18); a question put to
   the operator through the selector or relay that REQ-E1.11 governs, and
   the answer record to a question that session asked (REQ-E1.10); an
   escalation REQ-E1.15's timer fires; a failure the core itself recorded (a
@@ -861,15 +869,19 @@ guard mechanism while keeping its outcomes (D-16).
   for it, cited in the closure, or on an operator approval record. One
   opened over no entry closes as REQ-E1.8 says.
   *(Cites: D-44, D-16; REQ-A1.1; hub rule r-118 (Sources).)*
-- **REQ-E1.18** A follow-up in a program's store that carries a due date
-  and is still open after it SHALL be an inbox item, one per follow-up and
-  date, with the states, the redelivery and the escalation REQ-E1.14 and
-  REQ-E1.15 give a prompt, the timer running from the due date and the
-  escalation hub shown of it what REQ-E1.15 shows of a prompt. Its owner is
-  that program's mission-control role, whoever holds the name at the moment
-  of delivery, never a stored session address (REQ-F1.6). The item SHALL
-  close when the follow-up closes; relaying a follow-up to another session
-  or program SHALL neither close it nor move its date.
+- **REQ-E1.18** A follow-up in a program's store that is open and due (the
+  day its trigger names has arrived, or the event it names has been
+  recorded, as the store's own due check reports) SHALL be an inbox item,
+  one per follow-up and trigger, with the states, the redelivery and the
+  escalation REQ-E1.14 and REQ-E1.15 give a prompt, the timer running from
+  when it fell due and the escalation hub shown of it only its program and
+  how long it has waited. Its owner is that program's mission-control
+  role, whoever holds the name at the moment of delivery, never a stored
+  session address (REQ-F1.6), and with no session holding the name, the
+  next in REQ-E1.14's order. The item SHALL close when the follow-up
+  closes or its trigger is changed to one not yet met; relaying a
+  follow-up to another session or program SHALL neither close it nor
+  change its trigger.
   *(Cites: D-45, D-40, D-9; REQ-A1.1; the 2026-12-04 stalls (Sources).)*
 
 ## REQ-F — Process lifecycle
@@ -1263,7 +1275,7 @@ guard mechanism while keeping its outcomes (D-16).
   and the operator's own git configuration refuses no push); REQ-A1.11
   supersedes REQ-A1.10 (a rule says what it replaces, or nothing); new
   REQ-D1.16 (a refusal carries the path, never a command for the operator)
-  and REQ-E1.18 (a follow-up past its due date is an inbox item with an
+  and REQ-E1.18 (a due follow-up still open is an inbox item with an
   owner and the escalation timer); new design D-45, which supersedes D-6,
   D-37, D-38, D-39, D-43 and D-44 in part. Expression-only:
   pointers to the superseded requirements in REQ-C1.10, REQ-D1.14, REQ-E1.13

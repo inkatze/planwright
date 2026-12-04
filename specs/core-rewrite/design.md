@@ -1345,7 +1345,8 @@ Removed, each with what replaces it and when it goes:
    refusal* (the brief's amendment 5 entry names them). Replaced by: the
    one note that states the principle. Goes: at sign-off.
 9. *A due follow-up raised as an event to a stored program address, and a
-   relay counted as the outcome.* A follow-up past its due date becomes an
+   relay counted as the outcome.* A due follow-up still open (its day
+   arrived or its event recorded, the store's own due check) becomes an
    item in the inbox of its program's mission-control role, with the
    redelivery and escalation a prompt has (REQ-E1.18): one more kind of row
    in D-40's inbox. An operator's request already stays open until its
@@ -1366,16 +1367,26 @@ Removed, each with what replaces it and when it goes:
   about 54 minutes.
 - *Cost:* one case and its fixture leave the delivery check; the publish
   verb accepts one more push shape, judged by three comparisons of file
-  trees; a refusal gains one field and one test reads them; the rule verbs
-  gain one required argument; the inbox gains one kind of row.
+  trees; a refusal gains one field and one test reads them; the add verb
+  gains one required argument, and an add that names a rule retires it as
+  a supersede does; the inbox gains one kind of row.
+- *Limits of the three cases:* the default branch going back to a state
+  the signed branch's history holds (a revert, or the spec's folder
+  deleted) passes the third case and the signed text is kept, the pull
+  request's diff showing it and the merge being the operator's; and a file
+  outside the spec that both the branch and the default branch changed
+  refuses the sync until the session takes the default branch's side of it
+  and carries its own change on another branch.
 
 Stated as gaps, with no mechanism invented and no code home this bundle can
 name: what a session writes in a turn of its own, a claim about the
 operator's device among it (a floor act's command can still meet a device
 that cannot run it); a question that hands over work in plain words with no
-command; whether a refused session takes the path its refusal carries;
-whether a rule declared as replaced is of the same kind; and notes kept
-outside the store. The freeze itself is the operator's decision, held by
+command; whether a refused session takes the path its refusal carries; the path of
+a refusal no fixture of the suite draws; what a check added to the code
+removes, which only the review of the bundle adding it can ask; whether a
+rule declared as replaced is of the same kind; and notes kept outside the
+store. The freeze itself is the operator's decision, held by
 nothing in the code.
 
 Judged and not added:

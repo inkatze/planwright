@@ -69,10 +69,12 @@ judges only steps the diff touches.
 
 ### REQ-A1.11 — A rule carries its mark and declares what it replaces (supersedes REQ-A1.10's entry) [test]
 
-An add and a supersede with neither mark are refused, as is one with no
+An add and a supersede with neither mark are refused, as is an add with no
 declaration of what it replaces and one declaring a withdrawn rule, an
-unknown id or a rule of another program's store; one declaring a rule in
-force is stored and that rule is retired; one declaring nothing is stored,
+unknown id or a rule of another program's store; an add declaring a rule in
+force is stored and that rule is retired, as a supersede retires the rule it
+supersedes, its export naming that rule as its declaration; an add declaring
+nothing is stored,
 and the doctor's count of rules in force that declare nothing rises by one;
 a rule's text export holds its mark, date and declaration; a fixture rule
 past its review date on the fake clock still loads, and is marked in the
@@ -344,12 +346,16 @@ another commit, another branch or a missing record is refused, save a
 fast-forward bringing the default branch's tip onto a spec branch already on
 the forge, which passes with no record for the session whose row names the
 branch: one where the default branch never touched the spec's directory, a
-second one on top of the first, and a fixture of the 2026-12-04 history,
-where the merge conflicted in the spec's directory, the signed side was
-kept, and the default branch's spec directory is the one at an earlier
-commit of the branch. It is refused for a session whose row names another
-branch, when the default branch moved after the merge, and in these
-fixtures: the spec's directory under the pushed head differs from the one
+second one on top of the first, one for a new spec whose folder the default
+branch does not hold, one where the default branch deleted a folder the
+branch's history also once lacked (the signed text kept), and a fixture of
+the 2026-12-04 history, where the merge conflicted in the spec's directory,
+the signed side was kept, and the default branch's spec directory is the
+one at an earlier commit of the branch. It is refused for a session whose
+row names another branch, when the default branch moved after the merge
+(the refusal's path the same session's push verb), where a path outside the
+spec's directory that both sides changed holds their merge (and passes once
+it holds the default branch's side), and in these fixtures: the spec's directory under the pushed head differs from the one
 under the forge's head (a changed file, and an added one); a path outside it
 differs from both the forge's head and the default branch's tip (changed
 content, and a deletion); the default branch adds a line to the spec that no
@@ -362,11 +368,12 @@ command, a proxy command) read from the user's or the system's git
 configuration refuses none of the passing pushes; the same setting read
 from the repository's or the worktree's configuration, on the call, in the
 call's environment, or from a user configuration the environment repoints
-at a file of the repository, is refused.
+at another file (one in the repository, and one outside it), is refused.
 
 ### REQ-D1.16 — A refusal carries the path, never a command for the operator [test]
 
-A check drives every refusal the engine and the typed verbs can return: one
+A check reads every refusal the suite's fixtures draw from the engine and
+the typed verbs (one no fixture draws is a stated gap, D-45): one
 outside the floor's four kinds whose path field is empty fails it, as does
 one whose path names a verb or a kind of session the core does not have;
 one naming a verb, a kind of session, or an approval record of a gate on
@@ -476,8 +483,8 @@ a fixture change to that block changes its verdict.
 
 A fixture peer message and a prompt whose owner is another session are each
 stored, start no turn and raise no push, and are listed when the attended
-session asks; a prompt and a result that session owns, a follow-up past
-its due date owned by the role it holds, a question from the
+session asks; a prompt and a result that session owns, a due follow-up
+owned by the role it holds, a question from the
 question path, an answer record to its own question, a fired escalation, a
 recorded failure and readiness records of a ready and of a merged pull
 request are each delivered; a session with a launch record is not attended
@@ -513,16 +520,20 @@ from another session kind, from another host, and on one the harness then
 refused, and closes on a later allowing entry for the same call there,
 cited, or on an operator record; one opened over no entry closes as before.
 
-### REQ-E1.18 — A follow-up past its due date is raised [test]
+### REQ-E1.18 — A due follow-up still open is raised [test]
 
-A fixture follow-up still open after its due date on the fake clock, and
-not one read at the date exactly or closed before it, becomes one inbox item
-for its program's mission-control role, delivered, redelivered until read,
-and escalated as REQ-E1.15 escalates a prompt, from the due date, the
-escalation hub shown no more of it than of a prompt; after a fixture
+A fixture follow-up still open on the day its trigger names on the fake
+clock, and one whose named event is recorded, and not one a day early, one
+whose event is not recorded or one closed before, each becomes one inbox
+item for its program's mission-control role, delivered, redelivered until
+read, and escalated as REQ-E1.15 escalates a prompt, from when it fell due,
+the escalation hub shown only its program and its wait; after a fixture
 handover it reaches the session holding the name, never the predecessor's
-address; relayed to another program it stays open with its date; it closes
-when the follow-up closes, and a second timer pass makes no second item.
+address, and with no session holding the name it goes to the next in
+REQ-E1.14's order; relayed to another program it stays open, with its
+trigger, in the inbox it was in; it closes when the follow-up closes or its
+trigger is changed to a later day, and a second timer pass makes no second
+item.
 
 ## REQ-F — Process lifecycle
 
