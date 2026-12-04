@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"sort"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
@@ -80,6 +81,19 @@ func New(tiers ...Tier) *Engine {
 		panic("engine: unknown tier " + string(n))
 	}
 	return e
+}
+
+// Verbs names the typed verbs the engine's tiers provide, sorted: a tier
+// offers them by a Verbs method.
+func (e *Engine) Verbs() []string {
+	var out []string
+	for _, t := range e.tiers {
+		if v, ok := t.(interface{ Verbs() []string }); ok {
+			out = append(out, v.Verbs()...)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Digest identifies the inputs of one decision.
