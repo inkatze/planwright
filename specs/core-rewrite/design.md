@@ -1373,8 +1373,12 @@ bottom of both and fix it"; "I see your solution is to keep piling on"; "I
 just want to work without dumb unnecessary blockers"), chose both a sweep
 for further gaps and a consolidation followed by a freeze, and approved the
 sweep's findings and this removal list before the walk (2026-12-04: "Go
-(Recommended)"). The freeze has no mechanism: an amendment is declared by
-the operator, so it is theirs to keep or lift.
+(Recommended)"). At the walk the operator chose that a command reaches them
+only for an act the floor holds, changing their amendment 3 answer
+"Refusal shown or sent back" (2026-12-04: "Only acts that are yours
+(Recommended)", over keeping that answer and over no commands at all). The
+freeze has no mechanism: an amendment is declared by the operator, so it is
+theirs to keep or lift.
 
 ## Cross-cutting concerns
 
