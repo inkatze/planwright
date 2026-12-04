@@ -353,6 +353,10 @@ case "$1 $2" in
   "release download")
     [ "${FAKE_GH_FAIL-}" != download ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
     [ "${FAKE_GH_FAIL-}" != hang ] || exec sleep 30
+    [ "${FAKE_GH_FAIL-}" != stubborn ] || {
+      trap '' TERM
+      exec sleep 30
+    }
     [ "${FAKE_GH_FAIL-}" != escape ] || { printf '\033]0;owned\007HTTP 500\033[2J\n' >&2; exit 1; }
     dir=''
     while [ $# -gt 0 ]; do
@@ -909,6 +913,7 @@ bound_case() {
   [ "$rc" = 69 ] || fail "$1: exit $rc, want 69"
   [ "$took" -lt 15 ] || fail "$1: took ${took}s, so the bound did not stop it"
   grep -q "$2" "$tmp/err" || fail "$1: stderr names no $2: $(cat "$tmp/err")"
+  grep -q 'timed out after 1s' "$tmp/err" || fail "$1: the refusal does not say it timed out: $(cat "$tmp/err")"
   [ ! -s "$tmp/out" ] || fail "$1: something ran: $(cat "$tmp/out")"
 }
 t="$tmp/t40"
@@ -933,6 +938,34 @@ PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case hang hang
 took=$(($(date +%s) - start))
 bound_case "stalled download" download
 no_leftovers "$tmp/gh-hang" 1.2.3 "stalled download"
+# A download ignoring TERM is killed after the grace.
+start=$(date +%s)
+PLANWRIGHT_CORE_FIXTURE_BOUND=1 gh_case stubborn stubborn
+took=$(($(date +%s) - start))
+bound_case "download ignoring TERM" download
+no_leftovers "$tmp/gh-stubborn" 1.2.3 "download ignoring TERM"
+
+# --- an interrupted launcher leaves no watchdog behind to signal a pid later.
+t="$tmp/g-int"
+new_tree "$t" 1.2.3
+new_release "$tmp/gr-int" 1.2.3
+cp "$tmp/gr-int/release.sha256" "$t/core/release.sha256"
+: >"$tmp/g-int.log"
+PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-int.log" FAKE_GH_SRC="$tmp/gr-int" FAKE_GH_FAIL=hang \
+  PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only PLANWRIGHT_CORE_FIXTURE_BOUND=6 \
+  PLANWRIGHT_CORE_HOME="$tmp/gh-int" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+lpid=$!
+i=0
+until grep -q '^release download' "$tmp/g-int.log" || [ "$i" -ge 100 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+kill -TERM "$lpid"
+wait "$lpid" || true
+sleep 1
+if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
+  fail "interrupted launcher: a process of it outlived it: $(cat "$tmp/left")"
+fi
 
 # --- a data home whose path a hasher would escape (a backslash) still
 # verifies, since the executable is hashed from stdin.

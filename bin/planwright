@@ -170,26 +170,38 @@ if [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ]; then
   esac
 fi
 
-# bounded <seconds> <command...>: run it, terminating it past <seconds>.
-bounded_pid=''
+# bounded <seconds> <command...>: run it, stopping it past <seconds> (TERM,
+# then KILL after a grace) and saying so on stderr. cleanup stops the command
+# and its watchdog both, so neither outlives an interrupted launcher.
+bounded_pid='' bounded_dog=''
 bounded() {
   b_secs=$1
   shift
   "$@" &
   bounded_pid=$!
   (
+    fired=0 b_sleep=''
+    trap 'kill "$b_sleep" 2>/dev/null; exit "$fired"' TERM
     sleep "$b_secs" &
     b_sleep=$!
-    trap 'kill "$b_sleep" 2>/dev/null; exit 0' TERM
     wait "$b_sleep"
+    fired=3
     kill -TERM "$bounded_pid" 2>/dev/null
+    sleep 2 &
+    b_sleep=$!
+    wait "$b_sleep"
+    kill -KILL "$bounded_pid" 2>/dev/null
+    exit 3
   ) </dev/null >/dev/null 2>&1 &
-  b_dog=$!
+  bounded_dog=$!
   b_rc=0
   wait "$bounded_pid" || b_rc=$?
   bounded_pid=''
-  kill -TERM "$b_dog" 2>/dev/null
-  wait "$b_dog" 2>/dev/null
+  kill -TERM "$bounded_dog" 2>/dev/null
+  b_fired=0
+  wait "$bounded_dog" 2>/dev/null || b_fired=$?
+  bounded_dog=''
+  [ "$b_fired" != 3 ] || printf '%s\n' "timed out after ${b_secs}s" >&2
   return "$b_rc"
 }
 
@@ -273,6 +285,7 @@ installed() {
 work=''
 cleanup() {
   [ -z "$bounded_pid" ] || kill -TERM "$bounded_pid" 2>/dev/null
+  [ -z "$bounded_dog" ] || kill -TERM "$bounded_dog" 2>/dev/null
   [ -n "$work" ] && rm -rf "$work"
   work=''
 }
