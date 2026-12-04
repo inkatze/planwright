@@ -166,13 +166,16 @@ grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "two marker l
 # --- usage errors and a root with no scripts/ exit 2, never as a finding.
 rc=0
 "$G" --root >"$tmp/out" 2>"$tmp/err" || rc=$?
-[ "$rc" = 2 ] && grep -q 'needs a directory' "$tmp/err" || fail "--root with no value: exit $rc: $(cat "$tmp/err")"
+[ "$rc" = 2 ] || fail "--root with no value: exit $rc, want 2"
+grep -q 'needs a directory' "$tmp/err" || fail "--root with no value: $(cat "$tmp/err")"
 rc=0
 "$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
-[ "$rc" = 2 ] && grep -q '^usage:' "$tmp/err" || fail "unknown option: exit $rc: $(cat "$tmp/err")"
+[ "$rc" = 2 ] || fail "unknown option: exit $rc, want 2"
+grep -q '^usage:' "$tmp/err" || fail "unknown option: $(cat "$tmp/err")"
 mkdir -p "$tmp/noscripts"
 run_g "$tmp/noscripts"
-[ "$rc" = 2 ] && grep -q 'has no scripts/ directory' "$tmp/err" || fail "root with no scripts/: exit $rc: $(cat "$tmp/err")"
+[ "$rc" = 2 ] || fail "root with no scripts/: exit $rc, want 2"
+grep -q 'has no scripts/ directory' "$tmp/err" || fail "root with no scripts/: $(cat "$tmp/err")"
 
 # --- a verb outside the lowercase form fails even when the exec matches it,
 # so only the verb's own check can refuse it.
