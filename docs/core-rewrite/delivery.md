@@ -74,7 +74,8 @@ overrides all three.
   the workflow's token starts no CI run of its own. `check:core-pin` fails while
   the pin does not match a fresh build of its tree, and the status also fails
   when any commit on the branch is one GitHub does not verify
-  (`scripts/check-commits-signed.sh`); when the `pin` job itself
+  (`scripts/check-commits-signed.sh`), and is `error` when the signatures cannot
+  be read (a range past 100 commits, or the API failing); when the `pin` job itself
   failed, the status is `error` on the branch's head. CI's `core-dist` job
   also builds the PR merged into its base and requires the pin to match that
   build, so a core change the base gained after the pin was written fails

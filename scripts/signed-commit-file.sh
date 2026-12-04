@@ -7,7 +7,8 @@
 #          --expect <oid> --file <path> --message <headline>
 #   --expect  the branch head the commit goes on top of; the API refuses the
 #             commit when the branch has moved off it
-#   --file    a path in the working tree, committed under the same path
+#   --file    a repo-relative path, read from the working directory and
+#             committed under that same path
 # Prints the new commit's oid on stdout. Needs gh with a token that writes
 # contents (GH_TOKEN).
 # Exit codes: 0 committed; 1 the API refused or failed; 2 usage; 3 the branch
