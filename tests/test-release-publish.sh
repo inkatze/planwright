@@ -1735,6 +1735,12 @@ for pin_case in good stale untagged-base local-tag-differs override no-build no-
   # A local tag of the base's name on another commit is the caller's; the gate
   # judges origin's and leaves the local one alone.
   [ "$pin_case" != local-tag-differs ] || gc "$r" tag -f v0.1.0 HEAD >"$tmp/tag-f.log"
+  # Another session's worktree whose directory is missing for now is not the
+  # gate's to prune.
+  if [ "$pin_case" = good ]; then
+    gc "$r" worktree add -q --detach "$tmp/core-pin-away" HEAD 2>"$tmp/wt-add.log"
+    rm -rf "$tmp/core-pin-away"
+  fi
   : >"$tmp/stub-dist.log"
   set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
   [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
@@ -1756,6 +1762,10 @@ for pin_case in good stale untagged-base local-tag-differs override no-build no-
       ;;
   esac
   case $pin_case in
+    good)
+      assert_contains "core-pin/good: another worktree's registration is kept" \
+        "$(git -C "$r" worktree list --porcelain)" "$tmp/core-pin-away"
+      ;;
     untagged-base) deny "core-pin/untagged-base: the gate left no local tag of the base" local_has_tag "$r" v0.1.0 ;;
     local-tag-differs)
       assert_eq "core-pin/local-tag-differs: the local tag is untouched" \

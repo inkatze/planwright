@@ -357,7 +357,6 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
     pin_cleanup() {
       git worktree remove --force "$pin_scratch/tree" >/dev/null 2>&1
       rm -rf "$pin_scratch"
-      git worktree prune >/dev/null 2>&1
       [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
     }
     trap pin_cleanup EXIT
