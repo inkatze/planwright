@@ -1475,8 +1475,9 @@ removes, which only the review of the bundle adding it can ask; whether a
 rule declared as replaced is of the same kind; notes kept outside the
 store; and the ledger's residual misses, which can recur with items 10 to
 16 built (REQ-E1.19 lists them): a session that records fewer asks than a
-message holds, closes a short ask of several parts on evidence of one, or
-weighs an aside of the operator's as its main ask; one that names the
+message holds, closes a short ask of several parts on evidence of one (the
+operator's accepted known miss, below), or weighs an aside of the
+operator's as its main ask; one that names the
 wrong kind at a close; one that names the wrong record for a launch or
 hands a request on in a relay that does not name it; a later note sorted
 to the wrong request, or marked an ask of its own when it corrects
@@ -1508,6 +1509,12 @@ Judged and not added:
 - A mask for employer or personal data in a stored message. No pattern
   finds it; the words stay in the program home and go into nothing that
   leaves the host or enters a repository.
+- A wording check that makes a message with "and", a list or several
+  questions be split before it closes, and a confirmation the operator
+  gives each closing. The first would not have caught the audited case,
+  one phrase covering three repositories, and misfires on ordinary
+  sentences; the second is the acknowledgement on each item the operator
+  declined. They chose the known miss (below).
 - A list of words of time or urgency that marks and raises a dateless
   request. A request open past a day is raised whatever its words, which
   catches "over the weekend" on the second day with no data file.
@@ -1599,6 +1606,11 @@ having seen an outcome (item 10), they chose their next message or
 selection after the core shows it as an item of its own, with no separate
 acknowledgement (hub, 2026-12-04: "1", the option "Accept that definition
 (Recommended)", over "Require an explicit acknowledgement on each item").
+On a short message that needs several things done, where one part can be
+reported and the request close once they have seen it, they accepted the
+miss with their words shown beside the outcome and no new rule (hub,
+2026-12-04: "Known miss, words shown (Recommended)", over a wording check
+and over confirming every closing).
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
 

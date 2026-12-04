@@ -881,8 +881,10 @@ guard mechanism while keeping its outcomes (D-16).
 
   These failures can still recur, being outside what code can judge (open
   gaps, D-45): a session that records fewer asks than a message holds,
-  closes a short ask of several parts on evidence of one part (the item
-  sets the ask's words beside the outcome), or weighs an aside of the
+  closes a short ask of several parts on evidence of one part (a miss the
+  operator accepted at the walk: the item sets the ask's words beside the
+  outcome, and their reply that it is incomplete is a new open request),
+  or weighs an aside of the
   operator's as its main ask; one that names the wrong kind at a close (the
   status line shows it); one that names the wrong record for a launch, or
   hands a request on in a relay that does not name it (the request then
