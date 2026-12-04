@@ -35,13 +35,18 @@ const nameEquals = `(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|ac
 // assigned matches a credential-named variable's value, capturing the name,
 // the opening quote and the value. Inside a JSON string a raw `"` can only
 // close it, so the raw double-quoted shape refuses to start at JSON syntax,
-// and every shape takes an escape pair whole, so JSON stays valid.
+// and every shape takes an escape pair whole, so JSON stays valid. An
+// unquoted value stops at shell syntax and never starts at `$`: redacting
+// half a substitution or pipeline would leave the floor a command it cannot
+// read.
 var assigned = []*regexp.Regexp{
-	regexp.MustCompile(nameEquals + `(\\")((?:\\\\\\"|[^"\\]|\\[^"]){6,})`),
+	regexp.MustCompile(nameEquals + `(\\")((?:\\\\\\\\|\\\\\\"|[^"\\]|\\[^"]){6,})`),
 	regexp.MustCompile(nameEquals + `(')((?:[^'"\\]|\\.){6,})`),
 	regexp.MustCompile(nameEquals + `(")([^\s,:\]}"\\][^"\\]{5,})`),
-	regexp.MustCompile(nameEquals + `()((?:[^\s"'\\&;]|\\[^nrtfbu"\s]){6,})`),
+	regexp.MustCompile(nameEquals + `()((?:` + unquoted + `|\\[^nrtfbu"\s])(?:` + unquoted + `|\$|\\[^nrtfbu"\s]){5,})`),
 }
+
+const unquoted = "[^\\s\"'\\\\&;|()<>`$]"
 
 // variable is a value that names a shell variable rather than holding one.
 var variable = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$`)

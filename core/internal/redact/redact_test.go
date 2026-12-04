@@ -104,14 +104,16 @@ func TestBearerCredentialsSurviveNoJSONEscape(t *testing.T) {
 // JSON string, and whatever it holds; only a bare variable reference stays.
 func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 	for in, want := range map[string]string{
-		`{"command":"export PASSWORD=\"hunter2 hunter2\" && run"}`: `{"command":"export PASSWORD=\"[redacted]\" && run"}`,
-		`{"command":"API_KEY='abc def ghi' run"}`:                  `{"command":"API_KEY='[redacted]' run"}`,
-		`{"command":"secret=ab$cdefghijkl run"}`:                   `{"command":"secret=[redacted] run"}`,
-		`{"command":"secret=abc\\defghijkl run"}`:                  `{"command":"secret=[redacted] run"}`,
-		`{"command":"TOKEN=\"abc\\\"defghij\" run"}`:               `{"command":"TOKEN=\"[redacted]\" run"}`,
-		`export PASSWORD="hunter2 hunter2" x`:                      `export PASSWORD="[redacted]" x`,
-		`export PASSWORD='hunter2 hunter2' x`:                      `export PASSWORD='[redacted]' x`,
-		`DB_PASSWORD=pa$$w0rd!x run`:                               `DB_PASSWORD=[redacted] run`,
+		`{"command":"export PASSWORD=\"hunter2 hunter2\" && run"}`:     `{"command":"export PASSWORD=\"[redacted]\" && run"}`,
+		`{"command":"API_KEY='abc def ghi' run"}`:                      `{"command":"API_KEY='[redacted]' run"}`,
+		`{"command":"secret=ab$cdefghijkl run"}`:                       `{"command":"secret=[redacted] run"}`,
+		`{"command":"secret=abc\\defghijkl run"}`:                      `{"command":"secret=[redacted] run"}`,
+		`{"command":"TOKEN=\"abc\\\"defghij\" run"}`:                   `{"command":"TOKEN=\"[redacted]\" run"}`,
+		`{"command":"PASSWORD=\"abcdef\\\\\" && gh pr merge 5 \"x\""}`: `{"command":"PASSWORD=\"[redacted]\" && gh pr merge 5 \"x\""}`,
+		`export PASSWORD="hunter2 hunter2" x`:                          `export PASSWORD="[redacted]" x`,
+		`export PASSWORD='hunter2 hunter2' x`:                          `export PASSWORD='[redacted]' x`,
+		`DB_PASSWORD=pa$$w0rd!x run`:                                   `DB_PASSWORD=[redacted] run`,
+		"SECRET=abcdef`id` gh pr merge 5":                              "SECRET=[redacted]`id` gh pr merge 5",
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -121,6 +123,9 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 	for _, in := range []string{
 		`TOKEN=$GITHUB_TOKEN run`, `TOKEN="${GITHUB_TOKEN}" run`, `{"command":"TOKEN=\"$GITHUB_TOKEN\" run"}`,
 		`{"a":"TOKEN=","b":1234567,"c":"x"}`, `["PASSWORD=", 1234567, "x"]`,
+		// Shell syntax stays whole, so the floor still reads the command.
+		`GITHUB_TOKEN=$(security find-generic-password -w) gh pr merge 5`, `TOKEN=$GH_TOKEN|gh pr merge 5`,
+		`TOKEN=abc$(cat f)defgh gh pr merge 5`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
