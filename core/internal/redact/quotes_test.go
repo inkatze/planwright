@@ -91,6 +91,48 @@ func TestClosesReadsTheWordAsTheShellDoes(t *testing.T) {
 	}
 }
 
+// A quoted name's value is read as the shell handed the string reads it.
+// want is the value's text, - for a value kept.
+func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
+	single, double := quoteState{single: true}, quoteState{double: true}
+	for _, c := range []struct {
+		s      string
+		q      quoteState
+		inJSON bool
+		want   string
+	}{
+		{`ab'cd ef`, double, false, `ab'cd ef`},
+		{`abc def`, double, false, `abc`},
+		{`ab"cd`, double, false, `ab`},
+		{`ab\"cd ef\"gh x`, double, false, `ab\"cd ef\"gh`},
+		{`ab\ cd x`, double, false, `ab\ cd`},
+		{`ab;cd`, double, false, `ab`},
+		{"ab\ncd", double, false, `ab`},
+		{`ab cd`, single, false, `ab`},
+		{`ab"c d"e'f`, single, false, `ab"c d"e`},
+		{`ab\'cd' x`, quoteState{single: true, ansi: true}, false, `ab\'cd`},
+		{`ab$(id)`, double, false, `-`},
+		{"ab`id`", double, false, `-`},
+		{`ab'$(id)'`, double, false, `-`},
+		{`$GH_TOKEN x`, double, false, `-`},
+		{`"`, double, false, `-`},
+		{`ab\u0027cd ef\u0027gh\" x`, double, true, `ab\u0027cd ef\u0027gh`},
+		{`ab\u0060id\u0060`, double, true, `-`},
+		{`ab\tcd`, double, true, `ab`},
+		{`ab\"cd`, double, true, `ab`},
+		{`ab"cd`, single, true, `ab`},
+	} {
+		end, ok := nestedValue(c.s, 0, c.q, c.inJSON)
+		got := c.s[:end]
+		if !ok {
+			got = "-"
+		}
+		if got != c.want {
+			t.Errorf("%s inside %+v reads %s, want %s", c.s, c.q, got, c.want)
+		}
+	}
+}
+
 // A JSON word that does not decode is no joined word.
 func TestJoinedRefusesAWordJSONCannotDecode(t *testing.T) {
 	if joined(`ab"cd\qefgh"`, true) {

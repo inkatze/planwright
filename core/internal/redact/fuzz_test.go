@@ -65,6 +65,9 @@ func FuzzText(f *testing.F) {
 	f.Add(kind("assigned ansi"), `{"command":"echo $'it\\'s' `, ` run"}`)
 	f.Add(kind("assigned joined"), `echo "$(echo "it's")" `, " run")
 	f.Add(kind("assigned joined"), "echo \"line one\nline two\" ", " run")
+	f.Add(kind("assigned joined"), "echo '", `'z run`)
+	f.Add(kind("assigned"), `bash -c "`, ` gh pr view 5"`)
+	f.Add(kind("assigned joined"), `{"c":"echo \"`, `\""}`)
 	f.Fuzz(func(t *testing.T, which byte, before, after string) {
 		k := kinds[int(which)%len(kinds)]
 		in := before + k.plant + after
@@ -80,23 +83,28 @@ func FuzzText(f *testing.F) {
 		glued := k.plant != k.secret && strings.Contains(before, "PRIVATE KEY-----") ||
 			strings.HasPrefix(k.plant, "-----BEGIN") && strings.HasSuffix(before, "-")
 		again := strings.Contains(before, k.secret) || strings.Contains(after, k.secret)
-		// A joined word is left to the other shapes, which cannot take it, when
-		// it may hold a substitution, in JSON perhaps escaped, or its name sits
-		// inside a quoted string the word goes on to close: a known limit, since
-		// redacting it would hide the command from the floor or run past that
-		// string's close. Where the name sits is read by openQuotes, whose
-		// reading of the shell its own test checks.
+		// A joined word outside quotes is left to the other shapes, which cannot
+		// take it, when it may hold a substitution, in JSON perhaps escaped: a
+		// known limit, since redacting it would hide the command from the floor.
+		// Inside a quoted string, a value read as the nested shell reads it may
+		// end before the credential, or hold a substitution and be kept. Where
+		// the name sits is read by openQuotes, and its value by nestedValue,
+		// whose readings of the shell their own tests check.
 		left := false
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
-			word := k.plant[strings.IndexByte(k.plant, '=')+1:]
-			if end := strings.IndexAny(after, " \t\r\n;&|<>()"); end >= 0 {
-				word += after[:end]
+			isJSON := json.Valid([]byte(in))
+			value := len(before) + strings.IndexByte(k.plant, '=') + 1
+			if q := openQuotes(in, [][]int{{len(before)}}, isJSON)[0]; q.open() != 0 {
+				end, ok := nestedValue(in, value, q, isJSON)
+				left = !ok || end <= len(before)+strings.Index(k.plant, k.secret)
 			} else {
-				word += after
+				word := in[value:]
+				if end := strings.IndexAny(after, " \t\r\n;&|<>()"); end >= 0 {
+					word = in[value : len(before)+len(k.plant)+end]
+				}
+				left = strings.Contains(word, "$(") || strings.Contains(word, "`") ||
+					isJSON && strings.Contains(word, `\u`)
 			}
-			left = strings.Contains(word, "$(") || strings.Contains(word, "`") ||
-				json.Valid([]byte(in)) && strings.Contains(word, `\u`) ||
-				closes(word, openQuotes(in, [][]int{{len(before)}}, json.Valid([]byte(in)))[0], json.Valid([]byte(in)))
 		}
 		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {
 			t.Fatalf("%q kept the credential: %q", in, out)

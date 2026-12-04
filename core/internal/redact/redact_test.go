@@ -175,9 +175,17 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		// Nor does one a parameter or an escape only seems to open or close.
 		`echo $$'a\' TOKEN=ab'cdefgh ij'kl run`:           `echo $$'a\' TOKEN=[redacted] run`,
 		`echo "TOKEN=abc\"defghijkl'mnopqrstu v'w"`:       `echo "TOKEN=[redacted]"`,
-		`{"c":"echo \"TOKEN=abcdefgh\\\"cd'e f'g run\""}`: `{"c":"echo \"TOKEN=[redacted] run\""}`,
+		`{"c":"echo \"TOKEN=abcdefgh\\\"cd'e f'g run\""}`: `{"c":"echo \"TOKEN=[redacted]\""}`,
 		// Nor does one a line before left open, read either way.
 		"echo \"line one\nline two\" TOKEN=ab\"cd ef\"gh run": "echo \"line one\nline two\" TOKEN=[redacted] run",
+		// JSON records that are not one JSON document are not one shell word.
+		"{\"command\":\"PASSWORD=ab\"}\n{\"command\":\"gh pr merge 5\",\"x\":\"y\"}": "{\"command\":\"PASSWORD=[redacted]\"}\n{\"command\":\"gh pr merge 5\",\"x\":\"y\"}",
+		`{"a":"TOKEN=x1","b":"gh pr merge 5 && rm -rf /","c":"z"}{`:                  `{"a":"TOKEN=[redacted]","b":"gh pr merge 5 && rm -rf /","c":"z"}{`,
+		`["TOKEN=x1",1,"gh pr merge 5"]` + "\n" + `["y"]`:                            `["TOKEN=[redacted]",1,"gh pr merge 5"]` + "\n" + `["y"]`,
+		`{"a":["TOKEN=x1",null,"rm -rf /tmp/x"]}` + "\n{}":                           `{"a":["TOKEN=[redacted]",null,"rm -rf /tmp/x"]}` + "\n{}",
+		// A name inside a quoted shell string ends its value where it closes.
+		`{"command":"echo \"TOKEN=x1\" && gh \"y\""}`: `{"command":"echo \"TOKEN=[redacted]\" && gh \"y\""}`,
+		`echo "TOKEN=x1" && gh "y"`:                   `echo "TOKEN=[redacted]" && gh "y"`,
 	} {
 		out := Text(in)
 		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
@@ -196,12 +204,39 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`{"command":"PASSWORD=ab\"x\u0060id\u0060\" run"}`, `{"command":"PASSWORD=ab\"x$\u0028id)\" run"}`,
 		// A word that only joins variables names no credential.
 		`TOKEN="$PREFIX"$SUFFIX run`, `{"command":"TOKEN=\"$A\"\"$B\" run"}`,
-		// JSON records that are not one JSON document are not one shell word.
-		"{\"command\":\"PASSWORD=ab\"}\n{\"command\":\"gh pr merge 5\",\"x\":\"y\"}",
-		`{"a":"TOKEN=x1","b":"gh pr merge 5 && rm -rf /","c":"z"}{`,
-		`["TOKEN=x1",1,"gh pr merge 5"]` + "\n" + `["y"]`, `{"a":["TOKEN=x1",null,"rm -rf /tmp/x"]}` + "\n{}",
-		// A name inside a quoted shell string ends its value where it closes.
-		`{"command":"echo \"TOKEN=x1\" && gh \"y\""}`, `echo "TOKEN=x1" && gh "y"`,
+	} {
+		if out := Text(in); out != in {
+			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// A name inside a quoted string, as `bash -c` hands it to a nested shell,
+// has its value read as that shell reads it: through the inner quotes, to
+// the first inner space or shell operator, never past the outer close.
+func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
+	for in, want := range map[string]string{
+		`echo "password=ab'cdefghij"`:                         `echo "password=[redacted]"`,
+		`{"c":"echo \"password=ab'cdefghij\""}`:               `{"c":"echo \"password=[redacted]\""}`,
+		`echo "password=abc defghij"`:                         `echo "password=[redacted] defghij"`,
+		`echo "password=ab'cdefghij" && echo 'x'`:             `echo "password=[redacted]" && echo 'x'`,
+		`curl -d "password=ab'cdefghij&user=bob" https://h`:   `curl -d "password=[redacted]" https://h`,
+		`bash -c "PASSWORD=ab'cdefghij gh pr view 5"`:         `bash -c "PASSWORD=[redacted]"`,
+		`echo "password=abcdefghij"`:                          `echo "password=[redacted]"`,
+		`sh -c "export PASSWORD='s3cr3t pass' && run"`:        `sh -c "export PASSWORD=[redacted] && run"`,
+		`echo 'TOKEN=ab"cd ef"gh' run`:                        `echo 'TOKEN=[redacted]' run`,
+		`{"c":"echo \"TOKEN=ab\u0027cd ef\u0027gh\" && run"}`: `{"c":"echo \"TOKEN=[redacted]\" && run"}`,
+		// Text the shell glues on after the close is kept.
+		`echo "TOKEN=abcdefghij"klmnop run`: `echo "TOKEN=[redacted]"klmnop run`,
+	} {
+		out := Text(in)
+		if out != want || json.Valid([]byte(in)) && !json.Valid([]byte(out)) {
+			t.Errorf("%s became %s, want %s", in, out, want)
+		}
+	}
+	for _, in := range []string{
+		`echo "TOKEN=ab'cd$(id)ef"`, "echo \"TOKEN=ab'cd`id`ef\"", `{"c":"echo \"TOKEN=ab'cd\u0060id\u0060ef\""}`,
+		`echo "TOKEN=$GH_TOKEN" run`, `echo "TOKEN=" run`,
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
