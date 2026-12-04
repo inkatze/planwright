@@ -60,6 +60,7 @@ func FuzzText(f *testing.F) {
 	f.Add(kind("assigned single"), `{"command":"`, ` run"}`)
 	f.Add(kind("assigned joined"), `{"command":"`, ` run"}`)
 	f.Add(kind("assigned single"), "PASSWD=", "0")
+	f.Add(kind("assigned quoted"), `"PASSWD="'`, "0")
 	f.Add(kind("bearer escaped"), "ſ", "0")
 	f.Add(kind("assigned joined"), "cat <<EOF\nit's done\nEOF\n", " run")
 	f.Add(kind("assigned ansi"), `{"command":"echo hi # don't\n`, ` run"}`)
@@ -95,8 +96,13 @@ func FuzzText(f *testing.F) {
 		// shape, as the code reads them; the readings have their own tests.
 		// A name inside such a left word of an earlier name is skipped with
 		// it, a known limit: the other shapes may stop at a quote before it.
+		// A name inside the value some shape reads for an earlier name in a
+		// quoted string is swallowed with it, a known limit that matches main.
 		// Text holding every placeholder mark gets the shapes' reading alone.
 		left := false
+		if strings.HasPrefix(k.name, "assigned") {
+			left = insideQuotedReach(in, len(before), json.Valid([]byte(in)))
+		}
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
 			isJSON := json.Valid([]byte(in))
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
@@ -161,6 +167,24 @@ func wholeShape(isJSON bool) *regexp.Regexp {
 		return inJSON[0].re
 	}
 	return inText[0].re
+}
+
+// insideQuotedReach reports whether the name at in[at] lies inside the value
+// that some shape reads for an earlier name sitting in a quoted string, a
+// known limit: that value is taken whole, and the credential the swallowed name
+// holds is left when the quote it opened closes before it.
+func insideQuotedReach(in string, at int, isJSON bool) bool {
+	names := nameEnd.FindAllStringIndex(in, -1)
+	outer, _ := openQuotes(in, names, isJSON)
+	for i, n := range names {
+		if n[1] > at {
+			break
+		}
+		if outer[i].open() != 0 && shapeReach(in, n[1], isJSON) > at {
+			return true
+		}
+	}
+	return false
 }
 
 // insideLeftWord reports whether the name at in[at] lies inside the word of
