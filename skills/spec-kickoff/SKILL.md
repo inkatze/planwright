@@ -170,16 +170,16 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    `kickoff_ready_ci_wait` bounds its CI wait (sign-off step 8).
 5. **Resolve the working location** (D-44, graceful in every starting state).
    The spec branch is `planwright/<spec>/spec` (the namespace `tasks-pr-sync`
-   no-ops on); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
-   - **Already in the spec worktree:** proceed; on dirty/diverged state, surface
-     it and ask first — never auto-stash, auto-commit, or clean.
+   no-ops on), or `planwright/<spec>/amendment-<n>` for an amendment
+   (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   - **Already in the spec or amendment worktree:** proceed; on dirty/diverged state,
+     surface it and ask first; never auto-stash, auto-commit, or clean.
    - **In the main checkout or an unrelated worktree:** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither, create
-     both, then `git switch -c planwright/<spec>/spec` inside it, off the
-     current main view.
-   - **Not a git repository:** degrade per REQ-K1.7 — say so up front, walk and
+     both, then `git switch -c <branch>` inside it, off the current main view.
+   - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
      write the brief in place, skip every branch/commit/push/PR step, and surface
      at the end what was skipped. **No remote configured:** proceed; the push/PR
      step degrades when reached.
@@ -358,7 +358,7 @@ most recent anchor entry never describes spec content that was not walked.
    writes an expression-only entry only when the human classified the entire
    delta expression-only.
 6. **Commit** (D-41) when `commit_on_kickoff` is true: one commit on
-   `planwright/<spec>/spec` with the brief, the four spec files, and any
+   `<branch>` with the brief, the four spec files, and any
    observation fragment from this run — first activation `feat(spec):
    <spec> kickoff, brief + Ready flip`; later events `docs(spec): <spec>
    <event>`. Rewriting the spec branch is a human gate (`doctrine/human-gates.md`). Opt-out: leave the
@@ -370,8 +370,7 @@ most recent anchor entry never describes spec content that was not walked.
    sign-off record was written takes `spec-format`'s recompute-and-re-record
    ritual as the final pre-push step. Then push:
    `"$CLAUDE_PLUGIN_ROOT"/scripts/kickoff-spec-push.sh <spec>` (a kickoff's
-   only push, alone or after cd, from the spec or amendment branch). Then
-   the PR: if one exists for the branch,
+   only push, alone or after cd). Then the PR: if one exists for the branch,
    update its body; otherwise `gh pr create --draft` with `--title`
    and `--body`. The title must pass the conventional PR-title lint
    (`scripts/check-commit-msgs.sh`, enforced in CI at 100 chars):

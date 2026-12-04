@@ -34,9 +34,10 @@ carries spec authoring (`/spec-draft` creates it; `/spec-kickoff` pushes it
 and opens the spec's draft PR). It is not a task branch: the `tasks-pr-sync`
 hook no-ops on it by name.
 
-An amendment kickoff runs on `planwright/<spec>/amendment-<n>`, `<n>` digits
-only; the kickoff push script and the policy guard accept that form and no
-other suffix.
+An amendment kickoff changes a spec that has merged and runs on
+`planwright/<spec>/amendment-<n>`, `<n>` digits only; the kickoff push script
+and the policy guard accept that form and no other suffix, and neither reads
+the spec's status.
 
 ### Flight branches (tower-front-door D-11)
 
