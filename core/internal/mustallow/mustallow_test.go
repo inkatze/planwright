@@ -230,6 +230,9 @@ func TestAClashWithTheNeverAllowSetIsRaisedNotAllowed(t *testing.T) {
 	if !r.OK() {
 		t.Error("a raised case held the go-live; it goes to the operator instead")
 	}
+	if !strings.Contains(b.String(), "must-allow\t1\tpass\t0\tfail\t0\traised\t1\n") {
+		t.Errorf("the summary does not count the raised case as raised only:\n%s", b.String())
+	}
 }
 
 // REQ-H1.6: a clash is the same call made by the same session type, its JSON
@@ -436,7 +439,9 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		"decisions-209901-5\t2098-12-01T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n" +
 		"decisions-209901-6\tnot-a-time\tpolicy-guard\trefused\n" +
 		"decisions-209901-7\t2099-01-01T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: at the start\tnone\t-\n" +
-		"decisions-209901-8\t2099-01-08T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: at the end\tnone\t-\n"
+		"decisions-209901-8\t2099-01-08T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: at the end\tnone\t-\n" +
+		"decisions-209901-9\tlater\tpolicy-guard\trefused\t-\tdenial - -: a bad time\tnone\t-\n" +
+		"bogus-9\t2099-01-02T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: a bad id\tnone\t-\n"
 	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +454,8 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The window is [since, until): an entry at its start is in, one at its end out.
-	want := []string{"decisions-209901-1", "decisions-209901-2", "decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7"}
+	want := []string{"decisions-209901-1", "decisions-209901-2", "decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7",
+		"decisions-2099-01.log:10", "decisions-2099-01.log:11"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("refusals %v, want %v", got, want)
 	}
@@ -460,7 +466,7 @@ func TestCoverageNamesEveryRefusalNeitherCaseNorExclusionHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	un := Uncovered("planwright", got, cs, ex)
-	if !reflect.DeepEqual(un, []string{"decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7"}) {
+	if !reflect.DeepEqual(un, []string{"decisions-209901-3", "decisions-2099-01.log:7", "decisions-209901-7", "decisions-2099-01.log:10", "decisions-2099-01.log:11"}) {
 		t.Errorf("uncovered %v", un)
 	}
 	if _, err := Refusals(filepath.Join(kb, "absent"), since, until); err == nil {
