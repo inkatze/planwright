@@ -63,6 +63,9 @@ var (
 	blockHeader = regexp.MustCompile(`^([|>])([-+]?)([0-9]?)([-+]?)\s*(#.*)?$`)
 	keyLine     = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s"'#:{}\[\],&*!|>%@` + "`" + `-][^:#]*?)\s*:(?:\s+(.*))?$`)
 	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	// flowSteps is a steps key inside a flow mapping, a list Steps would
+	// otherwise never see.
+	flowSteps = regexp.MustCompile(`[{,]\s*["']?steps["']?\s*:`)
 )
 
 func split(src []byte) []line {
@@ -141,6 +144,12 @@ func Steps(src []byte) ([]Step, error) {
 	for i := 0; i < len(ls); i++ {
 		if !content(ls, inBlock, i) {
 			continue
+		}
+		switch text := ls[i].text; {
+		case text == "?" || strings.HasPrefix(text, "? "):
+			return nil, fmt.Errorf("line %d: an explicit key is not modeled", ls[i].n)
+		case flowSteps.MatchString(text):
+			return nil, fmt.Errorf("line %d: a steps list inside a flow mapping is not modeled", ls[i].n)
 		}
 		k, v, ok := key(ls[i].text)
 		if !ok || k != "steps" {
@@ -247,6 +256,12 @@ func step(ls []line, inBlock []bool, dash int) Step {
 		}
 	}
 	for _, e := range entries {
+		switch {
+		case e.k == "<<":
+			return fail(e.n, "a merge key is not modeled")
+		case e.k != "run" && strings.EqualFold(e.k, "run"), e.k != "shell" && strings.EqualFold(e.k, "shell"):
+			return fail(e.n, "the key %q is not modeled", e.k)
+		}
 		switch e.k {
 		case "run":
 			if s.HasRun {

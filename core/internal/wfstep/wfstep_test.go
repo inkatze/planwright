@@ -152,12 +152,18 @@ func TestStepsAreFoundWhereTheyAre(t *testing.T) {
 // A workflow the parser does not model fails rather than passing unread.
 func TestAnUnmodeledWorkflowFails(t *testing.T) {
 	for name, src := range map[string]string{
-		"tab indent":   "jobs:\n  a:\n    steps:\n\t- run: scripts/a.sh\n",
-		"flow steps":   "jobs:\n  a:\n    steps: [{run: scripts/a.sh}]\n",
-		"empty steps":  "jobs:\n  a:\n    steps:\n    runs-on: x\n",
-		"an alias":     "jobs:\n  a:\n    steps:\n      - run: *cmd\n",
-		"bad dedent":   "jobs:\n  a:\n    steps:\n      - run: |\n          scripts/a.sh\n        scripts/b.sh\n",
-		"indent digit": "jobs:\n  a:\n    steps:\n      - run: |2\n          scripts/a.sh\n",
+		"tab indent":          "jobs:\n  a:\n    steps:\n\t- run: scripts/a.sh\n",
+		"flow steps":          "jobs:\n  a:\n    steps: [{run: scripts/a.sh}]\n",
+		"empty steps":         "jobs:\n  a:\n    steps:\n    runs-on: x\n",
+		"an alias":            "jobs:\n  a:\n    steps:\n      - run: *cmd\n",
+		"bad dedent":          "jobs:\n  a:\n    steps:\n      - run: |\n          scripts/a.sh\n        scripts/b.sh\n",
+		"indent digit":        "jobs:\n  a:\n    steps:\n      - run: |2\n          scripts/a.sh\n",
+		"a flow job":          "jobs:\n  a: {runs-on: x, steps: [{run: \"if true; then echo; fi\"}]}\n",
+		"a flow job, quoted":  "jobs:\n  a: {runs-on: x, \"steps\": [{run: \"if true; then echo; fi\"}]}\n",
+		"an explicit key":     "jobs:\n  a:\n    ? steps\n    : - run: if true; then echo; fi\n",
+		"a merge key":         "jobs:\n  a:\n    steps:\n      - <<: *base\n",
+		"a run key by case":   "jobs:\n  a:\n    steps:\n      - Run: if true; then echo; fi\n",
+		"a shell key by case": "jobs:\n  a:\n    steps:\n      - SHELL: python\n        run: scripts/a.sh\n",
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {
