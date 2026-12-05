@@ -361,6 +361,26 @@ for h22_flag in --bare --safe-mode; do
     || fail "h22: the refused recover with $h22_flag removed or changed the last run's record"
   [ ! -s "$tmp/r-h2/argv" ] || fail "h22: the refused recover with $h22_flag started the CLI"
 done
+# An install whose launch wrapper is gone is said as that (exit 8), as early.
+farm="$tmp/farm"
+mkdir -p "$farm/scripts"
+for f in "$here/.."/*; do
+  [ "${f##*/}" = scripts ] || ln -s "$f" "$farm/${f##*/}"
+done
+for f in "$here/../scripts"/*; do
+  [ "${f##*/}" = fleet-dispatch-env.sh ] || ln -s "$f" "$farm/scripts/${f##*/}"
+done
+for h22_verb in recover relaunch; do
+  rc=0
+  out=$(SJ="$farm/scripts/fleet-streamjson.sh" senv "$tmp/h-h2" "$tmp/r-h2" SHIM_READ_FIRST=0 -- "$h22_verb" sjhch2 2>&1) || rc=$?
+  [ "$rc" -eq 8 ] || fail "h22: $h22_verb with the launch wrapper missing: expected exit 8, got $rc ($out)"
+  case $out in
+    *'dispatch-env wrapper'*missing*) ;;
+    *) fail "h22: the $h22_verb refusal does not name the missing wrapper ($out)" ;;
+  esac
+  [ "$(cat "$h22_dir/result" 2>/dev/null)" = "$h22_before" ] \
+    || fail "h22: the refused $h22_verb with the wrapper missing removed or changed the last run's record"
+done
 
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"

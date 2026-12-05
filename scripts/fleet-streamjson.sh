@@ -3944,7 +3944,8 @@ cmd_recover() {
 
   # The launch this ends in refuses bare and safe mode, in the environment or
   # the extra args; asked first, a refusal leaves the last run's record and
-  # its receipts as they were.
+  # its receipts as they were. A missing wrapper is said first, as itself.
+  dispatch_env_path >/dev/null || exit 8
   refuse_bare "$@" || exit 2
 
   # `recover` is the verb an operator reaches for when a worker is stuck, so it
@@ -4091,8 +4092,10 @@ cmd_relaunch() {
     exit 2
   }
   # The recover this ends in refuses bare and safe mode; asked before the
-  # stop, a refusal leaves the worker running.
-  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check "$cli" </dev/null >/dev/null || exit 2
+  # stop, a refusal leaves the worker running. A missing wrapper is said
+  # first, as itself.
+  dispatch_env_path >/dev/null || exit 8
+  refuse_bare || exit 2
   # Outside `lock_classes`, so neither the stop below nor any other stop
   # breaks it: a second relaunch cannot land its stop inside this one's recover.
   pw_lock_trap_install
