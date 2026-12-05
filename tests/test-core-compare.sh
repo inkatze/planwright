@@ -145,13 +145,13 @@ grep -q "^words	0	none	$(cksum_of '@CWD@ @HOME@ @ROOT@')	" "$r/core/compare/path
 # --- a case's files/ are staged in its working directory, and only the
 # variables pass names reach the sides.
 # shellcheck disable=SC2016 # expanded by the fixture scripts, not here
-slice "$r" staged script 'cat data.txt; echo "${CC_PASSED:-unset} ${CC_SECRET:-unset}"' \
-  'while IFS= read -r l; do echo "$l"; done <data.txt; echo "${CC_PASSED:-unset} ${CC_SECRET:-unset}"'
-printf 'pass=CC_PASSED\n' >>"$r/core/compare/staged/slice.conf"
+slice "$r" staged script 'cat data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"' \
+  'while IFS= read -r l; do echo "$l"; done <data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"'
+printf 'pass=PLANWRIGHT_CC_PASSED\n' >>"$r/core/compare/staged/slice.conf"
 mkdir -p "$r/core/compare/staged/cases/words/files"
 printf 'staged\n' >"$r/core/compare/staged/cases/words/files/data.txt"
 rm -r "$r/core/compare/staged/cases/no-args"
-CC_PASSED=hello CC_SECRET=leak run_h record --root "$r" "$r/core/compare/staged"
+PLANWRIGHT_CC_PASSED=hello CC_SECRET=leak run_h record --root "$r" "$r/core/compare/staged"
 [ "$rc" = 0 ] || fail "record, staged files and passed variables: exit $rc: $(cat "$tmp/err")"
 grep -q "^words	0	none	$(cksum_of 'staged
 hello unset')	" "$r/core/compare/staged/comparison.tsv" \
@@ -175,24 +175,34 @@ PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/shel
 grep -q '^words	timeout	.*	not-run	.*	differs:exit,timeout$' "$r/core/compare/shellhang/comparison.tsv" \
   || fail "record, a shell original past the bound: wrong row: $(cat "$r/core/compare/shellhang/comparison.tsv")"
 
-# --- a TERM to the harness stops the side it is running, at once.
-slice "$r" sig script "$original" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
-rm -r "$r/core/compare/sig/cases/no-args"
-"$H" record --root "$r" "$r/core/compare/sig" >"$tmp/out" 2>"$tmp/err" &
-hp=$!
-i=0
-while [ ! -s "$tmp/hung.pid" ] && [ "$i" -lt 100 ]; do
-  sleep 0.1
-  i=$((i + 1))
-done
-[ -s "$tmp/hung.pid" ] || fail "signal: the hung side never started"
-kill -TERM "$hp"
-src=0
-wait "$hp" || src=$?
-[ "$src" = 143 ] || fail "signal: harness exit $src, want 143"
-if kill -0 "$(cat "$tmp/hung.pid")" 2>/dev/null; then
-  fail "signal: the hung side outlived the harness"
-fi
+# --- a TERM to the harness stops the side it is running, at once, both
+# from record and from check, whose slices run in subshells of their own.
+sr=$tmp/sig
+slice "$sr" sig script "$original" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+rm -r "$sr/core/compare/sig/cases/no-args"
+# term_test <label> <harness args>...
+term_test() {
+  label=$1
+  shift
+  rm -f "$tmp/hung.pid"
+  "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
+  hp=$!
+  i=0
+  while [ ! -s "$tmp/hung.pid" ] && [ "$i" -lt 100 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  [ -s "$tmp/hung.pid" ] || fail "signal, $label: the hung side never started"
+  kill -TERM "$hp"
+  src=0
+  wait "$hp" || src=$?
+  [ "$src" = 143 ] || fail "signal, $label: harness exit $src, want 143"
+  if kill -0 "$(cat "$tmp/hung.pid")" 2>/dev/null; then
+    fail "signal, $label: the hung side outlived the harness"
+  fi
+}
+term_test record record --root "$sr" "$sr/core/compare/sig"
+term_test check check --root "$sr"
 
 # --- the speed judgement: fail only when the core's median exceeds the
 # shell median by more than the shell samples' interquartile range.
@@ -220,6 +230,11 @@ grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	within' "$tmp
   || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
 run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
 [ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
+# A core median exactly at the limit is within it, whatever the float sum.
+printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
+printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
+run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
+[ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
 printf '%s\n' 10 x 11 >"$tmp/bad.ms"
 run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
 [ "$rc" = 5 ] || fail "judge, malformed samples: exit $rc, want 5"
@@ -239,6 +254,14 @@ run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
 grep -q 'faster' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
+# Each side runs the fixed count (21) plus the one warm-up; the verdict on two
+# equal sides is noise, so only the counts are checked.
+hook_slice "$r" count "echo x >>'$tmp/count.shell'; $original" "echo x >>'$tmp/count.core'; $original"
+run_h speed --root "$r" "$r/core/compare/count"
+for side in shell core; do
+  n=$(wc -l <"$tmp/count.$side")
+  [ "$n" -eq 22 ] || fail "speed: the $side side ran $n times, want 22"
+done
 
 # --- check compares every slice under core/compare/ and times each hook
 # slice; a slow script slice is never timed.
@@ -274,6 +297,32 @@ grep -q '0 slice(s)' "$tmp/out" || fail "check, no slices: no count: $(cat "$tmp
 # --- this repository's own slices pass.
 run_h check
 [ "$rc" = 0 ] || fail "check, this repository: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+if [ ! -d "$REPO_ROOT/core/compare" ]; then
+  grep -q "no core/compare/ directory under $REPO_ROOT" "$tmp/err" \
+    || fail "check, this repository: not checked from its root: $(cat "$tmp/err")"
+fi
+
+# --- a root of / or of no directory is refused.
+run_h check --root /
+[ "$rc" = 5 ] || fail "check, root /: exit $rc, want 5"
+grep -q 'may not be /' "$tmp/err" || fail "check, root /: not reported: $(cat "$tmp/err")"
+run_h check --root "$tmp/nonexistent"
+[ "$rc" = 5 ] || fail "check, a root that is no directory: exit $rc, want 5"
+
+# --- the timeout must be a positive whole number of at most five digits.
+for t in 0 01 abc -1 100000; do
+  PLANWRIGHT_CORE_COMPARE_TIMEOUT=$t run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+  [ "$rc" = 5 ] || fail "timeout $t: exit $rc, want 5"
+done
+
+# --- error kinds take the first kinds line that matches.
+slice "$r" kinds2 script 'if [ $# -eq 0 ]; then echo "usage: an error" >&2; exit 2; fi
+echo "got $# $*"' 'if [ $# -eq 0 ]; then echo "an error" >&2; exit 2; fi
+echo "got $# $*"'
+printf 'first\t^usage:\nsecond\terror\n' >"$r/core/compare/kinds2/kinds"
+run_h record --root "$r" "$r/core/compare/kinds2"
+grep -q '^no-args	2	first	.*	2	second	.*	differs:error-kind$' "$r/core/compare/kinds2/comparison.tsv" \
+  || fail "kinds: not the first matching line: $(cat "$r/core/compare/kinds2/comparison.tsv")"
 
 # --- a malformed slice fails closed.
 m=$tmp/malformed
@@ -308,6 +357,9 @@ grep -q 'resolves outside the root' "$tmp/err" || fail "record, a symlinked dire
 conf kind=script shell=fx/bad/noexec1.sh core=fx/bad/noexec2.sh
 expect5 "two sides that cannot start"
 grep -q 'cannot run' "$tmp/err" || fail "record, sides that cannot start: not reported: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/noexec1.sh
+expect5 "a core that cannot start"
+grep -q 'cannot run' "$tmp/err" || fail "record, a core that cannot start: not reported: $(cat "$tmp/err")"
 conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
 mkdir "$b/cases/$(printf 'ok\nx')"
 expect5 "a case name holding a newline"
@@ -320,8 +372,10 @@ conf kind=daemon shell=fx/bad/shell.sh core=fx/bad/core.sh
 expect5 "an unknown kind"
 conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh shell=fx/bad/core.sh
 expect5 "a repeated key"
-conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh pass=PATH
-expect5 "pass naming a variable the harness sets"
+for v in PATH PLANWRIGHT_ROOT LD_PRELOAD BASH_ENV PLANWRIGHT_lower CLAUDE_; do
+  conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh "pass=PLANWRIGHT_OK $v"
+  expect5 "pass naming $v"
+done
 conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
 printf 'other\t^x\n' >"$b/kinds"
 expect5 "a reserved kind name"

@@ -40,8 +40,8 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
 
 --root is the tree a slice's paths are relative to (default: this script's
 repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
-whole number of seconds without a leading zero (default 60); the first run
-past it ends the case.
+whole number of seconds, at most five digits and without a leading zero
+(default 60); the first run past it ends the case.
 Exit: 0 pass; 1 a difference, a timeout, a stale comparison file or a slower
 core; 2 usage; 5 an unreadable or malformed input, or no perl.
 EOF
@@ -69,7 +69,7 @@ fail_closed() {
 # .err, the run's directories replaced by @CWD@, @HOME@ and @ROOT@ so the two
 # sides and two machines compare equal.
 # shellcheck disable=SC2016 # the $-sigils are perl variables
-runner_pl='use strict; use warnings; use Time::HiRes qw(time); use File::Path qw(rmtree mkpath);
+runner_pl='use strict; use warnings; use POSIX (); use Time::HiRes qw(time); use File::Path qw(rmtree mkpath);
 my ($timeout, $reps, $run, $stdin, $files, $root, $path, $pass, @argvf) = @ARGV;
 my %keep = map { $_ => $ENV{$_} } grep { defined $ENV{$_} } split " ", $pass;
 my @argv;
@@ -83,7 +83,7 @@ for my $i (0 .. $#argv) {
   for my $p ("$run/$i.out", "$run/$i.err") { open(my $t, ">", $p) or die "cannot write $p\n"; close $t; }
 }
 my $pid = 0;
-my %signum = (HUP => 1, INT => 2, TERM => 15);
+my %signum = (HUP => 1, INT => 2, QUIT => 3, TERM => 15);
 for my $s (keys %signum) {
   $SIG{$s} = sub { if ($pid) { kill "KILL", -$pid; kill "KILL", $pid; waitpid($pid, 0); } POSIX::_exit(128 + $signum{$s}); };
 }
@@ -117,6 +117,7 @@ REP: for my $rep (1 .. $reps) {
     my $r;
     do { $r = waitpid($pid, 0) } while ($r == -1 && $!{EINTR});
     my $st = $?;
+    my $wait_err = $r == $pid ? "" : "$!";
     alarm 0;
     my $ms = (time - $t0) * 1000;
     my $why = "";
@@ -124,6 +125,7 @@ REP: for my $rep (1 .. $reps) {
     close $rd;
     kill "KILL", -$pid;
     $pid = 0;
+    die "cannot wait for $argv[$i][0]: $wait_err\n" if $wait_err ne "";
     die "cannot run $argv[$i][0]: $why\n" if $why ne "";
     # Only a run the alarm actually killed timed out, not one that ended as
     # it fired.
@@ -152,7 +154,7 @@ need_perl() {
   [ -n "${perl_bin:-}" ] && return 0
   perl_bin=$(command -v perl) || fail_closed "perl is not on PATH"
   "$perl_bin" -MTime::HiRes -MPOSIX -MFile::Path -e 1 2>"$work/perl.err" \
-    || fail_closed "perl lacks Time::HiRes, POSIX or File::Path"
+    || fail_closed "perl cannot load Time::HiRes, POSIX or File::Path: $(cat "$work/perl.err")"
 }
 
 # The one child a shell waits on: the runner, or in `check` a slice's
@@ -167,16 +169,20 @@ stop_child() {
 set_signal_traps() {
   trap 'stop_child; exit 129' HUP
   trap 'stop_child; exit 130' INT
+  trap 'stop_child; exit 131' QUIT
   trap 'stop_child; exit 143' TERM
 }
 
-# valid_name <name>: lowercase letters, digits, ., _ or -, starting with a
-# letter or digit; a pattern over the whole string, so no line can hide.
+name_rule='lowercase letters, digits, ., _ or -, starting with a letter or digit'
+# valid_name <name>: per name_rule; a pattern over the whole string, so no
+# line can hide.
 valid_name() {
   case $1 in
     '' | [!a-z0-9]* | *[!a-z0-9._-]*) return 1 ;;
   esac
 }
+# one_line <text>: a refused name as one line, so it cannot forge a message.
+one_line() { printf '%s' "$1" | tr '\n' '?'; }
 
 # resolve_side <key> <value> <argv-out>: the value's first word is a path
 # relative to the root that stays inside it, symlinks resolved, naming an
@@ -212,7 +218,7 @@ resolve_side() {
 load_slice() {
   sdir=$1
   sname=${sdir##*/}
-  valid_name "$sname" || fail_closed "slice directory name $sname is not lowercase letters, digits, ., _ or -, starting with a letter or digit"
+  valid_name "$sname" || fail_closed "slice directory name $(one_line "$sname") is not $name_rule"
   conf=$sdir/slice.conf
   [ -f "$conf" ] && [ -r "$conf" ] || fail_closed "$sname: no readable slice.conf"
   kind='' shell_cmd='' core_cmd='' pass_names='' seen=' '
@@ -235,14 +241,15 @@ load_slice() {
   case $pass_names in *[!A-Za-z0-9_\ ]*) fail_closed "$sname/slice.conf: pass is variable names separated by spaces" ;; esac
   set -f
   for v in $pass_names; do
-    case $v in [!A-Z_]* | *[!A-Z0-9_]*) false ;; esac \
-      || fail_closed "$sname/slice.conf: pass names environment variables: $v"
-    # The harness sets these itself, and the loader ones would change what runs.
+    # An allow list: anything else (loader, shell or interpreter settings)
+    # could change what runs, and PLANWRIGHT_ROOT is the harness's own.
     case $v in
-      PATH | LC_ALL | HOME | TMPDIR | PLANWRIGHT_ROOT | IFS | ENV | BASH_ENV | LD_* | DYLD_* | PERL* | PYTHON* | RUBY* | NODE_OPTIONS | GIT_*)
-        fail_closed "$sname/slice.conf: pass may not name $v"
-        ;;
+      PLANWRIGHT_ROOT | *[!A-Z0-9_]*) v_ok=no ;;
+      PLANWRIGHT_?* | CLAUDE_?*) v_ok=yes ;;
+      *) v_ok=no ;;
     esac
+    [ "$v_ok" = yes ] \
+      || fail_closed "$sname/slice.conf: pass names only PLANWRIGHT_ or CLAUDE_ variables, other than PLANWRIGHT_ROOT: $v"
   done
   set +f
   resolve_side shell "$shell_cmd" "$work/shell.argv"
@@ -250,9 +257,9 @@ load_slice() {
   if cmp -s "$work/shell.argv" "$work/core.argv"; then
     fail_closed "$sname/slice.conf: shell and core name the same command, so the comparison would measure nothing"
   fi
-  kinds=$sdir/kinds
-  if [ -e "$kinds" ]; then
-    [ -f "$kinds" ] && [ -r "$kinds" ] || fail_closed "$sname/kinds: unreadable"
+  kinds_file=$sdir/kinds
+  if [ -e "$kinds_file" ]; then
+    [ -f "$kinds_file" ] && [ -r "$kinds_file" ] || fail_closed "$sname/kinds: unreadable"
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in *'	'?*) ;; *) fail_closed "$sname/kinds: not a <kind><TAB><ERE> line: $line" ;; esac
       k=${line%%'	'*}
@@ -261,16 +268,15 @@ load_slice() {
         || fail_closed "$sname/kinds: $k is not a kind name (lowercase words; none and other are reserved)"
       grep -Eq -e "${line#*'	'}" /dev/null
       [ $? -le 1 ] || fail_closed "$sname/kinds: $k's pattern is not a valid ERE"
-    done <"$kinds"
+    done <"$kinds_file"
   else
-    kinds=''
+    kinds_file=''
   fi
   [ -d "$sdir/cases" ] || fail_closed "$sname: no cases/ directory"
   ncases=0
   for c in "$sdir"/cases/*; do
     [ -d "$c" ] || continue
-    valid_name "${c##*/}" \
-      || fail_closed "$sname: case name ${c##*/} is not lowercase letters, digits, ., _ or -, starting with a letter or digit"
+    valid_name "${c##*/}" || fail_closed "$sname: case name $(one_line "${c##*/}") is not $name_rule"
     ncases=$((ncases + 1))
   done
   [ "$ncases" -gt 0 ] || fail_closed "$sname: cases/ holds no case"
@@ -283,13 +289,13 @@ error_kind() {
     printf '%s\n' none
     return 0
   }
-  if [ -n "$kinds" ]; then
+  if [ -n "$kinds_file" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       if grep -Eq -e "${line#*'	'}" "$1"; then
         printf '%s\n' "${line%%'	'*}"
         return 0
       fi
-    done <"$kinds"
+    done <"$kinds_file"
   fi
   printf '%s\n' other
 }
@@ -313,7 +319,7 @@ run_case() {
   for f in shell core; do
     cat "$work/$f.argv" >"$work/$f.case.argv"
     if [ -f "$1/args" ]; then
-      cat "$1/args" >>"$work/$f.case.argv" || fail_closed "${1##*/}: unreadable args"
+      cat "$1/args" >>"$work/$f.case.argv" || fail_closed "$sname/${1##*/}: unreadable args"
     fi
   done
   stdin=/dev/null
@@ -324,7 +330,7 @@ run_case() {
   files=''
   [ -d "$1/files" ] && files=$1/files
   need_perl
-  "$perl_bin" -MPOSIX -e "$runner_pl" "$timeout_s" "$2" "$work/run" "$stdin" "$files" "$root" "$PATH" \
+  "$perl_bin" -e "$runner_pl" "$timeout_s" "$2" "$work/run" "$stdin" "$files" "$root" "$PATH" \
     "$pass_names" "$work/shell.case.argv" "$work/core.case.argv" >"$work/timings" 2>"$work/runner.err" &
   # Waited on rather than run in the foreground, so a signal reaches this
   # shell's trap at once and the trap can stop the runner.
@@ -386,10 +392,10 @@ compare_slice() {
   crc=0
   build "$work/comparison.tsv" || crc=1
   if [ ! -f "$1/comparison.tsv" ]; then
-    say "${1##*/}: no committed comparison.tsv (run: core-compare.sh record $1)"
+    say "$sname: no committed comparison.tsv (run: core-compare.sh record $1)"
     crc=1
   elif ! cmp -s "$1/comparison.tsv" "$work/comparison.tsv"; then
-    say "${1##*/}: the committed comparison.tsv does not regenerate identically:"
+    say "$sname: the committed comparison.tsv does not regenerate identically:"
     diff "$1/comparison.tsv" "$work/comparison.tsv" | sanitize >&2
     crc=1
   fi
@@ -427,8 +433,10 @@ judge() {
     printf '%s\n' "$s" | grep -Eq '^[0-9]+\.[0-9]{3} -?[0-9]+\.[0-9]{3}$' \
       || fail_closed "the statistics could not be computed"
   done
+  # Compared in whole thousandths, so a core exactly at the limit is within
+  # it rather than lost to floating-point rounding.
   printf '%s %s\n' "$ss" "$cs" | awk -v label="${3:-}" '{
-    sm = $1; sp = $2; cm = $3
+    sm = int($1 * 1000 + 0.5); sp = int($2 * 1000 + 0.5); cm = int($3 * 1000 + 0.5)
     v = (cm < sm) ? "faster" : (cm <= sm + sp) ? "within" : "slower"
     printf "%sshell-median\t%s\tshell-spread\t%s\tcore-median\t%s\t%s\n", (label == "" ? "" : label "\t"), $1, $2, $3, v
     exit (v == "slower")
@@ -503,6 +511,14 @@ physical() {
   CDPATH='' cd -- "$1" && pwd -P
 }
 
+# open_slice <args>: the root and one slice directory, loaded, into s.
+open_slice() {
+  parse_root "$@"
+  [ -n "$slice_arg" ] || usage
+  s=$(physical "$slice_arg") || exit 5
+  load_slice "$s"
+}
+
 [ $# -gt 0 ] || usage
 cmd=$1
 shift
@@ -514,8 +530,11 @@ case $cmd in
   record | compare | speed | check | judge) ;;
   *) usage ;;
 esac
+# Five digits at most: perl's alarm silently disarms on values past 32 bits.
 case $timeout_s in
-  '' | 0* | *[!0-9]*) fail_closed "PLANWRIGHT_CORE_COMPARE_TIMEOUT must be a positive whole number of seconds" ;;
+  '' | 0* | *[!0-9]* | ??????*)
+    fail_closed "PLANWRIGHT_CORE_COMPARE_TIMEOUT must be a positive whole number of seconds, at most five digits"
+    ;;
 esac
 
 partial=''
@@ -524,7 +543,9 @@ trap '[ -z "$work" ] || rm -rf "$work"; [ -z "$partial" ] || rm -f "$partial"' E
 set_signal_traps
 work=$(mktemp -d "${TMPDIR:-/tmp}/core-compare.XXXXXX") || fail_closed "mktemp -d failed"
 [ -n "$work" ] && [ -d "$work" ] || fail_closed "mktemp -d produced no directory"
-work=$(CDPATH='' cd -- "$work" && pwd -P) || fail_closed "cannot resolve $work"
+# Resolved into its own name, so a failure leaves work set for the EXIT trap.
+resolved=$(CDPATH='' cd -- "$work" && pwd -P) || fail_closed "cannot resolve $work"
+work=$resolved
 
 case $cmd in
   judge)
@@ -532,10 +553,7 @@ case $cmd in
     judge "$1" "$2"
     ;;
   record)
-    parse_root "$@"
-    [ -n "$slice_arg" ] || usage
-    s=$(physical "$slice_arg") || exit 5
-    load_slice "$s"
+    open_slice "$@"
     build_rc=0
     build "$work/comparison.tsv" || build_rc=1
     partial=$(mktemp "$s/.comparison.XXXXXX") || fail_closed "cannot write in $s"
@@ -546,17 +564,11 @@ case $cmd in
     exit "$build_rc"
     ;;
   compare)
-    parse_root "$@"
-    [ -n "$slice_arg" ] || usage
-    s=$(physical "$slice_arg") || exit 5
-    load_slice "$s"
+    open_slice "$@"
     compare_slice "$s"
     ;;
   speed)
-    parse_root "$@"
-    [ -n "$slice_arg" ] || usage
-    s=$(physical "$slice_arg") || exit 5
-    load_slice "$s"
+    open_slice "$@"
     speed_slice
     ;;
   check)
@@ -576,7 +588,7 @@ case $cmd in
         slice_rc=$?
         child_pid=''
       else
-        say "core/compare/${s##*/}: a directory with no slice.conf, so nothing about it is checked"
+        say "core/compare/$(one_line "${s##*/}"): a directory with no slice.conf, so nothing about it is checked"
         slice_rc=5
       fi
       [ "$slice_rc" -le "$worst" ] || worst=$slice_rc

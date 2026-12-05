@@ -24,18 +24,18 @@ core/compare/<slice>/
 
 - `kind`: `script`, compared only, or `hook`, compared and timed.
 - `shell`: the shell original, a path relative to the root (below), then any
-  fixed arguments. Once the shim takes over `scripts/<name>.sh`, the original
+  fixed arguments: the remaining blank-separated words, taken literally (no
+  quoting or expansion), so an argument holding a space goes in a case's
+  `args` instead. Once the shim takes over `scripts/<name>.sh`, the original
   body is kept at a path of its own for as long as the comparison runs; a
   slice whose `shell` and `core` name the same command is refused.
 - `core`: the core version the same way, usually the shim
   (`scripts/<name>.sh`) or `bin/planwright <verb>`.
 - `pass`: names of environment variables passed to both sides, separated by
-  spaces, each of uppercase letters, digits and `_`, not starting with a digit
-  (for example the variables the launcher reads to find the executable).
-  Names the harness sets itself (`PATH`, `LC_ALL`, `HOME`, `TMPDIR`,
-  `PLANWRIGHT_ROOT`) and loader variables (`LD_*`, `DYLD_*`, `BASH_ENV`,
-  `ENV`, `IFS`, `PERL*`, `PYTHON*`, `RUBY*`, `NODE_OPTIONS`, `GIT_*`) are
-  refused.
+  spaces (for example the variables the launcher reads to find the
+  executable). Only `PLANWRIGHT_` and `CLAUDE_` names of uppercase letters,
+  digits and `_` are accepted, and not `PLANWRIGHT_ROOT`, which the harness
+  sets; anything else, a loader or shell setting say, could change what runs.
 
 The root is the repository the harness lives in, or the tree `--root` names
 (never `/`).
@@ -53,7 +53,8 @@ first and the core would see what it left. Before comparing, the run's working
 directory, home and root are replaced in its output by `@CWD@`, `@HOME@` and
 `@ROOT@`, so output naming them compares equal on both sides and on every
 machine. Each run is bounded (`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive
-whole number of seconds without a leading zero, default 60), and the first run
+whole number of seconds, at most five digits and without a leading zero,
+default 60), and the first run
 past the bound ends the case as a difference. A side that cannot be started
 (its interpreter missing, say) fails the slice closed rather than comparing
 equal to another that cannot.
@@ -69,8 +70,10 @@ may change; its kind may not.
 `comparison.tsv` holds one row per case, sorted by name: each side's exit
 code, error kind and stdout checksum (`cksum:<crc>:<bytes>`), then `same` or
 `differs:` and the fields that differ (`exit`, `error-kind`, `stdout`,
-`timeout`). It contains no timing or path, so it regenerates identically on
-any machine.
+`timeout`). An exit cell holds the exit code, `128+N` for a run ended by
+signal N, `timeout` for a run the harness stopped at the bound, or `not-run`
+for a core skipped because the shell side timed out. The file contains no
+timing or path, so it regenerates identically on any machine.
 
 ## The speed check
 
@@ -102,10 +105,10 @@ with no `core/compare/` at all it passes with zero slices and says so.
 `judge` reads one non-negative decimal per line from each file.
 
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
-for both sides in the same run, on every platform the CI run covers: Ubuntu
-and Alpine on every run, macOS once the pull request is ready for review or
-carries the `ci-macos` label. A slice's core side must therefore run in the
-shell suite on each platform.
+for both sides in the same run, wherever the suite runs: on each platform
+`.github/workflows/ci.yml` runs it on, under the conditions that file sets
+(macOS, for one, not on a draft pull request without the `ci-macos` label). A
+slice's core side must therefore run in the shell suite on each platform.
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
