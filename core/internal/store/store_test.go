@@ -191,6 +191,40 @@ func TestAStoreWithNoClockRefuses(t *testing.T) {
 	}
 }
 
+// brokenClock panics when read.
+type brokenClock struct{ clock.Clock }
+
+func (brokenClock) Now() time.Time { panic("no reading") }
+
+// ownClock is a clock held by pointer, as the fake is.
+type ownClock struct {
+	clock.Clock
+	at time.Time
+}
+
+func (o *ownClock) Now() time.Time { return o.at }
+
+// A clock that cannot be read refuses the same way: a nil pointer of a clock
+// type is not a nil clock, and would panic at the first record.
+func TestAStoreWithABrokenClockRefuses(t *testing.T) {
+	for name, clk := range map[string]clock.Clock{
+		"a nil fake":             (*clock.Fake)(nil),
+		"a nil clock of its own": (*ownClock)(nil),
+		"a clock that panics":    brokenClock{},
+	} {
+		o := options(t)
+		o.Clock = clk
+		s, err := Open(context.Background(), o)
+		if err == nil {
+			s.Close()
+			t.Errorf("%s: the store opened", name)
+		}
+		if _, statErr := os.Stat(o.Dir); statErr == nil {
+			t.Errorf("%s: a refused store left its directory", name)
+		}
+	}
+}
+
 // REQ-B1.9: a direct-mode write past its busy timeout refuses.
 func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	o := options(t)

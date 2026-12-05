@@ -70,8 +70,8 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if !filepath.IsAbs(o.Dir) || o.BusyTimeout < time.Millisecond || o.Snapshots < 1 {
 		return nil, errors.New("store: want an absolute directory, a busy timeout of at least a millisecond and a snapshot count")
 	}
-	if o.Clock == nil {
-		return nil, errors.New("store: want a clock")
+	if !readable(o.Clock) {
+		return nil, errors.New("store: want a clock that can be read")
 	}
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
@@ -107,6 +107,22 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 		return nil, fmt.Errorf("store %s: %w", file, busy(err))
 	}
 	return s, nil
+}
+
+// readable reports whether clk gives a reading. A nil pointer of a clock type
+// is not a nil Clock and panics when read, so the clock is read once here
+// rather than compared to nil.
+func readable(clk clock.Clock) (ok bool) {
+	if clk == nil {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	clk.Now()
+	return true
 }
 
 func (s *Store) Close() error { return s.db.Close() }
