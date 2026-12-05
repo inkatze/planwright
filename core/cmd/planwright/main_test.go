@@ -162,9 +162,10 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 	}
 }
 
-// An interrupt while replay reads its settings stops it with the shell's
-// interrupt status, neither as a plain failure nor unnoticed.
-func TestReplayStopsOnAnInterrupt(t *testing.T) {
+// An interrupt while a command reads its window setting stops it with the
+// shell's interrupt status, neither as a plain failure nor unnoticed. Replay
+// and the must-allow coverage share the lookup, and each names itself.
+func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	root, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	for _, d := range []string{"doctrine", "tests"} {
 		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
@@ -178,9 +179,13 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	commands := map[string][]string{
+		"replay":              {"replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")},
+		"must-allow coverage": {"must-allow", "coverage", "--root", root, "--kb", t.TempDir(), "--program", "planwright"},
+	}
 	// A terminal's Ctrl-C signals the whole foreground process group, and a
 	// closing terminal hangs it up; under nohup a hangup is ignored.
-	for _, c := range []struct {
+	cases := []struct {
 		name   string
 		to     func(pid int) int
 		sigs   []syscall.Signal
@@ -192,50 +197,53 @@ func TestReplayStopsOnAnInterrupt(t *testing.T) {
 		{"an interrupt to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
 		{"a hangup to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP}, false, exitHangup, "hung up"},
 		{"an ignored hangup, then an interrupt", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP, syscall.SIGINT}, true, exitInterrupted, "interrupted"},
-	} {
-		if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		args := []string{compile(t, ""), "replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")}
-		if c.nohup {
-			args = append([]string{"/bin/sh", "-c", `trap "" HUP; exec "$0" "$@"`}, args...)
-		}
-		cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		var errw bytes.Buffer
-		cmd.Stderr = &errw
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		var resolverPid int
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if b, err := os.ReadFile(started); err == nil && strings.HasSuffix(string(b), "\n") {
-				if resolverPid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
-					t.Fatal(err)
-				}
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: the settings resolver never started", c.name)
-			}
-		}
-		for i, sig := range c.sigs {
-			if i > 0 {
-				time.Sleep(200 * time.Millisecond)
-			}
-			if err := syscall.Kill(c.to(cmd.Process.Pid), sig); err != nil {
+	}
+	for command, commandArgs := range commands {
+		for _, c := range cases {
+			if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
 				t.Fatal(err)
 			}
-		}
-		err := cmd.Wait()
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), c.saying) {
-			t.Errorf("a replay stopped by %s ended %v: %s", c.name, err, errw.String())
-		}
-		for deadline := time.Now().Add(5 * time.Second); syscall.Kill(resolverPid, 0) == nil; time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Errorf("%s: the settings resolver outlived replay", c.name)
-				break
+			args := append([]string{compile(t, "")}, commandArgs...)
+			if c.nohup {
+				args = append([]string{"/bin/sh", "-c", `trap "" HUP; exec "$0" "$@"`}, args...)
+			}
+			cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			var errw bytes.Buffer
+			cmd.Stderr = &errw
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var resolverPid int
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if b, err := os.ReadFile(started); err == nil && strings.HasSuffix(string(b), "\n") {
+					if resolverPid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
+						t.Fatal(err)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s, %s: the settings resolver never started", command, c.name)
+				}
+			}
+			for i, sig := range c.sigs {
+				if i > 0 {
+					time.Sleep(200 * time.Millisecond)
+				}
+				if err := syscall.Kill(c.to(cmd.Process.Pid), sig); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := cmd.Wait()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), "planwright: "+command+": "+c.saying) {
+				t.Errorf("%s stopped by %s ended %v: %s", command, c.name, err, errw.String())
+			}
+			for deadline := time.Now().Add(5 * time.Second); syscall.Kill(resolverPid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Errorf("%s, %s: the settings resolver outlived the command", command, c.name)
+					break
+				}
 			}
 		}
 	}
