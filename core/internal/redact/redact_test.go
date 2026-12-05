@@ -393,7 +393,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 // A long word holding many credential names is read in one pass. Each input
 // holds as many names as are read at all, so the bound does not redact it whole;
 // the short ones pin that and each shape, and only the frontLoaded inputs,
-// which reach the length bound, can show a slow read.
+// which reach the length bound, can show a slow read. Under the race detector
+// only the bound is checked, not the time.
 func TestManyNamesInOneWordReadInTime(t *testing.T) {
 	const n = maxNames
 	for _, in := range []string{
@@ -416,7 +417,7 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 	} {
 		start := time.Now()
 		out := Text(in)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); !raceEnabled && took > 5*time.Second {
 			t.Errorf("a %d-byte input took %v", len(in), took)
 		}
 		if out == "[redacted]" || out == `"[redacted]"` {
