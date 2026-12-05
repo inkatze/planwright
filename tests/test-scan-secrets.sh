@@ -161,6 +161,10 @@ expect 2 "a missing gitleaks fails the scan instead of passing it"
 grep -Fq 'run = "/bin/sh scripts/scan-secrets.sh"' "$here/../mise.toml" \
   || fail "mise.toml's scan:secrets task does not run scripts/scan-secrets.sh"
 ok "the scan:secrets task runs this script"
+ci=$here/../.github/workflows/ci.yml
+grep -Fq "PLANWRIGHT_SECRET_SCAN_RANGE: \${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || 'HEAD' }}" "$ci" \
+  || fail "ci.yml does not scope the scan to the PR's range, or to the checkout's history on a push"
+ok "CI scopes the scan to the PR's own range, and to the checkout's history on a push"
 
 # --- scans --------------------------------------------------------------------
 
