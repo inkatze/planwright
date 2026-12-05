@@ -247,11 +247,36 @@ refuses_full "a pipeline entry skill by its SKILL.md path" pipeline-entry --targ
 refuses_full "a pipeline entry skill behind an invisible character" pipeline-entry --target \
   --step fix-round-cadence --target "$(printf 'execute-\342\200\213task')" \
   --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied
+refuses_full "a pipeline entry skill as a slash command with arguments" pipeline-entry --target \
+  --step fix-round-cadence --target "/planwright:execute-task --resume 000001:pre-ci" \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied
+# The rule reads a skill record's target as a skill name: a prompt's text, a
+# command's target, a step that did not run, and a skill merely named alike
+# are outside it.
 path=$(sr write --run "$run" --point post-pr --step fix-round-cadence --kind prompt \
-  --target "run the targeted checks; never re-enter execute-task" \
+  --target "execute-task is never re-entered; run the targeted checks" \
   --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied) \
   && [ -f "$path" ]
-verdict "a prompt step whose text names a pipeline entry skill is stored" "the prompt record was refused"
+verdict "a prompt step whose text opens with a pipeline entry skill is stored" "the prompt record was refused"
+sr write --run "$run" --point pre-ci --step entry-command --kind command --target execute-task \
+  --hosting isolated --backend runner --head "$H1" --end-head "$H1" --start "$START" --end "$END" --outcome passed >/dev/null
+verdict "a command record whose target is named like a pipeline entry skill is stored" "the command record was refused"
+sr write --run "$run" --point pre-ci --step entry-skipped --kind skill --target execute-task \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H1" --start "$START" --end "$END" \
+  --outcome skipped --skip-code missing >/dev/null
+verdict "a skipped skill record naming a pipeline entry skill is stored" "the skipped record was refused"
+sr write --run "$run" --point pre-ci --step entry-alike --kind skill --target planwright:execute-tasks \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H1" --start "$START" --end "$END" --outcome passed >/dev/null
+verdict "a skill whose name only begins like a pipeline entry skill is stored" "the alike-named record was refused"
+# The list is the rule doc beside the script; a copy with no doc beside it
+# judges nothing by this rule.
+mkdir -p "$tmp/copy/scripts"
+cp "$repo_root/scripts/step-record.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" \
+  "$repo_root/scripts/inception-secret-screen.sh" "$tmp/copy/scripts/"
+"$tmp/copy/scripts/step-record.sh" --worktree "$wt" write --run "$run" --point pre-ci --step entry-no-doc --kind skill \
+  --target execute-task --hosting in-session --backend in-session --head "$H1" --end-head "$H1" \
+  --start "$START" --end "$END" --outcome passed >/dev/null
+verdict "with no rule doc beside the script, the pipeline entry rule judges nothing" "the record was refused without a list"
 
 # untrue names a stored record the check would refuse, and only that one.
 run2=$(sr new-run)
