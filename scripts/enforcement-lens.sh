@@ -15,16 +15,13 @@
 #
 # --doc judges a rule doc against the rule file beside it, <doc>.md's
 # <doc>.rules (scripts/rule-block.sh reads both): `flag <unit> <reason>` for a
-# heading or table row with no rule-file entry (every unit, with no file) or
-# both exempt and listed, `flag <unit> <reason>` for an exempt record naming
-# no unit, `flag <rule id> <reason>` for an entry that names no unit, a
-# malformed gap,
-# or a test arm whose code home or fixture is missing, a symbolic link,
-# outside --root once links resolve, or an instruction (a .md file), or whose
-# fixture is its code home or never names its code home's file;
-# `open-gap <rule id> <intended code home>` for each well-formed gap. --root is
-# where a test arm's paths resolve (default: the doc's directory's parent).
-# The same exit contract; a doc with no unit to judge refuses.
+# heading or table row the rule file does not account for (every unit, with no
+# file) or an exempt record naming no unit, `flag <rule id> <reason>` for an
+# entry that does not hold (mechanical-enforcement.md's Rule blocks section
+# lists each case), `open-gap <rule id> <intended code home>` for each
+# well-formed gap. --root is where a test arm's paths resolve (default: the
+# doc's directory's parent). The same exit contract; a doc with no unit to
+# judge refuses.
 # Read-only. Portable: POSIX sh + awk + tr.
 set -u
 LC_ALL=C
