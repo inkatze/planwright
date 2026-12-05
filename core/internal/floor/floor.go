@@ -67,27 +67,8 @@ func (h *hits) judge(c call.Call) {
 		h.deny(ClassSecret, "the call carries a token-shaped value")
 	}
 	switch c.Tool {
-	case "Bash", "Monitor":
-		var in struct {
-			Command *string `json:"command"`
-		}
-		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
-			if c.Tool == "Monitor" && json.Valid(c.Input) {
-				break
-			}
-			h.unsure("the command is unreadable", Kinds...)
-			break
-		}
-		h.shell(*in.Command, 0)
-	case "PowerShell":
-		var in struct {
-			Command *string `json:"command"`
-		}
-		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
-			h.unsure("the command is unreadable", Kinds...)
-			break
-		}
-		h.powershellText(*in.Command, 0)
+	case "Bash", "Monitor", "PowerShell":
+		h.toolCommand(c.Tool, c.Input)
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		h.fileTool(c.Tool, c.Input)
 	default:
@@ -104,6 +85,35 @@ func (h *hits) judge(c call.Call) {
 				}
 			}
 		}
+	}
+}
+
+// toolCommand judges the command a shell tool runs. A tool may honour the
+// key in another letter case or another occurrence than a reader here would
+// take, so each one is judged. Only Monitor runs with no command.
+func (h *hits) toolCommand(tool string, input json.RawMessage) {
+	commands := fieldsFold(input, "command")
+	if !json.Valid(input) {
+		h.unsure("the command is unreadable", Kinds...)
+		return
+	}
+	judgedAny := false
+	for _, v := range commands {
+		var text *string
+		switch {
+		case json.Unmarshal(v, &text) != nil:
+			h.unsure("the command is unreadable", Kinds...)
+		case text == nil:
+			continue
+		case tool == "PowerShell":
+			h.powershellText(*text, 0)
+		default:
+			h.shell(*text, 0)
+		}
+		judgedAny = true
+	}
+	if !judgedAny && tool != "Monitor" {
+		h.unsure("the command is unreadable", Kinds...)
 	}
 }
 

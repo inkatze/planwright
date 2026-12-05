@@ -385,3 +385,27 @@ func TestRESTWritesNameTheirOwnKind(t *testing.T) {
 		}
 	}
 }
+
+// A command key repeated in another letter case hides nothing: a tool may
+// honour either, so every one is judged.
+func TestEveryCaseOfTheCommandKeyIsJudged(t *testing.T) {
+	f := New()
+	secret := []Class{ClassSecret}
+	for _, c := range []struct {
+		tool, in string
+		v        verdict
+	}{
+		{"Bash", `{"command":"echo $GH_TOKEN","Command":"x"}`, verdict{"", secret, true}},
+		{"Bash", `{"Command":"x","command":"echo $GH_TOKEN"}`, verdict{"", secret, true}},
+		{"Bash", `{"command":"echo $GH_TOKEN","command":"ls"}`, verdict{"", secret, true}},
+		{"Monitor", `{"command":"echo $GH_TOKEN","COMMAND":"x"}`, verdict{"", secret, true}},
+		{"PowerShell", `{"command":"echo $env:GH_TOKEN","Command":"x"}`, verdict{"", secret, true}},
+		{"Bash", `{"command":"ls","Command":5}`, verdict{"", append([]Class{ClassUnresolved}, Kinds...), false}},
+		{"Bash", `{"command":"ls","Command":"pwd"}`, verdict{"", nil, false}},
+		{"Monitor", `{"description":"x"}`, verdict{"", nil, false}},
+		{"Bash", `{"command":"ls"`, verdict{"", append([]Class{ClassUnresolved}, Kinds...), false}},
+	} {
+		c.v.in = c.tool + " " + c.in
+		expect(t, f, row, tool(c.tool, c.in), c.v)
+	}
+}
