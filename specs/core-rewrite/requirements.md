@@ -165,6 +165,8 @@ guard mechanism while keeping its outcomes (D-16).
   `scripts/` and hold no `if`, `case`, `for` or `while`, and a check SHALL fail
   a step the pull request touches that does.
   *(Cites: D-34, D-19.)*
+  **Superseded-by: REQ-A1.12** (amendment 6, drafted 2026-12-05) — the
+  check names the forms a touched step may take and fails every other.
 - **REQ-A1.10** A rule added to a program's rule store, or superseding one
   there, SHALL carry either a review date or the mark standing, and the
   verbs that add or supersede a rule SHALL refuse one with neither; there is
@@ -200,6 +202,33 @@ guard mechanism while keeping its outcomes (D-16).
   outside the store, are outside what the verbs can judge (open gaps,
   D-45).
   *(Cites: D-45, D-43; REQ-A1.1; hub rules r-83 and r-143 (Sources).)*
+- **REQ-A1.12** (supersedes REQ-A1.9) A check SHALL pass a step that a pull
+  request adds or edits, in a CI workflow or in a composite action kept in
+  the repository, only in one of two forms, and SHALL fail it in any other,
+  naming why. The first form is a step that calls an action and holds no
+  command block: the action SHALL be on the allowed list, and an action
+  kept in the repository is never on it. The second is a step whose command
+  block does nothing but call scripts under the repository's `scripts/`,
+  however the calls are joined, each by its path or through `sh` or `bash`
+  given no option, with every word of the block written out in full: no
+  variable, command substitution, `${{ }}` expression or file pattern, in
+  an argument, in a redirect or in a script's path, and no variable set on
+  a call. Such a step SHALL name no shell other than `bash` or `sh`, given
+  only options that run no code; SHALL set a working directory only as a
+  path written out in full, from which each called path still lands under
+  the repository's `scripts/`; and SHALL set in its environment only names
+  on the allowed list, whatever their values. A job's or a workflow's
+  environment and run defaults that the pull request changes SHALL be
+  judged as a step's are. The allowed list (action names and environment
+  names) SHALL be a file in the repository, read by the check as the pull
+  request's base holds it, so that a pull request cannot widen the list for
+  its own steps: what is off the list fails until a change adding it has
+  merged. The check SHALL have no other exception. A step the pull request
+  does not touch is not judged (D-34), and a file or a step the check
+  cannot read fails rather than passing unread. What an allowed action is
+  handed through its inputs, and what a called script itself runs, are
+  outside what the check judges (open gaps, D-46).
+  *(Cites: D-46, D-34, D-19.)*
 
 ## REQ-B — The core program and store
 
@@ -1469,6 +1498,14 @@ guard mechanism while keeping its outcomes (D-16).
   added. After this amendment signs, this
   bundle takes no further amendment until every task of it has merged,
   except a safety fix that cannot wait, which the operator judges (D-45).
+- 2026-12-05: Amendment 6, drafted and not yet walked or signed (the draft
+  record is in `kickoff-brief.md`'s amendment log; the operator judged it
+  not a safety fix that cannot wait, so its walk waits until every task of
+  this bundle has merged, D-45). One direction, the operator's: the
+  workflow-step check names the forms a touched step may take and fails
+  every other. REQ-A1.12 supersedes REQ-A1.9; new design D-46; new Task
+  1.7, which waits on Task 1.6; the test entry for REQ-A1.9 is replaced by
+  REQ-A1.12's.
 
 ## Sources
 
@@ -1691,3 +1728,27 @@ guard mechanism while keeping its outcomes (D-16).
   mechanisms as more than they yield (a word list for dateless requests,
   a sign-off check on the export, a fix looked up in another program's
   store), each then cut (D-45, judged and not added).
+- **Amendment 6's evidence** (this host, read 2026-12-05). The operator's
+  picklist answer, relayed by the hub (the hub's and the planwright
+  program's decision logs, 2026-12-05): "Allowlist (Recommended)", given
+  after they asked whether that was the better long-term solution; mission
+  control's record of the option reads: a changed step may only run a
+  repository script with literal arguments, and bash -c wrappers,
+  BASH_ENV-like environment, a custom shell, a non-literal
+  working-directory, composite or inline logic fail until reviewed. Asked
+  whether this was a safety fix that cannot wait, they answered "Batch it
+  (Recommended)". **What Task 1.6's worker found** (its branch, unmerged
+  when read): its check, built to REQ-A1.9, already refuses more shell
+  constructs than the four keywords, a shell other than bash or sh and a
+  shell option that runs code, and judges the steps of composite action
+  files; its own passing fixture is a step that sets its environment from
+  an expression, hands a script an expression as an argument, sets a
+  variable on a call and redirects to a path held in a variable. Its
+  convergence review asked whether the rule should also judge script
+  arguments, the step's environment and its working directory, and the
+  worker judged that outside REQ-A1.9's signed text. **The repository's
+  workflows that day:** steps call a composite action kept in the
+  repository, one sets its working directory from an expression, several
+  name `bash` as their shell, and steps hand scripts their run-time values
+  (a pull request's number, a head commit, a token) through the step's
+  environment.

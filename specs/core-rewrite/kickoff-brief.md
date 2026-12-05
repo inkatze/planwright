@@ -1486,3 +1486,72 @@ Lens-pass: the read-only lens agents recorded above in this entry
 finding dispositioned)
 Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 6 (DRAFT, drafted 2026-12-05: awaiting its walk, not signed)
+
+**This entry is a draft.** No walk has opened, no lens pass has run, the
+operator has classified nothing and signed nothing, and it carries no
+sign-off record. Amendment 5's record above stays the bundle's latest. The
+spec files on this branch hold the drafted text, so they no longer match
+that record; nothing is dispatched from this branch.
+
+Human-declared: on 2026-12-05 the operator, asked through the hub how the
+CI workflow-step check of Task 1.6 (REQ-A1.9) should treat the ways around
+it that the task's worker found, chose "Allowlist (Recommended)". Mission
+control's record of that option: a changed step may only run a repository
+script with literal arguments, and bash -c wrappers, BASH_ENV-like
+environment, a custom shell, a non-literal working-directory, composite or
+inline logic fail until reviewed. Task 1.6's worker judged the change
+outside REQ-A1.9's signed text, so it is drafted here.
+
+**The freeze** (amendment 5, D-45: no further amendment until every task
+has merged, except a safety fix that cannot wait, which the operator
+judges). Asked, the operator answered through the hub on 2026-12-05:
+"Batch it (Recommended)", which mission control relayed as: not a safety
+fix that cannot wait; the draft is finished, and its walk waits until the
+bundle's tasks have merged and then runs with the other batched changes.
+Mission control opens that walk. Once every task has merged the bundle
+derives Done, and spec-format takes a change to a Done bundle through the
+reopen cycle, not the amendment ritual; which of the two this entry
+becomes is settled when the walk opens.
+
+**Scope of the draft.** REQ-A1.12 supersedes REQ-A1.9; new design D-46; a
+new Task 1.7, waiting on Task 1.6, which is left as signed (it was in
+progress and unmerged when this was drafted, built to REQ-A1.9); the test
+entry for REQ-A1.9 replaced by REQ-A1.12's, each failing form of the
+direction named in it. No other requirement, decision or task changes.
+
+**The drafter's picks, each open until the operator answers at the walk.**
+The direction's words leave these choices; the drafted text holds one
+reading of each so the operator can see what they would sign.
+
+1. *What "until reviewed" lifts.* Drafted: the check takes no per-step
+   exception; a step outside the forms is rewritten into a script. The one
+   thing review adds is a name on the allowed list, read from the pull
+   request's base, so it takes a pull request of its own.
+2. *The step's environment.* Drafted: any value, but only names on the
+   allowed list. The direction names "BASH_ENV-like environment"; no rule
+   short of a list says which names are like it.
+3. *"Composite."* Drafted: a touched step that calls an action kept in the
+   repository fails, and the steps inside such an action's file are judged
+   as a workflow's are.
+4. *Steps that call an action and run no command.* Drafted: they pass only
+   for an action on the allowed list. The direction's words ("may only run
+   a script from the repository") name no such step, and read to the
+   letter would fail every one.
+5. *A job's or a workflow's environment and run defaults.* Drafted: judged
+   when a pull request changes them.
+6. *Steps nobody touches.* Drafted as carried from amendment 2 ("Only
+   edited steps (Recommended)"): not judged.
+
+**Still to do at the walk:** the pre-flight and its freshness comparison;
+the operator's classification (the draft supersedes a requirement and adds
+a decision and a task, which spec-format counts as a change of meaning);
+the lens review pass and the disposition of its findings; the
+stale-reference sweep; `Last reviewed:` on the files touched; the
+sign-off record.
+
+**Checked at drafting:** the validator and `markdownlint-cli2` over the
+changed files (results in the drafting session's report to mission
+control). Not checked: no lens agent read this text, no code was built or
+run against it, and the test suite was not run.

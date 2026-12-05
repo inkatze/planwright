@@ -61,12 +61,6 @@ doc form of the lens flags a fixture doc with an instruction-only rule.
 A fixture test using the fake clock passes with the clock set forward and
 back; a fixture test reading the real clock fails Task 1.6's check.
 
-### REQ-A1.9 — Workflow steps only call scripts [test]
-
-Task 1.6's check fails fixture workflow steps holding each of `if`, `case`,
-`for` and `while`, passes a step that calls a script under `scripts/`, and
-judges only steps the diff touches.
-
 ### REQ-A1.11 — A rule carries its mark and declares what it replaces (supersedes REQ-A1.10's entry) [test]
 
 An add and a supersede with neither mark are refused, as is an add with no
@@ -82,6 +76,48 @@ generated brief and printed by the doctor; a rule the fixture migration
 brought in with a mark and an earlier replaces field is marked undeclared
 for its declaration, one with neither for both, each is printed by the
 doctor as such, and neither moves the count.
+
+### REQ-A1.12 — A touched workflow step passes only in the allowed forms (supersedes REQ-A1.9's entry) [test]
+
+Task 1.7's check passes a touched fixture step that calls a script under
+`scripts/` with literal arguments, by its path and through `sh` or `bash`
+given no option, alone and joined to a second such call; the same step
+naming `bash` as its shell, setting an environment name on the allowed
+list to an expression, and setting a literal working directory from which
+the called path still lands under the repository's `scripts/`; and a step
+with no command block that calls an action on the allowed list. It fails
+each of these touched fixture steps, naming the reason:
+
+- **`bash -c`:** a command block running `bash -c` with the script call
+  inside its text; a step whose `shell:` holds `bash -c`.
+- **`BASH_ENV`:** a step whose `env:` sets `BASH_ENV`; a call with
+  `BASH_ENV` set on it; a job's `env:`, and a workflow's, that the fixture
+  change adds `BASH_ENV` to; a step whose `env:` sets any other name the
+  allowed list lacks.
+- **`shell:`:** a step naming a shell other than `bash` or `sh`; a job's
+  run defaults the fixture change sets to one.
+- **A working directory that is not literal:** a `working-directory:`
+  holding an expression; a literal one from which the called path lands
+  outside the repository's `scripts/`; a job's run defaults the fixture
+  change sets to either.
+- **A composite action:** a step that calls an action kept in the
+  repository; a step inside a composite action's file in any failing form
+  of this entry.
+- **Inline run logic:** a command block holding each of `if`, `case`,
+  `for` and `while`; one calling a command that is no script under
+  `scripts/`; one holding a subshell; one holding a script call beside any
+  of these.
+- **A repository script with a variable argument:** an argument holding a
+  variable, one holding a `${{ }}` expression, one holding a command
+  substitution and one holding a file pattern; a redirect to a path held
+  in a variable; a script path holding a variable.
+- **An action off the list:** a step with no command block that calls an
+  action the allowed list lacks.
+
+A fixture change that adds a name to the allowed list and uses it in the
+same change fails, and passes once the base holds the name. An untouched
+fixture step in any failing form is not judged, and a fixture file the
+check cannot read fails.
 
 ## REQ-B — The core program and store
 

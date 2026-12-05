@@ -181,6 +181,32 @@ working time; a go-live task's calendar time is also its shadow window
 - **Citations:** D-34, D-10, D-19 · REQ-A1.8, REQ-A1.9
 - **Estimated effort:** 1 day
 
+### Task 1.7 — The workflow-step allowlist
+
+- **Deliverables:** Task 1.6's workflow-step check rebuilt to REQ-A1.12: it
+  passes a touched step only as a call of an allowed action with no command
+  block, or as a command block that only calls scripts under the
+  repository's `scripts/` with every word written out in full, and fails
+  every other form, naming why; the step's shell, working directory and
+  environment judged as REQ-A1.12 states, and a job's or a workflow's
+  environment and run defaults judged when a pull request changes them; the
+  allowed list of action names and environment names as a file in the
+  repository, read as the pull request's base holds it, seeded from what
+  the repository's workflows use when the task lands, less any environment
+  name that says what code runs or where to find it (`BASH_ENV`, `ENV`,
+  `PATH`, `LD_PRELOAD` and their like), the seed shown in the task's pull
+  request; the contributor guide's description of the rule brought up to
+  it. No existing step is rewritten by this task (D-34).
+- **Done when:** each passing fixture of REQ-A1.12's test entry passes and
+  each failing one fails with its reason named; a fixture change that adds
+  a name to the allowed list and uses it in the same change fails, and
+  passes once the base holds the name; an untouched fixture step in a
+  failing form is not judged; a fixture file the check cannot read fails;
+  the check passes over a change that touches no step.
+- **Dependencies:** Task 1.6
+- **Citations:** D-46, D-34, D-19 · REQ-A1.12
+- **Estimated effort:** 1 day
+
 ### Task 2 — Supersession bookkeeping
 
 - **Deliverables:** Four amendment drafts, each on that bundle's own

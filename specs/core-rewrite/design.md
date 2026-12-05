@@ -1639,6 +1639,110 @@ its successor. They accepted it (hub, 2026-12-04: "Accept
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
 
+### D-46: The workflow-step check names what passes and fails the rest (N, the operator's direction at amendment 6)
+
+**Decision:** REQ-A1.9 named what a touched step may not hold; REQ-A1.12
+names the two forms a touched step may take, and the check fails every
+other. Removed, as D-45 asks of anything added: REQ-A1.9's four refused
+keywords, and the longer list of refused constructs Task 1.6's check grew
+past them. One statement of the passing form replaces both.
+
+A touched step passes as a call of an allowed action with no command block,
+or as a command block that only calls scripts under the repository's
+`scripts/` with every word written out in full. Each form the operator's
+direction names then fails by that one statement, with no entry of its own:
+
+- *A `bash -c` wrapper.* As a command it is a shell given an option, not a
+  script called by its path; as the step's shell it is an option that runs
+  code.
+- *An environment like `BASH_ENV`.* A step's environment may set only names
+  on the allowed list. Literal arguments leave the environment as the one
+  way a step hands a script a run-time value (a pull request's number, a
+  token), so the environment cannot be refused whole, and no rule short of
+  a list says which names a shell, a loader or a tool will read as code.
+  The values are not judged. The same name set on a call fails as a word
+  the passing form does not hold, and a job's or a workflow's environment
+  and run defaults are judged when a pull request changes them, since they
+  reach every step under them.
+- *A custom shell.* Only `bash` or `sh`, given only options that run no
+  code.
+- *A working directory that is not literal.* A path held in an expression
+  moves what `scripts/` means at run time, so it fails. A literal one
+  passes only when each called path, read from it, still lands under the
+  repository's own `scripts/`.
+- *Composite logic.* A step that calls an action kept in the repository
+  fails, since that action's steps are judged only when touched and a call
+  of it would run logic the check never read. The steps inside a composite
+  action's file are judged as a workflow's are, which Task 1.6's check
+  already does and REQ-A1.9's text never said.
+- *Inline logic.* Anything in a command block that is not a script call or
+  a join of two.
+- *A script handed a variable.* An argument, a redirect or a path holding a
+  variable, a command substitution, an expression or a file pattern.
+
+The allowed list is one file holding action names and environment names.
+The check reads it as the pull request's base holds it, which is what
+"fails until reviewed" means here: a pull request cannot add a name and use
+it in the same change, and a change to the list is a pull request of its
+own. The check takes no per-step exception: a step outside the forms is
+rewritten into a script, where a linter and a test can reach it. Task 1.7
+seeds the list from what the repository's workflows use when it lands, less
+any environment name that says what code runs or where to find it, and
+shows the seed in its pull request.
+
+What D-34 decided stands: only a step a pull request touches is judged, and
+an untouched step keeps its form until someone edits it. Steps on main that
+would fail today (a working directory from an expression, calls of the
+repository's composite action, arguments and redirects holding variables)
+are rewritten when next edited, by whoever edits them.
+
+Open gaps, stated and not closed: what an allowed action is handed through
+its inputs (an action that runs a script it is given runs inline code);
+what a called script runs; a job that calls a reusable workflow, which is
+no step; and a step nobody touches.
+
+Built by a task of its own, Task 1.7, which waits on Task 1.6. Task 1.6
+built its check to REQ-A1.9's signed text, its worker judged this change
+outside that text, and this amendment's walk waits until Task 1.6 has
+merged, so the task that built the first check is left as signed.
+
+**Alternatives considered:**
+- Keep naming what fails, and add the cases found. Rejected because: each
+  case found passed a check that already named many refused forms, and a
+  list of refused forms is complete only until the next one is found.
+- Refuse a step's environment whole. Rejected because: with literal
+  arguments it is the only way a script is handed a token or a pull
+  request's number.
+- Refuse only the environment names known to run code. Rejected because:
+  that is a list of refused forms again, and any tool a script starts may
+  read a name of its own.
+- Let an action kept in the repository pass when every step in it passes.
+  Rejected because: the operator's direction fails composite logic, and
+  judging a called action whole, through any action it calls in turn, is
+  more check than moving its steps into a script costs.
+- Leave steps that call an action unjudged, as Task 1.6's check does.
+  Rejected because: an action that runs a script it is handed would then be
+  the way around the rule.
+- A list of reviewed steps that pass as written. Rejected because: it
+  keeps inline logic where no linter or test reaches it, and every current
+  step can be written as a script call.
+- Change Task 1.6 in place. Rejected because: its worker built to the
+  signed text, and a merged task's definition is not rewritten.
+
+**Chosen because:** the operator chose it (hub picklist, 2026-12-05:
+"Allowlist (Recommended)", having asked whether it was the better long-term
+solution), on Task 1.6's worker finding that its check, built to REQ-A1.9,
+passes a step that sets its environment, hands a script a variable and
+redirects to a path held in one (Sources). Asked under D-45's freeze
+whether this was a safety fix that cannot wait, the operator answered that
+it was not (hub, 2026-12-05: "Batch it (Recommended)"), so the amendment is
+walked only once every task of the bundle has merged, and the freeze
+stands as signed. Where the direction's words leave a choice (what lifts a
+failure, how the environment is judged, what "composite" covers, steps
+that call an action, and a job's or workflow's keys), this text holds the
+drafter's pick, each put to the operator at the walk
+(`kickoff-brief.md`, amendment 6).
+
 ## Cross-cutting concerns
 
 - **Decision domains crossed:** data storage (D-2, D-15), queues and async
