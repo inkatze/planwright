@@ -288,10 +288,10 @@
 #                  point can run as a step: record the step with the kind and
 #                  target its point resolves; judged only where that rule doc
 #                  sits beside this script); hosting-backend (--hosting
-#                  in-session with a --backend other
-#                  than in-session, refused whatever --degraded says: the step
-#                  ran in the session; name an unspawnable backend in
-#                  --degraded); then, for outcome passed or applied only,
+#                  in-session with a --backend other than in-session, refused
+#                  whatever --degraded says: the step ran in the session; name
+#                  an unspawnable backend in --degraded); then, for outcome
+#                  passed or applied only,
 #                  window-floor (a skill over a window under 30 seconds);
 #                  start-from-clock, start-round-minutes, window-round-minutes
 #                  and start-round-minute (no --start-source, and --start is
@@ -497,6 +497,7 @@ TRUTH_NOW_TOL=5
 # The mode the truth check judges in: a write's own clock rules, or `audit`
 # (a supersede, whose record already exists, is judged as a stored one).
 truth_mode='write'
+truth_now=''
 
 # The byte sequences of the C1 controls, then the invisible and bidi-control
 # code points, deleted bytewise; the second list is flight-text.sh's.
@@ -1061,8 +1062,8 @@ check_start_source() {
 pipeline_entry_list() {
   PE=''
   [ -r "$script_dir/../doctrine/custom-steps.md" ] || return 0
-  PE=$(sed -n 's/^pipeline-entry: *//p' "$script_dir/../doctrine/custom-steps.md" | tr '\n' ' ') \
-    || die 1 "cannot read the pipeline-entry list"
+  PE=$(awk '/^pipeline-entry:/ { sub(/^pipeline-entry: */, ""); printf "%s ", $0 }' \
+    "$script_dir/../doctrine/custom-steps.md") || die 1 "cannot read the pipeline-entry list"
 }
 
 # truth_check: the step-record truth check (AWK_TRUTH) on the flags a write was
@@ -1070,9 +1071,12 @@ pipeline_entry_list() {
 # flag, the rule, and what would pass. It never corrects a value.
 truth_check() {
   case $kind:$outcome in command:* | *:skipped) return 0 ;; esac
-  _now=$(date -u +%s) || die 1 "cannot read the clock"
-  pipeline_entry_list
-  _t=$(awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v NOW="$_now" -v MODE="$truth_mode" -v PE="$PE" "$AWK_TRUTH"'
+  # One clock for the invocation: a write judges twice when cleaning changes
+  # its target, and the start rules must not differ between the two.
+  [ -n "$truth_now" ] || truth_now=$(date -u +%s) || die 1 "cannot read the clock"
+  PE=''
+  [ "$kind" != skill ] || pipeline_entry_list
+  _t=$(awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v NOW="$truth_now" -v MODE="$truth_mode" -v PE="$PE" "$AWK_TRUTH"'
     BEGIN { print truth(MODE, ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], ARGV[10]); exit }' \
     "$kind" "$outcome" "$hosting" "$backend" "$start" "$end" "$head" "$end_head" "$start_source" "$target") \
     || die 1 "cannot run the step-record truth check"
