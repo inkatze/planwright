@@ -1156,6 +1156,17 @@ working time; a go-live task's calendar time is also its shadow window
   setup is never a task of this bundle. Confidence: high.
   **Gate:** GATE(when: task 5 completed).
   Citations: D-22.
+- **The floor guards the audit log's path.** REQ-D1.10 holds a session
+  editing its own audit log, but the store that holds the decision log takes
+  its directory from its caller, so the floor has no path to guard. Task 7,
+  whose shipped profiles write-deny the store and the decision log and so
+  must name where they live, fixes that location; the floor's guarded paths
+  gain it then.
+  Deferred because: the location does not exist yet (an open gap under
+  REQ-A1.1). Confidence: high.
+  **Gate:** GATE(when: task 6 completed).
+  Citations: REQ-D1.10, REQ-D1.14; Task 1.4's convergence review (finding
+  19).
 - **Service unit install on a host.** The operator's dotfiles change that
   installs Task 9's unit template where they choose service mode (D-22);
   Task 9.1's real-host results need it. Deferred because: machine setup is never

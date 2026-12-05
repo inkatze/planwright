@@ -479,6 +479,14 @@ Recorded while building; not part of the signed register above.
   earlier call wrote (a push refspec set yesterday that makes today's plain
   push a forced one): the floor reads only the call in front of it. `gh pr
   close -d` deletes a head branch the call does not name, so it asks.
+  Interpreters and scripts (`python3 -c`, `node -e`, a script the session
+  wrote and then runs) pass: their text is a program, not shell the floor
+  reads, which is D-24's boundary of judging the call itself; the sandbox
+  that masks every forge credential source (REQ-D1.5) and the typed verbs
+  every outward act goes through (REQ-D1.11) are what hold them. No
+  audit-log path is guarded, because the decision log has no fixed location
+  yet; that open gap is recorded under `tasks.md` Deferred for Task 7, which
+  write-denies the store and the decision log.
 - **Timing.** The floor's long-script timing test runs close to its limit on
   a loaded host; main's floor measures the same there.
 - **Zone pause ruling (2026-12-05).** The convergence review's first pass
