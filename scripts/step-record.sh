@@ -1875,7 +1875,7 @@ function epoch(ts,    y, m, d, era, yoe, doy, doe) {
 function truth(mode, kind, outcome, hosting, backend, start, end, head, endhead, source, target,    s, e, w, work) {
   if ((kind != "skill" && kind != "prompt") || outcome == "skipped") return ""
   if (kind == "skill" && (w = pipeline_entry(target)) != "")
-    return "--target" TAB "pipeline-entry" TAB w " is a pipeline entry skill and never a step target; record the step with the kind and target its point resolves (step-run.sh resolve prints them), in a fresh run when the record is already stored"
+    return "--target" TAB "pipeline-entry" TAB w " is a pipeline entry skill and never a step target; record the step with the kind and target its point resolves (step-run.sh resolve prints them); a record already stored is replaced by recording the step again in a fresh run"
   if (start !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ || end !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/)
     return "--start" TAB "malformed-times" TAB "--start and --end are not UTC timestamps"
   if (hosting == "in-session" && backend != "in-session")
