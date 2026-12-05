@@ -45,8 +45,8 @@ sourced, and each side runs only through the argv it names. A slice or case
 name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
 digit. A case's `stdin` or `files/` present in an unusable form (a dangling
 symlink, the wrong file type) fails the slice rather than being read as absent,
-and so does an entry under `cases/` that is not a directory of its own (a
-file, or a symlink, dangling or not).
+and so does an entry under `cases/` that is not a directory, or is a symlink
+(dangling or to a directory).
 
 Every run starts from a fresh working directory holding only the case's
 `files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
@@ -105,9 +105,9 @@ The slice directory is a path from the working directory, not from the root.
 `record` writes `comparison.tsv` even when a case differs, and then exits 1.
 `check` compares every slice under `core/compare/` and times each hook slice
 whose comparison passed; a directory there with no `slice.conf` fails it, as
-does anything else there that is not a directory of its own (a file, or a
-symlink, dangling or not), and with no `core/compare/` at all it passes with
-zero slices and says so.
+does anything else there that is not a directory, or is a symlink (dangling
+or to a directory), and with no `core/compare/` at all it passes with zero
+slices and says so.
 `judge` reads one non-negative decimal per line from each file.
 
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner

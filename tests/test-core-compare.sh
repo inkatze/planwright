@@ -22,10 +22,12 @@ fail() {
 }
 
 [ -x "$H" ] || fail "scripts/core-compare.sh missing or not executable"
-# An inherited bound would decide every run here: an invalid one fails the
-# first fixture, a short one times the others out.
-[ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ] \
-  || fail "the suite inherited PLANWRIGHT_CORE_COMPARE_TIMEOUT (tests/lib/hermetic-env.sh clears it)"
+# An inherited bound would decide every run here (an invalid one fails the
+# first fixture, a short one times the others out), so the library clears it.
+# shellcheck disable=SC2016 # expanded by the inner shell
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=bad /bin/bash -c \
+  '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ]' _ "$here" \
+  || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_TIMEOUT"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
@@ -443,31 +445,21 @@ for d in notdir dangling dotslice dotdotslice; do
 done
 # An entry beside a passing slice that is not a directory of its own fails
 # check rather than being skipped (a file, a dangling symlink) or followed (a
-# symlink to a slice that would pass).
-for e in file dangling linked; do
-  er=$tmp/entry-$e
-  slice "$er" good script "$original" "$original"
-  run_h record --root "$er" "$er/core/compare/good"
-  [ "$rc" = 0 ] || fail "record good for a $e entry: exit $rc: $(cat "$tmp/err")"
-  case $e in
-    file)
-      : >"$er/core/compare/stray"
-      want='stray: not a directory'
-      ;;
-    dangling)
-      ln -s gone "$er/core/compare/stray"
-      want='stray: a symlink'
-      ;;
-    linked)
-      mkdir -p "$tmp/entry-outside"
-      cp -R "$er/core/compare/good" "$tmp/entry-outside/stray"
-      ln -s "$tmp/entry-outside/stray" "$er/core/compare/stray"
-      want='stray: a symlink'
-      ;;
-  esac
-  run_h check --root "$er"
-  [ "$rc" = 5 ] || fail "check, a core/compare entry that is a $e: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
-  grep -q "core/compare/$want" "$tmp/err" || fail "check, a core/compare entry that is a $e: not reported: $(cat "$tmp/err")"
+# symlink to a slice that would pass); one check names them all.
+er=$tmp/entries
+slice "$er" good script "$original" "$original"
+run_h record --root "$er" "$er/core/compare/good"
+[ "$rc" = 0 ] || fail "record good for the entry cases: exit $rc: $(cat "$tmp/err")"
+mkdir -p "$tmp/entries-outside"
+cp -R "$er/core/compare/good" "$tmp/entries-outside/linked"
+: >"$er/core/compare/file"
+ln -s gone "$er/core/compare/dangling"
+ln -s "$tmp/entries-outside/linked" "$er/core/compare/linked"
+run_h check --root "$er"
+[ "$rc" = 5 ] || fail "check, entries that are no directory of their own: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+for want in 'file: not a directory' 'dangling: a symlink' 'linked: a symlink'; do
+  grep -q "core/compare/$want" "$tmp/err" \
+    || fail "check, the core/compare entry ${want%%:*}: not reported: $(cat "$tmp/err")"
 done
 # A hook slice whose comparison fails is not timed.
 hr=$tmp/hookfail
@@ -623,13 +615,13 @@ done
 # case).
 : >"$b/cases/stray"
 expect5 "a cases/ entry that is a file"
-grep -q 'case stray is not a directory of its own' "$tmp/err" \
+grep -q 'case stray is not a directory' "$tmp/err" \
   || fail "record, a cases/ entry that is a file: not reported: $(cat "$tmp/err")"
 rm "$b/cases/stray"
 for target in gone words; do
   ln -s "$target" "$b/cases/stray"
   expect5 "a cases/ entry that is a symlink to $target"
-  grep -q 'case stray is not a directory of its own' "$tmp/err" \
+  grep -q 'case stray is a symlink' "$tmp/err" \
     || fail "record, a cases/ entry that is a symlink to $target: not reported: $(cat "$tmp/err")"
   rm "$b/cases/stray"
 done

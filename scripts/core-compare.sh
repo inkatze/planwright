@@ -312,9 +312,10 @@ load_slice() {
     # A pattern that matched nothing stays as itself and names nothing.
     [ -e "$c" ] || [ -L "$c" ] || continue
     valid_name "${c##*/}" || fail_closed "$sname: case name $(one_line "${c##*/}") is not $name_rule"
-    # Skipped, a case committed as a file or a dangling link would go unrun.
-    [ ! -L "$c" ] && [ -d "$c" ] \
-      || fail_closed "$sname: case ${c##*/} is not a directory of its own (it is a file or a symlink)"
+    # Skipped, a case committed as a file or a dangling link would go unrun;
+    # a link to a directory is refused with them, as check refuses a slice's.
+    [ ! -L "$c" ] || fail_closed "$sname: case ${c##*/} is a symlink (a case is a directory of its own)"
+    [ -d "$c" ] || fail_closed "$sname: case ${c##*/} is not a directory"
     [ -r "$c" ] && [ -x "$c" ] || fail_closed "$sname: cannot enter case ${c##*/}"
     ncases=$((ncases + 1))
   done
@@ -666,7 +667,8 @@ case $cmd in
       # the slice subshells inherit the result instead of probing again.
       need_perl
       # Skipped, a slice committed as a file or a dangling link would pass
-      # unchecked; followed, a link would run slice data kept outside the tree.
+      # unchecked; followed, a link would be checked under a name that is not
+      # the slice's own.
       if [ -L "$s" ]; then
         say "core/compare/$(one_line "${s##*/}"): a symlink, which check refuses (a slice is a directory of its own)"
         slice_rc=5
