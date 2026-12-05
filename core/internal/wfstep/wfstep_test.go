@@ -89,6 +89,7 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- shell: pwsh\n  run: scripts/a.ps1\n",
 		"- run: >\n    scripts/a.sh\n      echo indented\n",
 		"- run: scripts/a.sh &&\n",
+		"- run: X=1\n",
 	} {
 		if got := judged(t, step); len(got) == 0 {
 			t.Errorf("%q passed", step)

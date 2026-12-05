@@ -473,9 +473,7 @@ func Judge(s Step) []string {
 		say("its command block does not parse as shell: %v", err)
 		return why
 	}
-	if len(f.Stmts) == 0 {
-		say("its command block calls no script")
-	}
+	called := false
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.IfClause:
@@ -495,7 +493,11 @@ func Judge(s Step) []string {
 				say("holds a while")
 			}
 		case *syntax.CallExpr:
-			if len(n.Args) == 0 || script(n.Args[0]) {
+			if len(n.Args) == 0 {
+				break
+			}
+			called = true
+			if script(n.Args[0]) {
 				break
 			}
 			if shells[n.Args[0].Lit()] && len(n.Args) > 1 && script(n.Args[1]) {
@@ -517,6 +519,9 @@ func Judge(s Step) []string {
 		}
 		return true
 	})
+	if !called {
+		say("its command block calls no script")
+	}
 	return why
 }
 
