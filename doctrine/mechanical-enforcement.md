@@ -77,17 +77,19 @@ comments:
   heading over its subsections, history, a latitude that forbids nothing).
 
 A unit may carry several rules; an id is lowercase letters, digits and
-dashes. `scripts/rule-block.sh` is the one parser, for every reader: its
-usage header owns the output contract, and it refuses a rule file it cannot
-read rather than reading part of it. `scripts/enforcement-lens.sh --doc
-<doc>` is the lens's rule-doc form: it flags a unit with no entry (a rule
-held only by its prose) or both exempt and listed, an entry or exempt record
-naming no unit, a malformed gap, and a test arm whose code home or fixture is
-missing, a symbolic link, or outside the repository once links resolve, is
-an instruction (a `.md` file), or whose fixture is its code home or never
-names its code home's file. `scripts/check-rule-blocks.sh` runs it over the
-docs that must have a rule file and every other doc that has one, so a doc
-that gains a heading or row its rule file does not list fails the build.
+dashes, starting with a letter or digit, at most 64 characters.
+`scripts/rule-block.sh` is the one parser, for every reader: its usage header
+owns the output contract, and it refuses a rule file it cannot read rather
+than reading part of it. `scripts/enforcement-lens.sh --doc <doc>` is the
+lens's rule-doc form: it flags a unit with no entry (a rule held only by its
+prose) or both exempt and listed, an entry or exempt record naming no unit, a
+malformed gap, and a test arm with any of these faults: its code home or
+fixture is missing, is a symbolic link, lies outside the repository once
+links resolve, or is an instruction (a `.md` file); its fixture is its code
+home; or its fixture never names its code home's file.
+`scripts/check-rule-blocks.sh` runs it over the docs that must have a rule
+file and every other doc that has one, so a doc that gains a heading or row
+its rule file does not list fails the build.
 
 What the check cannot see: a rule added as a sentence inside an existing
 section rides on that section's entries, so its review judges whether it

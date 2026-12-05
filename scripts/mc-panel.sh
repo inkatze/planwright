@@ -245,7 +245,9 @@ Usage:
       only the docs whose digest moved, cut to the same cap: beside the
       version event, or alone when the copy is the same (install prints
       same). A record kept before the digests
-      takes them silently, so the next change can name its docs.
+      takes them silently, so the next change can name its docs. A copy
+      whose doctrine cannot be digested fails the check (exit 1) before
+      any event or record is written.
   mc-panel.sh changes --from <version> [--root <dir>]
       the CHANGELOG.md entries of the copy at <dir> newer than <version>
       and no newer than the copy's own, newest first, one per line:
