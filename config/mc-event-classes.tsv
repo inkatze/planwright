@@ -57,6 +57,7 @@ handover-requested	act
 mission-control-announce	act
 planwright-recorded	act
 planwright-updated	act
+doctrine-changed	act
 usage-held	act
 usage-reset	act
 watcher-stopped	routine

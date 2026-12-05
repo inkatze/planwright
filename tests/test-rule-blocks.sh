@@ -774,19 +774,43 @@ printf 'exempt: x\nwhy: y\n' >"$fourth_root/doctrine/human-gates.rules"
 before=$(events_of doctrine-changed | grep -c .)
 mc_run mc-panel.sh install --program alpha --root "$fourth_root" --now 5070
 expect_rc "an update whose only doctrine change is a rule file" 0
-got=$(events_of doctrine-changed | tail -n 1)
-if [ "$(events_of doctrine-changed | grep -c .)" -eq $((before + 1)) ] && [ "${got##*: }" = human-gates ]; then
+evs=$(events_of doctrine-changed)
+got=$(printf '%s\n' "$evs" | tail -n 1)
+if [ "$(printf '%s\n' "$evs" | grep -c .)" -eq $((before + 1)) ] && [ "${got##*: }" = human-gates ]; then
   ok "a new rule file raises one event naming only its doc"
 else
   fail "after adding human-gates.rules the doctrine-changed event reads '$got'"
 fi
 printf 'exempt: x\nwhy: changed\n' >"$fourth_root/doctrine/human-gates.rules"
 mc_run mc-panel.sh install --program alpha --root "$fourth_root" --now 5080
-got=$(events_of doctrine-changed | tail -n 1)
-if [ "$(events_of doctrine-changed | grep -c .)" -eq $((before + 2)) ] && [ "${got##*: }" = human-gates ]; then
+evs=$(events_of doctrine-changed)
+got=$(printf '%s\n' "$evs" | tail -n 1)
+if [ "$(printf '%s\n' "$evs" | grep -c .)" -eq $((before + 2)) ] && [ "${got##*: }" = human-gates ]; then
   ok "a rule-file edit under the same version raises an event naming its doc"
 else
   fail "after editing human-gates.rules the doctrine-changed event reads '$got'"
+fi
+
+# Every doc whose digest moved is named in one event: changed, added and
+# removed alike, in name order.
+fifth_root=$tmp/cache/planwright/0.69.0
+fake_root "$fifth_root" 0.69.0
+rm "$fifth_root/doctrine/interaction-style.md"
+printf 'gates, again\n' >"$fifth_root/doctrine/human-gates.md"
+printf 'new\n' >"$fifth_root/doctrine/added-doc.md"
+mc_run mc-panel.sh install --program alpha --root "$fifth_root" --now 5090
+got=$(events_of doctrine-changed | tail -n 1)
+if [ "${got##*: }" = "added-doc, human-gates, interaction-style" ]; then
+  ok "one event names every changed, added and removed doc"
+else
+  fail "the multi-doc doctrine-changed event reads '$got'"
+fi
+
+# The event wakes mission control to act, like the update it rides beside.
+if awk -F '\t' '$1 == "doctrine-changed" && $2 == "act" { f = 1 } END { exit !f }' "$repo_root/config/mc-event-classes.tsv"; then
+  ok "doctrine-changed is an act event"
+else
+  fail "config/mc-event-classes.tsv has no act row for doctrine-changed"
 fi
 
 if [ "$failures" -gt 0 ]; then
