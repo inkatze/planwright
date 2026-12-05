@@ -1121,16 +1121,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 4.1** — point `convergence`, step `polish`, outcome `halted`, record
-  `.claude/steps/000002/004-step-convergence.rec`; the rule-file move is
-  built and its targeted checks pass, and the review paused on four fixes in
-  the security zone of the rule-file scripts, none applied: the check builds
-  a sed program from a rule-file name (validate names, drop the sed);
-  control bytes from doc and rule-file text reach the output unsanitized
-  (sanitize it); test-arm path containment is lexical, so a symlink can
-  point outside the root (canonicalize, or refuse symlinks); and rule-file
-  values pass through awk's escape processing (pass them through the
-  environment). Question: apply these four as recommended?
 
 ## Deferred
 
