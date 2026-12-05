@@ -123,6 +123,32 @@ func TestAStoreWithoutDigestsRefuses(t *testing.T) {
 	}
 }
 
+// REQ-B1.10: a store whose record of applied migrations is short, or skips a
+// position, cannot be shown to match, and refuses.
+func TestAnIncompleteDigestRecordRefuses(t *testing.T) {
+	if len(migrations) < 2 {
+		t.Skip("needs two migrations")
+	}
+	for _, c := range []struct{ drop, want string }{
+		{"DELETE FROM applied_migrations WHERE position = 2", "records a digest for 1 of its 2"},
+		{"DELETE FROM applied_migrations WHERE position = 1", "skips position 1"},
+	} {
+		o := options(t)
+		s, err := Open(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(c.drop); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		_, err = Open(context.Background(), o)
+		if !errors.Is(err, ErrMigrationDiffers) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("after %q: want %q, got %v", c.drop, c.want, err)
+		}
+	}
+}
+
 // REQ-B1.10: a build that is not a release build never opens the operator's
 // store, through a link or not, and creates nothing there; a release build
 // does, and a non-release build opens a store anywhere else.
@@ -171,6 +197,22 @@ func TestANonReleaseBuildNeverOpensTheOperatorStore(t *testing.T) {
 	if _, err := Open(context.Background(), options(t)); !errors.Is(err, ErrNotRelease) {
 		t.Errorf("a non-release build opened a store with no Claude directory to tell it from: %v", err)
 	}
+}
+
+// REQ-B1.10: CLAUDE_DIR names a Claude directory too, and alone is enough to
+// tell a store from the operator's.
+func TestANonReleaseBuildNeverOpensAStoreInClaudeDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_PLUGIN_DATA", "")
+	t.Setenv("CLAUDE_DIR", dir)
+	o := options(t)
+	o.Dir = filepath.Join(dir, "planwright", "core")
+	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
+		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
+	}
+	open(t, options(t)).Close()
 }
 
 // REQ-B1.10: migrations.sum, the list CI holds to appending, is the digest of
