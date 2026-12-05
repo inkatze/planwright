@@ -289,13 +289,16 @@ load_slice() {
   kinds_file=$sdir/kinds
   if [ -e "$kinds_file" ]; then
     [ -f "$kinds_file" ] && [ -r "$kinds_file" ] || fail_closed "$sname/kinds: unreadable"
+    # One empty line to match against: busybox grep compiles a pattern only
+    # once it reads a line, so on no input it would accept a malformed one.
+    printf '\n' >"$work/one-line" || fail_closed "cannot write $work/one-line"
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in *'	'?*) ;; *) fail_closed "$sname/kinds: not a <kind><TAB><ERE> line: $line" ;; esac
       k=${line%%'	'*}
       case $k in '' | [!a-z]* | *[!a-z0-9-]*) k_ok=no ;; *) k_ok=yes ;; esac
       [ "$k_ok" = yes ] && [ "$k" != none ] && [ "$k" != other ] \
         || fail_closed "$sname/kinds: $k is not a kind name (lowercase words; none and other are reserved)"
-      grep -Eq -e "${line#*'	'}" /dev/null
+      grep -Eq -e "${line#*'	'}" "$work/one-line"
       [ $? -le 1 ] || fail_closed "$sname/kinds: $k's pattern is not a valid ERE"
     done <"$kinds_file"
   else
