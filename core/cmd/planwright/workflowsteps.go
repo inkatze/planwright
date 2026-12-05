@@ -145,14 +145,24 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 			fmt.Fprintf(out, "unread\t%s\t%v\n", rel, err)
 			continue
 		}
+		if before != nil {
+			if _, err := wfstep.Steps(before); err != nil {
+				fmt.Fprintf(out, "note\t%s\tthe base copy is unreadable (%v), so every step is judged\n", rel, err)
+			}
+		}
 		for _, f := range got {
 			findings++
 			fmt.Fprintf(out, "finding\t%s:%d\t%s\n", rel, f.Line, f.What)
 		}
 	}
 	fmt.Fprintf(out, "workflow-steps\tbase\t%s\tchanged\t%d\tfindings\t%d\tunread\t%d\n", mb, files, findings, unread)
-	if findings > 0 || unread > 0 {
+	if findings > 0 {
 		fmt.Fprintln(errw, "planwright: workflow-steps: a touched workflow step must call a script under scripts/ and hold no if, case, for or while; move its logic into a script")
+	}
+	if unread > 0 {
+		fmt.Fprintln(errw, "planwright: workflow-steps: the check cannot read a changed CI file; write it in the block-style YAML the unread line names, as a regular file")
+	}
+	if findings > 0 || unread > 0 {
 		return exitFailed
 	}
 	return exitOK

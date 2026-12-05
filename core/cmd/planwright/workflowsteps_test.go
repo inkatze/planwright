@@ -130,6 +130,26 @@ func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
 	}
 }
 
+// A base copy the check cannot read is said, since every step of the file is
+// then judged; a file the check cannot read gets its own hint.
+func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {
+	dir := t.TempDir()
+	gitT(t, dir, "init", "-q")
+	write(t, dir, ".github/workflows/ci.yml", "\t"+workflowFile(logicStep))
+	gitT(t, dir, "add", ".")
+	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
+	base := strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
+	rc, out, _ := steps(t, dir, base)
+	if rc != exitFailed || !strings.Contains(out, "note\t.github/workflows/ci.yml\tthe base copy is unreadable") {
+		t.Errorf("an unreadable base: exit %d\n%s", rc, out)
+	}
+	write(t, dir, ".github/workflows/ci.yml", "\t- run: scripts/a.sh\n")
+	if rc, _, errw := steps(t, dir, base); rc != exitFailed || !strings.Contains(errw, "cannot read") || strings.Contains(errw, "move its logic") {
+		t.Errorf("an unreadable file: exit %d\n%s", rc, errw)
+	}
+}
+
 // A root below the repository's top judges the repository's workflows, not
 // an empty directory's.
 func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
