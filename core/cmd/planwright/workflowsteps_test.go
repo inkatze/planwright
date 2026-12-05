@@ -145,7 +145,7 @@ func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {
 		t.Errorf("an unreadable base: exit %d\n%s", rc, out)
 	}
 	write(t, dir, ".github/workflows/ci.yml", "\t- run: scripts/a.sh\n")
-	if rc, _, errw := steps(t, dir, base); rc != exitFailed || !strings.Contains(errw, "cannot read") || strings.Contains(errw, "move its logic") {
+	if rc, _, errw := steps(t, dir, base); rc != exitFailed || !strings.Contains(errw, "cannot read") || strings.Contains(errw, "move the step's logic") {
 		t.Errorf("an unreadable file: exit %d\n%s", rc, errw)
 	}
 }

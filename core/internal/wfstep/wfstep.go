@@ -1,11 +1,14 @@
-// Package wfstep judges CI workflow steps: a step's command block calls a
-// script under scripts/ and holds no if, case, for or while. Only steps a
-// change touches are judged, so an untouched step keeps its inline logic
+// Package wfstep judges CI workflow steps: every command a step's run block
+// runs is a script under scripts/, called directly or through sh or bash,
+// and the block holds no if, case, for, while or other shell construct and
+// runs under bash or sh. A step with no run block is not judged. Only steps
+// a change touches are judged, so an untouched step keeps its inline logic
 // until someone edits it.
 //
 // The workflow is read as a strict block-style subset of YAML, enough to find
 // each step's lines, its run block and its shell; a step written in a form
-// the subset does not model fails when touched, rather than passing unread.
+// the subset does not model fails when touched, and a file the subset cannot
+// read fails whole, rather than passing unread.
 package wfstep
 
 import (

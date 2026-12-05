@@ -73,9 +73,8 @@ func ciFiles(root string) ([]ciFile, error) {
 }
 
 // workflowStepsCmd judges the CI steps, in workflows and composite actions,
-// the change from the base's merge base to the working tree touched: each
-// must call a script under scripts/ and hold no if, case, for or while.
-// Untouched steps and unchanged files are not judged.
+// the change from the base's merge base to the working tree touched, by
+// wfstep's rule. Untouched steps and unchanged files are not judged.
 func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	const usage = "usage: planwright workflow-steps [--root <dir>] [--base <rev>]"
 	fs := flag.NewFlagSet("workflow-steps", flag.ContinueOnError)
@@ -157,7 +156,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	}
 	fmt.Fprintf(out, "workflow-steps\tbase\t%s\tchanged\t%d\tfindings\t%d\tunread\t%d\n", mb, files, findings, unread)
 	if findings > 0 {
-		fmt.Fprintln(errw, "planwright: workflow-steps: a touched workflow step must call a script under scripts/ and hold no if, case, for or while; move its logic into a script")
+		fmt.Fprintln(errw, "planwright: workflow-steps: every command a touched step's run block runs must be a script under scripts/, with no shell logic around it; move the step's logic into a script")
 	}
 	if unread > 0 {
 		fmt.Fprintln(errw, "planwright: workflow-steps: the check cannot read a changed CI file; write it in the block-style YAML the unread line names, as a regular file")

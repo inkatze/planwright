@@ -134,11 +134,15 @@ mise run check      # the full local equivalent of the CI gate
 - the CI posture guards: the fork-PR and platform-matrix workflow-posture
   check, the transitive CI-eval exclusion over the workflows and the task
   graph, the glob-allow-rule discipline check, and the workflow-step rule
-  (`check:workflow-steps`): a step your branch adds or edits, in a workflow
-  or in a composite action under `.github/actions/`, must
-  call a script under `scripts/` and hold no `if`, `case`, `for` or `while`,
-  so move an edited step's inline logic into a script; steps you leave
-  untouched are not judged;
+  (`check:workflow-steps`): in a step your branch adds or edits, in a
+  workflow or in a composite action under `.github/actions/`, every command
+  the `run:` block runs must be a script under `scripts/` (called directly or
+  through `sh` or `bash`), with no `if`, `case`, `for`, `while` or other
+  shell construct (`until`, `select`, `[[ ]]`, `(( ))`, a function, a
+  declaration builtin) and no shell but bash or sh, so move an edited step's
+  inline logic, `echo` and `mise run` included, into a script; `uses:` steps
+  and steps you leave untouched are not judged, and a changed file written
+  outside the block-style YAML the check reads fails whole;
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
