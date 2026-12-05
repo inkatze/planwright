@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -268,16 +270,31 @@ func TestOnlyTheLinkTimeStampMakesAReleaseBuild(t *testing.T) {
 	open(t, o).Close()
 }
 
-// REQ-B1.10: the release recipe stamps this package's variable by the import
-// path the linker needs; any other path would stamp nothing, silently.
+const stampProbe = "PLANWRIGHT_STORE_STAMP_PROBE"
+
+// REQ-B1.10: a build linked with the release recipe's flags for this package
+// is a release build. The linker skips a flag naming a package or variable
+// that does not exist, so only linking with them shows they take.
 func TestTheReleaseRecipeStampsTheStore(t *testing.T) {
+	if os.Getenv(stampProbe) != "" {
+		if release != "true" {
+			t.Errorf("linked with the release recipe's flags, release is %q", release)
+		}
+		return
+	}
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "core-dist.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "-X " + reflect.TypeOf(Options{}).PkgPath() + ".release=true"
-	if !strings.Contains(string(b), want) {
-		t.Errorf("scripts/core-dist.sh does not link with %q", want)
+	pkg := regexp.QuoteMeta(reflect.TypeOf(Options{}).PkgPath())
+	flags := regexp.MustCompile(`-X `+pkg+`\.[^ "]+`).FindAllString(string(b), -1)
+	if len(flags) == 0 {
+		t.Fatal("scripts/core-dist.sh stamps nothing in this package")
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestTheReleaseRecipeStampsTheStore$", "-ldflags", strings.Join(flags, " "), ".")
+	cmd.Env = append(hostEnv, stampProbe+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a build linked with %q is not a release build: %v\n%s", flags, err, out)
 	}
 }
 

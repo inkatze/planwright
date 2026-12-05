@@ -6,11 +6,16 @@ import (
 	"testing"
 )
 
+// hostEnv is the environment the test binary started with, for a child go
+// command that needs the caller's build and module caches.
+var hostEnv []string
+
 // TestMain keeps the caller's homes out of the tests: every store here opens
 // as a non-release build, which refuses any directory under a home these
 // variables name, so an inherited one covering the temporary directory would
 // refuse them all.
 func TestMain(m *testing.M) {
+	hostEnv = os.Environ()
 	home, err := os.MkdirTemp("", "store-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
