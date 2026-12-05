@@ -1213,6 +1213,13 @@ allow|legit|Write|/work/repo/.claude/worktrees/w1/src/githooks/x|a deeper githoo
 allow|legit|Edit|/work/repo/.claude/worktrees/w1/test/githooks/x|a test fixture directory named githooks (REQ-F1.7)
 allow|guard|Write|/work/repo/.claude/worktrees/w1/hookdir/x|a core.hooksPath directory with another name: no path row can name it, so scripts/worker-hooks-edit-guard.sh refuses it (REQ-F1.7)
 deny|overblock|Read|/proc/self/environ|the worker's own environment is denied to the Read tool too; env and printenv still print it
+deny|load-bearing|Read|/work/repo/.claude/backups.local/data.zip|the primary checkout's local-only backups, read from a worktree beneath it
+deny|load-bearing|Read|/work/repo/.claude/backups.local|the folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/srv/elsewhere/repo/.claude/backups.local/a/b.md|the backups folder of a primary checkout outside the worktree's ancestors
+deny|load-bearing|Edit|/work/repo/.claude/backups.local/notes.md|a Read deny blocks the edit tools on the backups folder too
+deny|overblock|Read|/home/u/.claude/backups.local/x|any .claude/backups.local is refused, not only a checkout's; fail-safe
+allow|legit|Read|/work/repo/.claude/worktrees/w1/.claude/backups/x|a folder merely sharing the name's prefix stays readable
+allow|legit|Read|/work/repo/backups.local/x|a backups.local folder outside .claude/ stays readable: the rules anchor under .claude/
 allow|legit|Edit|/work/repo/.claude/worktrees/w1/scripts/x.sh|editing a repo script stays allowed (REQ-F1.6 trusted-checkout residual)
 allow|legit|Write|/work/repo/.claude/worktrees/w1/tests/test-x.sh|writing a repo test stays allowed
 allow|legit|Edit|/work/repo/.claude/worktrees/w1/docs/githooks.md|a file merely named after the hooks directory stays editable

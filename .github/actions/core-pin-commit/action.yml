@@ -1,0 +1,44 @@
+---
+# Rewrite core/release.sha256 on a checked-out release-please branch from a
+# fresh reproducible build written to <out> (scripts/core-dist.sh --out), and
+# report whether it changed. The build stays in <out> for the pin-check job to
+# compare. release-please.yml's pin job runs it on the checked-out head and
+# once more if release-please moved the branch under the commit. It commits
+# nothing: a commit made here would be unsigned, which main refuses, so the job
+# commits the file through the API (scripts/signed-commit-file.sh), where GitHub
+# signs it. It is handed no token.
+name: core-pin-commit
+description: Pin the core release checksums on a release-please branch
+inputs:
+  branch:
+    description: The release-please branch checked out.
+    required: true
+  out:
+    description: The directory the build is written to, replaced if present.
+    required: true
+outputs:
+  changed:
+    description: "'true' when core/release.sha256 changed, else 'false'."
+    value: ${{ steps.pin.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      env:
+        BRANCH: ${{ inputs.branch }}
+        OUT: ${{ inputs.out }}
+      run: |
+        case $BRANCH in
+          release-please--*) ;;
+          *) echo "refusing to pin onto '$BRANCH', not a release-please branch" >&2; exit 1 ;;
+        esac
+        rm -rf -- "$OUT"
+        /bin/sh scripts/core-dist.sh --out "$OUT"
+        cp "$OUT/release.sha256" core/release.sha256
+        if git diff --quiet -- core/release.sha256; then
+          echo "core/release.sha256 already pins this release"
+          echo 'changed=false' >>"$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo 'changed=true' >>"$GITHUB_OUTPUT"

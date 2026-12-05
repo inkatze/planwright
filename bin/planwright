@@ -1,0 +1,445 @@
+#!/bin/sh
+# planwright: the one stable command name for the core executable. A skill
+# reaches it on the Bash tool's PATH; a shim execs its own tree's copy by path.
+#
+# The executable never lives in the plugin tree. It is fetched on first use
+# into the plugin's data home and runs only while it matches the pin committed
+# in this tree (core/release.sha256), never a checksum served beside it, and
+# after the release's attestation check passed. Every failure exits 69, the
+# code reserved across every shim, and leaves nothing unverified to run. The
+# steps, the data home and the test fixture release are described in
+# docs/core-rewrite/delivery.md.
+set -u
+# The executable gets the caller's locale and CDPATH back (restore_caller_env).
+caller_lc_all=${LC_ALL-} caller_lc_all_set=${LC_ALL+set}
+caller_cdpath=${CDPATH-} caller_cdpath_set=${CDPATH+set}
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+me=planwright
+reserved=69
+
+die() {
+  printf '%s\n' "$me: $*" >&2
+  exit "$reserved"
+}
+
+case $0 in
+  */*) self_dir=${0%/*} ;;
+  *) self_dir=. ;;
+esac
+root=$(cd -P -- "$self_dir/.." && pwd -P) || die "cannot resolve the plugin root from $0"
+
+# manifest_fields <file>: the top-level string values of version, name and
+# repository, one per line in that order, each prefixed with x so an absent
+# one still holds its line. Read by brace depth so a nested key
+# (author.version) never matches; assumes one key and value per line, as
+# every serializer writes.
+manifest_fields() {
+  awk '
+    {
+      line = $0
+      while (match(line, /[{}]|"[A-Za-z]+"[ \t]*:[ \t]*"[^"]*"/)) {
+        tok = substr(line, RSTART, RLENGTH)
+        line = substr(line, RSTART + RLENGTH)
+        if (tok == "{") depth++
+        else if (tok == "}") depth--
+        else if (depth == 1) {
+          key = tok; sub(/"[ \t]*:.*/, "", key); sub(/^"/, "", key)
+          val = tok; sub(/^[^:]*:[ \t]*"/, "", val); sub(/"$/, "", val)
+          if (!(key in seen)) { seen[key] = 1; v[key] = val }
+        }
+      }
+    }
+    END { print "x" v["version"]; print "x" v["name"]; print "x" v["repository"] }' "$1"
+}
+
+# valid_version <v>: X.Y.Z, digits only, with an optional -suffix or +suffix
+# of letters, digits, dots and hyphens.
+valid_version() {
+  vv_core=${1%%[-+]*}
+  vv_rest=${1#"$vv_core"}
+  case $vv_core in
+    *[!0-9.]* | .* | *. | *..* | *.*.*.*) return 1 ;;
+    *.*.*) ;;
+    *) return 1 ;;
+  esac
+  case $vv_rest in
+    '') ;;
+    ?) return 1 ;;
+    ?*[!0-9A-Za-z.-]*) return 1 ;;
+  esac
+}
+
+# older_than <a> <b>: valid version a's X.Y.Z is numerically below b's.
+older_than() {
+  ot_a=${1%%[-+]*}. ot_b=${2%%[-+]*}.
+  while [ -n "$ot_a" ]; do
+    [ "${ot_a%%.*}" -lt "${ot_b%%.*}" ] && return 0
+    [ "${ot_a%%.*}" -gt "${ot_b%%.*}" ] && return 1
+    ot_a=${ot_a#*.} ot_b=${ot_b#*.}
+  done
+  return 1
+}
+
+# superseded <v>: valid version v is one this install replaces: an older
+# X.Y.Z, or a prerelease of this release's own X.Y.Z.
+superseded() {
+  older_than "$1" "$version" && return 0
+  [ "$1" != "$version" ] && [ "${1%%[-+]*}" = "${version%%[-+]*}" ] || return 1
+  case ${1%%+*} in *-*) ;; *) return 1 ;; esac
+  case ${version%%+*} in *-*) return 1 ;; esac
+}
+
+is_sha256() {
+  case $1 in *[!0-9a-f]*) return 1 ;; esac
+  [ ${#1} -eq 64 ]
+}
+
+manifest="$root/.claude-plugin/plugin.json"
+[ -r "$manifest" ] || manifest="$root/plugin.json"
+[ -r "$manifest" ] || die "no plugin manifest under $root"
+fields=$(manifest_fields "$manifest") || die "cannot read $manifest"
+{
+  IFS= read -r version
+  IFS= read -r name
+  IFS= read -r repo
+} <<EOF
+$fields
+EOF
+version=${version#x} name=${name#x} repo=${repo#x}
+valid_version "$version" || die "the manifest version '$version' is not a release version"
+case $name in
+  '' | [!A-Za-z0-9]* | *[!A-Za-z0-9_-]*) die "the manifest name '$name' is not usable in a path" ;;
+esac
+
+platform=$(uname -sm) || die "uname failed"
+case ${platform%% *} in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "no core executable is built for ${platform%% *}" ;;
+esac
+case ${platform##* } in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "no core executable is built for ${platform##* }" ;;
+esac
+
+if [ -n "${PLANWRIGHT_CORE_HOME:-}" ]; then
+  home=$PLANWRIGHT_CORE_HOME
+elif [ -n "${CLAUDE_PLUGIN_DATA:-}" ]; then
+  home=$CLAUDE_PLUGIN_DATA/core
+else
+  case $root in
+    */plugins/cache/*/*/*)
+      rest=${root##*/plugins/cache/}
+      mkt=${rest%%/*}
+      rest=${rest#*/}
+      plug=${rest%%/*}
+      id=$(printf '%s-%s' "$plug" "$mkt" | tr -c 'A-Za-z0-9_-' '-')
+      home=${root%/plugins/cache/*}/plugins/data/$id/core
+      ;;
+    *)
+      [ -n "${CLAUDE_DIR:-}" ] || [ -n "${HOME:-}" ] \
+        || die "neither CLAUDE_DIR nor HOME is set, so the data home has no place; set PLANWRIGHT_CORE_HOME"
+      home=${CLAUDE_DIR:-$HOME/.claude}/planwright/$name/core
+      ;;
+  esac
+fi
+
+asset=planwright-$version-$os-$arch
+bundle=planwright-$version.sigstore.json
+exe=$home/$version/$os-$arch/planwright
+
+# refuse <reason>: die naming <reason>, or, when the installed executable
+# has gone meanwhile, the prune that removed it.
+refuse() {
+  [ -e "$exe" ] || die "$exe was removed while starting (a newer plugin version pruned it); run the command again"
+  die "$*"
+}
+
+# Wall-clock bounds in seconds, so a stalled holder cannot keep the fetch
+# lock: the wait for it, the download, the attestation check and the version
+# run. The test-only opt-in may shorten them all to one value.
+wait_bound=300 download_bound=180 attest_bound=60 version_bound=20
+if [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ]; then
+  case ${PLANWRIGHT_CORE_FIXTURE_BOUND:-} in
+    '' | *[!0-9]*) ;;
+    *) wait_bound=$PLANWRIGHT_CORE_FIXTURE_BOUND download_bound=$wait_bound attest_bound=$wait_bound version_bound=$wait_bound ;;
+  esac
+fi
+
+# bounded <seconds> <command...>: run it, stopping it past <seconds> (TERM,
+# then KILL after a grace) and saying so on stderr. cleanup stops the command
+# and its watchdog both, so neither outlives an interrupted launcher; call it
+# in this shell, never in $(...), or cleanup cannot see them. The watchdog is
+# stopped with USR1, since a TERM ignored on entry could not be trapped; a
+# launcher started with USR1 ignored instead waits out each step's bound, a
+# delay but never a wrong verdict. A launcher killed outright runs no cleanup, so the watchdog signals nothing
+# once the launcher ($$) is gone: the pid it holds may then be reused.
+bounded_pid='' bounded_dog=''
+bounded() {
+  b_secs=$1
+  shift
+  "$@" &
+  bounded_pid=$!
+  (
+    fired=0 b_sleep=''
+    trap 'kill "$b_sleep" 2>/dev/null; exit "$fired"' USR1
+    sleep "$b_secs" &
+    b_sleep=$!
+    wait "$b_sleep"
+    kill -0 "$$" 2>/dev/null || exit 0
+    fired=3
+    kill -TERM "$bounded_pid" 2>/dev/null
+    sleep 2 &
+    b_sleep=$!
+    wait "$b_sleep"
+    kill -0 "$$" 2>/dev/null || exit 3
+    kill -KILL "$bounded_pid" 2>/dev/null
+    exit 3
+  ) </dev/null >/dev/null 2>&1 &
+  bounded_dog=$!
+  b_rc=0
+  wait "$bounded_pid" || b_rc=$?
+  bounded_pid=''
+  kill -USR1 "$bounded_dog" 2>/dev/null
+  b_fired=0
+  wait "$bounded_dog" 2>/dev/null || b_fired=$?
+  bounded_dog=''
+  # A step that succeeded is never reported timed out, even when the
+  # watchdog fired at the instant it finished.
+  [ "$b_fired" != 3 ] || [ "$b_rc" = 0 ] || printf '%s\n' "timed out after ${b_secs}s" >&2
+  return "$b_rc"
+}
+
+# printable <text>: <text> with every byte outside printable ASCII but the
+# newline removed, so a tool's output repeated here cannot drive the
+# terminal, a UTF-8 C1 control (CSI as C2 9B) included.
+printable() {
+  printf '%s' "$1" | tr -cd '\n\040-\176'
+}
+
+# check_version <executable>: its --version must name this manifest's
+# version.
+check_version() {
+  bounded "$version_bound" "$1" --version >"$work/version.log" 2>&1 \
+    || die "$1 failed to report its version: $(printable "$(cat "$work/version.log")"); refusing it"
+  got=$(cat "$work/version.log")
+  [ "$got" = "planwright $version" ] \
+    || die "$1 reports '$(printable "$got")' but the installed plugin is $version; refusing it"
+}
+
+# hash_file <file> <fail>: set sum to its SHA-256, refusing through <fail>
+# (die or refuse) a missing hasher, a failed one, and output that is no
+# SHA-256. The file is read from stdin, so its name never reaches the
+# hasher's output, which escapes a name holding a backslash or newline.
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    hasher=sha256sum
+  elif command -v shasum >/dev/null 2>&1; then
+    hasher='shasum -a 256'
+  elif command -v openssl >/dev/null 2>&1; then
+    hasher='openssl dgst -sha256'
+  else
+    "$2" "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
+  fi
+  # shellcheck disable=SC2086 # the hasher's command words
+  sum=$($hasher <"$1") || "$2" "$hasher failed on $1"
+  case $hasher in
+    openssl*) sum=${sum##* } ;;
+    *) sum=${sum%% *} ;;
+  esac
+  is_sha256 "$sum" || "$2" "$hasher printed no SHA-256 for $1"
+}
+
+# The pin is read on every call, not only at a fetch: an installed executable
+# runs only while its recorded checksum is the one this tree pins, so one
+# fetched from another release, or from a fixture release into a home a real
+# run later uses, is refused rather than run.
+fixture=''
+if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
+  [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ] \
+    || die "PLANWRIGHT_CORE_FIXTURE_RELEASE is set, but a fixture release stands in for the committed pin and the attestation check, so it is honoured only beside PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only; unset it to fetch the published release"
+  fixture=$PLANWRIGHT_CORE_FIXTURE_RELEASE
+  printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
+  pin=$fixture/release.sha256
+else
+  pin=$root/core/release.sha256
+fi
+[ -r "$pin" ] || die "the checksum pin $pin is missing"
+# One read for the pinned version and this asset's sum, each prefixed with x
+# so an absent one still holds its line.
+pin_fields=$(awk -v a="$asset" '
+  $1 == "version" && !seen { v = $2; seen = 1 }
+  $2 == a { n++; s = $1 }
+  END { print "x" v; if (n > 1) print "more"; else print "x" s }' "$pin") \
+  || die "cannot read the checksum pin $pin"
+{
+  IFS= read -r pinned
+  IFS= read -r want
+} <<EOF
+$pin_fields
+EOF
+pinned=${pinned#x}
+[ "$pinned" = "$version" ] \
+  || die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
+[ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
+want=${want#x}
+is_sha256 "$want" || die "the pin carries no checksum for $asset"
+
+installed() {
+  [ -x "$exe" ] && [ -r "$exe.sha256" ]
+}
+
+work=''
+cleanup() {
+  [ -z "$bounded_pid" ] || kill -TERM "$bounded_pid" 2>/dev/null
+  [ -z "$bounded_dog" ] || kill -USR1 "$bounded_dog" 2>/dev/null
+  [ -n "$work" ] && rm -rf "$work"
+  work=''
+}
+
+fetch() {
+  old_umask=$(umask)
+  umask 077
+  mkdir -p "$home" || die "cannot create the data home $home"
+  umask "$old_umask"
+  [ -r "$root/scripts/lock-lib.sh" ] || die "cannot read $root/scripts/lock-lib.sh, which the fetch lock needs"
+  # shellcheck source=scripts/lock-lib.sh
+  . "$root/scripts/lock-lib.sh" || die "cannot load $root/scripts/lock-lib.sh"
+  trap 'pw_lock_release_all; cleanup' EXIT
+  trap 'pw_lock_release_all; cleanup; exit 130' INT
+  trap 'pw_lock_release_all; cleanup; exit 143' TERM
+  trap 'pw_lock_release_all; cleanup; exit 129' HUP
+  # A holder downloads and verifies over the network, so a waiter keeps
+  # trying until a wall-clock deadline, whatever the host's sleep granularity.
+  deadline=$(($(date +%s) + wait_bound))
+  while :; do
+    lock_rc=0
+    pw_lock_acquire "$home/.fetch.lock" 50 || lock_rc=$?
+    [ "$lock_rc" = 1 ] && [ "$(date +%s)" -lt "$deadline" ] || break
+  done
+  case $lock_rc in
+    0) ;;
+    1) die "another fetch holds $home/.fetch.lock; try again" ;;
+    *) die "cannot take the fetch lock $home/.fetch.lock (lock error $lock_rc, not another fetch)" ;;
+  esac
+  # Another first use may have finished while this one waited.
+  if installed; then
+    pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
+    return 0
+  fi
+  # Holding the lock, no other fetch is live: anything left is a killed one.
+  rm -rf "$home"/.fetch.??????
+  work=$(mktemp -d "$home/.fetch.XXXXXX") || die "cannot create a fetch directory under $home"
+
+  if [ -n "$fixture" ]; then
+    cp "$fixture/$asset" "$fixture/$bundle" "$work/" 2>"$work/fetch.log" \
+      || die "the fixture release holds no $asset or $bundle: $(printable "$(cat "$work/fetch.log")")"
+  else
+    command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
+    repo=${repo#https://github.com/}
+    repo=${repo%.git}
+    case $repo in
+      /* | */ | */*/* | *[!A-Za-z0-9_./-]*) die "the manifest repository does not name a GitHub repository" ;;
+      ?*/?*) ;;
+      *) die "the manifest repository does not name a GitHub repository" ;;
+    esac
+    bounded "$download_bound" gh release download "v$version" --repo "$repo" --dir "$work" \
+      --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
+      || die "cannot download $asset from release v$version of $repo: $(printable "$(tail -n 3 "$work/fetch.log")")"
+  fi
+  for f in "$asset" "$bundle"; do
+    [ -f "$work/$f" ] || die "the release v$version holds no $f"
+  done
+
+  hash_file "$work/$asset" die
+  [ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
+
+  if [ -n "$fixture" ]; then
+    bounded "$attest_bound" "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
+      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
+  else
+    # Signed by release-assets.yml as run for this version's tag, from that
+    # tag's source, on a GitHub-hosted runner: nothing else this repository
+    # can sign stands in for it.
+    bounded "$attest_bound" gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
+      --cert-identity "https://github.com/$repo/.github/workflows/release-assets.yml@refs/tags/v$version" \
+      --source-ref "refs/tags/v$version" --deny-self-hosted-runners >"$work/attest.log" 2>&1 \
+      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
+  fi
+
+  chmod 755 "$work/$asset" || die "cannot mark $asset executable"
+  # Verified above, so a download quarantine is no longer a question to ask.
+  if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+    xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
+  fi
+  check_version "$work/$asset"
+  size=$(wc -c <"$work/$asset") || die "cannot measure $asset"
+  # The record is written after the asset, so an unchanged executable is
+  # never newer than it.
+  printf '%s\n%s\n' "$want" "$((size))" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
+  mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
+  # The record last, any earlier one removed first: installed() wants both,
+  # so a half-done install reads as none, and a record never stands beside
+  # an executable it was not written for.
+  rm -f "$exe.sha256"
+  mv "$work/$asset" "$exe" || die "cannot install $exe"
+  mv "$work/planwright.sha256" "$exe.sha256" || {
+    rm -f "$exe"
+    die "cannot install $exe.sha256"
+  }
+  for d in "$home"/*; do
+    [ -d "$d" ] || continue
+    valid_version "${d##*/}" && superseded "${d##*/}" && rm -rf "$d"
+  done
+  cleanup
+  pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
+}
+
+restore_caller_env() {
+  if [ -n "$caller_lc_all_set" ]; then
+    LC_ALL=$caller_lc_all
+    export LC_ALL
+  else
+    unset LC_ALL
+  fi
+  if [ -n "$caller_cdpath_set" ]; then
+    CDPATH=$caller_cdpath
+    export CDPATH
+  fi
+}
+
+installed || fetch
+stored='' size=''
+{
+  IFS= read -r stored
+  IFS= read -r size
+} <"$exe.sha256" || [ -n "$stored" ] || refuse "cannot read $exe.sha256"
+[ "$stored" = "$want" ] \
+  || refuse "$exe is not the asset $pin pins for planwright $version; refusing it (remove $home/$version to fetch it again)"
+# Hashing costs every call; an executable not modified since its record was
+# written, at the recorded size, keeps the hash checked then. A record with
+# no size (an older install) or a failed look is hashed in full.
+changed=yes
+case $size in
+  '' | *[!0-9]*) ;;
+  *)
+    newer=$(find "$exe" \( -newer "$exe.sha256" -o ! -size "${size}c" \) -print) || newer=failed
+    [ -n "$newer" ] || changed=''
+    ;;
+esac
+if [ -n "$changed" ]; then
+  hash_file "$exe" refuse
+  [ "$sum" = "$stored" ] \
+    || refuse "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
+fi
+# A newer plugin version's fetch may prune this one between the checks and here.
+[ -x "$exe" ] || refuse "$exe is not executable; remove $home/$version to fetch it again"
+restore_caller_env
+# The core reads its settings from this tree, never one the caller names.
+PLANWRIGHT_ROOT=$root
+export PLANWRIGHT_ROOT
+exec "$exe" "$@"

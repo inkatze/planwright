@@ -270,6 +270,37 @@ func TestInterruptedSeesASignalFromTheLastMoment(t *testing.T) {
 	}
 }
 
+// A bad window names the command it failed in and leaves no partial report on
+// stdout.
+func TestABadWindowNamesItsCommand(t *testing.T) {
+	kb := t.TempDir()
+	for name, args := range map[string][]string{
+		"replay":              {"replay", "--envelopes", kb, "--root", repo(t), "--until", "later"},
+		"must-allow coverage": {"must-allow", "coverage", "--kb", kb, "--program", "planwright", "--root", repo(t), "--window", "soon"},
+	} {
+		var out, errw bytes.Buffer
+		if rc := run(t.Context(), args, &out, &errw); rc == exitOK {
+			t.Errorf("%s: a bad window exited 0", name)
+		}
+		if out.Len() != 0 {
+			t.Errorf("%s: a bad window printed a partial report:\n%s", name, out.String())
+		}
+		if !strings.HasPrefix(errw.String(), "planwright: "+name+": ") {
+			t.Errorf("%s: the error does not name its command: %q", name, errw.String())
+		}
+	}
+}
+
+// Coverage, like the commands that build the engine, refuses to run with no
+// root rather than resolve its window setting from the working directory.
+func TestCoverageNeedsARoot(t *testing.T) {
+	var out, errw bytes.Buffer
+	args := []string{"must-allow", "coverage", "--root", "", "--kb", t.TempDir(), "--program", "planwright", "--window", "1d"}
+	if rc := run(t.Context(), args, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
+		t.Errorf("coverage with no root exited %d: %q", rc, errw.String())
+	}
+}
+
 func TestBadInvocationsRefuse(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct {
@@ -285,11 +316,72 @@ func TestBadInvocationsRefuse(t *testing.T) {
 		{[]string{"replay", "--envelopes", filepath.Join(dir, "absent"), "--root", repo(t), "--window", "1d"}, exitFailed},
 		{[]string{"fixtures", "--root", dir}, exitFailed},
 		{[]string{"fixtures", "--root", repo(t), "extra"}, exitUsage},
+		{[]string{"must-allow", "--root", repo(t), "extra"}, exitUsage},
+		{[]string{"must-allow", "--root", dir}, exitFailed},
+		{[]string{"must-allow", "coverage", "--program", "planwright"}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", dir}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", dir, "--program", "Bad/Name"}, exitUsage},
+		{[]string{"must-allow", "coverage", "--kb", filepath.Join(dir, "absent"), "--program", "planwright", "--root", repo(t), "--window", "1d"}, exitFailed},
 	} {
 		var out, errw bytes.Buffer
 		if rc := run(t.Context(), c.args, &out, &errw); rc != c.rc {
 			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
 		}
+	}
+}
+
+// REQ-H1.6: the must-allow check, run over a fixture build that allows every
+// call, passes each allow case and fails each case whose verb does not exist.
+// CI runs it over fixture builds only, never the tiers not yet built.
+func TestMustAllowOverAFixtureBuild(t *testing.T) {
+	out, err := exec.Command(compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
+	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != exitFailed {
+		t.Errorf("the check with no typed verb built ended %v, want exit %d:\n%s", err, exitFailed, out)
+	}
+	s := string(out)
+	for _, want := range []string{`(?m)^case\t[^\t]+\tpass\t`, `(?m)^case\t[^\t]+\tmissing-verb\t`, `(?m)^must-allow\t`} {
+		if !regexp.MustCompile(want).MatchString(s) {
+			t.Errorf("the report lacks %s:\n%s", want, s)
+		}
+	}
+	if regexp.MustCompile(`(?m)^case\t[^\t]+\t(refused|asked)\t`).MatchString(s) {
+		t.Errorf("an allow-all build refused a case:\n%s", s)
+	}
+}
+
+// REQ-H1.6: coverage names every refusal in the window that is neither a case
+// nor left out with a reason, by entry id only; one the committed set holds is
+// covered.
+func TestMustAllowCoverage(t *testing.T) {
+	kb := t.TempDir()
+	log := "# format: 1\n" +
+		"decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\tsecret words\t-\tdenial - -: noted\tnone\t-\n" +
+		"decisions-209901-2\t2099-01-02T00:00:00Z\tan answer\tgo\t-\tanswer - -: noted\tnone\t-\n" +
+		"decisions-202611-168\t2099-01-03T00:00:00Z\tpolicy-guard\trefused\t-\tdenial - -: noted\tnone\t-\n"
+	if err := os.WriteFile(filepath.Join(kb, "decisions-2099-01.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"must-allow", "coverage", "--root", repo(t), "--kb", kb, "--program", "planwright", "--until", "2099-01-05T00:00:00Z", "--window", "7d"}
+	var out, errw bytes.Buffer
+	if rc := run(t.Context(), args, &out, &errw); rc != exitFailed {
+		t.Errorf("coverage with an uncovered refusal exited %d", rc)
+	}
+	if !strings.Contains(out.String(), "uncovered\tdecisions-209901-1\n") || strings.Contains(out.String(), "secret words") {
+		t.Errorf("the report:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "coverage\tplanwright\trefusals\t2\tuncovered\t1\n") {
+		t.Errorf("the committed set's case did not cover its refusal:\n%s", out.String())
+	}
+	if !strings.HasPrefix(out.String(), "code\tdev\t") {
+		t.Errorf("the report does not open with the code that read the set:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "window\t2098-12-29T00:00:00Z\t2099-01-05T00:00:00Z\n") {
+		t.Errorf("the report does not name its window:\n%s", out.String())
+	}
+	out.Reset()
+	args[len(args)-3] = "2099-01-01T12:00:00Z"
+	if rc := run(t.Context(), args, &out, &errw); rc != exitOK {
+		t.Errorf("coverage of a window holding no refusal exited %d:\n%s", rc, out.String())
 	}
 }
 

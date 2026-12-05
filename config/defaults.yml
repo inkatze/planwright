@@ -1315,7 +1315,7 @@ mission_control_kickoff_mode: relay
 # stream-json rung has no terminal to attach it to and ignores it.
 mission_control_successor_remote_control: "off"
 # The core executable's own settings (core/). How far back `planwright replay`
-# reads recorded prompts.
+# reads recorded prompts, and `planwright must-allow coverage` a decisions log.
 core_replay_window: 7d
 # How long a write waits for the store's lock before it refuses.
 core_store_busy_timeout: 5s

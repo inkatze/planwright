@@ -1,0 +1,10 @@
+# The SHA-256 of each core executable release asset. The launcher
+# (bin/planwright) verifies a fetched asset against this file, never
+# against a checksum served beside the asset. Written by
+# scripts/core-dist.sh (--out on the release pull request, --pin
+# locally) and checked by scripts/check-core-pin.sh; never edit it by hand.
+version 0.89.0
+37db4198a77fde18afddd4fdb7e83671009f7ae323a467b41f7e42ebab53853f  planwright-0.89.0-linux-amd64
+2106f2fe58273e0140b59640b845dc5a627733afd5141b8de78eb010b5ca521e  planwright-0.89.0-linux-arm64
+83807e37b523026bd6318d2ab304893812582ca8425afdb04233e9bbca08f274  planwright-0.89.0-darwin-amd64
+3d9c59641f486502f6dd1bc2c1abf76cd08aaa8f0f679a14ee260c4e92c776d5  planwright-0.89.0-darwin-arm64

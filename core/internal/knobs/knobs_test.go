@@ -245,13 +245,20 @@ func installedAt(t *testing.T, exe string) *bytes.Buffer {
 // the marketplace or Claude folder; any other path finds none.
 func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 	for exe, want := range map[string]string{
-		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
-		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":       "/home/u/.claude/plugins/data/planwright-acme/overlay",
-		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":       "/srv/claude-config/plugins/data/planwright-inline/overlay",
-		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                        "plugins/data/planwright-acme/overlay",
-		"/home/u/dev/planwright/core/planwright":                                    "",
-		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":             "",
-		"/home/u/.claude/plugins/cache/acme/planwright":                             "",
+		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":                   "/home/u/.claude/plugins/data/planwright-acme/overlay",
+		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":                   "/srv/claude-config/plugins/data/planwright-inline/overlay",
+		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                                    "plugins/data/planwright-acme/overlay",
+		"/home/u/.claude/plugins/data/planwright-planwright/core/0.87.0/linux-amd64/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/srv/c/plugins/data/planwright-acme/core/1.2.3/darwin-arm64/planwright":                "/srv/c/plugins/data/planwright-acme/overlay",
+		"/home/u/.claude/plugins/data/other-acme/core/1.0.0/linux-amd64/planwright":             "",
+		"/home/u/.claude/plugins/data/planwright-/core/1.0.0/linux-amd64/planwright":            "",
+		"/home/u/.claude/plugins/data/planwright-acme/bin/planwright":                           "",
+		// A writer-mode install's data home names no adopter layer.
+		"/home/u/.claude/planwright/planwright/core/1.2.3/linux-amd64/planwright": "",
+		"/home/u/dev/planwright/core/planwright":                                  "",
+		"/home/u/.claude/plugins/cache/acme/other/1.0.0/bin/planwright":           "",
+		"/home/u/.claude/plugins/cache/acme/planwright":                           "",
 	} {
 		if got, ok := personalLayer(exe); got != want || ok != (want != "") {
 			t.Errorf("%s: got %q %v, want %q", exe, got, ok, want)

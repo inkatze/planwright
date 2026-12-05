@@ -242,7 +242,7 @@ Operates on the existing bundle per the meta-spec's stable-ID discipline:
 ## Elicitation
 
 Six phases, each governed by the interaction-style rules: show the progress
-indicator (`[<phase> <n>/6]`), work in small bites, present decisions as
+indicator (`<phase> <n>/6`), work in small bites, present decisions as
 selectors with a recommendation, and end each phase with the running summary
 in delta-plus-open form: the decisions since the previous summary, their
 one-line rationale, and what remains open, never a restatement of everything

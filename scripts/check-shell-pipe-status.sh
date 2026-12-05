@@ -11,7 +11,7 @@ SR_RULE=shell-pipe-status
 SR_USAGE='check-shell-pipe-status.sh — flag $? read after a pipeline.
 
 Usage:
-  check-shell-pipe-status.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-pipe-status.sh [<root>]   scan scripts/, githooks/, tests/lib/, bin/ (if present)
   check-shell-pipe-status.sh --help
 
 Flagged: a $? in the statement after a pipeline, on the same line after a ;

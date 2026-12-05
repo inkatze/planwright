@@ -281,3 +281,21 @@ func within(t *testing.T, limit time.Duration) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+type verbTier struct{ verbs []string }
+
+func (verbTier) Name() TierName                          { return TierVerb }
+func (verbTier) Judge(*call.Session, call.Call) *Verdict { return nil }
+func (v verbTier) Verbs() []string                       { return v.verbs }
+
+// REQ-H1.6: the must-allow check asks the engine which typed verbs it has; a
+// tier that offers none adds none.
+func TestVerbsAreTheTiersOwn(t *testing.T) {
+	if vs := New(says(TierFloor, Deny)).Verbs(); len(vs) != 0 {
+		t.Errorf("an engine with no verb tier offers %v", vs)
+	}
+	vs := New(says(TierFloor, Deny), verbTier{[]string{"push", "message"}}).Verbs()
+	if len(vs) != 2 || vs[0] != "message" || vs[1] != "push" {
+		t.Errorf("verbs %v, want [message push]", vs)
+	}
+}

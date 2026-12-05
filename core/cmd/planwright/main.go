@@ -19,6 +19,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/gate"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/replay"
 )
 
@@ -67,7 +68,7 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 
 func dispatch(ctx context.Context, args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow")
 		return exitUsage
 	}
 	switch args[0] {
@@ -78,16 +79,20 @@ func dispatch(ctx context.Context, args []string, out, errw io.Writer) int {
 		return replayCmd(ctx, args[1:], out, errw)
 	case "fixtures":
 		return fixturesCmd(args[1:], out, errw)
+	case "must-allow":
+		return mustAllowCmd(ctx, args[1:], out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage
 }
 
+var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
+
 // build loads the floor source and the fixtures. A floor that cannot load is
 // an error, never an engine without one.
 func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if root == "" {
-		return nil, nil, errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
+		return nil, nil, errNoRoot
 	}
 	doc, err := floor.LoadDoc(filepath.Join(root, "doctrine", "human-gates.md"))
 	if err != nil {
@@ -128,40 +133,12 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
 	}
-	const setting = "core_replay_window"
-	// Only the settings lookup watches for a signal; held any longer, the
-	// handler would leave Ctrl-C and SIGTERM ignored while nothing reads ctx.
-	var raw, from string
-	if sig := interrupted(ctx, func(c context.Context) {
-		raw, from, err = knobs.Value(c, *root, setting, "duration", *window)
-	}); sig != nil {
-		if sig == syscall.SIGHUP {
-			fmt.Fprintln(errw, "planwright: replay: hung up")
-			return exitHangup
-		}
-		fmt.Fprintln(errw, "planwright: replay: interrupted")
-		return exitInterrupted
+	w, rows, rc := replayWindow(ctx, "replay", *root, *window, *until, errw)
+	if rc != exitOK {
+		return rc
 	}
-	if err != nil {
-		fmt.Fprintln(errw, "planwright: replay:", err)
-		return exitFailed
-	}
-	length, err := knobs.ParseDuration(raw)
-	if err != nil {
-		fmt.Fprintln(errw, "planwright: replay:", setting+":", err)
-		return exitFailed
-	}
-	end := time.Now()
-	if *until != "" {
-		if end, err = time.Parse(time.RFC3339, *until); err != nil {
-			fmt.Fprintln(errw, "planwright: replay: --until is not an RFC 3339 time")
-			return exitUsage
-		}
-	}
-	w := replay.Window{Since: end.Add(-length), Until: end}
 	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
-	fmt.Fprintf(out, "window\t%s\t%s\n", w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339))
-	fmt.Fprintf(out, "setting\t%s\t%s\t%s\n", setting, raw, from)
+	fmt.Fprint(out, rows)
 	gatesHold := checkGates(e, fixtures, out, errw)
 	es, err := replay.Read(*home, w)
 	if err != nil {
@@ -174,6 +151,54 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// replayWindow sizes the window ending at until (default now) by the
+// core_replay_window setting, or by window when given. Its rows name the window,
+// the setting and where its value came from; a failure is reported as cmd's,
+// and a signal that stops the settings lookup ends with the shell's status
+// for it.
+func replayWindow(ctx context.Context, cmd, root, window, until string, errw io.Writer) (replay.Window, string, int) {
+	const setting = "core_replay_window"
+	prefix := "planwright: " + cmd + ":"
+	if root == "" {
+		fmt.Fprintln(errw, prefix, errNoRoot)
+		return replay.Window{}, "", exitFailed
+	}
+	// Only the settings lookup watches for a signal; held any longer, the
+	// handler would leave Ctrl-C and SIGTERM ignored while nothing reads ctx.
+	var raw, from string
+	var err error
+	if sig := interrupted(ctx, func(c context.Context) {
+		raw, from, err = knobs.Value(c, root, setting, "duration", window)
+	}); sig != nil {
+		if sig == syscall.SIGHUP {
+			fmt.Fprintln(errw, prefix, "hung up")
+			return replay.Window{}, "", exitHangup
+		}
+		fmt.Fprintln(errw, prefix, "interrupted")
+		return replay.Window{}, "", exitInterrupted
+	}
+	if err != nil {
+		fmt.Fprintln(errw, prefix, err)
+		return replay.Window{}, "", exitFailed
+	}
+	length, err := knobs.ParseDuration(raw)
+	if err != nil {
+		fmt.Fprintln(errw, prefix, setting+":", err)
+		return replay.Window{}, "", exitFailed
+	}
+	end := time.Now()
+	if until != "" {
+		if end, err = time.Parse(time.RFC3339, until); err != nil {
+			fmt.Fprintln(errw, prefix, "--until is not an RFC 3339 time")
+			return replay.Window{}, "", exitUsage
+		}
+	}
+	w := replay.Window{Since: end.Add(-length), Until: end}
+	rows := fmt.Sprintf("window\t%s\t%s\nsetting\t%s\t%s\t%s\n",
+		w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339), setting, raw, from)
+	return w, rows, exitOK
 }
 
 // interrupted runs f with a context that a SIGINT, SIGTERM or SIGHUP cancels,
@@ -236,6 +261,85 @@ func revision() string {
 		return rev
 	}
 	return rev + dirty
+}
+
+// mustAllowCmd runs the must-allow set over the engine as built: the check a
+// go-live task runs before its live switch turns on. It fails while any case
+// is refused, asked or has no verb; a case the must-never-allow set also holds
+// is raised, never allowed.
+func mustAllowCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+	if len(args) > 0 && args[0] == "coverage" {
+		return coverageCmd(ctx, args[1:], out, errw)
+	}
+	fs := flag.NewFlagSet("must-allow", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
+		fmt.Fprintln(errw, "usage: planwright must-allow [--root <dir>] | must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	e, fixtures, err := build(*root)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	cases, _, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	r := mustallow.Check(e, cases, fixtures)
+	r.Print(out)
+	if why := r.Failure(); why != "" {
+		fmt.Fprintln(errw, "planwright: must-allow:", why+", so no live switch may turn on")
+		return exitFailed
+	}
+	return exitOK
+}
+
+// coverageCmd names every refusal in a program's decisions log over the
+// window that the set neither holds as a case nor leaves out with a reason.
+// It prints entry ids, or the position of a row or segment it cannot read,
+// never what an entry says.
+func coverageCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("must-allow coverage", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	kb := fs.String("kb", "", "the program's kb directory holding its decisions log")
+	program := fs.String("program", "", "the program's name")
+	until := fs.String("until", "", "end of the window, RFC 3339; default now")
+	window := fs.String("window", "", "window length; default the core_replay_window setting")
+	if fs.Parse(args) != nil || fs.NArg() > 0 || *kb == "" || !mustallow.Program(*program) {
+		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	w, rows, rc := replayWindow(ctx, "must-allow coverage", *root, *window, *until, errw)
+	if rc != exitOK {
+		return rc
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	fmt.Fprint(out, rows)
+	cases, excluded, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	refusals, err := mustallow.Refusals(*kb, w.Since, w.Until)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	un := mustallow.Uncovered(*program, refusals, cases, excluded)
+	for _, id := range un {
+		fmt.Fprintf(out, "uncovered\t%s\n", id)
+	}
+	fmt.Fprintf(out, "coverage\t%s\trefusals\t%d\tuncovered\t%d\n", *program, len(refusals), len(un))
+	if len(un) > 0 {
+		fmt.Fprintln(errw, "planwright: must-allow coverage: a recorded refusal is neither a case nor left out with a reason")
+		return exitFailed
+	}
+	return exitOK
 }
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor

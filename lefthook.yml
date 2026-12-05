@@ -55,6 +55,8 @@ pre-commit:
         - "lefthook.yml"
         - "mise.toml"
         - ".github/workflows/*.{yml,yaml}"
+        - ".github/actions/*.{yml,yaml}"
+        - "bin/*"
       run: /bin/sh scripts/check-comment-budget.sh {staged_files}
 
     # The core's fast linters, gofmt and goimports among them, on commits that

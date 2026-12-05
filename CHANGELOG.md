@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.89.0](https://github.com/inkatze/planwright/compare/v0.88.0...v0.89.0) (2026-12-05)
+
+
+### Features
+
+* **core:** deliver the core executable through a pinned, attested release and a verifying launcher ([#1221](https://github.com/inkatze/planwright/issues/1221)) ([3fc177a](https://github.com/inkatze/planwright/commit/3fc177af7ae477f3d27289364b2ee83f7fb2a699))
+* **core:** the must-allow set and the check every go-live runs ([#1228](https://github.com/inkatze/planwright/issues/1228)) ([5d9867a](https://github.com/inkatze/planwright/commit/5d9867ac06f32def76fabfc37a36ba99882b7dc0))
+* **polish:** stop a run whose own fixes keep causing regressions ([#1225](https://github.com/inkatze/planwright/issues/1225)) ([98ec660](https://github.com/inkatze/planwright/commit/98ec6605ade66c6539ba49ea5a2ff574e2ab4579))
+
+
+### Bug Fixes
+
+* **plugin:** add a plugin icon so the strict manifest validator passes ([#1226](https://github.com/inkatze/planwright/issues/1226)) ([8c7969e](https://github.com/inkatze/planwright/commit/8c7969e883899ecc4a21975b4bd54ec50afec18b))
+* **release:** sign the core pin commit so the release PR is not blocked ([#1223](https://github.com/inkatze/planwright/issues/1223)) ([e4e00b7](https://github.com/inkatze/planwright/commit/e4e00b762df3a9f25dcef333f569bc2b62e22b25))
+* **worker-settings:** workers cannot read the local-only backups folder ([#1218](https://github.com/inkatze/planwright/issues/1218)) ([d510e5a](https://github.com/inkatze/planwright/commit/d510e5a6314dd0ff6d3e39c8976ed39d2becebb5))
+
+## [0.88.0](https://github.com/inkatze/planwright/compare/v0.87.0...v0.88.0) (2026-12-03)
+
+
+### Features
+
+* **core:** add the core executable with its decision engine, floor and offline replay ([#1206](https://github.com/inkatze/planwright/issues/1206)) ([26d0c9d](https://github.com/inkatze/planwright/commit/26d0c9dcadf3e465e7720cf15a574f23db25ee93))
+* start the PR-Agent review from a bot-review label ([#1195](https://github.com/inkatze/planwright/issues/1195)) ([4cb496c](https://github.com/inkatze/planwright/commit/4cb496caab7c1a888340a71084bc7055d0cf5cf0))
+
+
+### Bug Fixes
+
+* ignore the core redaction test-fixture keys in the secret scan ([#1209](https://github.com/inkatze/planwright/issues/1209)) ([c06349a](https://github.com/inkatze/planwright/commit/c06349a3dab6be03fd60890b353005eb32c48d4f))
+
 ## [0.87.0](https://github.com/inkatze/planwright/compare/v0.86.0...v0.87.0) (2026-12-02)
 
 

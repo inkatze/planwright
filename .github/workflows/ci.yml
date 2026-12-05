@@ -83,6 +83,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      statuses: read
     # The bash 3.2 parse step's image.
     env:
       BASH32_IMAGE: bash:3.2@sha256:0fd7cb8499c63a3c9345e7088a9cd83bb69f6e895e83833859aff838a0312091
@@ -148,7 +149,32 @@ jobs:
       # the spec validator (enforced, REQ-A2.1), and the full-history gitleaks
       # scan. lint:commits inside it covers local runs; the strict PR-range
       # lint is the dedicated step below.
-      - run: mise run check:non-test
+      # On a release PR, check:core-pin leaves the pin's cold rebuild to the
+      # core-pin status the next step requires.
+      - env:
+          # yamllint disable-line rule:line-length
+          PLANWRIGHT_CORE_PIN_BUILD: ${{ startsWith(github.head_ref, 'release-please--') && 'status' || '' }}
+        run: mise run check:non-test
+
+      # A release PR's core pin is judged by the `core-pin` status
+      # release-please.yml's pin-check job posts on its head, and must be green
+      # there: a stale pin that merges leaves a version nothing can tag. The
+      # core-dist job's release-pin step also judges it against the merge.
+      - if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
+            --jq '[.statuses[] | select(.context == "core-pin") | .state][0] // "missing"')
+          if [ "$state" != success ]; then
+            # A re-run replays this event, so it reads $HEAD_SHA again.
+            echo "::error::the release PR's core-pin status on $HEAD_SHA is $state, not success;" \
+              "once release-please.yml's pin-check job posts it green, re-run this job" \
+              "if the PR's head is still $HEAD_SHA, or start a fresh run on the new head" \
+              "(re-add a label)"
+            exit 1
+          fi
 
       # macOS ships bash 3.2 as /bin/bash and /bin/sh, and its parser rejects
       # constructs every later bash accepts, so every tracked shell file
@@ -284,7 +310,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" --event "$EVENT" --action "$ACTION" \
             --evidence "$EVIDENCE" --matrix-job test --matrix-job alpine-suite \
             --matrix-job macos-suite --job macos-smoke \
-            --job alpine-smoke >>"$GITHUB_OUTPUT"
+            --job alpine-smoke --job core-dist --job core-smoke >>"$GITHUB_OUTPUT"
 
       # Where the macOS jobs run (docs/ci-self-hosted-mac.md). The offload
       # Mac's self-hosted runner takes them only when the repository variable
@@ -478,6 +504,117 @@ jobs:
 
       - run: mise run check:go-race
 
+  # The core executable's release assets, built from this head exactly as a
+  # release builds them (scripts/core-dist.sh), for the core install smokes
+  # below: each platform's job serves them to bin/planwright as a fixture
+  # release on an image or PATH with no toolchain.
+  # Suite jobs, so a ready flip reusing a prior run skips them with the rest.
+  # The Go build and module caches only speed the build: its bytes do not
+  # depend on them, which is what lets the release pin be checked anywhere.
+  core-dist:
+    needs: plan
+    if: ${{ needs.plan.outputs.suite_run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Depth 2, so the release-pin step below can name the merge's base.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          # The linux-x64 mise binary's SHA-256 (jdx/mise's SHASUMS256.txt);
+          # bump it with the version.
+          sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
+          install_args: go
+      # Keyed on the toolchain itself rather than all of mise.toml, so a task
+      # edit keeps the cache and a toolchain bump never restores another's.
+      - id: go
+        run: echo "version=$(go env GOVERSION)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          # yamllint disable-line rule:line-length
+          key: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-${{ hashFiles('core/go.mod', 'core/go.sum') }}
+          restore-keys: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-
+      - run: /bin/sh scripts/core-dist.sh --out "$RUNNER_TEMP/core-release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+      # A release PR's pin is written from its branch head, and the lint job
+      # leaves its rebuild to the core-pin status posted there. This build is
+      # of the PR merged into its base, so a core change the base gained after
+      # the pin was written fails here, before the merge, not at the tag.
+      - id: release-pin
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        run: |
+          rc=0
+          /bin/sh scripts/check-core-pin.sh --base HEAD^1 \
+            --dist "$RUNNER_TEMP/core-release" || rc=$?
+          case $rc in
+            0) ;;
+            1)
+              echo "::error::core/release.sha256 does not hold against a build of this release PR" \
+                "merged into its base (the reason is above); if the base gained core changes" \
+                "after the pin was written, update the release branch and pin it again" \
+                "(mise run core:pin) before merging"
+              exit 1
+              ;;
+            *)
+              echo "::error::the release pin could not be judged against a build of this PR" \
+                "merged into its base (check-core-pin exited $rc, above)"
+              exit 1
+              ;;
+          esac
+
+  # Stock images with no toolchain at all, nothing installed into them:
+  # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
+  # tools), each run through Docker with no network. One job, not a matrix:
+  # the plan job's reuse lookup matches a --job by its exact name. Alpine's
+  # runs here rather than in alpine-smoke, so that job's install smoke does
+  # not wait on the core build.
+  core-smoke:
+    needs: [plan, core-dist]
+    if: ${{ needs.plan.outputs.suite_run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # yamllint disable-line rule:line-length
+      GLIBC_IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      # yamllint disable-line rule:line-length
+      MUSL_IMAGE: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
+      - name: core install smoke (glibc)
+        run: |
+          docker run --rm --init --network none -w /src -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/core-release:/release:ro" \
+            "$GLIBC_IMAGE" /bin/sh scripts/core-install-smoke.sh /release
+      - name: core install smoke (musl)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm --init --network none -w /src -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/core-release:/release:ro" \
+            "$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release
+
   # The aggregate status, joining every job on every platform. It runs unless
   # its run was cancelled, so a failed or skipped job above, or one that timed
   # out (which reads as cancelled), fails it rather than leaving it skipped,
@@ -494,7 +631,8 @@ jobs:
   # stands on that run's evidence and names it, and the timing gate, which
   # that run's own check job passed, does not run again.
   check:
-    needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]
+    # yamllint disable-line rule:line-length
+    needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -512,9 +650,12 @@ jobs:
           MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
           ALPINE_RESULT: ${{ needs.alpine-suite.result }}
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
+          CORE_DIST_RESULT: ${{ needs.core-dist.result }}
+          CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
           echo "core: $CORE_RESULT; core-race: $CORE_RACE_RESULT"
+          echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
           echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
           echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
           echo "reuse_run: ${REUSE_RUN:-none}"
@@ -522,7 +663,8 @@ jobs:
           # ran is judged on its own result.
           if [ -n "$REUSE_RUN" ] && [ "$TEST_RESULT" = skipped ] \
             && [ "$ALPINE_RESULT" = skipped ] && [ "$ALPINE_SMOKE_RESULT" = skipped ] \
-            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
+            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ] \
+            && [ "$CORE_DIST_RESULT" = skipped ] && [ "$CORE_SMOKE_RESULT" = skipped ]; then
             url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
             msg="suite jobs: reused from run $REUSE_RUN (same head, base and workflow): $url"
             echo "$msg"
@@ -532,6 +674,8 @@ jobs:
             ALPINE_SMOKE_RESULT=success
             MACOS_RESULT=success
             MACOS_SMOKE_RESULT=success
+            CORE_DIST_RESULT=success
+            CORE_SMOKE_RESULT=success
           fi
           # A macOS job is skipped only on a draft run that planned no macOS;
           # the ready-flip readiness check still wants them green on the head.
@@ -544,7 +688,8 @@ jobs:
             && [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ] \
             && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
             && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
-            && [ "$ALPINE_SMOKE_RESULT" = success ]
+            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
+            && [ "$CORE_SMOKE_RESULT" = success ]
 
       - if: ${{ needs.plan.outputs.reuse_run == '' }}
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -656,7 +801,11 @@ jobs:
           "$mise_bin" run test -- --shard "$SHARD/$SHARDS"
 
   macos-smoke:
-    needs: plan
+    # The core install smoke here needs core-dist's assets, so a failed core
+    # build skips this job's install smoke too. That is accepted: the failed
+    # core-dist already turns CI red, and a separate macOS core smoke job
+    # would take a second Mac runner slot every run.
+    needs: [plan, core-dist]
     if: ${{ needs.plan.outputs.mac_run == 'true' }}
     # yamllint disable-line rule:line-length
     runs-on: ${{ needs.plan.outputs.mac_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64", "offload-mac-ci"]') || 'macos-latest' }}
@@ -692,10 +841,19 @@ jobs:
           mkdir -p "$allow"
           ln -s "$(command -v gh)" "$(command -v node)" "$(command -v mise)" \
             "$(command -v claude)" "$allow/"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
       - name: install smoke
         run: |
           PATH="$RUNNER_TEMP/allow-bin:/usr/bin:/bin:/usr/sbin:/sbin"
           /bin/sh scripts/install-smoke.sh
+      - name: core install smoke
+        if: ${{ !cancelled() }}
+        run: |
+          PATH="$RUNNER_TEMP/allow-bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          /bin/sh scripts/core-install-smoke.sh "$RUNNER_TEMP/core-release"
 
   # musl, dash as /bin/sh, and busybox for every other tool, in a stock
   # Alpine container pinned by digest, with an init so orphaned fixtures are

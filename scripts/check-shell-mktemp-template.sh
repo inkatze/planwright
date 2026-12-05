@@ -12,7 +12,7 @@ SR_RULE=shell-mktemp-template
 SR_USAGE='check-shell-mktemp-template.sh — flag a mktemp call given no template.
 
 Usage:
-  check-shell-mktemp-template.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-mktemp-template.sh [<root>]   scan scripts/, githooks/, tests/lib/, bin/ (if present)
   check-shell-mktemp-template.sh --help
 
 Flagged: mktemp as a command word with no operand other than its options

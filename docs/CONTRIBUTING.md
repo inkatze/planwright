@@ -140,10 +140,15 @@ mise run check      # the full local equivalent of the CI gate
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
+- the core gates: `check:core-pin` (the committed checksum pin
+  `core/release.sha256` is well formed and, off a release, stays the merge
+  base's) and `check:core-shims` (every core shim only execs its own tree's
+  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/` and `tests/lib/`: each rule's
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
+  exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the
   catalog's other `shell-*` rules ride shellcheck, `check:echo-discipline`
@@ -212,12 +217,16 @@ branch protection reads, passes only when every one of those jobs and shards
 does (the macOS jobs may be skipped on a plain draft) and the test-time budget
 gate passes over every Linux shard's timing report together. A ready flip
 whose head, base and `ci.yml` an earlier run already passed every suite job
-on skips the suite jobs and the timing gate, and `check` names that run
+on skips the suite jobs, the core jobs and the timing gate, and `check` names that run
 ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
 an adopter entry point with PATH narrowed to the allowlist the script defines:
 sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on macOS in
-the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. CI also runs a parse
+the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. The core install smoke
+(`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
+executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)
+runs in toolchain-free Debian and Alpine containers in the `core-smoke` job, which `check`
+requires with `core-dist`, and in the `macos-smoke` job. CI also runs a parse
 of every tracked shell file (outside `tests/fixtures/bash32/`) under the real
 bash 3.2, a step of the `lint` job in Docker's official `bash:3.2` image pinned by
 digest in `.github/workflows/ci.yml`. To reproduce the parse, set

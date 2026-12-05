@@ -162,6 +162,14 @@ out="$(/bin/bash "$CHECKER" --repo-root "$tmp/scope" 2>&1)"
 assert "nested and non-.sh files are out of scope" 0 $?
 assert_contains "only the top-level script is counted" "$out" "clean (1 scripts)"
 
+# 7b. The launcher under bin/, which every shim execs by path, is in scope too.
+make_repo "$tmp/bin"
+stage "$tmp/bin" scripts/run.sh 755 '#!/bin/sh'
+stage "$tmp/bin" bin/planwright 644 '#!/bin/sh' 'echo run'
+out="$(/bin/bash "$CHECKER" --repo-root "$tmp/bin" 2>&1)"
+assert "a non-executable launcher fails" 1 $?
+assert_contains "the failure names the launcher" "$out" "bin/planwright"
+
 # ---------------------------------------------------------------------------
 # 8. Every finding is reported in one run, not just the first.
 # ---------------------------------------------------------------------------
