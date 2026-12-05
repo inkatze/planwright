@@ -853,6 +853,24 @@ else
   fail "the multi-doc doctrine-changed event reads '$got'"
 fi
 
+# A record that cannot be written after its events are stored names each
+# stored event, so the reader knows the next check raises them again.
+real_mv=$(command -v mv)
+stub="$tmp/stub"
+mkdir -p "$stub"
+# shellcheck disable=SC2016 # the stub expands these, not this shell
+printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in */install) exit 1 ;; esac\nexec %s "$@"\n' "$real_mv" >"$stub/mv"
+chmod 755 "$stub/mv"
+printf 'gates, once more\n' >"$fifth_root/doctrine/human-gates.md"
+PATH="$stub:$PATH" mc_run mc-panel.sh install --program alpha --root "$fifth_root" --now 5100
+expect_rc "a record that cannot be written after a doctrine event fails the check" 1
+expect_err "naming the doctrine-changed event as stored" "the doctrine-changed event is stored but the install record could not be written"
+sixth_root=$tmp/cache/planwright/0.70.0
+fake_root "$sixth_root" 0.70.0
+PATH="$stub:$PATH" mc_run mc-panel.sh install --program alpha --root "$sixth_root" --now 5110
+expect_rc "a record that cannot be written after both events fails the check" 1
+expect_err "naming both events as stored" "the planwright-updated and doctrine-changed events are stored but the install record could not be written"
+
 # The event wakes mission control to act, like the update it rides beside.
 if awk -F '\t' '$1 == "doctrine-changed" && $2 == "act" { f = 1 } END { exit !f }' "$repo_root/config/mc-event-classes.tsv"; then
   ok "doctrine-changed is an act event"

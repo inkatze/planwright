@@ -925,8 +925,14 @@ if [ "$verb" = install ]; then
     mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
       || mc_fail "the doctrine-changed event could not be stored"
   fi
+  stored=$kind
+  [ -z "$doc_text" ] || stored="${stored:+$stored and }doctrine-changed"
   not_written="the install record could not be written"
-  [ -z "$kind" ] || not_written="the $kind event is stored but $not_written"
+  case $stored in
+    "") ;;
+    *" and "*) not_written="the $stored events are stored but $not_written" ;;
+    *) not_written="the $stored event is stored but $not_written" ;;
+  esac
   # mv onto a link to a directory would land inside it, so the link goes.
   if [ -L "$rec" ]; then
     rm -f -- "$rec" || mc_fail "$not_written"
