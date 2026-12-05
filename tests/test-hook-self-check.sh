@@ -28,9 +28,24 @@ line_tool_ok='{"type":"user","message":{"role":"user","content":[{"tool_use_id":
 line_tool_err='{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"<tool_use_error>InputValidationError</tool_use_error>","is_error":true,"tool_use_id":"toolu_1"}]},"parent_tool_use_id":null,"session_id":"'$sid'"}'
 printf 'do the thing\n' >"$tmp/prompt"
 
-# init_with_plugin <path>: an init event whose plugin list names planwright at <path>.
+# init_with_plugin <path> [<source> [<skills-json>]]: an init event whose
+# plugin list names a plugin called planwright at <path>, from <source>
+# (default planwright@planwright), with <skills-json> as its skills list when
+# given (no skills key otherwise).
 init_with_plugin() {
-  printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[{"name":"other","path":"/opt/other","source":"other@m","version":"1.0.0"},{"name":"planwright","path":"'"$1"'","source":"planwright@planwright","version":"9.9.9"}]}'
+  iw_skills=''
+  [ -z "${3:-}" ] || iw_skills=',"skills":'$3
+  printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[]'"$iw_skills"',"slash_commands":["planwright:drain"],"plugins":[{"name":"other","path":"/opt/other","source":"other@m","version":"1.0.0"},{"name":"planwright","path":"'"$1"'","source":"'"${2:-planwright@planwright}"'","version":"9.9.9"}]}'
+}
+
+# real_install <dir> [heartbeat]: a planwright install's shape at <dir>, with
+# the heartbeat hook script when the second argument is given.
+real_install() {
+  mkdir -p "$1/.claude-plugin" "$1/hooks" "$1/scripts"
+  printf '{\n  "name": "planwright",\n  "version": "0.1.0"\n}\n' >"$1/.claude-plugin/plugin.json"
+  printf '{"hooks":{}}\n' >"$1/hooks/hooks.json"
+  : >"$1/scripts/fleet-dispatch-env.sh"
+  [ -z "${2:-}" ] || : >"$1/scripts/hook-heartbeat.sh"
 }
 
 # run_case <name> <events-file> [SHIM_VAR=val...]: a foreground launch; sets
@@ -64,6 +79,21 @@ expect_stopped() {
     *) fail "$es_label: no operator item naming the missing hook: $es_q" ;;
   esac
   grep -q 'PreToolUse' "$tmp/out-$2" || fail "$es_label: the supervisor said nothing about the missing hook"
+}
+
+# expect_retired <label> <name>: stopped at its init event for a planwright
+# plugin or skills it did not load, with an item naming the launch settings.
+expect_retired() {
+  case $(result_of "$DIR") in
+    *"${tab}true${tab}cause=plugin-missing") ;;
+    *) fail "$1: the result does not record the missing plugin: $(result_of "$DIR") ($(cat "$tmp/out-$2"))" ;;
+  esac
+  [ "$ELAPSED" -lt 100 ] || fail "$1: the worker was not stopped (the launch took ${ELAPSED}s)"
+  er_q=$(aenv "$tmp/h-$2" queue) || fail "$1: attention queue read failed"
+  case $er_q in
+    *planwright@planwright*--settings*) ;;
+    *) fail "$1: no operator item naming the plugin and the launch settings: $er_q" ;;
+  esac
 }
 
 expect_running_on() {
@@ -104,7 +134,7 @@ expect_running_on "h4 (error result only)" h4
 
 # --- h5: the loaded planwright predates the hook: the check stands down ------
 old="$tmp/old-plugin"
-mkdir -p "$old/scripts"
+real_install "$old"
 ev="$tmp/ev-h5"
 {
   init_with_plugin "$old"
@@ -115,8 +145,7 @@ expect_running_on "h5 (older plugin)" h5
 
 # --- h6: the loaded planwright ships the hook and it did not run: stopped ----
 new="$tmp/new-plugin"
-mkdir -p "$new/scripts"
-: >"$new/scripts/hook-heartbeat.sh"
+real_install "$new" heartbeat
 ev="$tmp/ev-h6"
 {
   init_with_plugin "$new"
@@ -125,14 +154,15 @@ ev="$tmp/ev-h6"
 run_case h6 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h6 (current plugin, hooks off)" h6
 
-# --- h7: the plugin list does not name planwright: stopped -------------------
+# --- h7: the plugin list does not name planwright: retired at init, before any
+# tool call -------------------------------------------------------------------
 ev="$tmp/ev-h7"
 {
   printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[]}'
-  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+  printf '\n'
 } >"$ev"
 run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
-expect_stopped "h7 (planwright not loaded)" h7
+expect_retired "h7 (planwright not loaded)" h7
 
 # --- h10: an error result leaves the check armed for the next result ---------
 ev="$tmp/ev-h10"
@@ -176,6 +206,46 @@ ev="$tmp/ev-h14"
 printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_result" >"$ev"
 run_case h14 "$ev" SHIM_TOUCH_MARKER=1
 expect_running_on "h14 (stray marker, hooks on)" h14
+
+# --- h15: a plugin named planwright that is no planwright install does not
+# stand the check down ---------------------------------------------------------
+stub="$tmp/stub-plugin"
+mkdir -p "$stub/scripts"
+ev="$tmp/ev-h15"
+{
+  init_with_plugin "$stub"
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h15 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_stopped "h15 (stub plugin named planwright)" h15
+
+# --- h16: a plugin named planwright from another source is not planwright: the
+# worker is retired at init ----------------------------------------------------
+ev="$tmp/ev-h16"
+{
+  init_with_plugin "$old" other@elsewhere
+  printf '\n'
+} >"$ev"
+run_case h16 "$ev" SHIM_HOLD=120
+expect_retired "h16 (planwright from another source)" h16
+
+# --- h17: planwright loaded but none of its skills: retired at init ----------
+ev="$tmp/ev-h17"
+{
+  init_with_plugin "$new" planwright@planwright '["other:thing","update-config"]'
+  printf '\n'
+} >"$ev"
+run_case h17 "$ev" SHIM_HOLD=120
+expect_retired "h17 (no planwright skills)" h17
+
+# --- h18: planwright and its skills loaded, hooks on: left alone --------------
+ev="$tmp/ev-h18"
+{
+  init_with_plugin "$new" planwright@planwright '["other:thing","planwright:execute-task"]'
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h18 "$ev"
+expect_running_on "h18 (planwright and its skills loaded)" h18
 
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"

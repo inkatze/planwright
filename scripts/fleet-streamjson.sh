@@ -70,8 +70,9 @@
 #                    is how the run died, as scripts/worker-death.sh read it
 #                    from the stream: `limited=<vendor>` or `cause=<token>`;
 #                    an exit row carries the pair only when the stream showed
-#                    an API error, or as `true cause=hook-missing` when the
-#                    supervisor stopped the run (hook-heartbeat below).
+#                    an API error, or as `true cause=hook-missing` or
+#                    `true cause=plugin-missing` when the supervisor stopped a
+#                    session running without planwright (hook-heartbeat below).
 #                    Newline-terminated:
 #                    the terminator is what says the writer finished, so a row
 #                    without one is a write in flight, never a completion.
@@ -1481,15 +1482,18 @@ death_cause() {
   esac
 }
 
-# planwright_plugin_path <init-line> — the path the init event's plugin list
-# gives the planwright plugin; empty when the list does not name it. Reads the
-# list's objects string-aware, so key order inside each one does not matter.
-planwright_plugin_path() {
+# init_planwright <init-line> — what the init event says about planwright, two
+# tab-separated lines:
+#   plugin<TAB>absent|missing|present[<TAB><path>]
+#   skills<TAB>absent|missing|present
+# `absent` when the event carries no such list (a CLI that does not report
+# it), `missing` when the list has no planwright@planwright plugin or no
+# `planwright:` skill, `present` with the plugin's path otherwise. The lists
+# are read string-aware, so key order and brackets inside strings do not
+# matter; the plugin is matched on its source, never its name alone.
+init_planwright() {
   printf '%s\n' "$1" | awk '
-    {
-      i = index($0, "\"plugins\":[")
-      if (i == 0) exit
-      rest = substr($0, i + 11)
+    function scan_plugins(rest,    j, c, depth, instr, obj, k, p) {
       depth = 0; instr = 0; obj = ""
       for (j = 1; j <= length(rest); j++) {
         c = substr(rest, j, 1)
@@ -1504,18 +1508,59 @@ planwright_plugin_path() {
         if (c == "}") {
           depth--
           if (depth == 0) {
-            if (index(obj, "\"name\":\"planwright\"")) {
+            if (index(obj, "\"source\":\"planwright@planwright\"")) {
               k = index(obj, "\"path\":\"")
-              if (k) { p = substr(obj, k + 8); print substr(p, 1, index(p, "\"") - 1) }
-              exit
+              p = ""
+              if (k) { p = substr(obj, k + 8); p = substr(p, 1, index(p, "\"") - 1) }
+              return "present\t" p
             }
             continue
           }
         }
-        if (c == "]" && depth == 0) exit
+        if (c == "]" && depth == 0) return "missing"
         obj = obj c
       }
+      return "missing"
+    }
+    function scan_skills(rest,    j, c, instr, tok) {
+      instr = 0; tok = ""
+      for (j = 1; j <= length(rest); j++) {
+        c = substr(rest, j, 1)
+        if (instr) {
+          if (c == "\\") { j++; tok = tok "\\" substr(rest, j, 1); continue }
+          if (c == "\"") {
+            instr = 0
+            if (index(tok, "planwright:") == 1) return "present"
+            continue
+          }
+          tok = tok c
+          continue
+        }
+        if (c == "\"") { instr = 1; tok = ""; continue }
+        if (c == "]") return "missing"
+      }
+      return "missing"
+    }
+    {
+      i = index($0, "\"plugins\":[")
+      print "plugin\t" (i ? scan_plugins(substr($0, i + 11)) : "absent")
+      i = index($0, "\"skills\":[")
+      print "skills\t" (i ? scan_skills(substr($0, i + 10)) : "absent")
+      exit
     }'
+}
+
+# planwright_install <dir> — 0 when <dir> holds a planwright install: its
+# manifest names planwright, beside its hook registry and its launch wrapper.
+# A stub that only borrows the name is not one.
+planwright_install() {
+  case $1 in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  [ -f "$1/.claude-plugin/plugin.json" ] && [ -f "$1/hooks/hooks.json" ] \
+    && [ -f "$1/scripts/fleet-dispatch-env.sh" ] \
+    && grep -q '"name"[[:space:]]*:[[:space:]]*"planwright"' "$1/.claude-plugin/plugin.json" 2>/dev/null
 }
 
 # stop_bounded <pid> — TERM, then KILL once a bounded wait runs out. KILL
@@ -1563,6 +1608,36 @@ hook_check() {
   fi
   retire_session "$1" "$2" hook-missing "worker $1 made a tool call without the planwright PreToolUse hook (scripts/hook-heartbeat.sh, hooks/hooks.json) having run, so no planwright guard was active in its session; it was stopped. Bare mode, safe mode, disableAllHooks or a disabled planwright plugin each do this: relaunch it without them"
   return 1
+}
+
+# init_check <worker> <dir> <init-line> — the init event arrives before the
+# session's first tool call: a session that did not load planwright@planwright,
+# or loaded it without its skills, is retired here. A session loading a real
+# planwright install that predates the heartbeat hook would read as hookless at
+# its first tool call, so that check stands down for it instead.
+init_check() {
+  ic_rows=$(init_planwright "$3")
+  ic_plugin=$(printf '%s\n' "$ic_rows" | sed -n "s/^plugin$TAB//p")
+  ic_skills=$(printf '%s\n' "$ic_rows" | sed -n "s/^skills$TAB//p")
+  ic_why=''
+  case $ic_plugin in
+    missing) ic_why="without the planwright@planwright plugin loaded" ;;
+    present*) [ "$ic_skills" != missing ] || ic_why="with the planwright@planwright plugin but none of its skills loaded" ;;
+  esac
+  if [ -n "$ic_why" ]; then
+    ic_cwd=$(pwd 2>/dev/null) || ic_cwd=unknown
+    retire_session "$1" "$2" plugin-missing "worker $1 started $ic_why, so no planwright guard or skill was in its session; it was stopped before its first tool call. Its launch settings: --settings $(sanitize_printable "${sv_settings:-none}" unknown), in $(sanitize_printable "$ic_cwd" unknown); check that planwright@planwright is installed and enabled for them, then launch it fresh"
+    return 0
+  fi
+  case $ic_plugin in
+    present"$TAB"*) ic_path=${ic_plugin#present"$TAB"} ;;
+    *) return 0 ;;
+  esac
+  if [ "${sv_hook:-armed}" = armed ] && [ ! -f "$ic_path/scripts/hook-heartbeat.sh" ] \
+    && planwright_install "$ic_path"; then
+    sv_hook=disarmed
+    printf '%s\n' "$me: worker $1 loads a planwright plugin ($(sanitize_printable "$ic_path" unknown)) older than the PreToolUse hook self-check; its first tool call is not checked" >&2
+  fi
 }
 
 # handle_line <worker> <dir> <line> — classify one captured event line and
@@ -1664,14 +1739,7 @@ handle_line() {
         hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX") || return 0
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
       fi
-      # A session loading a planwright that predates the heartbeat hook would
-      # read as hookless; its first tool call goes unchecked instead. One
-      # loading no planwright at all is checked: its hooks cannot run.
-      hl_pw=$(planwright_plugin_path "$hl_line")
-      if [ -n "$hl_pw" ] && [ ! -f "$hl_pw/scripts/hook-heartbeat.sh" ] && [ "${sv_hook:-armed}" = armed ]; then
-        sv_hook=disarmed
-        printf '%s\n' "$me: worker $hl_worker loads a planwright plugin ($(sanitize_printable "$hl_pw" unknown)) older than the PreToolUse hook self-check; its first tool call is not checked" >&2
-      fi
+      init_check "$hl_worker" "$hl_dir" "$hl_line"
       ;;
     *'"type":"result"'*)
       hl_sub=$(json_field "$hl_line" subtype)
@@ -1719,6 +1787,18 @@ supervise() {
       ;;
   esac
   sv_hb=$sv_hb_dir/hook-heartbeat
+  # Named in a retirement's attention item: the settings the session loaded.
+  sv_settings=''
+  sv_prev=''
+  for sv_a in "$@"; do
+    case $sv_prev in
+      --settings) sv_settings=$sv_a ;;
+    esac
+    case $sv_a in
+      --settings=*) sv_settings=${sv_a#--settings=} ;;
+    esac
+    sv_prev=$sv_a
+  done
   rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
   mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
   # The start is recorded first: a reader that finds the pid file finds, or
@@ -1739,8 +1819,8 @@ supervise() {
     printf '%s\n' "$sv_since" >"$sv_dir/replay-since" 2>/dev/null \
       || printf '%s\n' "$me: could not write $sv_dir/replay-since; worker $sv_worker's unread steers will not be reported" >&2
   fi
-  # The hook self-check (hook_check): each run starts with no heartbeat and
-  # no verdict.
+  # The hook self-check (hook_check, init_check): each run starts with no
+  # heartbeat and no verdict.
   rm -f "$sv_dir/hook-heartbeat"
   sv_hook=armed
   sv_stop_cause=''
