@@ -334,8 +334,9 @@ func TestBadInvocationsRefuse(t *testing.T) {
 // call, passes each allow case and fails each case whose verb does not exist.
 // CI runs it over fixture builds only, never the tiers not yet built.
 func TestMustAllowOverAFixtureBuild(t *testing.T) {
-	out, err := exec.Command(compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
-	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != exitFailed {
+	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
+	var x *exec.ExitError
+	if !errors.As(err, &x) || x.ExitCode() != exitFailed {
 		t.Errorf("the check with no typed verb built ended %v, want exit %d:\n%s", err, exitFailed, out)
 	}
 	s := string(out)
