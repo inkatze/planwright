@@ -53,15 +53,29 @@ expect_refused() {
     case $OUT in
       *ran*) fail "$er_label (${er_mode:-exec}): the session ran ($OUT)" ;;
     esac
-    case $OUT in
-      *'bare mode'* | *'safe mode'* | *'hooks off'*) ;;
-      *) fail "$er_label (${er_mode:-exec}): the refusal does not say why ($OUT)" ;;
-    esac
+    if [ "${er_settings:-0}" = 1 ]; then
+      case $OUT in
+        *'settings switch plugin hooks off'*) ;;
+        *) fail "$er_label (${er_mode:-exec}): the refusal does not say the settings did it ($OUT)" ;;
+      esac
+    else
+      case $OUT in
+        *'bare mode'* | *'safe mode'*) ;;
+        *) fail "$er_label (${er_mode:-exec}): the refusal does not say why ($OUT)" ;;
+      esac
+    fi
     case $OUT in
       *hook*) ;;
       *) fail "$er_label (${er_mode:-exec}): the refusal does not name the hooks it would lose ($OUT)" ;;
     esac
   done
+}
+
+# expect_refused_settings: the same, for a refusal that must name the settings.
+expect_refused_settings() {
+  er_settings=1
+  expect_refused "$@"
+  er_settings=0
 }
 
 expect_allowed() {
@@ -126,10 +140,10 @@ printf '{"env": {"CLAUDE_CODE_SIMPLE": "1"}}\n' >"$sdir/off-simple.json"
 printf '{\n  "env": {\n    "CLAUDE_CODE_SAFE_MODE"\n      : true\n  }\n}\n' >"$sdir/off-safe.json"
 printf '{"disableAllHooks": false, "env": {"CLAUDE_CODE_SIMPLE": "0", "OTHER": "1"}}\n' >"$sdir/on.json"
 for f in off-hooks off-simple off-safe; do
-  expect_refused "--settings $f.json" - "$session" --settings "$sdir/$f.json"
-  expect_refused "--settings=$f.json" - "$session" "--settings=$sdir/$f.json"
+  expect_refused_settings "--settings $f.json" - "$session" --settings "$sdir/$f.json"
+  expect_refused_settings "--settings=$f.json" - "$session" "--settings=$sdir/$f.json"
 done
-expect_refused "inline --settings" - "$session" --settings ' {"disableAllHooks":true}'
+expect_refused_settings "inline --settings" - "$session" --settings ' {"disableAllHooks":true}'
 run_wrapper --emit-launch - claude --settings "$sdir/off-hooks.json"
 [ "$RC" -eq 2 ] || fail "--emit-launch with a hook-disabling settings file: expected exit 2, got $RC ($OUT)"
 # Read wider than the CLI, never narrower: any occurrence of a key counts, a
@@ -141,11 +155,11 @@ printf '%s\n' '{"a":{"CLAUDE_CODE_SIMPLE":"0"},"env":{"CLAUDE_CODE_SIMPLE":true}
 printf '%s\n' '{"env":{"CLAUDE_CODE_SIMPLE":"1'"$bs"'n"}}' >"$sdir/off-escaped.json"
 printf '%s\n' '{"env":{"CLAUDE_CODE_SAFE_MODE":"'"$bs"'u0031"}}' >"$sdir/off-unicode.json"
 for f in off-first off-last off-escaped off-unicode; do
-  expect_refused "--settings $f.json" - "$session" --settings "$sdir/$f.json"
+  expect_refused_settings "--settings $f.json" - "$session" --settings "$sdir/$f.json"
 done
-expect_refused "inline --settings behind a form feed" - "$session" --settings $'\f{"disableAllHooks":true}'
-expect_refused "inline --settings behind a no-break space" - "$session" --settings $'\xc2\xa0{"disableAllHooks":true}'
-expect_refused "inline --settings with a variable" - "$session" --settings '{"env":{"CLAUDE_CODE_SAFE_MODE":"on"}}'
+expect_refused_settings "inline --settings behind a form feed" - "$session" --settings $'\f{"disableAllHooks":true}'
+expect_refused_settings "inline --settings behind a no-break space" - "$session" --settings $'\xc2\xa0{"disableAllHooks":true}'
+expect_refused_settings "inline --settings with a variable" - "$session" --settings '{"env":{"CLAUDE_CODE_SAFE_MODE":"on"}}'
 printf '%s\n' '{"env":{"NOTE":"CLAUDE_CODE_SIMPLE"},"x":"1","disableAllHooks":false}' >"$sdir/on-named.json"
 expect_allowed "a settings file that only names a variable" - "$session" --settings "$sdir/on-named.json"
 expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
@@ -161,8 +175,14 @@ run_in() {
     HOME="$sdir/home" "$FDE" "$@" 2>&1) || RC=$?
 }
 run_in "$sdir/clean" "$session"
-[ "$RC" -eq 0 ] || fail "clean project and user settings: expected the launch to run, got $RC ($OUT)"
-[ "$OUT" = ran ] || fail "clean project and user settings: the wrapper said something ($OUT)"
+[ "$RC" -eq 0 ] || fail "no project or user settings: expected the launch to run, got $RC ($OUT)"
+[ "$OUT" = ran ] || fail "no project or user settings: the wrapper said something ($OUT)"
+for f in "$sdir/clean/.claude/settings.json" "$sdir/clean/.claude/settings.local.json" "$sdir/home/.claude/settings.json"; do
+  cp "$sdir/on.json" "$f"
+done
+run_in "$sdir/clean" "$session"
+[ "$RC" -eq 0 ] || fail "project and user settings that leave hooks on: expected the launch to run, got $RC ($OUT)"
+[ "$OUT" = ran ] || fail "project and user settings that leave hooks on: the wrapper said something ($OUT)"
 printf '{"disableAllHooks": true}\n' >"$sdir/proj/.claude/settings.json"
 printf '{"env": {"CLAUDE_CODE_SIMPLE": "true"}}\n' >"$sdir/proj/.claude/settings.local.json"
 printf '{"env": {"CLAUDE_CODE_SAFE_MODE": "1"}}\n' >"$sdir/home/.claude/settings.json"
@@ -177,6 +197,13 @@ for w in "proj/.claude/settings.json switches plugin hooks off (disableAllHooks)
     *) fail "no warning for $w ($OUT)" ;;
   esac
 done
+# Asking, and emitting a line to run later, start nothing here: no warning.
+run_in "$sdir/proj" --check "$session"
+[ "$RC" -eq 0 ] || fail "--check under hook-disabling project settings must pass, got $RC ($OUT)"
+[ -z "$OUT" ] || fail "--check under hook-disabling project settings said something ($OUT)"
+run_in "$sdir/proj" --emit-launch claude
+[ "$RC" -eq 0 ] || fail "--emit-launch under hook-disabling project settings must emit, got $RC ($OUT)"
+case $OUT in *warning:*) fail "--emit-launch warned about settings ($OUT)" ;; esac
 # The warning belongs to a launch: a call with no command gets its usage only.
 run_in "$sdir/proj"
 [ "$RC" -ne 0 ] || fail "the wrapper with no command must not exit 0 ($OUT)"
