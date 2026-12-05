@@ -1001,3 +1001,15 @@ Class: meaning
 Lens-pass: section 9, "Amendment — macOS once per merge on main, Linux-only pull-request checks, installs on releases", "Lens review pass (delta-scoped, spec class, 2026-12-04)"
 Anchor: `41fba90a24b7fcd3fbd1472e33de7629ff096f20` — computed as
 `scripts/spec-anchor.sh specs/universal-binary`
+
+### Re-anchor — the REQ-H1.1 kill-switch citation qualified (expression-only, 2026-12-04)
+
+A review thread on the spec PR found REQ-H1.1's kill-switch parenthetical
+qualified REQ-H1.3 as core-rewrite's but left REQ-B1.7 bare, which this
+bundle now also defines. The citation now reads core-rewrite REQ-B1.7,
+matching what the amendment's changelog already stated. Cites the
+2026-12-04 expression-only Changelog entry in `requirements.md`.
+
+Class: expression-only
+Anchor: `25ffac3b7d84a4ee2f3caa8aa7cba1f605f7277f` — computed as
+`scripts/spec-anchor.sh specs/universal-binary`

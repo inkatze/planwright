@@ -521,8 +521,8 @@ discipline.
     offline settings, and the committed fresh-machine install record; the
     user-set shell selector is dropped, a failed fetch or verification
     stopping with a reserved exit code and shell returning only through
-    core-rewrite's operator-approved kill switch (core-rewrite REQ-H1.3,
-    REQ-B1.7).
+    core-rewrite's operator-approved kill switch (core-rewrite REQ-H1.3
+    and core-rewrite REQ-B1.7).
   - *Carried into core-rewrite's migration slices:* REQ-E1.3 (the committed
     side-by-side comparison against the shell original and the per-call
     hook speed check; removal stays human-directed, as REQ-B1.5 there
@@ -544,6 +544,11 @@ discipline.
   REQ-B1.7.)*
 
 ## Changelog
+
+- 2026-12-04 — Expression-only: in REQ-H1.1 the kill-switch citation
+  REQ-B1.7 is qualified as core-rewrite's too, as the meaning-class entry
+  below says it is (a review thread found the qualifier reached only
+  REQ-H1.3). Wording only; no requirement's meaning changes.
 
 - 2026-12-04 — Meaning-class: REQ-B1.7 supersedes REQ-B1.6, and REQ-B1.8,
   REQ-B1.9 and D-20 are added (D-20 supersedes D-13). Hosted macOS runs only
