@@ -165,6 +165,20 @@ expect_refused_settings "inline --settings behind a no-break space" - "$session"
 expect_refused_settings "inline --settings with a variable" - "$session" --settings '{"env":{"CLAUDE_CODE_SAFE_MODE":"on"}}'
 printf '%s\n' '{"env":{"NOTE":"CLAUDE_CODE_SIMPLE"},"x":"1","disableAllHooks":false}' >"$sdir/on-named.json"
 expect_allowed "a settings file that only names a variable" - "$session" --settings "$sdir/on-named.json"
+# A reader that cannot run is not a clean read: without awk a variable's
+# value cannot be told, so a document that names one is refused.
+noawk="$tmp/noawk"
+mkdir -p "$noawk"
+for t in tr grep cat cut sed; do
+  t_path=$(command -v "$t") || fail "no $t on PATH to build the awk-less PATH from"
+  ln -s "$t_path" "$noawk/$t"
+done
+RC=0
+OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --check "$session" --settings "$sdir/off-simple.json" 2>&1) || RC=$?
+[ "$RC" -eq 2 ] || fail "a settings variable that cannot be read without awk: expected exit 2, got $RC ($OUT)"
+RC=0
+OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --check "$session" --settings '{"model":"x"}' 2>&1) || RC=$?
+[ "$RC" -eq 0 ] || fail "a settings document naming no variable must pass without awk, got $RC ($OUT)"
 expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
 expect_allowed "a settings file that is not there" - "$session" --settings "$sdir/absent.json"
 

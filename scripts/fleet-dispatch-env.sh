@@ -385,26 +385,30 @@ settings_hookless() {
       *) continue ;;
     esac
     # One value a line: what follows each `"KEY" :`, a string or a bare word.
+    # A reader that fails leaves a backslash, which counts as true below.
     sh_vals=$(printf '%s\n' "$sh_doc" | awk -v k="\"$sh_k\"" '{
       n = split($0, p, k)
       for (i = 2; i <= n; i++) {
         v = p[i]
-        if (v !~ /^[[:space:]]*:/) continue
         sub(/^[[:space:]]*:[[:space:]]*/, "", v)
         if (v ~ /^"/) { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[]",}[:space:]].*/, "", v)
         print v
       }
-    }')
-    while IFS= read -r sh_v; do
+    }') || sh_vals='\'
+    sh_ifs=$IFS
+    IFS='
+'
+    set -f
+    for sh_v in $sh_vals; do
       case $sh_v in
         *\\*) ;;
         *) env_truthy "$sh_v" || continue ;;
       esac
       sh_hit="${sh_hit:+$sh_hit }$sh_k"
       break
-    done <<EOF
-$sh_vals
-EOF
+    done
+    set +f
+    IFS=$sh_ifs
   done
   printf '%s\n' "$sh_hit"
 }
