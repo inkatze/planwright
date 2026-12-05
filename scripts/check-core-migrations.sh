@@ -1,6 +1,6 @@
 #!/bin/sh
 # check-core-migrations.sh — the store's migration list changes only by
-# appending (core-rewrite REQ-B1.10). core/internal/store/migrations.sum holds
+# appending. core/internal/store/migrations.sum holds
 # one `<position> <sha256>` line per migration, which the store package's
 # tests hold to the migrations themselves; every line the merge base with
 # --base holds must stay in this tree's list at its position, so a change
