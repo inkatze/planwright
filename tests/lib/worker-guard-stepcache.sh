@@ -1,12 +1,16 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the suites sourcing this read the names it sets
-# worker-guard-stepcache.sh — the fixture the step-script suites share
-# (sourced, never executed, after tests/lib/worker-command-guard-harness.sh):
-# the corpus sandbox (tests/lib/worker-guard-corpus.sh), a linked worktree
-# with one session record per policy column, and the helpers that run one row
-# under those records. The rows are split over several
-# tests/test-worker-command-guard-stepcache*.sh files so that each stays
-# inside the per-file time budget; a new block of rows goes in the shortest.
+# worker-guard-stepcache.sh — the fixture the
+# tests/test-worker-command-guard-stepcache*.sh suites share (sourced, never
+# executed, after tests/lib/worker-command-guard-harness.sh): the corpus
+# sandbox (tests/lib/worker-guard-corpus.sh), a linked worktree with one
+# session record per policy column, and the helpers that run one row under
+# those records. Sourcing builds the sandbox and exits the sourcing suite
+# (status 1) when it cannot.
+
+# The rows are split over those suites so that each stays under the per-file
+# time budget (config/test-time-budget.yml): rows added to a suite count
+# against that suite's budget alone.
 # shellcheck source=tests/lib/worker-guard-corpus.sh
 . "$REPO_ROOT/tests/lib/worker-guard-corpus.sh"
 

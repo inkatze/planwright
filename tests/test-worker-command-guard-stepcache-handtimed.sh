@@ -1,9 +1,9 @@
 #!/bin/bash
 # Tests for scripts/worker-command-guard.sh: a hand-timed step-record write
 # defers however it is spelled (REQ-F1.12). Hand-timed is every write but a
-# --completion one, and any write carrying --start or --end. Each row runs
-# under every policy value, in the sandbox
-# tests/lib/worker-guard-stepcache.sh builds.
+# --completion one, and any write carrying --start or --end. The rows run in
+# the sandbox tests/lib/worker-guard-stepcache.sh builds, under the policy
+# values its helpers name.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-command-guard-harness.sh

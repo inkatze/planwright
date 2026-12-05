@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests for scripts/worker-command-guard.sh: every verb of the step scripts
 # the requirement lists passes on the recorded worktree and nowhere else
-# (REQ-F1.12). Each row runs under every policy value, in the sandbox
-# tests/lib/worker-guard-stepcache.sh builds.
+# (REQ-F1.12). The rows run in the sandbox
+# tests/lib/worker-guard-stepcache.sh builds, under the policy values its
+# helpers name.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-command-guard-harness.sh

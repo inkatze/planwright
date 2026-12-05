@@ -2,10 +2,9 @@
 # Tests for scripts/worker-command-guard.sh: how a step-script call is read
 # and which worktree it may name (REQ-F1.12): one two-word --worktree then
 # the verb, the own-cache rule in its other spellings, and the two verbs
-# that read no cache (excerpt, args-digest). Each row runs under every policy
-# value, in the sandbox tests/lib/worker-guard-stepcache.sh builds. The
-# hand-timed writes are in tests/test-worker-command-guard-stepcache-handtimed.sh
-# and the passing verbs in tests/test-worker-command-guard-stepcache-verbs.sh.
+# that read no cache (excerpt, args-digest). The rows run in the sandbox
+# tests/lib/worker-guard-stepcache.sh builds, under the policy values its
+# helpers name.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-command-guard-harness.sh
@@ -33,7 +32,7 @@ each assert_defer "no verb" "$SREC"
 
 echo "### REQ-F1.12 — the own-cache rule, in its other spellings"
 # On one call of each script: the rule is read before the verb, so it holds
-# for every verb the verbs suite passes alike.
+# for every verb the requirement lists alike.
 for p in "$SREC new-run" "$SREC write --completion --run 000001 --point pre-pr" "$SRUN audit --through pre-pr"; do
   script=${p%% *}
   rest=${p#* }
