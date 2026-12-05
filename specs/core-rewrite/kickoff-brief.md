@@ -481,6 +481,20 @@ Recorded while building; not part of the signed register above.
   close -d` deletes a head branch the call does not name, so it asks.
 - **Timing.** The floor's long-script timing test runs close to its limit on
   a loaded host; main's floor measures the same there.
+- **Zone pause ruling (2026-12-05).** The convergence review's first pass
+  halted at the guard zone with twenty findings in the floor and the
+  redaction it uses; none was applied before the operator's word. The
+  operator's direction, relayed by mission control, resolves that pause for
+  those twenty only; a new guard finding pauses again:
+  - Findings 2, 3, 4, 5, 6, 7, 9, 10, 11, 12 and 20 (holes the floor left
+    open): "Apply all 11 (Recommended)".
+  - Findings 1, 13, 14, 17, 8, 15 and 16 (ordinary work the floor blocked,
+    and wrong labels): "Apply all 7 (Recommended)".
+  - Findings 18 and 19 and the unexplained dropped rows (interpreters named
+    under "Not covered" with no code; the audit-log path deferred as an open
+    gap on the task that fixes the log's location; the reasons for
+    `signoff-1` to `signoff-6`, `signoff-8` and `p2-conflict1-4` rewritten to
+    name their clause, or the gap recorded): "Apply (Recommended)".
 
 ## Sign-off
 
