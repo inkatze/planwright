@@ -120,10 +120,10 @@
 #           message telling the worker to record it skipped, reason
 #           missing, in a fresh run, or else `...unaudited<TAB><step>` for
 #           a record the step-record truth check (step-record.sh untrue)
-#           would refuse (for one naming a pipeline entry skill as its
-#           target, a message on stderr telling the worker to record the
-#           step as its point resolves it, in a fresh run); a record's start
-#           and end are those of its
+#           would refuse (when the rule it breaks is pipeline-entry, its
+#           target naming a pipeline entry skill, with a message on stderr
+#           telling the worker to record the step as its point resolves it,
+#           in a fresh run); a record's start and end are those of its
 #           standing supersede (step-record.sh supersede) when it has one;
 #           `...stale<TAB><head>` naming the newest completion when none
 #           counts, then that run's step gaps; the judged run's step gaps;
@@ -145,9 +145,9 @@
 #           or a fix-round starting before the first event (unless it repeats
 #           an earlier run's record of that round); `note<TAB><point>
 #           <TAB>unverified<TAB><detail>` where the events cannot settle the record.
-#           A fault on a record naming a pipeline entry skill as its
-#           target carries that same advice as its detail, once a record, in
-#           place of the events' own.
+#           A fault that advises a supersede, on a record `untrue` names
+#           for the pipeline-entry rule, carries the stderr message's remedy
+#           as its detail instead, once a record.
 #
 # The context: SPEC, TASK_IDS, UNIT_KIND, BRANCH, BASE_BRANCH, WORKTREE, and
 # PR_NUMBER of the PLANWRIGHT_STEP_* fields come from the caller's
@@ -1384,9 +1384,13 @@ cmd_audit() {
           # the events' advice to correct its start would settle nothing.
           case " $entry_ids" in
             *" $ev_id "*)
-              case " $entry_told " in *" $ev_id "*) continue ;; esac
-              entry_told="$entry_told $ev_id"
-              gaps=$ENTRY_REMEDY
+              case $gaps in
+                *"step-record.sh supersede"*)
+                  case " $entry_told " in *" $ev_id "*) continue ;; esac
+                  entry_told="$entry_told $ev_id"
+                  gaps=$ENTRY_REMEDY
+                  ;;
+              esac
               ;;
           esac
           printf 'gap\t%s\tfault\t%s %s: %s\n' "$ev_pt" "$ev_id" "$pt" "$gaps"

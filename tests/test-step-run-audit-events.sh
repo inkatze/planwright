@@ -201,7 +201,8 @@ audit --through post-pr
 verdict $? "a start before every session of the worktree is still a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # Beside such a record in the same run, another step's fault keeps the events'
-# own detail.
+# own detail, and the record's two start faults (off its Skill call, before
+# the first event) are told once.
 fresh
 catalog "$FIXCAD" "$BOT"
 config 'steps_convergence: []' 'steps_post_pr: [fix-round-cadence, cubic-pr]'
@@ -209,7 +210,7 @@ session 2026-11-04T10:00:00
 call 2026-11-04T10:00:03 Skill planwright:execute-task
 call 2026-11-04T10:05:00 Skill bot-review
 r=$(sr new-run)
-prec "$r" post-pr fix-round-cadence "run only the targeted checks" passed 2026-11-04T10:02:11Z 2026-11-04T10:03:27Z
+prec "$r" post-pr fix-round-cadence "run only the targeted checks" passed 2026-11-04T09:58:11Z 2026-11-04T10:03:27Z
 misclaim
 srec "$r" post-pr cubic-pr bot-review limited 2026-11-04T10:04:58Z 2026-11-04T10:06:00Z
 done_at "$r" post-pr
