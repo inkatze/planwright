@@ -149,7 +149,8 @@
 #
 # Exit codes: 0 placed / declared / retired; 2 usage, a malformed or hostile
 # input (a fleet home outside the brief path charset included), a refused rung
-# or `--home pr`, or a missing sibling helper (nothing placed); 3 declined at
+# or `--home pr`, bare or safe mode asked for in the environment, or a
+# missing sibling helper (nothing placed); 3 declined at
 # the bound, or withheld by the allocation admission gate (nothing placed); 4
 # a resolver, the fleet home, the worktree list, or the flight lock could not
 # be read or taken, the in-run points' check failed (or the pinned root has no

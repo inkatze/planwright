@@ -874,7 +874,9 @@ that twice:
 Either stop sends TERM, then KILL if the worker is still alive after a bounded
 wait, and the supervisor reads nothing more from that session's stream: a
 request or result it writes after the stop is not acted on. The verdict is the
-supervisor's own, never a file in the worker's directory. A launch whose
+supervisor's own, never a file in the worker's directory. The heartbeat is such
+a file, and its path is in the worker's environment: the check catches hooks
+that are silently off, not a session that writes the file itself. A launch whose
 heartbeat path cannot be resolved to an absolute one is refused, since every
 healthy session would otherwise read as hookless. `recover` refuses a worker
 whose last run ended `cause=hook-missing` or `cause=plugin-missing` (exit 7):
@@ -927,7 +929,8 @@ attention store plus a durable journal receipt (a receipt that meets a busy
 journal lock is spooled beside the journal and journaled once the lock frees,
 by the next request or the supervisor's next tick), with a scan-based
 pending-age alarm that escalates overdue items — it never auto-answers, and
-kills a worker only when its planwright hook never ran (see *Bare mode and
+kills a worker only when it runs without planwright, its plugin not loaded
+or its hook never run (see *Bare mode and
 the hook self-check*). The supervisor runs that scan itself for its own
 worker on a cadence (`PLANWRIGHT_STREAMJSON_ALARM_TICK`, default 60s), so a
 receipt pending past `PLANWRIGHT_STREAMJSON_PENDING_AGE` (default 900s)

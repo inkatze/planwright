@@ -105,7 +105,9 @@
 # `print`) is cwd-independent, and the spawned shell refuses to launch on a
 # failed read rather than starting an empty-petition worker. The interactive
 # `claude` launches here are not `-p`-family sites, so the non-`--bare`
-# launch pin (REQ-A1.5, D-12) does not apply to this script.
+# launch pin (REQ-A1.5, D-12) does not apply to this script. Bare or safe
+# mode asked for in the caller's environment is refused all the same (exit 2,
+# before anything is registered), and the tmux window drops both variables.
 #
 # Exit codes: 0 success; 1 dispatch failed (failure report emitted); 3 the unit
 # is withheld by the admission gate (nothing dispatched); 4 a malformed
