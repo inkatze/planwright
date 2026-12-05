@@ -36,7 +36,34 @@ fi
 # and newline stay, as the line structure.
 printable() { tr -d '\000-\010\013-\037\177\200-\237'; }
 
-block_re='^```[[:space:]]*planwright-rules'
+[ -r "$script_dir/spec-parse.sh" ] || {
+  printf '%s\n' "check-rule-blocks: required helper spec-parse.sh missing or unreadable" >&2
+  exit 2
+}
+# shellcheck source=scripts/spec-parse.sh
+. "$script_dir/spec-parse.sh" || exit 2
+
+# has_block <doc>: exit 0 when the doc opens a fence whose info string starts
+# planwright-rules, 1 when it opens none. The shared lexer decides what a
+# fence is: a line that turns its state on is an opener, and the rules ahead
+# of the lexer read that line before the lexer skips it.
+has_block() {
+  # shellcheck disable=SC2016 # awk source, not a shell expansion
+  awk '
+    { if (cand && spec_parse__fence) found = 1; cand = 0 }
+    !spec_parse__fence {
+      s = $0
+      gsub(/`/, "", s)
+      sub(/^[ \t]+/, "", s)
+      if (s ~ /^planwright-rules/) cand = 1
+    }
+  '"$spec_parse_awk_fence"'
+    END {
+      if (cand && spec_parse__fence) found = 1
+      exit !found
+    }
+  ' <"$1"
+}
 
 findings=0
 required="interaction-style tower-comms human-gates"
@@ -74,10 +101,18 @@ for f in "$dir"/*.md; do
   name=${f##*/}
   name=${name%.md}
   case " $docs " in *" $name "*) continue ;; esac
-  if grep -q "$block_re" "$f"; then
-    printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads" | printable
-    findings=1
-  fi
+  has_block "$f"
+  case $? in
+    0)
+      printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads" | printable
+      findings=1
+      ;;
+    1) ;;
+    *)
+      printf '%s\n' "$name: the doc cannot be read for a planwright-rules block" | printable
+      findings=1
+      ;;
+  esac
 done
 
 for name in $docs; do
@@ -93,11 +128,20 @@ for name in $docs; do
     continue
   fi
   # A block inside the doc is words every session that loads the doc reads.
-  if grep -q "$block_re" "$f"; then
-    printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads"
-    doc_findings=1
-    findings=1
-  fi
+  has_block "$f"
+  case $? in
+    0)
+      printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads"
+      doc_findings=1
+      findings=1
+      ;;
+    1) ;;
+    *)
+      printf '%s\n' "$name: the doc cannot be read for a planwright-rules block"
+      doc_findings=1
+      findings=1
+      ;;
+  esac
   case " $irregular " in *" $name "*) continue ;; esac
   if [ ! -f "$dir/$name.rules" ]; then
     printf '%s\n' "$name: no rule file $name.rules (every rule of this doc must be listed there with its test or an open gap)"

@@ -572,6 +572,11 @@ printf '# Bare\n\n## Hum barely\n\nx\n\n%splanwright-rules\nexempt: Hum barely\n
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a doc with no rule file that carries a rule block fails" 1 $?
 assert_has_line "the doc carrying the block is named" "$out" "^bare: the doc carries a planwright-rules block"
+# Only an opened fence is a block: a line that names it, or an indented
+# example the shared lexer reads as content, is not.
+printf '# Bare\n\n## Hum barely\n\nplanwright-rules blocks once lived in the doc:\n\n    %splanwright-rules\n    exempt: Hum barely\n    %s\n' "$fence" "$fence" >"$copy/bare.md"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a doc that names the block or indents an example of one passes" 0 $?
 rm "$copy/bare.md"
 
 # A rule file that is no regular file is a finding, never skipped: skipping it

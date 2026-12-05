@@ -7,7 +7,7 @@
 #   rule-block.sh units <doc>
 #     One `unit<TAB>heading|row<TAB><text>` line per rule unit, in document
 #     order: every heading below the title and every table body row's first
-#     cell, outside code fences.
+#     cell, outside the shared lexer's fences (column-0 backticks, no tilde).
 #   rule-block.sh entries <rule-file>
 #     The rule file's records, in file order:
 #       rule<TAB><id><TAB><at><TAB>test<TAB><code home><TAB><fixture><TAB><checks>
@@ -131,13 +131,8 @@ out=$(VERB=$verb awk '
     val[key] = value
     next
   }
-  /^```/ {
-    in_table = 0
-    in_fence = !in_fence
-    if (in_fence) fence_line = NR
-    next
-  }
-  in_fence { next }
+  # A rule file has no fences: its lines never reach the lexer below.
+'"$spec_parse_awk_fence"'
   /^#+[ \t]/ {
     in_table = 0
     level = match($0, /[^#]/) - 1
@@ -149,6 +144,10 @@ out=$(VERB=$verb awk '
     next
   }
   /^[ \t]*\|/ {
+    # A fence between two pipe lines ends the table: the lexer skips the
+    # fence, so the two are no longer on adjacent lines.
+    if (in_table && NR != table_nr + 1) in_table = 0
+    table_nr = NR
     row++
     if (!in_table) { in_table = 1; row = 1; header_ok = 1 }
     if (row == 2 && $0 !~ /^[ \t]*\|[ \t:|-]+$/) header_ok = 0
@@ -166,7 +165,7 @@ out=$(VERB=$verb awk '
   END {
     if (failed) exit 2
     if (ENVIRON["VERB"] == "units") {
-      if (in_fence) fail("a code fence left open at line " fence_line)
+      if (spec_parse__fence) fail("a code fence left open at line " spec_parse__fence_line)
       for (i = 1; i <= nu; i++) print units[i]
       exit 0
     }
