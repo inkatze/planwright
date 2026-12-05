@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -165,7 +166,8 @@ func TestQuotedNamesLeavesANameInsideALeftValue(t *testing.T) {
 }
 
 // A placeholder's mark is a noncharacter the text does not hold; text holding
-// them all gets none.
+// them all gets none, and holding a name is redacted whole, since the shapes
+// alone would leave part of a quoted value.
 func TestFreeMarkIsANoncharacterTheTextLacks(t *testing.T) {
 	first := string(rune(0xFDD0))
 	if got := freeMark("echo hi"); got != first {
@@ -181,15 +183,23 @@ func TestFreeMarkIsANoncharacterTheTextLacks(t *testing.T) {
 	if got := freeMark(all.String()); got != "" {
 		t.Errorf("mark %q for text holding every one", got)
 	}
-	in := all.String() + ` echo "password=abcdefghij"`
-	if out := Text(in); out != all.String()+` echo "password=[redacted]"` {
-		t.Errorf("text holding every mark became %q", out)
+	for _, in := range []string{
+		` echo "password=abcdefghij"`, ` echo "password=abc defghij"`, ` bash -c "echo PASSWORD=\"a b\"cdefgh"`,
+		` bash -c "echo TOKEN=ab\ cd PASSWORD=abcdefghij"`, ` bash -c "echo 'PASSWORD=ab'cd'ef gh'"`,
+	} {
+		if out := Text(all.String() + in); out != "[redacted]" {
+			t.Errorf("text holding every mark and %q became %q", in, out)
+		}
 	}
-	// Such text gets the other shapes' reading alone, which leaves a value
-	// holding a space.
-	in = all.String() + ` echo "password=abc defghij"`
-	if out := Text(in); out != in {
-		t.Errorf("text holding every mark became %q", out)
+	if in := all.String() + ` echo hi`; Text(in) != in {
+		t.Errorf("text holding every mark and no name became %q", Text(in))
+	}
+	js, err := json.Marshal(map[string]string{"c": all.String() + ` echo "password=abc defghij"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := Text(string(js)); out != `"[redacted]"` {
+		t.Errorf("JSON holding every mark became %q", out)
 	}
 }
 

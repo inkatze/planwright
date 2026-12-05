@@ -169,7 +169,9 @@ const (
 	maxNamedWork = 2_000_000
 )
 
-// Text returns s with every credential it recognises replaced.
+// Text returns s with every credential it recognises replaced. Text holding a
+// name that it cannot read in bounded time, or with a placeholder mark, is
+// redacted whole.
 func Text(s string) string {
 	for _, r := range rules {
 		if mayHold(s, r.hints, r.fold) {
@@ -184,7 +186,11 @@ func Text(s string) string {
 		return s
 	}
 	shapes, isJSON := inText, json.Valid([]byte(s))
-	if len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
+	// A quoted name's value is read first, as the nested shell reads it; its
+	// placeholder carries a mark the shapes leave alone, so none runs past
+	// where that shell ends the value. Text holding every mark has none.
+	mark := freeMark(s)
+	if mark == "" || len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
 		if isJSON {
 			return `"[redacted]"`
 		}
@@ -193,15 +199,8 @@ func Text(s string) string {
 	if isJSON {
 		shapes = inJSON
 	}
-	// A quoted name's value is read first, as the nested shell reads it; its
-	// placeholder carries a mark the shapes leave alone, so none runs past
-	// where that shell ends the value. Text holding every mark keeps the
-	// shapes' reading alone.
-	mark := freeMark(s)
-	if mark != "" {
-		if t, changed := quotedNames(s, names, isJSON, mark); changed {
-			s, names = t, nameEnd.FindAllStringIndex(t, -1)
-		}
+	if t, changed := quotedNames(s, names, isJSON, mark); changed {
+		s, names = t, nameEnd.FindAllStringIndex(t, -1)
 	}
 	// Shape by shape, so a quoted value is taken before a bare one, which
 	// would otherwise run into the quoted value's name. The names are found
@@ -211,10 +210,7 @@ func Text(s string) string {
 			s, names = t, nameEnd.FindAllStringIndex(t, -1)
 		}
 	}
-	if mark != "" {
-		s = strings.ReplaceAll(s, mark, "")
-	}
-	return s
+	return strings.ReplaceAll(s, mark, "")
 }
 
 // freeMark is a noncharacter s does not hold, or "" when it holds them all.

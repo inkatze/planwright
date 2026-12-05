@@ -98,7 +98,6 @@ func FuzzText(f *testing.F) {
 		// it, a known limit: the other shapes may stop at a quote before it.
 		// A name inside the value the other shapes read for an earlier name in a
 		// quoted string is swallowed with it, a known limit.
-		// Text holding every placeholder mark gets the shapes' reading alone.
 		left := false
 		isJSON := json.Valid([]byte(in))
 		if strings.HasPrefix(k.name, "assigned") {
@@ -107,7 +106,7 @@ func FuzzText(f *testing.F) {
 		if k.name == "assigned joined" || k.name == "assigned ansi" {
 			value := len(before) + strings.IndexByte(k.plant, '=') + 1
 			outer, inner := openQuotes(in, [][]int{{len(before)}}, isJSON)
-			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok && freeMark(in) != "" {
+			if end, ok := nestedValue(in, value, outer[0], inner[0], isJSON); outer[0].open() != 0 && ok {
 				left = end <= len(before)+strings.Index(k.plant, k.secret)
 			} else {
 				word := wholeShape(isJSON).FindStringSubmatch(in[value:])[2]
