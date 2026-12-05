@@ -552,6 +552,8 @@ for result in failure cancelled skipped; do
   assert_eq "a $result core-race job fails the check" 1 "$gate_rc"
   GATE_CORE=$result gate 900 true skipped skipped skipped skipped
   assert_eq "a $result core job fails a reused ready flip's check" 1 "$gate_rc"
+  GATE_CORE_RACE=$result gate 900 true skipped skipped skipped skipped
+  assert_eq "a $result core-race job fails a reused ready flip's check" 1 "$gate_rc"
 done
 for job_if in "$ALWAYS_IF" "$CHECK_IF"; do
   assert_eq "live run under $job_if: a failed test job fails the check" \
