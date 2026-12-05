@@ -1,6 +1,7 @@
 package wfstep
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -230,22 +231,37 @@ func TestATabInsideABlockIsText(t *testing.T) {
 	}
 }
 
-// A block scalar written as a list item ("- |") is text too: a tab in it is
-// no bad indent, and a steps list spelled inside it is no step.
-func TestABlockAsAListItemIsText(t *testing.T) {
+// A block scalar under a bare header, a list item's whole value ("- |") or
+// a header on the line after its key, is text too: a tab in it is no bad
+// indent, and a steps list spelled inside it is no step.
+func TestABlockUnderABareHeaderIsText(t *testing.T) {
 	inStep := workflow("- uses: ./.github/actions/a\n  with:\n    lines:\n      - |\n        \tindented by a tab\n      -   >-\n       steps:\n         - run: if true; then echo; fi\n")
 	if got, err := Check(inStep, nil); err != nil || len(got) > 0 {
 		t.Errorf("inside a step: %v %v", got, err)
 	}
-	src := "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            steps:\n              - run: if true; then echo; fi\n    steps:\n      - run: scripts/a.sh\n"
-	steps, err := Steps([]byte(src))
-	if err != nil || len(steps) != 1 || steps[0].Run != "scripts/a.sh" {
-		t.Errorf("outside a step: %+v %v", steps, err)
+	const phantom = "steps:\n%[1]s  - run: if true; then echo; fi\n"
+	for name, note := range map[string]string{
+		"an item":                     "          - |\n            " + fmt.Sprintf(phantom, "            "),
+		"text one past the dash":      "          -   |\n           " + fmt.Sprintf(phantom, "           "),
+		"a nested item":               "          - - |\n              " + fmt.Sprintf(phantom, "              "),
+		"a header on its own line":    "          |\n            " + fmt.Sprintf(phantom, "            "),
+		"a header and its own indent": "          |\n           " + fmt.Sprintf(phantom, "           "),
+	} {
+		src := "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n" + note + "    steps:\n      - run: scripts/a.sh\n"
+		steps, err := Steps([]byte(src))
+		if err != nil || len(steps) != 1 || steps[0].Run != "scripts/a.sh" {
+			t.Errorf("%s: %+v %v", name, steps, err)
+		}
 	}
-	// The block ends where the indent returns to the item's dash.
-	src = "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            text\n    steps:\n      - run: if true; then echo; fi\n"
-	if got, err := Check([]byte(src), nil); err != nil || len(got) != 1 {
-		t.Errorf("a step after the block: %v %v", got, err)
+	// The block ends where the indent returns to the item's dash: the
+	// nested item's sibling is structure again, and so is a later job.
+	for name, src := range map[string]string{
+		"a sibling of a nested item": "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - - |\n              text\n            - x: 1\n              steps:\n                - run: if true; then echo; fi\n",
+		"a step after the block":     "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            text\n    steps:\n      - run: if true; then echo; fi\n",
+	} {
+		if got, err := Check([]byte(src), nil); err != nil || len(got) != 1 {
+			t.Errorf("%s: %v %v", name, got, err)
+		}
 	}
 }
 

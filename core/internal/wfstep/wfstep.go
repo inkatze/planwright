@@ -125,12 +125,13 @@ func blockLines(ls []line) []bool {
 		}
 		text, col, dash := afterDashes(ls[i])
 		_, v, ok := key(text)
-		if !ok && isItem(ls[i].text) {
-			// A bare header is a list item's whole value ("- |"), its text
-			// indented past the item's dash rather than past a key.
-			v, col, ok = text, dash, true
+		if !ok {
+			// A bare header is the whole value of a list item ("- |") or of
+			// the key on the line above, its text indented past the item's
+			// dash or past the header itself.
+			v, col = text, dash
 		}
-		if !ok || !blockHeader.MatchString(v) {
+		if !blockHeader.MatchString(v) {
 			continue
 		}
 		for j := i + 1; j < len(ls) && (ls[j].blank() || ls[j].indent > col); j++ {
