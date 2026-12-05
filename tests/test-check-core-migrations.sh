@@ -135,6 +135,27 @@ for bad in hex gap stray; do
   expect 1 'malformed'
 done
 
+# --- a malformed list on the merge base is a bad base, not a finding; a list
+# emptied to its comments removes every entry.
+name=malformed-base
+new_repo "$tmp/$name" 1 2
+sums 1 2 | sed '3s/^2 /3 /' >"$tmp/$name/core/internal/store/migrations.sum"
+commit "$tmp/$name" "malformed base"
+git -C "$tmp/$name" branch -f base
+expect 2 'on the merge base is malformed'
+name=emptied
+new_repo "$tmp/$name" 1 2
+printf '# header\n' >"$tmp/$name/core/internal/store/migrations.sum"
+expect 1 'migration 1 on'
+grep -qF 'migration 2 on' "$tmp/err" || fail "emptied: not every entry named: $(cat "$tmp/err")"
+
+# --- an option without its value, and an unknown argument, are usage errors.
+for args in --base --root --bogus; do
+  rc=0
+  "$G" "$args" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 2 ] || fail "$args alone: exit $rc, want 2"
+done
+
 # --- the merge base, not the base's tip, is the reference: a branch behind a
 # base that appended passes, and so does a base with no list yet.
 name=behind
