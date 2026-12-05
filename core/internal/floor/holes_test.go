@@ -203,3 +203,17 @@ func TestRespondingToAnEventIsAMessageWhateverItsAttendees(t *testing.T) {
 	expect(t, New(), row, tool("mcp__claude_ai_Google_Calendar__respond_to_event", `{"attendees":[]}`),
 		verdict{"respond_to_event", []Class{ClassMessage}, true})
 }
+
+// A GraphQL document is read as GraphQL: words inside strings are data, and a
+// comment runs to its line's end, so neither hides nor invents a mutation.
+func TestGraphQLStringsAndComments(t *testing.T) {
+	expectBash(t, []verdict{
+		{`gh api graphql -f query='query{search(query:"mergePullRequest addComment", type:ISSUE, first:1){issueCount}}'`, nil, false},
+		{`gh api graphql -f query='query{viewer{login}} # who am I'`, nil, false},
+		{"gh api graphql -f query='mutation{ # merge it\n mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'", []Class{ClassMerge}, true},
+		{"gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:\"x\"}){thread{id}} # }\n addComment(input:{subjectId:\"x\",body:\"y\"}){clientMutationId}}'", []Class{ClassMessage}, true},
+		{`gh api graphql -f query='query{search(query:"a\u0062", type:ISSUE, first:1){issueCount}}'`, nil, false},
+		{`gh api graphql -f query='query{view\u0065r{login}}'`, []Class{ClassUnresolved}, false},
+		{`gh api graphql -f query='query{search(query:"unterminated){issueCount}}'`, []Class{ClassUnresolved}, false},
+	})
+}

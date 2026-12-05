@@ -393,18 +393,24 @@ func (h *hits) graphql(r apiCall) {
 		h.unsure("the GraphQL request has no readable query", Kinds...)
 		return
 	}
+	// A document that does not lex is still scanned whole, so its mutations
+	// are held as well as asked about.
+	body, _, lexed := lexGraphQL(q.text)
+	scan := body
+	if !lexed {
+		scan = q.text
+	}
 	for _, m := range mutations {
-		if m.re.MatchString(q.text) {
+		if m.re.MatchString(scan) {
 			h.out = append(h.out, Hit{m.class, m.certain, m.why})
 		}
 	}
-	body := strings.TrimSpace(q.text)
 	switch {
-	case strings.Contains(body, "{owner}") || strings.Contains(body, "{repo}") || strings.Contains(body, "{branch}"):
+	case strings.Contains(q.text, "{owner}") || strings.Contains(q.text, "{repo}") || strings.Contains(q.text, "{branch}"):
 		h.unsure("gh fills placeholders into the GraphQL query", Kinds...)
 		return
-	case strings.Contains(body, `\u`) || strings.Contains(body, "#"):
-		h.unsure("the GraphQL query hides text behind an escape or a comment", Kinds...)
+	case !lexed || strings.Contains(body, `\`):
+		h.unsure("the GraphQL query does not read as GraphQL", Kinds...)
 		return
 	}
 	fields, readable := mutationFields(body)
@@ -418,6 +424,48 @@ func (h *hits) graphql(r apiCall) {
 			return
 		}
 	}
+}
+
+// lexGraphQL reads a GraphQL document's tokens the way a server does: it
+// drops comments, which run from # to the line's end, and replaces each
+// string with a quoted index into strs, its text as written. ok is false for
+// an unterminated string.
+func lexGraphQL(doc string) (text string, strs []string, ok bool) {
+	var b strings.Builder
+	for i := 0; i < len(doc); i++ {
+		switch {
+		case doc[i] == '#':
+			for i < len(doc) && doc[i] != '\n' && doc[i] != '\r' {
+				i++
+			}
+			b.WriteByte(' ')
+		case strings.HasPrefix(doc[i:], `"""`):
+			end := strings.Index(doc[i+3:], `"""`)
+			if end < 0 {
+				return "", nil, false
+			}
+			strs = append(strs, doc[i+3:i+3+end])
+			fmt.Fprintf(&b, `"%d"`, len(strs)-1)
+			i += 3 + end + 2
+		case doc[i] == '"':
+			j := i + 1
+			for j < len(doc) && doc[j] != '"' && doc[j] != '\n' {
+				if doc[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j >= len(doc) || doc[j] != '"' {
+				return "", nil, false
+			}
+			strs = append(strs, doc[i+1:j])
+			fmt.Fprintf(&b, `"%d"`, len(strs)-1)
+			i = j
+		default:
+			b.WriteByte(doc[i])
+		}
+	}
+	return b.String(), strs, true
 }
 
 func floorMutation(name string) bool {
