@@ -69,3 +69,34 @@ func TestGhCloseOptions(t *testing.T) {
 		{`gh pr close 1`, nil, false},
 	})
 }
+
+// A token variable read by another name is held: an indirect expansion, a
+// name reference, awk's ENVIRON and perl's %ENV.
+func TestIndirectTokenReads(t *testing.T) {
+	secret := []Class{ClassSecret}
+	ask := []Class{ClassUnresolved, ClassSecret}
+	expectBash(t, []verdict{
+		{`echo "${!x}"`, ask, false},
+		{`echo ${!GH*}`, nil, false},
+		{`echo "${!arr[@]}"`, nil, false},
+		{`declare -n r=GH_TOKEN; echo "$r"`, secret, true},
+		{`f() { local -n r=$1; echo "$r"; }`, ask, false},
+		{`declare -n r`, ask, false},
+		{`declare -i n=1`, nil, false},
+		{`awk 'BEGIN{print ENVIRON["GH_TOKEN"]}'`, secret, true},
+		{`awk 'BEGIN{for (k in ENVIRON) print k, ENVIRON[k]}'`, ask, false},
+		{`gawk 'BEGIN{print ENVIRON["HOME"]}'`, nil, false},
+		{`perl -e 'print $ENV{GH_TOKEN}'`, secret, true},
+		{`perl -e 'print $ENV{"GITHUB_TOKEN"}'`, secret, true},
+		{`perl -e 'print %ENV'`, ask, false},
+		{`perl -e 'print $ENV{$k}'`, ask, false},
+		{`perl -e 'print $ENV{HOME}'`, nil, false},
+		{`echo "$COPILOT_GITHUB_TOKEN"`, secret, true},
+		{`awk '{print $1}' f`, nil, false},
+	})
+}
+
+// export -n removes the export mark; it names no variable.
+func TestExportDashNIsNoNameReference(t *testing.T) {
+	expectBash(t, []verdict{{`export -n FOO=1`, nil, false}, {`typeset -n r=GITHUB_TOKEN`, []Class{ClassSecret}, true}})
+}

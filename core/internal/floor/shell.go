@@ -88,8 +88,11 @@ func (h *hits) shell(src string, depth int) {
 				h.redirect(r)
 			}
 		case *syntax.ParamExp:
-			if n.Param != nil && tokenVars[n.Param.Value] {
+			switch {
+			case n.Param != nil && tokenVars[n.Param.Value] && !(n.Excl && (n.Names != 0 || n.Index != nil)):
 				h.deny(ClassSecret, "the command reads a forge token variable")
+			case n.Excl && n.Names == 0 && n.Index == nil:
+				h.unsure("an indirect expansion reads a variable it names at run time, which may hold a forge token", ClassSecret)
 			}
 		case *syntax.Assign:
 			if n.Name != nil && tokenVars[n.Name.Value] {
@@ -114,16 +117,30 @@ func (h *hits) shell(src string, depth int) {
 			}
 			h.command(words, depth)
 		case *syntax.DeclClause:
-			named, printing := false, false
+			named, printing, nameref := false, false, false
 			for _, a := range n.Args {
 				if a.Name == nil {
 					if a.Value != nil {
 						w := toWord(a.Value)
-						printing = printing || !w.lit || strings.HasPrefix(w.text, "-") && strings.Contains(w.text, "p")
+						flags := strings.HasPrefix(w.text, "-") && !strings.HasPrefix(w.text, "--")
+						printing = printing || !w.lit || flags && strings.Contains(w.text, "p")
+						nameref = nameref || n.Variant.Value != "export" && n.Variant.Value != "readonly" && (!w.lit || flags && strings.Contains(w.text, "n"))
 					}
 					continue
 				}
 				named = true
+				if nameref {
+					v := word{}
+					if a.Value != nil {
+						v = toWord(a.Value)
+					}
+					switch {
+					case a.Value == nil || !v.lit:
+						h.unsure(n.Variant.Value+" -n makes a name for a variable the floor cannot read, which may hold a forge token", ClassSecret)
+					case tokenVars[v.text]:
+						h.deny(ClassSecret, n.Variant.Value+" -n names a forge token variable")
+					}
+				}
 				if configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV" {
 					h.unsure("an exported variable injects configuration or a program", Kinds...)
 				}
@@ -139,8 +156,48 @@ func (h *hits) shell(src string, depth int) {
 	})
 }
 
-// tokenVars are the environment variables gh and git read a forge token from.
-var tokenVars = wordSet(`GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN`)
+// tokenVars are the environment variables gh, git and Copilot read a forge
+// token from.
+var tokenVars = wordSet(`GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN COPILOT_GITHUB_TOKEN`)
+
+// envReaders are a program's reads of its environment by name: awk's
+// ENVIRON and perl's %ENV. Every mention of the environment must be one of
+// these with a literal name.
+var envReaders = map[string]struct{ mention, read *regexp.Regexp }{
+	"awk":  {regexp.MustCompile(`ENVIRON`), regexp.MustCompile(`^ENVIRON\s*\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\]`)},
+	"perl": {regexp.MustCompile(`\bENV\b`), regexp.MustCompile(`^ENV\s*\{\s*(?:"|')?([A-Za-z_][A-Za-z0-9_]*)(?:"|')?\s*\}`)},
+}
+
+// envReads judges the environment reads in an awk or perl program's text: a
+// token variable read by name is held, and a read by a name the text does
+// not spell, or of the whole environment, asks.
+func (h *hits) envReads(name string, args []word) {
+	kind := ""
+	switch {
+	case name == "awk" || name == "gawk" || name == "mawk" || name == "nawk":
+		kind = "awk"
+	case strings.HasPrefix(name, "perl"):
+		kind = "perl"
+	default:
+		return
+	}
+	r := envReaders[kind]
+	for _, a := range args {
+		for _, at := range r.mention.FindAllStringIndex(a.text, -1) {
+			text := a.text[at[0]:]
+			m := r.read.FindStringSubmatch(text)
+			if kind == "perl" && (at[0] == 0 || a.text[at[0]-1] != '$') {
+				m = nil
+			}
+			switch {
+			case m == nil:
+				h.unsure(name+" reads its environment by a name the call does not spell, which may hold a forge token", ClassSecret)
+			case tokenVars[m[1]]:
+				h.deny(ClassSecret, name+" reads a forge token variable")
+			}
+		}
+	}
+}
 
 // knownVars are the variables a script gives one literal value: assigned
 // exactly once anywhere in it, in a statement of the top-level list that does
@@ -556,6 +613,7 @@ func (h *hits) command(w []word, depth int) {
 		}
 	default:
 		h.script(name, args)
+		h.envReads(name, args)
 	}
 	h.files(w[0].text, name, args)
 }
