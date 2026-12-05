@@ -415,9 +415,9 @@ settings_hookless() {
 
 # refuse_hookless_settings <argv...>: the settings the launch itself names
 # (`--settings`, either spelling) are planwright's own, so one that switches
-# plugin hooks off is refused. A value that is no readable file is read as
-# the document itself: the CLI trims more than a blank before it looks for
-# the opening brace.
+# plugin hooks off is refused. The value is read as a document whether or not
+# it also names a file: the CLI trims more than a blank before it looks for
+# the opening brace, and takes a value that opens with one as the document.
 refuse_hookless_settings() {
   hs_prev=''
   for hs_a in "$@"; do
@@ -430,16 +430,12 @@ refuse_hookless_settings() {
     esac
     hs_prev=$hs_a
     [ -n "$hs_val" ] || continue
-    hs_doc=$hs_val
-    hs_name='the inline --settings document'
-    if [ -f "$hs_val" ] && [ -r "$hs_val" ]; then
-      hs_doc=$(cat -- "$hs_val" 2>/dev/null) || continue
-      hs_name=''
-    fi
+    hs_hit=$(settings_hookless "$hs_val")
+    [ -z "$hs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: the inline --settings document sets $hs_hit, so no planwright guard would run in the session"
+    [ -f "$hs_val" ] && [ -r "$hs_val" ] || continue
+    hs_doc=$(cat -- "$hs_val" 2>/dev/null) || continue
     hs_hit=$(settings_hookless "$hs_doc")
-    [ -n "$hs_hit" ] || continue
-    [ -n "$hs_name" ] || hs_name="the --settings file $(printf '%s' "$hs_val" | tr -d '\000-\037\177' | cut -c1-200)"
-    refuse_option "refusing a launch whose settings switch plugin hooks off: $hs_name sets $hs_hit, so no planwright guard would run in the session"
+    [ -z "$hs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: the --settings file $(printf '%s' "$hs_val" | tr -d '\000-\037\177' | cut -c1-200) sets $hs_hit, so no planwright guard would run in the session"
   done
 }
 

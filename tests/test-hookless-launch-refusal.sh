@@ -179,6 +179,14 @@ OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --
 RC=0
 OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --check "$session" --settings '{"model":"x"}' 2>&1) || RC=$?
 [ "$RC" -eq 0 ] || fail "a settings document naming no variable must pass without awk, got $RC ($OUT)"
+# A file that happens to be named like an inline document does not stand in
+# for it: the CLI reads the value as the document.
+mkdir -p "$sdir/named"
+cp "$sdir/on.json" "$sdir/named/{\"disableAllHooks\":true}"
+RC=0
+OUT=$(cd "$sdir/named" && env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE "$FDE" --check "$session" --settings '{"disableAllHooks":true}' 2>&1) || RC=$?
+[ "$RC" -eq 2 ] || fail "an inline document with a file of the same name: expected exit 2, got $RC ($OUT)"
+case $OUT in *'the inline --settings document'*) ;; *) fail "the refusal does not name the inline document ($OUT)" ;; esac
 expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
 expect_allowed "a settings file that is not there" - "$session" --settings "$sdir/absent.json"
 
