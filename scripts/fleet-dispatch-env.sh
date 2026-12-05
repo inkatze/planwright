@@ -365,8 +365,10 @@ refuse_hookless_env() {
 
 # settings_hookless <json-text>: print, space-separated, what in a settings
 # document switches plugin hooks off (disableAllHooks, CLAUDE_CODE_SIMPLE,
-# CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, so a
-# key outside the `env` block counts too: wider than the CLI, never narrower.
+# CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, wider
+# than the CLI and never narrower: a key counts outside the `env` block and
+# at each place it appears, and a value written with a JSON escape cannot be
+# read here, so it counts as true.
 settings_hookless() {
   sh_doc=$(printf '%s' "$1" | tr '\n\r\t' '   ')
   sh_hit=''
@@ -382,42 +384,58 @@ settings_hookless() {
       *"\"$sh_k\""*) ;;
       *) continue ;;
     esac
-    sh_v=$(printf '%s\n' "$sh_doc" | sed -n 's/.*"'"$sh_k"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-    [ -n "$sh_v" ] || sh_v=$(printf '%s\n' "$sh_doc" | sed -n 's/.*"'"$sh_k"'"[[:space:]]*:[[:space:]]*\([^]",}[:space:]]*\).*/\1/p')
-    ! env_truthy "$sh_v" || sh_hit="${sh_hit:+$sh_hit }$sh_k"
+    # One value a line: what follows each `"KEY" :`, a string or a bare word.
+    sh_vals=$(printf '%s\n' "$sh_doc" | awk -v k="\"$sh_k\"" '{
+      n = split($0, p, k)
+      for (i = 2; i <= n; i++) {
+        v = p[i]
+        if (v !~ /^[[:space:]]*:/) continue
+        sub(/^[[:space:]]*:[[:space:]]*/, "", v)
+        if (v ~ /^"/) { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[]",}[:space:]].*/, "", v)
+        print v
+      }
+    }')
+    while IFS= read -r sh_v; do
+      case $sh_v in
+        *\\*) ;;
+        *) env_truthy "$sh_v" || continue ;;
+      esac
+      sh_hit="${sh_hit:+$sh_hit }$sh_k"
+      break
+    done <<EOF
+$sh_vals
+EOF
   done
   printf '%s\n' "$sh_hit"
 }
 
 # refuse_hookless_settings <argv...>: the settings the launch itself names
-# (`--settings`, either spelling, a file or an inline document) are
-# planwright's own, so one that switches plugin hooks off is refused. A file
-# that cannot be read is left to the CLI.
+# (`--settings`, either spelling) are planwright's own, so one that switches
+# plugin hooks off is refused. A value that is no readable file is read as
+# the document itself: the CLI trims more than a blank before it looks for
+# the opening brace.
 refuse_hookless_settings() {
-  rs_prev=''
-  for rs_a in "$@"; do
-    rs_val=''
-    case $rs_prev in
-      --settings) rs_val=$rs_a ;;
+  hs_prev=''
+  for hs_a in "$@"; do
+    hs_val=''
+    case $hs_prev in
+      --settings) hs_val=$hs_a ;;
     esac
-    case $rs_a in
-      --settings=*) rs_val=${rs_a#--settings=} ;;
+    case $hs_a in
+      --settings=*) hs_val=${hs_a#--settings=} ;;
     esac
-    rs_prev=$rs_a
-    [ -n "$rs_val" ] || continue
-    case $(printf '%s' "$rs_val" | tr -d ' \t\r\n' | cut -c1) in
-      '{')
-        rs_doc=$rs_val
-        rs_name='the inline --settings document'
-        ;;
-      *)
-        [ -f "$rs_val" ] && [ -r "$rs_val" ] || continue
-        rs_doc=$(cat -- "$rs_val" 2>/dev/null) || continue
-        rs_name="the --settings file $(printf '%s' "$rs_val" | tr -d '\000-\037\177' | cut -c1-200)"
-        ;;
-    esac
-    rs_hit=$(settings_hookless "$rs_doc")
-    [ -z "$rs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: $rs_name sets $rs_hit, so no planwright guard would run in the session"
+    hs_prev=$hs_a
+    [ -n "$hs_val" ] || continue
+    hs_doc=$hs_val
+    hs_name='the inline --settings document'
+    if [ -f "$hs_val" ] && [ -r "$hs_val" ]; then
+      hs_doc=$(cat -- "$hs_val" 2>/dev/null) || continue
+      hs_name=''
+    fi
+    hs_hit=$(settings_hookless "$hs_doc")
+    [ -n "$hs_hit" ] || continue
+    [ -n "$hs_name" ] || hs_name="the --settings file $(printf '%s' "$hs_val" | tr -d '\000-\037\177' | cut -c1-200)"
+    refuse_option "refusing a launch whose settings switch plugin hooks off: $hs_name sets $hs_hit, so no planwright guard would run in the session"
   done
 }
 

@@ -132,6 +132,22 @@ done
 expect_refused "inline --settings" - "$session" --settings ' {"disableAllHooks":true}'
 run_wrapper --emit-launch - claude --settings "$sdir/off-hooks.json"
 [ "$RC" -eq 2 ] || fail "--emit-launch with a hook-disabling settings file: expected exit 2, got $RC ($OUT)"
+# Read wider than the CLI, never narrower: any occurrence of a key counts, a
+# value written with a JSON escape cannot be read so it counts, and a value
+# that is no readable file is read as a document whatever byte opens it.
+bs='\'
+printf '%s\n' '{"env":{"CLAUDE_CODE_SIMPLE":"1"},"x":{"CLAUDE_CODE_SIMPLE":"0"}}' >"$sdir/off-first.json"
+printf '%s\n' '{"a":{"CLAUDE_CODE_SIMPLE":"0"},"env":{"CLAUDE_CODE_SIMPLE":true}}' >"$sdir/off-last.json"
+printf '%s\n' '{"env":{"CLAUDE_CODE_SIMPLE":"1'"$bs"'n"}}' >"$sdir/off-escaped.json"
+printf '%s\n' '{"env":{"CLAUDE_CODE_SAFE_MODE":"'"$bs"'u0031"}}' >"$sdir/off-unicode.json"
+for f in off-first off-last off-escaped off-unicode; do
+  expect_refused "--settings $f.json" - "$session" --settings "$sdir/$f.json"
+done
+expect_refused "inline --settings behind a form feed" - "$session" --settings $'\f{"disableAllHooks":true}'
+expect_refused "inline --settings behind a no-break space" - "$session" --settings $'\xc2\xa0{"disableAllHooks":true}'
+expect_refused "inline --settings with a variable" - "$session" --settings '{"env":{"CLAUDE_CODE_SAFE_MODE":"on"}}'
+printf '%s\n' '{"env":{"NOTE":"CLAUDE_CODE_SIMPLE"},"x":"1","disableAllHooks":false}' >"$sdir/on-named.json"
+expect_allowed "a settings file that only names a variable" - "$session" --settings "$sdir/on-named.json"
 expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
 expect_allowed "a settings file that is not there" - "$session" --settings "$sdir/absent.json"
 
