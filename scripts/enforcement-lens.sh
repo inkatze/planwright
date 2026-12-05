@@ -74,11 +74,6 @@ if [ "${1:-}" = --doc ]; then
   nl='
 '
   add() { findings="$findings$1$nl"; }
-  # names_unit <text>: whether a unit of the doc reads exactly <text>. The
-  # text goes through the environment: awk -v would rewrite its backslashes.
-  names_unit() {
-    printf '%s\n' "$units" | AT=$1 awk -F '\t' 'BEGIN { s = 1 } $3 == ENVIRON["AT"] { s = 0 } END { exit s }'
-  }
   # Each test arm's paths: inside the root, present, not an instruction, and
   # the fixture naming its code home's file.
   old_ifs=$IFS
@@ -90,16 +85,12 @@ if [ "${1:-}" = --doc ]; then
       rest=${line#*"	"}
       id=${rest%%"	"*}
       rest=${rest#*"	"}
-      at=${rest%%"	"*}
       rest=${rest#*"	"}
       arm=${rest%%"	"*}
       rest=${rest#*"	"}
       f1=${rest%%"	"*}
       rest=${rest#*"	"}
       f2=${rest%%"	"*}
-      if ! names_unit "$at"; then
-        add "flag	$id	its at names no heading or table row of the doc: $at"
-      fi
       case $arm in
         gap) add "open-gap	$id	$f1" ;;
         malformed) add "flag	$id	malformed open-gap record (the form is *(Open gap: code home <home>; held today by <surface>.)*)" ;;
@@ -108,7 +99,13 @@ if [ "${1:-}" = --doc ]; then
           for p in "$f1" "$f2"; do
             what="code home"
             [ "$p" = "$f2" ] && what=fixture
-            if ! printf '%s\n' "$p" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$'; then
+            # Each segment opens with a letter, digit or underscore, so no
+            # segment climbs (..) or is empty.
+            case $p in
+              "" | [!A-Za-z0-9_]* | */[!A-Za-z0-9_]* | */ | *[!A-Za-z0-9._/-]*) p_ok="" ;;
+              *) p_ok=1 ;;
+            esac
+            if [ -z "$p_ok" ]; then
               add "flag	$id	its $what $p is not a relative path inside the root"
               bad=1
             elif [ -L "$root/$p" ]; then
@@ -120,7 +117,8 @@ if [ "${1:-}" = --doc ]; then
             else
               # The text stays inside the root; a linked directory on the way
               # can still lead out of it.
-              real=$(cd -P "$(dirname "$root/$p")" && pwd -P) || real=""
+              case $p in */*) p_dir=$root/${p%/*} ;; *) p_dir=$root ;; esac
+              real=$(cd -P "$p_dir" && pwd -P) || real=""
               case $real/ in
                 "$root_real"/*) ;;
                 *)
@@ -138,26 +136,32 @@ if [ "${1:-}" = --doc ]; then
           esac
           ;;
       esac
-    elif [ "$kind" = exempt ]; then
-      rest=${line#*"	"}
-      at=${rest%%"	"*}
-      if ! names_unit "$at"; then
-        add "flag	$at	its exempt record names no heading or table row of the doc"
-      fi
     fi
     IFS=$nl
   done
   IFS=$old_ifs
-  # Every unit needs an entry, and an exempt unit carries no rule.
+  # Every entry names a unit, every unit needs an entry, and an exempt unit
+  # carries no rule. The units come through the environment and the entries
+  # on stdin, so no text passes awk -v, which would rewrite its backslashes.
   more=$(printf '%s\n' "$entries" | ENTRIES_UNITS="$units" awk -F '\t' '
-    $1 == "rule" { listed[$3] = 1 }
-    $1 == "exempt" { exempt[$2] = 1 }
-    END {
+    BEGIN {
       n = split(ENVIRON["ENTRIES_UNITS"], u, "\n")
       for (i = 1; i <= n; i++) {
         split(u[i], f, "\t")
-        t = f[3]
-        if (t == "") continue
+        if (f[3] != "") { unit[f[3]] = 1; order[++nu] = f[3] }
+      }
+    }
+    $1 == "rule" {
+      listed[$3] = 1
+      if (!($3 in unit)) print "flag\t" $2 "\tits at names no heading or table row of the doc: " $3
+    }
+    $1 == "exempt" {
+      exempt[$2] = 1
+      if (!($2 in unit)) print "flag\t" $2 "\tits exempt record names no heading or table row of the doc"
+    }
+    END {
+      for (i = 1; i <= nu; i++) {
+        t = order[i]
         if ((t in listed) && (t in exempt)) print "flag\t" t "\tboth exempt and listed"
         else if (!(t in listed) && !(t in exempt)) print "flag\t" t "\tno rule-block entry: the rule is held only by its prose"
       }
