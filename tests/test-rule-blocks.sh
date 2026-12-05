@@ -577,6 +577,15 @@ assert_has_line "the doc carrying the block is named" "$out" "^bare: the doc car
 printf '# Bare\n\n## Hum barely\n\nplanwright-rules blocks once lived in the doc:\n\n    %splanwright-rules\n    exempt: Hum barely\n    %s\n' "$fence" "$fence" >"$copy/bare.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a doc that names the block or indents an example of one passes" 0 $?
+chmod 000 "$copy/bare.md"
+if [ -r "$copy/bare.md" ]; then
+  echo "skip: a doc that cannot be read (the mode does not deny access here)"
+else
+  out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+  assert_exit "a doc that cannot be read for a block fails" 1 $?
+  assert_has_line "the unreadable doc is named" "$out" "^bare: the doc cannot be read for a planwright-rules block\$"
+fi
+chmod 600 "$copy/bare.md"
 rm "$copy/bare.md"
 
 # A rule file that is no regular file is a finding, never skipped: skipping it
