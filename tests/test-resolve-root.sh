@@ -221,6 +221,17 @@ mkdir -p "$tmp/claudedir-hiddendir-beside/planwright/core" "$tmp/claudedir-hidde
 run base CLAUDE_DIR="$tmp/claudedir-hiddendir-beside" "$SH" "$RESOLVER" install
 assert_contains "install: a hidden directory holding core beside core warns" "writer-mode" "$err"
 
+mkdir -p "$tmp/claudedir-corehidden/planwright/planwright/core/.fetch.staging"
+: >"$tmp/claudedir-corehidden/planwright/planwright/core/.fetch.lock"
+run base CLAUDE_DIR="$tmp/claudedir-corehidden" "$SH" "$RESOLVER" install
+assert_eq "install: hidden launcher entries inside core/ are still core-only" "$REPO_ROOT" "$out"
+assert_empty "install: hidden launcher entries inside core/ are silent" "$err"
+
+mkdir -p "$tmp/claudedir-mixed/planwright/core" "$tmp/claudedir-mixed/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-mixed" "$SH" "$RESOLVER" install
+assert_eq "install: core/ beside a core-only namespace falls through" "$REPO_ROOT" "$out"
+assert_empty "install: core/ beside a core-only namespace is silent" "$err"
+
 mkdir -p "$tmp/claudedir-dots/planwright/core"
 : >"$tmp/claudedir-dots/planwright/..stray"
 run base CLAUDE_DIR="$tmp/claudedir-dots" "$SH" "$RESOLVER" install
