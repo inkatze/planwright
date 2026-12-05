@@ -74,6 +74,7 @@ for name in $docs; do
   if [ ! -f "$dir/$name.rules" ]; then
     printf '%s\n' "$name: no rule file $name.rules (every rule of this doc must be listed there with its test or an open gap)"
     findings=1
+    continue
   fi
   out=$(/bin/sh "$script_dir/enforcement-lens.sh" --doc "$f" --root "$root" 2>&1)
   rc=$?

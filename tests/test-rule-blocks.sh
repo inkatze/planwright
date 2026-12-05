@@ -225,13 +225,12 @@ printf '# T\n\n## A\x00B\n' >"$root/doctrine/bad.md"
 refuses units "$root/doctrine/bad.md" "a NUL byte in the doc" "NUL"
 
 # Doc and rule-file text in a refusal reaches the terminal with no control byte.
-esc=$(printf '\033')
 csi=$(printf '\233')
-printf '# T\n\n## A\033[31mB\n\n## A\033[31mB\n' >"$root/doctrine/bad.md"
+printf '# T\n\n## A\233[31mB\n\n## A\233[31mB\n' >"$root/doctrine/bad.md"
 rf_err=$(/bin/sh "$PARSER" units "$root/doctrine/bad.md" 2>&1 >/dev/null)
-assert_exit "units refuses two units whose text holds an escape" 2 $?
+assert_exit "units refuses two units whose text holds a C1 control byte" 2 $?
 case $rf_err in
-  *"$esc"*) fail "units: the refusal carries the doc's escape byte raw" ;;
+  *"$csi"*) fail "units: the refusal carries the doc's C1 byte raw" ;;
   *"two units read 'A[31mB'"*) ok "units: the refusal names the unit with its control bytes stripped" ;;
   *) fail "units: the refusal reads '$rf_err'" ;;
 esac
@@ -243,6 +242,11 @@ case $rf_err in
   *"rule id 'x[31m' is outside"*) ok "entries: the refusal names the id with its control bytes stripped" ;;
   *) fail "entries: the refusal reads '$rf_err'" ;;
 esac
+
+# A unit's text is a field of a tab-separated line, so a tab in it is refused
+# rather than splitting the unit.
+printf '# T\n\n## A\tB\n' >"$root/doctrine/bad.md"
+refuses units "$root/doctrine/bad.md" "a unit holding a tab" "unit .* holds a tab or control byte"
 
 /bin/sh "$PARSER" entries "$root/doctrine/absent.rules" >"$tmp/out" 2>"$tmp/err"
 assert_exit "entries refuses a missing rule file" 2 $?
@@ -403,6 +407,25 @@ out=$(/bin/sh "$LENS" --doc "$root/doctrine/escapes.md" 2>"$tmp/err")
 assert_exit "lens --doc: an at holding a backslash matches its unit" 0 $?
 assert_no_line "lens --doc: no at with a backslash is flagged" "$out" "^flag"
 
+lens_flags "a fixture that is its own code home" "rule: r
+at: Refusing things
+checks: x
+test: scripts/refuse-thing.sh
+fixture: scripts/refuse-thing.sh
+
+$rest" "^flag${tab}r${tab}its fixture is its code home"
+assert_no_line "lens --doc: the code home is not labelled a fixture" "$lf_out" "its fixture scripts/refuse-thing\\.sh"
+
+# The join that finds unlisted units fails closed: an awk failure there
+# refuses rather than dropping its flags.
+mkdir -p "$tmp/shim"
+real_awk=$(command -v awk)
+printf '#!/bin/sh\ncase "$*" in *ENTRIES_UNITS*) exit 2 ;; esac\nexec %s "$@"\n' "$real_awk" >"$tmp/shim/awk"
+chmod +x "$tmp/shim/awk"
+out=$(PATH="$tmp/shim:$PATH" /bin/sh "$LENS" --doc "$root/doctrine/dirty.md" 2>"$tmp/err")
+assert_exit "lens --doc refuses when its join fails" 2 $?
+rm -r "$tmp/shim"
+
 BLOCK="$clean_block
 bogus: 1" write_doc "$root/doctrine/case.md" < <(clean_body)
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/case.md" 2>"$tmp/err")
@@ -466,6 +489,7 @@ out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
 assert_exit "check-rule-blocks fails when a required doc loses its rule file" 1 "$rc"
 assert_has_line "the failure names the doc with no rule file" "$out" "^human-gates: no rule file"
+assert_no_line "a doc with no rule file is not also flagged unit by unit" "$out" "^human-gates: flag"
 cp "$repo_root/doctrine/human-gates.rules" "$copy/human-gates.rules"
 
 # A block written back into a doc is the start-load the rule file exists to
@@ -517,12 +541,12 @@ esac
 rm "$copy/odd|e.md" "$copy/odd|e.rules" "$copy/two words.rules" "$copy/bell$(printf '\007').rules"
 
 # Doc text in a refusal the check passes on reaches its output stripped.
-printf '# Loud\n\n## A\033[31mB\n\n## A\033[31mB\n' >"$copy/loud.md"
+printf '# Loud\n\n## A\233[31mB\n\n## A\233[31mB\n' >"$copy/loud.md"
 printf 'exempt: x\nwhy: x\n' >"$copy/loud.rules"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a doc the lens cannot read fails the check" 1 $?
 case $out in
-  *"$esc"*) fail "the check passes a doc's escape byte through raw" ;;
+  *"$csi"*) fail "the check passes a doc's C1 byte through raw" ;;
   *"two units read 'A[31mB'"*) ok "the check's output carries the refusal with its control bytes stripped" ;;
   *) fail "the check's output reads '$out'" ;;
 esac

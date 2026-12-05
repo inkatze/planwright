@@ -18,9 +18,9 @@
 #     it as an unenforced rule, never as a gap it can name.
 #
 # Exit 0 on a parse; 2 on a usage error or a file it cannot read (missing,
-# unreadable, NUL-bearing) and, for `units`, a code fence left open or two
-# units with the same text, and, for `entries`, a rule file holding no record
-# or a line outside the grammar. A refusal prints nothing on stdout, and its
+# unreadable, NUL-bearing) and, for `units`, a code fence left open, two
+# units with the same text, or a unit holding a tab or control byte, and, for
+# `entries`, a rule file holding no record or a line outside the grammar. A refusal prints nothing on stdout, and its
 # stderr carries no control byte from either file.
 # Read-only. POSIX sh + awk.
 set -u
@@ -65,6 +65,9 @@ out=$(VERB=$verb awk '
   }
   function add_unit(kind, text) {
     if (text == "") return
+    # A unit is the last field of a tab-separated line, and an at, whose line
+    # holds no control byte, could never name one that held either.
+    if (text ~ /[\001-\037\177]/) fail("unit '\''" text "'\'' holds a tab or control byte; an at could not name it")
     if (text in unit_seen) fail("two units read '\''" text "'\''; an at could not tell them apart")
     unit_seen[text] = 1
     units[++nu] = "unit\t" kind "\t" text

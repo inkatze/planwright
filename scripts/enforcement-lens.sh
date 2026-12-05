@@ -18,7 +18,8 @@
 # heading or table row with no rule-file entry (every unit, with no file),
 # `flag <rule id> <reason>` for an entry that names no unit, a malformed gap,
 # or a test arm whose code home or fixture is missing, a symbolic link,
-# outside --root once links resolve, an instruction (a .md file), or a fixture that never names its code home's file;
+# outside --root once links resolve, or an instruction (a .md file), or whose
+# fixture is its code home or never names its code home's file;
 # `open-gap <rule id> <intended code home>` for each well-formed gap. --root is
 # where a test arm's paths resolve (default: the doc's directory's parent).
 # The same exit contract; a doc with no unit to judge refuses.
@@ -96,9 +97,13 @@ if [ "${1:-}" = --doc ]; then
         malformed) add "flag	$id	malformed open-gap record (the form is *(Open gap: code home <home>; held today by <surface>.)*)" ;;
         test)
           bad=""
-          for p in "$f1" "$f2"; do
-            what="code home"
-            [ "$p" = "$f2" ] && what=fixture
+          if [ "$f1" = "$f2" ]; then
+            add "flag	$id	its fixture is its code home ($f1); the fixture is the test that drives it"
+            bad=1
+          fi
+          for what in "code home" fixture; do
+            p=$f1
+            [ "$what" = fixture ] && p=$f2
             # Each segment opens with a letter, digit or underscore, so no
             # segment climbs (..) or is empty.
             case $p in
@@ -166,7 +171,7 @@ if [ "${1:-}" = --doc ]; then
         else if (!(t in listed) && !(t in exempt)) print "flag\t" t "\tno rule-block entry: the rule is held only by its prose"
       }
     }
-  ')
+  ') || refuse "cannot match the rule file's entries to the doc's units"
   [ -z "$more" ] || findings="$findings$more$nl"
   if [ -n "$findings" ]; then
     printf '%s' "$findings" | tr -d '\000-\010\013-\037\177\200-\237' || refuse "could not write its output"
