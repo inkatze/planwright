@@ -27,9 +27,11 @@ elif [ "$#" -ne 0 ]; then
   printf '%s\n' "check-rule-blocks: usage: check-rule-blocks.sh [--doctrine-dir <dir>]" >&2
   exit 2
 fi
+# one_value <path or file name>: a value printed inside one line, so its tab
+# and newline go too; a name holding a newline would open a line of its own.
+one_value() { printf '%s' "$1" | tr -d '\000-\037\177\200-\237'; }
 [ -d "$dir" ] || {
-  # The path is the caller's bytes; this is one line, so tab and newline go too.
-  printf 'check-rule-blocks: no doctrine directory at %s\n' "$(printf '%s' "$dir" | tr -d '\000-\037\177\200-\237')" >&2
+  printf 'check-rule-blocks: no doctrine directory at %s\n' "$(one_value "$dir")" >&2
   exit 2
 }
 
@@ -92,7 +94,7 @@ for f in "$dir"/*.rules; do
   # rule-id grammar's names are judged.
   case $name in
     "" | *[!a-z0-9-]* | -*)
-      printf '%s.rules: the rule-file name is outside the grammar ^[a-z0-9][a-z0-9-]*$\n' "$name" | printable
+      printf '%s.rules: the rule-file name is outside the grammar ^[a-z0-9][a-z0-9-]*$\n' "$(one_value "$name")"
       findings=1
       continue
       ;;
@@ -114,7 +116,7 @@ for f in "$dir"/*.md; do
   name=${f##*/}
   name=${name%.md}
   case " $docs " in *" $name "*) continue ;; esac
-  ! block_finding "$name" "$f" || findings=1
+  ! block_finding "$(one_value "$name")" "$f" || findings=1
 done
 
 for name in $docs; do

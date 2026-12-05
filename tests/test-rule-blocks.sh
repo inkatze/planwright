@@ -644,8 +644,24 @@ printf '# Odd\n\n## Hum oddly\n\nx\n' >"$copy/odd|e.md"
 printf 'exempt: Hum elsewhere\nwhy: x\n' >"$copy/odd|e.rules"
 printf 'exempt: x\nwhy: x\n' >"$copy/two words.rules"
 printf 'exempt: x\nwhy: x\n' >"$copy/bell$(printf '\007').rules"
+# A newline in a printed name would open a line of its own, an ok line too.
+split_rules="$copy/yy
+ok human-gates.rules"
+split_doc="$copy/zz
+ok tower-comms
+x.md"
+printf 'exempt: x\nwhy: x\n' >"$split_rules"
+printf '# B\n\n## H\n\n%splanwright-rules\nexempt: H\nwhy: x\n%s\n' "$fence" "$fence" >"$split_doc"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a rule file named outside the grammar fails" 1 $?
+assert_has_line "a rule-file name holding a newline is named on one line" "$out" "^yyok human-gates\\.rules: .*outside the grammar"
+assert_has_line "a doc name holding a newline is named on one line" "$out" "^zzok tower-commsx: the doc carries a planwright-rules block"
+if [ "$(printf '%s\n' "$out" | grep -c '^ok tower-comms$')" = 1 ]; then
+  ok "a file name forges no ok line"
+else
+  fail "a file name forged an ok line in: $out"
+fi
+rm "$split_rules" "$split_doc"
 assert_has_line "the odd name is named as outside the grammar" "$out" "^odd\\|e\\.rules: .*outside the grammar"
 assert_has_line "a name with a space is named whole" "$out" "^two words\\.rules: .*outside the grammar"
 assert_no_line "a name with a space is never split" "$out" "^(two|words): "
