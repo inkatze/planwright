@@ -7,12 +7,12 @@
 #
 # Judges, with `enforcement-lens.sh --doc`, the docs REQ-A1.7 names (each must
 # exist with a <name>.rules beside it) and every other doc in the doctrine
-# directory that has one. A rule file with no doc, or that is a link or no
-# regular file, fails, and so does any doc holding a planwright-rules block of
-# its own: the rule file exists so no session start-loads its words. Test arms
-# resolve against this checkout.
+# directory that has one. A rule file with no doc, or that is no regular file,
+# fails, and so does any doc holding a planwright-rules block of its own: the
+# rule file exists so no session start-loads its words. Test arms resolve
+# against this checkout.
 # Prints `ok <doc>` per clean doc and `<doc>: <finding>` per finding; exit 0
-# clean, 1 on any finding, 2 on a usage error or a missing directory or helper.
+# clean, 1 on any finding, 2 on a usage error.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -45,9 +45,9 @@ printable() { tr -d '\000-\010\013-\037\177\200-\237'; }
 . "$script_dir/spec-parse.sh" || exit 2
 
 # has_block <doc>: exit 0 when the doc opens a fence whose info string starts
-# planwright-rules, 1 when it opens none, 2 when it cannot be read. The shared
-# lexer decides what a fence is: a line that turns its state on is an opener,
-# and the rules ahead of the lexer read that line before the lexer skips it.
+# planwright-rules, 1 when it opens none. The shared lexer decides what a
+# fence is: a line that turns its state on is an opener, and the rules ahead
+# of the lexer read that line before the lexer skips it.
 has_block() {
   [ -r "$1" ] || return 2
   # shellcheck disable=SC2016 # awk source, not a shell expansion
