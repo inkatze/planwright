@@ -1625,6 +1625,7 @@ init_check() {
   case $ic_plugin in
     missing) ic_why="without the planwright@planwright plugin loaded" ;;
     present*) [ "$ic_skills" != missing ] || ic_why="with the planwright@planwright plugin but none of its skills loaded" ;;
+    absent) [ "$ic_skills" != missing ] || ic_why="with none of the planwright@planwright plugin's skills loaded" ;;
   esac
   if [ -n "$ic_why" ]; then
     ic_cwd=$(pwd 2>/dev/null) || ic_cwd=unknown

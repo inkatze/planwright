@@ -282,6 +282,13 @@ ev="$tmp/ev-h20b"
 run_case h20b "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h20b (a tool input spelling an older plugin, hooks off)" h20b
 
+# --- h21: a skills list with none of planwright's retires the session even
+# when the init event carries no plugin list -----------------------------------
+ev="$tmp/ev-h21"
+printf '%s\n' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"skills":["other:thing","update-config"]}' >"$ev"
+run_case h21 "$ev" SHIM_HOLD=120
+expect_retired "h21 (no planwright skill, no plugin list)" h21
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
