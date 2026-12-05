@@ -21,8 +21,10 @@ LC_ALL=C
 export LC_ALL
 unset CDPATH
 
+# A refusal can name a file or a path, whose bytes are whatever the directory
+# holds; the range is scripts/echo-safety.sh's.
 refuse() {
-  printf '%s\n' "doctrine-digest: $1" >&2
+  printf 'doctrine-digest: %s\n' "$(printf '%s' "$1" | tr -d '\000-\037\177\200-\237')" >&2
   exit 2
 }
 

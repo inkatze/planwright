@@ -715,6 +715,19 @@ printf 'x\n' >"$droot/doctrine/Bad_Name.md"
 out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
 assert_exit "doctrine-digest refuses a doc name outside the grammar" 2 $?
 rm "$droot/doctrine/Bad_Name.md"
+# The refused name is a file name, so it reaches the terminal stripped.
+esc=$(printf '\033')
+odd_doc="$droot/doctrine/bad${esc}[31m
+name.md"
+printf 'x\n' >"$odd_doc"
+out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a doc name holding control bytes" 2 $?
+case $(cat "$tmp/err") in
+  *"$esc"*) fail "doctrine-digest prints a doc name's escape byte raw" ;;
+  "doctrine-digest: a doctrine doc name outside [a-z0-9-]: bad[31mname") ok "the refusal names the doc on one line, its control bytes stripped" ;;
+  *) fail "the refusal reads '$(cat "$tmp/err")'" ;;
+esac
+rm "$odd_doc"
 # A rule file that is no regular file is refused, never left out of its doc's
 # digest.
 mkdir "$droot/doctrine/alpha.rules"
