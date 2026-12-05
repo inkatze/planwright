@@ -139,6 +139,19 @@ rm "$r/core/compare/same/comparison.tsv"
 run_h compare --root "$r" "$r/core/compare/same"
 [ "$rc" = 1 ] || fail "compare, no comparison.tsv: exit $rc, want 1"
 cp "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv"
+# An unreadable comparison file is a malformed input, not a stale one.
+chmod 000 "$r/core/compare/same/comparison.tsv"
+if hermetic_access_denied r "$r/core/compare/same/comparison.tsv"; then
+  run_h compare --root "$r" "$r/core/compare/same"
+  [ "$rc" = 5 ] || fail "compare, an unreadable comparison.tsv: exit $rc, want 5"
+fi
+chmod 644 "$r/core/compare/same/comparison.tsv"
+# record refuses a comparison.tsv that is a directory rather than writing
+# into it.
+slice "$r" tsvdir script "$original" "$original"
+mkdir "$r/core/compare/tsvdir/comparison.tsv"
+run_h record --root "$r" "$r/core/compare/tsvdir"
+[ "$rc" = 5 ] || fail "record, a comparison.tsv that is a directory: exit $rc, want 5"
 
 # --- output naming the run's own directories is recorded with placeholders,
 # so the file regenerates on any machine.
@@ -225,6 +238,9 @@ signal_test "check, TERM" TERM 143 check --root "$sr"
 signal_test "record, HUP" HUP 129 record --root "$sr" "$sr/core/compare/sig"
 signal_test "record, INT" INT 130 record --root "$sr" "$sr/core/compare/sig"
 signal_test "record, QUIT" QUIT 131 record --root "$sr" "$sr/core/compare/sig"
+# The copy staging a case's files/ is stopped too.
+put "$tmp/slowcp/cp" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+PATH="$tmp/slowcp:$PATH" signal_test "record, TERM while staging" TERM 143 record --root "$r" "$r/core/compare/staged"
 
 # --- whatever a side leaves running in its process group is stopped, when
 # it exits and when it runs past the bound.
@@ -256,6 +272,17 @@ if ! gone "$(cat "$tmp/bghang.pid")"; then
   kill -KILL "$(cat "$tmp/bghang.pid")"
   fail "record: a process the core left running outlived the timeout"
 fi
+
+# --- directories a side leaves without write or search permission neither
+# fail the next run nor outlive the harness.
+lock='mkdir -p ro/x locked/y && chmod 555 ro && chmod 000 locked'
+slice "$r" locked script "$lock; $original" "$lock; $original"
+mkdir -p "$tmp/tmpd"
+TMPDIR=$tmp/tmpd run_h record --root "$r" "$r/core/compare/locked"
+[ "$rc" = 0 ] || fail "record, sides leaving locked directories: exit $rc: $(cat "$tmp/err")"
+for f in "$tmp"/tmpd/*; do
+  [ ! -e "$f" ] || fail "record, sides leaving locked directories: scratch left behind: $f"
+done
 
 # --- a side ended by a signal records 128 plus its number, as a shell would.
 slice "$r" killed script 'exit 143' 'kill -TERM $$'
@@ -303,6 +330,13 @@ done
 : >"$tmp/none.ms"
 run_h judge "$tmp/none.ms" "$tmp/shell.ms"
 [ "$rc" = 5 ] || fail "judge, no samples: exit $rc, want 5"
+cp "$tmp/shell.ms" "$tmp/unread.ms"
+chmod 000 "$tmp/unread.ms"
+if hermetic_access_denied r "$tmp/unread.ms"; then
+  run_h judge "$tmp/shell.ms" "$tmp/unread.ms"
+  [ "$rc" = 5 ] || fail "judge, an unreadable sample file: exit $rc, want 5"
+  grep -q "cannot read $tmp/unread.ms" "$tmp/err" || fail "judge, an unreadable sample file: not reported: $(cat "$tmp/err")"
+fi
 
 # --- the speed check, measured on this runner: a fixture hook slower than
 # its shell original fails, and one whose status differs fails without being
@@ -333,6 +367,11 @@ hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; 
 run_h speed --root "$r" "$r/core/compare/flaky"
 [ "$rc" = 1 ] || fail "speed, a core failing after its first call: exit $rc, want 1"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing after its first call: not reported: $(cat "$tmp/err")"
+# So is one failing only on its first call, the discarded warm-up.
+hook_slice "$r" warm "$original" "if [ ! -e '$tmp/warm.ran' ]; then : >'$tmp/warm.ran'; exit 3; fi; $original"
+run_h speed --root "$r" "$r/core/compare/warm"
+[ "$rc" = 1 ] || fail "speed, a core failing on its warm-up call: exit $rc, want 1"
+grep -q 'status differs' "$tmp/err" || fail "speed, a core failing on its warm-up call: not reported: $(cat "$tmp/err")"
 
 # --- check compares every slice under core/compare/ and times each hook
 # slice; a slow script slice is never timed.
@@ -364,15 +403,26 @@ mkdir -p "$tmp/empty"
 run_h check --root "$tmp/empty"
 [ "$rc" = 0 ] || fail "check, no slices: exit $rc: $(cat "$tmp/err")"
 grep -q '0 slice(s)' "$tmp/out" || fail "check, no slices: no count: $(cat "$tmp/out")"
-# A slice directory that cannot be listed fails rather than passing with
-# zero slices (root reads it regardless, so the case needs another user).
+# An unlistable core/compare/ fails rather than passing with zero slices
+# (root reads it regardless, so the case needs another user).
 if [ "$(id -u)" != 0 ]; then
   mkdir -p "$tmp/unlistable/core/compare/x"
-  chmod 0300 "$tmp/unlistable/core/compare"
-  run_h check --root "$tmp/unlistable"
-  chmod 0700 "$tmp/unlistable/core/compare"
-  [ "$rc" = 5 ] || fail "check, an unlistable core/compare/: exit $rc, want 5"
+  for mode in 0300 0600; do
+    chmod "$mode" "$tmp/unlistable/core/compare"
+    run_h check --root "$tmp/unlistable"
+    chmod 0700 "$tmp/unlistable/core/compare"
+    [ "$rc" = 5 ] || fail "check, a core/compare/ of mode $mode: exit $rc, want 5"
+    grep -q 'cannot list' "$tmp/err" || fail "check, a core/compare/ of mode $mode: not reported: $(cat "$tmp/err")"
+  done
 fi
+# So does a core/compare that is not a directory, or a dot-named slice.
+mkdir -p "$tmp/notdir/core" "$tmp/dangling/core" "$tmp/dotslice/core/compare/.wip/cases/x"
+: >"$tmp/notdir/core/compare"
+ln -s gone "$tmp/dangling/core/compare"
+for d in notdir dangling dotslice; do
+  run_h check --root "$tmp/$d"
+  [ "$rc" = 5 ] || fail "check, $d core/compare: exit $rc, want 5"
+done
 # A hook slice whose comparison fails is not timed.
 hr=$tmp/hookfail
 hook_slice "$hr" hf "$original" 'echo different'
@@ -497,6 +547,28 @@ expect5 "an unknown key"
 grep -q 'unknown key bad' "$tmp/err" || fail "record, an unknown key: not reported: $(cat "$tmp/err")"
 if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then
   fail "record, an unknown key: a control byte from slice.conf reached stderr"
+fi
+# A case input present but unusable fails rather than running as if absent.
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
+mv "$b/cases/words/args" "$m/args.saved"
+expect5 "a case with no args file"
+ln -s missing "$b/cases/words/args"
+expect5 "a case whose args is a dangling symlink"
+rm "$b/cases/words/args"
+mv "$m/args.saved" "$b/cases/words/args"
+mkdir "$b/cases/words/stdin"
+expect5 "a stdin that is a directory"
+rmdir "$b/cases/words/stdin"
+: >"$b/cases/words/files"
+expect5 "a files/ that is not a directory"
+rm "$b/cases/words/files"
+mkdir "$b/cases/.hidden"
+expect5 "a dot-named case"
+rmdir "$b/cases/.hidden"
+if [ "$(id -u)" != 0 ]; then
+  chmod 0600 "$b/cases/words"
+  expect5 "a case directory that cannot be entered"
+  chmod 0700 "$b/cases/words"
 fi
 
 # --- usage.

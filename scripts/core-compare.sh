@@ -4,8 +4,8 @@
 # the comparison file and the speed judgement are documented in
 # docs/core-rewrite/comparison.md; `--help` prints the commands.
 #
-# POSIX sh plus awk and perl (Time::HiRes, POSIX and File::Path, all core
-# modules) for the runs.
+# POSIX sh plus awk and perl (Time::HiRes with its monotonic clock, POSIX and
+# File::Path, all core modules) for the runs.
 # A slice's files are data: parsed, never sourced, and each side runs only
 # through the literal argv its slice names.
 set -u
@@ -43,8 +43,10 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
 repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
 whole number of seconds, at most five digits and without a leading zero
 (default 60); the first run past it ends the case.
-Exit: 0 pass; 1 a difference, a timeout, a stale comparison file or a slower
-core; 2 usage; 5 an unreadable or malformed input, or no usable perl.
+A <slice-dir> is a path from the working directory, like any argument.
+Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
+or a slower core; 2 usage; 5 an unreadable or malformed input, or no usable
+perl.
 EOF
 }
 
@@ -70,8 +72,24 @@ fail_closed() {
 # .err, the run's directories replaced by @CWD@, @HOME@ and @ROOT@ so the two
 # sides and two machines compare equal.
 # shellcheck disable=SC2016 # the $-sigils are perl variables
-runner_pl='use strict; use warnings; use POSIX (); use Time::HiRes qw(time); use File::Path qw(rmtree mkpath);
+runner_pl='use strict; use warnings; use POSIX (); use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC); use File::Path qw(rmtree mkpath);
 my ($timeout, $reps, $run, $stdin, $files, $root, $path, $pass, @argvf) = @ARGV;
+# A side may leave directories without write or search permission, which
+# rmtree cannot enter; they are opened up first, never through a symlink.
+sub unlock {
+  my ($d) = @_;
+  return if -l $d || !-d _;
+  chmod(0700, $d);
+  opendir(my $h, $d) or return;
+  my @e = grep { $_ ne "." && $_ ne ".." } readdir $h;
+  closedir $h;
+  unlock("$d/$_") for @e;
+}
+sub clear {
+  unlock($_) for @_;
+  rmtree([@_]);
+  die "cannot clear @_\n" if grep { -e $_ || -l $_ } @_;
+}
 my %keep = map { $_ => $ENV{$_} } grep { defined $ENV{$_} } split " ", $pass;
 my @argv;
 for my $af (@argvf) {
@@ -90,16 +108,25 @@ for my $s (keys %signum) {
 }
 REP: for my $rep (1 .. $reps) {
   for my $i (0 .. $#argv) {
-    rmtree([$cwd, $home]);
-    die "cannot clear $cwd or $home\n" if -e $cwd || -e $home;
+    clear($cwd, $home);
     mkpath([$cwd, $home]);
-    if ($files ne "") { system("cp", "-R", "--", "$files/.", "$cwd/") == 0 or die "could not stage $files\n"; }
+    if ($files ne "") {
+      # A child of its own, held in $pid, so a signal stops the copy too.
+      $pid = fork;
+      die "fork: $!\n" unless defined $pid;
+      if ($pid == 0) { setpgrp(0, 0); exec { "cp" } "cp", "-R", "--", "$files/.", "$cwd/"; POSIX::_exit(127); }
+      my $r;
+      do { $r = waitpid($pid, 0) } while ($r == -1 && $!{EINTR});
+      my $ok = $r == $pid && $? == 0;
+      $pid = 0;
+      $ok or die "could not stage $files\n";
+    }
     for my $p ("$run/$i.out", "$run/$i.err") { open(my $t, ">", $p) or die "cannot write $p\n"; close $t; }
     # The child reports a failure to start through this pipe; a successful
     # exec closes it (close-on-exec), so a side that never ran cannot pass
     # for one that exited 127.
     pipe(my $rd, my $wr) or die "pipe: $!\n";
-    my $t0 = time;
+    my $t0 = clock_gettime(CLOCK_MONOTONIC);
     $pid = fork;
     die "fork: $!\n" unless defined $pid;
     if ($pid == 0) {
@@ -120,7 +147,7 @@ REP: for my $rep (1 .. $reps) {
     my $st = $?;
     my $wait_err = $r == $pid ? "" : "$!";
     alarm 0;
-    my $ms = (time - $t0) * 1000;
+    my $ms = (clock_gettime(CLOCK_MONOTONIC) - $t0) * 1000;
     kill "KILL", -$pid;
     $pid = 0;
     my $why = "";
@@ -149,13 +176,14 @@ for my $i (0 .. $#argv) {
     (print $g $s) && close($g) or die "cannot write $p\n";
   }
 }
+clear($cwd, $home);
 close(STDOUT) or die "cannot write the timings: $!\n";'
 
 need_perl() {
   [ -n "${perl_bin:-}" ] && return 0
   perl_bin=$(command -v perl) || fail_closed "perl is not on PATH"
-  "$perl_bin" -MTime::HiRes -MPOSIX -MFile::Path -e 1 2>"$work/perl.err" \
-    || fail_closed "perl cannot load Time::HiRes, POSIX or File::Path: $(cat "$work/perl.err")"
+  "$perl_bin" -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -MPOSIX -MFile::Path -e 'clock_gettime(CLOCK_MONOTONIC)' 2>"$work/perl.err" \
+    || fail_closed "perl cannot load Time::HiRes with a monotonic clock, POSIX or File::Path: $(cat "$work/perl.err")"
 }
 
 # The one child a shell waits on: the runner, or in `check` a slice's
@@ -275,9 +303,12 @@ load_slice() {
   fi
   [ -d "$sdir/cases" ] || fail_closed "$sname: no cases/ directory"
   ncases=0
-  for c in "$sdir"/cases/*; do
+  # The dot patterns catch names the plain glob skips, which would otherwise
+  # go unchecked rather than be refused.
+  for c in "$sdir"/cases/* "$sdir"/cases/.[!.]* "$sdir"/cases/..?*; do
     [ -d "$c" ] || continue
     valid_name "${c##*/}" || fail_closed "$sname: case name $(one_line "${c##*/}") is not $name_rule"
+    [ -r "$c" ] && [ -x "$c" ] || fail_closed "$sname: cannot enter case ${c##*/}"
     ncases=$((ncases + 1))
   done
   [ "$ncases" -gt 0 ] || fail_closed "$sname: cases/ holds no case"
@@ -317,19 +348,23 @@ side_status() {
 
 # run_case <case-dir> <reps>: both sides, interleaved, into $work/timings.
 run_case() {
+  # args is required; stdin and files/ are optional, but one present in any
+  # unusable form (a dangling symlink, the wrong type) is refused rather than
+  # read as absent, which would quietly test a different call.
+  [ -f "$1/args" ] && [ -r "$1/args" ] || fail_closed "$sname/${1##*/}: no readable args file"
   for f in shell core; do
-    cat "$work/$f.argv" >"$work/$f.case.argv" || fail_closed "cannot write $work/$f.case.argv"
-    if [ -f "$1/args" ]; then
-      cat "$1/args" >>"$work/$f.case.argv" || fail_closed "$sname/${1##*/}: unreadable args"
-    fi
+    cat "$work/$f.argv" "$1/args" >"$work/$f.case.argv" || fail_closed "cannot write $work/$f.case.argv"
   done
   stdin=/dev/null
-  if [ -f "$1/stdin" ]; then
-    [ -r "$1/stdin" ] || fail_closed "$sname/${1##*/}: unreadable stdin"
+  if [ -e "$1/stdin" ] || [ -L "$1/stdin" ]; then
+    [ -f "$1/stdin" ] && [ -r "$1/stdin" ] || fail_closed "$sname/${1##*/}: stdin is not a readable file"
     stdin=$1/stdin
   fi
   files=''
-  [ -d "$1/files" ] && files=$1/files
+  if [ -e "$1/files" ] || [ -L "$1/files" ]; then
+    [ -d "$1/files" ] || fail_closed "$sname/${1##*/}: files is not a directory"
+    files=$1/files
+  fi
   need_perl
   "$perl_bin" -e "$runner_pl" "$timeout_s" "$2" "$work/run" "$stdin" "$files" "$root" "$PATH" \
     "$pass_names" "$work/shell.case.argv" "$work/core.case.argv" >"$work/timings" 2>"$work/runner.err" &
@@ -396,12 +431,18 @@ compare_slice() {
   build "$work/comparison.tsv" || crc=1
   if [ ! -f "$sdir/comparison.tsv" ]; then
     say "$sname: no committed comparison.tsv (run: core-compare.sh record $sdir)"
-    crc=1
-  elif ! cmp -s "$sdir/comparison.tsv" "$work/comparison.tsv"; then
-    say "$sname: the committed comparison.tsv does not regenerate identically:"
-    diff "$sdir/comparison.tsv" "$work/comparison.tsv" | sanitize >&2
-    crc=1
+    return 1
   fi
+  cmp -s "$sdir/comparison.tsv" "$work/comparison.tsv"
+  case $? in
+    0) ;;
+    1)
+      say "$sname: the committed comparison.tsv does not regenerate identically:"
+      diff "$sdir/comparison.tsv" "$work/comparison.tsv" | sanitize >&2
+      crc=1
+      ;;
+    *) fail_closed "$sname: cannot read comparison.tsv" ;;
+  esac
   return "$crc"
 }
 
@@ -462,8 +503,9 @@ speed_slice() {
     # The first repetition of each side is the discarded warm-up.
     sed 1,2d "$work/timings" >"$work/timed" || fail_closed "cannot write $work/timed"
     want=$(side_status "$work/timings" 0)
+    # Every status is held to the shell's first, the warm-ups' included.
     if [ -z "$want" ] || [ "$want" = timeout ] || [ ! -s "$work/timed" ] \
-      || awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit !bad }' "$work/timed"; then
+      || awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit !bad }' "$work/timings"; then
       say "$sname/$cname: a run timed out or its status differs from the shell's first ($want), so its time measures something else"
       slower=1
       continue
@@ -557,7 +599,8 @@ esac
 
 partial=''
 work=''
-trap '[ -z "$work" ] || rm -rf "$work"; [ -z "$partial" ] || rm -f "$partial"' EXIT
+# chmod first: a run stopped by a signal can leave a side's locked directories.
+trap '[ -z "$work" ] || { chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"; }; [ -z "$partial" ] || rm -f "$partial"' EXIT
 set_signal_traps
 work=$(mktemp -d "${TMPDIR:-/tmp}/core-compare.XXXXXX") || fail_closed "mktemp -d failed"
 [ -n "$work" ] && [ -d "$work" ] || fail_closed "mktemp -d produced no directory"
@@ -574,6 +617,8 @@ case $cmd in
     open_slice "$@"
     build_rc=0
     build "$work/comparison.tsv" || build_rc=1
+    # mv would move the file into a directory there rather than replace it.
+    [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
     partial=$(mktemp "$sdir/.comparison.XXXXXX") || fail_closed "cannot write in $sdir"
     if ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$sdir/comparison.tsv"; then
       fail_closed "cannot write $sdir/comparison.tsv"
@@ -595,13 +640,16 @@ case $cmd in
     # The highest code wins: a slice that could not be read (5) outranks one
     # that differs (1), so a malformed slice is never reported as a mere diff.
     worst=0 count=0
+    # Anything there that cannot be listed (not a directory, a dangling
+    # symlink, no permission) would glob to nothing and pass with zero slices.
     if [ -d "$root/core/compare" ]; then
-      # An unlistable directory would glob to nothing and pass with zero slices.
       [ -r "$root/core/compare" ] && [ -x "$root/core/compare" ] || fail_closed "cannot list $root/core/compare"
+    elif [ -e "$root/core/compare" ] || [ -L "$root/core/compare" ]; then
+      fail_closed "cannot list $root/core/compare: not a directory"
     else
       say "no core/compare/ directory under $root, so there is no slice to check"
     fi
-    for s in "$root"/core/compare/*; do
+    for s in "$root"/core/compare/* "$root"/core/compare/.[!.]* "$root"/core/compare/..?*; do
       [ -d "$s" ] || continue
       count=$((count + 1))
       # Probed in this shell (the first call; later ones return at once), so
@@ -614,7 +662,7 @@ case $cmd in
         slice_rc=$?
         child_pid=''
       else
-        say "core/compare/$(one_line "${s##*/}"): a directory with no slice.conf, so nothing about it is checked"
+        say "core/compare/$(one_line "${s##*/}"): a directory with no slice.conf, which check refuses"
         slice_rc=5
       fi
       [ "$slice_rc" -le "$worst" ] || worst=$slice_rc

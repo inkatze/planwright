@@ -14,7 +14,7 @@ core/compare/<slice>/
   slice.conf        key=value lines: kind, shell, core, and optionally pass
   kinds             optional, <kind><TAB><ERE> lines naming error kinds
   cases/<case>/     one directory per case
-    args            the arguments, one per line (an empty file passes none)
+    args            required, the arguments, one per line (empty passes none)
     stdin           optional, the bytes fed on stdin
     files/          optional, copied into the working directory
   comparison.tsv    the committed comparison, written by `record`
@@ -28,7 +28,8 @@ core/compare/<slice>/
   quoting or expansion), so an argument holding a space goes in a case's
   `args` instead. Once the shim takes over `scripts/<name>.sh`, the original
   body is kept at a path of its own for as long as the comparison runs; a
-  slice whose `shell` and `core` name the same command is refused.
+  slice whose `shell` and `core` name the same command with the same fixed
+  arguments is refused.
 - `core`: the core version the same way, usually the shim
   (`scripts/<name>.sh`) or `bin/planwright <verb>`.
 - `pass`: names of environment variables passed to both sides, separated by
@@ -42,7 +43,8 @@ The root is the repository the harness lives in, or the tree `--root` names
 executable file that is not itself a symlink. The file is parsed, never
 sourced, and each side runs only through the argv it names. A slice or case
 name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
-digit.
+digit. A case's `stdin` or `files/` present in an unusable form (a dangling
+symlink, the wrong file type) fails the slice rather than being read as absent.
 
 Every run starts from a fresh working directory holding only the case's
 `files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
@@ -97,6 +99,7 @@ scripts/core-compare.sh check [--root <dir>]                         # every sli
 scripts/core-compare.sh judge <shell-ms-file> <core-ms-file>         # the verdict alone
 ```
 
+The slice directory is a path from the working directory, not from the root.
 `record` writes `comparison.tsv` even when a case differs, and then exits 1.
 `check` compares every slice under `core/compare/` and times each hook slice
 whose comparison passed; a directory there with no `slice.conf` fails it, and
@@ -108,12 +111,13 @@ for both sides in the same run, wherever the suite runs: on each platform
 `.github/workflows/ci.yml` runs it on, under the conditions that file sets
 (macOS, for one, not on a draft pull request without the `ci-macos` label). A
 slice's core side must therefore run in the shell suite on each platform, and
-each platform's suite needs perl with `Time::HiRes`, `POSIX` and `File::Path`
-(all core modules).
+each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
+`POSIX` and `File::Path` (all core modules).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
-perl, or one missing `Time::HiRes`, `POSIX` or `File::Path`.
+perl, or one missing `Time::HiRes` with a monotonic clock, `POSIX` or
+`File::Path`.
 
 ## What a slice does
 
