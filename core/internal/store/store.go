@@ -265,8 +265,9 @@ func (s *Store) applied(ctx context.Context) (int, []string, error) {
 	return have, digests, rows.Err()
 }
 
-// notOperatorStore refuses a directory inside the plugin data directory or
-// the Claude directory, where a release build keeps the operator's store, or
+// notOperatorStore refuses a directory inside the Claude directory, the plugin
+// data directory or the PLANWRIGHT_CORE_HOME override, where a release build
+// keeps the operator's store, or
 // one it cannot tell apart from them. Case is folded, since macOS file systems
 // usually fold it.
 func notOperatorStore(dir string) error {
@@ -287,8 +288,12 @@ func notOperatorStore(dir string) error {
 	if len(homes) == 0 {
 		return fmt.Errorf("%w: neither HOME nor a Claude directory is set, so %s cannot be told from the operator's store", ErrNotRelease, dir)
 	}
-	if p := os.Getenv("CLAUDE_PLUGIN_DATA"); p != "" {
-		homes = append(homes, p)
+	// These name a data home, not the Claude directory, so alone they cannot
+	// show that no other copy of the operator's store exists.
+	for _, v := range []string{"CLAUDE_PLUGIN_DATA", "PLANWRIGHT_CORE_HOME"} {
+		if p := os.Getenv(v); p != "" {
+			homes = append(homes, p)
+		}
 	}
 	at := strings.ToLower(resolved(dir))
 	for _, h := range homes {

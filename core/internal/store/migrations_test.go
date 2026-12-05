@@ -219,6 +219,23 @@ func TestANonReleaseBuildNeverOpensAStoreInClaudeDir(t *testing.T) {
 	open(t, options(t)).Close()
 }
 
+// REQ-B1.10: PLANWRIGHT_CORE_HOME, the override of the launcher's data home,
+// names a home of the operator's store too, wherever it points.
+func TestANonReleaseBuildNeverOpensAStoreInTheCoreHomeOverride(t *testing.T) {
+	core := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_PLUGIN_DATA", "")
+	t.Setenv("CLAUDE_DIR", "")
+	t.Setenv("PLANWRIGHT_CORE_HOME", core)
+	o := options(t)
+	o.Dir = filepath.Join(core, "store")
+	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
+		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
+	}
+	open(t, options(t)).Close()
+}
+
 // stamp sets the release recipe's link-time stamp for one test.
 func stamp(t *testing.T, v string) {
 	t.Helper()
