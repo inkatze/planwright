@@ -115,6 +115,10 @@ case "\$1 \$2" in
   "repo view") m=\$(cat "$tmp/method" 2>/dev/null) && [ -n "\$m" ] && printf '%s\n' "\$m" && exit 0 ;;
 esac
 if [ "\$1 \$2" = "api graphql" ]; then
+  # scripts/read-check-rollup.sh's page reads, from the pages a case wrote.
+  case "\$*" in
+    *"contexts(first: 100, after"*) exec /bin/sh "$repo_root/tests/lib/rollup-page-serve.sh" "$tmp/rollup" "\$@" ;;
+  esac
   # The fresh read: raw JSON from fresh.<n> (default: an open pull request at
   # head.<n> whose PR-Agent check run there passed and with no bot thread),
   # run through the caller's own --jq program.
@@ -574,7 +578,27 @@ run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a PR-Agent run on another commit is pending" 5
 printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}]}}}}}' "$H" "$H" >"$tmp/fresh.39"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
-expect_rc "no PR-Agent run on a truncated check page is unknown, never pending" 1
+expect_rc "no PR-Agent run on a truncated check page that cannot be walked past it is unknown, never pending" 1
+# A check list past its first page is walked whole
+# (scripts/read-check-rollup.sh), and a PR-Agent run past the page stands for
+# the bot review.
+# shellcheck source=tests/lib/rollup-pages.sh
+. "$repo_root/tests/lib/rollup-pages.sh"
+mkdir -p "$tmp/rollup"
+agent_run='{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-04T10:00:00Z"}'
+rollup_pages "$tmp/rollup" "$H" "$(rollup_entries 130 | jq -c --argjson a "$agent_run" '. + [$a]')"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a PR-Agent run past the first check page is the bot review" 0
+rollup_pages "$tmp/rollup" "$H" "$(rollup_entries 130)"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a whole check list with no PR-Agent run is pending" 5
+rollup_pages "$tmp/rollup" "$H" "$(rollup_entries 130 | jq -c --argjson a "$agent_run" '. + [$a | .conclusion = "SKIPPED"]')"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run past the page, with no opt-out, is pending" 5
+rollup_pages "$tmp/rollup" "$J" "$(rollup_entries 130 | jq -c --argjson a "$agent_run" '. + [$a]')"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a walk that reads another head is unknown" 1
+rm -rf "$tmp/rollup"
 pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"Skip-PR-Agent"}]}'
 : >"$tmp/graphql.calls"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"

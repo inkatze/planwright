@@ -43,6 +43,10 @@
 #                                      for statusCheckRollup (the check read a
 #                                      behind PR takes); empty is unreadable
 #   STUB_CHECKS_SLEEP                  seconds that check read sleeps first
+#   $STATE/rollup                      the GraphQL rollup pages
+#                                      scripts/read-check-rollup.sh reads
+#                                      (tests/lib/rollup-pages.sh writes
+#                                      them; emptied by reset_stub_env)
 #   RG_SURFACE                         which matcher fired: bash (default) | mcp
 #                                      (not reset by reset_stub_env)
 #   RG_ADOPTER_OVERLAY                 passed to the guard as
@@ -146,6 +150,10 @@ case "${1:-}" in
     fi
     ;;
   api)
+    # scripts/read-check-rollup.sh's page reads, from the pages a suite wrote.
+    case " $* " in
+      *"contexts(first"*) exec /bin/sh "$GH_STATE/rollup-page-serve.sh" "$GH_STATE/rollup" "$@" ;;
+    esac
     if [ -f "$PWD/behind" ]; then
       cat "$PWD/behind"
       exit 0
@@ -158,6 +166,7 @@ case "${1:-}" in
 esac
 GHSTUB
 chmod +x "$BIN/gh"
+cp "$REPO_ROOT/tests/lib/rollup-page-serve.sh" "$STATE/rollup-page-serve.sh"
 
 # Side-effect sentinels. `git`, `curl`, `wget`, and `claude` must never run in
 # the decision path (REQ-D1.4, D-5): each stub drops a marker file, and the
@@ -385,5 +394,8 @@ reset_stub_env() {
   RG_LOCAL_CONFIG=''
   RG_GH_TIMEOUT=''
   STUB_VIEW_SLEEP=''
+  # No rollup pages: a walk past a full page fails unless a fixture writes them.
+  rm -rf "$STATE/rollup"
+  mkdir -p "$STATE/rollup"
 }
 reset_stub_env

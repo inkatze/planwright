@@ -251,9 +251,13 @@ fresh_check() {
     printf 'unknown\tcheck-runs.jq is missing or unreadable (broken install)\n'
     return 1
   }
+  # A check run that stands for PR-Agent's review of the head it ran on.
+  # shellcheck disable=SC2016 # a jq program
+  fc_agent='def agent_review($optout): .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
+    and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or (.conclusion == "SKIPPED" and $optout));'
   # gh --jq takes no variables; the shared module needs $base_state bound.
   # shellcheck disable=SC2016 # a jq program
-  fc_jq="[] as \$base_state | $fc_runs"'
+  fc_jq="[] as \$base_state | $fc_runs $fc_agent"'
     def bot: ((.author.__typename // "") == "Bot") or ((.author.login // "") | endswith("[bot]"));
     .data.repository.pullRequest as $p
     # The shared opt-out reads the shape gh pr view prints: GraphQL nests
@@ -261,15 +265,13 @@ fresh_check() {
     | ($p // {} | {labels: [.labels.nodes[]?], isCrossRepository,
         author: {login: .author.login, is_bot: ((.author.__typename // "") == "Bot")}} | pr_agent_optout) as $optout
     | if $p == null then empty else
-      "state\t" + ($p.state // "-"), "head\t" + ($p.headRefOid // "-"),
+      "state\t" + ($p.state // "-"), "head\t" + ($p.headRefOid // "-"), "optout\t" + ($optout | tostring),
       (if $p.reviewThreads.pageInfo.hasNextPage then "truncated\tthreads" else empty end),
       (if $p.reviews.pageInfo.hasPreviousPage then "truncated\treviews" else empty end),
       ($p.reviews.nodes[]? | select(bot) | "botreview\t" + (.commit.oid // "-")),
       ($p.commits.nodes[0].commit? // {} | . as $c
         | (if $c.statusCheckRollup.contexts.pageInfo.hasNextPage then "truncated\tchecks" else empty end),
-          ($c.statusCheckRollup.contexts.nodes[]?
-            | select(.__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
-              and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or (.conclusion == "SKIPPED" and $optout)))
+          ($c.statusCheckRollup.contexts.nodes[]? | select(agent_review($optout))
             | "botreview\t" + ($c.oid // "-"))),
       ($p.reviewThreads.nodes[]? | select((.isResolved | not) and (.comments.nodes[0] // {} | bot)) | "botthread\topen")
       end'
@@ -315,13 +317,31 @@ fresh_check() {
     printf 'unknown\tits review threads exceed the first page, so the bot round cannot be confirmed\n'
     return 1
   fi
-  if ! printf '%s\n' "$fc_out" | H=$3 awk -F '\t' '$1 == "botreview" && $2 "" == ENVIRON["H"] "" { f = 1 } END { exit !f }'; then
-    if printf '%s\n' "$fc_out" | grep -q '^truncated.reviews'; then
-      printf 'unknown\tits reviews exceed the last page, so a bot review of this head cannot be ruled out\n'
+  fc_bot=0
+  printf '%s\n' "$fc_out" | H=$3 awk -F '\t' '$1 == "botreview" && $2 "" == ENVIRON["H"] "" { f = 1 } END { exit !f }' && fc_bot=1
+  # A PR-Agent run past the first page of checks is read by walking them
+  # whole (scripts/read-check-rollup.sh), the head checked on every page.
+  if [ "$fc_bot" = 0 ] && printf '%s\n' "$fc_out" | grep -q '^truncated.checks'; then
+    fc_optout=$(printf '%s\n' "$fc_out" | awk -F '\t' '$1 == "optout" { print $2; exit }')
+    case $fc_optout in true | false) ;; *) fc_optout=false ;; esac
+    if ! fc_all=$(/bin/bash "$script_dir/read-check-rollup.sh" "$1" "$2" "$3" 2>/dev/null); then
+      printf 'unknown\tits checks exceed the first page and could not be read past it, so a PR-Agent run at this head cannot be ruled out\n'
       return 1
     fi
-    if printf '%s\n' "$fc_out" | grep -q '^truncated.checks'; then
-      printf 'unknown\tits checks exceed the first page, so a PR-Agent run at this head cannot be ruled out\n'
+    # shellcheck disable=SC2016 # a jq program
+    fc_found=$(printf '%s' "$fc_all" | jq -r --argjson optout "$fc_optout" "$fc_agent"' any(.[]; agent_review($optout))' 2>/dev/null) || fc_found=''
+    case $fc_found in
+      true) fc_bot=1 ;;
+      false) ;;
+      *)
+        printf 'unknown\tits checks past the first page could not be judged, so a PR-Agent run at this head cannot be ruled out\n'
+        return 1
+        ;;
+    esac
+  fi
+  if [ "$fc_bot" = 0 ]; then
+    if printf '%s\n' "$fc_out" | grep -q '^truncated.reviews'; then
+      printf 'unknown\tits reviews exceed the last page, so a bot review of this head cannot be ruled out\n'
       return 1
     fi
     printf 'pending\tno bot review of this head yet\n'

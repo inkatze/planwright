@@ -70,8 +70,7 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       no earlier, succeeded (SUCCESS or
                                       NEUTRAL; a skip does not count) at
                                       a shard of it (within
-                                      scripts/check-runs.jq's bounds, and
-                                      only in a rollup under the cap);
+                                      scripts/check-runs.jq's bounds);
                                       SUCCESS, NEUTRAL and SKIPPED pass, and
                                       a skipped PR-Agent run never replaces
                                       one that succeeded
@@ -142,13 +141,15 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   guard<TAB><name><TAB>pass|fail<TAB><detail>
                                       a ready-flip guard's verdict
   truncated<TAB><what>                a forge list that came back at its
-                                      cap of 100 (checks, labels, review
-                                      threads), so it may have been cut, or
-                                      a changed-file list not shown to hold
-                                      exactly the forge's count of files
-                                      (no count given, or a walk past the
-                                      cap that failed or came back with
-                                      fewer or more)
+                                      cap of 100 (labels, review threads),
+                                      so it may have been cut; a check
+                                      list at that cap not walked whole
+                                      past it (scripts/read-check-rollup.sh
+                                      failed); or a changed-file list not
+                                      shown to hold exactly the forge's
+                                      count of files (no count given, or a
+                                      walk past the cap that failed or came
+                                      back with fewer or more)
   bodyline<TAB><text>                 one per line of the pull request body
   report<TAB><text>                   a session's own claim: read, never
                                       counted
@@ -761,8 +762,8 @@ branch_worktree() {
 
 # The forge reads cap a list at 100; a list that comes back full may have
 # been cut, and the walk refuses on a `truncated` line rather than pass. The
-# changed files are walked past the cap instead, and judged against the
-# forge's own count.
+# changed files and the checks are walked past the cap instead, and judged
+# against the forge's own count.
 CAP=100
 
 # spec_home <program> <slug>: print `<repository><TAB><spec root relative to
@@ -1120,9 +1121,22 @@ collect() {
   # gh --jq takes no variables, so the list the shared module reads is bound inline.
   cl_base=$(/bin/sh "$script_dir/base-state-checks.sh") || cl_base='[]'
   cl_runs="${cl_base:-[]} as \$base_state | $cl_runs"
+  # The rows a rollup gives, over gh's read and over a walk past its page.
   # shellcheck disable=SC2016 # a jq program
-  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup,author,isCrossRepository --jq "$cl_runs"'
+  cl_rows='
     def clean: tostring | gsub("[\t\r\n]"; " ");
+    def rollup_rows:
+      "count\tchecks\t" + (length | tostring),
+      (bypassed_check_runs[]
+        | "bypass\t" + ((.name // "-") | clean) + "\t" + ((.conclusion // "") | if . == "" then "UNKNOWN" else . end | clean)),
+      (latest_check_runs[]
+        | "check\t" + ((.name // .context // "-") | clean) + "\t"
+        + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)),
+      (latest_check_runs[]
+        | (check_run_id // empty) as $run_id
+        | "runref\t" + ((.name // .context // "-") | clean) + "\t" + $run_id);'
+  # shellcheck disable=SC2016 # a jq program
+  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup,author,isCrossRepository --jq "$cl_runs $cl_rows"'
     "head\t" + .headRefOid,
     "state\t" + (if .isDraft == true then "draft" else "ready" end),
     (if pr_agent_optout then "optout\tpr-agent" else empty end),
@@ -1130,22 +1144,31 @@ collect() {
     "base\t" + ((.baseRefName // "") | clean),
     "total\tfiles\t" + (.changedFiles | if type == "number" then tostring else "-" end),
     "count\tfiles\t" + ((.files // []) | length | tostring),
-    "count\tchecks\t" + ((.statusCheckRollup // []) | length | tostring),
+    ((.statusCheckRollup // []) | rollup_rows),
     "count\tlabels\t" + ((.labels // []) | length | tostring),
     (.labels[]? | "label\t" + (.name | clean)),
-    ((.statusCheckRollup // []) | bypassed_check_runs[]
-      | "bypass\t" + ((.name // "-") | clean) + "\t" + ((.conclusion // "") | if . == "" then "UNKNOWN" else . end | clean)),
     (.files[]? | "path\t" + (.path | clean) + "\t" + ((.changeType // "-") | clean)),
-    ((.statusCheckRollup // []) | latest_check_runs[]
-      | "check\t" + ((.name // .context // "-") | clean) + "\t"
-      + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)),
-    ((.statusCheckRollup // []) | latest_check_runs[]
-      | (check_run_id // empty) as $run_id
-      | "runref\t" + ((.name // .context // "-") | clean) + "\t" + $run_id),
     ((.body // "") | split("\n")[] | "bodyline\t" + (gsub("[\t\r]"; " ")))' >"$cl_tmp/pr" 2>"$cl_tmp/err" \
     || mc_fail "the pull request read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   cl_head=$(awk -F '\t' '$1 == "head" { print $2; exit }' "$cl_tmp/pr")
   mc_valid_sha "$cl_head" || mc_fail "the pull request read returned no head"
+  # gh's read of the checks may stop at GitHub's page of 100. A read that
+  # reaches it is walked whole (scripts/read-check-rollup.sh), and the walk's
+  # rows replace the read's only when the walk and its selection both exit
+  # clean; otherwise the count stays at the cap and the evidence reads
+  # truncated.
+  cl_nc=$(awk -F '\t' '$1 == "count" && $2 == "checks" { print $3; exit }' "$cl_tmp/pr")
+  if [[ $cl_nc =~ ^[0-9]+$ ]] && [ "$cl_nc" -ge "$CAP" ] \
+    && /bin/bash "$script_dir/read-check-rollup.sh" "$2" "$3" "$cl_head" >"$cl_tmp/rollup" 2>"$cl_tmp/err" \
+    && jq -r "$cl_runs $cl_rows rollup_rows" "$cl_tmp/rollup" >"$cl_tmp/checks" 2>"$cl_tmp/err"; then
+    if ! awk -F '\t' '
+      FILENAME == ARGV[1] { if ($1 == "count") rows[++k] = "total\tchecks\t" $3; rows[++k] = $0; next }
+      $1 == "count" && $2 == "checks" { for (i = 1; i <= k; i++) print rows[i]; next }
+      $1 == "bypass" || $1 == "check" || $1 == "runref" { next }
+      { print }' "$cl_tmp/checks" "$cl_tmp/pr" >"$cl_tmp/pr.checks" || ! mv "$cl_tmp/pr.checks" "$cl_tmp/pr"; then
+      mc_fail "the pull request's walked check list cannot be joined"
+    fi
+  fi
   # The view carries only the first page of changed files. When it holds
   # fewer than the forge counts, the list is walked page by page, and the walk
   # replaces the view's paths only when it exits clean with that count of

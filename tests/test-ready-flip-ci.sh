@@ -307,7 +307,37 @@ fixture
 set_policy unit-owner
 echo capped >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
-check "a check list at its cap of 100 is a failed precondition" [ "$CODE" = 4 ]
+check "a check list at its cap of 100 that cannot be walked past it is a failed precondition" [ "$CODE" = 4 ]
+
+# A check read at a full page of 100 is walked whole past it
+# (scripts/read-check-rollup.sh), the latest run of each check judged as before.
+# shellcheck source=tests/lib/rollup-pages.sh
+. "$REPO_ROOT/tests/lib/rollup-pages.sh"
+walked() { # walked <entries array>: gh's read cut at its first page, the pages whole
+  mkdir -p "$GHS/rollup"
+  rollup_pages "$GHS/rollup" "$(git --git-dir="$F/origin.git" rev-parse "refs/heads/$BRANCH")" "$1"
+  printf '%s' "$1" | jq -c '.[:100]' >"$GHS/roll.json"
+  echo file >"$GHS/ci"
+}
+fixture
+set_policy unit-owner
+walked "$(rollup_entries 140 | jq -c '. + [(.[0] | .conclusion = "FAILURE" | .startedAt = "2026-12-04T09:00:00Z")]')"
+run_helper flip --spec specs/demo --task 1
+check "140 checks whose latest runs pass, walked past the page, flip" [ "$CODE" = 0 ]
+check "and the flip is made" [ "$(calls 'pr ready')" = 1 ]
+fixture
+set_policy unit-owner
+walked "$(rollup_entries 140 | jq -c '.[120].conclusion = "FAILURE"')"
+run_helper flip --spec specs/demo --task 1
+check "a check red past the first page is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+walked "$(rollup_entries 140)"
+: >"$GHS/rollup/rollup-page-2.fail"
+run_helper flip --spec specs/demo --task 1
+check "a failed page read is a failed precondition (fail closed)" [ "$CODE" = 4 ]
+check "and no flip is made on a failed page read" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner
 echo 0123456789012345678901234567890123456789 >"$GHS/head_override"

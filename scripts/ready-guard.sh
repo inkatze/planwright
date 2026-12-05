@@ -1050,15 +1050,15 @@ readonly EXCLUDED_CONTEXTS='["planwright/pre-ready-flip","planwright/pre-spec-re
 # A run passes by check_passed, the rule the module breaks ties by, so a tie it
 # settled is never read the other way here.
 # Prints `green` (at least one SUCCESS, the rest NEUTRAL or SKIPPED), `none`,
-# `truncated` (a list at the read's cap of 100, which may have been cut), or
-# `<check> is <state>` for the first that did not pass.
+# `truncated` (a list past the module's rollup_cap, which walk_rollup never
+# returns), or `<check> is <state>` for the first that did not pass.
 # shellcheck disable=SC2016 # a jq program
 readonly CHECKS_JQ='
   def state: if .context != null then (.state // "PENDING")
     elif (.status // "COMPLETED") != "COMPLETED" then "PENDING"
     elif (.conclusion // "") == "" then "PENDING" else .conclusion end;
   if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  elif ((.statusCheckRollup // []) | length) > rollup_cap then "truncated" else
   [ (.statusCheckRollup // [])
     | map(select((.context // "") as $c | any($ex[]; . == $c) | not))
     | latest_check_runs[]
@@ -1067,6 +1067,23 @@ readonly CHECKS_JQ='
   | if $bad != null then "\($bad.n) is \($bad.s)"
     elif any($v[]; .s == "SUCCESS") then "green"
     else "none" end end'
+
+# walk_rollup <cwd> <head> — gh's check read in GH_VIEW_OUT may stop at GitHub's
+# page of 100. One that reaches it has its statusCheckRollup replaced by the
+# whole rollup, read page by page within the guard's query bound
+# (scripts/read-check-rollup.sh). Returns 1 when that walk fails or cannot be
+# made, which the caller refuses as a list it could not read whole.
+walk_rollup() {
+  local cwd=$1 head=$2 n whole
+  n=$(printf '%s' "$GH_VIEW_OUT" | jq -r '.statusCheckRollup // [] | if type == "array" then length else 0 end' 2>/dev/null) || return 1
+  case $n in '' | *[!0-9]*) return 1 ;; esac
+  [ "$n" -ge 100 ] || return 0
+  [ -n "$GUARD_DIR" ] && [ -n "$RG_URL_NUMBER" ] || return 1
+  whole=$(cd -- "$cwd" 2>/dev/null && "$RG_TIMEOUT_BIN" -k 2 "$RG_GH_T" /bin/bash "$GUARD_DIR/read-check-rollup.sh" \
+    "$RG_URL_OWNER/$RG_URL_REPO" "$RG_URL_NUMBER" "$head" 2>/dev/null </dev/null) || return 1
+  GH_VIEW_OUT=$(printf '%s\n%s' "$GH_VIEW_OUT" "$whole" | jq -cs '.[0].statusCheckRollup = .[1] | .[0]' 2>/dev/null) || return 1
+  [ -n "$GH_VIEW_OUT" ]
+}
 
 # behind_checks <cwd> <head> <behind> <base> — the `checks` policy: being
 # behind is no condition by itself, so a MERGEABLE PR behind its base passes
@@ -1096,12 +1113,16 @@ behind_checks() {
   runs_jq=''
   [ -z "$GUARD_DIR" ] || runs_jq=$(cat -- "$GUARD_DIR/check-runs.jq" 2>/dev/null) || runs_jq=''
   base_state=$(load_base_state)
-  verdict=$(printf '%s' "$GH_VIEW_OUT" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$base_state" "$runs_jq
+  if walk_rollup "$cwd" "$head"; then
+    verdict=$(printf '%s' "$GH_VIEW_OUT" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$base_state" "$runs_jq
 $CHECKS_JQ" 2>/dev/null) || verdict=''
+  else
+    verdict=truncated
+  fi
   case $verdict in
     green) return 0 ;;
     none) emit_deny "this pull request has no passed check on its current head, and $why - refusing the draft->ready flip. Let CI run on the head, then retry." ;;
-    truncated) emit_deny "this pull request's check list came back at its cap of 100, so a check past it is unread, and $why - refusing (fail closed)." ;;
+    truncated) emit_deny "this pull request's check list came back at its cap of 100 and could not be read whole past it, so a check past it is unread, and $why - refusing (fail closed). Wait and retry." ;;
     '') emit_deny "this pull request's checks could not be read, and $why - refusing (fail closed). Wait and retry." ;;
     *) emit_deny "this pull request's check $(sanitize_printable "$verdict" 'unprintable'), and $why - refusing the draft->ready flip. Let CI finish green on the head (or merge the base branch into it and let CI re-run), then retry." ;;
   esac
@@ -1120,14 +1141,14 @@ load_base_state() {
 
 # Names the latest run of each check context that is still queued, running,
 # waiting or pending (scripts/check-runs.jq, which pending_checks prepends).
-# Prints `truncated` for a list at the read's cap of 100, `clear` when none is
-# pending, else the names, comma separated.
+# Prints `truncated` for a list past the module's rollup_cap, `clear` when
+# none is pending, else the names, comma separated.
 # shellcheck disable=SC2016 # a jq program
 readonly PENDING_JQ='
   def pending: if .context != null then ((.state // "PENDING") == "PENDING" or .state == "EXPECTED")
     else (.status // "COMPLETED") != "COMPLETED" or (.conclusion // "") == "" end;
   if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  elif ((.statusCheckRollup // []) | length) > rollup_cap then "truncated" else
   [ (.statusCheckRollup // [])
     | map(select((.context // "") as $c | any($ex[]; . == $c) | not))
     | latest_check_runs[] | select(pending) | (.name // .context // "-" | tostring) ] as $p
@@ -1138,7 +1159,7 @@ readonly PENDING_JQ='
 # check still queued or running means the PR is not ready to merge yet. Only
 # pending is judged here; a finished red check is the readiness walk's to hold.
 # Any doubt denies: a failed or timed-out read, an answer about another head,
-# or a list cut at its cap.
+# or a list at its cap that cannot be walked whole past it.
 pending_checks() {
   local cwd=$1 head=$2 oid verdict runs_jq
   gh_pr_view "$cwd" headRefOid,statusCheckRollup
@@ -1152,11 +1173,15 @@ pending_checks() {
     || emit_deny "this pull request's head moved while the guard read its checks - refusing (fail closed). Retry."
   runs_jq=''
   [ -z "$GUARD_DIR" ] || runs_jq=$(cat -- "$GUARD_DIR/check-runs.jq" 2>/dev/null) || runs_jq=''
-  verdict=$(printf '%s' "$GH_VIEW_OUT" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$(load_base_state)" "$runs_jq
+  if walk_rollup "$cwd" "$head"; then
+    verdict=$(printf '%s' "$GH_VIEW_OUT" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$(load_base_state)" "$runs_jq
 $PENDING_JQ" 2>/dev/null) || verdict=''
+  else
+    verdict=truncated
+  fi
   case $verdict in
     clear) return 0 ;;
-    truncated) emit_deny "this pull request's check list came back at its cap of 100, so a check past it may still be running - refusing (fail closed)." ;;
+    truncated) emit_deny "this pull request's check list came back at its cap of 100 and could not be read whole past it, so a check past it may still be running - refusing (fail closed). Wait and retry." ;;
     '') emit_deny "this pull request's checks could not be read, so whether any is still running is unknown - refusing (fail closed). Wait and retry." ;;
     *) emit_deny "this pull request still has check(s) queued or running on its head: $(sanitize_printable "$verdict" 'unprintable') - refusing the draft->ready flip. Wait until every check has finished (macOS shards included), then retry." ;;
   esac
@@ -1259,6 +1284,7 @@ parse_owner_repo_from_url() {
   if [ -n "$RG_PR" ] && [ "$tail_n" != "$RG_PR" ]; then
     emit_deny 'the pull request GitHub resolved is not the one this call named - refusing (fail closed).'
   fi
+  RG_URL_NUMBER=$tail_n
   rest=${u%/pull/*}
   RG_URL_REPO=${rest##*/}
   rest=${rest%/*}
@@ -1280,6 +1306,7 @@ RG_TIMEOUT_BIN=''
 RG_GH_T=''
 RG_URL_OWNER=''
 RG_URL_REPO=''
+RG_URL_NUMBER=''
 GH_VIEW_OUT=''
 GH_VIEW_RC=0
 

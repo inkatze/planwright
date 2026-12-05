@@ -1226,7 +1226,41 @@ many=$(
     i=$((i + 1))
   done
 )
-run_checks "checks (default): a check list at its cap of 100 denies" deny "${many%,}" 'cap of 100'
+run_checks "checks (default): a check list at its cap of 100 that cannot be walked past it denies" deny "${many%,}" 'cap of 100'
+
+# A check read at a full page of 100 is walked whole past it
+# (scripts/read-check-rollup.sh), the latest run of each check judged as before.
+# shellcheck source=tests/lib/rollup-pages.sh
+. "$REPO_ROOT/tests/lib/rollup-pages.sh"
+walked_checks() { # walked_checks <label> <defer|deny> <head> <view JSON> <entries array> [reason]: gh's read cut at its first page, the pages whole
+  reset_stub_env
+  rollup_pages "$STATE/rollup" "$3" "$5"
+  STUB_VIEW_JSON=$4 STUB_COMPARE_OUT=0
+  [ "$4" != "$VIEW_BEHIND" ] || STUB_COMPARE_OUT=7
+  STUB_CHECKS_JSON=$(printf '%s' "$5" | jq -c --arg h "${CHECKS_HEAD:-$3}" '{baseRefName: "main", mergeable: "MERGEABLE", headRefOid: $h, statusCheckRollup: .[:100]}')
+  run_hook "$(bash_payload 'gh pr ready 42')"
+  if [ "$2" = defer ]; then assert_defer "$1"; else assert_deny_because "$1" "$6"; fi
+}
+BEHIND_HEAD=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+CURRENT_HEAD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+walked_checks "checks (default): 140 checks whose latest runs pass, walked past the page, pass" defer \
+  "$BEHIND_HEAD" "$VIEW_BEHIND" "$(rollup_entries 140 | jq -c '. + [(.[0] | .conclusion = "FAILURE" | .startedAt = "2026-12-04T09:00:00Z")]')"
+if grep -q $'\tapi\tgraphql\t.*owner=acme\t.*name=widgets\t.*number=42' "$STATE/argv.log"; then
+  pass "checks (default): the walk reads the pull request the URL names"
+else
+  fail "checks (default): the walk did not read acme/widgets #42: $(grep graphql "$STATE/argv.log" | head -c 300)"
+fi
+walked_checks "checks (default): a check red past the first page denies, named" deny \
+  "$BEHIND_HEAD" "$VIEW_BEHIND" "$(rollup_entries 140 | jq -c '.[120].conclusion = "FAILURE"')" 'c121 is FAILURE'
+reset_stub_env
+rollup_pages "$STATE/rollup" "$BEHIND_HEAD" "$(rollup_entries 140)"
+: >"$STATE/rollup/rollup-page-2.fail"
+STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7
+STUB_CHECKS_JSON=$(rollup_entries 140 | jq -c --arg h "$BEHIND_HEAD" '{baseRefName: "main", mergeable: "MERGEABLE", headRefOid: $h, statusCheckRollup: .[:100]}')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "checks (default): a failed page read past the first denies (fail closed)" 'cap of 100'
+CHECKS_HEAD=$BEHIND_HEAD walked_checks "checks (default): a walk that reads another head denies" deny \
+  1111111111111111111111111111111111111111 "$VIEW_BEHIND" "$(rollup_entries 140)" 'cap of 100'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7
@@ -1301,6 +1335,16 @@ STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0
 STUB_CHECKS_JSON=$(current_checks "$GREEN_RUN,$WINDOW_RED")
 run_hook "$(bash_payload 'gh pr ready 42')"
 assert_defer "pending: a finished red check is not this guard's to hold"
+
+walked_checks "pending: 140 finished checks, walked past the page, pass" defer \
+  "$CURRENT_HEAD" "$VIEW_CONFORMING" "$(rollup_entries 140)"
+walked_checks "pending: a check queued past the first page denies, naming it" deny \
+  "$CURRENT_HEAD" "$VIEW_CONFORMING" "$(rollup_entries 140 | jq -c '.[130] |= (.status = "QUEUED" | .conclusion = "" | .startedAt = "0001-01-01T00:00:00Z")')" 'c131'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0
+STUB_CHECKS_JSON=$(rollup_entries 140 | jq -c --arg h "$CURRENT_HEAD" '{headRefOid: $h, statusCheckRollup: .[:100]}')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "pending: a full page with no pages to walk denies (fail closed)" 'cap of 100'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0

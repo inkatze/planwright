@@ -833,12 +833,12 @@ pred_review() {
 }
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
-# pred_ci prepends). A list at the read's cap of 100 may have been cut. Takes
+# pred_ci prepends), over the whole rollup walk_rollup reads. Takes
 # --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
 # shellcheck disable=SC2016
 ROLLUP_JQ='
   if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  elif ((.statusCheckRollup // []) | length) > rollup_cap then "truncated" else
   [ (.statusCheckRollup // []) | latest_check_runs[]
     | select((.__typename == "StatusContext" and ((.context // "") as $n | any($ex[]; . == $n))) | not)
     | (.name // .context // "-" | tostring) as $n
@@ -859,6 +859,21 @@ ROLLUP_JQ='
     elif $bot and ($reviewed | not) then "unreviewed"
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
+
+# walk_rollup <view JSON>: the view, its statusCheckRollup replaced by the whole
+# rollup (scripts/read-check-rollup.sh) when gh's read reached GitHub's page of
+# 100, which may have been cut; fails when that walk does.
+walk_rollup() {
+  local n whole
+  n=$(printf '%s' "$1" | jq -r '.statusCheckRollup // [] | if type == "array" then length else 0 end' 2>/dev/null) || return 1
+  case $n in '' | *[!0-9]*) return 1 ;; esac
+  if [ "$n" -lt 100 ]; then
+    printf '%s' "$1"
+    return 0
+  fi
+  whole=$(/bin/bash "$SCRIPTS/read-check-rollup.sh" . "$PR" "$HEAD_SHA" 2>/dev/null) || return 1
+  printf '%s\n%s' "$1" "$whole" | jq -cs '.[0].statusCheckRollup = .[1] | .[0]' 2>/dev/null
+}
 
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
@@ -896,6 +911,9 @@ pred_ci() {
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
+      elif ! raw=$(walk_rollup "$raw") || [ -z "$raw" ]; then
+        # Waited on like an unreadable read: a failed page read may be brief.
+        verdict=unwalked
       else
         verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
@@ -914,10 +932,11 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
           return
           ;;
         truncated)
-          set_pred ci-rollup fail "the check list on ${HEAD_SHA:0:12} came back at its cap of 100, so a check past it is unread"
+          set_pred ci-rollup fail "the check list on ${HEAD_SHA:0:12} holds more checks than a walk reads, so a check past them is unread"
           return
           ;;
         moved) ;;
+        unwalked) last="the check list on ${HEAD_SHA:0:12} came back at its cap of 100 and could not be read whole past it" ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
         unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}; request a review (scripts/request-reviewer.sh) on the draft and flip once its run finishes" ;;

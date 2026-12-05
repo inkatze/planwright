@@ -93,9 +93,12 @@ done
 case "\$1 \$2" in
   "pr view") case "\$*" in
     *statusCheckRollup*) exec jq -r "\$jqp" "$tmp/pr.json" ;;
+    # The ready-guard's own read, answered only where a suite wrote one.
+    *isDraft*) [ -f "$tmp/guardview.json" ] && exec cat "$tmp/guardview.json"; cat "$tmp/headnow"; exit 0 ;;
     *headRefOid*) cat "$tmp/headnow"; exit 0 ;;
   esac ;;
   "api graphql") case "\$*" in
+    *"contexts(first"*) exec /bin/sh "$repo_root/tests/lib/rollup-page-serve.sh" "$tmp" "\$@" ;;
     *"files(first"*)
       # One jq pass per page, as gh --paginate runs it, and only the first
       # page without the flag; a files-page-<n>.fail marker fails the walk at

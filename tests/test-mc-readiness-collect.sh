@@ -286,11 +286,11 @@ has "a tie in start names the window-lock run that did not pass for bypass" "byp
 superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_check_run 780 window-lock FAILURE '' release-window), $live_run"
 collect_superseded "collect over the same tie listed the other way round" collected-locktie2
 has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
-# A rollup at the cap is marked truncated and no placeholder is dropped from
-# it, but its rows are still collected: the unfinished and not-red verdicts
-# judge by rows alone, and would read no rows as nothing wrong. The same rollup
-# one entry short is the control. Run 111 is one the fixture's run list names,
-# so its checks get born rows.
+# A rollup at the cap whose walk past it fails (no page here answers) is
+# marked truncated, but its rows are still collected: the unfinished and
+# not-red verdicts judge by rows alone, and would read no rows as nothing
+# wrong. The same rollup one entry short is the control, never walked. Run 111
+# is one the fixture's run list names, so its checks get born rows.
 one_short="$(ci_check_run 111 window-lock FAILURE '' release-window), $(ci_check_run 111 red FAILURE), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
 one_short="$one_short, $(ci_check_run 111 slow '' '' ci IN_PROGRESS)"
 for i in $(seq 1 94); do one_short="$one_short, $(ci_check_run 111 "c$i" SUCCESS)"; done
@@ -305,13 +305,12 @@ for size in short capped over; do
   case $size in
     short)
       hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
-      hasnt "and its superseded placeholder is dropped" "check${tab}${placeholder}${tab}"
       ;;
     capped | over)
-      has "a rollup at the cap is marked truncated ($size)" "truncated${tab}checks"
-      has "and its superseded placeholder still counts ($size)" "check${tab}${placeholder}${tab}CANCELLED"
+      has "a rollup at the cap that cannot be walked is marked truncated ($size)" "truncated${tab}checks"
       ;;
   esac
+  hasnt "its superseded placeholder is dropped ($size)" "check${tab}${placeholder}${tab}"
   has "its checks are collected ($size)" "check${tab}c1${tab}SUCCESS"
   has "its base-state check is named for bypass ($size)" "bypass${tab}window-lock${tab}FAILURE"
   has "its checks carry their run's creation time ($size)" "born${tab}c1${tab}"
