@@ -130,8 +130,8 @@ func Check(rel string, src []byte) ([]Finding, error) {
 	return out, nil
 }
 
-// Scan judges every Go file under root the go tool would build, skipping
-// testdata, vendor, and the directories it ignores by a leading dot or
+// Scan judges every Go file under root, build constraints regardless,
+// skipping testdata, vendor, and directories named with a leading dot or
 // underscore.
 func Scan(root string) ([]Finding, error) {
 	var out []Finding

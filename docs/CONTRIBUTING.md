@@ -152,11 +152,14 @@ mise run check      # the full local equivalent of the CI gate
   `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the core gates: `check:core`, whose suite fails any core test that reads
-  the real clock (take `internal/clock`'s fake instead) and any core code
-  reading it outside that package, `check:core-pin` (the committed checksum pin
+  the real clock directly (a `time` package clock read or timer, a context
+  deadline, or `clock.Real`; take `internal/clock`'s fake instead) and any
+  core code outside that package doing the same, a read hidden behind
+  another package's function staying out of its sight; and
+  `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
-  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  launcher), both described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
