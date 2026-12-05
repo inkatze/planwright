@@ -182,8 +182,15 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 		if forces := fieldsFold(input, "force"); len(forces) > 0 && (len(forces) > 1 || string(forces[0]) != "false") {
 			h.deny(ClassAPIForcedRef, "a forced ref update is reserved")
 		}
-		if ref, ok := in["ref"].(string); !ok || h.isProtected(ref) {
-			h.ask(ClassProtectedPush, "a ref write names a protected branch, or none")
+		refs := fieldsFold(input, "ref")
+		_, named := in["ref"].(string)
+		named = named && len(refs) == 1
+		for _, v := range refs {
+			var ref string
+			named = named && json.Unmarshal(v, &ref) == nil && !h.isProtected(ref)
+		}
+		if !named {
+			h.ask(ClassProtectedPush, "a ref write names a protected branch, or not one branch")
 		}
 	case "delete_branch", "delete_ref":
 		h.deny(ClassRemoteDelete, "deleting a remote branch is a human gate")
