@@ -91,7 +91,7 @@ expect_retired() {
   [ "$ELAPSED" -lt 100 ] || fail "$1: the worker was not stopped (the launch took ${ELAPSED}s)"
   er_q=$(aenv "$tmp/h-$2" queue) || fail "$1: attention queue read failed"
   case $er_q in
-    *planwright@planwright*--settings*) ;;
+    *planwright@planwright*"--settings "/*worker-settings.json*", in /"*) ;;
     *) fail "$1: no operator item naming the plugin and the launch settings: $er_q" ;;
   esac
 }
@@ -142,6 +142,16 @@ ev="$tmp/ev-h5"
 } >"$ev"
 run_case h5 "$ev" SHIM_NO_HOOK=1
 expect_running_on "h5 (older plugin)" h5
+grep -q 'older than the PreToolUse hook self-check' "$tmp/out-h5" \
+  || fail "h5: the supervisor did not say the check stood down ($(cat "$tmp/out-h5"))"
+# The plugin entry is read whatever its key order, past brackets in a string.
+ev="$tmp/ev-h5b"
+{
+  printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[{"note":"a ] and a } and a \" inside","name":"other","path":"/opt/other","source":"other@m"},{"source":"planwright@planwright","note":"[x]","path":"'"$old"'","name":"planwright"}]}'
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h5b "$ev" SHIM_NO_HOOK=1
+expect_running_on "h5b (older plugin, source first, brackets in strings)" h5b
 
 # --- h6: the loaded planwright ships the hook and it did not run: stopped ----
 new="$tmp/new-plugin"
@@ -218,6 +228,23 @@ ev="$tmp/ev-h15"
 } >"$ev"
 run_case h15 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h15 (stub plugin named planwright)" h15
+# Each mark of a real install is needed: one short of any of them is a stub.
+for part in name hooks wrapper; do
+  stub="$tmp/stub-$part"
+  real_install "$stub"
+  case $part in
+    name) printf '{\n  "name": "other"\n}\n' >"$stub/.claude-plugin/plugin.json" ;;
+    hooks) rm -f "$stub/hooks/hooks.json" ;;
+    wrapper) rm -f "$stub/scripts/fleet-dispatch-env.sh" ;;
+  esac
+  ev="$tmp/ev-h15$part"
+  {
+    init_with_plugin "$stub"
+    printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+  } >"$ev"
+  run_case "h15$part" "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+  expect_stopped "h15 (an install without its $part)" "h15$part"
+done
 
 # --- h16: a plugin named planwright from another source is not planwright: the
 # worker is retired at init ----------------------------------------------------
@@ -323,6 +350,7 @@ o=$(printf '%s' "$payload" | PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/ok/hook-heartbea
 [ -z "$o" ] || fail "h8: the hook printed something: $o"
 [ -f "$tmp/hb/ok/hook-heartbeat" ] || fail "h8: the hook did not write the heartbeat"
 o=$(PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/ok/hook-heartbeat" "$HB" 2>&1 </dev/null) || fail "h8: a second call failed"
+[ -z "$o" ] || fail "h8: a second call printed something: $o"
 ln -s "$tmp/hb/elsewhere" "$tmp/hb/link/hook-heartbeat"
 PLANWRIGHT_HOOK_HEARTBEAT="$tmp/hb/link/hook-heartbeat" "$HB" </dev/null || fail "h8: the hook failed on a link"
 [ ! -e "$tmp/hb/elsewhere" ] || fail "h8: the hook wrote through a symbolic link"

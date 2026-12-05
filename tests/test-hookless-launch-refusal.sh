@@ -110,6 +110,11 @@ for v in 0 false no off ''; do
   expect_allowed "CLAUDE_CODE_SIMPLE='$v'" "CLAUDE_CODE_SIMPLE=$v" "$session"
 done
 expect_allowed "no bare request" - "$session"
+# --print only prints the pins and launches nothing: it refuses neither.
+for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=1; do
+  run_wrapper --print "$envset"
+  [ "$RC" -eq 0 ] || fail "--print under $envset: expected exit 0, got $RC ($OUT)"
+done
 
 # --- a settings file that switches hooks off ----------------------------------
 # The file the launch itself names is refused on each of the three settings;
@@ -190,8 +195,8 @@ for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=yes; do
     *) fail "stream-json launch under $envset: the refusal does not say why ($out)" ;;
   esac
   [ ! -e "$rec/argv" ] || fail "stream-json launch under $envset: the CLI ran"
-  [ ! -e "$home/streamjson/sjbare/supervisor.pid" ] \
-    || fail "stream-json launch under $envset: a supervisor started"
+  [ ! -e "$home/registry" ] && [ ! -e "$home/streamjson/sjbare" ] \
+    || fail "stream-json launch under $envset: something was registered ($(ls -A "$home" 2>/dev/null))"
 done
 
 # --- the headless one-shot refuses before it registers a dispatch -----------
@@ -206,6 +211,15 @@ out=$(printf 'p' | env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT -u PLANWRIGHT_LO
 case $out in
   *'bare mode'*) ;;
   *) fail "headless launch under CLAUDE_CODE_SIMPLE=1: the refusal does not say why ($out)" ;;
+esac
+rc=0
+out=$(printf 'p' | env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT -u PLANWRIGHT_LOCAL_CONFIG \
+  PLANWRIGHT_FLEET_STATE_DIR="$tmp/hh" CLAUDE_CODE_SAFE_MODE=on \
+  /bin/sh "$FDH" launch demo 3 --worktree "$wt" 2>&1) || rc=$?
+[ "$rc" -eq 2 ] || fail "headless launch under CLAUDE_CODE_SAFE_MODE=on: expected exit 2, got $rc ($out)"
+case $out in
+  *'safe mode'*) ;;
+  *) fail "headless launch under CLAUDE_CODE_SAFE_MODE=on: the refusal does not say why ($out)" ;;
 esac
 for f in -b --bare=1 --safe-mode --safe-mode=1; do
   rc=0
