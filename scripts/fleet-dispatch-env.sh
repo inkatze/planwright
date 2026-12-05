@@ -460,7 +460,7 @@ case ${1:-} in
     refuse_hookless_args "$@"
     refuse_hookless_settings "$@"
     # Only where the session is about to start: its directory and environment.
-    [ "$opt_check" -ne 0 ] || [ "${1:-}" = --emit-launch ] || warn_hookless_settings
+    [ "$#" -eq 0 ] || [ "$opt_check" -ne 0 ] || [ "${1:-}" = --emit-launch ] || warn_hookless_settings
     ;;
 esac
 

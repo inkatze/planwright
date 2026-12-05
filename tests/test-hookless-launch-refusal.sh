@@ -151,20 +151,22 @@ expect_allowed "a settings file that only names a variable" - "$session" --setti
 expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
 expect_allowed "a settings file that is not there" - "$session" --settings "$sdir/absent.json"
 
-# run_in <dir>: the wrapper from <dir> with the user's settings under
-# $sdir/home, sets RC and OUT.
+# run_in <dir> [<wrapper args...>]: the wrapper from <dir> with the user's
+# settings under $sdir/home, sets RC and OUT.
 run_in() {
+  ri_dir=$1
+  shift
   RC=0
-  OUT=$(cd "$1" && env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE -u CLAUDE_CONFIG_DIR \
-    HOME="$sdir/home" "$FDE" "$session" 2>&1) || RC=$?
+  OUT=$(cd "$ri_dir" && env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE -u CLAUDE_CONFIG_DIR \
+    HOME="$sdir/home" "$FDE" "$@" 2>&1) || RC=$?
 }
-run_in "$sdir/clean"
+run_in "$sdir/clean" "$session"
 [ "$RC" -eq 0 ] || fail "clean project and user settings: expected the launch to run, got $RC ($OUT)"
 [ "$OUT" = ran ] || fail "clean project and user settings: the wrapper said something ($OUT)"
 printf '{"disableAllHooks": true}\n' >"$sdir/proj/.claude/settings.json"
 printf '{"env": {"CLAUDE_CODE_SIMPLE": "true"}}\n' >"$sdir/proj/.claude/settings.local.json"
 printf '{"env": {"CLAUDE_CODE_SAFE_MODE": "1"}}\n' >"$sdir/home/.claude/settings.json"
-run_in "$sdir/proj"
+run_in "$sdir/proj" "$session"
 [ "$RC" -eq 0 ] || fail "hook-disabling project and user settings must not refuse, got $RC ($OUT)"
 case $OUT in *ran*) ;; *) fail "hook-disabling project and user settings: the session did not run ($OUT)" ;; esac
 for w in "proj/.claude/settings.json switches plugin hooks off (disableAllHooks)" \
@@ -175,6 +177,10 @@ for w in "proj/.claude/settings.json switches plugin hooks off (disableAllHooks)
     *) fail "no warning for $w ($OUT)" ;;
   esac
 done
+# The warning belongs to a launch: a call with no command gets its usage only.
+run_in "$sdir/proj"
+[ "$RC" -ne 0 ] || fail "the wrapper with no command must not exit 0 ($OUT)"
+case $OUT in *warning:*) fail "the wrapper with no command warned about settings ($OUT)" ;; esac
 
 # --- --emit-launch refuses before it constructs a bare launch line -----------
 run_wrapper --emit-launch - claude --bare
