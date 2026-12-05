@@ -148,7 +148,8 @@ mise run check      # the full local equivalent of the CI gate
   launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the side-by-side comparison and hook speed check every slice moving a
   script or hook into the core passes (`scripts/core-compare.sh`, run by the
-  shell suite on every platform), described in
+  shell suite: on Ubuntu and Alpine always, on macOS when its jobs run),
+  described in
   [core-rewrite/comparison.md](core-rewrite/comparison.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it

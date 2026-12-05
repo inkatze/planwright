@@ -30,34 +30,40 @@ core/compare/<slice>/
 - `core`: the core version the same way, usually the shim
   (`scripts/<name>.sh`) or `bin/planwright <verb>`.
 - `pass`: names of environment variables passed to both sides, separated by
-  spaces (for example the variables the launcher reads to find the
-  executable). Names the harness sets itself (`PATH`, `LC_ALL`, `HOME`,
-  `TMPDIR`, `PLANWRIGHT_ROOT`) and loader variables (`LD_*`, `DYLD_*`,
-  `BASH_ENV`, `ENV`, `PERL5*`, `IFS`) are refused.
+  spaces, each of uppercase letters, digits and `_`, not starting with a digit
+  (for example the variables the launcher reads to find the executable).
+  Names the harness sets itself (`PATH`, `LC_ALL`, `HOME`, `TMPDIR`,
+  `PLANWRIGHT_ROOT`) and loader variables (`LD_*`, `DYLD_*`, `BASH_ENV`,
+  `ENV`, `IFS`, `PERL*`, `PYTHON*`, `RUBY*`, `NODE_OPTIONS`, `GIT_*`) are
+  refused.
 
-The root is the repository the harness lives in, or the tree `--root` names.
+The root is the repository the harness lives in, or the tree `--root` names
+(never `/`).
 A command's path stays inside it, symlinks resolved, and names an executable
 file that is not itself a symlink. The file is parsed, never sourced, and each
 side runs only through the argv it names. A slice or case name is lowercase
 letters, digits, `.`, `_` or `-`, starting with a letter or digit.
 
-Every run starts from a fresh, empty working directory and a fresh home, with
+Every run starts from a fresh working directory holding only the case's
+`files/`, and a fresh home, with
 an environment of `PATH`, `LC_ALL=C`, `HOME`, `TMPDIR`, `PLANWRIGHT_ROOT` (the
 root) and the `pass` names, nothing else. Both sides share the root, so a case
 must not write outside its working directory and home: the shell side runs
 first and the core would see what it left. Before comparing, the run's working
 directory, home and root are replaced in its output by `@CWD@`, `@HOME@` and
 `@ROOT@`, so output naming them compares equal on both sides and on every
-machine. Each run is bounded (`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, whole
-seconds, default 60), and the first run past the bound ends the case as a
-difference.
+machine. Each run is bounded (`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive
+whole number of seconds without a leading zero, default 60), and the first run
+past the bound ends the case as a difference. A side that cannot be started
+(its interpreter missing, say) fails the slice closed rather than comparing
+equal to another that cannot.
 
 ## What is compared
 
 For each case, both sides' exit code, error kind and stdout bytes. The error
 kind is `none` when stderr is empty, otherwise the first `kinds` line whose
-pattern matches a line of stderr, otherwise `other`. A kind name is lowercase
-words joined by `-`; `none` and `other` are reserved. The wording of an error
+pattern matches a line of stderr, otherwise `other`. A kind name is a lowercase
+letter, then lowercase letters, digits or `-`; `none` and `other` are reserved. The wording of an error
 may change; its kind may not.
 
 `comparison.tsv` holds one row per case, sorted by name: each side's exit
@@ -74,7 +80,10 @@ harness). The check fails a case when the core's median call exceeds the
 shell median by more than the shell samples' interquartile range (nearest
 rank), its own run-to-run spread. A run that times out, or whose exit code
 differs from the shell's first run, fails the case, since its time would
-measure something else.
+measure something else. A hook case runs each side once for the comparison
+and the run count plus one more times for the speed check, so a hook slice's
+calls stay short (tens of milliseconds) to keep the suite inside its time
+budget.
 
 ## Commands
 
@@ -88,7 +97,8 @@ scripts/core-compare.sh judge <shell-ms-file> <core-ms-file>         # the verdi
 
 `record` writes `comparison.tsv` even when a case differs, and then exits 1.
 `check` compares every slice under `core/compare/` and times each hook slice
-whose comparison passed; a directory there with no `slice.conf` fails it.
+whose comparison passed; a directory there with no `slice.conf` fails it, and
+with no `core/compare/` at all it passes with zero slices and says so.
 `judge` reads one non-negative decimal per line from each file.
 
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
