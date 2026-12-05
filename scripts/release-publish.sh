@@ -41,7 +41,8 @@
 #      CHANGELOG.md section, attached to the pushed tag (`gh release create
 #      --verify-tag`), never a tag `gh` creates itself (REQ-D1.7).
 #   4a. Where the release commit's marketplace entry for its own plugin follows
-#      the release branch (release-lib.sh's RL_RELEASE_BRANCH), fast-forward
+#      the release branch (names release-lib.sh's RL_RELEASE_BRANCH as its ref
+#      and pins no commit), fast-forward
 #      that branch on origin to the tag's commit, so a marketplace install
 #      delivers the release just published and never an unpublished one. A
 #      missing branch, a tag origin does not hold at the release commit, a

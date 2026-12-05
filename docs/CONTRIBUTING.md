@@ -157,8 +157,8 @@ mise run check      # the full local equivalent of the CI gate
   base's) and `check:core-shims` (every core shim only execs its own tree's
   launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
-  `.claude-plugin/marketplace.json` follows the `release` branch, so a
-  marketplace install delivers published releases only);
+  `.claude-plugin/marketplace.json` follows the `release` branch and pins no
+  commit, so a marketplace install delivers published releases only);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's

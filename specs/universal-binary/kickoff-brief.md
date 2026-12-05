@@ -486,6 +486,11 @@ a replay against the installed Claude CLI.
   an install needs no SSH key and matches how the marketplace itself is
   usually added. The documentation's release-channel pattern is this same
   shape: an entry pointing at a ref that moves.
+- **A commit pin overrides the ref.** The same sources also take a `sha`, and
+  the marketplace reference says an install checks out the `sha` when both
+  are set. An entry at `release` that also pins a commit therefore never
+  follows the branch: the repository check fails it, and the publish step
+  moves nothing for it.
 - **Updates ride the version.** The documentation says an update is detected
   by comparing versions, so a ref that moves without a version change leaves
   users on their cached copy. The release branch only ever moves to a release
