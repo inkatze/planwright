@@ -161,7 +161,8 @@ func (h *hits) gitDepth(args []word, depth int) {
 				}
 				src = append(src, r.text)
 			}
-			h.shell(strings.Join(src, " "), maxShellDepth-1)
+			// A shell alias runs in the repository the global options name.
+			h.elsewhereIf(foreign, func() { h.shell(strings.Join(src, " "), maxShellDepth-1) })
 		default:
 			h.gitDepth(append(append(args[:i:i], lits(strings.Fields(value.text)...)...), rest...), depth+1)
 		}

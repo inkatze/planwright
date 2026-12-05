@@ -85,12 +85,22 @@ func (h *hits) shell(src string, depth int) {
 				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
 			}
 			remote := false
+			// lead is where the command's own name comes: after builtin, command
+			// and their options, which run cd as the shell's own.
+			lead := 0
 			for i, a := range n.Args {
 				w := toWord(a)
 				h.moved = h.moved || movers[progName(w.text)] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
-				if i == 0 && (w.text == "cd" || w.text == "pushd" || w.text == "popd") {
-					h.repoMoved = h.repoMoved || len(n.Args) != 2 || toWord(n.Args[1]).text != "."
+				if i == lead {
+					switch {
+					case i > 0 && (w.text == "-v" || w.text == "-V"):
+						// command -v only names what it is given.
+					case w.text == "builtin" || w.text == "command" || i > 0 && strings.HasPrefix(w.text, "-"):
+						lead++
+					case w.text == "cd" || w.text == "pushd" || w.text == "popd":
+						h.repoMoved = h.repoMoved || len(n.Args) != i+2 || toWord(n.Args[i+1]).text != "."
+					}
 				}
 				// A remote given another address is another repository under the
 				// same name: its configuration key, or git remote's verbs for it.
@@ -741,6 +751,9 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			if name == "command" && (a.text == "-v" || a.text == "-V") {
 				return
 			}
+			// The command runs from the directory, or under the root, the
+			// wrapper moves to, which may be another repository.
+			h.repoMoved = h.repoMoved || wrapperMoves(name, a.text)
 			switch {
 			case takesValue(a.text, spec.valued):
 				i++
@@ -805,6 +818,29 @@ run:
 		return
 	}
 	h.command(args[i:], depth+1)
+}
+
+// wrapperMoves reports an option of env or sudo that changes the directory
+// or the root its command runs from: env's -C in a short bundle before any
+// letter that takes the rest as its value, or --chdir and sudo's --chroot
+// by any prefix that names one.
+func wrapperMoves(name, opt string) bool {
+	if name != "env" && name != "sudo" {
+		return false
+	}
+	if long, _, _ := strings.Cut(opt, "="); strings.HasPrefix(opt, "--") {
+		return len(long) >= len("--c") && strings.HasPrefix("--chdir", long) ||
+			name == "sudo" && len(long) >= len("--chr") && strings.HasPrefix("--chroot", long)
+	}
+	for _, c := range opt[1:] {
+		switch {
+		case name == "env" && c == 'C':
+			return true
+		case c == 'u' || c == 'S':
+			return false
+		}
+	}
+	return false
 }
 
 // flockCommand reads flock's -c, -cTEXT, --command TEXT or --command=TEXT at

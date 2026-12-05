@@ -485,3 +485,29 @@ func TestProgramsByTheirOtherNames(t *testing.T) {
 		{`git.exe status`, nil, false},
 	})
 }
+
+// A wrapper's own change of directory, cd behind builtin or command, and a
+// shell alias under git -C each act in another repository as cd and -C do.
+func TestMoreWaysToActInAnotherRepository(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	push := ` git push -f origin planwright/demo/task-1`
+	expectBash(t, []verdict{
+		{`env -C /other` + push, ask, false},
+		{`env -C/other` + push, ask, false},
+		{`env --chdir=/other` + push, ask, false},
+		{`env --c=/other` + push, ask, false},
+		{`sudo --chdir=/other` + push, ask, false},
+		{`sudo --chroot=/other` + push, ask, false},
+		{`builtin cd /other &&` + push, ask, false},
+		{`command cd /other &&` + push, ask, false},
+		{`command -p cd /other &&` + push, ask, false},
+		{`command builtin cd /other;` + push, ask, false},
+		{`builtin pushd /other;` + push, ask, false},
+		{`git -C /other -c alias.p='!git push -f origin planwright/demo/task-1' p`, ask, false},
+		{`git --git-dir=/x/.git -c alias.p='!git push -f origin planwright/demo/task-1' p`, ask, false},
+		{`env FOO=1` + push, nil, false},
+		{`command` + push, nil, false},
+		{`command -v cd;` + push, nil, false},
+		{`git -C . -c alias.p='!git push -f origin planwright/demo/task-1' p`, nil, false},
+	})
+}
