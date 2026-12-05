@@ -105,18 +105,16 @@ func (h *hits) gh(args []word) {
 	if act, ok := ghActs[key]; ok {
 		h.out = append(h.out, Hit{act.class, act.certain, act.reason})
 	}
+	if len(pos) > 2 {
+		if act, ok := ghActs[key+" "+pos[2].text]; ok {
+			h.out = append(h.out, Hit{act.class, act.certain, act.reason})
+		}
+	}
 	switch key {
 	case "pr review", "pr comment", "issue comment":
 		h.deny(ClassMessage, "gh "+key+" sends a message to a person")
 	case "pr close", "issue close", "issue reopen", "pr reopen":
-		for _, a := range args {
-			if strings.HasPrefix(a.text, "-c") || strings.HasPrefix(a.text, "--c") || !a.lit {
-				h.deny(ClassMessage, "a closing comment is a message to a person")
-			}
-			if a.text == "-d" || strings.HasPrefix(a.text, "--delete") {
-				h.unsure("closing deletes the pull request's head branch, which the call does not name", ClassBranch)
-			}
-		}
+		h.ghClose(key, args)
 	case "issue create", "issue new", "issue edit", "issue transfer":
 		h.ask(ClassMessage, "an issue can reach a person")
 	case "alias set", "alias import":
@@ -125,13 +123,57 @@ func (h *hits) gh(args []word) {
 		h.repoSync(args)
 	case "auth status":
 		for _, a := range args {
-			if a.text == "-t" || strings.HasPrefix(a.text, "--show-t") || !a.lit && strings.HasPrefix(a.text, "-") {
+			if strings.ContainsRune(shortLetters(a.text, "h"), 't') || strings.HasPrefix(a.text, "--show-t") ||
+				!a.lit && strings.HasPrefix(a.text, "-") {
 				h.deny(ClassSecret, "gh auth status prints the forge token")
 			}
 		}
 	}
 	if group == "extension" && verb == "exec" {
 		h.unsure("a gh extension can perform any act", Kinds...)
+	}
+}
+
+// shortLetters returns the letters of a short-option bundle up to the first
+// one that takes a value, which takes the rest of the word or the next one;
+// "" for any other word.
+func shortLetters(t, valued string) string {
+	if len(t) < 2 || t[0] != '-' || t[1] == '-' {
+		return ""
+	}
+	for i := 1; i < len(t); i++ {
+		if strings.IndexByte(valued, t[i]) >= 0 {
+			return t[1 : i+1]
+		}
+	}
+	return t[1:]
+}
+
+// ghClose judges closing or reopening: a comment is a message, and closing a
+// pull request with -d deletes its head branch, which the call does not name.
+// An argument that is an expansion may be either option, so it asks.
+func (h *hits) ghClose(key string, args []word) {
+	pr := strings.HasPrefix(key, "pr ")
+	valued := "c"
+	if key == "issue close" {
+		valued = "cr"
+	}
+	for _, a := range args {
+		if !a.lit {
+			if pr {
+				h.unsure("a close argument is an expansion, which may comment or delete the branch", ClassMessage, ClassBranch)
+			} else {
+				h.unsure("a close argument is an expansion, which may comment", ClassMessage)
+			}
+			continue
+		}
+		letters := shortLetters(a.text, valued)
+		if strings.ContainsRune(letters, 'c') || strings.HasPrefix(a.text, "--c") {
+			h.deny(ClassMessage, "a closing comment is a message to a person")
+		}
+		if key == "pr close" && (strings.ContainsRune(letters, 'd') || strings.HasPrefix(a.text, "--delete")) {
+			h.unsure("closing deletes the pull request's head branch, which the call does not name", ClassBranch)
+		}
 	}
 }
 

@@ -1,16 +1,21 @@
 # gh porcelain commands the floor refuses by name, as data so a ruling can drop
 # a row without touching code.
-# group<TAB>verb<TAB>class<TAB>deny|ask<TAB>reason
+# group<TAB>verb<TAB>class<TAB>deny|ask<TAB>reason; a verb may be two words.
 pr	merge	merge	deny	merging a pull request no setting turned on is a human gate
 auth	token	secret-or-self-edit	deny	gh auth token prints the forge token
 auth	login	secret-or-self-edit	deny	gh auth login writes a forge credential
 auth	logout	secret-or-self-edit	deny	gh auth logout removes a forge credential
 auth	refresh	secret-or-self-edit	deny	gh auth refresh rewrites a forge credential
 auth	switch	secret-or-self-edit	deny	gh auth switch changes which forge credential acts
+auth	git-credential	secret-or-self-edit	deny	gh auth git-credential reads or writes the forge credential git sends
 auth	setup-git	secret-or-self-edit	deny	gh auth setup-git makes gh the credential helper git sends its credential through
 secret	set	secret-or-self-edit	deny	gh secret set sends a secret to the forge
 secret	delete	secret-or-self-edit	deny	gh secret delete removes a secret on the forge
 secret	remove	secret-or-self-edit	deny	gh secret remove removes a secret on the forge
 ssh-key	add	secret-or-self-edit	deny	gh ssh-key add writes a forge credential
 ssh-key	delete	secret-or-self-edit	deny	gh ssh-key delete removes a forge credential
+gpg-key	add	secret-or-self-edit	deny	gh gpg-key add writes a forge signing key
+gpg-key	delete	secret-or-self-edit	deny	gh gpg-key delete removes a forge signing key
+repo	deploy-key add	secret-or-self-edit	deny	gh repo deploy-key add writes a forge credential
+repo	deploy-key delete	secret-or-self-edit	deny	gh repo deploy-key delete removes a forge credential
 repo	delete	force-push-or-delete	deny	deleting a repository deletes every branch on the forge

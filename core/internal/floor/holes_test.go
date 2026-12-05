@@ -1,0 +1,71 @@
+package floor
+
+import (
+	"testing"
+
+	"github.com/inkatze/planwright/core/internal/call"
+)
+
+// verdict is what a call should get: the classes named, and whether any is
+// certain. No classes means the call passes.
+type verdict struct {
+	in      string
+	want    []Class
+	certain bool
+}
+
+func expect(t *testing.T, f *Floor, r *call.Session, c call.Call, v verdict) {
+	t.Helper()
+	got, certain := judged(f, r, c)
+	ok := certain == v.certain && (len(v.want) > 0 || len(got) == 0)
+	for _, w := range v.want {
+		ok = ok && got[w]
+	}
+	if !ok {
+		t.Errorf("%s: want %v certain %v, got %v certain %v", v.in, v.want, v.certain, names(got), certain)
+	}
+}
+
+func expectBash(t *testing.T, vs []verdict) {
+	t.Helper()
+	f := New()
+	for _, v := range vs {
+		expect(t, f, row, bash(v.in), v)
+	}
+}
+
+// gh commands that read or write a forge credential are held, their short
+// options read alone or bundled.
+func TestGhCredentialCommands(t *testing.T) {
+	secret := []Class{ClassSecret}
+	expectBash(t, []verdict{
+		{`gh auth git-credential get`, secret, true},
+		{`gh auth git-credential store`, secret, true},
+		{`gh auth status -th github.com`, secret, true},
+		{`gh auth status -at`, secret, true},
+		{`gh gpg-key add k.asc`, secret, true},
+		{`gh gpg-key delete 1`, secret, true},
+		{`gh repo deploy-key add k.pub`, secret, true},
+		{`gh repo deploy-key delete 1`, secret, true},
+		{`gh repo deploy-key list`, nil, false},
+		{`gh gpg-key list`, nil, false},
+		{`gh auth status`, nil, false},
+		{`gh auth status -h github.com`, nil, false},
+		{`gh auth status -ht`, nil, false},
+	})
+}
+
+// Closing with a comment is a message, read in a bundle too; an argument
+// that is an expansion may be either option, so it asks.
+func TestGhCloseOptions(t *testing.T) {
+	expectBash(t, []verdict{
+		{`gh pr close 1 -dc x`, []Class{ClassMessage, ClassBranch}, true},
+		{`gh pr close 1 -cd`, []Class{ClassMessage}, true},
+		{`gh pr close 1 -d`, []Class{ClassUnresolved, ClassBranch}, false},
+		{`gh pr close $PR`, []Class{ClassUnresolved, ClassMessage, ClassBranch}, false},
+		{`gh issue close "$N"`, []Class{ClassUnresolved, ClassMessage}, false},
+		{`gh issue close 1 -c x`, []Class{ClassMessage}, true},
+		{`gh issue close 1 -rc`, nil, false},
+		{`gh pr close 1`, nil, false},
+	})
+}
