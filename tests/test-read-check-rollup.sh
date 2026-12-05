@@ -148,6 +148,7 @@ refused "an entry with no id is refused" "without its id"
 rollup_pages "$tmp" "$H" "$(rollup_entries 150)" 1001
 run acme/web 7 "$H"
 refused "a rollup past the bound is refused" "1001"
+if [ "$rc" -eq 3 ]; then ok "with the status that tells it from a read that may yet succeed"; else fail "a rollup past the bound: expected status 3, got $rc"; fi
 if [ "$(reads)" -eq 1 ]; then ok "and no page past the first is read"; else fail "expected 1 read, got $(reads)"; fi
 rollup_pages "$tmp" "$H" "$(rollup_entries 1000)"
 run acme/web 7 "$H"

@@ -8,7 +8,8 @@
 # "." is the current directory's repository. Fails (exit 1, the reason on
 # stderr, nothing on stdout) unless every page reads, names <head> and the same
 # total, each page but the last holds entries and names a fresh cursor, and the
-# entries add up to that total; a rollup past check-runs.jq's rollup_cap is refused on its first page.
+# entries add up to that total; a rollup past check-runs.jq's rollup_cap is
+# refused on its first page with exit 3, which no retry turns into a read.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -88,7 +89,10 @@ while :; do
   [[ $count =~ ^[0-9]+$ ]] || die "page $n gives no count"
   if [ -z "$total" ]; then
     total=$count
-    [ "$total" -le "$MAX" ] || die "the rollup holds $total entries, past the $MAX this walk reads"
+    if [ "$total" -gt "$MAX" ]; then
+      printf 'read-check-rollup: the rollup holds %s entries, past the %s this walk reads\n' "$total" "$MAX" >&2
+      exit 3
+    fi
   fi
   [ "$count" = "$total" ] || die "the rollup's count changed from $total to $count while it was read"
   seen=$((seen + got))

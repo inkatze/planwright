@@ -338,6 +338,19 @@ walked "$(rollup_entries 140)"
 run_helper flip --spec specs/demo --task 1
 check "a failed page read is a failed precondition (fail closed)" [ "$CODE" = 4 ]
 check "and no flip is made on a failed page read" [ "$(calls 'pr ready')" = 0 ]
+overcap() { # a full first page whose walk reports more checks than it reads
+  fixture
+  set_policy unit-owner
+  walked "$(rollup_entries 140)"
+  rollup_pages "$GHS/rollup" "$(git --git-dir="$F/origin.git" rev-parse "refs/heads/$BRANCH")" "$(rollup_entries 140)" 1001
+}
+overcap
+run_helper flip --spec specs/demo --task 1
+check "a rollup past the walk's bound is a failed precondition" [ "$CODE" = 4 ]
+check "at once, with no wait on a list no retry reads whole (one view, one page read)" [ "$(rollups)" = 2 ]
+overcap
+run_helper evaluate --spec specs/demo --task 1
+check "named as more checks than a walk reads" grep -q 'ci-rollup	fail	the check list on .* holds more checks than a walk reads' <<<"$OUT"
 fixture
 set_policy unit-owner
 echo 0123456789012345678901234567890123456789 >"$GHS/head_override"

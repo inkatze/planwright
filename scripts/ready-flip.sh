@@ -862,7 +862,8 @@ ROLLUP_JQ='
 
 # walk_rollup <view JSON>: the view, its statusCheckRollup replaced by the whole
 # rollup (scripts/read-check-rollup.sh) when gh's read reached GitHub's page of
-# 100, which may have been cut; fails when that walk does.
+# 100, which may have been cut; fails when that walk does, with its exit 3 for
+# a rollup past the walk's bound.
 walk_rollup() {
   local n whole
   n=$(printf '%s' "$1" | jq -r '.statusCheckRollup // [] | if type == "array" then length else 0 end' 2>/dev/null) || return 1
@@ -871,7 +872,7 @@ walk_rollup() {
     printf '%s' "$1"
     return 0
   fi
-  whole=$(/bin/bash "$SCRIPTS/read-check-rollup.sh" . "$PR" "$HEAD_SHA" 2>/dev/null) || return 1
+  whole=$(/bin/bash "$SCRIPTS/read-check-rollup.sh" . "$PR" "$HEAD_SHA" 2>/dev/null) || return "$?"
   printf '%s\n%s' "$1" "$whole" | jq -cs '.[0].statusCheckRollup = .[1] | .[0]' 2>/dev/null
 }
 
@@ -879,7 +880,7 @@ walk_rollup() {
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
 pred_ci() {
-  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
+  local i=0 raw oid verdict walked bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
   # The pinned head's own workflows decide, as the readiness check's do. Only
   # a clean no-match (exit 1) drops the wait: an unreadable tree keeps it.
   git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
@@ -911,12 +912,18 @@ pred_ci() {
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
-      elif ! raw=$(walk_rollup "$raw") || [ -z "$raw" ]; then
-        # Waited on like an unreadable read: a failed page read may be brief.
-        verdict=unwalked
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
+        walked=0
+        raw=$(walk_rollup "$raw") || walked=$?
+        if [ "$walked" = 3 ]; then
+          verdict=truncated
+        elif [ "$walked" != 0 ] || [ -z "$raw" ]; then
+          # Waited on like an unreadable read: a failed page read may be brief.
+          verdict=unwalked
+        else
+          verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
+        fi
       fi
       case $verdict in
         green\ *)
