@@ -1,0 +1,178 @@
+package wfstep
+
+import (
+	"strings"
+	"testing"
+)
+
+// workflow wraps step items, written at the steps list's indent, into a job.
+func workflow(steps ...string) []byte {
+	var b strings.Builder
+	b.WriteString("name: ci\n\"on\": [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n")
+	for _, s := range steps {
+		for _, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+			if line == "" {
+				b.WriteString("\n")
+				continue
+			}
+			b.WriteString("      " + line + "\n")
+		}
+	}
+	return []byte(b.String())
+}
+
+func judged(t *testing.T, step string) []Finding {
+	t.Helper()
+	got, err := Check(workflow(step), nil)
+	if err != nil {
+		t.Fatalf("%q: %v", step, err)
+	}
+	return got
+}
+
+// REQ-A1.9: a step whose command block holds each of if, case, for and while
+// fails, as do until and select, the same logic by other names.
+func TestEachLogicKeywordFails(t *testing.T) {
+	for kw, step := range map[string]string{
+		"if":     "- run: |\n    if [ -n \"$X\" ]; then scripts/a.sh; fi\n",
+		"case":   "- run: |\n    case $X in a) scripts/a.sh ;; esac\n",
+		"for":    "- run: |\n    for f in a b; do scripts/a.sh \"$f\"; done\n",
+		"while":  "- run: |\n    while scripts/a.sh; do scripts/b.sh; done\n",
+		"until":  "- run: |\n    until scripts/a.sh; do scripts/b.sh; done\n",
+		"select": "- run: |\n    select x in a; do scripts/a.sh; done\n",
+	} {
+		got := judged(t, step)
+		if len(got) == 0 || !strings.Contains(got[0].What, "holds a "+kw) && !strings.Contains(got[0].What, "holds an "+kw) {
+			t.Errorf("%s: %v", kw, got)
+		}
+	}
+}
+
+// REQ-A1.9: a step calling a script under scripts/ passes, by any of the
+// spellings the workflows use.
+func TestAStepCallingAScriptPasses(t *testing.T) {
+	for _, step := range []string{
+		"- run: scripts/check.sh --strict\n",
+		"- name: smoke\n  run: /bin/sh scripts/install-smoke.sh\n",
+		"- run: bash ./scripts/a.sh \"origin/${BASE_REF}..HEAD\"\n",
+		"- env:\n    X: ${{ github.head_ref }}\n  run: |\n    scripts/a.sh \"${{ github.base_ref }}\"\n    FOO=1 scripts/b.sh >\"$RUNNER_TEMP/out\"\n",
+		"- run: 'scripts/a.sh ''quoted'''\n",
+		"- run: \"scripts/a.sh \\\"quoted\\\"\"\n",
+		"- run: scripts/a.sh # a comment\n",
+		"- run: |-\n    # why it runs\n    scripts/a.sh && scripts/b.sh\n",
+		"- uses: actions/checkout@v6\n  with:\n    fetch-depth: 0\n",
+		"- shell: bash\n  run: scripts/a.sh\n",
+		"- run: >-\n    /bin/bash scripts/a.sh --pr \"$PR\"\n    --deadline-seconds 2100\n",
+	} {
+		if got := judged(t, step); len(got) > 0 {
+			t.Errorf("%q: %v", step, got)
+		}
+	}
+}
+
+// REQ-A1.9: a step calling anything but a script under scripts/ fails.
+func TestAStepCallingAnythingElseFails(t *testing.T) {
+	for _, step := range []string{
+		"- run: mise run check:non-test\n",
+		"- run: echo \"version=1\" >>\"$GITHUB_OUTPUT\"\n",
+		"- run: scripts/a.sh || true\n",
+		"- run: scripts/a.sh | tee out\n",
+		"- run: scripts/a.sh \"$(date)\"\n",
+		"- run: ${{ matrix.command }}\n",
+		"- run: \"$SCRIPT\"\n",
+		"- run: ../scripts/a.sh\n",
+		"- run: scripts/../bin/a\n",
+		"- run: /bin/sh -c 'scripts/a.sh'\n",
+		"- run: export X=1\n",
+		"- run: '[[ -n $X ]]'\n",
+		"- run: \"\"\n",
+		"- shell: pwsh\n  run: scripts/a.ps1\n",
+		"- run: >\n    scripts/a.sh\n      echo indented\n",
+		"- run: scripts/a.sh &&\n",
+	} {
+		if got := judged(t, step); len(got) == 0 {
+			t.Errorf("%q passed", step)
+		}
+	}
+}
+
+// REQ-A1.9: only steps the change touches are judged: an untouched step
+// holding logic is left alone, an edited one is judged, and a file the change
+// leaves as it was is not read.
+func TestOnlyTouchedStepsAreJudged(t *testing.T) {
+	logic := "- name: old\n  run: |\n    if true; then echo; fi\n"
+	added := "- run: scripts/new.sh\n"
+	base := workflow(logic)
+	if got, err := Check(workflow(logic, added), base); err != nil || len(got) > 0 {
+		t.Errorf("an untouched step was judged: %v %v", got, err)
+	}
+	if got, err := Check(workflow(added, logic), base); err != nil || len(got) > 0 {
+		t.Errorf("a moved step was judged: %v %v", got, err)
+	}
+	renamed := strings.Replace(logic, "name: old", "name: renamed", 1)
+	got, err := Check(workflow(renamed, added), base)
+	if err != nil || len(got) != 1 || got[0].Line != 7 {
+		t.Errorf("an edited step: %v %v", got, err)
+	}
+	if got, err := Check(workflow(logic, logic), base); err != nil || len(got) != 1 {
+		t.Errorf("a copy of an untouched step: %v %v", got, err)
+	}
+	if got, err := Check(base, base); err != nil || len(got) > 0 {
+		t.Errorf("an unchanged file: %v %v", got, err)
+	}
+	if got, err := Check(append([]byte("\t"), base...), append([]byte("\t"), base...)); err != nil || len(got) > 0 {
+		t.Errorf("an unchanged file was read: %v %v", got, err)
+	}
+	if got, err := Check(workflow(logic), nil); err != nil || len(got) != 1 {
+		t.Errorf("a new file: %v %v", got, err)
+	}
+}
+
+// A finding names the step's line, and a block scalar holding text that
+// looks like YAML is read as the step's command, not as more steps.
+func TestStepsAreFoundWhereTheyAre(t *testing.T) {
+	src := workflow(
+		"- uses: actions/checkout@v6\n",
+		"",
+		"# a comment between steps",
+		"- name: inline yaml\n  run: |\n    cat <<EOF\n    steps:\n      - run: if\n    EOF\n",
+	)
+	steps, err := Steps(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0].Line != 7 || steps[1].Line != 10 || steps[0].HasRun || !steps[1].HasRun {
+		t.Fatalf("steps %+v", steps)
+	}
+	if want := "cat <<EOF\nsteps:\n  - run: if\nEOF\n"; steps[1].Run != want {
+		t.Errorf("run %q, want %q", steps[1].Run, want)
+	}
+}
+
+// A workflow the parser does not model fails rather than passing unread.
+func TestAnUnmodeledWorkflowFails(t *testing.T) {
+	for name, src := range map[string]string{
+		"tab indent":   "jobs:\n  a:\n    steps:\n\t- run: scripts/a.sh\n",
+		"flow steps":   "jobs:\n  a:\n    steps: [{run: scripts/a.sh}]\n",
+		"empty steps":  "jobs:\n  a:\n    steps:\n    runs-on: x\n",
+		"an alias":     "jobs:\n  a:\n    steps:\n      - run: *cmd\n",
+		"bad dedent":   "jobs:\n  a:\n    steps:\n      - run: |\n          scripts/a.sh\n        scripts/b.sh\n",
+		"indent digit": "jobs:\n  a:\n    steps:\n      - run: |2\n          scripts/a.sh\n",
+	} {
+		got, err := Check([]byte(src), nil)
+		if err == nil && len(got) == 0 {
+			t.Errorf("%s: passed", name)
+		}
+	}
+}
+
+// A folded block joins its lines as YAML does before the shell reads it.
+func TestAFoldedBlockIsJoined(t *testing.T) {
+	steps, err := Steps(workflow("- run: >-\n    scripts/a.sh\n    --flag\n\n    scripts/b.sh\n      more\n    last\n"))
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("%v %v", steps, err)
+	}
+	if want := "scripts/a.sh --flag\nscripts/b.sh\n  more\nlast\n"; steps[0].Run != want {
+		t.Errorf("run %q, want %q", steps[0].Run, want)
+	}
+}

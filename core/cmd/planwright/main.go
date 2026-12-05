@@ -60,7 +60,7 @@ func run(args []string, clk clock.Clock, out, errw io.Writer) int {
 
 func dispatch(args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps")
 		return exitUsage
 	}
 	switch args[0] {
@@ -73,6 +73,8 @@ func dispatch(args []string, clk clock.Clock, out, errw io.Writer) int {
 		return fixturesCmd(args[1:], out, errw)
 	case "must-allow":
 		return mustAllowCmd(args[1:], clk, out, errw)
+	case "workflow-steps":
+		return workflowStepsCmd(args[1:], out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage

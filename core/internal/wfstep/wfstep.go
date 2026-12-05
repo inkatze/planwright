@@ -1,0 +1,547 @@
+// Package wfstep judges CI workflow steps: a step's command block calls a
+// script under scripts/ and holds no if, case, for or while. Only steps a
+// change touches are judged, so an untouched step keeps its inline logic
+// until someone edits it.
+//
+// The workflow is read as a strict block-style subset of YAML, enough to find
+// each step's lines, its run block and its shell; a step written in a form
+// the subset does not model fails when touched, rather than passing unread.
+package wfstep
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+)
+
+// Step is one item of a steps list.
+type Step struct {
+	// Line is the 1-based line of the item's dash.
+	Line int
+	// Text is the item's lines as written, the identity a change is judged
+	// by.
+	Text   string
+	HasRun bool
+	// Run is the command block, its indent removed.
+	Run   string
+	Shell string
+	// Err names a part of the step the subset does not model.
+	Err error
+}
+
+// Finding is a touched step that breaks the rule, and why.
+type Finding struct {
+	Line int
+	What string
+}
+
+type line struct {
+	n      int
+	indent int
+	raw    string
+	text   string
+}
+
+func (l line) blank() bool   { return l.text == "" }
+func (l line) comment() bool { return strings.HasPrefix(l.text, "#") }
+
+// content is a line that carries structure: not blank, not a comment, and
+// not inside a block scalar.
+func content(ls []line, block []bool, i int) bool {
+	return !block[i] && !ls[i].blank() && !ls[i].comment()
+}
+
+var (
+	blockHeader = regexp.MustCompile(`^([|>])([-+]?)([0-9]?)([-+]?)\s*(#.*)?$`)
+	keyLine     = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s"'#:{}\[\],&*!|>%@` + "`" + `-][^:#]*?)\s*:(?:\s+(.*))?$`)
+	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
+)
+
+func split(src []byte) ([]line, error) {
+	raw := strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
+	if n := len(raw); n > 0 && raw[n-1] == "" {
+		raw = raw[:n-1]
+	}
+	ls := make([]line, len(raw))
+	for i, r := range raw {
+		text := strings.TrimLeft(r, " ")
+		indent := len(r) - len(text)
+		if strings.HasPrefix(text, "\t") {
+			return nil, fmt.Errorf("line %d: a tab in its indent", i+1)
+		}
+		ls[i] = line{n: i + 1, indent: indent, raw: r, text: strings.TrimRight(text, " \t")}
+	}
+	return ls, nil
+}
+
+// afterDashes strips the "- " prefixes a line opens nested list items with,
+// returning the rest and its column.
+func afterDashes(l line) (string, int) {
+	text, col := l.text, l.indent
+	for strings.HasPrefix(text, "- ") || text == "-" {
+		rest := strings.TrimLeft(strings.TrimPrefix(text, "-"), " ")
+		col += len(text) - len(rest)
+		text = rest
+	}
+	return text, col
+}
+
+// key splits a mapping line into its key and inline value, the value's
+// trailing comment kept.
+func key(text string) (k, v string, ok bool) {
+	m := keyLine.FindStringSubmatch(text)
+	if m == nil {
+		return "", "", false
+	}
+	k = m[1]
+	if len(k) >= 2 && (k[0] == '"' || k[0] == '\'') {
+		k = k[1 : len(k)-1]
+	}
+	return k, m[2], true
+}
+
+// blockLines marks every line inside a block scalar, so text there is never
+// read as structure.
+func blockLines(ls []line) []bool {
+	block := make([]bool, len(ls))
+	for i := 0; i < len(ls); i++ {
+		if block[i] {
+			continue
+		}
+		text, col := afterDashes(ls[i])
+		_, v, ok := key(text)
+		if !ok || !blockHeader.MatchString(v) {
+			continue
+		}
+		for j := i + 1; j < len(ls) && (ls[j].blank() || ls[j].indent > col); j++ {
+			block[j] = true
+		}
+	}
+	return block
+}
+
+// Steps finds every steps list in a workflow and reads its items.
+func Steps(src []byte) ([]Step, error) {
+	ls, err := split(src)
+	if err != nil {
+		return nil, err
+	}
+	block := blockLines(ls)
+	var out []Step
+	for i := 0; i < len(ls); i++ {
+		if !content(ls, block, i) {
+			continue
+		}
+		k, v, ok := key(ls[i].text)
+		if !ok || k != "steps" {
+			continue
+		}
+		if v != "" && !strings.HasPrefix(v, "#") {
+			return nil, fmt.Errorf("line %d: a steps list written inline is not modeled", ls[i].n)
+		}
+		steps, end, err := items(ls, block, i+1, ls[i].indent)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, steps...)
+		i = end - 1
+	}
+	return out, nil
+}
+
+// items reads the list under a steps key at indent from line start, returning
+// its steps and the line after it.
+func items(ls []line, block []bool, start, indent int) ([]Step, int, error) {
+	first := start
+	for first < len(ls) && !content(ls, block, first) {
+		first++
+	}
+	if first == len(ls) || ls[first].indent < indent || !(strings.HasPrefix(ls[first].text, "- ") || ls[first].text == "-") {
+		return nil, first, fmt.Errorf("line %d: steps holds no list", ls[start-1].n)
+	}
+	dash := ls[first].indent
+	var out []Step
+	i := first
+	for i < len(ls) {
+		end := i + 1
+		for end < len(ls) && !(content(ls, block, end) && ls[end].indent <= dash) {
+			end++
+		}
+		last := end
+		for last > i+1 && !block[last-1] && (ls[last-1].blank() || ls[last-1].comment() && ls[last-1].indent <= dash) {
+			last--
+		}
+		out = append(out, step(ls[i:last], block[i:last], dash))
+		i = end
+		if i == len(ls) || ls[i].indent != dash || !(strings.HasPrefix(ls[i].text, "- ") || ls[i].text == "-") {
+			break
+		}
+	}
+	return out, i, nil
+}
+
+// step reads one list item, its first line holding the dash.
+func step(ls []line, block []bool, dash int) Step {
+	raw := make([]string, len(ls))
+	for i, l := range ls {
+		raw[i] = l.raw
+	}
+	s := Step{Line: ls[0].n, Text: strings.Join(raw, "\n")}
+	fail := func(n int, format string, args ...any) Step {
+		if s.Err == nil {
+			s.Err = fmt.Errorf("line %d: "+format, append([]any{n}, args...)...)
+		}
+		return s
+	}
+	text := strings.TrimLeft(strings.TrimPrefix(ls[0].text, "-"), " ")
+	col := ls[0].indent + len(ls[0].text) - len(text)
+	from := 1
+	if text == "" {
+		for from < len(ls) && (ls[from].blank() || ls[from].comment()) {
+			from++
+		}
+		if from == len(ls) {
+			return fail(ls[0].n, "an empty step")
+		}
+		text, col = ls[from].text, ls[from].indent
+		from++
+	}
+	if col <= dash {
+		return fail(ls[0].n, "a step that is not a mapping")
+	}
+	type entry struct {
+		n     int
+		k, v  string
+		under []line
+	}
+	var entries []entry
+	k, v, ok := key(text)
+	if !ok {
+		return fail(ls[from-1].n, "a step that is not a mapping")
+	}
+	entries = append(entries, entry{n: ls[from-1].n, k: k, v: v})
+	for i := from; i < len(ls); i++ {
+		l := ls[i]
+		switch {
+		case block[i] || l.blank() || l.comment() && l.indent != col:
+			entries[len(entries)-1].under = append(entries[len(entries)-1].under, l)
+		case l.comment():
+		case l.indent > col:
+			entries[len(entries)-1].under = append(entries[len(entries)-1].under, l)
+		case l.indent < col:
+			return fail(l.n, "a line outside the step's keys")
+		default:
+			k, v, ok := key(l.text)
+			if !ok {
+				return fail(l.n, "a line that is not a key")
+			}
+			entries = append(entries, entry{n: l.n, k: k, v: v})
+		}
+	}
+	for _, e := range entries {
+		switch e.k {
+		case "run":
+			if s.HasRun {
+				return fail(e.n, "a second run key")
+			}
+			s.HasRun = true
+			run, err := scalar(e.v, e.under, col)
+			if err != nil {
+				return fail(e.n, "%v", err)
+			}
+			s.Run = run
+		case "shell":
+			sh, err := scalar(e.v, e.under, col)
+			if err != nil {
+				return fail(e.n, "%v", err)
+			}
+			s.Shell = strings.TrimSpace(sh)
+		}
+	}
+	return s
+}
+
+// scalar reads a value written inline or as a literal block under a key at
+// col.
+func scalar(v string, under []line, col int) (string, error) {
+	if m := blockHeader.FindStringSubmatch(v); m != nil {
+		switch {
+		case m[3] != "":
+			return "", errors.New("a block with an indent indicator is not modeled")
+		case m[2] != "" && m[4] != "":
+			return "", errors.New("a block header with two chomping indicators")
+		}
+		lines, err := block(under, col)
+		if err != nil {
+			return "", err
+		}
+		if m[1] == ">" {
+			return fold(lines), nil
+		}
+		return strings.Join(lines, "\n") + "\n", nil
+	}
+	for _, l := range under {
+		if !l.blank() && !l.comment() {
+			return "", errors.New("a value over several lines is not modeled")
+		}
+	}
+	switch {
+	case v == "":
+		return "", nil
+	case v[0] == '\'':
+		return singleQuoted(v)
+	case v[0] == '"':
+		return doubleQuoted(v)
+	case strings.ContainsRune("*&!{[|>%@`", rune(v[0])):
+		return "", fmt.Errorf("a value opening with %q is not modeled", v[0])
+	}
+	if i := strings.Index(v, " #"); i >= 0 {
+		v = v[:i]
+	}
+	return strings.TrimSpace(v), nil
+}
+
+// block reads a block scalar's lines, removing the indent its first
+// non-blank line sets, trailing blank lines dropped.
+func block(under []line, col int) ([]string, error) {
+	indent := -1
+	var out []string
+	for _, l := range under {
+		if l.blank() {
+			out = append(out, "")
+			continue
+		}
+		if indent < 0 {
+			indent = l.indent
+		}
+		if l.indent < indent || l.indent <= col {
+			return nil, fmt.Errorf("line %d: less indented than its block", l.n)
+		}
+		out = append(out, l.raw[indent:])
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return out, nil
+}
+
+// fold joins a folded block's lines as YAML does: a break between two lines
+// at the block's indent becomes a space, a blank line a break, and a line
+// indented further keeps the breaks around it.
+func fold(lines []string) string {
+	var b strings.Builder
+	for i, l := range lines {
+		if i > 0 {
+			prev := lines[i-1]
+			switch {
+			case l == "":
+				b.WriteString("\n")
+			case prev == "":
+			case l[0] == ' ' || prev[0] == ' ':
+				b.WriteString("\n")
+			default:
+				b.WriteString(" ")
+			}
+		}
+		b.WriteString(l)
+	}
+	return b.String() + "\n"
+}
+
+func singleQuoted(v string) (string, error) {
+	var b strings.Builder
+	for i := 1; i < len(v); i++ {
+		if v[i] != '\'' {
+			b.WriteByte(v[i])
+			continue
+		}
+		if i+1 < len(v) && v[i+1] == '\'' {
+			b.WriteByte('\'')
+			i++
+			continue
+		}
+		return b.String(), rest(v[i+1:])
+	}
+	return "", errors.New("an unclosed single-quoted value")
+}
+
+func doubleQuoted(v string) (string, error) {
+	var b strings.Builder
+	for i := 1; i < len(v); i++ {
+		switch v[i] {
+		case '"':
+			return b.String(), rest(v[i+1:])
+		case '\\':
+			if i+1 == len(v) {
+				return "", errors.New("an unclosed double-quoted value")
+			}
+			i++
+			switch v[i] {
+			case '\\', '"', '/':
+				b.WriteByte(v[i])
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			default:
+				return "", fmt.Errorf("the escape \\%c is not modeled", v[i])
+			}
+		default:
+			b.WriteByte(v[i])
+		}
+	}
+	return "", errors.New("an unclosed double-quoted value")
+}
+
+// rest refuses text after a closing quote other than a comment.
+func rest(s string) error {
+	if t := strings.TrimSpace(s); t != "" && !strings.HasPrefix(t, "#") {
+		return errors.New("text after a quoted value")
+	}
+	return nil
+}
+
+// expr stands in for a ${{ }} expression, which GitHub fills in before the
+// shell reads the block.
+const expr = "__github_expression__"
+
+var shells = map[string]bool{"sh": true, "bash": true, "/bin/sh": true, "/bin/bash": true}
+
+// script reports whether w names a script under scripts/.
+func script(w *syntax.Word) bool {
+	p := strings.TrimPrefix(w.Lit(), "./")
+	return strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
+}
+
+// Judge names every way a step's command block breaks the rule; a step with
+// no run key has none.
+func Judge(s Step) []string {
+	if !s.HasRun && s.Err == nil {
+		return nil
+	}
+	if s.Err != nil {
+		return []string{s.Err.Error()}
+	}
+	var why []string
+	seen := map[string]bool{}
+	say := func(format string, args ...any) {
+		if m := fmt.Sprintf(format, args...); !seen[m] {
+			seen[m] = true
+			why = append(why, m)
+		}
+	}
+	if s.Shell != "" && !shells[strings.Fields(s.Shell)[0]] {
+		say("runs under %q; only bash or sh is read", s.Shell)
+		return why
+	}
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(ghExpr.ReplaceAllString(s.Run, expr)), "")
+	if err != nil {
+		say("its command block does not parse as shell: %v", err)
+		return why
+	}
+	if len(f.Stmts) == 0 {
+		say("its command block calls no script")
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.IfClause:
+			say("holds an if")
+		case *syntax.CaseClause:
+			say("holds a case")
+		case *syntax.ForClause:
+			if n.Select {
+				say("holds a select")
+			} else {
+				say("holds a for")
+			}
+		case *syntax.WhileClause:
+			if n.Until {
+				say("holds an until")
+			} else {
+				say("holds a while")
+			}
+		case *syntax.CallExpr:
+			if len(n.Args) == 0 || script(n.Args[0]) {
+				break
+			}
+			if shells[n.Args[0].Lit()] && len(n.Args) > 1 && script(n.Args[1]) {
+				break
+			}
+			switch name := n.Args[0].Lit(); name {
+			case expr:
+				say("calls a ${{ }} expression, not a script under scripts/")
+			case "":
+				say("calls a command named at run time, not a script under scripts/")
+			default:
+				say("calls %q, not a script under scripts/", name)
+			}
+		case *syntax.DeclClause:
+			say("holds a %s, not a script call", n.Variant.Value)
+		case *syntax.TestClause, *syntax.ArithmCmd, *syntax.LetClause, *syntax.FuncDecl,
+			*syntax.CoprocClause, *syntax.TimeClause, *syntax.TestDecl:
+			say("holds %s, not a script call", construct[fmt.Sprintf("%T", n)])
+		}
+		return true
+	})
+	return why
+}
+
+// construct names each shell construct that is not a call.
+var construct = map[string]string{
+	"*syntax.TestClause":   "a [[ ]] test",
+	"*syntax.ArithmCmd":    "a (( )) expression",
+	"*syntax.LetClause":    "a let",
+	"*syntax.FuncDecl":     "a function definition",
+	"*syntax.CoprocClause": "a coproc",
+	"*syntax.TimeClause":   "a time",
+	"*syntax.TestDecl":     "a test declaration",
+}
+
+// Touched returns the head steps the change touched: each one whose text the
+// base does not hold, a repeat beyond the base's count included.
+func Touched(head, base []Step) []Step {
+	have := map[string]int{}
+	for _, s := range base {
+		have[s.Text]++
+	}
+	var out []Step
+	for _, s := range head {
+		if have[s.Text] > 0 {
+			have[s.Text]--
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// Check judges the steps a change touched in one workflow file; base is the
+// file before the change, nil when the change adds it. A base the subset
+// cannot read leaves every head step touched.
+func Check(head, base []byte) ([]Finding, error) {
+	if base != nil && bytes.Equal(head, base) {
+		return nil, nil
+	}
+	hs, err := Steps(head)
+	if err != nil {
+		return nil, err
+	}
+	var bs []Step
+	if base != nil {
+		if bs, err = Steps(base); err != nil {
+			bs = nil
+		}
+	}
+	var out []Finding
+	for _, s := range Touched(hs, bs) {
+		if why := Judge(s); len(why) > 0 {
+			out = append(out, Finding{Line: s.Line, What: strings.Join(why, "; ")})
+		}
+	}
+	return out, nil
+}

@@ -133,7 +133,11 @@ mise run check      # the full local equivalent of the CI gate
   session of its own;
 - the CI posture guards: the fork-PR and platform-matrix workflow-posture
   check, the transitive CI-eval exclusion over the workflows and the task
-  graph, and the glob-allow-rule discipline check;
+  graph, the glob-allow-rule discipline check, and the workflow-step rule
+  (`check:workflow-steps`): a workflow step your branch adds or edits must
+  call a script under `scripts/` and hold no `if`, `case`, `for` or `while`,
+  so move an edited step's inline logic into a script; steps you leave
+  untouched are not judged;
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
@@ -142,7 +146,9 @@ mise run check      # the full local equivalent of the CI gate
   test before every source of `scripts/echo-safety.sh`, and every
   `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
-- the core gates: `check:core-pin` (the committed checksum pin
+- the core gates: `check:core`, whose suite fails any core test that reads
+  the real clock (take `internal/clock`'s fake instead) and any core code
+  reading it outside that package, `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
   launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);

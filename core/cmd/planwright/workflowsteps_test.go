@@ -1,0 +1,109 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	logicStep  = "      - name: old\n        run: |\n          if true; then echo; fi\n"
+	scriptStep = "      - run: scripts/new.sh\n"
+)
+
+func workflowFile(steps ...string) string {
+	return "name: ci\n\"on\": [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n" + strings.Join(steps, "")
+}
+
+// change is a repository whose first commit holds ci.yml with an untouched
+// logic step; it returns the repository and that commit.
+func change(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	gitT(t, dir, "init", "-q")
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
+	gitT(t, dir, "add", ".")
+	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
+	return dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))
+}
+
+func gitT(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+filepath.Join(dir, ".no-global-config"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func write(t *testing.T, dir, rel, body string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func steps(t *testing.T, dir, base string) (int, string, string) {
+	t.Helper()
+	var out, errw bytes.Buffer
+	rc := run([]string{"workflow-steps", "--root", dir, "--base", base}, fixed, &out, &errw)
+	return rc, out.String(), errw.String()
+}
+
+// REQ-A1.9: a change adding a step that calls a script passes over an
+// untouched step holding logic, committed or not.
+func TestWorkflowStepsJudgesOnlyTheChange(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep, scriptStep))
+	if rc, out, errw := steps(t, dir, base); rc != exitOK || !strings.Contains(out, "findings\t0") {
+		t.Errorf("an added script step: exit %d\n%s%s", rc, out, errw)
+	}
+	gitT(t, dir, "commit", "-q", "--no-verify", "-am", "add")
+	if rc, out, errw := steps(t, dir, base); rc != exitOK {
+		t.Errorf("committed: exit %d\n%s%s", rc, out, errw)
+	}
+}
+
+// REQ-A1.9: an edited step holding logic fails, named by file and line, as
+// does a new workflow's step calling something other than a script.
+func TestWorkflowStepsFailsATouchedStep(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
+	rc, out, _ := steps(t, dir, base)
+	if rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/ci.yml:7\tholds an if") {
+		t.Errorf("an edited logic step: exit %d\n%s", rc, out)
+	}
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
+	write(t, dir, ".github/workflows/new.yaml", workflowFile("      - run: mise run check\n"))
+	rc, out, _ = steps(t, dir, base)
+	if rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/new.yaml:7\tcalls \"mise\"") {
+		t.Errorf("a new workflow: exit %d\n%s", rc, out)
+	}
+}
+
+// A changed workflow the check cannot read fails it; a base that does not
+// resolve, or reads as an option, refuses.
+func TestWorkflowStepsFailsClosed(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/ci.yml", workflowFile("\t- run: scripts/a.sh\n"))
+	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "unread\t.github/workflows/ci.yml\t") {
+		t.Errorf("an unreadable workflow: exit %d\n%s", rc, out)
+	}
+	for _, bad := range []string{"no-such-branch", "--output=x"} {
+		if rc, _, errw := steps(t, dir, bad); rc != exitUsage || errw == "" {
+			t.Errorf("base %q: exit %d", bad, rc)
+		}
+	}
+	if rc, _, _ := steps(t, t.TempDir(), "HEAD"); rc != exitUsage {
+		t.Errorf("outside a repository: exit %d", rc)
+	}
+}
