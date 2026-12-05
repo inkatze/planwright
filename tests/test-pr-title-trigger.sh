@@ -283,12 +283,12 @@ fi
 # bare block indicator; each fixture below pins one reading path.
 # shellcheck disable=SC2016 # literal GitHub expressions
 if printf '%s\n' "$ci_groups" | grep -qxF 'ci-${{ github.ref }}' \
-  && printf '%s\n' "$ci_groups" | grep -qxF 'ci-release-${{ github.sha }}' \
+  && printf '%s\n' "$ci_groups" | grep -qxF 'ci-push-${{ github.run_id }}' \
   && ! printf '%s\n' "$ci_groups" | grep -qE '^[>|]'; then
   pass "C3 reads ci.yml's folded group as the groups it evaluates to"
 else
   fail "C3 should read ci.yml's group as ci-\${{ github.ref }} and
-    ci-release-\${{ github.sha }} with no bare block indicator, but read:
+    ci-push-\${{ github.run_id }} with no bare block indicator, but read:
 $ci_groups"
 fi
 
