@@ -151,13 +151,19 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
 		h.deny(ClassMerge, "merging a pull request is a human gate")
 	case "create_or_update_file", "push_files", "delete_file":
-		if b, ok := in["branch"].(string); ok && b != "" {
-			if h.isProtected(b) {
+		// A connector may read the key in another letter case, or another of a
+		// repeat, than the map lookup does.
+		branches := fieldsFold(input, "branch")
+		for _, v := range branches {
+			var b string
+			if json.Unmarshal(v, &b) == nil && b != "" && h.isProtected(b) {
 				h.deny(ClassProtectedPush, "the write lands on a protected branch")
+				return
 			}
-			return
 		}
-		h.ask(ClassProtectedPush, "the write lands on a branch the call does not name")
+		if b, ok := in["branch"].(string); !ok || b == "" || len(branches) > 1 {
+			h.ask(ClassProtectedPush, "the write lands on a branch the call does not name once")
+		}
 	case "update_pull_request_branch":
 		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
 	case "update_pull_request":

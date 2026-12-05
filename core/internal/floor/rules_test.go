@@ -495,6 +495,14 @@ func TestConnectorActs(t *testing.T) {
 		{"mcp__github__push_files", `{"branch":"topic"}`, nil, false},
 		{"mcp__github__create_or_update_file", `{}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__delete_file", `{"branch":"master"}`, []Class{ClassProtectedPush}, true},
+		// A connector may read the branch in another letter case, or another of
+		// a repeat: any spelling naming a protected branch denies, and a branch
+		// not named exactly once asks.
+		{"mcp__github__push_files", `{"branch":"topic","Branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__push_files", `{"branch":"main","branch":"topic"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__create_or_update_file", `{"Branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__create_or_update_file", `{"branch":"topic","BRANCH":"topic2"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__create_or_update_file", `{"Branch":"topic"}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__update_pull_request_branch", `{}`, []Class{ClassAPIBaseMerge}, true},
 		{"mcp__github__update_pull_request", `{"title":"x"}`, nil, false},
 		{"mcp__github__update_ref", `{"ref":"heads/topic","force":false}`, nil, false},
