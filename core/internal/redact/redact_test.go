@@ -392,8 +392,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 
 // A long word holding many credential names is read in one pass. Each input
 // holds as many names as are read at all, so the bound does not redact it whole;
-// the short ones pin that and each shape, and only the inputs padded to the
-// length bound can show a slow read.
+// the short ones pin that and each shape, and only the frontLoaded inputs,
+// which reach the length bound, can show a slow read.
 func TestManyNamesInOneWordReadInTime(t *testing.T) {
 	const n = maxNames
 	for _, in := range []string{
@@ -439,7 +439,7 @@ func frontLoaded(head, name, filler, tail string) string {
 	return front + strings.Repeat(filler, (maxNamedLen-len(front)-len(tail))/len(filler)) + tail
 }
 
-// Text holding a credential name past either bound is redacted whole, and
+// Text holding a credential name past any of its bounds is redacted whole, and
 // stays valid JSON when it was.
 func TestTextPastItsBoundsIsRedactedWhole(t *testing.T) {
 	names := func(n int) string { return strings.Repeat("password=abcdefgh ", n) }
