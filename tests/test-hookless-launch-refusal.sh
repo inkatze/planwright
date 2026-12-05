@@ -100,7 +100,9 @@ run_wrapper '' - --inbound accept "$session" --bare
 [ "$RC" -eq 2 ] || fail "--bare behind launch options: expected exit 2, got $RC ($OUT)"
 
 # --- the environment forms ----------------------------------------------------
-for v in 1 true TRUE yes On ' 1 '; do
+# The CLI trims a value the way JavaScript does, so a form feed, a vertical
+# tab or a no-break space around a true word still asks for bare mode.
+for v in 1 true TRUE yes On ' 1 ' $'\f1' $'\v true' $'on\f' $'\xc2\xa0yes'; do
   expect_refused "CLAUDE_CODE_SIMPLE='$v'" "CLAUDE_CODE_SIMPLE=$v" "$session"
 done
 expect_refused "CLAUDE_CODE_SAFE_MODE=1" CLAUDE_CODE_SAFE_MODE=1 "$session"

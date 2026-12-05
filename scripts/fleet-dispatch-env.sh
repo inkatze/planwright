@@ -316,9 +316,13 @@ while [ "$#" -gt 0 ]; do
 done
 
 # env_truthy <value>: the CLI's own reading of a boolean variable (1, true,
-# yes or on, any case, blanks ignored).
+# yes or on, any case), read wider on purpose. The CLI trims a value as
+# JavaScript does (a form feed, a vertical tab, a no-break space and more),
+# so every byte that is not a letter or a digit is dropped before the
+# compare: a value the CLI calls false may read true here, never the reverse.
 env_truthy() {
-  et_v=$(printf '%s' "$1" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+  [ -n "$1" ] || return 1
+  et_v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9' | tr '[:upper:]' '[:lower:]')
   case $et_v in
     1 | true | yes | on) return 0 ;;
   esac
