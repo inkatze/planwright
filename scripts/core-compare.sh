@@ -43,7 +43,7 @@ repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
 whole number of seconds, at most five digits and without a leading zero
 (default 60); the first run past it ends the case.
 Exit: 0 pass; 1 a difference, a timeout, a stale comparison file or a slower
-core; 2 usage; 5 an unreadable or malformed input, or no perl.
+core; 2 usage; 5 an unreadable or malformed input, or no usable perl.
 EOF
 }
 
@@ -120,11 +120,11 @@ REP: for my $rep (1 .. $reps) {
     my $wait_err = $r == $pid ? "" : "$!";
     alarm 0;
     my $ms = (time - $t0) * 1000;
+    kill "KILL", -$pid;
+    $pid = 0;
     my $why = "";
     defined(sysread($rd, $why, 512)) or die "cannot read the start report for $argv[$i][0]: $!\n";
     close $rd;
-    kill "KILL", -$pid;
-    $pid = 0;
     die "cannot wait for $argv[$i][0]: $wait_err\n" if $wait_err ne "";
     die "cannot run $argv[$i][0]: $why\n" if $why ne "";
     # Only a run the alarm actually killed timed out, not one that ended as
@@ -317,7 +317,7 @@ side_status() {
 # run_case <case-dir> <reps>: both sides, interleaved, into $work/timings.
 run_case() {
   for f in shell core; do
-    cat "$work/$f.argv" >"$work/$f.case.argv"
+    cat "$work/$f.argv" >"$work/$f.case.argv" || fail_closed "cannot write $work/$f.case.argv"
     if [ -f "$1/args" ]; then
       cat "$1/args" >>"$work/$f.case.argv" || fail_closed "$sname/${1##*/}: unreadable args"
     fi
@@ -345,7 +345,8 @@ run_case() {
 # difference.
 build() {
   differs=0
-  printf 'case\tshell-exit\tshell-error-kind\tshell-stdout\tcore-exit\tcore-error-kind\tcore-stdout\tverdict\n' >"$1"
+  printf 'case\tshell-exit\tshell-error-kind\tshell-stdout\tcore-exit\tcore-error-kind\tcore-stdout\tverdict\n' >"$1" \
+    || fail_closed "cannot write $1"
   for c in "$sdir"/cases/*; do
     [ -d "$c" ] || continue
     cname=${c##*/}
@@ -382,7 +383,8 @@ build() {
       verdict=differs:${fields#,}
       differs=1
     }
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cname" "$se" "$sk" "$so" "$ce" "$ck" "$co" "$verdict" >>"$1"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cname" "$se" "$sk" "$so" "$ce" "$ck" "$co" "$verdict" >>"$1" \
+      || fail_closed "cannot write $1"
   done
   return "$differs"
 }
@@ -454,7 +456,7 @@ speed_slice() {
     cname=${c##*/}
     run_case "$c" $((runs + 1))
     # The first repetition of each side is the discarded warm-up.
-    sed 1,2d "$work/timings" >"$work/timed"
+    sed 1,2d "$work/timings" >"$work/timed" || fail_closed "cannot write $work/timed"
     want=$(side_status "$work/timings" 0)
     if [ -z "$want" ] || [ "$want" = timeout ] || [ ! -s "$work/timed" ] \
       || awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit !bad }' "$work/timed"; then
@@ -462,8 +464,8 @@ speed_slice() {
       slower=1
       continue
     fi
-    awk -F '\t' '$1 == 0 { print $3 }' "$work/timed" >"$work/shell.ms"
-    awk -F '\t' '$1 == 1 { print $3 }' "$work/timed" >"$work/core.ms"
+    awk -F '\t' '$1 == 0 { print $3 }' "$work/timed" >"$work/shell.ms" || fail_closed "cannot write $work/shell.ms"
+    awk -F '\t' '$1 == 1 { print $3 }' "$work/timed" >"$work/core.ms" || fail_closed "cannot write $work/core.ms"
     judge "$work/shell.ms" "$work/core.ms" "$sname/$cname" || slower=1
   done
   return "$slower"
@@ -480,7 +482,9 @@ check_slice() {
   [ "$kind" != hook ] || speed_slice
 }
 
-# parse_root <args>: sets root and the remaining slice argument, if any.
+# parse_root <args>: parses `--root <dir>` and at most one slice argument
+# (refusing anything else as usage), setting root (physical, never /) and
+# slice_arg ('' when none).
 parse_root() {
   root=''
   slice_arg=''
@@ -584,7 +588,8 @@ case $cmd in
     for s in "$root"/core/compare/*; do
       [ -d "$s" ] || continue
       count=$((count + 1))
-      # Probed here once, so the slice subshells inherit the result.
+      # Probed in this shell (the first call; later ones return at once), so
+      # the slice subshells inherit the result instead of probing again.
       need_perl
       if [ -f "$s/slice.conf" ]; then
         (check_slice "$s") &

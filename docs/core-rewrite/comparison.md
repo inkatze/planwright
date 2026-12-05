@@ -111,7 +111,7 @@ slice's core side must therefore run in the shell suite on each platform.
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
-perl with `Time::HiRes`.
+perl, or one missing `Time::HiRes`, `POSIX` or `File::Path`.
 
 ## What a slice does
 

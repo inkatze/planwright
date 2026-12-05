@@ -175,37 +175,68 @@ PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/shel
 grep -q '^words	timeout	.*	not-run	.*	differs:exit,timeout$' "$r/core/compare/shellhang/comparison.tsv" \
   || fail "record, a shell original past the bound: wrong row: $(cat "$r/core/compare/shellhang/comparison.tsv")"
 
-# --- a TERM to the harness stops the side it is running, at once, both
+# --- a signal to the harness stops the side it is running, at once, both
 # from record and from check, whose slices run in subshells of their own.
 sr=$tmp/sig
 slice "$sr" sig script "$original" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
 rm -r "$sr/core/compare/sig/cases/no-args"
-# term_test <label> <signal> <want-exit> <harness args>...
-term_test() {
+# signal_test <label> <signal> <want-exit> <harness args>...: the harness is
+# started through perl, which resets the signals a background job or nohup
+# would leave ignored (a shell cannot trap a signal ignored on entry).
+signal_test() {
   label=$1 sig=$2 want=$3
   shift 3
   rm -f "$tmp/hung.pid"
-  "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
+  perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV or die' "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
   hp=$!
   i=0
   while [ ! -s "$tmp/hung.pid" ] && [ "$i" -lt 100 ]; do
     sleep 0.1
     i=$((i + 1))
   done
-  [ -s "$tmp/hung.pid" ] || fail "signal, $label: the hung side never started"
+  if [ ! -s "$tmp/hung.pid" ]; then
+    kill -KILL "$hp"
+    fail "signal, $label: the hung side never started"
+  fi
+  # A harness that ignored the signal is stopped after ten seconds rather
+  # than holding the suite until the side's own sleep ends.
+  (sleep 10 && kill -KILL "$hp") >/dev/null 2>&1 &
+  watchdog=$!
   kill -s "$sig" "$hp"
   src=0
   wait "$hp" || src=$?
-  [ "$src" = "$want" ] || fail "signal, $label: harness exit $src, want $want"
-  if kill -0 "$(cat "$tmp/hung.pid")" 2>/dev/null; then
+  kill "$watchdog" 2>/dev/null
+  hung=$(cat "$tmp/hung.pid")
+  if kill -0 "$hung" 2>/dev/null; then
+    kill -KILL "$hung"
     fail "signal, $label: the hung side outlived the harness"
   fi
+  [ "$src" = "$want" ] || fail "signal, $label: harness exit $src, want $want"
 }
-term_test record TERM 143 record --root "$sr" "$sr/core/compare/sig"
-term_test check TERM 143 check --root "$sr"
-# INT and QUIT cannot be tested from here: a non-interactive shell starts
-# background jobs with both ignored.
-term_test "record, HUP" HUP 129 record --root "$sr" "$sr/core/compare/sig"
+signal_test "record, TERM" TERM 143 record --root "$sr" "$sr/core/compare/sig"
+signal_test "check, TERM" TERM 143 check --root "$sr"
+signal_test "record, HUP" HUP 129 record --root "$sr" "$sr/core/compare/sig"
+signal_test "record, INT" INT 130 record --root "$sr" "$sr/core/compare/sig"
+signal_test "record, QUIT" QUIT 131 record --root "$sr" "$sr/core/compare/sig"
+
+# --- whatever a side leaves running in its process group is stopped, when
+# it exits and when it runs past the bound.
+slice "$r" bg script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bg.pid'; $original"
+rm -r "$r/core/compare/bg/cases/no-args"
+run_h record --root "$r" "$r/core/compare/bg"
+[ "$rc" = 0 ] || fail "record, a core leaving a background process: exit $rc: $(cat "$tmp/err")"
+if kill -0 "$(cat "$tmp/bg.pid")" 2>/dev/null; then
+  kill -KILL "$(cat "$tmp/bg.pid")"
+  fail "record: a process the core left running outlived its run"
+fi
+slice "$r" bghang script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bghang.pid'; wait"
+rm -r "$r/core/compare/bghang/cases/no-args"
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/bghang"
+[ "$rc" = 1 ] || fail "record, a core waiting on a background process: exit $rc, want 1"
+if kill -0 "$(cat "$tmp/bghang.pid")" 2>/dev/null; then
+  kill -KILL "$(cat "$tmp/bghang.pid")"
+  fail "record: a process the core left running outlived the timeout"
+fi
 
 # --- a side ended by a signal records 128 plus its number, as a shell would.
 slice "$r" killed script 'exit 143' 'kill -TERM $$'
@@ -409,6 +440,17 @@ printf 'usage\n' >"$b/kinds"
 expect5 "a kinds line with no pattern"
 printf '\t^usage:\n' >"$b/kinds"
 expect5 "a kinds line with no kind name"
+printf 'usage\t^usage:\n' >"$b/kinds"
+cp -R "$b" "$m/core/compare/Bad"
+run_h record --root "$m" "$m/core/compare/Bad"
+[ "$rc" = 5 ] || fail "record, a slice directory name with an uppercase letter: exit $rc, want 5"
+grep -q 'slice directory name Bad is not' "$tmp/err" || fail "record, slice name Bad: not reported: $(cat "$tmp/err")"
+mv "$b/cases" "$m/cases.saved"
+expect5 "no cases/ directory"
+mkdir "$b/cases"
+expect5 "an empty cases/ directory"
+rmdir "$b/cases"
+mv "$m/cases.saved" "$b/cases"
 printf 'usage\t^usage:\n' >"$b/kinds"
 printf 'kind=script\nbad\033[31mkey=1\n' >"$b/slice.conf"
 expect5 "an unknown key"
