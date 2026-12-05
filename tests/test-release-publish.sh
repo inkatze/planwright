@@ -1894,10 +1894,11 @@ EOF
 FOLLOWS='{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
 origin_release() { git -C "$1.git" rev-parse -q --verify refs/heads/release 2>/dev/null || echo none; }
 # released <dir> <source-json> — v0.1.0 tagged and pushed with origin's
-# `release` at its commit, then the 0.2.0 bump on main, unpublished.
+# `release` at its commit, then the 0.2.0 bump on main, unpublished. An empty
+# <source-json> leaves the tree without a marketplace.
 released() {
   new_repo "$1"
-  write_market "$1" "$2"
+  [ -z "$2" ] || write_market "$1" "$2"
   seed_version "$1" 0.1.0
   gc "$1" tag -a -m v0.1.0 v0.1.0
   gc "$1" push -q origin v0.1.0 HEAD:refs/heads/release 2>/dev/null
@@ -1919,6 +1920,22 @@ assert_contains "release-branch/move: the move is reported" "$OUT" "moved releas
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
 assert_eq "release-branch/rerun: exit 0" "$RC" "0"
 assert_eq "release-branch/rerun: release stays on the tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+case "$OUT" in
+  *"moved release"*) bad "release-branch/rerun: a branch already on the tag's commit is reported as moved" ;;
+  *) pass "release-branch/rerun: nothing is pushed or reported when the branch is already there" ;;
+esac
+
+# A partial publish (tag pushed, Release absent) moves it once the resumed run
+# has created the Release.
+r="$tmp/rb-resume"
+released "$r" "$FOLLOWS"
+gc "$r" tag -a -m v0.2.0 v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/resume: exit 0" "$RC" "0"
+want "release-branch/resume: the resumed run created the Release" gh_called "$LOG" "release create"
+assert_eq "release-branch/resume: release is the resumed tag's commit" \
   "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
 
 # A publish killed after its Release was created heals on the re-run.
@@ -1945,6 +1962,67 @@ OLD=$(origin_release "$r")
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
 assert_eq "release-branch/other-ref: exit 0" "$RC" "0"
 assert_eq "release-branch/other-ref: an entry following another ref moves nothing" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-nomarket"
+released "$r" ""
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/no-marketplace: exit 0" "$RC" "0"
+assert_eq "release-branch/no-marketplace: a tree with no marketplace moves nothing" "$(origin_release "$r")" "$OLD"
+# Another plugin's entry following `release` is not the tree's own.
+r="$tmp/rb-otherentry"
+new_repo "$r"
+write_market "$r" '"./"'
+cat >"$r/.claude-plugin/marketplace.json" <<EOF
+{
+  "name": "fixture",
+  "plugins": [{ "name": "other", "source": $FOLLOWS }, { "name": "fixture", "source": "./" }]
+}
+EOF
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/other-entry: exit 0" "$RC" "0"
+assert_eq "release-branch/other-entry: another plugin's entry following release moves nothing" "$(origin_release "$r")" "$OLD"
+
+# The entry judged is the release commit's, whatever main says by now.
+r="$tmp/rb-atcommit"
+released "$r" "$FOLLOWS"
+write_market "$r" '"./"'
+gc "$r" add -A
+gc "$r" commit -q -m "chore: the entry stops following release"
+gc "$r" push -q origin main 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/at-commit: exit 0" "$RC" "0"
+assert_eq "release-branch/at-commit: a release commit that follows moves release, though main no longer does" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+r="$tmp/rb-atcommit-later"
+released "$r" '"./"'
+OLD=$(origin_release "$r")
+write_market "$r" "$FOLLOWS"
+gc "$r" add -A
+gc "$r" commit -q -m "chore: the entry starts following release"
+gc "$r" push -q origin main 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/at-commit-later: exit 0" "$RC" "0"
+assert_eq "release-branch/at-commit-later: a release commit that does not follow moves nothing, though main now does" \
+  "$(origin_release "$r")" "$OLD"
+
+# A marketplace manifest the release commit carries but that cannot be read is
+# not a tree that follows nothing: the run fails rather than skip in silence.
+r="$tmp/rb-unreadable"
+new_repo "$r"
+write_market "$r" "$FOLLOWS"
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+printf '{ not json\n' >"$r/.claude-plugin/marketplace.json"
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/unreadable: exits non-zero" "$RC" "0"
+assert_eq "release-branch/unreadable: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/unreadable: names the unreadable manifests" "$ERR" "could not read the marketplace manifests"
 
 # REQ-B1.9: the move is not a fast-forward. The tag and the Release stand; the
 # branch does not move and the run fails naming why.
@@ -1956,11 +2034,66 @@ gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
 gc "$r" checkout -q main
 OLD=$(origin_release "$r")
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
-assert_ne "REQ-B1.9 release-branch/non-ff: exits non-zero" "$RC" "0"
+assert_eq "REQ-B1.9 release-branch/non-ff: exits 1" "$RC" "1"
 assert_eq "REQ-B1.9 release-branch/non-ff: release is unchanged" "$(origin_release "$r")" "$OLD"
 assert_contains "release-branch/non-ff: names the refused fast-forward" "$ERR" "not a fast-forward"
 want "release-branch/non-ff: the tag is still published" origin_has_tag "$r" v0.2.0
 want "release-branch/non-ff: the Release is still created" gh_called "$LOG" "release create"
+assert_contains "release-branch/non-ff: the relabel step still runs after the refusal" "$ERR" "relabel:"
+assert_contains "release-branch/non-ff: the run ends saying the release is out and the branch is not moved" \
+  "$ERR" "v0.2.0 is published, but 'release' was not moved"
+# Once the cause is cleared, a re-run moves it.
+gc "$r" push -q --force origin 'v0.1.0^{commit}:refs/heads/release' 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/non-ff-retry: exit 0" "$RC" "0"
+assert_eq "release-branch/non-ff-retry: a re-run after the cause is cleared moves release" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# Origin's release at a commit this clone never fetched is named as that.
+r="$tmp/rb-unfetched"
+released "$r" "$FOLLOWS"
+git clone -q "$r.git" "$r.other" 2>/dev/null
+gc "$r.other" checkout -q --detach origin/release
+gc "$r.other" commit -q --allow-empty -m "chore: a commit the publisher never fetched"
+gc "$r.other" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/unfetched: exits non-zero" "$RC" "0"
+assert_eq "release-branch/unfetched: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/unfetched: names the commit this clone does not hold" "$ERR" "this clone does not hold"
+
+# A push origin rejects, and a query that fails, each fail the run by name.
+r="$tmp/rb-pushfail"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+cat >"$r.git/hooks/update" <<'HOOK'
+#!/bin/sh
+[ "$1" != refs/heads/release ]
+HOOK
+chmod +x "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/push-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/push-fail: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/push-fail: names the failed push" "$ERR" "pushing 'release'"
+case "$OUT" in
+  *"moved release"*) bad "release-branch/push-fail: a rejected push is reported as a move" ;;
+  *) pass "release-branch/push-fail: a rejected push is not reported as a move" ;;
+esac
+r="$tmp/rb-queryfail"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+qshim="$tmp/rb-qshim"
+mkdir -p "$qshim"
+cat >"$qshim/git" <<SHIM
+#!/bin/sh
+case " \$* " in *" ls-remote origin "*" refs/heads/release "*) exit 128 ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$qshim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$qshim:$stub:$PATH"
+assert_ne "release-branch/query-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/query-fail: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/query-fail: names the failed query" "$ERR" "git ls-remote failed"
 
 # REQ-B1.9: the tag is absent from the remote. A git that reports the tag push
 # done without sending it stands in for a remote that dropped it.

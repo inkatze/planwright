@@ -79,6 +79,7 @@ EOF
 # job.
 run_guard
 expect_rc "REQ-B1.9: the repository's marketplace entry follows the release ref" 0
+expect_out "the clean report names the ref followed" "follows 'release'"
 if awk '/^\[/{c=0} /^\[tasks\."check:non-test"\]$/{c=1} c && /"check:marketplace-ref"/{f=1} END{exit !f}' "$repo_root/mise.toml"; then
   ok "REQ-B1.9: check:marketplace-ref is a dependency of check:non-test"
 else
@@ -97,12 +98,12 @@ expect_rc "REQ-B1.9: the release ref passes in the github source form too" 0
 fixture relative '"./"'
 run_guard "$tmp/relative"
 expect_rc "REQ-B1.9: a relative source, which carries no ref, fails" 1
-expect_out "the missing ref is named" "names no ref"
+expect_out "the relative source's missing ref is named" "names no ref"
 
 fixture noref '{ "source": "url", "url": "https://example.invalid/fixture.git" }'
 run_guard "$tmp/noref"
 expect_rc "REQ-B1.9: a git source with no ref, which follows the default branch, fails" 1
-expect_out "the missing ref is named" "names no ref"
+expect_out "the git source's missing ref is named" "names no ref"
 
 fixture nullref '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": null }'
 run_guard "$tmp/nullref"
@@ -129,6 +130,21 @@ run_guard "$tmp/absent"
 expect_rc "a marketplace with no entry for the plugin fails" 1
 expect_out "the plugin with no entry is named" "no entry for the plugin 'elsewhere'"
 
+# Another plugin's entry at the release ref does not stand in for the
+# plugin's own.
+fixture borrowed '"./"'
+cat >"$tmp/borrowed/.claude-plugin/marketplace.json" <<'EOF'
+{
+  "name": "fixture",
+  "plugins": [
+    { "name": "other", "source": { "source": "github", "repo": "example/other", "ref": "release" } },
+    { "name": "fixture", "source": "./" }
+  ]
+}
+EOF
+run_guard "$tmp/borrowed"
+expect_rc "another plugin's entry at the release ref does not pass the plugin's own" 1
+
 # A second entry for the plugin cannot hide behind a good one.
 fixture twice '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
 cat >"$tmp/twice/.claude-plugin/marketplace.json" <<'EOF'
@@ -151,6 +167,11 @@ case $OUT in
   *"$(printf '\033')"*) fail "the control byte reached the output" ;;
   *) ok "the control byte is stripped from the output" ;;
 esac
+
+# A ref cannot span lines to pass for an entry at the release ref.
+fixture spanning '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release\nurl\trelease" }'
+run_guard "$tmp/spanning"
+expect_rc "a ref spanning two lines that each read as the release ref fails" 1
 
 # Unreadable input is never a clean report.
 fixture broken '"./"'
