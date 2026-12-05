@@ -129,7 +129,12 @@ cat >"$stub/claude" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1 $2" in
-  "plugin marketplace") [ "${STUB_FAIL:-}" != add ] || exit 1 ;;
+  "plugin marketplace")
+    [ "${STUB_FAIL:-}" != add ] || exit 1
+    # What the CLI was handed: the manifest and the tree beside it.
+    cp "$4/.claude-plugin/marketplace.json" "$STUB_SEEN/marketplace.json"
+    ls -A "$4" >"$STUB_SEEN/listing"
+    ;;
   "plugin install")
     [ "${STUB_FAIL:-}" != install ] || exit 1
     for v in $STUB_VERSIONS; do
@@ -146,20 +151,56 @@ chmod 755 "$stub/claude"
 market() {
   m_entry=$1
   shift
-  env STUB_LOG="$TMP/stub.log" STUB_TREE="$src" PATH="$stub:$HOST_PATH" \
+  env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" STUB_TREE="$src" PATH="$stub:$HOST_PATH" \
     STUB_VERSIONS=1.0.0 STUB_FAIL= "$@" \
     sh "$SMOKE" --modes marketplace --source "$src" --entry "$m_entry" >"$TMP/out" 2>&1
 }
 
+# The source's own marketplace entry follows a ref on its remote, as the
+# shipped one does (universal-binary REQ-B1.9), and the tree is a checkout.
+mkdir -p "$src/.claude-plugin" "$src/.git" "$TMP/seen"
+cat >"$src/.claude-plugin/marketplace.json" <<'EOF'
+{ "name": "planwright", "plugins": [{ "name": "planwright", "source": { "source": "url", "url": "https://example.invalid/planwright.git", "ref": "release" } }] }
+EOF
+cp "$src/.claude-plugin/marketplace.json" "$TMP/shipped-marketplace.json"
+
 : >"$TMP/stub.log"
 market scripts/uses-posix.sh
 expect "the marketplace mode runs the installed copy's entry point" 0 $?
-if grep -qx "plugin marketplace add $src" "$TMP/stub.log" \
+if grep -q "^plugin marketplace add /" "$TMP/stub.log" \
   && grep -qx "plugin install planwright@planwright" "$TMP/stub.log"; then
-  ok "the marketplace mode adds the source and installs planwright@planwright"
+  ok "the marketplace mode adds a marketplace and installs planwright@planwright"
 else
-  bad "the marketplace mode adds the source and installs planwright@planwright"
+  bad "the marketplace mode adds a marketplace and installs planwright@planwright"
   cat "$TMP/stub.log" >&2
+fi
+# The marketplace added is a copy of the source that lists the copy itself, so
+# the install is the tree under test and never the remote ref.
+if grep -qx "plugin marketplace add $src" "$TMP/stub.log"; then
+  bad "the marketplace mode adds the source itself, whose entry follows a remote ref"
+else
+  ok "the marketplace mode does not add the source itself"
+fi
+if grep -q '"source": *"\./"' "$TMP/seen/marketplace.json" 2>/dev/null \
+  && ! grep -q 'example\.invalid' "$TMP/seen/marketplace.json"; then
+  ok "the marketplace added lists the plugin at the copy's own root"
+else
+  bad "the marketplace added lists the plugin at the copy's own root"
+fi
+if grep -qx scripts "$TMP/seen/listing" 2>/dev/null; then
+  ok "the marketplace added carries the source tree"
+else
+  bad "the marketplace added carries the source tree"
+fi
+if grep -qx '\.git' "$TMP/seen/listing" 2>/dev/null; then
+  bad "the marketplace added carries the source's .git"
+else
+  ok "the marketplace added leaves the source's .git behind"
+fi
+if cmp -s "$src/.claude-plugin/marketplace.json" "$TMP/shipped-marketplace.json"; then
+  ok "the source's own marketplace manifest is left as shipped"
+else
+  bad "the source's own marketplace manifest is left as shipped"
 fi
 market scripts/uses-node.sh
 expect "a marketplace entry point invoking node fails under the allowlist" 1 $?

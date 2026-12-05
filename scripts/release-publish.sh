@@ -40,6 +40,13 @@
 #   4. Push the tag, then create the GitHub Release from the version's
 #      CHANGELOG.md section, attached to the pushed tag (`gh release create
 #      --verify-tag`), never a tag `gh` creates itself (REQ-D1.7).
+#   4a. Where the release commit's marketplace entry for its own plugin follows
+#      the release branch (release-lib.sh's RL_RELEASE_BRANCH), fast-forward
+#      that branch on origin to the tag's commit, so a marketplace install
+#      delivers the release just published and never an unpublished one. A
+#      missing branch, a tag origin does not hold at the release commit, or a
+#      move that is not a fast-forward leaves the branch alone and fails the
+#      run after steps 5 and 6; a re-run retries the move.
 #   5. Relabel the merged release PR at the release SHA from `autorelease:
 #      pending` to `autorelease: tagged` (create-if-missing), so release-
 #      please's own label tracking stays in sync with the tag/window tracker
@@ -608,6 +615,74 @@ if [ "$release_present" -eq 0 ]; then
   fi
 fi
 
+# --- Fast-forward the release branch to the published tag --------------------
+
+# A marketplace entry that follows the release branch delivers whatever commit
+# that branch names, so the branch may only ever name a published release: it
+# moves here, after the tag is on origin and its Release exists, and nowhere
+# else. The step applies only where the release commit's own marketplace entry
+# follows the branch; any other tree keeps a branch of that name untouched. It
+# never creates the branch (the first push is the operator's) and never forces:
+# anything but a fast-forward to the commit origin's tag names is refused, and
+# the run then exits non-zero once its remaining steps are done, since installs
+# stay on the previous release until the branch moves. A re-run retries it.
+#
+# Returns 0 when the branch is at the tag's commit or the tree does not follow
+# it, 1 when the move was refused or failed (named on stderr).
+advance_release_branch() {
+  local branch="$RL_RELEASE_BRANCH" plugin_json market_json refs follows=0 ref
+  local rows sha name direct="" peeled="" tag_commit cur
+  plugin_json=$(git show "$release_sha:.claude-plugin/plugin.json" 2>/dev/null) || return 0
+  market_json=$(git show "$release_sha:.claude-plugin/marketplace.json" 2>/dev/null) || return 0
+  refs=$(rl_marketplace_own_refs "$plugin_json" "$market_json") || return 0
+  while IFS=$'\t' read -r _ ref; do
+    [ "$ref" != "$branch" ] || follows=1
+  done <<EOF
+$refs
+EOF
+  [ "$follows" -eq 1 ] || return 0
+
+  if ! rows=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" "refs/heads/$branch" 2>/dev/null); then
+    echo "release-publish: release branch: could not query origin for $tag and '$branch' (git ls-remote failed)" >&2
+    return 1
+  fi
+  cur=""
+  while read -r sha name; do
+    case "$name" in
+      "refs/tags/$tag") direct=$sha ;;
+      "refs/tags/$tag^{}") peeled=$sha ;;
+      "refs/heads/$branch") cur=$sha ;;
+    esac
+  done <<EOF
+$rows
+EOF
+  tag_commit=${peeled:-$direct}
+  if [ -z "$tag_commit" ]; then
+    echo "release-publish: release branch: $tag is not on origin, so '$branch' was left where it is" >&2
+    return 1
+  fi
+  if [ "$tag_commit" != "$release_sha" ]; then
+    echo "release-publish: release branch: origin's $tag names $(sanitize_printable "$tag_commit"), not the release commit $release_sha, so '$branch' was left where it is" >&2
+    return 1
+  fi
+  if [ -z "$cur" ]; then
+    echo "release-publish: release branch: the marketplace entry follows '$branch' but origin has no '$branch' branch, and this step never creates it; create it once (git push origin $release_sha:refs/heads/$branch) and re-run" >&2
+    return 1
+  fi
+  [ "$cur" != "$release_sha" ] || return 0
+  if ! git cat-file -e "$cur^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$cur" "$release_sha" 2>/dev/null; then
+    echo "release-publish: release branch: moving '$branch' from $(sanitize_printable "$cur") to $tag ($release_sha) is not a fast-forward, so it was left where it is; it carries a commit the release does not" >&2
+    return 1
+  fi
+  if ! hook_git push origin "$release_sha:refs/heads/$branch"; then
+    echo "release-publish: release branch: pushing '$branch' to $tag ($release_sha) failed" >&2
+    return 1
+  fi
+  echo "release-publish: moved $branch to $tag ($release_sha)"
+}
+release_branch_rc=0
+advance_release_branch || release_branch_rc=1
+
 # --- Relabel the merged release PR (issue #173) ------------------------------
 
 # release-please tracks release state independently of the tag/window lock
@@ -719,6 +794,10 @@ EOF
 }
 rerun_window_lock
 
+if [ "$release_branch_rc" -ne 0 ]; then
+  echo "release-publish: $tag is published, but '$RL_RELEASE_BRANCH' was not moved to it (named above): marketplace installs stay on the previous release until it is; clear the cause and re-run" >&2
+  exit 1
+fi
 if [ "$release_present" -eq 1 ]; then
   echo "release-publish: $tag and its GitHub Release already exist; re-ran the idempotent post-publish steps (REQ-B1.4; any warning above names the manual follow-up)"
 elif [ "$resume" -eq 1 ]; then

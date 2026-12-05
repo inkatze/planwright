@@ -31,6 +31,22 @@ marketplace, then install the plugin (`<plugin>@<marketplace>`, both named
 /plugin install planwright@planwright
 ```
 
+**Marketplace installs track releases.** The marketplace entry follows this
+repository's `release` branch, which only the release publish step moves, and
+only to the commit of a release tag it has already pushed. An install or an
+update therefore delivers the latest published release, never a later commit
+on `main`: a fix reaches a marketplace install through the next release.
+
+A marketplace added at a ref of your own
+(`/plugin marketplace add inkatze/planwright#<ref>`) reads that ref's entry
+instead of the default branch's. A ref from before the entry followed
+`release` lists the plugin at its own tree, so it installs that ref; a later
+ref, `main` included, lists it at `release` and still installs the latest
+release.
+
+To run `main` deliberately, run it from a checkout: the plugin directory flag
+below, or the writer (Option B), which copies from the checkout you choose.
+
 For local development against a checkout, launch with the plugin directory
 flag instead:
 
@@ -89,7 +105,8 @@ core doctrine beside its own script. See
 
 ### Upgrading and cleaning up
 
-- **Plugin:** upgrade through the marketplace; Claude Code manages versions.
+- **Plugin:** upgrade through the marketplace; Claude Code manages versions,
+  and each upgrade is to the latest published release.
 - **Writer:** re-running `scripts/install.sh` refresh-copies but never deletes,
   so files removed or renamed in a newer planwright would linger. To upgrade
   cleanly, **delete `~/.claude/planwright/` first, then re-run the writer**
@@ -378,6 +395,16 @@ toolchain `mise.toml` pins). A
 partial publish — tag pushed but its Release missing — resumes by creating the
 Release rather than refusing. It tags the observed release-merge commit, never
 `HEAD`.
+
+Once the Release exists, the script fast-forwards the `release` branch on
+`origin` to the tag's commit: that branch is what
+[marketplace installs follow](#option-a--claude-code-plugin-primary), so this
+is the moment a release reaches them. It moves the branch only where the
+release commit's own marketplace entry follows it, never creates it and never
+forces it. When `origin` has no `release` branch, does not hold the tag at the
+release commit, or the move is not a fast-forward, the branch stays where it
+is and the run fails with the tag and Release already published; clear the
+cause and re-run, which retries only what is left.
 
 ### Armed mode (optional — shrinks the locked window)
 

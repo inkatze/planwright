@@ -9,7 +9,8 @@
 #             `writer,marketplace`:
 #               writer       scripts/install.sh into a scratch CLAUDE_DIR,
 #                            itself run under the allowlist PATH
-#               marketplace  `claude plugin marketplace add` of <source> and
+#               marketplace  `claude plugin marketplace add` of a scratch
+#                            copy of <source> listing the copy itself, and
 #                            `claude plugin install planwright@planwright` into
 #                            a scratch CLAUDE_CONFIG_DIR, on the caller's PATH
 #                            (the CLI is the adopter's own installer); a
@@ -206,7 +207,24 @@ for m in $mode_list; do
       ;;
     marketplace)
       command -v claude >/dev/null 2>&1 || die 1 "marketplace mode: no claude on PATH"
-      claude_scratch plugin marketplace add "$src" >/dev/null \
+      # The shipped marketplace entry follows the release branch on the
+      # plugin's remote, which is not the tree under test: install from a
+      # copy of <source> whose marketplace lists the copy itself.
+      market="$work/market"
+      mkdir -p "$market" || die 1 "marketplace mode: cannot create the scratch marketplace"
+      for e in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        case ${e##*/} in .git) continue ;; esac
+        cp -RP -- "$e" "$market/" || die 1 "marketplace mode: cannot copy the source tree"
+      done
+      if ! {
+        mkdir -p "$market/.claude-plugin" \
+          && printf '%s\n' '{ "name": "planwright", "owner": { "name": "install-smoke" }, "plugins": [{ "name": "planwright", "source": "./" }] }' \
+            >"$market/.claude-plugin/marketplace.json"
+      }; then
+        die 1 "marketplace mode: cannot write the scratch marketplace manifest"
+      fi
+      claude_scratch plugin marketplace add "$market" >/dev/null \
         || die 1 "marketplace mode: claude plugin marketplace add failed"
       claude_scratch plugin install planwright@planwright >/dev/null \
         || die 1 "marketplace mode: claude plugin install failed"

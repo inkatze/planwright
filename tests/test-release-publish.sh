@@ -1876,6 +1876,135 @@ assert_eq "core-pin/resume: exit 0" "$RC" "0"
 want "core-pin/resume: the Release is created" gh_called "$LOG" "release create"
 assert_eq "core-pin/resume: no rebuild judged the pin again" "$(cat "$tmp/stub-dist.log")" ""
 
+# ===========================================================================
+# The release branch follows the pushed tag (universal-binary REQ-B1.9): where
+# the marketplace entry for the tree's own plugin follows `release`, a publish
+# fast-forwards origin's `release` to the tag's commit, and to nothing else.
+# ===========================================================================
+# write_market <dir> <source-json> — a marketplace listing the fixture plugin.
+write_market() {
+  mkdir -p "$1/.claude-plugin"
+  cat >"$1/.claude-plugin/marketplace.json" <<EOF
+{
+  "name": "fixture",
+  "plugins": [{ "name": "fixture", "source": $2 }]
+}
+EOF
+}
+FOLLOWS='{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
+origin_release() { git -C "$1.git" rev-parse -q --verify refs/heads/release 2>/dev/null || echo none; }
+# released <dir> <source-json> — v0.1.0 tagged and pushed with origin's
+# `release` at its commit, then the 0.2.0 bump on main, unpublished.
+released() {
+  new_repo "$1"
+  write_market "$1" "$2"
+  seed_version "$1" 0.1.0
+  gc "$1" tag -a -m v0.1.0 v0.1.0
+  gc "$1" push -q origin v0.1.0 HEAD:refs/heads/release 2>/dev/null
+  seed_version "$1" 0.2.0
+}
+
+r="$tmp/rb-move"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "REQ-B1.9 release-branch/move: exit 0" "$RC" "0"
+want "release-branch/move: the tag is on origin" origin_has_tag "$r" v0.2.0
+assert_eq "REQ-B1.9 release-branch/move: origin's release is the pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+assert_ne "release-branch/move: release left the previous release (the move is real)" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/move: the move is reported" "$OUT" "moved release to v0.2.0"
+
+# A re-run after the publish leaves it where it is.
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/rerun: exit 0" "$RC" "0"
+assert_eq "release-branch/rerun: release stays on the tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# A publish killed after its Release was created heals on the re-run.
+r="$tmp/rb-heal"
+released "$r" "$FOLLOWS"
+gc "$r" tag v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/heal: exit 0" "$RC" "0"
+assert_eq "release-branch/heal: a re-run moves release to the already-pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# A tree whose entry does not follow `release` keeps a branch of that name
+# untouched, and one with no marketplace publishes as before.
+r="$tmp/rb-relative"
+released "$r" '"./"'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/relative: exit 0" "$RC" "0"
+assert_eq "release-branch/relative: an entry with a relative source moves nothing" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-otherref"
+released "$r" '{ "source": "github", "repo": "example/fixture", "ref": "stable" }'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/other-ref: exit 0" "$RC" "0"
+assert_eq "release-branch/other-ref: an entry following another ref moves nothing" "$(origin_release "$r")" "$OLD"
+
+# REQ-B1.9: the move is not a fast-forward. The tag and the Release stand; the
+# branch does not move and the run fails naming why.
+r="$tmp/rb-nonff"
+released "$r" "$FOLLOWS"
+gc "$r" checkout -q --detach v0.1.0
+gc "$r" commit -q --allow-empty -m "chore: a commit only release carries"
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+gc "$r" checkout -q main
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "REQ-B1.9 release-branch/non-ff: exits non-zero" "$RC" "0"
+assert_eq "REQ-B1.9 release-branch/non-ff: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/non-ff: names the refused fast-forward" "$ERR" "not a fast-forward"
+want "release-branch/non-ff: the tag is still published" origin_has_tag "$r" v0.2.0
+want "release-branch/non-ff: the Release is still created" gh_called "$LOG" "release create"
+
+# REQ-B1.9: the tag is absent from the remote. A git that reports the tag push
+# done without sending it stands in for a remote that dropped it.
+r="$tmp/rb-tagabsent"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+shim="$tmp/rb-shim"
+mkdir -p "$shim"
+cat >"$shim/git" <<SHIM
+#!/bin/sh
+case " \$* " in *" push origin refs/tags/"*) exit 0 ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$shim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
+assert_ne "REQ-B1.9 release-branch/tag-absent: exits non-zero" "$RC" "0"
+deny "release-branch/tag-absent: the tag never reached origin (the case is real)" origin_has_tag "$r" v0.2.0
+assert_eq "REQ-B1.9 release-branch/tag-absent: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/tag-absent: names the missing tag" "$ERR" "is not on origin"
+
+# A tag on origin at another commit than the release commit is not followed.
+r="$tmp/rb-tagelsewhere"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+gc "$r" commit -q --allow-empty -m "chore: unrelated follow-up"
+gc "$r" push -q origin main 2>/dev/null
+gc "$r" tag v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_ne "release-branch/tag-elsewhere: exits non-zero" "$RC" "0"
+assert_eq "release-branch/tag-elsewhere: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/tag-elsewhere: names the mismatch" "$ERR" "not the release commit"
+
+# The branch is never created: its first push is the operator's.
+r="$tmp/rb-nobranch"
+new_repo "$r"
+write_market "$r" "$FOLLOWS"
+seed_version "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/no-branch: exits non-zero" "$RC" "0"
+assert_eq "release-branch/no-branch: the branch is not created" "$(origin_release "$r")" "none"
+assert_contains "release-branch/no-branch: names the missing branch" "$ERR" "has no 'release' branch"
+want "release-branch/no-branch: the tag is still published" origin_has_tag "$r" v0.1.0
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1
