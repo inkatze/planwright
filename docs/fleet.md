@@ -845,7 +845,9 @@ headless and stream-json launchers, the tower launcher (`--dry-run` included),
 `scripts/flight-dispatch.sh` on both backends, and `scripts/offload-dispatch.sh`
 on its tmux rung (plain or `--profile`) and its print rung. The offload tmux
 window also drops both variables, since it starts from the tmux server's
-environment rather than the caller's.
+environment rather than the caller's. The stream-json `recover` and `relaunch`
+ask too, before they touch a worker: a refused one leaves its last run's
+record, its receipts and its running process as they were.
 
 A session can still run without planwright another way (`disableAllHooks`,
 the plugin disabled or not loaded). The stream-json supervisor checks for

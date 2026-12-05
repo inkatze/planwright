@@ -289,6 +289,30 @@ printf '%s\n' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'
 run_case h21 "$ev" SHIM_HOLD=120
 expect_retired "h21 (no planwright skill, no plugin list)" h21
 
+# --- h22: a recover or a relaunch asked for in bare or safe mode is refused
+# before it touches the worker: the last run's record stays, nothing starts ----
+h22_dir="$tmp/h-h2/streamjson/sjhch2"
+h22_before=$(cat "$h22_dir/result") || fail "h22: the h2 run left no result to keep"
+for h22_env in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=yes; do
+  for h22_verb in recover relaunch; do
+    : >"$tmp/r-h2/argv"
+    rc=0
+    if [ "$h22_verb" = recover ]; then
+      out=$(senv "$tmp/h-h2" "$tmp/r-h2" "$h22_env" SHIM_READ_FIRST=0 -- recover sjhch2 --foreground 2>&1) || rc=$?
+    else
+      out=$(senv "$tmp/h-h2" "$tmp/r-h2" "$h22_env" SHIM_READ_FIRST=0 -- relaunch sjhch2 2>&1) || rc=$?
+    fi
+    [ "$rc" -eq 2 ] || fail "h22: $h22_verb under $h22_env: expected exit 2, got $rc ($out)"
+    case $out in
+      *'bare mode'* | *'safe mode'*) ;;
+      *) fail "h22: the $h22_verb refusal under $h22_env does not say why ($out)" ;;
+    esac
+    [ "$(cat "$h22_dir/result" 2>/dev/null)" = "$h22_before" ] \
+      || fail "h22: the refused $h22_verb under $h22_env removed or changed the last run's record"
+    [ ! -s "$tmp/r-h2/argv" ] || fail "h22: the refused $h22_verb under $h22_env started the CLI"
+  done
+done
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
