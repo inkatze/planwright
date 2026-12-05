@@ -258,18 +258,19 @@ var (
 )
 
 var (
-	// afterAtRe is the whole run a name@host form puts after its @.
+	// afterAtRe is the run of version-like and host-like bytes after an @.
 	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
 	// versionRe is what may follow the @ of name@version: latest, a bare
 	// number, or a v-prefixed or dotted number, the last two with an optional
-	// prerelease and build suffix as semver spells them (hyphens inside an
-	// identifier included). Case matters: a name that merely reads like a
-	// version (V2, Latest) is a host. A suffix whose dotted identifier is
-	// alphabetic never gets here: emailRe refuses it first.
+	// prerelease and build suffix shaped like semver's (hyphens inside an
+	// identifier included, the identifier itself free text). Case matters: a
+	// name that merely reads like a version (V2, Latest) is a host. A dotted
+	// identifier of two letters or more before any + never gets here: emailRe
+	// refuses it first.
 	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`)
-	// ipv4Re is four dotted numbers, with or without a suffix, which
-	// versionRe reads as a version but which names a machine.
-	ipv4Re = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}(?:[-+]|$)`)
+	// ipv4Re is four dotted numbers, v-prefixed or not, with or without a
+	// suffix: versionRe reads it as a version, but it names a machine.
+	ipv4Re = regexp.MustCompile(`^v?\d+(?:\.\d+){3}(?:[-+]|$)`)
 )
 
 // Lint refuses text a committed case may not carry: a token-shaped value, a
