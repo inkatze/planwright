@@ -529,28 +529,44 @@ func sedWrites(s string) (writes, ok bool) {
 	}
 }
 
-// fileTool judges a file tool's target.
+// fileTool judges a file tool's targets: every path it names under either
+// key, in any letter case, since the tool may honour another than the
+// floor's reader would.
 func (h *hits) fileTool(tool string, input json.RawMessage) {
 	var in struct {
-		FilePath     string          `json:"file_path"`
-		NotebookPath string          `json:"notebook_path"`
-		Edits        json.RawMessage `json:"edits"`
+		Edits json.RawMessage `json:"edits"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		h.unsure("the "+tool+" input is unreadable", ClassSecret)
 		return
 	}
-	p := in.FilePath
-	if p == "" {
-		p = in.NotebookPath
-	}
-	if p == "" {
+	if h.pathFields(input, tool, "file_path", "notebook_path") == 0 {
 		h.unsure("the "+tool+" call names no file", ClassSecret)
 		return
 	}
-	h.writeTarget(word{p, true}, tool)
 	var edits []json.RawMessage
 	if len(in.Edits) > 0 && json.Unmarshal(in.Edits, &edits) != nil {
 		h.unsure("the "+tool+" edits are unreadable", ClassSecret)
 	}
+}
+
+// pathFields judges each path a tool names under any of keys as a write
+// target, and returns how many it found. A value that is not a string asks.
+func (h *hits) pathFields(input json.RawMessage, tool string, keys ...string) int {
+	n := 0
+	for _, k := range keys {
+		for _, v := range fieldsFold(input, k) {
+			var p string
+			switch {
+			case json.Unmarshal(v, &p) != nil:
+				h.unsure("the "+tool+" call names a path the floor cannot read", ClassSecret)
+			case p != "":
+				h.writeTarget(word{p, true}, tool)
+			default:
+				continue
+			}
+			n++
+		}
+	}
+	return n
 }

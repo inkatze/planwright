@@ -198,6 +198,8 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 			return
 		}
 	}
+	// A tool that does not only read writes the paths it names as its target.
+	h.pathFields(input, tool, "path", "file_path", "filepath", "notebook_path", "destination", "dest", "target", "new_path")
 	switch {
 	case strings.HasPrefix(flat, "merge") && !strings.HasPrefix(flat, "mergebranch"),
 		strings.Contains(flat, "automerge") && !strings.HasPrefix(flat, "disable"), strings.HasPrefix(flat, "enqueue"):

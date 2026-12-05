@@ -305,3 +305,23 @@ func TestMoreGuardedPaths(t *testing.T) {
 		{`git config --remove-section alias`, nil, false},
 	})
 }
+
+// Every path a file tool may write is judged, not only the first it names,
+// and a connector's file writes are judged as the file tools' are.
+func TestEveryPathAFileToolWrites(t *testing.T) {
+	f := New()
+	deny := []Class{ClassSecret}
+	for _, c := range []struct {
+		tool string
+		v    verdict
+	}{
+		{"NotebookEdit", verdict{`{"file_path":"/w/unit/a.ipynb","notebook_path":"/w/unit/.claude/settings.json"}`, deny, true}},
+		{"Write", verdict{`{"file_path":"/w/unit/a","File_Path":"/w/unit/.claude/settings.json","content":"x"}`, deny, true}},
+		{"mcp__filesystem__write_file", verdict{`{"path":"/w/unit/.claude/settings.json","content":"x"}`, deny, true}},
+		{"mcp__filesystem__move_file", verdict{`{"source":"/w/unit/a","destination":"/w/unit/.claude/settings.json"}`, deny, true}},
+		{"mcp__filesystem__read_file", verdict{`{"path":"/w/unit/.claude/settings.json"}`, nil, false}},
+		{"mcp__filesystem__edit_file", verdict{`{"path":"/w/unit/docs/a.md","edits":[]}`, nil, false}},
+	} {
+		expect(t, f, row, tool(c.tool, c.v.in), verdict{c.tool + " " + c.v.in, c.v.want, c.v.certain})
+	}
+}
