@@ -441,6 +441,34 @@ for d in notdir dangling dotslice dotdotslice; do
   run_h check --root "$tmp/$d"
   [ "$rc" = 5 ] || fail "check, $d core/compare: exit $rc, want 5"
 done
+# An entry beside a passing slice that is not a directory of its own fails
+# check rather than being skipped (a file, a dangling symlink) or followed (a
+# symlink to a slice that would pass).
+for e in file dangling linked; do
+  er=$tmp/entry-$e
+  slice "$er" good script "$original" "$original"
+  run_h record --root "$er" "$er/core/compare/good"
+  [ "$rc" = 0 ] || fail "record good for a $e entry: exit $rc: $(cat "$tmp/err")"
+  case $e in
+    file)
+      : >"$er/core/compare/stray"
+      want='stray: not a directory'
+      ;;
+    dangling)
+      ln -s gone "$er/core/compare/stray"
+      want='stray: a symlink'
+      ;;
+    linked)
+      mkdir -p "$tmp/entry-outside"
+      cp -R "$er/core/compare/good" "$tmp/entry-outside/stray"
+      ln -s "$tmp/entry-outside/stray" "$er/core/compare/stray"
+      want='stray: a symlink'
+      ;;
+  esac
+  run_h check --root "$er"
+  [ "$rc" = 5 ] || fail "check, a core/compare entry that is a $e: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+  grep -q "core/compare/$want" "$tmp/err" || fail "check, a core/compare entry that is a $e: not reported: $(cat "$tmp/err")"
+done
 # A hook slice whose comparison fails is not timed.
 hr=$tmp/hookfail
 hook_slice "$hr" hf "$original" 'echo different'

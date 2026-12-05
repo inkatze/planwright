@@ -655,12 +655,21 @@ case $cmd in
       say "no core/compare/ directory under $root, so there is no slice to check"
     fi
     for s in "$root"/core/compare/* "$root"/core/compare/.[!.]* "$root"/core/compare/..?*; do
-      [ -d "$s" ] || continue
+      # A pattern that matched nothing stays as itself and names nothing.
+      [ -e "$s" ] || [ -L "$s" ] || continue
       count=$((count + 1))
       # Probed in this shell (the first call; later ones return at once), so
       # the slice subshells inherit the result instead of probing again.
       need_perl
-      if [ -f "$s/slice.conf" ]; then
+      # Skipped, a slice committed as a file or a dangling link would pass
+      # unchecked; followed, a link would run slice data kept outside the tree.
+      if [ -L "$s" ]; then
+        say "core/compare/$(one_line "${s##*/}"): a symlink, which check refuses (a slice is a directory of its own)"
+        slice_rc=5
+      elif [ ! -d "$s" ]; then
+        say "core/compare/$(one_line "${s##*/}"): not a directory, which check refuses"
+        slice_rc=5
+      elif [ -f "$s/slice.conf" ]; then
         (check_slice "$s") &
         child_pid=$!
         wait "$child_pid"

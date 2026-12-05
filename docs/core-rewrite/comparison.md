@@ -102,8 +102,10 @@ scripts/core-compare.sh judge <shell-ms-file> <core-ms-file>         # the verdi
 The slice directory is a path from the working directory, not from the root.
 `record` writes `comparison.tsv` even when a case differs, and then exits 1.
 `check` compares every slice under `core/compare/` and times each hook slice
-whose comparison passed; a directory there with no `slice.conf` fails it, and
-with no `core/compare/` at all it passes with zero slices and says so.
+whose comparison passed; a directory there with no `slice.conf` fails it, as
+does anything else there that is not a directory of its own (a file, or a
+symlink, dangling or not), and with no `core/compare/` at all it passes with
+zero slices and says so.
 `judge` reads one non-negative decimal per line from each file.
 
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
