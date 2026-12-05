@@ -152,6 +152,9 @@ slice "$r" tsvdir script "$original" "$original"
 mkdir "$r/core/compare/tsvdir/comparison.tsv"
 run_h record --root "$r" "$r/core/compare/tsvdir"
 [ "$rc" = 5 ] || fail "record, a comparison.tsv that is a directory: exit $rc, want 5"
+# compare refuses it too rather than calling it missing and naming record.
+run_h compare --root "$r" "$r/core/compare/tsvdir"
+[ "$rc" = 5 ] || fail "compare, a comparison.tsv that is a directory: exit $rc, want 5: $(cat "$tmp/err")"
 
 # --- output naming the run's own directories is recorded with placeholders,
 # so the file regenerates on any machine.
@@ -282,6 +285,18 @@ TMPDIR=$tmp/tmpd run_h record --root "$r" "$r/core/compare/locked"
 [ "$rc" = 0 ] || fail "record, sides leaving locked directories: exit $rc: $(cat "$tmp/err")"
 for f in "$tmp"/tmpd/*; do
   [ ! -e "$f" ] || fail "record, sides leaving locked directories: scratch left behind: $f"
+done
+# Nor does one left by a side a signal stopped, which the runner never clears.
+lr=$tmp/siglocked
+slice "$lr" held script "$original" "mkdir -p locked/y && chmod 000 locked; echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+rm -r "$lr/core/compare/held/cases/no-args"
+mkdir -p "$tmp/sigtmpd"
+TMPDIR=$tmp/sigtmpd signal_test "record, TERM with a locked directory" TERM 143 record --root "$lr" "$lr/core/compare/held"
+for f in "$tmp"/sigtmpd/*; do
+  if [ -e "$f" ]; then
+    chmod -R u+rwx "$f"
+    fail "record, TERM with a locked directory: scratch left behind: $f"
+  fi
 done
 
 # --- a side ended by a signal records 128 plus its number, as a shell would.
@@ -416,10 +431,11 @@ if [ "$(id -u)" != 0 ]; then
   done
 fi
 # So does a core/compare that is not a directory, or a dot-named slice.
-mkdir -p "$tmp/notdir/core" "$tmp/dangling/core" "$tmp/dotslice/core/compare/.wip/cases/x"
+mkdir -p "$tmp/notdir/core" "$tmp/dangling/core" "$tmp/dotslice/core/compare/.wip/cases/x" \
+  "$tmp/dotdotslice/core/compare/..wip/cases/x"
 : >"$tmp/notdir/core/compare"
 ln -s gone "$tmp/dangling/core/compare"
-for d in notdir dangling dotslice; do
+for d in notdir dangling dotslice dotdotslice; do
   run_h check --root "$tmp/$d"
   [ "$rc" = 5 ] || fail "check, $d core/compare: exit $rc, want 5"
 done
@@ -562,14 +578,35 @@ rmdir "$b/cases/words/stdin"
 : >"$b/cases/words/files"
 expect5 "a files/ that is not a directory"
 rm "$b/cases/words/files"
-mkdir "$b/cases/.hidden"
-expect5 "a dot-named case"
-rmdir "$b/cases/.hidden"
+for f in stdin files; do
+  ln -s missing "$b/cases/words/$f"
+  expect5 "a case whose $f is a dangling symlink"
+  rm "$b/cases/words/$f"
+done
+for c in .hidden ..hidden; do
+  mkdir "$b/cases/$c"
+  expect5 "a case named $c"
+  rmdir "$b/cases/$c"
+done
 if [ "$(id -u)" != 0 ]; then
   chmod 0600 "$b/cases/words"
   expect5 "a case directory that cannot be entered"
   chmod 0700 "$b/cases/words"
 fi
+# An unreadable one is named as that input, not as a failed write or run.
+chmod 000 "$b/cases/words/args"
+if hermetic_access_denied r "$b/cases/words/args"; then
+  expect5 "an args file that cannot be read"
+  grep -q 'no readable args file' "$tmp/err" || fail "record, an unreadable args: not named: $(cat "$tmp/err")"
+fi
+chmod 644 "$b/cases/words/args"
+: >"$b/cases/words/stdin"
+chmod 000 "$b/cases/words/stdin"
+if hermetic_access_denied r "$b/cases/words/stdin"; then
+  expect5 "a stdin that cannot be read"
+  grep -q 'stdin is not a readable file' "$tmp/err" || fail "record, an unreadable stdin: not named: $(cat "$tmp/err")"
+fi
+rm -f "$b/cases/words/stdin"
 
 # --- usage.
 run_h

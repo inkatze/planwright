@@ -46,7 +46,7 @@ whole number of seconds, at most five digits and without a leading zero
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
 or a slower core; 2 usage; 5 an unreadable or malformed input, or no usable
-perl.
+perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
 }
 
@@ -429,6 +429,8 @@ build() {
 compare_slice() {
   crc=0
   build "$work/comparison.tsv" || crc=1
+  # Not missing: record, which that report names, refuses a directory there.
+  [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
   if [ ! -f "$sdir/comparison.tsv" ]; then
     say "$sname: no committed comparison.tsv (run: core-compare.sh record $sdir)"
     return 1

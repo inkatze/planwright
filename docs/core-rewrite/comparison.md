@@ -117,7 +117,7 @@ each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
 perl, or one missing `Time::HiRes` with a monotonic clock, `POSIX` or
-`File::Path`.
+`File::Path`; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 
 ## What a slice does
 
