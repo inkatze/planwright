@@ -209,13 +209,15 @@ skip_warn() {
 
 # core_only_root <dir>: succeed when <dir> holds only the installed core
 # (bin/planwright's data home): a core/ directory, or namespace directories
-# that each hold nothing but core/. Such a root has nothing for the chain to
-# use and is no misconfiguration, so it is skipped without a warning.
+# that each hold nothing but core/; a hidden entry never qualifies, directory
+# or not. Such a root has nothing for the chain to use and is no
+# misconfiguration, so it is skipped without a warning.
 core_only_root() {
   co_seen=0
   for co_e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
     [ -e "$co_e" ] || [ -L "$co_e" ] || continue
     [ -d "$co_e" ] && [ ! -L "$co_e" ] || return 1
+    case ${co_e##*/} in .*) return 1 ;; esac
     if [ "${co_e##*/}" != core ]; then
       co_ns=0
       for co_n in "$co_e"/* "$co_e"/.[!.]* "$co_e"/..?*; do

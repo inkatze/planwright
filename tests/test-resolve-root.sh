@@ -213,6 +213,14 @@ mkdir -p "$tmp/claudedir-hiddenns/planwright/planwright/core"
 run base CLAUDE_DIR="$tmp/claudedir-hiddenns" "$SH" "$RESOLVER" install
 assert_contains "install: a hidden file beside a namespace's core warns" "writer-mode" "$err"
 
+mkdir -p "$tmp/claudedir-hiddendir/planwright/.backup/core"
+run base CLAUDE_DIR="$tmp/claudedir-hiddendir" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden directory holding core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-hiddendir-beside/planwright/core" "$tmp/claudedir-hiddendir-beside/planwright/.backup/core"
+run base CLAUDE_DIR="$tmp/claudedir-hiddendir-beside" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden directory holding core beside core warns" "writer-mode" "$err"
+
 mkdir -p "$tmp/claudedir-linkcore/planwright" "$tmp/elsewhere-core"
 ln -s "$tmp/elsewhere-core" "$tmp/claudedir-linkcore/planwright/core"
 run base CLAUDE_DIR="$tmp/claudedir-linkcore" "$SH" "$RESOLVER" install
