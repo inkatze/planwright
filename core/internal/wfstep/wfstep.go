@@ -90,15 +90,15 @@ func split(src []byte) []line {
 func isItem(text string) bool { return strings.HasPrefix(text, "- ") || text == "-" }
 
 // afterDashes strips the "- " prefixes a line opens nested list items with,
-// returning the rest and its column.
-func afterDashes(l line) (string, int) {
-	text, col := l.text, l.indent
+// returning the rest, its column and the innermost dash's column.
+func afterDashes(l line) (text string, col, dash int) {
+	text, col, dash = l.text, l.indent, l.indent
 	for isItem(text) {
 		rest := strings.TrimLeft(strings.TrimPrefix(text, "-"), " ")
-		col += len(text) - len(rest)
+		dash, col = col, col+len(text)-len(rest)
 		text = rest
 	}
-	return text, col
+	return text, col, dash
 }
 
 // key splits a mapping line into its key and inline value, the value's
@@ -123,8 +123,13 @@ func blockLines(ls []line) []bool {
 		if inBlock[i] {
 			continue
 		}
-		text, col := afterDashes(ls[i])
+		text, col, dash := afterDashes(ls[i])
 		_, v, ok := key(text)
+		if !ok && isItem(ls[i].text) {
+			// A bare header is a list item's whole value ("- |"), its text
+			// indented past the item's dash rather than past a key.
+			v, col, ok = text, dash, true
+		}
 		if !ok || !blockHeader.MatchString(v) {
 			continue
 		}
@@ -144,7 +149,7 @@ const oddBreaks = "\r\u0085  "
 // another case, a flow mapping, and a quoted value left open at the line's
 // end, whose next lines could read as keys.
 func shape(l line) error {
-	text, _ := afterDashes(l)
+	text, _, _ := afterDashes(l)
 	if text == "" {
 		return nil
 	}

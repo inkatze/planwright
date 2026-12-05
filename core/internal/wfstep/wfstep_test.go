@@ -230,6 +230,25 @@ func TestATabInsideABlockIsText(t *testing.T) {
 	}
 }
 
+// A block scalar written as a list item ("- |") is text too: a tab in it is
+// no bad indent, and a steps list spelled inside it is no step.
+func TestABlockAsAListItemIsText(t *testing.T) {
+	inStep := workflow("- uses: ./.github/actions/a\n  with:\n    lines:\n      - |\n        \tindented by a tab\n      -   >-\n       steps:\n         - run: if true; then echo; fi\n")
+	if got, err := Check(inStep, nil); err != nil || len(got) > 0 {
+		t.Errorf("inside a step: %v %v", got, err)
+	}
+	src := "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            steps:\n              - run: if true; then echo; fi\n    steps:\n      - run: scripts/a.sh\n"
+	steps, err := Steps([]byte(src))
+	if err != nil || len(steps) != 1 || steps[0].Run != "scripts/a.sh" {
+		t.Errorf("outside a step: %+v %v", steps, err)
+	}
+	// The block ends where the indent returns to the item's dash.
+	src = "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            text\n    steps:\n      - run: if true; then echo; fi\n"
+	if got, err := Check([]byte(src), nil); err != nil || len(got) != 1 {
+		t.Errorf("a step after the block: %v %v", got, err)
+	}
+}
+
 // A comment less indented than a block scalar's text ends the block, as
 // YAML reads it, rather than failing the step; text after it still fails.
 func TestACommentEndsABlock(t *testing.T) {
