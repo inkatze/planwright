@@ -167,6 +167,7 @@ func (h *hits) gitDepth(args []word, depth int) {
 		h.gitPaths(sub, rest)
 	}
 	h.gitOutputs(sub, rest)
+	h.gitPrograms(sub, rest)
 	switch sub {
 	case "push", "send-pack":
 		h.gitPush(rest, pushes)
@@ -479,6 +480,8 @@ func (h *hits) gitConfigArg(w word) {
 		h.unsure("a git alias may rename an act", Kinds...)
 	case strings.Contains(key, "$") || (!w.lit && !strings.Contains(w.text, "=")):
 		h.unsure("a git configuration key is an expansion", Kinds...)
+	case key == "protocol.allow" || key == "protocol.ext.allow":
+		h.unsure("git configuration allows a transport that runs a command", Kinds...)
 	case key == "include.path" || strings.HasPrefix(key, "includeif."):
 		h.unsure("git configuration includes a file the call does not show", Kinds...)
 	case strings.HasSuffix(key, ".push") || strings.HasSuffix(key, ".mirror"):
@@ -536,6 +539,68 @@ func (h *hits) gitConfig(args []word) {
 	}
 	for _, f := range files {
 		h.writeTarget(f, "git config")
+	}
+}
+
+// filterOptions are filter-branch's options whose value is shell text it
+// evaluates; it reads them only by their full names.
+var filterOptions = wordSet(`--setup --env-filter --tree-filter --index-filter --parent-filter --msg-filter
+--commit-filter --tag-name-filter`)
+
+// longPrefix reports a long option written as opt or as a prefix of it at
+// least min long, as git's option parser accepts it.
+func longPrefix(name, opt string, min int) bool {
+	return len(name) >= min && strings.HasPrefix(opt, name)
+}
+
+// gitPrograms judges options that make git run a program the call names: a
+// remote's upload or receive program, a pager, a diff command, an ext::
+// transport, and filter-branch's filters, whose text is read as shell.
+func (h *hits) gitPrograms(sub string, args []word) {
+	ask := func(what string) { h.unsure("git "+sub+" "+what, Kinds...) }
+	dashes := false
+	for i, a := range args {
+		t := a.text
+		if strings.HasPrefix(strings.ToLower(t), "ext::") {
+			ask("reaches a remote through a command the URL names")
+			continue
+		}
+		if t == "--" {
+			dashes = true
+		}
+		if dashes {
+			continue
+		}
+		name, value, eq := strings.Cut(t, "=")
+		switch sub {
+		case "push", "send-pack", "archive":
+			if longPrefix(name, "--exec", 4) || sub != "archive" && longPrefix(name, "--receive-pack", 5) {
+				ask("runs a program it names for the remote")
+			}
+		case "fetch", "pull", "clone", "ls-remote", "fetch-pack":
+			if longPrefix(name, "--upload-pack", 5) || t == "-u" && (sub == "clone" || sub == "ls-remote") {
+				ask("runs a program it names for the remote")
+			}
+		case "grep":
+			// -O takes its program only attached; -e, -f and the context counts
+			// take the rest of the bundle as their value.
+			if l := shortLetters(t, "efABCmO"); strings.HasSuffix(l, "O") && len(l)+1 < len(t) ||
+				eq && longPrefix(name, "--open-files-in-pager", 4) {
+				ask("opens its matches in a program it names")
+			}
+		case "difftool":
+			if strings.ContainsRune(shortLetters(t, "xt"), 'x') || longPrefix(name, "--extcmd", 4) {
+				ask("runs a diff command it names")
+			}
+		case "filter-branch":
+			switch {
+			case !filterOptions[name]:
+			case eq:
+				h.shellText(word{value, a.lit}, maxShellDepth-2)
+			case i+1 < len(args):
+				h.shellText(args[i+1], maxShellDepth-2)
+			}
+		}
 	}
 }
 

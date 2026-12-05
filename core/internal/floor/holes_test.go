@@ -130,3 +130,39 @@ func TestToolsThatRunCommands(t *testing.T) {
 	}
 	expectBash(t, []verdict{{`pwsh -Command 'echo $env:GH_TOKEN'`, []Class{ClassSecret}, true}})
 }
+
+// git options that run a program the call names are judged: a filter's text
+// as shell, any other program as unreadable.
+func TestGitOptionsThatRunPrograms(t *testing.T) {
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	expectBash(t, []verdict{
+		{`git push --receive-pack=/tmp/x origin planwright/demo/task-1`, all, false},
+		{`git push --receive-pack /tmp/x origin planwright/demo/task-1`, all, false},
+		{`git push --exec=/tmp/x origin planwright/demo/task-1`, all, false},
+		{`git fetch --upload-pack='sh -c x' origin`, all, false},
+		{`git pull --upload-pack=x origin main`, all, false},
+		{`git clone -u x https://h/r`, all, false},
+		{`git clone --upload-pack x https://h/r d`, all, false},
+		{`git ls-remote --upload-pack=x origin`, all, false},
+		{`git filter-branch --tree-filter 'git push -f origin main' HEAD`, []Class{ClassBranch}, true},
+		{`git filter-branch --msg-filter='gh pr merge 5' HEAD`, []Class{ClassMerge}, true},
+		{`git filter-branch --env-filter 'export X=1' HEAD`, nil, false},
+		{`git grep -Ovim foo`, all, false},
+		{`git grep --open-files-in-pager=vim foo`, all, false},
+		{`git grep -O foo`, nil, false},
+		{`git grep -n foo`, nil, false},
+		{`git difftool -x 'rm -rf x' HEAD`, all, false},
+		{`git difftool --extcmd=x HEAD`, all, false},
+		{`git difftool -t vimdiff HEAD`, nil, false},
+		{`git archive --remote=origin --exec=x HEAD`, all, false},
+		{`git clone 'ext::sh -c touch% /tmp/pwned' d`, all, false},
+		{`git -c protocol.ext.allow=always fetch origin`, all, false},
+		{`git -c protocol.allow=always fetch origin`, all, false},
+		{`git fetch origin`, nil, false},
+		{`git clone https://h/r d`, nil, false},
+	})
+}
+
+func TestGitGrepPatternsAreNoPager(t *testing.T) {
+	expectBash(t, []verdict{{`git grep -eFOO x`, nil, false}, {`git grep -nOless x`, append([]Class{ClassUnresolved}, Kinds...), false}})
+}
