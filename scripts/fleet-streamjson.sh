@@ -340,6 +340,8 @@
 #       attention items (the Awaiting-input halt of the affected unit; the
 #       tower and other workers continue). A launch opt-in record the resume
 #       cannot trust refuses the recover with exit 7: launch the worker fresh.
+#       So does a last run that ended cause=hook-missing or
+#       cause=plugin-missing: the resume would run without planwright again.
 #   fleet-streamjson.sh relaunch <worker> [--grace <secs>]
 #       Move a LIVE worker onto the profile and config installed now: a plain
 #       `stop` (the scratch root stays), then `recover --cwd` with the
@@ -3970,6 +3972,16 @@ cmd_recover() {
       exit 3
     fi
   done
+
+  # A run retired for running without planwright is not retried: a resume
+  # starts the same launch settings, which would be retired the same way.
+  rc_last=$(head -n 1 "$dir/result" 2>/dev/null) || rc_last=''
+  case $rc_last in
+    *"${TAB}cause=hook-missing" | *"${TAB}cause=plugin-missing")
+      printf '%s\n' "$me: recovery refused for $worker: its last run was stopped for running without planwright (${rc_last##*"$TAB"}), and a resume would start it the same way; launch it fresh once its launch settings load planwright@planwright with its hooks (no bare or safe mode, no disableAllHooks)" >&2
+      exit 7
+      ;;
+  esac
 
   sid=$(cat "$dir/session" 2>/dev/null) || sid=''
   if ! valid_reqid "${sid:-}"; then

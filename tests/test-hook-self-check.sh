@@ -247,6 +247,18 @@ ev="$tmp/ev-h18"
 run_case h18 "$ev"
 expect_running_on "h18 (planwright and its skills loaded)" h18
 
+# --- h19: a run stopped for its missing hook or plugin is not recovered: a
+# resume would start the same setup ---------------------------------------------
+for hc in h1 h7; do
+  : >"$tmp/r-$hc/argv"
+  rc=0
+  # SHIM_READ_FIRST=0: a recover that wrongly went ahead ends at once.
+  out=$(senv "$tmp/h-$hc" "$tmp/r-$hc" SHIM_READ_FIRST=0 -- recover "sjhc$hc" --foreground 2>&1) || rc=$?
+  [ "$rc" -eq 7 ] || fail "h19: recover after the $hc stop: expected exit 7, got $rc ($out)"
+  case $out in *fresh*) ;; *) fail "h19: the $hc recover refusal does not say to launch fresh ($out)" ;; esac
+  [ ! -s "$tmp/r-$hc/argv" ] || fail "h19: recover after the $hc stop started the CLI"
+done
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
