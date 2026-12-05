@@ -1,0 +1,132 @@
+# Comparing a moved script or hook with its shell original
+
+When a slice moves a script's or a hook's work into the core, it proves two
+things before the shim replaces the shell body: the core gives the same
+answers as the shell original, and a hook call is no slower. Both run through
+one harness, `scripts/core-compare.sh`, over cases the slice records.
+
+## A slice's recorded cases
+
+Each slice keeps one directory, `core/compare/<slice>/`:
+
+```text
+core/compare/<slice>/
+  slice.conf        key=value lines: kind, shell, core, and optionally pass
+  kinds             optional, <kind><TAB><ERE> lines naming error kinds
+  cases/<case>/     one directory per case
+    args            required, the arguments, one per line (empty passes none)
+    stdin           optional, the bytes fed on stdin
+    files/          optional, copied into the working directory
+  comparison.tsv    the committed comparison, written by `record`
+```
+
+`slice.conf` keys:
+
+- `kind`: `script`, compared only, or `hook`, compared and timed.
+- `shell`: the shell original, a path relative to the root (below), then any
+  fixed arguments: the remaining blank-separated words, taken literally (no
+  quoting or expansion), so an argument holding a space goes in a case's
+  `args` instead. Once the shim takes over `scripts/<name>.sh`, the original
+  body is kept at a path of its own for as long as the comparison runs; a
+  slice whose `shell` and `core` name the same command with the same fixed
+  arguments is refused.
+- `core`: the core version the same way, usually the shim
+  (`scripts/<name>.sh`) or `bin/planwright <verb>`.
+- `pass`: names of environment variables passed to both sides, separated by
+  spaces (for example the variables the launcher reads to find the
+  executable). Only `PLANWRIGHT_` and `CLAUDE_` names of uppercase letters,
+  digits and `_` are accepted, and not `PLANWRIGHT_ROOT`, which the harness
+  sets; anything else, a loader or shell setting say, could change what runs.
+
+The root is the repository the harness lives in, or the tree `--root` names
+(never `/`). A command's path stays inside it, symlinks resolved, and names an
+executable file that is not itself a symlink. The file is parsed, never
+sourced, and each side runs only through the argv it names. A slice or case
+name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
+digit. A case's `stdin` or `files/` present in an unusable form (a dangling
+symlink, the wrong file type) fails the slice rather than being read as absent,
+and so does an entry under `cases/` that is not a directory, or is a symlink
+(dangling or to a directory).
+
+Every run starts from a fresh working directory holding only the case's
+`files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
+`TMPDIR`, `PLANWRIGHT_ROOT` (the root) and the `pass` names, nothing else.
+Both sides share the root, so a case must not write outside its working
+directory and home: the shell side runs first and the core would see what it
+left. Before comparing, the run's working directory, home and root are
+replaced in its output by `@CWD@`, `@HOME@` and `@ROOT@`, so output naming
+them compares equal on both sides and on every machine. Each run is bounded
+(`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive whole number of seconds, at
+most five digits and without a leading zero, default 60), and the first run
+past the bound ends the case as a difference. A side that cannot be started
+(its interpreter missing, say) fails the slice closed rather than comparing
+equal to another that cannot.
+
+## What is compared
+
+For each case, both sides' exit code, error kind and stdout bytes. The error
+kind is `none` when stderr is empty, otherwise the first `kinds` line whose
+pattern matches a line of stderr, otherwise `other`. A kind name is a
+lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
+are reserved. The wording of an error may change; its kind may not.
+
+`comparison.tsv` holds one row per case, sorted by name: each side's exit
+code, error kind and stdout checksum (`cksum:<crc>:<bytes>`), then `same` or
+`differs:` and the fields that differ (`exit`, `error-kind`, `stdout`,
+`timeout`). An exit cell holds the exit code, `128+N` for a run ended by
+signal N, `timeout` for a run the harness stopped at the bound, or `not-run`
+for a core skipped because the shell side timed out. The file contains no
+timing or path, so it regenerates identically on any machine.
+
+## The speed check
+
+For a hook slice, each case runs on both sides in turns, one discarded
+warm-up and then a fixed count of timed runs each (the count is `runs` in the
+harness). The check fails a case when the core's median call exceeds the
+shell median by more than the shell samples' interquartile range (nearest
+rank), its own run-to-run spread. A run that times out, or whose exit code
+differs from the shell's first run, fails the case, since its time would
+measure something else. A hook case runs each side once for the comparison
+and the run count plus one more times for the speed check, so a hook slice's
+calls stay short (tens of milliseconds) to keep the suite inside its time
+budget.
+
+## Commands
+
+```sh
+scripts/core-compare.sh record [--root <dir>] core/compare/<slice>   # write comparison.tsv
+scripts/core-compare.sh compare [--root <dir>] core/compare/<slice>  # regenerate and diff
+scripts/core-compare.sh speed [--root <dir>] core/compare/<slice>    # time a slice
+scripts/core-compare.sh check [--root <dir>]                         # every slice
+scripts/core-compare.sh judge <shell-ms-file> <core-ms-file>         # the verdict alone
+```
+
+The slice directory is a path from the working directory, not from the root.
+`record` writes `comparison.tsv` even when a case differs, and then exits 1.
+`check` compares every slice under `core/compare/` and times each hook slice
+whose comparison passed; a directory there with no `slice.conf` fails it, as
+does anything else there that is not a directory, or is a symlink (dangling
+or to a directory), and with no `core/compare/` at all it passes with zero
+slices and says so.
+`judge` reads one non-negative decimal per line from each file.
+
+The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
+for both sides in the same run, wherever the suite runs: on each platform
+`.github/workflows/ci.yml` runs it on, under the conditions that file sets
+(macOS, for one, not on a draft pull request without the `ci-macos` label). A
+slice's core side must therefore run in the shell suite on each platform, and
+each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
+`POSIX` and `File::Path` (all core modules).
+
+Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
+file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
+perl, or one missing `Time::HiRes` with a monotonic clock, `POSIX` or
+`File::Path`; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
+
+## What a slice does
+
+1. Record its cases under `core/compare/<slice>/`, covering every documented
+   exit code and the entry point's usual calls.
+2. Run `record`, review `comparison.tsv` (every row `same`) and commit it.
+3. Let the suite's `check` pass on every platform before the shim replaces the
+   body. Removing the shell original stays a human-directed step.

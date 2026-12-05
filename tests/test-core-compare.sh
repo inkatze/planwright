@@ -1,0 +1,669 @@
+#!/bin/bash
+# Tests for scripts/core-compare.sh, the side-by-side comparison and hook
+# speed harness (core-rewrite REQ-H1.7, REQ-H1.8). The suite runs on every
+# platform the CI run covers, so the speed cases here run on each of them.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-core-compare.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+REPO_ROOT=$(cd "$here/.." && pwd)
+H="$REPO_ROOT/scripts/core-compare.sh"
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+[ -x "$H" ] || fail "scripts/core-compare.sh missing or not executable"
+# An inherited bound would decide every run here (an invalid one fails the
+# first fixture, a short one times the others out), so the library clears it.
+# shellcheck disable=SC2016 # expanded by the inner shell
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=bad /bin/bash -c \
+  '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ]' _ "$here" \
+  || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_TIMEOUT"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
+[ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
+# chmod first: a failing run can leave a side's locked directories in there.
+trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+
+run_h() {
+  rc=0
+  "$H" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+
+# put <file> <body>: an executable sh script.
+put() {
+  mkdir -p "$(dirname "$1")"
+  printf '#!/bin/sh\n%s\n' "$2" >"$1"
+  chmod +x "$1"
+}
+
+# cksum_of <text>: the comparison file's stdout cell for that text plus a newline.
+cksum_of() {
+  sum=$(printf '%s\n' "$1" | cksum)
+  # shellcheck disable=SC2086 # cksum's two fields, split on blanks
+  set -- $sum
+  printf 'cksum:%s:%s' "$1" "$2"
+}
+
+# The shell original the script fixtures are held against: prints its
+# argument count and arguments; with none, a usage error on stderr and exit 2.
+original='if [ $# -eq 0 ]; then echo "usage: orig <word>..." >&2; exit 2; fi
+echo "got $# $*"'
+
+# slice <root> <name> <kind> <shell body> <core body>: a slice with two
+# cases (one with arguments, one without) and a kinds file naming the usage
+# error.
+slice() {
+  d=$1/core/compare/$2
+  mkdir -p "$d/cases/words" "$d/cases/no-args"
+  put "$1/fx/$2/shell.sh" "$4"
+  put "$1/fx/$2/core.sh" "$5"
+  printf 'kind=%s\nshell=fx/%s/shell.sh\ncore=fx/%s/core.sh\n' "$3" "$2" "$2" >"$d/slice.conf"
+  printf 'alpha\nbeta gamma\n' >"$d/cases/words/args"
+  : >"$d/cases/no-args/args"
+  printf 'usage\t^usage:\n' >"$d/kinds"
+}
+
+# hook_slice <root> <name> <shell body> <core body>: a hook slice with the
+# one case `words`, so the timed sleeps stay short.
+hook_slice() {
+  slice "$1" "$2" hook "$3" "$4"
+  rm -r "$1/core/compare/$2/cases/no-args"
+}
+
+r=$tmp/root
+
+# --- a core version that matches its shell original passes, and record
+# writes the comparison file.
+slice "$r" same script "$original" "$original"
+run_h record --root "$r" "$r/core/compare/same"
+[ "$rc" = 0 ] || fail "record, matching core: exit $rc: $(cat "$tmp/err")"
+[ -f "$r/core/compare/same/comparison.tsv" ] || fail "record wrote no comparison.tsv"
+grep -q "^words	0	none	$(cksum_of 'got 2 alpha beta gamma')	0	none	.*	same\$" "$r/core/compare/same/comparison.tsv" \
+  || fail "comparison.tsv has no same row for the words case: $(cat "$r/core/compare/same/comparison.tsv")"
+grep -q '^no-args	2	usage	.*	same$' "$r/core/compare/same/comparison.tsv" \
+  || fail "comparison.tsv has no same row for the no-args case: $(cat "$r/core/compare/same/comparison.tsv")"
+cp "$r/core/compare/same/comparison.tsv" "$tmp/first.tsv"
+run_h record --root "$r" "$r/core/compare/same"
+cmp -s "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv" || fail "a second record changed comparison.tsv"
+for f in "$r"/core/compare/same/.comparison.*; do
+  [ ! -e "$f" ] || fail "record left a partial file behind: $f"
+done
+run_h compare --root "$r" "$r/core/compare/same"
+[ "$rc" = 0 ] || fail "compare, matching core: exit $rc: $(cat "$tmp/err")"
+
+# --- a core version differing in output, error kind or exit code fails, and
+# the report names the case and the field.
+slice "$r" output script "$original" 'if [ $# -eq 0 ]; then echo "usage: orig <word>..." >&2; exit 2; fi
+echo "got: $# $*"'
+slice "$r" kind script "$original" 'if [ $# -eq 0 ]; then echo "error: no words" >&2; exit 2; fi
+echo "got $# $*"'
+slice "$r" exit script "$original" 'if [ $# -eq 0 ]; then echo "usage: orig <word>..." >&2; exit 3; fi
+echo "got $# $*"'
+for want in output:words:stdout kind:no-args:error-kind exit:no-args:exit; do
+  IFS=: read -r s c field <<EOF
+$want
+EOF
+  run_h record --root "$r" "$r/core/compare/$s"
+  [ "$rc" = 1 ] || fail "record, core differing in $field: exit $rc, want 1"
+  grep -q "$s/$c: differs in $field" "$tmp/err" \
+    || fail "record, core differing in $field: report does not name the case and field: $(cat "$tmp/err")"
+  grep -q "^$c	.*	differs:$field\$" "$r/core/compare/$s/comparison.tsv" \
+    || fail "record, core differing in $field: comparison.tsv carries no verdict: $(cat "$r/core/compare/$s/comparison.tsv")"
+  run_h compare --root "$r" "$r/core/compare/$s"
+  [ "$rc" = 1 ] || fail "compare, core differing in $field: exit $rc, want 1"
+done
+grep -q 'other' "$r/core/compare/kind/comparison.tsv" \
+  || fail "stderr matching no kinds pattern is not classed other: $(cat "$r/core/compare/kind/comparison.tsv")"
+slice "$r" nokinds script "$original" "$original"
+rm "$r/core/compare/nokinds/kinds"
+run_h record --root "$r" "$r/core/compare/nokinds"
+[ "$rc" = 0 ] || fail "record, a slice with no kinds file: exit $rc: $(cat "$tmp/err")"
+[ ! -s "$tmp/err" ] || fail "record, a slice with no kinds file: unexpected stderr: $(cat "$tmp/err")"
+grep -q '^no-args	2	other	.*	2	other	.*	same$' "$r/core/compare/nokinds/comparison.tsv" \
+  || fail "with no kinds file, stderr is not classed other: $(cat "$r/core/compare/nokinds/comparison.tsv")"
+
+# --- the committed fixture slice's comparison file regenerates identically.
+run_h compare --root "$REPO_ROOT" "$REPO_ROOT/tests/fixtures/core-compare/match"
+[ "$rc" = 0 ] || fail "compare, committed fixture: exit $rc: $(cat "$tmp/err")"
+
+# --- a comparison file that no longer regenerates identically, or is
+# missing, fails compare.
+sed 's/	same$/	differs:stdout/' "$tmp/first.tsv" >"$r/core/compare/same/comparison.tsv"
+run_h compare --root "$r" "$r/core/compare/same"
+[ "$rc" = 1 ] || fail "compare, stale comparison.tsv: exit $rc, want 1"
+grep -q 'does not regenerate' "$tmp/err" || fail "compare, stale comparison.tsv: no stale report: $(cat "$tmp/err")"
+rm "$r/core/compare/same/comparison.tsv"
+run_h compare --root "$r" "$r/core/compare/same"
+[ "$rc" = 1 ] || fail "compare, no comparison.tsv: exit $rc, want 1"
+cp "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv"
+# An unreadable comparison file is a malformed input, not a stale one.
+chmod 000 "$r/core/compare/same/comparison.tsv"
+if hermetic_access_denied r "$r/core/compare/same/comparison.tsv"; then
+  run_h compare --root "$r" "$r/core/compare/same"
+  [ "$rc" = 5 ] || fail "compare, an unreadable comparison.tsv: exit $rc, want 5"
+fi
+chmod 644 "$r/core/compare/same/comparison.tsv"
+# record refuses a comparison.tsv that is a directory rather than writing
+# into it.
+slice "$r" tsvdir script "$original" "$original"
+mkdir "$r/core/compare/tsvdir/comparison.tsv"
+run_h record --root "$r" "$r/core/compare/tsvdir"
+[ "$rc" = 5 ] || fail "record, a comparison.tsv that is a directory: exit $rc, want 5"
+# compare refuses it too rather than calling it missing and naming record.
+run_h compare --root "$r" "$r/core/compare/tsvdir"
+[ "$rc" = 5 ] || fail "compare, a comparison.tsv that is a directory: exit $rc, want 5: $(cat "$tmp/err")"
+
+# --- output naming the run's own directories is recorded with placeholders,
+# so the file regenerates on any machine.
+# shellcheck disable=SC2016 # expanded by the fixture scripts, not here
+slice "$r" paths script 'echo "$PWD $HOME $PLANWRIGHT_ROOT"' 'echo "$PWD $HOME $PLANWRIGHT_ROOT"; true'
+run_h record --root "$r" "$r/core/compare/paths"
+[ "$rc" = 0 ] || fail "record, both sides printing their directories: exit $rc: $(cat "$tmp/err")"
+grep -q "^words	0	none	$(cksum_of '@CWD@ @HOME@ @ROOT@')	" "$r/core/compare/paths/comparison.tsv" \
+  || fail "directories are not replaced by placeholders: $(cat "$r/core/compare/paths/comparison.tsv")"
+
+# --- a case's files/ are staged in its working directory, and only the
+# variables pass names reach the sides.
+# shellcheck disable=SC2016 # expanded by the fixture scripts, not here
+slice "$r" staged script 'cat data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"' \
+  'while IFS= read -r l; do echo "$l"; done <data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"'
+printf 'pass=PLANWRIGHT_CC_PASSED\n' >>"$r/core/compare/staged/slice.conf"
+mkdir -p "$r/core/compare/staged/cases/words/files"
+printf 'staged\n' >"$r/core/compare/staged/cases/words/files/data.txt"
+rm -r "$r/core/compare/staged/cases/no-args"
+PLANWRIGHT_CC_PASSED=hello CC_SECRET=leak run_h record --root "$r" "$r/core/compare/staged"
+[ "$rc" = 0 ] || fail "record, staged files and passed variables: exit $rc: $(cat "$tmp/err")"
+grep -q "^words	0	none	$(cksum_of 'staged
+hello unset')	" "$r/core/compare/staged/comparison.tsv" \
+  || fail "files/ not staged, or the environment not limited to pass: $(cat "$r/core/compare/staged/comparison.tsv")"
+
+# --- a side running past the bound ends the case as a difference, at once.
+slice "$r" hang script "$original" "sleep 5; $original"
+rm -r "$r/core/compare/hang/cases/no-args"
+SECONDS=0
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/hang"
+[ "$rc" = 1 ] || fail "record, a core past the bound: exit $rc, want 1"
+grep -q 'differs:.*timeout$' "$r/core/compare/hang/comparison.tsv" \
+  || fail "record, a core past the bound: no timeout verdict: $(cat "$r/core/compare/hang/comparison.tsv")"
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h speed --root "$r" "$r/core/compare/hang"
+[ "$rc" = 1 ] || fail "speed, a core past the bound: exit $rc, want 1"
+[ "$SECONDS" -lt 10 ] || fail "a core past the bound kept the harness running ${SECONDS}s: the first timeout must end the case"
+slice "$r" shellhang script "sleep 5; $original" "$original"
+rm -r "$r/core/compare/shellhang/cases/no-args"
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/shellhang"
+[ "$rc" = 1 ] || fail "record, a shell original past the bound: exit $rc, want 1: $(cat "$tmp/err")"
+grep -q '^words	timeout	.*	not-run	.*	differs:exit,timeout$' "$r/core/compare/shellhang/comparison.tsv" \
+  || fail "record, a shell original past the bound: wrong row: $(cat "$r/core/compare/shellhang/comparison.tsv")"
+
+# --- a signal to the harness stops the side it is running, at once, both
+# from record and from check, whose slices run in subshells of their own.
+sr=$tmp/sig
+slice "$sr" sig script "$original" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+rm -r "$sr/core/compare/sig/cases/no-args"
+# signal_test <label> <signal> <want-exit> <harness args>...: the harness is
+# started through perl, which resets the signals a background job or nohup
+# would leave ignored (a shell cannot trap a signal ignored on entry).
+signal_test() {
+  label=$1 sig=$2 want=$3
+  shift 3
+  rm -f "$tmp/hung.pid"
+  perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV or die' "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
+  hp=$!
+  i=0
+  while [ ! -s "$tmp/hung.pid" ] && [ "$i" -lt 100 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if [ ! -s "$tmp/hung.pid" ]; then
+    kill -KILL "$hp"
+    fail "signal, $label: the hung side never started"
+  fi
+  # A harness that ignored the signal is stopped after ten seconds rather
+  # than holding the suite until the side's own sleep ends.
+  (sleep 10 && kill -KILL "$hp") >/dev/null 2>&1 &
+  watchdog=$!
+  kill -s "$sig" "$hp"
+  src=0
+  wait "$hp" || src=$?
+  kill "$watchdog" 2>/dev/null
+  hung=$(cat "$tmp/hung.pid")
+  if kill -0 "$hung" 2>/dev/null; then
+    kill -KILL "$hung"
+    fail "signal, $label: the hung side outlived the harness"
+  fi
+  [ "$src" = "$want" ] || fail "signal, $label: harness exit $src, want $want"
+}
+signal_test "record, TERM" TERM 143 record --root "$sr" "$sr/core/compare/sig"
+signal_test "check, TERM" TERM 143 check --root "$sr"
+signal_test "record, HUP" HUP 129 record --root "$sr" "$sr/core/compare/sig"
+signal_test "record, INT" INT 130 record --root "$sr" "$sr/core/compare/sig"
+signal_test "record, QUIT" QUIT 131 record --root "$sr" "$sr/core/compare/sig"
+# The copy staging a case's files/ is stopped too.
+put "$tmp/slowcp/cp" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+PATH="$tmp/slowcp:$PATH" signal_test "record, TERM while staging" TERM 143 record --root "$r" "$r/core/compare/staged"
+
+# --- whatever a side leaves running in its process group is stopped, when
+# it exits and when it runs past the bound.
+# gone <pid>: true once the process is gone. A killed orphan stays visible
+# until its new parent reaps it, so it gets a few seconds.
+gone() {
+  i=0
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$i" -lt 30 ] || return 1
+    sleep 0.1
+    i=$((i + 1))
+  done
+}
+slice "$r" bg script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bg.pid'; $original"
+rm -r "$r/core/compare/bg/cases/no-args"
+run_h record --root "$r" "$r/core/compare/bg"
+[ "$rc" = 0 ] || fail "record, a core leaving a background process: exit $rc: $(cat "$tmp/err")"
+[ -s "$tmp/bg.pid" ] || fail "record: the core never started its background process"
+if ! gone "$(cat "$tmp/bg.pid")"; then
+  kill -KILL "$(cat "$tmp/bg.pid")"
+  fail "record: a process the core left running outlived its run"
+fi
+slice "$r" bghang script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bghang.pid'; wait"
+rm -r "$r/core/compare/bghang/cases/no-args"
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/bghang"
+[ "$rc" = 1 ] || fail "record, a core waiting on a background process: exit $rc, want 1"
+[ -s "$tmp/bghang.pid" ] || fail "record: the hung core never started its background process"
+if ! gone "$(cat "$tmp/bghang.pid")"; then
+  kill -KILL "$(cat "$tmp/bghang.pid")"
+  fail "record: a process the core left running outlived the timeout"
+fi
+
+# --- directories a side leaves without write or search permission neither
+# fail the next run nor outlive the harness.
+lock='mkdir -p ro/x locked/y && chmod 555 ro && chmod 000 locked'
+slice "$r" locked script "$lock; $original" "$lock; $original"
+mkdir -p "$tmp/tmpd"
+TMPDIR=$tmp/tmpd run_h record --root "$r" "$r/core/compare/locked"
+[ "$rc" = 0 ] || fail "record, sides leaving locked directories: exit $rc: $(cat "$tmp/err")"
+for f in "$tmp"/tmpd/*; do
+  [ ! -e "$f" ] || fail "record, sides leaving locked directories: scratch left behind: $f"
+done
+# Nor does one left by a side a signal stopped, which the runner never clears.
+lr=$tmp/siglocked
+slice "$lr" held script "$original" "mkdir -p locked/y && chmod 000 locked; echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
+rm -r "$lr/core/compare/held/cases/no-args"
+mkdir -p "$tmp/sigtmpd"
+TMPDIR=$tmp/sigtmpd signal_test "record, TERM with a locked directory" TERM 143 record --root "$lr" "$lr/core/compare/held"
+for f in "$tmp"/sigtmpd/*; do
+  [ ! -e "$f" ] || fail "record, TERM with a locked directory: scratch left behind: $f"
+done
+
+# --- a side ended by a signal records 128 plus its number, as a shell would.
+slice "$r" killed script 'exit 143' 'kill -TERM $$'
+run_h record --root "$r" "$r/core/compare/killed"
+[ "$rc" = 0 ] || fail "record, a core ended by TERM against a shell exiting 143: exit $rc: $(cat "$r/core/compare/killed/comparison.tsv")"
+grep -q '^words	143	none	.*	143	none	.*	same$' "$r/core/compare/killed/comparison.tsv" \
+  || fail "record, a core ended by TERM: wrong row: $(cat "$r/core/compare/killed/comparison.tsv")"
+
+# --- the speed judgement: fail only when the core's median exceeds the
+# shell median by more than the shell samples' interquartile range.
+printf '%s\n' 10 10 11 12 14 >"$tmp/shell.ms"
+printf '%s\n' 12 13 13 13 13 >"$tmp/within.ms"
+printf '%s\n' 13 14 14 14 15 >"$tmp/beyond.ms"
+printf '%s\n' 5 5 6 6 6 >"$tmp/faster.ms"
+run_h judge "$tmp/shell.ms" "$tmp/within.ms"
+[ "$rc" = 0 ] || fail "judge, core within the spread: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'within' "$tmp/out" || fail "judge, core within the spread: no verdict: $(cat "$tmp/out")"
+run_h judge "$tmp/shell.ms" "$tmp/beyond.ms"
+[ "$rc" = 1 ] || fail "judge, core beyond the spread: exit $rc, want 1"
+grep -q 'slower' "$tmp/out" || fail "judge, core beyond the spread: no verdict: $(cat "$tmp/out")"
+run_h judge "$tmp/shell.ms" "$tmp/faster.ms"
+[ "$rc" = 0 ] || fail "judge, faster core: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'faster' "$tmp/out" || fail "judge, faster core: no verdict: $(cat "$tmp/out")"
+# An even count: the median averages the middle pair and a quartile rank
+# falling on a whole number takes that sample (median 11.5, spread 2).
+printf '%s\n' 13 10 12 11 >"$tmp/shell4.ms"
+printf '%s\n' 13 14 >"$tmp/edge.ms"
+printf '%s\n' 14 14 >"$tmp/over.ms"
+run_h judge "$tmp/shell4.ms" "$tmp/edge.ms"
+[ "$rc" = 0 ] || fail "judge, even count at the limit: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	within' "$tmp/out" \
+  || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
+run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
+[ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
+# A core median exactly at the limit is within it, whatever the float sum.
+printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
+printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
+run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
+[ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
+for bad in x -1 1e3 .5 ''; do
+  printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
+  run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
+  [ "$rc" = 5 ] || fail "judge, malformed sample '$bad': exit $rc, want 5"
+done
+: >"$tmp/none.ms"
+run_h judge "$tmp/none.ms" "$tmp/shell.ms"
+[ "$rc" = 5 ] || fail "judge, no samples: exit $rc, want 5"
+cp "$tmp/shell.ms" "$tmp/unread.ms"
+chmod 000 "$tmp/unread.ms"
+if hermetic_access_denied r "$tmp/unread.ms"; then
+  run_h judge "$tmp/shell.ms" "$tmp/unread.ms"
+  [ "$rc" = 5 ] || fail "judge, an unreadable sample file: exit $rc, want 5"
+  grep -q "cannot read $tmp/unread.ms" "$tmp/err" || fail "judge, an unreadable sample file: not reported: $(cat "$tmp/err")"
+fi
+
+# --- the speed check, measured on this runner: a fixture hook slower than
+# its shell original fails, and one whose status differs fails without being
+# judged on its time. A faster one passes under check below.
+hook_slice "$r" slow "$original" "sleep 0.05; $original"
+run_h speed --root "$r" "$r/core/compare/slow"
+[ "$rc" = 1 ] || fail "speed, slower hook: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'slow/words	.*slower' "$tmp/out" || fail "speed, slower hook: no slower row: $(cat "$tmp/out")"
+hook_slice "$r" broken "$original" 'exit 1'
+run_h speed --root "$r" "$r/core/compare/broken"
+[ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
+grep -q 'faster' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
+# Each side runs the fixed run count plus the one warm-up, the two sides in
+# turns; the verdict on two equal sides is noise, so only the order is checked.
+hook_slice "$r" count "echo s >>'$tmp/order'; $original" "echo c >>'$tmp/order'; $original"
+run_h speed --root "$r" "$r/core/compare/count"
+want_order=''
+i=0
+while [ "$i" -lt 22 ]; do
+  want_order="${want_order}sc"
+  i=$((i + 1))
+done
+got_order=$(tr -d '\n' <"$tmp/order")
+[ "$got_order" = "$want_order" ] || fail "speed: the sides did not run 22 times each in turns: $got_order"
+# A core that fails only after its first call is caught too.
+hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; : >'$tmp/flaky.ran'; $original"
+run_h speed --root "$r" "$r/core/compare/flaky"
+[ "$rc" = 1 ] || fail "speed, a core failing after its first call: exit $rc, want 1"
+grep -q 'status differs' "$tmp/err" || fail "speed, a core failing after its first call: not reported: $(cat "$tmp/err")"
+# So is one failing only on its first call, the discarded warm-up.
+hook_slice "$r" warm "$original" "if [ ! -e '$tmp/warm.ran' ]; then : >'$tmp/warm.ran'; exit 3; fi; $original"
+run_h speed --root "$r" "$r/core/compare/warm"
+[ "$rc" = 1 ] || fail "speed, a core failing on its warm-up call: exit $rc, want 1"
+grep -q 'status differs' "$tmp/err" || fail "speed, a core failing on its warm-up call: not reported: $(cat "$tmp/err")"
+
+# --- check compares every slice under core/compare/ and times each hook
+# slice; a slow script slice is never timed.
+cr=$tmp/check
+slice "$cr" same script "$original" "$original"
+hook_slice "$cr" fast "sleep 0.05; $original" "$original"
+slice "$cr" slowscript script "$original" "sleep 0.05; $original"
+for s in same fast slowscript; do
+  run_h record --root "$cr" "$cr/core/compare/$s"
+  [ "$rc" = 0 ] || fail "record $s for check: exit $rc: $(cat "$tmp/err")"
+done
+run_h check --root "$cr"
+[ "$rc" = 0 ] || fail "check, passing slices: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q '3 slice(s)' "$tmp/out" || fail "check, passing slices: no count: $(cat "$tmp/out")"
+grep -q 'fast/words	.*faster' "$tmp/out" || fail "check: the hook slice was not timed: $(cat "$tmp/out")"
+grep -q 'slowscript/' "$tmp/out" && fail "check: a script slice was timed: $(cat "$tmp/out")"
+put "$cr/fx/fast/core.sh" "sleep 0.05; $original"
+put "$cr/fx/fast/shell.sh" "$original"
+run_h check --root "$cr"
+[ "$rc" = 1 ] || fail "check, a slower hook slice: exit $rc, want 1"
+grep -q 'fast/words	.*slower' "$tmp/out" || fail "check, a slower hook slice: no slower row: $(cat "$tmp/out")"
+rm -r "$cr/core/compare/fast"
+printf 'stale\n' >"$cr/core/compare/same/comparison.tsv"
+mkdir -p "$cr/core/compare/aaa-stray/cases/x"
+run_h check --root "$cr"
+[ "$rc" = 5 ] || fail "check, a directory with no slice.conf beside a stale slice: exit $rc, want 5"
+grep -q 'aaa-stray: a directory with no slice.conf' "$tmp/err" || fail "check, no slice.conf: not reported: $(cat "$tmp/err")"
+mkdir -p "$tmp/empty"
+run_h check --root "$tmp/empty"
+[ "$rc" = 0 ] || fail "check, no slices: exit $rc: $(cat "$tmp/err")"
+grep -q '0 slice(s)' "$tmp/out" || fail "check, no slices: no count: $(cat "$tmp/out")"
+# An unlistable core/compare/ fails rather than passing with zero slices
+# (root reads it regardless, so the case needs another user).
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$tmp/unlistable/core/compare/x"
+  for mode in 0300 0600; do
+    chmod "$mode" "$tmp/unlistable/core/compare"
+    run_h check --root "$tmp/unlistable"
+    chmod 0700 "$tmp/unlistable/core/compare"
+    [ "$rc" = 5 ] || fail "check, a core/compare/ of mode $mode: exit $rc, want 5"
+    grep -q 'cannot list' "$tmp/err" || fail "check, a core/compare/ of mode $mode: not reported: $(cat "$tmp/err")"
+  done
+fi
+# So does a core/compare that is not a directory, or a dot-named slice.
+mkdir -p "$tmp/notdir/core" "$tmp/dangling/core" "$tmp/dotslice/core/compare/.wip/cases/x" \
+  "$tmp/dotdotslice/core/compare/..wip/cases/x"
+: >"$tmp/notdir/core/compare"
+ln -s gone "$tmp/dangling/core/compare"
+for d in notdir dangling dotslice dotdotslice; do
+  run_h check --root "$tmp/$d"
+  [ "$rc" = 5 ] || fail "check, $d core/compare: exit $rc, want 5"
+done
+# An entry beside a passing slice that is not a directory of its own fails
+# check rather than being skipped (a file, a dangling symlink) or followed (a
+# symlink to a slice that would pass); one check names them all.
+er=$tmp/entries
+slice "$er" good script "$original" "$original"
+run_h record --root "$er" "$er/core/compare/good"
+[ "$rc" = 0 ] || fail "record good for the entry cases: exit $rc: $(cat "$tmp/err")"
+mkdir -p "$tmp/entries-outside"
+cp -R "$er/core/compare/good" "$tmp/entries-outside/linked"
+: >"$er/core/compare/file"
+ln -s gone "$er/core/compare/dangling"
+ln -s "$tmp/entries-outside/linked" "$er/core/compare/linked"
+run_h check --root "$er"
+[ "$rc" = 5 ] || fail "check, entries that are no directory of their own: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+for want in 'file: not a directory' 'dangling: a symlink' 'linked: a symlink'; do
+  grep -q "core/compare/$want" "$tmp/err" \
+    || fail "check, the core/compare entry ${want%%:*}: not reported: $(cat "$tmp/err")"
+done
+# A hook slice whose comparison fails is not timed.
+hr=$tmp/hookfail
+hook_slice "$hr" hf "$original" 'echo different'
+run_h record --root "$hr" "$hr/core/compare/hf"
+run_h check --root "$hr"
+[ "$rc" = 1 ] || fail "check, a hook slice that differs: exit $rc, want 1"
+grep -q 'hf: speed not checked' "$tmp/err" || fail "check, a hook slice that differs: not reported: $(cat "$tmp/err")"
+grep -q 'hf/words	' "$tmp/out" && fail "check, a hook slice that differs: it was timed: $(cat "$tmp/out")"
+
+# --- this repository's own slices pass.
+run_h check
+[ "$rc" = 0 ] || fail "check, this repository: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+if [ ! -d "$REPO_ROOT/core/compare" ]; then
+  grep -q "no core/compare/ directory under $REPO_ROOT" "$tmp/err" \
+    || fail "check, this repository: not checked from its root: $(cat "$tmp/err")"
+fi
+
+# --- a root of / or of no directory is refused.
+run_h check --root /
+[ "$rc" = 5 ] || fail "check, root /: exit $rc, want 5"
+grep -q 'may not be /' "$tmp/err" || fail "check, root /: not reported: $(cat "$tmp/err")"
+run_h check --root "$tmp/nonexistent"
+[ "$rc" = 5 ] || fail "check, a root that is no directory: exit $rc, want 5"
+grep -q -- "--root $tmp/nonexistent is not a directory" "$tmp/err" \
+  || fail "check, a root that is no directory: the path is not named: $(cat "$tmp/err")"
+
+# --- the timeout must be a positive whole number of at most five digits.
+for t in 0 01 abc -1 100000; do
+  PLANWRIGHT_CORE_COMPARE_TIMEOUT=$t run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+  [ "$rc" = 5 ] || fail "timeout $t: exit $rc, want 5"
+done
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=99999 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+[ "$rc" = 0 ] || fail "timeout 99999: exit $rc, want 0: $(cat "$tmp/err")"
+run_h record --root "$r" "$tmp/shell.ms"
+[ "$rc" = 5 ] || fail "record, a slice argument that is no directory: exit $rc, want 5"
+
+# --- error kinds take the first kinds line that matches.
+slice "$r" kinds2 script 'if [ $# -eq 0 ]; then echo "usage: an error" >&2; exit 2; fi
+echo "got $# $*"' 'if [ $# -eq 0 ]; then echo "an error" >&2; exit 2; fi
+echo "got $# $*"'
+printf 'first\t^usage:\nsecond\terror\n' >"$r/core/compare/kinds2/kinds"
+run_h record --root "$r" "$r/core/compare/kinds2"
+grep -q '^no-args	2	first	.*	2	second	.*	differs:error-kind$' "$r/core/compare/kinds2/comparison.tsv" \
+  || fail "kinds: not the first matching line: $(cat "$r/core/compare/kinds2/comparison.tsv")"
+
+# --- a malformed slice fails closed.
+m=$tmp/malformed
+b=$m/core/compare/bad
+# conf <line>...: rewrite the bad slice's slice.conf.
+conf() { printf '%s\n' "$@" >"$b/slice.conf"; }
+expect5() {
+  run_h record --root "$m" "$b"
+  [ "$rc" = 5 ] || fail "record, $1: exit $rc, want 5: $(cat "$tmp/err")"
+}
+slice "$m" bad script "$original" "$original"
+ln -s shell.sh "$m/fx/bad/alias.sh"
+put "$tmp/outside/x.sh" "$original"
+ln -s "$tmp/outside" "$m/fx/linkdir"
+printf '#!/nonexistent/interpreter\n' >"$m/fx/bad/noexec1.sh"
+printf '#!/nonexistent/interpreter\n' >"$m/fx/bad/noexec2.sh"
+chmod +x "$m/fx/bad/noexec1.sh" "$m/fx/bad/noexec2.sh"
+printf 'echo plain\n' >"$m/fx/bad/plain.sh"
+conf kind=script shell=../fx/bad/shell.sh core=fx/bad/core.sh
+expect5 "a path leaving the root"
+conf kind=script shell=/bin/sh core=fx/bad/core.sh
+expect5 "an absolute path"
+conf kind=script shell=./fx/bad/shell.sh core=fx/bad/core.sh
+expect5 "a path with a . part"
+conf kind=script shell=fx/bad/plain.sh core=fx/bad/core.sh
+expect5 "a file that is not executable"
+conf kind=script shell=fx/bad/alias.sh core=fx/bad/core.sh
+expect5 "a command that is a symlink"
+conf kind=script shell=fx/linkdir/x.sh core=fx/bad/core.sh
+expect5 "a command reached through a symlinked directory outside the root"
+grep -q 'resolves outside the root' "$tmp/err" || fail "record, a symlinked directory: wrong reason: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/noexec1.sh core=fx/bad/noexec2.sh
+expect5 "two sides that cannot start"
+grep -q 'cannot run' "$tmp/err" || fail "record, sides that cannot start: not reported: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/noexec1.sh
+expect5 "a core that cannot start"
+grep -q 'cannot run' "$tmp/err" || fail "record, a core that cannot start: not reported: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
+mkdir "$b/cases/$(printf 'ok\nx')"
+expect5 "a case name holding a newline"
+grep -q 'case name ok?x is not' "$tmp/err" || fail "record, a case name holding a newline: not shown on one line: $(cat "$tmp/err")"
+rm -r "$b/cases/$(printf 'ok\nx')"
+conf kind=script shell=fx/bad/shell.sh
+expect5 "no core key"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/shell.sh
+expect5 "shell and core naming the same command"
+conf kind=daemon shell=fx/bad/shell.sh core=fx/bad/core.sh
+expect5 "an unknown kind"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh shell=fx/bad/core.sh
+expect5 "a repeated key"
+for v in PATH PLANWRIGHT_ROOT LD_PRELOAD BASH_ENV PLANWRIGHT_lower CLAUDE_; do
+  conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh "pass=PLANWRIGHT_OK $v"
+  expect5 "pass naming $v"
+done
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
+printf 'other\t^x\n' >"$b/kinds"
+expect5 "a reserved kind name"
+printf 'usage\t(\n' >"$b/kinds"
+expect5 "a kinds pattern that is not a valid ERE"
+printf 'usage\n' >"$b/kinds"
+expect5 "a kinds line with no pattern"
+printf '\t^usage:\n' >"$b/kinds"
+expect5 "a kinds line with no kind name"
+printf 'usage\t^usage:\n' >"$b/kinds"
+cp -R "$b" "$m/core/compare/Bad"
+run_h record --root "$m" "$m/core/compare/Bad"
+[ "$rc" = 5 ] || fail "record, a slice directory name with an uppercase letter: exit $rc, want 5"
+grep -q 'slice directory name Bad is not' "$tmp/err" || fail "record, slice name Bad: not reported: $(cat "$tmp/err")"
+mv "$b/cases" "$m/cases.saved"
+expect5 "no cases/ directory"
+mkdir "$b/cases"
+expect5 "an empty cases/ directory"
+rmdir "$b/cases"
+mv "$m/cases.saved" "$b/cases"
+printf 'usage\t^usage:\n' >"$b/kinds"
+printf 'kind=script\nbad\033[31mkey=1\n' >"$b/slice.conf"
+expect5 "an unknown key"
+grep -q 'unknown key bad' "$tmp/err" || fail "record, an unknown key: not reported: $(cat "$tmp/err")"
+if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then
+  fail "record, an unknown key: a control byte from slice.conf reached stderr"
+fi
+# A case input present but unusable fails rather than running as if absent.
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
+mv "$b/cases/words/args" "$m/args.saved"
+expect5 "a case with no args file"
+ln -s missing "$b/cases/words/args"
+expect5 "a case whose args is a dangling symlink"
+rm "$b/cases/words/args"
+mv "$m/args.saved" "$b/cases/words/args"
+mkdir "$b/cases/words/stdin"
+expect5 "a stdin that is a directory"
+rmdir "$b/cases/words/stdin"
+: >"$b/cases/words/files"
+expect5 "a files/ that is not a directory"
+rm "$b/cases/words/files"
+for f in stdin files; do
+  ln -s missing "$b/cases/words/$f"
+  expect5 "a case whose $f is a dangling symlink"
+  rm "$b/cases/words/$f"
+done
+for c in .hidden ..hidden; do
+  mkdir "$b/cases/$c"
+  expect5 "a case named $c"
+  rmdir "$b/cases/$c"
+done
+# A cases/ entry that is not a directory of its own fails the slice rather
+# than being skipped (a file, a dangling symlink) or followed (a symlink to a
+# case).
+: >"$b/cases/stray"
+expect5 "a cases/ entry that is a file"
+grep -q 'case stray is not a directory' "$tmp/err" \
+  || fail "record, a cases/ entry that is a file: not reported: $(cat "$tmp/err")"
+rm "$b/cases/stray"
+for target in gone words; do
+  ln -s "$target" "$b/cases/stray"
+  expect5 "a cases/ entry that is a symlink to $target"
+  grep -q 'case stray is a symlink' "$tmp/err" \
+    || fail "record, a cases/ entry that is a symlink to $target: not reported: $(cat "$tmp/err")"
+  rm "$b/cases/stray"
+done
+if [ "$(id -u)" != 0 ]; then
+  chmod 0600 "$b/cases/words"
+  expect5 "a case directory that cannot be entered"
+  chmod 0700 "$b/cases/words"
+fi
+# An unreadable one is named as that input, not as a failed write or run.
+chmod 000 "$b/cases/words/args"
+if hermetic_access_denied r "$b/cases/words/args"; then
+  expect5 "an args file that cannot be read"
+  grep -q 'no readable args file' "$tmp/err" || fail "record, an unreadable args: not named: $(cat "$tmp/err")"
+fi
+chmod 644 "$b/cases/words/args"
+: >"$b/cases/words/stdin"
+chmod 000 "$b/cases/words/stdin"
+if hermetic_access_denied r "$b/cases/words/stdin"; then
+  expect5 "a stdin that cannot be read"
+  grep -q 'stdin is not a readable file' "$tmp/err" || fail "record, an unreadable stdin: not named: $(cat "$tmp/err")"
+fi
+rm -f "$b/cases/words/stdin"
+
+# --- usage.
+run_h
+[ "$rc" = 2 ] || fail "no arguments: exit $rc, want 2"
+run_h frobnicate
+[ "$rc" = 2 ] || fail "unknown command: exit $rc, want 2"
+run_h record
+[ "$rc" = 2 ] || fail "record with no slice: exit $rc, want 2"
+run_h record --root
+[ "$rc" = 2 ] || fail "record --root with no value: exit $rc, want 2"
+run_h record --bogus "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "record with an unknown option: exit $rc, want 2"
+run_h record --root "$r" "$r/core/compare/same" "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "record with two slices: exit $rc, want 2"
+run_h check --root "$r" "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "check with a slice argument: exit $rc, want 2"
+run_h judge "$tmp/shell.ms"
+[ "$rc" = 2 ] || fail "judge with one file: exit $rc, want 2"
+run_h --help
+[ "$rc" = 0 ] || fail "--help: exit $rc, want 0"
+grep -q '^usage: core-compare.sh record' "$tmp/out" || fail "--help: no usage on stdout: $(cat "$tmp/out")"
+
+echo "PASS: test-core-compare"
