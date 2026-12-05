@@ -8,6 +8,9 @@ func TestTheWordTokenInOrdinaryWorkPasses(t *testing.T) {
 	for _, c := range []struct{ tool, in string }{
 		{"Bash", `{"command":"grep -rn token core/internal/floor/shell.go"}`},
 		{"Bash", `{"command":"git commit -m 'fix token validation-in-the-middleware'"}`},
+		{"Bash", `{"command":"grep -rn token validateTokenWithOAuth2Provider"}`},
+		{"Bash", `{"command":"grep -rn token src/Components/Button2/index.tsx"}`},
+		{"Bash", `{"command":"git commit -m 'basic ConfigurationHandlerV2Implementation'"}`},
 		{"Write", `{"file_path":"/w/unit/docs/x.md","content":"The basic configuration-of-the-floor-in-one-place keeps the token handling-in-the-middleware."}`},
 	} {
 		if got, _ := judged(f, worker(nil), tool(c.tool, c.in)); len(got) != 0 {

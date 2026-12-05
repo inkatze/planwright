@@ -158,3 +158,29 @@ func TestShapedPassesTheWordTokenInOrdinaryText(t *testing.T) {
 		}
 	}
 }
+
+// A scheme's word counts only where it opens a value: an identifier or a
+// path after the word in a command or a message is ordinary work.
+func TestShapedPassesAnIdentifierAfterASchemeWord(t *testing.T) {
+	for _, s := range []string{
+		"grep -rn token validateTokenWithOAuth2Provider",
+		"grep -rn token src/Components/Button2/index.tsx",
+		"git commit -m 'basic ConfigurationHandlerV2Implementation'",
+		"auth: basic\nConfigurationHandlerV2Implementation: on",
+	} {
+		if Shaped(s) {
+			t.Errorf("shaped: %q", s)
+		}
+	}
+	for _, s := range []string{
+		"curl --oauth2-bearer AbC123dEf456GhI789jKl0 https://host/x",
+		"tool --auth-token AbC123dEf456GhI789jKl0",
+		"X-Api-Auth: Bearer AbC123dEf456GhI789jKl0",
+		`{"auth":"Bearer AbC123dEf456GhI789jKl0"}`,
+		"AUTH='basic dXNlcm5hbWU6cGFzc3dvcmQ='",
+	} {
+		if !Shaped(s) {
+			t.Errorf("not shaped: %q", s)
+		}
+	}
+}

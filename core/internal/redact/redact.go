@@ -39,15 +39,21 @@ var rules = []struct {
 // header is an authorization header's scheme and value.
 var header = regexp.MustCompile(`(?i)authorization\s*:\s*(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`)
 
-// bare is a scheme's word and the run after it that a credential would fill.
-var bare = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)\s+([A-Za-z0-9_+/=-]{20,})`)
+// bare is a scheme's word where it opens a value, and the run on its line
+// that a credential would fill: at the start of the text, after a colon or
+// an equals sign (another header, an assignment, quoted or not), or ending
+// an option's name (--oauth2-bearer, --auth-token). After a space or a quote
+// alone the word is prose or a pattern, and what follows it an identifier or
+// a path.
+var bare = regexp.MustCompile(`(?i)(?:^|[:=][ \t]*\\*["']?|-)(?:bearer|basic|token)[ \t]+([A-Za-z0-9_+/=-]{20,})`)
 
 var hexRun = regexp.MustCompile(`^[0-9a-fA-F]{32,}$`)
 
 // schemeShaped reports an authorization scheme's word followed by a
 // credential, which the same word in prose, a path or a command line is not:
-// the value follows an authorization header, or is token-like on its own (a
-// long hex digest, or a run mixing upper case, lower case and digits).
+// the value follows an authorization header, or the word opens a value that
+// is token-like (a long hex digest, or a run mixing upper case, lower case
+// and digits).
 func schemeShaped(s string) bool {
 	if header.MatchString(s) {
 		return true
