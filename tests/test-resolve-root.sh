@@ -221,6 +221,50 @@ mkdir -p "$tmp/claudedir-hiddendir-beside/planwright/core" "$tmp/claudedir-hidde
 run base CLAUDE_DIR="$tmp/claudedir-hiddendir-beside" "$SH" "$RESOLVER" install
 assert_contains "install: a hidden directory holding core beside core warns" "writer-mode" "$err"
 
+mkdir -p "$tmp/claudedir-dots/planwright/core"
+: >"$tmp/claudedir-dots/planwright/..stray"
+run base CLAUDE_DIR="$tmp/claudedir-dots" "$SH" "$RESOLVER" install
+assert_contains "install: a double-dot file beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dotsns/planwright/planwright/core"
+: >"$tmp/claudedir-dotsns/planwright/planwright/..stray"
+run base CLAUDE_DIR="$tmp/claudedir-dotsns" "$SH" "$RESOLVER" install
+assert_contains "install: a double-dot file beside a namespace's core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dangle/planwright/core"
+ln -s "$tmp/no-such-target" "$tmp/claudedir-dangle/planwright/zlink"
+run base CLAUDE_DIR="$tmp/claudedir-dangle" "$SH" "$RESOLVER" install
+assert_contains "install: a dangling symlink beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dangle-ns/planwright/planwright/core"
+ln -s "$tmp/no-such-target" "$tmp/claudedir-dangle-ns/planwright/planwright/zlink"
+run base CLAUDE_DIR="$tmp/claudedir-dangle-ns" "$SH" "$RESOLVER" install
+assert_contains "install: a dangling symlink beside a namespace's core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-corefilea/planwright"
+: >"$tmp/claudedir-corefilea/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-corefilea" "$SH" "$RESOLVER" install
+assert_contains "install: a file named core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nscorefile/planwright/planwright"
+: >"$tmp/claudedir-nscorefile/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-nscorefile" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace whose core is a file warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nslink/planwright/planwright" "$tmp/elsewhere-nscore"
+ln -s "$tmp/elsewhere-nscore" "$tmp/claudedir-nslink/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-nslink" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace whose core is a symlink warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-twons/planwright/a/core" "$tmp/claudedir-twons/planwright/b/core"
+run base CLAUDE_DIR="$tmp/claudedir-twons" "$SH" "$RESOLVER" install
+assert_eq "install: two core-only namespaces fall through" "$REPO_ROOT" "$out"
+assert_empty "install: two core-only namespaces are silent" "$err"
+
+mkdir -p "$tmp/claudedir-twons-empty/planwright/a/core" "$tmp/claudedir-twons-empty/planwright/b"
+run base CLAUDE_DIR="$tmp/claudedir-twons-empty" "$SH" "$RESOLVER" install
+assert_contains "install: an empty namespace after a core-holding one warns" "writer-mode" "$err"
+
 mkdir -p "$tmp/claudedir-linkcore/planwright" "$tmp/elsewhere-core"
 ln -s "$tmp/elsewhere-core" "$tmp/claudedir-linkcore/planwright/core"
 run base CLAUDE_DIR="$tmp/claudedir-linkcore" "$SH" "$RESOLVER" install
@@ -238,6 +282,10 @@ run base PLANWRIGHT_ROOT="$tmp/claudedir-coreonly-flat/planwright" CLAUDE_PLUGIN
   "$SH" "$RESOLVER" install
 assert_eq "install: a core-only PLANWRIGHT_ROOT is still skipped" "$tmp/plugin" "$out"
 assert_contains "install: a core-only PLANWRIGHT_ROOT still warns" "PLANWRIGHT_ROOT" "$err"
+
+run base CLAUDE_PLUGIN_ROOT="$tmp/claudedir-coreonly-flat/planwright" "$SH" "$RESOLVER" install
+assert_eq "install: a core-only CLAUDE_PLUGIN_ROOT is still skipped" "$REPO_ROOT" "$out"
+assert_contains "install: a core-only CLAUDE_PLUGIN_ROOT still warns" "CLAUDE_PLUGIN_ROOT" "$err"
 
 run base PLANWRIGHT_ROOT="$tmp/no-such-root" CLAUDE_PLUGIN_ROOT="$tmp/plugin" \
   "$SH" "$RESOLVER" install
