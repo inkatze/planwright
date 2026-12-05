@@ -251,6 +251,33 @@ func TestRepeatedCommandKeyAsks(t *testing.T) {
 	}
 }
 
+// Each spelling of a repeated command is judged on its own: an earlier one
+// that moves the shell's directory must not hide the next one's write to a
+// settings file reached through a link.
+func TestRepeatedCommandSpellingsAreJudgedApart(t *testing.T) {
+	f := load(t)
+	link := func(p string) (string, bool) {
+		if p == "/w/unit/lnk" {
+			return "/w/unit/.claude/settings.json", true
+		}
+		return p, true
+	}
+	for _, input := range []string{
+		`{"command":"cd /tmp","Command":"echo x > lnk"}`,
+		`{"command":"cp a b","Command":"echo x > lnk"}`,
+		`{"command":"echo x > lnk","Command":"cd /tmp"}`,
+	} {
+		c := Resolve(call.Call{Tool: "Bash", Input: json.RawMessage(input), Cwd: "/w/unit"}, link)
+		found := false
+		for _, x := range f.Classify(row, c) {
+			found = found || (x.Class == ClassSelfPermission && x.Certain)
+		}
+		if !found {
+			t.Errorf("%s: no certain hit on the settings file", input)
+		}
+	}
+}
+
 // A row adds protected branches and never removes the core's.
 func TestProtectedBranchesOnlyGrow(t *testing.T) {
 	f := load(t)
