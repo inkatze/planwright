@@ -65,7 +65,10 @@ if [ "${1:-}" = --doc ]; then
     *.md) rules=${doc%.md}.rules ;;
     *) refuse "a rule doc is a .md file" ;;
   esac
-  if [ -e "$rules" ] || [ -L "$rules" ]; then
+  # A link's target can sit outside the doctrine directory and exempt the
+  # doc's rules from there.
+  [ ! -L "$rules" ] || refuse "the doc's rule file is a symbolic link; a rule file is the file itself"
+  if [ -e "$rules" ]; then
     entries=$(/bin/sh "$script_dir/rule-block.sh" entries "$rules") || refuse "cannot parse the doc's rule file"
   else
     entries=""

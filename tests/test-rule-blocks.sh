@@ -474,6 +474,15 @@ ln -s "$tmp/no-such.rules" "$root/doctrine/odd.rules"
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/odd.md" 2>"$tmp/err")
 assert_exit "lens --doc refuses a rule file that is a dangling link" 2 $?
 rm "$root/doctrine/odd.rules"
+# A link to a whole rule file is refused too: its target can sit outside the
+# doctrine directory and supply the doc's exemptions from there.
+printf '# Each rule of this doc and its code home or open gap.\n\n%s\n' "$clean_block" >"$tmp/outside.rules"
+ln -s "$tmp/outside.rules" "$root/doctrine/odd.rules"
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/odd.md" 2>"$tmp/err")
+assert_exit "lens --doc refuses a rule file that is a link to a whole one" 2 $?
+assert_has_line "the refusal names the link" "$(cat "$tmp/err")" "^enforcement-lens: the doc's rule file is a symbolic link"
+if [ -z "$out" ]; then ok "and judges nothing from the link's target"; else fail "a linked rule file printed '$out'"; fi
+rm "$root/doctrine/odd.rules" "$tmp/outside.rules"
 
 # An empty --root is a mistake in the caller, never a request for the default.
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/clean.md" --root "" 2>"$tmp/err")
@@ -602,6 +611,14 @@ out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a rule file that is a dangling link fails" 1 $?
 assert_has_line "the dangling link is named as no regular file" "$out" "^orphan: orphan\\.rules is not a regular file\$"
 rm "$copy/orphan.rules"
+printf '# Extra\n\n## Hum quietly\n\nx\n' >"$copy/extra.md"
+printf 'exempt: Hum quietly\nwhy: x\n' >"$tmp/outside-extra.rules"
+ln -s "$tmp/outside-extra.rules" "$copy/extra.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "an optional doc whose rule file is a link to a whole one fails" 1 $?
+assert_has_line "the linked rule file is named" "$out" "^extra: .*rule file is a symbolic link"
+assert_no_line "a doc with a linked rule file is not reported ok" "$out" "^ok extra\$"
+rm "$copy/extra.rules" "$copy/extra.md" "$tmp/outside-extra.rules"
 mv "$copy/human-gates.rules" "$copy/human-gates.rules.kept"
 mkdir "$copy/human-gates.rules"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
