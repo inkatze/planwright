@@ -316,14 +316,18 @@ run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
 grep -q 'faster' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
-# Each side runs the fixed run count plus the one warm-up; the verdict on two
-# equal sides is noise, so only the counts are checked.
-hook_slice "$r" count "echo x >>'$tmp/count.shell'; $original" "echo x >>'$tmp/count.core'; $original"
+# Each side runs the fixed run count plus the one warm-up, the two sides in
+# turns; the verdict on two equal sides is noise, so only the order is checked.
+hook_slice "$r" count "echo s >>'$tmp/order'; $original" "echo c >>'$tmp/order'; $original"
 run_h speed --root "$r" "$r/core/compare/count"
-for side in shell core; do
-  n=$(wc -l <"$tmp/count.$side")
-  [ "$n" -eq 22 ] || fail "speed: the $side side ran $n times, want 22"
+want_order=''
+i=0
+while [ "$i" -lt 22 ]; do
+  want_order="${want_order}sc"
+  i=$((i + 1))
 done
+got_order=$(tr -d '\n' <"$tmp/order")
+[ "$got_order" = "$want_order" ] || fail "speed: the sides did not run 22 times each in turns: $got_order"
 # A core that fails only after its first call is caught too.
 hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; : >'$tmp/flaky.ran'; $original"
 run_h speed --root "$r" "$r/core/compare/flaky"
@@ -493,6 +497,16 @@ run_h frobnicate
 [ "$rc" = 2 ] || fail "unknown command: exit $rc, want 2"
 run_h record
 [ "$rc" = 2 ] || fail "record with no slice: exit $rc, want 2"
+run_h record --root
+[ "$rc" = 2 ] || fail "record --root with no value: exit $rc, want 2"
+run_h record --bogus "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "record with an unknown option: exit $rc, want 2"
+run_h record --root "$r" "$r/core/compare/same" "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "record with two slices: exit $rc, want 2"
+run_h check --root "$r" "$r/core/compare/same"
+[ "$rc" = 2 ] || fail "check with a slice argument: exit $rc, want 2"
+run_h judge "$tmp/shell.ms"
+[ "$rc" = 2 ] || fail "judge with one file: exit $rc, want 2"
 run_h --help
 [ "$rc" = 0 ] || fail "--help: exit $rc, want 0"
 grep -q '^usage: core-compare.sh record' "$tmp/out" || fail "--help: no usage on stdout: $(cat "$tmp/out")"
