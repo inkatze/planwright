@@ -50,8 +50,9 @@ type Options struct {
 	BusyTimeout time.Duration
 	// Snapshots is how many snapshots are kept.
 	Snapshots int
-	// Clock stamps every record; there is no default, so no store reads
-	// the real clock unasked.
+	// Clock stamps every record and is required: Open reads it once and
+	// refuses when there is none or reading it panics. There is no default,
+	// so no store reads the real clock unasked.
 	Clock clock.Clock
 }
 

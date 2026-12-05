@@ -35,7 +35,7 @@ func (e *Engine) DecideWithin(clk clock.Clock, limit time.Duration, row *call.Se
 
 // wait starts the limit on clk, returning nil when clk cannot keep one: no
 // clock, one that panics (a nil pointer of a clock type is not a nil Clock),
-// or one whose wait could never end.
+// or one that hands back no wait at all.
 func wait(clk clock.Clock, limit time.Duration) (expired <-chan time.Time) {
 	if clk == nil {
 		return nil

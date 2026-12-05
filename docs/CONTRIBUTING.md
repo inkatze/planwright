@@ -144,9 +144,9 @@ mise run check      # the full local equivalent of the CI gate
   inline logic, `echo` and `mise run` included, into a script; how the
   scripts are joined (`&&`, `||`, a pipe) is not judged; steps you leave
   untouched are not judged, a changed file the check cannot read fails
-  whole, and a touched step in a form it does not model fails, a `uses:`
-  step included; a local run judges your working tree, CI the pushed
-  commit;
+  whole, and a touched step in a form it does not model fails, even one
+  with no `run:` block (a `uses:` step it can read is not judged); a local
+  run judges your working tree, CI the pushed commit;
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
@@ -158,7 +158,9 @@ mise run check      # the full local equivalent of the CI gate
 - the core gates: `check:core`, whose suite fails any core test that reads
   the real clock directly (a `time` package clock read or timer, a context
   deadline, or `clock.Real`; take `internal/clock`'s fake instead) and any
-  core code outside that package doing the same, a read hidden behind
+  core code outside that package doing the same (naming `clock.Real` only
+  to hand it on, as the command's entry point does, is not a read), a read
+  hidden behind
   another package's function, or made through a `clock.Real` held in a
   variable, behind a type alias or embedded in a struct, staying out of its
   sight; and
