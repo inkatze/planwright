@@ -40,28 +40,67 @@ printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)
   || refuse "no version can be read at $manifest"
 
 if command -v sha256sum >/dev/null 2>&1; then
-  sha() { sha256sum | awk '{ print $1 }'; }
+  sha() { sha256sum "$@"; }
 elif command -v shasum >/dev/null 2>&1; then
-  sha() { shasum -a 256 | awk '{ print $1 }'; }
+  sha() { shasum -a 256 "$@"; }
 else
   refuse "no sha-256 tool (sha256sum or shasum)"
 fi
 
-printf 'version\t%s\n' "$version"
+# One sha-256 run over every doc and rule file, since a run per file made the
+# install check slow. Names are checked first, so each operand is a plain
+# name inside the doctrine directory.
+set --
 for f in "$root"/doctrine/*.md; do
   [ -f "$f" ] || continue
   name=${f##*/}
   name=${name%.md}
   [ "$name" != README ] || continue
   case $name in *[!a-z0-9-]*) refuse "a doctrine doc name outside [a-z0-9-]: $name" ;; esac
-  d=$(sha <"$f") || refuse "cannot digest $name"
-  printf '%s\n' "$d" | grep -Eq '^[0-9a-f]{64}$' || refuse "cannot digest $name"
-  # The doc's checks are part of it: digesting the two digests keeps a byte
-  # moved between the doc and its rule file from going unseen.
-  if [ -f "${f%.md}.rules" ]; then
-    r=$(sha <"${f%.md}.rules") || refuse "cannot digest $name.rules"
-    d=$(printf '%s %s\n' "$d" "$r" | sha) || refuse "cannot digest $name"
-    printf '%s\n' "$d" | grep -Eq '^[0-9a-f]{64}$' || refuse "cannot digest $name"
-  fi
-  printf 'doc\t%s\t%s\n' "$name" "$d"
+  set -- "$@" "$name.md"
+  [ ! -f "${f%.md}.rules" ] || set -- "$@" "$name.rules"
 done
+sums=""
+if [ "$#" -gt 0 ]; then
+  sums=$(cd "$root/doctrine" && sha -- "$@") || refuse "cannot digest the doctrine"
+fi
+printf 'version\t%s\n' "$version"
+# One line per doc, in operand order: `doc <name> <digest>`, or for a doc with
+# a rule file `pair <name> <doc digest> <rule-file digest>`, digested below.
+# The doc's checks are part of it: digesting the two digests keeps a byte
+# moved between the doc and its rule file from going unseen. A file with no
+# digest line prints `missing <file>`.
+lines=$(printf '%s\n' "$sums" | awk -v ops="$*" '
+  NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ { f = $2; sub(/^\*/, "", f); d[f] = $1 }
+  END {
+    n = split(ops, op, " ")
+    for (i = 1; i <= n; i++) {
+      if (op[i] ~ /\.rules$/) continue
+      name = op[i]; sub(/\.md$/, "", name)
+      if (!(op[i] in d)) { print "missing\t" op[i]; continue }
+      r = name ".rules"
+      if (i < n && op[i + 1] == r) {
+        if (!(r in d)) { print "missing\t" r; continue }
+        print "pair\t" name "\t" d[op[i]] "\t" d[r]
+      } else print "doc\t" name "\t" d[op[i]]
+    }
+  }') || refuse "cannot digest the doctrine"
+old_ifs=$IFS
+IFS='
+'
+for line in $lines; do
+  IFS=$old_ifs
+  case $line in
+    missing*) refuse "cannot digest ${line#*	}" ;;
+    pair*)
+      rest=${line#*	}
+      name=${rest%%	*}
+      rest=${rest#*	}
+      d=$(printf '%s %s\n' "${rest%%	*}" "${rest#*	}" | sha | awk '{ print $1 }') || refuse "cannot digest $name"
+      printf '%s\n' "$d" | grep -Eq '^[0-9a-f]{64}$' || refuse "cannot digest $name"
+      printf 'doc\t%s\t%s\n' "$name" "$d"
+      ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done
+IFS=$old_ifs
