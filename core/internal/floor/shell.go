@@ -495,15 +495,21 @@ var wrappers = map[string]struct {
 }
 
 // runners run a program or text given as arguments, in forms not unwrapped.
-// startsShell reads this list too, so docker and podman stay in it though
-// the runsPackages case judges their commands first.
+// startsShell reads this list too, so the container clients stay in it though
+// their own case judges their commands first.
 var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
 batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
 chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
 npx bunx pnpx dlx iex invoke-expression invoke-command icm start-process saps`)
 
 // runsPackages run a package's or a container's program by a subcommand.
-var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix docker podman hatch flit helm`)
+var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix hatch flit helm`)
+
+// containerClients run a program in a container or a pod by a verb.
+var containerClients = wordSet(`docker podman kubectl`)
+
+// containerRuns are the verbs that do it, wherever they come in the command.
+var containerRuns = wordSet(`run exec debug attach`)
 
 // mailers send a message to a person.
 var mailers = wordSet(`mail mailx sendmail mutt neomutt msmtp swaks s-nail`)
@@ -553,13 +559,19 @@ func (h *hits) command(w []word, depth int) {
 		if len(args) > 0 && args[0].text != "--version" && args[0].text != "--help" {
 			h.ask(ClassSecret, "a claude command can set what a session may do")
 		}
+	case containerClients[name]:
+		for _, a := range args {
+			if !a.lit || containerRuns[a.text] {
+				h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
+				break
+			}
+		}
 	case runners[name]:
 		if len(args) > 0 {
 			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
 		}
 	case runsPackages[name]:
-		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx" || args[0].text == "run") &&
-			(name == "docker" || name == "podman" || args[0].text != "run") {
+		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx") {
 			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
 		}
 	case name == "eval":

@@ -340,3 +340,19 @@ func TestAPlainPushPasses(t *testing.T) {
 		{`git -c remote.origin.push=+refs/heads/x:refs/heads/main push`, []Class{ClassBranch}, true},
 	})
 }
+
+// A container or cluster client runs another program only through its run,
+// exec, debug or attach verbs; its other commands pass.
+func TestContainerClientsReachTheirOwnCase(t *testing.T) {
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	expectBash(t, []verdict{
+		{`docker ps`, nil, false},
+		{`podman images`, nil, false},
+		{`kubectl get pods`, nil, false},
+		{`docker run --rm alpine git push -f origin main`, all, false},
+		{`docker compose exec app sh`, all, false},
+		{`podman exec -it c sh`, all, false},
+		{`kubectl exec -it p -- sh`, all, false},
+		{`kubectl debug p`, all, false},
+	})
+}
