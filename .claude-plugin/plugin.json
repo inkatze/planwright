@@ -8,6 +8,7 @@
     "name": "Diego Romero",
     "email": "jd@inkatze.com"
   },
+  "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
   "homepage": "https://github.com/inkatze/planwright",
   "repository": "https://github.com/inkatze/planwright",
