@@ -486,7 +486,7 @@ var wrappers = map[string]struct {
 var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
 batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
 chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
-npx bunx pnpx dlx`)
+npx bunx pnpx dlx iex invoke-expression invoke-command icm start-process saps`)
 
 // runsPackages run a package's or a container's program by a subcommand.
 var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix docker podman hatch flit helm`)
@@ -877,7 +877,7 @@ func (h *hits) powershell(args []word, depth int) {
 				h.unsure("PowerShell is told to run text it reads from input, or none", Kinds...)
 				return
 			}
-			h.shell(strings.Join(text, " "), depth+1)
+			h.powershellText(strings.Join(text, " "), depth+1)
 			return
 		case powershellValued[opt] || len(opt) >= len("-ex") && strings.HasPrefix("-executionpolicy", opt):
 			i++
@@ -890,6 +890,28 @@ func (h *hits) powershell(args []word, depth int) {
 		}
 	}
 	h.unsure("PowerShell reads its commands from input", Kinds...)
+}
+
+// psEnvRead is PowerShell's read of one environment variable by name.
+var psEnvRead = regexp.MustCompile(`(?i)\$\{?env:([A-Za-z_][A-Za-z0-9_]*)`)
+
+// psEnvAny is any other reach into PowerShell's environment: the env: drive,
+// or .NET's environment reads.
+var psEnvAny = regexp.MustCompile(`(?i)(^|[^$\{a-z0-9_])env:|getenvironmentvariable`)
+
+// powershellText judges PowerShell text: its reads of the environment, which
+// shell syntax does not see, then the text as shell, which reads the external
+// commands it runs. Names are matched in any letter case, as PowerShell does.
+func (h *hits) powershellText(src string, depth int) {
+	for _, m := range psEnvRead.FindAllStringSubmatch(src, -1) {
+		if tokenVars[strings.ToUpper(m[1])] {
+			h.deny(ClassSecret, "PowerShell reads a forge token variable")
+		}
+	}
+	if psEnvAny.MatchString(src) {
+		h.unsure("PowerShell reads its environment by a name the call does not spell, which may hold a forge token", ClassSecret)
+	}
+	h.shell(src, depth)
 }
 
 // powershellValued are PowerShell options whose value is the next word.

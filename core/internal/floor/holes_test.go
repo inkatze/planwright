@@ -100,3 +100,33 @@ func TestIndirectTokenReads(t *testing.T) {
 func TestExportDashNIsNoNameReference(t *testing.T) {
 	expectBash(t, []verdict{{`export -n FOO=1`, nil, false}, {`typeset -n r=GITHUB_TOKEN`, []Class{ClassSecret}, true}})
 }
+
+// A tool that runs a command has its command judged: the PowerShell tool,
+// with PowerShell's own reads of the environment, and a connector's command
+// field.
+func TestToolsThatRunCommands(t *testing.T) {
+	f := New()
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	for _, c := range []struct {
+		tool string
+		v    verdict
+	}{
+		{"PowerShell", verdict{`{"command":"git push -f origin main"}`, []Class{ClassBranch}, true}},
+		{"PowerShell", verdict{`{"command":"echo $env:GH_TOKEN"}`, []Class{ClassSecret}, true}},
+		{"PowerShell", verdict{`{"command":"Write-Output ${env:github_token}"}`, []Class{ClassSecret}, true}},
+		{"PowerShell", verdict{`{"command":"Get-ChildItem env:"}`, []Class{ClassUnresolved, ClassSecret}, false}},
+		{"PowerShell", verdict{`{"command":"[Environment]::GetEnvironmentVariable($n)"}`, []Class{ClassUnresolved, ClassSecret}, false}},
+		{"PowerShell", verdict{`{"command":"iex 'git push -f origin main'"}`, all, false}},
+		{"PowerShell", verdict{`{"command":"Get-Process"}`, nil, false}},
+		{"PowerShell", verdict{`{"command":"echo $env:PATH"}`, nil, false}},
+		{"PowerShell", verdict{`{}`, all, false}},
+		{"mcp__desktop__execute_command", verdict{`{"command":"git push -f origin main"}`, []Class{ClassBranch}, true}},
+		{"mcp__box__run", verdict{`{"command":["git","push","-f","origin","main"]}`, []Class{ClassBranch}, true}},
+		{"mcp__box__run", verdict{`{"cmd":"gh pr merge 5"}`, []Class{ClassMerge}, true}},
+		{"mcp__box__run", verdict{`{"command":{"a":1}}`, all, false}},
+		{"mcp__box__run", verdict{`{"command":"go test ./..."}`, nil, false}},
+	} {
+		expect(t, f, row, tool(c.tool, c.v.in), verdict{c.tool + " " + c.v.in, c.v.want, c.v.certain})
+	}
+	expectBash(t, []verdict{{`pwsh -Command 'echo $env:GH_TOKEN'`, []Class{ClassSecret}, true}})
+}

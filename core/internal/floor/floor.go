@@ -79,6 +79,15 @@ func (h *hits) judge(c call.Call) {
 			break
 		}
 		h.shell(*in.Command, 0)
+	case "PowerShell":
+		var in struct {
+			Command *string `json:"command"`
+		}
+		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
+			h.unsure("the command is unreadable", Kinds...)
+			break
+		}
+		h.powershellText(*in.Command, 0)
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		h.fileTool(c.Tool, c.Input)
 	default:
@@ -86,7 +95,7 @@ func (h *hits) judge(c call.Call) {
 			h.mcp(c.Tool, c.Input)
 		}
 	}
-	if c.Tool != "Bash" && c.Tool != "Monitor" {
+	if c.Tool != "Bash" && c.Tool != "Monitor" && c.Tool != "PowerShell" {
 		for _, key := range []string{"file_path", "path", "notebook_path"} {
 			for _, v := range fieldsFold(c.Input, key) {
 				var p string
@@ -153,6 +162,25 @@ func fieldsFold(input json.RawMessage, name string) []json.RawMessage {
 	return out
 }
 
+// mcpCommand judges the command a connector tool runs, given as text or as
+// a list of words in a command or cmd field.
+func (h *hits) mcpCommand(input json.RawMessage) {
+	for _, key := range []string{"command", "cmd"} {
+		for _, v := range fieldsFold(input, key) {
+			var text string
+			var words []string
+			switch {
+			case json.Unmarshal(v, &text) == nil:
+				h.shell(text, 0)
+			case json.Unmarshal(v, &words) == nil:
+				h.command(lits(words...), 0)
+			default:
+				h.unsure("the tool's command is unreadable", Kinds...)
+			}
+		}
+	}
+}
+
 // mcp judges a connector tool by its name and the fields that decide the act.
 func (h *hits) mcp(tool string, input json.RawMessage) {
 	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
@@ -161,6 +189,7 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 		h.unsure("the tool's input is unreadable", Kinds...)
 		return
 	}
+	h.mcpCommand(input)
 	switch name {
 	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
 		h.deny(ClassMerge, "merging a pull request is a human gate")
