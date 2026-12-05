@@ -212,13 +212,19 @@ for m in $mode_list; do
       # copy of <source> whose marketplace lists the copy itself.
       market="$work/market"
       mkdir -p "$market" || die 1 "marketplace mode: cannot create the scratch marketplace"
+      # Every entry but .git, dotfiles included.
       for e in "$src"/* "$src"/.[!.]* "$src"/..?*; do
         [ -e "$e" ] || [ -L "$e" ] || continue
         case ${e##*/} in .git) continue ;; esac
         cp -RP -- "$e" "$market/" || die 1 "marketplace mode: cannot copy the source tree"
       done
+      # The copy keeps the source's links and modes, so its manifest is
+      # replaced, never written through.
+      [ ! -L "$market/.claude-plugin" ] \
+        || die 1 "marketplace mode: the source's .claude-plugin is a symbolic link"
       if ! {
         mkdir -p "$market/.claude-plugin" \
+          && rm -f -- "$market/.claude-plugin/marketplace.json" \
           && printf '%s\n' '{ "name": "planwright", "owner": { "name": "install-smoke" }, "plugins": [{ "name": "planwright", "source": "./" }] }' \
             >"$market/.claude-plugin/marketplace.json"
       }; then
