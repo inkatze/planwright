@@ -263,6 +263,54 @@ func TestNoClockAsks(t *testing.T) {
 	})
 }
 
+// panickingClock panics when asked to wait.
+type panickingClock struct{ clock.Clock }
+
+func (panickingClock) After(time.Duration) <-chan time.Time { panic("no wait") }
+
+// deafClock hands back a wait that can never end.
+type deafClock struct{ clock.Clock }
+
+func (deafClock) After(time.Duration) <-chan time.Time { return nil }
+
+// ownClock is a clock held by pointer, as the fake is.
+type ownClock struct{ at time.Time }
+
+func (o *ownClock) Now() time.Time { return o.at }
+func (o *ownClock) After(time.Duration) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	c <- o.at
+	return c
+}
+
+// A clock that cannot keep the limit asks and judges nothing, saying the
+// clock is why: a nil pointer of a clock type is not a nil clock, and the
+// panic it raises would let the call through.
+func TestABrokenClockAsks(t *testing.T) {
+	onTime := New().DecideWithin(clock.NewFake(time.Time{}), 0, row, ls).Reason
+	for name, clk := range map[string]clock.Clock{
+		"no clock":               nil,
+		"a nil fake":             (*clock.Fake)(nil),
+		"a nil clock of its own": (*ownClock)(nil),
+		"a clock that panics":    panickingClock{},
+		"a wait never ending":    deafClock{},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			s := signalingTier{make(chan struct{}, 1)}
+			d := New(s).DecideWithin(clk, 5*time.Second, row, ls)
+			if d.Outcome != Ask || d.Class != "time-limit" || d.Reason == onTime {
+				t.Errorf("%s: %+v", name, d)
+			}
+			synctest.Wait()
+			select {
+			case <-s.judged:
+				t.Errorf("%s: the decision started judging", name)
+			default:
+			}
+		})
+	}
+}
+
 type verbTier struct{ verbs []string }
 
 func (verbTier) Name() TierName                          { return TierVerb }
