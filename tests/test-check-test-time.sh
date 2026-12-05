@@ -651,7 +651,7 @@ core_race_block="$(job_block core-race)"
   assert_contains "the check job reads the core job's result" "$check_block" 'CORE_RESULT: ${{ needs.core.result }}'
   assert_contains "the check job reads the core-race job's result" "$check_block" \
     'CORE_RACE_RESULT: ${{ needs.core-race.result }}'
-  assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, and every platform job" "$check_block" \
+  assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, every platform job, and the core build and smoke" "$check_block" \
     "needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]"
   assert_contains "the check job fails unless both core jobs passed" "$check_block" \
     '&& [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ]'

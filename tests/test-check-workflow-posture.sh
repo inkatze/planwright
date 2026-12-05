@@ -1751,7 +1751,7 @@ assert_exit "the aggregate check job accepts a macOS skip only by that verdict" 
 n_suite="$(grep -cF "if: \${{ needs.plan.outputs.suite_run == 'true' }}" "$CI_YML")"
 suite_rc=1
 [ "$n_suite" = 5 ] && suite_rc=0
-assert_exit "ci.yml gates exactly the test, the two Alpine and the two core jobs on the plan job's suite_run" 0 "$suite_rc"
+assert_exit "ci.yml gates exactly the test, the two Alpine, the core build and the core smoke jobs on the plan job's suite_run" 0 "$suite_rc"
 
 # The default argument resolves to the repo's workflow directory, so a bare
 # invocation from anywhere gives the same verdict as the explicit one.
