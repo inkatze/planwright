@@ -80,10 +80,6 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       condition, but named by a ready or
                                       request-review walk as the check
                                       the operator bypasses at merge
-  require<TAB>macos                   the repository's CI has macOS jobs, which
-                                      run only on a ready or ci-macos
-                                      labelled pull request; both must be
-                                      SUCCESS, a skip or absence is unmet
   require<TAB>pr-agent                the repository runs PR-Agent, the bot
                                       review: once per head, on the draft
                                       when a review is requested or the
@@ -185,10 +181,6 @@ THE WALK refuses, each failure one line:
     finish; created before the flip and still running at it, the flip came
     too early (`fail flip`). A run whose creation time, or a flip time, is
     unknown reads as plainly pending;
-  - where macOS is required, a macos-suite or macos-smoke check that never
-    ran, was skipped with no run of it at that head (a draft head) or is
-    not SUCCESS, named with the ci-macos label that starts it, so the flip
-    never rests on a draft run;
   - an open thread, an unanswered finding, a failed guard, a truncated
     read, a renamed or copied path whose source the forge's file list did
     not name;
@@ -539,14 +531,6 @@ $1 == "require" && $2 == "pr-agent" { needbot = 1 }
 $1 == "botmark" { mk[++nmk] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }
 $1 == "botattempt" { att[$2] = $3 "\t" $4 "\t" $5 }
 $1 == "bypass" { byp[++nb] = $2 "\t" $3 }
-$1 == "check" && ($2 == "macos-suite" || $2 == "macos-smoke" || $2 ~ /^macos-(suite|smoke) /) {
-  j = ($2 ~ /^macos-suite/) ? "macos-suite" : "macos-smoke"
-  macn[j]++
-  if ($3 == "SUCCESS") macok[j]++
-  else if ($3 == "SKIPPED") macskip[j] = 1
-  else if ($3 == "NEUTRAL") macneutral[j] = $2
-}
-$1 == "require" && $2 == "macos" { needmac = 1 }
 $1 == "thread" && $3 != "resolved" { fail("thread", $2 " is open") }
 $1 == "finding" && $4 != "answered" { fail("finding", $2 " " $3 " is unanswered") }
 $1 == "guard" && $3 != "pass" { fail("guard", $2 ": " $4) }
@@ -601,16 +585,6 @@ END {
   if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
   reviewdue = nobotrun && state == "draft" && !speconly
   if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
-  if (needmac && !speconly) {
-    hint = "; add the ci-macos label so CI runs it on the draft"
-    nm = split("macos-suite macos-smoke", mj, " ")
-    for (i = 1; i <= nm; i++) {
-      j = mj[i]
-      if (!macn[j]) fail("macos", j " never ran at " substr(head, 1, 12) hint)
-      else if (macskip[j] && !macok[j]) fail("macos", j " was skipped at " substr(head, 1, 12) hint)
-      else if (macneutral[j] != "") fail("macos", macneutral[j] " is NEUTRAL; the macOS jobs must be green")
-    }
-  }
   if (!speconly) {
     for (i = 1; i <= ncad; i++) {
       # Until the draft review runs, a post-pr gap that may wait on it is
@@ -1357,17 +1331,12 @@ EOF
   cl_repos=$(/bin/bash "$script_dir/mc-program.sh" get "$1" repositories) || mc_fail "the repositories of program $1 do not resolve"
   cl_first=$(printf '%s\n' "$cl_repos" | head -n 1)
   [ -n "$cl_first" ] && [ -d "$cl_first" ] || mc_fail "the program's first repository is not a directory here"
-  # Where CI has macOS jobs they only run once a pull request is ready (or
-  # labelled), so the walk must be told to want them green, not skipped.
   : >"$cl_tmp/require"
   cl_ci=${cl_ciwt:-$cl_first}
-  # find, not grep -r --include (busybox grep has no --include) and not a
-  # glob (this script runs with globbing off).
-  if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^  macos-(suite|smoke):' {} + 2>/dev/null)" ]; then
-    printf 'require\tmacos\n' >"$cl_tmp/require"
-  fi
   # The bot review is wanted where the repository runs PR-Agent: on the draft,
   # before the flip, and on a ready pull request.
+  # find, not grep -r --include (busybox grep has no --include) and not a
+  # glob (this script runs with globbing off).
   if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^[^#]*pragent/pr-agent' {} + 2>/dev/null)" ]; then
     printf 'require\tpr-agent\n' >>"$cl_tmp/require"
   fi

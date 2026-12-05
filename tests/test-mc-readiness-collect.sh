@@ -189,13 +189,12 @@ else
   fail "the PR-Agent workflow's marker line changed: update collect's marker read and this fixture"
 fi
 if grep -q 'pr ready' "$tmp/gh.calls" 2>/dev/null; then fail "a flip was attempted"; else ok "nothing flips a pull request"; fi
-hasnt "a worktree whose CI has no macOS jobs states no macOS requirement" "require${tab}macos"
 mkdir -p "$repo/.github/workflows"
 printf 'jobs:\n  macos-suite:\n    needs: plan\n  macos-smoke:\n    needs: plan\n' >"$repo/.github/workflows/ci.yml"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-mac"
 expect_rc "collect over a worktree whose CI has the macOS jobs" 0
 c=$(cat "$tmp/collected-mac" 2>/dev/null)
-has "a worktree whose CI has the macOS jobs requires them green" "require${tab}macos"
+hasnt "a worktree whose CI has the macOS jobs states no macOS requirement (they run on main only)" "require${tab}macos"
 rm -f "$repo/.github/workflows/ci.yml"
 hasnt "a worktree whose CI has no PR-Agent workflow states no bot-review requirement" "require${tab}pr-agent"
 printf 'jobs:\n  review:\n    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$repo/.github/workflows/pr-agent.yml"
