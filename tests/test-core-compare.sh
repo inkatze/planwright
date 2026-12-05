@@ -22,6 +22,10 @@ fail() {
 }
 
 [ -x "$H" ] || fail "scripts/core-compare.sh missing or not executable"
+# An inherited bound would decide every run here: an invalid one fails the
+# first fixture, a short one times the others out.
+[ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ] \
+  || fail "the suite inherited PLANWRIGHT_CORE_COMPARE_TIMEOUT (tests/lib/hermetic-env.sh clears it)"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
