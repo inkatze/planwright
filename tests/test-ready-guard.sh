@@ -1017,18 +1017,14 @@ run_checks() { # run_checks <label> <defer|deny> <entries> [reason]
 }
 run_checks "checks (default): only skipped and neutral checks are not a pass" deny \
   '{"name":"a","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"b","workflowName":"ci","status":"COMPLETED","conclusion":"NEUTRAL","startedAt":"2026-11-05T19:00:00Z"}' 'no passed check'
-run_checks "checks (default): a skipped macOS job (a draft run) is not a pass" deny \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard 1/4)","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}' 'macos-suite .shard 1/4. is SKIPPED'
 # shellcheck disable=SC2016 # the matrix expression is the literal check name
-run_checks "checks (default): a stale skipped macOS shard beside green shards of the same job passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard 1/4)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:10:00Z"}'
-run_checks "checks (default): a macOS skip after a pass of the same job at the head passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}'
-run_checks "checks (default): a macOS skip after a failure of the same job at the head denies" deny \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}' 'macos-smoke is FAILURE'
-run_checks "checks (default): a macOS pass after a skip of the same job passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}'
-run_checks "checks (default): a skipped non-macOS job still passes" defer \
+run_checks "checks (default): the macOS jobs a pull-request run skips (they run on main only) pass like any skip" defer \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}'
+run_checks "checks (default): a skipped check never hides another check's failure: a red check beside skipped ones denies" deny \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}' 'test is FAILURE'
+run_checks "checks (default): a check whose latest run at the head is a skip passes, its earlier failure superseded as by any later run" defer \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}'
+run_checks "checks (default): a skipped job beside a passing one passes" defer \
   '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}'
 run_checks "checks (default): another label's skipped PR-Agent run never replaces the review that succeeded" defer \
   '{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:00:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:30:00Z"}'
@@ -1088,7 +1084,6 @@ TIE=2026-11-26T10:34:15Z
 # shellcheck disable=SC2016 # GitHub's unexpanded matrix names, verbatim
 {
   SHARDS='test (shard ${{ matrix.shard }}/${{ strategy.job-total }})'
-  MAC_SHARDS='macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})'
 }
 # The denial reason naming $SHARDS as cancelled.
 SHARDS_CANCELLED='job-total[ }]*[)] is CANCELLED'
@@ -1103,12 +1098,8 @@ run_checks "checks (default): a successor still running still holds the flip" de
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check '' 0001-01-01T00:00:00Z ci IN_PROGRESS)" 'check is PENDING'
 run_checks "checks (default): a successor's skip of the job supersedes nothing" deny \
   "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SKIPPED),$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
-run_checks "checks (default): a non-macOS job's later skip under the placeholder's own name supersedes it, as the latest run" defer \
+run_checks "checks (default): a job's later skip under the placeholder's own name supersedes it, as the latest run" defer \
   "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 "$SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)"
-run_checks "checks (default): a macOS job's later skip under the placeholder's own name supersedes nothing" deny \
-  "$(ci_check_run 601 "$MAC_SHARDS" CANCELLED),$(ci_check_run 780 "$MAC_SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)" 'macos-suite .*job-total[ }]*[)] is CANCELLED'
-run_checks "checks (default): a macOS placeholder is superseded by a passing shard like any other" defer \
-  "$(ci_check_run 601 "$MAC_SHARDS" CANCELLED),$(ci_check_run 780 'macos-suite (shard 1/4)' SUCCESS)"
 run_checks "checks (default): a successor is told by its start, not by a greater run id" defer \
   "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 500 'test (shard 1/2)' SUCCESS)"
 run_checks "checks (default): a placeholder with only a completion time is dropped by it" defer \
@@ -1217,8 +1208,6 @@ run_checks "checks (default): a failure beside a superseded placeholder is never
   "$(ci_check_run 601 check FAILURE "$TIE"),$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS "$TIE")" 'check is FAILURE'
 run_checks "checks (default): a re-run of the older run failing after the newer run passed denies" deny \
   "$(ci_check_run 780 check SUCCESS),$(ci_check_run 601 check FAILURE 2026-11-26T13:03:00Z)" 'check is FAILURE'
-run_checks "checks (default): a reused run's skips keep the earlier run's macOS passes" defer \
-  "$(ci_check_run 601 'test (shard 1/2)' SUCCESS),$(ci_check_run 601 'macos-suite (shard 1/4)' SUCCESS),$(ci_check_run 601 macos-smoke SUCCESS),$(ci_check_run 601 check SUCCESS),$(ci_check_run 780 "$SHARDS" SKIPPED 2026-11-26T11:00:00Z),$(ci_check_run 780 "$MAC_SHARDS" SKIPPED 2026-11-26T11:00:00Z),$(ci_check_run 780 macos-smoke SKIPPED 2026-11-26T11:00:00Z),$(ci_check_run 780 check SUCCESS 2026-11-26T11:00:00Z)"
 many=$(
   i=0
   while [ $i -lt 100 ]; do
@@ -1273,21 +1262,21 @@ run_hook "$(bash_payload 'gh pr ready 42')"
 assert_defer "checks (default): a current PR defers as before"
 
 # A current PR still waits for its checks: a check queued or running on the
-# head, a macOS shard included, refuses the flip and is named. Everything
+# head, an Alpine shard included, refuses the flip and is named. Everything
 # finished (green, or red apart from a base-state check) passes this guard.
 current_checks() { # current_checks <rollup entries JSON>: a check read for the current head
   printf '{"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","statusCheckRollup":[%s]}' "$1"
 }
 GREEN_RUN='{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-13T10:00:00Z"}'
-MAC_QUEUED='{"__typename":"CheckRun","name":"macos-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}'
+SHARD_QUEUED='{"__typename":"CheckRun","name":"alpine-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}'
 CTX_PENDING='{"__typename":"StatusContext","context":"ci/external","state":"PENDING"}'
 WINDOW_RED='{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-13T10:00:00Z"}'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0
-STUB_CHECKS_JSON=$(current_checks "$GREEN_RUN,$MAC_QUEUED")
+STUB_CHECKS_JSON=$(current_checks "$GREEN_RUN,$SHARD_QUEUED")
 run_hook "$(bash_payload 'gh pr ready 42')"
-assert_deny_because "pending: a current PR with a queued macOS shard denies, naming it" 'macos-suite .shard 2/4.'
+assert_deny_because "pending: a current PR with a queued suite shard denies, naming it" 'alpine-suite .shard 2/4.'
 assert_reason_lacks "pending: the denial does not blame base currency" 'behind'
 
 reset_stub_env
