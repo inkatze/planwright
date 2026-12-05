@@ -1121,13 +1121,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 1.4** — convergence polish iteration 1 (after the 2026-12-05
-  zone ruling) stopped on loop detection and the zone pause, nothing
-  applied: the token-check fixes for findings 1 and 2 did not fully hold
-  (camelCase and mixed-case paths still deny; a repeated JSON key hides an
-  escaped token), and the review found new guard findings in the floor,
-  redact and the corpus that need the operator's direction. The list is in
-  the task's polish audit handed to mission control.
 
 ## Deferred
 

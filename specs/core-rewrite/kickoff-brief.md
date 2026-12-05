@@ -503,6 +503,15 @@ Recorded while building; not part of the signed register above.
     gap on the task that fixes the log's location; the reasons for
     `signoff-1` to `signoff-6`, `signoff-8` and `p2-conflict1-4` rewritten to
     name their clause, or the gap recorded): "Apply (Recommended)".
+- **Second zone ruling (2026-12-05).** The review after that ruling stopped
+  again with nothing applied: three of the first fixes did not fully hold,
+  and it found new guard findings in the floor and its redaction. The
+  operator's picklist answer, relayed by mission control: "Fix 21, list 7
+  (Recommended)". The three fixes that did not hold, the ten holes and the
+  eight false blocks are fixed on the branch, each as its own pending
+  sign-off; the seven performance, test, structure and documentation items
+  are listed as a follow-up in the pull request, which opens after one more
+  review.
 
 ## Sign-off
 
