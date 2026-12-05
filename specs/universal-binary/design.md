@@ -1,7 +1,7 @@
 # Universal Binary — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-02
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -451,6 +451,9 @@ and honest from its first day.
 *(Amended at kickoff 2026-09-09: repair-first replaces
 informational-until-green.)*
 
+**Superseded-by: D-20** (2026-12-04) — macOS leaves the pull-request
+workflow and runs once per push to main.
+
 ### D-14: The hook latency budget is no regression against shell on the same runner  (N)
 
 **Decision:** The hook tier's budget is stated relatively: a candidate may
@@ -598,6 +601,80 @@ guard are carried to core-rewrite, whose own amendment gives each its home.
 
 **Chosen because:** one bundle owns the substrate and its delivery, and
 nothing landed is lost.
+
+### D-20: macOS runs once per merge on main; pull requests gate on Linux; installs pin to releases  (N)
+
+**Decision:** Superseding D-13, the platform matrix keeps its three
+platforms, its repair-first rule, its every-step-blocking rule and its
+revert rule (a platform red for a runner or image reason rather than a
+planwright defect is reverted by a PR removing that job, recorded as an
+observation, the job re-joining under the repair rule; for macOS the red
+shows on main rather than on a pull request), but macOS leaves the
+pull-request workflow. Every macOS CI job planwright runs, including
+core-rewrite's first-run test for a downloaded executable, runs once per
+push to main and never on a pull-request event. Each push gets a workflow
+run of its own in a concurrency group of its own, as release commits
+already do, because a shared group would cancel or silently replace a
+pending run during a burst of merges; the accepted cost is a queue of
+full macOS runs during such a burst. For now that run carries the full
+shell suite, the harness and the install smoke, so no coverage is lost;
+narrowing it to a marked platform-dependent set is core-rewrite's, by its
+own amendment. Pull requests gate on the Linux jobs only, through `check`
+and the `title` check. A macOS failure fails main's ci run and makes main
+red: its fix is launched before any new pull-request work, running work is
+not stopped, and pull requests green on their required checks keep
+merging. No release publishes while main is red or from a commit whose own
+main run is not fully green: `scripts/release-publish.sh` already refuses a
+release commit whose CI is not green, and Task 4.3 adds the refusal while
+main is red. Because that gate protects users only if users get releases,
+the marketplace entry follows a `release` ref that only the publish step
+moves, fast-forwarding it to the commit of the signed tag it has just
+pushed: no commit lands on main per release, the ref never names an
+unpublished release, no new token is needed, and a fix reaches
+marketplace installs only through a release. The macOS move and the pin
+carry no ordering between them: the window before the pin lands carries
+the exposure that unreleased main already carries today. Writer-mode
+installs, which copy from a checkout the operator chooses, are unchanged.
+
+**Alternatives considered:**
+- Keep macOS on every pull request, or on a draft once labelled for a
+  ready flip. Rejected because: hosted macOS runs only a handful of jobs at
+  once and each pull-request run asked for five (suite shards plus smoke),
+  costing over a hundred macOS runner-minutes and more than half an hour of
+  wall time per run before queue waits (measured from green ci runs
+  47417214831, 47412643800, 47369547324, 47336309600 and 47307478562), so
+  every ready flip queued behind macOS. Every test file already runs on
+  Ubuntu and Alpine, so a pull-request macOS run adds only platform
+  behaviour (BSD awk, bash 3.2 at run time, no `/proc`, process groups,
+  case-insensitive paths, launchd, slow-Mac timing), which a run per merge
+  still catches, one merge later.
+- Run macOS on a schedule (nightly). Rejected because: it batches several
+  merges into one run, so a red cannot be traced to the merge that caused
+  it, and main can sit red for a day.
+- Narrow the main run to a marked platform-dependent set now. Rejected for
+  this amendment because: marking that set is core-rewrite's batched
+  amendment; until it lands, the full suite keeps coverage whole.
+- Freeze merges while main is red on macOS. Rejected because: the operator
+  chose to put the fix first and keep merging; releases still wait.
+- Keep marketplace installs on main and record the gap. Rejected because:
+  the operator accepted a macOS red on main on the ground that releases
+  protect users, and an unpinned marketplace entry delivers main's latest
+  commit under the released version number (observed on the operator's
+  machine on 2026-12-04: the installed `0.88.0` recorded commit
+  `7d5124645`, two commits past the `v0.88.0` tag's `847b1fcf2`).
+- Pin the entry to the tag name and bump it by a follow-up PR after each
+  publish. Rejected because: every release would cost an extra PR, and
+  until it merged users would stay on the old release.
+- Bump the pin inside the release PR, as release-please's extra-files
+  already bump the version. Rejected because: the release PR merges before
+  its tag exists, so the entry would name an unpublished release.
+
+**Chosen because:** the operator directed it ("I like your plan including
+only running the mac tests once on main for what really needs it"):
+macOS capacity stops gating every pull request, no test loses its macOS
+run, a red still blocks a release, and the pin makes "releases protect
+users" true for every defect merged since the last release, not only macOS
+ones.
 
 ## Cross-cutting concerns
 
