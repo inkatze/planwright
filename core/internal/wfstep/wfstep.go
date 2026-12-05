@@ -134,13 +134,73 @@ func blockLines(ls []line) []bool {
 	return inBlock
 }
 
+// oddBreaks are line breaks YAML may honour that split does not: a lone CR,
+// and NEL, LS and PS.
+const oddBreaks = "\r\u0085  "
+
+// shape refuses a structural line whose meaning the subset would misread: a
+// key behind an anchor, tag or alias, a key with escapes, a steps key in
+// another case, a flow mapping, and a quoted value left open at the line's
+// end, whose next lines could read as keys.
+func shape(l line) error {
+	text, _ := afterDashes(l)
+	if text == "" {
+		return nil
+	}
+	if strings.ContainsRune("&!*", rune(text[0])) && strings.Contains(text, ":") {
+		return errors.New("an anchor, tag or alias on a key is not modeled")
+	}
+	k, v, ok := key(text)
+	if !ok {
+		v = text
+	}
+	v = strings.TrimSpace(v)
+	switch {
+	case ok && text[0] == '"' && strings.Contains(k, `\`):
+		return errors.New("a key with an escape is not modeled")
+	case ok && k != "steps" && strings.EqualFold(k, "steps"):
+		return fmt.Errorf("the key %q is not modeled", k)
+	case strings.HasPrefix(v, "{") && v != "{}", strings.HasPrefix(v, "[") && strings.Contains(ghExpr.ReplaceAllString(v, expr), "{"):
+		return errors.New("a flow mapping is not modeled")
+	case v != "" && (v[0] == '"' || v[0] == '\'') && !closed(v):
+		return errors.New("a quoted value left open at the line's end is not modeled")
+	}
+	return nil
+}
+
+// closed reports whether a quoted value closes on its line.
+func closed(v string) bool {
+	q := v[0]
+	for i := 1; i < len(v); i++ {
+		switch {
+		case q == '"' && v[i] == '\\':
+			i++
+		case v[i] == q && q == '\'' && i+1 < len(v) && v[i+1] == '\'':
+			i++
+		case v[i] == q:
+			return true
+		}
+	}
+	return false
+}
+
 // Steps finds every steps list in a workflow and reads its items.
 func Steps(src []byte) ([]Step, error) {
+	if i := strings.IndexAny(strings.ReplaceAll(string(src), "\r\n", "\n"), oddBreaks); i >= 0 {
+		n := 1 + strings.Count(strings.ReplaceAll(string(src), "\r\n", "\n")[:i], "\n")
+		return nil, fmt.Errorf("line %d: a line break other than LF or CRLF is not modeled", n)
+	}
 	ls := split(src)
 	inBlock := blockLines(ls)
 	for i, l := range ls {
 		if l.tab && !inBlock[i] {
 			return nil, fmt.Errorf("line %d: a tab in its indent", l.n)
+		}
+		if !content(ls, inBlock, i) {
+			continue
+		}
+		if err := shape(l); err != nil {
+			return nil, fmt.Errorf("line %d: %w", l.n, err)
 		}
 	}
 	var out []Step
