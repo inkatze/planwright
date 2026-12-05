@@ -1,7 +1,8 @@
 // Package clockcheck finds Go code that reads the real clock where it must
 // take the core's clock instead: any test, and any of the core's code outside
 // the clock package. It reads source only, so a read hidden behind another
-// package's function is out of its sight.
+// package's function, or made through a clock.Real held in a variable, is out
+// of its sight.
 package clockcheck
 
 import (
@@ -54,10 +55,23 @@ func Check(rel string, src []byte) ([]Finding, error) {
 	add := func(p token.Pos, what string) {
 		out = append(out, Finding{Pos: fset.Position(p).String(), What: what})
 	}
+	// clockName is the clock package's name in this file, "" for Real
+	// written bare (the package's own tests, or a dot import).
+	clockName, bareReal := "", path.Dir(rel) == "internal/clock"
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
 			return nil, err
+		}
+		if p == clockPkg {
+			switch {
+			case imp.Name == nil:
+				clockName = path.Base(p)
+			case imp.Name.Name == ".":
+				bareReal = true
+			default:
+				clockName = imp.Name.Name
+			}
 		}
 		names := reads[p]
 		if p == clockPkg && test {
@@ -79,6 +93,28 @@ func Check(rel string, src []byte) ([]Finding, error) {
 		}
 		watched[local] = names
 	}
+	// isReal reports whether e is the Real type or a value of it written as a
+	// literal; a Real held in a variable needs type information to see.
+	isReal := func(e ast.Expr) bool {
+		for {
+			p, ok := e.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			e = p.X
+		}
+		if lit, ok := e.(*ast.CompositeLit); ok {
+			e = lit.Type
+		}
+		switch t := e.(type) {
+		case *ast.SelectorExpr:
+			x, ok := t.X.(*ast.Ident)
+			return ok && clockName != "" && x.Name == clockName && t.Sel.Name == "Real"
+		case *ast.Ident:
+			return bareReal && t.Name == "Real"
+		}
+		return false
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
@@ -86,6 +122,8 @@ func Check(rel string, src []byte) ([]Finding, error) {
 		}
 		if x, ok := sel.X.(*ast.Ident); ok && watched[x.Name][sel.Sel.Name] {
 			add(sel.Pos(), x.Name+"."+sel.Sel.Name+" reads the real clock")
+		} else if isReal(sel.X) {
+			add(sel.Pos(), "Real."+sel.Sel.Name+" reads the real clock")
 		}
 		return true
 	})
