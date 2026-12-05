@@ -69,6 +69,8 @@ func TestAStepCallingAScriptPasses(t *testing.T) {
 		"- shell: bash {0}\n  run: scripts/a.sh\n",
 		"- shell: bash --noprofile --norc -eo pipefail {0}\n  run: scripts/a.sh\n",
 		"- shell: sh -e {0}\n  run: sh scripts/a.sh\n",
+		// Grouping, negating, backgrounding and redirecting are joins too.
+		"- run: |\n    ( scripts/a.sh )\n    { scripts/b.sh; } >out 2>&1\n    ! scripts/c.sh\n    scripts/d.sh &\n    scripts/e.sh \"$(scripts/f.sh)\" <<EOF\n    text\n    EOF\n",
 	} {
 		if got := judged(t, step); len(got) > 0 {
 			t.Errorf("%q: %v", step, got)

@@ -1,8 +1,9 @@
 // Package wfstep judges CI workflow steps: every command a step's run block
 // runs is a script under scripts/, called directly or through sh or bash
-// with no options, however the scripts are joined, and the block holds no
-// if, case, for, while or other shell construct and runs under bash or sh,
-// given no option that runs code. A step with no run block is not judged.
+// with no options, however the scripts are joined, grouped or redirected,
+// and the block holds no if, case, for, while or other shell construct and
+// runs under bash or sh, given no option that runs code. A step with no run
+// block is not judged.
 // Only steps a change touches are judged, so an untouched step keeps its
 // inline logic until someone edits it.
 //

@@ -142,7 +142,8 @@ mise run check      # the full local equivalent of the CI gate
   `time`, `let`, `coproc`, a function, a declaration builtin) and no shell
   but bash or sh, given no option that runs code, so move an edited step's
   inline logic, `echo` and `mise run` included, into a script; how the
-  scripts are joined (`&&`, `||`, a pipe) is not judged; steps you leave
+  scripts are joined, grouped or redirected (`&&`, `||`, a pipe, `( )`,
+  `{ }`, `!`, `&`, a redirect, a heredoc) is not judged; steps you leave
   untouched are not judged, a changed file the check cannot read fails
   whole, and a touched step in a form it does not model fails, even one
   with no `run:` block (a `uses:` step it can read is not judged); a local
