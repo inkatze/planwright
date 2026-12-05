@@ -65,6 +65,9 @@ func TestAStepCallingAScriptPasses(t *testing.T) {
 		"- run: >-\n    /bin/bash scripts/a.sh --pr \"$PR\"\n    --deadline-seconds 2100\n",
 		"- if: github.event_name == 'push'\n  run: scripts/a.sh\n",
 		"- run: scripts/a.sh --for while if case 'until'\n",
+		"- shell: bash {0}\n  run: scripts/a.sh\n",
+		"- shell: bash --noprofile --norc -eo pipefail {0}\n  run: scripts/a.sh\n",
+		"- shell: sh -e {0}\n  run: sh scripts/a.sh\n",
 	} {
 		if got := judged(t, step); len(got) > 0 {
 			t.Errorf("%q: %v", step, got)
@@ -92,6 +95,9 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- run: >\n    scripts/a.sh\n      echo indented\n",
 		"- run: scripts/a.sh &&\n",
 		"- run: X=1\n",
+		"- shell: bash -c \"if true; then :; fi; . {0}\" {0}\n  run: scripts/a.sh\n",
+		"- shell: bash --rcfile /tmp/x -i {0}\n  run: scripts/a.sh\n",
+		"- shell: bash -e\n  run: scripts/a.sh\n",
 	} {
 		if got := judged(t, step); len(got) == 0 {
 			t.Errorf("%q passed", step)

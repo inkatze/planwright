@@ -504,6 +504,39 @@ const expr = "__github_expression__"
 
 var shells = map[string]bool{"sh": true, "bash": true, "/bin/sh": true, "/bin/bash": true}
 
+// shellOption is a shell option that runs no code of its own: -c, -i and
+// --rcfile would.
+var (
+	shellOption = regexp.MustCompile(`^(-[euvx]+|-[euvx]*o|--noprofile|--norc)$`)
+	optionName  = regexp.MustCompile(`^[a-z]+$`)
+)
+
+// shellRead reports whether a step's shell value is bash or sh alone, or
+// one of them with options that run no code before the {0} GitHub fills in.
+func shellRead(v string) bool {
+	w := strings.Fields(v)
+	if len(w) == 0 || !shells[w[0]] {
+		return false
+	}
+	if len(w) == 1 {
+		return true
+	}
+	if w[len(w)-1] != "{0}" {
+		return false
+	}
+	for i := 1; i < len(w)-1; i++ {
+		if !shellOption.MatchString(w[i]) {
+			return false
+		}
+		if strings.HasSuffix(w[i], "o") {
+			if i++; i >= len(w)-1 || !optionName.MatchString(w[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // script reports whether w names a script under scripts/.
 func script(w *syntax.Word) bool {
 	p := strings.TrimPrefix(w.Lit(), "./")
@@ -527,8 +560,8 @@ func Judge(s Step) []string {
 			why = append(why, m)
 		}
 	}
-	if s.Shell != "" && !shells[strings.Fields(s.Shell)[0]] {
-		say("runs under %q; only bash or sh is read", s.Shell)
+	if s.Shell != "" && !shellRead(s.Shell) {
+		say("runs under %q; only bash or sh is read, with no option that runs code", s.Shell)
 		return why
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(ghExpr.ReplaceAllString(s.Run, expr)), "")
