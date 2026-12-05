@@ -13,6 +13,7 @@ unset CDPATH
 
 here=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$here/../scripts/pr-agent-fallback.sh"
+WORKFLOW="$here/../.github/workflows/pr-agent.yml"
 failures=0
 fail() {
   echo "FAIL: $1" >&2
@@ -211,6 +212,43 @@ if [ ! -s "$tmp/gh/log" ]; then ok "a usage error reads nothing"; else fail "a u
 OUT=$(env PATH="$tmp/bin:$PATH" GHS_DIR="$tmp/gh" GITHUB_REPOSITORY='a b/c' /bin/bash "$SCRIPT" --pr 42 2>&1)
 CODE=$?
 if [ "$CODE" = 2 ]; then ok "a malformed GITHUB_REPOSITORY is a usage error"; else fail "a malformed GITHUB_REPOSITORY exits $CODE"; fi
+
+# The workflow acts on the answer: the gate runs after the once-per-head check
+# and before the review, and a `false` skips the review and its run marker
+# while the job, the check the ready gates read, still succeeds.
+step() { awk -v n="      - name: $1" '/^      - name: / { on = ($0 == n) } on' "$WORKFLOW"; }
+gate=$(step "Skip a review the hosted reviewer covered")
+missing=""
+# shellcheck disable=SC2016 # the workflow's literal text
+for want in '        id: fallback' \
+  "if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && vars.PR_AGENT_FALLBACK_ONLY != 'false'" \
+  '/bin/bash scripts/pr-agent-fallback.sh --pr "$PR"' '--reviewer "$REVIEWER"' '--window-seconds "$WINDOW"' \
+  'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}' 'PR: ${{ github.event.pull_request.number }}' \
+  "REVIEWER: \${{ vars.PR_AGENT_FALLBACK_REVIEWER || 'cubic-dev-ai[bot]' }}" \
+  "WINDOW: \${{ vars.PR_AGENT_FALLBACK_WINDOW_SECONDS || '600' }}"; do
+  case "$gate" in *"$want"*) ;; *) missing="$missing [gate step: $want]" ;; esac
+done
+step Review | grep -qxF "        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false'" \
+  || missing="$missing [the Review step waits on the gate]"
+# shellcheck disable=SC2016 # the workflow's literal text
+step "Record the run for /bot-review" | grep -qxF "        if: \${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false' }}" \
+  || missing="$missing [the run marker waits on the gate]"
+order=$(grep -n -e '^      - name: Skip a head already reviewed$' -e '^      - name: Skip a review the hosted reviewer covered$' \
+  -e '^      - name: Review$' "$WORKFLOW" | cut -d: -f2- | tr -d ' -' | tr '\n' ',')
+[ "$order" = "name:Skipaheadalreadyreviewed,name:Skipareviewthehostedreviewercovered,name:Review," ] \
+  || missing="$missing [step order: $order]"
+# The wait is bounded three ways, each inside the next: the default window,
+# the gate step's limit, and the job's limit less the Review step's.
+gate_min=$(printf '%s\n' "$gate" | sed -n 's/^        timeout-minutes: \([0-9][0-9]*\)$/\1/p')
+review_min=$(step Review | sed -n 's/^        timeout-minutes: \([0-9][0-9]*\)$/\1/p')
+job_min=$(sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p' "$WORKFLOW")
+window=$(printf '%s\n' "$gate" | sed -n "s/.*vars.PR_AGENT_FALLBACK_WINDOW_SECONDS || '\([0-9][0-9]*\)'.*/\1/p")
+if [ -z "$missing" ] && [ -n "$gate_min" ] && [ -n "$review_min" ] && [ -n "$job_min" ] && [ -n "$window" ] \
+  && [ $((gate_min * 60)) -ge $((window + 120)) ] && [ $((gate_min + review_min)) -lt "$job_min" ]; then
+  ok "the workflow gates the review and its run marker on the answer, inside its time limits"
+else
+  fail "the workflow's gate: missing$missing; gate ${gate_min:-?} min, review ${review_min:-?} min, job ${job_min:-?} min, window ${window:-?}s"
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "test-pr-agent-fallback: $failures failure(s)" >&2

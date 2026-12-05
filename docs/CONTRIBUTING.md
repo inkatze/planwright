@@ -251,6 +251,22 @@ which skips a head its run marker already records as reviewed
 gets one and one already reviewed pays for no second. A fix that changes code
 makes a new head, which needs one more run: request a review again.
 
+PR-Agent is the stand-in for the hosted reviewer (cubic), not a second
+reviewer. Each run first asks `scripts/pr-agent-fallback.sh` whether its
+review is needed, and reviews only when cubic's newest comment on the pull
+request is a quota refusal, or cubic posted no review within its window (ten
+minutes from the comment that asked it, or from the run's start when nobody
+asked first). Where cubic has reviewed the pull request, at any head, the run
+skips the review and still succeeds, and that green `PR-Agent` check is the
+run the gates above wait for; it posts no run marker. A read that fails
+reviews anyway. A run waits for cubic's reply to a request newer than its
+last review, so a refusal of that request is seen; one gap is known: when
+cubic is asked again only after a run already answered from the earlier
+review, that run cannot see the refusal, so request the review again. To
+force a review whatever cubic did, set the repository variable
+`PR_AGENT_FALLBACK_ONLY` to `false`, start the run and unset it; the comment
+on the workflow's gate step names the other variables.
+
 Adding the `bot-review` label to an open pull request also starts the run, on
 a draft too, under the same once-per-head skip: adding it again on a head
 already reviewed pays for no second run, and to review a new head remove the
