@@ -121,9 +121,9 @@
 #           missing, in a fresh run, or else `...unaudited<TAB><step>` for
 #           a record the step-record truth check (step-record.sh untrue)
 #           would refuse (for one naming a pipeline entry skill as its
-#           target, a message telling the worker to record the step as its
-#           point resolves it, in a fresh run); a record's start and end
-#           are those of its
+#           target, a message on stderr telling the worker to record the
+#           step as its point resolves it, in a fresh run); a record's start
+#           and end are those of its
 #           standing supersede (step-record.sh supersede) when it has one;
 #           `...stale<TAB><head>` naming the newest completion when none
 #           counts, then that run's step gaps; the judged run's step gaps;
@@ -145,7 +145,9 @@
 #           or a fix-round starting before the first event (unless it repeats
 #           an earlier run's record of that round); `note<TAB><point>
 #           <TAB>unverified<TAB><detail>` where the events cannot settle the record.
-#           A record naming a pipeline entry skill is not held to the events.
+#           A fault on a record naming a pipeline entry skill as its
+#           target carries that same advice as its detail, once a record, in
+#           place of the events' own.
 #
 # The context: SPEC, TASK_IDS, UNIT_KIND, BRANCH, BASE_BRANCH, WORKTREE, and
 # PR_NUMBER of the PLANWRIGHT_STEP_* fields come from the caller's
@@ -1157,8 +1159,12 @@ audit_fresh() {
   done <"$work/after"
 }
 
+# What the audit tells the writer of a skill record whose target is a pipeline
+# entry skill.
+ENTRY_REMEDY="target is a pipeline entry skill, which no point runs as a step, so no corrected start settles it; in a fresh run, record the step with the kind and target its point resolves (step-run.sh resolve prints them), then the point's completion (never edit a written record)"
+
 cmd_audit() {
-  local through='' head='' base='' points=() p rc kind pt hd gaps jr judged='' ev_runs=() ev_id ev_pt last='' cur='' decided='' stale='' drun='' dhd='' any=0 pg=0 g line unrun=0 entry=0 entry_ids entry_steps
+  local through='' head='' base='' points=() p rc kind pt hd gaps jr judged='' ev_runs=() ev_id ev_pt last='' cur='' decided='' stale='' drun='' dhd='' any=0 pg=0 g line unrun=0 entry_gap=0 entry_ids entry_told=''
   while [ $# -gt 0 ]; do
     case $1 in
       --through | --head | --base) [ $# -ge 2 ] || usage ;;
@@ -1228,7 +1234,9 @@ cmd_audit() {
       if (!ok && o == "ok") o = "malformed"
       # A record the step-record truth check would refuse covers nothing: the
       # step is reported unaudited, not done.
-      if (ok && ((R ":" K ":" substr(b, 1, 3), F["step"]) in untrue)) { ok = 0; o = "unaudited" }
+      if (ok && ((R ":" K ":" substr(b, 1, 3), F["step"]) in untrue)) {
+        ok = 0; o = untrue[R ":" K ":" substr(b, 1, 3), F["step"]] == "pipeline-entry" ? "0entry" : "unaudited"
+      }
       st[R, K, F["step"]] = ok ? "ok" : o
       seen_any[K, F["step"]] = 1
       if (ok) ever[K, F["step"]] = 1
@@ -1241,7 +1249,7 @@ cmd_audit() {
         if (r != "") s = ((r, p, id) in st) ? st[r, p, id] : ""
         else s = ever[p, id] ? "ok" : (((p, id) in seen_any) ? lastbad[p, id] : "")
         if (s == "ok") continue
-        out = out (out == "" ? "" : " ") (s == "" ? "missing:" id : s == "0unrun" ? "unrun:" id : s == "unaudited" ? "unaudited:" id : "failed:" id ":" s)
+        out = out (out == "" ? "" : " ") (s == "" ? "missing:" id : s == "0unrun" ? "unrun:" id : s == "0entry" ? "entry:" id : s == "unaudited" ? "unaudited:" id : "failed:" id ":" s)
       }
       return out == "" ? "-" : out
     }
@@ -1249,7 +1257,7 @@ cmd_audit() {
       if ($1 != "skip" && $2 != "" && !(($3, $2) in want)) { want[$3, $2] = 1; req[$3, ++nr[$3]] = $2 }
       next
     }
-    FILENAME == ARGV[2] { untrue[$1, $2] = 1; next }
+    FILENAME == ARGV[2] { untrue[$1, $2] = $4; next }
     $1 == "record" {
       flush(); inrec = 1; bad = 0; split("", F)
       n = split($2, part, "/"); b = part[n]; R = part[n - 1]; T = ""; K = ""
@@ -1287,9 +1295,10 @@ cmd_audit() {
           printf 'gap\t%s\tunrun\t%s\n' "$1" "${w#unrun:}"
           unrun=1
           ;;
-        unaudited:*)
-          printf 'gap\t%s\tunaudited\t%s\n' "$1" "${w#unaudited:}"
-          case $entry_steps in *" $1:${w#unaudited:} "*) entry=1 ;; esac
+        unaudited:*) printf 'gap\t%s\tunaudited\t%s\n' "$1" "${w#unaudited:}" ;;
+        entry:*)
+          printf 'gap\t%s\tunaudited\t%s\n' "$1" "${w#entry:}"
+          entry_gap=1
           ;;
       esac
     done
@@ -1334,13 +1343,6 @@ cmd_audit() {
     fi
     if [ "$pg" -eq 0 ]; then printf 'covered\t%s\n' "$cur"; else any=1; fi
   }
-  # The records naming a pipeline entry skill as their target: their ids, and
-  # the point and step of each.
-  entry_ids=$(awk -F '\t' '$4 == "pipeline-entry" { printf " %s", $1 }' "$work/untrue") \
-    || die 4 "cannot read the step-record truth check's output"
-  entry_steps=$(awk -F '\t' '$4 == "pipeline-entry" { split($1, a, ":"); printf " %s:%s", a[2], $2 }' "$work/untrue") \
-    || die 4 "cannot read the step-record truth check's output"
-  entry_ids="$entry_ids " entry_steps="$entry_steps "
   set -f
   while IFS=$TAB read -r kind pt hd gaps jr; do
     case $kind in
@@ -1366,19 +1368,27 @@ cmd_audit() {
   finish_point
   set +f
   if [ -n "$judged" ]; then
+    entry_ids=$(awk -F '\t' '$4 == "pipeline-entry" { printf "%s ", $1 }' "$work/untrue") \
+      || die 4 "cannot read the step-record truth check's output"
     for jr in $judged; do ev_runs+=(--run "${jr%%:*}"); done
     /bin/sh "$SEA" --worktree "$worktree" --records "$work/records" "${ev_runs[@]}" >"$work/events" \
       || [ $? -eq 1 ] || die 4 "cannot judge the step records against the session events"
     while IFS=$TAB read -r kind ev_id pt gaps; do
       # A run that decided one point can hold superseded records of another.
       case " $judged " in *" ${ev_id%:*} "*) ;; *) continue ;; esac
-      # No Skill call can anchor a record that names a pipeline entry skill,
-      # so the events have no start to hold it to: it is unaudited above.
-      case $entry_ids in *" $ev_id "*) continue ;; esac
       ev_pt=${ev_id#*:}
       ev_pt=${ev_pt%%:*}
       case $kind in
         fault)
+          # No Skill call anchors a record naming a pipeline entry skill, so
+          # the events' advice to correct its start would settle nothing.
+          case " $entry_ids" in
+            *" $ev_id "*)
+              case " $entry_told " in *" $ev_id "*) continue ;; esac
+              entry_told="$entry_told $ev_id"
+              gaps=$ENTRY_REMEDY
+              ;;
+          esac
           printf 'gap\t%s\tfault\t%s %s: %s\n' "$ev_pt" "$ev_id" "$pt" "$gaps"
           any=1
           ;;
@@ -1389,7 +1399,7 @@ cmd_audit() {
   line="audit${TAB}complete${TAB}$head"
   [ "$any" -eq 0 ] || line="audit${TAB}gaps${TAB}$head"
   [ "$unrun" -eq 0 ] || echo "step-run: an unrun gap is a skill or prompt record that started and ended in the same second with no head move, so it is no evidence the step ran; record the step skipped with reason missing in a fresh run (never edit a written record)" >&2
-  [ "$entry" -eq 0 ] || echo "step-run: an unaudited gap here names a skill record whose target is a pipeline entry skill, which no point runs as a step, so no corrected start can settle it; in a fresh run, record the step with the kind and target its point resolves (step-run.sh resolve prints them), then the point's completion (never edit or supersede the written record)" >&2
+  [ "$entry_gap" -eq 0 ] || echo "step-run: an unaudited gap here is a skill record whose $ENTRY_REMEDY" >&2
   printf '%s\n' "$line"
   [ "$any" -eq 0 ]
 }
