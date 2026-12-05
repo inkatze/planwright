@@ -54,7 +54,7 @@ expect_refused() {
       *ran*) fail "$er_label (${er_mode:-exec}): the session ran ($OUT)" ;;
     esac
     case $OUT in
-      *'bare mode'* | *'safe mode'*) ;;
+      *'bare mode'* | *'safe mode'* | *'hooks off'*) ;;
       *) fail "$er_label (${er_mode:-exec}): the refusal does not say why ($OUT)" ;;
     esac
     case $OUT in
@@ -110,6 +110,50 @@ for v in 0 false no off ''; do
   expect_allowed "CLAUDE_CODE_SIMPLE='$v'" "CLAUDE_CODE_SIMPLE=$v" "$session"
 done
 expect_allowed "no bare request" - "$session"
+
+# --- a settings file that switches hooks off ----------------------------------
+# The file the launch itself names is refused on each of the three settings;
+# the project's and the user's settings files are warned about, never refused.
+sdir="$tmp/settings"
+mkdir -p "$sdir/proj/.claude" "$sdir/home/.claude" "$sdir/clean/.claude"
+printf '{"disableAllHooks": true}\n' >"$sdir/off-hooks.json"
+printf '{"env": {"CLAUDE_CODE_SIMPLE": "1"}}\n' >"$sdir/off-simple.json"
+printf '{\n  "env": {\n    "CLAUDE_CODE_SAFE_MODE"\n      : true\n  }\n}\n' >"$sdir/off-safe.json"
+printf '{"disableAllHooks": false, "env": {"CLAUDE_CODE_SIMPLE": "0", "OTHER": "1"}}\n' >"$sdir/on.json"
+for f in off-hooks off-simple off-safe; do
+  expect_refused "--settings $f.json" - "$session" --settings "$sdir/$f.json"
+  expect_refused "--settings=$f.json" - "$session" "--settings=$sdir/$f.json"
+done
+expect_refused "inline --settings" - "$session" --settings ' {"disableAllHooks":true}'
+run_wrapper --emit-launch - claude --settings "$sdir/off-hooks.json"
+[ "$RC" -eq 2 ] || fail "--emit-launch with a hook-disabling settings file: expected exit 2, got $RC ($OUT)"
+expect_allowed "a settings file that leaves hooks on" - "$session" --settings "$sdir/on.json"
+expect_allowed "a settings file that is not there" - "$session" --settings "$sdir/absent.json"
+
+# run_in <dir>: the wrapper from <dir> with the user's settings under
+# $sdir/home, sets RC and OUT.
+run_in() {
+  RC=0
+  OUT=$(cd "$1" && env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE -u CLAUDE_CONFIG_DIR \
+    HOME="$sdir/home" "$FDE" "$session" 2>&1) || RC=$?
+}
+run_in "$sdir/clean"
+[ "$RC" -eq 0 ] || fail "clean project and user settings: expected the launch to run, got $RC ($OUT)"
+[ "$OUT" = ran ] || fail "clean project and user settings: the wrapper said something ($OUT)"
+printf '{"disableAllHooks": true}\n' >"$sdir/proj/.claude/settings.json"
+printf '{"env": {"CLAUDE_CODE_SIMPLE": "true"}}\n' >"$sdir/proj/.claude/settings.local.json"
+printf '{"env": {"CLAUDE_CODE_SAFE_MODE": "1"}}\n' >"$sdir/home/.claude/settings.json"
+run_in "$sdir/proj"
+[ "$RC" -eq 0 ] || fail "hook-disabling project and user settings must not refuse, got $RC ($OUT)"
+case $OUT in *ran*) ;; *) fail "hook-disabling project and user settings: the session did not run ($OUT)" ;; esac
+for w in "proj/.claude/settings.json switches plugin hooks off (disableAllHooks)" \
+  "proj/.claude/settings.local.json switches plugin hooks off (CLAUDE_CODE_SIMPLE)" \
+  "home/.claude/settings.json switches plugin hooks off (CLAUDE_CODE_SAFE_MODE)"; do
+  case $OUT in
+    *"warning: $sdir/$w"*) ;;
+    *) fail "no warning for $w ($OUT)" ;;
+  esac
+done
 
 # --- --emit-launch refuses before it constructs a bare launch line -----------
 run_wrapper --emit-launch - claude --bare

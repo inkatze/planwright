@@ -829,6 +829,17 @@ message naming what to drop. `--check` asks the same question without
 launching, and `--emit-launch` asks it before printing a line; `--print`
 refuses neither.
 
+A settings file can switch hooks off too, with `"disableAllHooks": true` or
+with either variable in its `env` block. The wrapper refuses the same way a
+launch whose own `--settings` (a file or an inline document, planwright's
+profile) does that. The project's and the user's settings files
+(`.claude/settings.json` and `.claude/settings.local.json` in the directory the
+session starts in, and `settings.json` under `CLAUDE_CONFIG_DIR` or
+`~/.claude`) are not planwright's to refuse: when one of them does it, the
+wrapper prints a warning naming the file on stderr as the session starts, and
+launches. The named file is read where the session is exec'd, so on a rung
+that registers first the refusal arrives as a session that did not start.
+
 Every launcher asks before it registers or places anything: the worktree,
 headless and stream-json launchers, the tower launcher (`--dry-run` included),
 `scripts/flight-dispatch.sh` on both backends, and `scripts/offload-dispatch.sh`

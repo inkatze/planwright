@@ -134,6 +134,15 @@
 #                                           CLAUDE_CODE_SAFE_MODE in the
 #                                           environment, since either skips every
 #                                           plugin hook.
+#                                           A `--settings` file or inline
+#                                           document in the argv that sets
+#                                           `disableAllHooks` or either
+#                                           variable is refused the same way.
+#                                           A launch (neither --check nor
+#                                           --emit-launch) also warns on
+#                                           stderr, without refusing, when the
+#                                           project's or the user's settings
+#                                           file does.
 #   fleet-dispatch-env.sh --emit-launch <launch-argv...>
 #                                           print the pin-carrying WRAPPED launch
 #                                           command line — this wrapper's own
@@ -354,11 +363,86 @@ refuse_hookless_env() {
   fi
 }
 
+# settings_hookless <json-text>: print, space-separated, what in a settings
+# document switches plugin hooks off (disableAllHooks, CLAUDE_CODE_SIMPLE,
+# CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, so a
+# key outside the `env` block counts too: wider than the CLI, never narrower.
+settings_hookless() {
+  sh_doc=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+  sh_hit=''
+  case $sh_doc in
+    *'"disableAllHooks"'*)
+      if printf '%s\n' "$sh_doc" | grep -Eq '"disableAllHooks"[[:space:]]*:[[:space:]]*true'; then
+        sh_hit=disableAllHooks
+      fi
+      ;;
+  esac
+  for sh_k in CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE; do
+    case $sh_doc in
+      *"\"$sh_k\""*) ;;
+      *) continue ;;
+    esac
+    sh_v=$(printf '%s\n' "$sh_doc" | sed -n 's/.*"'"$sh_k"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    [ -n "$sh_v" ] || sh_v=$(printf '%s\n' "$sh_doc" | sed -n 's/.*"'"$sh_k"'"[[:space:]]*:[[:space:]]*\([^]",}[:space:]]*\).*/\1/p')
+    ! env_truthy "$sh_v" || sh_hit="${sh_hit:+$sh_hit }$sh_k"
+  done
+  printf '%s\n' "$sh_hit"
+}
+
+# refuse_hookless_settings <argv...>: the settings the launch itself names
+# (`--settings`, either spelling, a file or an inline document) are
+# planwright's own, so one that switches plugin hooks off is refused. A file
+# that cannot be read is left to the CLI.
+refuse_hookless_settings() {
+  rs_prev=''
+  for rs_a in "$@"; do
+    rs_val=''
+    case $rs_prev in
+      --settings) rs_val=$rs_a ;;
+    esac
+    case $rs_a in
+      --settings=*) rs_val=${rs_a#--settings=} ;;
+    esac
+    rs_prev=$rs_a
+    [ -n "$rs_val" ] || continue
+    case $(printf '%s' "$rs_val" | tr -d ' \t\r\n' | cut -c1) in
+      '{')
+        rs_doc=$rs_val
+        rs_name='the inline --settings document'
+        ;;
+      *)
+        [ -f "$rs_val" ] && [ -r "$rs_val" ] || continue
+        rs_doc=$(cat -- "$rs_val" 2>/dev/null) || continue
+        rs_name="the --settings file $(printf '%s' "$rs_val" | tr -d '\000-\037\177' | cut -c1-200)"
+        ;;
+    esac
+    rs_hit=$(settings_hookless "$rs_doc")
+    [ -z "$rs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: $rs_name sets $rs_hit, so no planwright guard would run in the session"
+  done
+}
+
+# warn_hookless_settings: the project's and the user's settings files are not
+# planwright's to refuse, so one that switches plugin hooks off is only said,
+# from the directory the session starts in.
+warn_hookless_settings() {
+  ws_cwd=$(pwd 2>/dev/null) || ws_cwd=''
+  for ws_f in "$ws_cwd/.claude/settings.json" "$ws_cwd/.claude/settings.local.json" \
+    "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"; do
+    [ -f "$ws_f" ] && [ -r "$ws_f" ] || continue
+    ws_doc=$(cat -- "$ws_f" 2>/dev/null) || continue
+    ws_hit=$(settings_hookless "$ws_doc")
+    [ -z "$ws_hit" ] || printf '%s\n' "fleet-dispatch-env.sh: warning: $(printf '%s' "$ws_f" | tr -d '\000-\037\177') switches plugin hooks off ($ws_hit); a session that loads it runs with no planwright guard" >&2
+  done
+}
+
 case ${1:-} in
   --print) ;;
   *)
     refuse_hookless_env
     refuse_hookless_args "$@"
+    refuse_hookless_settings "$@"
+    # Only where the session is about to start: its directory and environment.
+    [ "$opt_check" -ne 0 ] || [ "${1:-}" = --emit-launch ] || warn_hookless_settings
     ;;
 esac
 
