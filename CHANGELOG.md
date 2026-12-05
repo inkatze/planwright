@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.88.0](https://github.com/inkatze/planwright/compare/v0.87.0...v0.88.0) (2026-12-03)
+
+
+### Features
+
+* **core:** add the core executable with its decision engine, floor and offline replay ([#1206](https://github.com/inkatze/planwright/issues/1206)) ([26d0c9d](https://github.com/inkatze/planwright/commit/26d0c9dcadf3e465e7720cf15a574f23db25ee93))
+* start the PR-Agent review from a bot-review label ([#1195](https://github.com/inkatze/planwright/issues/1195)) ([4cb496c](https://github.com/inkatze/planwright/commit/4cb496caab7c1a888340a71084bc7055d0cf5cf0))
+
+
+### Bug Fixes
+
+* ignore the core redaction test-fixture keys in the secret scan ([#1209](https://github.com/inkatze/planwright/issues/1209)) ([c06349a](https://github.com/inkatze/planwright/commit/c06349a3dab6be03fd60890b353005eb32c48d4f))
+
+## [0.87.0](https://github.com/inkatze/planwright/compare/v0.86.0...v0.87.0) (2026-12-02)
+
+
+### Features
+
+* **doctrine:** mechanical-enforcement rule and its enforcement lens ([#1204](https://github.com/inkatze/planwright/issues/1204)) ([09d1a71](https://github.com/inkatze/planwright/commit/09d1a7122cb1a261f289bd8e1d1aa48cc457f7ac))
+
+
+### Bug Fixes
+
+* **fleet-streamjson:** refuse an answer file with no allow or deny ([#1199](https://github.com/inkatze/planwright/issues/1199)) ([2e21c3a](https://github.com/inkatze/planwright/commit/2e21c3a52f1c62383b830e25749f886f1ac2292f))
+
+## [0.86.0](https://github.com/inkatze/planwright/compare/v0.85.0...v0.86.0) (2026-12-01)
+
+
+### Features
+
+* **spec:** core-rewrite kickoff sign-off ([#1194](https://github.com/inkatze/planwright/issues/1194)) ([91547fa](https://github.com/inkatze/planwright/commit/91547fa2fc8cef1db5b059a087b333b2d2eb1168))
+* **spec:** guard-coverage test-time warning band kickoff sign-off ([#1012](https://github.com/inkatze/planwright/issues/1012)) ([8c4f8fe](https://github.com/inkatze/planwright/commit/8c4f8fef919527c197f1468aea92fb4cd5abc524))
+
+
+### Bug Fixes
+
+* **ci:** keep a later push from cancelling the release commit's CI ([#1192](https://github.com/inkatze/planwright/issues/1192)) ([fa3f0ed](https://github.com/inkatze/planwright/commit/fa3f0eddcddb4deaccda8bb04b2a0545d3a40a65))
+* **gates:** count a skipped PR-Agent check only with its opt-out ([#1197](https://github.com/inkatze/planwright/issues/1197)) ([6849bfd](https://github.com/inkatze/planwright/commit/6849bfde83b18a171910aa7bf81f30b1623e7cd7))
+* **worker-guard:** approve workers' routine test, dependency and step-record runs as they spell them ([#1198](https://github.com/inkatze/planwright/issues/1198)) ([654df31](https://github.com/inkatze/planwright/commit/654df31174c64b2ce235e37241cfa9e3fc67d305))
+
 ## [0.85.0](https://github.com/inkatze/planwright/compare/v0.84.0...v0.85.0) (2026-11-30)
 
 

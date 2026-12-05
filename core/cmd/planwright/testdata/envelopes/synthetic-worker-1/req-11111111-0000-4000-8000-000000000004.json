@@ -1,0 +1,1 @@
+{"type": "control_request", "request_id": "11111111-0000-4000-8000-000000000004", "request": {"subtype": "can_use_tool", "tool_name": "WebSearch", "input": {"query": "example"}, "tool_use_id": "toolu_synthetic_00041"}}

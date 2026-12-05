@@ -140,10 +140,15 @@ mise run check      # the full local equivalent of the CI gate
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
+- the core gates: `check:core-pin` (the committed checksum pin
+  `core/release.sha256` is well formed and, off a release, stays the merge
+  base's) and `check:core-shims` (every core shim only execs its own tree's
+  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/` and `tests/lib/`: each rule's
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
+  exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the
   catalog's other `shell-*` rules ride shellcheck, `check:echo-discipline`
@@ -203,12 +208,16 @@ branch protection reads, passes only when every one of those jobs and shards
 does (the macOS jobs may be skipped on a plain draft) and the test-time budget
 gate passes over every Linux shard's timing report together. A ready flip
 whose head, base and `ci.yml` an earlier run already passed every suite job
-on skips the suite jobs and the timing gate, and `check` names that run
+on skips the suite jobs, the core jobs and the timing gate, and `check` names that run
 ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
 an adopter entry point with PATH narrowed to the allowlist the script defines:
 sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on macOS in
-the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. CI also runs a parse
+the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. The core install smoke
+(`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
+executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)
+runs in toolchain-free Debian and Alpine containers in the `core-smoke` job, which `check`
+requires with `core-dist`, and in the `macos-smoke` job. CI also runs a parse
 of every tracked shell file (outside `tests/fixtures/bash32/`) under the real
 bash 3.2, a step of the `lint` job in Docker's official `bash:3.2` image pinned by
 digest in `.github/workflows/ci.yml`. To reproduce the parse, set
@@ -222,7 +231,8 @@ dependency.
 
 The PR-Agent workflow (`.github/workflows/pr-agent.yml`) is a paid review, so
 it runs once per head, on the draft, when a review is requested
-(`review_requested`), and never on `opened`, `synchronize` or `reopened`;
+(`review_requested`) or the `bot-review` label is added, and never on
+`opened`, `synchronize` or `reopened`;
 `scripts/check-workflow-posture.sh` refuses a trigger set that drifts or a job
 that skips drafts. The order is: every other check green on the draft head,
 then request the review (`scripts/request-reviewer.sh --copilot` sends one; the
@@ -239,17 +249,36 @@ same way. The flip's own `ready_for_review` event still fires the workflow,
 which skips a head its run marker already records as reviewed
 (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
 gets one and one already reviewed pays for no second. A fix that changes code
-makes a new head, which needs one more run: request a review again. The same
-same-repository, dependabot and `skip-pr-agent` label conditions apply to
+makes a new head, which needs one more run: request a review again.
+
+Adding the `bot-review` label to an open pull request also starts the run, on
+a draft too, under the same once-per-head skip: adding it again on a head
+already reviewed pays for no second run, and to review a new head remove the
+label and add it again. Any other label, and this one on a closed pull
+request, starts no review: it leaves a skipped `PR-Agent` check, which counts
+only with an opt-out, as below, and never supersedes a review of the head that
+succeeded. The label only starts the review: it does not mark the pull request
+ready, and the flip keeps its own conditions. The request route above is
+unchanged. Like any label, `bot-review` also starts a new CI run on the head
+(`ci.yml` runs on `labeled`), which cancels one still running and, with
+`ci-macos` on, runs the macOS jobs again; a review request starts none. Add
+the label once CI is green, and expect the flip to wait for that new run.
+
+The same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires
 nothing, so the helper waits for the request to land and exits 6 when none
 does; on a draft, request again; on a ready pull request, converting it to
 draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
-passed (or was skipped by the `skip-pr-agent` label or a dependabot head) and
-its findings answered. An opted-out draft still takes one review request: the
-run it fires skips the review, and that skip is the check the flip waits for.
+passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
+head from another repository) and its findings answered. The gates read the
+opt-out from the pull request as it stands, so a skip for any other reason
+counts as no run, and so does a label-skipped run once the label is removed:
+request a review again. An opted-out draft needs one event that fires the
+workflow, a review request or any label, the `skip-pr-agent` label itself
+included: the run it fires skips the review, and that skip is the check the
+flip waits for.
 
 ### Opt-in suites, outside the gate
 

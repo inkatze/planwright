@@ -11,7 +11,7 @@ SR_RULE=shell-fail-open-noop
 SR_USAGE='check-shell-fail-open-noop.sh — flag a substitution failure swallowed by a no-op.
 
 Usage:
-  check-shell-fail-open-noop.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-fail-open-noop.sh [<root>]   scan scripts/, githooks/, tests/lib/, bin/ (if present)
   check-shell-fail-open-noop.sh --help
 
 Flagged: an assignment from a command substitution, name=$(...),

@@ -1,0 +1,66 @@
+package store
+
+// migrations run forward only; the store's schema version is how many have
+// been applied. A shipped entry is never edited: a change is a new entry.
+var migrations = []string{`
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY, type TEXT NOT NULL, program TEXT, owner TEXT, unit TEXT, branch TEXT,
+  pr TEXT, worktree TEXT, protected TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'live',
+  created INTEGER NOT NULL, updated INTEGER NOT NULL
+) STRICT;
+CREATE TABLE leases (
+  name TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), taken INTEGER NOT NULL,
+  expires INTEGER NOT NULL
+) STRICT;
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY, session TEXT, kind TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX events_at ON events(at);
+CREATE TABLE prompts (
+  id TEXT PRIMARY KEY, session TEXT NOT NULL, envelope TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','answered','undeliverable')),
+  answer TEXT CHECK (answer IN ('allow','deny')), at INTEGER NOT NULL, answered INTEGER
+) STRICT;
+CREATE INDEX prompts_at ON prompts(at);
+CREATE TABLE inbox (
+  id INTEGER PRIMARY KEY, owner TEXT NOT NULL, prompt TEXT NOT NULL REFERENCES prompts(id),
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','delivered','read','answered','escalated')),
+  attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, UNIQUE (owner, prompt)
+) STRICT;
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY, act TEXT NOT NULL, target TEXT NOT NULL, commit_sha TEXT NOT NULL,
+  words TEXT NOT NULL, source TEXT NOT NULL, scope TEXT, expires INTEGER, used INTEGER,
+  at INTEGER NOT NULL, CHECK (scope IS NULL OR expires IS NOT NULL)
+) STRICT;
+CREATE TABLE rules (
+  id TEXT PRIMARY KEY, text TEXT NOT NULL, program TEXT, at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE duties (
+  id TEXT PRIMARY KEY, program TEXT, text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
+  due INTEGER, at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE step_records (
+  run TEXT NOT NULL, point TEXT NOT NULL, seq INTEGER NOT NULL, step TEXT NOT NULL,
+  outcome TEXT NOT NULL, start_head TEXT NOT NULL, end_head TEXT, started INTEGER NOT NULL,
+  ended INTEGER, PRIMARY KEY (run, point, seq)
+) STRICT;
+CREATE TABLE decisions (
+  id INTEGER PRIMARY KEY, session TEXT, outcome TEXT NOT NULL, tier TEXT NOT NULL, class TEXT,
+  digest TEXT NOT NULL, log_offset INTEGER NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX decisions_at ON decisions(at);
+CREATE INDEX decisions_digest ON decisions(digest);
+CREATE TABLE capabilities (
+  name TEXT PRIMARY KEY, enabled INTEGER NOT NULL, words TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE prunings (
+  id INTEGER PRIMARY KEY, subject TEXT NOT NULL, rows INTEGER NOT NULL, rule TEXT NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+`, `
+ALTER TABLE sessions ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+`}
+
+// prunable are the tables retention may trim. Work products and approval
+// records are never among them.
+var prunable = map[string]bool{"events": true, "prompts": true, "decisions": true}

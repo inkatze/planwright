@@ -136,8 +136,13 @@ expect_rc "a draft with no gap but no bot review is not flip-ready" 4
 expect_eq "it is told to request the review" "request-review${tab}$H
 $BOT_DUE"
 # shellcheck disable=SC2086
-walk_rows "draft, label opt-out" $DRAFT "check,PR-Agent,SKIPPED"
+walk_rows "draft, opt-out" $DRAFT "check,PR-Agent,SKIPPED" "optout,pr-agent"
 expect_rc "a skipped run on the draft (the skip-pr-agent label) is the opt-out" 0
+# Another label leaves a skipped run too, with no opt-out: no review.
+# shellcheck disable=SC2086
+walk_rows "draft, another label's skipped run" $DRAFT "check,PR-Agent,SKIPPED"
+expect_rc "another label's skipped run is no review on a draft" 4
+case $(first_line) in "request-review${tab}$H") ok "the draft is still told to request the review" ;; *) fail "another label's skipped run opens '$(first_line)'" ;; esac
 
 # ---------------------------------------------------------------------------
 # The flip waits for the draft's run: one still going, or red, holds it.
@@ -283,7 +288,7 @@ expect_out "named" "fail${tab}finding${tab}github-actions[bot] t9 is unanswered"
 walk_rows "ready, run finished, finding answered" $READY "check,PR-Agent,SUCCESS" "born,PR-Agent,2026-11-18T00:40:10Z" "finding,github-actions[bot],t9,answered"
 expect_rc "once its findings are answered it is merge-ready" 0
 # shellcheck disable=SC2086
-walk_rows "ready, label opt-out" $READY "check,PR-Agent,SKIPPED" "born,PR-Agent,2026-11-18T00:42:23Z"
+walk_rows "ready, opt-out" $READY "check,PR-Agent,SKIPPED" "born,PR-Agent,2026-11-18T00:42:23Z" "optout,pr-agent"
 expect_rc "a skipped run (the skip-pr-agent label) is the opt-out" 0
 
 # ---------------------------------------------------------------------------

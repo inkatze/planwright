@@ -88,6 +88,8 @@
 #                          never copy into or roll back the same folder
 #   scripts/mc-config.sh   the adopter layer's planwright.yml, so two writes
 #                          never stage over each other's key
+#   bin/planwright         the core executable's data home, so concurrent
+#                          first uses fetch and verify it once
 #   scripts/mc-handover.sh   a mission-control program's handover lock, so a
 #                          take, a resume, a release and a launch never move
 #                          the program name over each other

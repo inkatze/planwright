@@ -1,7 +1,7 @@
 # Worker Permission Ergonomics — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-11-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -338,6 +338,9 @@ guard is the only evaluator.
 core, the operator's value lands in an overlay, and the default keeps
 today's write posture (no new write approvals). Cites `doctrine/customization-boundary.md`, obs:1f1141ec,
 obs:82bab6e3, the operator's live-run delegation (Sources).
+
+*(Amended at the 2026-12-03 amendment: its last sentence, the guard as the
+only evaluator, is superseded by D-40 once it goes live.)*
 
 ### D-13: The floor is checked first and composes with the existing guards (N)
 
@@ -1081,6 +1084,32 @@ by the operator's answers:
 
 Cites the operator's kickoff answers (2026-11-22) and the hand-timed step
 record report.
+
+### D-40: The core's engine replaces the guard as the policy's evaluator, outcomes kept  (N, amends D-12)
+
+**Decision:** core-rewrite's decision engine (its REQ-D, D-7) replaces this
+bundle's guard mechanism, and this bundle's outcomes stand: no model in the
+routine approval path, the one `worker_self_approval` policy with its
+read-only default, and the deny floor outside every policy value. REQ-F1.13
+supersedes REQ-F1.2, so the engine, not the guard, is the only
+self-approval mechanism once it goes live in a session type (core-rewrite's
+D-25); until then the guard stays the only evaluator exactly as this bundle
+defines it, with the engine logging beside it in shadow, and after go-live
+the guard logs only until core-rewrite's human-directed removal. No tower,
+supervisor, or relay answers a prompt on the strength of the policy, before
+or after. No task block changes: the guard's tasks stand as the baseline the
+engine must match, and the removal is core-rewrite's.
+
+**Alternatives considered:**
+- Supersede the whole guard mechanism in this bundle now. Rejected because:
+  the guard is live and stays so until core-rewrite's removal; a
+  bundle-wide supersession would mark live requirements dead.
+- Leave REQ-F1.2 as written. Rejected because: it forbids the engine
+  core-rewrite's D-7 needs to answer prompts.
+
+**Chosen because:** it records the replacement where a reader of this
+bundle looks, changes no behaviour today, and keeps the outcomes the
+operator relied on. Cites core-rewrite D-7, D-16 and REQ-I1.3.
 
 ## Cross-cutting concerns
 

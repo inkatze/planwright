@@ -6,13 +6,18 @@
 # window-lock and flip-point exclusions, judges every check, and others read
 # the combined rollup state or the raw rollup (obs:f3adc102).
 #
+# scripts/mc-merge-ready.sh prepends it too, for the PR-Agent opt-out alone
+# (pr_agent_optout); its gh --jq takes no variables, so it binds $base_state in
+# the program text.
+#
 # A matrix job cancelled under its unexpanded name is dropped first once
 # another run of its workflow, starting no earlier, succeeded (SUCCESS or
 # NEUTRAL) at a shard that fits it (drop_superseded_cancels, below, has the
 # exact rule). Then a check run listed in $base_state as <workflow>/<name> is
 # left out of the flip conditions, and only the latest run of each check
 # context counts: a re-run supersedes the runs before it, and a run not yet
-# completed is the newest (gh reports an unset time as 0001-01-01). Two runs
+# completed is the newest (gh reports an unset time as 0001-01-01), and a skip
+# of a macOS job or of PR-Agent has its own rule (below). Two runs
 # of one context started in the same second (gh reports whole seconds) are
 # told apart by outcome, the one that did not pass winning, so a tie never
 # lets a failure hide behind a success.
@@ -151,6 +156,17 @@ def drop_superseded_cancels:
 def base_state_check: .context == null and (.status // "COMPLETED") == "COMPLETED"
   and (((.workflowName // "") + "/" + (.name // "")) as $id | any($base_state[]; . == $id));
 
+# A pull request in gh pr view's shape (labels[].name, author.login with
+# author.is_bot, isCrossRepository) in, whether the pull request's own part of
+# .github/workflows/pr-agent.yml's job condition (not the part that reads the
+# event) skips the PR-Agent job for it out: the skip-pr-agent label (matched
+# without case, as Actions compares), a dependabot author or a head from
+# another repository. Only a skip for one of these is the opt-out; any
+# other skipped PR-Agent check ran no review.
+def pr_agent_optout: any(.labels[]?; (.name // "") | ascii_downcase == "skip-pr-agent")
+  or .isCrossRepository == true
+  or (.author.is_bot == true and ((.author.login // "") | IN("app/dependabot", "dependabot", "dependabot[bot]")));
+
 # An array of rollup entries in, the base-state checks whose latest finished run
 # did not pass out: what the operator bypasses at merge, named by each reader's
 # ready report. A tie in start goes to the run that did not pass, as below.
@@ -159,13 +175,28 @@ def bypassed_check_runs: drop_superseded_cancels | [.[] | select(base_state_chec
   | map(max_by([(.value | check_started), (if .value | check_passed then 0 else 1 end), .key]))
   | sort_by(.key) | map(.value) | map(select(check_passed | not));
 
+def pr_agent_skip: .context == null and (.conclusion // "") == "SKIPPED" and ((.name // "") | test("^PR-Agent( |$)"));
+
+# {key, value} entries of one context in, its latest run out; null for none.
+def latest_run: max_by([(if .value | mac_skip then 0 else 1 end), (.value | check_started), (if .value | check_passed then 0 else 1 end), .key]);
+
+# Adding any label fires the PR-Agent workflow, and one other than bot-review
+# leaves a skipped run: it reviewed nothing, so it never supersedes a review of
+# the head that succeeded. One that failed or was cancelled it does supersede,
+# as an opt-out added after it must.
+def latest_review_kept: latest_run as $latest
+  | if $latest.value | pr_agent_skip
+    then (map(select(.value | pr_agent_skip | not)) | latest_run) as $ran
+      | if $ran != null and ($ran.value | check_succeeded) then $ran else $latest end
+    else $latest end;
+
 # An array of rollup entries in, the latest run of each context out, in the
 # order the rollup listed them. A check run naming no workflow (one an app
 # posts) is its own context: two such checks sharing a name may come from
 # different apps, so neither may supersede the other.
 def latest_check_runs: drop_superseded_cancels | map(select(base_state_check | not)) | to_entries
   | group_by(if .value.context == null and (.value.workflowName // "") == "" then ["solo", .key] else (.value | check_context) end)
-  | map(max_by([(if .value | mac_skip then 0 else 1 end), (.value | check_started), (if .value | check_passed then 0 else 1 end), .key]))
+  | map(latest_review_kept)
   | sort_by(.key) | map(.value)
   | (map(select((.conclusion // "") == "SUCCESS" and ((.name // "") | startswith("macos-"))) | mac_family)) as $ok
   | map(select((((.conclusion // "") == "SKIPPED" and ((.name // "") | startswith("macos-")) and (mac_family as $f | $ok | index($f) != null))) | not));

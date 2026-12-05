@@ -30,7 +30,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/pr.json" <<EOF
 {"headRefOid": "$head", "labels": [{"name": "ui"}], "files": [{"path": "src/app.c"}], "changedFiles": 1,
  "body": "## Summary\nAdds the thing.",
- "isDraft": false,
+ "isDraft": false, "author": {"login": "octo", "is_bot": false}, "isCrossRepository": false,
  "statusCheckRollup": [{"name": "build", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/acme/web/actions/runs/111/job/1"},
    {"__typename": "CheckRun", "name": "title", "workflowName": "pr-title", "conclusion": "FAILURE", "startedAt": "2026-11-05T19:34:09Z"},
    {"__typename": "CheckRun", "name": "title", "workflowName": "pr-title", "conclusion": "SUCCESS", "startedAt": "2026-11-05T19:51:51Z"},

@@ -79,11 +79,15 @@ case "$1 $2" in
           run-cancelled-alone) roll='[{"__typename":"CheckRun","name":"test (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},{"__typename":"CheckRun","name":"lint","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/2"}]' ;;
           pr-agent-green) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS"}]' ;;
           pr-agent-skipped) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED"}]' ;;
+          pr-agent-skipped-after-*) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"'"${ci#pr-agent-skipped-after-}"'","startedAt":"2026-11-30T21:00:00Z"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:30:00Z"}]' ;;
           pr-agent-failed) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           pr-agent-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":""}]' ;;
           own-name-checkrun-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"planwright/pre-ready-flip","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
         esac
-        printf '{"headRefOid":"%s","statusCheckRollup":%s}\n' "$head" "$roll"
+        # pr_extra holds more top-level fields (labels, author), comma-led.
+        extra=''
+        [ ! -f "$GHS/pr_extra" ] || extra=$(cat "$GHS/pr_extra")
+        printf '{"headRefOid":"%s","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
         ;;
       *'--jq .headRefOid'*)
         h=0

@@ -230,8 +230,73 @@ fixture
 set_policy unit-owner
 runs_pr_agent
 echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[{"name":"Skip-PR-Agent"}],"author":{"login":"octo","is_bot":false},"isCrossRepository":false' >"$GHS/pr_extra"
 run_helper flip --spec specs/demo --task 1
-check "a skipped PR-Agent run (the skip-pr-agent label) is the opt-out" [ "$CODE" = 0 ]
+check "a skipped PR-Agent run with the skip-pr-agent label, in any case, is the opt-out" [ "$CODE" = 0 ]
+check "the rollup read asks for the fields the opt-out is judged from" grep -q 'statusCheckRollup,labels,author,isCrossRepository' "$GHS/log"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[],"author":{"login":"app/dependabot","is_bot":true},"isCrossRepository":false' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a skipped PR-Agent run on a dependabot pull request is the opt-out" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[],"author":{"login":"octo","is_bot":false},"isCrossRepository":true' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a skipped PR-Agent run on a head from another repository is the opt-out" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[{"name":"documentation"}],"author":{"login":"octo","is_bot":false},"isCrossRepository":false' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a skipped PR-Agent run with no opt-out does not let the flip through" [ "$CODE" != 0 ]
+check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+check "it parks on the check rollup, where the review wait lives, as with none" grep -q 'pending ready-flip: ci-rollup' <<<"$(bullet)"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[],"author":{"login":"dependabot","is_bot":false},"isCrossRepository":false' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a person whose login reads dependabot is no opt-out" [ "$(calls 'pr ready')" = 0 ]
+check "and the flip parks on the review wait" grep -q 'pending ready-flip: ci-rollup' <<<"$(bullet)"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped >"$GHS/ci"
+printf '%s' ',"labels":[],"author":{"login":"app/renovate","is_bot":true},"isCrossRepository":false' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a bot other than dependabot is no opt-out" [ "$(calls 'pr ready')" = 0 ]
+check "and the flip parks on the review wait" grep -q 'pending ready-flip: ci-rollup' <<<"$(bullet)"
+# Another label on a reviewed head leaves a newer, skipped PR-Agent run.
+NO_OPTOUT=',"labels":[{"name":"documentation"}],"author":{"login":"octo","is_bot":false},"isCrossRepository":false'
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped-after-SUCCESS >"$GHS/ci"
+printf '%s' "$NO_OPTOUT" >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "another label's skipped run does not supersede the head's successful review" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped-after-FAILURE >"$GHS/ci"
+printf '%s' "$NO_OPTOUT" >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "another label's skipped run after a failed review is no review (exit 4)" [ "$CODE" = 4 ]
+check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-skipped-after-FAILURE >"$GHS/ci"
+printf '%s' ',"labels":[{"name":"skip-pr-agent"}],"author":{"login":"octo","is_bot":false},"isCrossRepository":false' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "the opt-out's skipped run still supersedes a failed review" [ "$CODE" = 0 ]
 fixture
 set_policy unit-owner
 echo green >"$GHS/ci"

@@ -49,6 +49,10 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   head<TAB><sha>                      the pull request's current head
   repo<TAB><owner/name>
   label<TAB><name>                    one per label
+  optout<TAB>pr-agent                 the pull request carries a reason the
+                                      PR-Agent workflow skips its job
+                                      (scripts/check-runs.jq,
+                                      pr_agent_optout)
   path<TAB><file><TAB><change>[<TAB><source>]
                                       one per changed path, with the
                                       forge's change type; a RENAMED or
@@ -68,7 +72,9 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       a shard of it (within
                                       scripts/check-runs.jq's bounds, and
                                       only in a rollup under the cap);
-                                      SUCCESS, NEUTRAL and SKIPPED pass
+                                      SUCCESS, NEUTRAL and SKIPPED pass, and
+                                      a skipped PR-Agent run never replaces
+                                      one that succeeded
   bypass<TAB><name><TAB><state>       a ready_base_state_checks check whose
                                       latest finished run did not pass: no
                                       condition, but named by a ready or
@@ -80,7 +86,8 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       SUCCESS, a skip or absence is unmet
   require<TAB>pr-agent                the repository runs PR-Agent, the bot
                                       review: once per head, on the draft
-                                      when a review is requested, and the
+                                      when a review is requested or the
+                                      bot-review label is added, and the
                                       ready flip waits for it
   state<TAB>draft|ready               whether the pull request is a draft
   flip<TAB><time>                     when the pull request was last marked
@@ -155,21 +162,24 @@ THE WALK refuses, each failure one line:
     has none), or any check outside SUCCESS, NEUTRAL and
     SKIPPED, whatever the rollup says;
   - where PR-Agent is required, a pull request with no PR-Agent run at its
-    head. The review runs on the draft, fired by a review request once the
-    other checks are green, and the flip waits for it, so a ready pull
-    request can merge at once: a draft with none is told to request it
-    (request-review, below), a ready one with none is refused. A spec-only
-    draft (below) is not asked: its flip fires the review, as the kickoff
-    flip does, and once ready it needs that run like any other. The run, like
-    any check, must be green, and its findings answered; one still running
-    holds the draft, and one still running at the flip is a too-early flip. A
-    code change on a finding is a new head and needs one more run. A skipped
-    run (the skip-pr-agent label, a dependabot head) is the opt-out. A re-run
-    after a fix round reviews the head while its check stays on the commit the
-    run first fired at, so a run marker stands in for the check: the latest
-    one github-actions[bot] posted for a run attempt, naming the full head
-    with status success, whose attempt is a PR-Agent one, has a start time
-    read and finished green. Any other marker is named and not counted;
+    head. The review runs on the draft, fired by a review request or the
+    bot-review label once the other checks are green, and the flip waits for
+    it, so a ready pull request can merge at once: a draft with none is told
+    to request it (request-review, below), a ready one with none is refused.
+    A spec-only draft (below) is not asked: its flip fires the review, as the
+    kickoff flip does, and once ready it needs that run like any other. The
+    run, like any check, must be green, and its findings answered; one still
+    running holds the draft, and one still running at the flip is a too-early
+    flip. A code change on a finding is a new head and needs one more run. A
+    skipped run is the opt-out only where the workflow's own job condition
+    skips it: the skip-pr-agent label, a dependabot author or a head from
+    another repository (an optout row); any other skip counts as no run. A
+    re-run after a fix round reviews the head while its check stays on the
+    commit the run first fired at, so a run marker stands in for the check:
+    the latest one github-actions[bot] posted for a run attempt, naming the
+    full head with status success, whose attempt is a PR-Agent one, has a
+    start time read and finished green. Any other marker is named and not
+    counted;
   - a pending check on a ready pull request, told by its run's creation time:
     created at or after the flip, it is the flip's own run and only has to
     finish; created before the flip and still running at it, the flip came
@@ -192,11 +202,11 @@ THE WALK refuses, each failure one line:
     a draft, not asked for the bot review, as above). The exception is a
     post-pr gap (no completion, one only on heads outside the pull request's
     history such as another unit's in a reused worktree, or a step never
-    recorded) on a draft whose bot review is due: that point waits on the run a review
-    request fires, so it is pending the request, not a gap. When the due
-    review and such gaps are all the walk holds, the verdict is
-    request-review (below); with any other refusal the verdict stays
-    not-ready and names that refusal. Once the run exists, and on a ready
+    recorded) on a draft whose bot review is due: that point waits on the run
+    a review request or the bot-review label fires, so it is pending that
+    run, not a gap. When the due review and such gaps are all the walk holds,
+    the verdict is request-review (below); with any other refusal the verdict
+    stays not-ready and names that refusal. Once the run exists, and on a ready
     pull request, the post-pr gap is a gap again;
   - each edited spec bundle not signed off, on any pull request;
   - each drift row: a changed deliverable no spec edit covers, or a drift
@@ -411,24 +421,29 @@ END {
 }
 
 # The awk both verdicts share. A check named PR-Agent is the bot review: it
-# runs on the draft, on a review request, and the flip waits for it, so it is
-# judged like any check. On a ready pull request a pending run is told apart
-# by when it was created: one created before the flip that was still running
-# at it means the flip came too early; one created at or after the flip is the
-# flip's own and only has to finish. Without a state, a flip time or a run's
-# creation time, a pending check reads as plainly pending.
+# runs on the draft, on a review request or the bot-review label, and the flip
+# waits for it, so it is judged like any check. On a ready pull request a
+# pending run is told apart by when it was created: one created before the
+# flip that was still running at it means the flip came too early; one created
+# at or after the flip is the flip's own and only has to finish. Without a
+# state, a flip time or a run's creation time, a pending check reads as
+# plainly pending.
 CHECK_FUNCS='
 function pass_check(s) { return s == "SUCCESS" || s == "NEUTRAL" || s == "SKIPPED" }
 function pending_check(s) { return s == "PENDING" || s == "IN_PROGRESS" || s == "QUEUED" || s == "EXPECTED" || s == "WAITING" || s == "REQUESTED" }
 function bot_check(n) { return n ~ /^PR-Agent( |$)/ }
 # stage(pending_only): from the collected check rows, count the checks that
-# count (nc), note a PR-Agent one (botseen) and queue each failing one, or each
-# pending one when pending_only, in ck[]. It runs once, at the END, so row
-# order in the evidence never matters.
+# count (nc), note a PR-Agent one (botseen; a skip only with the opt-out row,
+# else botskip) and queue each failing one, or each pending one when
+# pending_only, in ck[]. It runs once, at the END, so row order in the evidence
+# never matters.
 function stage(pending_only,    i) {
   for (i = 1; i <= nraw; i++) {
     nc++
-    if (bot_check(rn[i])) botseen = 1
+    if (bot_check(rn[i])) {
+      if (rs[i] == "SKIPPED" && !botoptout) botskip = 1
+      else botseen = 1
+    }
     if (pending_only ? pending_check(rs[i]) : !pass_check(rs[i])) ck[++nck] = rn[i] "\t" rs[i]
   }
 }
@@ -447,6 +462,7 @@ $1 == "state" { state = $2 }
 $1 == "flip" { flip = $2 }
 $1 == "born" { born[$2] = $3 }
 $1 == "check" { rn[++nraw] = $2; rs[nraw] = $3 }
+$1 == "optout" && $2 == "pr-agent" { botoptout = 1 }
 '
 
 # unfinished_awk <evidence>: the finished-checks verdict. Only a check still
@@ -550,7 +566,7 @@ $1 == "cadence" && $2 == "gap" {
   if ($4 == "unaudited") { d = $5 " fails the step-record truth check (if only its start or end is wrong, step-record.sh supersede corrects it)"; cad[++ncad] = "not audited: " $3 ": " d; unaud = 1 }
   else {
     cad[++ncad] = $3 ": " d
-    # A post-pr step may wait on the bot review a review request fires.
+    # A post-pr step may wait on the bot review the draft owes.
     if ($3 == "post-pr" && ($4 == "incomplete" || $4 == "missing" || $4 == "foreign")) cadpf[ncad] = d
   }
 }
@@ -571,16 +587,18 @@ END {
   # caller that takes the first refusal as the reason sees the check first.
   for (i = 1; i <= nck; i++) { split(ck[i], c, "\t"); r = describe(c[1], c[2]); k = index(r, "\t"); lead[++nlead] = "fail\t" substr(r, 1, k - 1) "\t" substr(r, k + 1) }
   if (!nc) fail("check", "no individual check context at the head")
-  # The bot review runs on the draft, on a review request, and the flip waits
-  # for it: a draft with no run at its head is due a request, and a ready pull
-  # request with none is refused. A finished run from before the flip counts;
-  # one still running at the flip is a too-early flip, which describe() names.
-  # A spec-only draft is held for its sign-off alone: its flip fires the
-  # review, as the kickoff flip does, and once ready it needs that run.
+  # The bot review runs on the draft, on a review request or the bot-review
+  # label, and the flip waits for it: a draft with no run at its head is due
+  # one, and a ready pull request with none is refused. A finished run from
+  # before the flip counts; one still running at the flip is a too-early flip,
+  # which describe() names. A spec-only draft is held for its sign-off alone:
+  # its flip fires the review, as the kickoff flip does, and once ready it
+  # needs that run.
   # No apostrophe here: this is a shell string.
   speconly = (speconly_head == head)
   marked = needbot ? bot_marker() : 0
   nobotrun = needbot && !botseen && !marked
+  if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
   reviewdue = nobotrun && state == "draft" && !speconly
   if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
   if (needmac && !speconly) {
@@ -1103,10 +1121,11 @@ collect() {
   cl_base=$(/bin/sh "$script_dir/base-state-checks.sh") || cl_base='[]'
   cl_runs="${cl_base:-[]} as \$base_state | $cl_runs"
   # shellcheck disable=SC2016 # a jq program
-  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup --jq "$cl_runs"'
+  gh pr view "$3" --repo "$2" --json headRefOid,headRefName,baseRefName,isDraft,labels,files,changedFiles,body,statusCheckRollup,author,isCrossRepository --jq "$cl_runs"'
     def clean: tostring | gsub("[\t\r\n]"; " ");
     "head\t" + .headRefOid,
     "state\t" + (if .isDraft == true then "draft" else "ready" end),
+    (if pr_agent_optout then "optout\tpr-agent" else empty end),
     "branch\t" + ((.headRefName // "") | clean),
     "base\t" + ((.baseRefName // "") | clean),
     "total\tfiles\t" + (.changedFiles | if type == "number" then tostring else "-" end),

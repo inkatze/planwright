@@ -1,7 +1,7 @@
 # Execution Backends — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-07-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -174,6 +174,8 @@ and gives non-tmux operators a backend-agnostic worker status view.
 - **REQ-E1.1** The stream-json supervisor SHALL couple every `can_use_tool` control_request
   receipt to a decision-queue item plus a pending-age alarm; no permission request may pend
   unobserved (the verified indefinite-pend gotcha). *(Cites: D-5, obs:3414579b.)*
+  **Superseded-by: REQ-E1.6** (2026-12-03) — a permission request the core's engine can decide
+  is answered and logged instead, once the engine is live.
 - **REQ-E1.2** AskUserQuestion control_requests SHALL map 1:1 onto decision-queue items, with
   the same pending-age alarm coupling as REQ-E1.1 — the indefinite-pend gotcha applies to both
   control_request types. *(Cites: D-5, obs:3414579b.)*
@@ -191,6 +193,16 @@ and gives non-tmux operators a backend-agnostic worker status view.
   `--resume`, and a failed `--resume` SHALL surface as a halt of the affected unit (Awaiting
   input naming the failure — the tower and other workers continue), never a silent loss.
   *(Cites: D-5, kickoff lens pass (2026-07-22).)*
+- **REQ-E1.6** (supersedes REQ-E1.1) The stream-json supervisor SHALL forward every
+  `can_use_tool` control_request to the core's decision engine once the engine is live for the
+  session type; every request the engine answers SHALL be answered with the engine's decision
+  and logged by the engine, and every request it cannot decide (an ask) SHALL be coupled to a
+  decision-queue item plus a pending-age alarm exactly as REQ-E1.1 defined, so no permission
+  request pends unobserved. The supervisor SHALL NOT decide a request itself, and until the
+  engine is live for that session type the REQ-E1.1 coupling holds for every request and the
+  current guard stays the only evaluator. AskUserQuestion requests are unaffected (REQ-E1.2).
+  *(Cites: D-14; core-rewrite D-7, D-16, D-25 and REQ-I1.3; D-5, obs:3414579b.)*
+  *(Open gap: engine side: core-rewrite's engine fixture suite; supervisor side: this bundle's shim suite; held today by REQ-E1.1's entry.)*
 
 ## REQ-F — Idle oracle
 
@@ -257,6 +269,14 @@ and gives non-tmux operators a backend-agnostic worker status view.
   pane-scrape false-idle fixture actually lives (`tests/test-fleet-pane-detect.sh`, beside the
   pane heuristics it gates; the liveness-suite fixtures cover the store-side correction) — a
   file-pinning gap-fill, no verification-path change.
+- 2026-12-03 — Amendment walk via `/spec-kickoff` (brief Amendment 1), meaning-class:
+  core-rewrite's decision engine may answer a worker's permission prompt, so D-14 supersedes
+  D-5's never-auto-answered clause and REQ-E1.6 supersedes REQ-E1.1 (pointers on the old
+  records, bodies untouched). Effective per session type only once the engine is live; until
+  then the guard is the only evaluator and D-5 and REQ-E1.1 hold, and after go-live the guard
+  logs beside the engine until the operator removes it. AskUserQuestion handling (REQ-E1.2),
+  recovery, delivery and crash-window rules unchanged. Task 2's Done-when and citations scoped to match (the no-auto-answer check holds while the engine
+  is not live); test-spec REQ-E1.1 likewise.
 
 ## Sources
 

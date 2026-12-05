@@ -1,8 +1,9 @@
 # Control plane — Design
 
-**Status:** Ready
-**Last reviewed:** 2026-11-19
+**Status:** Superseded
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
+**Superseded-by:** specs/core-rewrite/
 **Execution:** derived — see the status render
 
 Origin-tag legend: `N` = new to this bundle; `C, <namespace> <id>` = carried

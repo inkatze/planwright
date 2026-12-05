@@ -45,7 +45,7 @@ class	scratch	10	shipped	writes confined to the scratch root
 class	floor	5	shipped	reserved acts the guard approves under no policy value
 class	uncovered	5	shipped	shapes no arm covers: interpreters, self-written scripts, runners, escapes
 class	prompt-shape	11	shipped	command shapes that prompted workers only for their spelling: git -C into the own worktree, a plain fetch, and the near misses
-class	read-wrappers	20	shipped	nice -n <0..19> as a prefix, gitleaks detect and gh release view/list as reads, and the near misses
+class	read-wrappers	20	shipped	nice [-n <0..19>] and locale or test-partition assignments as prefixes, gitleaks detect and gh release view/list as reads, and the near misses
 class	own-unit	21	shipped	the reserved acts a session may run on its own unit under any policy: a plain push of the unit branch to origin
 class	step-cache	23	shipped	step-script calls that leave a record's times to the scripts, on the session's own step cache
 
@@ -446,7 +446,6 @@ row	uncovered	defer	defer	defer	defer	pkill -f worker
 row	uncovered	defer	defer	defer	defer	env -u GIT_DIR git status
 row	uncovered	defer	defer	defer	defer	xargs rm < f
 row	uncovered	defer	defer	defer	defer	nohup sleep 1
-row	uncovered	defer	defer	defer	defer	nice ls
 row	uncovered	defer	defer	defer	defer	setsid ls
 row	uncovered	defer	defer	defer	defer	stdbuf -oL ls
 row	uncovered	defer	defer	defer	defer	chroot / ls
@@ -486,6 +485,14 @@ row	read-wrappers	defer	defer	defer	defer	nice -5 git status
 row	read-wrappers	defer	defer	defer	defer	nice --adjustment=5 git status
 row	read-wrappers	defer	defer	defer	defer	nice
 row	read-wrappers	defer	defer	defer	defer	nice -n 10 rm -rf @@OUTSIDE@@/x
+row	read-wrappers	allow	allow	allow	allow	nice ls
+row	read-wrappers	allow	allow	allow	allow	LC_ALL=C.UTF-8 nice git status
+row	read-wrappers	allow	allow	allow	allow	MIX_TEST_PARTITION=p2 LANG=C.UTF-8 git status
+row	read-wrappers	defer	defer	defer	defer	nice nice git status
+row	read-wrappers	defer	defer	defer	defer	nice cd @@OUTSIDE@@
+row	read-wrappers	defer	defer	defer	defer	PATH=/tmp git status
+row	read-wrappers	defer	defer	defer	defer	LC_ALL=C.UTF-8 GIT_DIR=/tmp/g git status
+row	read-wrappers	defer	defer	defer	defer	LC_ALL=C.UTF-8 nice rm -rf @@OUTSIDE@@/x
 row	read-wrappers	allow	allow	allow	allow	@@PLUGIN_ROOT@@/scripts/compute-route.sh -- bash tests/ok.sh
 row	read-wrappers	allow	allow	allow	allow	timeout 500 @@PLUGIN_ROOT@@/scripts/compute-route.sh -- bash tests/ok.sh
 row	read-wrappers	allow	allow	allow	allow	nice -n 10 timeout 500 @@PLUGIN_ROOT@@/scripts/compute-route.sh -- bash tests/ok.sh

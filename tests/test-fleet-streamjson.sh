@@ -1494,7 +1494,7 @@ senv "$home5" "$rec5" -- answer sjw5 "$req_perm" --response-file "$tmp/empty-res
 [ $? -eq 2 ] || fail "c10: an empty --response-file must be refused (exit 2)"
 # An oversize response body must be refused whole, never silently truncated
 # into a partial (invalid) JSON frame.
-awk 'BEGIN { printf "{\"k\":\""; for (i = 0; i < 70000; i++) printf "x"; printf "\"}" }' \
+awk 'BEGIN { printf "{\"behavior\":\"allow\",\"k\":\""; for (i = 0; i < 70000; i++) printf "x"; printf "\"}" }' \
   >"$tmp/big-resp"
 senv "$home5" "$rec5" -- answer sjw5 "$req_perm" --response-file "$tmp/big-resp" \
   >/dev/null 2>&1

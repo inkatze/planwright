@@ -70,6 +70,82 @@ has "a queued re-run, its start the zero time gh reports, is the latest" "check$
 hasnt "and the run it supersedes is dropped" "check${tab}rerun${tab}SUCCESS"
 has "the body is read line by line" "bodyline${tab}Adds the thing."
 has "labels are read" "label${tab}ui"
+hasnt "a person's pull request from this repository, without the label, has no PR-Agent opt-out" "optout${tab}pr-agent"
+if grep 'pr view' "$tmp/gh.calls" | grep 'statusCheckRollup' | grep 'labels' | grep 'author' | grep -q 'isCrossRepository'; then
+  ok "the pull request read asks for the fields the opt-out is judged from"
+else
+  fail "the pull request read leaves out labels, author or isCrossRepository"
+fi
+# The opt-out is the pull request's own part of the PR-Agent job condition,
+# not the part that reads the event: the skip-pr-agent label (any case, as
+# Actions compares), a dependabot author in each spelling gh gives, or a head
+# from another repository.
+# One collect run proves the row reaches the evidence; the shared rule's cases
+# run straight through jq, a full collect each being slow.
+cp "$tmp/pr.json" "$tmp/pr.json.base"
+jq '.labels += [{"name": "skip-pr-agent"}]' "$tmp/pr.json.base" >"$tmp/pr.json"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-optout"
+if [ "$RC" = 0 ] && grep -q "^optout${tab}pr-agent$" "$tmp/collected-optout"; then
+  ok "a pull request with the opt-out carries the optout row"
+else
+  fail "the opt-out did not reach the evidence (exit $RC)"
+fi
+cp "$tmp/pr.json.base" "$tmp/pr.json"
+optout_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") pr_agent_optout"
+optout_case() { # optout_case <label> <jq edit of pr.json> <want: true|false>
+  got=$(jq "$2" "$tmp/pr.json.base" | jq "$optout_prog")
+  if [ "$got" = "$3" ]; then ok "opt-out: $1"; else fail "opt-out: $1: wanted $3, got $got"; fi
+}
+optout_case "the label in another case" '.labels += [{"name": "Skip-PR-Agent"}]' true
+optout_case "a dependabot author as gh pr view names it" '.author = {"login": "app/dependabot", "is_bot": true}' true
+optout_case "a dependabot author as REST names it" '.author = {"login": "dependabot[bot]", "is_bot": true}' true
+optout_case "a head from another repository" '.isCrossRepository = true' true
+optout_case "a person whose login reads dependabot" '.author = {"login": "dependabot", "is_bot": false}' false
+optout_case "another bot" '.author = {"login": "app/renovate", "is_bot": true}' false
+optout_case "another label" '.labels += [{"name": "documentation"}]' false
+optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' false
+# Any other label leaves a skipped PR-Agent run, which never supersedes a
+# review of the head that succeeded; every other latest-run rule is unchanged.
+latest_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") latest_check_runs"
+latest_case() { # latest_case <label> <want> <name> <conclusion>@<minute>... : the runs of one check, in rollup order
+  local label=$1 want=$2 name=$3 rows="" r got
+  shift 3
+  for r in "$@"; do
+    rows="$rows${rows:+,}{\"name\":\"$name\",\"workflowName\":\"${LATEST_WF-PR-Agent}\",\"status\":\"COMPLETED\",\"conclusion\":\"${r%@*}\",\"startedAt\":\"2026-11-30T21:${r#*@}:00Z\"}"
+  done
+  got=$(printf '[%s]' "$rows" | jq -r "$latest_prog | map(.conclusion) | join(\",\")")
+  if [ "$got" = "$want" ]; then ok "latest run: $label"; else fail "latest run: $label: wanted $want, got $got"; fi
+}
+latest_case "a successful review outlives a later skip" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05
+latest_case "and any number of later skips" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05 SKIPPED@09
+latest_case "and a skip started in its own minute" SUCCESS PR-Agent SUCCESS@01 SKIPPED@01
+latest_case "a neutral review too" NEUTRAL PR-Agent NEUTRAL@01 SKIPPED@05
+latest_case "a later review still supersedes an earlier skip" SUCCESS PR-Agent SKIPPED@01 SUCCESS@05
+latest_case "a lone skip is kept, for the opt-out" SKIPPED PR-Agent SKIPPED@01 SKIPPED@05
+latest_case "a skip still supersedes a failed review, for the opt-out" SKIPPED PR-Agent FAILURE@01 SKIPPED@05
+latest_case "a skip still supersedes a cancelled review" SKIPPED PR-Agent CANCELLED@01 SKIPPED@05
+latest_case "an earlier success behind a failure brings nothing back" SKIPPED PR-Agent SUCCESS@01 FAILURE@03 SKIPPED@05
+latest_case "a failure after a success and a skip is the latest" FAILURE PR-Agent SUCCESS@01 SKIPPED@03 FAILURE@05
+latest_case "a cancelled review after a success is the latest" CANCELLED PR-Agent SUCCESS@01 CANCELLED@05
+latest_case "another check's skip supersedes its success as before" SKIPPED lint SUCCESS@01 SKIPPED@05
+latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-Agents SUCCESS@01 SKIPPED@05
+latest_case "a name that only contains PR-Agent is another check" SKIPPED "Other PR-Agent" SUCCESS@01 SKIPPED@05
+latest_case "a suffixed PR-Agent name is the review too" SUCCESS "PR-Agent x" SUCCESS@01 SKIPPED@05
+latest_case "a failure listed before an earlier success is still the latest review" SKIPPED PR-Agent FAILURE@03 SUCCESS@01 SKIPPED@05
+got=$(printf '%s' '[{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:01:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-30T21:02:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:05:00Z"}]' | jq -r "$latest_prog | map(.status) | join(\",\")")
+if [ "$got" = IN_PROGRESS ]; then ok "latest run: a review still running outranks a later skip"; else fail "latest run: a review still running outranks a later skip: got $got"; fi
+LATEST_WF='' latest_case "runs naming no workflow are each their own check" SUCCESS,SKIPPED PR-Agent SUCCESS@01 SKIPPED@05
+jq '.statusCheckRollup += [
+  {"__typename": "CheckRun", "name": "PR-Agent", "workflowName": "PR-Agent", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-11-30T21:00:00Z"},
+  {"__typename": "CheckRun", "name": "PR-Agent", "workflowName": "PR-Agent", "status": "COMPLETED", "conclusion": "SKIPPED", "startedAt": "2026-11-30T21:30:00Z"}]' "$tmp/pr.json.base" >"$tmp/pr.json"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-skip"
+got=$(grep "^check${tab}PR-Agent${tab}" "$tmp/collected-skip")
+if [ "$RC" = 0 ] && [ "$got" = "check${tab}PR-Agent${tab}SUCCESS" ]; then
+  ok "another label's skipped run after a successful review is collected as the review"
+else
+  fail "another label's skipped run after a successful review was collected as '$got' (exit $RC)"
+fi
+cp "$tmp/pr.json.base" "$tmp/pr.json"
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
 has "a bot thread the author alone replied to is unanswered" "finding${tab}cubic-dev-ai${tab}t2${tab}unanswered"

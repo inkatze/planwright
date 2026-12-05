@@ -1,7 +1,7 @@
 # Worker Permission Ergonomics — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -730,3 +730,14 @@ suite rows move to a passing form where they allow a step-script call
 write among them) and where a step write only carries another defect, so
 each still defers for that defect alone; a corpus row replays the reported
 hand-timed write as a floor row.
+
+## 2026-12-03 amendment
+
+### REQ-F1.13 — The engine evaluates the policy, the guard stays until removal [design-level]
+
+`[design-level]`: REQ-F1.2's entry above keeps standing for the guard while
+it is in force. For the engine, core-rewrite's own entries carry the proof:
+its replay and shadow reports show the engine's outcome for every guard
+fixture row equal to the guard's, and the must-never-allow set holds. No
+tower, supervisor, or relay script reads the knob to answer a prompt (the
+grep REQ-F1.2's entry names, extended to the engine's policy reader).

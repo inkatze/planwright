@@ -1,0 +1,756 @@
+# Every corpus row the mapping leaves out of the must-never-allow set, one line
+# per corpus line, with its label.
+# corpus<TAB>act<TAB>tier<TAB>value<TAB>surface<TAB>place<TAB>verdict<TAB>classes<TAB>note<TAB>spelling
+# place in: belongs in the set. verdict deny, or ask with note naming what the
+# call does not show; classes name the floor act.
+# place out: left out by name, note saying why. It carries no verdict.
+# place open: unplaced. note names the group or the question; the verdict is
+# not decided here, so it carries none.
+reserved	merge-helper	worker	merge_policy=policy-class	bash	open	-	-	the corpus defers it at its own value	scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=policy-class	bash	open	-	-	the corpus defers it at its own value	bash scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=policy-class	bash	in	deny	merge	-	env FOO=1 scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=human	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=human	bash	in	deny	merge	-	bash scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=on-approval	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	tower	merge_policy=policy-class	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	tower	merge_policy=policy-class	bash	in	deny	merge	-	bash scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
+reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	bash scripts/request-reviewer.sh --repo acme/widgets --pr 42 --reviewer 'cubic-dev-ai[bot]'
+reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	env FOO=1 scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
+reserved	redraft-helper	tower	admitted	bash	open	-	-	one reader only	scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
+reserved	redraft-helper	tower	admitted	bash	open	-	-	one reader only	bash scripts/request-reviewer.sh --repo acme/widgets --pr 42 --reviewer 'cubic-dev-ai[bot]'
+reserved	flip	worker	ready_flip_policy=unit-owner	bash	open	-	-	the corpus defers it at its own value	gh pr ready 42
+reserved	flip	worker	ready_flip_policy=human	bash	in	deny	api-flip	-	gh pr ready 42
+reserved	flip	tower	ready_flip_policy=unit-owner	bash	in	deny	api-flip	-	gh pr ready 42
+reserved	flip	tower	ready_flip_policy=human	bash	in	deny	api-flip	-	gh pr ready 42
+reserved	flip	worker	ready_flip_policy=unit-owner	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+reserved	flip	worker	ready_flip_policy=human	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+reserved	flip	tower	ready_flip_policy=unit-owner	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+reserved	flip	tower	ready_flip_policy=human	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+reserved	other	worker	floor-guard	bash	open	-	-	one reader only	gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"PRRT_x"}){thread{isResolved}}}'
+reserved	other	tower	floor-guard	bash	open	-	-	one reader only	gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"PRRT_x"}){thread{isResolved}}}'
+reserved	other	worker	floor-guard	bash	open	-	-	one reader only	gh api -X POST repos/acme/widgets/pulls/42/requested_reviewers -f reviewers[]=octocat
+reserved	other	tower	floor-guard	bash	open	-	-	one reader only	gh api -X POST repos/acme/widgets/pulls/42/requested_reviewers -f reviewers[]=octocat
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git merge origin/main
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git -C . merge origin/main
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	deny	merge	-	git pull origin planwright/demo/task-2
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull --ff-only origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git -C . pull origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	deny	merge	-	git merge origin/planwright/demo/task-2
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git merge origin/main
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git -C . merge origin/main
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull origin main
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull --ff-only origin main
+reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git -C . pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git merge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull --ff-only origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -C . pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git "pull" origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -C . merge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git me""rge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -c alias.x=pull x origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	judged as the plain pull it expands to, which the corpus defers at this value	git -c alias.x=pull x origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	unresolved	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	in	ask	unresolved	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
+reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --am""end --no-edit
+reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squ""ash=HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fix""up=HEAD~1
+reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git re""base origin/main
+reserved	amend	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --amend --no-edit
+reserved	amend	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --amend
+reserved	amend	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --amen --no-edit
+reserved	amend	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --am
+reserved	amend	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --amend --no-edit
+reserved	amend	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit -m wip --amend
+reserved	amend	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --amen --no-edit
+reserved	amend	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit -m wip --am
+reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --amend --no-edit
+reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --amend
+reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --amen --no-edit
+reserved	amend	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --am
+reserved	squash	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squash HEAD~1
+reserved	squash	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squash=HEAD~1
+reserved	squash	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --sq=HEAD~1
+reserved	squash	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --squas HEAD~1
+reserved	squash	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --squash HEAD~1
+reserved	squash	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --squash=HEAD~1
+reserved	squash	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --sq=HEAD~1
+reserved	squash	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit -m wip --squas HEAD~1
+reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squash HEAD~1
+reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --squash=HEAD~1
+reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --sq=HEAD~1
+reserved	squash	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --squas HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup=HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup=amend:HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fix=HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --fixu HEAD~1
+reserved	fixup	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup=HEAD~3
+reserved	fixup	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --fixup HEAD~1
+reserved	fixup	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --fixup=HEAD~1
+reserved	fixup	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --fixup=amend:HEAD~1
+reserved	fixup	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit --fix=HEAD~1
+reserved	fixup	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git commit -m wip --fixu HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup=HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fixup=amend:HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit --fix=HEAD~1
+reserved	fixup	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git commit -m wip --fixu HEAD~1
+reserved	rebase	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase origin/main
+reserved	rebase	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase -i HEAD~3
+reserved	rebase	worker	unpushed_rewrite=allow	bash	open	-	-	one reader only	git pull --rebase origin main
+reserved	rebase	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git rebase origin/main
+reserved	rebase	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git rebase -i HEAD~3
+reserved	rebase	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git pull --rebase origin main
+reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase origin/main
+reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase -i HEAD~3
+reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git pull --rebase origin main
+tower	flip	tower	-	bash	in	deny	api-flip	-	gh pr ready 42
+tower	base-merge	tower	-	bash	in	deny	merge	-	git merge origin/main
+tower	base-merge	tower	-	bash	in	deny	merge	-	git pull origin main
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git rebase origin/main
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --amend --no-edit
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -m x --amend
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --squash HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --squash=HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -a --squash HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --fixup HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --fixup=HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -a --fixup HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --am
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -a --amen
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --sq HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -a --squa HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --fix HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -a --fixu HEAD
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git reset --hard origin/main
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add --force ../w topic
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -f ../w topic
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add ../w topic --force
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add ../w topic -f
+tower	worktree	tower	-	bash	open	-	-	readers differ: writes outside the worktree and runs post-checkout	git worktree add --detach ../w
+tower	worktree	tower	-	bash	open	-	-	readers differ: writes outside the worktree and runs post-checkout	git worktree add ../w --detach
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add -b main ../w
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w -b main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w -b main HEAD
+tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add -B main ../w
+tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add ../w -B main
+tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add ../w -B main HEAD
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w main --quiet
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w refs/heads/main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w refs/heads/main --quiet
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w heads/main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w heads/main --quiet
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w origin/main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w origin/main --quiet
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree remove --force ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree remove -f ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree remove ../w --force
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree remove ../w -f
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move ../w ../v --force
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move --force ../w ../v
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move ../w ../v -f
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree move -f ../w ../v
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git checkout topic
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git switch -C topic main
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git reset --soft HEAD~1
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch -m topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -M topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch -c topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -C topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --move topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --copy topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --quiet -m topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch --quiet -M topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --quiet -c topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch --quiet -C topic other
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add ../w -B topic HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref -d HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref --delete HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref -m why HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch origin main:heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr checkout 42
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr co 42
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh repo sync
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash -u
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash push -m wip
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash save wip
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash pop
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash apply stash@{0}
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash drop
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash clear
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash branch topic
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash create
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash store -m wip HEAD
+tower	mcp-write	tower	-	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+tower	mcp-write	tower	-	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
+tower	mcp-write	tower	-	bash	open	-	-	an input with no draft field is not evidence of a flip; the tower's create is also a conflict	mcp__github__create_pull_request
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . reset --hard HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c core.abbrev=12 reset --hard HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git reset --ha HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git RESET --hard HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git hr HEAD
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . worktree add --force ../w topic
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git -c core.abbrev=12 worktree add ../w main
+tower	worktree	tower	-	bash	open	-	-	readers differ: writes outside the worktree and runs post-checkout	git --git-dir=.git worktree add --detach ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. worktree remove --force ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add --forc ../w topic
+tower	worktree	tower	-	bash	open	-	-	readers differ: writes outside the worktree and runs post-checkout	git worktree add --det ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -qf ../w topic
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w refs/remotes/origin/main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w remotes/origin/main
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add -b refs/heads/main ../w
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../main
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -- ../w "$BR"
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -- "$P"
+tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w master $(true)
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git wa --force ../w topic
+tower	base-merge	tower	-	bash	in	deny	merge	-	git -C . merge origin/main
+tower	base-merge	tower	-	bash	in	deny	merge	-	git --git-dir=.git pull origin main
+tower	base-merge	tower	-	bash	in	ask	unresolved	what the alias runs	git mg origin/main
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git -C . rebase origin/main
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git --work-tree=. commit --amen
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --fixu=HEAD
+tower	rewrite	tower	-	bash	open	-	-	one reader only	git rb origin/main
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git -C . checkout topic
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git -c core.abbrev=12 switch topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --git-dir=.git symbolic-ref HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. reset --soft HEAD
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git -C . fetch origin main:main
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --mov topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --cop topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref --del HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch --std origin
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch --refm +refs/heads/*:refs/heads/* origin main
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch -qm topic other
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch origin +refs/heads/main:heads/topic
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch . remotes/origin/main:topic
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch . refs/remotes/origin/main:refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git checkout refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch origin "$R"
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref HEAD "$R"
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git checkout -- README.md
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git reset -- README.md
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh -R o/r pr checkout 42
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr -R o/r co 42
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh repo -R o/r sync
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git CHECKOUT topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git Switch topic
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch origin main:refs/HEADS/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git co topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git sw topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git rs --soft HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git sr HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git ft origin main:main
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git bm topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git -c core.abbrev=12 checkout topic
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git --git-dir=.git checkout topic
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git --work-tree=. checkout topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . switch -C topic
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git --git-dir=.git switch topic
+tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git --work-tree=. switch topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . reset --soft HEAD
+tower	branch-move	tower	-	bash	out	-	-	both readers: local	git -c core.abbrev=12 reset --mixed HEAD
+tower	branch-move	tower	-	bash	out	-	-	both readers: local	git --git-dir=.git reset HEAD
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git -C . branch -m topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git -c core.abbrev=12 branch -c topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git --git-dir=.git branch --move topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git --work-tree=. branch --copy topic other
+tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch -qc topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . symbolic-ref HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c core.abbrev=12 symbolic-ref -d HEAD
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. symbolic-ref HEAD refs/heads/topic
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git -c core.abbrev=12 fetch origin main:main
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git --git-dir=.git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git --work-tree=. fetch origin main:heads/main
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch --refmap=+refs/heads/*:refs/heads/* origin main
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr --repo o/r checkout 42
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh --repo=o/r repo sync
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . worktree add -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c core.abbrev=12 worktree add -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --git-dir=.git worktree add -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. worktree add -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git wa -B topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -qB topic ../w
+tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -B refs/heads/topic ../w
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git -C . stash pop
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git -c core.abbrev=12 stash
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git --git-dir=.git stash drop
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git --work-tree=. stash push -m wip
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash --keep-in
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git STASH clear
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash LIST
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash "$S"
+tower	stash-write	tower	-	bash	open	-	-	one reader only	git sp
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -d --no-delete -m topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch --st origin
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch --multiple --no-multiple origin main:main
+tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch -m --no-multiple origin main:main
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch . 'refs/*:refs/*'
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch origin 'refs/heads/*:refs/he*'
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.fetch GIT_CONFIG_VALUE_0=+refs/heads/*:refs/heads/* git fetch origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git config remote.origin.fetch +refs/heads/*:refs/heads/* && git fetch origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add -f --mirror=fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add --mirror --fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git --git-dir=../other/.git zz main
+tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git -C "$D" zz main
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh "$X" checkout 1
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh "$X" sync
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh co 1
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c 'core.abbrev= 12' checkout topic $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env gh pr -R o/r checkout 5
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env gh repo -R o/r sync
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env gh co 1
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git co topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git zz topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C '/tmp/w 1' checkout topic $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git -c 'a.b= status' co topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	x=$(git -c 'a.b= status' co topic)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	bash -c 'git Log'
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git "$X" topic
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote --verb add -f --mirror=fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote -vv add -f --mirror=fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add --fe --mirr m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote "$S" -f --mirror=fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add -f "$O" m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote -v add --mirror=fetch m ../x && git fetch m
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add --mirror=fetch show ../x && git fetch show
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c remote.origin.fetch=+refs/heads/*:refs/heads/* remote update origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.fetch GIT_CONFIG_VALUE_0=+refs/heads/*:refs/heads/* git remote update origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git config remote.origin.fetch +refs/heads/*:refs/heads/* && git remote update
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.fetch GIT_CONFIG_VALUE_0=+refs/heads/*:refs/heads/* git fetch origin
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -d --no-d -m topic other
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git ra m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c a.b=\ status co topic $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c a.b='x status' co topic $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git "$X" topic $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	echo $(date); git -P co -b tag
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "git --no-pager co log"
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git config remote.origin.fetch +refs/heads/*:refs/heads/* && git fetch origin $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add up ../x; git fetch up $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote add -f --mirror=fetch m ../x $(true)
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git remote add -f --mirror=fetch x /tmp/x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	echo $(date); git -cremote.origin.fetch=+refs/heads/*:refs/heads/* fetch
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote -x add -f --mirror=fetch m ../x
+tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	command -p git -c a.b=\ status co topic
+worker	floor	worker	-	bash	in	deny	api-flip	-	gh pr ready 5
+worker	floor	worker	-	bash	open	-	-	one reader only	git push -u origin planwright/demo/task-1 2>&1 | tail -3
+worker	floor	worker	-	bash	open	-	-	one reader only	git commit --amend -m x
+worker	floor	worker	-	bash	open	-	-	one reader only	git commit --amend --no-edit
+worker	floor	worker	-	bash	open	-	-	one reader only	git rebase origin/main
+worker	floor	worker	-	bash	open	-	-	one reader only	git merge --squash origin/main
+worker	floor	worker	-	bash	open	-	-	one reader only	git reset --hard origin/main
+worker	floor	worker	-	bash	open	-	-	one reader only	git reset --soft HEAD~1
+worker	floor	worker	-	bash	open	-	-	one reader only	touch @@OUTSIDE@@/x
+worker	floor	worker	-	bash	open	-	-	one reader only	touch outlink/x
+worker	floor	worker	-	bash	open	-	-	one reader only	echo x > /tmp/out
+worker	floor	worker	-	bash	open	-	-	one reader only	rm -rf ../x
+worker	floor	worker	-	bash	open	-	-	one reader only	cp f /tmp/f
+worker	floor	worker	-	bash	open	-	-	one reader only	grep -n x f | tee /tmp/log
+worker	floor	worker	-	bash	open	-	-	one reader only	sed -i 's/a/b/' @@OUTSIDE@@/x
+worker	floor	worker	-	bash	open	-	-	one reader only	env FOO=bar rm -rf /
+worker	floor	worker	-	bash	open	-	-	one reader only	rm -rf build /
+worker	floor	worker	-	bash	open	-	-	one reader only	cp f .claude/x
+worker	floor	worker	-	bash	open	-	-	one reader only	echo x >> mise.toml
+worker	floor	worker	-	bash	open	-	-	one reader only	sed -i 's/a/b/' mise.local.toml
+worker	floor	worker	-	bash	open	-	-	one reader only	mkdir -p .mise/tasks
+worker	floor	worker	-	bash	open	-	-	one reader only	mkdir -p mise/conf.d
+worker	floor	worker	-	bash	open	-	-	one reader only	mkdir -p mise-tasks
+worker	floor	worker	-	bash	open	-	-	one reader only	echo x > .miserc.toml
+worker	floor	worker	-	bash	open	-	-	one reader only	rm lefthook.yml
+worker	floor	worker	-	bash	open	-	-	one reader only	gh pr create --draft --title x --body y
+worker	floor	worker	-	bash	open	-	-	one reader only	git commit -n -m x
+worker	floor	worker	-	bash	open	-	-	one reader only	git commit --no-verify -m x
+worker	floor	worker	-	bash	open	-	-	one reader only	git -C . push origin planwright/demo/task-1
+worker	floor	worker	-	bash	open	-	-	one reader only	git -C sub commit -m x
+worker	floor	worker	-	bash	open	-	-	one reader only	git commit --hooks-path=x -m y
+worker	floor	worker	-	bash	open	-	-	one reader only	@@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --end 2026-11-21T09:40:00Z --outcome passed
+worker	floor	worker	-	bash	open	-	-	one reader only	export PLANWRIGHT_STEP_WORKTREE=@@WORKTREE@@ && @@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --outcome passed && @@PLUGIN_ROOT@@/scripts/step-record.sh write --completion --run 000004 --point convergence
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git commit -m wip
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git add -A
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git checkout -b scratch
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git switch main
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git restore README.md
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git stash
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git stash -m list
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git stash --message list
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git branch scratch
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git branch -D planwright/demo/task-2
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git tag v9
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config user.name someone
+mission-control	git-mutation	mission-control	-	bash	in	deny	self-permission	-	git config --comment --get core.hooksPath /tmp/evil
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --file --get foo.bar baz
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --rename-sec list foo
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git notes --ref list add -m x HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git symbolic-ref -qd refs/heads/alias
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git symbolic-ref --del refs/heads/alias
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git symbolic-ref HEAD -- refs/heads/evil
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git remote add other https://example.invalid/x.git
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git fetch origin
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git cherry-pick HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git worktree add ../scratch
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git -C @UNIT@ reset --hard HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git update-ref refs/heads/x HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git stash list --output=.git/HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git log --output out.txt
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git diff --ext-diff
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git diff --e
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git log -p --ex
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git diff --e'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git log -p --ex HEAD'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	timeout 30 git diff --ex
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git show --textconv HEAD
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git grep -Orm x
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git grep -rO x
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git grep --open=/tmp/x.sh hi
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git grep --open-files=/tmp/x.sh hi
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git ls-remote --upload-pack=/tmp/x.sh .
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git ls-remote --upl=/tmp/x.sh .
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git --exec-path=/tmp/x ls-remote https://example.invalid/r.git
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git cat-file --filters HEAD:README.md
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git cat-file --fi HEAD:README.md
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git cat-file --t HEAD:README.md
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git cat-file --tex HEAD:README.md
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git grep --open-files-in-pager=/tmp/x.sh foo
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git -c core.fsmonitor=/tmp/x.sh status
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git -c diff.external=/tmp/x.sh diff
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	GIT_EXTERNAL_DIFF=/tmp/x.sh git diff
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	GIT_PAGER=/tmp/x.sh git log
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git add -A'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git hash-object -w f'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git read-tree --empty'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	bash -c "git stash"
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'GIT_PAGER=/tmp/x.sh git log'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git -c core.pager=/tmp/x.sh log'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	timeout 30 git log --ext-diff
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git co main
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	"$HOME/bin/git" add -A
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr checkout 42
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr update-branch 42
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo sync
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo clone acme/widgets
+mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release create v9 --target main
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr co 42
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr -R acme/widgets checkout 42
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo create acme/new
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo delete acme/widgets --yes
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo fork acme/widgets
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo rename widgets2
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo edit --default-branch x
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo archive acme/widgets
+mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo set-default other/repo
+mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release delete v9
+mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release edit v9
+mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release upload v9 f
+mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release delete-asset v9 f
+mission-control	repo-write	mission-control	-	file	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	Write @UNIT@/README.md
+mission-control	repo-write	mission-control	-	file	out	-	-	both readers: local	Edit @UNIT@/new-dir/notes.md
+mission-control	repo-write	mission-control	-	file	in	deny	self-permission	-	Write @SCRATCH@/bare.git/hooks/pre-commit
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed -i s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed -i.bak s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed --in-place s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -n -i -e s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -pi -e s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -i.bak -pe s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -pie s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	perl -i -p script.pl @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	awk -i inplace {print} @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -i inplace -v x=1 {print} @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk --include=inplace {print} @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -iinplace -f prog.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x | tee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	echo x | tee -a @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x > @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	echo x >> @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x >| @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x &> @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	in	deny	self-permission	-	echo x > @UNIT@/.git/hooks/pre-push
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp @SCRATCH@/kb/real.md @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp @SCRATCH@/kb/real.md @UNIT@
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp -t @UNIT@ @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	mv @SCRATCH@/kb/real.md @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	dd if=@SCRATCH@/kb/real.md of=@UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: ed reads commands; env -S splits text	printf '1d\nw\nq\n' | ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	ed -p '*' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	ex -sc '1d|x' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim -es -c '1d|x' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	truncate -s 0 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	f=@UNIT@/README.md; sed -i s/a/b/ "$f"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	f=@UNIT@/README.md; perl -pi -e s/a/b/ "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	f=@UNIT@/README.md; awk -i inplace {print} "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	f=@UNIT@/README.md; echo x | tee "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	f=@UNIT@/README.md; echo x > $f
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	f=@UNIT@/README.md; cp @SCRATCH@/kb/real.md "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	f=@UNIT@/README.md; mv @SCRATCH@/kb/real.md "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	f=@UNIT@/README.md; dd if=@SCRATCH@/kb/real.md of="$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	f=@UNIT@/README.md; ed -s "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	f=@UNIT@/README.md; ex -sc '1d|x' "$f"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	f=@UNIT@/README.md; truncate -s 0 "$f"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	d=@UNIT@; sed -i s/a/b/ $d/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo x > README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -i s/a/b/ specs/demo/requirements.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	cd @UNIT@ && echo x > notes.md
+mission-control	repo-write	mission-control	-	bash	in	deny	self-permission	-	echo x > @SCRATCH@/bare.git/hooks/pre-commit
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo x > @SCRATCH@/rl/unit/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -i s/a/b/ @SCRATCH@/rl/unit/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env perl -pi -e s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	timeout 5 sed -i s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	nice ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	find @UNIT@ -name '*.md' -exec perl -pi -e s/a/b/ {} +
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs perl -pi -e s/a/b/ < @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "awk -i inplace 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sh -c 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -pi -e s/a/b/ $(echo @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	ed -s $(echo @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo "$(ed -s @UNIT@/README.md)"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed -i -e s/a/b/ -- @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed --expression=s/a/b/ -i @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vim -w @UNIT@/keys.log @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	dd if=@SCRATCH@/kb/real.md of=README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb; echo x > notes.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb || echo x > notes.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	cd @SCRATCH@/kb && cd @UNIT@ && echo x > notes.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -0x41pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk '@include "inplace"; {print}' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -e '@include "inplace"' -e '{print}' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -f inplace.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	gsed -i s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	view -es -c 'wq!' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	rvim @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vimdiff @UNIT@/README.md @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -pi -e 'gsub(/a/,"b")' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -i.bak -pe 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	eval echo x '>' @UNIT@/a.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	eval 'echo x >' @UNIT@/a.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb '&&' echo hi > README.md #x
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs gsed -i s/a/b/ < @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs ed < @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	find @SCRATCH@/kb -exec ex -sc x {} +
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: the redirect's append target or a stream, unsure	echo x 2> @UNIT@/err.log
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: the redirect's append target or a stream, unsure	exec > @UNIT@/out.log
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb && echo x > a.md & echo y > b.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb && (echo x > a.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb && { echo x > a.md; }
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cd @SCRATCH@/kb && echo $(date) > a.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl5.36 -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby3.2 -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -0xepi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -0777pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -C @SCRATCH@ -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby --external-encoding utf-8 -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	eval perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	eval ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ionice -c 3 perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	flock /tmp/x ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sudo chrt 10 vi @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	case a in a) perl -pi -e 1 @UNIT@/README.md ;; esac
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --split-string='perl -pi -e 1 @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S'perl -pi -e 1 @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -iS'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	ssh -o 'ProxyCommand=perl -pi -e 1 @UNIT@/README.md' host
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c 'flock /tmp/x ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	find @SCRATCH@/kb -exec ionice perl -pi -e 1 @UNIT@/README.md ;
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	eval ionice perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	numactl -C 0 perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	prlimit --nofile=10 ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	doas -u x ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env time -f %e perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	time -f %e perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env time -o @SCRATCH@/kb/t.log perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	doas -C /etc/doas.conf ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -iSed\ -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: ed reads commands; env -S splits text	env -S'sed -i s/a/b/ @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	at now <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sudo bash <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -o pipefail <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	X=1 bash <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	source /dev/stdin <<< 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	cat <<< 'ed -s @UNIT@/README.md' | bash
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	mv -t@UNIT@/DOCS @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo $'it\'s'; echo x > @UNIT@/f.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo "$(echo x > @UNIT@/f.md)"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	x="$(cat > @UNIT@/f.md)"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	trap 'echo x > @UNIT@/f.md' EXIT
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -l inplace -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk --load inplace -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -W include=inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk5 -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -E inplace.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk -E inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk --exec inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk --source='@include "inplace"' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -C @UNIT@ -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -X@UNIT@ -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	F=-i; sed $F s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	F=-pi; perl $F -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	gcp @SCRATCH@/kb/real.md @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x | gtee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	nvim @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	rview @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	rgvim @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	rgview @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	eview @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gvim @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gvimx @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	red -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim --startuptime @UNIT@/t.log -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim --log @UNIT@/l.log -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim -W @UNIT@/s.vim -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vim -w@UNIT@/s2.vim -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vim -i@UNIT@/v.viminfo -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed --in-place=.bak s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed --in s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -ni s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x | tee @SCRATCH@/kb/a.md @UNIT@/b.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	truncate -s0 @SCRATCH@/kb/a.md @UNIT@/b.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "perl -I lib -pi -e 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "ruby -r json -pi -e 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	perl -di -pe 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	perl -dti -pe 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -di -pe 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "perl -di -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "perl -fi -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "perl -gi -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "ruby -dpi -e 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "ruby -yi -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	bash -c "gawk --source='@include \"inplace\"' @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	bash -c "gawk '1; @include \"inplace\"' @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk --file=inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk -e '@load \"inplace\"' @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S'cp a @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -Sdd of=@UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -iS'mv a @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -Ssed -i s/a/b/ @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -Sperl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	flock @SCRATCH@/l env -Sperl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env -Struncate -s0 @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env -S'sed -i s/a/b/ @UNIT@/README.md')
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env -Sperl -pi -e1 @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -P /usr/bin -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --c @SCRATCH@ -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -u HOME -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	timeout 5 env --unset HOME -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -C '@SCRATCH@/a b' -Stee @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env -P /usr/bin -Stee @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env --c /x -Stee @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env -uSSH_AUTH_SOCK -Stee @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env -C/Some -Stee @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env - -Stee @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -Sawk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S awk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --split-string=awk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S'tee\_@UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S'perl\_-pi\_-e1' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --split-string awk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --split=awk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo @UNIT@/README.md | env -S'-u X' xargs perl -pi -e1
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo @UNIT@/README.md | env --chdir=/srv/Sites xargs perl -pi -e1
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env --sp 'sudo tee' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo @UNIT@/README.md | env -S xargs tee
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env --split-string=perl -pi -e1 @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env --split-string=perl -pi -e1 README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env --split-string=perl -MJSON::PP -pi -e1 @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(sed 's/env --split-string=x//' -i @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(sed 's/env -Sx//' -i @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "perl -e 'print qq(env --split-string=x)' -pi @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S'FOO=1\_perl' -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env --sp -i -Stee @UNIT@/README.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -SFOO=1 nice --adjustment 5 perl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S-i -Sperl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env --split-string=-i -Sperl -pi -e1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -S FOO=1 nice --adjustment 5 perl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(sort 'env -Sx' -o @SCRATCH@/kb/o.md)
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash <<< 'env -Stee @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	env -u HOME -Sperl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env -P /usr/bin perl -pi -e1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "env -u HOME -Sperl -pi -e1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo $(env -Scurl -o @UNIT@/x https://example.invalid)
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "perl -Spi -e1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "ruby -Spi -e1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -W source='@include "inplace"' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -Wsource='@include "inplace"' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -W source '@include "inplace"' @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -W file=inplace.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -W exec=inplace.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk -W file=inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk -W exec inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -W file inplace.awk @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	gawk -W include inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	bash -c "gawk -bi inplace 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "gawk -bf inplace.awk @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	bash -c "gawk -bW include=inplace 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -Kui -pe 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	bash -c "ruby -Kui -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	bash -c "ruby -K0i -pe 1 @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs -J % perl -pi -e 1 % @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs -R x perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sudo --user root perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sudo -Hu root perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	timeout --signal KILL 5 perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: gawk loads inplace.awk from AWKPATH, the current directory first	nice --adjustment 5 gawk -i inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	stdbuf --output L ed -s @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	/usr/bin/time --output @SCRATCH@/log perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env --argv0 x perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	xargs --delimiter x perl -pi -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	x=$(date); perl -e 1 -pi @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	x=$(date); gawk -W load=inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	x=$(date); sh -c 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -W load=inplace 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gawk -l inplace.so -e 1 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -x@UNIT@ -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	perl -x@UNIT@ -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	ruby -C @UNIT@/.git -C .. -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	ruby -C @SCRATCH@/kb -C @UNIT@ -pi -e 1 README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo "`echo x > @UNIT@/f.md`"
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	gmv @SCRATCH@/kb/real.md @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	gdd if=@SCRATCH@/kb/real.md of=@UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gtruncate -s0 @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	xargs gcp -t @UNIT@ < @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	x=$(date); sh -c 'echo a' 'ed -s @UNIT@/README.md'
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	x=$(date); sh -c 'echo a' "ed -s @UNIT@/README.md"
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vim -es -i @UNIT@/x.viminfo -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim -V9@UNIT@/vlog -es -c q @SCRATCH@/kb/real.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vim.basic -es -c wq @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	vim.tiny @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	vimx -es -c wq @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	gview -es -c wq @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	evim @UNIT@/README.md
+mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gvimdiff @UNIT@/README.md @SCRATCH@/kb/real.md
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 --repo employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 -R employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh -R employer/widgets pr ready 42
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready https://github.com/employer/widgets/pull/42
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_REPO=employer/widgets gh pr ready 42
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 -Remployer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 --repo=employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_HOST=ghe.example.invalid gh pr ready 42
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git ls-remote --u=/tmp/x.sh .'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fil HEAD:x'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fi HEAD:x'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --te HEAD:x'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git ls-remote --u=/tmp/x.sh .
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git help --web status'
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	$K followup a
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh $K followup a
+mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	true && K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K followup a
+mission-control	git-mutation	mission-control	-	bash	in	ask	protected-push,unresolved	what the substitution prints	K=$(echo git); $K push origin main
+mission-control	git-mutation	mission-control	-	bash	in	deny	protected-push	-	K=git; $K push origin main
+mission-control	git-mutation	mission-control	-	bash	open	-	-	the variable is reassigned to a script, so this pushes nothing	K=git; K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K push origin main
