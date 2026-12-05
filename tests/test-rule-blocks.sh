@@ -475,6 +475,11 @@ out=$(/bin/sh "$LENS" --doc "$root/doctrine/odd.md" 2>"$tmp/err")
 assert_exit "lens --doc refuses a rule file that is a dangling link" 2 $?
 rm "$root/doctrine/odd.rules"
 
+# An empty --root is a mistake in the caller, never a request for the default.
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/clean.md" --root "" 2>"$tmp/err")
+assert_exit "lens --doc refuses an empty --root" 2 $?
+assert_has_line "the refusal names --root" "$(cat "$tmp/err")" "^enforcement-lens: --root needs a directory\$"
+
 out=$(/bin/sh "$LENS" "$tmp/no-such-bundle" 2>"$tmp/err")
 assert_exit "the bundle form is unchanged: a missing bundle refuses" 2 $?
 assert_has_line "the bundle form's refusal text is unchanged" "$(cat "$tmp/err")" "^enforcement-lens: the bundle directory does not exist\$"

@@ -44,7 +44,7 @@ if [ "${1:-}" = --doc ]; then
   while [ "$#" -gt 0 ]; do
     case $1 in
       --root)
-        [ "$#" -ge 2 ] || refuse "--root needs a directory"
+        { [ "$#" -ge 2 ] && [ -n "$2" ]; } || refuse "--root needs a directory"
         root=$2
         shift 2
         ;;
