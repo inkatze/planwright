@@ -446,3 +446,23 @@ func TestRepointingARemoteMovesTheRepository(t *testing.T) {
 		{`git remote set-url origin https://x/y && git push origin planwright/demo/task-1`, nil, false},
 	})
 }
+
+// gh fills {owner}/{repo} from GH_REPO and reaches the host GH_HOST or
+// --hostname names, so the session's branch name there may be another
+// branch.
+func TestGhPointedAtAnotherRepository(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	ref := `'repos/{owner}/{repo}/git/refs/heads/planwright/demo/task-1'`
+	expectBash(t, []verdict{
+		{`GH_REPO=o/r gh api -X DELETE ` + ref, ask, false},
+		{`export GH_REPO=o/r; gh api -X DELETE ` + ref, ask, false},
+		{`GH_HOST=ghe.example gh api -X DELETE ` + ref, ask, false},
+		{`env GH_HOST=ghe.example gh api -X DELETE ` + ref, ask, false},
+		{`gh api --hostname ghe.example -X DELETE ` + ref, ask, false},
+		{`gh api -X DELETE --hostname=ghe.example ` + ref, ask, false},
+		{`gh api -X PATCH ` + ref + ` --hostname ghe.example -F force=true -f sha=abc`, ask, false},
+		{`gh api -X DELETE ` + ref, nil, false},
+		{`GH_REPO=o/r gh pr view 5`, nil, false},
+		{`gh api --hostname ghe.example repos/o/r/pulls`, nil, false},
+	})
+}

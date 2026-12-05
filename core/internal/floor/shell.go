@@ -45,6 +45,15 @@ type hits struct {
 	elsewhere, repoMoved bool
 }
 
+// elsewhereIf judges an act that, when cond holds, may land in a repository
+// other than the session's own.
+func (h *hits) elsewhereIf(cond bool, judge func()) {
+	prev := h.elsewhere
+	h.elsewhere = prev || cond
+	judge()
+	h.elsewhere = prev
+}
+
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
 func (h *hits) ask(c Class, reason string)  { h.out = append(h.out, Hit{c, false, reason}) }
 
@@ -192,8 +201,9 @@ func listsNames(n *syntax.ParamExp) bool {
 // lower case, alone or with its value, after -c or not.
 var remoteURL = regexp.MustCompile(`^(?:-c)?remote\..*\.(?:push)?url(?:=|$)`)
 
-// repoEnv are the variables that point git at another repository.
-var repoEnv = wordSet(`GIT_DIR GIT_COMMON_DIR`)
+// repoEnv are the variables that point git or gh at another repository: gh
+// fills {owner}/{repo} from GH_REPO and reaches the host GH_HOST names.
+var repoEnv = wordSet(`GIT_DIR GIT_COMMON_DIR GH_REPO GH_HOST`)
 
 // tokenVars are the environment variables gh, git and Copilot read a forge
 // token from.

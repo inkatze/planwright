@@ -220,11 +220,18 @@ type apiCall struct {
 	fields    map[string]word
 	hasFields bool
 	opaque    string
+	// hosted is set by --hostname: another host's {owner}/{repo} is another
+	// repository.
+	hosted bool
 }
 
 // ghAPI judges a raw request.
 func (h *hits) ghAPI(args []word) {
 	r := parseAPI(args)
+	h.elsewhereIf(r.hosted, func() { h.request(r) })
+}
+
+func (h *hits) request(r apiCall) {
 	if r.opaque != "" {
 		h.unsure(r.opaque, Kinds...)
 		return
@@ -291,6 +298,8 @@ func parseAPI(args []word) apiCall {
 			}
 		case 'I':
 			r.opaque = "the request body is read from a file"
+		case 'o':
+			r.hosted = true
 		}
 	}
 	for i := 0; i < len(args); i++ {
