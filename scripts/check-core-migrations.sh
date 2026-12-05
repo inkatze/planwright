@@ -14,6 +14,10 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# An inherited selector (a git hook exports GIT_DIR) would point every git -C
+# below at another repository, passing the root unchecked.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 me=check-core-migrations
 list=core/internal/store/migrations.sum

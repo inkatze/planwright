@@ -30,6 +30,9 @@ trap 'rm -rf "$tmp"' EXIT
 # Fixture commits read no global or system git config (signing, hooks).
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+# Nor an inherited selector, which would send the fixture commits elsewhere.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 h() { printf '%064d' "$1"; }
 
@@ -177,5 +180,18 @@ new_repo "$tmp/$name" 1
 rc=0
 "$G" --root "$tmp/$name" --base no-such-ref >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "unresolvable base: exit $rc, want 2"
+
+# --- an inherited repository selector (a git hook exports GIT_DIR) does not
+# redirect the comparison: the root's edited entry still fails even with
+# GIT_DIR naming a repository whose merge base holds no list.
+name=selector
+new_repo "$tmp/$name" 1 2
+head_list 1 5
+new_repo "$tmp/decoy"
+rc=0
+GIT_DIR="$tmp/decoy/.git" GIT_WORK_TREE="$tmp/decoy" \
+  "$G" --root "$tmp/$name" --base base >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 1 ] || fail "inherited GIT_DIR: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
+grep -qF 'migration 2 on' "$tmp/err" || fail "inherited GIT_DIR: no finding in: $(cat "$tmp/err")"
 
 echo "PASS: test-check-core-migrations.sh"
