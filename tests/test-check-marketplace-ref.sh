@@ -123,6 +123,19 @@ fixture prefix '{ "source": "url", "url": "https://example.invalid/fixture.git",
 run_guard "$tmp/prefix"
 expect_rc "a ref that only starts with the release ref's name fails" 1
 
+# REQ-B1.9: a commit pinned beside the ref is what an install checks out, so
+# the entry no longer follows the branch.
+fixture pinned '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release", "sha": "0123456789abcdef0123456789abcdef01234567" }'
+run_guard "$tmp/pinned"
+expect_rc "REQ-B1.9: an entry at the release ref that also pins a commit fails" 1
+expect_out "the commit pin is named" "pins a commit"
+
+# A source whose kind is an empty string is still judged by its ref.
+fixture emptykind '{ "source": "", "url": "https://example.invalid/fixture.git" }'
+run_guard "$tmp/emptykind"
+expect_rc "a source with an empty kind and no ref fails" 1
+expect_out "the empty kind's missing ref is named" "names no ref"
+
 # The entry judged is the plugin's own; a marketplace without one fails.
 fixture absent '"./"'
 printf '{ "name": "elsewhere", "version": "1.0.0" }\n' >"$tmp/absent/.claude-plugin/plugin.json"

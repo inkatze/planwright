@@ -10,8 +10,9 @@
 #
 # Reads .claude-plugin/plugin.json for the plugin's name and
 # .claude-plugin/marketplace.json for its entries. Fails when the marketplace
-# has no entry for the plugin, or when any entry for it names no ref or a ref
-# other than the release branch.
+# has no entry for the plugin, or when any entry for it names no ref, a ref
+# other than the release branch, or a commit pin (`sha`), which an install
+# checks out in place of the ref.
 #
 # Usage: check-marketplace-ref.sh [<repo-dir>]
 #   <repo-dir> defaults to the repository this script ships in.
@@ -67,9 +68,11 @@ finding() {
 }
 
 [ -n "$refs" ] || finding "the marketplace has no entry for the plugin '$(sanitize_printable "$name")'"
-while IFS=$'\t' read -r kind ref; do
+while IFS=$'\t' read -r kind pin ref; do
   [ -n "$kind" ] || continue
-  if [ -z "$ref" ]; then
+  if [ "$pin" = pinned ]; then
+    finding "the marketplace entry for '$(sanitize_printable "$name")' ($(sanitize_printable "$kind") source) pins a commit (\"sha\"), which an install checks out in place of its ref, so it never follows '$RL_RELEASE_BRANCH'; remove the \"sha\""
+  elif [ -z "$ref" ]; then
     finding "the marketplace entry for '$(sanitize_printable "$name")' ($(sanitize_printable "$kind") source) names no ref, so an install takes the default branch's latest commit; give its source \"ref\": \"$RL_RELEASE_BRANCH\""
   elif [ "$ref" != "$RL_RELEASE_BRANCH" ]; then
     finding "the marketplace entry for '$(sanitize_printable "$name")' follows ref '$(sanitize_printable "$ref")', not '$RL_RELEASE_BRANCH', the one ref the release publish step moves"

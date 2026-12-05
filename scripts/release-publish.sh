@@ -637,7 +637,7 @@ advance_release_branch() {
     return 1
   fi
   case "$nl$refs$nl" in
-    *"$tab$branch$nl"*) ;;
+    *"${tab}moving$tab$branch$nl"*) ;;
     *) return 0 ;;
   esac
 

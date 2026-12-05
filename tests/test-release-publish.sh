@@ -1962,6 +1962,12 @@ OLD=$(origin_release "$r")
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
 assert_eq "release-branch/other-ref: exit 0" "$RC" "0"
 assert_eq "release-branch/other-ref: an entry following another ref moves nothing" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-pinned"
+released "$r" '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release", "sha": "0123456789abcdef0123456789abcdef01234567" }'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/pinned: exit 0" "$RC" "0"
+assert_eq "release-branch/pinned: an entry that pins a commit follows no branch, so nothing moves" "$(origin_release "$r")" "$OLD"
 r="$tmp/rb-nomarket"
 released "$r" ""
 OLD=$(origin_release "$r")

@@ -347,9 +347,11 @@ RL_RELEASE_BRANCH="release"
 
 # rl_marketplace_own_refs <plugin-json> <marketplace-json> — for each
 # marketplace entry named for the tree's own plugin, one line
-# `<kind><TAB><ref>`: the kind of its source (`relative` for a path, `unknown`
-# for an object naming none) and the git ref the source names, empty for a
-# relative source or one naming no ref.
+# `<kind><TAB><pin><TAB><ref>`: the kind of its source (`relative` for a path,
+# `unknown` for an object naming none); `pinned` when the source names a
+# commit (`sha`), which an install checks out in place of the ref, else
+# `moving`; and the git ref the source names, empty for a relative source or
+# one naming no ref.
 # Both arguments are the manifests' text. Control bytes print as `?`, so no
 # ref can span lines or pass for another. Exit 2 when either text is not the
 # JSON expected or the plugin manifest names no plugin.
@@ -360,8 +362,10 @@ rl_marketplace_own_refs() {
     def clean: gsub("[[:cntrl:]]"; "?");
     .plugins[] | select(.name == $name) | .source
     | if type == "object"
-      then ((.source | strings | clean) // "unknown") + "\t" + ((.ref | strings | clean) // "")
-      else "relative\t" end' <<<"$2" 2>/dev/null || return 2
+      then ((.source | strings | select(. != "") | clean) // "unknown")
+        + "\t" + (if .sha == null or .sha == "" then "moving" else "pinned" end)
+        + "\t" + ((.ref | strings | clean) // "")
+      else "relative\tmoving\t" end' <<<"$2" 2>/dev/null || return 2
 }
 
 # rl_latest_release_tag — print the highest `v<semver>` tag by SemVer
