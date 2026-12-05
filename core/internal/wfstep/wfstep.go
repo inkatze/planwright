@@ -72,8 +72,8 @@ var (
 	flowSteps = regexp.MustCompile(`[{,]\s*["']?steps["']?\s*:`)
 )
 
-func split(src []byte) []line {
-	raw := strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
+func split(text string) []line {
+	raw := strings.Split(text, "\n")
 	if n := len(raw); n > 0 && raw[n-1] == "" {
 		raw = raw[:n-1]
 	}
@@ -142,7 +142,7 @@ func blockLines(ls []line) []bool {
 
 // oddBreaks are line breaks YAML may honour that split does not: a lone CR,
 // and NEL, LS and PS.
-const oddBreaks = "\r\u0085  "
+const oddBreaks = "\r\u0085\u2028\u2029"
 
 // shape refuses a structural line whose meaning the subset would misread: a
 // key behind an anchor, tag or alias, a key with escapes, a steps key in
@@ -192,11 +192,12 @@ func closed(v string) bool {
 
 // Steps finds every steps list in a workflow and reads its items.
 func Steps(src []byte) ([]Step, error) {
-	if i := strings.IndexAny(strings.ReplaceAll(string(src), "\r\n", "\n"), oddBreaks); i >= 0 {
-		n := 1 + strings.Count(strings.ReplaceAll(string(src), "\r\n", "\n")[:i], "\n")
+	text := strings.ReplaceAll(string(src), "\r\n", "\n")
+	if i := strings.IndexAny(text, oddBreaks); i >= 0 {
+		n := 1 + strings.Count(text[:i], "\n")
 		return nil, fmt.Errorf("line %d: a line break other than LF or CRLF is not modeled", n)
 	}
-	ls := split(src)
+	ls := split(text)
 	inBlock := blockLines(ls)
 	for i, l := range ls {
 		if l.tab && !inBlock[i] {
@@ -510,11 +511,12 @@ const expr = "__github_expression__"
 
 var shells = map[string]bool{"sh": true, "bash": true, "/bin/sh": true, "/bin/bash": true}
 
-// shellOption is a shell option that runs no code of its own: -c, -i and
-// --rcfile would.
 var (
+	// shellOption is a shell option that runs no code of its own: -c, -i
+	// and --rcfile would.
 	shellOption = regexp.MustCompile(`^(-[euvx]+|-[euvx]*o|--noprofile|--norc)$`)
-	optionName  = regexp.MustCompile(`^[a-z]+$`)
+	// optionName is what may follow -o.
+	optionName = regexp.MustCompile(`^[a-z]+$`)
 )
 
 // shellRead reports whether a step's shell value is bash or sh alone, or
