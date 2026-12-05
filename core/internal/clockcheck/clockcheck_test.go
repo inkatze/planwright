@@ -126,7 +126,12 @@ func TestScanWalksWhatTheGoToolBuilds(t *testing.T) {
 
 // REQ-A1.8: the core's own suite reads no real clock.
 func TestTheCoreReadsNoRealClock(t *testing.T) {
-	got, err := Scan(filepath.Join("..", ".."))
+	root := filepath.Join("..", "..")
+	// The scan must start at the module, or it passes over nothing.
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		t.Fatalf("the scan's root is not the core module: %v", err)
+	}
+	got, err := Scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}

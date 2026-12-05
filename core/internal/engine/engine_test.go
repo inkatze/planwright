@@ -210,10 +210,14 @@ func (c *countingFloor) Judge(*call.Session, call.Call) *Verdict {
 // A bounded decision judges each tier once: the floor is the first tier, and
 // its deny ends the decision.
 func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
-	f := &countingFloor{}
-	if d := New(f).DecideWithin(clock.NewFake(time.Time{}), 5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
-		t.Errorf("%+v after %d floor calls", d, f.calls)
-	}
+	// The fake clock never moves, so a decision that hung would block for
+	// good; the bubble reports that as a deadlock instead.
+	synctest.Test(t, func(t *testing.T) {
+		f := &countingFloor{}
+		if d := New(f).DecideWithin(clock.NewFake(time.Time{}), 5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
+			t.Errorf("%+v after %d floor calls", d, f.calls)
+		}
+	})
 }
 
 // signalingTier reports each judgement on a channel.

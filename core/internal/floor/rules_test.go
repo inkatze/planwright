@@ -956,13 +956,14 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 	}
 }
 
-// A long script of shown writes is read whole and holds no floor act. A test
-// may not time it on the real clock (REQ-A1.8): BenchmarkManyShownWrites
-// measures it, and the hook's time limit asks rather than allows when a
-// reading runs long.
+// A long script of shown writes is read whole: none of the writes reaches
+// the floor, and a floor act after the last of them still does. A test may
+// not time it on the real clock: BenchmarkManyShownWrites measures it, and
+// the hook's time limit asks rather than allows when a reading runs long.
 func TestManyShownWritesRead(t *testing.T) {
-	if got, _ := classes(load(t), row, manyShownWrites); len(got) > 0 {
-		t.Errorf("20,000 shown writes reached the floor: %v", got)
+	got, _ := classes(load(t), row, manyShownWrites+"git push --force origin x\n")
+	if len(got) != 1 || !got[ClassForcePush] {
+		t.Errorf("20,000 shown writes and a force push: %v", got)
 	}
 }
 
