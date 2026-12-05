@@ -957,13 +957,30 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 }
 
 // A long script of shown writes is read whole: none of the writes reaches
-// the floor, and a floor act after the last of them still does. A test may
-// not time it on the real clock: BenchmarkManyShownWrites measures it, and
-// the hook's time limit asks rather than allows when a reading runs long.
+// the floor, and a floor act after the last of them still does.
 func TestManyShownWritesRead(t *testing.T) {
 	got, _ := classes(load(t), row, manyShownWrites+"git push --force origin x\n")
 	if len(got) != 1 || !got[ClassForcePush] {
 		t.Errorf("20,000 shown writes and a force push: %v", got)
+	}
+}
+
+// A test may not time a reading on the real clock, so the work it does is
+// bounded by its allocations instead: each shown write costs a bounded
+// number, and ten times the writes cost no more than about ten times as many.
+func TestManyShownWritesBoundedWork(t *testing.T) {
+	const perWrite, growth = 100, 12
+	f := load(t)
+	allocs := func(s string) float64 {
+		c := bash(s)
+		return testing.AllocsPerRun(1, func() { f.Classify(row, c) })
+	}
+	small, large := allocs(manyShownWrites[:len(manyShownWrites)/10]), allocs(manyShownWrites)
+	if large > perWrite*20000 {
+		t.Errorf("20,000 shown writes made %.0f allocations, over %d per write", large, perWrite)
+	}
+	if large > growth*small {
+		t.Errorf("ten times the shown writes made %.1f times the allocations (%.0f against %.0f)", large/small, large, small)
 	}
 }
 
