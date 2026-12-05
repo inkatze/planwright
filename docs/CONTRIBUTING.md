@@ -64,9 +64,9 @@ A merge to `main` does not: marketplace installs
 [track releases](getting-started.md#option-a--claude-code-plugin-primary).
 The marketplace entry follows the `release` branch, and
 `scripts/release-publish.sh` is the only thing that moves it, to a release tag
-it has just pushed. Nothing else pushes `release`, and the entry names no
-other ref; to run `main` or a branch, load it from a checkout as the next
-section does.
+it has just pushed. After the maintainer's one push that created it, nothing
+else pushes `release`, and the entry names no other ref; to run `main` or a
+branch, load it from a checkout as the next section does.
 
 ## Trying a branch in a fresh session
 

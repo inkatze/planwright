@@ -86,6 +86,18 @@ path has to do it by hand. Skip it and release-please aborts the **next** cycle'
 release PR with "untagged, merged release PRs outstanding" — the documented path
 works for cycle 1 and deadlocks on cycle 2.
 
+### A marketplace entry at `release` makes publish move that branch
+
+If your repository is also a Claude Code plugin marketplace and the entry for
+its own plugin names the `release` ref, planwright core's
+`scripts/release-publish.sh` fast-forwards `release` on `origin` to the tag's
+commit once the Release exists, so marketplace installs get published releases
+only. It never creates the branch and never forces it: create it once at your
+latest release tag's commit, or the publish run fails after the tag and
+Release are out. An entry with a relative source, or at any other ref, is left
+alone, and so is a branch named `release` in a repository whose entry does not
+follow it.
+
 ### The publish CI gate refuses a no-CI repo by default
 
 planwright core's `scripts/release-publish.sh` gates publishing on CI: it reads

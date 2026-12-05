@@ -362,7 +362,8 @@ policy and the altitude split behind it live in the doctrine.
 4. **You publish.** Run the publish command (below) after the merge. It cuts the
    signed annotated tag on the observed release-merge commit, verifies the
    signature, pushes the tag, creates the GitHub Release from the version's
-   `CHANGELOG.md` section, and relabels the merged release PR from
+   `CHANGELOG.md` section, fast-forwards the `release` branch that marketplace
+   installs follow to the tag's commit, and relabels the merged release PR from
    `autorelease: pending` to `autorelease: tagged` (best-effort — a failure here
    only warns, it never blocks the publish) so release-please's own state
    tracking stays in sync and doesn't deadlock on the next run. The window
@@ -402,9 +403,15 @@ Once the Release exists, the script fast-forwards the `release` branch on
 is the moment a release reaches them. It moves the branch only where the
 release commit's own marketplace entry follows it, never creates it and never
 forces it. When `origin` has no `release` branch, does not hold the tag at the
-release commit, or the move is not a fast-forward, the branch stays where it
-is and the run fails with the tag and Release already published; clear the
-cause and re-run, which retries only what is left.
+release commit, the move is not a fast-forward, or the release commit's
+manifests cannot be read, the branch stays where it is and the run fails with
+the tag and Release already published; clear the cause and re-run, which
+retries only what is left.
+
+The branch's first push is the maintainer's, made once, at the latest release
+tag's commit, before the marketplace entry starts following it:
+`git push origin <tag>^{commit}:refs/heads/release`. Until the branch exists a
+marketplace install has nothing to fetch.
 
 ### Armed mode (optional — shrinks the locked window)
 
