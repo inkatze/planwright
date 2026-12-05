@@ -182,6 +182,8 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 		if forces := fieldsFold(input, "force"); len(forces) > 0 && (len(forces) > 1 || string(forces[0]) != "false") {
 			h.deny(ClassAPIForcedRef, "a forced ref update is reserved")
 		}
+		// Every spelling of the ref is read, as a branch's is above; here a
+		// protected one asks.
 		refs := fieldsFold(input, "ref")
 		_, named := in["ref"].(string)
 		named = named && len(refs) == 1

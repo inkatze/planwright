@@ -503,7 +503,8 @@ func TestConnectorActs(t *testing.T) {
 		{"mcp__github__create_or_update_file", `{"Branch":"main"}`, []Class{ClassProtectedPush}, true},
 		{"mcp__github__create_or_update_file", `{"branch":"topic","BRANCH":"topic2"}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__create_or_update_file", `{"Branch":"topic"}`, []Class{ClassProtectedPush}, false},
-		// A ref write asks on the same terms: a protected ref asks there too.
+		// A ref write asks in both cases: a protected spelling asks there, where
+		// a file write's denies.
 		{"mcp__github__update_ref", `{"ref":"heads/topic","Ref":"heads/main"}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__update_ref", `{"ref":"heads/topic","ref":"heads/topic2"}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__update_ref", `{"Ref":"heads/topic"}`, []Class{ClassProtectedPush}, false},

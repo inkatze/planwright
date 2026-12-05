@@ -170,8 +170,8 @@ const (
 )
 
 // Text returns s with every credential it recognises replaced. Text holding a
-// name that it cannot read in bounded time, or with a placeholder mark, is
-// redacted whole.
+// name is redacted whole when it is past a bound on the reading's cost, or
+// holds every placeholder mark.
 func Text(s string) string {
 	for _, r := range rules {
 		if mayHold(s, r.hints, r.fold) {
@@ -188,7 +188,8 @@ func Text(s string) string {
 	shapes, isJSON := inText, json.Valid([]byte(s))
 	// A quoted name's value is read first, as the nested shell reads it; its
 	// placeholder carries a mark the shapes leave alone, so none runs past
-	// where that shell ends the value. Text holding every mark has none.
+	// where that shell ends the value. Text holding every mark has none, and
+	// the shapes alone would leave part of a quoted value.
 	mark := freeMark(s)
 	if mark == "" || len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
 		if isJSON {
