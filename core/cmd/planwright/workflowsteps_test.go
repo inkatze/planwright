@@ -130,6 +130,40 @@ func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
 	}
 }
 
+// A symlinked directory where composite actions live is not walked past
+// silently, and a CI file the check cannot judge but the change leaves as it
+// was is not counted against it.
+func TestWorkflowStepsSymlinks(t *testing.T) {
+	for name, link := range map[string]string{"the actions directory": ".github/actions", "an action's directory": ".github/actions/x"} {
+		dir, base := change(t)
+		write(t, dir, "elsewhere/action.yml", "name: x\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: if true; then echo; fi\n")
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, link)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target, _ := filepath.Rel(filepath.Dir(filepath.Join(dir, link)), filepath.Join(dir, "elsewhere"))
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+		if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "unread\t"+link+"\t") {
+			t.Errorf("%s symlinked: exit %d\n%s", name, rc, out)
+		}
+		gitT(t, dir, "add", ".")
+		gitT(t, dir, "commit", "-q", "--no-verify", "-m", "link")
+		if rc, out, _ := steps(t, dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))); rc != exitOK || !strings.Contains(out, "changed\t0") {
+			t.Errorf("%s symlinked, unchanged: exit %d\n%s", name, rc, out)
+		}
+	}
+	dir, _ := change(t)
+	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github/workflows/linked.yml")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "add", ".")
+	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "link")
+	if rc, out, _ := steps(t, dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))); rc != exitOK || !strings.Contains(out, "changed\t0") {
+		t.Errorf("an unchanged symlinked workflow: exit %d\n%s", rc, out)
+	}
+}
+
 // A base copy the check cannot read is said, since every step of the file is
 // then judged; a file the check cannot read gets its own hint.
 func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {

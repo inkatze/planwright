@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -53,6 +54,11 @@ func ciFiles(root string) ([]ciFile, error) {
 		}
 	}
 	actions := filepath.Join(root, filepath.FromSlash(actionDir))
+	// A symlink is not followed, here or below, so it is not judged.
+	if fi, err := os.Lstat(actions); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		add(actionDir, fs.FileInfoToDirEntry(fi))
+		return out, nil
+	}
 	err = filepath.WalkDir(actions, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == actions && os.IsNotExist(err) {
@@ -60,7 +66,7 @@ func ciFiles(root string) ([]ciFile, error) {
 			}
 			return err
 		}
-		if name := d.Name(); !d.IsDir() && (strings.EqualFold(name, "action.yml") || strings.EqualFold(name, "action.yaml")) {
+		if name := d.Name(); !d.IsDir() && (strings.EqualFold(name, "action.yml") || strings.EqualFold(name, "action.yaml") || d.Type()&fs.ModeSymlink != 0) {
 			rel, err := filepath.Rel(root, p)
 			if err != nil {
 				return err
@@ -100,7 +106,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 		return fail(exitUsage, fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", *base, err))
 	}
 	mb = bytes.TrimSpace(mb)
-	listed, err := git(*root, "ls-tree", "-r", "--name-only", "-z", string(mb), "--", workflowDir+"/", actionDir+"/")
+	listed, err := git(*root, "ls-tree", "-r", "--name-only", "-z", string(mb), "--", workflowDir, actionDir)
 	if err != nil {
 		return fail(exitFailed, err)
 	}
@@ -115,6 +121,15 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	files, findings, unread := 0, 0, 0
 	for _, ci := range cis {
 		rel := ci.rel
+		if ci.unjudged != "" && inBase[rel] {
+			same, err := unchanged(*root, string(mb), rel)
+			if err != nil {
+				return fail(exitFailed, err)
+			}
+			if same {
+				continue
+			}
+		}
 		if ci.unjudged != "" {
 			files++
 			unread++
@@ -186,7 +201,18 @@ func git(root string, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	b, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return b, nil
+}
+
+// unchanged reports whether the working tree holds rel as the merge base
+// does, its kind included.
+func unchanged(root, mb, rel string) (bool, error) {
+	_, err := git(root, "--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--no-textconv", mb, "--", rel)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
