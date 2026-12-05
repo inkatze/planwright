@@ -824,34 +824,45 @@ every session launched through it, the flags anywhere in its argv (`--bare`,
 `-b`, `--bare=…`, `--safe-mode`, `--safe-mode=…`; the CLI itself accepts only
 the two long words, and the rest are refused so a future parser cannot reopen
 the gap) and a true `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE` (`1`,
-`true`, `yes` or `on`, any case) in the launch environment, exit 2 with a
-message naming what to drop. `--check` asks the same question without
+`true`, `yes` or `on`, any case, with every byte that is not a letter or a
+digit ignored, which is wider than the CLI reads it) in the launch
+environment, exit 2 with a message naming what to drop. `--check` asks the same question without
 launching, and `--emit-launch` asks it before printing a line; `--print`
 refuses neither.
 
 A settings file can switch hooks off too, with `"disableAllHooks": true` or
 with either variable in its `env` block. The wrapper refuses the same way a
 launch whose own `--settings` (a file or an inline document, planwright's
-profile) does that. The project's and the user's settings files
+profile) does that. It reads the document as text, again wider than the CLI:
+a key counts wherever it appears, and a value written with a JSON escape
+counts as true. The project's and the user's settings files
 (`.claude/settings.json` and `.claude/settings.local.json` in the directory the
 session starts in, and `settings.json` under `CLAUDE_CONFIG_DIR` or
 `~/.claude`) are not planwright's to refuse: when one of them does it, the
 wrapper prints a warning naming the file on stderr as the session starts, and
-launches. The named file is read where the session is exec'd, so on a rung
-that registers first the refusal arrives as a session that did not start.
+launches. The wrapper reads the launch's own settings wherever it is handed
+the launch's argv. The worktree launcher hands it over when it asks, so a
+refusal there registers nothing. The stream-json, headless and tower
+launchers add their profile only where the session is exec'd, so there the
+refusal arrives as a session that did not start, and for a `relaunch` after
+the old worker was stopped.
 
-Every launcher asks before it registers or places anything: the worktree,
+These launchers ask before they register or place anything: the worktree,
 headless and stream-json launchers, the tower launcher (`--dry-run` included),
 `scripts/flight-dispatch.sh` on both backends, and `scripts/offload-dispatch.sh`
 on its tmux rung (plain or `--profile`) and its print rung. The offload tmux
 window also drops both variables, since it starts from the tmux server's
-environment rather than the caller's. The stream-json `recover` and `relaunch`
-ask too, before they touch a worker: a refused one leaves its last run's
-record, its receipts and its running process as they were.
+environment rather than the caller's. The mission-control launcher starts its
+sessions through the stream-json launcher, which asks; the tower watchdog does
+not ask, and its relaunch is refused where the wrapper execs it. The
+stream-json `recover` and `relaunch` ask too, before they touch a worker,
+`recover` about its extra args as well: a refused one (exit 2, or exit 8 when
+the wrapper itself is missing) leaves its last run's record, its receipts and
+its running process as they were.
 
-A session can still run without planwright another way (`disableAllHooks`,
-the plugin disabled or not loaded). The stream-json supervisor checks for
-that twice:
+A session can still run without planwright another way (`disableAllHooks` in
+a project or user settings file, the plugin disabled or not loaded). The
+stream-json supervisor checks for that twice:
 
 - **At the init event**, before the first tool runs: a session whose plugin
   list carries no `planwright@planwright` plugin, or whose skills list carries
@@ -859,7 +870,10 @@ that twice:
   attention item naming its launch settings (the `--settings` file and the
   directory it started in), and records the run as
   `exit <rc> <epoch> true cause=plugin-missing`. An init event that carries no
-  plugin or skills list at all leaves that half to the next check.
+  plugin or skills list at all leaves that half to the next check. Only a
+  line that opens with the init event's own two keys is read as one, since a
+  tool's input can spell the same words; an init event in any other shape is
+  said once on stderr, and neither recorded as the session nor checked.
 - **At the first tool call:** it hands the worker a heartbeat path in
   `PLANWRIGHT_HOOK_HEARTBEAT`, which `scripts/hook-heartbeat.sh`, registered in
   `hooks/hooks.json` as a `PreToolUse` hook for every tool, touches on the

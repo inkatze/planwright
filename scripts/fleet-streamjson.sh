@@ -342,6 +342,9 @@
 #       cannot trust refuses the recover with exit 7: launch the worker fresh.
 #       So does a last run that ended cause=hook-missing or
 #       cause=plugin-missing: the resume would run without planwright again.
+#       Asked first, with nothing touched: bare or safe mode in the
+#       environment or the extra args (exit 2), and a missing launch
+#       wrapper (exit 8).
 #   fleet-streamjson.sh relaunch <worker> [--grace <secs>]
 #       Move a LIVE worker onto the profile and config installed now: a plain
 #       `stop` (the scratch root stays), then `recover --cwd` with the
@@ -353,7 +356,8 @@
 #       and passed as `-- --model <m> --effort <e>`, a dimension resolving
 #       to inherit passing nothing; no other launch-time extra arg is
 #       carried over, and a tier that does not resolve is refused (exit 3). Single-initiator on <dir>/relaunch.lock, which no stop
-#       breaks. Refused before the stop, with the worker left running: a
+#       breaks. Refused before the stop, with the worker left running: bare
+#       or safe mode asked for in the environment (exit 2); a
 #       relaunch already in flight, a worker that is not running (that is
 #       `recover`'s case), a lock of the release set held by a live process
 #       other than the worker's own, or no recorded launch directory (exit

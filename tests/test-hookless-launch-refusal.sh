@@ -2,11 +2,14 @@
 # REQ-B1.8 (core-rewrite D-20), the launch half: every worker launch refuses
 # bare mode explicitly, with a message, and launches nothing.
 #
-# Bare mode is requested two ways at the CLI: `--bare` anywhere before the
-# first `--`, or a truthy CLAUDE_CODE_SIMPLE in the environment (1, true, yes
-# or on, any case, surrounding blanks ignored). `--safe-mode` and a truthy
-# CLAUDE_CODE_SAFE_MODE drop every plugin hook the same way and are refused
-# alongside. Every launch path execs the session through
+# Bare mode is requested two ways at the CLI: `--bare` as any whole argument
+# (a `--` does not end the scan), or a truthy CLAUDE_CODE_SIMPLE in the
+# environment (1, true, yes or on, any case, every byte that is not a letter
+# or a digit ignored). `--safe-mode` and a truthy CLAUDE_CODE_SAFE_MODE drop
+# every plugin hook the same way and are refused alongside, as is a
+# `--settings` document that sets `disableAllHooks` or either variable; the
+# project's and the user's settings files only draw a warning. Every launch
+# path execs the session through
 # scripts/fleet-dispatch-env.sh, so the refusal lives there; the launchers
 # that register a dispatch before the exec also ask it first, so a refused
 # launch registers nothing.
