@@ -31,17 +31,30 @@ fi
   exit 2
 }
 
+# Doc and rule-file text reaches this output through the lens's refusals; tab
+# and newline stay, as the line structure.
+printable() { tr -d '\000-\010\013-\037\177\200-\237'; }
+
+findings=0
 required="interaction-style tower-comms human-gates"
 docs=$required
 for f in "$dir"/*.rules; do
   [ -f "$f" ] || continue
   name=${f##*/}
   name=${name%.rules}
+  # Names are split on spaces below and printed as line prefixes, so only the
+  # rule-id grammar's names are judged.
+  case $name in
+    "" | *[!a-z0-9-]* | -*)
+      printf '%s.rules: the rule-file name is outside the grammar ^[a-z0-9][a-z0-9-]*$\n' "$name" | printable
+      findings=1
+      continue
+      ;;
+  esac
   case " $docs " in *" $name "*) continue ;; esac
   docs="$docs $name"
 done
 
-findings=0
 for name in $docs; do
   f=$dir/$name.md
   if [ ! -f "$f" ]; then
@@ -67,7 +80,9 @@ for name in $docs; do
   case $rc in
     0) printf '%s\n' "ok $name" ;;
     *)
-      printf '%s\n' "$out" | grep -v '^open-gap	' | sed "s|^|$name: |"
+      printf '%s\n' "$out" | grep -v '^open-gap	' | while IFS= read -r line; do
+        printf '%s: %s\n' "$name" "$line"
+      done | printable
       findings=1
       ;;
   esac

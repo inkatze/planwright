@@ -224,6 +224,26 @@ refuses units "$root/doctrine/bad.md" "a code fence left open" "code fence left 
 printf '# T\n\n## A\x00B\n' >"$root/doctrine/bad.md"
 refuses units "$root/doctrine/bad.md" "a NUL byte in the doc" "NUL"
 
+# Doc and rule-file text in a refusal reaches the terminal with no control byte.
+esc=$(printf '\033')
+csi=$(printf '\233')
+printf '# T\n\n## A\033[31mB\n\n## A\033[31mB\n' >"$root/doctrine/bad.md"
+rf_err=$(/bin/sh "$PARSER" units "$root/doctrine/bad.md" 2>&1 >/dev/null)
+assert_exit "units refuses two units whose text holds an escape" 2 $?
+case $rf_err in
+  *"$esc"*) fail "units: the refusal carries the doc's escape byte raw" ;;
+  *"two units read 'A[31mB'"*) ok "units: the refusal names the unit with its control bytes stripped" ;;
+  *) fail "units: the refusal reads '$rf_err'" ;;
+esac
+printf 'rule: x\233[31m\nat: A\nchecks: x\ngap: *(Open gap: code home x; held today by y.)*\n' >"$root/doctrine/bad.rules"
+rf_err=$(/bin/sh "$PARSER" entries "$root/doctrine/bad.rules" 2>&1 >/dev/null)
+assert_exit "entries refuses a rule id holding a C1 control byte" 2 $?
+case $rf_err in
+  *"$csi"*) fail "entries: the refusal carries the rule file's C1 byte raw" ;;
+  *"rule id 'x[31m' is outside"*) ok "entries: the refusal names the id with its control bytes stripped" ;;
+  *) fail "entries: the refusal reads '$rf_err'" ;;
+esac
+
 /bin/sh "$PARSER" entries "$root/doctrine/absent.rules" >"$tmp/out" 2>"$tmp/err"
 assert_exit "entries refuses a missing rule file" 2 $?
 /bin/sh "$PARSER" >"$tmp/out" 2>"$tmp/err"
@@ -350,6 +370,39 @@ why: x
 
 $rest" "^flag${tab}Refusing things${tab}both exempt and listed"
 
+# A test arm stays inside the root once links resolve: a linked file, or a
+# path through a linked directory, can point anywhere.
+printf '#!/bin/sh\nexit 1\n' >"$tmp/outside.sh"
+ln -s "$tmp/outside.sh" "$root/scripts/escape.sh"
+printf '#!/bin/sh\n# drives scripts/escape.sh\n' >"$root/tests/test-escape.sh"
+lens_flags "a code home that is a symbolic link" "rule: r
+at: Refusing things
+checks: x
+test: scripts/escape.sh
+fixture: tests/test-escape.sh
+
+$rest" "^flag${tab}r${tab}its code home scripts/escape\\.sh is a symbolic link"
+mkdir -p "$tmp/elsewhere"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/elsewhere/thing.sh"
+ln -s "$tmp/elsewhere" "$root/linked"
+printf '#!/bin/sh\n# drives linked/thing.sh\n' >"$root/tests/test-linked.sh"
+lens_flags "a code home through a linked directory outside the root" "rule: r
+at: Refusing things
+checks: x
+test: linked/thing.sh
+fixture: tests/test-linked.sh
+
+$rest" "^flag${tab}r${tab}its code home linked/thing\\.sh resolves outside the root"
+rm "$root/scripts/escape.sh" "$root/linked" "$root/tests/test-escape.sh" "$root/tests/test-linked.sh"
+
+# An at is matched as written: a backslash in it is no escape sequence.
+printf '# Escapes\n\n## Split a\\nb\n\nx\n\n## Kept c\\\\d\n\ny\n' >"$root/doctrine/escapes.md"
+printf '%s\n' 'rule: split' 'at: Split a\nb' 'checks: x' 'test: scripts/refuse-thing.sh' \
+  'fixture: tests/test-refuse-thing.sh' '' 'exempt: Kept c\\d' 'why: x' >"$root/doctrine/escapes.rules"
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/escapes.md" 2>"$tmp/err")
+assert_exit "lens --doc: an at holding a backslash matches its unit" 0 $?
+assert_no_line "lens --doc: no at with a backslash is flagged" "$out" "^flag"
+
 BLOCK="$clean_block
 bogus: 1" write_doc "$root/doctrine/case.md" < <(clean_body)
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/case.md" 2>"$tmp/err")
@@ -444,6 +497,36 @@ out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "a rule file whose doc is gone fails" 1 $?
 assert_has_line "the orphan rule file is named" "$out" "^extra: .*no doc"
 rm "$copy/extra.rules"
+
+# A rule-file name outside the id grammar is named and judged no further: it
+# never reaches a command line or a sed program, and is never split in two.
+printf '# Odd\n\n## Hum oddly\n\nx\n' >"$copy/odd|e.md"
+printf 'exempt: Hum elsewhere\nwhy: x\n' >"$copy/odd|e.rules"
+printf 'exempt: x\nwhy: x\n' >"$copy/two words.rules"
+printf 'exempt: x\nwhy: x\n' >"$copy/bell$(printf '\007').rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a rule file named outside the grammar fails" 1 $?
+assert_has_line "the odd name is named as outside the grammar" "$out" "^odd\\|e\\.rules: .*outside the grammar"
+assert_has_line "a name with a space is named whole" "$out" "^two words\\.rules: .*outside the grammar"
+assert_no_line "a name with a space is never split" "$out" "^(two|words): "
+assert_no_line "the odd name reaches no sed program" "$out" "sed|unknown option"
+case $out in
+  *"$(printf '\007')"*) fail "a control byte in a rule-file name reaches the output" ;;
+  *) ok "a rule-file name is printed with its control bytes stripped" ;;
+esac
+rm "$copy/odd|e.md" "$copy/odd|e.rules" "$copy/two words.rules" "$copy/bell$(printf '\007').rules"
+
+# Doc text in a refusal the check passes on reaches its output stripped.
+printf '# Loud\n\n## A\033[31mB\n\n## A\033[31mB\n' >"$copy/loud.md"
+printf 'exempt: x\nwhy: x\n' >"$copy/loud.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a doc the lens cannot read fails the check" 1 $?
+case $out in
+  *"$esc"*) fail "the check passes a doc's escape byte through raw" ;;
+  *"two units read 'A[31mB'"*) ok "the check's output carries the refusal with its control bytes stripped" ;;
+  *) fail "the check's output reads '$out'" ;;
+esac
+rm "$copy/loud.md" "$copy/loud.rules"
 
 rm "$copy/interaction-style.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
