@@ -1,0 +1,201 @@
+package store
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func sum(step string) string {
+	h := sha256.Sum256([]byte(step))
+	return hex.EncodeToString(h[:])
+}
+
+func appended(name string) []string {
+	return append(append([]string{}, migrations...), "CREATE TABLE "+name+" (id TEXT) STRICT;")
+}
+
+// REQ-B1.10: the store records a digest of every migration it applied.
+func TestEachAppliedMigrationRecordsItsDigest(t *testing.T) {
+	s := open(t, options(t))
+	rows, err := s.db.Query("SELECT position, digest FROM applied_migrations ORDER BY position")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var p int
+		var d string
+		if err := rows.Scan(&p, &d); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %s", p, d))
+	}
+	var want []string
+	for i, m := range migrations {
+		want = append(want, fmt.Sprintf("%d %s", i+1, sum(m)))
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("recorded\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// REQ-B1.10: a store migrated by one build refuses to open under a build
+// whose entry at the same position differs, whether that entry is the newest
+// or an older one, and is left as it was.
+func TestADifferentEntryAtAnAppliedPositionRefuses(t *testing.T) {
+	ctx := context.Background()
+	o := options(t)
+	a, err := openWith(ctx, o, appended("from_a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	_, err = openWith(ctx, o, appended("from_b"))
+	if !errors.Is(err, ErrMigrationDiffers) {
+		t.Fatalf("a build with another entry %d opened: %v", len(migrations)+1, err)
+	}
+	if !strings.Contains(err.Error(), fmt.Sprintf("migration %d", len(migrations)+1)) {
+		t.Errorf("%q does not name the position", err)
+	}
+
+	edited := appended("from_a")
+	edited[0] += "\n"
+	if _, err := openWith(ctx, o, edited); !errors.Is(err, ErrMigrationDiffers) || !strings.Contains(err.Error(), "migration 1") {
+		t.Errorf("a build with an edited first entry opened, or named no position: %v", err)
+	}
+
+	s, err := openWith(ctx, o, appended("from_a"))
+	if err != nil {
+		t.Fatalf("the build that migrated the store no longer opens it: %v", err)
+	}
+	defer s.Close()
+	if s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='from_b'") != "0" {
+		t.Error("the refusing build changed the store")
+	}
+}
+
+// REQ-B1.10: an appended entry migrates and records its digest.
+func TestAnAppendedEntryMigrates(t *testing.T) {
+	ctx := context.Background()
+	o := options(t)
+	open(t, o).Close()
+	next := appended("later")
+	s, err := openWith(ctx, o, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.one(t, "SELECT digest FROM applied_migrations WHERE position=?", len(next)); got != sum(next[len(next)-1]) {
+		t.Errorf("appended entry recorded %q", got)
+	}
+}
+
+// REQ-B1.10, REQ-A1.3: a store whose applied migrations carry no digest
+// cannot be shown to match, and refuses.
+func TestAStoreWithoutDigestsRefuses(t *testing.T) {
+	for n := 1; n <= len(migrations); n++ {
+		o := options(t)
+		os.MkdirAll(o.Dir, 0o700)
+		db, err := sql.Open("sqlite", filepath.Join(o.Dir, dbName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range append(migrations[:n:n], fmt.Sprintf("PRAGMA user_version = %d", n)) {
+			if _, err := db.Exec(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+		os.Chmod(filepath.Join(o.Dir, dbName), 0o600)
+		if _, err := Open(context.Background(), o); !errors.Is(err, ErrMigrationDiffers) {
+			t.Errorf("a store at schema %d with no recorded digests opened: %v", n, err)
+		}
+	}
+}
+
+// REQ-B1.10: a build that is not a release build never opens the operator's
+// store, through a link or not, and creates nothing there; a release build
+// does, and a non-release build opens a store anywhere else.
+func TestANonReleaseBuildNeverOpensTheOperatorStore(t *testing.T) {
+	home, data, config := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_PLUGIN_DATA", filepath.Join(data, "planwright-planwright"))
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	t.Setenv("CLAUDE_DIR", "")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.MkdirAll(filepath.Join(home, ".claude", "plugins", "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".claude", "plugins", "data"), link); err != nil {
+		t.Fatal(err)
+	}
+	operator := []string{
+		filepath.Join(home, ".claude", "plugins", "data", "planwright-planwright", "core"),
+		filepath.Join(home, ".claude", "planwright", "planwright", "core"),
+		filepath.Join(data, "planwright-planwright", "core"),
+		filepath.Join(config, "plugins", "data", "planwright-planwright", "core"),
+		filepath.Join(link, "planwright-planwright", "core"),
+		filepath.Join(home, ".Claude", "plugins", "data", "planwright-planwright", "core"),
+		// Lexically outside, but the file system takes the .. after the link.
+		link + "/../core",
+	}
+	for _, dir := range operator {
+		o := options(t)
+		o.Dir = dir
+		if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
+			t.Errorf("a non-release build opened %s: %v", dir, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, dbName)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a refused open left %s behind: %v", filepath.Join(dir, dbName), err)
+		}
+	}
+	for _, dir := range operator[:len(operator)-1] {
+		o := options(t)
+		o.Dir, o.Release = dir, true
+		open(t, o).Close()
+	}
+	open(t, options(t)).Close()
+
+	t.Setenv("HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if _, err := Open(context.Background(), options(t)); !errors.Is(err, ErrNotRelease) {
+		t.Errorf("a non-release build opened a store with no Claude directory to tell it from: %v", err)
+	}
+}
+
+// REQ-B1.10: migrations.sum, the list CI holds to appending, is the digest of
+// each migration in order.
+func TestTheMigrationListMatchesItsSums(t *testing.T) {
+	f, err := os.Open("migrations.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var got []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if line := sc.Text(); line != "" && !strings.HasPrefix(line, "#") {
+			got = append(got, line)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i, m := range migrations {
+		want = append(want, fmt.Sprintf("%d %s", i+1, sum(m)))
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("core/internal/store/migrations.sum is stale; its entry lines must be:\n%s", strings.Join(want, "\n"))
+	}
+}
