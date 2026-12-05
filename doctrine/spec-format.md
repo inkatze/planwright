@@ -1059,10 +1059,10 @@ Which planwright copy runs is decided by one chain of arms, walked in order:
    invoked from; a symlink to the script is not followed.
 
 An arm whose variable is unset or empty is skipped silently, as is an absent
-writer-delivery directory, and one holding only the installed core (a `core/`
-directory, or visible namespace directories holding nothing but `core/`). Every other
-arm that is not a directory holding `doctrine/` or `scripts/` is skipped with
-a warning and never used;
+writer-delivery directory, and a writer-delivery directory holding only the
+installed core (a `core/` directory, or visible namespace directories that
+each hold `core/` and nothing else). Every other arm that is not a directory
+holding `doctrine/` or `scripts/` is skipped with a warning and never used;
 when every arm is listed (`--all`), one skipped after the install root was
 found is skipped silently, since it changes no answer.
 The install root is the first arm left standing; a consumer that needs one
