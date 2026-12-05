@@ -1737,17 +1737,25 @@ handle_line() {
         *) hook_check "$hl_worker" "$hl_dir" || : ;;
       esac
       ;;
-    *'"type":"system"'*'"subtype":"init"'*)
+    '{"type":"system","subtype":"init",'*)
+      # Only the CLI's own event, which opens its line with these two keys: an
+      # assistant line or a result can carry the same words, and a session id
+      # of its choosing, inside a tool's input.
       hl_sid=$(json_field "$hl_line" session_id)
       if valid_reqid "$hl_sid"; then
         hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX") || return 0
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
       fi
-      # Only the CLI's own event, which opens its line with these two keys: an
-      # assistant line can carry the same words inside a tool's input.
-      case $hl_line in
-        '{"type":"system","subtype":"init",'*) init_check "$hl_worker" "$hl_dir" "$hl_line" ;;
-      esac
+      init_check "$hl_worker" "$hl_dir" "$hl_line"
+      ;;
+    '{"type":"system",'*'"subtype":"init"'*)
+      # Not taken as the init event, but said once: were the CLI to order its
+      # keys otherwise, no session would be recorded and no plugin checked,
+      # with nothing to say why.
+      if [ -z "${hl_init_said:-}" ]; then
+        hl_init_said=1
+        printf '%s\n' "$me: worker $hl_worker wrote an init event in an unexpected shape; its session is not recorded and its plugins are not checked" >&2
+      fi
       ;;
     *'"type":"result"'*)
       hl_sub=$(json_field "$hl_line" subtype)
