@@ -129,7 +129,7 @@
 #                                           refuse bare and safe mode (exit 2):
 #                                           `--bare`, `-b`, `--bare=…`,
 #                                           `--safe-mode` or `--safe-mode=…`
-#                                           ahead of the first `--`, or a true
+#                                           anywhere in the argv, or a true
 #                                           CLAUDE_CODE_SIMPLE or
 #                                           CLAUDE_CODE_SAFE_MODE in the
 #                                           environment, since either skips every
@@ -327,14 +327,14 @@ env_truthy() {
 
 # refuse_hookless_args <argv...>: bare mode and safe mode skip every plugin
 # hook, so a session launched in either runs with no planwright guard and its
-# PreToolUse hook self-check never fires. The CLI reads the flags only before
-# the first `--`; after it they are prompt text. The CLI accepts only the two
+# PreToolUse hook self-check never fires. Every argument is read, a `--`
+# notwithstanding: an option that takes a value swallows a `--` put after it,
+# and the CLI then reads the next word as a flag. The CLI accepts only the two
 # long words today; the short and attached-value spellings are refused too,
 # so a parser that one day reads them cannot reopen the gap.
 refuse_hookless_args() {
   for rh_a in "$@"; do
     case $rh_a in
-      --) return 0 ;;
       --bare | --bare=* | -b) refuse_option "refusing bare mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
       --safe-mode | --safe-mode=*) refuse_option "refusing safe mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
     esac

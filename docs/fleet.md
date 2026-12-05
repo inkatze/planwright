@@ -820,7 +820,7 @@ defaults.)
 
 Bare mode and safe mode skip every plugin hook, so a worker in either would
 run with no planwright guard. `scripts/fleet-dispatch-env.sh` refuses, for
-every session launched through it, the flags ahead of the first `--` (`--bare`,
+every session launched through it, the flags anywhere in its argv (`--bare`,
 `-b`, `--bare=…`, `--safe-mode`, `--safe-mode=…`; the CLI itself accepts only
 the two long words, and the rest are refused so a future parser cannot reopen
 the gap) and a true `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE` (`1`,

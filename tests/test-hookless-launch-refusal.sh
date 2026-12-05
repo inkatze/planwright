@@ -87,9 +87,13 @@ expect_refused "--bare=1" - "$session" --bare=1
 expect_refused "--bare=" - "$session" --bare=
 expect_refused "--safe-mode=true" - "$session" --safe-mode=true
 expect_refused "--safe-mode=" - "$session" --safe-mode=
-# After `--` the CLI reads a prompt, not a flag: a prompt spelling the word is
-# not a bare launch.
-expect_allowed "--bare after the prompt separator" - "$session" -p -- --bare
+# A `--` does not end the scan: an option that takes a value swallows a `--`
+# put after it, and the CLI then reads the next word as a flag.
+expect_refused "--bare behind a -- an option took as its value" - "$session" --append-system-prompt -- --bare
+expect_refused "--safe-mode behind a -- an option took as its value" - "$session" --append-system-prompt -- --safe-mode
+expect_refused "--bare after the prompt separator" - "$session" -p -- --bare
+# Only a whole argument is a flag: a prompt that mentions the word is not one.
+expect_allowed "a prompt that mentions --bare" - "$session" -p -- "explain what --bare does"
 # Launch options ahead of the command are the wrapper's own; the refusal reads
 # the command's argv after them.
 run_wrapper '' - --inbound accept "$session" --bare
@@ -110,7 +114,9 @@ run_wrapper --emit-launch - claude --bare
 [ "$RC" -eq 2 ] || fail "--emit-launch claude --bare: expected exit 2, got $RC ($OUT)"
 case $OUT in *"'claude'"*) fail "--emit-launch printed a bare launch line ($OUT)" ;; esac
 run_wrapper --emit-launch - claude -p -- --bare
-[ "$RC" -eq 0 ] || fail "--emit-launch with --bare as the prompt must emit, got $RC ($OUT)"
+[ "$RC" -eq 2 ] || fail "--emit-launch with --bare after a --: expected exit 2, got $RC ($OUT)"
+run_wrapper --emit-launch - claude -p -- "explain what --bare does"
+[ "$RC" -eq 0 ] || fail "--emit-launch with a prompt that mentions --bare must emit, got $RC ($OUT)"
 for f in -b --bare=1 --safe-mode --safe-mode=1; do
   run_wrapper --emit-launch - claude "$f"
   [ "$RC" -eq 2 ] || fail "--emit-launch claude $f: expected exit 2, got $RC ($OUT)"
@@ -178,6 +184,13 @@ for f in -b --bare=yes --safe-mode --safe-mode=1; do
     launch sjflag execution-backends:4 --prompt-file "$tmp/prompt" --foreground -- "$f" 2>&1) || rc=$?
   [ "$rc" -eq 2 ] || fail "stream-json launch with $f: expected exit 2, got $rc ($out)"
   [ ! -s "$rec/argv" ] || fail "stream-json launch with $f: the CLI ran"
+  # The same word behind a `--` that an option before it takes as its value.
+  rc=0
+  out=$(senv "$home" "$rec" SHIM_EVENTS="$ev_hold" -- \
+    launch sjflag execution-backends:4 --prompt-file "$tmp/prompt" --foreground \
+    -- --append-system-prompt -- "$f" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail "stream-json launch with $f behind a --: expected exit 2, got $rc ($out)"
+  [ ! -s "$rec/argv" ] || fail "stream-json launch with $f behind a --: the CLI ran"
 done
 
 # --- the tower launcher refuses before it creates its log or starts anything --
