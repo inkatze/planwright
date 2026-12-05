@@ -408,9 +408,12 @@ compare_slice() {
 # check_samples <file>: one non-negative decimal per line, at least one.
 check_samples() {
   [ -s "$1" ] || fail_closed "$1: no samples"
-  if grep -Evq '^[0-9]+(\.[0-9]+)?$' "$1"; then
-    fail_closed "$1: a sample is not a non-negative decimal number"
-  fi
+  grep -Evq '^[0-9]+(\.[0-9]+)?$' "$1"
+  case $? in
+    0) fail_closed "$1: a sample is not a non-negative decimal number" ;;
+    1) ;;
+    *) fail_closed "cannot read $1" ;;
+  esac
 }
 
 # stats <file>: the median and the nearest-rank interquartile range.
@@ -592,7 +595,12 @@ case $cmd in
     # The highest code wins: a slice that could not be read (5) outranks one
     # that differs (1), so a malformed slice is never reported as a mere diff.
     worst=0 count=0
-    [ -d "$root/core/compare" ] || say "no core/compare/ directory under $root, so there is no slice to check"
+    if [ -d "$root/core/compare" ]; then
+      # An unlistable directory would glob to nothing and pass with zero slices.
+      [ -r "$root/core/compare" ] && [ -x "$root/core/compare" ] || fail_closed "cannot list $root/core/compare"
+    else
+      say "no core/compare/ directory under $root, so there is no slice to check"
+    fi
     for s in "$root"/core/compare/*; do
       [ -d "$s" ] || continue
       count=$((count + 1))

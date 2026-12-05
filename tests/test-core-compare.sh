@@ -364,6 +364,15 @@ mkdir -p "$tmp/empty"
 run_h check --root "$tmp/empty"
 [ "$rc" = 0 ] || fail "check, no slices: exit $rc: $(cat "$tmp/err")"
 grep -q '0 slice(s)' "$tmp/out" || fail "check, no slices: no count: $(cat "$tmp/out")"
+# A slice directory that cannot be listed fails rather than passing with
+# zero slices (root reads it regardless, so the case needs another user).
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$tmp/unlistable/core/compare/x"
+  chmod 0300 "$tmp/unlistable/core/compare"
+  run_h check --root "$tmp/unlistable"
+  chmod 0700 "$tmp/unlistable/core/compare"
+  [ "$rc" = 5 ] || fail "check, an unlistable core/compare/: exit $rc, want 5"
+fi
 # A hook slice whose comparison fails is not timed.
 hr=$tmp/hookfail
 hook_slice "$hr" hf "$original" 'echo different'
