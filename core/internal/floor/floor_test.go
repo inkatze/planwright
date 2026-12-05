@@ -217,9 +217,36 @@ func TestMonitorInputThatIsNotAnObjectAsks(t *testing.T) {
 			t.Errorf("Monitor %s: %+v", input, h)
 		}
 	}
-	for _, input := range []string{`{}`, `{"task_id":"b1"}`, `{"command":"ls"}`} {
+	for _, input := range []string{`{}`, ` {}`, "\n\t{}", `{"task_id":"b1"}`, `{"command":null}`, `{"command":"ls"}`} {
 		if h := f.Classify(row, call.Call{Tool: "Monitor", Input: json.RawMessage(input), Cwd: "/w/unit"}); len(h) > 0 {
 			t.Errorf("Monitor %s: %+v", input, h)
+		}
+	}
+}
+
+// A command given twice, in any letter case, asks and is still judged in
+// every spelling: a runtime may read a different one than this does.
+func TestRepeatedCommandKeyAsks(t *testing.T) {
+	f := load(t)
+	classes := func(h []Hit) (asked, pushed bool) {
+		for _, x := range h {
+			asked = asked || x.Class == ClassUnresolved
+			pushed = pushed || x.Class == ClassProtectedPush
+		}
+		return asked, pushed
+	}
+	for _, tool := range []string{"Bash", "Monitor"} {
+		for input, wantPush := range map[string]bool{
+			`{"command":"git push origin main","Command":"ls"}`: true,
+			`{"command":"git push origin main","Command":null}`: true,
+			`{"command":"ls","command":"git push origin main"}`: true,
+			`{"command":"ls","COMMAND":"pwd"}`:                  false,
+			`{"command":null,"COMMAND":null}`:                   false,
+		} {
+			asked, pushed := classes(f.Classify(row, call.Call{Tool: tool, Input: json.RawMessage(input), Cwd: "/w/unit"}))
+			if !asked || pushed != wantPush {
+				t.Errorf("%s %s: asked %v, pushed %v", tool, input, asked, pushed)
+			}
 		}
 	}
 }

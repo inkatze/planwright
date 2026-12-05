@@ -65,6 +65,18 @@ func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 func (h *hits) judge(c call.Call) {
 	switch c.Tool {
 	case "Bash", "Monitor":
+		// A runtime may read the key in another letter case, or another of a
+		// repeat, than this does: ask, and judge every one given.
+		if cmds := fieldsFold(c.Input, "command"); len(cmds) > 1 {
+			h.ask(ClassUnresolved, "the command is given more than once")
+			for _, v := range cmds {
+				var s string
+				if json.Unmarshal(v, &s) == nil {
+					h.shell(s, 0)
+				}
+			}
+			break
+		}
 		var in struct {
 			Command *string `json:"command"`
 		}
