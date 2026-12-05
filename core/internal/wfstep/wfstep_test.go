@@ -97,6 +97,19 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 	}
 }
 
+// A finding names the construct a step holds in plain words.
+func TestAFindingNamesTheConstruct(t *testing.T) {
+	for step, want := range map[string]string{
+		"- run: export X=1\n":    "holds the export builtin, not a script call",
+		"- run: '[[ -n $X ]]'\n": "holds a [[ ]] test, not a script call",
+		"- run: '((X++))'\n":     "holds a (( )) expression, not a script call",
+	} {
+		if got := judged(t, step); len(got) != 1 || !strings.Contains(got[0].What, want) {
+			t.Errorf("%q: %v, want %q", step, got, want)
+		}
+	}
+}
+
 // REQ-A1.9: only steps the change touches are judged: an untouched step
 // holding logic is left alone, an edited one is judged, and a file the change
 // leaves as it was is not read.

@@ -512,10 +512,21 @@ func Judge(s Step) []string {
 				say("calls %q, not a script under scripts/", name)
 			}
 		case *syntax.DeclClause:
-			say("holds a %s, not a script call", n.Variant.Value)
-		case *syntax.TestClause, *syntax.ArithmCmd, *syntax.LetClause, *syntax.FuncDecl,
-			*syntax.CoprocClause, *syntax.TimeClause, *syntax.TestDecl:
-			say("holds %s, not a script call", construct[fmt.Sprintf("%T", n)])
+			say("holds the %s builtin, not a script call", n.Variant.Value)
+		case *syntax.TestClause:
+			say("holds a [[ ]] test, not a script call")
+		case *syntax.ArithmCmd:
+			say("holds a (( )) expression, not a script call")
+		case *syntax.LetClause:
+			say("holds a let, not a script call")
+		case *syntax.FuncDecl:
+			say("holds a function definition, not a script call")
+		case *syntax.CoprocClause:
+			say("holds a coproc, not a script call")
+		case *syntax.TimeClause:
+			say("holds a time, not a script call")
+		case *syntax.TestDecl:
+			say("holds a test declaration, not a script call")
 		}
 		return true
 	})
@@ -523,17 +534,6 @@ func Judge(s Step) []string {
 		say("its command block calls no script")
 	}
 	return why
-}
-
-// construct names each shell construct that is not a call.
-var construct = map[string]string{
-	"*syntax.TestClause":   "a [[ ]] test",
-	"*syntax.ArithmCmd":    "a (( )) expression",
-	"*syntax.LetClause":    "a let",
-	"*syntax.FuncDecl":     "a function definition",
-	"*syntax.CoprocClause": "a coproc",
-	"*syntax.TimeClause":   "a time",
-	"*syntax.TestDecl":     "a test declaration",
 }
 
 // Touched returns the head steps the change touched: each one whose text the
