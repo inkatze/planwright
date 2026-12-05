@@ -5,20 +5,25 @@ package engine
 import (
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
+// fake judges once hold is closed; a nil hold judges at once.
 type fake struct {
-	name  TierName
-	v     *Verdict
-	delay time.Duration
+	name TierName
+	v    *Verdict
+	hold <-chan struct{}
 }
 
 func (f fake) Name() TierName { return f.name }
 func (f fake) Judge(*call.Session, call.Call) *Verdict {
-	time.Sleep(f.delay)
+	if f.hold != nil {
+		<-f.hold
+	}
 	return f.v
 }
 
@@ -124,32 +129,44 @@ func TestDigestCoversTheInputs(t *testing.T) {
 
 // REQ-B1.9: a decision past its time limit asks and never allows.
 func TestTimeLimitNeverAllows(t *testing.T) {
-	slow := fake{TierParser, &Verdict{Outcome: Allow}, 300 * time.Millisecond}
-	if d := New(slow).DecideWithin(20*time.Millisecond, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
-		t.Errorf("past the limit: %+v", d)
-	}
-	// The floor's deny is sent within microseconds of the call; the margin
-	// against the limit is wide so a loaded machine cannot reorder them.
-	floorThenSlow := &lateFloor{}
-	if d := New(floorThenSlow).DecideWithin(500*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
-		t.Errorf("a floor act past the limit: %+v", d)
-	}
-	if d := New(says(TierParser, Allow)).DecideWithin(0, row, ls); d.Outcome == Allow {
-		t.Errorf("no time at all: %+v", d)
-	}
-	if d := New(says(TierParser, Allow)).DecideWithin(5*time.Second, row, ls); d.Outcome != Allow {
-		t.Errorf("within the limit: %+v", d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		clk := clock.NewFake(time.Time{})
+		hold := make(chan struct{})
+		defer close(hold)
+		slow := fake{TierParser, &Verdict{Outcome: Allow}, hold}
+		got := make(chan Decision, 1)
+		go func() { got <- New(slow).DecideWithin(clk, 20*time.Millisecond, row, ls) }()
+		synctest.Wait()
+		clk.Advance(20 * time.Millisecond)
+		if d := <-got; d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("past the limit: %+v", d)
+		}
+		// The clock never moves, so only the floor's deny can end this
+		// decision; a second floor call would hang it.
+		floorThenHang := &lateFloor{hang: hold}
+		if d := New(floorThenHang).DecideWithin(clk, 500*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
+			t.Errorf("a floor act within the limit: %+v", d)
+		}
+		if d := New(says(TierParser, Allow)).DecideWithin(clk, 0, row, ls); d.Outcome == Allow {
+			t.Errorf("no time at all: %+v", d)
+		}
+		if d := New(says(TierParser, Allow)).DecideWithin(clk, 5*time.Second, row, ls); d.Outcome != Allow {
+			t.Errorf("within the limit: %+v", d)
+		}
+	})
 }
 
 // lateFloor denies at once, then hangs: the decision is known but not returned.
-type lateFloor struct{ calls int }
+type lateFloor struct {
+	calls int
+	hang  <-chan struct{}
+}
 
 func (*lateFloor) Name() TierName { return TierFloor }
 func (l *lateFloor) Judge(*call.Session, call.Call) *Verdict {
 	l.calls++
 	if l.calls > 1 {
-		time.Sleep(3 * time.Second)
+		<-l.hang
 	}
 	return &Verdict{Outcome: Deny, Class: "merge"}
 }
@@ -194,7 +211,7 @@ func (c *countingFloor) Judge(*call.Session, call.Call) *Verdict {
 // its deny ends the decision.
 func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
 	f := &countingFloor{}
-	if d := New(f).DecideWithin(5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
+	if d := New(f).DecideWithin(clock.NewFake(time.Time{}), 5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
 		t.Errorf("%+v after %d floor calls", d, f.calls)
 	}
 }
@@ -210,15 +227,19 @@ func (s signalingTier) Judge(*call.Session, call.Call) *Verdict {
 
 // A decision with no time at all asks at once and judges nothing.
 func TestNoTimeJudgesNothing(t *testing.T) {
-	s := signalingTier{make(chan struct{}, 1)}
-	if d := New(s).DecideWithin(0, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
-		t.Errorf("%+v", d)
-	}
-	select {
-	case <-s.judged:
-		t.Error("a decision with no time started judging")
-	case <-time.After(200 * time.Millisecond):
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := signalingTier{make(chan struct{}, 1)}
+		if d := New(s).DecideWithin(clock.NewFake(time.Time{}), 0, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("%+v", d)
+		}
+		// Every goroutine the decision started has run as far as it can.
+		synctest.Wait()
+		select {
+		case <-s.judged:
+			t.Error("a decision with no time started judging")
+		default:
+		}
+	})
 }
 
 type verbTier struct{ verbs []string }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
@@ -957,14 +956,26 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 	}
 }
 
-// A long script of shown writes is read in time well under the hook's limit.
-func TestManyShownWritesReadInTime(t *testing.T) {
-	f := load(t)
-	s := strings.Repeat("echo a > /tmp/x\n", 20000)
-	start := time.Now()
-	f.Classify(row, bash(s))
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("20,000 shown writes took %s", d)
+// A long script of shown writes is read whole and holds no floor act. A test
+// may not time it on the real clock (REQ-A1.8): BenchmarkManyShownWrites
+// measures it, and the hook's time limit asks rather than allows when a
+// reading runs long.
+func TestManyShownWritesRead(t *testing.T) {
+	if got, _ := classes(load(t), row, manyShownWrites); len(got) > 0 {
+		t.Errorf("20,000 shown writes reached the floor: %v", got)
+	}
+}
+
+var manyShownWrites = strings.Repeat("echo a > /tmp/x\n", 20000)
+
+func BenchmarkManyShownWrites(b *testing.B) {
+	d, err := LoadDoc(gatesPath)
+	if err != nil {
+		b.Fatal(err)
+	}
+	f, c := New(d), bash(manyShownWrites)
+	for b.Loop() {
+		f.Classify(row, c)
 	}
 }
 
