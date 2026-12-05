@@ -356,3 +356,32 @@ func TestContainerClientsReachTheirOwnCase(t *testing.T) {
 		{`kubectl debug p`, all, false},
 	})
 }
+
+// A REST write is labelled with the one kind its path names: a slash-named
+// branch's rename as a branch act, a user's or organization's credential and
+// hook paths as the secret kind alone.
+func TestRESTWritesNameTheirOwnKind(t *testing.T) {
+	f := New()
+	for _, c := range []struct {
+		in   string
+		want []Class
+		sure bool
+	}{
+		{`gh api -X POST 'repos/{owner}/{repo}/branches/feature/x/rename' -f new_name=y`, []Class{ClassBranch}, true},
+		{`gh api -X POST 'repos/{owner}/{repo}/branches/planwright/demo/task-1/rename' -f new_name=y`, nil, false},
+		{`gh api -X POST user/keys -f key=x`, []Class{ClassSecret}, true},
+		{`gh api -X DELETE user/gpg_keys/1`, []Class{ClassSecret}, true},
+		{`gh api -X PUT orgs/o/actions/secrets/X -f encrypted_value=y`, []Class{ClassSecret}, true},
+		{`gh api -X POST orgs/o/hooks -f name=web`, []Class{ClassSecret}, false},
+		{`gh api -X POST user/repos -f name=x`, append([]Class{ClassUnresolved}, Kinds...), false},
+	} {
+		got, certain := judged(f, row, bash(c.in))
+		ok := certain == c.sure && len(got) == len(c.want)
+		for _, w := range c.want {
+			ok = ok && got[w]
+		}
+		if !ok {
+			t.Errorf("%s: want exactly %v certain %v, got %v certain %v", c.in, c.want, c.sure, names(got), certain)
+		}
+	}
+}

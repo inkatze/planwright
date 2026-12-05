@@ -614,6 +614,15 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 			return
 		}
 	}
+	account := strings.ToLower(strings.Join(seg, "/"))
+	switch {
+	case accountSecrets.MatchString(account):
+		h.deny(ClassSecret, "the request writes a credential or a secret on the forge")
+		return
+	case accountSettings.MatchString(account):
+		h.ask(ClassSecret, "an organization settings write changes who or what may act on it")
+		return
+	}
 	// gh fills {owner}/{repo} with the session's own repository; any other
 	// names one the floor cannot tell is the session's.
 	if len(seg) > 0 && seg[0] == "repos" && len(seg) >= 3 {
@@ -656,8 +665,8 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 		h.ask(ClassMessage, "an issue can reach a person")
 	case strings.HasPrefix(p, "git/ref"):
 		h.refUpdate(method, seg, fields)
-	case strings.HasPrefix(p, "branches/") && last == "rename" && len(seg) == 3:
-		h.otherBranch(word{seg[1], true}, "renaming a branch on the forge")
+	case strings.HasPrefix(p, "branches/") && last == "rename" && len(seg) >= 3:
+		h.otherBranch(word{strings.Join(seg[1:len(seg)-1], "/"), true}, "renaming a branch on the forge")
 	case strings.HasPrefix(p, "branches/") || strings.HasPrefix(p, "rulesets") || strings.HasPrefix(p, "actions/permissions"):
 		h.ask(ClassSecret, "a branch protection or ruleset write edits a guard the forge holds")
 	case secretsPath.MatchString(p) || strings.HasPrefix(p, "keys"):
@@ -666,6 +675,15 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 		h.ask(ClassSecret, "a repository settings write changes who or what may act on it")
 	}
 }
+
+// accountSecrets are the credentials and secret stores of a user or an
+// organization, outside any repository.
+var accountSecrets = regexp.MustCompile(`^(user/(keys|gpg_keys|ssh_signing_keys)|(orgs/[^/]+|user)/(actions|dependabot|codespaces)/secrets|` +
+	`authorizations|applications/[^/]+/(token|grant))(/|$)`)
+
+// accountSettings are an organization's settings: who or what may act in it.
+var accountSettings = regexp.MustCompile(`^orgs/[^/]+/(hooks|members|memberships|outside_collaborators|invitations|` +
+	`teams|rulesets|actions/(variables|runners|permissions))(/|$)`)
 
 // secretsPath are a repository's secret stores.
 var secretsPath = regexp.MustCompile(`(^|/)(actions|dependabot|codespaces|agents)/secrets(/|$)|^environments/[^/]+/secrets(/|$)`)
