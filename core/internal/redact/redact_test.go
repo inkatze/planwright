@@ -128,3 +128,33 @@ func TestShapedReadsTheValueNotItsName(t *testing.T) {
 		}
 	}
 }
+
+// An authorization scheme's word followed by ordinary text is prose, a path
+// or a command, not a credential: only a header or a token-like value is.
+func TestShapedPassesTheWordTokenInOrdinaryText(t *testing.T) {
+	for _, s := range []string{
+		"grep -rn token core/internal/floor/shell.go",
+		"git commit -m 'fix token validation-in-the-middleware'",
+		"Pass the token through the request-handling-middleware before replying.",
+		"the basic configuration-of-the-floor-in-one-place",
+		"Bearer authentication-is-described-here-at-length",
+		"grep token specs/core-rewrite/task-1.4",
+		"token core/internal/floor/task1/shell.go",
+	} {
+		if Shaped(s) {
+			t.Errorf("shaped: %q", s)
+		}
+	}
+	for _, s := range []string{
+		"curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz'",
+		"Proxy-Authorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=",
+		"Authorization: token core/internal/floor/shell.go/x",
+		"token 0123456789abcdef0123456789abcdef01234567",
+		"Bearer AbC123dEf456GhI789jKl0",
+		"basic dXNlcm5hbWU6cGFzc3dvcmQ=",
+	} {
+		if !Shaped(s) {
+			t.Errorf("not shaped: %q", s)
+		}
+	}
+}

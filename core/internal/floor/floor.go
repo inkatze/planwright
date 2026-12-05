@@ -63,7 +63,7 @@ func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 }
 
 func (h *hits) judge(c call.Call) {
-	if redact.Shaped(string(c.Input)) {
+	if redact.Shaped(string(c.Input)) || bytes.IndexByte(c.Input, '\\') >= 0 && redact.Shaped(decodedStrings(c.Input)) {
 		h.deny(ClassSecret, "the call carries a token-shaped value")
 	}
 	switch c.Tool {
@@ -96,6 +96,37 @@ func (h *hits) judge(c call.Call) {
 			}
 		}
 	}
+}
+
+// decodedStrings joins every key and string value of a JSON input as the tool
+// receives them, escapes decoded, so an escape cannot split a token; input
+// with no backslash holds no escape and is read raw. A NUL
+// between them keeps one string's end from joining the next one's start.
+func decodedStrings(input json.RawMessage) string {
+	var b strings.Builder
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case string:
+			b.WriteString(v)
+			b.WriteByte(0)
+		case []any:
+			for _, e := range v {
+				walk(e)
+			}
+		case map[string]any:
+			for k, e := range v {
+				b.WriteString(k)
+				b.WriteByte(0)
+				walk(e)
+			}
+		}
+	}
+	var v any
+	if json.Unmarshal(input, &v) == nil {
+		walk(v)
+	}
+	return b.String()
 }
 
 // fieldsFold returns every top-level value whose key equals name in any
