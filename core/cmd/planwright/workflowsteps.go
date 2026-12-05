@@ -100,7 +100,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(exitUsage, err)
 	}
-	*root = string(bytes.TrimSpace(top))
+	*root = string(bytes.TrimSuffix(top, []byte("\n")))
 	mb, err := git(*root, "merge-base", "--end-of-options", *base, "HEAD")
 	if err != nil {
 		return fail(exitUsage, fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", *base, err))

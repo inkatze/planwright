@@ -193,6 +193,14 @@ func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
 	if rc, out, _ := steps(t, filepath.Join(dir, "sub"), base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/ci.yml:7") {
 		t.Errorf("a root below the top: exit %d\n%s", rc, out)
 	}
+	// The top's path is read exactly: a space ending it is part of it.
+	spaced := filepath.Join(t.TempDir(), "repo ")
+	if err := os.Rename(dir, spaced); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := steps(t, spaced, base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/ci.yml:7") {
+		t.Errorf("a top ending in a space: exit %d\n%s%s", rc, out, errw)
+	}
 }
 
 // A changed workflow the check cannot read fails it; a base that does not
