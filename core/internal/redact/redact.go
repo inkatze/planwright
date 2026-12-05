@@ -159,14 +159,14 @@ var (
 )
 
 // Reading a name's value scans the rest of its word, so the cost grows with
-// names times length. Past either bound, text holding a name is redacted
-// whole: that caps the product, so the read takes seconds at the bounds rather
-// than growing with the input, and nothing is redacted less. Text just under
-// both bounds can still take several seconds; the bounds sit well past the
-// largest tool inputs the fleet's logs hold.
+// names times length. Past any of these bounds, text holding a name is
+// redacted whole: the product bound caps that cost, the other two cap each
+// factor, and nothing is redacted less. All three sit well past the largest
+// tool inputs the fleet's logs hold.
 const (
-	maxNamedLen = 64 << 10
-	maxNames    = 256
+	maxNamedLen  = 64 << 10
+	maxNames     = 256
+	maxNamedWork = 2_000_000
 )
 
 // Text returns s with every credential it recognises replaced.
@@ -184,7 +184,7 @@ func Text(s string) string {
 		return s
 	}
 	shapes, isJSON := inText, json.Valid([]byte(s))
-	if len(s) > maxNamedLen || len(names) > maxNames {
+	if len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
 		if isJSON {
 			return `"[redacted]"`
 		}

@@ -404,11 +404,15 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		strings.Repeat("password=[redacted]", n),
 		`sh -c '` + strings.Repeat("password=$", n) + `(x)'`, `echo '` + strings.Repeat(`password=a$"b`, n) + `$(x)'`,
 		strings.Repeat(`'token=a"$(x)"'`, n),
-		// Just inside both bounds, each name closing the nested shell's quote
-		// and its word running on to the end of the text.
+		// Just inside every bound, each name closing the nested shell's quote
+		// and its word running on to the end of the text: names spread through
+		// the text, and as many as the work bound allows at the length bound,
+		// all at its front.
 		underBounds(`bash -c "echo `, `'password=' `, `"`),
 		underBounds(`{"c":"bash -c \"echo `, `'password=' `, `\""}`),
 		underBounds(`sh -c 'echo `, `"token=" `, `'`),
+		frontLoaded(`sh -c '`, `"token=" `, `"x"`, `'`),
+		frontLoaded(`{"c":"sh -c '`, `\"token=\" `, `\"x\"`, `'"}`),
 	} {
 		start := time.Now()
 		out := Text(in)
@@ -422,10 +426,17 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 }
 
 // underBounds repeats name maxNames times between head and tail, padding each
-// so the text stays just under maxNamedLen.
+// so names times length stays just under maxNamedWork.
 func underBounds(head, name, tail string) string {
-	pad := (maxNamedLen-len(head)-len(tail))/maxNames - len(name)
+	pad := (maxNamedWork/maxNames-len(head)-len(tail))/maxNames - len(name)
 	return head + strings.Repeat(name+strings.Repeat("x", pad), maxNames) + tail
+}
+
+// frontLoaded puts as many names as maxNamedWork allows at maxNamedLen right
+// after head, then repeats filler up to just under maxNamedLen before tail.
+func frontLoaded(head, name, filler, tail string) string {
+	front := head + strings.Repeat(name, maxNamedWork/maxNamedLen)
+	return front + strings.Repeat(filler, (maxNamedLen-len(front)-len(tail))/len(filler)) + tail
 }
 
 // Text holding a credential name past either bound is redacted whole, and
@@ -433,6 +444,7 @@ func underBounds(head, name, tail string) string {
 func TestTextPastItsBoundsIsRedactedWhole(t *testing.T) {
 	names := func(n int) string { return strings.Repeat("password=abcdefgh ", n) }
 	long := func(n int) string { return "password=abcdefgh " + strings.Repeat("x", n-len("password=abcdefgh ")) }
+	work := func(n, size int) string { return names(n) + strings.Repeat("x", size-len(names(n))) }
 	for in, want := range map[string]string{
 		names(maxNames + 1):                          "[redacted]",
 		`{"c":"` + names(maxNames+1) + `"}`:          `"[redacted]"`,
@@ -443,6 +455,9 @@ func TestTextPastItsBoundsIsRedactedWhole(t *testing.T) {
 		`{"c":"` + long(maxNamedLen-8) + `"}`:        `{"c":"password=[redacted] ` + strings.Repeat("x", maxNamedLen-8-len("password=abcdefgh ")) + `"}`,
 		strings.Repeat("x ", maxNamedLen):            strings.Repeat("x ", maxNamedLen),
 		"ghp_" + strings.Repeat("a1B2", maxNamedLen): "[redacted:token]",
+		// Names times length at the work bound, and one byte past it.
+		work(40, maxNamedWork/40):   strings.Repeat("password=[redacted] ", 40) + strings.Repeat("x", maxNamedWork/40-40*len("password=abcdefgh ")),
+		work(40, maxNamedWork/40+1): "[redacted]",
 	} {
 		if got := Text(in); got != want {
 			t.Errorf("a %d-byte input became %.60q, want %.60q", len(in), got, want)
