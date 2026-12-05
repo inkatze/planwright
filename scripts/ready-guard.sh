@@ -259,8 +259,9 @@ lower() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]'; }
 # tree's sibling wall-clock bounds, so all three behave identically on
 # malformed input. The default is 10 rather than fleet-cleanup's 20 because
 # this bound sits in the interactive tool-call path, where the worst case is
-# four calls (view, UNKNOWN re-query, compare, and a behind PR's check read)
-# plus the policy read.
+# five bounded calls (view, UNKNOWN re-query, compare, a behind PR's check
+# read, and its walk past a full page of checks, every page under the one
+# bound) plus the policy read.
 gh_timeout() {
   gt_v="${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}"
   case $gt_v in
