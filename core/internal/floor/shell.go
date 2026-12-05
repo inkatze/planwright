@@ -75,6 +75,7 @@ func (h *hits) shell(src string, depth int) {
 				h.moved = h.moved || (a.Name != nil && movers[a.Name.Value])
 				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
 			}
+			remote := false
 			for i, a := range n.Args {
 				w := toWord(a)
 				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
@@ -82,6 +83,12 @@ func (h *hits) shell(src string, depth int) {
 				if i == 0 && (w.text == "cd" || w.text == "pushd" || w.text == "popd") {
 					h.repoMoved = h.repoMoved || len(n.Args) != 2 || toWord(n.Args[1]).text != "."
 				}
+				// A remote given another address is another repository under the
+				// same name: its configuration key, or git remote's verbs for it.
+				t := strings.ToLower(w.text)
+				h.repoMoved = h.repoMoved || remoteURL.MatchString(t) ||
+					remote && (t == "set-url" || t == "add" || t == "rename")
+				remote = remote || t == "remote"
 			}
 		case *syntax.DeclClause:
 			h.moved = true
@@ -180,6 +187,10 @@ func listsNames(n *syntax.ParamExp) bool {
 	w, ok := n.Index.(*syntax.Word)
 	return ok && (w.Lit() == "@" || w.Lit() == "*")
 }
+
+// remoteURL is a remote's fetch or push address as a configuration key, in
+// lower case, alone or with its value, after -c or not.
+var remoteURL = regexp.MustCompile(`^(?:-c)?remote\..*\.(?:push)?url(?:=|$)`)
 
 // repoEnv are the variables that point git at another repository.
 var repoEnv = wordSet(`GIT_DIR GIT_COMMON_DIR`)

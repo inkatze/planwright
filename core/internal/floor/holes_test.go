@@ -424,3 +424,25 @@ func TestIndirectionThroughAnArrayElement(t *testing.T) {
 		{`echo "${!GH_TOKEN[@]}"`, nil, false},
 	})
 }
+
+// A call that repoints a remote moves the repository a push lands in, so
+// the session's branch name there may be another branch.
+func TestRepointingARemoteMovesTheRepository(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	expectBash(t, []verdict{
+		{`git -c remote.origin.url=https://x/y push -f origin planwright/demo/task-1`, ask, false},
+		{`git -cremote.origin.url=https://x/y push -f origin planwright/demo/task-1`, ask, false},
+		{`git remote set-url origin https://x/y && git push -f origin planwright/demo/task-1`, ask, false},
+		{`git remote set-url --push origin https://x/y; git push -f origin planwright/demo/task-1`, ask, false},
+		{`git config remote.origin.url https://x/y; git push -f origin planwright/demo/task-1`, ask, false},
+		{`git config --local Remote.Origin.URL https://x/y; git push -f origin planwright/demo/task-1`, ask, false},
+		{`git remote rename origin old && git remote add origin https://x/y && git push -f origin planwright/demo/task-1`, ask, false},
+		{`f() { git push -f origin planwright/demo/task-1; }; git remote set-url origin https://x/y; f`, ask, false},
+		{`sh -c 'git remote set-url origin https://x/y'; git push -d origin planwright/demo/task-1`, ask, false},
+		{`git remote set-url origin https://x/y && gh api -X DELETE 'repos/{owner}/{repo}/git/refs/heads/planwright/demo/task-1'`, ask, false},
+		{`git remote set-url origin https://x/y`, nil, false},
+		{`git remote -v && git push -f origin planwright/demo/task-1`, nil, false},
+		{`git remote show origin && git push -f origin planwright/demo/task-1`, nil, false},
+		{`git remote set-url origin https://x/y && git push origin planwright/demo/task-1`, nil, false},
+	})
+}
