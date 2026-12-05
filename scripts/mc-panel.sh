@@ -878,29 +878,22 @@ if [ "$verb" = install ]; then
     printf 'format\t%s\nroot\t%s\nversion\t%s\nrecorded\t%s\ndoctrine\t1\n' "$MC_FORMAT" "$root" "$version" "$NOW"
     [ -z "$docs" ] || printf '%s\n' "$docs" | awk -F '\t' '{ print "doc\t" $1 "\t" $2 }'
   } >"$rec_tmp" || mc_fail "cannot write the install record"
+  # Cut short of mc-event.sh's text cap, saying so.
+  cut_text() {
+    if [ "${#1}" -gt 500 ]; then
+      printf '%s...' "$(printf '%s' "$1" | cut -c1-497)"
+    else
+      printf '%s' "$1"
+    fi
+  }
   doc_text=""
-  if [ -n "$changed_docs" ]; then
-    doc_text="doctrine changed with planwright $version: $changed_docs"
-    if [ "${#doc_text}" -gt 500 ]; then
-      doc_text="$(printf '%s' "$doc_text" | cut -c1-497)..."
-    fi
-  fi
+  [ -z "$changed_docs" ] || doc_text=$(cut_text "doctrine changed with planwright $version: $changed_docs")
+  # The same copy (a record taking its first digests, or a checkout whose
+  # doctrine moved under one version) raises only a doctrine change.
+  kind=""
   if [ "$same" -eq 1 ]; then
-    # The same copy: a record taking its first digests, or a checkout whose
-    # doctrine moved under one version. Only a doctrine change is raised.
-    if [ -n "$doc_text" ]; then
-      mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
-        || mc_fail "the doctrine-changed event could not be stored"
-    fi
-    if [ -L "$rec" ]; then
-      rm -f -- "$rec" || mc_fail "the install record could not be written"
-    fi
-    mv -f -- "$rec_tmp" "$rec" || mc_fail "the install record could not be written"
-    rec_tmp=""
-    printf 'install\tsame\t%s\t%s\n' "$version" "$root"
-    exit 0
-  fi
-  if [ -z "$was_version" ]; then
+    state=same
+  elif [ -z "$was_version" ]; then
     state=first
     kind=planwright-recorded
     text="planwright $version is at $root; no earlier version is on record for this program"
@@ -919,12 +912,10 @@ if [ "$verb" = install ]; then
       [ -z "$entries" ] || text="$text. Changes: $entries"
     fi
   fi
-  # Cut short of mc-event.sh's text cap, saying so.
-  if [ "${#text}" -gt 500 ]; then
-    text="$(printf '%s' "$text" | cut -c1-497)..."
+  if [ -n "$kind" ]; then
+    mc_event emit --program "$program" --now "$NOW" -- "$kind" "$program" "$(cut_text "$text")" >/dev/null \
+      || mc_fail "the $kind event could not be stored"
   fi
-  mc_event emit --program "$program" --now "$NOW" -- "$kind" "$program" "$text" >/dev/null \
-    || mc_fail "the $kind event could not be stored"
   # Raised beside the update so a program re-checks only its rules that read
   # the docs named; a refused one leaves the old record, so both are raised
   # again by the next check.
@@ -932,17 +923,18 @@ if [ "$verb" = install ]; then
     mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
       || mc_fail "the doctrine-changed event could not be stored"
   fi
+  not_written="the install record could not be written"
+  [ -z "$kind" ] || not_written="the $kind event is stored but $not_written"
   # mv onto a link to a directory would land inside it, so the link goes.
   if [ -L "$rec" ]; then
-    rm -f -- "$rec" || mc_fail "the $kind event is stored but the install record could not be written"
+    rm -f -- "$rec" || mc_fail "$not_written"
   fi
-  mv -f -- "$rec_tmp" "$rec" || mc_fail "the $kind event is stored but the install record could not be written"
+  mv -f -- "$rec_tmp" "$rec" || mc_fail "$not_written"
   rec_tmp=""
-  if [ "$state" = first ]; then
-    printf 'install\tfirst\t%s\t%s\n' "$version" "$root"
-  else
-    printf 'install\tchanged\t%s\t%s\t%s\n' "$version" "$root" "$was_version"
-  fi
+  case $state in
+    changed) printf 'install\tchanged\t%s\t%s\t%s\n' "$version" "$root" "$was_version" ;;
+    *) printf 'install\t%s\t%s\t%s\n' "$state" "$version" "$root" ;;
+  esac
   exit 0
 fi
 
