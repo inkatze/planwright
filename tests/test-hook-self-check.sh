@@ -154,6 +154,29 @@ case $(result_of "$DIR") in
   *) fail "h11: the earlier run's heartbeat let a hookless run go on: $(result_of "$DIR")" ;;
 esac
 
+# --- h12: a worker that ignores TERM is still stopped, KILL after a bound ----
+ev="$tmp/ev-h12"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" >"$ev"
+run_case h12 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120 SHIM_IGNORE_TERM=1
+expect_stopped "h12 (worker ignores TERM)" h12
+[ "$ELAPSED" -lt 30 ] || fail "h12: the stop was not escalated (the launch took ${ELAPSED}s)"
+
+# --- h13: the stream after the stop is ignored: a late rate-limit result holds
+# nothing and engages no throttle ---------------------------------------------
+line_rl_result='{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"terminal_reason":"api_error","result":"You have hit your weekly limit, resets in 2 hours","session_id":"'$sid'"}'
+ev="$tmp/ev-h13"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_rl_result" >"$ev"
+run_case h13 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_stopped "h13 (late result after the stop)" h13
+[ ! -e "$tmp/h-h13/quota" ] || fail "h13: a result the stopped worker wrote after the stop held the vendor"
+
+# --- h14: the verdict is the supervisor's own, not a file in the worker's dir:
+# a stray hook-missing file does not mark a healthy run ------------------------
+ev="$tmp/ev-h14"
+printf '%s\n' "$line_init" "$line_tool_use" "$line_tool_ok" "$line_result" >"$ev"
+run_case h14 "$ev" SHIM_TOUCH_MARKER=1
+expect_running_on "h14 (stray marker, hooks on)" h14
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'

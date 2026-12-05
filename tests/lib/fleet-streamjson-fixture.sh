@@ -110,7 +110,10 @@ cat >"$tmp/bin/claude" <<'SHIM'
 #   SHIM_NO_HOOK=1    the session's hooks are off: no heartbeat is written
 #   SHIM_HOLD         sleep last, holding no stream open (a worker that runs
 #                     on until it is stopped)
+#   SHIM_IGNORE_TERM=1  the worker ignores SIGTERM (only SIGKILL stops it)
+#   SHIM_TOUCH_MARKER=1 drop a stray hook-missing file beside the heartbeat
 printf '%s\n' "$*" >>"$SHIM_RECORD_DIR/argv"
+[ "${SHIM_IGNORE_TERM:-0}" != 1 ] || trap '' TERM
 # The wrapper execs this shim, so it cannot appear in argv; what it leaves
 # behind is the environment, which is the property worth asserting.
 printf 'ghost=%s\n' "${CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION-<unset>}" >>"$SHIM_RECORD_DIR/env"
@@ -141,6 +144,9 @@ fi
 # touches the heartbeat before any tool call; SHIM_NO_HOOK=1 is one with them off.
 if [ -n "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] && [ "${SHIM_NO_HOOK:-0}" != 1 ]; then
   : >"$PLANWRIGHT_HOOK_HEARTBEAT"
+fi
+if [ -n "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] && [ "${SHIM_TOUCH_MARKER:-0}" = 1 ]; then
+  : >"${PLANWRIGHT_HOOK_HEARTBEAT%/*}/hook-missing"
 fi
 if [ -n "${SHIM_EVENTS:-}" ]; then
   cat "$SHIM_EVENTS"

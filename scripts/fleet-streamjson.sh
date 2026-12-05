@@ -78,10 +78,8 @@
 #   hook-heartbeat   touched by the session's planwright PreToolUse hook
 #                    (scripts/hook-heartbeat.sh, told the path through
 #                    PLANWRIGHT_HOOK_HEARTBEAT); absent at the session's first
-#                    tool call, the run is stopped and hook-missing marks it,
-#                    its result row carrying cause=hook-missing
-#   hook-missing     the marker that stop leaves; both are cleared at each run's
-#                    start
+#                    tool call, the run is stopped, its result row carrying
+#                    cause=hook-missing. Cleared at each run's start.
 #   supervisor.pid / worker.pid / recover.lock / journal.lock / launch.lock
 #   supervisor.start / worker.start  when each recorded process began, so a
 #                    pid the host reissued to another process reads dead
@@ -1520,6 +1518,35 @@ planwright_plugin_path() {
     }'
 }
 
+# stop_bounded <pid> — TERM, then KILL once a bounded wait runs out. KILL
+# cannot be caught or ignored, so the stop does not rest on the worker's
+# cooperation. pid_live, not `kill -0`: an unsignalable worker reads as dead to
+# the bare probe, which would end the poll early and skip the KILL.
+stop_bounded() {
+  kill "$1" 2>/dev/null || :
+  sb_wait=0
+  while pid_live "$1" && [ "$sb_wait" -lt 20 ]; do
+    sb_wait=$((sb_wait + 1))
+    sleep 0.1
+  done
+  if pid_live "$1"; then
+    kill -9 "$1" 2>/dev/null || :
+  fi
+}
+
+# retire_session <worker> <dir> <cause> <message> — stop the worker whose
+# session runs without planwright, then say so. The verdict lives in sv_hook
+# (and the cause in sv_stop_cause) for the rest of the run: handle_line reads
+# nothing more from the stream, and the run's record is written from it.
+retire_session() {
+  [ "${sv_hook:-armed}" != missing ] || return 0
+  sv_hook=missing
+  sv_stop_cause=$3
+  [ -z "${sv_pid:-}" ] || stop_bounded "$sv_pid"
+  printf '%s\n' "$me: $4" >&2
+  attention_failure "$1" "$2" "$4" || :
+}
+
 # hook_check <worker> <dir> — at a tool call, the session's planwright
 # PreToolUse hook (scripts/hook-heartbeat.sh) must have run by now: a
 # PreToolUse hook runs before the permission request and before the tool. 0
@@ -1534,12 +1561,7 @@ hook_check() {
     sv_hook=checked
     return 0
   fi
-  sv_hook=missing
-  : >"$2/hook-missing"
-  hc_msg="worker $1 made a tool call without the planwright PreToolUse hook (scripts/hook-heartbeat.sh, hooks/hooks.json) having run, so no planwright guard was active in its session; it was stopped. Bare mode, safe mode, disableAllHooks or a disabled planwright plugin each do this: relaunch it without them"
-  printf '%s\n' "$me: $hc_msg" >&2
-  attention_failure "$1" "$2" "$hc_msg" || :
-  [ -z "${sv_pid:-}" ] || kill "$sv_pid" 2>/dev/null || :
+  retire_session "$1" "$2" hook-missing "worker $1 made a tool call without the planwright PreToolUse hook (scripts/hook-heartbeat.sh, hooks/hooks.json) having run, so no planwright guard was active in its session; it was stopped. Bare mode, safe mode, disableAllHooks or a disabled planwright plugin each do this: relaunch it without them"
   return 1
 }
 
@@ -1550,13 +1572,14 @@ handle_line() {
   hl_worker=$1
   hl_dir=$2
   hl_line=$3
+  # A session stopped for running without planwright is over: nothing it
+  # writes after the stop (a request, a result) is acted on.
+  [ "${sv_hook:-armed}" != missing ] || return 0
   case $hl_line in
     *'"type":"control_request"'*)
       case $hl_line in
         *'"subtype":"can_use_tool"'*) hook_check "$hl_worker" "$hl_dir" || return 0 ;;
       esac
-      # A stopped session's requests go unanswered: no item for them.
-      [ "${sv_hook:-armed}" != missing ] || return 0
       hl_id=$(json_field "$hl_line" request_id)
       if ! valid_reqid "$hl_id"; then
         printf '%s\n' "$me: refused a control_request with an out-of-grammar request_id" >&2
@@ -1686,6 +1709,16 @@ supervise() {
   sv_dir=$2
   sv_init=$3
   shift 3
+  # The hook resolves only an absolute heartbeat path: one that cannot be
+  # resolved would read every healthy session as hookless, so the launch fails.
+  sv_hb_dir=$(cd -P -- "$sv_dir" 2>/dev/null && pwd -P) || sv_hb_dir=''
+  case $sv_hb_dir in
+    *"$NL"* | '' | [!/]*)
+      printf '%s\n' "$me: cannot resolve an absolute path for worker $sv_worker's hook heartbeat; the launch is refused" >&2
+      return 2
+      ;;
+  esac
+  sv_hb=$sv_hb_dir/hook-heartbeat
   rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
   mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
   # The start is recorded first: a reader that finds the pid file finds, or
@@ -1706,11 +1739,11 @@ supervise() {
     printf '%s\n' "$sv_since" >"$sv_dir/replay-since" 2>/dev/null \
       || printf '%s\n' "$me: could not write $sv_dir/replay-since; worker $sv_worker's unread steers will not be reported" >&2
   fi
-  # The hook self-check (hook_check): each run starts with no heartbeat, and
-  # the hook resolves only an absolute path.
-  rm -f "$sv_dir/hook-heartbeat" "$sv_dir/hook-missing"
+  # The hook self-check (hook_check): each run starts with no heartbeat and
+  # no verdict.
+  rm -f "$sv_dir/hook-heartbeat"
   sv_hook=armed
-  sv_hb=$(cd -- "$sv_dir" 2>/dev/null && pwd -P)/hook-heartbeat
+  sv_stop_cause=''
   PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
   sv_pid=$!
   record_start "$sv_dir" worker.pid "$sv_pid"
@@ -1737,19 +1770,7 @@ supervise() {
     # its first line, and the unbounded version therefore returns promptly too.
     # A case built on that race would pass for the wrong reason more often
     # than it caught anything.
-    kill "$sv_pid" 2>/dev/null || :
-    # pid_live, not `kill -0`: an unsignalable worker reads as dead to the
-    # bare probe, which would end the poll early, skip the KILL, and drop
-    # straight into the unbounded wait this bound exists to remove — the hang
-    # coming back through the check meant to prevent it.
-    sv_wait=0
-    while pid_live "$sv_pid" && [ "$sv_wait" -lt 20 ]; do
-      sv_wait=$((sv_wait + 1))
-      sleep 0.1
-    done
-    if pid_live "$sv_pid"; then
-      kill -9 "$sv_pid" 2>/dev/null || :
-    fi
+    stop_bounded "$sv_pid"
     wait "$sv_pid" 2>/dev/null || :
     printf '%s\n' "$me: could not publish worker.pid for $sv_worker; the worker was closed rather than left unrecorded" >&2
     return 2
@@ -1798,10 +1819,10 @@ supervise() {
   wait "$sv_pid"
   sv_ec=$?
   rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
-  if [ -f "$sv_dir/hook-missing" ]; then
-    # Stopped by hook_check: whatever the stream said after, the run ended there.
+  if [ "$sv_hook" = missing ]; then
+    # Retired (retire_session): whatever the stream said after, the run ended there.
     sv_now=$(now_epoch) || sv_now=0
-    printf 'exit\t%s\t%s\ttrue\tcause=hook-missing\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
+    printf 'exit\t%s\t%s\ttrue\tcause=%s\n' "$sv_ec" "$sv_now" "$sv_stop_cause" >"$sv_dir/result"
   elif [ ! -f "$sv_dir/result" ]; then
     # The read loop ended with no `result` event: the worker exited without
     # completing the protocol. This is an END record, not a completion —
