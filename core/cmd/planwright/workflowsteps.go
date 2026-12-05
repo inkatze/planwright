@@ -23,7 +23,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	const usage = "usage: planwright workflow-steps [--root <dir>] [--base <rev>]"
 	fs := flag.NewFlagSet("workflow-steps", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "the repository")
+	root := fs.String("root", ".", "a directory in the repository")
 	base := fs.String("base", "origin/main", "the revision the change is judged against")
 	if fs.Parse(args) != nil || fs.NArg() > 0 || *root == "" || *base == "" || strings.HasPrefix(*base, "-") {
 		fmt.Fprintln(errw, usage)
@@ -33,6 +33,12 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: workflow-steps:", err)
 		return rc
 	}
+	// Paths are read from the repository's top, wherever under it root is.
+	top, err := git(*root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fail(exitUsage, err)
+	}
+	*root = string(bytes.TrimSpace(top))
 	mb, err := git(*root, "merge-base", "--end-of-options", *base, "HEAD")
 	if err != nil {
 		return fail(exitUsage, fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", *base, err))

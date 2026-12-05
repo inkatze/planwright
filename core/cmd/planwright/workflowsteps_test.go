@@ -90,6 +90,17 @@ func TestWorkflowStepsFailsATouchedStep(t *testing.T) {
 	}
 }
 
+// A root below the repository's top judges the repository's workflows, not
+// an empty directory's.
+func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
+	write(t, dir, "sub/keep", "")
+	if rc, out, _ := steps(t, filepath.Join(dir, "sub"), base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/ci.yml:7") {
+		t.Errorf("a root below the top: exit %d\n%s", rc, out)
+	}
+}
+
 // A changed workflow the check cannot read fails it; a base that does not
 // resolve, or reads as an option, refuses.
 func TestWorkflowStepsFailsClosed(t *testing.T) {
