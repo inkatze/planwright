@@ -25,7 +25,8 @@ fail() {
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
-trap 'rm -rf "$tmp"' EXIT
+# chmod first: a failing run can leave a side's locked directories in there.
+trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 run_h() {
   rc=0
@@ -293,10 +294,7 @@ rm -r "$lr/core/compare/held/cases/no-args"
 mkdir -p "$tmp/sigtmpd"
 TMPDIR=$tmp/sigtmpd signal_test "record, TERM with a locked directory" TERM 143 record --root "$lr" "$lr/core/compare/held"
 for f in "$tmp"/sigtmpd/*; do
-  if [ -e "$f" ]; then
-    chmod -R u+rwx "$f"
-    fail "record, TERM with a locked directory: scratch left behind: $f"
-  fi
+  [ ! -e "$f" ] || fail "record, TERM with a locked directory: scratch left behind: $f"
 done
 
 # --- a side ended by a signal records 128 plus its number, as a shell would.
