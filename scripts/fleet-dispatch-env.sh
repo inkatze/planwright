@@ -125,8 +125,9 @@
 #                                           presence of <cmd>, then exits 0
 #                                           without exec, so the dispatch reports
 #                                           a refusal before it creates a session.
-#                                           Both forms refuse bare and safe mode
-#                                           (exit 2): `--bare`, `-b`, `--bare=…`,
+#                                           Both forms, and --emit-launch,
+#                                           refuse bare and safe mode (exit 2):
+#                                           `--bare`, `-b`, `--bare=…`,
 #                                           `--safe-mode` or `--safe-mode=…`
 #                                           ahead of the first `--`, or a true
 #                                           CLAUDE_CODE_SIMPLE or
@@ -180,8 +181,7 @@
 # shell's not-found/not-executable convention (typically 127/126, but
 # shell-dependent — a bash acting as /bin/sh reports 126 for a missing file);
 # --print, --emit-launch, and an accepted --check exit 0; a no-command or otherwise malformed
-# invocation is a usage error, exit 2, as is a refused bare or safe mode
-# (--emit-launch refuses the two flags, not the environment variables).
+# invocation is a usage error, exit 2, as is a refused bare or safe mode.
 set -u
 
 # Pin C for byte-stable behavior, consistent with the sibling scripts. A
@@ -352,7 +352,6 @@ refuse_hookless_env() {
 
 case ${1:-} in
   --print) ;;
-  --emit-launch) refuse_hookless_args "$@" ;;
   *)
     refuse_hookless_env
     refuse_hookless_args "$@"

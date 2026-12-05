@@ -115,6 +115,13 @@ for f in -b --bare=1 --safe-mode --safe-mode=1; do
   run_wrapper --emit-launch - claude "$f"
   [ "$RC" -eq 2 ] || fail "--emit-launch claude $f: expected exit 2, got $RC ($OUT)"
 done
+# The line is emitted to be registered and run later: a bare or safe mode the
+# emitting environment asks for is refused now, before anything registers it.
+for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=on; do
+  run_wrapper --emit-launch "$envset" claude -p -- hello
+  [ "$RC" -eq 2 ] || fail "--emit-launch under $envset: expected exit 2, got $RC ($OUT)"
+  case $OUT in *"'claude'"*) fail "--emit-launch under $envset printed a launch line ($OUT)" ;; esac
+done
 
 # --- the stream-json launcher refuses before it registers a dispatch ---------
 printf 'do the thing\n' >"$tmp/prompt"
@@ -171,6 +178,32 @@ for f in -b --bare=yes --safe-mode --safe-mode=1; do
     launch sjflag execution-backends:4 --prompt-file "$tmp/prompt" --foreground -- "$f" 2>&1) || rc=$?
   [ "$rc" -eq 2 ] || fail "stream-json launch with $f: expected exit 2, got $rc ($out)"
   [ ! -s "$rec/argv" ] || fail "stream-json launch with $f: the CLI ran"
+done
+
+# --- the tower launcher refuses before it creates its log or starts anything --
+FTL="$here/../scripts/fleet-tower-launch.sh"
+cat >"$tmp/tower-claude" <<EOF
+#!/bin/sh
+: >"$tmp/tower-ran"
+EOF
+chmod +x "$tmp/tower-claude"
+mkdir -p "$tmp/tower-checkout" "$tmp/tower-fleet"
+chmod 700 "$tmp/tower-fleet"
+for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=true; do
+  for dry in '' --dry-run; do
+    rc=0
+    out=$(env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT PLANWRIGHT_TEST_SEAM=1 \
+      PLANWRIGHT_FLEET_STATE_DIR="$tmp/tower-fleet" PLANWRIGHT_TOWER_LAUNCH_CLAUDE="$tmp/tower-claude" \
+      "$envset" /bin/sh "$FTL" demo --checkout "$tmp/tower-checkout" $dry 2>&1) || rc=$?
+    [ "$rc" -eq 2 ] || fail "tower launch ${dry:-live} under $envset: expected exit 2, got $rc ($out)"
+    case $out in
+      *'bare mode'* | *'safe mode'*) ;;
+      *) fail "tower launch ${dry:-live} under $envset: the refusal does not say why ($out)" ;;
+    esac
+    case $out in *tower-launch*) fail "tower launch ${dry:-live} under $envset: a launch was reported ($out)" ;; esac
+    [ ! -e "$tmp/tower-fleet/tower-launch" ] || fail "tower launch ${dry:-live} under $envset: a launch log was created"
+    [ ! -e "$tmp/tower-ran" ] || fail "tower launch ${dry:-live} under $envset: the CLI ran"
+  done
 done
 
 assert_nothing_left_running

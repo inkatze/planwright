@@ -98,7 +98,10 @@ PLANWRIGHT_FLEET_STATE_DIR=$lockhome "$STATE" unlock
 elroot="$tmp/elroot"
 mkdir -p "$elroot"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$elroot/"
-printf '#!/bin/sh\nexit 1\n' >"$elroot/scripts/fleet-dispatch-env.sh"
+# Only the launch construction fails: the bare- and safe-mode check the
+# dispatch asks first still passes.
+# shellcheck disable=SC2016 # the stub's own $1, expanded when it runs
+printf '#!/bin/sh\n[ "$1" != --emit-launch ] || exit 1\nexit 0\n' >"$elroot/scripts/fleet-dispatch-env.sh"
 new_case
 OUT=$(/bin/sh "$elroot/scripts/flight-dispatch.sh" dispatch readme-typo --backend print --ask-file "$c/ask.txt" \
   --grounds-file "$c/grounds.txt" --repo-root "$c/primary" </dev/null 2>"$tmp/err")
@@ -642,5 +645,25 @@ run dispatch readme-typo --backend print --ask-file "$c/ask.txt" \
 [ "$RC" -eq 0 ] && [ "$(field "$OUT" home)" = pr ] \
   || fail "with the PR home available, an outside-root dispatch must take it (rc $RC, home $(field "$OUT" home): $ERR)"
 echo "ok: a spec root outside the checkout refuses a file home before placing anything"
+
+# --- 13. bare and safe mode (REQ-B1.8, core-rewrite D-20) ----------------------
+# The worker launch runs through the dispatch-env wrapper, which refuses either
+# mode, but only when the session starts, after the flight is placed. Asked
+# first, a refused dispatch places nothing, on either backend.
+for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=yes; do
+  for be in print tmux; do
+    new_case
+    export "${envset?}"
+    run dispatch readme-typo --backend "$be" --ask-file "$c/ask.txt" \
+      --grounds-file "$c/grounds.txt" --repo-root "$c/primary"
+    unset CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE
+    [ "$RC" -eq 2 ] || fail "a $be dispatch under $envset must be refused (rc $RC: $ERR)"
+    case $ERR in *'bare mode'* | *'safe mode'*) ;; *) fail "the $be refusal under $envset must say why: $ERR" ;; esac
+    case $OUT in *launch*) fail "a $be dispatch under $envset printed a launch: $OUT" ;; esac
+    [ "$(flight_branches)" -eq 0 ] || fail "a $be dispatch under $envset must mint no flight branch"
+    [ "$(briefs)" -eq 0 ] || fail "a $be dispatch under $envset must leave no brief"
+  done
+done
+echo "ok: bare and safe mode are refused before a flight is placed"
 
 finish test-flight-dispatch-paths

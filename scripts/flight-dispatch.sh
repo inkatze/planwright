@@ -1388,6 +1388,10 @@ cmd_dispatch() {
     die 2 "the spec root lies outside this checkout, so a flight record cannot be committed there; dispatch without --home file to carry it in the PR body; nothing was placed"
   fi
 
+  # Either backend's launch refuses bare and safe mode only once it runs,
+  # after the flight is placed; asked first, a refusal places nothing.
+  /bin/sh "$ENVWRAP" --check claude </dev/null >/dev/null || die 2 "nothing was placed"
+
   # The root the brief pins for the worker, which the point check runs under.
   _wr=$(worker_root)
   brief_root=${_wr:-$root_dir}

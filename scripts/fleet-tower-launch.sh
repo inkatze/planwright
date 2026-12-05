@@ -159,6 +159,9 @@ fi
 
 set -- "$script_dir/fleet-dispatch-env.sh" --inbound accept "$cli" -p --name "$name" \
   --settings "$profile" --output-format json "$prompt"
+# The wrapper would refuse bare or safe mode only once the tower starts, after
+# its log is created and its launch reported; asked here, nothing is.
+/bin/sh "$script_dir/fleet-dispatch-env.sh" --check "$cli" </dev/null >/dev/null || exit 2
 
 if [ "$dry" = 1 ]; then
   printf 'tower-launch%sargv' "$TAB"
