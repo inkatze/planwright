@@ -48,8 +48,8 @@ func TestARealClockReadInATestFails(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if len(got) == 0 {
-			t.Errorf("%s: a real clock read passed the check", name)
+		if len(got) != 1 {
+			t.Errorf("%s: %d findings, want 1: %v", name, len(got), got)
 		}
 	}
 	if got, err := Check("demo/x_test.go", []byte(fakeTest)); err != nil || len(got) > 0 {
@@ -78,6 +78,11 @@ func TestOnlyTheClockPackageReadsTheRealClock(t *testing.T) {
 		"a call":              "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real{}.Now()\n",
 		"a method expression": "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real.Now(clock.Real{})\n",
 		"a renamed import":    "package x\nimport c \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (c.Real{}).After(1)\n",
+		"a pointer":           "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (&clock.Real{}).Now()\n",
+		"new":                 "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = new(clock.Real).Now()\n",
+		"a conversion":        "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real(struct{}{}).Now()\n",
+		"the interface":       "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Clock(clock.Real{}).Now()\n",
+		"a pointer method":    "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (*clock.Real).Now(&clock.Real{})\n",
 	} {
 		if got, _ := Check("internal/store/x.go", []byte(src)); len(got) == 0 {
 			t.Errorf("core code reading the real clock through %s passed", name)
@@ -86,6 +91,10 @@ func TestOnlyTheClockPackageReadsTheRealClock(t *testing.T) {
 	own := "package clock\nimport \"testing\"\nfunc TestX(t *testing.T) { _ = Real{}.Now() }\n"
 	if got, _ := Check("internal/clock/x_test.go", []byte(own)); len(got) == 0 {
 		t.Error("the clock package's own test reading Real passed")
+	}
+	ownNew := "package clock\nimport \"testing\"\nfunc TestX(t *testing.T) { _ = new(Real).Now() }\n"
+	if got, _ := Check("internal/clock/x_test.go", []byte(ownNew)); len(got) == 0 {
+		t.Error("the clock package's own test reading new(Real) passed")
 	}
 }
 

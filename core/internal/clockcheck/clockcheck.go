@@ -1,8 +1,8 @@
 // Package clockcheck finds Go code that reads the real clock where it must
 // take the core's clock instead: any test, and any of the core's code outside
 // the clock package. It reads source only, so a read hidden behind another
-// package's function, or made through a clock.Real held in a variable, is out
-// of its sight.
+// package's function, or made through a clock.Real held in a variable, behind
+// a type alias or embedded in a struct, is out of its sight.
 package clockcheck
 
 import (
@@ -93,27 +93,52 @@ func Check(rel string, src []byte) ([]Finding, error) {
 		}
 		watched[local] = names
 	}
-	// isReal reports whether e is the Real type or a value of it written as a
-	// literal; a Real held in a variable needs type information to see.
-	isReal := func(e ast.Expr) bool {
-		for {
-			p, ok := e.(*ast.ParenExpr)
-			if !ok {
-				break
-			}
-			e = p.X
-		}
-		if lit, ok := e.(*ast.CompositeLit); ok {
-			e = lit.Type
-		}
+	// named reports whether e names the clock package's type called name.
+	named := func(e ast.Expr, name string) bool {
 		switch t := e.(type) {
 		case *ast.SelectorExpr:
 			x, ok := t.X.(*ast.Ident)
-			return ok && clockName != "" && x.Name == clockName && t.Sel.Name == "Real"
+			return ok && clockName != "" && x.Name == clockName && t.Sel.Name == name
 		case *ast.Ident:
-			return bareReal && t.Name == "Real"
+			return bareReal && t.Name == name
 		}
 		return false
+	}
+	// isReal reports whether e is the Real type, a pointer to it, or a value
+	// of it written in place: a literal, its address, new(Real), a conversion
+	// to Real, or one to Clock. A Real held in a variable, behind an alias or
+	// embedded in a struct needs type information to see.
+	isReal := func(e ast.Expr) bool {
+		for {
+			switch t := e.(type) {
+			case *ast.ParenExpr:
+				e = t.X
+			case *ast.StarExpr:
+				e = t.X
+			case *ast.UnaryExpr:
+				if t.Op != token.AND {
+					return false
+				}
+				e = t.X
+			case *ast.CompositeLit:
+				e = t.Type
+			case *ast.CallExpr:
+				switch {
+				case named(t.Fun, "Real"):
+					return true
+				case len(t.Args) != 1:
+					return false
+				case named(t.Fun, "Clock"):
+					e = t.Args[0]
+				case isNew(t.Fun):
+					e = t.Args[0]
+				default:
+					return false
+				}
+			default:
+				return named(e, "Real")
+			}
+		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
@@ -124,6 +149,8 @@ func Check(rel string, src []byte) ([]Finding, error) {
 			add(sel.Pos(), x.Name+"."+sel.Sel.Name+" reads the real clock")
 		} else if isReal(sel.X) {
 			add(sel.Pos(), "Real."+sel.Sel.Name+" reads the real clock")
+			// The read is named once: the Real inside it is not a second.
+			return false
 		}
 		return true
 	})
@@ -168,4 +195,9 @@ func Scan(root string) ([]Finding, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func isNew(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "new"
 }
