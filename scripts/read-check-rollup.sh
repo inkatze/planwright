@@ -7,8 +7,8 @@
 #
 # "." is the current directory's repository. Fails (exit 1, the reason on
 # stderr, nothing on stdout) unless every page reads, names <head> and the same
-# total, each next page has a fresh cursor, and the entries add up to that
-# total; a rollup past check-runs.jq's rollup_cap is refused on its first page.
+# total, each page but the last holds entries and names a fresh cursor, and the
+# entries add up to that total; a rollup past check-runs.jq's rollup_cap is refused on its first page.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -95,6 +95,9 @@ while :; do
   [ "$seen" -le "$total" ] || die "the pages hold more entries than the rollup's count of $total"
   pages=$pages${parsed#*$'\n'}$'\n'
   [ "$more" = true ] || break
+  # Every page before the last must add entries, so the walk ends within the
+  # rollup's count however the cursors run.
+  [ "$got" -gt 0 ] || die "page $n names more entries but holds none"
   [ "$next" != - ] && [ "$next" != "$cursor" ] || die "page $n names more entries but no fresh cursor to read them"
   # A cursor reaches gh as a field value, never an option.
   [[ $next =~ ^[A-Za-z0-9+/=_-]+$ ]] || die "page $n's cursor is not a shape this walk sends"

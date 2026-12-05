@@ -126,6 +126,13 @@ rollup_pages "$tmp" "$H" "$(rollup_entries 250)"
 jq '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.pageInfo.endCursor = "c1"' "$tmp/rollup-page-2.json" >"$tmp/p" && mv "$tmp/p" "$tmp/rollup-page-2.json"
 run acme/web 7 "$H"
 refused "a cursor that does not advance is refused" "cursor"
+# A page that names more entries but holds none makes no progress; cursors that
+# alternate between two such pages would otherwise loop for ever.
+rollup_pages "$tmp" "$H" "$(rollup_entries 150)"
+jq '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts |= (.nodes = [] | .pageInfo = {hasNextPage: true, endCursor: "c2"})' "$tmp/rollup-page-2.json" >"$tmp/p" && mv "$tmp/p" "$tmp/rollup-page-2.json"
+jq '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.pageInfo.endCursor = "c1"' "$tmp/rollup-page-2.json" >"$tmp/rollup-page-3.json"
+run acme/web 7 "$H"
+refused "a page that names more entries but holds none is refused" "holds none"
 
 # A list that shifted between reads repeats an entry the count does not show.
 rollup_pages "$tmp" "$H" "$(rollup_entries 150)"
