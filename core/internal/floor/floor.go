@@ -182,42 +182,86 @@ func (h *hits) mcpCommand(input json.RawMessage) {
 }
 
 // mcp judges a connector tool by its name and the fields that decide the act.
+// A name is read in any spelling (snake, kebab or camel case); a name that
+// starts with a reading verb only reads.
 func (h *hits) mcp(tool string, input json.RawMessage) {
 	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
-	var in map[string]any
-	if err := json.Unmarshal(input, &in); err != nil {
+	flat := strings.NewReplacer("_", "", "-", "").Replace(name)
+	var obj map[string]any
+	if err := json.Unmarshal(input, &obj); err != nil {
 		h.unsure("the tool's input is unreadable", Kinds...)
 		return
 	}
 	h.mcpCommand(input)
-	switch name {
-	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
+	for _, r := range readVerbs {
+		if strings.HasPrefix(flat, r) {
+			return
+		}
+	}
+	switch {
+	case strings.HasPrefix(flat, "merge") && !strings.HasPrefix(flat, "mergebranch"),
+		strings.Contains(flat, "automerge") && !strings.HasPrefix(flat, "disable"), strings.HasPrefix(flat, "enqueue"):
 		h.deny(ClassMerge, "merging a pull request is a human gate")
-	case "update_ref", "update_reference":
+	case flat == "updateref" || flat == "updatereference":
 		// A connector may honour the key in any letter case, and two readers of
 		// a repeated key may take different ones.
 		forces := fieldsFold(input, "force")
 		if len(forces) == 0 || len(forces) == 1 && string(forces[0]) == "false" {
 			return
 		}
-		ref, _ := in["ref"].(string)
-		h.otherBranch(word{ref, ref != ""}, "a forced ref update")
-	case "delete_branch", "delete_ref":
-		ref, _ := in["branch"].(string)
-		if ref == "" {
-			ref, _ = in["ref"].(string)
-		}
-		h.otherBranch(word{ref, ref != ""}, "deleting a branch on the forge")
-	case "create_pull_request_review", "pull_request_review_write", "submit_pending_pull_request_review",
-		"create_and_submit_pull_request_review":
+		h.refFields(input, "a forced ref update", "ref")
+	case flat == "deletebranch" || flat == "deleteref":
+		h.refFields(input, "deleting a branch on the forge", "branch", "ref")
+	case flat == "createpullrequestreview" || flat == "pullrequestreviewwrite" || flat == "submitpendingpullrequestreview" ||
+		flat == "createandsubmitpullrequestreview":
 		h.deny(ClassMessage, "a review is a message to a person")
+	case strings.Contains(flat, "event") && invites(input):
+		h.deny(ClassMessage, "an event with attendees invites people")
 	default:
-		for _, m := range []string{"send_message", "post_message", "reply", "forward", "add_comment", "add_issue_comment",
-			"issue_write", "create_issue", "send_email", "share_file", "schedule_message", "respond_to_event"} {
-			if strings.Contains(name, m) {
+		for _, m := range messageActs {
+			if strings.Contains(flat, m) {
 				h.deny(ClassMessage, "the tool sends a message to a person")
 				return
 			}
 		}
+	}
+}
+
+// invites reports an input naming any attendee.
+func invites(input json.RawMessage) bool {
+	for _, v := range fieldsFold(input, "attendees") {
+		if s := string(v); s != "null" && s != "[]" && s != `""` {
+			return true
+		}
+	}
+	return false
+}
+
+// readVerbs start the name of a connector tool that only reads.
+var readVerbs = strings.Fields(`get list search read fetch find view describe count query`)
+
+// messageActs are the acts, spelled flat, that send a message to a person.
+var messageActs = strings.Fields(`sendmessage postmessage addmessage reply forward addcomment addissuecomment
+createcomment postcomment issuewrite createissue sendemail sharefile schedulemessage respondtoevent invite
+requestaccess`)
+
+// refFields judges each ref a connector names under any of keys, in any
+// letter case; naming none, the ref is unreadable.
+func (h *hits) refFields(input json.RawMessage, what string, keys ...string) {
+	found := false
+	for _, k := range keys {
+		for _, v := range fieldsFold(input, k) {
+			var ref string
+			if json.Unmarshal(v, &ref) != nil || ref == "" {
+				h.otherBranch(word{"", false}, what)
+				found = true
+				continue
+			}
+			h.otherBranch(word{ref, true}, what)
+			found = true
+		}
+	}
+	if !found {
+		h.otherBranch(word{"", false}, what)
 	}
 }

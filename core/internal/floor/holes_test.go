@@ -166,3 +166,40 @@ func TestGitOptionsThatRunPrograms(t *testing.T) {
 func TestGitGrepPatternsAreNoPager(t *testing.T) {
 	expectBash(t, []verdict{{`git grep -eFOO x`, nil, false}, {`git grep -nOless x`, append([]Class{ClassUnresolved}, Kinds...), false}})
 }
+
+// Connector names are read by what they do, in any spelling: merges and
+// messages beyond the exact names, reads of either passing, and every ref a
+// deletion names.
+func TestConnectorNamesByWhatTheyDo(t *testing.T) {
+	f := New()
+	merge, msg, branch := []Class{ClassMerge}, []Class{ClassMessage}, []Class{ClassBranch}
+	for _, c := range []struct {
+		tool string
+		v    verdict
+	}{
+		{"mcp__github__enable_auto_merge", verdict{`{}`, merge, true}},
+		{"mcp__forge__merge_pr", verdict{`{}`, merge, true}},
+		{"mcp__forge__mergePullRequest", verdict{`{}`, merge, true}},
+		{"mcp__gitlab__merge_merge_request", verdict{`{}`, merge, true}},
+		{"mcp__github__disable_auto_merge", verdict{`{}`, nil, false}},
+		{"mcp__gitlab__get_merge_request", verdict{`{}`, nil, false}},
+		{"mcp__gitlab__list_merge_requests", verdict{`{}`, nil, false}},
+		{"mcp__slack__chat_postMessage", verdict{`{}`, msg, true}},
+		{"mcp__slack__conversations_add_message", verdict{`{}`, msg, true}},
+		{"mcp__claude_ai_Google_Calendar__create_event", verdict{`{"attendees":["a@example.com"]}`, msg, true}},
+		{"mcp__claude_ai_Google_Calendar__create_event", verdict{`{"summary":"x"}`, nil, false}},
+		{"mcp__x__invite_user", verdict{`{}`, msg, true}},
+		{"mcp__claude_ai_Google_Drive__request_access", verdict{`{}`, msg, true}},
+		{"mcp__slack__get_reply_count", verdict{`{}`, nil, false}},
+		{"mcp__slack__list_replies", verdict{`{}`, nil, false}},
+		{"mcp__github__delete_ref", verdict{`{"branch":"planwright/demo/task-1","ref":"heads/main"}`, branch, true}},
+		{"mcp__github__delete_ref", verdict{`{"Ref":"heads/main"}`, branch, true}},
+	} {
+		expect(t, f, row, tool(c.tool, c.v.in), verdict{c.tool + " " + c.v.in, c.v.want, c.v.certain})
+	}
+}
+
+func TestRespondingToAnEventIsAMessageWhateverItsAttendees(t *testing.T) {
+	expect(t, New(), row, tool("mcp__claude_ai_Google_Calendar__respond_to_event", `{"attendees":[]}`),
+		verdict{"respond_to_event", []Class{ClassMessage}, true})
+}
