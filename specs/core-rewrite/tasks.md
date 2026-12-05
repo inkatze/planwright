@@ -1121,14 +1121,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 1.6** — point `convergence`, step `polish`, outcome `halted`: a
-  hard-disqualifier finding in the permission boundary. A typed-nil clock
-  passes the nil-clock guard in the engine's hard pause and in the store,
-  then panics, and a panicking hook lets the call through. Question: recover
-  and ask (recommended), refuse by a reflect check, or document only? A
-  second, non-blocking fork asks whether the step rule should also judge
-  script arguments, step env and working-directory. Iteration 1's other
-  fixes are committed (PS-17..PS-26).
 
 ## Deferred
 
