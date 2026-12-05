@@ -54,6 +54,14 @@ func (h *hits) elsewhereIf(cond bool, judge func()) {
 	h.elsewhere = prev
 }
 
+// home reports a directory word that names the session's own checkout: the
+// directory the call runs in, as . or as its path. cd and git -C share it,
+// so they agree; a directory inside the checkout may be another repository.
+func (h *hits) home(d word) bool {
+	clean := path.Clean(d.text)
+	return d.lit && (clean == "." || h.cwd != "" && clean == path.Clean(h.cwd))
+}
+
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
 func (h *hits) ask(c Class, reason string)  { h.out = append(h.out, Hit{c, false, reason}) }
 
@@ -99,7 +107,7 @@ func (h *hits) shell(src string, depth int) {
 					case w.text == "builtin" || w.text == "command" || i > 0 && strings.HasPrefix(w.text, "-"):
 						lead++
 					case w.text == "cd" || w.text == "pushd" || w.text == "popd":
-						h.repoMoved = h.repoMoved || len(n.Args) != i+2 || toWord(n.Args[i+1]).text != "."
+						h.repoMoved = h.repoMoved || len(n.Args) != i+2 || !h.home(toWord(n.Args[i+1]))
 					}
 				}
 				// A remote given another address is another repository under the

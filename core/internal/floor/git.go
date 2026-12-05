@@ -107,8 +107,7 @@ func (h *hits) gitDepth(args []word, depth int) {
 		switch {
 		case a.text == "-C" && i+1 < len(args):
 			i++
-			d := args[i]
-			foreign = foreign || !d.lit || d.text != "." && (h.cwd == "" || path.Clean(d.text) != path.Clean(h.cwd))
+			foreign = foreign || !h.home(args[i])
 		case a.text == "--git-dir" || strings.HasPrefix(a.text, "--git-dir="):
 			foreign = true
 			if a.text == "--git-dir" {

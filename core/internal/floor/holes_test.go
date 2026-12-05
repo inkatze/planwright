@@ -511,3 +511,28 @@ func TestMoreWaysToActInAnotherRepository(t *testing.T) {
 		{`git -C . -c alias.p='!git push -f origin planwright/demo/task-1' p`, nil, false},
 	})
 }
+
+// cd and git -C agree on the session's checkout: the directory the call
+// runs in, spelled as . or as its path. Any other directory, one inside it
+// included, may be another repository.
+func TestCdAndDashCAgreeOnTheSessionsCheckout(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	push := ` push -f origin planwright/demo/task-1`
+	expectBash(t, []verdict{
+		{`cd /w/unit && git` + push, nil, false},
+		{`cd /w/unit/ && git` + push, nil, false},
+		{`cd ./ && git` + push, nil, false},
+		{`builtin cd /w/unit && git` + push, nil, false},
+		{`pushd /w/unit && git` + push, nil, false},
+		{`git -C /w/unit` + push, nil, false},
+		{`git -C ./` + push, nil, false},
+		{`cd /w/unit/core && git` + push, ask, false},
+		{`cd core && git` + push, ask, false},
+		{`git -C core` + push, ask, false},
+		{`cd "$PWD" && git` + push, ask, false},
+		{`cd /w/unit/../other && git` + push, ask, false},
+		{`cd -P /w/unit && git` + push, ask, false},
+		{`cd && git` + push, ask, false},
+		{`cd /other; cd /w/unit && git` + push, ask, false},
+	})
+}
