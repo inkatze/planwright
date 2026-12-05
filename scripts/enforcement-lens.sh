@@ -21,7 +21,7 @@
 # lists each case), `open-gap <rule id> <intended code home>` for each
 # well-formed gap. --root is where a test arm's paths resolve (default: the
 # doc's directory's parent). The same exit contract; a doc with no unit to
-# judge refuses.
+# judge refuses, and so does one whose rule file is a symbolic link.
 # Read-only. Portable: POSIX sh + awk + tr.
 set -u
 LC_ALL=C
