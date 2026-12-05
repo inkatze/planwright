@@ -15,8 +15,10 @@
 #
 # --doc judges a rule doc against the rule file beside it, <doc>.md's
 # <doc>.rules (scripts/rule-block.sh reads both): `flag <unit> <reason>` for a
-# heading or table row with no rule-file entry (every unit, with no file),
-# `flag <rule id> <reason>` for an entry that names no unit, a malformed gap,
+# heading or table row with no rule-file entry (every unit, with no file) or
+# both exempt and listed, `flag <unit> <reason>` for an exempt record naming
+# no unit, `flag <rule id> <reason>` for an entry that names no unit, a
+# malformed gap,
 # or a test arm whose code home or fixture is missing, a symbolic link,
 # outside --root once links resolve, or an instruction (a .md file), or whose
 # fixture is its code home or never names its code home's file;

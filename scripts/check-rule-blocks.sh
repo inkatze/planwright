@@ -9,9 +9,9 @@
 # exist with a <name>.rules beside it) and every other doc in the doctrine
 # directory that has one. A rule file with no doc fails, and so does a doc
 # holding a planwright-rules block of its own: the rule file exists so no
-# session start-loads its words. Test arms resolve against this checkout. Prints `ok <doc>` per
-# clean doc and `<doc>: <finding>` per finding; exit 0 clean, 1 on any
-# finding, 2 on a usage error.
+# session start-loads its words. Test arms resolve against this checkout.
+# Prints `ok <doc>` per clean doc and `<doc>: <finding>` per finding; exit 0
+# clean, 1 on any finding, 2 on a usage error.
 set -u
 LC_ALL=C
 export LC_ALL

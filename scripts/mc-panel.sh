@@ -242,7 +242,9 @@ Usage:
       replaced as if absent, with a warning on stderr. The record also
       keeps the copy's doctrine digests (scripts/doctrine-digest.sh); when
       they differ from the recorded ones, one doctrine-changed event names
-      only the docs whose digest moved. A record kept before the digests
+      only the docs whose digest moved, cut to the same cap: beside the
+      version event, or alone when the copy is the same (install prints
+      same). A record kept before the digests
       takes them silently, so the next change can name its docs.
   mc-panel.sh changes --from <version> [--root <dir>]
       the CHANGELOG.md entries of the copy at <dir> newer than <version>

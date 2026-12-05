@@ -51,6 +51,8 @@ fi
 # One sha-256 run over every doc and rule file, since a run per file made the
 # install check slow. Names are checked first, so each operand is a plain
 # name inside the doctrine directory.
+# A doc's rule file follows it directly in the operand list; the pairing
+# below relies on that order.
 set --
 for f in "$root"/doctrine/*.md; do
   [ -f "$f" ] || continue
