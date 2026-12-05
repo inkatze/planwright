@@ -100,9 +100,9 @@ func (h *hits) shell(src string, depth int) {
 			}
 		case *syntax.ParamExp:
 			switch {
-			case n.Param != nil && tokenVars[n.Param.Value] && !(n.Excl && (n.Names != 0 || n.Index != nil)):
+			case n.Param != nil && tokenVars[n.Param.Value] && !listsNames(n):
 				h.deny(ClassSecret, "the command reads a forge token variable")
-			case n.Excl && n.Names == 0 && n.Index == nil:
+			case n.Excl && !listsNames(n):
 				h.unsure("an indirect expansion reads a variable it names at run time, which may hold a forge token", ClassSecret)
 			}
 		case *syntax.Assign:
@@ -165,6 +165,20 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
+}
+
+// listsNames reports a ${!...} that reads no value: the names sharing a
+// prefix (${!p*}) or an array's keys (${!a[@]}, ${!a[*]}). With any other
+// subscript it is an indirect expansion through that element.
+func listsNames(n *syntax.ParamExp) bool {
+	if !n.Excl {
+		return false
+	}
+	if n.Names != 0 {
+		return true
+	}
+	w, ok := n.Index.(*syntax.Word)
+	return ok && (w.Lit() == "@" || w.Lit() == "*")
 }
 
 // repoEnv are the variables that point git at another repository.

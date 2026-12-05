@@ -409,3 +409,18 @@ func TestEveryCaseOfTheCommandKeyIsJudged(t *testing.T) {
 		expect(t, f, row, tool(c.tool, c.in), c.v)
 	}
 }
+
+// An indirect expansion through an array element reads the variable the
+// element names; only listing an array's keys reads no value.
+func TestIndirectionThroughAnArrayElement(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassSecret}
+	expectBash(t, []verdict{
+		{`a=(GH_TOKEN); echo "${!a[0]}"`, ask, false},
+		{`echo ${!a[i]}`, ask, false},
+		{`echo "${!a[$n]}"`, ask, false},
+		{`echo "${!GH_TOKEN[0]}"`, []Class{ClassSecret}, true},
+		{`echo "${!a[@]}"`, nil, false},
+		{`echo ${!a[*]}`, nil, false},
+		{`echo "${!GH_TOKEN[@]}"`, nil, false},
+	})
+}
