@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/wfstep"
 )
@@ -19,18 +21,35 @@ const (
 	actionDir   = ".github/actions"
 )
 
-// ciFiles lists, as slash paths from root, the workflow files directly in
-// workflowDir and the composite action files anywhere under actionDir.
-func ciFiles(root string) ([]string, error) {
-	var out []string
+// ciFile is a CI file by its slash path from the root, with why it cannot be
+// judged when it cannot.
+type ciFile struct {
+	rel, unjudged string
+}
+
+// ciFiles lists the workflow files directly in workflowDir and the composite
+// action files anywhere under actionDir. Names match in any case, so a file
+// GitHub might run is never skipped for its spelling.
+func ciFiles(root string) ([]ciFile, error) {
+	var out []ciFile
+	add := func(rel string, d fs.DirEntry) {
+		f := ciFile{rel: rel}
+		switch {
+		case strings.IndexFunc(rel, unicode.IsControl) >= 0:
+			f.unjudged = "a name holding a control character"
+		case !d.Type().IsRegular():
+			f.unjudged = "not a regular file"
+		}
+		out = append(out, f)
+	}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(workflowDir)))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	for _, e := range entries {
 		ext := filepath.Ext(e.Name())
-		if e.Type().IsRegular() && (ext == ".yml" || ext == ".yaml") {
-			out = append(out, workflowDir+"/"+e.Name())
+		if !e.IsDir() && (strings.EqualFold(ext, ".yml") || strings.EqualFold(ext, ".yaml")) {
+			add(workflowDir+"/"+e.Name(), e)
 		}
 	}
 	actions := filepath.Join(root, filepath.FromSlash(actionDir))
@@ -41,12 +60,12 @@ func ciFiles(root string) ([]string, error) {
 			}
 			return err
 		}
-		if name := d.Name(); d.Type().IsRegular() && (name == "action.yml" || name == "action.yaml") {
+		if name := d.Name(); !d.IsDir() && (strings.EqualFold(name, "action.yml") || strings.EqualFold(name, "action.yaml")) {
 			rel, err := filepath.Rel(root, p)
 			if err != nil {
 				return err
 			}
-			out = append(out, filepath.ToSlash(rel))
+			add(filepath.ToSlash(rel), d)
 		}
 		return nil
 	})
@@ -90,12 +109,22 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	for _, p := range strings.Split(string(listed), "\x00") {
 		inBase[p] = p != ""
 	}
-	rels, err := ciFiles(*root)
+	cis, err := ciFiles(*root)
 	if err != nil {
 		return fail(exitFailed, err)
 	}
 	files, findings, unread := 0, 0, 0
-	for _, rel := range rels {
+	for _, ci := range cis {
+		rel := ci.rel
+		if ci.unjudged != "" {
+			files++
+			unread++
+			if strings.IndexFunc(rel, unicode.IsControl) >= 0 {
+				rel = strconv.Quote(rel)
+			}
+			fmt.Fprintf(out, "unread\t%s\t%s\n", rel, ci.unjudged)
+			continue
+		}
 		head, err := os.ReadFile(filepath.Join(*root, filepath.FromSlash(rel)))
 		if err != nil {
 			return fail(exitFailed, err)

@@ -107,6 +107,29 @@ func TestWorkflowStepsJudgesCompositeActions(t *testing.T) {
 	}
 }
 
+// A CI file the check cannot judge by its name or kind fails rather than
+// being skipped, and a name is never printed raw.
+func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/x\n::error::spoof\n.yml", workflowFile(scriptStep))
+	rc, out, _ := steps(t, dir, base)
+	if rc != exitFailed || strings.Contains(out, "\n::error") || !strings.Contains(out, "unread\t\".github/workflows/x\\n::error::spoof\\n.yml\"") {
+		t.Errorf("a name with a newline: exit %d\n%s", rc, out)
+	}
+	dir, base = change(t)
+	write(t, dir, ".github/workflows/upper.YML", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
+	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/upper.YML:7") {
+		t.Errorf("an upper-case extension: exit %d\n%s", rc, out)
+	}
+	dir, base = change(t)
+	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github/workflows/linked.yml")); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "unread\t.github/workflows/linked.yml\tnot a regular file") {
+		t.Errorf("a symlinked workflow: exit %d\n%s", rc, out)
+	}
+}
+
 // A root below the repository's top judges the repository's workflows, not
 // an empty directory's.
 func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
