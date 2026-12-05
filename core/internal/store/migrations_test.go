@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -185,11 +186,14 @@ func TestANonReleaseBuildNeverOpensTheOperatorStore(t *testing.T) {
 			t.Errorf("a refused open left %s behind: %v", filepath.Join(dir, dbName), err)
 		}
 	}
-	for _, dir := range operator[:len(operator)-1] {
-		o := options(t)
-		o.Dir, o.Release = dir, true
-		open(t, o).Close()
-	}
+	t.Run("release", func(t *testing.T) {
+		stamp(t, "true")
+		for _, dir := range operator[:len(operator)-1] {
+			o := options(t)
+			o.Dir = dir
+			open(t, o).Close()
+		}
+	})
 	open(t, options(t)).Close()
 
 	t.Setenv("HOME", "")
@@ -213,6 +217,51 @@ func TestANonReleaseBuildNeverOpensAStoreInClaudeDir(t *testing.T) {
 		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
 	}
 	open(t, options(t)).Close()
+}
+
+// stamp sets the release recipe's link-time stamp for one test.
+func stamp(t *testing.T, v string) {
+	t.Helper()
+	was := release
+	release = v
+	t.Cleanup(func() { release = was })
+}
+
+// REQ-B1.10: only the release recipe's exact link-time stamp makes a release
+// build; nothing a caller passes does.
+func TestOnlyTheLinkTimeStampMakesAReleaseBuild(t *testing.T) {
+	claude := t.TempDir()
+	t.Setenv("HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_PLUGIN_DATA", "")
+	t.Setenv("CLAUDE_DIR", claude)
+	for _, v := range []string{"", "1", "yes", "TRUE", "true "} {
+		t.Run(fmt.Sprintf("%q", v), func(t *testing.T) {
+			stamp(t, v)
+			o := options(t)
+			o.Dir = filepath.Join(claude, "planwright", "core")
+			if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
+				t.Errorf("stamp %q opened the operator's store: %v", v, err)
+			}
+		})
+	}
+	stamp(t, "true")
+	o := options(t)
+	o.Dir = filepath.Join(claude, "planwright", "core")
+	open(t, o).Close()
+}
+
+// REQ-B1.10: the release recipe stamps this package's variable by the import
+// path the linker needs; any other path would stamp nothing, silently.
+func TestTheReleaseRecipeStampsTheStore(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "scripts", "core-dist.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "-X " + reflect.TypeOf(Options{}).PkgPath() + ".release=true"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("scripts/core-dist.sh does not link with %q", want)
+	}
 }
 
 // REQ-B1.10: migrations.sum, the list CI holds to appending, is the digest of

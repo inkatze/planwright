@@ -44,6 +44,10 @@ var (
 	ErrNotRelease       = errors.New("only a release build opens the operator's store")
 )
 
+// release is "true" only in an executable the release recipe linked
+// (scripts/core-dist.sh stamps it with -X); no caller can set it.
+var release string
+
 // Session is a stored session row.
 type Session = call.Session
 
@@ -54,8 +58,6 @@ type Options struct {
 	// Snapshots is how many snapshots are kept.
 	Snapshots int
 	Now       func() time.Time
-	// Release is true only in an executable the release recipe built.
-	Release bool
 }
 
 // Store is an open store.
@@ -79,7 +81,7 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
 	}
-	if !o.Release {
+	if release != "true" {
 		if err := notOperatorStore(o.Dir); err != nil {
 			return nil, err
 		}
