@@ -56,6 +56,7 @@ for f in "$dir"/*.rules; do
 done
 
 for name in $docs; do
+  doc_findings=0
   f=$dir/$name.md
   if [ ! -f "$f" ]; then
     if [ -f "$dir/$name.rules" ]; then
@@ -69,6 +70,7 @@ for name in $docs; do
   # A block inside the doc is words every session that loads the doc reads.
   if grep -q '^```[[:space:]]*planwright-rules' "$f"; then
     printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads"
+    doc_findings=1
     findings=1
   fi
   if [ ! -f "$dir/$name.rules" ]; then
@@ -79,7 +81,7 @@ for name in $docs; do
   out=$(/bin/sh "$script_dir/enforcement-lens.sh" --doc "$f" --root "$root" 2>&1)
   rc=$?
   case $rc in
-    0) printf '%s\n' "ok $name" ;;
+    0) [ "$doc_findings" -eq 1 ] || printf '%s\n' "ok $name" ;;
     *)
       printf '%s\n' "$out" | grep -v '^open-gap	' | while IFS= read -r line; do
         printf '%s: %s\n' "$name" "$line"

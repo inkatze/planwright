@@ -118,9 +118,10 @@ out=$(VERB=$verb awk '
     if ($0 ~ /^[ \t]*$/) { flush(); next }
     if ($0 ~ /^#/) next
     if ($0 ~ /[\001-\010\011\013-\037\177]/) fail("line " NR " of the rule file holds a tab or control byte")
-    if (match($0, /^[a-z]+: /) == 0) fail("line " NR " of the rule file is not a key: value line")
-    key = substr($0, 1, RLENGTH - 2)
-    value = trim(substr($0, RLENGTH + 1))
+    # An empty value reaches its record'\''s own checks below.
+    if ($0 !~ /^[a-z]+:( |$)/) fail("line " NR " of the rule file is not a key: value line")
+    key = substr($0, 1, index($0, ":") - 1)
+    value = trim(substr($0, length(key) + 2))
     if (key !~ /^(rule|at|checks|test|fixture|gap|exempt|why)$/) fail("unknown key '\''" key "'\'' at line " NR " of the rule file")
     if (rec_type == "") {
       if (key != "rule" && key != "exempt") fail("line " NR " of the rule file starts a record with " key ", not rule or exempt")
@@ -131,6 +132,7 @@ out=$(VERB=$verb awk '
     next
   }
   /^```/ {
+    in_table = 0
     in_fence = !in_fence
     if (in_fence) fence_line = NR
     next

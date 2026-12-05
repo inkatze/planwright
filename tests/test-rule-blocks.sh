@@ -243,6 +243,26 @@ case $rf_err in
   *) fail "entries: the refusal reads '$rf_err'" ;;
 esac
 
+# A code fence ends a table: a pipe line after it starts a new one, so it is
+# no body row.
+printf '# T\n\n## H\n\n| A | B |\n| --- | --- |\n| r1 | x |\n%stext\nx\n%s\n| b | c |\n' "$fence" "$fence" >"$root/doctrine/fenced.md"
+out=$(/bin/sh "$PARSER" units "$root/doctrine/fenced.md")
+if [ "$out" = "unit${tab}heading${tab}H
+unit${tab}row${tab}r1" ]; then
+  ok "units: a fence ends the table before it"
+else
+  fail "units: a pipe line after a fence read as a body row: '$out'"
+fi
+
+# A key with an empty value reaches the record's own checks, never refusing
+# the file as a line outside the grammar.
+printf 'rule: e\nat: A\nchecks: x\ngap:\n' >"$root/doctrine/empty-gap.rules"
+out=$(/bin/sh "$PARSER" entries "$root/doctrine/empty-gap.rules" 2>"$tmp/err")
+assert_exit "entries: an empty gap parses" 0 $?
+assert_has_line "entries: an empty gap reads as malformed" "$out" "^rule${tab}e${tab}A${tab}malformed${tab}"
+printf 'rule: e\nat:\nchecks: x\ngap: *(Open gap: code home x; held today by y.)*\n' >"$root/doctrine/empty-gap.rules"
+refuses entries "$root/doctrine/empty-gap.rules" "an empty at" "rule e has no at"
+
 # A unit's text is a field of a tab-separated line, so a tab in it is refused
 # rather than splitting the unit.
 printf '# T\n\n## A\tB\n' >"$root/doctrine/bad.md"
@@ -515,7 +535,7 @@ cp "$repo_root/doctrine/human-gates.rules" "$copy/human-gates.rules"
 # keep out, so it fails even when the rule file is whole.
 {
   cat "$repo_root/doctrine/tower-comms.md"
-  printf '\n## Rule block\n\n%splanwright-rules\n' "$fence"
+  printf '\n%splanwright-rules\n' "$fence"
   grep -v '^#' "$repo_root/doctrine/tower-comms.rules"
   printf '%s\n' "$fence"
 } >"$copy/tower-comms.md"
@@ -523,6 +543,7 @@ out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
 assert_exit "check-rule-blocks fails when a doc carries its rules inside it" 1 "$rc"
 assert_has_line "the failure points at the rule file" "$out" "^tower-comms: .*tower-comms\\.rules"
+assert_no_line "a doc with a finding is not also reported ok" "$out" "^ok tower-comms\$"
 cp "$repo_root/doctrine/tower-comms.md" "$copy/tower-comms.md"
 
 # Any other doc may carry a rule file, and is judged when it does.
@@ -640,6 +661,20 @@ out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
 assert_exit "doctrine-digest refuses a copy with no readable version" 2 $?
 out=$(/bin/sh "$DIGEST" --root relative 2>"$tmp/err")
 assert_exit "doctrine-digest refuses a relative root" 2 $?
+printf '{\n  "name": "planwright",\n  "version": "1.2.3"\n}\n' >"$droot/.claude-plugin/plugin.json"
+printf 'x\n' >"$droot/doctrine/Bad_Name.md"
+out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a doc name outside the grammar" 2 $?
+rm "$droot/doctrine/Bad_Name.md"
+mkdir -p "$tmp/nodocs/.claude-plugin"
+cp "$droot/.claude-plugin/plugin.json" "$tmp/nodocs/.claude-plugin/"
+out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a copy with no doctrine directory" 2 $?
+assert_no_line "a refused digest prints no version line" "$out" "^version"
+mkdir "$tmp/nodocs/doctrine"
+printf 'index\n' >"$tmp/nodocs/doctrine/README.md"
+out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a doctrine with no doc" 2 $?
 
 # --- The update event naming the docs that changed -------------------------
 
