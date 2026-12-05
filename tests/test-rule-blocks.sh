@@ -658,6 +658,16 @@ case $out in
 esac
 rm "$copy/loud.md" "$copy/loud.rules"
 
+# The directory is the caller's value, so a missing one is named stripped.
+out=$(/bin/sh "$CHECK" --doctrine-dir "$tmp/no$(printf '\033')[31m${csi}
+dir" 2>&1)
+assert_exit "check-rule-blocks refuses a doctrine directory that is missing" 2 $?
+case $out in
+  *"$(printf '\033')"* | *"$csi"*) fail "the missing directory's control bytes reach the output" ;;
+  "check-rule-blocks: no doctrine directory at $tmp/no[31mdir") ok "the missing directory is named on one line, its control bytes stripped" ;;
+  *) fail "the missing-directory refusal reads '$out'" ;;
+esac
+
 rm "$copy/interaction-style.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "check-rule-blocks fails when a required doc is gone" 1 $?

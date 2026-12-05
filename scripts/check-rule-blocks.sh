@@ -28,7 +28,8 @@ elif [ "$#" -ne 0 ]; then
   exit 2
 fi
 [ -d "$dir" ] || {
-  printf '%s\n' "check-rule-blocks: no doctrine directory at $dir" >&2
+  # The path is the caller's bytes; this is one line, so tab and newline go too.
+  printf 'check-rule-blocks: no doctrine directory at %s\n' "$(printf '%s' "$dir" | tr -d '\000-\037\177\200-\237')" >&2
   exit 2
 }
 
