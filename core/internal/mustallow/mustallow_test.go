@@ -432,7 +432,7 @@ func TestTheRedactionCheckFindsEveryLogin(t *testing.T) {
 func TestAnAddressFormPassesOnlyWithAVersionAfterTheAt(t *testing.T) {
 	for _, ok := range []string{
 		"npm i pkg@1.2.3", "run tool@v2", "pull x@latest", "x@2", "x@v1.2", "x@0.0.1",
-		"pkg@1.2.3-rc1", "pkg@1.2.3-rc.1", "pkg@1.2.3+build.5", "pkg@1.2.3-beta.2+sha.9", "tool@v2-rc1", "x@1.2.3.4.5", "a@1.0 b@v3, c@latest",
+		"pkg@1.0.0-rc-1", "tool@v1.0.0-alpha-1", "m@v0.0.0-20210101000000-abcdef123456", "x@01.02", "pkg@1.2.3-rc1", "pkg@1.2.3-rc.1", "pkg@1.2.3+build.5", "pkg@1.2.3-beta.2+sha.9", "tool@v2-rc1", "x@1.2.3.4.5", "a@1.0 b@v3, c@latest",
 	} {
 		if err := Lint(ok); err != nil {
 			t.Errorf("%q refused: %v", ok, err)
@@ -441,7 +441,10 @@ func TestAnAddressFormPassesOnlyWithAVersionAfterTheAt(t *testing.T) {
 	for _, bad := range []string{
 		"ssh user@host", "scp jd@build-box:/x", "git@forge:x", "x@build", "x@Latest", "x@LATEST", "x@V2", "x@v", "x@vx1",
 		"pkg@1.2.3.", "pkg@1.2.", "pkg@1..2", "pkg@1.2.3-", "pkg@1.2.3-rc..1", "x@2-build", "x@1a", "x@1.2a",
-		"x@2_box", "jd@1.2.3_box", "jd@192.168.1.5", "jd@10.0.0.5", "jd@1.2.3.4", "ok@1.2.3 then jd@box", "a@1.2.3@host",
+		"x@2_box", "jd@1.2.3_box", "x@V1.2", "pkg@1.2.3+", "pkg@1.2.3-rc.", "x@latest.1", "x@latest2", "x@2-rc1", "jd@10.0.0.5-x", "jd@10.0.0.5+x", "jd@999.1.1.1",
+		// emailRe judges a prerelease whose dotted identifier is alphabetic first, and refuses it.
+		"pkg@1.2.3-alpha.beta", "jd@1.2-x.com",
+		"jd@192.168.1.5", "jd@10.0.0.5", "jd@1.2.3.4", "ok@1.2.3 then jd@box", "a@1.2.3@host",
 	} {
 		if err := Lint(bad); err == nil {
 			t.Errorf("%q accepted", bad)

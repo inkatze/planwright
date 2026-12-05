@@ -261,18 +261,21 @@ var (
 	// afterAtRe is the whole run a name@host form puts after its @.
 	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
 	// versionRe is what may follow the @ of name@version: latest, a bare
-	// number, or a v-prefixed or dotted number with an optional prerelease
-	// and build suffix. Case matters: a name that merely reads like a version
-	// (V2, Latest) is a host.
-	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)$`)
-	// ipv4Re is four dotted numbers, which versionRe reads as a version but
-	// which names a machine.
-	ipv4Re = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}$`)
+	// number, or a v-prefixed or dotted number, the last two with an optional
+	// prerelease and build suffix as semver spells them (hyphens inside an
+	// identifier included). Case matters: a name that merely reads like a
+	// version (V2, Latest) is a host. A suffix whose dotted identifier is
+	// alphabetic never gets here: emailRe refuses it first.
+	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`)
+	// ipv4Re is four dotted numbers, with or without a suffix, which
+	// versionRe reads as a version but which names a machine.
+	ipv4Re = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}(?:[-+]|$)`)
 )
 
 // Lint refuses text a committed case may not carry: a token-shaped value, a
 // home path, a host name, a repository name, a person named other than by
-// role, or a name@host form whose part after the @ is no version. Placeholders such as @HOME@ stand in for the real values.
+// role, or a name@host form whose part after the @ is no version.
+// Placeholders such as @HOME@ stand in for the real values.
 func Lint(text string) error {
 	if redact.Text(text) != text {
 		return fmt.Errorf("the text holds a token-shaped value")
@@ -301,7 +304,8 @@ func Lint(text string) error {
 	return nil
 }
 
-// versionLike reports what may follow the @ of name@version.
+// versionLike reports whether s reads as a version and not as an IPv4
+// address.
 func versionLike(s string) bool {
 	return versionRe.MatchString(s) && !ipv4Re.MatchString(s)
 }
