@@ -68,8 +68,11 @@ func (h *hits) judge(c call.Call) {
 		var in struct {
 			Command *string `json:"command"`
 		}
-		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
-			if c.Tool == "Monitor" && json.Valid(c.Input) {
+		err := json.Unmarshal(c.Input, &in)
+		if err != nil || in.Command == nil {
+			// Monitor's own input may name no command, but it runs commands, so
+			// anything but an object without one asks.
+			if c.Tool == "Monitor" && err == nil && bytes.HasPrefix(bytes.TrimSpace(c.Input), []byte("{")) {
 				break
 			}
 			h.ask(ClassUnresolved, "the command is unreadable")

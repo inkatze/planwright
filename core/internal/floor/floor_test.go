@@ -206,6 +206,24 @@ func TestFileTools(t *testing.T) {
 	}
 }
 
+// Monitor runs commands, so one whose input is not an object, as a recorded
+// call redacted whole reads, asks rather than passing unjudged. An object
+// naming no command is Monitor's own shape and passes.
+func TestMonitorInputThatIsNotAnObjectAsks(t *testing.T) {
+	f := load(t)
+	for _, input := range []string{`"[redacted]"`, `[]`, `null`, `7`, `"echo x"`, `nope`, `{"command":5}`, `{"command":["ls"]}`} {
+		h := f.Classify(row, call.Call{Tool: "Monitor", Input: json.RawMessage(input), Cwd: "/w/unit"})
+		if len(h) != 1 || h[0].Class != ClassUnresolved {
+			t.Errorf("Monitor %s: %+v", input, h)
+		}
+	}
+	for _, input := range []string{`{}`, `{"task_id":"b1"}`, `{"command":"ls"}`} {
+		if h := f.Classify(row, call.Call{Tool: "Monitor", Input: json.RawMessage(input), Cwd: "/w/unit"}); len(h) > 0 {
+			t.Errorf("Monitor %s: %+v", input, h)
+		}
+	}
+}
+
 // A row adds protected branches and never removes the core's.
 func TestProtectedBranchesOnlyGrow(t *testing.T) {
 	f := load(t)
