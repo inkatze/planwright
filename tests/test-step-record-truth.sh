@@ -232,6 +232,27 @@ sr write --run "$run" --point pre-ci --step polish --kind skill --target polish 
   --start 2026-11-01T10:03:00Z --end 2026-11-01T10:04:00Z --outcome skipped --skip-code missing >/dev/null
 verdict "a skipped record is never judged" "a skipped record was refused"
 
+# A step never targets a pipeline entry skill (custom-steps REQ-C1.8), so a
+# skill record naming one claims a step no point can run, whatever its outcome.
+refuses_full "a skill record targeting a pipeline entry skill" pipeline-entry --target \
+  --step fix-round-cadence --target execute-task \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied
+refuses_full "a pipeline entry skill under a plugin prefix" pipeline-entry --target \
+  --step fix-round-cadence --target planwright:execute-task \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied
+refuses_full "a pipeline entry skill by its SKILL.md path" pipeline-entry --target \
+  --step fix-round-cadence --target /opt/planwright/skills/orchestrate/SKILL.md \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H1" --start "$START" --end "$END" --outcome failed
+# The stored target is the cleaned one, so that is the text judged.
+refuses_full "a pipeline entry skill behind an invisible character" pipeline-entry --target \
+  --step fix-round-cadence --target "$(printf 'execute-\342\200\213task')" \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied
+path=$(sr write --run "$run" --point post-pr --step fix-round-cadence --kind prompt \
+  --target "run the targeted checks; never re-enter execute-task" \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied) \
+  && [ -f "$path" ]
+verdict "a prompt step whose text names a pipeline entry skill is stored" "the prompt record was refused"
+
 # untrue names a stored record the check would refuse, and only that one.
 run2=$(sr new-run)
 sr write --run "$run2" --point convergence --step honest --kind skill --target honest \
@@ -271,6 +292,12 @@ sed -e "s/^start${TAB}.*/start${TAB}garbage/" "$r2" >"$r2.new" && mv "$r2.new" "
 out=$(sr untrue)
 printf '%s\n' "$out" | grep -q "^$run3:pre-ci:002${TAB}both${TAB}--start${TAB}malformed-times$"
 verdict "untrue names a stored record whose times are not timestamps" "untrue printed: $out"
+r3=$(sr write --run "$run3" --point pre-pr --step resumed --kind skill --target polish \
+  --hosting in-session --backend in-session --head "$H1" --end-head "$H2" --start "$START" --end "$END" --outcome applied)
+sed -e "s/^target${TAB}.*/target${TAB}planwright:execute-task/" "$r3" >"$r3.new" && mv "$r3.new" "$r3"
+out=$(sr untrue)
+printf '%s\n' "$out" | grep -q "^$run3:pre-pr:003${TAB}resumed${TAB}--target${TAB}pipeline-entry$"
+verdict "untrue names a stored skill record targeting a pipeline entry skill" "untrue printed: $out"
 
 if [ "$failures" -gt 0 ]; then
   printf '%s\n' "$failures failure(s)" >&2

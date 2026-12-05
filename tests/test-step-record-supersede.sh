@@ -146,6 +146,14 @@ refused "a corrected window the truth check refuses (a skill under the floor) is
 audit --through convergence
 [ "$RC" -eq 1 ]
 verdict $? "after every refusal the misdated record still fails the audit" "rc $RC: $(cat "$tmp/audit")"
+# A stored record that names a pipeline entry skill claims a step no point
+# runs: corrected timing cannot make it true.
+misdated
+f="$wt/.claude/steps/$r/001-step-convergence.rec"
+sed -e "s/^target${TAB}.*/target${TAB}planwright:execute-task/" "$f" >"$f.new" && mv "$f.new" "$f"
+n_before=$(files_of "$r")
+refused "a supersede of a record naming a pipeline entry skill is refused" "rule pipeline-entry: execute-task is a pipeline entry skill" \
+  --record "$ref" --start 2026-11-04T10:00:11Z --source event:2026-11-04T10:00:11Z
 
 # --- 4: a source cited by event-log line ----------------------------------------
 misdated
