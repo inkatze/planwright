@@ -184,3 +184,26 @@ func TestShapedPassesAnIdentifierAfterASchemeWord(t *testing.T) {
 		}
 	}
 }
+
+// A header is one whether its name is bare or a quoted key, as JSON and a
+// header map write it, with the quotes escaped or not.
+func TestShapedReadsAQuotedHeaderName(t *testing.T) {
+	for _, s := range []string{
+		`{"Authorization":"Bearer abcdefghijklmnopqrstuvwxyz"}`,
+		`{"Authorization": "Bearer 123e4567-e89b-12d3-a456-426614174000"}`,
+		`{\"Authorization\":\"Bearer abcdefghijklmnopqrstuvwxyz\"}`,
+		`'authorization' : 'token abcdefghijklmnopqrstuvwxyz'`,
+	} {
+		if !Shaped(s) {
+			t.Errorf("not shaped: %q", s)
+		}
+	}
+	for _, s := range []string{
+		`{"Authorization":"Bearer"}`,
+		`the "authorization": "bearer" scheme is described-at-length-elsewhere`,
+	} {
+		if Shaped(s) {
+			t.Errorf("shaped: %q", s)
+		}
+	}
+}

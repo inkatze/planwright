@@ -36,8 +36,9 @@ var rules = []struct {
 	{regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), "$1=[redacted]", nil, nil},
 }
 
-// header is an authorization header's scheme and value.
-var header = regexp.MustCompile(`(?i)authorization\s*:\s*(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`)
+// header is an authorization header's scheme and value, its name bare or a
+// quoted key (a JSON object, a header map) with the quotes escaped or not.
+var header = regexp.MustCompile(`(?i)authorization[\\"']*\s*:\s*[\\"']*(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`)
 
 // bare is a scheme's word where it opens a value, and the run on its line
 // that a credential would fill: at the start of the text, after a colon or
