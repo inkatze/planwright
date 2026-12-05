@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,12 +14,49 @@ import (
 	"github.com/inkatze/planwright/core/internal/wfstep"
 )
 
-const workflowDir = ".github/workflows"
+const (
+	workflowDir = ".github/workflows"
+	actionDir   = ".github/actions"
+)
 
-// workflowStepsCmd judges the workflow steps the change from the base's merge
-// base to the working tree touched: each must call a script under scripts/
-// and hold no if, case, for or while. Untouched steps and unchanged files
-// are not judged.
+// ciFiles lists, as slash paths from root, the workflow files directly in
+// workflowDir and the composite action files anywhere under actionDir.
+func ciFiles(root string) ([]string, error) {
+	var out []string
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(workflowDir)))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, e := range entries {
+		ext := filepath.Ext(e.Name())
+		if e.Type().IsRegular() && (ext == ".yml" || ext == ".yaml") {
+			out = append(out, workflowDir+"/"+e.Name())
+		}
+	}
+	actions := filepath.Join(root, filepath.FromSlash(actionDir))
+	err = filepath.WalkDir(actions, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == actions && os.IsNotExist(err) {
+				return filepath.SkipDir
+			}
+			return err
+		}
+		if name := d.Name(); d.Type().IsRegular() && (name == "action.yml" || name == "action.yaml") {
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// workflowStepsCmd judges the CI steps, in workflows and composite actions,
+// the change from the base's merge base to the working tree touched: each
+// must call a script under scripts/ and hold no if, case, for or while.
+// Untouched steps and unchanged files are not judged.
 func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	const usage = "usage: planwright workflow-steps [--root <dir>] [--base <rev>]"
 	fs := flag.NewFlagSet("workflow-steps", flag.ContinueOnError)
@@ -44,7 +82,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 		return fail(exitUsage, fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", *base, err))
 	}
 	mb = bytes.TrimSpace(mb)
-	listed, err := git(*root, "ls-tree", "--name-only", "-z", string(mb), "--", workflowDir+"/")
+	listed, err := git(*root, "ls-tree", "-r", "--name-only", "-z", string(mb), "--", workflowDir+"/", actionDir+"/")
 	if err != nil {
 		return fail(exitFailed, err)
 	}
@@ -52,17 +90,12 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	for _, p := range strings.Split(string(listed), "\x00") {
 		inBase[p] = p != ""
 	}
-	entries, err := os.ReadDir(filepath.Join(*root, filepath.FromSlash(workflowDir)))
-	if err != nil && !os.IsNotExist(err) {
+	rels, err := ciFiles(*root)
+	if err != nil {
 		return fail(exitFailed, err)
 	}
 	files, findings, unread := 0, 0, 0
-	for _, e := range entries {
-		ext := filepath.Ext(e.Name())
-		if !e.Type().IsRegular() || ext != ".yml" && ext != ".yaml" {
-			continue
-		}
-		rel := workflowDir + "/" + e.Name()
+	for _, rel := range rels {
 		head, err := os.ReadFile(filepath.Join(*root, filepath.FromSlash(rel)))
 		if err != nil {
 			return fail(exitFailed, err)

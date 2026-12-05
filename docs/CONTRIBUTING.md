@@ -134,7 +134,8 @@ mise run check      # the full local equivalent of the CI gate
 - the CI posture guards: the fork-PR and platform-matrix workflow-posture
   check, the transitive CI-eval exclusion over the workflows and the task
   graph, the glob-allow-rule discipline check, and the workflow-step rule
-  (`check:workflow-steps`): a workflow step your branch adds or edits must
+  (`check:workflow-steps`): a step your branch adds or edits, in a workflow
+  or in a composite action under `.github/actions/`, must
   call a script under `scripts/` and hold no `if`, `case`, `for` or `while`,
   so move an edited step's inline logic into a script; steps you leave
   untouched are not judged;

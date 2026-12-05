@@ -90,6 +90,23 @@ func TestWorkflowStepsFailsATouchedStep(t *testing.T) {
 	}
 }
 
+// REQ-A1.9: a composite action's steps are CI steps, judged as a workflow's
+// are; an action the change leaves alone is not read.
+func TestWorkflowStepsJudgesCompositeActions(t *testing.T) {
+	dir, base := change(t)
+	action := "name: x\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        if true; then echo; fi\n"
+	write(t, dir, ".github/actions/x/action.yml", action)
+	rc, out, _ := steps(t, dir, base)
+	if rc != exitFailed || !strings.Contains(out, "finding\t.github/actions/x/action.yml:5\tholds an if") {
+		t.Errorf("a new action: exit %d\n%s", rc, out)
+	}
+	gitT(t, dir, "add", ".")
+	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "action")
+	if rc, out, errw := steps(t, dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))); rc != exitOK {
+		t.Errorf("an untouched action: exit %d\n%s%s", rc, out, errw)
+	}
+}
+
 // A root below the repository's top judges the repository's workflows, not
 // an empty directory's.
 func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
