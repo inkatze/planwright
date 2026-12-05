@@ -45,6 +45,9 @@ type line struct {
 	indent int
 	raw    string
 	text   string
+	// tab is a line whose leading spaces end at a tab: text inside a block
+	// scalar, an indent YAML refuses anywhere else.
+	tab bool
 }
 
 func (l line) blank() bool   { return l.text == "" }
@@ -62,7 +65,7 @@ var (
 	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
 )
 
-func split(src []byte) ([]line, error) {
+func split(src []byte) []line {
 	raw := strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
 	if n := len(raw); n > 0 && raw[n-1] == "" {
 		raw = raw[:n-1]
@@ -71,12 +74,10 @@ func split(src []byte) ([]line, error) {
 	for i, r := range raw {
 		text := strings.TrimLeft(r, " ")
 		indent := len(r) - len(text)
-		if strings.HasPrefix(text, "\t") {
-			return nil, fmt.Errorf("line %d: a tab in its indent", i+1)
-		}
-		ls[i] = line{n: i + 1, indent: indent, raw: r, text: strings.TrimRight(text, " \t")}
+		trimmed := strings.TrimRight(text, " \t")
+		ls[i] = line{n: i + 1, indent: indent, raw: r, text: trimmed, tab: trimmed != "" && strings.HasPrefix(text, "\t")}
 	}
-	return ls, nil
+	return ls
 }
 
 func isItem(text string) bool { return strings.HasPrefix(text, "- ") || text == "-" }
@@ -129,11 +130,13 @@ func blockLines(ls []line) []bool {
 
 // Steps finds every steps list in a workflow and reads its items.
 func Steps(src []byte) ([]Step, error) {
-	ls, err := split(src)
-	if err != nil {
-		return nil, err
-	}
+	ls := split(src)
 	inBlock := blockLines(ls)
+	for i, l := range ls {
+		if l.tab && !inBlock[i] {
+			return nil, fmt.Errorf("line %d: a tab in its indent", l.n)
+		}
+	}
 	var out []Step
 	for i := 0; i < len(ls); i++ {
 		if !content(ls, inBlock, i) {

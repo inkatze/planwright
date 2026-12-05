@@ -166,6 +166,26 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 	}
 }
 
+// A tab inside a block scalar is the block's text, as YAML reads it, and a
+// line of only whitespace is blank; a tab indenting structure still fails.
+func TestATabInsideABlockIsText(t *testing.T) {
+	for name, step := range map[string]string{
+		"a <<- heredoc":      "- run: |\n    scripts/a.sh <<-EOF\n    \thello\n    \tEOF\n",
+		"a blank with a tab": "- run: scripts/a.sh\n  \t\n",
+	} {
+		if got := judged(t, step); len(got) > 0 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	steps, err := Steps(workflow("- run: |\n    scripts/a.sh <<-EOF\n    \thello\n    \tEOF\n"))
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("%v %v", steps, err)
+	}
+	if want := "scripts/a.sh <<-EOF\n\thello\n\tEOF\n"; steps[0].Run != want {
+		t.Errorf("run %q, want %q", steps[0].Run, want)
+	}
+}
+
 // A folded block joins its lines as YAML does before the shell reads it.
 func TestAFoldedBlockIsJoined(t *testing.T) {
 	steps, err := Steps(workflow("- run: >-\n    scripts/a.sh\n    --flag\n\n    scripts/b.sh\n      more\n    last\n"))
