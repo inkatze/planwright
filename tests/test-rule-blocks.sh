@@ -567,6 +567,36 @@ assert_exit "a rule file whose doc is gone fails" 1 $?
 assert_has_line "the orphan rule file is named" "$out" "^extra: .*no doc"
 rm "$copy/extra.rules"
 
+# A block is start-loaded words in any doc, one with no rule file included.
+printf '# Bare\n\n## Hum barely\n\nx\n\n%splanwright-rules\nexempt: Hum barely\nwhy: x\n%s\n' "$fence" "$fence" >"$copy/bare.md"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a doc with no rule file that carries a rule block fails" 1 $?
+assert_has_line "the doc carrying the block is named" "$out" "^bare: the doc carries a planwright-rules block"
+rm "$copy/bare.md"
+
+# A rule file that is no regular file is a finding, never skipped: skipping it
+# would leave its doc unjudged.
+printf '# Extra\n\n## Hum quietly\n\nx\n' >"$copy/extra.md"
+mkdir "$copy/extra.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "an optional doc whose rule file is a directory fails" 1 $?
+assert_has_line "the directory is named as no regular file" "$out" "^extra: extra\\.rules is not a regular file\$"
+rmdir "$copy/extra.rules"
+rm "$copy/extra.md"
+ln -s "$tmp/no-such.rules" "$copy/orphan.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a rule file that is a dangling link fails" 1 $?
+assert_has_line "the dangling link is named as no regular file" "$out" "^orphan: orphan\\.rules is not a regular file\$"
+rm "$copy/orphan.rules"
+mv "$copy/human-gates.rules" "$copy/human-gates.rules.kept"
+mkdir "$copy/human-gates.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a required doc whose rule file is a directory fails" 1 $?
+assert_has_line "the required doc's directory is named as no regular file" "$out" "^human-gates: human-gates\\.rules is not a regular file\$"
+assert_no_line "and is not also reported as having no rule file" "$out" "^human-gates: no rule file"
+rmdir "$copy/human-gates.rules"
+mv "$copy/human-gates.rules.kept" "$copy/human-gates.rules"
+
 # A rule-file name outside the id grammar is named and judged no further: it
 # never reaches a command line or a sed program, and is never split in two.
 printf '# Odd\n\n## Hum oddly\n\nx\n' >"$copy/odd|e.md"

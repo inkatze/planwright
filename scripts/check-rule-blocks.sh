@@ -7,9 +7,10 @@
 #
 # Judges, with `enforcement-lens.sh --doc`, the docs REQ-A1.7 names (each must
 # exist with a <name>.rules beside it) and every other doc in the doctrine
-# directory that has one. A rule file with no doc fails, and so does a doc
-# holding a planwright-rules block of its own: the rule file exists so no
-# session start-loads its words. Test arms resolve against this checkout.
+# directory that has one. A rule file with no doc, or that is no regular file,
+# fails, and so does any doc holding a planwright-rules block of its own: the
+# rule file exists so no session start-loads its words. Test arms resolve
+# against this checkout.
 # Prints `ok <doc>` per clean doc and `<doc>: <finding>` per finding; exit 0
 # clean, 1 on any finding, 2 on a usage error.
 set -u
@@ -35,11 +36,15 @@ fi
 # and newline stay, as the line structure.
 printable() { tr -d '\000-\010\013-\037\177\200-\237'; }
 
+block_re='^```[[:space:]]*planwright-rules'
+
 findings=0
 required="interaction-style tower-comms human-gates"
 docs=$required
+irregular=""
 for f in "$dir"/*.rules; do
-  [ -f "$f" ] || continue
+  # An unmatched glob stays as written and names nothing.
+  [ -e "$f" ] || [ -L "$f" ] || continue
   name=${f##*/}
   name=${name%.rules}
   # Names are split on spaces below and printed as line prefixes, so only the
@@ -51,8 +56,28 @@ for f in "$dir"/*.rules; do
       continue
       ;;
   esac
+  # A directory or a dangling link would leave its doc unjudged if skipped.
+  if [ ! -f "$f" ]; then
+    printf '%s\n' "$name: $name.rules is not a regular file"
+    findings=1
+    irregular="$irregular $name"
+    continue
+  fi
   case " $docs " in *" $name "*) continue ;; esac
   docs="$docs $name"
+done
+
+# A doc outside the list below is judged for nothing else, yet a block in it
+# is still words its readers load.
+for f in "$dir"/*.md; do
+  [ -f "$f" ] || continue
+  name=${f##*/}
+  name=${name%.md}
+  case " $docs " in *" $name "*) continue ;; esac
+  if grep -q "$block_re" "$f"; then
+    printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads" | printable
+    findings=1
+  fi
 done
 
 for name in $docs; do
@@ -68,11 +93,12 @@ for name in $docs; do
     continue
   fi
   # A block inside the doc is words every session that loads the doc reads.
-  if grep -q '^```[[:space:]]*planwright-rules' "$f"; then
+  if grep -q "$block_re" "$f"; then
     printf '%s\n' "$name: the doc carries a planwright-rules block; its rules belong in $name.rules beside it, which no skill loads"
     doc_findings=1
     findings=1
   fi
+  case " $irregular " in *" $name "*) continue ;; esac
   if [ ! -f "$dir/$name.rules" ]; then
     printf '%s\n' "$name: no rule file $name.rules (every rule of this doc must be listed there with its test or an open gap)"
     findings=1
