@@ -283,7 +283,12 @@
 #   The step-record truth check: write refuses (exit 2, naming the flag, the
 #                  rule and what would pass; nothing stored) a skill or prompt
 #                  record, outcome not skipped, that breaks a rule. Rules:
-#                  hosting-backend (--hosting in-session with a --backend other
+#                  pipeline-entry (a skill record whose --target names a skill
+#                  on doctrine/custom-steps.md's pipeline-entry list, which no
+#                  point can run as a step: record the step with the kind and
+#                  target its point resolves; judged only where that rule doc
+#                  sits beside this script); hosting-backend (--hosting
+#                  in-session with a --backend other
 #                  than in-session, refused whatever --degraded says: the step
 #                  ran in the session; name an unspawnable backend in
 #                  --degraded); then, for outcome passed or applied only,
@@ -295,7 +300,9 @@
 #                  --start on seconds :00; a stored record is judged by the
 #                  last two together only); outcome-heads (passed over a moved
 #                  head, applied over an unmoved one, --head being the head the
-#                  step began on). `untrue` also reports malformed-times.
+#                  step began on). `untrue` also reports malformed-times. A
+#                  supersede of a record the pipeline-entry rule names is
+#                  refused: it corrects timing only.
 #   --outcome      passed | applied | halted | failed | skipped | limited
 #                  (a polish step that moved the head is applied, never passed)
 #   --skip-code    missing | reuse | resume | answered; a skipped record
@@ -1047,15 +1054,27 @@ check_start_source() {
   esac
 }
 
+# pipeline_entry_list: sets PE to the pipeline-entry names of the rule doc
+# beside this script, or to nothing where no rule doc sits there: the
+# pipeline-entry rule then judges no record, and resolve-steps.sh is what
+# refuses a broken install.
+pipeline_entry_list() {
+  PE=''
+  [ -r "$script_dir/../doctrine/custom-steps.md" ] || return 0
+  PE=$(sed -n 's/^pipeline-entry: *//p' "$script_dir/../doctrine/custom-steps.md" | tr '\n' ' ') \
+    || die 1 "cannot read the pipeline-entry list"
+}
+
 # truth_check: the step-record truth check (AWK_TRUTH) on the flags a write was
 # given; a record that breaks a rule is refused with nothing stored, naming the
 # flag, the rule, and what would pass. It never corrects a value.
 truth_check() {
   case $kind:$outcome in command:* | *:skipped) return 0 ;; esac
   _now=$(date -u +%s) || die 1 "cannot read the clock"
-  _t=$(awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v NOW="$_now" -v MODE="$truth_mode" "$AWK_TRUTH"'
-    BEGIN { print truth(MODE, ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9]); exit }' \
-    "$kind" "$outcome" "$hosting" "$backend" "$start" "$end" "$head" "$end_head" "$start_source") \
+  pipeline_entry_list
+  _t=$(awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v NOW="$_now" -v MODE="$truth_mode" -v PE="$PE" "$AWK_TRUTH"'
+    BEGIN { print truth(MODE, ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], ARGV[10]); exit }' \
+    "$kind" "$outcome" "$hosting" "$backend" "$start" "$end" "$head" "$end_head" "$start_source" "$target") \
     || die 1 "cannot run the step-record truth check"
   [ -n "$_t" ] || return 0
   _r=${_t#*"$TAB"}
@@ -1315,7 +1334,11 @@ cmd_write() {
 
   scratch
   clean_value "$target"
-  target=$CLEANED
+  [ "$target" = "$CLEANED" ] || {
+    # The rule on the target judges the text the record stores.
+    target=$CLEANED
+    [ -z "$target" ] || truth_check
+  }
   [ -n "$target" ] || bad --target "empty once cleaned"
   if [ -n "$skip_reason" ]; then
     clean_value "$skip_reason"
@@ -1556,7 +1579,8 @@ cmd_supersede() {
   CACHE_DIR=$cache awk -v TAB="$TAB" "$AWK_RECORD"'
     { if (!load($0) || !ok_step()) exit 3
       if (F["kind"] !~ /^(skill|command|prompt)$/ || F["outcome"] !~ /^(passed|applied|halted|failed|skipped|limited)$/ || F["backend"] == "") exit 3
-      print F["step"] TAB F["kind"] TAB F["outcome"] TAB F["hosting"] TAB F["backend"] TAB F["head"] TAB F["end-head"] TAB F["start"] TAB F["end"] TAB F["start-source"] }
+      print F["step"] TAB F["kind"] TAB F["outcome"] TAB F["hosting"] TAB F["backend"] TAB F["head"] TAB F["end-head"] TAB F["start"] TAB F["end"] TAB F["start-source"]
+      print F["target"] }
     END { if (err) exit 2 }' "$work/ref-path" >"$work/orig"
   case $? in
     0) ;;
@@ -1564,8 +1588,10 @@ cmd_supersede() {
     *) die 1 "a record cannot be read" ;;
   esac
   o_ss=''
-  IFS=$TAB read -r o_step o_kind o_outcome hosting backend o_head o_end_head o_start o_end o_ss <"$work/orig" \
-    || bad --record "names no well-formed step record"
+  {
+    IFS=$TAB read -r o_step o_kind o_outcome hosting backend o_head o_end_head o_start o_end o_ss \
+      && IFS= read -r target
+  } <"$work/orig" || bad --record "names no well-formed step record"
   is_ts "$o_start" || bad --record "names a record whose times are not timestamps"
   is_ts "$o_end" || bad --record "names a record whose times are not timestamps"
   [ "$o_outcome" != skipped ] || bad --record "a skipped step ran no window to correct"
@@ -1821,8 +1847,19 @@ function ref() {
 # untrue verb applies to a stored record (mode "audit"). truth() returns "" for a
 # record that passes, else `<flag><TAB><rule id><TAB><what would pass>`. It
 # judges a session step (skill or prompt) that claims work done, outcome never
-# skipped; it never corrects a value. Floor and tolerance are in seconds.
+# skipped; it never corrects a value. Floor and tolerance are in seconds. PE is
+# the pipeline-entry list, space separated; empty, its rule judges nothing.
 AWK_TRUTH='
+# The skill a target names, read as step-events-audit.sh reads it; the result
+# is the list'"'"'s own token, so a refusal never echoes a caller'"'"'s value.
+function pipeline_entry(t,    w, n, i) {
+  sub(/^\//, "", t); split(t, w, " "); t = w[1]
+  if (t ~ /\/SKILL\.md$/) { n = split(t, w, "/"); t = w[n - 1] }
+  sub(/^[^:]*:/, "", t)
+  n = split(PE, w, " ")
+  for (i = 1; i <= n; i++) if (w[i] == t) return w[i]
+  return ""
+}
 function epoch(ts,    y, m, d, era, yoe, doy, doe) {
   y = substr(ts, 1, 4) + 0; m = substr(ts, 6, 2) + 0; d = substr(ts, 9, 2) + 0
   if (m <= 2) y--
@@ -1831,8 +1868,10 @@ function epoch(ts,    y, m, d, era, yoe, doy, doe) {
   doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
   return (era * 146097 + doe - 719468) * 86400 + substr(ts, 12, 2) * 3600 + substr(ts, 15, 2) * 60 + substr(ts, 18, 2)
 }
-function truth(mode, kind, outcome, hosting, backend, start, end, head, endhead, source,    s, e, w, work) {
+function truth(mode, kind, outcome, hosting, backend, start, end, head, endhead, source, target,    s, e, w, work) {
   if ((kind != "skill" && kind != "prompt") || outcome == "skipped") return ""
+  if (kind == "skill" && (w = pipeline_entry(target)) != "")
+    return "--target" TAB "pipeline-entry" TAB w " is a pipeline entry skill and never a step target; record the step with the kind and target its point resolves (step-run.sh resolve prints them), in a fresh run when the record is already stored"
   if (start !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ || end !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/)
     return "--start" TAB "malformed-times" TAB "--start and --end are not UTC timestamps"
   if (hosting == "in-session" && backend != "in-session")
@@ -2587,7 +2626,8 @@ cmd_untrue() {
   [ $# -eq 0 ] || usage
   all_records
   supersede_map "$work/records"
-  CACHE_DIR=$cache awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v MAPF="$work/supmap" "$AWK_RECORD$AWK_TRUTH"'
+  pipeline_entry_list
+  CACHE_DIR=$cache awk -v TAB="$TAB" -v FLOOR="$TRUTH_FLOOR" -v TOL="$TRUTH_NOW_TOL" -v PE="$PE" -v MAPF="$work/supmap" "$AWK_RECORD$AWK_TRUTH"'
     BEGIN {
       while ((getline l < MAPF) > 0) { split(l, a, TAB); S[a[1]] = a[2]; E[a[1]] = a[3]; Q[a[1]] = a[4] }
       close(MAPF)
@@ -2599,7 +2639,7 @@ cmd_untrue() {
         if (S[rk] != F["start"]) F["start-source"] = "supersede:" Q[rk]
         F["start"] = S[rk]; F["end"] = E[rk]
       }
-      t = truth("audit", F["kind"], F["outcome"], F["hosting"], F["backend"], F["start"], F["end"], F["head"], F["end-head"], F["start-source"])
+      t = truth("audit", F["kind"], F["outcome"], F["hosting"], F["backend"], F["start"], F["end"], F["head"], F["end-head"], F["start-source"], F["target"])
       if (t == "") next
       split(t, p, TAB)
       print R_RUN ":" R_POINT ":" R_SEQ TAB F["step"] TAB p[1] TAB p[2]
