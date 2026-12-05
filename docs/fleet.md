@@ -834,18 +834,20 @@ A settings file can switch hooks off too, with `"disableAllHooks": true` or
 with either variable in its `env` block. The wrapper refuses the same way a
 launch whose own `--settings` (a file or an inline document, planwright's
 profile) does that. It reads the document as text, again wider than the CLI:
-a key counts wherever it appears, and a value written with a JSON escape
-counts as true. The project's and the user's settings files
+a key counts wherever it appears, and a variable's value it cannot read (one
+written with a JSON escape, or any value when its reader fails) counts as
+true. A value is read as a document even when a file has its name. The
+project's and the user's settings files
 (`.claude/settings.json` and `.claude/settings.local.json` in the directory the
 session starts in, and `settings.json` under `CLAUDE_CONFIG_DIR` or
 `~/.claude`) are not planwright's to refuse: when one of them does it, the
 wrapper prints a warning naming the file on stderr as the session starts, and
 launches. The wrapper reads the launch's own settings wherever it is handed
-the launch's argv. The worktree launcher hands it over when it asks, so a
-refusal there registers nothing. The stream-json, headless and tower
-launchers add their profile only where the session is exec'd, so there the
-refusal arrives as a session that did not start, and for a `relaunch` after
-the old worker was stopped.
+the launch's argv. Only the worktree launcher hands its profile over when it
+asks, so a refusal there registers nothing. Every other launcher's ask
+carries no settings, and its profile is added only where the session is
+exec'd: there the refusal arrives as a session that did not start, and for a
+`relaunch` after the old worker was stopped.
 
 These launchers ask before they register or place anything: the worktree,
 headless and stream-json launchers, the tower launcher (`--dry-run` included),
@@ -853,8 +855,9 @@ headless and stream-json launchers, the tower launcher (`--dry-run` included),
 on its tmux rung (plain or `--profile`) and its print rung. The offload tmux
 window also drops both variables, since it starts from the tmux server's
 environment rather than the caller's. The mission-control launcher starts its
-sessions through the stream-json launcher, which asks; the tower watchdog does
-not ask, and its relaunch is refused where the wrapper execs it. The
+sessions through the stream-json launcher or the offload tmux rung, each of
+which asks; the tower watchdog does not ask, and its relaunch is refused
+where the wrapper execs it. The
 stream-json `recover` and `relaunch` ask too, before they touch a worker,
 `recover` about its extra args as well: a refused one (exit 2, or exit 8 when
 the wrapper itself is missing) leaves its last run's record, its receipts and
@@ -872,8 +875,10 @@ stream-json supervisor checks for that twice:
   `exit <rc> <epoch> true cause=plugin-missing`. An init event that carries no
   plugin or skills list at all leaves that half to the next check. Only a
   line that opens with the init event's own two keys is read as one, since a
-  tool's input can spell the same words; an init event in any other shape is
-  said once on stderr, and neither recorded as the session nor checked.
+  tool's input can spell the same words. A system event that carries the init
+  subtype behind other keys is said once on stderr, and neither recorded as
+  the session nor checked; a line that opens any other way is not looked at
+  for one.
 - **At the first tool call:** it hands the worker a heartbeat path in
   `PLANWRIGHT_HOOK_HEARTBEAT`, which `scripts/hook-heartbeat.sh`, registered in
   `hooks/hooks.json` as a `PreToolUse` hook for every tool, touches on the

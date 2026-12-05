@@ -451,7 +451,8 @@
 #       a journal or worker dir that cannot be read, is exit 2. Never writes,
 #       answers, locks, or re-queues anything.
 #
-# Exit codes: 0 success; 2 usage error, refused hostile input, or a
+# Exit codes: 0 success; 2 usage error, refused hostile input, a launch,
+#   recover or relaunch asked for in bare or safe mode, or a
 #   filesystem/lock error (fail closed); 3 a semantic refusal (recovery
 #   already in flight / a launch already in flight or over a live supervisor /
 #   not orphaned / a close asked for from inside the worker's own process tree /

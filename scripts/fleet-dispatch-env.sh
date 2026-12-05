@@ -367,8 +367,8 @@ refuse_hookless_env() {
 # document switches plugin hooks off (disableAllHooks, CLAUDE_CODE_SIMPLE,
 # CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, wider
 # than the CLI and never narrower: a key counts outside the `env` block and
-# at each place it appears, and a value written with a JSON escape cannot be
-# read here, so it counts as true.
+# at each place it appears, and a variable's value that cannot be read here
+# (one written with a JSON escape) counts as true.
 settings_hookless() {
   sh_doc=$(printf '%s' "$1" | tr '\n\r\t' '   ')
   sh_hit=''

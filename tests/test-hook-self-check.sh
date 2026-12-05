@@ -11,6 +11,12 @@
 # plugin too old to ship the hook, the check stands down rather than stopping
 # a healthy worker.
 #
+# Also here, since they share the fixture: the init event's own check (a
+# session that loaded no planwright plugin or skills is retired, and only a
+# line opening with the init event's keys is read as one), and the recover
+# and relaunch refusals (a run retired for either cause, bare or safe mode
+# asked for, a missing launch wrapper).
+#
 # The CLI shim stands in for the hook: it touches the heartbeat unless
 # SHIM_NO_HOOK=1, the fixture for a session whose hooks are off.
 #
