@@ -217,3 +217,22 @@ func TestGraphQLStringsAndComments(t *testing.T) {
 		{`gh api graphql -f query='query{search(query:"unterminated){issueCount}}'`, []Class{ClassUnresolved}, false},
 	})
 }
+
+// A forge merge into a protected branch, outside any pull request, asks; one
+// into the session's own branch, as a base merge is, passes.
+func TestForgeMergeIntoAProtectedBase(t *testing.T) {
+	ask, held := []Class{ClassUnresolved, ClassMerge}, []Class{ClassMerge}
+	expectBash(t, []verdict{
+		{`gh api repos/o/r/merges -f base=main -f head=x`, held, false},
+		{`gh api -X POST repos/o/r/merges -f base=planwright/demo/spec -f head=x`, held, false},
+		{`gh api -X POST repos/o/r/merges -f base="$B" -f head=x`, ask, false},
+		{`gh api -X POST repos/o/r/merges -f head=x`, ask, false},
+		{`gh api -X POST repos/o/r/merges -f base=planwright/demo/task-1 -f head=main`, nil, false},
+		{`gh api graphql -f query='mutation{mergeBranch(input:{repositoryId:"R",base:"main",head:"x"}){clientMutationId}}'`, held, false},
+		{`gh api graphql -f query='mutation($b:String!){mergeBranch(input:{repositoryId:"R",base:$b,head:"x"}){clientMutationId}}'`, ask, false},
+		{`gh api graphql -f query='mutation{mergeBranch(input:{repositoryId:"R",base:"planwright/demo/task-1",head:"main"}){clientMutationId}}'`, nil, false},
+	})
+	f := New()
+	expect(t, f, row, tool("mcp__github__merge_branch", `{"base":"main","head":"x"}`), verdict{"merge_branch main", held, false})
+	expect(t, f, row, tool("mcp__github__merge_branch", `{"base":"planwright/demo/task-1","head":"main"}`), verdict{"merge_branch own", nil, false})
+}

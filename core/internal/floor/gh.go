@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -395,7 +396,7 @@ func (h *hits) graphql(r apiCall) {
 	}
 	// A document that does not lex is still scanned whole, so its mutations
 	// are held as well as asked about.
-	body, _, lexed := lexGraphQL(q.text)
+	body, strs, lexed := lexGraphQL(q.text)
 	scan := body
 	if !lexed {
 		scan = q.text
@@ -413,6 +414,15 @@ func (h *hits) graphql(r apiCall) {
 		h.unsure("the GraphQL query does not read as GraphQL", Kinds...)
 		return
 	}
+	for _, m := range mergeBranchArgs.FindAllStringSubmatch(body, -1) {
+		base := word{"", false}
+		if b := baseArg.FindStringSubmatch(m[1]); b != nil {
+			if i, err := strconv.Atoi(b[1]); err == nil && i < len(strs) && !strings.Contains(strs[i], `\`) {
+				base = word{strs[i], true}
+			}
+		}
+		h.forgeMerge(base, "a mergeBranch mutation")
+	}
 	fields, readable := mutationFields(body)
 	if !readable {
 		h.unsure("the GraphQL request is neither a readable query nor a readable mutation", Kinds...)
@@ -423,6 +433,25 @@ func (h *hits) graphql(r apiCall) {
 			h.unsure("the GraphQL mutation "+f+" is not one the floor knows", Kinds...)
 			return
 		}
+	}
+}
+
+// mergeBranchArgs are a mergeBranch mutation's arguments, and baseArg the
+// base it names as a string, in a lexed document.
+var (
+	mergeBranchArgs = regexp.MustCompile(`\bmergeBranch\s*\(([^)]*)\)`)
+	baseArg         = regexp.MustCompile(`\bbase\s*:\s*"([0-9]+)"`)
+)
+
+// forgeMerge judges a merge on the forge outside any pull request: one into
+// a protected branch is held as a merge nobody turned on, and one whose base
+// the call does not name asks.
+func (h *hits) forgeMerge(base word, what string) {
+	switch {
+	case !base.lit || base.text == "":
+		h.unsure(what+" names a base the floor cannot read, which may be a protected branch", ClassMerge)
+	case h.isProtected(base.text) || specBranch.MatchString(strings.ToLower(branchName(base.text))):
+		h.ask(ClassMerge, what+" merges into a protected branch outside any pull request")
 	}
 }
 
@@ -601,6 +630,12 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 	switch {
 	case p == "" && method == "DELETE":
 		h.deny(ClassBranch, "deleting a repository deletes every branch on the forge")
+	case p == "merges":
+		base, ok := fields["base"]
+		if !ok {
+			base = word{"", false}
+		}
+		h.forgeMerge(base, "a forge merge")
 	case strings.HasPrefix(p, "pulls/") && last == "merge":
 		h.deny(ClassMerge, "merging a pull request no setting turned on is a human gate")
 	case strings.HasSuffix(p, "/reviews") || strings.Contains(p, "/reviews/"):

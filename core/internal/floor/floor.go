@@ -202,6 +202,16 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	case strings.HasPrefix(flat, "merge") && !strings.HasPrefix(flat, "mergebranch"),
 		strings.Contains(flat, "automerge") && !strings.HasPrefix(flat, "disable"), strings.HasPrefix(flat, "enqueue"):
 		h.deny(ClassMerge, "merging a pull request is a human gate")
+	case strings.HasPrefix(flat, "mergebranch"):
+		bases := fieldsFold(input, "base")
+		if len(bases) == 0 {
+			h.forgeMerge(word{"", false}, "a forge merge")
+		}
+		for _, v := range bases {
+			var b string
+			ok := json.Unmarshal(v, &b) == nil
+			h.forgeMerge(word{b, ok}, "a forge merge")
+		}
 	case flat == "updateref" || flat == "updatereference":
 		// A connector may honour the key in any letter case, and two readers of
 		// a repeated key may take different ones.
