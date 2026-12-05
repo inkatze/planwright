@@ -438,6 +438,23 @@ assert_exit "lens --doc refuses a doc with no rule to judge" 2 $?
 out=$(/bin/sh "$LENS" --doc 2>"$tmp/err")
 assert_exit "lens --doc with no doc is a usage error" 2 $?
 
+clean_body >"$root/doctrine/plain.txt"
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/plain.txt" 2>"$tmp/err")
+assert_exit "lens --doc refuses a doc that is no .md file" 2 $?
+assert_has_line "the refusal names the .md form" "$(cat "$tmp/err")" "a rule doc is a \\.md file"
+
+# A rule file the parser cannot read refuses, never reading as one that lists
+# nothing.
+BLOCK='' write_doc "$root/doctrine/odd.md" < <(clean_body)
+mkdir "$root/doctrine/odd.rules"
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/odd.md" 2>"$tmp/err")
+assert_exit "lens --doc refuses a rule file that is a directory" 2 $?
+rmdir "$root/doctrine/odd.rules"
+ln -s "$tmp/no-such.rules" "$root/doctrine/odd.rules"
+out=$(/bin/sh "$LENS" --doc "$root/doctrine/odd.md" 2>"$tmp/err")
+assert_exit "lens --doc refuses a rule file that is a dangling link" 2 $?
+rm "$root/doctrine/odd.rules"
+
 out=$(/bin/sh "$LENS" "$tmp/no-such-bundle" 2>"$tmp/err")
 assert_exit "the bundle form is unchanged: a missing bundle refuses" 2 $?
 assert_has_line "the bundle form's refusal text is unchanged" "$(cat "$tmp/err")" "^enforcement-lens: the bundle directory does not exist\$"
@@ -478,6 +495,8 @@ cp "$repo_root/doctrine/tower-comms.md" "$copy/tower-comms.md"
 
 awk '/^\| Flipping under `unit-owner`/ { print; print "| Deleting a tag | Human gate | Irreversible arm |"; next } { print }' \
   "$repo_root/doctrine/human-gates.md" >"$copy/human-gates.md"
+grep -q 'Deleting a tag' "$copy/human-gates.md" \
+  || fail "the fixture row was not inserted: the human-gates row it follows was renamed; key the awk on a row that exists"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
 assert_exit "check-rule-blocks fails when the gate list gains a row its rule file does not list" 1 "$rc"
@@ -555,6 +574,11 @@ rm "$copy/loud.md" "$copy/loud.rules"
 rm "$copy/interaction-style.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "check-rule-blocks fails when a required doc is gone" 1 $?
+assert_has_line "the gone doc is named beside its rule file" "$out" "^interaction-style: interaction-style\\.rules has no doc beside it"
+rm "$copy/interaction-style.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "check-rule-blocks fails when a required doc and its rule file are gone" 1 $?
+assert_has_line "the missing doc is named" "$out" "^interaction-style: the doc is missing\$"
 
 # --- The version and digest command ----------------------------------------
 
@@ -704,6 +728,31 @@ case $got in
   *human-gates*) ok "a later update names the doc that differs from the digests the record took" ;;
   *) fail "the later doctrine-changed event reads '$got'" ;;
 esac
+
+# A change to a rule file alone moves its doc's digest, raising the event for
+# that doc and no other.
+fourth_root=$tmp/cache/planwright/0.68.0
+fake_root "$fourth_root" 0.68.0
+printf 'style, revised\n' >"$fourth_root/doctrine/interaction-style.md"
+printf 'gates, revised\n' >"$fourth_root/doctrine/human-gates.md"
+printf 'exempt: x\nwhy: y\n' >"$fourth_root/doctrine/human-gates.rules"
+before=$(events_of doctrine-changed | grep -c .)
+mc_run mc-panel.sh install --program alpha --root "$fourth_root" --now 5070
+expect_rc "an update whose only doctrine change is a rule file" 0
+got=$(events_of doctrine-changed | tail -n 1)
+if [ "$(events_of doctrine-changed | grep -c .)" -eq $((before + 1)) ] && [ "${got##*: }" = human-gates ]; then
+  ok "a new rule file raises one event naming only its doc"
+else
+  fail "after adding human-gates.rules the doctrine-changed event reads '$got'"
+fi
+printf 'exempt: x\nwhy: changed\n' >"$fourth_root/doctrine/human-gates.rules"
+mc_run mc-panel.sh install --program alpha --root "$fourth_root" --now 5080
+got=$(events_of doctrine-changed | tail -n 1)
+if [ "$(events_of doctrine-changed | grep -c .)" -eq $((before + 2)) ] && [ "${got##*: }" = human-gates ]; then
+  ok "a rule-file edit under the same version raises an event naming its doc"
+else
+  fail "after editing human-gates.rules the doctrine-changed event reads '$got'"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
