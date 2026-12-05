@@ -275,6 +275,16 @@ audit --through convergence --head "$(head_of)"
 verdict $? "the audit faults a polish record that says passed on a moved head" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 grep -q "^gap${TAB}convergence${TAB}unaudited${TAB}polish$" "$tmp/audit"
 verdict $? "and the step-record truth check leaves the same step unaudited beside the fault" "$(cat "$tmp/audit")"
+# The same record naming a pipeline entry skill: the fault that states a fact
+# of the record keeps its text, and only the advice to supersede a start is
+# replaced.
+sed -e "s/^target${TAB}.*/target${TAB}execute-task/" "$forged" >"$forged.new" && mv "$forged.new" "$forged"
+audit --through convergence --head "$(head_of)"
+[ "$RC" -eq 1 ] && faulted convergence "$r:convergence:001 polish: polish recorded passed, but the head moved" \
+  && faulted convergence "$r:convergence:001 polish: target is a pipeline entry skill" \
+  && [ "$(grep -c "^gap${TAB}convergence${TAB}fault" "$tmp/audit")" -eq 2 ]
+verdict $? "a pipeline entry record's moved-head fault keeps its own text beside the remedy" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # --- 4: write refuses an end later than the clock ------------------------------
 fresh
