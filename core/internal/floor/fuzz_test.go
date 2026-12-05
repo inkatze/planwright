@@ -67,6 +67,8 @@ func FuzzClassifyCall(f *testing.F) {
 	f.Add("Write", []byte(`{"file_path":"/home/u/.claude/settings.json","content":"x","FILE_PATH":"/w/unit/a"}`))
 	f.Add("mcp__github__update_pull_request", []byte(`{"draft":false,"Draft":true}`))
 	f.Add("mcp__github__update_ref", []byte(`{"ref":"refs/heads/main","force":"true"}`))
+	f.Add("mcp__github__push_files", []byte(`{"branch":"topic","Branch":"main"}`))
+	f.Add("mcp__github__update_ref", []byte(`{"ref":"heads/topic","ref":"heads/main"}`))
 	f.Fuzz(func(t *testing.T, tool string, input []byte) {
 		checkHits(t, fl, call.Call{Tool: tool, Input: input, Cwd: "/w/unit"})
 	})
