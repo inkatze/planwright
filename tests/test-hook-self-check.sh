@@ -351,6 +351,16 @@ for h22_env in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=yes; do
     [ ! -s "$tmp/r-h2/argv" ] || fail "h22: the refused $h22_verb under $h22_env started the CLI"
   done
 done
+# The extra args a recover would launch with are asked about as early.
+for h22_flag in --bare --safe-mode; do
+  : >"$tmp/r-h2/argv"
+  rc=0
+  out=$(senv "$tmp/h-h2" "$tmp/r-h2" SHIM_READ_FIRST=0 -- recover sjhch2 --foreground -- "$h22_flag" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail "h22: recover with $h22_flag in its extra args: expected exit 2, got $rc ($out)"
+  [ "$(cat "$h22_dir/result" 2>/dev/null)" = "$h22_before" ] \
+    || fail "h22: the refused recover with $h22_flag removed or changed the last run's record"
+  [ ! -s "$tmp/r-h2/argv" ] || fail "h22: the refused recover with $h22_flag started the CLI"
+done
 
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
