@@ -246,6 +246,23 @@ func TestNoTimeJudgesNothing(t *testing.T) {
 	})
 }
 
+// A decision with no clock asks at once and judges nothing: it cannot bound
+// the time, and a panicking hook would let the call through.
+func TestNoClockAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := signalingTier{make(chan struct{}, 1)}
+		if d := New(s).DecideWithin(nil, 5*time.Second, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("%+v", d)
+		}
+		synctest.Wait()
+		select {
+		case <-s.judged:
+			t.Error("a decision with no clock started judging")
+		default:
+		}
+	})
+}
+
 type verbTier struct{ verbs []string }
 
 func (verbTier) Name() TierName                          { return TierVerb }
