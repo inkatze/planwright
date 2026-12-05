@@ -218,8 +218,10 @@ for m in $mode_list; do
         case ${e##*/} in .git) continue ;; esac
         cp -RP -- "$e" "$market/" || die 1 "marketplace mode: cannot copy the source tree"
       done
-      # The copy keeps the source's links and modes, so its manifest is
-      # replaced, never written through.
+      # The copy keeps the source's links and modes, so it is made writable
+      # (the manifest goes in, and the scratch tree is removed on exit) and
+      # its manifest is replaced, never written through.
+      chmod -R u+w "$market" || die 1 "marketplace mode: cannot make the scratch copy writable"
       [ ! -L "$market/.claude-plugin" ] \
         || die 1 "marketplace mode: the source's .claude-plugin is a symbolic link"
       if ! {

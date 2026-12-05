@@ -160,9 +160,10 @@ market() {
 }
 
 # The source's own marketplace entry follows a ref on its remote, as the
-# shipped one does, and the tree is a checkout carrying a dotfile.
+# shipped one does, and the tree is a checkout carrying dotfiles.
 mkdir -p "$src/.claude-plugin" "$src/.git" "$TMP/seen"
 : >"$src/.dotfile"
+: >"$src/..dotfile"
 cat >"$src/.claude-plugin/marketplace.json" <<'EOF'
 { "name": "planwright", "plugins": [{ "name": "planwright", "source": { "source": "url", "url": "https://example.invalid/planwright.git", "ref": "release" } }] }
 EOF
@@ -191,7 +192,8 @@ if grep -q '"source": *"\./"' "$TMP/seen/marketplace.json" 2>/dev/null \
 else
   bad "the marketplace added lists the plugin at the copy's own root"
 fi
-if grep -qx scripts "$TMP/seen/listing" 2>/dev/null && grep -qx '\.dotfile' "$TMP/seen/listing"; then
+if grep -qx scripts "$TMP/seen/listing" 2>/dev/null && grep -qx '\.dotfile' "$TMP/seen/listing" \
+  && grep -qx '\.\.dotfile' "$TMP/seen/listing"; then
   ok "the marketplace added carries the source tree, dotfiles included"
 else
   bad "the marketplace added carries the source tree, dotfiles included"
@@ -209,16 +211,22 @@ fi
 market scripts/uses-node.sh
 expect "a marketplace entry point invoking node fails under the allowlist" 1 $?
 
-# A source whose manifest is a link, or is read-only, is replaced in the copy
-# and never written through.
+# A source whose manifest is a link, or is read-only in a read-only directory,
+# is replaced in the copy and never written through.
+# handed_scratch_manifest <label>: the CLI was handed the scratch manifest.
+handed_scratch_manifest() {
+  if grep -q '"source": *"\./"' "$TMP/seen/marketplace.json" 2>/dev/null; then ok "$1"; else bad "$1"; fi
+}
 link_src="$TMP/link-src"
 fixture_tree "$link_src"
 mkdir -p "$link_src/.claude-plugin"
 printf 'outside\n' >"$TMP/outside"
 ln -s "$TMP/outside" "$link_src/.claude-plugin/marketplace.json"
+rm -f "$TMP/seen/marketplace.json"
 env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" STUB_VERSIONS=1.0.0 STUB_FAIL= \
   sh "$SMOKE" --modes marketplace --source "$link_src" --entry scripts/uses-posix.sh >"$TMP/out" 2>&1
 expect "a source whose marketplace manifest is a link still installs" 0 $?
+handed_scratch_manifest "the linked manifest is replaced by the scratch one"
 if [ "$(cat "$TMP/outside")" = outside ]; then
   ok "the link's target is left as it was"
 else
@@ -227,13 +235,17 @@ fi
 rm "$link_src/.claude-plugin/marketplace.json"
 printf '{}\n' >"$link_src/.claude-plugin/marketplace.json"
 chmod 444 "$link_src/.claude-plugin/marketplace.json"
-if [ ! -w "$link_src/.claude-plugin/marketplace.json" ]; then
+chmod 555 "$link_src/.claude-plugin"
+rm -f "$TMP/seen/marketplace.json"
+if [ ! -w "$link_src/.claude-plugin/marketplace.json" ] && [ ! -w "$link_src/.claude-plugin" ]; then
   env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" STUB_VERSIONS=1.0.0 STUB_FAIL= \
     sh "$SMOKE" --modes marketplace --source "$link_src" --entry scripts/uses-posix.sh >"$TMP/out" 2>&1
-  expect "a source whose marketplace manifest is read-only still installs" 0 $?
+  expect "a source whose manifest and its directory are read-only still installs" 0 $?
+  handed_scratch_manifest "the read-only manifest is replaced by the scratch one"
 else
-  ok "skipped: this user writes through a read-only mode, so the read-only manifest case cannot fail here"
+  echo "skip: read-only manifest: the running user still writes under modes 444 and 555"
 fi
+chmod 755 "$link_src/.claude-plugin"
 dir_src="$TMP/dir-src"
 fixture_tree "$dir_src"
 mkdir -p "$TMP/outside-dir"
