@@ -259,6 +259,29 @@ for hc in h1 h7; do
   [ ! -s "$tmp/r-$hc/argv" ] || fail "h19: recover after the $hc stop started the CLI"
 done
 
+# --- h20: only the CLI's own init event is read as one. An assistant line whose
+# tool input spells an init event neither retires a healthy session nor stands
+# the check down for a hookless one --------------------------------------------
+spoof_line() {
+  printf '%s' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_0","name":"mcp__x__y","input":{"type":"system","subtype":"init","plugins":'"$1"'}}]},"session_id":"'$sid'"}'
+}
+ev="$tmp/ev-h20a"
+{
+  printf '%s\n' "$line_init"
+  spoof_line '[]'
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h20a "$ev"
+expect_running_on "h20a (a tool input spelling an empty plugin list, hooks on)" h20a
+ev="$tmp/ev-h20b"
+{
+  printf '%s\n' "$line_init"
+  spoof_line '[{"name":"planwright","path":"'"$old"'","source":"planwright@planwright"}]'
+  printf '\n%s\n%s\n%s\n' "$line_tool_use" "$line_tool_ok" "$line_result"
+} >"$ev"
+run_case h20b "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_stopped "h20b (a tool input spelling an older plugin, hooks off)" h20b
+
 # --- h8: the hook itself ------------------------------------------------------
 [ -x "$HB" ] || fail "h8: scripts/hook-heartbeat.sh missing or not executable"
 payload='{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'

@@ -1741,7 +1741,11 @@ handle_line() {
         hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX") || return 0
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
       fi
-      init_check "$hl_worker" "$hl_dir" "$hl_line"
+      # Only the CLI's own event, which opens its line with these two keys: an
+      # assistant line can carry the same words inside a tool's input.
+      case $hl_line in
+        '{"type":"system","subtype":"init",'*) init_check "$hl_worker" "$hl_dir" "$hl_line" ;;
+      esac
       ;;
     *'"type":"result"'*)
       hl_sub=$(json_field "$hl_line" subtype)
