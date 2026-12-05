@@ -265,6 +265,20 @@ func TestABlockUnderABareHeaderIsText(t *testing.T) {
 	}
 }
 
+// An escape the reader does not model is named in quoted form, so a control
+// byte after the backslash never reaches the CI log raw.
+func TestAnUnmodeledEscapeIsQuoted(t *testing.T) {
+	for _, step := range []string{"- run: \"scripts/a.sh \\\x1b[31m\"\n", "- run: \"scripts/a.sh \\\x07\"\n"} {
+		got := judged(t, step)
+		if len(got) != 1 || !strings.Contains(got[0].What, "escape") {
+			t.Fatalf("%q: %v", step, got)
+		}
+		if strings.ContainsAny(got[0].What, "\x1b\x07") {
+			t.Errorf("%q: a raw control byte in %q", step, got[0].What)
+		}
+	}
+}
+
 // A comment less indented than a block scalar's text ends the block, as
 // YAML reads it, rather than failing the step; text after it still fails.
 func TestACommentEndsABlock(t *testing.T) {

@@ -489,7 +489,7 @@ func doubleQuoted(v string) (string, error) {
 			case 't':
 				b.WriteByte('\t')
 			default:
-				return "", fmt.Errorf("the escape \\%c is not modeled", v[i])
+				return "", fmt.Errorf("the escape %q is not modeled", v[i-1:i+1])
 			}
 		default:
 			b.WriteByte(v[i])
