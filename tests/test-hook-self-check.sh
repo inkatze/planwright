@@ -328,6 +328,22 @@ printf '%s\n' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'
 run_case h21 "$ev" SHIM_HOLD=120
 expect_retired "h21 (no planwright skill, no plugin list)" h21
 
+# --- h23: the init check does not depend on the session being recorded: with
+# no temporary file to write it through, a session without planwright is still
+# retired ----------------------------------------------------------------------
+mkdir -p "$tmp/stub"
+real_mktemp=$(command -v mktemp) || fail "h23: no mktemp on PATH"
+cat >"$tmp/stub/mktemp" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  case \$a in */.session.*) exit 1 ;; esac
+done
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$tmp/stub/mktemp"
+run_case h23 "$tmp/ev-h7" PATH="$tmp/stub:$PATH" SHIM_HOLD=5
+expect_retired "h23 (planwright not loaded, no session temp file)" h23
+
 # --- h22: a recover or a relaunch asked for in bare or safe mode is refused
 # before it touches the worker: the last run's record stays, nothing starts ----
 h22_dir="$tmp/h-h2/streamjson/sjhch2"

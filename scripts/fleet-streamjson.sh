@@ -1746,8 +1746,8 @@ handle_line() {
       # assistant line or a result can carry the same words, and a session id
       # of its choosing, inside a tool's input.
       hl_sid=$(json_field "$hl_line" session_id)
-      if valid_reqid "$hl_sid"; then
-        hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX") || return 0
+      # A session that cannot be recorded still gets its plugins checked.
+      if valid_reqid "$hl_sid" && hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX"); then
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
       fi
       init_check "$hl_worker" "$hl_dir" "$hl_line"
