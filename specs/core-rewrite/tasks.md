@@ -1121,6 +1121,19 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
+- **Task 4.1** — the hosted review of the task's pull request raised four
+  findings in the security zone of the rule-file scripts, none applied; its
+  other findings are fixed on the branch. The lens follows a symbolic link at
+  `<doc>.rules`, so a file outside the doctrine directory can supply a doc's
+  exemptions (recommended: refuse a linked rule file, as a linked test arm
+  already is). `check-rule-blocks.sh` prints its `--doctrine-dir` value raw
+  when the directory is missing (recommended: strip control bytes).
+  `doctrine-digest.sh` prints a doc name outside its grammar raw in the
+  refusal (recommended: strip control bytes). `rule-block.sh` accepts bytes
+  0x80 to 0x9F in a unit (recommended: decline, since refusing them refuses
+  headings holding common UTF-8 characters, an em dash or a curly quote among
+  them, and the check already strips those bytes from its output). Question:
+  apply the first three as recommended and decline the fourth?
 
 ## Deferred
 
