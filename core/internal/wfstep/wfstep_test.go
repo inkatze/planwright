@@ -108,9 +108,13 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 // A finding names the construct a step holds in plain words.
 func TestAFindingNamesTheConstruct(t *testing.T) {
 	for step, want := range map[string]string{
-		"- run: export X=1\n":    "holds the export builtin, not a script call",
-		"- run: '[[ -n $X ]]'\n": "holds a [[ ]] test, not a script call",
-		"- run: '((X++))'\n":     "holds a (( )) expression, not a script call",
+		"- run: export X=1\n":              "holds the export builtin, not a script call",
+		"- run: '[[ -n $X ]]'\n":           "holds a [[ ]] test, not a script call",
+		"- run: '((X++))'\n":               "holds a (( )) expression, not a script call",
+		"- run: time scripts/a.sh\n":       "holds a time, not a script call",
+		"- run: coproc scripts/a.sh\n":     "holds a coproc, not a script call",
+		"- run: 'f() { scripts/a.sh; }'\n": "holds a function definition, not a script call",
+		"- run: let x=1\n":                 "holds a let, not a script call",
 	} {
 		if got := judged(t, step); len(got) != 1 || !strings.Contains(got[0].What, want) {
 			t.Errorf("%q: %v, want %q", step, got, want)
@@ -174,7 +178,6 @@ func TestStepsAreFoundWhereTheyAre(t *testing.T) {
 // A workflow the parser does not model fails rather than passing unread.
 func TestAnUnmodeledWorkflowFails(t *testing.T) {
 	for name, src := range map[string]string{
-		"tab indent":           "jobs:\n  a:\n    steps:\n\t- run: scripts/a.sh\n",
 		"flow steps":           "jobs:\n  a:\n    steps: [{run: scripts/a.sh}]\n",
 		"empty steps":          "jobs:\n  a:\n    steps:\n    runs-on: x\n",
 		"an alias":             "jobs:\n  a:\n    steps:\n      - run: *cmd\n",
@@ -256,5 +259,14 @@ func TestAFoldedBlockIsJoined(t *testing.T) {
 	}
 	if want := "scripts/a.sh --flag\nscripts/b.sh\n  more\nlast\n"; steps[0].Run != want {
 		t.Errorf("run %q, want %q", steps[0].Run, want)
+	}
+}
+
+// A tab in a structural line's indent fails the file, where reading past it
+// would hide the steps under it.
+func TestATabIndentFails(t *testing.T) {
+	src := "jobs:\n  a:\n\t\tsteps:\n\t\t\t- run: if true; then echo; fi\n"
+	if _, err := Check([]byte(src), nil); err == nil || !strings.Contains(err.Error(), "a tab in its indent") {
+		t.Errorf("a tab-indented steps list: %v", err)
 	}
 }

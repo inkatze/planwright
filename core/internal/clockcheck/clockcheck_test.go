@@ -41,6 +41,7 @@ func TestARealClockReadInATestFails(t *testing.T) {
 		"a renamed import":    "package demo\nimport (\"testing\"; tm \"time\")\nfunc TestX(t *testing.T) { _ = tm.Now() }\n",
 		"a dot import":        "package demo\nimport (\"testing\"; . \"time\")\nfunc TestX(t *testing.T) { _ = Now() }\n",
 		"a context deadline":  "package demo\nimport (\"context\"; \"testing\")\nfunc TestX(t *testing.T) { context.WithTimeout(context.Background(), 1) }\n",
+		"a context date":      "package demo\nimport (\"context\"; \"testing\"; \"time\")\nfunc TestX(t *testing.T) { context.WithDeadline(context.Background(), time.Time{}) }\n",
 		"the real clock":      "package demo\nimport (\"testing\"; \"github.com/inkatze/planwright/core/internal/clock\")\nfunc TestX(t *testing.T) { _ = clock.Real{}.Now() }\n",
 	} {
 		got, err := Check("demo/x_test.go", []byte(src))
@@ -88,6 +89,18 @@ func TestOnlyTheClockPackageReadsTheRealClock(t *testing.T) {
 			t.Errorf("core code reading the real clock through %s passed", name)
 		}
 	}
+	dot := "package x\nimport . \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = Real{}.Now()\n"
+	if got, _ := Check("internal/store/x.go", []byte(dot)); len(got) == 0 {
+		t.Error("core code reading the real clock through a dot import passed")
+	}
+	for name, src := range map[string]string{
+		"another package's Real": "package x\nimport (\"github.com/inkatze/planwright/core/internal/clock\"; o \"example.com/other\")\nvar c clock.Clock\nvar t = o.Real{}.Now()\n",
+		"a Real of its own":      "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar c clock.Clock\ntype Real struct{}\nfunc (Real) Now() int { return 0 }\nvar t = Real{}.Now()\n",
+	} {
+		if got, err := Check("internal/store/x.go", []byte(src)); err != nil || len(got) > 0 {
+			t.Errorf("%s: %v %v", name, got, err)
+		}
+	}
 	own := "package clock\nimport \"testing\"\nfunc TestX(t *testing.T) { _ = Real{}.Now() }\n"
 	if got, _ := Check("internal/clock/x_test.go", []byte(own)); len(got) == 0 {
 		t.Error("the clock package's own test reading Real passed")
@@ -105,9 +118,10 @@ func TestAnUnparseableFileFails(t *testing.T) {
 	}
 }
 
-// Scan reads every Go file under the root but those the go tool skips, and
-// names each finding by its path from the root.
-func TestScanWalksWhatTheGoToolBuilds(t *testing.T) {
+// Scan reads every Go file under the root but those in testdata, vendor and
+// directories named with a leading dot or underscore, and names each finding
+// by its path from the root.
+func TestScanSkipsTestdataVendorAndHiddenDirectories(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, src string) {
 		p := filepath.Join(root, filepath.FromSlash(rel))
@@ -123,6 +137,7 @@ func TestScanWalksWhatTheGoToolBuilds(t *testing.T) {
 	write("internal/demo/testdata/x_test.go", reads)
 	write("internal/demo/_skip/x_test.go", reads)
 	write("internal/demo/.hidden/x_test.go", reads)
+	write("vendor/example.com/x/x_test.go", reads)
 	write("internal/ok/ok_test.go", fakeTest)
 	got, err := Scan(root)
 	if err != nil {

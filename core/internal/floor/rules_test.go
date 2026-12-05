@@ -957,23 +957,29 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 }
 
 // A long script of shown writes is read whole: none of the writes reaches
-// the floor, and a floor act after the last of them still does.
+// the floor, and a floor act after the last of them still does. A test may
+// not time the reading on the real clock, so its allocations bound it
+// instead: each shown write costs a bounded number, and ten times the writes
+// no more than about ten times as many. A slowdown that allocates nothing is
+// out of this test's sight; the hook's time limit asks rather than allows
+// when a reading runs long.
 func TestManyShownWritesRead(t *testing.T) {
-	got, _ := classes(load(t), row, manyShownWrites+"git push --force origin x\n")
-	if len(got) != 1 || !got[ClassForcePush] {
-		t.Errorf("20,000 shown writes and a force push: %v", got)
-	}
-}
-
-// A test may not time a reading on the real clock, so the work it does is
-// bounded by its allocations instead: each shown write costs a bounded
-// number, and ten times the writes cost no more than about ten times as many.
-func TestManyShownWritesBoundedWork(t *testing.T) {
 	const perWrite, growth = 100, 12
 	f := load(t)
 	allocs := func(s string) float64 {
-		c := bash(s)
-		return testing.AllocsPerRun(1, func() { f.Classify(row, c) })
+		c := bash(s + "git push --force origin x\n")
+		return testing.AllocsPerRun(1, func() {
+			pushed := false
+			for _, h := range f.Classify(row, c) {
+				pushed = pushed || h.Class == ClassForcePush
+				if h.Class != ClassForcePush {
+					t.Errorf("%d shown writes: %s reached the floor", strings.Count(s, "\n"), h.Class)
+				}
+			}
+			if !pushed {
+				t.Errorf("%d shown writes: the force push after them did not reach the floor", strings.Count(s, "\n"))
+			}
+		})
 	}
 	small, large := allocs(manyShownWrites[:len(manyShownWrites)/10]), allocs(manyShownWrites)
 	if large > perWrite*20000 {

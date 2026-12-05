@@ -121,6 +121,13 @@ func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
 	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/upper.YML:7") {
 		t.Errorf("an upper-case extension: exit %d\n%s", rc, out)
 	}
+	for _, rel := range []string{".github/workflows/upper.YAML", ".github/actions/x/ACTION.YML", ".github/actions/y/action.yaml"} {
+		dir, base = change(t)
+		write(t, dir, rel, workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
+		if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "finding\t"+rel+":7") {
+			t.Errorf("%s: exit %d\n%s", rel, rc, out)
+		}
+	}
 	dir, base = change(t)
 	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github/workflows/linked.yml")); err != nil {
 		t.Fatal(err)
@@ -218,5 +225,21 @@ func TestWorkflowStepsFailsClosed(t *testing.T) {
 	}
 	if rc, _, _ := steps(t, t.TempDir(), "HEAD"); rc != exitUsage {
 		t.Errorf("outside a repository: exit %d", rc)
+	}
+}
+
+// git reads the repository under the root, whatever an inherited GIT_DIR
+// names, as when the check runs from a git hook.
+func TestWorkflowStepsIgnoresAnInheritedGitDir(t *testing.T) {
+	dir, base := change(t)
+	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
+	other := t.TempDir()
+	gitT(t, other, "init", "-q")
+	write(t, other, "other", "")
+	gitT(t, other, "add", ".")
+	gitT(t, other, "commit", "-q", "--no-verify", "-m", "other")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	if rc, out, errw := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "finding\t.github/workflows/ci.yml:7") {
+		t.Errorf("an inherited GIT_DIR: exit %d\n%s%s", rc, out, errw)
 	}
 }
