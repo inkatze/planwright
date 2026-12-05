@@ -107,35 +107,25 @@ func (h *hits) judge(c call.Call) {
 	}
 }
 
-// decodedStrings joins every key and string value of a JSON input as the tool
-// receives them, escapes decoded, so an escape cannot split a token; input
-// with no backslash holds no escape and is read raw. A NUL
-// between them keeps one string's end from joining the next one's start.
+// decodedStrings joins every key and string value of a JSON input with its
+// escapes decoded, so an escape cannot split a token. It reads the input's
+// tokens in order, so each occurrence of a repeated key is kept, whichever
+// one the tool honours, as is what comes before a point the input stops
+// reading at. A NUL between them keeps one string's end from joining the
+// next one's start.
 func decodedStrings(input json.RawMessage) string {
 	var b strings.Builder
-	var walk func(any)
-	walk = func(v any) {
-		switch v := v.(type) {
-		case string:
-			b.WriteString(v)
+	dec := json.NewDecoder(bytes.NewReader(input))
+	for {
+		t, err := dec.Token()
+		if err != nil {
+			return b.String()
+		}
+		if s, ok := t.(string); ok {
+			b.WriteString(s)
 			b.WriteByte(0)
-		case []any:
-			for _, e := range v {
-				walk(e)
-			}
-		case map[string]any:
-			for k, e := range v {
-				b.WriteString(k)
-				b.WriteByte(0)
-				walk(e)
-			}
 		}
 	}
-	var v any
-	if json.Unmarshal(input, &v) == nil {
-		walk(v)
-	}
-	return b.String()
 }
 
 // fieldsFold returns every top-level value whose key equals name in any

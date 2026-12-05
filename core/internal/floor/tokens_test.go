@@ -36,3 +36,19 @@ func TestAJSONEscapedTokenIsFound(t *testing.T) {
 		}
 	}
 }
+
+// A repeated key hides nothing: every occurrence's value is scanned, and a
+// key's own text with it.
+func TestAnEscapedTokenUnderARepeatedKeyIsFound(t *testing.T) {
+	f := New()
+	for _, in := range []string{
+		`{"command":"echo \u0067hp_abcdefghijklmnopqrstuvwxyz0123","command":"ls"}`,
+		`{"env":{"k":"\u0067hp_abcdefghijklmnopqrstuvwxyz0123","k":"x"},"command":"ls"}`,
+		`{"\u0067hp_abcdefghijklmnopqrstuvwxyz0123":1,"command":"ls"}`,
+	} {
+		got, certain := judged(f, worker(nil), tool("Bash", in))
+		if !got[ClassSecret] || !certain {
+			t.Errorf("%s: want a certain %s, got %v", in, ClassSecret, names(got))
+		}
+	}
+}
