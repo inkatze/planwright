@@ -153,6 +153,11 @@ if [ "$(reads)" -eq 1 ]; then ok "and no page past the first is read"; else fail
 rollup_pages "$tmp" "$H" "$(rollup_entries 1000)"
 run acme/web 7 "$H"
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq 'length')" = 1000 ]; then ok "a rollup at the bound reads whole"; else fail "a rollup at the bound: rc $rc: $(cat "$tmp/err")"; fi
+# The readers judge a walked list against check-runs.jq's rollup_cap, so the
+# walk's bound and that cap move together.
+max=$(sed -n 's/^MAX=\([0-9][0-9]*\)$/\1/p' "$CR")
+cap=$(sed -n 's/^def rollup_cap: \([0-9][0-9]*\);$/\1/p' "$repo_root/scripts/check-runs.jq")
+if [ -n "$max" ] && [ "$max" = "$cap" ]; then ok "the walk's bound is check-runs.jq's rollup_cap"; else fail "the walk's bound ($max) is not check-runs.jq's rollup_cap ($cap)"; fi
 
 # A pull request with no rollup at all, an answer carrying GraphQL errors, and
 # an answer that is no JSON.
