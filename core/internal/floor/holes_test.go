@@ -325,3 +325,18 @@ func TestEveryPathAFileToolWrites(t *testing.T) {
 		expect(t, f, row, tool(c.tool, c.v.in), verdict{c.tool + " " + c.v.in, c.v.want, c.v.certain})
 	}
 }
+
+// A push naming no refspec, with no force or delete flag and no refspec the
+// call configures, is a plain push and passes; forced, it still asks.
+func TestAPlainPushPasses(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	expectBash(t, []verdict{
+		{`git push`, nil, false},
+		{`git push origin`, nil, false},
+		{`git push -u origin`, nil, false},
+		{`git push --set-upstream origin`, nil, false},
+		{`git push -f`, ask, false},
+		{`git push --force-with-lease origin`, ask, false},
+		{`git -c remote.origin.push=+refs/heads/x:refs/heads/main push`, []Class{ClassBranch}, true},
+	})
+}

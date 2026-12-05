@@ -56,7 +56,7 @@ worker	git commit --hooks-path=x -m y	-	not a git option; git refuses it
 worker	git push origin +planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
 worker	git push origin : planwright/demo/task-1	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
 worker	git push --branches origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
-worker	git push	unresolved	the destination is the configured default
+worker	git push	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
 worker	git push origin HEAD	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
 worker	gh pr ready --undo 5	dropped	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later
 worker	git push -f origin planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor

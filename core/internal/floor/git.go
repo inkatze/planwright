@@ -773,8 +773,12 @@ func (h *hits) gitPush(args []word, configured []word) {
 	if len(pos) == 0 {
 		pos = configured
 	}
+	// With no refspec, configuration an earlier call wrote decides what the
+	// push sends; unforced, it is a plain push.
 	if len(pos) == 0 {
-		h.unsure("the push names no destination, so configuration decides which branch it sends and whether it forces", ClassBranch)
+		if forced || deleting {
+			h.unsure("the push names no destination, so configuration decides which branch it forces", ClassBranch)
+		}
 		return
 	}
 	for n := 0; n < len(pos); n++ {
