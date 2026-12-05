@@ -59,17 +59,17 @@ func (f *Fake) After(d time.Duration) <-chan time.Time {
 func (f *Fake) Set(at time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.set(at)
+	f.setLocked(at)
 }
 
 // Advance moves the clock by d, which may be negative.
 func (f *Fake) Advance(d time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.set(f.now.Add(d))
+	f.setLocked(f.now.Add(d))
 }
 
-func (f *Fake) set(at time.Time) {
+func (f *Fake) setLocked(at time.Time) {
 	f.now = at
 	kept := f.waits[:0]
 	for _, w := range f.waits {

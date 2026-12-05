@@ -25,7 +25,13 @@ type Finding struct {
 	What string
 }
 
-const clockPkg = "github.com/inkatze/planwright/core/internal/clock"
+const (
+	clockDir = "internal/clock"
+	clockPkg = "github.com/inkatze/planwright/core/" + clockDir
+)
+
+// realOnly is what a test may not name from the clock package.
+var realOnly = map[string]bool{"Real": true}
 
 // reads names, per package, the functions that read or wait on the real
 // clock.
@@ -46,8 +52,8 @@ func Check(rel string, src []byte) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	test := strings.HasSuffix(rel, "_test.go")
-	if !test && path.Dir(rel) == "internal/clock" {
+	test, inClock := strings.HasSuffix(rel, "_test.go"), path.Dir(rel) == clockDir
+	if !test && inClock {
 		return nil, nil
 	}
 	watched := map[string]map[string]bool{}
@@ -55,39 +61,34 @@ func Check(rel string, src []byte) ([]Finding, error) {
 	add := func(p token.Pos, what string) {
 		out = append(out, Finding{Pos: fset.Position(p).String(), What: what})
 	}
-	// clockName is the clock package's name in this file, "" for Real
-	// written bare (the package's own tests, or a dot import).
-	clockName, bareReal := "", path.Dir(rel) == "internal/clock"
+	// clockName is the clock package's local name in this file, "" when it
+	// is not imported by name; bareReal is set where Real is written
+	// unqualified, in the clock package itself or under a dot import.
+	clockName, bareReal := "", inClock
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
 			return nil, err
 		}
-		if p == clockPkg {
-			switch {
-			case imp.Name == nil:
-				clockName = path.Base(p)
-			case imp.Name.Name == ".":
-				bareReal = true
-			default:
-				clockName = imp.Name.Name
-			}
-		}
-		names := reads[p]
-		if p == clockPkg && test {
-			names = map[string]bool{"Real": true}
-		}
-		if names == nil {
-			continue
-		}
 		local := path.Base(p)
 		if imp.Name != nil {
 			local = imp.Name.Name
 		}
-		switch local {
-		case "_":
+		names := reads[p]
+		if p == clockPkg {
+			if local == "." {
+				bareReal = true
+			} else {
+				clockName = local
+			}
+			if test {
+				names = realOnly
+			}
+		}
+		switch {
+		case names == nil, local == "_":
 			continue
-		case ".":
+		case local == ".":
 			add(imp.Pos(), fmt.Sprintf("imports %s into its own scope, so its clock reads cannot be told apart", p))
 			continue
 		}

@@ -319,13 +319,9 @@ func step(ls []line, inBlock []bool, dash int) Step {
 		}
 	}
 	for _, e := range entries {
-		switch {
-		case e.k == "<<":
-			return fail(e.n, "a merge key is not modeled")
-		case e.k != "run" && strings.EqualFold(e.k, "run"), e.k != "shell" && strings.EqualFold(e.k, "shell"):
-			return fail(e.n, "the key %q is not modeled", e.k)
-		}
 		switch e.k {
+		case "<<":
+			return fail(e.n, "a merge key is not modeled")
 		case "run":
 			if s.HasRun {
 				return fail(e.n, "a second run key")
@@ -342,6 +338,10 @@ func step(ls []line, inBlock []bool, dash int) Step {
 				return fail(e.n, "%v", err)
 			}
 			s.Shell = strings.TrimSpace(sh)
+		default:
+			if strings.EqualFold(e.k, "run") || strings.EqualFold(e.k, "shell") {
+				return fail(e.n, "the key %q is not modeled", e.k)
+			}
 		}
 	}
 	return s
@@ -543,9 +543,9 @@ func script(w *syntax.Word) bool {
 	return strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
 }
 
-// Judge names every way a step's command block breaks the rule; a step with
+// judge names every way a step's command block breaks the rule; a step with
 // no run key has none.
-func Judge(s Step) []string {
+func judge(s Step) []string {
 	if s.Err != nil {
 		return []string{s.Err.Error()}
 	}
@@ -593,13 +593,11 @@ func Judge(s Step) []string {
 				break
 			}
 			called = true
-			if script(n.Args[0]) {
+			name := n.Args[0].Lit()
+			if script(n.Args[0]) || shells[name] && len(n.Args) > 1 && script(n.Args[1]) {
 				break
 			}
-			if shells[n.Args[0].Lit()] && len(n.Args) > 1 && script(n.Args[1]) {
-				break
-			}
-			switch name := n.Args[0].Lit(); name {
+			switch name {
 			case expr:
 				say("calls a ${{ }} expression, not a script under scripts/")
 			case "":
@@ -632,9 +630,9 @@ func Judge(s Step) []string {
 	return why
 }
 
-// Touched returns the head steps the change touched: each one whose text the
+// touched returns the head steps the change touched: each one whose text the
 // base does not hold, a repeat beyond the base's count included.
-func Touched(head, base []Step) []Step {
+func touched(head, base []Step) []Step {
 	have := map[string]int{}
 	for _, s := range base {
 		have[s.Text]++
@@ -668,8 +666,8 @@ func Check(head, base []byte) ([]Finding, error) {
 		}
 	}
 	var out []Finding
-	for _, s := range Touched(hs, bs) {
-		if why := Judge(s); len(why) > 0 {
+	for _, s := range touched(hs, bs) {
+		if why := judge(s); len(why) > 0 {
 			out = append(out, Finding{Line: s.Line, What: strings.Join(why, "; ")})
 		}
 	}
