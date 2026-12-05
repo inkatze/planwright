@@ -52,8 +52,8 @@ func (l line) comment() bool { return strings.HasPrefix(l.text, "#") }
 
 // content is a line that carries structure: not blank, not a comment, and
 // not inside a block scalar.
-func content(ls []line, block []bool, i int) bool {
-	return !block[i] && !ls[i].blank() && !ls[i].comment()
+func content(ls []line, inBlock []bool, i int) bool {
+	return !inBlock[i] && !ls[i].blank() && !ls[i].comment()
 }
 
 var (
@@ -79,11 +79,13 @@ func split(src []byte) ([]line, error) {
 	return ls, nil
 }
 
+func isItem(text string) bool { return strings.HasPrefix(text, "- ") || text == "-" }
+
 // afterDashes strips the "- " prefixes a line opens nested list items with,
 // returning the rest and its column.
 func afterDashes(l line) (string, int) {
 	text, col := l.text, l.indent
-	for strings.HasPrefix(text, "- ") || text == "-" {
+	for isItem(text) {
 		rest := strings.TrimLeft(strings.TrimPrefix(text, "-"), " ")
 		col += len(text) - len(rest)
 		text = rest
@@ -108,9 +110,9 @@ func key(text string) (k, v string, ok bool) {
 // blockLines marks every line inside a block scalar, so text there is never
 // read as structure.
 func blockLines(ls []line) []bool {
-	block := make([]bool, len(ls))
+	inBlock := make([]bool, len(ls))
 	for i := 0; i < len(ls); i++ {
-		if block[i] {
+		if inBlock[i] {
 			continue
 		}
 		text, col := afterDashes(ls[i])
@@ -119,10 +121,10 @@ func blockLines(ls []line) []bool {
 			continue
 		}
 		for j := i + 1; j < len(ls) && (ls[j].blank() || ls[j].indent > col); j++ {
-			block[j] = true
+			inBlock[j] = true
 		}
 	}
-	return block
+	return inBlock
 }
 
 // Steps finds every steps list in a workflow and reads its items.
@@ -131,10 +133,10 @@ func Steps(src []byte) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	block := blockLines(ls)
+	inBlock := blockLines(ls)
 	var out []Step
 	for i := 0; i < len(ls); i++ {
-		if !content(ls, block, i) {
+		if !content(ls, inBlock, i) {
 			continue
 		}
 		k, v, ok := key(ls[i].text)
@@ -144,7 +146,7 @@ func Steps(src []byte) ([]Step, error) {
 		if v != "" && !strings.HasPrefix(v, "#") {
 			return nil, fmt.Errorf("line %d: a steps list written inline is not modeled", ls[i].n)
 		}
-		steps, end, err := items(ls, block, i+1, ls[i].indent)
+		steps, end, err := items(ls, inBlock, i+1, ls[i].indent)
 		if err != nil {
 			return nil, err
 		}
@@ -156,12 +158,12 @@ func Steps(src []byte) ([]Step, error) {
 
 // items reads the list under a steps key at indent from line start, returning
 // its steps and the line after it.
-func items(ls []line, block []bool, start, indent int) ([]Step, int, error) {
+func items(ls []line, inBlock []bool, start, indent int) ([]Step, int, error) {
 	first := start
-	for first < len(ls) && !content(ls, block, first) {
+	for first < len(ls) && !content(ls, inBlock, first) {
 		first++
 	}
-	if first == len(ls) || ls[first].indent < indent || !(strings.HasPrefix(ls[first].text, "- ") || ls[first].text == "-") {
+	if first == len(ls) || ls[first].indent < indent || !isItem(ls[first].text) {
 		return nil, first, fmt.Errorf("line %d: steps holds no list", ls[start-1].n)
 	}
 	dash := ls[first].indent
@@ -169,16 +171,16 @@ func items(ls []line, block []bool, start, indent int) ([]Step, int, error) {
 	i := first
 	for i < len(ls) {
 		end := i + 1
-		for end < len(ls) && !(content(ls, block, end) && ls[end].indent <= dash) {
+		for end < len(ls) && !(content(ls, inBlock, end) && ls[end].indent <= dash) {
 			end++
 		}
 		last := end
-		for last > i+1 && !block[last-1] && (ls[last-1].blank() || ls[last-1].comment() && ls[last-1].indent <= dash) {
+		for last > i+1 && !inBlock[last-1] && (ls[last-1].blank() || ls[last-1].comment() && ls[last-1].indent <= dash) {
 			last--
 		}
-		out = append(out, step(ls[i:last], block[i:last], dash))
+		out = append(out, step(ls[i:last], inBlock[i:last], dash))
 		i = end
-		if i == len(ls) || ls[i].indent != dash || !(strings.HasPrefix(ls[i].text, "- ") || ls[i].text == "-") {
+		if i == len(ls) || ls[i].indent != dash || !isItem(ls[i].text) {
 			break
 		}
 	}
@@ -186,16 +188,14 @@ func items(ls []line, block []bool, start, indent int) ([]Step, int, error) {
 }
 
 // step reads one list item, its first line holding the dash.
-func step(ls []line, block []bool, dash int) Step {
+func step(ls []line, inBlock []bool, dash int) Step {
 	raw := make([]string, len(ls))
 	for i, l := range ls {
 		raw[i] = l.raw
 	}
 	s := Step{Line: ls[0].n, Text: strings.Join(raw, "\n")}
 	fail := func(n int, format string, args ...any) Step {
-		if s.Err == nil {
-			s.Err = fmt.Errorf("line %d: "+format, append([]any{n}, args...)...)
-		}
+		s.Err = fmt.Errorf("line %d: "+format, append([]any{n}, args...)...)
 		return s
 	}
 	text := strings.TrimLeft(strings.TrimPrefix(ls[0].text, "-"), " ")
@@ -228,7 +228,7 @@ func step(ls []line, block []bool, dash int) Step {
 	for i := from; i < len(ls); i++ {
 		l := ls[i]
 		switch {
-		case block[i] || l.blank() || l.comment() && l.indent != col:
+		case inBlock[i] || l.blank() || l.comment() && l.indent != col:
 			entries[len(entries)-1].under = append(entries[len(entries)-1].under, l)
 		case l.comment():
 		case l.indent > col:
@@ -276,7 +276,7 @@ func scalar(v string, under []line, col int) (string, error) {
 		case m[2] != "" && m[4] != "":
 			return "", errors.New("a block header with two chomping indicators")
 		}
-		lines, err := block(under, col)
+		lines, err := blockScalar(under, col)
 		if err != nil {
 			return "", err
 		}
@@ -306,9 +306,9 @@ func scalar(v string, under []line, col int) (string, error) {
 	return strings.TrimSpace(v), nil
 }
 
-// block reads a block scalar's lines, removing the indent its first
+// blockScalar reads a block scalar's lines, removing the indent its first
 // non-blank line sets, trailing blank lines dropped.
-func block(under []line, col int) ([]string, error) {
+func blockScalar(under []line, col int) ([]string, error) {
 	indent := -1
 	var out []string
 	for _, l := range under {
@@ -421,11 +421,11 @@ func script(w *syntax.Word) bool {
 // Judge names every way a step's command block breaks the rule; a step with
 // no run key has none.
 func Judge(s Step) []string {
-	if !s.HasRun && s.Err == nil {
-		return nil
-	}
 	if s.Err != nil {
 		return []string{s.Err.Error()}
+	}
+	if !s.HasRun {
+		return nil
 	}
 	var why []string
 	seen := map[string]bool{}
