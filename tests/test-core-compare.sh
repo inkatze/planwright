@@ -117,6 +117,13 @@ EOF
 done
 grep -q 'other' "$r/core/compare/kind/comparison.tsv" \
   || fail "stderr matching no kinds pattern is not classed other: $(cat "$r/core/compare/kind/comparison.tsv")"
+slice "$r" nokinds script "$original" "$original"
+rm "$r/core/compare/nokinds/kinds"
+run_h record --root "$r" "$r/core/compare/nokinds"
+[ "$rc" = 0 ] || fail "record, a slice with no kinds file: exit $rc: $(cat "$tmp/err")"
+[ ! -s "$tmp/err" ] || fail "record, a slice with no kinds file: unexpected stderr: $(cat "$tmp/err")"
+grep -q '^no-args	2	other	.*	2	other	.*	same$' "$r/core/compare/nokinds/comparison.tsv" \
+  || fail "with no kinds file, stderr is not classed other: $(cat "$r/core/compare/nokinds/comparison.tsv")"
 
 # --- the committed fixture slice's comparison file regenerates identically.
 run_h compare --root "$REPO_ROOT" "$REPO_ROOT/tests/fixtures/core-compare/match"
@@ -221,11 +228,21 @@ signal_test "record, QUIT" QUIT 131 record --root "$sr" "$sr/core/compare/sig"
 
 # --- whatever a side leaves running in its process group is stopped, when
 # it exits and when it runs past the bound.
+# gone <pid>: true once the process is gone. A killed orphan stays visible
+# until its new parent reaps it, so it gets a few seconds.
+gone() {
+  i=0
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$i" -lt 30 ] || return 1
+    sleep 0.1
+    i=$((i + 1))
+  done
+}
 slice "$r" bg script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bg.pid'; $original"
 rm -r "$r/core/compare/bg/cases/no-args"
 run_h record --root "$r" "$r/core/compare/bg"
 [ "$rc" = 0 ] || fail "record, a core leaving a background process: exit $rc: $(cat "$tmp/err")"
-if kill -0 "$(cat "$tmp/bg.pid")" 2>/dev/null; then
+if ! gone "$(cat "$tmp/bg.pid")"; then
   kill -KILL "$(cat "$tmp/bg.pid")"
   fail "record: a process the core left running outlived its run"
 fi
@@ -233,7 +250,7 @@ slice "$r" bghang script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp
 rm -r "$r/core/compare/bghang/cases/no-args"
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/bghang"
 [ "$rc" = 1 ] || fail "record, a core waiting on a background process: exit $rc, want 1"
-if kill -0 "$(cat "$tmp/bghang.pid")" 2>/dev/null; then
+if ! gone "$(cat "$tmp/bghang.pid")"; then
   kill -KILL "$(cat "$tmp/bghang.pid")"
   fail "record: a process the core left running outlived the timeout"
 fi
@@ -368,6 +385,10 @@ for t in 0 01 abc -1 100000; do
   PLANWRIGHT_CORE_COMPARE_TIMEOUT=$t run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
   [ "$rc" = 5 ] || fail "timeout $t: exit $rc, want 5"
 done
+PLANWRIGHT_CORE_COMPARE_TIMEOUT=99999 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+[ "$rc" = 0 ] || fail "timeout 99999: exit $rc, want 0: $(cat "$tmp/err")"
+run_h record --root "$r" "$tmp/shell.ms"
+[ "$rc" = 5 ] || fail "record, a slice argument that is no directory: exit $rc, want 5"
 
 # --- error kinds take the first kinds line that matches.
 slice "$r" kinds2 script 'if [ $# -eq 0 ]; then echo "usage: an error" >&2; exit 2; fi

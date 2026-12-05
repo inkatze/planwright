@@ -4,7 +4,8 @@
 # the comparison file and the speed judgement are documented in
 # docs/core-rewrite/comparison.md; `--help` prints the commands.
 #
-# POSIX sh plus awk and perl (Time::HiRes, a core module) for the timed runs.
+# POSIX sh plus awk and perl (Time::HiRes, POSIX and File::Path, all core
+# modules) for the runs.
 # A slice's files are data: parsed, never sourced, and each side runs only
 # through the literal argv its slice names.
 set -u
@@ -131,7 +132,7 @@ REP: for my $rep (1 .. $reps) {
     # it fired.
     my $timed_out = $killed && ($st & 127) == 9;
     my $code = $timed_out ? "timeout" : ($st & 127) ? 128 + ($st & 127) : $st >> 8;
-    printf "%d\t%s\t%.3f\n", $i, $code, $ms;
+    printf("%d\t%s\t%.3f\n", $i, $code, $ms) or die "cannot write the timings: $!\n";
     last REP if $timed_out;
   }
 }
@@ -145,10 +146,10 @@ for my $i (0 .. $#argv) {
     $s =~ s/\Q$home\E/\@HOME\@/g;
     $s =~ s/\Q$root\E/\@ROOT\@/g;
     open(my $g, ">", $p) or die "cannot write $p\n";
-    print $g $s;
-    close $g;
+    (print $g $s) && close($g) or die "cannot write $p\n";
   }
-}'
+}
+close(STDOUT) or die "cannot write the timings: $!\n";'
 
 need_perl() {
   [ -n "${perl_bin:-}" ] && return 0
@@ -338,7 +339,7 @@ run_case() {
   wait "$child_pid"
   runner_rc=$?
   child_pid=''
-  [ "$runner_rc" = 0 ] || fail_closed "the runner failed on $sname/${1##*/}: $(cat "$work/runner.err")"
+  [ "$runner_rc" = 0 ] || fail_closed "the runner failed on $sname/${1##*/} (exit $runner_rc): $(cat "$work/runner.err")"
 }
 
 # build <out-file>: the loaded slice's comparison file; returns 1 on a
@@ -466,6 +467,10 @@ speed_slice() {
     fi
     awk -F '\t' '$1 == 0 { print $3 }' "$work/timed" >"$work/shell.ms" || fail_closed "cannot write $work/shell.ms"
     awk -F '\t' '$1 == 1 { print $3 }' "$work/timed" >"$work/core.ms" || fail_closed "cannot write $work/core.ms"
+    for f in shell core; do
+      n=$(awk 'END { print NR }' "$work/$f.ms")
+      [ "$n" = "$runs" ] || fail_closed "$sname/$cname: $n timed $f runs, not $runs"
+    done
     judge "$work/shell.ms" "$work/core.ms" "$sname/$cname" || slower=1
   done
   return "$slower"
@@ -504,7 +509,7 @@ parse_root() {
     esac
   done
   if [ -z "$root" ]; then
-    root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 5
+    root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || fail_closed "cannot find this script's repository"
   else
     root=$(CDPATH='' cd -- "$root" && pwd -P) || fail_closed "--root $root is not a directory"
   fi
@@ -515,15 +520,17 @@ parse_root() {
 # physical <dir>: the slice directory's physical path, so its name is its own.
 physical() {
   [ -d "$1" ] || fail_closed "$1 is not a slice directory"
-  CDPATH='' cd -- "$1" && pwd -P
+  CDPATH='' cd -- "$1" || fail_closed "cannot enter $1"
+  pwd -P
 }
 
-# open_slice <args>: the root and one slice directory, loaded, into s.
+# open_slice <args>: the root and one slice directory, loaded (sdir and the
+# rest load_slice sets).
 open_slice() {
   parse_root "$@"
   [ -n "$slice_arg" ] || usage
-  s=$(physical "$slice_arg") || exit 5
-  load_slice "$s"
+  slice_dir=$(physical "$slice_arg") || exit 5
+  load_slice "$slice_dir"
 }
 
 [ $# -gt 0 ] || usage
@@ -563,9 +570,9 @@ case $cmd in
     open_slice "$@"
     build_rc=0
     build "$work/comparison.tsv" || build_rc=1
-    partial=$(mktemp "$s/.comparison.XXXXXX") || fail_closed "cannot write in $s"
-    if ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$s/comparison.tsv"; then
-      fail_closed "cannot write $s/comparison.tsv"
+    partial=$(mktemp "$sdir/.comparison.XXXXXX") || fail_closed "cannot write in $sdir"
+    if ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$sdir/comparison.tsv"; then
+      fail_closed "cannot write $sdir/comparison.tsv"
     fi
     partial=''
     exit "$build_rc"
