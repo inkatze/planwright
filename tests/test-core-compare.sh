@@ -242,6 +242,7 @@ slice "$r" bg script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bg.
 rm -r "$r/core/compare/bg/cases/no-args"
 run_h record --root "$r" "$r/core/compare/bg"
 [ "$rc" = 0 ] || fail "record, a core leaving a background process: exit $rc: $(cat "$tmp/err")"
+[ -s "$tmp/bg.pid" ] || fail "record: the core never started its background process"
 if ! gone "$(cat "$tmp/bg.pid")"; then
   kill -KILL "$(cat "$tmp/bg.pid")"
   fail "record: a process the core left running outlived its run"
@@ -250,6 +251,7 @@ slice "$r" bghang script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp
 rm -r "$r/core/compare/bghang/cases/no-args"
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/bghang"
 [ "$rc" = 1 ] || fail "record, a core waiting on a background process: exit $rc, want 1"
+[ -s "$tmp/bghang.pid" ] || fail "record: the hung core never started its background process"
 if ! gone "$(cat "$tmp/bghang.pid")"; then
   kill -KILL "$(cat "$tmp/bghang.pid")"
   fail "record: a process the core left running outlived the timeout"
@@ -293,9 +295,11 @@ printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
 printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
 run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
 [ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
-printf '%s\n' 10 x 11 >"$tmp/bad.ms"
-run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
-[ "$rc" = 5 ] || fail "judge, malformed samples: exit $rc, want 5"
+for bad in x -1 1e3 .5 ''; do
+  printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
+  run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
+  [ "$rc" = 5 ] || fail "judge, malformed sample '$bad': exit $rc, want 5"
+done
 : >"$tmp/none.ms"
 run_h judge "$tmp/none.ms" "$tmp/shell.ms"
 [ "$rc" = 5 ] || fail "judge, no samples: exit $rc, want 5"
@@ -379,6 +383,8 @@ run_h check --root /
 grep -q 'may not be /' "$tmp/err" || fail "check, root /: not reported: $(cat "$tmp/err")"
 run_h check --root "$tmp/nonexistent"
 [ "$rc" = 5 ] || fail "check, a root that is no directory: exit $rc, want 5"
+grep -q -- "--root $tmp/nonexistent is not a directory" "$tmp/err" \
+  || fail "check, a root that is no directory: the path is not named: $(cat "$tmp/err")"
 
 # --- the timeout must be a positive whole number of at most five digits.
 for t in 0 01 abc -1 100000; do

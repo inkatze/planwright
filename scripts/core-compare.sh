@@ -430,8 +430,8 @@ stats() {
 judge() {
   check_samples "$1"
   check_samples "$2"
-  ss=$(stats "$1") || exit 5
-  cs=$(stats "$2") || exit 5
+  ss=$(stats "$1") || fail_closed "the statistics could not be computed for $1"
+  cs=$(stats "$2") || fail_closed "the statistics could not be computed for $2"
   for stat_line in "$ss" "$cs"; do
     printf '%s\n' "$stat_line" | grep -Eq '^[0-9]+\.[0-9]{3} -?[0-9]+\.[0-9]{3}$' \
       || fail_closed "the statistics could not be computed"
@@ -511,7 +511,8 @@ parse_root() {
   if [ -z "$root" ]; then
     root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || fail_closed "cannot find this script's repository"
   else
-    root=$(CDPATH='' cd -- "$root" && pwd -P) || fail_closed "--root $root is not a directory"
+    resolved_root=$(CDPATH='' cd -- "$root" && pwd -P) || fail_closed "--root $root is not a directory"
+    root=$resolved_root
   fi
   # Output naming the root is rewritten to @ROOT@, which for / would be every slash.
   [ "$root" != / ] || fail_closed "the root may not be /"

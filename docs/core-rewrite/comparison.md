@@ -107,7 +107,9 @@ The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
 for both sides in the same run, wherever the suite runs: on each platform
 `.github/workflows/ci.yml` runs it on, under the conditions that file sets
 (macOS, for one, not on a draft pull request without the `ci-macos` label). A
-slice's core side must therefore run in the shell suite on each platform.
+slice's core side must therefore run in the shell suite on each platform, and
+each platform's suite needs perl with `Time::HiRes`, `POSIX` and `File::Path`
+(all core modules).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
