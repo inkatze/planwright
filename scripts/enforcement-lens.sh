@@ -13,8 +13,9 @@
 # error or an input it cannot judge (never a vacuous pass; a bundle with no live
 # requirement still prints what it skipped).
 #
-# --doc judges a rule doc against its rule block (scripts/rule-block.sh reads
-# both): `flag <unit> <reason>` for a heading or table row with no block entry,
+# --doc judges a rule doc against the rule file beside it, <doc>.md's
+# <doc>.rules (scripts/rule-block.sh reads both): `flag <unit> <reason>` for a
+# heading or table row with no rule-file entry (every unit, with no file),
 # `flag <rule id> <reason>` for an entry that names no unit, a malformed gap,
 # or a test arm whose code home or fixture is missing, outside --root, an
 # instruction (a .md file), or a fixture that never names its code home's file;
@@ -57,9 +58,14 @@ if [ "${1:-}" = --doc ]; then
   [ -r "$script_dir/rule-block.sh" ] || refuse "required helper rule-block.sh missing or unreadable"
   units=$(/bin/sh "$script_dir/rule-block.sh" units "$doc") || refuse "cannot read the doc's rule units"
   [ -n "$units" ] || refuse "the doc holds no heading or table row to judge"
-  # A doc with no block is judged as one listing nothing, so every rule flags.
-  if grep -q '^```[[:space:]]*planwright-rules[[:space:]]*$' "$doc"; then
-    entries=$(/bin/sh "$script_dir/rule-block.sh" entries "$doc") || refuse "cannot parse the doc's rule block"
+  # The rule file sits beside the doc; a doc with none is judged as one
+  # listing nothing, so every rule flags.
+  case $doc in
+    *.md) rules=${doc%.md}.rules ;;
+    *) refuse "a rule doc is a .md file" ;;
+  esac
+  if [ -e "$rules" ] || [ -L "$rules" ]; then
+    entries=$(/bin/sh "$script_dir/rule-block.sh" entries "$rules") || refuse "cannot parse the doc's rule file"
   else
     entries=""
   fi

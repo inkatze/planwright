@@ -1,15 +1,15 @@
 #!/bin/sh
-# rule-block.sh — read a doctrine rule doc's rule block and its rule units
-# (doctrine/mechanical-enforcement.md, *Rule blocks*, states the format and
-# what each reader may rely on).
+# rule-block.sh — read a doctrine rule doc's rule units and the records of the
+# rule file beside it (doctrine/mechanical-enforcement.md, *Rule blocks*,
+# states the format and what each reader may rely on).
 #
 # Usage:
 #   rule-block.sh units <doc>
 #     One `unit<TAB>heading|row<TAB><text>` line per rule unit, in document
 #     order: every heading below the title and every table body row's first
-#     cell, outside code fences and outside the `Rule block` section.
-#   rule-block.sh entries <doc>
-#     The block's records, in block order:
+#     cell, outside code fences.
+#   rule-block.sh entries <rule-file>
+#     The rule file's records, in file order:
 #       rule<TAB><id><TAB><at><TAB>test<TAB><code home><TAB><fixture><TAB><checks>
 #       rule<TAB><id><TAB><at><TAB>gap<TAB><intended code home><TAB><held today by><TAB><checks>
 #       rule<TAB><id><TAB><at><TAB>malformed<TAB><gap text><TAB>-<TAB><checks>
@@ -17,10 +17,11 @@
 #     `malformed` is a gap record not in the open-gap form; a reader treats
 #     it as an unenforced rule, never as a gap it can name.
 #
-# Exit 0 on a parse; 2 on a usage error or a doc it cannot read (missing,
-# unreadable, NUL-bearing, a code fence left open, two units with the same
-# text) and, for `entries`, a block that is absent, repeated, or not in the
-# grammar. A refusal prints nothing on stdout. Read-only. POSIX sh + awk.
+# Exit 0 on a parse; 2 on a usage error or a file it cannot read (missing,
+# unreadable, NUL-bearing) and, for `units`, a code fence left open or two
+# units with the same text, and, for `entries`, a rule file holding no record
+# or a line outside the grammar. A refusal prints nothing on stdout.
+# Read-only. POSIX sh + awk.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -31,7 +32,7 @@ refuse() {
   exit 2
 }
 
-[ "$#" -eq 2 ] || refuse "usage: rule-block.sh units|entries <doc>"
+[ "$#" -eq 2 ] || refuse "usage: rule-block.sh units <doc> | entries <rule-file>"
 verb=$1
 doc=$2
 case $verb in
@@ -108,36 +109,25 @@ out=$(VERB=$verb awk '
     split("", val)
   }
   { sub(/\r$/, "") }
-  /^```/ {
-    if (!in_fence) {
-      in_fence = 1
-      fence_line = NR
-      info = $0
-      sub(/^`+/, "", info)
-      if (trim(info) == "planwright-rules") {
-        blocks++
-        if (blocks > 1) more_blocks = 1
-        in_block = 1
-      }
-    } else {
-      in_fence = 0
-      if (in_block) { flush(); in_block = 0 }
-    }
-    next
-  }
-  in_fence && in_block {
+  ENVIRON["VERB"] == "entries" {
     if ($0 ~ /^[ \t]*$/) { flush(); next }
-    if ($0 ~ /[\001-\010\011\013-\037\177]/) fail("line " NR " of the rule block holds a tab or control byte")
-    if (match($0, /^[a-z]+: /) == 0) fail("line " NR " of the rule block is not a key: value line")
+    if ($0 ~ /^#/) next
+    if ($0 ~ /[\001-\010\011\013-\037\177]/) fail("line " NR " of the rule file holds a tab or control byte")
+    if (match($0, /^[a-z]+: /) == 0) fail("line " NR " of the rule file is not a key: value line")
     key = substr($0, 1, RLENGTH - 2)
     value = trim(substr($0, RLENGTH + 1))
-    if (key !~ /^(rule|at|checks|test|fixture|gap|exempt|why)$/) fail("unknown key '\''" key "'\'' at line " NR " of the rule block")
+    if (key !~ /^(rule|at|checks|test|fixture|gap|exempt|why)$/) fail("unknown key '\''" key "'\'' at line " NR " of the rule file")
     if (rec_type == "") {
-      if (key != "rule" && key != "exempt") fail("line " NR " of the rule block starts a record with " key ", not rule or exempt")
+      if (key != "rule" && key != "exempt") fail("line " NR " of the rule file starts a record with " key ", not rule or exempt")
       rec_type = key
     }
     if (key in val) fail("key '\''" key "'\'' given twice in one record (line " NR ")")
     val[key] = value
+    next
+  }
+  /^```/ {
+    in_fence = !in_fence
+    if (in_fence) fence_line = NR
     next
   }
   in_fence { next }
@@ -148,15 +138,14 @@ out=$(VERB=$verb awk '
     sub(/^#+[ \t]+/, "", text)
     sub(/[ \t]+#+[ \t]*$/, "", text)
     text = trim(text)
-    in_block_section = (text == "Rule block")
-    if (level > 1 && !in_block_section) add_unit("heading", text)
+    if (level > 1) add_unit("heading", text)
     next
   }
   /^[ \t]*\|/ {
     row++
     if (!in_table) { in_table = 1; row = 1; header_ok = 1 }
     if (row == 2 && $0 !~ /^[ \t]*\|[ \t:|-]+$/) header_ok = 0
-    if (row >= 3 && header_ok && !in_block_section) {
+    if (row >= 3 && header_ok) {
       cell = $0
       gsub(/\\\|/, "\001", cell)
       sub(/^[ \t]*\|/, "", cell)
@@ -169,19 +158,22 @@ out=$(VERB=$verb awk '
   { in_table = 0 }
   END {
     if (failed) exit 2
-    if (in_fence) fail("a code fence left open at line " fence_line)
     if (ENVIRON["VERB"] == "units") {
+      if (in_fence) fail("a code fence left open at line " fence_line)
       for (i = 1; i <= nu; i++) print units[i]
       exit 0
     }
-    if (blocks == 0) fail("no planwright-rules block (a fenced block under ## Rule block)")
-    if (more_blocks) fail("more than one planwright-rules block")
+    flush()
+    if (failed) exit 2
+    if (nr == 0) fail("the rule file holds no record")
     for (i = 1; i <= nr; i++) print recs[i]
   }
 ' <"$doc")
 rc=$?
 if [ "$rc" -ne 0 ]; then
-  printf '%s\n' "rule-block: $(spec_parse_printable "$doc") cannot be read as a rule doc" >&2
+  what="a rule doc"
+  [ "$verb" = units ] || what="a rule file"
+  printf '%s\n' "rule-block: $(spec_parse_printable "$doc") cannot be read as $what" >&2
   exit 2
 fi
 [ -z "$out" ] || printf '%s\n' "$out"

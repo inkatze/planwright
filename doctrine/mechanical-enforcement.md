@@ -54,16 +54,20 @@ honest about the gap so the next design can close it.
 
 ## Rule blocks
 
-A rule doc can carry its own checks: a **rule block**, one fenced
-`planwright-rules` block under a `## Rule block` heading, listing every rule
-of the doc with its code home or its open gap. A doc update then updates its
-checks in the same change, and every reader reads the installed copy rather
-than keeping its own. The interaction-style, tower-comms and human-gates docs
-must carry one; any other doc may.
+A rule doc can carry its own checks: a **rule block** listing every rule of
+the doc with its code home or its open gap, kept in a **rule file** beside the
+doc (`<name>.rules` for `<name>.md`). A doc update then updates its checks in
+the same change, and every reader reads the installed copy rather than
+keeping its own. The rule file is not a rule doc: no skill loads it at
+session start, so the checks cost no session its instruction budget, and a
+doc holding a `planwright-rules` block of its own fails the check. The
+interaction-style, tower-comms and human-gates docs must have one; any other
+doc may.
 
 A **rule unit** is each heading below the title and each table body row's
-first cell, outside code fences and the `Rule block` section. The block holds
-records separated by blank lines, one `key: value` per line:
+first cell, outside code fences. The rule file holds records separated by
+blank lines, one `key: value` per line, lines opening with `#` being
+comments:
 
 - `rule: <id>` opens a rule record: `at:` names the unit by its exact text,
   `checks:` says what a hook or script can test, and then either
@@ -74,15 +78,15 @@ records separated by blank lines, one `key: value` per line:
 
 A unit may carry several rules; an id is lowercase letters, digits and
 dashes. `scripts/rule-block.sh` is the one parser, for every reader: its
-usage header owns the output contract, and it refuses a block it cannot read
-rather than reading part of it. `scripts/enforcement-lens.sh --doc <doc>` is
-the lens's rule-doc form: it flags a unit with no entry (a rule held only by
-its prose), an entry naming no unit, a malformed gap, and a test arm whose
-code home or fixture is missing or outside the repository, is an instruction
-(a `.md` file), or whose fixture never names its code home's file.
-`scripts/check-rule-blocks.sh` runs it over the docs that must carry a block
-and every other doc that does, so a doc that gains a heading or row its block
-does not list fails the build.
+usage header owns the output contract, and it refuses a rule file it cannot
+read rather than reading part of it. `scripts/enforcement-lens.sh --doc
+<doc>` is the lens's rule-doc form: it flags a unit with no entry (a rule
+held only by its prose), an entry naming no unit, a malformed gap, and a test
+arm whose code home or fixture is missing or outside the repository, is an
+instruction (a `.md` file), or whose fixture never names its code home's
+file. `scripts/check-rule-blocks.sh` runs it over the docs that must have a
+rule file and every other doc that has one, so a doc that gains a heading or
+row its rule file does not list fails the build.
 
 What the check cannot see: a rule added as a sentence inside an existing
 section rides on that section's entries, so its review judges whether it
@@ -90,10 +94,10 @@ needs an entry of its own; and, as with the bundle lens, a fixture naming its
 code home is no proof that it exercises the refusal.
 
 `scripts/doctrine-digest.sh` prints the installed version and a digest per
-doctrine doc. Mission control's install check records those digests and, on a
-planwright update, raises a `doctrine-changed` event naming only the docs
-whose digest moved: the signal a program uses to re-check its own rules that
-read them.
+doctrine doc, its rule file included. Mission control's install check records
+those digests and, on a planwright update, raises a `doctrine-changed` event
+naming only the docs whose digest moved: the signal a program uses to
+re-check its own rules that read them.
 
 ## Retiring prose
 

@@ -11,8 +11,10 @@
 #   version<TAB><version>
 #   doc<TAB><name><TAB><sha-256 of the doc>
 # one doc line per doctrine/<name>.md, the index (README.md) excluded, sorted
-# by name. Exit 0; 2 on a usage error, a relative or missing root, a version
-# it cannot read, or no sha-256 tool. Read-only. POSIX sh.
+# by name. A doc with a rule file beside it (<name>.rules) digests both: the
+# sha-256 of the line `<doc sha-256> <rule-file sha-256>`. Exit 0; 2 on a
+# usage error, a relative or missing root, a version it cannot read, or no
+# sha-256 tool. Read-only. POSIX sh.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -38,9 +40,9 @@ printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)
   || refuse "no version can be read at $manifest"
 
 if command -v sha256sum >/dev/null 2>&1; then
-  sha() { sha256sum <"$1" | awk '{ print $1 }'; }
+  sha() { sha256sum | awk '{ print $1 }'; }
 elif command -v shasum >/dev/null 2>&1; then
-  sha() { shasum -a 256 <"$1" | awk '{ print $1 }'; }
+  sha() { shasum -a 256 | awk '{ print $1 }'; }
 else
   refuse "no sha-256 tool (sha256sum or shasum)"
 fi
@@ -52,7 +54,14 @@ for f in "$root"/doctrine/*.md; do
   name=${name%.md}
   [ "$name" != README ] || continue
   case $name in *[!a-z0-9-]*) refuse "a doctrine doc name outside [a-z0-9-]: $name" ;; esac
-  d=$(sha "$f") || refuse "cannot digest $name"
+  d=$(sha <"$f") || refuse "cannot digest $name"
   printf '%s\n' "$d" | grep -Eq '^[0-9a-f]{64}$' || refuse "cannot digest $name"
+  # The doc's checks are part of it: digesting the two digests keeps a byte
+  # moved between the doc and its rule file from going unseen.
+  if [ -f "${f%.md}.rules" ]; then
+    r=$(sha <"${f%.md}.rules") || refuse "cannot digest $name.rules"
+    d=$(printf '%s %s\n' "$d" "$r" | sha) || refuse "cannot digest $name"
+    printf '%s\n' "$d" | grep -Eq '^[0-9a-f]{64}$' || refuse "cannot digest $name"
+  fi
   printf 'doc\t%s\t%s\n' "$name" "$d"
 done

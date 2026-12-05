@@ -1,8 +1,8 @@
 #!/bin/bash
-# Tests for the doctrine rule blocks (core-rewrite REQ-A1.1, REQ-A1.7, D-33):
-# scripts/rule-block.sh (the block parser), the rule-doc form of
+# Tests for the doctrine rule files (core-rewrite REQ-A1.1, REQ-A1.7, D-33):
+# scripts/rule-block.sh (the rule-file parser), the rule-doc form of
 # scripts/enforcement-lens.sh, scripts/check-rule-blocks.sh (a doc that gains a
-# rule its block does not list fails), scripts/doctrine-digest.sh (the
+# rule its rule file does not list fails), scripts/doctrine-digest.sh (the
 # installed version and a digest per doctrine doc), and the doctrine-changed
 # event scripts/mc-panel.sh install raises on a planwright update.
 #
@@ -62,16 +62,14 @@ printf '#!/bin/sh\n# names nothing it drives\n' >"$root/tests/test-unrelated.sh"
 
 fence='```'
 
-# write_doc <path>: a rule doc from stdin, its rule block appended from the
-# BLOCK variable (empty: no block section at all).
+# write_doc <path>: a rule doc from stdin, and the rule file beside it
+# (<name>.rules) from the BLOCK variable; an empty BLOCK leaves no rule file.
 write_doc() {
-  {
-    cat
-    if [ -n "${BLOCK:-}" ]; then
-      printf '\n## Rule block\n\nEach rule of this doc and its code home or open gap.\n\n'
-      printf '%splanwright-rules\n%s\n%s\n' "$fence" "$BLOCK" "$fence"
-    fi
-  } >"$1"
+  cat >"$1"
+  rm -f "${1%.md}.rules"
+  if [ -n "${BLOCK:-}" ]; then
+    printf '# Each rule of this doc and its code home or open gap.\n\n%s\n' "$BLOCK" >"${1%.md}.rules"
+  fi
 }
 
 clean_body() {
@@ -143,108 +141,91 @@ unit${tab}heading${tab}Background
 unit${tab}row${tab}Pushing a thing
 unit${tab}row${tab}Merging \`a\\|b\`"
 if [ "$out" = "$want" ]; then
-  ok "units: every heading and table body row, in order, outside fences and the block section"
+  ok "units: every heading and table body row, in order, outside fences"
 else
   fail "units: got '$out', want '$want'"
 fi
 
-out=$(/bin/sh "$PARSER" entries "$root/doctrine/clean.md")
+out=$(/bin/sh "$PARSER" entries "$root/doctrine/clean.rules")
 rc=$?
-assert_exit "entries: a well-formed block parses" 0 "$rc"
+assert_exit "entries: a well-formed rule file parses" 0 "$rc"
 assert_has_line "entries: a test arm carries its code home and fixture" "$out" \
   "^rule${tab}refuse-thing${tab}Refusing things${tab}test${tab}scripts/refuse-thing.sh${tab}tests/test-refuse-thing.sh${tab}a call that does the thing is refused\$"
 assert_has_line "entries: a gap arm carries its intended code home and holder" "$out" \
   "^rule${tab}wave${tab}Gapped rule${tab}gap${tab}\`scripts/wave-check.sh\`${tab}this section${tab}whether"
 assert_has_line "entries: an exempt record carries its reason" "$out" \
   "^exempt${tab}Background${tab}history, no rule\$"
+if [ "$(printf '%s\n' "$out" | grep -c .)" = 5 ]; then
+  ok "entries: a comment line is no record"
+else
+  fail "entries: got '$out'"
+fi
 
-refuses() { # refuses <label> <stderr-ERE>: the parser refuses the doc in $root/doctrine/bad.md
-  rf_err=$(/bin/sh "$PARSER" entries "$root/doctrine/bad.md" 2>&1 >/dev/null)
+# A comment line inside a record neither ends it nor joins it.
+printf 'rule: c\nat: Refusing things\n# a note on the rule\nchecks: x\ngap: *(Open gap: code home x; held today by y.)*\n' \
+  >"$root/doctrine/commented.rules"
+out=$(/bin/sh "$PARSER" entries "$root/doctrine/commented.rules")
+assert_exit "entries: a comment inside a record parses" 0 $?
+assert_has_line "entries: the record around a comment stays whole" "$out" "^rule${tab}c${tab}Refusing things${tab}gap${tab}x${tab}y${tab}x\$"
+
+refuses() { # refuses <verb> <file> <label> <stderr-ERE>: the parser refuses the file
+  rf_err=$(/bin/sh "$PARSER" "$1" "$2" 2>&1 >/dev/null)
   rf_rc=$?
-  assert_exit "entries refuses: $1" 2 "$rf_rc"
-  assert_has_line "entries refuses: $1, naming why" "$rf_err" "$2"
+  assert_exit "$1 refuses: $3" 2 "$rf_rc"
+  assert_has_line "$1 refuses: $3, naming why" "$rf_err" "$4"
+}
+bad_rules() { # bad_rules <label> <stderr-ERE>: the rule file from stdin is refused
+  cat >"$root/doctrine/bad.rules"
+  refuses entries "$root/doctrine/bad.rules" "$1" "$2"
 }
 
-BLOCK='' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a doc with no rule block" "no planwright-rules block"
+printf '# only a comment\n\n' | bad_rules "a rule file with no record" "holds no record"
 
-{
-  clean_body
-  printf '\n%splanwright-rules\nexempt: Background\nwhy: x\n%s\n' "$fence" "$fence"
-} | BLOCK=$clean_block write_doc "$root/doctrine/bad.md"
-refuses "a doc with two rule blocks" "more than one planwright-rules block"
+printf '%s\ncolour: blue\n' "$clean_block" | bad_rules "an unknown key" "unknown key 'colour'"
 
-BLOCK="$clean_block
-colour: blue" write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "an unknown key" "unknown key 'colour'"
+printf '%splanwright-rules\n%s\n%s\n' "$fence" "$clean_block" "$fence" \
+  | bad_rules "a markdown fence (the file is records, not a doc)" "not a key: value line"
 
-BLOCK='rule: no-at
-checks: x
-test: scripts/refuse-thing.sh
-fixture: tests/test-refuse-thing.sh' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a rule with no at" "rule no-at has no at"
+printf 'rule: no-at\nchecks: x\ntest: scripts/refuse-thing.sh\nfixture: tests/test-refuse-thing.sh\n' \
+  | bad_rules "a rule with no at" "rule no-at has no at"
 
-BLOCK='rule: both
-at: Refusing things
-checks: x
-test: scripts/refuse-thing.sh
-fixture: tests/test-refuse-thing.sh
-gap: *(Open gap: code home x; held today by y.)*' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a rule with both a test and a gap" "rule both has both a test and a gap"
+printf 'rule: both\nat: Refusing things\nchecks: x\ntest: scripts/refuse-thing.sh\nfixture: tests/test-refuse-thing.sh\ngap: *(Open gap: code home x; held today by y.)*\n' \
+  | bad_rules "a rule with both a test and a gap" "rule both has both a test and a gap"
 
-BLOCK='rule: neither
-at: Refusing things
-checks: x' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a rule with neither a test nor a gap" "rule neither has neither a test nor a gap"
+printf 'rule: neither\nat: Refusing things\nchecks: x\n' \
+  | bad_rules "a rule with neither a test nor a gap" "rule neither has neither a test nor a gap"
 
-BLOCK='rule: half
-at: Refusing things
-checks: x
-test: scripts/refuse-thing.sh' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a test arm with no fixture" "rule half's test has no fixture"
+printf 'rule: half\nat: Refusing things\nchecks: x\ntest: scripts/refuse-thing.sh\n' \
+  | bad_rules "a test arm with no fixture" "rule half's test has no fixture"
 
-BLOCK='rule: dup
-at: Refusing things
-checks: x
-test: scripts/refuse-thing.sh
-fixture: tests/test-refuse-thing.sh
+printf 'rule: dup\nat: Refusing things\nchecks: x\ntest: scripts/refuse-thing.sh\nfixture: tests/test-refuse-thing.sh\n\nrule: dup\nat: Gapped rule\nchecks: y\ngap: *(Open gap: code home x; held today by y.)*\n' \
+  | bad_rules "a duplicate rule id" "rule id dup appears twice"
 
-rule: dup
-at: Gapped rule
-checks: y
-gap: *(Open gap: code home x; held today by y.)*' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a duplicate rule id" "rule id dup appears twice"
+printf 'rule: Not_An_Id\nat: Refusing things\nchecks: x\ngap: *(Open gap: code home x; held today by y.)*\n' \
+  | bad_rules "a rule id outside the grammar" "rule id .* is outside"
 
-BLOCK='rule: Not_An_Id
-at: Refusing things
-checks: x
-gap: *(Open gap: code home x; held today by y.)*' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a rule id outside the grammar" "rule id .* is outside"
+printf 'rule: repeat\nat: Refusing things\nat: Gapped rule\nchecks: x\ngap: *(Open gap: code home x; held today by y.)*\n' \
+  | bad_rules "a key given twice in one record" "key 'at' given twice"
 
-BLOCK='rule: repeat
-at: Refusing things
-at: Gapped rule
-checks: x
-gap: *(Open gap: code home x; held today by y.)*' write_doc "$root/doctrine/bad.md" < <(clean_body)
-refuses "a key given twice in one record" "key 'at' given twice"
+printf 'rule: x\0y\n' | bad_rules "a NUL byte" "NUL"
 
 {
   clean_body
   printf '\n## Refusing things\n\nAgain.\n'
-} | BLOCK=$clean_block write_doc "$root/doctrine/bad.md"
-refuses "two units with the same text" "two units read 'Refusing things'"
+} >"$root/doctrine/bad.md"
+refuses units "$root/doctrine/bad.md" "two units with the same text" "two units read 'Refusing things'"
 
 {
   clean_body
   printf '\n%stext\nnever closed\n' "$fence"
 } >"$root/doctrine/bad.md"
-refuses "a code fence left open" "code fence left open"
+refuses units "$root/doctrine/bad.md" "a code fence left open" "code fence left open"
 
-printf 'rule: x\0y\n' >"$root/doctrine/bad.md"
-refuses "a NUL byte" "NUL"
+printf '# T\n\n## A\x00B\n' >"$root/doctrine/bad.md"
+refuses units "$root/doctrine/bad.md" "a NUL byte in the doc" "NUL"
 
-/bin/sh "$PARSER" entries "$root/doctrine/absent.md" >"$tmp/out" 2>"$tmp/err"
-assert_exit "entries refuses a missing doc" 2 $?
+/bin/sh "$PARSER" entries "$root/doctrine/absent.rules" >"$tmp/out" 2>"$tmp/err"
+assert_exit "entries refuses a missing rule file" 2 $?
 /bin/sh "$PARSER" >"$tmp/out" 2>"$tmp/err"
 assert_exit "the parser refuses no verb" 2 $?
 /bin/sh "$PARSER" frobnicate "$root/doctrine/clean.md" >"$tmp/out" 2>"$tmp/err"
@@ -270,12 +251,12 @@ assert_has_line "lens --doc: the instruction-only rule is flagged by its heading
   "^flag${tab}Remembered rule${tab}no rule-block entry"
 assert_no_line "lens --doc: the listed rules stay unflagged" "$out" "^flag${tab}(refuse-thing|Refusing things)"
 
-# A doc with no block at all flags every unit.
+# A doc with no rule file beside it flags every unit.
 BLOCK='' write_doc "$root/doctrine/noblock.md" < <(clean_body)
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/noblock.md" 2>"$tmp/err")
 rc=$?
-assert_exit "lens --doc: a doc with no block exits 1" 1 "$rc"
-assert_has_line "lens --doc: with no block every rule is flagged" "$out" "^flag${tab}Pushing a thing${tab}no rule-block entry"
+assert_exit "lens --doc: a doc with no rule file exits 1" 1 "$rc"
+assert_has_line "lens --doc: with no rule file every rule is flagged" "$out" "^flag${tab}Pushing a thing${tab}no rule-block entry"
 
 lens_flags() { # lens_flags <label> <block> <flag-ERE>
   BLOCK=$2 write_doc "$root/doctrine/case.md" < <(clean_body)
@@ -372,7 +353,7 @@ $rest" "^flag${tab}Refusing things${tab}both exempt and listed"
 BLOCK="$clean_block
 bogus: 1" write_doc "$root/doctrine/case.md" < <(clean_body)
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/case.md" 2>"$tmp/err")
-assert_exit "lens --doc refuses a block it cannot parse (never a vacuous pass)" 2 $?
+assert_exit "lens --doc refuses a rule file it cannot parse (never a vacuous pass)" 2 $?
 
 printf '# Title only\n\nNo rules here.\n' >"$root/doctrine/empty.md"
 out=$(/bin/sh "$LENS" --doc "$root/doctrine/empty.md" 2>"$tmp/err")
@@ -391,21 +372,31 @@ out=$(/bin/sh "$CHECK" 2>&1)
 rc=$?
 assert_exit "check-rule-blocks passes on this checkout" 0 "$rc"
 for d in interaction-style tower-comms human-gates; do
-  assert_has_line "check-rule-blocks judges $d" "$out" "$d"
+  assert_has_line "check-rule-blocks judges $d" "$out" "^ok $d\$"
+  if [ -f "$repo_root/doctrine/$d.rules" ]; then
+    ok "$d's rules live in the rule file beside it"
+  else
+    fail "no doctrine/$d.rules"
+  fi
+  if grep -q '^```[[:space:]]*planwright-rules' "$repo_root/doctrine/$d.md"; then
+    fail "$d.md still carries a rule block a session reads at start"
+  else
+    ok "$d.md carries no rule block of its own"
+  fi
 done
 
-# A copy of the doctrine where one doc gains a rule its block does not list;
-# code homes still resolve against this checkout.
+# A copy of the doctrine where one doc gains a rule its rule file does not
+# list; code homes still resolve against this checkout.
 copy="$tmp/copy"
 mkdir -p "$copy"
-cp "$repo_root"/doctrine/*.md "$copy/"
+cp "$repo_root"/doctrine/*.md "$repo_root"/doctrine/*.rules "$copy/"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 assert_exit "check-rule-blocks passes on an unchanged copy" 0 $?
 
 printf '\n## Brand new rule\n\nThe tower SHALL hum.\n' >>"$copy/tower-comms.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
-assert_exit "check-rule-blocks fails when a doc gains a rule its block does not list" 1 "$rc"
+assert_exit "check-rule-blocks fails when a doc gains a rule its rule file does not list" 1 "$rc"
 assert_has_line "the failure names the doc and the new rule" "$out" "tower-comms.*Brand new rule"
 cp "$repo_root/doctrine/tower-comms.md" "$copy/tower-comms.md"
 
@@ -413,15 +404,46 @@ awk '/^\| Flipping under `unit-owner`/ { print; print "| Deleting a tag | Human 
   "$repo_root/doctrine/human-gates.md" >"$copy/human-gates.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
-assert_exit "check-rule-blocks fails when the gate list gains a row its block does not list" 1 "$rc"
+assert_exit "check-rule-blocks fails when the gate list gains a row its rule file does not list" 1 "$rc"
 assert_has_line "the failure names the new row" "$out" "human-gates.*Deleting a tag"
+cp "$repo_root/doctrine/human-gates.md" "$copy/human-gates.md"
 
-awk '/^## Rule block$/ { exit } { print }' "$repo_root/doctrine/human-gates.md" >"$copy/human-gates.md"
+rm "$copy/human-gates.rules"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
 rc=$?
-assert_exit "check-rule-blocks fails when a required doc loses its block" 1 "$rc"
-assert_has_line "the failure names the doc with no block" "$out" "human-gates"
-cp "$repo_root/doctrine/human-gates.md" "$copy/human-gates.md"
+assert_exit "check-rule-blocks fails when a required doc loses its rule file" 1 "$rc"
+assert_has_line "the failure names the doc with no rule file" "$out" "^human-gates: no rule file"
+cp "$repo_root/doctrine/human-gates.rules" "$copy/human-gates.rules"
+
+# A block written back into a doc is the start-load the rule file exists to
+# keep out, so it fails even when the rule file is whole.
+{
+  cat "$repo_root/doctrine/tower-comms.md"
+  printf '\n## Rule block\n\n%splanwright-rules\n' "$fence"
+  grep -v '^#' "$repo_root/doctrine/tower-comms.rules"
+  printf '%s\n' "$fence"
+} >"$copy/tower-comms.md"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+rc=$?
+assert_exit "check-rule-blocks fails when a doc carries its rules inside it" 1 "$rc"
+assert_has_line "the failure points at the rule file" "$out" "^tower-comms: .*tower-comms\\.rules"
+cp "$repo_root/doctrine/tower-comms.md" "$copy/tower-comms.md"
+
+# Any other doc may carry a rule file, and is judged when it does.
+printf '# Extra\n\n## Hum quietly\n\nThe tower SHALL hum quietly.\n' >"$copy/extra.md"
+printf 'exempt: Hum quietly\nwhy: x\n' >"$copy/extra.rules"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "an optional doc with a whole rule file passes" 0 $?
+assert_has_line "an optional doc with a rule file is judged" "$out" "^ok extra\$"
+printf '\n## Hum loudly\n\nNever.\n' >>"$copy/extra.md"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "an optional doc that gains an unlisted rule fails" 1 $?
+assert_has_line "the optional doc's failure names the rule" "$out" "^extra: .*Hum loudly"
+rm "$copy/extra.md"
+out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
+assert_exit "a rule file whose doc is gone fails" 1 $?
+assert_has_line "the orphan rule file is named" "$out" "^extra: .*no doc"
+rm "$copy/extra.rules"
 
 rm "$copy/interaction-style.md"
 out=$(/bin/sh "$CHECK" --doctrine-dir "$copy" 2>&1)
@@ -453,6 +475,29 @@ if [ "$changed" = alpha ]; then
   ok "changing one doc changes only that doc's digest"
 else
   fail "changing alpha changed: '$changed'"
+fi
+printf 'exempt: x\nwhy: y\n' >"$droot/doctrine/beta.rules"
+before=$after
+after=$(/bin/sh "$DIGEST" --root "$droot")
+changed=$(printf '%s\n%s\n' "$before" "$after" | sort | uniq -u | awk -F '\t' '{ print $2 }' | sort -u)
+if [ "$changed" = beta ]; then
+  ok "a doc gaining a rule file moves only that doc's digest"
+else
+  fail "adding beta.rules changed: '$changed'"
+fi
+if [ "$(printf '%s\n' "$after" | grep -c "^doc${tab}")" = 2 ]; then
+  ok "a rule file is part of its doc's digest, not a doc of its own"
+else
+  fail "doctrine-digest doc lines with a rule file: $after"
+fi
+before=$after
+printf 'exempt: x\nwhy: changed\n' >"$droot/doctrine/beta.rules"
+after=$(/bin/sh "$DIGEST" --root "$droot")
+changed=$(printf '%s\n%s\n' "$before" "$after" | sort | uniq -u | awk -F '\t' '{ print $2 }' | sort -u)
+if [ "$changed" = beta ]; then
+  ok "changing a rule file moves only its doc's digest"
+else
+  fail "changing beta.rules changed: '$changed'"
 fi
 out=$(/bin/sh "$DIGEST" 2>"$tmp/err")
 assert_exit "doctrine-digest with no root reads its own copy" 0 $?

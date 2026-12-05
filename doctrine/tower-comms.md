@@ -59,36 +59,3 @@ request.
 
 When a standing decision names no worker, PR, or branch, whether to mention it
 beside an open item is the tower's judgment.
-
-## Rule block
-
-Each rule above with the code that refuses its violation, or the open gap
-naming the code that should; the form is
-[Mechanical Enforcement](mechanical-enforcement.md)'s *Rule blocks*. The
-queue script's delivery order and closing are its own code; these rules are
-the words, which today only the after-the-fact scorecard reads.
-
-```planwright-rules
-rule: register-no-identifiers
-at: The register
-checks: text bound for the operator holds no requirement, decision or task identifier and no word on the tower's jargon list
-gap: *(Open gap: code home the operator-bound text check in `planwright hook pretooluse`, reading this block; held today by this section and the `tower-queue.sh report` scorecard, which scores delivered text after the fact.)*
-
-rule: owed-only
-at: Only what is owed
-checks: an unasked turn carries one lead line and at most five lines, decisions exempt, and no acknowledgement
-gap: *(Open gap: code home the operator-bound text check in `planwright hook pretooluse`; held today by this section and the `tower-queue.sh report` scorecard.)*
-
-rule: answerable-alone
-at: One hand-over, answerable alone
-checks: an item holds one ask and needs no earlier message to answer
-gap: *(Open gap: code home the question check in `planwright hook pretooluse` (one ask per question); held today by this section.)*
-
-rule: answer-in-turn
-at: Questions and work
-checks: an operator's question is answered in the same turn, and only the work it needs becomes a request
-gap: *(Open gap: code home the request ledger refusing a request whose text is an answerable question; held today by this section.)*
-
-exempt: Rules with no subject
-why: grants the tower a judgment and forbids nothing, so nothing can refuse a violation
-```

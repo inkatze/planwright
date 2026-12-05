@@ -272,7 +272,7 @@ description = "REQ-A1.3 manifest-citation guard: each attended surface instantia
 run = "/bin/bash scripts/check-doctrine-manifest.sh"
 
 [tasks."check:rule-blocks"]
-description = "core-rewrite REQ-A1.7: every heading and table row of the interaction-style, tower-comms and human-gates docs (and any other doc carrying a planwright-rules block) is listed in its rule block with its test or an open gap; see doctrine/mechanical-enforcement.md, Rule blocks"
+description = "core-rewrite REQ-A1.7: every heading and table row of the interaction-style, tower-comms and human-gates docs (and any other doc with a rule file) is listed in the <doc>.rules file beside it with its test or an open gap; see doctrine/mechanical-enforcement.md, Rule blocks"
 run = "/bin/sh scripts/check-rule-blocks.sh"
 
 [tasks."check:sidedness"]
