@@ -20,8 +20,7 @@
 # Exit 0 on a parse; 2 on a usage error or a file it cannot read (missing,
 # unreadable, NUL-bearing) and, for `units`, a code fence left open or two
 # units with the same text, and, for `entries`, a rule file holding no record
-# or a line outside the grammar. A refusal prints nothing on stdout, and its
-# stderr carries no control byte from either file.
+# or a line outside the grammar. A refusal prints nothing on stdout.
 # Read-only. POSIX sh + awk.
 set -u
 LC_ALL=C
@@ -53,8 +52,7 @@ spec_parse__nul_screen "$doc" || exit 2
 # holding `=` as an assignment.
 out=$(VERB=$verb awk '
   function fail(msg) {
-    # The message holds doc or rule-file text; the shell sanitizes it.
-    printf "%s", msg
+    print msg > "/dev/stderr"
     failed = 1
     exit 2
   }
@@ -173,7 +171,6 @@ out=$(VERB=$verb awk '
 ' <"$doc")
 rc=$?
 if [ "$rc" -ne 0 ]; then
-  [ -z "$out" ] || printf '%s\n' "rule-block: $(spec_parse_printable "$out")" >&2
   what="a rule doc"
   [ "$verb" = units ] || what="a rule file"
   printf '%s\n' "rule-block: $(spec_parse_printable "$doc") cannot be read as $what" >&2

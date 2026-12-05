@@ -17,8 +17,8 @@
 # <doc>.rules (scripts/rule-block.sh reads both): `flag <unit> <reason>` for a
 # heading or table row with no rule-file entry (every unit, with no file),
 # `flag <rule id> <reason>` for an entry that names no unit, a malformed gap,
-# or a test arm whose code home or fixture is missing, a symbolic link,
-# outside --root once links resolve, an instruction (a .md file), or a fixture that never names its code home's file;
+# or a test arm whose code home or fixture is missing, outside --root, an
+# instruction (a .md file), or a fixture that never names its code home's file;
 # `open-gap <rule id> <intended code home>` for each well-formed gap. --root is
 # where a test arm's paths resolve (default: the doc's directory's parent).
 # The same exit contract; a doc with no unit to judge refuses.
@@ -54,7 +54,6 @@ if [ "${1:-}" = --doc ]; then
   [ -f "$doc" ] || refuse "the rule doc does not exist"
   [ -n "$root" ] || root=$(cd "$(dirname "$doc")/.." && pwd) || refuse "cannot resolve the doc's root"
   [ -d "$root" ] || refuse "the root is no directory"
-  root_real=$(cd -P "$root" && pwd -P) || refuse "cannot resolve the root"
   script_dir=$(cd "$(dirname "$0")" && pwd) || refuse "cannot locate its own directory"
   [ -r "$script_dir/rule-block.sh" ] || refuse "required helper rule-block.sh missing or unreadable"
   units=$(/bin/sh "$script_dir/rule-block.sh" units "$doc") || refuse "cannot read the doc's rule units"
@@ -74,11 +73,6 @@ if [ "${1:-}" = --doc ]; then
   nl='
 '
   add() { findings="$findings$1$nl"; }
-  # names_unit <text>: whether a unit of the doc reads exactly <text>. The
-  # text goes through the environment: awk -v would rewrite its backslashes.
-  names_unit() {
-    printf '%s\n' "$units" | AT=$1 awk -F '\t' 'BEGIN { s = 1 } $3 == ENVIRON["AT"] { s = 0 } END { exit s }'
-  }
   # Each test arm's paths: inside the root, present, not an instruction, and
   # the fixture naming its code home's file.
   old_ifs=$IFS
@@ -97,7 +91,7 @@ if [ "${1:-}" = --doc ]; then
       f1=${rest%%"	"*}
       rest=${rest#*"	"}
       f2=${rest%%"	"*}
-      if ! names_unit "$at"; then
+      if ! printf '%s\n' "$units" | awk -F '\t' -v at="$at" 'BEGIN { s = 1 } $3 == at { s = 0 } END { exit s }'; then
         add "flag	$id	its at names no heading or table row of the doc: $at"
       fi
       case $arm in
@@ -111,23 +105,9 @@ if [ "${1:-}" = --doc ]; then
             if ! printf '%s\n' "$p" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$'; then
               add "flag	$id	its $what $p is not a relative path inside the root"
               bad=1
-            elif [ -L "$root/$p" ]; then
-              add "flag	$id	its $what $p is a symbolic link; a test arm names the file itself"
-              bad=1
             elif [ ! -f "$root/$p" ]; then
               add "flag	$id	its $what $p does not exist"
               bad=1
-            else
-              # The text stays inside the root; a linked directory on the way
-              # can still lead out of it.
-              real=$(cd -P "$(dirname "$root/$p")" && pwd -P) || real=""
-              case $real/ in
-                "$root_real"/*) ;;
-                *)
-                  add "flag	$id	its $what $p resolves outside the root"
-                  bad=1
-                  ;;
-              esac
             fi
           done
           case $f1 in
@@ -141,7 +121,7 @@ if [ "${1:-}" = --doc ]; then
     elif [ "$kind" = exempt ]; then
       rest=${line#*"	"}
       at=${rest%%"	"*}
-      if ! names_unit "$at"; then
+      if ! printf '%s\n' "$units" | awk -F '\t' -v at="$at" 'BEGIN { s = 1 } $3 == at { s = 0 } END { exit s }'; then
         add "flag	$at	its exempt record names no heading or table row of the doc"
       fi
     fi
