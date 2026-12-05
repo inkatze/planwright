@@ -61,7 +61,12 @@ for f in "$root"/doctrine/*.md; do
   [ "$name" != README ] || continue
   case $name in *[!a-z0-9-]*) refuse "a doctrine doc name outside [a-z0-9-]: $name" ;; esac
   set -- "$@" "$name.md"
-  [ ! -f "${f%.md}.rules" ] || set -- "$@" "$name.rules"
+  # A rule file that is a directory or a dangling link is refused: left out,
+  # its doc would digest as one with no rule file.
+  if [ -e "${f%.md}.rules" ] || [ -L "${f%.md}.rules" ]; then
+    [ -f "${f%.md}.rules" ] || refuse "cannot digest $name.rules (not a regular file)"
+    set -- "$@" "$name.rules"
+  fi
 done
 sums=""
 if [ "$#" -gt 0 ]; then

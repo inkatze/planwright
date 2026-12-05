@@ -701,6 +701,18 @@ printf 'x\n' >"$droot/doctrine/Bad_Name.md"
 out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
 assert_exit "doctrine-digest refuses a doc name outside the grammar" 2 $?
 rm "$droot/doctrine/Bad_Name.md"
+# A rule file that is no regular file is refused, never left out of its doc's
+# digest.
+mkdir "$droot/doctrine/alpha.rules"
+out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a rule file that is a directory" 2 $?
+assert_has_line "the refusal names the rule file" "$(cat "$tmp/err")" "^doctrine-digest: cannot digest alpha\\.rules \\(not a regular file\\)\$"
+if [ -z "$out" ]; then ok "and prints no digest"; else fail "a refused copy printed '$out'"; fi
+rmdir "$droot/doctrine/alpha.rules"
+ln -s "$tmp/no-such.rules" "$droot/doctrine/alpha.rules"
+out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a rule file that is a dangling link" 2 $?
+rm "$droot/doctrine/alpha.rules"
 mkdir -p "$tmp/nodocs/.claude-plugin"
 cp "$droot/.claude-plugin/plugin.json" "$tmp/nodocs/.claude-plugin/"
 out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
