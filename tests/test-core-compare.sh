@@ -618,6 +618,21 @@ for c in .hidden ..hidden; do
   expect5 "a case named $c"
   rmdir "$b/cases/$c"
 done
+# A cases/ entry that is not a directory of its own fails the slice rather
+# than being skipped (a file, a dangling symlink) or followed (a symlink to a
+# case).
+: >"$b/cases/stray"
+expect5 "a cases/ entry that is a file"
+grep -q 'case stray is not a directory of its own' "$tmp/err" \
+  || fail "record, a cases/ entry that is a file: not reported: $(cat "$tmp/err")"
+rm "$b/cases/stray"
+for target in gone words; do
+  ln -s "$target" "$b/cases/stray"
+  expect5 "a cases/ entry that is a symlink to $target"
+  grep -q 'case stray is not a directory of its own' "$tmp/err" \
+    || fail "record, a cases/ entry that is a symlink to $target: not reported: $(cat "$tmp/err")"
+  rm "$b/cases/stray"
+done
 if [ "$(id -u)" != 0 ]; then
   chmod 0600 "$b/cases/words"
   expect5 "a case directory that cannot be entered"

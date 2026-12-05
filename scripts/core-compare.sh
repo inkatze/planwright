@@ -309,8 +309,12 @@ load_slice() {
   # The dot patterns catch names the plain glob skips, which would otherwise
   # go unchecked rather than be refused.
   for c in "$sdir"/cases/* "$sdir"/cases/.[!.]* "$sdir"/cases/..?*; do
-    [ -d "$c" ] || continue
+    # A pattern that matched nothing stays as itself and names nothing.
+    [ -e "$c" ] || [ -L "$c" ] || continue
     valid_name "${c##*/}" || fail_closed "$sname: case name $(one_line "${c##*/}") is not $name_rule"
+    # Skipped, a case committed as a file or a dangling link would go unrun.
+    [ ! -L "$c" ] && [ -d "$c" ] \
+      || fail_closed "$sname: case ${c##*/} is not a directory of its own (it is a file or a symlink)"
     [ -r "$c" ] && [ -x "$c" ] || fail_closed "$sname: cannot enter case ${c##*/}"
     ncases=$((ncases + 1))
   done

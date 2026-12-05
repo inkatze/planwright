@@ -44,7 +44,9 @@ executable file that is not itself a symlink. The file is parsed, never
 sourced, and each side runs only through the argv it names. A slice or case
 name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
 digit. A case's `stdin` or `files/` present in an unusable form (a dangling
-symlink, the wrong file type) fails the slice rather than being read as absent.
+symlink, the wrong file type) fails the slice rather than being read as absent,
+and so does an entry under `cases/` that is not a directory of its own (a
+file, or a symlink, dangling or not).
 
 Every run starts from a fresh working directory holding only the case's
 `files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
