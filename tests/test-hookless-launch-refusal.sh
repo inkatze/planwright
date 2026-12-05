@@ -79,6 +79,14 @@ expect_allowed() {
 expect_refused "--bare" - "$session" --bare
 expect_refused "--bare before the prompt separator" - "$session" -p --bare -- hello
 expect_refused "--safe-mode" - "$session" --safe-mode
+# The CLI this was checked against accepts only the two long words, but every
+# spelling a parser could read as either is refused the same way: the short
+# form and the attached-value forms.
+expect_refused "-b" - "$session" -b
+expect_refused "--bare=1" - "$session" --bare=1
+expect_refused "--bare=" - "$session" --bare=
+expect_refused "--safe-mode=true" - "$session" --safe-mode=true
+expect_refused "--safe-mode=" - "$session" --safe-mode=
 # After `--` the CLI reads a prompt, not a flag: a prompt spelling the word is
 # not a bare launch.
 expect_allowed "--bare after the prompt separator" - "$session" -p -- --bare
@@ -103,6 +111,10 @@ run_wrapper --emit-launch - claude --bare
 case $OUT in *"'claude'"*) fail "--emit-launch printed a bare launch line ($OUT)" ;; esac
 run_wrapper --emit-launch - claude -p -- --bare
 [ "$RC" -eq 0 ] || fail "--emit-launch with --bare as the prompt must emit, got $RC ($OUT)"
+for f in -b --bare=1 --safe-mode --safe-mode=1; do
+  run_wrapper --emit-launch - claude "$f"
+  [ "$RC" -eq 2 ] || fail "--emit-launch claude $f: expected exit 2, got $RC ($OUT)"
+done
 
 # --- the stream-json launcher refuses before it registers a dispatch ---------
 printf 'do the thing\n' >"$tmp/prompt"
@@ -136,6 +148,30 @@ case $out in
   *'bare mode'*) ;;
   *) fail "headless launch under CLAUDE_CODE_SIMPLE=1: the refusal does not say why ($out)" ;;
 esac
+for f in -b --bare=1 --safe-mode --safe-mode=1; do
+  rc=0
+  out=$(printf 'p' | env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT -u PLANWRIGHT_LOCAL_CONFIG \
+    -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PLANWRIGHT_FLEET_STATE_DIR="$tmp/hh" \
+    /bin/sh "$FDH" launch demo 3 --worktree "$wt" -- "$f" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail "headless launch with $f: expected exit 2, got $rc ($out)"
+  case $out in
+    *'bare mode'* | *'safe mode'*) ;;
+    *) fail "headless launch with $f: the refusal does not name bare or safe mode ($out)" ;;
+  esac
+done
+
+# --- the stream-json launcher refuses every spelling in its extra args -------
+for f in -b --bare=yes --safe-mode --safe-mode=1; do
+  home="$tmp/h-flag"
+  rec="$tmp/r-flag"
+  mkdir -p "$rec"
+  : >"$rec/argv"
+  rc=0
+  out=$(senv "$home" "$rec" SHIM_EVENTS="$ev_hold" -- \
+    launch sjflag execution-backends:4 --prompt-file "$tmp/prompt" --foreground -- "$f" 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] || fail "stream-json launch with $f: expected exit 2, got $rc ($out)"
+  [ ! -s "$rec/argv" ] || fail "stream-json launch with $f: the CLI ran"
+done
 
 assert_nothing_left_running
 echo "ok: test-hookless-launch-refusal"

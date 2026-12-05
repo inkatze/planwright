@@ -126,7 +126,8 @@
 #                                           without exec, so the dispatch reports
 #                                           a refusal before it creates a session.
 #                                           Both forms refuse bare and safe mode
-#                                           (exit 2): `--bare` or `--safe-mode`
+#                                           (exit 2): `--bare`, `-b`, `--bare=…`,
+#                                           `--safe-mode` or `--safe-mode=…`
 #                                           ahead of the first `--`, or a true
 #                                           CLAUDE_CODE_SIMPLE or
 #                                           CLAUDE_CODE_SAFE_MODE in the
@@ -327,13 +328,15 @@ env_truthy() {
 # refuse_hookless_args <argv...>: bare mode and safe mode skip every plugin
 # hook, so a session launched in either runs with no planwright guard and its
 # PreToolUse hook self-check never fires. The CLI reads the flags only before
-# the first `--`; after it they are prompt text.
+# the first `--`; after it they are prompt text. The CLI accepts only the two
+# long words today; the short and attached-value spellings are refused too,
+# so a parser that one day reads them cannot reopen the gap.
 refuse_hookless_args() {
   for rh_a in "$@"; do
     case $rh_a in
       --) return 0 ;;
-      --bare) refuse_option "refusing bare mode (--bare): it skips every plugin hook, so no planwright guard would run in the session" ;;
-      --safe-mode) refuse_option "refusing safe mode (--safe-mode): it skips every plugin hook, so no planwright guard would run in the session" ;;
+      --bare | --bare=* | -b) refuse_option "refusing bare mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
+      --safe-mode | --safe-mode=*) refuse_option "refusing safe mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
     esac
   done
 }

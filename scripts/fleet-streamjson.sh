@@ -259,9 +259,10 @@
 #       `launched <worker> dir <dir>`); --foreground runs the supervisor
 #       loop in this process (fixtures; returns the worker's exit code). A
 #       caller-supplied `--bare` (or `-b`) in the extra args is refused
-#       (exit 2): the non-bare pin is structural. So are `--safe-mode` and a
-#       true CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE in the environment,
-#       through the dispatch-env wrapper's --check, before anything registers. Single-initiator: a launch
+#       (exit 2): the non-bare pin is structural. So are `--bare=…`,
+#       `--safe-mode` (either spelling) and a true CLAUDE_CODE_SIMPLE or
+#       CLAUDE_CODE_SAFE_MODE in the environment, through the dispatch-env
+#       wrapper's --check, before anything registers. Single-initiator: a launch
 #       already in flight for this worker, or any process this worker's state
 #       still records as alive, is refused (exit 3) rather than allowed to
 #       orphan the first one. That second arm covers a live worker under a

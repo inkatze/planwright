@@ -314,8 +314,12 @@ resolve_unit_dir() {
 validate_launch_extra() {
   while [ "$#" -gt 0 ]; do
     case $1 in
-      --bare | --bare=*)
-        warn "refusing --bare: the non---bare launch pin (REQ-A1.5) forbids it at every worker launch site"
+      --bare | --bare=* | -b)
+        warn "refusing bare mode ($1): the non---bare launch pin (REQ-A1.5) forbids it at every worker launch site"
+        exit 2
+        ;;
+      --safe-mode | --safe-mode=*)
+        warn "refusing safe mode ($1): it skips every plugin hook, so no planwright guard would run in the session"
         exit 2
         ;;
       --permission-prompt-tool | --permission-prompt-tool=*)
