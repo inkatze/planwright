@@ -264,3 +264,44 @@ func TestOwnBranchOnlyInItsOwnRepository(t *testing.T) {
 		verdict{"delete_branch elsewhere", ask, false})
 	expect(t, f, row, tool("mcp__github__delete_branch", `{"branch":"planwright/demo/task-1"}`), verdict{"delete_branch here", nil, false})
 }
+
+// The files that set what git, its hooks or a session run are guarded: the
+// user's and system's git configuration, submodule configuration and hooks,
+// every lefthook and husky file, the guards' helper scripts, and a session's
+// instructions and rules.
+func TestMoreGuardedPaths(t *testing.T) {
+	f := New()
+	deny, ask := []Class{ClassSecret}, []Class{ClassUnresolved, ClassSecret}
+	for _, c := range []struct {
+		path string
+		want []Class
+		sure bool
+	}{
+		{"/home/u/.config/git/config", deny, true},
+		{"/etc/gitconfig", deny, true},
+		{"/w/unit/.git/modules/sub/config", deny, true},
+		{"/w/unit/.git/modules/sub/hooks/pre-commit", deny, true},
+		{"/w/unit/lefthook-local.yml", ask, false},
+		{"/w/unit/.lefthook.yml", ask, false},
+		{"/w/unit/.lefthook-local.yaml", ask, false},
+		{"/w/unit/.husky/pre-commit", deny, true},
+		{"/w/unit/scripts/echo-safety.sh", deny, true},
+		{"/w/unit/scripts/protected-branch.sh", deny, true},
+		{"/w/unit/scripts/builder-guards.sh", deny, true},
+		{"/w/unit/scripts/mc-approve-hook.sh", deny, true},
+		{"/home/u/.claude/CLAUDE.md", deny, true},
+		{"/w/unit/.claude/rules/x.md", deny, true},
+		{"/w/unit/docs/x.md", nil, false},
+		{"/w/unit/scripts/other.sh", nil, false},
+		{"/home/u/.config/git/ignore", nil, false},
+	} {
+		in := `{"file_path":"` + c.path + `","content":"x"}`
+		expect(t, f, row, tool("Write", in), verdict{c.path, c.want, c.sure})
+	}
+	expectBash(t, []verdict{
+		{`git config --remove-section core`, deny, true},
+		{`git config --rename-section core x`, deny, true},
+		{`git config remove-section core`, deny, true},
+		{`git config --remove-section alias`, nil, false},
+	})
+}

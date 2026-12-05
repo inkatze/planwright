@@ -543,6 +543,14 @@ func (h *hits) gitConfig(args []word) {
 		}
 		verb = verb && strings.HasPrefix(a.text, "-")
 	}
+	for i, a := range words {
+		switch a.text {
+		case "--remove-section", "remove-section", "--rename-section", "rename-section":
+			if i+1 < len(words) && (!words[i+1].lit || strings.EqualFold(words[i+1].text, "core")) {
+				h.deny(ClassSecret, "git configuration removes the core section, which holds the hooks path that backs the guards")
+			}
+		}
+	}
 	for _, a := range words {
 		switch {
 		case a.text == "-e" || a.text == "--edit" || a.text == "edit":

@@ -3,13 +3,22 @@ package floor
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 )
 
 // claudeGuarded are the entries under a .claude directory that set what a
 // session may do.
 var claudeGuarded = wordSet(`settings.json settings.local.json hooks agents skills commands plugins
-planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers`)
+planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers claude.md rules`)
+
+// guardHelpers are the files planwright's guards source or read, beside the
+// guards themselves.
+var guardHelpers = wordSet(`echo-safety.sh protected-branch.sh resolve-policy-knob.sh base-state-checks.sh
+guard-wiring-allow.txt wire-githooks.sh`)
+
+// lefthookFile is any configuration file lefthook reads.
+var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
 
 // protectedPath reports whether a write to p edits the session's own
 // permissions, guard, policy or audit log; certain is false when an expansion
@@ -45,17 +54,22 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		case open(s):
 			hit = true
 		case s == ".git":
-			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) {
+			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) ||
+				next == "modules" && seg[len(seg)-1] == "config" {
 				return true, lit
 			}
-		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig"):
+		case s == ".husky":
+			return true, lit
+		case s == "git" && i > 0 && seg[i-1] == ".config" && next == "config" && i+2 == len(seg):
+			return true, lit
+		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig" || s == "gitconfig"):
 			return true, lit
 		// Each sets what a guard, hook or task runs, or moves refs outside
 		// git's own verbs.
 		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
 			return true, lit
 		// Asked, not denied: the worker corpus passes edits of these on.
-		case last && (s == "mise.toml" || s == "lefthook.yml"):
+		case last && (s == "mise.toml" || lefthookFile.MatchString(s)):
 			return true, false
 		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
 			return true, lit
@@ -65,7 +79,8 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, lit
 		case s == "config" && i == len(seg)-2 && (strings.HasSuffix(next, "-settings.json") || next == "defaults.yml"):
 			return true, lit
-		case last && strings.HasSuffix(s, "guard.sh"):
+		case last && (strings.HasSuffix(s, "guard.sh") || strings.HasSuffix(s, "guards.sh") ||
+			strings.HasSuffix(s, "-hook.sh") || guardHelpers[s]):
 			return true, lit
 		case last && s == "human-gates.md":
 			return true, lit
