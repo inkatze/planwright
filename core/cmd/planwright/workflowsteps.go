@@ -127,7 +127,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	files, findings, unread := j.files, j.findings, j.unread
 	fmt.Fprintf(out, "workflow-steps\tbase\t%s\tchanged\t%d\tfindings\t%d\tunread\t%d\n", mb, files, findings, unread)
 	if findings > 0 {
-		fmt.Fprintln(errw, "planwright: workflow-steps: every command a touched step's run block runs must be a script under scripts/, with no shell logic around it; move the step's logic into a script")
+		fmt.Fprintln(errw, "planwright: workflow-steps: every command a touched step's run block runs must be a script under scripts/, with no if, case, loop or other shell construct; move the step's logic into a script")
 	}
 	if unread > 0 {
 		fmt.Fprintln(errw, "planwright: workflow-steps: the check cannot read a changed CI file; write it in the block-style YAML the unread line names, as a regular file")

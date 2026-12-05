@@ -137,12 +137,16 @@ mise run check      # the full local equivalent of the CI gate
   (`check:workflow-steps`): in a step your branch adds or edits, in a
   workflow or in a composite action under `.github/actions/`, every command
   the `run:` block runs must be a script under `scripts/` (called directly or
-  through `sh` or `bash`), with no `if`, `case`, `for`, `while` or other
-  shell construct (`until`, `select`, `[[ ]]`, `(( ))`, a function, a
-  declaration builtin) and no shell but bash or sh, so move an edited step's
-  inline logic, `echo` and `mise run` included, into a script; `uses:` steps
-  and steps you leave untouched are not judged, and a changed file written
-  outside the block-style YAML the check reads fails whole;
+  through `sh` or `bash` with no options), with no `if`, `case`, `for`,
+  `while` or other shell construct (`until`, `select`, `[[ ]]`, `(( ))`,
+  `time`, `let`, `coproc`, a function, a declaration builtin) and no shell
+  but bash or sh, given no option that runs code, so move an edited step's
+  inline logic, `echo` and `mise run` included, into a script; how the
+  scripts are joined (`&&`, `||`, a pipe) is not judged; steps you leave
+  untouched are not judged, a changed file the check cannot read fails
+  whole, and a touched step in a form it does not model fails, a `uses:`
+  step included; a local run judges your working tree, CI the pushed
+  commit;
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
@@ -155,7 +159,9 @@ mise run check      # the full local equivalent of the CI gate
   the real clock directly (a `time` package clock read or timer, a context
   deadline, or `clock.Real`; take `internal/clock`'s fake instead) and any
   core code outside that package doing the same, a read hidden behind
-  another package's function staying out of its sight; and
+  another package's function, or made through a `clock.Real` held in a
+  variable, behind a type alias or embedded in a struct, staying out of its
+  sight; and
   `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
