@@ -45,6 +45,8 @@ func (h *hits) otherBranch(w word, what string) {
 	case !w.lit || ref == "" || ref == "HEAD" || ref == "@" || strings.ContainsAny(ref, "*$@{}~^\\"):
 		h.unsure(what+" names a branch the floor cannot read", ClassBranch)
 	case strings.HasPrefix(ref, "refs/tags/") || strings.HasPrefix(ref, "tags/"):
+	case h.ownBranch(ref) && (h.elsewhere || h.repoMoved):
+		h.unsure(what+" of the session's branch name may land in another repository, where it is another branch", ClassBranch)
 	case h.ownBranch(ref):
 	default:
 		h.deny(ClassBranch, what+" of a branch other than the session's own unit branch is a human gate")
@@ -94,6 +96,8 @@ func (h *hits) gitDepth(args []word, depth int) {
 		}
 		h.gitConfigArg(w)
 	}
+	// foreign is set when a global option points git at another repository.
+	foreign := false
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -101,6 +105,15 @@ func (h *hits) gitDepth(args []word, depth int) {
 			break
 		}
 		switch {
+		case a.text == "-C" && i+1 < len(args):
+			i++
+			d := args[i]
+			foreign = foreign || !d.lit || d.text != "." && (h.cwd == "" || path.Clean(d.text) != path.Clean(h.cwd))
+		case a.text == "--git-dir" || strings.HasPrefix(a.text, "--git-dir="):
+			foreign = true
+			if a.text == "--git-dir" {
+				i++
+			}
 		case a.text == "-c" || a.text == "--config-env":
 			i++
 			if i < len(args) {
@@ -116,7 +129,7 @@ func (h *hits) gitDepth(args []word, depth int) {
 			config(word{a.text[2:], a.lit})
 		case strings.HasPrefix(a.text, "--exec-path="):
 			h.unsure("git is pointed at another program directory", Kinds...)
-		case a.text == "-C" || a.text == "--git-dir" || a.text == "--work-tree" ||
+		case a.text == "-C" || a.text == "--work-tree" ||
 			a.text == "--namespace" || a.text == "--super-prefix" || a.text == "--attr-source":
 			i++
 		case !a.lit:
@@ -170,7 +183,10 @@ func (h *hits) gitDepth(args []word, depth int) {
 	h.gitPrograms(sub, rest)
 	switch sub {
 	case "push", "send-pack":
+		prev := h.elsewhere
+		h.elsewhere = h.elsewhere || foreign
 		h.gitPush(rest, pushes)
+		h.elsewhere = prev
 	case "config":
 		h.gitConfig(rest)
 	case "send-email":
@@ -662,6 +678,7 @@ var pushValued = wordSet(`--repo --receive-pack --exec --push-option --recurse-s
 // configured are the refspecs the call itself sets for the remote.
 func (h *hits) gitPush(args []word, configured []word) {
 	var pos []word
+	var remote word
 	remoteGiven, forced, deleting, mirror, prune, every := false, false, false, false, false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -674,9 +691,14 @@ func (h *hits) gitPush(args []word, configured []word) {
 			pos = append(pos, args[i+1:]...)
 			i = len(args)
 		case strings.HasPrefix(t, "--"):
-			name, _, eq := strings.Cut(t, "=")
+			name, value, eq := strings.Cut(t, "=")
 			if pushValued[name] {
-				remoteGiven = remoteGiven || name == "--repo"
+				if name == "--repo" {
+					remoteGiven, remote = true, word{value, a.lit}
+					if !eq && i+1 < len(args) {
+						remote = args[i+1]
+					}
+				}
 				if !eq {
 					i++
 				}
@@ -730,7 +752,15 @@ func (h *hits) gitPush(args []word, configured []word) {
 		return
 	}
 	if !remoteGiven && len(pos) > 0 {
-		pos = pos[1:]
+		remote, pos = pos[0], pos[1:]
+	}
+	// Only origin is the session's own repository; another remote or a URL may
+	// be a fork or another project, where the session's branch name is
+	// another branch.
+	if remote.text != "" && !(remote.lit && remote.text == "origin") {
+		prev := h.elsewhere
+		h.elsewhere = true
+		defer func() { h.elsewhere = prev }()
 	}
 	if len(pos) == 0 {
 		pos = configured

@@ -426,7 +426,7 @@ func TestGhSpellingsTheReviewFound(t *testing.T) {
 	}
 	for _, s := range []string{
 		`gh repo sync`, `gh repo sync -b feature`, `gh api repos/o/r`, `gh repo sync --force`, `gh repo sync o/r`,
-		`gh api -X DELETE repos/o/r/git/refs/heads/planwright/demo/task-1`, `gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=y`,
+		`gh api -X DELETE 'repos/{owner}/{repo}/git/refs/heads/planwright/demo/task-1'`, `gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=y`,
 		`gh api -X PATCH repos/o/r/git/refs/heads/main -F force=false -f sha=y`, `gh api -X PATCH repos/o/r/pulls/5 -F draft=false`,
 		`gh api -X PUT repos/o/r/contents/a -f branch=main -f message=x -f content=y`, `gh api -X POST repos/o/r/merges -f base=x -f head=y`,
 		`gh auth status`, `gh pr ready 5`, `gh pr ready 5 --undo`, `gh pr close 5`,

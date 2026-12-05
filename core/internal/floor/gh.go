@@ -614,9 +614,19 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 			return
 		}
 	}
+	// gh fills {owner}/{repo} with the session's own repository; any other
+	// names one the floor cannot tell is the session's.
 	if len(seg) > 0 && seg[0] == "repos" && len(seg) >= 3 {
+		if seg[1] != "{owner}" || seg[2] != "{repo}" {
+			prev := h.elsewhere
+			h.elsewhere = true
+			defer func() { h.elsewhere = prev }()
+		}
 		seg = seg[3:]
 	} else if len(seg) > 0 && seg[0] == "repositories" && len(seg) >= 2 {
+		prev := h.elsewhere
+		h.elsewhere = true
+		defer func() { h.elsewhere = prev }()
 		seg = seg[2:]
 	} else {
 		h.unsure("the request writes outside a repository path", Kinds...)

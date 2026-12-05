@@ -258,6 +258,16 @@ requestaccess`)
 // refFields judges each ref a connector names under any of keys, in any
 // letter case; naming none, the ref is unreadable.
 func (h *hits) refFields(input json.RawMessage, what string, keys ...string) {
+	// A connector told which repository acts there, which the floor cannot
+	// tell is the session's own.
+	for _, k := range []string{"owner", "repo", "repository"} {
+		if len(fieldsFold(input, k)) > 0 {
+			prev := h.elsewhere
+			h.elsewhere = true
+			defer func() { h.elsewhere = prev }()
+			break
+		}
+	}
 	found := false
 	for _, k := range keys {
 		for _, v := range fieldsFold(input, k) {

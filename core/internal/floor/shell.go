@@ -39,6 +39,10 @@ type hits struct {
 	// and the unit branch its row names.
 	policy map[string]string
 	branch string
+	// elsewhere is set while an act is judged that may land in a repository
+	// other than the session's own, where its branch name is another branch;
+	// repoMoved once the command may change which repository git acts on.
+	elsewhere, repoMoved bool
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
@@ -69,14 +73,21 @@ func (h *hits) shell(src string, depth int) {
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
 				h.moved = h.moved || (a.Name != nil && movers[a.Name.Value])
+				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
 			}
-			for _, a := range n.Args {
+			for i, a := range n.Args {
 				w := toWord(a)
 				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
+				if i == 0 && (w.text == "cd" || w.text == "pushd" || w.text == "popd") {
+					h.repoMoved = h.repoMoved || len(n.Args) != 2 || toWord(n.Args[1]).text != "."
+				}
 			}
 		case *syntax.DeclClause:
 			h.moved = true
+			for _, a := range n.Args {
+				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
+			}
 		}
 		return true
 	})
@@ -155,6 +166,9 @@ func (h *hits) shell(src string, depth int) {
 		return true
 	})
 }
+
+// repoEnv are the variables that point git at another repository.
+var repoEnv = wordSet(`GIT_DIR GIT_COMMON_DIR`)
 
 // tokenVars are the environment variables gh, git and Copilot read a forge
 // token from.
@@ -688,6 +702,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 				h.unsure("an environment assignment injects configuration or a program", Kinds...)
 			}
 			envShell = envShell || key == "ENV"
+			h.repoMoved = h.repoMoved || repoEnv[key]
 			i++
 		case pos < spec.positional:
 			pos, i = pos+1, i+1

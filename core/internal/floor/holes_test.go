@@ -236,3 +236,31 @@ func TestForgeMergeIntoAProtectedBase(t *testing.T) {
 	expect(t, f, row, tool("mcp__github__merge_branch", `{"base":"main","head":"x"}`), verdict{"merge_branch main", held, false})
 	expect(t, f, row, tool("mcp__github__merge_branch", `{"base":"planwright/demo/task-1","head":"main"}`), verdict{"merge_branch own", nil, false})
 }
+
+// The session's own branch is its own only in its own repository: a forced
+// push or deletion of that name elsewhere, or where the floor cannot tell,
+// asks.
+func TestOwnBranchOnlyInItsOwnRepository(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	expectBash(t, []verdict{
+		{`git -C /other push -f origin planwright/demo/task-1`, ask, false},
+		{`git --git-dir=/x/.git push -f origin planwright/demo/task-1`, ask, false},
+		{`git --git-dir /x/.git push -f origin planwright/demo/task-1`, ask, false},
+		{`git push -f upstream planwright/demo/task-1`, ask, false},
+		{`git push -f https://github.com/o/r planwright/demo/task-1`, ask, false},
+		{`git push --repo=upstream -f planwright/demo/task-1`, ask, false},
+		{`GIT_DIR=/x git push -f origin planwright/demo/task-1`, ask, false},
+		{`env GIT_DIR=/x git push -f origin planwright/demo/task-1`, ask, false},
+		{`cd /other && git push -f origin planwright/demo/task-1`, ask, false},
+		{`gh api -X DELETE repos/other/repo/git/refs/heads/planwright/demo/task-1`, ask, false},
+		{`git -C . push -f origin planwright/demo/task-1`, nil, false},
+		{`git push -f origin planwright/demo/task-1`, nil, false},
+		{`git push -d origin planwright/demo/task-1`, nil, false},
+		{`gh api -X DELETE 'repos/{owner}/{repo}/git/refs/heads/planwright/demo/task-1'`, nil, false},
+		{`git -C /other push -f origin main`, []Class{ClassBranch}, true},
+	})
+	f := New()
+	expect(t, f, row, tool("mcp__github__delete_branch", `{"owner":"o","repo":"r","branch":"planwright/demo/task-1"}`),
+		verdict{"delete_branch elsewhere", ask, false})
+	expect(t, f, row, tool("mcp__github__delete_branch", `{"branch":"planwright/demo/task-1"}`), verdict{"delete_branch here", nil, false})
+}
