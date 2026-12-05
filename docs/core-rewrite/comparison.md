@@ -38,23 +38,22 @@ core/compare/<slice>/
   sets; anything else, a loader or shell setting say, could change what runs.
 
 The root is the repository the harness lives in, or the tree `--root` names
-(never `/`).
-A command's path stays inside it, symlinks resolved, and names an executable
-file that is not itself a symlink. The file is parsed, never sourced, and each
-side runs only through the argv it names. A slice or case name is lowercase
-letters, digits, `.`, `_` or `-`, starting with a letter or digit.
+(never `/`). A command's path stays inside it, symlinks resolved, and names an
+executable file that is not itself a symlink. The file is parsed, never
+sourced, and each side runs only through the argv it names. A slice or case
+name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
+digit.
 
 Every run starts from a fresh working directory holding only the case's
-`files/`, and a fresh home, with
-an environment of `PATH`, `LC_ALL=C`, `HOME`, `TMPDIR`, `PLANWRIGHT_ROOT` (the
-root) and the `pass` names, nothing else. Both sides share the root, so a case
-must not write outside its working directory and home: the shell side runs
-first and the core would see what it left. Before comparing, the run's working
-directory, home and root are replaced in its output by `@CWD@`, `@HOME@` and
-`@ROOT@`, so output naming them compares equal on both sides and on every
-machine. Each run is bounded (`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive
-whole number of seconds, at most five digits and without a leading zero,
-default 60), and the first run
+`files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
+`TMPDIR`, `PLANWRIGHT_ROOT` (the root) and the `pass` names, nothing else.
+Both sides share the root, so a case must not write outside its working
+directory and home: the shell side runs first and the core would see what it
+left. Before comparing, the run's working directory, home and root are
+replaced in its output by `@CWD@`, `@HOME@` and `@ROOT@`, so output naming
+them compares equal on both sides and on every machine. Each run is bounded
+(`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive whole number of seconds, at
+most five digits and without a leading zero, default 60), and the first run
 past the bound ends the case as a difference. A side that cannot be started
 (its interpreter missing, say) fails the slice closed rather than comparing
 equal to another that cannot.
@@ -63,9 +62,9 @@ equal to another that cannot.
 
 For each case, both sides' exit code, error kind and stdout bytes. The error
 kind is `none` when stderr is empty, otherwise the first `kinds` line whose
-pattern matches a line of stderr, otherwise `other`. A kind name is a lowercase
-letter, then lowercase letters, digits or `-`; `none` and `other` are reserved. The wording of an error
-may change; its kind may not.
+pattern matches a line of stderr, otherwise `other`. A kind name is a
+lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
+are reserved. The wording of an error may change; its kind may not.
 
 `comparison.tsv` holds one row per case, sorted by name: each side's exit
 code, error kind and stdout checksum (`cksum:<crc>:<bytes>`), then `same` or

@@ -121,7 +121,7 @@ REP: for my $rep (1 .. $reps) {
     alarm 0;
     my $ms = (time - $t0) * 1000;
     my $why = "";
-    sysread($rd, $why, 512);
+    defined(sysread($rd, $why, 512)) or die "cannot read the start report for $argv[$i][0]: $!\n";
     close $rd;
     kill "KILL", -$pid;
     $pid = 0;
@@ -263,7 +263,7 @@ load_slice() {
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in *'	'?*) ;; *) fail_closed "$sname/kinds: not a <kind><TAB><ERE> line: $line" ;; esac
       k=${line%%'	'*}
-      case $k in [!a-z]* | *[!a-z0-9-]*) k_ok=no ;; *) k_ok=yes ;; esac
+      case $k in '' | [!a-z]* | *[!a-z0-9-]*) k_ok=no ;; *) k_ok=yes ;; esac
       [ "$k_ok" = yes ] && [ "$k" != none ] && [ "$k" != other ] \
         || fail_closed "$sname/kinds: $k is not a kind name (lowercase words; none and other are reserved)"
       grep -Eq -e "${line#*'	'}" /dev/null
@@ -387,16 +387,16 @@ build() {
   return "$differs"
 }
 
-# compare_slice <slice-dir>: compare the loaded slice with its committed file.
+# compare_slice: compare the loaded slice with its committed file.
 compare_slice() {
   crc=0
   build "$work/comparison.tsv" || crc=1
-  if [ ! -f "$1/comparison.tsv" ]; then
-    say "$sname: no committed comparison.tsv (run: core-compare.sh record $1)"
+  if [ ! -f "$sdir/comparison.tsv" ]; then
+    say "$sname: no committed comparison.tsv (run: core-compare.sh record $sdir)"
     crc=1
-  elif ! cmp -s "$1/comparison.tsv" "$work/comparison.tsv"; then
+  elif ! cmp -s "$sdir/comparison.tsv" "$work/comparison.tsv"; then
     say "$sname: the committed comparison.tsv does not regenerate identically:"
-    diff "$1/comparison.tsv" "$work/comparison.tsv" | sanitize >&2
+    diff "$sdir/comparison.tsv" "$work/comparison.tsv" | sanitize >&2
     crc=1
   fi
   return "$crc"
@@ -429,8 +429,8 @@ judge() {
   check_samples "$2"
   ss=$(stats "$1") || exit 5
   cs=$(stats "$2") || exit 5
-  for s in "$ss" "$cs"; do
-    printf '%s\n' "$s" | grep -Eq '^[0-9]+\.[0-9]{3} -?[0-9]+\.[0-9]{3}$' \
+  for stat_line in "$ss" "$cs"; do
+    printf '%s\n' "$stat_line" | grep -Eq '^[0-9]+\.[0-9]{3} -?[0-9]+\.[0-9]{3}$' \
       || fail_closed "the statistics could not be computed"
   done
   # Compared in whole thousandths, so a core exactly at the limit is within
@@ -441,6 +441,9 @@ judge() {
     printf "%sshell-median\t%s\tshell-spread\t%s\tcore-median\t%s\t%s\n", (label == "" ? "" : label "\t"), $1, $2, $3, v
     exit (v == "slower")
   }'
+  verdict_rc=$?
+  [ "$verdict_rc" -le 1 ] || fail_closed "the verdict could not be computed"
+  return "$verdict_rc"
 }
 
 # speed_slice: time the loaded slice.
@@ -470,7 +473,7 @@ speed_slice() {
 check_slice() {
   set_signal_traps
   load_slice "$1"
-  compare_slice "$1" || {
+  compare_slice || {
     [ "$kind" != hook ] || say "$sname: speed not checked, the comparison failed"
     return 1
   }
@@ -565,7 +568,7 @@ case $cmd in
     ;;
   compare)
     open_slice "$@"
-    compare_slice "$s"
+    compare_slice
     ;;
   speed)
     open_slice "$@"
@@ -581,6 +584,8 @@ case $cmd in
     for s in "$root"/core/compare/*; do
       [ -d "$s" ] || continue
       count=$((count + 1))
+      # Probed here once, so the slice subshells inherit the result.
+      need_perl
       if [ -f "$s/slice.conf" ]; then
         (check_slice "$s") &
         child_pid=$!

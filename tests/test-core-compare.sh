@@ -180,10 +180,10 @@ grep -q '^words	timeout	.*	not-run	.*	differs:exit,timeout$' "$r/core/compare/sh
 sr=$tmp/sig
 slice "$sr" sig script "$original" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
 rm -r "$sr/core/compare/sig/cases/no-args"
-# term_test <label> <harness args>...
+# term_test <label> <signal> <want-exit> <harness args>...
 term_test() {
-  label=$1
-  shift
+  label=$1 sig=$2 want=$3
+  shift 3
   rm -f "$tmp/hung.pid"
   "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
   hp=$!
@@ -193,16 +193,26 @@ term_test() {
     i=$((i + 1))
   done
   [ -s "$tmp/hung.pid" ] || fail "signal, $label: the hung side never started"
-  kill -TERM "$hp"
+  kill -s "$sig" "$hp"
   src=0
   wait "$hp" || src=$?
-  [ "$src" = 143 ] || fail "signal, $label: harness exit $src, want 143"
+  [ "$src" = "$want" ] || fail "signal, $label: harness exit $src, want $want"
   if kill -0 "$(cat "$tmp/hung.pid")" 2>/dev/null; then
     fail "signal, $label: the hung side outlived the harness"
   fi
 }
-term_test record record --root "$sr" "$sr/core/compare/sig"
-term_test check check --root "$sr"
+term_test record TERM 143 record --root "$sr" "$sr/core/compare/sig"
+term_test check TERM 143 check --root "$sr"
+# INT and QUIT cannot be tested from here: a non-interactive shell starts
+# background jobs with both ignored.
+term_test "record, HUP" HUP 129 record --root "$sr" "$sr/core/compare/sig"
+
+# --- a side ended by a signal records 128 plus its number, as a shell would.
+slice "$r" killed script 'exit 143' 'kill -TERM $$'
+run_h record --root "$r" "$r/core/compare/killed"
+[ "$rc" = 0 ] || fail "record, a core ended by TERM against a shell exiting 143: exit $rc: $(cat "$r/core/compare/killed/comparison.tsv")"
+grep -q '^words	143	none	.*	143	none	.*	same$' "$r/core/compare/killed/comparison.tsv" \
+  || fail "record, a core ended by TERM: wrong row: $(cat "$r/core/compare/killed/comparison.tsv")"
 
 # --- the speed judgement: fail only when the core's median exceeds the
 # shell median by more than the shell samples' interquartile range.
@@ -254,7 +264,7 @@ run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
 grep -q 'faster' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
-# Each side runs the fixed count (21) plus the one warm-up; the verdict on two
+# Each side runs the fixed run count plus the one warm-up; the verdict on two
 # equal sides is noise, so only the counts are checked.
 hook_slice "$r" count "echo x >>'$tmp/count.shell'; $original" "echo x >>'$tmp/count.core'; $original"
 run_h speed --root "$r" "$r/core/compare/count"
@@ -262,6 +272,11 @@ for side in shell core; do
   n=$(wc -l <"$tmp/count.$side")
   [ "$n" -eq 22 ] || fail "speed: the $side side ran $n times, want 22"
 done
+# A core that fails only after its first call is caught too.
+hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; : >'$tmp/flaky.ran'; $original"
+run_h speed --root "$r" "$r/core/compare/flaky"
+[ "$rc" = 1 ] || fail "speed, a core failing after its first call: exit $rc, want 1"
+grep -q 'status differs' "$tmp/err" || fail "speed, a core failing after its first call: not reported: $(cat "$tmp/err")"
 
 # --- check compares every slice under core/compare/ and times each hook
 # slice; a slow script slice is never timed.
@@ -293,6 +308,14 @@ mkdir -p "$tmp/empty"
 run_h check --root "$tmp/empty"
 [ "$rc" = 0 ] || fail "check, no slices: exit $rc: $(cat "$tmp/err")"
 grep -q '0 slice(s)' "$tmp/out" || fail "check, no slices: no count: $(cat "$tmp/out")"
+# A hook slice whose comparison fails is not timed.
+hr=$tmp/hookfail
+hook_slice "$hr" hf "$original" 'echo different'
+run_h record --root "$hr" "$hr/core/compare/hf"
+run_h check --root "$hr"
+[ "$rc" = 1 ] || fail "check, a hook slice that differs: exit $rc, want 1"
+grep -q 'hf: speed not checked' "$tmp/err" || fail "check, a hook slice that differs: not reported: $(cat "$tmp/err")"
+grep -q 'hf/words	' "$tmp/out" && fail "check, a hook slice that differs: it was timed: $(cat "$tmp/out")"
 
 # --- this repository's own slices pass.
 run_h check
@@ -363,6 +386,7 @@ grep -q 'cannot run' "$tmp/err" || fail "record, a core that cannot start: not r
 conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
 mkdir "$b/cases/$(printf 'ok\nx')"
 expect5 "a case name holding a newline"
+grep -q 'case name ok?x is not' "$tmp/err" || fail "record, a case name holding a newline: not shown on one line: $(cat "$tmp/err")"
 rm -r "$b/cases/$(printf 'ok\nx')"
 conf kind=script shell=fx/bad/shell.sh
 expect5 "no core key"
@@ -383,6 +407,8 @@ printf 'usage\t(\n' >"$b/kinds"
 expect5 "a kinds pattern that is not a valid ERE"
 printf 'usage\n' >"$b/kinds"
 expect5 "a kinds line with no pattern"
+printf '\t^usage:\n' >"$b/kinds"
+expect5 "a kinds line with no kind name"
 printf 'usage\t^usage:\n' >"$b/kinds"
 printf 'kind=script\nbad\033[31mkey=1\n' >"$b/slice.conf"
 expect5 "an unknown key"
