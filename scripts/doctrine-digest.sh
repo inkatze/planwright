@@ -14,8 +14,8 @@
 # by name. A doc with a rule file beside it (<name>.rules) digests both: the
 # sha-256 of the line `<doc sha-256> <rule-file sha-256>`. Exit 0; 2 on a
 # usage error, a relative or missing root, a version it cannot read, no
-# sha-256 tool, no doctrine doc, a doc name outside [a-z0-9-], or a file it
-# cannot digest. Read-only. POSIX sh.
+# sha-256 tool, a doc name outside [a-z0-9-], or a file it cannot digest. A
+# copy with no doctrine doc prints the version alone. Read-only. POSIX sh.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -61,8 +61,10 @@ for f in "$root"/doctrine/*.md; do
   set -- "$@" "$name.md"
   [ ! -f "${f%.md}.rules" ] || set -- "$@" "$name.rules"
 done
-[ "$#" -gt 0 ] || refuse "no doctrine doc under $root/doctrine"
-sums=$(cd "$root/doctrine" && sha -- "$@") || refuse "cannot digest the doctrine"
+sums=""
+if [ "$#" -gt 0 ]; then
+  sums=$(cd "$root/doctrine" && sha -- "$@") || refuse "cannot digest the doctrine"
+fi
 printf 'version\t%s\n' "$version"
 # One line per doc, in operand order: `doc <name> <digest>`, or for a doc with
 # a rule file `pair <name> <doc digest> <rule-file digest>`, digested below.

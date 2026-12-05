@@ -669,12 +669,12 @@ rm "$droot/doctrine/Bad_Name.md"
 mkdir -p "$tmp/nodocs/.claude-plugin"
 cp "$droot/.claude-plugin/plugin.json" "$tmp/nodocs/.claude-plugin/"
 out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
-assert_exit "doctrine-digest refuses a copy with no doctrine directory" 2 $?
-assert_no_line "a refused digest prints no version line" "$out" "^version"
-mkdir "$tmp/nodocs/doctrine"
-printf 'index\n' >"$tmp/nodocs/doctrine/README.md"
-out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
-assert_exit "doctrine-digest refuses a doctrine with no doc" 2 $?
+assert_exit "doctrine-digest reads a copy with no doctrine" 0 $?
+if [ "$out" = "version${tab}1.2.3" ]; then
+  ok "a copy with no doctrine prints its version alone"
+else
+  fail "a copy with no doctrine printed '$out'"
+fi
 
 # --- The update event naming the docs that changed -------------------------
 
