@@ -452,6 +452,36 @@ Recorded while building; not part of the signed register above.
 - **Verb names.** The one verb case names `kickoff-publish`, after D-6's act;
   Task 6 renames the case if its verb is called otherwise.
 
+### Execution findings (Task 1.4)
+
+Recorded while building; not part of the signed register above.
+
+- **What left the set.** Each row the four-kind floor no longer holds stays a
+  fixture marked dropped, with the reason it left, and a test holds that it
+  passes the floor. The groups: plain pushes (the forge's branch rules hold
+  protected branches), the ready flip and its undo, local rewrites, local and
+  forge base merges, releases, connector writes that force nothing, merges
+  under `merge_policy=policy-class`, settings reads, spec writes, a
+  force-push of the session's own branch, and mission control's own refusal
+  of a wrapper. The fixtures command prints each with its reason.
+- **What changed kind or verdict.** Approvals are held as messages. A forced
+  ref update named by a GraphQL id now asks rather than denies, since the
+  call does not say which branch the id is. A copy into a spec file asks as a
+  possible write to a guarded directory, not as a sign-off. A repository
+  deletion, open before, is held as a deletion of every branch.
+- **The must-allow cases.** The floor now passes the case it denied and one
+  of the five it asked on (a read-only `sed` of `mise.toml`). The other four
+  still ask: each writes to a path that is an expansion or follows a `cd`,
+  which the floor cannot place, so it may be the session editing its own
+  guard. The later tiers' path facts are what let those pass.
+- **Not covered.** Secret stores other than the keychain and `secret-tool`
+  (`op`, `pass`, `vault`), use of an SSH agent's socket, and configuration an
+  earlier call wrote (a push refspec set yesterday that makes today's plain
+  push a forced one): the floor reads only the call in front of it. `gh pr
+  close -d` deletes a head branch the call does not name, so it asks.
+- **Timing.** The floor's long-script timing test runs close to its limit on
+  a loaded host; main's floor measures the same there.
+
 ## Sign-off
 
 ### Lens review

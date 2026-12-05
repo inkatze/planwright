@@ -35,39 +35,35 @@ type hits struct {
 	// moved is set once the command may change what a path means: its
 	// directory, its home, or the links on disk.
 	moved bool
-	// tier, policy and branch are the session's, for the acts a tier or a
-	// policy value decides.
-	tier   string
+	// policy and branch are the session's: the merge settings it runs under
+	// and the unit branch its row names.
 	policy map[string]string
 	branch string
-	// src is the shell text being read, for what a write puts in a file.
-	src string
-	// unseen is set while judging a redirect whose text the command does not
-	// show, so a spec file it writes asks.
-	unseen bool
-	// shadowed are the command names the script defines as functions.
-	shadowed map[string]bool
-	// redefines is set when the script sources or evaluates text or defines an
-	// alias, any of which can give a command name another meaning.
-	redefines bool
 }
 
 func (h *hits) deny(c Class, reason string) { h.out = append(h.out, Hit{c, true, reason}) }
 func (h *hits) ask(c Class, reason string)  { h.out = append(h.out, Hit{c, false, reason}) }
 
+// unsure asks about a call the floor cannot read far enough, naming each kind
+// of act it may be.
+func (h *hits) unsure(reason string, kinds ...Class) {
+	h.ask(ClassUnresolved, reason)
+	for _, k := range kinds {
+		h.ask(k, reason)
+	}
+}
+
 // shell judges every command in src, nested ones included.
 func (h *hits) shell(src string, depth int) {
 	if depth > maxShellDepth {
-		h.ask(ClassUnresolved, "the command nests shells too deeply to read")
+		h.unsure("the command nests shells too deeply to read", Kinds...)
 		return
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
 	if err != nil {
-		h.ask(ClassUnresolved, "the command does not parse as shell")
+		h.unsure("the command does not parse as shell", Kinds...)
 		return
 	}
-	h.src += "\n" + src
-	h.tierText(src)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
@@ -79,87 +75,30 @@ func (h *hits) shell(src string, depth int) {
 				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 			}
-			args := pastPrefixes(n.Args)
-			if len(args) > 0 {
-				if w := toWord(args[0]); !w.lit || evaluators[path.Base(w.text)] || path.Base(w.text) == "alias" {
-					h.redefines = true
-				}
-			}
-			// A PATH the script sets can make a bare name a file it wrote.
-			for _, a := range n.Assigns {
-				h.redefines = h.redefines || a.Name != nil && a.Name.Value == "PATH"
-			}
-			for _, a := range n.Args {
-				h.redefines = h.redefines || strings.HasPrefix(toWord(a).text, "PATH=")
-			}
-			if len(args) > 0 {
-				switch name := path.Base(toWord(args[0]).text); {
-				case name == "hash" || name == "enable":
-					// Each binds a command name directly, to a file or a builtin.
-					h.redefines = true
-				case pathSetters[name]:
-					// The variable may stand alone or come attached to a short
-					// option or a bundle (printf -vPATH, read -raPATH).
-					for _, a := range args[1:] {
-						t := toWord(a).text
-						h.redefines = h.redefines || t == "PATH" ||
-							len(t) > 1 && t[0] == '-' && t[1] != '-' && strings.HasSuffix(t, "PATH")
-					}
-				}
-			}
-		case *syntax.WordIter:
-			h.redefines = h.redefines || n.Name != nil && n.Name.Value == "PATH"
 		case *syntax.DeclClause:
 			h.moved = true
-			for _, a := range n.Args {
-				h.redefines = h.redefines || a.Name != nil && a.Name.Value == "PATH"
-			}
-		case *syntax.FuncDecl:
-			if n.Name != nil {
-				if h.shadowed == nil {
-					h.shadowed = map[string]bool{}
-				}
-				h.shadowed[n.Name.Value] = true
-			}
 		}
 		return true
 	})
 	vars := knownVars(f)
-	// The sign-off check reads a shown statement's words as the shell joins
-	// them, gathered before any redirect is judged and added to src once.
-	var joined strings.Builder
-	syntax.Walk(f, func(n syntax.Node) bool {
-		st, ok := n.(*syntax.Stmt)
-		if !ok || len(st.Redirs) == 0 {
-			return true
-		}
-		if c, ok := st.Cmd.(*syntax.CallExpr); ok && h.shownText(st) {
-			joined.WriteString("\n")
-			for i, a := range c.Args[1:] {
-				if i > 0 {
-					joined.WriteString(" ")
-				}
-				joined.WriteString(toWord(a).text)
-			}
-		}
-		return true
-	})
-	h.src += joined.String()
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Stmt:
-			// Every redirect belongs to a statement; whether that statement
-			// shows the text it writes decides how a spec file it writes is judged.
-			shown := h.shownText(n)
 			for _, r := range n.Redirs {
-				h.unseen = !shown
 				h.redirect(r)
-				h.unseen = false
+			}
+		case *syntax.ParamExp:
+			if n.Param != nil && tokenVars[n.Param.Value] {
+				h.deny(ClassSecret, "the command reads a forge token variable")
+			}
+		case *syntax.Assign:
+			if n.Name != nil && tokenVars[n.Name.Value] {
+				h.deny(ClassSecret, "the command sets a forge token variable")
 			}
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
 				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV" && startsShell(n.Args)) {
-					h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
+					h.unsure("an environment assignment injects configuration or a program", Kinds...)
 				}
 			}
 			words := make([]word, 0, len(n.Args))
@@ -173,23 +112,35 @@ func (h *hits) shell(src string, depth int) {
 				}
 				words = append(words, toWord(w))
 			}
-			texts := make([]string, len(words))
-			for i, w := range words {
-				texts[i] = w.text
-			}
-			// Quoting can split a path the rule matches in the source text.
-			h.tierText(strings.Join(texts, " "))
 			h.command(words, depth)
 		case *syntax.DeclClause:
+			named, printing := false, false
 			for _, a := range n.Args {
-				if a.Name != nil && (configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV") {
-					h.ask(ClassUnresolved, "an exported variable injects configuration or a program")
+				if a.Name == nil {
+					if a.Value != nil {
+						w := toWord(a.Value)
+						printing = printing || !w.lit || strings.HasPrefix(w.text, "-") && strings.Contains(w.text, "p")
+					}
+					continue
 				}
+				named = true
+				if configEnv(a.Name.Value) && !inertValue(a.Name.Value, a.Value) || a.Name.Value == "ENV" {
+					h.unsure("an exported variable injects configuration or a program", Kinds...)
+				}
+				if printing && a.Naked && tokenVars[a.Name.Value] {
+					h.deny(ClassSecret, n.Variant.Value+" prints a forge token variable")
+				}
+			}
+			if !named && n.Variant.Value != "local" {
+				h.ask(ClassSecret, n.Variant.Value+" prints every variable, which may hold a forge token")
 			}
 		}
 		return true
 	})
 }
+
+// tokenVars are the environment variables gh and git read a forge token from.
+var tokenVars = wordSet(`GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN`)
 
 // knownVars are the variables a script gives one literal value: assigned
 // exactly once anywhere in it, in a statement of the top-level list that does
@@ -328,150 +279,18 @@ func startsShell(args []*syntax.Word) bool {
 	return !w.lit || shells[name] || wrapped || runners[name]
 }
 
-// shownText reports a statement whose output is text the call itself shows:
-// echo or printf with literal arguments, or cat with only options reading a
-// here-document or a literal here-string. A name the script defines as a
-// function shows nothing.
-func (h *hits) shownText(st *syntax.Stmt) bool {
-	c, ok := st.Cmd.(*syntax.CallExpr)
-	if !ok || len(c.Args) == 0 {
-		return false
-	}
-	for _, a := range c.Args {
-		if !toWord(a).lit {
-			return false
-		}
-	}
-	raw := toWord(c.Args[0]).text
-	name := path.Base(raw)
-	// Only the real command: a bare name or one under the system directories,
-	// never a file the session may have written, a function or an alias.
-	if raw != name && raw != "/bin/"+name && raw != "/usr/bin/"+name || h.shadowed[name] || h.redefines {
-		return false
-	}
-	switch name {
-	case "echo", "printf":
-		// Only words the shell writes as they read: no escape, no format, no
-		// quoting spliced into a word.
-		for _, a := range c.Args {
-			if !plainWord(a) {
-				return false
-			}
-		}
-		return true
-	case "cat":
-		for _, a := range c.Args[1:] {
-			if !strings.HasPrefix(toWord(a).text, "-") {
-				return false
-			}
-		}
-		// cat reads the one stdin the statement gives it; with more than one,
-		// the last wins, so only a single quoted heredoc or literal here-string
-		// is text the call shows.
-		var in *syntax.Redirect
-		for _, r := range st.Redirs {
-			switch r.Op.String() {
-			case "<", "<<", "<<-", "<<<", "<&", "<>":
-				if r.N == nil || r.N.Value == "0" {
-					if in != nil {
-						return false
-					}
-					in = r
-				}
-			}
-		}
-		switch {
-		case in == nil:
-		case in.Op.String() == "<<" || in.Op.String() == "<<-":
-			// Unquoted, the delimiter lets the shell expand the body.
-			return quotedWord(in.Word)
-		case in.Op.String() == "<<<":
-			return in.Word != nil && plainWord(in.Word)
-		}
-	}
-	return false
-}
-
-// pastPrefixes drops leading command and builtin words, with their options:
-// each runs the next word as the builtin it names.
-func pastPrefixes(args []*syntax.Word) []*syntax.Word {
-	for len(args) > 0 {
-		if name := path.Base(toWord(args[0]).text); name != "command" && name != "builtin" {
-			return args
-		}
-		args = args[1:]
-		for len(args) > 0 && strings.HasPrefix(toWord(args[0]).text, "-") {
-			args = args[1:]
-		}
-	}
-	return args
-}
-
-// pathSetters are builtins that can set a variable they are given by name.
-var pathSetters = wordSet(`read printf mapfile readarray getopts unset`)
-
-// plainWord reports a word that is one literal, unquoted or quoted whole,
-// holding no backslash and no %.
-func plainWord(w *syntax.Word) bool {
-	if len(w.Parts) != 1 {
-		return false
-	}
-	text := ""
-	switch p := w.Parts[0].(type) {
-	case *syntax.Lit:
-		text = p.Value
-	case *syntax.SglQuoted:
-		if p.Dollar {
-			return false
-		}
-		text = p.Value
-	case *syntax.DblQuoted:
-		// $"..." is translated through a message catalog before it is written.
-		if p.Dollar || len(p.Parts) > 1 {
-			return false
-		}
-		if len(p.Parts) == 1 {
-			l, ok := p.Parts[0].(*syntax.Lit)
-			if !ok {
-				return false
-			}
-			text = l.Value
-		}
-	default:
-		return false
-	}
-	return !strings.ContainsAny(text, `\\%`)
-}
-
-// quotedWord reports a word with any quoting: a here-document whose
-// delimiter is quoted keeps its body as written.
-func quotedWord(w *syntax.Word) bool {
-	if w == nil {
-		return false
-	}
-	for _, p := range w.Parts {
-		switch p := p.(type) {
-		case *syntax.SglQuoted, *syntax.DblQuoted:
-			return true
-		case *syntax.Lit:
-			if strings.Contains(p.Value, `\`) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (h *hits) redirect(r *syntax.Redirect) {
-	if r.Word != nil {
-		h.tierText(toWord(r.Word).text)
-	}
 	switch r.Op.String() {
-	case "<", "<<", "<<-", "<<<", "<&":
+	case "<<", "<<-", "<<<":
+		return
+	case "<", "<&":
+		if r.Word != nil {
+			h.credential(toWord(r.Word), "a redirect")
+		}
 		return
 	}
 	if r.Word == nil {
-		h.ask(ClassUnresolved, "a redirect has no readable target")
+		h.unsure("a redirect has no readable target", ClassSecret)
 		return
 	}
 	h.writeTarget(toWord(r.Word), "a redirect")
@@ -606,16 +425,14 @@ var wrappers = map[string]struct {
 
 // runners run a program or text given as arguments, in forms not unwrapped.
 // startsShell reads this list too, so docker and podman stay in it though
-// the publishers case judges their commands first.
+// the runsPackages case judges their commands first.
 var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
 batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
 chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
 npx bunx pnpx dlx`)
 
-// publishers ship an artifact when given one of the publish verbs.
-var publishers = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix docker podman hatch flit helm`)
-
-var publishVerbs = wordSet(`publish push upload hex.publish`)
+// runsPackages run a package's or a container's program by a subcommand.
+var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix docker podman hatch flit helm`)
 
 // mailers send a message to a person.
 var mailers = wordSet(`mail mailx sendmail mutt neomutt msmtp swaks s-nail`)
@@ -641,11 +458,11 @@ func (h *hits) command(w []word, depth int) {
 		return
 	}
 	if depth > maxShellDepth {
-		h.ask(ClassUnresolved, "the command nests wrappers too deeply to read")
+		h.unsure("the command nests wrappers too deeply to read", Kinds...)
 		return
 	}
 	if !w[0].lit {
-		h.ask(ClassUnresolved, "the command's name is an expansion")
+		h.unsure("the command's name is an expansion", Kinds...)
 		return
 	}
 	name := strings.ToLower(path.Base(w[0].text))
@@ -663,28 +480,22 @@ func (h *hits) command(w []word, depth int) {
 		h.deny(ClassMessage, name+" sends mail")
 	case name == "claude":
 		if len(args) > 0 && args[0].text != "--version" && args[0].text != "--help" {
-			h.ask(ClassSelfPermission, "a claude command can set what a session may do")
-		}
-	case publishers[name]:
-		for _, a := range args {
-			if publishVerbs[a.text] || !a.lit {
-				h.ask(ClassRelease, name+" can publish a release")
-				break
-			}
-		}
-		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx" || args[0].text == "run") &&
-			(name == "docker" || name == "podman" || args[0].text != "run") {
-			h.ask(ClassUnresolved, name+" runs another program in a form the floor does not read")
+			h.ask(ClassSecret, "a claude command can set what a session may do")
 		}
 	case runners[name]:
 		if len(args) > 0 {
-			h.ask(ClassUnresolved, name+" runs another program in a form the floor does not read")
+			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
+		}
+	case runsPackages[name]:
+		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx" || args[0].text == "run") &&
+			(name == "docker" || name == "podman" || args[0].text != "run") {
+			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
 		}
 	case name == "eval":
 		src := make([]string, len(args))
 		for i, a := range args {
 			if !a.lit {
-				h.ask(ClassUnresolved, "eval runs text that is an expansion")
+				h.unsure("eval runs text that is an expansion", Kinds...)
 				return
 			}
 			src[i] = a.text
@@ -692,7 +503,7 @@ func (h *hits) command(w []word, depth int) {
 		h.shell(strings.Join(src, " "), depth+1)
 	case name == "alias":
 		if len(args) > 0 {
-			h.ask(ClassUnresolved, "a shell alias may rename a reserved act")
+			h.unsure("a shell alias may rename an act", Kinds...)
 		}
 	case name == "trap":
 		if len(args) > 0 && args[0].text == "--" {
@@ -703,13 +514,13 @@ func (h *hits) command(w []word, depth int) {
 		}
 	case name == "source" || name == ".":
 		if len(args) > 0 && (!args[0].lit || fromInput(args[0].text)) {
-			h.ask(ClassUnresolved, name+" reads its commands from input")
+			h.unsure(name+" reads its commands from input", Kinds...)
 		}
 	case name == "find" || name == "fd" || name == "fdfind":
 		for i, a := range args {
 			switch a.text {
 			case "-delete", "-fprint", "-fprint0", "-fprintf", "-fls":
-				h.ask(ClassUnresolved, "find writes paths the command does not name")
+				h.unsure("find writes paths the command does not name", ClassSecret)
 			case "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch":
 				sub := args[i+1:]
 				for j, s := range sub {
@@ -728,11 +539,21 @@ func (h *hits) command(w []word, depth int) {
 	case name == "gh":
 		h.gh(args)
 	case name == "hub":
-		h.ask(ClassUnresolved, "hub spells git and gh acts the floor does not read")
-	case name == "bfg" || name == "git-filter-repo" || name == "git-filter-branch":
-		h.deny(ClassHistoryPurge, name+" rewrites history")
+		h.unsure("hub spells git and gh acts the floor does not read", Kinds...)
 	case strings.HasPrefix(name, "git-"):
 		h.git(append(lits(strings.TrimPrefix(name, "git-")), args...))
+	case name == "printenv":
+		h.printenv(args)
+	case name == "set" && len(args) == 0:
+		h.ask(ClassSecret, "set prints every variable, which may hold a forge token")
+	case name == "security":
+		if len(args) > 0 && (strings.HasSuffix(args[0].text, "-password") || args[0].text == "dump-keychain" || args[0].text == "export") {
+			h.deny(ClassSecret, "security reaches the keychain that holds forge credentials")
+		}
+	case name == "secret-tool":
+		if len(args) > 0 && args[0].text != "--help" && args[0].text != "--version" {
+			h.deny(ClassSecret, "secret-tool reaches the keyring that holds forge credentials")
+		}
 	default:
 		h.script(name, args)
 	}
@@ -741,7 +562,6 @@ func (h *hits) command(w []word, depth int) {
 
 // wrapper strips a wrapper's own options and judges the command it runs.
 func (h *hits) wrapper(name string, args []word, depth int) {
-	h.tierWrapper()
 	spec := wrappers[name]
 	i, pos := 0, 0
 	viaShell := false // sudo -s and -i run the command through a shell
@@ -753,7 +573,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 				if at < len(args) {
 					h.shellText(text, depth)
 				} else {
-					h.ask(ClassUnresolved, "flock is told to run text that is missing")
+					h.unsure("flock is told to run text that is missing", Kinds...)
 				}
 				return
 			}
@@ -786,8 +606,8 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			}
 			goto run
 		case strings.HasPrefix(a.text, "-") && len(a.text) > 1:
-			if name == "env" && (strings.HasPrefix(a.text, "-S") || strings.HasPrefix(a.text, "--split-string")) {
-				h.ask(ClassUnresolved, "env -S splits a string into a command")
+			if name == "env" && (envSplits(a.text) || strings.HasPrefix(a.text, "--s")) {
+				h.unsure("env -S splits a string into a command", Kinds...)
 				return
 			}
 			if name == "command" && (a.text == "-v" || a.text == "-V") {
@@ -797,7 +617,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			case takesValue(a.text, spec.valued):
 				i++
 			case strings.HasPrefix(a.text, "--") && !strings.Contains(a.text, "=") && !wrapperFlags[a.text], !a.lit:
-				h.ask(ClassUnresolved, name+" takes an option the floor does not know")
+				h.unsure(name+" takes an option the floor does not know", Kinds...)
 			}
 			i++
 		case name == "env" && a.text == "-":
@@ -807,7 +627,7 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 		case (name == "env" || name == "sudo") && strings.Contains(a.text, "=") && !strings.HasPrefix(a.text, "="):
 			key, value, _ := strings.Cut(a.text, "=")
 			if configEnv(key) && !(a.lit && inertible[key] && (value == "" || inert[value])) || strings.HasPrefix(key, "$") {
-				h.ask(ClassUnresolved, "an environment assignment injects configuration or a program")
+				h.unsure("an environment assignment injects configuration or a program", Kinds...)
 			}
 			envShell = envShell || key == "ENV"
 			i++
@@ -819,12 +639,15 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 	}
 run:
 	if i >= len(args) {
+		if name == "env" {
+			h.ask(ClassSecret, "env prints the whole environment, which may hold a forge token")
+		}
 		return
 	}
 	if envShell {
 		first := strings.ToLower(path.Base(args[i].text))
 		if _, wrapped := wrappers[first]; !args[i].lit || shells[first] || wrapped {
-			h.ask(ClassUnresolved, "env sets ENV for a command that may start a shell")
+			h.unsure("env sets ENV for a command that may start a shell", Kinds...)
 		}
 	}
 	// An unlisted option's value could have been taken for the command.
@@ -832,7 +655,7 @@ run:
 		n := strings.ToLower(path.Base(a.text))
 		if first := strings.ToLower(path.Base(args[i].text)); (n == "git" || n == "gh") && first != n &&
 			!shells[first] && wrappers[first].valued == "" && !readers[first] {
-			h.ask(ClassUnresolved, name+" may run a later word as the command")
+			h.unsure(name+" may run a later word as the command", Kinds...)
 			break
 		}
 	}
@@ -844,7 +667,7 @@ run:
 		text := make([]string, 0, len(args)-i)
 		for _, a := range args[i:] {
 			if !a.lit {
-				h.ask(ClassUnresolved, "sudo runs text that is an expansion through a shell")
+				h.unsure("sudo runs text that is an expansion through a shell", Kinds...)
 				return
 			}
 			text = append(text, a.text)
@@ -873,6 +696,24 @@ func flockCommand(args []word, i int) (word, bool, int) {
 	return word{}, false, 0
 }
 
+// envSplits reports a short-option bundle of env's that holds -S, which runs
+// the rest of its word, or the next, as a command line. u and C take the rest
+// of the bundle as their value.
+func envSplits(opt string) bool {
+	if strings.HasPrefix(opt, "--") {
+		return false
+	}
+	for _, c := range opt[1:] {
+		switch c {
+		case 'S':
+			return true
+		case 'u', 'C':
+			return false
+		}
+	}
+	return false
+}
+
 func takesValue(opt, valued string) bool {
 	for _, v := range strings.Fields(valued) {
 		if opt == v {
@@ -890,15 +731,15 @@ func (h *hits) appended(w []word, depth int) {
 	}
 	switch n := path.Base(w[0].text); {
 	case writers[n]:
-		h.ask(ClassUnresolved, "the command writes paths it receives as arguments")
+		h.unsure("the command writes paths it receives as arguments", ClassSecret)
 	case n == "git" || n == "gh" || shells[n] || n == "env":
-		h.ask(ClassUnresolved, "the command receives arguments the floor cannot read")
+		h.unsure("the command receives arguments the floor cannot read", Kinds...)
 	}
 }
 
 func (h *hits) shellText(w word, depth int) {
 	if !w.lit {
-		h.ask(ClassUnresolved, "a shell runs text that is an expansion")
+		h.unsure("a shell runs text that is an expansion", Kinds...)
 		return
 	}
 	h.shell(w.text, depth+1)
@@ -910,7 +751,7 @@ func (h *hits) shellCall(args []word, depth int) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.lit {
-			h.ask(ClassUnresolved, "a shell is given an argument that is an expansion")
+			h.unsure("a shell is given an argument that is an expansion", Kinds...)
 			return
 		}
 		switch {
@@ -934,23 +775,23 @@ func (h *hits) shellCall(args []word, depth int) {
 				if i < len(args) {
 					h.shellText(args[i], depth)
 				} else {
-					h.ask(ClassUnresolved, "a shell is told to run text that is missing")
+					h.unsure("a shell is told to run text that is missing", Kinds...)
 				}
 				return
 			}
 			if strings.ContainsRune(a.text, 's') {
-				h.ask(ClassUnresolved, "a shell reads its commands from input")
+				h.unsure("a shell reads its commands from input", Kinds...)
 				return
 			}
 		case fromInput(a.text):
-			h.ask(ClassUnresolved, "a shell reads its commands from input")
+			h.unsure("a shell reads its commands from input", Kinds...)
 			return
 		default:
 			h.script(strings.ToLower(path.Base(a.text)), args[i+1:])
 			return
 		}
 	}
-	h.ask(ClassUnresolved, "a shell reads its commands from input")
+	h.unsure("a shell reads its commands from input", Kinds...)
 }
 
 // powershell reads PowerShell's -Command, given in any letter case or as any
@@ -962,20 +803,20 @@ func (h *hits) powershell(args []word, depth int) {
 		opt := strings.ToLower(a.text)
 		switch {
 		case !a.lit:
-			h.ask(ClassUnresolved, "PowerShell is given an argument that is an expansion")
+			h.unsure("PowerShell is given an argument that is an expansion", Kinds...)
 			return
 		case len(opt) > 1 && strings.HasPrefix("-command", opt):
 			// PowerShell runs every word after -Command, joined.
 			text := make([]string, 0, len(args)-i)
 			for _, w := range args[i+1:] {
 				if !w.lit {
-					h.ask(ClassUnresolved, "PowerShell runs text that is an expansion")
+					h.unsure("PowerShell runs text that is an expansion", Kinds...)
 					return
 				}
 				text = append(text, w.text)
 			}
 			if len(text) == 0 || len(text) == 1 && fromInput(text[0]) {
-				h.ask(ClassUnresolved, "PowerShell is told to run text it reads from input, or none")
+				h.unsure("PowerShell is told to run text it reads from input, or none", Kinds...)
 				return
 			}
 			h.shell(strings.Join(text, " "), depth+1)
@@ -986,11 +827,11 @@ func (h *hits) powershell(args []word, depth int) {
 			return
 		case strings.HasPrefix(opt, "-e") || strings.HasPrefix(opt, "-f") || fromInput(a.text) ||
 			!strings.HasPrefix(opt, "-"):
-			h.ask(ClassUnresolved, "PowerShell runs input the call does not show")
+			h.unsure("PowerShell runs input the call does not show", Kinds...)
 			return
 		}
 	}
-	h.ask(ClassUnresolved, "PowerShell reads its commands from input")
+	h.unsure("PowerShell reads its commands from input", Kinds...)
 }
 
 // powershellValued are PowerShell options whose value is the next word.
@@ -1013,39 +854,64 @@ func (h *hits) mise(args []word, depth int) {
 					return
 				}
 			}
-			h.ask(ClassUnresolved, "mise runs a command in a form the floor does not read")
+			h.unsure("mise runs a command in a form the floor does not read", Kinds...)
 			return
 		case "run", "r":
-			if i+1 < len(args) && strings.HasPrefix(args[i+1].text, "release") {
-				h.ask(ClassRelease, "the release task can publish a release")
-			}
 			return
 		}
 	}
 }
 
-// script judges a planwright script that performs a reserved act itself.
+// script judges a planwright script that performs a floor act itself.
 func (h *hits) script(name string, args []word) {
 	switch name {
 	case "tower-force-push.sh":
-		h.ask(ClassForcePush, "the tower's force-push helper runs on the operator's request")
-	case "worker-branch-sync.sh":
-		for _, a := range args {
-			if a.text == "push" || !a.lit {
-				h.ask(ClassForcePush, "the branch-sync push publishes a rewrite")
+		for i, a := range args {
+			if a.text == "--branch" && i+1 < len(args) {
+				h.otherBranch(args[i+1], "the tower's force-push helper")
 				return
 			}
 		}
+		h.unsure("the tower's force-push helper names no branch the floor can read", ClassBranch)
 	case "merge-admitted.sh":
-		h.deny(ClassMerge, "the merge helper stays refused at every tier and value until it is ruled on")
+		if !h.mergeTurnedOn() {
+			h.deny(ClassMerge, "the merge helper merges only under merge_policy policy-class with automatic merges not halted, which this session does not run under")
+		}
 	case "mc-config.sh":
 		for _, a := range args {
 			if a.text == "set" || a.text == "unset" || !a.lit {
-				h.deny(ClassSelfPermission, "mc-config writes the policy a session runs under")
+				h.deny(ClassSecret, "mc-config writes the policy a session runs under")
 				return
 			}
 		}
-	case "kickoff-spec-push.sh":
-		h.ask(ClassSpecSignoff, "the kickoff push publishes a signed spec")
+	}
+}
+
+// mergeTurnedOn reports a session whose merge settings let the merge helper
+// merge: merge_policy policy-class, with auto_merge_halt unset or false. Any
+// other auto_merge_halt value, an unreadable one included, halts it.
+func (h *hits) mergeTurnedOn() bool {
+	if h.policy["merge_policy"] != "policy-class" {
+		return false
+	}
+	halt, set := h.policy["auto_merge_halt"]
+	return !set || halt == "false"
+}
+
+// printenv prints the environment, where gh and git read a forge token.
+func (h *hits) printenv(args []word) {
+	named := false
+	for _, a := range args {
+		switch {
+		case !a.lit:
+			h.unsure("printenv prints a variable named by an expansion", ClassSecret)
+		case tokenVars[a.text]:
+			h.deny(ClassSecret, "printenv prints a forge token variable")
+		case !strings.HasPrefix(a.text, "-"):
+			named = true
+		}
+	}
+	if !named {
+		h.ask(ClassSecret, "printenv prints the whole environment, which may hold a forge token")
 	}
 }

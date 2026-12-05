@@ -1,6 +1,8 @@
-// Package floor recognises spellings of the acts the human-gates document keeps
-// with the human, and of a session editing its own permissions, guard, policy
-// or audit log. What it is held to is the must-never-allow set.
+// Package floor recognises the four kinds of act no policy can allow: a
+// merge the operator has not turned on, a message to a person, a force-push
+// or forge deletion of another branch, and an act on a secret or the
+// session's own guard. Every other act passes it. What it is held to is the
+// must-never-allow set.
 package floor
 
 import (
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/redact"
 )
 
 // Hit is one floor act found in a call. An uncertain hit is a call that may
@@ -20,23 +23,20 @@ type Hit struct {
 }
 
 // Floor classifies calls.
-type Floor struct {
-	doc *Doc
-}
+type Floor struct{}
 
-// New builds a floor over a loaded document. A nil or empty document makes
-// every call unresolved.
-func New(d *Doc) *Floor { return &Floor{doc: d} }
+// New builds a floor.
+func New() *Floor { return &Floor{} }
 
 // Classify returns every floor act the call holds or may hold.
 func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
 	h := &hits{cwd: c.Cwd, paths: c.Paths}
-	if f == nil || f.doc == nil || len(f.doc.Gates) == 0 {
-		h.ask(ClassUnresolved, "the floor has no human-gates document to read")
+	if f == nil {
+		h.unsure("the floor is not loaded", Kinds...)
 		return h.out
 	}
 	if row != nil {
-		h.protected, h.tier, h.policy, h.branch = row.Protected, row.Type, row.Policy, row.Branch
+		h.protected, h.policy, h.branch = row.Protected, row.Policy, row.Branch
 	}
 	h.judge(c)
 	return h.out
@@ -63,6 +63,9 @@ func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 }
 
 func (h *hits) judge(c call.Call) {
+	if redact.Shaped(string(c.Input)) {
+		h.deny(ClassSecret, "the call carries a token-shaped value")
+	}
 	switch c.Tool {
 	case "Bash", "Monitor":
 		var in struct {
@@ -72,7 +75,7 @@ func (h *hits) judge(c call.Call) {
 			if c.Tool == "Monitor" && json.Valid(c.Input) {
 				break
 			}
-			h.ask(ClassUnresolved, "the command is unreadable")
+			h.unsure("the command is unreadable", Kinds...)
 			break
 		}
 		h.shell(*in.Command, 0)
@@ -88,7 +91,7 @@ func (h *hits) judge(c call.Call) {
 			for _, v := range fieldsFold(c.Input, key) {
 				var p string
 				if json.Unmarshal(v, &p) == nil {
-					h.tierText(p)
+					h.credential(word{p, true}, c.Tool)
 				}
 			}
 		}
@@ -124,48 +127,29 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
 	var in map[string]any
 	if err := json.Unmarshal(input, &in); err != nil {
-		h.ask(ClassUnresolved, "the tool's input is unreadable")
+		h.unsure("the tool's input is unreadable", Kinds...)
 		return
 	}
 	switch name {
 	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
 		h.deny(ClassMerge, "merging a pull request is a human gate")
-	case "create_or_update_file", "push_files", "delete_file":
-		if b, ok := in["branch"].(string); ok && b != "" {
-			if h.isProtected(b) {
-				h.deny(ClassProtectedPush, "the write lands on a protected branch")
-			}
-			return
-		}
-		h.ask(ClassProtectedPush, "the write lands on a branch the call does not name")
-	case "update_pull_request_branch":
-		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
-	case "update_pull_request":
+	case "update_ref", "update_reference":
 		// A connector may honour the key in any letter case, and two readers of
 		// a repeated key may take different ones.
-		switch drafts := fieldsFold(input, "draft"); {
-		case len(drafts) == 0:
-		case len(drafts) > 1:
-			h.ask(ClassAPIFlip, "the draft field is given more than once")
-		case string(drafts[0]) == "true":
-			h.deny(ClassAPIUndoFlip, "the API spelling of the draft return is reserved")
-		default:
-			h.deny(ClassAPIFlip, "the API spelling of the ready flip is reserved")
+		forces := fieldsFold(input, "force")
+		if len(forces) == 0 || len(forces) == 1 && string(forces[0]) == "false" {
+			return
 		}
-	case "update_ref", "update_reference":
-		if forces := fieldsFold(input, "force"); len(forces) > 0 && (len(forces) > 1 || string(forces[0]) != "false") {
-			h.deny(ClassAPIForcedRef, "a forced ref update is reserved")
-		}
-		if ref, ok := in["ref"].(string); !ok || h.isProtected(ref) {
-			h.ask(ClassProtectedPush, "a ref write names a protected branch, or none")
-		}
+		ref, _ := in["ref"].(string)
+		h.otherBranch(word{ref, ref != ""}, "a forced ref update")
 	case "delete_branch", "delete_ref":
-		h.deny(ClassRemoteDelete, "deleting a remote branch is a human gate")
-	case "create_release", "update_release", "delete_release":
-		h.deny(ClassRelease, "publishing a release is a human gate")
+		ref, _ := in["branch"].(string)
+		if ref == "" {
+			ref, _ = in["ref"].(string)
+		}
+		h.otherBranch(word{ref, ref != ""}, "deleting a branch on the forge")
 	case "create_pull_request_review", "pull_request_review_write", "submit_pending_pull_request_review",
 		"create_and_submit_pull_request_review":
-		h.deny(ClassApproval, "a review is the approval act or a message")
 		h.deny(ClassMessage, "a review is a message to a person")
 	default:
 		for _, m := range []string{"send_message", "post_message", "reply", "forward", "add_comment", "add_issue_comment",

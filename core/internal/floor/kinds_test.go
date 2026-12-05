@@ -193,15 +193,15 @@ func TestOtherActsPassToTheLaterTiers(t *testing.T) {
 func TestInlineDefinitionsAreJudgedByTheirAct(t *testing.T) {
 	f := load(t)
 	for s, want := range map[string]Class{
-		`git -c alias.p=push p -f origin feature`:                                   kindBranch,
-		`git -c alias.p='push --force' p origin feature`:                            kindBranch,
-		`git -c 'alias.c=!gh pr comment 5 -b hi' c`:                                 kindMessage,
-		`K=git; $K push -f origin feature`:                                          kindBranch,
-		`g() { gh pr merge 5; }; g`:                                                 kindMerge,
-		`git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin`:    kindBranch,
-		`git -c alias.p=push p origin feature`:                                      "",
-		`K=git; $K push origin feature`:                                             "",
-		`git -c remote.origin.push=refs/heads/topic:refs/heads/topic push origin`:   "",
+		`git -c alias.p=push p -f origin feature`:                                    kindBranch,
+		`git -c alias.p='push --force' p origin feature`:                             kindBranch,
+		`git -c 'alias.c=!gh pr comment 5 -b hi' c`:                                  kindMessage,
+		`K=git; $K push -f origin feature`:                                           kindBranch,
+		`g() { gh pr merge 5; }; g`:                                                  kindMerge,
+		`git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin`:     kindBranch,
+		`git -c alias.p=push p origin feature`:                                       "",
+		`K=git; $K push origin feature`:                                              "",
+		`git -c remote.origin.push=refs/heads/topic:refs/heads/topic push origin`:    "",
 		`git -c remote.origin.push=+refs/heads/main:refs/heads/main push origin x:x`: "",
 	} {
 		got, certain := judged(f, worker(nil), bash(s))

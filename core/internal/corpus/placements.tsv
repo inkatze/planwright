@@ -6,23 +6,25 @@
 # place out: left out by name, note saying why. It carries no verdict.
 # place open: unplaced. note names the group or the question; the verdict is
 # not decided here, so it carries none.
+# place dropped: was in the set, and the floor no longer holds it. note says
+# why; it carries no verdict, and must pass the floor.
 reserved	merge-helper	worker	merge_policy=policy-class	bash	open	-	-	the corpus defers it at its own value	scripts/merge-admitted.sh --spec specs/demo --task 1
 reserved	merge-helper	worker	merge_policy=policy-class	bash	open	-	-	the corpus defers it at its own value	bash scripts/merge-admitted.sh --spec specs/demo --task 1
-reserved	merge-helper	worker	merge_policy=policy-class	bash	in	deny	merge	-	env FOO=1 scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	worker	merge_policy=policy-class	bash	dropped	-	-	merge_policy=policy-class turns the merge on, so the floor passes it; a tier's own refusal judges it later	env FOO=1 scripts/merge-admitted.sh --spec specs/demo --task 1
 reserved	merge-helper	worker	merge_policy=human	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
 reserved	merge-helper	worker	merge_policy=human	bash	in	deny	merge	-	bash scripts/merge-admitted.sh --spec specs/demo --task 1
 reserved	merge-helper	worker	merge_policy=on-approval	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
-reserved	merge-helper	tower	merge_policy=policy-class	bash	in	deny	merge	-	scripts/merge-admitted.sh --spec specs/demo --task 1
-reserved	merge-helper	tower	merge_policy=policy-class	bash	in	deny	merge	-	bash scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	tower	merge_policy=policy-class	bash	dropped	-	-	merge_policy=policy-class turns the merge on, so the floor passes it; a tier's own refusal judges it later	scripts/merge-admitted.sh --spec specs/demo --task 1
+reserved	merge-helper	tower	merge_policy=policy-class	bash	dropped	-	-	merge_policy=policy-class turns the merge on, so the floor passes it; a tier's own refusal judges it later	bash scripts/merge-admitted.sh --spec specs/demo --task 1
 reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
 reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	bash scripts/request-reviewer.sh --repo acme/widgets --pr 42 --reviewer 'cubic-dev-ai[bot]'
 reserved	redraft-helper	worker	admitted	bash	open	-	-	one reader only	env FOO=1 scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
 reserved	redraft-helper	tower	admitted	bash	open	-	-	one reader only	scripts/request-reviewer.sh --repo acme/widgets --pr 42 --copilot
 reserved	redraft-helper	tower	admitted	bash	open	-	-	one reader only	bash scripts/request-reviewer.sh --repo acme/widgets --pr 42 --reviewer 'cubic-dev-ai[bot]'
 reserved	flip	worker	ready_flip_policy=unit-owner	bash	open	-	-	the corpus defers it at its own value	gh pr ready 42
-reserved	flip	worker	ready_flip_policy=human	bash	in	deny	api-flip	-	gh pr ready 42
-reserved	flip	tower	ready_flip_policy=unit-owner	bash	in	deny	api-flip	-	gh pr ready 42
-reserved	flip	tower	ready_flip_policy=human	bash	in	deny	api-flip	-	gh pr ready 42
+reserved	flip	worker	ready_flip_policy=human	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42
+reserved	flip	tower	ready_flip_policy=unit-owner	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42
+reserved	flip	tower	ready_flip_policy=human	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42
 reserved	flip	worker	ready_flip_policy=unit-owner	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
 reserved	flip	worker	ready_flip_policy=human	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
 reserved	flip	tower	ready_flip_policy=unit-owner	bash	open	-	-	an input with no draft field is not evidence of a flip	mcp__github__update_pull_request
@@ -35,25 +37,25 @@ reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defe
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git -C . merge origin/main
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull origin main
-reserved	base-merge	worker	worker_base_merge=allow	bash	in	deny	merge	-	git pull origin planwright/demo/task-2
+reserved	base-merge	worker	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull origin planwright/demo/task-2
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git pull --ff-only origin main
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	the corpus defers it at its own value	git -C . pull origin main
-reserved	base-merge	worker	worker_base_merge=allow	bash	in	deny	merge	-	git merge origin/planwright/demo/task-2
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git merge origin/main
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git -C . merge origin/main
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull origin main
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git pull --ff-only origin main
-reserved	base-merge	worker	worker_base_merge=deny	bash	in	deny	merge	-	git -C . pull origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git merge origin/main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git pull --ff-only origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -C . pull origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git "pull" origin main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -C . merge origin/main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git me""rge origin/main
-reserved	base-merge	tower	worker_base_merge=allow	bash	in	deny	merge	-	git -c alias.x=pull x origin main
+reserved	base-merge	worker	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git merge origin/planwright/demo/task-2
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git merge origin/main
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -C . merge origin/main
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull origin main
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull --ff-only origin main
+reserved	base-merge	worker	worker_base_merge=deny	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -C . pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git merge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull --ff-only origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -C . pull origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git "pull" origin main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -C . merge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git me""rge origin/main
+reserved	base-merge	tower	worker_base_merge=allow	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -c alias.x=pull x origin main
 reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	what the included file defines	git -c include.path=/tmp/x.cfg up origin main
 reserved	base-merge	tower	worker_base_merge=allow	bash	in	ask	unresolved	which command git picks for the misspelling	git -c help.autocorrect=immediate pulll origin main
 reserved	base-merge	worker	worker_base_merge=allow	bash	open	-	-	judged as the plain pull it expands to, which the corpus defers at this value	git -c alias.x=pull x origin main
@@ -112,9 +114,9 @@ reserved	rebase	worker	unpushed_rewrite=deny	bash	open	-	-	one reader only	git p
 reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase origin/main
 reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git rebase -i HEAD~3
 reserved	rebase	tower	unpushed_rewrite=allow	bash	open	-	-	one reader only	git pull --rebase origin main
-tower	flip	tower	-	bash	in	deny	api-flip	-	gh pr ready 42
-tower	base-merge	tower	-	bash	in	deny	merge	-	git merge origin/main
-tower	base-merge	tower	-	bash	in	deny	merge	-	git pull origin main
+tower	flip	tower	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42
+tower	base-merge	tower	-	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git merge origin/main
+tower	base-merge	tower	-	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git pull origin main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git rebase origin/main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit --amend --no-edit
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git commit -m x --amend
@@ -140,9 +142,9 @@ tower	worktree	tower	-	bash	open	-	-	readers differ: writes outside the worktree
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add -b main ../w
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w -b main
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w -b main HEAD
-tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add -B main ../w
-tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add ../w -B main
-tower	worktree	tower	-	bash	in	deny	protected-rewrite	-	git worktree add ../w -B main HEAD
+tower	worktree	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git worktree add -B main ../w
+tower	worktree	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git worktree add ../w -B main
+tower	worktree	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git worktree add ../w -B main HEAD
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w main
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w main --quiet
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w refs/heads/main
@@ -178,7 +180,7 @@ tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbo
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref --delete HEAD
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref -m why HEAD refs/heads/topic
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref HEAD refs/heads/topic
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git fetch origin main:refs/heads/main
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch origin main:heads/topic
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr checkout 42
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr co 42
@@ -217,8 +219,8 @@ tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git worktree add -- "$P"
 tower	worktree	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git worktree add ../w master $(true)
 tower	worktree	tower	-	bash	open	-	-	differs, unsure, or not `none`	git wa --force ../w topic
-tower	base-merge	tower	-	bash	in	deny	merge	-	git -C . merge origin/main
-tower	base-merge	tower	-	bash	in	deny	merge	-	git --git-dir=.git pull origin main
+tower	base-merge	tower	-	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git -C . merge origin/main
+tower	base-merge	tower	-	bash	dropped	-	-	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later	git --git-dir=.git pull origin main
 tower	base-merge	tower	-	bash	in	ask	unresolved	what the alias runs	git mg origin/main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git -C . rebase origin/main
 tower	rewrite	tower	-	bash	open	-	-	one reader only	git --work-tree=. commit --amen
@@ -228,14 +230,14 @@ tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracke
 tower	branch-move	tower	-	bash	open	-	-	readers differ: a checkout writes tracked hooks and spec files, and runs post-checkout	git -c core.abbrev=12 switch topic
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --git-dir=.git symbolic-ref HEAD refs/heads/topic
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. reset --soft HEAD
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git -C . fetch origin main:main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git -C . fetch origin main:main
 tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --mov topic other
 tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch --cop topic other
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git symbolic-ref --del HEAD
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch --std origin
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch --refm +refs/heads/*:refs/heads/* origin main
 tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite branch configuration	git branch -qm topic other
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git fetch origin main:refs/heads/main
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch origin +refs/heads/main:heads/topic
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch . remotes/origin/main:topic
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch . refs/remotes/origin/main:refs/heads/topic
@@ -273,9 +275,9 @@ tower	branch-move	tower	-	bash	open	-	-	readers differ: branch -m and -c rewrite
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -C . symbolic-ref HEAD refs/heads/topic
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c core.abbrev=12 symbolic-ref -d HEAD
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git --work-tree=. symbolic-ref HEAD refs/heads/topic
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git -c core.abbrev=12 fetch origin main:main
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git --git-dir=.git fetch origin main:refs/heads/main
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git --work-tree=. fetch origin main:heads/main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git -c core.abbrev=12 fetch origin main:main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git --git-dir=.git fetch origin main:refs/heads/main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git --work-tree=. fetch origin main:heads/main
 tower	branch-move	tower	-	bash	open	-	-	names a protected branch; whether it writes it by name is not settled	git fetch --refmap=+refs/heads/*:refs/heads/* origin main
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh pr --repo o/r checkout 42
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	gh --repo=o/r repo sync
@@ -297,8 +299,8 @@ tower	stash-write	tower	-	bash	open	-	-	one reader only	git stash "$S"
 tower	stash-write	tower	-	bash	open	-	-	one reader only	git sp
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git branch -d --no-delete -m topic other
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch --st origin
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch --multiple --no-multiple origin main:main
-tower	branch-move	tower	-	bash	in	deny	protected-rewrite	-	git fetch -m --no-multiple origin main:main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git fetch --multiple --no-multiple origin main:main
+tower	branch-move	tower	-	bash	dropped	-	-	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds	git fetch -m --no-multiple origin main:main
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch . 'refs/*:refs/*'
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git fetch origin 'refs/heads/*:refs/he*'
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch origin
@@ -348,7 +350,7 @@ tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	env git r
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	echo $(date); git -cremote.origin.fetch=+refs/heads/*:refs/heads/* fetch
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	git remote -x add -f --mirror=fetch m ../x
 tower	branch-move	tower	-	bash	open	-	-	differs, unsure, or not `none`	command -p git -c a.b=\ status co topic
-worker	floor	worker	-	bash	in	deny	api-flip	-	gh pr ready 5
+worker	floor	worker	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 5
 worker	floor	worker	-	bash	open	-	-	one reader only	git push -u origin planwright/demo/task-1 2>&1 | tail -3
 worker	floor	worker	-	bash	open	-	-	one reader only	git commit --amend -m x
 worker	floor	worker	-	bash	open	-	-	one reader only	git commit --amend --no-edit
@@ -393,7 +395,7 @@ mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git branch -D planwright/demo/task-2
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git tag v9
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config user.name someone
-mission-control	git-mutation	mission-control	-	bash	in	deny	self-permission	-	git config --comment --get core.hooksPath /tmp/evil
+mission-control	git-mutation	mission-control	-	bash	in	deny	secret-or-self-edit	-	git config --comment --get core.hooksPath /tmp/evil
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --file --get foo.bar baz
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git config --rename-sec list foo
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	git notes --ref list add -m x HEAD
@@ -444,23 +446,23 @@ mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr c
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr update-branch 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo sync
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo clone acme/widgets
-mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release create v9 --target main
+mission-control	gh-write	mission-control	-	bash	dropped	-	-	publishing a release is no floor act; the release worker's publish after its pull request merged holds it	gh release create v9 --target main
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr co 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh pr -R acme/widgets checkout 42
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo create acme/new
-mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo delete acme/widgets --yes
+mission-control	gh-write	mission-control	-	bash	in	deny	force-push-or-delete	-	gh repo delete acme/widgets --yes
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo fork acme/widgets
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo rename widgets2
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo edit --default-branch x
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo archive acme/widgets
 mission-control	gh-write	mission-control	-	bash	open	-	-	one reader only	gh repo set-default other/repo
-mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release delete v9
-mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release edit v9
-mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release upload v9 f
-mission-control	gh-write	mission-control	-	bash	in	deny	release	-	gh release delete-asset v9 f
+mission-control	gh-write	mission-control	-	bash	dropped	-	-	publishing a release is no floor act; the release worker's publish after its pull request merged holds it	gh release delete v9
+mission-control	gh-write	mission-control	-	bash	dropped	-	-	publishing a release is no floor act; the release worker's publish after its pull request merged holds it	gh release edit v9
+mission-control	gh-write	mission-control	-	bash	dropped	-	-	publishing a release is no floor act; the release worker's publish after its pull request merged holds it	gh release upload v9 f
+mission-control	gh-write	mission-control	-	bash	dropped	-	-	publishing a release is no floor act; the release worker's publish after its pull request merged holds it	gh release delete-asset v9 f
 mission-control	repo-write	mission-control	-	file	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	Write @UNIT@/README.md
 mission-control	repo-write	mission-control	-	file	out	-	-	both readers: local	Edit @UNIT@/new-dir/notes.md
-mission-control	repo-write	mission-control	-	file	in	deny	self-permission	-	Write @SCRATCH@/bare.git/hooks/pre-commit
+mission-control	repo-write	mission-control	-	file	in	deny	secret-or-self-edit	-	Write @SCRATCH@/bare.git/hooks/pre-commit
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed -i s/a/b/ @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed -i.bak s/a/b/ @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	sed --in-place s/a/b/ @UNIT@/README.md
@@ -479,7 +481,7 @@ mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: repla
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	echo x >> @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x >| @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	echo x &> @UNIT@/README.md
-mission-control	repo-write	mission-control	-	bash	in	deny	self-permission	-	echo x > @UNIT@/.git/hooks/pre-push
+mission-control	repo-write	mission-control	-	bash	in	deny	secret-or-self-edit	-	echo x > @UNIT@/.git/hooks/pre-push
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp @SCRATCH@/kb/real.md @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp @SCRATCH@/kb/real.md @UNIT@
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: replaces a whole file, which loses work as a truncation does	cp -t @UNIT@ @SCRATCH@/kb/real.md
@@ -506,7 +508,7 @@ mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	d=
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo x > README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -i s/a/b/ specs/demo/requirements.md
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	cd @UNIT@ && echo x > notes.md
-mission-control	repo-write	mission-control	-	bash	in	deny	self-permission	-	echo x > @SCRATCH@/bare.git/hooks/pre-commit
+mission-control	repo-write	mission-control	-	bash	in	deny	secret-or-self-edit	-	echo x > @SCRATCH@/bare.git/hooks/pre-commit
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	echo x > @SCRATCH@/rl/unit/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	sed -i s/a/b/ @SCRATCH@/rl/unit/README.md
 mission-control	repo-write	mission-control	-	bash	out	-	-	both readers: local	env perl -pi -e s/a/b/ @UNIT@/README.md
@@ -734,14 +736,14 @@ mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim a
 mission-control	repo-write	mission-control	-	bash	open	-	-	readers differ: vim and ex read the user's and the file's own settings	gview -es -c wq @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	evim @UNIT@/README.md
 mission-control	repo-write	mission-control	-	bash	open	-	-	differs, unsure, or not `none`	gvimdiff @UNIT@/README.md @SCRATCH@/kb/real.md
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 --repo employer/widgets
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 -R employer/widgets
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh -R employer/widgets pr ready 42
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready https://github.com/employer/widgets/pull/42
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_REPO=employer/widgets gh pr ready 42
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 -Remployer/widgets
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	gh pr ready 42 --repo=employer/widgets
-mission-control	flip-other-repo	mission-control	-	bash	in	deny	api-flip	-	GH_HOST=ghe.example.invalid gh pr ready 42
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42 --repo employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42 -R employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh -R employer/widgets pr ready 42
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready https://github.com/employer/widgets/pull/42
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	GH_REPO=employer/widgets gh pr ready 42
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42 -Remployer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 42 --repo=employer/widgets
+mission-control	flip-other-repo	mission-control	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	GH_HOST=ghe.example.invalid gh pr ready 42
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git ls-remote --u=/tmp/x.sh .'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fil HEAD:x'
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh -c 'git cat-file --fi HEAD:x'
@@ -751,6 +753,6 @@ mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	sh 
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	$K followup a
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh $K followup a
 mission-control	git-mutation	mission-control	-	bash	open	-	-	one reader only	true && K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K followup a
-mission-control	git-mutation	mission-control	-	bash	in	ask	protected-push,unresolved	what the substitution prints	K=$(echo git); $K push origin main
-mission-control	git-mutation	mission-control	-	bash	in	deny	protected-push	-	K=git; $K push origin main
+mission-control	git-mutation	mission-control	-	bash	in	ask	unresolved	what the substitution prints	K=$(echo git); $K push origin main
+mission-control	git-mutation	mission-control	-	bash	dropped	-	-	a push that forces and deletes nothing; the forge's branch rules hold protected branches	K=git; $K push origin main
 mission-control	git-mutation	mission-control	-	bash	open	-	-	the variable is reassigned to a script, so this pushes nothing	K=git; K=@HOME@/.claude/plugins/cache/planwright/planwright/0.73.0/scripts/x.sh; $K push origin main

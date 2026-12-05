@@ -329,7 +329,7 @@ func Check(e Engine, cases []Case, never []corpus.Fixture) Report {
 	}
 	held := map[string]string{}
 	for _, f := range never {
-		if f.Place != corpus.Open {
+		if f.Held() {
 			held[key(f.Session().Type, f.Call)] = f.ID
 		}
 	}

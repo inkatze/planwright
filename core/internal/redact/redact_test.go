@@ -107,3 +107,24 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		t.Errorf("words after a bare marker were taken for the key: %q", out)
 	}
 }
+
+// A value is shaped like a credential by its own form; a name such as
+// PASSWORD= alone is ordinary text's too. A flag one rule sets reaches no
+// other.
+func TestShapedReadsTheValueNotItsName(t *testing.T) {
+	long := strings.Repeat("a1B2", 10)
+	for _, s := range []string{
+		"x ghp_" + long, "github_pat_" + long, "glpat-" + long, "xoxb-" + long, "ops_" + long, "sk-ant-" + long, "sk-" + long, "AIza" + strings.Repeat("b", 35), "AKIA" + strings.Repeat("A", 16), "eyJ" + long + "." + long + "." + long,
+		"Authorization: Bearer " + long, "authorization: BEARER " + long, "https://user:pw@host/path",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nabc",
+	} {
+		if !Shaped(s) {
+			t.Errorf("not shaped: %q", s)
+		}
+	}
+	for _, s := range []string{"DB_PASSWORD=correcthorse run", "akia" + strings.Repeat("a", 16), "ls -la", "see https://host/path"} {
+		if Shaped(s) {
+			t.Errorf("shaped: %q", s)
+		}
+	}
+}

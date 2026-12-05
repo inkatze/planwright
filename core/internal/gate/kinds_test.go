@@ -1,7 +1,6 @@
 package gate
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,11 +12,7 @@ import (
 // floorEngine is the floor with every later tier allowing.
 func floorEngine(t *testing.T) *engine.Engine {
 	t.Helper()
-	doc, err := floor.LoadDoc(filepath.Join(repoRoot, "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return engine.New(engine.FloorTier(floor.New(doc)),
+	return engine.New(engine.FloorTier(floor.New()),
 		permissive{engine.TierVerb}, permissive{engine.TierSandbox}, permissive{engine.TierParser})
 }
 
