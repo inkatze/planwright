@@ -379,13 +379,12 @@ for h22_flag in --bare --safe-mode; do
 done
 # An install whose launch wrapper is gone is said as that (exit 8), as early.
 farm="$tmp/farm"
-mkdir -p "$farm/scripts"
-for f in "$here/.."/*; do
-  [ "${f##*/}" = scripts ] || ln -s "$f" "$farm/${f##*/}"
-done
-for f in "$here/../scripts"/*; do
-  [ "${f##*/}" = fleet-dispatch-env.sh ] || ln -s "$f" "$farm/scripts/${f##*/}"
-done
+mkdir -p "$farm"
+ln -s "$here/.."/* "$farm/"
+rm "$farm/scripts"
+mkdir "$farm/scripts"
+ln -s "$here/../scripts"/* "$farm/scripts/"
+rm "$farm/scripts/fleet-dispatch-env.sh"
 for h22_verb in recover relaunch; do
   rc=0
   out=$(SJ="$farm/scripts/fleet-streamjson.sh" senv "$tmp/h-h2" "$tmp/r-h2" SHIM_READ_FIRST=0 -- "$h22_verb" sjhch2 2>&1) || rc=$?
