@@ -87,7 +87,7 @@ func (h *hits) shell(src string, depth int) {
 			remote := false
 			for i, a := range n.Args {
 				w := toWord(a)
-				h.moved = h.moved || movers[strings.ToLower(path.Base(w.text))] ||
+				h.moved = h.moved || movers[progName(w.text)] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 				if i == 0 && (w.text == "cd" || w.text == "pushd" || w.text == "popd") {
 					h.repoMoved = h.repoMoved || len(n.Args) != 2 || toWord(n.Args[1]).text != "."
@@ -380,7 +380,7 @@ func startsShell(args []*syntax.Word) bool {
 		return false
 	}
 	w := toWord(args[0])
-	name := strings.ToLower(path.Base(w.text))
+	name := progName(w.text)
 	_, wrapped := wrappers[name]
 	return !w.lit || shells[name] || wrapped || runners[name]
 }
@@ -555,7 +555,16 @@ var wrapperFlags = wordSet(`--preserve-status --foreground --verbose --ignore-en
 --help --version --debug --exclusive --shared --nonblock --unlock --close`)
 
 var shells = wordSet(`sh bash dash zsh ksh mksh oksh loksh pdksh ash yash posh fish csh tcsh rc es
-xonsh nu elvish pwsh powershell`)
+xonsh nu elvish pwsh powershell pwsh-preview`)
+
+// powershells are the shells whose commands PowerShell's reader judges.
+var powershells = wordSet(`pwsh powershell pwsh-preview`)
+
+// progName is the name a command word runs by: its base name in lower case,
+// without the .exe a Windows program's file carries.
+func progName(text string) string {
+	return strings.TrimSuffix(strings.ToLower(path.Base(text)), ".exe")
+}
 
 // fromInput are paths through which a shell reads text another command
 // supplies, so the call never shows it.
@@ -577,14 +586,14 @@ func (h *hits) command(w []word, depth int) {
 		h.unsure("the command's name is an expansion", Kinds...)
 		return
 	}
-	name := strings.ToLower(path.Base(w[0].text))
+	name := progName(w[0].text)
 	args := w[1:]
 	if _, ok := wrappers[name]; ok {
 		h.wrapper(name, args, depth)
 		return
 	}
 	switch {
-	case name == "pwsh" || name == "powershell":
+	case powershells[name]:
 		h.powershell(args, depth)
 	case shells[name]:
 		h.shellCall(args, depth)
@@ -765,15 +774,15 @@ run:
 		return
 	}
 	if envShell {
-		first := strings.ToLower(path.Base(args[i].text))
+		first := progName(args[i].text)
 		if _, wrapped := wrappers[first]; !args[i].lit || shells[first] || wrapped {
 			h.unsure("env sets ENV for a command that may start a shell", Kinds...)
 		}
 	}
 	// An unlisted option's value could have been taken for the command.
 	for _, a := range args[i+1:] {
-		n := strings.ToLower(path.Base(a.text))
-		if first := strings.ToLower(path.Base(args[i].text)); (n == "git" || n == "gh") && first != n &&
+		n := progName(a.text)
+		if first := progName(args[i].text); (n == "git" || n == "gh") && first != n &&
 			!shells[first] && wrappers[first].valued == "" && !readers[first] {
 			h.unsure(name+" may run a later word as the command", Kinds...)
 			break
@@ -849,7 +858,7 @@ func (h *hits) appended(w []word, depth int) {
 	if len(w) == 0 || !w[0].lit {
 		return
 	}
-	switch n := path.Base(w[0].text); {
+	switch n := progName(w[0].text); {
 	case writers[n]:
 		h.unsure("the command writes paths it receives as arguments", ClassSecret)
 	case n == "git" || n == "gh" || shells[n] || n == "env":

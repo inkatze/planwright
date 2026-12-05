@@ -466,3 +466,22 @@ func TestGhPointedAtAnotherRepository(t *testing.T) {
 		{`gh api --hostname ghe.example repos/o/r/pulls`, nil, false},
 	})
 }
+
+// A program is the same one under its Windows file name, and PowerShell
+// under its preview name.
+func TestProgramsByTheirOtherNames(t *testing.T) {
+	secret := []Class{ClassSecret}
+	expectBash(t, []verdict{
+		{`powershell.exe -c 'echo $env:GH_TOKEN'`, secret, true},
+		{`pwsh.exe -Command 'echo $env:GITHUB_TOKEN'`, secret, true},
+		{`pwsh-preview -c 'echo $env:GH_TOKEN'`, secret, true},
+		{`/opt/ps/PowerShell.EXE -c 'echo $env:GH_TOKEN'`, secret, true},
+		{`gh.exe pr merge 5`, []Class{ClassMerge}, true},
+		{`git.exe push -f origin main`, []Class{ClassBranch}, true},
+		{`bash.exe -c 'gh pr merge 5'`, []Class{ClassMerge}, true},
+		{`env.exe gh.exe pr merge 5`, []Class{ClassMerge}, true},
+		{`pwsh-preview -File x.ps1`, append([]Class{ClassUnresolved}, Kinds...), false},
+		{`pwsh.exe -c 'ls'`, nil, false},
+		{`git.exe status`, nil, false},
+	})
+}
