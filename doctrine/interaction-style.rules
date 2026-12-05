@@ -1,8 +1,9 @@
 # The rules of interaction-style.md, each with the code that refuses its
 # violation or the open gap naming the code that should; the form is
 # mechanical-enforcement.md's *Rule blocks*. No skill loads this file at
-# session start. The question check reads the `selector-` rules from the
-# installed copy of this file, so a change here changes the check. Whether
+# session start. The operator-bound question check, once built, is to read the
+# `selector-` rules from the installed copy of this file, so that a change here
+# changes the check. Whether
 # wording is plain stays the session's: no script can judge it.
 
 exempt: The three disciplines

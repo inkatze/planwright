@@ -175,7 +175,8 @@ Re-read the run-start docs and every skill or doc the changes touch, then
 write the knowledge-base entry `planwright.md` (the installed version and
 the commands the operator types for this program), indexed with
 `scripts/mc-kb.sh`'s `index-add`, adding it if absent. Answer from that
-entry, never from memory.
+entry, never from memory. A `doctrine-changed` event names the doctrine docs
+that moved: re-check this program's rules that read them.
 
 ## Guided first run (REQ-F1.12, D-18)
 

@@ -82,9 +82,9 @@ usage header owns the output contract, and it refuses a rule file it cannot
 read rather than reading part of it. `scripts/enforcement-lens.sh --doc
 <doc>` is the lens's rule-doc form: it flags a unit with no entry (a rule
 held only by its prose), an entry naming no unit, a malformed gap, and a test
-arm whose code home or fixture is missing or outside the repository, is an
-instruction (a `.md` file), or whose fixture never names its code home's
-file. `scripts/check-rule-blocks.sh` runs it over the docs that must have a
+arm whose code home or fixture is missing, a symbolic link, or outside the
+repository once links resolve, is an instruction (a `.md` file), or whose
+fixture is its code home or never names its code home's file. `scripts/check-rule-blocks.sh` runs it over the docs that must have a
 rule file and every other doc that has one, so a doc that gains a heading or
 row its rule file does not list fails the build.
 
