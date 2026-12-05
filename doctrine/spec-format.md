@@ -1060,7 +1060,7 @@ Which planwright copy runs is decided by one chain of arms, walked in order:
 
 An arm whose variable is unset or empty is skipped silently, as is an absent
 writer-delivery directory, and one holding only the installed core (a `core/`
-directory, or namespace directories holding nothing but `core/`). Every other
+directory, or visible namespace directories holding nothing but `core/`). Every other
 arm that is not a directory holding `doctrine/` or `scripts/` is skipped with
 a warning and never used;
 when every arm is listed (`--all`), one skipped after the install root was
