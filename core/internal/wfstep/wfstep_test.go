@@ -186,6 +186,27 @@ func TestATabInsideABlockIsText(t *testing.T) {
 	}
 }
 
+// A comment less indented than a block scalar's text ends the block, as
+// YAML reads it, rather than failing the step; text after it still fails.
+func TestACommentEndsABlock(t *testing.T) {
+	for name, step := range map[string]string{
+		"between the dash and the keys": "- run: |\n    scripts/a.sh\n # why\n  name: x\n",
+		"between the keys and the text": "- run: |\n      scripts/a.sh\n   # why\n  name: x\n",
+		"then a deeper comment":         "- run: |\n      scripts/a.sh\n   # why\n        # more\n  name: x\n",
+	} {
+		if got := judged(t, step); len(got) > 0 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	steps, err := Steps(workflow("- run: |\n      scripts/a.sh\n   # why\n  name: x\n"))
+	if err != nil || len(steps) != 1 || steps[0].Run != "scripts/a.sh\n" {
+		t.Fatalf("%+v %v", steps, err)
+	}
+	if got := judged(t, "- run: |\n      scripts/a.sh\n   # why\n      scripts/b.sh\n"); len(got) == 0 {
+		t.Error("text after the comment that ended its block passed")
+	}
+}
+
 // A folded block joins its lines as YAML does before the shell reads it.
 func TestAFoldedBlockIsJoined(t *testing.T) {
 	steps, err := Steps(workflow("- run: >-\n    scripts/a.sh\n    --flag\n\n    scripts/b.sh\n      more\n    last\n"))

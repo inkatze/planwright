@@ -310,14 +310,25 @@ func scalar(v string, under []line, col int) (string, error) {
 }
 
 // blockScalar reads a block scalar's lines, removing the indent its first
-// non-blank line sets, trailing blank lines dropped.
+// non-blank line sets, trailing blank lines dropped. A comment less indented
+// than the block's text ends it, and only blank lines and comments may
+// follow.
 func blockScalar(under []line, col int) ([]string, error) {
 	indent := -1
+	ended := false
 	var out []string
 	for _, l := range under {
-		if l.blank() {
+		switch {
+		case l.blank():
 			out = append(out, "")
 			continue
+		case ended && l.comment():
+			continue
+		case l.comment() && (l.indent <= col || indent >= 0 && l.indent < indent):
+			ended = true
+			continue
+		case ended:
+			return nil, fmt.Errorf("line %d: text after the comment that ended its block", l.n)
 		}
 		if indent < 0 {
 			indent = l.indent
