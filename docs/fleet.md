@@ -820,26 +820,58 @@ defaults.)
 
 Bare mode and safe mode skip every plugin hook, so a worker in either would
 run with no planwright guard. `scripts/fleet-dispatch-env.sh` refuses, for
-every session launched through it, `--bare` and `--safe-mode` ahead of the
-first `--` and a true `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE` (`1`,
+every session launched through it, the flags ahead of the first `--` (`--bare`,
+`-b`, `--bare=…`, `--safe-mode`, `--safe-mode=…`; the CLI itself accepts only
+the two long words, and the rest are refused so a future parser cannot reopen
+the gap) and a true `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE` (`1`,
 `true`, `yes` or `on`, any case) in the launch environment, exit 2 with a
-message naming what to drop; `--check` asks the same question without
-launching, and the worktree, headless and stream-json launchers ask it before
-they register anything. `--emit-launch` refuses the flags only (the environment
-is checked when the emitted line runs) and `--print` refuses neither.
+message naming what to drop. `--check` asks the same question without
+launching, and `--emit-launch` asks it before printing a line; `--print`
+refuses neither.
 
-A session can still lose its hooks another way (`disableAllHooks`, the plugin
-disabled or not loaded). The stream-json supervisor checks for that: it hands
-the worker a heartbeat path in `PLANWRIGHT_HOOK_HEARTBEAT`, which
-`scripts/hook-heartbeat.sh`, registered in `hooks/hooks.json` as a
-`PreToolUse` hook for every tool, touches on the first call. At the worker's
-first tool call (a `can_use_tool` request, or a tool result that is not an
-error) the file must exist; when it does not, the supervisor stops the
-worker, raises an attention item naming the missing hook, and records the run
-as `exit <rc> <epoch> true cause=hook-missing`. A worker whose init event
-shows a planwright copy too old to ship the hook is not checked, and says so
-on stderr. Outside a supervised worker the hook ends at its first test and
-changes nothing; tmux and headless one-shot workers are not checked this way.
+Every launcher asks before it registers or places anything: the worktree,
+headless and stream-json launchers, the tower launcher (`--dry-run` included),
+`scripts/flight-dispatch.sh` on both backends, and `scripts/offload-dispatch.sh`
+on its tmux rung (plain or `--profile`) and its print rung. The offload tmux
+window also drops both variables, since it starts from the tmux server's
+environment rather than the caller's.
+
+A session can still run without planwright another way (`disableAllHooks`,
+the plugin disabled or not loaded). The stream-json supervisor checks for
+that twice:
+
+- **At the init event**, before the first tool runs: a session whose plugin
+  list carries no `planwright@planwright` plugin, or whose skills list carries
+  no `planwright:` skill, is retired: the supervisor stops it, raises an
+  attention item naming its launch settings (the `--settings` file and the
+  directory it started in), and records the run as
+  `exit <rc> <epoch> true cause=plugin-missing`. An init event that carries no
+  plugin or skills list at all leaves that half to the next check.
+- **At the first tool call:** it hands the worker a heartbeat path in
+  `PLANWRIGHT_HOOK_HEARTBEAT`, which `scripts/hook-heartbeat.sh`, registered in
+  `hooks/hooks.json` as a `PreToolUse` hook for every tool, touches on the
+  first call. At the worker's first tool call (a `can_use_tool` request, or a
+  tool result that is not an error) the file must exist; when it does not, the
+  supervisor stops the worker, raises an attention item naming the missing
+  hook, and records the run as `exit <rc> <epoch> true cause=hook-missing`. A
+  worker whose init event shows a real planwright install (its manifest, hook
+  registry and launch wrapper present) too old to ship the hook is not
+  checked, and says so on stderr; a plugin that only borrows the name is.
+
+Either stop sends TERM, then KILL if the worker is still alive after a bounded
+wait, and the supervisor reads nothing more from that session's stream: a
+request or result it writes after the stop is not acted on. The verdict is the
+supervisor's own, never a file in the worker's directory. A launch whose
+heartbeat path cannot be resolved to an absolute one is refused, since every
+healthy session would otherwise read as hookless. `recover` refuses a worker
+whose last run ended `cause=hook-missing` or `cause=plugin-missing` (exit 7):
+a resume would start the same settings, so it is launched fresh once they
+load planwright.
+
+Outside a supervised worker the hook ends at its first test and changes
+nothing. Only the stream-json rung reads a session's stream, so tmux, headless
+one-shot and tower sessions get neither check until the core's supervisor
+covers every rung; for them the launch refusal above is the guard.
 
 ### After an upgrade: workers get the installed copy
 
