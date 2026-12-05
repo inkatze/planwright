@@ -191,8 +191,11 @@ func TestFreeMarkIsANoncharacterTheTextLacks(t *testing.T) {
 			t.Errorf("text holding every mark and %q became %q", in, out)
 		}
 	}
-	if in := all.String() + ` echo hi`; Text(in) != in {
-		t.Errorf("text holding every mark and no name became %q", Text(in))
+	// The second holds a name's keyword and an assignment, but no name.
+	for _, in := range []string{` echo hi`, ` echo password a=b`} {
+		if in = all.String() + in; Text(in) != in {
+			t.Errorf("text holding every mark and no name became %q", Text(in))
+		}
 	}
 	js, err := json.Marshal(map[string]string{"c": all.String() + ` echo "password=abc defghij"`})
 	if err != nil {
