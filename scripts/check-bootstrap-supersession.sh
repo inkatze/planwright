@@ -7,8 +7,9 @@
 # here verbatim: any edit to it, its heading, or text after the note fails.
 # Only the note's own paragraph may follow the body.
 #
-# Usage: check-bootstrap-supersession.sh [--root <dir>]
-#   (default: this script's repo)
+# Usage: check-bootstrap-supersession.sh [--spec-root <dir>]
+#   (default: the spec root this script's repo resolves,
+#   scripts/resolve-root.sh spec)
 # Exit codes: 0 conforms; 1 findings, on stderr; 2 usage or a missing file.
 set -u
 LC_ALL=C
@@ -19,28 +20,34 @@ me=check-bootstrap-supersession
 root=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --root)
+    --spec-root)
       [ $# -ge 2 ] || {
-        printf '%s\n' "$me: --root needs a directory" >&2
+        printf '%s\n' "$me: --spec-root needs a directory" >&2
         exit 2
       }
       root=$2
       shift 2
       ;;
     *)
-      printf '%s\n' "usage: $me [--root <dir>]" >&2
+      printf '%s\n' "usage: $me [--spec-root <dir>]" >&2
       exit 2
       ;;
   esac
 done
 if [ -z "$root" ]; then
-  root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+  script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+  root=$(cd "$script_dir/.." && /bin/sh "$script_dir/resolve-root.sh" spec) || {
+    printf '%s\n' "$me: no --spec-root given and the spec root did not resolve" >&2
+    exit 2
+  }
 fi
-old=$root/specs/bootstrap/design.md
-new=$root/specs/core-rewrite/design.md
+old_rel=bootstrap/design.md
+new_rel=core-rewrite/design.md
+old=$root/$old_rel
+new=$root/$new_rel
 for f in "$old" "$new"; do
   [ -f "$f" ] && [ -r "$f" ] || {
-    printf '%s\n' "$me: cannot read ${f#"$root"/}" >&2
+    printf '%s\n' "$me: cannot read ${f#"$root"/} under the spec root" >&2
     exit 2
   }
 done
@@ -89,9 +96,9 @@ counts=$(part count)
 heads=${counts% *}
 notes=${counts#* }
 if [ "$heads" = 0 ]; then
-  finding "specs/bootstrap/design.md has no D-34 decision heading"
+  finding "$old_rel has no D-34 decision heading"
 elif [ "$heads" != 1 ]; then
-  finding "specs/bootstrap/design.md has $heads D-34 decision headings"
+  finding "$old_rel has $heads D-34 decision headings"
 else
   want=$(pinned)
   body=$(part body)
@@ -111,7 +118,7 @@ else
 fi
 
 grep -q '^### D-2: ' "$new" \
-  || finding "specs/core-rewrite/design.md has no D-2 decision, which D-34's note names"
+  || finding "$new_rel has no D-2 decision, which D-34's note names"
 
 if [ "$findings" -gt 0 ]; then
   printf '%s\n' "$me: $findings finding(s)" >&2
