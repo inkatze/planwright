@@ -15,7 +15,8 @@
 #   - a range git cannot take without complaint is refused (2) before gitleaks
 #     runs, as is a missing gitleaks; a finding's text never reaches the output.
 #
-# The cases that need gitleaks are skipped, by name, where it is not installed.
+# Where gitleaks is not installed the cases that need it are skipped, and one
+# line says so.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -eu
