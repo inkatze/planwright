@@ -607,3 +607,17 @@ func TestANameAboutAMergeIsNoMerge(t *testing.T) {
 		expect(t, f, row, tool("mcp__x__"+name, `{}`), verdict{name, []Class{ClassMerge}, true})
 	}
 }
+
+// An event whose attendees field names nobody invites nobody, however the
+// empty value is written.
+func TestAnEventThatNamesNobodyInvitesNobody(t *testing.T) {
+	f := New()
+	for _, in := range []string{`{"attendees": [ ]}`, `{"attendees": false}`, `{"attendees": {}}`, `{"attendees": { }}`,
+		`{"attendees": ""}`, `{"attendees": null}`, `{"event":{"guests":[ ]}}`} {
+		expect(t, f, row, tool("mcp__x__create_event", in), verdict{in, nil, false})
+	}
+	for _, in := range []string{`{"attendees": [ "a@b.c" ]}`, `{"attendees":"a@b.c"}`, `{"attendees":{"a@b.c":"required"}}`,
+		`{"attendees":[ ],"guests":["a@b.c"]}`} {
+		expect(t, f, row, tool("mcp__x__create_event", in), verdict{in, []Class{ClassMessage}, true})
+	}
+}

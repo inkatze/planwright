@@ -402,14 +402,34 @@ func invites(input json.RawMessage) bool {
 			if dec.Decode(&val) != nil {
 				return
 			}
-			if s := string(val); invitees.MatchString(strings.ToLower(key)) && s != "null" && s != "[]" && s != `""` {
-				found = true
-			}
+			found = found || invitees.MatchString(strings.ToLower(key)) && namesAnyone(val)
 			walk(val)
 		}
 	}
 	walk(input)
 	return found
+}
+
+// namesAnyone reports a value that is not empty as decoded: null, false, an
+// empty string, list or object names nobody, however it is spaced.
+func namesAnyone(val json.RawMessage) bool {
+	var v any
+	if json.Unmarshal(val, &v) != nil {
+		return true
+	}
+	switch v := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	}
+	return true
 }
 
 // readVerbs start the name of a connector tool that only reads.
