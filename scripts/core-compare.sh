@@ -701,6 +701,13 @@ case $cmd in
         wait "$child_pid"
         slice_rc=$?
         child_pid=''
+        # A signal to this shell exits through its trap before reaching here,
+        # so 128+N means only the slice's subshell was stopped: a harness
+        # failure, not the harness stopped.
+        if [ "$slice_rc" -gt 5 ]; then
+          say "core/compare/${s##*/}: its check was stopped (exit $slice_rc)"
+          slice_rc=5
+        fi
       else
         say "core/compare/$(one_line "${s##*/}"): a directory with no slice.conf, which check refuses"
         slice_rc=5
