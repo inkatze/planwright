@@ -591,6 +591,14 @@ grep -q "usage's pattern is not a valid ERE" "$tmp/err" || fail "record, a noisy
 if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then
   fail "record, a noisy grep: a control byte from kinds reached stderr"
 fi
+# A grep that fails while matching a side's stderr fails closed rather than
+# reading as no match (the pattern check, on the one-line file, passes).
+# shellcheck disable=SC2016 # expanded by the stub, not here
+put "$tmp/brokengrep/grep" 'case $4 in */one-line) exit 1 ;; esac; exit 2'
+printf 'usage\t^usage:\n' >"$b/kinds"
+PATH="$tmp/brokengrep:$PATH" expect5 "a grep failing on a side's stderr"
+grep -q "grep failed matching the shell's stderr" "$tmp/err" \
+  || fail "record, a grep failing on stderr: not reported: $(cat "$tmp/err")"
 printf 'usage\n' >"$b/kinds"
 expect5 "a kinds line with no pattern"
 printf '\t^usage:\n' >"$b/kinds"

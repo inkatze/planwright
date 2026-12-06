@@ -328,7 +328,7 @@ load_slice() {
 }
 
 # error_kind <stderr-file>: none when empty, else the first kinds line whose
-# ERE matches a line, else other.
+# ERE matches a line, else other; returns 2 when grep itself fails.
 error_kind() {
   [ -s "$1" ] || {
     printf '%s\n' none
@@ -336,10 +336,15 @@ error_kind() {
   }
   if [ -n "$kinds_file" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
-      if grep -Eq -e "${line#*'	'}" "$1"; then
-        printf '%s\n' "${line%%'	'*}"
-        return 0
-      fi
+      grep -Eq -e "${line#*'	'}" "$1" 2>/dev/null
+      case $? in
+        0)
+          printf '%s\n' "${line%%'	'*}"
+          return 0
+          ;;
+        1) ;;
+        *) return 2 ;;
+      esac
     done <"$kinds_file"
   fi
   printf '%s\n' other
@@ -406,8 +411,8 @@ build() {
       ce=not-run
     fi
     [ -n "$se" ] && [ -n "$ce" ] || fail_closed "$sname/$cname: the runner reported no status"
-    sk=$(error_kind "$work/run/0.err")
-    ck=$(error_kind "$work/run/1.err")
+    sk=$(error_kind "$work/run/0.err") || fail_closed "$sname/$cname: grep failed matching the shell's stderr against kinds"
+    ck=$(error_kind "$work/run/1.err") || fail_closed "$sname/$cname: grep failed matching the core's stderr against kinds"
     so=$(digest "$work/run/0.out") || exit 5
     co=$(digest "$work/run/1.out") || exit 5
     fields=''
