@@ -107,6 +107,7 @@ c=$(cat "$tmp/collected" 2>/dev/null)
 has "a not-applicable skip covers its point" "cadence${tab}covered${tab}pre-ci"
 hasnt "and leaves no gap there" "cadence${tab}gap${tab}pre-ci"
 has "and is collected as skipped" "step${tab}polish${tab}skipped${tab}$head"
+hasnt "and is never collected as passed" "step${tab}polish${tab}passed${tab}$head"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree "$tmp/feature-wt"
 case $OUT in *"fail${tab}cadence${tab}pre-ci"*) fail "readiness refuses the not-applicable skip as a cadence gap: $OUT" ;; *) ok "readiness names no cadence gap for the not-applicable skip" ;; esac
 # A worktree ahead with the head's records incomplete still fails readiness.
