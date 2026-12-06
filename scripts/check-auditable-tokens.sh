@@ -82,13 +82,22 @@ soft='should
 may
 might
 could
+can
 ideally
+preferably
+optionally
+generally
+usually
+typically
 where feasible
 where possible
 if possible
+when possible
+where appropriate
 try to
 aim to
-when practical'
+when practical
+best effort'
 
 has_word() { # <text> <word>: <word> occurs with non-letters on both sides
   printf '%s\n' "$1" | grep -Eiq "(^|[^A-Za-z])$2([^A-Za-z]|\$)"

@@ -133,6 +133,16 @@ with_bullet "$tmp/feasible" 's/ are small enough/ are, where feasible, small eno
 run_g "$tmp/feasible"
 want_fail "hedged duty" "where feasible"
 
+n=0
+for w in may might could can ideally preferably optionally generally usually typically \
+  'where possible' 'if possible' 'when possible' 'where appropriate' 'try to' 'aim to' \
+  'when practical' 'best effort'; do
+  n=$((n + 1))
+  with_bullet "$tmp/soft-$n" "s/ are small enough/ are, $w, small enough/"
+  run_g "$tmp/soft-$n"
+  want_fail "softened by '$w'" "the line says '$w'"
+done
+
 # --- each language-neutral criterion is required.
 with_bullet "$tmp/no-repo" 's/source in this repository/source published/'
 run_g "$tmp/no-repo"
