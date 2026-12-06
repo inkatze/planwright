@@ -100,6 +100,7 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- run: \"\"\n",
 		"- shell: pwsh\n  run: scripts/a.ps1\n",
 		"- run: >\n    scripts/a.sh\n      echo indented\n",
+		"- run: >\n    scripts/a.sh\n    \techo tabbed\n",
 		"- run: scripts/a.sh &&\n",
 		"- run: X=1\n",
 		"- shell: bash -c \"if true; then :; fi; . {0}\" {0}\n  run: scripts/a.sh\n",
@@ -394,6 +395,15 @@ func TestAFoldedBlockIsJoined(t *testing.T) {
 		t.Fatalf("%v %v", steps, err)
 	}
 	if want := "scripts/a.sh --flag\nscripts/b.sh\n  more\nlast\n"; steps[0].Run != want {
+		t.Errorf("run %q, want %q", steps[0].Run, want)
+	}
+	// A line led by a tab is further indented too, so it stays its own
+	// command instead of becoming the argument of the line above.
+	steps, err = Steps(workflow("- run: >\n    scripts/a.sh\n    \tscripts/b.sh\n    scripts/c.sh\n"))
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("%v %v", steps, err)
+	}
+	if want := "scripts/a.sh\n\tscripts/b.sh\nscripts/c.sh\n"; steps[0].Run != want {
 		t.Errorf("run %q, want %q", steps[0].Run, want)
 	}
 }

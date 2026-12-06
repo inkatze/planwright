@@ -523,7 +523,7 @@ func blockScalar(under []line, col int) ([]string, error) {
 
 // fold joins a folded block's lines as YAML does: a break between two lines
 // at the block's indent becomes a space, a blank line a break, and a line
-// indented further keeps the breaks around it.
+// indented further, by a space or a tab, keeps the breaks around it.
 func fold(lines []string) string {
 	var b strings.Builder
 	for i, l := range lines {
@@ -533,7 +533,7 @@ func fold(lines []string) string {
 			case l == "":
 				b.WriteString("\n")
 			case prev == "":
-			case l[0] == ' ' || prev[0] == ' ':
+			case strings.ContainsRune(" \t", rune(l[0])) || strings.ContainsRune(" \t", rune(prev[0])):
 				b.WriteString("\n")
 			default:
 				b.WriteString(" ")
