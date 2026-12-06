@@ -195,6 +195,14 @@ with_bullet "$tmp/shell" 's/in any language/in portable shell/'
 run_g "$tmp/shell"
 want_fail "language named" "portable shell"
 
+with_bullet "$tmp/go" 's/in any language,/in shell and Go,/'
+run_g "$tmp/go"
+want_fail "shell and Go named" "names a language ('shell')"
+
+with_bullet "$tmp/python" 's/in any language,/in Python,/'
+run_g "$tmp/python"
+want_fail "Python named" "names a language ('Python')"
+
 # --- the docs page is required, and the line names it by its resolution path:
 # doctrine may not relative-link docs/ (check-doc-links), so a backticked path.
 new_tree "$tmp/no-page"

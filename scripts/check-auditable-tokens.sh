@@ -99,6 +99,21 @@ aim to
 when practical
 best effort'
 
+# Language names, matched case-sensitively so the verb "go" is not one; the
+# shell-era phrase comes first so its finding names it.
+languages='portable shell
+shell
+Shell
+POSIX
+bash
+Bash
+Go
+Golang
+Python
+TypeScript
+JavaScript
+Rust'
+
 has_word() { # <text> <word>: <word> occurs with non-letters on both sides
   printf '%s\n' "$1" | grep -Eiq "(^|[^A-Za-z])$2([^A-Za-z]|\$)"
 }
@@ -156,8 +171,13 @@ EOF
   for w in $soft; do
     has_word "$line" "$w" && finding "a duty is softened: the line says '$w'"
   done
+  named=''
+  for lang in $languages; do
+    printf '%s\n' "$line" | grep -Eq "(^|[^A-Za-z])$lang([^A-Za-z]|\$)" || continue
+    named=$lang
+    break
+  done
   IFS=$old_ifs
-  named=$(printf '%s\n' "$line" | grep -Eo 'portable shell|shell lint|POSIX|[Bb]ash' | head -n 1)
   [ -z "$named" ] || finding "the line names a language ('$named'); its criteria are language-neutral"
   # Doctrine may not relative-link docs/ (scripts/check-doc-links.sh), so the
   # page is named by its resolution path in backticks.
