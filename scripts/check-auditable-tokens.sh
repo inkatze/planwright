@@ -187,7 +187,8 @@ EOF
     *) finding "the line does not name its docs page (\`$page\`)" ;;
   esac
 fi
-[ -f "$root/$page" ] || finding "the docs page $page is missing"
+[ -f "$root/$page" ] && [ -r "$root/$page" ] && [ -s "$root/$page" ] \
+  || finding "the docs page $page is missing, unreadable or empty"
 
 if [ "$findings" -gt 0 ]; then
   printf '%s\n' "$me: $findings finding(s)" >&2

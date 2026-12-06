@@ -210,6 +210,11 @@ rm "$tmp/no-page/$PAGE"
 run_g "$tmp/no-page"
 want_fail "docs page missing" "$PAGE"
 
+new_tree "$tmp/empty-page"
+: >"$tmp/empty-page/$PAGE"
+run_g "$tmp/empty-page"
+want_fail "docs page empty" "$PAGE"
+
 # shellcheck disable=SC2016 # the backticks are the line's literal text
 with_bullet "$tmp/no-ref" 's|(`docs/core-rewrite/auditability.md`)||'
 run_g "$tmp/no-ref"
