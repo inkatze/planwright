@@ -46,7 +46,8 @@
 #     its base, one bounded local config read (behind_base_policy) and, under
 #     `checks`, a third read of its head's checks (behind_checks); any other
 #     passing flip reads the head's checks once (pending_checks), refusing
-#     while one is queued or running.
+#     while one is queued or running. A check list of 100 entries or more
+#     adds one read of GitHub's count of them (rollup_whole).
 #   * The intercepted command / tool payload is strictly INERT DATA (REQ-C1.5):
 #     never eval-ed, re-expanded, glob-expanded, or executed. Selectors are
 #     grammar-validated and passed to gh as separate argv arguments, never
@@ -259,8 +260,9 @@ lower() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]'; }
 # tree's sibling wall-clock bounds, so all three behave identically on
 # malformed input. The default is 10 rather than fleet-cleanup's 20 because
 # this bound sits in the interactive tool-call path, where the worst case is
-# four calls (view, UNKNOWN re-query, compare, and a behind PR's check read)
-# plus the policy read.
+# five calls (view, UNKNOWN re-query, compare, a behind PR's check read, and
+# the count of a check list of 100 entries or more) plus the policy and
+# base-state reads.
 gh_timeout() {
   gt_v="${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}"
   case $gt_v in
