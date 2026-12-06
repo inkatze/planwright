@@ -320,17 +320,18 @@ func TestAValueTheReaderCannotFindFails(t *testing.T) {
 			"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n"
 	}
 	for name, src := range map[string]string{
-		"a key holding a #":            item(`a#b: "`),
-		"a key holding a colon":        item(`a:b: "`),
-		"a key opening with a dash":    item(`-x: "`),
-		"a key with an escaped quote":  item(`"a\"b": "`),
-		"a key with a doubled quote":   item(`'a''b': "`),
-		"a flow list as a key":         item(`[a]: "`),
-		"a key followed by a tab":      item("a#b:\t\""),
-		"a flow document":              "--- {jobs: {a: {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}}}\n",
-		"a tagged flow document":       "---\t!!map {jobs: {a: {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}}}\n",
-		"a flow job behind an odd key": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - a#b: &j {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}\n  b: *j\n",
-		"text after a quoted value":    "jobs:\n  a:\n    steps:\n      - run: 'scripts/a.sh' x\n",
+		"a key holding a #":               item(`a#b: "`),
+		"a key holding a colon":           item(`a:b: "`),
+		"a key opening with a dash":       item(`-x: "`),
+		"a key with an escaped quote":     item(`"a\"b": "`),
+		"a key with a doubled quote":      item(`'a''b': "`),
+		"a flow list as a key":            item(`[a]: "`),
+		"a quote behind a dash and a tab": item("-\t\""),
+		"a key followed by a tab":         item("a#b:\t\""),
+		"a flow document":                 "--- {\"jobs\":{\"a\":{\"steps\":[{\"run\":\"if true; then :; fi\"}]}}}\n",
+		"a tagged flow document":          "---\t{\"jobs\":{\"a\":{\"steps\":[{\"run\":\"if true; then :; fi\"}]}}}\n",
+		"a flow job behind an odd key":    "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - a#b: &j {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}\n  b: *j\n",
+		"text after a quoted value":       "jobs:\n  a:\n    steps:\n      - run: 'scripts/a.sh' x\n",
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {
@@ -350,6 +351,8 @@ func TestOrdinaryLinesAreRead(t *testing.T) {
 		"list items": "on:\n  push:\n    paths:\n      - docs # note: kept\n      - https://example.com/a\n      - ::notice::x\n" +
 			"      - \"a: b\"\n      - 'a: b' # c: d\n      - &a ubuntu\n      - [a, b] # c: d\n      - 12:30\n" + job,
 		"a quoted key with a backslash": "env:\n  'a\\b': x\n" + job,
+		"an odd key over a block":       "env:\n  a#b:\n    c: d\n" + job,
+		"an indented run of dashes":     "name: a\n  --- b\n" + job,
 	} {
 		steps, err := Steps([]byte(src))
 		if err != nil || len(steps) != 1 {
@@ -449,6 +452,29 @@ func TestAQuotedCommandIsDecoded(t *testing.T) {
 	}
 	if got := judged(t, "- run: \"scripts/a.sh\\nrm -rf x\"\n"); len(got) != 1 {
 		t.Errorf("a second command behind an escaped line break: %v", got)
+	}
+}
+
+// A refusal names the form its line holds, where two refusals could both
+// fire.
+func TestARefusalNamesTheForm(t *testing.T) {
+	for line, want := range map[string]string{
+		"--- {a: b}": "text on a document-start line is not modeled",
+		"-\trun: x":  "a tab after a list dash is not modeled",
+		": \"x\"":    "an explicit key is not modeled",
+		"? x":        "an explicit key is not modeled",
+		"a#b: x":     "a key the reader cannot split from its value is not modeled",
+		"a: 'b' c":   "text after a quoted value or flow list is not modeled",
+		"a: [b] c":   "text after a quoted value or flow list is not modeled",
+		"a: [b, 'c":  "a flow list left open at the line's end is not modeled",
+		"a: [b 'c']": "a quote inside a flow list's entry is not modeled",
+		"a: 'b":      "a quoted value left open at the line's end is not modeled",
+		"&x a: b":    "an anchor or tag on a key is not modeled",
+	} {
+		_, err := Steps([]byte(line + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
+		if err == nil || err.Error() != "line 1: "+want {
+			t.Errorf("%q: %v, want %s", line, err, want)
+		}
 	}
 }
 

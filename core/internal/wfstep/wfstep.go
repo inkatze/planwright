@@ -75,8 +75,9 @@ var (
 	docStartText = regexp.MustCompile(`^---[ \t]+[^#]`)
 	// plainComment is the comment a line of plain text ends with.
 	plainComment = regexp.MustCompile(`[ \t]#.*$`)
-	// keyColon is the colon that ends a mapping key.
-	keyColon = regexp.MustCompile(`:([ \t]|$)`)
+	// keyColon is the colon that ends a mapping key with its value on the
+	// same line.
+	keyColon = regexp.MustCompile(`:[ \t]`)
 	// emptyMapping is a flow mapping holding nothing, closed on its line.
 	emptyMapping = regexp.MustCompile(`^\{\s*\}(\s+#.*)?$`)
 )
