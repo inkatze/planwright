@@ -146,6 +146,11 @@ mise run check      # the full local equivalent of the CI gate
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
   launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+- the auditability guards: `check:auditable-tokens` (the security-posture
+  "Stay auditable" line keeps every duty of its shell-era wording) and
+  `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
+  decision keeps its signed body), described in
+  [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's

@@ -72,6 +72,14 @@ run = "/bin/sh scripts/check-core-pin.sh"
 description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own bin/, and nothing else (scripts/check-core-shims.sh)"
 run = "/bin/sh scripts/check-core-shims.sh"
 
+[tasks."check:bootstrap-supersession"]
+description = "The bootstrap bundle's portable-shell runtime decision keeps its signed wording and carries a superseded-by note naming core-rewrite's Go decision (scripts/check-bootstrap-supersession.sh)"
+run = "/bin/sh scripts/check-bootstrap-supersession.sh"
+
+[tasks."check:auditable-tokens"]
+description = "The security-posture \"Stay auditable\" line keeps every normative token of its shell-era wording as language-neutral criteria, names no language, and has its docs page (scripts/check-auditable-tokens.sh)"
+run = "/bin/sh scripts/check-auditable-tokens.sh"
+
 [tasks."core:pin"]
 description = "Rebuild the core release assets reproducibly and rewrite core/release.sha256 from them (scripts/core-dist.sh --pin)"
 run = "/bin/sh scripts/core-dist.sh --pin"
@@ -511,6 +519,8 @@ depends = [
   "check:core",
   "check:core-pin",
   "check:core-shims",
+  "check:bootstrap-supersession",
+  "check:auditable-tokens",
   "check:specs",
   "scan:secrets",
 ]
