@@ -710,3 +710,32 @@ func TestEnvironmentReadsAreReadInTheProgramText(t *testing.T) {
 		{`perl5.36 -E 'say %ENV'`, ask, false},
 	})
 }
+
+// jq reads the environment through env and $ENV, and envsubst writes every
+// variable it is not told to leave out into text the call does not show.
+func TestJqAndEnvsubstReadTheEnvironment(t *testing.T) {
+	secret, ask := []Class{ClassSecret}, []Class{ClassUnresolved, ClassSecret}
+	expectBash(t, []verdict{
+		{`jq -n 'env.GH_TOKEN'`, secret, true},
+		{`jq '$ENV.GITHUB_TOKEN' f.json`, secret, true},
+		{`jq -n 'env["GH_TOKEN"]'`, secret, true},
+		{`jq -rn '"\(env.GH_TOKEN)"'`, secret, true},
+		{`jq --arg x 1 -n '$ENV.GH_TOKEN'`, secret, true},
+		{`jq -n env`, ask, false},
+		{`jq -n '$ENV'`, ask, false},
+		{`jq -n --arg k GH_TOKEN 'env[$k]'`, ask, false},
+		{`jq -n 'env | to_entries'`, ask, false},
+		{`envsubst < tmpl`, ask, false},
+		{`envsubst '$GH_TOKEN' < tmpl`, secret, true},
+		{`envsubst '${GITHUB_TOKEN} $HOME' < tmpl`, secret, true},
+		{`envsubst "$fmt" < tmpl`, ask, false},
+		{`jq '.env.NODE_ENV' package.json`, nil, false},
+		{`jq -n 'env.HOME'`, nil, false},
+		{`jq '.[] | .name' f.json`, nil, false},
+		{`jq --arg env prod '.x == $env' f.json`, nil, false},
+		{`jq -f prog.jq env`, nil, false},
+		{`jq . env`, nil, false},
+		{`envsubst '$HOME $USER' < tmpl`, nil, false},
+		{`envsubst --variables '$GH_TOKEN'`, nil, false},
+	})
+}

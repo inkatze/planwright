@@ -228,16 +228,45 @@ var repoEnv = wordSet(`GIT_DIR GIT_COMMON_DIR GH_REPO GH_HOST`)
 var tokenVars = wordSet(`GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN COPILOT_GITHUB_TOKEN`)
 
 // envReaders are a program's reads of its environment by name: awk's
-// ENVIRON and perl's %ENV. Every mention of the environment must be one of
-// these with a literal name.
+// ENVIRON, perl's %ENV, and jq's env and $ENV (a field named env, a variable
+// named $env and the word in a string are none). Every mention of the
+// environment must be one of these with a literal name.
 var envReaders = map[string]struct{ mention, read *regexp.Regexp }{
 	"awk":  {regexp.MustCompile(`ENVIRON`), regexp.MustCompile(`^ENVIRON\s*\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\]`)},
 	"perl": {regexp.MustCompile(`\bENV\b`), regexp.MustCompile(`^ENV\s*\{\s*(?:"|')?([A-Za-z_][A-Za-z0-9_]*)(?:"|')?\s*\}`)},
+	"jq": {regexp.MustCompile(`\$ENV\b|(?:^|[^.\w$"])env\b`),
+		regexp.MustCompile(`^(?:\$ENV|[^.\w$"]?env)\s*(?:\.\s*"?([A-Za-z_][A-Za-z0-9_]*)"?|\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\])`)},
 }
 
-// envReads judges the environment reads in an awk or perl program's text: a
-// token variable read by name is held, and a read by a name the text does
-// not spell, or of the whole environment, asks.
+// shellVar is a variable as a shell format names it.
+var shellVar = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+
+// envsubst judges envsubst, which writes the environment into the text it is
+// given: every variable, unless a format lists the ones it may.
+func (h *hits) envsubst(args []word) {
+	listed := false
+	for _, a := range args {
+		switch t := a.text; {
+		case t == "-v" || t == "--variables" || t == "-h" || t == "--help" || t == "-V" || t == "--version":
+			return // these print names or help, never a value
+		case strings.HasPrefix(t, "-"):
+		default:
+			listed = true
+			for _, m := range shellVar.FindAllStringSubmatch(t, -1) {
+				if tokenVars[m[1]] {
+					h.deny(ClassSecret, "envsubst writes a forge token variable into its output")
+				}
+			}
+		}
+	}
+	if !listed {
+		h.unsure("envsubst writes every environment variable into text the call does not show, which may hold a forge token", ClassSecret)
+	}
+}
+
+// envReads judges the environment reads in an awk, perl or jq program's
+// text: a token variable read by name is held, and a read by a name the text
+// does not spell, or of the whole environment, asks.
 func (h *hits) envReads(name string, args []word) {
 	kind := ""
 	switch {
@@ -245,6 +274,11 @@ func (h *hits) envReads(name string, args []word) {
 		kind = "awk"
 	case perlName.MatchString(name):
 		kind = "perl"
+	case name == "jq" || name == "gojq":
+		kind = "jq"
+	case name == "envsubst":
+		h.envsubst(args)
+		return
 	default:
 		return
 	}
@@ -259,7 +293,7 @@ func (h *hits) envReads(name string, args []word) {
 			switch {
 			case m == nil:
 				h.unsure(name+" reads its environment by a name the call does not spell, which may hold a forge token", ClassSecret)
-			case tokenVars[m[1]]:
+			case tokenVars[m[1]] || len(m) > 2 && tokenVars[m[2]]:
 				h.deny(ClassSecret, name+" reads a forge token variable")
 			}
 		}
@@ -270,15 +304,34 @@ func (h *hits) envReads(name string, args []word) {
 // named after it (perldoc, perltidy).
 var perlName = regexp.MustCompile(`^perl[0-9.]*$`)
 
-// programTexts returns the arguments that are an awk or perl program's own
-// text: awk's -e and --source values, or else its first operand unless -f
-// names a program file; perl's -e and -E values. Every other argument is an
-// option's value or a file's name.
+// programTexts returns the arguments that are an awk, perl or jq program's
+// own text: awk's -e and --source values, or else its first operand unless
+// -f names a program file; perl's -e and -E values; jq's first operand
+// unless -f names a filter file. Every other argument is an option's value
+// or a file's name.
 func programTexts(kind string, args []word) []word {
 	var texts []word
 	next := func(i int) []word {
 		if i+1 < len(args) {
 			return args[i+1 : i+2]
+		}
+		return nil
+	}
+	if kind == "jq" {
+		for i := 0; i < len(args); i++ {
+			t := args[i].text
+			short := len(t) > 1 && t[0] == '-' && t[1] != '-'
+			switch {
+			case t == "--arg" || t == "--argjson" || t == "--slurpfile" || t == "--rawfile":
+				i += 2
+			case t == "--indent" || short && strings.ContainsRune(t, 'L'):
+				i++
+			case t == "--from-file" || short && strings.ContainsRune(t, 'f'):
+				return nil
+			case strings.HasPrefix(t, "-") && len(t) > 1:
+			default:
+				return args[i : i+1]
+			}
 		}
 		return nil
 	}
