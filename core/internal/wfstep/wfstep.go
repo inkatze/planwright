@@ -335,6 +335,11 @@ func Steps(src []byte) ([]Step, error) {
 			continue
 		}
 		k, v, ok := key(ls[i].text)
+		if ok && k == "shell" {
+			if err := defaultShell(ls, inBlock, i, v); err != nil {
+				return nil, fmt.Errorf("line %d: %w", ls[i].n, err)
+			}
+		}
 		if !ok || k != "steps" {
 			continue
 		}
@@ -349,6 +354,34 @@ func Steps(src []byte) ([]Step, error) {
 		i = end - 1
 	}
 	return out, nil
+}
+
+// defaultShell judges a shell key outside any steps list, the default a
+// workflow's or job's defaults set for every step naming no shell of its
+// own: it must be one shellRead accepts, written on its line. A key whose
+// value is a mapping (an action input named shell) sets no shell.
+func defaultShell(ls []line, inBlock []bool, i int, v string) error {
+	if v == "" || strings.HasPrefix(v, "#") {
+		next := i + 1
+		for next < len(ls) && !content(ls, inBlock, next) {
+			next++
+		}
+		if next == len(ls) || ls[next].indent <= ls[i].indent {
+			return nil
+		}
+		if _, _, ok := key(ls[next].text); ok {
+			return nil
+		}
+		return errors.New("a default shell written over several lines is not modeled")
+	}
+	sh, err := scalar(v, nil, 0)
+	if err != nil || blockHeader.MatchString(v) {
+		return errors.New("a default shell written over several lines is not modeled")
+	}
+	if sh = strings.TrimSpace(sh); !shellRead(sh) {
+		return fmt.Errorf("a default shell of %q is not read; only bash or sh is", sh)
+	}
+	return nil
 }
 
 // items reads the list under a steps key at indent from line start, returning

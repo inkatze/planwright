@@ -198,6 +198,34 @@ func TestStepsAreFoundWhereTheyAre(t *testing.T) {
 	}
 }
 
+// A default shell a workflow or job sets runs every step that names none, so
+// one the check does not read fails the file, and bash or sh passes.
+func TestADefaultShellIsJudged(t *testing.T) {
+	const steps = "    steps:\n      - run: scripts/a.sh\n"
+	for _, src := range []string{
+		"defaults:\n  run:\n    shell: pwsh\njobs:\n  a:\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell: cmd # a comment\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell: \"${{ matrix.shell }}\"\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell: bash -c 'x' {0}\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell: |\n          pwsh\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell:\n          pwsh\n" + steps,
+	} {
+		if _, err := Steps([]byte(src)); err == nil {
+			t.Errorf("%q passed", src)
+		}
+	}
+	for _, src := range []string{
+		"defaults:\n  run:\n    shell: bash # a comment\njobs:\n  a:\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        shell: 'sh -e {0}'\n" + steps,
+		// An action input named shell is a mapping, not a shell.
+		"inputs:\n  shell:\n    description: x\nruns:\n  using: composite\n" + steps,
+	} {
+		if _, err := Steps([]byte(src)); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+}
+
 // A workflow the parser does not model fails rather than passing unread.
 func TestAnUnmodeledWorkflowFails(t *testing.T) {
 	// A job indented under a root one column in, so a line at column zero

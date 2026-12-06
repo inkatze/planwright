@@ -143,8 +143,11 @@ mise run check      # the full local equivalent of the CI gate
     (`until`, `select`, `[[ ]]`, `(( ))`, `time`, `let`, `coproc`, a
     function, a declaration builtin) and no shell but bash or sh, alone or
     with only `-e`, `-u`, `-v`, `-x`, `-o <name>`, `--noprofile` or `--norc`
-    ahead of a closing `{0}`, so move an edited step's inline logic, `echo`
-    and `mise run` included, into a script; how the scripts are joined,
+    ahead of a closing `{0}` (a default shell set under `defaults:` is held
+    to the same, failing the file; a Windows runner's own default,
+    PowerShell, is not seen, so the rule assumes Linux or macOS runners), so
+    move an edited step's inline logic, `echo` and `mise run` included, into
+    a script; how the scripts are joined,
     grouped or redirected (`&&`, `||`, a pipe, `( )`, `{ }`, `!`, `&`, a
     redirect, a heredoc) is not judged; steps you leave untouched are not
     judged, a changed file the check cannot read fails whole, and a touched
