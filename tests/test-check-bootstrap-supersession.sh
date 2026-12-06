@@ -147,6 +147,7 @@ want_err "core-rewrite without D-2" "core-rewrite/design.md has no D-2 decision"
 # --- a D-2 heading inside a code fence is an illustration, not the decision.
 new_tree "$tmp/fenced-d2"
 edit "$tmp/fenced-d2/specs/core-rewrite/design.md" 's/^### D-2: /### D-2x: /'
+# shellcheck disable=SC2016 # the backticks are the file's literal fence
 printf '\n```\n### D-2: A fenced example\n```\n' >>"$tmp/fenced-d2/specs/core-rewrite/design.md"
 run_g "$tmp/fenced-d2"
 [ "$rc" = 1 ] || fail "fenced D-2 only: want exit 1, got $rc"

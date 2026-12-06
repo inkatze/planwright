@@ -10,7 +10,8 @@
 # Usage: check-bootstrap-supersession.sh [--spec-root <dir>]
 #   (default: the spec root this script's repo resolves,
 #   scripts/resolve-root.sh spec)
-# Exit codes: 0 conforms; 1 findings, on stderr; 2 usage or a missing file.
+# Exit codes: 0 conforms; 1 findings, on stderr; 2 usage, a missing file, or
+#   malformed input (a NUL byte, an unclosed code fence).
 set -u
 LC_ALL=C
 export LC_ALL
@@ -56,6 +57,18 @@ for f in "$old" "$new"; do
     printf '%s\n' "$me: cannot read ${f#"$root"/} under the spec root" >&2
     exit 2
   }
+  # A NUL hides text from awk, and an unclosed fence would hide the rest of
+  # the file from the fence-aware lookup below.
+  rc=0
+  open=$(spec_parse_fence_balance "$f") || rc=$?
+  case $rc in
+    0) ;;
+    3)
+      printf '%s\n' "$me: ${f#"$root"/}: end of file inside an open column-0 code fence (opened at line $open)" >&2
+      exit 2
+      ;;
+    *) exit 2 ;;
+  esac
 done
 
 findings=0
@@ -108,8 +121,17 @@ if [ "$heads" = 0 ]; then
 elif [ "$heads" != 1 ]; then
   finding "$old_rel has $heads D-34 decision headings"
 else
-  want=$(pinned)
-  body=$(part body)
+  # The trailing dot keeps $(...) from stripping trailing blank lines, so a
+  # blank line added before the note is a difference too. The pin ends with
+  # the one blank line that separates the body from the note.
+  want=$(
+    pinned
+    printf '\n.'
+  )
+  body=$(
+    part body
+    printf '.'
+  )
   if [ "$body" != "$want" ]; then
     at=$(printf '%s\n' "$body" | awk -v want="$want" '
       BEGIN { n = split(want, w, "\n") }
@@ -125,7 +147,8 @@ else
     || finding "D-34's wording changed: text follows its superseded-by note"
 fi
 
-awk "$spec_parse_awk_grammar"'
+# Fence-aware: a D-2 heading shown inside a code fence is not the decision.
+awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
   spec_parse_dec_id($0) == "D-2" { found = 1; exit }
   END { exit !found }
 ' "$new" \
