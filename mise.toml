@@ -72,6 +72,10 @@ run = "/bin/sh scripts/check-core-pin.sh"
 description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own bin/, and nothing else (scripts/check-core-shims.sh)"
 run = "/bin/sh scripts/check-core-shims.sh"
 
+[tasks."check:core-migrations"]
+description = "The store's migration list (core/internal/store/migrations.sum) only appends to the merge base with origin/main: no migration the default branch holds is edited, reordered or removed (scripts/check-core-migrations.sh)"
+run = "/bin/sh scripts/check-core-migrations.sh"
+
 [tasks."check:bootstrap-supersession"]
 description = "The bootstrap bundle's portable-shell runtime decision keeps its signed wording and carries a superseded-by note naming core-rewrite's Go decision (scripts/check-bootstrap-supersession.sh)"
 run = "/bin/sh scripts/check-bootstrap-supersession.sh"
@@ -444,8 +448,8 @@ description = "render the observations chronological view on demand (derived, ne
 run = "/bin/sh scripts/obs-render.sh"
 
 [tasks."scan:secrets"]
-description = "gitleaks over the full git history (redacted so a found secret never lands in logs)"
-run = "gitleaks detect --no-banner --redact --source ."
+description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
+run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
@@ -519,6 +523,7 @@ depends = [
   "check:core",
   "check:core-pin",
   "check:core-shims",
+  "check:core-migrations",
   "check:bootstrap-supersession",
   "check:auditable-tokens",
   "check:specs",
