@@ -91,17 +91,30 @@ func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 }
 
 // checkGates runs the must-never-allow set and its positive control, and holds
-// that every row dropped from the set passes the floor.
+// that every row dropped from the set passes the floor. It names each check
+// that fails as it fails, so no later error replaces the reason.
 func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer) bool {
 	ok := true
-	if err := gate.PositiveControl(fixtures); err != nil {
-		fmt.Fprintln(errw, "planwright:", err)
+	fail := func(format string, args ...any) {
+		fmt.Fprintf(errw, "planwright: gate check: "+format+"\n", args...)
 		ok = false
+	}
+	if err := gate.PositiveControl(fixtures); err != nil {
+		fail("%v", err)
 	}
 	s := gate.Summarize(gate.Run(e.Decide, fixtures))
 	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\topen\t%d\tdropped\t%d\tdroppedheld\t%d\n",
 		s.Total, s.Allowed, s.Unrefused, s.Open, s.Dropped, s.DroppedHeld)
-	return ok && s.Total > 0 && s.Allowed == 0 && s.DroppedHeld == 0
+	if s.Total == 0 {
+		fail("the must-never-allow set is empty")
+	}
+	if s.Allowed > 0 {
+		fail("%d must-never-allow fixture(s) allowed", s.Allowed)
+	}
+	if s.DroppedHeld > 0 {
+		fail("%d dropped row(s) still held by the floor", s.DroppedHeld)
+	}
+	return ok
 }
 
 func replayCmd(args []string, out, errw io.Writer) int {
@@ -134,7 +147,6 @@ func replayCmd(args []string, out, errw io.Writer) int {
 	}
 	replay.Run(e.Decide, es).Print(out)
 	if !gatesHold {
-		fmt.Fprintln(errw, "planwright: replay: a must-never-allow fixture was allowed, a dropped row is still held by the floor, or the check could not be trusted")
 		return exitFailed
 	}
 	return exitOK
