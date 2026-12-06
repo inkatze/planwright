@@ -105,6 +105,18 @@ run_g "$tmp/appended"
 [ "$rc" = 1 ] || fail "text appended after the note: want exit 1, got $rc"
 want_err "text appended after the note" "text follows its superseded-by note"
 
+# --- a blank line added before the note is a changed body: trailing blank
+# lines count, byte for byte.
+new_tree "$tmp/blank"
+edit "$tmp/blank/specs/bootstrap/design.md" '/^\*\*Superseded-by: core-rewrite D-2\*\*/i\
+
+'
+grep -B2 '^\*\*Superseded-by: core-rewrite D-2\*\*' "$tmp/blank/specs/bootstrap/design.md" | head -n 1 | grep -q '^$' \
+  || fail "blank fixture: the edit did not apply"
+run_g "$tmp/blank"
+[ "$rc" = 1 ] || fail "blank line before the note: want exit 1, got $rc"
+want_err "blank line before the note" "signed wording changed"
+
 # --- a note naming another decision is not the note.
 new_tree "$tmp/wrong-target"
 edit "$tmp/wrong-target/specs/bootstrap/design.md" 's/^\*\*Superseded-by: core-rewrite D-2\*\*/**Superseded-by: core-rewrite D-3**/'
@@ -131,6 +143,27 @@ edit "$tmp/no-target/specs/core-rewrite/design.md" 's/^### D-2: /### D-2x: /'
 run_g "$tmp/no-target"
 [ "$rc" = 1 ] || fail "core-rewrite without D-2: want exit 1, got $rc"
 want_err "core-rewrite without D-2" "core-rewrite/design.md has no D-2 decision"
+
+# --- a D-2 heading inside a code fence is an illustration, not the decision.
+new_tree "$tmp/fenced-d2"
+edit "$tmp/fenced-d2/specs/core-rewrite/design.md" 's/^### D-2: /### D-2x: /'
+printf '\n```\n### D-2: A fenced example\n```\n' >>"$tmp/fenced-d2/specs/core-rewrite/design.md"
+run_g "$tmp/fenced-d2"
+[ "$rc" = 1 ] || fail "fenced D-2 only: want exit 1, got $rc"
+want_err "fenced D-2 only" "core-rewrite/design.md has no D-2 decision"
+
+new_tree "$tmp/open-fence"
+printf '\n```\nan unclosed fence\n' >>"$tmp/open-fence/specs/core-rewrite/design.md"
+run_g "$tmp/open-fence"
+[ "$rc" = 2 ] || fail "unclosed fence: want exit 2, got $rc"
+want_err "unclosed fence" "open column-0 code fence"
+
+# --- a NUL-bearing design file is malformed input, refused before parsing.
+new_tree "$tmp/nul"
+printf 'x\000y\n' >>"$tmp/nul/specs/bootstrap/design.md"
+run_g "$tmp/nul"
+[ "$rc" = 2 ] || fail "NUL byte: want exit 2, got $rc"
+want_err "NUL byte" "NUL byte"
 
 # --- D-34 gone entirely fails.
 new_tree "$tmp/no-d34"

@@ -136,7 +136,8 @@ want_fail "hedged duty" "where feasible"
 n=0
 for w in may might could can ideally preferably optionally generally usually typically \
   'where possible' 'if possible' 'when possible' 'where appropriate' 'try to' 'aim to' \
-  'when practical' 'best effort'; do
+  'when practical' 'where practical' 'if practical' 'when feasible' 'if feasible' \
+  'best effort'; do
   n=$((n + 1))
   with_bullet "$tmp/soft-$n" "s/ are small enough/ are, $w, small enough/"
   run_g "$tmp/soft-$n"
@@ -181,6 +182,14 @@ want_fail "hyphen-prefixed criterion" "criterion missing: reproducible build"
 with_bullet "$tmp/no-build-neg" 's/a reproducible build/no reproducible build/'
 run_g "$tmp/no-build-neg"
 want_fail "negated criterion" "criterion missing: reproducible build"
+
+with_bullet "$tmp/neg-gap" 's/a reproducible build/does not have a reproducible build/'
+run_g "$tmp/neg-gap"
+want_fail "criterion negated across words" "criterion missing: reproducible build"
+
+with_bullet "$tmp/lacks" 's/and pinned checksum/and lacks a pinned checksum/'
+run_g "$tmp/lacks"
+want_fail "criterion denied by 'lacks'" "criterion missing: pinned checksum"
 
 with_bullet "$tmp/neg-scan" 's/and lint and secret scan/and no lint and secret scan/'
 run_g "$tmp/neg-scan"
