@@ -226,6 +226,48 @@ func TestADefaultShellIsJudged(t *testing.T) {
 	}
 }
 
+// What a step hands its script is judged too: an argument naming a shell or
+// -c, an env setting a variable bash reads as code or options, and a
+// working-directory, which moves where scripts/ resolves.
+func TestWhatAStepHandsItsScriptIsJudged(t *testing.T) {
+	for step, want := range map[string]string{
+		"- run: scripts/bounded-run.sh 300 bash -c 'if true; then :; fi'\n": "passes \"bash\" to its script",
+		"- run: scripts/a.sh -c x\n":                                        "passes \"-c\" to its script",
+		"- run: sh scripts/a.sh /bin/sh x\n":                                "passes \"/bin/sh\" to its script",
+		"- env:\n    BASH_ENV: ./x\n  run: scripts/a.sh\n":                  "sets BASH_ENV",
+		"- env:\n    ENV: ./x\n  run: scripts/a.sh\n":                       "sets ENV",
+		"- env:\n    BASH_FUNC_f%%: x\n  run: scripts/a.sh\n":               "sets BASH_FUNC_f%%",
+		"- env:\n    SHELLOPTS: xtrace\n  run: scripts/a.sh\n":              "sets SHELLOPTS",
+		"- env:\n    BASHOPTS: x\n  run: scripts/a.sh\n":                    "sets BASHOPTS",
+		"- env:\n    PS4: x\n  run: scripts/a.sh\n":                         "sets PS4",
+		"- env: ${{ fromJSON(inputs.env) }}\n  run: scripts/a.sh\n":         "an env not written as a mapping",
+		"- working-directory: other\n  run: scripts/a.sh\n":                 "sets working-directory",
+		"- uses: ./.github/actions/x\n  env:\n    BASH_ENV: ./x\n":          "sets BASH_ENV",
+	} {
+		if got := judged(t, step); len(got) != 1 || !strings.Contains(got[0].What, want) {
+			t.Errorf("%q: %v, want %q", step, got, want)
+		}
+	}
+	for _, step := range []string{
+		"- env:\n    PIN: x\n    # BASH_ENV: no\n  run: scripts/a.sh \"$PIN\" --check\n",
+		"- run: scripts/a.sh --shell-name bashful \"$SHELL\"\n",
+	} {
+		if got := judged(t, step); len(got) > 0 {
+			t.Errorf("%q: %v", step, got)
+		}
+	}
+	const steps = "    steps:\n      - run: scripts/a.sh\n"
+	for _, src := range []string{
+		"env:\n  BASH_ENV: ./x\njobs:\n  a:\n" + steps,
+		"jobs:\n  a:\n    env:\n      SHELLOPTS: xtrace\n" + steps,
+		"jobs:\n  a:\n    defaults:\n      run:\n        working-directory: other\n" + steps,
+	} {
+		if _, err := Steps([]byte(src)); err == nil {
+			t.Errorf("%q passed", src)
+		}
+	}
+}
+
 // A workflow the parser does not model fails rather than passing unread.
 func TestAnUnmodeledWorkflowFails(t *testing.T) {
 	// A job indented under a root one column in, so a line at column zero

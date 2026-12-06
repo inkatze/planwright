@@ -147,7 +147,12 @@ mise run check      # the full local equivalent of the CI gate
     to the same, failing the file; a Windows runner's own default,
     PowerShell, is not seen, so the rule assumes Linux or macOS runners), so
     move an edited step's inline logic, `echo` and `mise run` included, into
-    a script; how the scripts are joined,
+    a script; such a step also fails when it hands a script a shell's name
+    or `-c` as an argument, sets `working-directory:`, or has an `env:` that
+    sets `BASH_ENV`, `ENV`, `BASH_FUNC_*`, `SHELLOPTS`, `BASHOPTS` or `PS4`
+    (an `env:` written as anything but a mapping fails too, and a workflow
+    or job setting one of these, or a default working directory, fails the
+    file); how the scripts are joined,
     grouped or redirected (`&&`, `||`, a pipe, `( )`, `{ }`, `!`, `&`, a
     redirect, a heredoc) is not judged; steps you leave untouched are not
     judged, a changed file the check cannot read fails whole, and a touched

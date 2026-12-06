@@ -38,6 +38,9 @@ type Step struct {
 	// indicator says.
 	Run   string
 	Shell string
+	// Hands names what the step sets around its command that could run code
+	// or move where scripts/ resolves: an env bash reads, a working-directory.
+	Hands []string
 	// Err names a part of the step the subset does not model.
 	Err error
 }
@@ -335,10 +338,16 @@ func Steps(src []byte) ([]Step, error) {
 			continue
 		}
 		k, v, ok := key(ls[i].text)
-		if ok && k == "shell" {
+		switch {
+		case !ok:
+		case k == "shell":
 			if err := defaultShell(ls, inBlock, i, v); err != nil {
 				return nil, fmt.Errorf("line %d: %w", ls[i].n, err)
 			}
+		case k == "working-directory":
+			return nil, fmt.Errorf("line %d: a default working-directory, which moves where scripts/ resolves, is not modeled", ls[i].n)
+		case shellVar(k):
+			return nil, fmt.Errorf("line %d: an env setting %s, which bash reads as code or options, is not modeled", ls[i].n, k)
 		}
 		if !ok || k != "steps" {
 			continue
@@ -354,6 +363,18 @@ func Steps(src []byte) ([]Step, error) {
 		i = end - 1
 	}
 	return out, nil
+}
+
+// shellVar reports whether an environment variable named k is one bash
+// reads as code or options: BASH_ENV and ENV name a file it sources,
+// BASH_FUNC_* defines a function, SHELLOPTS and BASHOPTS turn on options,
+// and PS4 is expanded before every traced command.
+func shellVar(k string) bool {
+	switch k {
+	case "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PS4":
+		return true
+	}
+	return strings.HasPrefix(k, "BASH_FUNC_")
 }
 
 // defaultShell judges a shell key outside any steps list, the default a
@@ -490,6 +511,27 @@ func step(ls []line, inBlock []bool, dash int) Step {
 				return fail(e.n, "%v", err)
 			}
 			s.Shell = strings.TrimSpace(sh)
+		case "working-directory":
+			s.Hands = append(s.Hands, "sets working-directory, which moves where scripts/ resolves")
+		case "env":
+			if v := bare(e.v); v != "" && !strings.HasPrefix(v, "#") {
+				s.Hands = append(s.Hands, "has an env not written as a mapping, which could set anything")
+				break
+			}
+			// Only the env's own keys, at its first line's indent: a deeper
+			// line is a value's text.
+			at := -1
+			for _, l := range e.under {
+				if l.blank() || l.comment() {
+					continue
+				}
+				if at < 0 {
+					at = l.indent
+				}
+				if k, _, ok := key(l.text); ok && l.indent == at && shellVar(k) {
+					s.Hands = append(s.Hands, fmt.Sprintf("sets %s, which bash reads as code or options", k))
+				}
+			}
 		default:
 			if strings.EqualFold(e.k, "run") || strings.EqualFold(e.k, "shell") {
 				return fail(e.n, "the key %q is not modeled", e.k)
@@ -660,6 +702,10 @@ const expr = "__github_expression__"
 
 var shells = map[string]bool{"sh": true, "bash": true, "/bin/sh": true, "/bin/bash": true}
 
+// shellNames are the shells a script handed one as an argument could run
+// code under, matched on the argument's last path element.
+var shellNames = map[string]bool{"sh": true, "bash": true, "dash": true, "zsh": true, "ksh": true, "mksh": true, "fish": true, "pwsh": true}
+
 var (
 	// shellOption is a shell option that runs no code of its own: -c, -i
 	// and --rcfile would.
@@ -737,15 +783,13 @@ func script(w *syntax.Word) bool {
 	return ok && !strings.Contains(p, expr) && strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
 }
 
-// judge names the ways a step's command block breaks the rule, stopping at
-// the first of an unmodeled step, a shell it does not read and a block that
-// does not parse; a step read whole that has no run key has none.
+// judge names the ways a step breaks the rule, stopping at the first of an
+// unmodeled step, a shell it does not read and a block that does not parse.
+// What a step hands its command is judged whether it has a run key or not,
+// since an action may run bash too.
 func judge(s Step) []string {
 	if s.Err != nil {
 		return []string{s.Err.Error()}
-	}
-	if !s.HasRun {
-		return nil
 	}
 	var why []string
 	seen := map[string]bool{}
@@ -754,6 +798,12 @@ func judge(s Step) []string {
 			seen[m] = true
 			why = append(why, m)
 		}
+	}
+	for _, h := range s.Hands {
+		say("%s", h)
+	}
+	if !s.HasRun {
+		return why
 	}
 	if s.Shell != "" && !shellRead(s.Shell) {
 		say("runs under %q; only bash or sh is read, alone or with only -e, -u, -v, -x, -o <name>, --noprofile or --norc and then {0}", s.Shell)
@@ -789,7 +839,22 @@ func judge(s Step) []string {
 			}
 			called = true
 			name, _ := literal(n.Args[0])
-			if script(n.Args[0]) || shells[name] && len(n.Args) > 1 && script(n.Args[1]) {
+			var args []*syntax.Word
+			isScript := true
+			switch {
+			case script(n.Args[0]):
+				args = n.Args[1:]
+			case shells[name] && len(n.Args) > 1 && script(n.Args[1]):
+				args = n.Args[2:]
+			default:
+				isScript = false
+			}
+			if isScript {
+				for _, a := range args {
+					if l, ok := literal(a); ok && (l == "-c" || shellNames[path.Base(l)]) {
+						say("passes %q to its script, which could run it as shell code", l)
+					}
+				}
 				break
 			}
 			switch {
