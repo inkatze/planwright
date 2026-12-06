@@ -3,7 +3,7 @@
 // with no options, however the scripts are joined, grouped or redirected,
 // and the block holds no if, case, for, while or other shell construct and
 // runs under bash or sh, alone or with the few options shellOption allows.
-// A step with no run block is not judged.
+// A step read whole that has no run block is not judged.
 // Only steps a change touches are judged, so an untouched step keeps its
 // inline logic until someone edits it.
 //
@@ -148,8 +148,8 @@ const oddBreaks = "\r\u0085\u2028\u2029"
 
 // shape refuses a structural line whose meaning the subset would misread: a
 // key behind an anchor, tag or alias, a key with escapes, a steps key in
-// another case, a flow mapping, and a quoted value left open at the line's
-// end, whose next lines could read as keys.
+// another case, a flow mapping, and a quoted value or flow list left open at
+// the line's end, whose next lines could read as keys or block headers.
 func shape(l line) error {
 	text, _, _ := afterDashes(l)
 	if text == "" {
@@ -600,8 +600,8 @@ func script(w *syntax.Word) bool {
 	return strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
 }
 
-// judge names every way a step's command block breaks the rule; a step with
-// no run key has none.
+// judge names every way a step's command block breaks the rule; a step read
+// whole that has no run key has none.
 func judge(s Step) []string {
 	if s.Err != nil {
 		return []string{s.Err.Error()}
