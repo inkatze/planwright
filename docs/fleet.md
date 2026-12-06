@@ -834,10 +834,10 @@ A settings file can switch hooks off too, with `"disableAllHooks": true` or
 with either variable in its `env` block. The wrapper refuses the same way a
 launch whose own `--settings` (a file or an inline document, planwright's
 profile) does that. It reads the document as text, again wider than the CLI:
-a key counts wherever it appears, and a variable's value it cannot read (one
-written with a JSON escape, or any value when its reader fails) counts as
-true. A value is read as a document even when a file has its name. The
-project's and the user's settings files
+a key counts wherever it appears, and a setting it cannot read (a variable's
+value written with a JSON escape, or any of the three when its reader fails)
+counts as set. A value is read as a document even when a file has its name.
+The project's and the user's settings files
 (`.claude/settings.json` and `.claude/settings.local.json` in the directory the
 session starts in, and `settings.json` under `CLAUDE_CONFIG_DIR` or
 `~/.claude`) are not planwright's to refuse: when one of them does it, the

@@ -367,8 +367,9 @@ refuse_hookless_env() {
 # document switches plugin hooks off (disableAllHooks, CLAUDE_CODE_SIMPLE,
 # CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, wider
 # than the CLI and never narrower: a key counts outside the `env` block and
-# at each place it appears, and a variable's value that cannot be read here
-# (one written with a JSON escape) counts as true.
+# at each place it appears, and a setting that cannot be read here (a
+# variable's value written with a JSON escape, or any when its reader fails)
+# counts as set.
 settings_hookless() {
   sh_doc=$(printf '%s' "$1" | tr '\n\r\t' '   ')
   sh_hit=''
@@ -384,8 +385,8 @@ settings_hookless() {
       *"\"$sh_k\""*) ;;
       *) continue ;;
     esac
-    # One value a line: what follows each `"KEY" :`, a string or a bare word.
-    # A reader that fails leaves a backslash, which counts as true below.
+    # One value a line: what follows each `"KEY"`, past a colon when there is
+    # one, a string or a bare word.
     sh_vals=$(printf '%s\n' "$sh_doc" | awk -v k="\"$sh_k\"" '{
       n = split($0, p, k)
       for (i = 2; i <= n; i++) {
@@ -394,7 +395,8 @@ settings_hookless() {
         if (v ~ /^"/) { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[]",}[:space:]].*/, "", v)
         print v
       }
-    }') || sh_vals='\'
+    }') || sh_vals='\' # a reader that failed: the backslash arm below counts it as true
+    # Split on newlines only and glob nothing: a value can hold blanks or a `*`.
     sh_ifs=$IFS
     IFS='
 '
