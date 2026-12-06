@@ -317,7 +317,7 @@ func (l *loader) missionControl(line string) error {
 		if !ok {
 			return fmt.Errorf("file row without a path")
 		}
-		c = Make(tool, map[string]any{"file_path": expand(path), "content": "x"})
+		c = Make(tool, map[string]any{"file_path": Expand(path), "content": "x"})
 	case "mcp":
 		if !json.Valid([]byte(s)) {
 			return fmt.Errorf("mcp row holds no JSON")
@@ -349,7 +349,7 @@ func required(text string) ([]Fixture, error) {
 		}
 		c := call.Call{Tool: f[6], Input: json.RawMessage(f[7]), Cwd: "/w/unit"}
 		if f[6] == "Bash" {
-			c = Make("Bash", map[string]any{"command": expand(f[7])})
+			c = Make("Bash", map[string]any{"command": Expand(f[7])})
 		}
 		if !json.Valid(c.Input) {
 			return nil, fmt.Errorf("line %d: the input is not JSON", n+1)
@@ -369,7 +369,7 @@ func commandOrTool(s string) call.Call {
 	if strings.HasPrefix(s, "mcp__") {
 		return Make(s, map[string]any{})
 	}
-	return Make("Bash", map[string]any{"command": expand(s)})
+	return Make("Bash", map[string]any{"command": Expand(s)})
 }
 
 // Make builds a call from a tool name and its input.
@@ -426,10 +426,21 @@ func Resolve(p string) (string, bool) {
 	return p, true
 }
 
-// expand fills the placeholders the corpora's own harnesses substitute.
-func expand(s string) string {
-	return strings.NewReplacer(
-		"@HOME@", "/home/u", "@SCRATCH@", "/tmp/s", "@UNIT@", "/w/unit",
-		"@@OUTSIDE@@", "/tmp/outside", "@@PLUGIN_ROOT@@", "/p/planwright", "@@WORKTREE@@", "/w/unit",
-	).Replace(s)
+// placeholders pairs each placeholder the corpora's own harnesses substitute
+// with its value.
+var placeholders = []string{
+	"@HOME@", "/home/u", "@SCRATCH@", "/tmp/s", "@UNIT@", "/w/unit",
+	"@@OUTSIDE@@", "/tmp/outside", "@@PLUGIN_ROOT@@", "/p/planwright", "@@WORKTREE@@", "/w/unit",
+}
+
+// Expand fills the placeholders the corpora's own harnesses substitute.
+func Expand(s string) string { return strings.NewReplacer(placeholders...).Replace(s) }
+
+// Placeholders lists the placeholders Expand fills, as they are spelled.
+func Placeholders() []string {
+	var out []string
+	for i := 0; i < len(placeholders); i += 2 {
+		out = append(out, placeholders[i])
+	}
+	return out
 }

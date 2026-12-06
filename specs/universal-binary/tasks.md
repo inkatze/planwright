@@ -1,7 +1,7 @@
 # Universal Binary — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-02
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -285,6 +285,68 @@
 - **Citations:** D-13 · REQ-B1.6
 - **Estimated effort:** 2 hours
 
+### Task 4.3 — macOS once per merge on main, Linux-only pull-request checks
+
+- **Deliverables:** `.github/workflows/ci.yml` changed so the macOS jobs
+  never run on a `pull_request` event and run on every push to main with
+  the full shell suite, the bake-off harness and the install smoke, each
+  push in a workflow run and concurrency group of its own that no later
+  push cancels or replaces, and the `check` job joining the Linux jobs on a
+  pull-request run and the macOS jobs as well on a main run, so a macOS
+  failure fails main's ci run; the triggers, plan-job steps and comments
+  that existed only to start, skip or reuse macOS on a pull request removed
+  or reworded; the workflow-posture guard
+  (`scripts/check-workflow-posture.sh`) and its tests changed to the
+  REQ-B1.7 rule, its REQ-B1.6 citations relabelled to REQ-B1.7;
+  `scripts/mc-readiness.sh` and every other script that waits on a head's
+  macOS jobs or the `ci-macos` label, their tests, `docs/CONTRIBUTING.md`
+  and `docs/ci-self-hosted-mac.md` changed to stop doing so;
+  `scripts/release-publish.sh` refusing to publish while main is red
+  (REQ-B1.8), with cases in `tests/test-release-publish.sh`; a watcher
+  script under `scripts/` with its own test, registered as a
+  mission-control duty in `config/duties.yaml`, that reports a red main
+  with the run id and each failed job, so mission control launches the fix
+  before any new pull-request work.
+- **Done when:** the task's own pull-request ci run has no macOS job and
+  its `check` and `title` checks are green; the changed guard passes on the
+  workflow and fails on fixtures with a macOS job reachable from a
+  `pull_request` event, with main pushes sharing one concurrency group or
+  cancelling in progress, and with a `check` job that skips the macOS
+  result on a main run; `ci-macos` appears nowhere under `scripts/`,
+  `tests/`, `docs/` or `.github/`; the release-publish tests refuse a
+  fixture whose latest completed main run failed and pass one whose latest
+  run succeeded; the watcher's test prints the run id and each failed job
+  for a fixture failed main run and prints nothing for a green one; the
+  operator has set branch protection on main to require exactly `check` and
+  `title`, as `gh api` on the branch's protection shows.
+- **Dependencies:** 4.2
+- **Citations:** D-20 · REQ-B1.7, REQ-B1.8
+- **Estimated effort:** 1 day
+
+### Task 4.4 — Marketplace installs follow the release ref
+
+- **Deliverables:** the planwright entry in `.claude-plugin/marketplace.json`
+  changed from the relative source to this repository at the `release` ref,
+  in a source form the plugin marketplace format documents for a ref;
+  `scripts/release-publish.sh` fast-forwarding `release` to the commit of
+  the signed tag it has just pushed, refusing a move that is not a
+  fast-forward and never moving it before the tag is on the remote, with
+  cases in `tests/test-release-publish.sh`; a repository check, wired into
+  the check aggregate, failing when the entry carries no ref or a ref other
+  than `release`, with its tests; the install and contributor docs saying
+  marketplace installs track releases, that a marketplace added at a ref of
+  the adopter's own reads that ref's entry instead, and how to install main
+  deliberately.
+- **Done when:** the check passes on the repository and fails on fixtures
+  with no ref and with another ref; the release-publish tests move
+  `release` to the pushed tag's commit, and leave it unchanged when the tag
+  is absent from the remote or the move is not a fast-forward; `release`
+  exists on the remote at the latest release tag's commit before the entry
+  change merges, created by an operator-approved push.
+- **Dependencies:** none
+- **Citations:** D-20 · REQ-B1.9
+- **Estimated effort:** 1 day
+
 ### Task 5 — Bake-off harness
 
 - **Deliverables:** `scripts/substrate-bakeoff.sh` and a `substrate:bakeoff`
@@ -566,8 +628,9 @@ Task 4: no floor-forbidden failures.
 - **Task 4.1** — review findings on `.github/workflows/ci.yml` (a
   CI-configuration zone, so recorded rather than applied) and three spec
   readings await the operator's direction, listed in the Task 4.1 pull
-  request body; the operator also marks `macos-suite` and `alpine-suite`
-  required status checks.
+  request body. The per-job required-check marks it once asked for are
+  superseded by REQ-B1.7: branch protection requires exactly `check` and
+  `title` (Task 4.3).
 - **Task 5** — post-pr step `cubic-pr` halted (record
   `.claude/steps/000001/008-step-post-pr.rec`): the operator's secondary
   review stands in for cubic until its quota returns, then the ready flip.

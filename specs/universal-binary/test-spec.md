@@ -1,7 +1,7 @@
 # Universal Binary — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-02
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -26,6 +26,10 @@ cost-benefit lines, the delivery jobs and guards, the supersession and
 single-implementation guards and the fresh-machine record are owned by
 `specs/core-rewrite/`; their entries below stay as the record, marked
 superseded.
+
+After the 2026-12-04 amendment (REQ-B1.7), the macOS jobs run once per push
+to main rather than on pull requests, so the macOS `[test]` evidence is
+main's ci run; the pull-request run is Linux only.
 
 ## REQ-A — Partition and attribution
 
@@ -108,7 +112,7 @@ on both platforms is the evidence Task 4 records.
 Verification now pins to REQ-B1.6, below, since the Alpine scope may span
 several jobs.
 
-### REQ-B1.6 — Platform matrix, Alpine scope across jobs [test]
+### REQ-B1.6 — Platform matrix, Alpine scope across jobs [test] (superseded by REQ-B1.7)
 
 The workflow-posture guard, as Task 4.2 changes it, asserts the workflow
 carries the Ubuntu, macOS, and Alpine jobs with every step blocking on
@@ -123,6 +127,47 @@ fixture with the smoke in its own Alpine job and failing fixtures with
 the smoke in two Alpine jobs, the smoke in a sharded job, and an Alpine
 step under an unscoped name. The Alpine setup asserts `/bin/sh` is `dash`
 and awk is busybox in every Alpine job.
+
+Verification now pins to REQ-B1.7, below, since macOS leaves the
+pull-request workflow.
+
+### REQ-B1.7 — Platform matrix, macOS on main only [test + manual]
+
+The workflow-posture guard, as Task 4.3 changes it, keeps every REQ-B1.6
+assertion (every step blocking, the Alpine scope across jobs, the Alpine
+platform assertions) and adds: no macOS job is reachable from a
+`pull_request` event; every macOS job runs on a push to main; each push to
+main takes a concurrency group of its own that never cancels in progress;
+and the `check` job joins the macOS results on a main run. Its test suite
+carries failing fixtures for a macOS job under a `pull_request` trigger,
+main pushes sharing one group or cancelling in progress, and a `check` job
+that skips the macOS result on main. The task's own pull-request ci run,
+with no macOS job and `check` and `title` green, is Task 4.3's evidence.
+Manual, owned by the operator after Task 4.3 merges: two pushes to main in
+quick succession each complete their own macOS run carrying the full
+suite, the harness and the smoke; and branch protection on main requires
+exactly `check` and `title` (`gh api` on the branch's protection).
+
+### REQ-B1.8 — Red main: fix first, no release [test + manual]
+
+`tests/test-release-publish.sh` asserts the publish step refuses a release
+commit whose CI is not green and, after Task 4.3, refuses while the latest
+completed ci run on main failed; with the REQ-B1.7 guard's
+`check`-joins-macOS assertion, a macOS failure therefore blocks a release.
+The red-main watcher's test prints the run id and each failed job for a
+fixture failed main run and prints nothing for a green one. Manual, owned
+by the operator: at the first red main after Task 4.3, mission control
+launches the fix before any new pull-request work.
+
+### REQ-B1.9 — Installs follow the release ref [test + manual]
+
+The repository check Task 4.4 adds fails a fixture marketplace entry with
+no ref and one naming another ref, and passes the repository's own entry;
+`tests/test-release-publish.sh` moves `release` to a pushed tag's commit
+and leaves it unchanged when the tag is absent from the remote or the move
+is not a fast-forward. Manual, owned by the operator: after the first
+release following Task 4.4, the installed commit recorded for planwright on
+their machine is that release tag's commit.
 
 ### REQ-B1.5 — Relative hook budget [test]
 

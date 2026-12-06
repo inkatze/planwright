@@ -64,12 +64,18 @@ overrides all three.
 - **On the release pull request.** After release-please updates its branch,
   the `pin` job in `release-please.yml` builds the assets reproducibly
   (`scripts/core-dist.sh --out`, the build kept for `pin-check`) and commits
-  its `release.sha256` as `core/release.sha256` to the branch, re-pinning once if release-please moves the branch under the push.
+  its `release.sha256` as `core/release.sha256` to the branch through the API
+  (`scripts/signed-commit-file.sh`), so GitHub signs the commit; a push over
+  git would be unsigned, which main refuses. It re-pins once if release-please
+  moves the branch under the commit.
   The `pin-check` job then runs `check:core-pin` on the pinned head, against
   the build the `pin` job wrote the pin from rather than a second build, and
-  posts the result as its `core-pin` commit status, since a push made with the
-  workflow's token starts no CI run of its own. `check:core-pin` fails while
-  the pin does not match a fresh build of its tree; when the `pin` job itself
+  posts the result as its `core-pin` commit status, since a commit made with
+  the workflow's token starts no CI run of its own. `check:core-pin` fails while
+  the pin does not match a fresh build of its tree, and the status also fails
+  when any commit on the branch is one GitHub does not verify
+  (`scripts/check-commits-signed.sh`), and is `error` when the signatures cannot
+  be read (a range past 100 commits, or the API failing); when the `pin` job itself
   failed, the status is `error` on the branch's head. CI's `core-dist` job
   also builds the PR merged into its base and requires the pin to match that
   build, so a core change the base gained after the pin was written fails

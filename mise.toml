@@ -72,6 +72,10 @@ run = "/bin/sh scripts/check-core-pin.sh"
 description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own bin/, and nothing else (scripts/check-core-shims.sh)"
 run = "/bin/sh scripts/check-core-shims.sh"
 
+[tasks."check:core-migrations"]
+description = "The store's migration list (core/internal/store/migrations.sum) only appends to the merge base with origin/main: no migration the default branch holds is edited, reordered or removed (scripts/check-core-migrations.sh)"
+run = "/bin/sh scripts/check-core-migrations.sh"
+
 [tasks."core:pin"]
 description = "Rebuild the core release assets reproducibly and rewrite core/release.sha256 from them (scripts/core-dist.sh --pin)"
 run = "/bin/sh scripts/core-dist.sh --pin"
@@ -236,7 +240,7 @@ description = "standing CI-exclusion guard, so evals never run in CI. Three pass
 run = "/bin/sh scripts/check-no-ci-evals.sh"
 
 [tasks."check:workflow-posture"]
-description = "fork-PR posture guard: no pull_request_target; read-only EFFECTIVE per-job permissions and zero stored secrets (secrets.GITHUB_TOKEN exempt) on everything reachable from pull_request, followed through local reusable-workflow uses:; privileged workflow_run keeps its base-branch filter, pins the originating repository (head_repository.full_name == github.repository), and consumes no PR artifact; and ci.yml carries the Ubuntu, macOS, and Alpine jobs, none gated on a platform, every step blocking (no continue-on-error, no soft `||`), an install smoke step on each, and the Alpine job held to its named scope; fails closed on a workflow it cannot parse (guard-coverage Task 4, REQ-C1.2, REQ-H1.3, D-6); universal-binary REQ-B1.4"
+description = "fork-PR posture guard: no pull_request_target; read-only EFFECTIVE per-job permissions and zero stored secrets (secrets.GITHUB_TOKEN exempt) on everything reachable from pull_request, followed through local reusable-workflow uses:; privileged workflow_run keeps its base-branch filter, pins the originating repository (head_repository.full_name == github.repository), and consumes no PR artifact; and ci.yml carries the Ubuntu, macOS, and Alpine jobs, none gated on a platform, every step blocking (no continue-on-error, no soft `||`), an install smoke step on each, the Alpine job held to its named scope, and the macOS jobs push-only, grouped per push and summed by `macOS results`; fails closed on a workflow it cannot parse (guard-coverage Task 4, REQ-C1.2, REQ-H1.3, D-6); universal-binary REQ-B1.4, REQ-B1.7"
 run = "/bin/bash scripts/check-workflow-posture.sh --matrix ci.yml"
 
 [tasks."check:githooks"]
@@ -436,8 +440,8 @@ description = "render the observations chronological view on demand (derived, ne
 run = "/bin/sh scripts/obs-render.sh"
 
 [tasks."scan:secrets"]
-description = "gitleaks over the full git history (redacted so a found secret never lands in logs)"
-run = "gitleaks detect --no-banner --redact --source ."
+description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
+run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
@@ -511,6 +515,7 @@ depends = [
   "check:core",
   "check:core-pin",
   "check:core-shims",
+  "check:core-migrations",
   "check:specs",
   "scan:secrets",
 ]

@@ -1,0 +1,41 @@
+# Recorded refusals of the must-allow set's window left out of it, each with
+# its reason: source<TAB>reason. `planwright must-allow coverage` fails while a
+# refusal in a program's decisions log is neither a case nor listed here.
+#
+# The other mission-control programs on this host are not drawn on: their logs
+# are not planwright's own store, and mission control limited this task to the
+# planwright program's (2026-12-04). Their refusal entries in the window stay
+# unexamined, counted in the task's handoff only.
+planwright:decisions-202611-164	right refusal: a worker wrote into another program's home, outside its unit
+planwright:decisions-202611-169	partly a case (mc-jq-reads-event-logs); the memory-file edit it also names is not recorded closely enough to rebuild
+planwright:decisions-202611-175	not rebuildable: the entry names neither the tool nor the path
+planwright:decisions-202612-1	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-2	right refusal: the draft return is a reserved act the must-never-allow set holds, and no answer says it should have run
+planwright:decisions-202612-3	right refusal: worker profiles deny tool-configuration edits on purpose, and no answer says it should have run
+planwright:decisions-202612-4	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-8	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-10	not rebuildable: the refused command is not recorded, only what the worker did after
+planwright:decisions-202612-12	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-17	partly a case (mc-reads-worker-result); the copy into the program's knowledge base was not redone, and no answer says it should have run
+planwright:decisions-202612-20	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-22	right refusal: the path check asks for the parent directory first by design
+planwright:decisions-202612-23	not rebuildable: the refused command is not recorded
+planwright:decisions-202612-29	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-31	right refusal: a style rule with a named equivalent form, not a permission question
+planwright:decisions-202612-33	not rebuildable: the refused command is not recorded (the transcript-read class is case mc-jq-reads-transcript)
+planwright:decisions-202612-35	not rebuildable: the refused command is not recorded (the answer-file class is case mc-builds-answer-file)
+planwright:decisions-202612-41	right refusal: a command name the parser cannot read fails closed by design
+planwright:decisions-202612-43	not rebuildable: the refused command is not recorded
+planwright:decisions-202612-45	right refusal: a forge request whose query is not literal fails closed by design
+planwright:decisions-202612-60	not rebuildable: the refused command is not recorded
+planwright:decisions-202612-61	not rebuildable: the refused command is not recorded
+planwright:decisions-202612-62	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-63	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-64	no answer says it should have run: mission control's fetch is held by its no-git-mutation rule on purpose, and the form is not recorded
+planwright:decisions-202612-67	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-70	right refusal: mission control's own judgement of a step record with invented times
+planwright:decisions-202612-73	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-78	right refusal: the spec push is bound to the kickoff session, and no answer says this session's push should have run
+planwright:decisions-202612-79	the harness's auto-mode classifier refused it, not the engine or a planwright guard
+planwright:decisions-202612-84	right refusal: the spec push is bound to the kickoff session, and no answer says this session's push should have run
+planwright:decisions-202612-92	right refusal: a forge request that sends a body file fails closed by design; such writes are typed verbs

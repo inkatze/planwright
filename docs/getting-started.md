@@ -324,8 +324,8 @@ policy and the altitude split behind it live in the doctrine.
    mode: conventional commits landing on `main` open (or update) a standing
    release PR that bumps the version of truth
    (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. CI also commits
-   the core executable's checksum pin to it and posts a `core-pin` status, which
-   CI requires on the release PR
+   the core executable's checksum pin to it (a signed commit, made through the
+   API) and posts a `core-pin` status, which CI requires on the release PR
    ([core delivery](core-rewrite/delivery.md)). Editing the PR corrects the
    proposal; closing it cancels. CI never creates a tag or Release.
 2. **You merge the release PR.** The merge *is* the release approval, and it
@@ -372,6 +372,11 @@ gate: a dirty tree, a local `main` out of sync with `origin/main`, the target
 tag already present locally or on `origin` (idempotency), the target version not
 strictly greater than the latest release tag (monotonicity), GitHub CI not
 green on the release commit (checked against the real external state via `gh`),
+a `main` that is red, undecided or unreadable (where `main` carries
+`.github/workflows/ci.yml`: red when the newest push run of that workflow to
+end in a pass or a failure ended in a failure, a timeout or a failed start, on
+whichever commit; undecided while a newer push run of it was run again and has
+not yet passed or failed; `scripts/main-ci-state.sh --help` states the rule),
 or, when the release commit carries the core (`core/`), its checksum pin
 missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
 toolchain `mise.toml` pins). A
