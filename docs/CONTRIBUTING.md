@@ -145,7 +145,9 @@ mise run check      # the full local equivalent of the CI gate
 - the core gates: `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
-  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md),
+  and `check:core-migrations` (the store's migration list,
+  `core/internal/store/migrations.sum`, only appends to the merge base's);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
@@ -199,35 +201,45 @@ mise run check      # the full local equivalent of the CI gate
 The `check` task's `depends` list in `mise.toml`, with the `check:non-test`
 and `check:go` aggregates it names, is the authoritative inventory; the two registration
 guards are what keep it complete. GitHub Actions runs the same gate on every
-pull request, split across parallel jobs: a `lint` job runs `check:non-test`,
+pull request, on Linux, split across parallel jobs: a `lint` job runs `check:non-test`,
 a `core` job runs `check:go` and a `core-race` job `check:go-race`, both on
-every event, a reused ready flip included, a `plan` job picks the shard count
+every event, a `plan` job picks the shard count
 (`scripts/run-tests.sh --plan-shards`,
 below), one `test` job runs each shard of the suite (`scripts/run-tests.sh
---shard <i>/<N>`), the `macos-suite` and `alpine-suite` jobs run the suite
-in shards of their own on macOS (the system bash 3.2 and BSD userland; a
-fixed count of four shards, on GitHub's scarce hosted runners or, once the
-`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the
-offload Mac's self-hosted runners for this repository's own branches, as
-[`ci-self-hosted-mac.md`](ci-self-hosted-mac.md) describes; the two macOS
-jobs run on a push, a ready pull request, or a draft labelled `ci-macos`, and
-skip on a plain draft push) and in an Alpine container
-(musl, dash, busybox; the planned count), and the `check` job, the status
-branch protection reads, passes only when every one of those jobs and shards
-does (the macOS jobs may be skipped on a plain draft) and the test-time budget
-gate passes over every Linux shard's timing report together. A ready flip
-whose head, base and `ci.yml` an earlier run already passed every suite job
-on skips the suite jobs (the `core-dist` and `core-smoke` jobs among them) and the timing gate,
-and `check` names that run
-([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). The install smoke
+--shard <i>/<N>`), the `alpine-suite` job runs the suite in shards of its own
+in an Alpine container (musl, dash, busybox; the planned count), and the
+`check` job, the status branch protection reads, passes only when every one of
+those jobs and shards does and the test-time budget gate passes over every
+Linux shard's timing report together. A pull-request run is Linux only: a
+pull request's required checks are `check` and the `title` check of the
+pull-request title workflow, and marking it ready or labelling it starts no
+`ci` run.
+
+The macOS jobs run once for every push to `main` and on no pull-request event:
+`macos-suite` (the suite in four shards under the system bash 3.2 and BSD
+userland) and `macos-smoke`, on GitHub's hosted runners or, once the
+`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's
+self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
+push runs in a `ci` run of its own that no later push cancels or replaces, and
+`check` joins the macOS jobs there, so a macOS failure fails that run. `main`
+is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
+one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
+stop a pull request with green checks from merging, but its fix is launched
+before any new pull-request work (mission control's `red-main` duty reports
+the failed run and its failed jobs), and `scripts/release-publish.sh`
+publishes no release while it lasts. While the newest run was run again and
+has not yet passed or failed, `main` is undecided: nothing new is reported,
+and no release is published until it does or a later run does.
+
+The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
 an adopter entry point with PATH narrowed to the allowlist the script defines:
-sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on macOS in
-the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. The core install smoke
+sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on Alpine in
+the `alpine-smoke` job, and on `main` once on macOS in the `macos-smoke` job. The core install smoke
 (`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
 executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)
 runs in toolchain-free Debian and Alpine containers in the `core-smoke` job, which `check`
-requires with `core-dist`, and in the `macos-smoke` job. CI also runs a parse
+requires with `core-dist`, and on `main` in the `macos-smoke` job. CI also runs a parse
 of every tracked shell file (outside `tests/fixtures/bash32/`) under the real
 bash 3.2, a step of the `lint` job in Docker's official `bash:3.2` image pinned by
 digest in `.github/workflows/ci.yml`. To reproduce the parse, set
@@ -269,10 +281,8 @@ request, starts no review: it leaves a skipped `PR-Agent` check, which counts
 only with an opt-out, as below, and never supersedes a review of the head that
 succeeded. The label only starts the review: it does not mark the pull request
 ready, and the flip keeps its own conditions. The request route above is
-unchanged. Like any label, `bot-review` also starts a new CI run on the head
-(`ci.yml` runs on `labeled`), which cancels one still running and, with
-`ci-macos` on, runs the macOS jobs again; a review request starts none. Add
-the label once CI is green, and expect the flip to wait for that new run.
+unchanged. Neither the label nor a review request starts a `ci` run (`ci.yml`
+runs on no label event), so the run on the head stands.
 
 The same-repository, dependabot and `skip-pr-agent` label conditions apply to
 every event. GitHub can accept a request and add no reviewer, which fires

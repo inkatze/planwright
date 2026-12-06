@@ -77,8 +77,12 @@ its `entry` record and a copy of its brief, so it survives every session.
 An entry's trigger is the usage-reset event: it drains at the next reset,
 or at the next watch once no hold is left. A launch entry replays the
 launcher from the directory it was queued in, after scripts/mc-budget.sh
-admit admits a session. A resume entry, and every stream-json session the
-launcher lists for the program whose run ended on a limit
+admit admits a session, as the program's live holder
+(scripts/mc-handover.sh holder), whoever started the runner: under a
+registry holder's token, under none where the holder is the operator's own
+session, and with no live holder as the caller it is. A resume entry, and
+every stream-json session the launcher lists for the program whose run
+ended on a limit
 (scripts/fleet-streamjson.sh status: limited), is resumed with a handover:
 steered a user turn carrying the entry's brief, or the default handover,
 and when its channel is dead, recovered first (fleet-streamjson.sh recover
@@ -403,6 +407,31 @@ detached() {
   fi
 }
 
+# as_holder: set the mission-control token a launch is checked under to the
+# program's live holder's, in the calling subshell. The runner outlives the
+# session that started it, and a handover retires that session's registry
+# row, so the token inherited from it then fails every posture check. A
+# registry holder's row carries its token; the operator's own session has
+# none, so an inherited one is dropped. With no live holder the environment
+# is left as it is: a token no row carries must still refuse the launch.
+as_holder() {
+  ah_h=$(/bin/bash "$script_dir/mc-handover.sh" holder --program "$program" --now "$NOW" 2>/dev/null </dev/null \
+    | awk -F '\t' '$1 == "holder" && $6 == "live" { print $3 "\t" $2; exit }')
+  case $ah_h in
+    registry"$TAB"*)
+      ah_row="$FH/mission-control/sessions/${ah_h#*"$TAB"}"
+      [ -f "$ah_row" ] && [ ! -L "$ah_row" ] || return 0
+      # Only a mission-control row vouches for a token (scripts/mc-posture.sh).
+      ah_tok=$(awk -F '\t' '$1 == "token" { t = $2 } $1 == "kind" { k = $2 } END { if (k == "mission-control") print t }' "$ah_row") || return 0
+      [ -n "$ah_tok" ] || return 0
+      PLANWRIGHT_MC_TOKEN=$ah_tok
+      export PLANWRIGHT_MC_TOKEN
+      ;;
+    attended"$TAB"*) unset PLANWRIGHT_MC_TOKEN ;;
+  esac
+  return 0
+}
+
 # resume_session <name> <handover file>: steer the handover in, recovering
 # a dead channel first; fails with RS_WHY when it could not.
 resume_session() {
@@ -614,7 +643,7 @@ drain() {
           noted kept "$id" "cannot stage the launch"
           continue
         }
-        dr_out=$( (cd "$origin" && detached /bin/bash "$script_dir/mission-control-launch.sh" launch "$@") 2>"$dr_errf" </dev/null)
+        dr_out=$( (as_holder && cd "$origin" && detached /bin/bash "$script_dir/mission-control-launch.sh" launch "$@") 2>"$dr_errf" </dev/null)
         dr_rc=$?
         dr_err=$(tail -n 1 "$dr_errf" 2>/dev/null | cut -c1-200)
         rm -f "$dr_errf"

@@ -258,9 +258,26 @@ var (
 	}
 )
 
+var (
+	// afterAtRe is the run of version-like and host-like bytes after an @.
+	afterAtRe = regexp.MustCompile(`^@[A-Za-z0-9][A-Za-z0-9._+-]*`)
+	// versionRe is what may follow the @ of name@version: latest, a bare
+	// number, or a v-prefixed or dotted number, the last two with an optional
+	// prerelease and build suffix shaped like semver's (hyphens inside an
+	// identifier included, the identifier itself free text). Case matters: a
+	// name that merely reads like a version (V2, Latest) is a host. A dotted
+	// identifier of two letters or more before any + never gets here: emailRe
+	// refuses it first.
+	versionRe = regexp.MustCompile(`^(?:latest|\d+|(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`)
+	// ipv4Re is four dotted numbers, v-prefixed or not, with or without a
+	// suffix: versionRe reads it as a version, but it names a machine.
+	ipv4Re = regexp.MustCompile(`^v?\d+(?:\.\d+){3}(?:[-+]|$)`)
+)
+
 // Lint refuses text a committed case may not carry: a token-shaped value, a
-// home path, a host name, a repository name, or a person named other than by
-// role. Placeholders such as @HOME@ stand in for the real values.
+// home path, a host name, a repository name, a person named other than by
+// role, or a name@host form whose part after the @ is no version.
+// Placeholders such as @HOME@ stand in for the real values.
 func Lint(text string) error {
 	if redact.Text(text) != text {
 		return errors.New("the text holds a token-shaped value")
@@ -278,11 +295,21 @@ func Lint(text string) error {
 	masked := maskPlaceholders.Replace(text)
 	for _, m := range loginRe.FindAllStringSubmatchIndex(masked, -1) {
 		if m[0] > 0 && addressByte(masked[m[0]-1]) {
-			continue // the @ of an address, which emailRe judges
+			after := afterAtRe.FindString(masked[m[0]:])
+			if versionLike(after[1:]) {
+				continue // name@version
+			}
+			return fmt.Errorf("the text holds name%s, which is not a version", after)
 		}
 		return fmt.Errorf("the text names a person's login (@%s)", masked[m[2]:m[3]])
 	}
 	return nil
+}
+
+// versionLike reports whether s reads as a version and not as an IPv4
+// address.
+func versionLike(s string) bool {
+	return versionRe.MatchString(s) && !ipv4Re.MatchString(s)
 }
 
 // addressByte reports a byte an address's local part may end in.
