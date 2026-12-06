@@ -2263,7 +2263,7 @@ KICK_FILT_STEP=''
 KICK_CD_AFTER=0
 KICK_NAME=kickoff-spec-push
 KICK_FILE=kickoff-spec-push.sh
-KICK_FORM="\${CLAUDE_PLUGIN_ROOT}/scripts/kickoff-spec-push.sh <spec>"
+KICK_FORM="<installed root>/scripts/kickoff-spec-push.sh <spec>"
 
 # The script is matched as a run of it, never as any word that merely contains
 # its name: a test file, a note, or a path that reads or stages it is not a run.
@@ -2603,14 +2603,42 @@ kickoff_cmd_reads() {
   done
 }
 
+# installed_copy <path> — 0 when the absolute path, read physically, is a file
+# in this guard's own install or in a root Claude Code installed planwright at.
+# A link or a second hard link elsewhere names the same file but runs from
+# another directory, whose sibling scripts it would run.
+installed_copy() {
+  local p=$1 d r want
+  [ -f "$p" ] && [ ! -L "$p" ] || return 1
+  d=$(cd -P -- "${p%/*}/" 2>/dev/null && pwd) || return 1
+  [ -n "$GUARD_DIR" ] || return 1
+  want=$(cd -P -- "$GUARD_DIR" 2>/dev/null && pwd) && [ "$d" = "$want" ] && return 0
+  [ -r "$GUARD_DIR/resolve-installed-roots.sh" ] || return 1
+  need_timeout
+  while IFS= read -r r; do
+    case $r in /?*) ;; *) continue ;; esac
+    want=$(cd -P -- "$r/scripts" 2>/dev/null && pwd) || continue
+    [ "$d" != "$want" ] || return 0
+  done <<EOF
+$("$TB" -k 2 "$KNOB_B" /bin/sh "$GUARD_DIR/resolve-installed-roots.sh" 2>/dev/null </dev/null)
+EOF
+  return 1
+}
+
 # RE_KICKOFF_SCRIPT: the planwright script itself, named through the plugin
-# root variable. A relative or literal path would run a copy of the script from
-# the session's own checkout, which the guard cannot read.
+# root variable. kickoff_script_at also takes the installed copy's literal
+# absolute path (installed_copy), under its exact name. A relative path, or a
+# literal one anywhere else, would run a copy of the script from the session's
+# own checkout, which the guard cannot read.
 RE_KICKOFF_SCRIPT='^\$\{?CLAUDE_PLUGIN_ROOT\}?/scripts/kickoff-spec-push\.sh$'
 
-# kickoff_script_at <index> — 0 when the command word at <index> is RE_KICKOFF_SCRIPT.
+# kickoff_script_at <index> — 0 when the command word at <index> is the script.
 kickoff_script_at() {
-  [[ ${SW[$1]} =~ $RE_KICKOFF_SCRIPT ]]
+  local w=${SW[$1]}
+  [[ $w =~ $RE_KICKOFF_SCRIPT ]] && return 0
+  [ "${SWL[$1]:-0}" = 1 ] || return 1
+  case $w in /*) ;; *) return 1 ;; esac
+  [ "${w##*/}" = "$KICK_FILE" ] && installed_copy "$w"
 }
 
 # kickoff_filt_passed — after a mention passed kickoff_cmd_reads, carry its
@@ -10119,27 +10147,12 @@ sync_wrapped_run() {
   return 1
 }
 
-# sync_installed <path> — 0 when the absolute path, read physically, is the
-# helper in this guard's own install or in a root Claude Code installed
-# planwright at. A link or a second hard link elsewhere names the same file but
-# runs from another directory, whose protected-branch.sh the helper would run.
+# sync_installed <path> — 0 when the absolute path is the installed helper
+# (installed_copy): a copy elsewhere would run that directory's
+# protected-branch.sh.
 sync_installed() {
-  local p=$1 d r want
-  [ -f "$p" ] && [ ! -L "$p" ] || return 1
-  d=$(cd -P -- "${p%/*}/" 2>/dev/null && pwd) || return 1
-  lc "${p##*/}"
-  [ "$LC" = "$SYNC_FILE" ] || return 1
-  [ -n "$GUARD_DIR" ] || return 1
-  want=$(cd -P -- "$GUARD_DIR" 2>/dev/null && pwd) && [ "$d" = "$want" ] && return 0
-  [ -r "$GUARD_DIR/resolve-installed-roots.sh" ] || return 1
-  while IFS= read -r r; do
-    case $r in /?*) ;; *) continue ;; esac
-    want=$(cd -P -- "$r/scripts" 2>/dev/null && pwd) || continue
-    [ "$d" != "$want" ] || return 0
-  done <<EOF
-$("$TB" -k 2 "$KNOB_B" /bin/sh "$GUARD_DIR/resolve-installed-roots.sh" 2>/dev/null </dev/null)
-EOF
-  return 1
+  lc "${1##*/}"
+  [ "$LC" = "$SYNC_FILE" ] && installed_copy "$1"
 }
 
 # sync_record_set <text> — 0 when a worker's command sets, exports, reads into

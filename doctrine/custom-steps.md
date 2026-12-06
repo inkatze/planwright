@@ -229,8 +229,11 @@ Every step ends with exactly one outcome (REQ-D1.10, D-8, D-29):
   `continue` step that could not resume; a refused context value.
 - `skipped`: carrying exactly one **skip reason**, `missing` (the
   missing-step matrix), `reuse` (*Expensive checks*), `resume` (*Resume
-  continuation*), or `answered` (quota-handling's same-head review-request
-  skip); free-text detail is optional.
+  continuation*), `answered` (quota-handling's same-head review-request
+  skip), or `not-applicable` (the step does not apply to the unit's work:
+  spec-only work takes no code review step); free-text detail is optional,
+  except that a `not-applicable` skip must say why. The cadence audit counts
+  it as a recorded skip, never as passed or as a missing step.
 - `limited`: only from quota-handling's limit classifier, replacing the
   outcome above on a match (its `answered` signal replaces a command's exit
   mapping alike); its effect on the point follows its `on-limit` posture,

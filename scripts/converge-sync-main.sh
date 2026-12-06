@@ -57,7 +57,9 @@
 # which the guard cannot see inside a script, so it makes these checks itself:
 # the knobs are read from the repository's primary checkout (a worker's edit to
 # its own overlay governs nothing until it merges); the target must be on a
-# unit branch outside the protected set; and that branch must be the session's
+# unit branch outside the protected set, or on a spec's amendment branch
+# (planwright/<spec>/amendment-<n>) the session's launch names, in a linked
+# worktree (amendment_named); and that branch must be the session's
 # (the branch at CLAUDE_PROJECT_DIR, else at the caller's own directory, when
 # that directory belongs to the same repository). Unlike the guard, which
 # takes the remote's default branch as the base, the source stays the literal
@@ -122,8 +124,9 @@
 #      the worker to resolve and commit with --commit-resolution
 #   9  policy-unreadable — a knob or the protected set could not be read; no
 #      fetch is attempted
-#   10 off-branch — a detached HEAD, a branch that is not a unit branch or is
-#      protected, or one that is not the session's; nothing is touched
+#   10 off-branch — a detached HEAD, a branch that is neither a unit branch
+#      nor an amendment branch the session's launch names, or is protected,
+#      or one that is not the session's; nothing is touched
 #   11 resolution-refused — --commit-resolution with no resolve-mode merge of
 #      this script's in progress, a recorded source origin/main does not
 #      contain, either knob no longer allowing it, an unmerged path, a leftover
@@ -158,6 +161,10 @@ hook_git() {
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# Every check below reads the repository at the target directory, never one an
+# inherited selector names.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_NAMESPACE GIT_PREFIX
 
 # A headless worker that hits a credential prompt would hang the whole
 # convergence loop with no output. Failing the fetch fast, with a reason the
@@ -319,12 +326,110 @@ is_unit_branch() {
   [[ $1 =~ $re_task ]] || [[ $1 =~ $re_flight ]]
 }
 
+# read_record — the session's launch-time record (never live config, which the
+# worker can change): this user's own regular file of at most 4096 bytes (the
+# bound every record reader shares, MAX_RECORD_SIZE in
+# scripts/worker-session-record.sh), outside the worktree. Sets rec_unit,
+# rec_base and rec_spec to its unit_branch, stack_base and spec_branch values,
+# rec_dup when one of the first two repeats and rec_spec_dup when the third
+# does; an unusable record sets none.
+read_record() {
+  local rec=${PLANWRIGHT_WORKER_SESSION_RECORD:-} rec_top rec_dir rec_size rline rec_seen=" "
+  rec_unit='' rec_base='' rec_spec='' rec_dup='' rec_spec_dup=''
+  rec_top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)
+  [ -n "$rec_top" ] && [ -f "$rec" ] && [ ! -L "$rec" ] && [ -O "$rec" ] && [ -r "$rec" ] || return 0
+  case $rec in
+    /*) ;;
+    *) return 0 ;;
+  esac
+  # Both sides resolved the same way: git's top level is already physical,
+  # while a record path may go through a symlinked directory (macOS /var).
+  rec_dir=$(cd -P -- "${rec%/*}/" 2>/dev/null && pwd -P) || return 0
+  rec_top=$(cd -P -- "$rec_top" 2>/dev/null && pwd -P) || return 0
+  case $rec_dir in
+    "$rec_top" | "$rec_top"/*) return 0 ;;
+    /*) ;;
+    *) return 0 ;;
+  esac
+  rec_size=$(wc -c <"$rec" 2>/dev/null) || return 0
+  rec_size=${rec_size// /}
+  case $rec_size in
+    '' | *[!0-9]*) return 0 ;;
+  esac
+  [ "$rec_size" -le 4096 ] || return 0
+  while IFS= read -r rline || [ -n "$rline" ]; do
+    case $rline in
+      unit_branch=*)
+        case $rec_seen in *" u "*) rec_dup=1 ;; esac
+        rec_seen="$rec_seen""u "
+        rec_unit=${rline#*=}
+        ;;
+      stack_base=*)
+        case $rec_seen in *" b "*) rec_dup=1 ;; esac
+        rec_seen="$rec_seen""b "
+        rec_base=${rline#*=}
+        ;;
+      spec_branch=*)
+        case $rec_seen in *" s "*) rec_spec_dup=1 ;; esac
+        rec_seen="$rec_seen""s "
+        rec_spec=${rline#*=}
+        ;;
+    esac
+  done <"$rec"
+}
+
+# amendment_named <branch> — 0 when the branch is a spec's amendment branch
+# (planwright/<spec>/amendment-<n>) this session's launch names, read as
+# scripts/policy-guard.sh admits the plain base merge there (kickoff_scope_names,
+# record_spec_branch; they change together): the launch scope is the spec's
+# kickoff (kickoff-<spec>) or that amendment's own (kickoff-<spec>-a<n>, then
+# nothing, one lowercase letter, or -<word> of lowercase letters and digits),
+# or the launch record's one spec_branch is the branch. 1 for an amendment
+# branch no launch names; 2 for any other branch. The guard's check that no
+# other spec's kickoff shares an amendment scope is not repeated: it still
+# gates the push, and this merge publishes nothing.
+amendment_named() {
+  local re='^planwright/([a-z0-9][a-z0-9-]*)/amendment-([0-9]+)$' spec n scope=${PLANWRIGHT_WORKER_SCOPE:-} rest sn
+  [[ $1 =~ $re ]] || return 2
+  spec=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+  [ "${#spec}" -le 64 ] && [ "$spec" != flight ] || return 2
+  [ "$scope" != "kickoff-$spec" ] || return 0
+  case $scope in
+    "kickoff-$spec-a"[0-9]*)
+      rest=${scope#"kickoff-$spec-a"}
+      sn=${rest%%[!0-9]*}
+      rest=${rest#"$sn"}
+      case $rest in
+        '' | [a-z]) [ "$sn" != "$n" ] || return 0 ;;
+        -?*)
+          case ${rest#-} in
+            *[!a-z0-9]*) ;;
+            *) [ "$sn" != "$n" ] || return 0 ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+  read_record
+  [ -z "$rec_spec_dup" ] && [ "$rec_spec" = "$1" ]
+}
+
 branch=$(git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
 [ -n "$branch" ] \
   || die 10 off-branch "no branch is checked out (a detached HEAD), so there is no unit branch to sync"
 branch_shown=$(printf '%s' "$branch" | scrub)
-is_unit_branch "$branch" \
-  || die 10 off-branch "$branch_shown is not a unit branch (planwright/<spec>/task-<id> or planwright/flight/<id>); the sync merges only into one"
+if ! is_unit_branch "$branch"; then
+  arc=0
+  amendment_named "$branch" || arc=$?
+  case $arc in
+    0) ;;
+    1) die 10 off-branch "$branch_shown is an amendment branch this session's launch does not name (a launch scope kickoff-<spec> or kickoff-<spec>-a<n>, or the launch record's spec_branch); the sync merges only into the session's own branch" ;;
+    *) die 10 off-branch "$branch_shown is not a unit branch (planwright/<spec>/task-<id> or planwright/flight/<id>) or an amendment branch this session's launch names (planwright/<spec>/amendment-<n>); the sync merges only into one" ;;
+  esac
+  # As the guard asks of a spec branch: checked out in a linked worktree.
+  [ "$(git -C "$repo" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$common" ] \
+    || die 10 off-branch "$branch_shown is checked out in the repository's primary checkout; the sync merges into an amendment branch only in the session's own linked worktree"
+fi
 prc=0
 (cd -- "$policy_root" && PLANWRIGHT_REPO_ROOT=$policy_root /bin/sh "$script_dir/protected-branch.sh" "$branch" </dev/null >/dev/null 2>&1) || prc=$?
 case $prc in
@@ -344,62 +449,17 @@ if [ -d "$pdir" ] && [ "$(common_dir "$pdir")" = "$common" ]; then
 fi
 
 # The base this sync merges: main, or with --base the stacked PR's base branch,
-# which only this session's launch-time record may name (never live config, which
-# the worker can change). The record must be this user's own regular file of at
-# most 4096 bytes (the bound every record reader shares, MAX_RECORD_SIZE in
-# scripts/worker-session-record.sh), name this unit branch, and carry exactly
-# one stack_base equal to origin/<branch>.
+# which only this session's launch record (read_record) may name: it must name
+# this unit branch, and carry exactly one stack_base equal to origin/<branch>.
 base_br=main
 if [ -n "$base_arg" ]; then
-  rec=${PLANWRIGHT_WORKER_SESSION_RECORD:-}
-  rec_unit='' rec_base='' rec_dup='' rec_seen=" "
-  rec_top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)
+  base_ok=1
   case $base_arg in
-    -* | /* | */ | *//* | *..* | *[!A-Za-z0-9._/+@-]* | *.lock | *.lock/* | */.* | .* | *. | HEAD | @) rec= ;;
+    -* | /* | */ | *//* | *..* | *[!A-Za-z0-9._/+@-]* | *.lock | *.lock/* | */.* | .* | *. | HEAD | @) base_ok=0 ;;
   esac
-  [ "${#base_arg}" -le 255 ] || rec=
-  if [ -n "$rec_top" ] && [ -f "$rec" ] && [ ! -L "$rec" ] && [ -O "$rec" ] && [ -r "$rec" ]; then
-    # Both sides resolved the same way: git's top level is already physical,
-    # while a record path may go through a symlinked directory (macOS /var).
-    rec_dir=$(cd -P -- "${rec%/*}/" 2>/dev/null && pwd -P) || rec_dir=''
-    rec_top=$(cd -P -- "$rec_top" 2>/dev/null && pwd -P) || rec_top=''
-    case $rec in
-      /*) ;;
-      *) rec_dir='' ;;
-    esac
-    case $rec_dir in
-      "$rec_top" | "$rec_top"/*) rec= ;;
-      /*) ;;
-      *) rec= ;;
-    esac
-  else
-    rec=
-  fi
-  if [ -n "$rec" ]; then
-    rec_size=$(wc -c <"$rec" 2>/dev/null) || rec_size=''
-    rec_size=${rec_size// /}
-    case $rec_size in
-      '' | *[!0-9]*) rec= ;;
-      *) [ "$rec_size" -le 4096 ] || rec= ;;
-    esac
-  fi
-  if [ -n "$rec" ]; then
-    while IFS= read -r rline || [ -n "$rline" ]; do
-      case $rline in
-        unit_branch=*)
-          case $rec_seen in *" u "*) rec_dup=1 ;; esac
-          rec_seen="$rec_seen""u "
-          rec_unit=${rline#*=}
-          ;;
-        stack_base=*)
-          case $rec_seen in *" b "*) rec_dup=1 ;; esac
-          rec_seen="$rec_seen""b "
-          rec_base=${rline#*=}
-          ;;
-      esac
-    done <"$rec"
-  fi
-  [ -z "$rec_dup" ] && [ "$rec_unit" = "$branch" ] && [ "$rec_base" = "origin/$base_arg" ] \
+  [ "${#base_arg}" -le 255 ] || base_ok=0
+  read_record
+  [ "$base_ok" = 1 ] && [ -z "$rec_dup" ] && [ "$rec_unit" = "$branch" ] && [ "$rec_base" = "origin/$base_arg" ] \
     || die 2 usage "--base $(printf '%s' "$base_arg" | tr '\n' ' ' | scrub) is not the stacked base this session's launch record names for $branch_shown; only that branch (and main, with no --base) can be synced"
   base_br=$base_arg
 fi
