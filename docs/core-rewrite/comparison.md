@@ -122,9 +122,10 @@ each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an
 invalid `PLANWRIGHT_CORE_COMPARE_TIMEOUT` among them), a side that cannot be
-started, a failure of the harness's own scratch work (staging or clearing a
-run's directories, writing a result), or no perl, or one missing `Time::HiRes`
-with a monotonic clock, `POSIX` or `File::Path`; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
+started, any other failure of the harness itself (its scratch work, its runner
+or tools, or writing `comparison.tsv` into the slice directory), or no perl,
+or one missing `Time::HiRes` with a monotonic clock, `POSIX` or `File::Path`;
+128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 
 ## What a slice does
 

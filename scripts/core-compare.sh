@@ -46,8 +46,9 @@ whole number of seconds, at most five digits and without a leading zero
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
 or a slower core; 2 usage; 5 an unreadable or malformed input (the timeout
-included), a side that cannot be started, a failure of the harness's own
-scratch work, or no usable perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
+included), a side that cannot be started, any other failure of the harness
+itself (writing comparison.tsv included), or no usable perl; 128+N when
+signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
 }
 
@@ -631,8 +632,8 @@ case $cmd in
     # mv would move the file into a directory there rather than replace it.
     [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
     partial=$(mktemp "$sdir/.comparison.XXXXXX") || fail_closed "cannot write in $sdir"
-    # mktemp creates the file 0600 and cp keeps that, so it is opened up to a
-    # committed file's usual mode before it replaces one.
+    # mktemp creates the file 0600 and cp keeps that, so it is set to 0644,
+    # the mode git records for a tracked file, before it replaces one.
     if ! chmod 644 "$partial" || ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$sdir/comparison.tsv"; then
       fail_closed "cannot write $sdir/comparison.tsv"
     fi
