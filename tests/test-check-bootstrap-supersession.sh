@@ -48,6 +48,11 @@ run_g() {
   "$G" --spec-root "$1/specs" >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
 
+# want_err <case> <stderr-fragment>: the last run's stderr carries the fragment.
+want_err() {
+  grep -qF -- "$2" "$tmp/err" || fail "$1: stderr should carry '$2': $(cat "$tmp/err")"
+}
+
 # --- REQ-I1.4: the real bundle passes, its spec root resolved by default.
 rc=0
 "$G" >"$tmp/out" 2>"$tmp/err" || rc=$?
@@ -78,7 +83,7 @@ grep -q 'portable shell (zsh, POSIX' "$tmp/reworded/specs/bootstrap/design.md" \
   || fail "reworded fixture: the edit did not apply"
 run_g "$tmp/reworded"
 [ "$rc" = 1 ] || fail "wording changed: want exit 1, got $rc"
-grep -q 'wording' "$tmp/err" || fail "wording changed: stderr should name the changed wording: $(cat "$tmp/err")"
+want_err "wording changed" "signed wording changed (first difference at line 3 "
 
 # --- a changed heading is a changed wording too.
 new_tree "$tmp/heading"
@@ -87,6 +92,7 @@ grep -q '^### D-34: Implementation runtime is portable shell  (N)$' "$tmp/headin
   || fail "heading fixture: the edit did not apply"
 run_g "$tmp/heading"
 [ "$rc" = 1 ] || fail "heading changed: want exit 1, got $rc"
+want_err "heading changed" "signed wording changed (first difference at line 1 "
 
 # --- text appended after the note is a changed wording.
 new_tree "$tmp/appended"
@@ -97,6 +103,7 @@ grep -q '^A later afterthought\.$' "$tmp/appended/specs/bootstrap/design.md" \
   || fail "appended fixture: the edit did not apply"
 run_g "$tmp/appended"
 [ "$rc" = 1 ] || fail "text appended after the note: want exit 1, got $rc"
+want_err "text appended after the note" "text follows its superseded-by note"
 
 # --- a note naming another decision is not the note.
 new_tree "$tmp/wrong-target"
@@ -116,19 +123,28 @@ awk '
 ' "$REPO_ROOT/specs/bootstrap/design.md" >"$tmp/moved/specs/bootstrap/design.md"
 run_g "$tmp/moved"
 [ "$rc" = 1 ] || fail "note moved under D-35: want exit 1, got $rc"
+want_err "note moved under D-35" "D-34 has no superseded-by note"
 
 # --- the named decision must exist in core-rewrite.
 new_tree "$tmp/no-target"
 edit "$tmp/no-target/specs/core-rewrite/design.md" 's/^### D-2: /### D-2x: /'
 run_g "$tmp/no-target"
 [ "$rc" = 1 ] || fail "core-rewrite without D-2: want exit 1, got $rc"
-grep -q 'core-rewrite' "$tmp/err" || fail "core-rewrite without D-2: stderr should name it: $(cat "$tmp/err")"
+want_err "core-rewrite without D-2" "core-rewrite/design.md has no D-2 decision"
 
 # --- D-34 gone entirely fails.
 new_tree "$tmp/no-d34"
 edit "$tmp/no-d34/specs/bootstrap/design.md" 's/^### D-34: /### D-340: /'
 run_g "$tmp/no-d34"
 [ "$rc" = 1 ] || fail "no D-34 heading: want exit 1, got $rc"
+want_err "no D-34 heading" "has no D-34 decision heading"
+
+# --- a second D-34 heading fails, naming the count.
+new_tree "$tmp/two-d34"
+printf '\n### D-34: A second decision under the same id\n' >>"$tmp/two-d34/specs/bootstrap/design.md"
+run_g "$tmp/two-d34"
+[ "$rc" = 1 ] || fail "two D-34 headings: want exit 1, got $rc"
+want_err "two D-34 headings" "has 2 D-34 decision headings"
 
 # --- an edit outside D-34 passes: the check pins D-34 alone.
 new_tree "$tmp/elsewhere"
@@ -143,6 +159,13 @@ run_g "$tmp/elsewhere"
 mkdir -p "$tmp/empty"
 run_g "$tmp/empty"
 [ "$rc" = 2 ] || fail "missing design file: want exit 2, got $rc"
+want_err "missing design file" "cannot read bootstrap/design.md"
+
+mkdir -p "$tmp/half/specs/bootstrap"
+cp "$REPO_ROOT/specs/bootstrap/design.md" "$tmp/half/specs/bootstrap/design.md"
+run_g "$tmp/half"
+[ "$rc" = 2 ] || fail "missing core-rewrite design file: want exit 2, got $rc"
+want_err "missing core-rewrite design file" "cannot read core-rewrite/design.md"
 
 # --- an unknown argument is a usage error.
 rc=0

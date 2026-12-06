@@ -113,7 +113,7 @@ want_fail "gate dropped" "gated by"
 
 with_bullet "$tmp/no-d32" 's/D-32/D-31/'
 run_g "$tmp/no-d32"
-want_fail "decision dropped" "D-32"
+want_fail "decision dropped" "token lost: per -> the dogfooding decision D-32"
 
 with_bullet "$tmp/no-scan" 's/lint and secret scan/lint/'
 run_g "$tmp/no-scan"
@@ -218,12 +218,12 @@ want_fail "docs page empty" "$PAGE"
 # shellcheck disable=SC2016 # the backticks are the line's literal text
 with_bullet "$tmp/no-ref" 's|(`docs/core-rewrite/auditability.md`)||'
 run_g "$tmp/no-ref"
-want_fail "docs reference dropped" "auditability.md"
+want_fail "docs reference dropped" "the line does not name its docs page"
 
 # shellcheck disable=SC2016 # the backticks are the line's literal text
 with_bullet "$tmp/rel-link" 's|(`docs/core-rewrite/auditability.md`)|([criteria](../docs/core-rewrite/auditability.md))|'
 run_g "$tmp/rel-link"
-want_fail "relative docs link" "auditability.md"
+want_fail "relative docs link" "the line relative-links its docs page"
 
 # --- the bullet gone fails, naming the head token.
 new_tree "$tmp/no-bullet"
@@ -235,6 +235,7 @@ want_fail "bullet gone" "Stay -> auditable"
 mkdir -p "$tmp/empty"
 run_g "$tmp/empty"
 [ "$rc" = 2 ] || fail "missing doctrine file: want exit 2, got $rc"
+grep -qF "cannot read $DOC" "$tmp/err" || fail "missing doctrine file: stderr should name it: $(cat "$tmp/err")"
 
 rc=0
 "$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
