@@ -506,8 +506,16 @@ a replay against the installed Claude CLI.
   by the operator's check after the first release, as the test spec assigns.
 - **Adopter safety.** The publish step moves the branch only where the
   release commit's marketplace entry for its own plugin follows it, so an
-  adopter's unrelated branch of the same name is never touched, and it never
-  creates the branch.
+  adopter's unrelated branch of the same name is never touched.
+- **The first publish creates the branch.** Where origin has no such branch,
+  the publish step creates it at the tag's commit with the same plain push
+  that fast-forwards it, so nobody pushes it by hand. Replayed against the
+  installed CLI (2.1.337) with the entry at `release` and no such branch on
+  the remote: an install made earlier failed its update and kept the copy it
+  had, and a new install failed (`Remote branch release not found`); once the
+  branch existed the install succeeded. So between the entry reaching the
+  default branch and the first publish after it, new marketplace installs
+  fail.
 - **Open edge, recorded as an observation.** The release branch moves when
   the GitHub Release is created; the core's release assets attach a little
   later, from the workflow that Release triggers.

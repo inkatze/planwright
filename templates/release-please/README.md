@@ -92,9 +92,9 @@ If your repository is also a Claude Code plugin marketplace and the entry for
 its own plugin names the `release` ref, planwright core's
 `scripts/release-publish.sh` fast-forwards `release` on `origin` to the tag's
 commit once the Release exists, so marketplace installs get published releases
-only. It never creates the branch and never forces it: create it once at your
-latest release tag's commit, or the publish run fails after the tag and
-Release are out. An entry with a relative source, or at any other ref, is left
+only. It never forces the branch, and creates it at the tag's commit when
+`origin` has none, so the first publish after your entry names `release` is
+what makes it. An entry with a relative source, or at any other ref, is left
 alone, and so is a branch named `release` in a repository whose entry does not
 follow it.
 

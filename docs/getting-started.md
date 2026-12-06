@@ -46,6 +46,9 @@ release.
 
 To run `main` deliberately, run it from a checkout: the plugin directory flag
 below, or the writer (Option B), which copies from the checkout you choose.
+The same applies when an install fails because the repository has no
+`release` branch: none exists until the first release published after the
+entry began following it.
 
 For local development against a checkout, launch with the plugin directory
 flag instead:
@@ -401,17 +404,17 @@ Once the Release exists, the script fast-forwards the `release` branch on
 `origin` to the tag's commit: that branch is what
 [marketplace installs follow](#option-a--claude-code-plugin-primary), so this
 is the moment a release reaches them. It moves the branch only where the
-release commit's own marketplace entry follows it, never creates it and never
-forces it. When `origin` has no `release` branch, does not hold the tag at the
-release commit, the move is not a fast-forward, or the release commit's
-manifests cannot be read, the branch stays where it is and the run fails with
-the tag and Release already published; clear the cause and re-run, which
-retries only what is left.
+release commit's own marketplace entry follows it, and never forces it. When
+`origin` does not hold the tag at the release commit, the move is not a
+fast-forward, or the release commit's manifests cannot be read, the branch
+stays where it is and the run fails with the tag and Release already
+published; clear the cause and re-run, which retries only what is left.
 
-The branch's first push is the maintainer's, made once, at the latest release
-tag's commit, before the marketplace entry starts following it:
-`git push origin <tag>^{commit}:refs/heads/release`. Until the branch exists a
-marketplace install has nothing to fetch.
+Nobody creates the branch by hand. When `origin` has no `release` branch, the
+first publish of a release whose entry follows it creates the branch at that
+tag's commit, with the same plain push. Until that publish, an install made
+earlier keeps the version it has, and a new marketplace install fails because
+there is no `release` to fetch.
 
 ### Armed mode (optional — shrinks the locked window)
 

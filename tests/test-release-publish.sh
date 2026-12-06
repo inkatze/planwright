@@ -2133,16 +2133,84 @@ assert_ne "release-branch/tag-elsewhere: exits non-zero" "$RC" "0"
 assert_eq "release-branch/tag-elsewhere: release is unchanged" "$(origin_release "$r")" "$OLD"
 assert_contains "release-branch/tag-elsewhere: names the mismatch" "$ERR" "not the release commit"
 
-# The branch is never created: its first push is the operator's.
-r="$tmp/rb-nobranch"
-new_repo "$r"
-write_market "$r" "$FOLLOWS"
-seed_version "$r" 0.1.0
+# Origin has no `release` yet: the first publish of a tree whose entry follows
+# it creates the branch at the tag's commit, with a plain push of a new ref.
+# first_release <dir> <source-json> — 0.1.0 on main, unpublished, and no
+# `release` on origin.
+first_release() {
+  new_repo "$1"
+  write_market "$1" "$2"
+  seed_version "$1" 0.1.0
+}
+r="$tmp/rb-create"
+first_release "$r" "$FOLLOWS"
+pshim="$tmp/rb-pshim"
+mkdir -p "$pshim"
+cat >"$pshim/git" <<SHIM
+#!/bin/sh
+case "\$1" in push) printf '%s\n' "\$*" >>"$tmp/rb-create.pushes" ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$pshim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$pshim:$stub:$PATH"
+assert_eq "REQ-B1.9 release-branch/create: exit 0" "$RC" "0"
+want "release-branch/create: the tag is on origin" origin_has_tag "$r" v0.1.0
+assert_eq "REQ-B1.9 release-branch/create: a missing release is created at the pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
+assert_contains "release-branch/create: the creation is reported" "$OUT" "created release at v0.1.0"
+assert_eq "release-branch/create: the branch is created by a plain push, no force and no deletion" \
+  "$(grep 'refs/heads/release' "$tmp/rb-create.pushes")" \
+  "push origin $(git -C "$r.git" rev-parse 'v0.1.0^{commit}'):refs/heads/release"
+# The next release fast-forwards the branch the first one created.
+seed_version "$r" 0.2.0
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
-assert_ne "release-branch/no-branch: exits non-zero" "$RC" "0"
-assert_eq "release-branch/no-branch: the branch is not created" "$(origin_release "$r")" "none"
-assert_contains "release-branch/no-branch: names the missing branch" "$ERR" "has no 'release' branch"
-want "release-branch/no-branch: the tag is still published" origin_has_tag "$r" v0.1.0
+assert_eq "release-branch/create-then-move: exit 0" "$RC" "0"
+assert_eq "release-branch/create-then-move: the next release fast-forwards the created branch" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+assert_contains "release-branch/create-then-move: reported as a move" "$OUT" "moved release to v0.2.0"
+
+# An entry that does not follow `release` creates nothing.
+r="$tmp/rb-create-pinned"
+first_release "$r" '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release", "sha": "0123456789abcdef0123456789abcdef01234567" }'
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/create-pinned: exit 0" "$RC" "0"
+assert_eq "release-branch/create-pinned: an entry that pins a commit creates no branch" "$(origin_release "$r")" "none"
+r="$tmp/rb-create-otherref"
+first_release "$r" '{ "source": "github", "repo": "example/fixture", "ref": "stable" }'
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/create-other-ref: exit 0" "$RC" "0"
+assert_eq "release-branch/create-other-ref: an entry following another ref creates no branch" "$(origin_release "$r")" "none"
+
+# REQ-B1.9: the branch is not created before the tag is on origin.
+r="$tmp/rb-create-tagabsent"
+first_release "$r" "$FOLLOWS"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
+assert_ne "REQ-B1.9 release-branch/create-tag-absent: exits non-zero" "$RC" "0"
+assert_eq "REQ-B1.9 release-branch/create-tag-absent: no branch is created for a tag origin does not hold" \
+  "$(origin_release "$r")" "none"
+
+# A creating push origin rejects fails the run by name, and a re-run retries.
+r="$tmp/rb-create-pushfail"
+first_release "$r" "$FOLLOWS"
+cat >"$r.git/hooks/update" <<'HOOK'
+#!/bin/sh
+[ "$1" != refs/heads/release ]
+HOOK
+chmod +x "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/create-push-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/create-push-fail: no branch exists" "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-push-fail: names the failed creation" "$ERR" "creating 'release'"
+want "release-branch/create-push-fail: the tag is still published" origin_has_tag "$r" v0.1.0
+case "$OUT" in
+  *"created release"*) bad "release-branch/create-push-fail: a rejected push is reported as a creation" ;;
+  *) pass "release-branch/create-push-fail: a rejected push is not reported as a creation" ;;
+esac
+rm -f "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/create-retry: exit 0" "$RC" "0"
+assert_eq "release-branch/create-retry: a re-run after the cause is cleared creates release" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
