@@ -171,6 +171,8 @@ REVIEWS="[{\"user\":{\"login\":\"$CUBIC\"},\"commit_id\":\"$H\",\"body\":\"\"}]"
 want "a cubic review at the head with no review summary reviews nothing" false
 REVIEWS="[{\"user\":{\"login\":\"$CUBIC\"},\"commit_id\":\"$H\",\"body\":null}]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "nor one with no body" false
+REVIEWS="[$(cubic_review "$CUBIC" "$H" ' ')]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "nor one whose summary markers hold nothing" false
 REVIEWS="[$(cubic_review "$CUBIC" "${H:0:12}" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a cubic review naming a prefix of the head is not the head" false
 # Pages arrive as separate arrays, which gh --paginate --jq answers one by one.

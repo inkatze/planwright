@@ -10,7 +10,8 @@
 # whose summary nonetheless reads as one is left out too. Only the summary
 # between cubic's markers is read: a real review's footer can warn about the
 # monthly allowance while the review itself went through. A review with no
-# summary (an empty body, a reply posted as a review) reviewed nothing.
+# summary (an empty body, a reply posted as a review, blank markers) reviewed
+# nothing.
 
 def cubic_login: "cubic-dev-ai[bot]";
 
@@ -18,7 +19,8 @@ def cubic_summary:
   (.body // "") | tostring
   | select(contains("<!-- cubic:review-summary:start -->"))
   | split("<!-- cubic:review-summary:start -->")[1]
-  | split("<!-- cubic:review-summary:end -->")[0];
+  | split("<!-- cubic:review-summary:end -->")[0]
+  | select(test("\\S"));
 
 # cubic_reviewed_commits: over one page of the pulls/<n>/reviews answer, the
 # full commit of each review that counts.
