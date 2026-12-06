@@ -625,10 +625,17 @@ open_slice() {
   parse_root "$@"
   [ -n "$slice_arg" ] || usage
   # Followed, a link would run a tree from anywhere as the slice and take its
-  # comparison.tsv write, as check refuses. A trailing slash is dropped first,
-  # since a link named with one tests as its target.
+  # comparison.tsv write, as check refuses. A trailing / or /. is dropped
+  # first, since a link named with one tests as its target.
   link=$slice_arg
-  while [ "${link%/}" != "$link" ] && [ -n "${link%/}" ]; do link=${link%/}; done
+  while :; do
+    case $link in
+      / | /.) break ;;
+      */) link=${link%/} ;;
+      */.) link=${link%/.} ;;
+      *) break ;;
+    esac
+  done
   [ ! -L "$link" ] || fail_closed "$(one_line "$link") is a symlink (a slice is a directory of its own)"
   slice_dir=$(physical "$slice_arg") || exit 5
   load_slice "$slice_dir"

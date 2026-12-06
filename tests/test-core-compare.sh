@@ -849,11 +849,11 @@ linked record "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
 linked compare "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
 linked speed "$b/cases/no-args/args" "an args" "bad/no-args: args"
 # A named slice directory that is itself a symlink is refused, as check
-# refuses one, even with a trailing slash (which would test as its target):
+# refuses one, even with a trailing / or /. (which would test as its target):
 # followed, a tree from anywhere would run as the slice and take its write.
 ln -s bad "$m/core/compare/bad-link"
 for c in record compare speed; do
-  for arg in "$m/core/compare/bad-link" "$m/core/compare/bad-link/"; do
+  for arg in "$m/core/compare/bad-link" "$m/core/compare/bad-link/" "$m/core/compare/bad-link/." "$m/core/compare/bad-link/./"; do
     run_h "$c" --root "$m" "$arg"
     [ "$rc" = 5 ] || fail "$c, a slice directory $arg that is a symlink: exit $rc, want 5: $(cat "$tmp/err")"
     grep -q 'core/compare/bad-link is a symlink' "$tmp/err" \
