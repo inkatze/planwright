@@ -649,7 +649,6 @@ if [ "$(id -u)" != 0 ]; then
   grep -q "cannot enter $b" "$tmp/err" \
     || fail "record, a slice directory that cannot be entered: not reported: $(cat "$tmp/err")"
 fi
-# A slice directory record cannot write in fails, leaving no partial file.
 chmod 0500 "$b"
 if hermetic_access_denied w "$b"; then
   expect5 "a slice directory that cannot be written"
@@ -657,8 +656,12 @@ if hermetic_access_denied w "$b"; then
     || fail "record, a slice directory that cannot be written: not reported: $(cat "$tmp/err")"
 fi
 chmod 0700 "$b"
+# A write that fails once the partial file exists leaves none behind.
+put "$tmp/failcp/cp" 'exit 1'
+PATH="$tmp/failcp:$PATH" expect5 "a comparison.tsv whose copy fails"
+grep -q 'cannot write .*comparison.tsv' "$tmp/err" || fail "record, a failing copy: not reported: $(cat "$tmp/err")"
 for f in "$b"/.comparison.*; do
-  [ ! -e "$f" ] || fail "record, a slice directory that cannot be written: a partial file was left: $f"
+  [ ! -e "$f" ] || fail "record, a failing copy: a partial file was left: $f"
 done
 mv "$b/slice.conf" "$m/slice.conf.saved"
 expect5 "a slice directory with no slice.conf"
