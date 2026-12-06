@@ -27,10 +27,11 @@ me=scan-secrets
 var=PLANWRIGHT_SECRET_SCAN_RANGE
 
 # refuse <reason> [<git's complaint>]: the complaint may quote the range, which
-# comes from outside, so it is printed stripped to printable bytes.
+# comes from outside, so it is printed stripped of control bytes. Octal ranges,
+# not [:print:]: busybox tr reads a class as the letters it is spelled with.
 refuse() {
   printf '%s\n' "$me: $1; nothing was scanned" >&2
-  [ -z "${2:-}" ] || printf '%s\n' "$2" | tr -cd '[:print:]\n' >&2
+  [ -z "${2:-}" ] || printf '%s\n' "$2" | tr -d '\000-\010\013-\037\177\200-\237' >&2
   exit 2
 }
 
