@@ -150,6 +150,7 @@ with_bullet "$tmp/no-path" 's/resolved literal absolute path/path/'
 run_g "$tmp/no-path"
 want_fail "path criterion dropped" "resolved literal absolute path"
 
+# shellcheck disable=SC2016 # the backticks are the line's literal text
 with_bullet "$tmp/no-agg" 's/under the `check` aggregate/in CI/'
 run_g "$tmp/no-agg"
 want_fail "aggregate criterion dropped" "check aggregate"

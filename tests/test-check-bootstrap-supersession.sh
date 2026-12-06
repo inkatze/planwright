@@ -127,6 +127,7 @@ run_g "$tmp/no-d34"
 
 # --- an edit outside D-34 passes: the check pins D-34 alone.
 new_tree "$tmp/elsewhere"
+# shellcheck disable=SC2016 # the backticks are the file's literal text
 edit "$tmp/elsewhere/specs/bootstrap/design.md" 's/^\*\*Decision:\*\* v1 targets GitHub through the `gh` CLI/**Decision:** v1 targets GitHub only through the `gh` CLI/'
 grep -q 'v1 targets GitHub only through' "$tmp/elsewhere/specs/bootstrap/design.md" \
   || fail "elsewhere fixture: the edit did not apply"

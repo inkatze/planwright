@@ -1,3 +1,120 @@
 #!/bin/sh
-# check-bootstrap-supersession.sh — stub; the check lands in the next commit.
-exit 0
+# check-bootstrap-supersession.sh — the bootstrap bundle's portable-shell
+# runtime decision (specs/bootstrap/design.md D-34) keeps the wording it was
+# signed with, and carries a superseded-by note naming core-rewrite's Go
+# decision (core-rewrite D-2), which must exist. A record superseded in place
+# keeps its body untouched (doctrine/spec-format.md), so the body is pinned
+# here verbatim: any edit to it, its heading, or text after the note fails.
+# Only the note's own paragraph may follow the body.
+#
+# Usage: check-bootstrap-supersession.sh [--root <dir>]
+#   (default: this script's repo)
+# Exit codes: 0 conforms; 1 findings, on stderr; 2 usage or a missing file.
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+me=check-bootstrap-supersession
+root=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --root)
+      [ $# -ge 2 ] || {
+        printf '%s\n' "$me: --root needs a directory" >&2
+        exit 2
+      }
+      root=$2
+      shift 2
+      ;;
+    *)
+      printf '%s\n' "usage: $me [--root <dir>]" >&2
+      exit 2
+      ;;
+  esac
+done
+if [ -z "$root" ]; then
+  root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+fi
+old=$root/specs/bootstrap/design.md
+new=$root/specs/core-rewrite/design.md
+for f in "$old" "$new"; do
+  [ -f "$f" ] && [ -r "$f" ] || {
+    printf '%s\n' "$me: cannot read ${f#"$root"/}" >&2
+    exit 2
+  }
+done
+
+findings=0
+finding() {
+  printf '%s\n' "$me: $*" >&2
+  findings=$((findings + 1))
+}
+
+# A function, not a heredoc inside $(...): bash 3.2 (macOS /bin/sh) misparses
+# unbalanced parentheses in a heredoc nested in a command substitution.
+pinned() {
+  cat <<'EOF'
+### D-34: Implementation runtime is portable POSIX/bash  (N)
+
+**Decision:** The validator, hooks, and writer scripts are portable shell (bash, POSIX
+where feasible, compatible with macOS bash 3.2 and BSD tooling).
+
+**Alternatives considered:**
+- Python (stdlib). Rejected because: it adds an interpreter dependency the seed's "no mise"
+  spirit pushes against.
+- Node/TypeScript. Rejected because: it adds a toolchain + build step for small scripts.
+
+**Chosen because:** zero extra runtime for adopters beyond a shell + git + gh; matches
+pair-flow's shell scripts and Claude Code hook norms. Heavier logic (gate parsing) is
+awkward but tractable in shell + awk.
+EOF
+}
+
+# part <body|note|tail|count>: one part of the D-34 section. The note is the
+# paragraph opening with the marker; body is what precedes it, tail follows.
+part() {
+  awk -v want="$1" '
+    /^### D-34: / { heads++; on = 1; where = "body"; if (want == "body") print; next }
+    on && /^##/ { on = 0 }
+    !on { next }
+    where == "body" && /^\*\*Superseded-by: core-rewrite D-2\*\*/ { where = "note"; notes++ }
+    where == "note" && /^$/ { where = "tail" }
+    where == want { print }
+    END { if (want == "count") printf "%d %d\n", heads, notes }
+  ' "$old"
+}
+
+counts=$(part count)
+heads=${counts% *}
+notes=${counts#* }
+if [ "$heads" = 0 ]; then
+  finding "specs/bootstrap/design.md has no D-34 decision heading"
+elif [ "$heads" != 1 ]; then
+  finding "specs/bootstrap/design.md has $heads D-34 decision headings"
+else
+  want=$(pinned)
+  body=$(part body)
+  if [ "$body" != "$want" ]; then
+    at=$(printf '%s\n' "$body" | awk -v want="$want" '
+      BEGIN { n = split(want, w, "\n") }
+      { if ($0 != w[NR]) { print NR; done = 1; exit } }
+      END { if (!done) print (NR < n ? NR + 1 : n + 1) }
+    ')
+    finding "D-34's signed wording changed (first difference at line $at of the decision); a superseded record's body stays untouched"
+  fi
+  [ "$notes" = 1 ] \
+    || finding "D-34 has no superseded-by note naming core-rewrite D-2 (a paragraph opening '**Superseded-by: core-rewrite D-2**')"
+  tail=$(part tail)
+  [ -z "$(printf '%s' "$tail" | tr -d ' \n')" ] \
+    || finding "D-34's wording changed: text follows its superseded-by note"
+fi
+
+grep -q '^### D-2: ' "$new" \
+  || finding "specs/core-rewrite/design.md has no D-2 decision, which D-34's note names"
+
+if [ "$findings" -gt 0 ]; then
+  printf '%s\n' "$me: $findings finding(s)" >&2
+  exit 1
+fi
+printf '%s\n' "$me: bootstrap D-34 keeps its signed wording and its superseded-by note naming core-rewrite D-2"
