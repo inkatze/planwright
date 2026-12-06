@@ -522,6 +522,18 @@ Recorded while building; not part of the signed register above.
   sign-off; the seven performance, test, structure and documentation items
   are listed as a follow-up in the pull request, which opens after one more
   review.
+- **Third zone ruling (2026-12-05).** That review stopped a third time with
+  nothing applied: the second round's own fixes had made nine things worse,
+  twelve of them failed in a near spelling, and it found more in older code.
+  Each round had found a fresh set of spellings, so the operator's picklist
+  answer, relayed by mission control, changes the shape rather than the list:
+  "Ask on unreadable, then fix (Recommended)". Where the floor reads by a
+  list of known spellings (a program that runs another, a connector tool's
+  name, PowerShell text), what it cannot fully read asks, as REQ-D1.10's last
+  sentence already requires. The nine regressions and the four findings of
+  high severity are fixed on the branch, each as its own pending sign-off;
+  the rest is listed as a follow-up in the pull request, which opens on
+  targeted tests with no further full review round.
 
 ## Sign-off
 
