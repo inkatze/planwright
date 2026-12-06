@@ -226,6 +226,11 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		// reads on leaves the steps after it unread.
 		"a comment in a flow list": "jobs:\n  a:\n    steps:\n      - env: [a, # ]\n      b]\n      - run: if true; then :; fi\n",
 		"a tab after a dash":       "jobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n      -\trun: if true; then :; fi\n      - run: if true; then :; fi\n",
+		// An explicit key or its value inside a list item, where a quote left
+		// open behind the indicator went unseen.
+		"an explicit key in an item": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - ? k\n            : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit value":          "jobs:\n  a:\n    name:\n      : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit key, tabbed":    "jobs:\n  a:\n    ?\tsteps\n    :\n      - run: if true; then :; fi\n",
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {

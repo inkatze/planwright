@@ -150,7 +150,8 @@ func blockLines(ls []line) []bool {
 const oddBreaks = "\r\u0085\u2028\u2029"
 
 // shape refuses a structural line whose meaning the subset would misread: a
-// list dash followed by a tab, a key behind an anchor, tag or alias, a key
+// list dash followed by a tab, an explicit key or its value (a line opening
+// with ? or :), a key behind an anchor, tag or alias, a key
 // with escapes, a steps key in another case, a flow mapping, and a quoted
 // value or flow list left open at the line's end, whose next lines could
 // read as keys or block headers.
@@ -161,6 +162,9 @@ func shape(l line) error {
 	}
 	if strings.HasPrefix(text, "-\t") {
 		return errors.New("a tab after a list dash is not modeled")
+	}
+	if c := text[0]; (c == '?' || c == ':') && (len(text) == 1 || text[1] == ' ' || text[1] == '\t') {
+		return errors.New("an explicit key is not modeled")
 	}
 	if strings.ContainsRune("&!*", rune(text[0])) && strings.Contains(text, ":") {
 		return errors.New("an anchor, tag or alias on a key is not modeled")
@@ -306,8 +310,6 @@ func Steps(src []byte) ([]Step, error) {
 			continue
 		}
 		switch text := ls[i].text; {
-		case text == "?" || strings.HasPrefix(text, "? "):
-			return nil, fmt.Errorf("line %d: an explicit key is not modeled", ls[i].n)
 		case flowSteps.MatchString(text):
 			return nil, fmt.Errorf("line %d: a steps list inside a flow mapping is not modeled", ls[i].n)
 		}
