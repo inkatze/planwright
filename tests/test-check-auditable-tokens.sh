@@ -195,6 +195,19 @@ with_bullet "$tmp/isnt" "s/a reproducible build/a build that isn't a reproducibl
 run_g "$tmp/isnt"
 want_fail "criterion denied by a contraction" "criterion missing: reproducible build"
 
+n=0
+for neg in lacking neither nor cannot nothing; do
+  n=$((n + 1))
+  with_bullet "$tmp/neg-$n" "s/a reproducible build/a build, $neg a reproducible build/"
+  run_g "$tmp/neg-$n"
+  want_fail "criterion denied by '$neg'" "criterion missing: reproducible build"
+done
+
+# The window ends three words after the negator: a fourth word frees the phrase.
+with_bullet "$tmp/neg-far" 's/a reproducible build/a build not built from one a reproducible build/'
+run_g "$tmp/neg-far"
+[ "$rc" = 0 ] || fail "negator four words away: want exit 0, got $rc: $(cat "$tmp/err")"
+
 with_bullet "$tmp/neg-hyphen" 's/and pinned checksum/and not a SHA-256 pinned checksum/'
 run_g "$tmp/neg-hyphen"
 want_fail "criterion denied across a hyphenated word" "criterion missing: pinned checksum"
