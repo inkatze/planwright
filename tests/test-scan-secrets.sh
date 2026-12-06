@@ -101,15 +101,16 @@ commit "owned: add a fixture"
 printf '%s:owned-fixture.txt:private-key:1\n' "$(g rev-parse HEAD)" >"$repo/.gitleaksignore"
 commit "owned: allowlist the fixture"
 
-# shadow: a finding beside a tracked file named like the range that scans it.
+# shadow: a finding beside two tracked files, one named like the range that
+# scans it and one like the commit id its parent's range leaves out.
 g checkout -q -b shadow main
 write_key shadowed.txt
 echo x >"$repo/HEAD"
-commit "shadow: add a key and a file named HEAD"
+echo x >"$repo/$(g rev-parse main)"
+commit "shadow: add a key and files named like revisions"
 
-# moved: a commit removing and adding more files than the rename limit, which
-# git's rename detection warns about when it gives up pairing them.
-g config diff.renameLimit 3
+# moved: a commit removing and adding more files than the rename limit its case
+# sets, which git's rename detection warns about when it gives up pairing them.
 g checkout -q -b moved main
 mkdir "$repo/before"
 for n in 1 2 3 4 5 6 7 8; do
@@ -188,7 +189,7 @@ refused clean 'clean..clean' 'names no commit' "a range holding no commit is ref
 # A tag named like the base makes the short name ambiguous: git resolves it to
 # the tag, here one that would leave the key's commit out of the range.
 g tag origin/main leaky~1
-refused leaky 'origin/main..HEAD' 'does not resolve' "a range git resolves with a complaint is refused"
+refused leaky 'origin/main..HEAD' 'does not resolve [A-Z_]* cleanly' "a range git resolves with a complaint is refused"
 grep -q "refname 'origin/main' is ambiguous" "$tmp/out" || fail "git's complaint about the range is not printed"
 g tag -d origin/main >"$tmp/discard"
 
@@ -210,13 +211,23 @@ grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" || fail "a missing
 ok "a missing gitleaks fails the scan instead of passing it"
 
 # With no gitleaks the script stops at that refusal only once every check of
-# the range has passed, so reaching it shows the walk raised no complaint.
+# the range has passed, so reaching it shows git took the range without
+# complaint. The rename limit is set for its case alone.
+g config diff.renameLimit 3
 g log -p --format= moved~1..moved 2>&1 >"$tmp/discard" | grep -q 'rename detection was skipped' \
   || fail "the moved fixture does not make git warn about its rename limit"
 scan moved origin/main..HEAD
 grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" \
   || fail "a commit replacing more files than the rename limit is refused as a complaint"
 ok "a commit replacing more files than the rename limit is walked without complaint"
+g config --unset diff.renameLimit
+
+# Without the closing -- git calls a commit id ambiguous when the checkout
+# holds a file of that name, in the count and in the walk alike.
+scan shadow 'HEAD~1..HEAD'
+grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" \
+  || fail "a tracked file named like a commit id of the range gets the range refused"
+ok "a tracked file named like a commit id of the range does not make it ambiguous"
 scan_path=$tmp/bin:$PATH
 
 # --- wiring -------------------------------------------------------------------
