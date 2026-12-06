@@ -44,7 +44,7 @@ The `plan` job's `mac` step decides, and prints its reason in the run
 summary:
 
 - **Self-hosted** only when `PLANWRIGHT_MAC_RUNNER` is `self-hosted` **and**
-  the event is a push (CI runs on pushes to `main` only).
+  the event is a push (the workflow's only push trigger is `main`).
 - **GitHub's hosted macOS** in every other case: the variable unset or any
   other value, or an event that is not a push, where the macOS jobs do not
   run at all. An unknown case falls back to hosted, never the other way.
@@ -100,8 +100,8 @@ sign-in, no SSH keys, nothing in its keychain the jobs could read.
 The runner runs this script before every job when its `.env` file (in the
 runner's install directory) sets
 `ACTIONS_RUNNER_HOOK_JOB_STARTED=<absolute path to the script>`. A non-zero
-exit fails the job before its first step. It fails closed: an unreadable
-payload, an unknown event, or a missing value all refuse.
+exit fails the job before its first step. It fails closed: a wrong
+repository, any event but a push, or a missing value all refuse.
 
 ```sh
 #!/bin/sh
