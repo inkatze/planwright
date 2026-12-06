@@ -4,8 +4,10 @@ planwright's code runs on adopters' machines, so the "Stay auditable" rule in
 [security posture](../../doctrine/security-posture.md) holds it to criteria
 any language can meet, rather than to one language. Before the core rewrite
 the rule said scripts are plain portable shell; the Go executable (core-rewrite
-D-2) replaced that wording with the criteria below, and every duty the shell
-wording carried is kept.
+D-2) replaced that wording with the criteria below. "Plain portable shell"
+named a language and its portability, which the criteria deliberately retire
+for the rule as a whole (the shell that remains still holds the bash 3.2
+floor, `check:bash32`); every other duty the shell wording carried is kept.
 
 ## The criteria
 
@@ -19,17 +21,21 @@ wording carried is kept.
   `hooks/mission-control/`.
 - **A reproducible build with a pinned checksum.** A compiled artifact is
   built reproducibly from that source, and its SHA-256 is committed in the
-  tree (`core/release.sha256`). The launcher refuses any executable whose
-  checksum differs from the pin; [Delivering the core executable](delivery.md)
-  covers the fetch and verification.
+  tree (`core/release.sha256`). The launcher verifies a fetched executable
+  against the pin and refuses one whose recorded checksum is not the pin's;
+  it rehashes an installed executable whenever its size or modification
+  time changed since install, and otherwise trusts the check made then.
+  [Delivering the core executable](delivery.md) covers the fetch and
+  verification.
 - **Run by a resolved literal absolute path.** A skill calls a plugin script
   by its resolved literal absolute path, never through an unexpanded variable
   ([plugin-script invocation](../../doctrine/plugin-script-invocation.md)).
-  The `planwright` command a skill reaches on the Bash tool's `PATH` is the
-  launcher in the plugin's own `bin/`, and a shim execs that launcher by the
-  path it resolved; the launcher in turn runs the executable only by the
-  absolute path it resolved in the plugin's data home, and only while its
-  checksum matches the pin.
+  In plugin delivery, the `planwright` command a skill reaches on the Bash
+  tool's `PATH` is the launcher in the plugin's own `bin/`; a writer-mode
+  install puts nothing on `PATH` and reaches the core only through the
+  shims. A shim execs that launcher by the path it resolved, and the
+  launcher runs the executable only by the absolute path it resolved in its
+  core home, subject to the checksum checks above.
 - **Lint and secret scan for each language under the check aggregate.**
   `mise run check` lints shell with shellcheck and Go with `gofmt` and
   `go vet`, and the secret scan runs over the whole history. This is the
