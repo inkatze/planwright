@@ -372,6 +372,9 @@ gate: a dirty tree, a local `main` out of sync with `origin/main`, the target
 tag already present locally or on `origin` (idempotency), the target version not
 strictly greater than the latest release tag (monotonicity), GitHub CI not
 green on the release commit (checked against the real external state via `gh`),
+a red `main` (where `main` carries `.github/workflows/ci.yml`: its newest
+finished push run of that workflow failed or timed out, on whichever commit, or
+that state cannot be read),
 or, when the release commit carries the core (`core/`), its checksum pin
 missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
 toolchain `mise.toml` pins). A

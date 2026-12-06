@@ -174,6 +174,29 @@ case "$1" in
     # supplies the list directly (multiple PRs / labels); GH_PR_NUMBER is the
     # single-PR-no-labels shorthand used by the older fixtures. Unset/empty
     # means no PR found, mirroring gh's real `-q` yielding "null" on `[]`.
+    # main-ci-state.sh's two reads, which the red-main gate makes in a
+    # repository carrying a ci workflow: main's completed push runs of it
+    # (GH_MAIN_RUNS_JSON, default none; GH_MAIN_RUNS_FAIL=1 models the read
+    # failing) and a failed run's jobs (GH_MAIN_JOBS_JSON, default none). The
+    # path is $2, or $3 behind --paginate.
+    api_path=$2
+    [ "$2" != --paginate ] || api_path=$3
+    case "$api_path" in
+      *actions/workflows/*/runs\?*)
+        if [ "${GH_MAIN_RUNS_FAIL:-0}" = 1 ]; then
+          echo "gh: error connecting to api.github.com" >&2
+          exit 1
+        fi
+        [ -n "${GH_MAIN_RUNS_JSON:-}" ] || GH_MAIN_RUNS_JSON='{"workflow_runs":[]}'
+        printf '%s\n' "$GH_MAIN_RUNS_JSON"
+        exit 0
+        ;;
+      */actions/runs/*/jobs*)
+        [ -n "${GH_MAIN_JOBS_JSON:-}" ] || GH_MAIN_JOBS_JSON='{"jobs":[]}'
+        printf '%s\n' "$GH_MAIN_JOBS_JSON"
+        exit 0
+        ;;
+    esac
     case "$2" in
       *"/pulls")
         # GH_API_PULLS_FAIL=1 models the query itself failing (network/auth/
@@ -566,6 +589,66 @@ run_publish "$r" GH_CI=red GH_RELEASE_EXISTS=0
 assert_ne "gate/ci: exits non-zero" "$RC" "0"
 assert_contains "gate/ci: names the ci gate" "$ERR" "ci gate"
 deny "gate/ci: no local tag created" local_has_tag "$r" v0.1.0
+
+# 4f-2. THE RED-MAIN GATE (universal-binary REQ-B1.8): no release publishes
+#       while main is red, whatever the release commit's own checks say. In a
+#       repository carrying the ci workflow, the newest decided push run of it
+#       on main decides.
+# ci_repo <dir> <version> — a fixture repository whose main carries ci.yml.
+ci_repo() {
+  new_repo "$1"
+  mkdir -p "$1/.github/workflows"
+  printf 'name: ci\n' >"$1/.github/workflows/ci.yml"
+  seed_version "$1" "$2"
+}
+# main_run <id> <conclusion> — one completed push run of ci on main.
+main_run() {
+  printf '{"workflow_runs":[{"id":%s,"event":"push","head_branch":"main","status":"completed","conclusion":"%s","created_at":"2026-12-01T00:00:00Z","head_sha":"1111111111111111111111111111111111111111"}]}' "$1" "$2"
+}
+r="$tmp/main-red"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4242 failure)" \
+  GH_MAIN_JOBS_JSON='{"jobs":[{"name":"macos-test (2)","conclusion":"failure"},{"name":"test (1)","conclusion":"success"},{"name":"macos-smoke","conclusion":"timed_out"}]}'
+assert_ne "REQ-B1.8 main-red: a release refuses while the latest completed main run failed" "$RC" "0"
+assert_contains "REQ-B1.8 main-red: names the main gate" "$ERR" "main gate"
+assert_contains "REQ-B1.8 main-red: names the failed run" "$ERR" "4242"
+assert_contains "REQ-B1.8 main-red: names a failed job" "$ERR" "macos-test (2)"
+assert_contains "REQ-B1.8 main-red: names a timed-out job" "$ERR" "macos-smoke"
+deny "REQ-B1.8 main-red: no local tag created" local_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-red: no tag pushed" origin_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-red: no Release created" gh_called "$LOG" "release create"
+
+r="$tmp/main-green"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4243 success)"
+assert_eq "REQ-B1.8 main-green: a release publishes when the latest completed main run succeeded" "$RC" "0"
+want "REQ-B1.8 main-green: the main runs were read" gh_called "$LOG" "actions/workflows/ci.yml/runs"
+want "REQ-B1.8 main-green: tag pushed" origin_has_tag "$r" v0.1.0
+want "REQ-B1.8 main-green: Release created" gh_called "$LOG" "release create"
+
+# A read that fails is never taken for a green main.
+r="$tmp/main-unreadable"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1
+assert_ne "REQ-B1.8 main-unreadable: a release refuses when main's state cannot be read" "$RC" "0"
+assert_contains "REQ-B1.8 main-unreadable: names the main gate" "$ERR" "main gate"
+deny "REQ-B1.8 main-unreadable: no local tag created" local_has_tag "$r" v0.1.0
+
+# A main with no decided run yet (a new repository's first release) passes.
+r="$tmp/main-none"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "REQ-B1.8 main-none: a release publishes when main has no decided run" "$RC" "0"
+want "REQ-B1.8 main-none: the main runs were read" gh_called "$LOG" "actions/workflows/ci.yml/runs"
+
+# A repository with no ci workflow has no main run to read: the gate does not
+# apply, and no read that could fail is made.
+r="$tmp/main-no-workflow"
+new_repo "$r"
+seed_version "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1
+assert_eq "REQ-B1.8 no-workflow: a repository without ci.yml publishes" "$RC" "0"
+deny "REQ-B1.8 no-workflow: no main run is read" gh_called "$LOG" "actions/workflows"
 
 # 4h. THE UNTAGGED-WINDOW DEADLOCK FIX (REQ-E1.1 vs REQ-D1.3). The window-lock
 #     check (release-window.yml) is RED BY DESIGN on `main` throughout the

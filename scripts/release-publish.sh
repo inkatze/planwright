@@ -15,7 +15,10 @@
 #      tag absent locally and on `origin` (idempotency); the target strictly
 #      greater than the latest release tag (monotonicity; vacuous on the first
 #      release); GitHub CI green on the release SHA, checked against the real
-#      external state via `gh` (REQ-D1.3); and, in a tree carrying core/, a
+#      external state via `gh` (REQ-D1.3); main not red, where main carries
+#      .github/workflows/ci.yml (scripts/main-ci-state.sh: the newest decided
+#      push run of it on main, an unreadable state refusing; universal-binary
+#      REQ-B1.8); and, in a tree carrying core/, a
 #      version the core can be built at (one -prerelease or +build suffix,
 #      not both) and the release commit's core/release.sha256 matching a fresh
 #      reproducible build (its own scripts/check-core-pin.sh against the
@@ -342,6 +345,27 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
     echo "release-publish: publishing without positive CI confirmation on $release_sha (require_ci=false; CI verdict: none)" >&2
   elif [ "$ci_verdict" != "green" ]; then
     die "ci gate: GitHub CI is not green on the release commit $release_sha (verdict: ${ci_verdict:-unknown})"
+  fi
+
+  # Main not red: the newest decided push run of the ci workflow on main, which
+  # a later commit than the release commit may own. A read that fails is never
+  # taken for green. A repository whose main carries no ci.yml has no such run,
+  # and asking the forge for one would fail every release there, so the gate
+  # applies only where the workflow exists.
+  if git cat-file -e "$MAIN_REF:.github/workflows/ci.yml" 2>/dev/null; then
+    [ -r "$script_dir/main-ci-state.sh" ] \
+      || die "main gate: main-ci-state.sh is missing or unreadable (broken install)"
+    main_rc=0
+    main_state=$(/bin/bash "$script_dir/main-ci-state.sh") || main_rc=$?
+    case $main_rc in
+      0) ;;
+      4)
+        main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "red" { print "run " $2 " (" $3 ") at " $4; exit }')
+        main_failed=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "failed" { out = out (out == "" ? "" : ", ") $2 } END { print out }')
+        die "main gate: main is red: ci $(sanitize_printable "${main_run:-run unknown}"); failed jobs: $(sanitize_printable "${main_failed:-none named}"). Fix main and wait for its ci run to pass, then re-run"
+        ;;
+      *) die "main gate: could not read whether main is red (main-ci-state exited $main_rc); resolve connectivity/auth and re-run" ;;
+    esac
   fi
 
   # Core checksum pin: in a tree that carries the core, the release commit's
