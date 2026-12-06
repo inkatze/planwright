@@ -255,7 +255,7 @@ func TestAValueLeftOpenFails(t *testing.T) {
 		`[a, # ]`, `[a, #]`, `[a # , b]`, `["a" # ]`, `["a"#]`, `[#a]`, `[[a]#]`,
 		// A quote after a space or colon inside an entry opens a quoted
 		// text for some readers and is a plain character for others.
-		`[a: "b, c]`, `[a "b #", c]`, `["a":"b, c]`,
+		`[a: "b, c]`, `[a "b #", c]`, `["a":"b, c]`, `[a: 'b, c]`, `[[a]'b']`, `["a" 'b']`,
 	} {
 		got, err := Check([]byte(" name: "+v+hidden), nil)
 		if err == nil && len(got) == 0 {
@@ -273,7 +273,7 @@ func TestAValueLeftOpenFails(t *testing.T) {
 // trailing comment hold.
 func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	for _, v := range []string{
-		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
+		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `'a\'`, `['a\', b]`, `"a""`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
 		`{}`, `{ }`, `{} # none`,
 		// Text that only looks like a steps key inside a flow mapping.
 		`Build, steps: all`, `push # {steps: x}`, `a {steps: b}`,
