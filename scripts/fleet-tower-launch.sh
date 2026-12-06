@@ -40,7 +40,8 @@
 # dies later than that (a refused login, a rate limit) is not caught here;
 # the watchdog's next tick, or the next operator, is what notices it. The log
 # is `<fleet-home>/tower-launch/<name>.log`, owner-only, never overwritten.
-# Exit: 0 started (or planned); 2 usage, a refused input, the tower profile
+# Exit: 0 started (or planned); 2 usage, a refused input, bare or safe mode
+#   asked for in the environment (--dry-run included), the tower profile
 #   unreadable (named on stderr), no usable CLI, or a log already at the
 #   name; 4 the tower exited at once (its log named on stderr).
 #
@@ -159,6 +160,9 @@ fi
 
 set -- "$script_dir/fleet-dispatch-env.sh" --inbound accept "$cli" -p --name "$name" \
   --settings "$profile" --output-format json "$prompt"
+# The wrapper would refuse bare or safe mode only once the tower starts, after
+# its log is created and its launch reported; asked here, nothing is.
+/bin/sh "$script_dir/fleet-dispatch-env.sh" --check "$cli" </dev/null >/dev/null || exit 2
 
 if [ "$dry" = 1 ]; then
   printf 'tower-launch%sargv' "$TAB"
