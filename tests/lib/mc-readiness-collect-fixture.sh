@@ -118,6 +118,7 @@ case "\$1 \$2" in
   "api --paginate") case "\$3" in
     "repos/acme/web/pulls/7/files?"*) [ -f "$tmp/files.json" ] && exec jq -r "\$jqp" "$tmp/files.json" ;;
     "repos/acme/web/issues/7/comments?"*) [ -f "$tmp/comments.json" ] && exec jq -r "\$jqp" "$tmp/comments.json" ;;
+    "repos/acme/web/pulls/7/reviews?"*) [ -f "$tmp/reviews.json" ] && exec jq -r "\$jqp" "$tmp/reviews.json" ;;
   esac ;;
 esac
 exit 1

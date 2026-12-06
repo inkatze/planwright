@@ -105,6 +105,10 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       the run attempt behind a marker the
                                       workflow (github-actions[bot]) posted
                                       at the head
+  cubicreview<TAB><commit>            one per review of cubic's that
+                                      scripts/cubic-review.jq counts, a
+                                      quota or limit refusal never one,
+                                      with the commit it reviewed
   thread<TAB><id><TAB>open|resolved   one per review thread
   finding<TAB><reviewer><TAB><id><TAB>answered|unanswered
                                       an automated reviewer's thread
@@ -179,7 +183,9 @@ THE WALK refuses, each failure one line:
     the latest one github-actions[bot] posted for a run attempt, naming the
     full head with status success, whose attempt is a PR-Agent one, has a
     start time read and finished green. Any other marker is named and not
-    counted;
+    counted. A head cubic reviewed (a cubicreview row naming the full head)
+    needs no PR-Agent run, draft or ready: PR-Agent is the backup for a head
+    cubic refused for quota or limit, or left unreviewed;
   - a pending check on a ready pull request, told by its run's creation time:
     created at or after the flip, it is the flip's own run and only has to
     finish; created before the flip and still running at it, the flip came
@@ -538,6 +544,7 @@ $1 == "head" { head = $2 }
 $1 == "require" && $2 == "pr-agent" { needbot = 1 }
 $1 == "botmark" { mk[++nmk] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }
 $1 == "botattempt" { att[$2] = $3 "\t" $4 "\t" $5 }
+$1 == "cubicreview" { cubic[$2] = 1 }
 $1 == "bypass" { byp[++nb] = $2 "\t" $3 }
 $1 == "check" && ($2 == "macos-suite" || $2 == "macos-smoke" || $2 ~ /^macos-(suite|smoke) /) {
   j = ($2 ~ /^macos-suite/) ? "macos-suite" : "macos-smoke"
@@ -593,11 +600,12 @@ END {
   # before the flip counts; one still running at the flip is a too-early flip,
   # which describe() names. A spec-only draft is held for its sign-off alone:
   # its flip fires the review, as the kickoff flip does, and once ready it
-  # needs that run.
+  # needs that run. A head cubic reviewed needs no PR-Agent run: PR-Agent is
+  # the backup for a head cubic refused or left unreviewed.
   # No apostrophe here: this is a shell string.
   speconly = (speconly_head == head)
   marked = needbot ? bot_marker() : 0
-  nobotrun = needbot && !botseen && !marked
+  nobotrun = needbot && !botseen && !marked && !(head in cubic)
   if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
   reviewdue = nobotrun && state == "draft" && !speconly
   if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
@@ -1246,6 +1254,14 @@ EOF
   else
     # A failed read, whose partial output must not stand.
     : >"$cl_tmp/marks"
+  fi
+  # cubic's reviews, which spare a head it reviewed the PR-Agent run. Advisory
+  # like the marker read: a failed read leaves no row, so the walk asks for
+  # the PR-Agent run as before.
+  if cl_cubic=$(cat -- "$script_dir/cubic-review.jq") \
+    && gh api --paginate "repos/$2/pulls/$3/reviews?per_page=100" --jq "$cl_cubic"' cubic_reviewed_commits | "cubicreview\t" + .' \
+      >"$cl_tmp/cubic" 2>"$cl_tmp/err"; then
+    cat "$cl_tmp/cubic" >>"$cl_tmp/marks"
   fi
   : >"$cl_tmp/steps"
   cl_wt=$4

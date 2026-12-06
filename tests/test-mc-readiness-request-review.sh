@@ -376,11 +376,53 @@ expect_rc "a draft whose only marker is refused still needs the review" 4
 expect_out "it is told to request it, naming the refused marker" "$BOT_DUE; run marker 4475.3 was posted by alice, not the PR-Agent workflow"
 
 # ---------------------------------------------------------------------------
+# A head cubic reviewed needs no PR-Agent run (r-152: PR-Agent stands in for
+# cubic only when cubic refused for quota or limit, or posted nothing). The
+# collector writes a cubicreview row only for a review the shared rule
+# (scripts/cubic-review.jq) counts, refusals left out.
+# ---------------------------------------------------------------------------
+CUBIC_HEAD="cubicreview,$H"
+CUBIC_OLD="cubicreview,2222222222222222222222222222222222222222"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed the head" $DRAFT "$CUBIC_HEAD"
+expect_rc "a draft whose head cubic reviewed, nothing else owing, is flip-ready" 0
+expect_eq "and reads ready, no PR-Agent review asked for" "ready${tab}$H"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed the head, post-pr incomplete" $DRAFT "$CUBIC_HEAD" "$POST_PR_GAP"
+expect_rc "with cubic's review in, a post-pr gap holds the draft" 4
+expect_out "as a gap, waiting on no PR-Agent run" "fail${tab}cadence${tab}post-pr: no completion record"
+lacks "and no request token" "request-review${tab}"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed an older head only" $DRAFT "$CUBIC_OLD"
+expect_rc "a cubic review of an older head leaves the draft due its bot review" 4
+expect_eq "it is told to request the review, as before" "request-review${tab}$H
+$BOT_DUE"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed a prefix of the head" $DRAFT "cubicreview,111111111111"
+expect_rc "a row naming a prefix of the head is not the head" 4
+# shellcheck disable=SC2086
+walk_rows "ready, cubic reviewed the head, no PR-Agent run" $READY "$CUBIC_HEAD"
+expect_rc "a ready pull request whose head cubic reviewed needs no PR-Agent run" 0
+lacks "and the bot-review refusal is not raised" "fail${tab}bot-review"
+# shellcheck disable=SC2086
+walk_rows "ready, cubic reviewed an older head only" $READY "$CUBIC_OLD"
+expect_out "a ready pull request with cubic's review of an older head still needs one" "$NO_RUN"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed the head, PR-Agent run red" $DRAFT "$CUBIC_HEAD" "check,PR-Agent,FAILURE"
+expect_rc "cubic's review never clears a red PR-Agent check" 4
+expect_out "named" "fail${tab}check${tab}PR-Agent is FAILURE"
+# shellcheck disable=SC2086
+walk_rows "draft, cubic reviewed the head, finding open" $DRAFT "$CUBIC_HEAD" "finding,cubic-dev-ai[bot],t9,unanswered"
+expect_rc "cubic's unanswered finding still holds the flip" 4
+expect_out "named" "fail${tab}finding${tab}cubic-dev-ai[bot] t9 is unanswered"
+
+# ---------------------------------------------------------------------------
 # The contract names the token.
 # ---------------------------------------------------------------------------
 mc_run mc-readiness.sh --help
 expect_out "--help states the request verdict" "request-review<TAB><head>"
 lacks "--help no longer names the flip-first verdict" "flip-for-review"
+expect_out "--help names the cubic review row" "cubicreview<TAB><commit>"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-readiness-request-review: $failures failure(s)" >&2

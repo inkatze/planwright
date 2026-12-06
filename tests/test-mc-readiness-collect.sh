@@ -226,6 +226,41 @@ printf '# jobs:\n#   image: pragent/pr-agent@sha256:0\njobs: {}\n' >"$repo/.gith
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-pa"
 c=$(cat "$tmp/collected-pa" 2>/dev/null)
 hasnt "a workflow naming the PR-Agent image only in a comment states no bot-review requirement" "require${tab}pr-agent"
+
+# cubic's reviews: one of the head and one of another head count, a refusal in
+# the summary, a review with no summary and a person's review in cubic's shape
+# do not (scripts/cubic-review.jq). The run markers are kept out, so only
+# cubic's review can meet the bot-review condition.
+printf 'jobs:\n  review:\n    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$repo/.github/workflows/pr-agent.yml"
+mv "$tmp/comments.json" "$tmp/comments.json.keep"
+cs='<!-- cubic:review-summary:start -->'
+ce='<!-- cubic:review-summary:end -->'
+cat >"$tmp/reviews.json" <<EOF
+[{"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": "$cs\n**0 issues found across 2 files.**\n$ce\n\n<sub>You are at 91% of the monthly reviewed-line limit.</sub>"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$H", "body": "$cs\n**2 issues found across 3 files.**\n$ce"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": "$cs\n**cubic reached this workspace's review limit.**\n$ce"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": ""},
+ {"user": {"login": "alice"}, "commit_id": "$head", "body": "$cs\n**0 issues found.**\n$ce"}]
+EOF
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-cubic"
+expect_rc "collect over a pull request cubic reviewed" 0
+c=$(cat "$tmp/collected-cubic" 2>/dev/null)
+if grep -q 'repos/acme/web/pulls/7/reviews' "$tmp/gh.calls"; then ok "the pull request's reviews are read"; else fail "no review read: $(cat "$tmp/gh.calls")"; fi
+has "cubic's review of the head is collected" "cubicreview${tab}$head"
+has "and its review of another head, for the walk to judge" "cubicreview${tab}$H"
+n_cr=$(printf '%s\n' "$c" | grep -c "^cubicreview${tab}")
+if [ "$n_cr" -eq 2 ]; then ok "a refusal, a review with no summary and a person's review are not collected"; else fail "expected two cubicreview rows, got $n_cr"; fi
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-cubic" --conditions "$tmp/no-cond"
+expect_no_out "cubic's collected review of the head meets the bot-review condition" "fail${tab}bot-review"
+mv "$tmp/reviews.json" "$tmp/reviews.json.keep"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-nocubic"
+expect_rc "collect when the reviews cannot be read" 0
+c=$(cat "$tmp/collected-nocubic" 2>/dev/null)
+hasnt "a failed review read leaves no cubic row" "cubicreview${tab}"
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-nocubic" --conditions "$tmp/no-cond"
+expect_out "and the walk asks for the PR-Agent run" "fail${tab}bot-review${tab}no PR-Agent run at"
+rm -f "$tmp/reviews.json.keep"
+mv "$tmp/comments.json.keep" "$tmp/comments.json"
 rm -f "$repo/.github/workflows/pr-agent.yml"
 
 # A superseded run: two ci runs on the head, the older one cancelled by the

@@ -248,9 +248,12 @@ kickoff flip does); a draft whose run is still going or red is not-ready; and a 
 going at the flip means the flip came too early. The configured flip
 (`scripts/ready-flip.sh`) waits for a finished PR-Agent run on the head the
 same way. The flip's own `ready_for_review` event still fires the workflow,
-which skips a head its run marker already records as reviewed
-(`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
-gets one and one already reviewed pays for no second. A fix that changes code
+which skips a head its run marker already records as reviewed, or one cubic
+already reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped
+with no review gets one and one already reviewed pays for no second. PR-Agent
+is cubic's backup: a head cubic reviewed (a refusal for quota or limit is no
+review, `scripts/cubic-review.jq`) needs no PR-Agent run, and the readiness
+check asks for none, though a review request or the label still runs one. A fix that changes code
 makes a new head, which needs one more run: request a review again.
 
 Adding the `bot-review` label to an open pull request also starts the run, on

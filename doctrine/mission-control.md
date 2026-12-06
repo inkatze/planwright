@@ -233,7 +233,7 @@ record that does not match its branch (`mismatch`), is a gap, whatever
 launched the session and whatever its brief said. Where PR-Agent runs, the
 bot review runs on the draft, fired by a review request or the `bot-review`
 label, and the flip waits
-for it: on a draft with no run at its head, a `post-pr` gap (no completion,
+for it: on a draft with no run at its head and no cubic review of it, a `post-pr` gap (no completion,
 one only outside its history, or a step unrecorded) is pending that review,
 and with nothing else held the walk says `request-review <head>` (exit 4):
 request it (`scripts/request-reviewer.sh`), never flip. The walk is `ready`
