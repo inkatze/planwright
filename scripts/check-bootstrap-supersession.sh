@@ -133,8 +133,9 @@ else
     printf '.'
   )
   if [ "$body" != "$want" ]; then
-    at=$(printf '%s\n' "$body" | awk -v want="$want" '
-      BEGIN { n = split(want, w, "\n") }
+    # Through ENVIRON, not -v: macOS awk refuses a newline in a -v value.
+    at=$(printf '%s\n' "$body" | BS_WANT=$want awk '
+      BEGIN { n = split(ENVIRON["BS_WANT"], w, "\n") }
       { if ($0 != w[NR]) { print NR; done = 1; exit } }
       END { if (!done) print (NR < n ? NR + 1 : n + 1) }
     ')
