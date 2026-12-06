@@ -145,7 +145,9 @@ mise run check      # the full local equivalent of the CI gate
 - the core gates: `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's
-  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md),
+  and `check:core-migrations` (the store's migration list,
+  `core/internal/store/migrations.sum`, only appends to the merge base's);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
