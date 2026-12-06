@@ -171,14 +171,27 @@ run_case h6 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
 expect_stopped "h6 (current plugin, hooks off)" h6
 
 # --- h7: the plugin list does not name planwright: retired at init, before any
-# tool call -------------------------------------------------------------------
+# tool call. The check does not depend on the session being recorded: a mktemp
+# that fails the session's temporary file stands first on PATH -----------------
 ev="$tmp/ev-h7"
 {
   printf '%s' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"plugins":[]}'
   printf '\n'
 } >"$ev"
-run_case h7 "$ev" SHIM_NO_HOOK=1 SHIM_HOLD=120
-expect_retired "h7 (planwright not loaded)" h7
+no_session_bin="$tmp/no-session-bin"
+mkdir -p "$no_session_bin"
+real_mktemp=$(command -v mktemp) || fail "h7: no mktemp on PATH"
+cat >"$no_session_bin/mktemp" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  case \$a in */.session.*) exit 1 ;; esac
+done
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$no_session_bin/mktemp" || fail "h7: could not build the failing mktemp"
+run_case h7 "$ev" PATH="$no_session_bin:$PATH" SHIM_NO_HOOK=1 SHIM_HOLD=120
+expect_retired "h7 (planwright not loaded, session not recorded)" h7
+[ ! -e "$DIR/session" ] || fail "h7: the session was recorded, so the failing mktemp was never reached"
 
 # --- h10: an error result leaves the check armed for the next result ---------
 ev="$tmp/ev-h10"
@@ -333,22 +346,6 @@ ev="$tmp/ev-h21"
 printf '%s\n' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[],"skills":["other:thing","update-config"]}' >"$ev"
 run_case h21 "$ev" SHIM_HOLD=120
 expect_retired "h21 (no planwright skill, no plugin list)" h21
-
-# --- h23: the init check does not depend on the session being recorded: with
-# no temporary file to write it through, a session without planwright is still
-# retired ----------------------------------------------------------------------
-mkdir -p "$tmp/stub"
-real_mktemp=$(command -v mktemp) || fail "h23: no mktemp on PATH"
-cat >"$tmp/stub/mktemp" <<EOF
-#!/bin/sh
-for a in "\$@"; do
-  case \$a in */.session.*) exit 1 ;; esac
-done
-exec "$real_mktemp" "\$@"
-EOF
-chmod +x "$tmp/stub/mktemp"
-run_case h23 "$tmp/ev-h7" PATH="$tmp/stub:$PATH" SHIM_HOLD=5
-expect_retired "h23 (planwright not loaded, no session temp file)" h23
 
 # --- h22: a recover or a relaunch asked for in bare or safe mode is refused
 # before it touches the worker: the last run's record stays, nothing starts ----
