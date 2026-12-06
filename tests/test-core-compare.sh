@@ -204,7 +204,7 @@ fresh='for p in "$HOME/mark" mark; do if [ -e "$p" ]; then echo stale; else echo
 slice "$r" fresh script "$fresh" "$fresh; true"
 rm -r "$r/core/compare/fresh/cases/no-args"
 run_h record --root "$r" "$r/core/compare/fresh"
-[ "$rc" = 0 ] || fail "record, sides leaving files in their home and directory: exit $rc: $(cat "$r/core/compare/fresh/comparison.tsv")"
+[ "$rc" = 0 ] || fail "record, sides leaving files in their home and directory: exit $rc: $(cat "$tmp/err")"
 grep -q "^words	0	none	$(cksum_of 'fresh
 fresh')	" "$r/core/compare/fresh/comparison.tsv" \
   || fail "a run's home or working directory is not fresh: $(cat "$r/core/compare/fresh/comparison.tsv")"
@@ -423,6 +423,13 @@ hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; 
 run_h speed --root "$r" "$r/core/compare/flaky"
 [ "$rc" = 1 ] || fail "speed, a core failing after its first call: exit $rc, want 1"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing after its first call: not reported: $(cat "$tmp/err")"
+# An awk failing while it holds the statuses to the shell's first fails
+# closed rather than letting the case be timed.
+hook_slice "$r" awkfail "$original" "$original"
+put "$tmp/brokenawk/awk" "case \" \$* \" in *' -v w='*) exit 2 ;; esac; exec '$(command -v awk)' \"\$@\""
+PATH="$tmp/brokenawk:$PATH" run_h speed --root "$r" "$r/core/compare/awkfail"
+[ "$rc" = 5 ] || fail "speed, an awk failing on the status check: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'cannot read .*timings' "$tmp/err" || fail "speed, an awk failing on the status check: not reported: $(cat "$tmp/err")"
 # So is one failing only on its first call, the discarded warm-up.
 hook_slice "$r" warm "$original" "if [ ! -e '$tmp/warm.ran' ]; then : >'$tmp/warm.ran'; exit 3; fi; $original"
 run_h speed --root "$r" "$r/core/compare/warm"
@@ -543,10 +550,14 @@ run_h check --root "$tmp/nonexistent"
 [ "$rc" = 5 ] || fail "check, a root that is no directory: exit $rc, want 5"
 grep -q -- "--root $tmp/nonexistent is not a directory" "$tmp/err" \
   || fail "check, a root that is no directory: the path is not named: $(cat "$tmp/err")"
-# A root of - names a directory called -, never the previous directory.
-OLDPWD=$tmp/empty run_h check --root -
-[ "$rc" = 5 ] || fail "check, root - with no directory called -: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
-grep -q -- '--root - is not a directory' "$tmp/err" || fail "check, root -: not reported: $(cat "$tmp/err")"
+# A root of - names a directory called -, never the previous directory, which
+# cd would also print, giving a two-line root that checks nothing.
+mkdir -p "$tmp/dashcwd/-"
+rc=0
+(cd "$tmp/dashcwd" && OLDPWD=$tmp/notdir "$H" check --root -) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "check, root -: exit $rc, want 0: $(cat "$tmp/out" "$tmp/err")"
+grep -q -- '/dashcwd/-, so there is no slice to check' "$tmp/err" \
+  || fail "check, root -: not the directory called -: $(cat "$tmp/out" "$tmp/err")"
 
 # --- the timeout must be a positive whole number of at most five digits.
 for t in 0 01 abc -1 100000 ''; do
