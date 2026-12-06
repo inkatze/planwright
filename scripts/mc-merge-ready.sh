@@ -38,7 +38,7 @@ walked as scripts/mc-readiness.sh check walks it (collect, then walk), and
 is ready only when the walk passes at the snapshot's own head (a head that
 moved since is judged again once the snapshot catches up; a walk that does
 not pass is not ready, so a candidate waits on a finished PR-Agent run at
-its head and its findings) and the
+its head, unless cubic reviewed that head, and its findings) and the
 program's merge conditions (scripts/mc-gates.sh resolve, for the
 repository, labels and paths collected) recommend it: `recommend approved`
 waits for an APPROVED review decision. The verdict is kept in <runtime>/merge-ready.tsv against

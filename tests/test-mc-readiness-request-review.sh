@@ -376,8 +376,8 @@ expect_rc "a draft whose only marker is refused still needs the review" 4
 expect_out "it is told to request it, naming the refused marker" "$BOT_DUE; run marker 4475.3 was posted by alice, not the PR-Agent workflow"
 
 # ---------------------------------------------------------------------------
-# A head cubic reviewed needs no PR-Agent run (r-152: PR-Agent stands in for
-# cubic only when cubic refused for quota or limit, or posted nothing). The
+# A head cubic reviewed needs no PR-Agent run (PR-Agent stands in for cubic
+# only when cubic refused for quota or limit, or posted nothing). The
 # collector writes a cubicreview row only for a review the shared rule
 # (scripts/cubic-review.jq) counts, refusals left out.
 # ---------------------------------------------------------------------------

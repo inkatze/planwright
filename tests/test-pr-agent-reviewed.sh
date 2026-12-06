@@ -125,8 +125,8 @@ OUT=$(env -u GITHUB_OUTPUT PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.jso
 case $OUT in *"reviewed=true"*) ok "with no GITHUB_OUTPUT the answer goes to stdout" ;; *) fail "no stdout answer: $OUT" ;; esac
 
 # On the ready flip, a head cubic already reviewed is not reviewed again
-# (r-152: PR-Agent stands in for cubic only when cubic refused for quota or
-# limit, or posted nothing). The review request and the bot-review label stay
+# (PR-Agent stands in for cubic only when cubic refused for quota or limit,
+# or posted nothing). The review request and the bot-review label stay
 # as they were: they review the head whatever cubic did.
 SUMMARY_START='<!-- cubic:review-summary:start -->'
 SUMMARY_END='<!-- cubic:review-summary:end -->'

@@ -277,7 +277,8 @@ draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
 passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
-head from another repository) and its findings answered. The gates read the
+head from another repository), or with cubic's review of that head, and its
+findings answered. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
 request a review again. An opted-out draft needs one event that fires the
