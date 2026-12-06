@@ -24,6 +24,7 @@ LC_ALL=C
 export LC_ALL
 unset CDPATH
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -155,16 +156,18 @@ chmod +x "$tmp/bin/git"
 ln -s "$REAL_GIT" "$tmp/gitonly/git"
 
 # scan <branch> [<range>]: run the scan in a checkout of <branch>, the range
-# unset when not given; rc and $tmp/out hold the result. scan_path and
-# scan_warns vary the run.
+# unset when not given; rc and $tmp/out hold the result. scan_path,
+# scan_warns and scan_gitdir (a GIT_DIR the caller left set) vary the run.
 scan_path=$tmp/bin:$PATH
 scan_warns=0
+scan_gitdir=
 scan() {
   g checkout -q "$1"
   rc=0
   : >"$GIT_WORDS"
   (cd "$repo" && PATH=$scan_path GIT_STUB_WARNS=$scan_warns \
-    /usr/bin/env ${2+"PLANWRIGHT_SECRET_SCAN_RANGE=$2"} /bin/sh "$SCAN") >"$tmp/out" 2>&1 || rc=$?
+    /usr/bin/env ${scan_gitdir:+"GIT_DIR=$scan_gitdir"} ${2+"PLANWRIGHT_SECRET_SCAN_RANGE=$2"} \
+    /bin/sh "$SCAN") >"$tmp/out" 2>&1 || rc=$?
 }
 expect() { # expect <status> <label>
   [ "$rc" -eq "$1" ] || fail "$2: exited $rc, expected $1"
@@ -229,6 +232,17 @@ scan shadow 'HEAD~1..HEAD'
 grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" \
   || fail "a tracked file named like a commit id of the range gets the range refused"
 ok "a tracked file named like a commit id of the range does not make it ambiguous"
+
+# A GIT_DIR the caller left set, as a git hook does, must not point the scan
+# at another repository than the checkout it runs in.
+mkdir "$tmp/elsewhere"
+git init -q "$tmp/elsewhere"
+scan_gitdir=$tmp/elsewhere/.git
+scan clean origin/main..HEAD
+scan_gitdir=
+grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" \
+  || fail "an inherited GIT_DIR points the scan away from the checkout"
+ok "an inherited GIT_DIR does not point the scan away from the checkout"
 scan_path=$tmp/bin:$PATH
 
 # --- wiring -------------------------------------------------------------------

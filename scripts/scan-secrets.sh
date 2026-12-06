@@ -22,6 +22,9 @@ set -uf
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A git hook runs with GIT_DIR set; the scan is of the checkout it runs in.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 me=scan-secrets
 var=PLANWRIGHT_SECRET_SCAN_RANGE
