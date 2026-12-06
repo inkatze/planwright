@@ -25,7 +25,7 @@ ok() { echo "ok: $1"; }
   exit 1
 }
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-rollup-total.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 SHA=0123456789abcdef0123456789abcdef01234567

@@ -368,6 +368,16 @@ check "the count is read for the repository the pull request's url names and the
 fixture
 set_policy unit-owner
 echo reruns-green >"$GHS/ci"
+echo 121 >"$GHS/rollup_total_first"
+echo 120 >"$GHS/rollup_total"
+echo 20 >"$GHS/rollup_total_stall"
+started=$SECONDS
+RF_GH_TIMEOUT=1 run_helper flip --spec specs/demo --task 1
+check "a stalled count read is cut at the per-read bound and read again, then flips" [ "$CODE" = 0 ]
+check "and the stall does not hold the flip past the bound" [ $((SECONDS - started)) -lt 15 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
 echo 120 >"$GHS/rollup_total"
 echo 120 >"$GHS/rollup_total_first"
 printf '%s' ',"url":"https://example.com/acme/widgets/pull/42"' >"$GHS/pr_extra"

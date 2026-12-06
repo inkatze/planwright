@@ -140,6 +140,8 @@ case "$1 $2" in
     [ ! -f "$GHS/total_n" ] || t=$(cat "$GHS/total_n")
     t=$((t + 1))
     echo "$t" >"$GHS/total_n"
+    # rollup_total_stall makes the first count read hang that many seconds.
+    [ "$t" != 1 ] || [ ! -f "$GHS/rollup_total_stall" ] || sleep "$(cat "$GHS/rollup_total_stall")"
     if [ "$t" = 1 ] && [ -f "$GHS/rollup_total_first" ]; then
       cat "$GHS/rollup_total_first"
       exit 0
@@ -274,6 +276,7 @@ run_polled() {
     GHS_BRANCH="$BRANCH" PLANWRIGHT_REPO_ROOT="$F/wt" PLANWRIGHT_LOCAL_CONFIG= \
     PLANWRIGHT_ADOPTER_OVERLAY="$SANDBOX/noadopter" PLANWRIGHT_READY_FLIP_POLL_SECONDS="$poll" \
     PLANWRIGHT_READY_FLIP_MAX_POLLS="$max" PLANWRIGHT_READY_GUARD_RETRY_DELAY=0 \
+    PLANWRIGHT_READY_GUARD_GH_TIMEOUT="${RF_GH_TIMEOUT:-}" \
     /bin/bash "$HELPER" "$@" 2>&1)
   CODE=$?
 }
