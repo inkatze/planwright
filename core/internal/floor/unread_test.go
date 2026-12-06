@@ -177,3 +177,19 @@ func TestAValuedOptionBeforeAGhVerbHidesNothing(t *testing.T) {
 		{`gh pr -t=subject view 5`, nil, false},
 	})
 }
+
+// Each find -exec tail is judged once, so nesting does not multiply work;
+// nesting past what the floor reads asks.
+func TestNestedFindExecIsReadInTime(t *testing.T) {
+	cmd := "find ." + strings.Repeat(" -exec find .", 40) + ` -exec gh pr merge 5 \;`
+	start := time.Now()
+	expectBash(t, []verdict{{cmd, append([]Class{ClassUnresolved}, Kinds...), false}})
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("nested find -exec took %v", took)
+	}
+	expectBash(t, []verdict{
+		{`find . -exec find . -exec find . -exec gh pr merge 5 \;`, []Class{ClassMerge}, true},
+		{`find . -exec true \; -exec gh pr merge 5 \;`, []Class{ClassMerge}, true},
+		{`find . -name x -exec rm {} + -delete`, []Class{ClassUnresolved, ClassSecret}, false},
+	})
+}

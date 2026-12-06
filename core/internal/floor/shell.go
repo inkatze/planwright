@@ -946,8 +946,10 @@ func (h *hits) command(w []word, depth int) {
 			h.unsure(name+" reads its commands from input", Kinds...)
 		}
 	case name == "find" || name == "fd" || name == "fdfind":
-		for i, a := range args {
-			switch a.text {
+		// Each -exec tail is judged once and skipped: a find inside it judges
+		// its own, so nesting costs no more than its length.
+		for i := 0; i < len(args); i++ {
+			switch args[i].text {
 			case "-delete", "-fprint", "-fprint0", "-fprintf", "-fls":
 				h.unsure("find writes paths the command does not name", ClassSecret)
 			case "-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch":
@@ -959,6 +961,7 @@ func (h *hits) command(w []word, depth int) {
 					}
 				}
 				h.appended(sub, depth)
+				i += len(sub) + 1
 			}
 		}
 	case name == "mise" || name == "rtx":
