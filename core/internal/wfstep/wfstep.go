@@ -2,7 +2,8 @@
 // runs is a script under scripts/, called directly or through sh or bash
 // with no options, however the scripts are joined, grouped or redirected,
 // and the block holds no if, case, for, while or other shell construct and
-// runs under bash or sh, alone or with the few options shellOption allows.
+// runs under bash or sh, alone or with the few options shellOption allows
+// ahead of a closing {0}.
 // A step read whole that has no run block is not judged.
 // Only steps a change touches are judged, so an untouched step keeps its
 // inline logic until someone edits it.
@@ -443,8 +444,8 @@ func step(ls []line, inBlock []bool, dash int) Step {
 	return s
 }
 
-// scalar reads a value written inline or as a literal block under a key at
-// col.
+// scalar reads a value written inline or as a literal or folded block under
+// a key at col.
 func scalar(v string, under []line, col int) (string, error) {
 	if m := blockHeader.FindStringSubmatch(v); m != nil {
 		switch {
@@ -658,7 +659,7 @@ func judge(s Step) []string {
 		}
 	}
 	if s.Shell != "" && !shellRead(s.Shell) {
-		say("runs under %q; only bash or sh is read, alone or with -e, -u, -v, -x, -o <name>, --noprofile or --norc before {0}", s.Shell)
+		say("runs under %q; only bash or sh is read, alone or with only -e, -u, -v, -x, -o <name>, --noprofile or --norc and then {0}", s.Shell)
 		return why
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(ghExpr.ReplaceAllString(s.Run, expr)), "")

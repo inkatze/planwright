@@ -141,8 +141,8 @@ mise run check      # the full local equivalent of the CI gate
   `while` or other shell construct (`until`, `select`, `[[ ]]`, `(( ))`,
   `time`, `let`, `coproc`, a function, a declaration builtin) and no shell
   but bash or sh, alone or with only `-e`, `-u`, `-v`, `-x`, `-o <name>`,
-  `--noprofile` or `--norc`, so move an edited step's
-  inline logic, `echo` and `mise run` included, into a script; how the
+  `--noprofile` or `--norc` ahead of a closing `{0}`, so move an edited
+  step's inline logic, `echo` and `mise run` included, into a script; how the
   scripts are joined, grouped or redirected (`&&`, `||`, a pipe, `( )`,
   `{ }`, `!`, `&`, a redirect, a heredoc) is not judged; steps you leave
   untouched are not judged, a changed file the check cannot read fails
