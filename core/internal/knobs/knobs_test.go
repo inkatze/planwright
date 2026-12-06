@@ -105,11 +105,53 @@ func TestACancelledLookupEndsTheResolversChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the resolver's child %d outlived the cancelled lookup", pid)
 		}
 	}
+}
+
+// ended reports whether the process is gone or killed. A killed process that
+// nothing has reaped yet still takes a signal, as an orphan does where no
+// init collects it, so its state is read where the system shows one.
+func ended(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return true
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	// The state follows the command name, which may hold a parenthesis itself.
+	return bytes.HasPrefix(b[bytes.LastIndexByte(b, ')')+1:], []byte(" Z"))
+}
+
+// A killed child its parent has not waited on counts as ended.
+func TestEndedCountsAKilledProcessNothingReaped(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no process states to read here")
+	}
+	cmd := exec.CommandContext(t.Context(), "sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if ended(pid) {
+		t.Fatalf("the running child %d reads as ended", pid)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the killed child %d, not yet waited on, never read as ended", pid)
+		}
+	}
+	if syscall.Kill(pid, 0) != nil {
+		t.Errorf("the killed child %d was reaped before the wait", pid)
+	}
+	_ = cmd.Wait()
 }
 
 // A resolver asked for the key, its type and no degraded value is read; an
