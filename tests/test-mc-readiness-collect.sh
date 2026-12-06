@@ -189,13 +189,12 @@ else
   fail "the PR-Agent workflow's marker line changed: update collect's marker read and this fixture"
 fi
 if grep -q 'pr ready' "$tmp/gh.calls" 2>/dev/null; then fail "a flip was attempted"; else ok "nothing flips a pull request"; fi
-hasnt "a worktree whose CI has no macOS jobs states no macOS requirement" "require${tab}macos"
 mkdir -p "$repo/.github/workflows"
 printf 'jobs:\n  macos-suite:\n    needs: plan\n  macos-smoke:\n    needs: plan\n' >"$repo/.github/workflows/ci.yml"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-mac"
 expect_rc "collect over a worktree whose CI has the macOS jobs" 0
 c=$(cat "$tmp/collected-mac" 2>/dev/null)
-has "a worktree whose CI has the macOS jobs requires them green" "require${tab}macos"
+hasnt "a worktree whose CI has the macOS jobs states no macOS requirement (they run on main only)" "require${tab}macos"
 rm -f "$repo/.github/workflows/ci.yml"
 hasnt "a worktree whose CI has no PR-Agent workflow states no bot-review requirement" "require${tab}pr-agent"
 printf 'jobs:\n  review:\n    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$repo/.github/workflows/pr-agent.yml"
@@ -286,30 +285,39 @@ has "a tie in start names the window-lock run that did not pass for bypass" "byp
 superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_check_run 780 window-lock FAILURE '' release-window), $live_run"
 collect_superseded "collect over the same tie listed the other way round" collected-locktie2
 has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
-# A rollup at the cap is marked truncated and no placeholder is dropped from
-# it, but its rows are still collected: the unfinished and not-red verdicts
-# judge by rows alone, and would read no rows as nothing wrong. The same rollup
-# one entry short is the control. Run 111 is one the fixture's run list names,
-# so its checks get born rows.
+# A rollup of 100 entries or more is whole only when the forge's count of the
+# head's entries matches it: gh pages the rollup past 100 on current releases
+# and stops at 100 on older ones. A whole one is judged like any other (its
+# superseded placeholder dropped); one the count does not match, or that has
+# no count, is marked truncated, which the walk refuses, and its rows are
+# still collected: the unfinished and not-red verdicts judge by rows
+# alone, and would read no rows as nothing wrong. Run 111 is one the
+# fixture's run list names, so its checks get born rows.
+rollup_total() { # rollup_total <count>|none: the forge's count for the next collect
+  if [ "$1" = none ]; then rm -f "$tmp/rollup-total"; else
+    printf '{"data": {"repository": {"object": {"statusCheckRollup": {"contexts": {"totalCount": %s}}}}}}\n' "$1" >"$tmp/rollup-total"
+  fi
+}
 one_short="$(ci_check_run 111 window-lock FAILURE '' release-window), $(ci_check_run 111 red FAILURE), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
 one_short="$one_short, $(ci_check_run 111 slow '' '' ci IN_PROGRESS)"
 for i in $(seq 1 94); do one_short="$one_short, $(ci_check_run 111 "c$i" SUCCESS)"; done
 at_cap="$one_short, $(ci_check_run 111 c95 SUCCESS)"
-for size in short capped over; do
+for size in short capped over partial uncounted; do
   case $size in
-    short) superseded_pr "$one_short" ;;
-    capped) superseded_pr "$at_cap" ;;
-    over) superseded_pr "$at_cap, $(ci_check_run 111 c96 SUCCESS)" ;;
+    short) superseded_pr "$one_short" && rollup_total none ;;
+    capped) superseded_pr "$at_cap" && rollup_total 100 ;;
+    over) superseded_pr "$at_cap, $(ci_check_run 111 c96 SUCCESS)" && rollup_total 101 ;;
+    partial) superseded_pr "$at_cap" && rollup_total 150 ;;
+    uncounted) superseded_pr "$at_cap" && rollup_total none ;;
   esac
-  collect_superseded "collect over a rollup at the cap boundary ($size)" "collected-$size"
+  collect_superseded "collect over a rollup at the 100-entry boundary ($size)" "collected-$size"
   case $size in
-    short)
-      hasnt "a rollup one short of the cap is whole" "truncated${tab}checks"
-      hasnt "and its superseded placeholder is dropped" "check${tab}${placeholder}${tab}"
+    short | capped | over)
+      hasnt "a rollup read whole is not truncated ($size)" "truncated${tab}checks"
+      hasnt "and its superseded placeholder is dropped ($size)" "check${tab}${placeholder}${tab}"
       ;;
-    capped | over)
-      has "a rollup at the cap is marked truncated ($size)" "truncated${tab}checks"
-      has "and its superseded placeholder still counts ($size)" "check${tab}${placeholder}${tab}CANCELLED"
+    partial | uncounted)
+      has "a rollup not read whole is marked truncated ($size)" "truncated${tab}checks"
       ;;
   esac
   has "its checks are collected ($size)" "check${tab}c1${tab}SUCCESS"
@@ -325,10 +333,39 @@ for size in short capped over; do
   expect_out "the walk runs over it ($size)" "not-ready${tab}$head"
   expect_no_out "and never says the head has no checks ($size)" "no individual check context"
   case $size in
-    short) expect_no_out "nor that the read was capped ($size)" "the checks read hit its cap" ;;
-    capped | over) expect_out "and names the capped read ($size)" "fail${tab}truncated${tab}the checks read hit its cap" ;;
+    short | capped | over) expect_no_out "nor that the read was capped ($size)" "fail${tab}truncated${tab}the checks read" ;;
+    partial | uncounted) expect_out "and names the read not shown whole ($size)" "fail${tab}truncated${tab}the checks read could not be shown whole" ;;
   esac
 done
+rollup_total none
+# A head re-run four times: 120 entries, every check's latest run last. Whole
+# by the forge's count, only the latest run of each check is judged, so the
+# earlier failures and cancellations leave no row; a latest run red past entry
+# 100 is still found.
+reruns() { # reruns <conclusion of c29's last run>
+  local r i out='' c
+  for r in 1 2 3 4; do
+    for i in $(seq 0 29); do
+      case $r in 1 | 3) c=FAILURE ;; 2) c=CANCELLED ;; *) c=SUCCESS ;; esac
+      [ "$r$i" != 429 ] || c=$1
+      out="$out${out:+, }$(ci_check_run "90$r" "c$i" "$c" "2026-12-06T0$r:00:00Z")"
+    done
+  done
+  printf '%s' "$out"
+}
+superseded_pr "$(reruns SUCCESS)" && rollup_total 120
+collect_superseded "collect over a head with 120 rollup entries" collected-reruns
+hasnt "120 entries counted whole are not truncated" "truncated${tab}checks"
+hasnt "and no superseded run is judged" "${tab}FAILURE"
+has "and each check's latest run is" "check${tab}c29${tab}SUCCESS"
+mc_run mc-readiness.sh not-red --evidence "$tmp/collected-reruns"
+expect_rc "and nothing reads red" 0
+superseded_pr "$(reruns FAILURE)" && rollup_total 120
+collect_superseded "collect over 120 entries whose last latest run failed" collected-reruns-red
+has "a latest run red past entry 100 is collected" "check${tab}c29${tab}FAILURE"
+mc_run mc-readiness.sh not-red --evidence "$tmp/collected-reruns-red"
+expect_rc "and reads red" 4
+rollup_total none
 superseded_pr ""
 collect_superseded "collect over a head with no checks" collected-empty
 mc_run mc-readiness.sh walk --evidence "$tmp/collected-empty" --conditions "$tmp/no-cond"
@@ -395,7 +432,9 @@ walk_with "truncated" '-' "truncated${tab}files"
 expect_rc "a truncated read is refused" 4
 expect_out "named" "fail${tab}truncated${tab}the files read came back incomplete"
 walk_with "truncated checks" '-' "truncated${tab}checks"
-expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the checks read hit its cap"
+expect_out "a check list not shown whole is named as such, never as a cap" "fail${tab}truncated${tab}the checks read could not be shown whole"
+walk_with "truncated labels" '-' "truncated${tab}labels"
+expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the labels read hit its cap"
 
 # ---------------------------------------------------------------------------
 # watch: one readiness-due event per new head of a green draft, landed in the

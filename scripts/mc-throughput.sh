@@ -309,20 +309,6 @@ load_program() {
   if PHOME=$(/bin/bash "$script_dir/mc-program.sh" get "$program" home 2>/dev/null) && [ -n "$PHOME" ]; then HOME_OK=1; fi
 }
 
-# slug_of <repository>: owner/name of its origin remote on GitHub; 1 when
-# it has no origin or one off GitHub, 2 when git cannot read it.
-slug_of() {
-  so_url=$(mc_untrusted_git -C "$1" remote get-url origin 2>/dev/null)
-  case $? in
-    0) ;;
-    2) return 1 ;;
-    *) return 2 ;;
-  esac
-  so_slug=$(printf '%s\n' "$so_url" | sed -n -e 's#^[a-z+]*://\([^@/]*@\)\{0,1\}github\.com\(:[0-9]*\)\{0,1\}/##p' -e 's#^[^@/:]*@github\.com:##p' | sed -e 's#/$##' -e 's#\.git$##')
-  mc_valid_slug "$so_slug" || return 1
-  printf '%s\n' "$so_slug"
-}
-
 # The jq definition every forge read shares: a name with its control bytes
 # (C0, DEL, C1) dropped, so forge text never reaches a terminal or a store raw.
 # Fields are joined with a tab rather than @tsv, which would double a
@@ -376,7 +362,7 @@ measure_ci() {
       ci_absent="$ci_absent${ci_absent:+, }$ci_repo"
       continue
     fi
-    ci_slug=$(slug_of "$ci_repo")
+    ci_slug=$(mc_github_slug "$ci_repo")
     case $? in
       0) ;;
       1)
