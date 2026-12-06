@@ -97,6 +97,10 @@ where appropriate
 try to
 aim to
 when practical
+where practical
+if practical
+when feasible
+if feasible
 best effort'
 
 # Language names, matched case-sensitively so the verb "go" is not one; the
@@ -118,9 +122,12 @@ has_word() { # <text> <word>: <word> occurs with non-letters on both sides
   printf '%s\n' "$1" | grep -Eiq "(^|[^A-Za-z])$2([^A-Za-z]|\$)"
 }
 
-negated() { # <text> <ERE>: a negator directly precedes the phrase
+# Up to three words may sit between the negator and the phrase, so "does not
+# have a reproducible build" is caught; a wider window starts reading
+# unrelated clauses as denials.
+negated() { # <text> <ERE>: a negator shortly precedes the phrase
   case $2 in ^*) return 1 ;; esac
-  printf '%s\n' "$1" | grep -Eiq -- "(^|[^A-Za-z])(no|not|never|without)( an?| the)? *($2)"
+  printf '%s\n' "$1" | grep -Eiq -- "(^|[^A-Za-z])(no|not|never|without|lacks?|lacking)( [A-Za-z']+){0,3} *($2)"
 }
 
 # A criterion counts whole: "unpinned checksum" or "non-reproducible build"
