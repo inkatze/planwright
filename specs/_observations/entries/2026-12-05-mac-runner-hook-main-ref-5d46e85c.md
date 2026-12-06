@@ -1,0 +1,1 @@
+- 2026-12-05 [dotfiles] The job-started hook docs/ci-self-hosted-mac.md documents for the self-hosted macOS runner admits a push to any branch, relying on ci.yml naming main as its only push trigger. Requiring GITHUB_REF to be refs/heads/main in the hook, in the doc and in the deployed copy, would hold the runner to main even if a workflow later gained another push trigger.
