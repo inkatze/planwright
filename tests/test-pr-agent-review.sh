@@ -839,7 +839,7 @@ for want in "STATUS: \${{ steps.review.outcome == 'skipped' && 'failure' || step
   case "$marker" in *"$want"*) ;; *) missing="$missing [marker step: $want]" ;; esac
 done
 # A head already reviewed skips the review and keeps its marker.
-printf '%s\n' "$review" | grep -qF "if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true'" \
+printf '%s\n' "$review" | grep -qxF "        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false'" \
   || missing="$missing [the Review step waits on the once-per-head check]"
 prior=$(awk '/^      - name: / { on = ($0 == "      - name: Skip a head already reviewed") } on' "$WORKFLOW")
 # shellcheck disable=SC2016 # the workflow's literal text
