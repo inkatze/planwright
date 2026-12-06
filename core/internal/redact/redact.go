@@ -46,7 +46,7 @@ var header = regexp.MustCompile(`(?i)authorization[\\"']*\s*:\s*[\\"']*(?:bearer
 // an option's name (--oauth2-bearer, --auth-token). After a space or a quote
 // alone the word is prose or a pattern, and what follows it an identifier or
 // a path.
-var bare = regexp.MustCompile(`(?i)(?:^|[:=][ \t]*\\*["']?|-)(?:bearer|basic|token)[ \t]+([A-Za-z0-9_+/=-]{20,})`)
+var bare = regexp.MustCompile(`(?i)(?:^|[:=][ \t]*\\*["']?|-)(?:bearer|basic|token)[ \t]+([A-Za-z0-9._~+/=-]{20,})`)
 
 var hexRun = regexp.MustCompile(`^[0-9a-fA-F]{32,}$`)
 
