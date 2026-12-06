@@ -95,9 +95,9 @@ func isItem(text string) bool { return strings.HasPrefix(text, "- ") || text == 
 func afterDashes(l line) (text string, col, dash int) {
 	text, col, dash = l.text, l.indent, l.indent
 	for isItem(text) {
-		rest := strings.TrimLeft(strings.TrimPrefix(text, "-"), " ")
-		dash, col = col, col+len(text)-len(rest)
-		text = rest
+		after := strings.TrimLeft(strings.TrimPrefix(text, "-"), " ")
+		dash, col = col, col+len(text)-len(after)
+		text = after
 	}
 	return text, col, dash
 }
