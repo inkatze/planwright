@@ -754,3 +754,16 @@ func TestAForkSyncIntoAProtectedBranch(t *testing.T) {
 		{`gh api repos/o/r/merge-upstream -f branch=feature-x`, nil, false},
 	})
 }
+
+// -R takes the rest of its word as the repository, whose letters are no
+// options.
+func TestAnAttachedRepositoryIsNoCloseOption(t *testing.T) {
+	expectBash(t, []verdict{
+		{`gh pr close 5 -Rcompany/repo`, nil, false},
+		{`gh issue close 5 -Rcompany/docs`, nil, false},
+		{`gh pr reopen 5 -Rcompany/repo`, nil, false},
+		{`gh pr close 5 -Rcompany/repo -c bye`, []Class{ClassMessage}, true},
+		{`gh pr close 5 -dRcompany/repo`, []Class{ClassUnresolved, ClassBranch}, false},
+		{`gh pr close 5 -cRcompany/repo`, []Class{ClassMessage}, true},
+	})
+}

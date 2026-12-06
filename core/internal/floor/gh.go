@@ -155,9 +155,10 @@ func shortLetters(t, valued string) string {
 // An argument that is an expansion may be either option, so it asks.
 func (h *hits) ghClose(key string, args []word) {
 	pr := strings.HasPrefix(key, "pr ")
-	valued := "c"
+	// -R takes the rest of its word as the repository.
+	valued := "cR"
 	if key == "issue close" {
-		valued = "cr"
+		valued = "crR"
 	}
 	for _, a := range args {
 		if !a.lit {
