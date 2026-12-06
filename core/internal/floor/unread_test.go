@@ -1,6 +1,10 @@
 package floor
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 // A server's name may itself hold a double underscore, so a connector tool's
 // name is read from both places it may start; a name with no word in it
@@ -47,5 +51,29 @@ func TestAJoinerBeforeNoActLeavesAReadOpen(t *testing.T) {
 		{"generate_commit_message", `{}`, nil, false},
 	} {
 		expect(t, f, row, tool("mcp__x__"+c.tool, c.in), verdict{c.tool + " " + c.in, c.want, c.certain})
+	}
+}
+
+// An event field that only mentions guests (a flag, a count, a setting)
+// invites nobody; a name or an address under such a field does, at any depth.
+func TestAnEventFieldAboutGuestsInvitesNobody(t *testing.T) {
+	f := New()
+	for _, in := range []string{`{"summary":"focus","guestsCanInviteOthers":true}`, `{"settings":{"participant_video":true}}`,
+		`{"max_participants":10}`, `{"attendees_omitted":true}`, `{"guest_count":0}`, `{"attendees":0}`, `{"attendees":[null, 0, ""]}`} {
+		expect(t, f, row, tool("mcp__x__create_event", in), verdict{in, nil, false})
+	}
+	for _, in := range []string{`{"optionalAttendees":["a@b.c"]}`, `{"events":[{"attendees":[{"email":"a@b.c"}]}]}`,
+		`{"guest_emails":"a@b.c"}`, `{"a":[[{"participants":[["a@b.c"]]}]]}`} {
+		expect(t, f, row, tool("mcp__x__create_event", in), verdict{in, []Class{ClassMessage}, true})
+	}
+}
+
+// A deeply nested input is walked once, not once per level.
+func TestADeeplyNestedEventIsReadInOnePass(t *testing.T) {
+	in := `{"a":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`
+	start := time.Now()
+	expect(t, New(), row, tool("mcp__x__create_event", in), verdict{"nested 9000 deep", nil, false})
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a 9000-deep input took %v", took)
 	}
 }

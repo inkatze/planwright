@@ -439,57 +439,54 @@ var gathering = regexp.MustCompile(`event|meeting|calendar|appointment`)
 var invitees = regexp.MustCompile(`attendee|guest|invitee|participant`)
 
 // invites reports an input naming anyone to invite, in a field at any depth
-// and in every occurrence of a repeated one.
+// and in every occurrence of a repeated one. The input is decoded once and
+// walked as a tree, so nesting costs one pass.
 func invites(input json.RawMessage) bool {
-	found := false
-	var walk func(json.RawMessage)
-	walk = func(v json.RawMessage) {
-		dec := json.NewDecoder(bytes.NewReader(v))
-		open, err := dec.Token()
-		if err != nil || open != json.Delim('{') && open != json.Delim('[') {
-			return
-		}
-		for dec.More() {
-			key := ""
-			if open == json.Delim('{') {
-				k, err := dec.Token()
-				if err != nil {
-					return
-				}
-				key, _ = k.(string)
-			}
-			var val json.RawMessage
-			if dec.Decode(&val) != nil {
-				return
-			}
-			found = found || invitees.MatchString(strings.ToLower(key)) && namesAnyone(val)
-			walk(val)
-		}
+	var v any
+	if json.Unmarshal(input, &v) != nil {
+		return false
 	}
-	walk(input)
-	return found
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, val := range v {
+				if invitees.MatchString(strings.ToLower(k)) && namesAnyone(val) || walk(val) {
+					return true
+				}
+			}
+		case []any:
+			for _, val := range v {
+				if walk(val) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
 }
 
-// namesAnyone reports a value that is not empty as decoded: null, false, an
-// empty string, list or object names nobody, however it is spaced.
-func namesAnyone(val json.RawMessage) bool {
-	var v any
-	if json.Unmarshal(val, &v) != nil {
-		return true
-	}
+// namesAnyone reports a value holding a name or an address: a string that is
+// not empty, at any depth. A flag, a count or an empty value names nobody.
+func namesAnyone(v any) bool {
 	switch v := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
 	case string:
 		return v != ""
-	case []any:
-		return len(v) > 0
 	case map[string]any:
-		return len(v) > 0
+		for _, val := range v {
+			if namesAnyone(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range v {
+			if namesAnyone(val) {
+				return true
+			}
+		}
 	}
-	return true
+	return false
 }
 
 // readVerbs start the name of a connector tool that only reads.
