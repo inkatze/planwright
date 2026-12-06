@@ -109,3 +109,16 @@ func ps(s string) call.Call {
 	b, _ := json.Marshal(map[string]string{"command": s})
 	return tool("PowerShell", string(b))
 }
+
+// A directory word that climbs with .. may pass through a link and land in
+// another repository, so it is never the session's checkout.
+func TestADirectoryThatClimbsIsNotTheCheckout(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassBranch}
+	push := ` push -f origin planwright/demo/task-1`
+	expectBash(t, []verdict{
+		{`git -C core/..` + push, ask, false},
+		{`cd core/.. && git` + push, ask, false},
+		{`git -C /w/unit/core/..` + push, ask, false},
+		{`git -C .` + push, nil, false},
+	})
+}

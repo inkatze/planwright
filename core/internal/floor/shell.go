@@ -3,6 +3,7 @@ package floor
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -57,7 +58,11 @@ func (h *hits) elsewhereIf(cond bool, judge func()) {
 // home reports a directory word that names the session's own checkout: the
 // directory the call runs in, as . or as its path. cd and git -C share it,
 // so they agree; a directory inside the checkout may be another repository.
+// A word that climbs with .. may pass through a link, so it is never home.
 func (h *hits) home(d word) bool {
+	if slices.Contains(strings.Split(d.text, "/"), "..") {
+		return false
+	}
 	clean := path.Clean(d.text)
 	return d.lit && (clean == "." || h.cwd != "" && clean == path.Clean(h.cwd))
 }
