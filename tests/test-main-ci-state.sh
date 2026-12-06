@@ -272,6 +272,10 @@ expect_rc "a numeric head" 1
 printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"success","created_at":"2026-12-05T10:00:00Z","head_sha":"%s%s"}]}\n' "$S1" "${S1%????????????????}" >"$tmp/gh/runs.json"
 state --repo acme/widgets
 expect_rc "a 64-character head is a commit id too" 0
+printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"success","created_at":"2026-12-05T10:00:00Z","head_sha":"%s:"}]}\n' "${S1%?}" >"$tmp/gh/runs.json"
+state --repo acme/widgets
+expect_rc "a 40-character head with a colon" 1
+expect_eq "a head with a colon prints no green" ""
 
 # --- usage -------------------------------------------------------------------
 for bad in "--repo acme" "--repo a/b/c" "--repo -x/y" "--repo a/" "--repo a/." "--repo ../x" "--repo x/.." "--repo ./x" "--workflow a/b" "--workflow a?b" \

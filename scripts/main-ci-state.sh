@@ -149,11 +149,8 @@ IFS='	' read -r run_id conclusion head_sha <<EOF
 $row
 EOF
 case $run_id in "" | 0* | *[!0-9]*) fail "a $workflow run id is malformed" ;; esac
-case ${#head_sha}:$head_sha in
-  *[!0-9a-f:]*) fail "the head of $workflow run $run_id is malformed" ;;
-  40:* | 64:*) ;;
-  *) fail "the head of $workflow run $run_id is malformed" ;;
-esac
+case $head_sha in *[!0-9a-f]*) fail "the head of $workflow run $run_id is malformed" ;; esac
+case ${#head_sha} in 40 | 64) ;; *) fail "the head of $workflow run $run_id is malformed" ;; esac
 
 if [ "$conclusion" = success ]; then
   printf 'green\t%s\t%s\t%s\n' "$run_id" "$conclusion" "$head_sha"
