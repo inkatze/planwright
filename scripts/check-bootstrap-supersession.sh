@@ -34,8 +34,14 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+[ -f "$script_dir/spec-parse.sh" ] && [ -r "$script_dir/spec-parse.sh" ] || {
+  printf '%s\n' "$me: broken install: spec-parse.sh is missing or not readable" >&2
+  exit 2
+}
+# shellcheck source=scripts/spec-parse.sh
+. "$script_dir/spec-parse.sh"
 if [ -z "$root" ]; then
-  script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
   root=$(cd "$script_dir/.." && /bin/sh "$script_dir/resolve-root.sh" spec) || {
     printf '%s\n' "$me: no --spec-root given and the spec root did not resolve" >&2
     exit 2
@@ -80,9 +86,11 @@ EOF
 
 # part <body|note|tail|count>: one part of the D-34 section. The note is the
 # paragraph opening with the marker; body is what precedes it, tail follows.
+# The shared grammar names the heading; the fence lexer is left out because
+# the body is compared byte for byte, fenced lines included.
 part() {
-  awk -v want="$1" '
-    /^### D-34: / { heads++; on = 1; where = "body"; if (want == "body") print; next }
+  awk -v want="$1" "$spec_parse_awk_grammar"'
+    spec_parse_dec_id($0) == "D-34" { heads++; on = 1; where = "body"; if (want == "body") print; next }
     on && /^##/ { on = 0 }
     !on { next }
     where == "body" && /^\*\*Superseded-by: core-rewrite D-2\*\*/ { where = "note"; notes++ }
@@ -117,7 +125,10 @@ else
     || finding "D-34's wording changed: text follows its superseded-by note"
 fi
 
-grep -q '^### D-2: ' "$new" \
+awk "$spec_parse_awk_grammar"'
+  spec_parse_dec_id($0) == "D-2" { found = 1; exit }
+  END { exit !found }
+' "$new" \
   || finding "$new_rel has no D-2 decision, which D-34's note names"
 
 if [ "$findings" -gt 0 ]; then
