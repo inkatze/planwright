@@ -8,17 +8,18 @@
 #          [--window-seconds <n>] [--poll-seconds <n>] [--refusal <ERE>]
 #   Needs gh signed in and GITHUB_REPOSITORY. Writes `needed=true` or
 #   `needed=false` to $GITHUB_OUTPUT when set, else to stdout.
-#   --reviewer  the hosted reviewer's login.
+#   --reviewer  the hosted reviewer's login; default cubic-dev-ai[bot].
 #   --refusal   what its quota refusal reads like: an extended regular
-#               expression, matched without case against its newest comment
-#               on the pull request, never against a review's body.
+#               expression, matched without case against its own words in
+#               its newest comment on the pull request (a quoted line and a
+#               review's body are never read); the default is set below.
 #   --window-seconds, --poll-seconds
-#               how long the hosted reviewer has to post, and how often to
-#               look. The window runs from the newest comment that asks for
-#               the review (one naming the reviewer after an `@`), or from
-#               this run's start when that is earlier or nobody asked.
-#   A read that fails, or a --refusal that is no expression, answers needed
-#   with a warning: an unread pull request is reviewed rather than skipped.
+#               how long the hosted reviewer has to post (default 600) and
+#               how often to look (default 30). The window runs from the
+#               newest comment naming the reviewer after an `@` when that
+#               comment predates this run, else from this run's start.
+#   A read that fails, or a --refusal that is no usable expression, answers
+#   needed with a warning: an unread pull request is reviewed, not skipped.
 # Exit: 0 answered; 2 usage.
 set -u
 LC_ALL=C
@@ -32,7 +33,7 @@ die_usage() {
 }
 
 pr='' reviewer='cubic-dev-ai[bot]' window=600 poll=30
-# cubic's own words, read from its refusals on this repository's pull requests.
+# `.{1,3}` spans a straight or a typographic apostrophe, read as bytes.
 refusal='can.{1,3}t start this review|reached its [a-z ]*limit'
 while [ "$#" -gt 0 ]; do
   case $1 in
@@ -52,7 +53,7 @@ while [ "$#" -gt 0 ]; do
 done
 [[ $pr =~ ^[1-9][0-9]{0,9}$ ]] || die_usage '--pr must be a pull request number'
 # The login is spliced into the jq programs below, so its shape is pinned.
-[[ $reviewer =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?(\[bot\])?$ ]] || die_usage '--reviewer must be a login'
+[[ $reviewer =~ ^[A-Za-z0-9]([A-Za-z0-9_-]{0,37}[A-Za-z0-9])?(\[bot\])?$ ]] || die_usage '--reviewer must be a login'
 [[ $window =~ ^(0|[1-9][0-9]{0,5})$ ]] || die_usage '--window-seconds must be a number of seconds'
 [[ $poll =~ ^[1-9][0-9]{0,3}$ ]] || die_usage '--poll-seconds must be a number of seconds above zero'
 [ -n "$refusal" ] || die_usage '--refusal must not be empty'
@@ -69,21 +70,30 @@ answer() { # answer <true|false> <notice|warning> <title> <text>
 }
 unread() { answer true warning 'PR-Agent gate unread' "$1, so PR-Agent reviews PR #$pr."; }
 
-# grep exits 0 or 1 on a pattern it can read.
-printf '\n' | grep -Eiq -e "$refusal" 2>&1
-[ "$?" -le 1 ] || unread 'The refusal pattern is not an extended regular expression'
+# A pattern that matches an empty line would call every comment a refusal.
+printf '\n' | grep -Eiq -e "$refusal" 2>/dev/null
+case $? in
+  1) ;;
+  0) unread 'The refusal pattern matches an empty comment' ;;
+  *) unread 'The refusal pattern is not an extended regular expression' ;;
+esac
 
-mention=$(printf '%s' "@${reviewer%\[bot\]}" | tr '[:upper:]' '[:lower:]')
+login=$(printf '%s' "$reviewer" | tr '[:upper:]' '[:lower:]')
+mention="@${login%\[bot\]}"
 # gh --jq takes no variables. Times leave as epoch seconds, so the shell
-# compares numbers; a time that does not parse drops its row.
-reviews_jq='.[] | select((.user.login // "") == "'"$reviewer"'")
+# compares numbers; a time that does not parse drops its row. A reply leaves
+# without its quoted lines: the reviewer quotes the request it answers, and
+# those words are the asker's, not its own.
+reviews_jq='.[] | select((.user.login // "" | ascii_downcase) == "'"$login"'")
   | (.submitted_at // "") | try fromdateiso8601 catch empty'
 # shellcheck disable=SC2016 # a jq program
-comments_jq='.[] | (.user.login // "") as $who
+comments_jq='.[] | (.user.login // "" | ascii_downcase) as $who
   | ((.created_at // "") | try fromdateiso8601 catch empty) as $at
-  | ((.body // "") | gsub("[\t\r\n]+"; " ")) as $body
-  | if $who == "'"$reviewer"'" then "reply\t\($at)\t\($body[0:4000])"
-    elif ($body | ascii_downcase | contains("'"$mention"'")) then "ask\t\($at)"
+  | (.body // "") as $body
+  | if $who == "'"$login"'" then
+      "reply\t\($at)\t" + ([$body | split("\n")[] | select(test("^[ \t]*>") | not)]
+        | join(" ") | gsub("[\t\r]+"; " ") | .[0:4000])
+    elif ($body | test("'"$mention"'($|[^A-Za-z0-9_-])"; "i")) then "ask\t\($at)"
     else empty end'
 
 start=$(date +%s)
@@ -93,45 +103,61 @@ while :; do
   comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments?per_page=100" --jq "$comments_jq" 2>&1) \
     || unread "The comments of PR #$pr could not be read"
 
-  reviewed=0 asked=0 replied=0 reply=''
+  # Of rows at the same second the later one stands, so `reply` is the
+  # newest comment as the host orders them.
+  reviewed_at=0 asked_at=0 replied_at=0 reply=''
   while IFS= read -r at; do
     [[ $at =~ ^[0-9]+$ ]] || continue
-    [ "$at" -le "$reviewed" ] || reviewed=$at
+    [ "$at" -lt "$reviewed_at" ] || reviewed_at=$at
   done <<EOF
 $reviews
 EOF
   while IFS=$'\t' read -r kind at body; do
     [[ $at =~ ^[0-9]+$ ]] || continue
     case $kind in
-      ask) [ "$at" -le "$asked" ] || asked=$at ;;
-      reply) [ "$at" -lt "$replied" ] || {
-        replied=$at
-        reply=$body
-      } ;;
+      ask) [ "$at" -lt "$asked_at" ] || asked_at=$at ;;
+      reply)
+        [ "$at" -lt "$replied_at" ] || {
+          replied_at=$at
+          reply=$body
+        }
+        ;;
     esac
   done <<EOF
 $comments
 EOF
 
   # Its newest comment decides a refusal, so one it has since answered past
-  # (a later acknowledgement) is none; a review's body is never read.
-  if [ "$replied" -gt "$reviewed" ] && printf '%s\n' "$reply" | grep -Eiq -e "$refusal"; then
+  # (a later acknowledgement) is none.
+  refused=0
+  if [ "$replied_at" -gt "$reviewed_at" ] && printf '%s\n' "$reply" | grep -Eiq -e "$refusal"; then
+    refused=1
+  fi
+  # A request newer than its newest comment is still unanswered: the answer
+  # may be a refusal or a start, so neither verdict below is given yet.
+  answered=1
+  [ "$replied_at" -ge "$asked_at" ] || answered=0
+
+  if [ "$refused" = 1 ] && [ "$answered" = 1 ]; then
     answer true notice 'PR-Agent needed' "$reviewer refused the review of PR #$pr for quota, so PR-Agent reviews it."
   fi
-  # A review counts at whatever head it was made. A request newer than it
-  # waits for the reply, which the test above reads when it is a refusal.
-  if [ "$reviewed" -gt 0 ] && { [ "$asked" -le "$reviewed" ] || [ "$replied" -ge "$asked" ]; }; then
+  # A review counts at whatever head it was made.
+  if [ "$refused" = 0 ] && [ "$reviewed_at" -gt 0 ] && { [ "$asked_at" -le "$reviewed_at" ] || [ "$answered" = 1 ]; }; then
     answer false notice 'PR-Agent not needed' "$reviewer reviewed PR #$pr, so PR-Agent, its stand-in, runs no second review."
   fi
 
   from=$start
-  [ "$asked" -eq 0 ] || [ "$asked" -ge "$start" ] || from=$asked
+  [ "$asked_at" -eq 0 ] || [ "$asked_at" -ge "$start" ] || from=$asked_at
   left=$((from + window - $(date +%s)))
   if [ "$left" -le 0 ]; then
-    [ "$reviewed" -eq 0 ] || answer false notice 'PR-Agent not needed' \
+    [ "$refused" = 0 ] || answer true notice 'PR-Agent needed' \
+      "$reviewer last refused the review of PR #$pr for quota and left a newer request unanswered for ${window}s, so PR-Agent reviews it."
+    [ "$reviewed_at" -eq 0 ] || answer false notice 'PR-Agent not needed' \
       "$reviewer reviewed PR #$pr and left a newer request unanswered for ${window}s, so the earlier review stands and PR-Agent runs none."
     answer true notice 'PR-Agent needed' "$reviewer posted no review of PR #$pr within ${window}s, so PR-Agent reviews it."
   fi
-  [ "$left" -ge "$poll" ] || poll=$left
-  sleep "$poll"
+  nap=$poll
+  [ "$left" -ge "$poll" ] || nap=$left
+  # A wait that cannot sleep would re-read the host in a tight loop.
+  sleep "$nap" || unread 'The wait for the hosted reviewer could not sleep'
 done
