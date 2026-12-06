@@ -420,9 +420,8 @@ func step(ls []line, inBlock []bool, dash int) Step {
 	for i := from; i < len(ls); i++ {
 		l := ls[i]
 		switch {
-		case inBlock[i] || l.blank() || l.comment() && l.indent != col:
+		case inBlock[i] || l.blank() || l.comment():
 			entries[len(entries)-1].under = append(entries[len(entries)-1].under, l)
-		case l.comment():
 		case l.indent > col:
 			entries[len(entries)-1].under = append(entries[len(entries)-1].under, l)
 		case l.indent < col:
@@ -540,24 +539,28 @@ func blockScalar(under []line, col int) ([]string, error) {
 }
 
 // fold joins a folded block's lines as YAML does: a break between two lines
-// at the block's indent becomes a space, a blank line a break, and a line
-// indented further, by a space or a tab, keeps the breaks around it.
+// at the block's indent becomes a space, blank lines between them one break
+// each, and a line indented further, by a space or a tab, keeps the break
+// on either side of it besides.
 func fold(lines []string) string {
+	further := func(l string) bool { return l[0] == ' ' || l[0] == '\t' }
 	var b strings.Builder
-	for i, l := range lines {
-		if i > 0 {
-			prev := lines[i-1]
-			switch {
-			case l == "":
-				b.WriteString("\n")
-			case prev == "":
-			case strings.ContainsRune(" \t", rune(l[0])) || strings.ContainsRune(" \t", rune(prev[0])):
-				b.WriteString("\n")
-			default:
-				b.WriteString(" ")
-			}
+	prev, blanks := "", 0
+	for _, l := range lines {
+		if l == "" {
+			blanks++
+			continue
 		}
+		switch {
+		case prev == "":
+		case further(prev) || further(l):
+			blanks++
+		case blanks == 0:
+			b.WriteString(" ")
+		}
+		b.WriteString(strings.Repeat("\n", blanks))
 		b.WriteString(l)
+		prev, blanks = l, 0
 	}
 	return b.String() + "\n"
 }

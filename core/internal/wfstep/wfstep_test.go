@@ -373,6 +373,28 @@ func TestAnAliasFailsTheFile(t *testing.T) {
 	}
 }
 
+// A folded block is joined exactly as YAML joins it (the specification's
+// own example): a blank line beside a further-indented line keeps both
+// breaks, and a comment after the block's end is no part of the command.
+func TestABlockIsReadAsYAMLReadsIt(t *testing.T) {
+	for name, c := range map[string][2]string{
+		"the folded example": {
+			"- run: >\n    folded\n    line\n\n    next\n    line\n      * bullet\n\n      * list\n      * lines\n\n    last\n    line\n",
+			"folded line\nnext line\n  * bullet\n\n  * list\n  * lines\n\nlast line\n",
+		},
+		"leading blank lines":             {"- run: >\n\n\n    a\n    b\n", "\n\na b\n"},
+		"a comment after the block's end": {"- run: |\n    scripts/a.sh\n  # c\n      # c2\n", "scripts/a.sh\n"},
+	} {
+		steps, err := Steps(workflow(c[0]))
+		if err != nil || len(steps) != 1 {
+			t.Fatalf("%s: %v %v", name, steps, err)
+		}
+		if steps[0].Run != c[1] {
+			t.Errorf("%s: run %q, want %q", name, steps[0].Run, c[1])
+		}
+	}
+}
+
 // A tab inside a block scalar is the block's text, as YAML reads it, and a
 // line of only whitespace is blank; a tab indenting structure still fails.
 func TestATabInsideABlockIsText(t *testing.T) {
