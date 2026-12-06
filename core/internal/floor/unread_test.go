@@ -141,3 +141,11 @@ func TestJqEnvAsAKeyOrInAStringIsNoRead(t *testing.T) {
 		{`jq -n 'env.GH_TOKEN'`, secret, true},
 	})
 }
+
+// A number too large for a float is still a number: it does not stop the
+// scan for an escaped token after it.
+func TestDecodedStringsReadsPastAnOutOfRangeNumber(t *testing.T) {
+	if got := decodedStrings([]byte(`{"n":1e999,"s":"abc"}`)); !strings.Contains(got, "abc") {
+		t.Errorf("got %q", got)
+	}
+}

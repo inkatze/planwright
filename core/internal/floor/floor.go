@@ -127,6 +127,7 @@ func (h *hits) toolCommand(tool string, input json.RawMessage) {
 func decodedStrings(input json.RawMessage) string {
 	var b strings.Builder
 	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.UseNumber() // a number too large for a float must not stop the scan
 	for {
 		t, err := dec.Token()
 		if err != nil {
