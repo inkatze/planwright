@@ -255,3 +255,25 @@ func TestRepeatedUnknownWrappersAreReadInTime(t *testing.T) {
 		t.Errorf("repeated unknown wrappers took %v", took)
 	}
 }
+
+// PowerShell text is read with shell rules; where it holds a form whose
+// meaning differs (a backslash, a backtick, a .cmd or .bat program, dot
+// sourcing) and names a held program, the floor cannot read it and asks.
+func TestPowerShellTextTheShellReaderCannotReadAsks(t *testing.T) {
+	f := New()
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	for _, v := range []verdict{
+		{`echo a \; gh pr merge 5`, all, false},
+		{`C:\tools\gh.exe pr merge 5`, all, false},
+		{`.\gh.exe pr merge 5`, all, false},
+		{`git.cmd push -f origin main`, all, false},
+		{`gh.bat pr merge 5`, all, false},
+		{`. gh pr merge 1`, all, false},
+		{"echo a `; gh pr merge 5", all, false},
+		{`Get-ChildItem C:\Users`, nil, false},
+		{`git status`, nil, false},
+		{`Write-Output "a\b"`, nil, false},
+	} {
+		expect(t, f, row, ps(v.in), v)
+	}
+}

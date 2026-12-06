@@ -1424,7 +1424,33 @@ func (h *hits) powershellText(src string, depth int) {
 	if psEnvDotNet.MatchString(src) || drivesEnv(src) {
 		h.unsure("PowerShell reads its environment by a name the call does not spell, which may hold a forge token", ClassSecret)
 	}
+	if psDiverges.MatchString(src) && namesHeld(src) {
+		h.unsure("PowerShell text holds a form the shell reader does not read as PowerShell does", Kinds...)
+	}
 	h.shell(src, depth)
+}
+
+// psDiverges is a form PowerShell reads otherwise than a POSIX shell: a
+// backslash (a path separator, no escape), a backtick (PowerShell's escape),
+// a .cmd or .bat program, or a dot that sources a command.
+var psDiverges = regexp.MustCompile("(?i)[\\\\`]|\\.(cmd|bat)\\b|(?:^|[;|&({]\\s*)\\.\\s")
+
+// psWord is a run PowerShell may take as a program's path.
+var psWord = regexp.MustCompile(`[A-Za-z0-9_.\-]+`)
+
+// namesHeld reports PowerShell text naming a held program, by any path and
+// with or without a Windows program's extension.
+func namesHeld(src string) bool {
+	for _, w := range psWord.FindAllString(src, -1) {
+		w = strings.ToLower(w)
+		for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} {
+			w = strings.TrimSuffix(w, ext)
+		}
+		if held[w] {
+			return true
+		}
+	}
+	return false
 }
 
 // powershellValued are PowerShell options whose value is the next word.
