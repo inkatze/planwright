@@ -305,7 +305,24 @@ case $refusal in
   *) fail "[refusal] the wrong-branch text does not name the accepted form: $refusal" ;;
 esac
 pass "[refusal] the wrong-branch text names the accepted form"
+g -C "$clone" switch -q planwright/demo/amendment-3
+g -C "$clone" fetch -q origin
+g -C "$clone" merge -q --ff-only origin/planwright/demo/amendment-3
+mkdir -p "$clone/specs/demo"
+for status in Draft Ready Active Done; do
+  printf '# Requirements\n\n**Status:** %s\n' "$status" >"$clone/specs/demo/requirements.md"
+  g -C "$clone" add specs/demo/requirements.md
+  g -C "$clone" commit -q -m "mark demo $status"
+  (cd "$clone" && "$SCRIPT" demo) >/dev/null 2>&1 || fail "[amendment] a $status spec's amendment branch refused to push"
+  [ "$(g -C "$origin" rev-parse planwright/demo/amendment-3)" = "$(g -C "$clone" rev-parse HEAD)" ] || fail "[amendment] the $status spec's amendment push did not reach origin"
+done
+pass "[amendment] the push takes no account of spec status: a Draft, Ready, Active or Done spec's amendment branch pushes"
 g -C "$clone" switch -q planwright/demo/spec
+
+skill="$here/../skills/spec-kickoff/SKILL.md"
+# shellcheck disable=SC2016 # the backticks are literal text under test
+grep -qF 'or `planwright/<spec>/amendment-<n>` for an amendment' "$skill" || fail "[doc] /spec-kickoff does not name the amendment branch"
+pass "[doc] /spec-kickoff names the amendment branch"
 
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale
