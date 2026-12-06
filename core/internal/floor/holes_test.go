@@ -767,3 +767,33 @@ func TestAnAttachedRepositoryIsNoCloseOption(t *testing.T) {
 		{`gh pr close 5 -cRcompany/repo`, []Class{ClassMessage}, true},
 	})
 }
+
+// A hook script or a gitconfig file is the session's guard for certain only
+// where planwright or git keeps one; a file of that name elsewhere may be
+// any project's, so it asks.
+func TestHookScriptsAndGitconfigByTheirPlace(t *testing.T) {
+	f := New()
+	deny, ask := []Class{ClassSecret}, []Class{ClassUnresolved, ClassSecret}
+	for _, c := range []struct {
+		path string
+		want []Class
+		sure bool
+	}{
+		{"/w/unit/scripts/deploy-hook.sh", ask, false},
+		{"/w/unit/ci/post-build-hook.sh", ask, false},
+		{"/w/unit/dotfiles/gitconfig", ask, false},
+		{"/w/unit/gitconfig", ask, false},
+		{"/etc/gitconfig", deny, true},
+		{"/usr/local/etc/gitconfig", deny, true},
+		{"/home/u/.gitconfig", deny, true},
+		{"/w/unit/scripts/mc-approve-hook.sh", deny, true},
+		{"/w/unit/scripts/tower-reply-hook.sh", deny, true},
+	} {
+		in := `{"file_path":"` + c.path + `","content":"x"}`
+		expect(t, f, row, tool("Write", in), verdict{c.path, c.want, c.sure})
+	}
+	expectBash(t, []verdict{
+		{`touch dotfiles/gitconfig`, ask, false},
+		{`chmod +x scripts/deploy-hook.sh`, ask, false},
+	})
+}

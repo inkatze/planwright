@@ -12,10 +12,10 @@ import (
 var claudeGuarded = wordSet(`settings.json settings.local.json hooks agents skills commands plugins
 planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers claude.md rules`)
 
-// guardHelpers are the files planwright's guards source or read, beside the
-// guards themselves.
+// guardHelpers are the files planwright's guards source or read, and its
+// hook scripts, beside the guards themselves.
 var guardHelpers = wordSet(`echo-safety.sh protected-branch.sh resolve-policy-knob.sh base-state-checks.sh
-guard-wiring-allow.txt wire-githooks.sh`)
+guard-wiring-allow.txt wire-githooks.sh mc-approve-hook.sh tower-reply-hook.sh`)
 
 // lefthookFile is any configuration file lefthook reads.
 var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
@@ -62,8 +62,13 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, lit
 		case s == "git" && i > 0 && seg[i-1] == ".config" && next == "config" && i+2 == len(seg):
 			return true, lit
-		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig" || s == "gitconfig"):
+		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig"):
 			return true, lit
+		// Under etc it is the system's git configuration. Elsewhere a file of
+		// that name may be one git reads through a link or an include, or any
+		// project's own, so it asks.
+		case last && s == "gitconfig":
+			return true, lit && i > 0 && seg[i-1] == "etc"
 		// Each sets what a guard, hook or task runs, or moves refs outside
 		// git's own verbs.
 		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
@@ -79,9 +84,12 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, lit
 		case s == "config" && i == len(seg)-2 && (strings.HasSuffix(next, "-settings.json") || next == "defaults.yml"):
 			return true, lit
-		case last && (strings.HasSuffix(s, "guard.sh") || strings.HasSuffix(s, "guards.sh") ||
-			strings.HasSuffix(s, "-hook.sh") || guardHelpers[s]):
+		case last && (strings.HasSuffix(s, "guard.sh") || strings.HasSuffix(s, "guards.sh") || guardHelpers[s]):
 			return true, lit
+		// planwright's own hook scripts are named above; any other may be a
+		// hook the session runs under or any project's script, so it asks.
+		case last && strings.HasSuffix(s, "-hook.sh"):
+			return true, false
 		case last && s == "human-gates.md":
 			return true, lit
 		}
