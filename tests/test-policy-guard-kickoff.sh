@@ -128,7 +128,7 @@ for scope in kickoff-demo-a3 kickoff-demo-a3-delta kickoff-demo-a22; do
   expect deny "[worker, $scope] another amendment's kickoff denies on amendment-2"
   reason_has "amendment $n's kickoff for demo pushes only planwright/demo/amendment-$n," "[worker, $scope] the refusal names the one branch that kickoff pushes"
   reason_has 'planwright/demo/amendment-2 checked out' "[worker, $scope] the refusal names the branch checked out"
-  reason_has 'CLAUDE_PLUGIN_ROOT.?/scripts/kickoff-spec-push[.]sh <spec>' "[worker, $scope] the wrong-branch refusal names the accepted form"
+  reason_has '<installed root>/scripts/kickoff-spec-push[.]sh <spec>' "[worker, $scope] the wrong-branch refusal names the accepted form"
 done
 for scope in kickoff-demo-a kickoff-demo-a2- \
   kickoff-demo-a2-Delta kickoff-demo-a2-x-y kickoff-demo-a2bc kickoff-demo-x kickoff-demox-a2 \
@@ -399,11 +399,11 @@ PLANWRIGHT_WORKER_SCOPE=task-1 pg worker "false && cd \"$AMEND_UP\"; $KICKOFF_PU
 expect deny "[worker, task-1] a non-kickoff push the guard cannot place denies"
 reason_has 'not the kickoff for demo' "[worker, task-1] the unplaced non-kickoff refusal says the session is not the kickoff"
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$UNIT" "$UNIT"
-reason_has 'CLAUDE_PLUGIN_ROOT.?/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the wrong-branch refusal names the accepted form"
+reason_has '<installed root>/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the wrong-branch refusal names the accepted form"
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker './kickoff-spec-push.sh demo' "$SPEC" "$SPEC"
-reason_has 'CLAUDE_PLUGIN_ROOT.?/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the unreadable-form refusal names the accepted form"
+reason_has '<installed root>/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the unreadable-form refusal names the accepted form"
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker 'echo "kickoff-spec-push" demo' "$SPEC" "$SPEC"
-reason_has 'CLAUDE_PLUGIN_ROOT.?/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the unreadable-spelling refusal names the accepted form"
+reason_has '<installed root>/scripts/kickoff-spec-push[.]sh <spec>' "[worker, kickoff-demo] the unreadable-spelling refusal names the accepted form"
 PLANWRIGHT_WORKER_SCOPE=task-1 pg worker "$KICKOFF_PUSH" "$SPEC" "$SPEC"
 expect deny "[worker, task-1] a non-kickoff worker's kickoff-push denies"
 reason_has 'protected branch' "[worker, task-1] the refusal keeps today's text"
