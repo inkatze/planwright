@@ -97,8 +97,14 @@ ln -s "$SANDBOX/elsewhere/scripts" "$S/linked-dir"
 kk kickoff-demo "$S/linked-dir/kickoff-spec-push.sh demo"
 expect deny "[worker, kickoff-demo] a path under the installed root that a linked directory takes to another copy denies"
 rm -f "$S/linked-dir"
-kk kickoff-demo "${K%/*}/KICKOFF-SPEC-PUSH.SH demo"
-expect deny "[worker, kickoff-demo] the script's name in another case denies"
+# A real file under that name, so the name itself is what refuses it. A
+# case-insensitive filesystem already resolves the name to the script: copying
+# over it, or removing it after, would take the script away.
+upper="${K%/*}/KICKOFF-SPEC-PUSH.SH" made_upper=''
+[ -e "$upper" ] || { cp "$K" "$upper" && made_upper=1; }
+kk kickoff-demo "$upper demo"
+expect deny "[worker, kickoff-demo] a file in the installed root under the script's name in another case denies"
+[ -z "$made_upper" ] || rm -f "$upper"
 kk kickoff-demo '"$ROOT"/scripts/kickoff-spec-push.sh demo'
 expect deny "[worker, kickoff-demo] another variable root denies"
 kk kickoff-demo "$S/\$X/kickoff-spec-push.sh demo"
