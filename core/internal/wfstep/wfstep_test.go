@@ -246,10 +246,10 @@ func TestAValueLeftOpenFails(t *testing.T) {
 		`[a, "x]`, `[a, 'x]`, "[a,\t\"x]", `['a''b]`, `["a\"]`, `["a\\\"]`, `["a]", "x`, `[[a], "x`,
 		// A comment ends the line with the list still open, whatever
 		// brackets the comment holds.
-		`[a, # ]`, `[a, #]`, `[a # , b]`, `["a" # ]`, `["a"#]`, `[#a]`,
+		`[a, # ]`, `[a, #]`, `[a # , b]`, `["a" # ]`, `["a"#]`, `[#a]`, `[[a]#]`,
 		// A quote after a space or colon inside an entry opens a quoted
 		// text for some readers and is a plain character for others.
-		`[a: "b, c]`, `[a "b #", c]`,
+		`[a: "b, c]`, `[a "b #", c]`, `["a":"b, c]`,
 	} {
 		got, err := Check([]byte(" name: "+v+hidden), nil)
 		if err == nil && len(got) == 0 {
@@ -269,7 +269,7 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	for _, v := range []string{
 		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
 		`{}`, `{ }`, `{} # none`,
-		`[]`, `[a, b]`, `[ a , "b" ]`, "[a,\t\"b\"]", `!!seq [a, b]`, `[[a, "b"], ["c"]]`,
+		`[]`, `[a, b]`, `[ a , "b" ]`, "[a,\t\"b\"]", `!!seq [a, b]`, `[[a, "b"], ["c"]]`, `[a: ["b"]]`,
 		`[a"b, c]`, `[it's, x]`, `['it''s', 'x']`, `["a\\", "x"]`, `["a]", "x"]`, `["[", 'x']`,
 		`[a#b, c]`, `["#", '#']`, `[a, b] # {why}`, `[a, b]  # ]`,
 		`['src/**/*.{ts,tsx}']`, `["{"]`, `["${{ matrix.os }}"]`, `[https://example.com/a]`,
