@@ -473,6 +473,11 @@ mkdir -p "$cr/core/compare/aaa-stray/cases/x"
 run_h check --root "$cr"
 [ "$rc" = 5 ] || fail "check, a directory with no slice.conf beside a stale slice: exit $rc, want 5"
 grep -q 'aaa-stray: a directory with no slice.conf' "$tmp/err" || fail "check, no slice.conf: not reported: $(cat "$tmp/err")"
+# A slice.conf that is a dangling symlink is named as a symlink, not as absent.
+ln -s missing "$cr/core/compare/aaa-stray/slice.conf"
+run_h check --root "$cr"
+[ "$rc" = 5 ] || fail "check, a dangling slice.conf symlink: exit $rc, want 5"
+grep -q 'aaa-stray: slice.conf is a symlink' "$tmp/err" || fail "check, a dangling slice.conf symlink: not named: $(cat "$tmp/err")"
 # A slice whose own check fails closed outranks a stale slice sorting before
 # it, so the highest code wins rather than the first.
 rm -r "$cr/core/compare/aaa-stray"

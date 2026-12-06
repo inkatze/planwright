@@ -717,7 +717,7 @@ case $cmd in
       elif [ ! -d "$s" ]; then
         say "core/compare/$(one_line "${s##*/}"): not a directory, which check refuses"
         slice_rc=5
-      elif [ -f "$s/slice.conf" ]; then
+      elif [ -f "$s/slice.conf" ] || [ -L "$s/slice.conf" ]; then
         (check_slice "$s") &
         child_pid=$!
         wait "$child_pid"
