@@ -92,6 +92,23 @@ has "and the covered point is carried for the packet" "cadence${tab}covered${tab
 hasnt "while the gap point is not carried as covered" "cadence${tab}covered${tab}pre-ci"
 has "while a point its records do not complete is still a gap" "cadence${tab}gap${tab}pre-ci"
 has "and the step records the worktree holds at the forge's head are collected" "step${tab}polish${tab}applied${tab}$head"
+# A step that does not apply to the work (spec-only work takes no code review
+# step), recorded skipped with reason not-applicable, covers its point, and is
+# collected as skipped, never as passed.
+(cd "$tmp/feature-wt" && nar=$(PLANWRIGHT_ROOT="$core" /bin/bash "$repo_root/scripts/step-record.sh" new-run) \
+  && /bin/bash "$repo_root/scripts/step-record.sh" write --run "$nar" --point pre-ci --step polish --kind skill \
+    --target polish --hosting in-session --backend in-session --head "$head" --end-head "$head" \
+    --start 2026-10-28T00:02:07Z --end 2026-10-28T00:02:07Z --outcome skipped --skip-code not-applicable \
+    --skip-reason "spec-only change: no code to review" >/dev/null \
+  && /bin/bash "$repo_root/scripts/step-record.sh" write --completion --run "$nar" --point pre-ci --head "$head" >/dev/null) \
+  || fail "fixture: the not-applicable skip in the feature worktree"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
+c=$(cat "$tmp/collected" 2>/dev/null)
+has "a not-applicable skip covers its point" "cadence${tab}covered${tab}pre-ci"
+hasnt "and leaves no gap there" "cadence${tab}gap${tab}pre-ci"
+has "and is collected as skipped" "step${tab}polish${tab}skipped${tab}$head"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree "$tmp/feature-wt"
+case $OUT in *"fail${tab}cadence${tab}pre-ci"*) fail "readiness refuses the not-applicable skip as a cadence gap: $OUT" ;; *) ok "readiness names no cadence gap for the not-applicable skip" ;; esac
 # A worktree ahead with the head's records incomplete still fails readiness.
 git -C "$tmp/feature-wt" checkout -q --detach "$head" && git -C "$tmp/feature-wt" checkout -q -B feature
 rm -rf "$tmp/feature-wt/.claude/steps"
