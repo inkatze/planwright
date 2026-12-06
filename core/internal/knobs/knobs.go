@@ -34,7 +34,7 @@ func resolve(ctx context.Context, root, key, kind string) (string, error) {
 	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
 	cmd.Env = environment(root)
 	// The resolver runs in its own process group, which a cancel kills whole,
-	// so nothing it started outlives the lookup, and a terminal's Ctrl-C
+	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
 	// reaches only this process, which decides what an interrupt means. A
 	// child that left the group can still hold the output pipes open, and Run
 	// would wait on it without the bound.
