@@ -17,7 +17,7 @@
 # left out of the flip conditions, and only the latest run of each check
 # context counts: a re-run supersedes the runs before it, and a run not yet
 # completed is the newest (gh reports an unset time as 0001-01-01), and a skip
-# of a macOS job or of PR-Agent has its own rule (below). Two runs
+# of PR-Agent has its own rule (below). Two runs
 # of one context started in the same second (gh reports whole seconds) are
 # told apart by outcome, the one that did not pass winning, so a tie never
 # lets a failure hide behind a success.
@@ -27,25 +27,11 @@ def check_context: if .context != null then ["status", .context] else ["run", .w
 def check_started: if (.status // "COMPLETED") != "COMPLETED" then "~"
   else first(([.startedAt, .createdAt, .completedAt][] | select(. != null and (tostring | startswith("0001-") | not))), "") end | tostring;
 
-# A macOS job (macos-suite, macos-smoke) is skipped on a draft pull request, so
-# its skip is no pass: only SUCCESS or NEUTRAL counts for a `macos-` check.
+# A skip passes: a job a pull-request run never starts (the macOS jobs, which
+# run on a push to main only) is reported skipped on every head.
 def check_passed: if .context != null then .state == "SUCCESS"
   else (.status // "COMPLETED") == "COMPLETED"
-    and ((.conclusion // "") as $c
-      | $c == "SUCCESS" or $c == "NEUTRAL"
-        or ($c == "SKIPPED" and ((.name // "") | startswith("macos-") | not))) end;
-
-# A skip ran nothing, so a skipped macOS run never supersedes a run of its
-# context that did run: a ready flip reusing a prior run's evidence skips the
-# macOS jobs at a head where they already passed (or failed).
-def mac_skip: .context == null and (.conclusion // "") == "SKIPPED" and ((.name // "") | startswith("macos-"));
-
-# A skipped matrix job is reported under its unexpanded name, which a later
-# run's expanded shard names never supersede; so a skipped macOS entry is
-# dropped when a shard of the same job passed. This family key (the name up to
-# the first space) is coarse and serves only that macOS rule; the cancellation
-# drop below matches only an unexpanded placeholder, by its fixed parts.
-def mac_family: (.name // "") | split(" ")[0];
+    and ((.conclusion // "") as $c | $c == "SUCCESS" or $c == "NEUTRAL" or $c == "SKIPPED") end;
 
 # The id of the workflow run a check run belongs to, from its details URL;
 # null for a status context or a check run with no such URL.
@@ -66,19 +52,17 @@ def check_succeeded: .context == null and (.status // "COMPLETED") == "COMPLETED
 # names come from the workflow a pull request carries, and ready-guard.sh runs
 # this selection inside a hook with no time bound on jq, so past any bound a
 # name is never matched and a placeholder's cancellation keeps counting. A
-# successor's length is judged once, before any pairing. At these bounds a
-# 99-entry rollup built to fail every match late costs well under a second.
+# successor's length is judged once, before any pairing. The pairing grows
+# with the rollup's length, so a rollup past rollup_pairing_max entries drops
+# no placeholder: its cancellations keep counting, which can only refuse.
+# Its entries are still selected, since mc-readiness.sh's unfinished and
+# not-red verdicts judge by rows alone and would take a head with no rows for
+# clean. At these bounds a rollup at rollup_pairing_max built to fail every
+# match late costs well under a second.
 def placeholder_name_max: 128;
 def placeholder_expressions_max: 4;
 def placeholders_considered_max: 16;
-
-# The length at which ready-guard.sh, ready-flip.sh and mc-readiness.sh's walk
-# each refuse a rollup (their own literals, to change together; mc-readiness's
-# CAP also caps its label list). No placeholder is dropped from such a list,
-# which bounds the pairing; its entries are still selected, since
-# mc-readiness.sh's unfinished and not-red verdicts judge by rows alone and
-# would take a head with no rows for clean.
-def rollup_cap: 100;
+def rollup_pairing_max: 1000;
 
 # A matrix job cancelled before it expanded keeps `${{ … }}` in its name. Its
 # fixed parts, the text around each expression, are what an expanded name of
@@ -127,9 +111,9 @@ def fits_parts($parts):
 # timed-out job reported cancelled cannot hide behind a same-second pass. A
 # placeholder with no such successor is kept, under that same latest-run rule:
 # only a later run reported under its own unexpanded name supersedes it, a
-# skip of the whole job included, but not a macOS job's skip (mac_skip).
+# skip of the whole job included.
 def drop_superseded_cancels:
-  if length >= rollup_cap or (any(.[]; cancelled_placeholder) | not) then . else
+  if length > rollup_pairing_max or (any(.[]; cancelled_placeholder) | not) then . else
     (reduce (.[] | cancelled_placeholder) as $p
       ({n: 0, considered: []}; .considered += [$p and .n < placeholders_considered_max] | .n += (if $p then 1 else 0 end))
       | .considered) as $considered
@@ -178,7 +162,7 @@ def bypassed_check_runs: drop_superseded_cancels | [.[] | select(base_state_chec
 def pr_agent_skip: .context == null and (.conclusion // "") == "SKIPPED" and ((.name // "") | test("^PR-Agent( |$)"));
 
 # {key, value} entries of one context in, its latest run out; null for none.
-def latest_run: max_by([(if .value | mac_skip then 0 else 1 end), (.value | check_started), (if .value | check_passed then 0 else 1 end), .key]);
+def latest_run: max_by([(.value | check_started), (if .value | check_passed then 0 else 1 end), .key]);
 
 # Adding any label fires the PR-Agent workflow, and one other than bot-review
 # leaves a skipped run: it reviewed nothing, so it never supersedes a review of
@@ -197,6 +181,4 @@ def latest_review_kept: latest_run as $latest
 def latest_check_runs: drop_superseded_cancels | map(select(base_state_check | not)) | to_entries
   | group_by(if .value.context == null and (.value.workflowName // "") == "" then ["solo", .key] else (.value | check_context) end)
   | map(latest_review_kept)
-  | sort_by(.key) | map(.value)
-  | (map(select((.conclusion // "") == "SUCCESS" and ((.name // "") | startswith("macos-"))) | mac_family)) as $ok
-  | map(select((((.conclusion // "") == "SKIPPED" and ((.name // "") | startswith("macos-")) and (mac_family as $f | $ok | index($f) != null))) | not));
+  | sort_by(.key) | map(.value);

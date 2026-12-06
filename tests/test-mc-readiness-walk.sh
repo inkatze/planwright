@@ -89,55 +89,27 @@ expect_rc "a pending check is refused" 4
 walk_with "no checks" '/^check/d'
 expect_rc "no check context at all is refused" 4
 
-# macOS CI runs only once a pull request is ready (or carries the ci-macos
-# label), so a draft head's macOS jobs are skipped or absent. Where the
-# repository's CI has those jobs the evidence says so (`require macos`), and
-# the walk then wants both green at the head: a skip is no pass.
-mac_green="check${tab}macos-suite (shard 1/4)${tab}SUCCESS
-check${tab}macos-suite (shard 2/4)${tab}SUCCESS
-check${tab}macos-smoke${tab}SUCCESS"
-walk_with "macos green" '-' "require${tab}macos
-$mac_green"
-expect_rc "macOS required and both macOS jobs green: ready" 0
-walk_with "macos stale skip" '-' "require${tab}macos
-check${tab}macos-suite (shard \${{ matrix.shard }}/\${{ strategy.job-total }})${tab}SKIPPED
-$mac_green"
-expect_rc "a stale skipped shard of a job whose shards later ran green is not a block" 0
-walk_with "macos skipped" '-' "require${tab}macos
-check${tab}macos-suite${tab}SKIPPED
+# macOS CI runs once per push to main and never on a pull request, so a
+# pull-request head only ever shows its macOS jobs skipped: they are no flip
+# condition, and evidence written before that still carrying the retired
+# requirement row reads the same.
+mac_skipped="check${tab}macos-suite (shard \${{ matrix.shard }}/\${{ strategy.job-total }})${tab}SKIPPED
 check${tab}macos-smoke${tab}SKIPPED"
-expect_rc "macOS required and its jobs skipped (a draft run): not ready" 4
-expect_out "the skip is named with the label that starts it" "fail${tab}macos${tab}macos-suite was skipped at 111111111111; add the ci-macos label so CI runs it on the draft"
-walk_with "macos never ran" '-' "require${tab}macos"
-expect_rc "macOS required and no macOS job at the head: not ready" 4
-expect_out "never ran is named" "fail${tab}macos${tab}macos-suite never ran at 111111111111; add the ci-macos label so CI runs it on the draft"
-case $OUT in *"mark the pull request ready"*) fail "the macOS hint offers the flip before the review" ;; *) ok "the macOS hint never offers the flip, which waits for the review" ;; esac
-walk_with "macos smoke missing" '-' "require${tab}macos
-check${tab}macos-suite${tab}SUCCESS"
-expect_out "one macOS job missing is named on its own" "fail${tab}macos${tab}macos-smoke never ran at 111111111111"
-walk_with "macos failed" '-' "require${tab}macos
-check${tab}macos-suite (shard 1/4)${tab}FAILURE
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "macOS required and a macOS shard failed: not ready" 4
-expect_out "the failure is named" "fail${tab}check${tab}macos-suite (shard 1/4) is FAILURE"
-walk_with "macos shard pending" '-' "require${tab}macos
-check${tab}macos-suite (shard 1/4)${tab}SUCCESS
-check${tab}macos-suite (shard 2/4)${tab}PENDING
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "a macOS shard still pending: not ready" 4
-expect_out "the pending shard is named" "fail${tab}check${tab}macos-suite (shard 2/4) is PENDING"
+walk_with "macos skipped" '-' "$mac_skipped"
+expect_rc "the macOS jobs a pull-request run skips do not hold the flip" 0
+expect_no_out "a skipped macOS job is named as no failure" "fail${tab}"
+walk_with "macos absent" '-'
+expect_rc "a head with no macOS check at all is ready" 0
+walk_with "retired macos requirement" '-' "require${tab}macos
+$mac_skipped"
+expect_rc "evidence still carrying the retired macOS requirement row is ready all the same" 0
+expect_no_out "the retired requirement names nothing unmet" "fail${tab}"
 walk_with "bypass" '-' "bypass${tab}window-lock${tab}FAILURE"
 expect_rc "everything finished but a base-state check: ready" 0
 expect_out "the check the operator bypasses is named" "bypass${tab}window-lock${tab}FAILURE"
 walk_with "no bypass" -
 expect_out "an all-green head names no bypass" "ready${tab}$H"
 expect_no_out "an all-green head names no bypass check" "bypass"
-walk_with "macos neutral" '-' "require${tab}macos
-check${tab}macos-suite${tab}NEUTRAL
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "a neutral macOS job is no green" 4
-walk_with "macos not required" '-' "check${tab}macos-suite${tab}SKIPPED"
-expect_rc "without the requirement a skipped macos-named job still passes (a repository with no such CI)" 0
 
 # A spec-only pull request (every path under the spec root) is held for its
 # bundles' kickoff sign-off instead of the code cadence and the gate-data
@@ -153,10 +125,6 @@ spec_only -
 expect_rc "a signed-off spec-only pull request needs no code cadence step" 0
 spec_only - "cadence${tab}gap${tab}convergence${tab}missing${tab}polish"
 expect_rc "an audit gap does not hold a spec-only pull request" 0
-spec_only - "require${tab}macos
-check${tab}macos-suite${tab}SKIPPED
-check${tab}macos-smoke${tab}SKIPPED"
-expect_rc "skipped macOS jobs do not hold a spec-only pull request (no code to run them on)" 0
 spec_only - "cadence${tab}unaudited${tab}no worktree holds the branch"
 expect_rc "nor does a cadence that could not be audited" 0
 spec_only 's/^signoff.*/signoff\tdemo\tunsigned\tits status is Draft/'
