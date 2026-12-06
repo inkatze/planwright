@@ -227,3 +227,31 @@ func TestAnActWordAnywhereInAConnectorNameAsks(t *testing.T) {
 		expect(t, f, row, tool("mcp__x__"+c.name, c.in), verdict{c.name, c.want, false})
 	}
 }
+
+// A program the floor does not know, given a held program and its arguments,
+// may run them as a wrapper does, so the act they name asks.
+func TestAnUnknownWrapperBeforeAHeldProgramAsks(t *testing.T) {
+	ask := []Class{ClassUnresolved, ClassMerge}
+	expectBash(t, []verdict{
+		{`uv run gh pr merge 5`, ask, false},
+		{`poetry run gh pr merge 5`, ask, false},
+		{`bundle exec gh pr merge 5`, ask, false},
+		{`gtimeout 5 gh pr merge 5`, ask, false},
+		{`nix develop -c gh pr merge 5`, ask, false},
+		{`op run -- gh pr merge 5`, ask, false},
+		{`cmd.exe /c gh pr merge 5`, ask, false},
+		{`grep -r git src`, nil, false},
+		{`uv run pytest`, nil, false},
+		{`echo gh pr view 5`, nil, false},
+	})
+}
+
+// Unknown programs and wrappers repeated do not multiply the work.
+func TestRepeatedUnknownWrappersAreReadInTime(t *testing.T) {
+	cmd := "foo" + strings.Repeat(" sudo foo bash eval foo git a", 120) + " gh pr merge 5"
+	start := time.Now()
+	New().Classify(row, bash(cmd))
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("repeated unknown wrappers took %v", took)
+	}
+}

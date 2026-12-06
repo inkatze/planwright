@@ -920,6 +920,7 @@ func (h *hits) command(w []word, depth int) {
 		if len(args) > 0 && (args[0].text == "exec" || args[0].text == "x" || args[0].text == "dlx") {
 			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
 		}
+		h.unknownRuns(name, args, depth)
 	case name == "eval":
 		src := make([]string, len(args))
 		for i, a := range args {
@@ -989,8 +990,48 @@ func (h *hits) command(w []word, depth int) {
 	default:
 		h.script(name, args)
 		h.envReads(name, args)
+		h.unknownRuns(name, args, depth)
 	}
 	h.files(w[0].text, name, args)
+}
+
+// held are the programs whose acts the floor reads by name, which a program
+// it does not know may run as a wrapper does.
+var held = func() map[string]bool {
+	m := wordSet(`git gh hub security secret-tool printenv eval`)
+	for _, set := range []map[string]bool{shells, mailers} {
+		for k := range set {
+			m[k] = true
+		}
+	}
+	for k := range wrappers {
+		m[k] = true
+	}
+	return m
+}()
+
+// unknownRuns judges a program the floor does not know that is given a held
+// program and its arguments: it may run them, so an act they certainly name
+// asks. What they name only uncertainly is dropped, since the same words are
+// as often an operand (grep -r git src).
+func (h *hits) unknownRuns(name string, args []word, depth int) {
+	for i, a := range args {
+		if !a.lit || !held[progName(a.text)] {
+			continue
+		}
+		from := len(h.out)
+		h.command(args[i:], depth+1)
+		if slices.ContainsFunc(h.out[from:], func(x Hit) bool { return x.Certain }) {
+			h.demote(from, name+" may run "+progName(a.text)+" in a form the floor does not read")
+		} else {
+			h.out = h.out[:from]
+		}
+		// A wrapper, a shell or eval reads the words after it itself; judging each
+		// later one again here would multiply the work by the nesting.
+		if _, wraps := wrappers[progName(a.text)]; wraps || shells[progName(a.text)] || progName(a.text) == "eval" {
+			return
+		}
+	}
 }
 
 // wrapper strips a wrapper's own options and judges the command it runs.
