@@ -185,6 +185,54 @@ echo pr-agent-failed >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
 check "a failed PR-Agent run on the draft refuses the flip (exit 4)" [ "$CODE" = 4 ]
 check "at once, with no wait for a run that already finished" [ "$(rollups)" = 1 ]
+
+# cubic's review of the head stands in for the PR-Agent run: PR-Agent is
+# cubic's backup, owed only when cubic refused or left the head unreviewed
+# (scripts/cubic-review.jq). A review list that cannot be read never counts.
+cubic_review() { # cubic_review <commit> <summary>: one review of cubic's, as JSON
+  printf '{"user":{"login":"cubic-dev-ai[bot]"},"commit_id":"%s","body":"<!-- cubic:review-summary:start -->\\n%s\\n<!-- cubic:review-summary:end -->"}' "$1" "$2"
+}
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a head cubic reviewed flips with no PR-Agent run" [ "$CODE" = 0 ]
+check "the flip is made" [ "$(calls 'pr ready')" = 1 ]
+check "cubic's reviews of the pull request are read" grep -q 'CALL api --paginate repos/{owner}/{repo}/pulls/42/reviews' "$GHS/log"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+: >"$GHS/reviews_fail"
+run_helper evaluate --spec specs/demo --task 1
+check "an unreadable review list refuses the flip, never counting as cubic's review" \
+  grep -q 'ci-rollup	fail	no PR-Agent run has finished on .*; request a review (scripts/request-reviewer.sh)' <<<"$OUT"
+check "after trying the read" grep -q '/pulls/42/reviews' "$GHS/log"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review 1111111111111111111111111111111111111111 '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a cubic review of an older head only leaves the head owing PR-Agent's run (exit 4)" [ "$CODE" = 4 ]
+check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**cubic reached this workspace review limit.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a refusal posted as cubic's review of the head is no review (exit 4)" [ "$CODE" = 4 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-failed >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "cubic's review never clears a failed PR-Agent run (exit 4)" [ "$CODE" = 4 ]
 fixture
 set_policy unit-owner
 runs_pr_agent

@@ -99,7 +99,9 @@
 #                     includes a finished PR-Agent run on the head: the review
 #                     runs on the draft, on a review request or the
 #                     bot-review label, and the flip waits for it
-#                     (docs/CONTRIBUTING.md, *The bot review*).
+#                     (docs/CONTRIBUTING.md, *The bot review*), unless cubic
+#                     reviewed the head (scripts/cubic-review.jq; a review
+#                     list that cannot be read never counts).
 #                     A skipped run counts only with its opt-out (the
 #                     skip-pr-agent label, a dependabot author or a head
 #                     from another repository); any other skip ran no review
@@ -179,6 +181,11 @@ CHECK_RUNS_JQ=$(cat -- "$SCRIPTS/check-runs.jq" 2>/dev/null) || {
   exit 2
 }
 readonly CHECK_RUNS_JQ
+CUBIC_REVIEW_JQ=$(cat -- "$SCRIPTS/cubic-review.jq" 2>/dev/null) || {
+  printf '%s\n' "ready-flip.sh: cubic-review.jq is missing or unreadable (broken install)" >&2
+  exit 2
+}
+readonly CUBIC_REVIEW_JQ
 BASE_STATE_CHECKS=$(/bin/sh "$SCRIPTS/base-state-checks.sh" 2>/dev/null) || BASE_STATE_CHECKS='[]'
 readonly BASE_STATE_CHECKS=${BASE_STATE_CHECKS:-[]}
 
@@ -860,6 +867,14 @@ ROLLUP_JQ='
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
 
+# cubic_reviewed_head: whether cubic reviewed the pinned head, which spares it
+# the PR-Agent run (scripts/cubic-review.jq). A failed read answers no.
+cubic_reviewed_head() {
+  local commits
+  commits=$(gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null) || return 1
+  printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
+}
+
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
@@ -899,6 +914,11 @@ pred_ci() {
       else
         verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
+        if [ "$verdict" = unreviewed ] && cubic_reviewed_head; then
+          bot=false
+          verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
+$ROLLUP_JQ" 2>/dev/null) || verdict=''
+        fi
       fi
       case $verdict in
         green\ *)

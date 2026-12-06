@@ -125,6 +125,26 @@ case "$1 $2" in
     esac
     ;;
   'api '*)
+    case "$*" in
+      # cubic's reviews: $GHS/reviews, its @HEAD@ standing for the PR head,
+      # run through the caller's --jq; none reads as an empty list, and
+      # $GHS/reviews_fail fails the read.
+      *"/reviews"*)
+        [ ! -f "$GHS/reviews_fail" ] || exit 1
+        filter=''
+        prev=''
+        for a in "$@"; do
+          [ "$prev" != --jq ] || filter=$a
+          prev=$a
+        done
+        if [ -f "$GHS/reviews" ]; then
+          sed "s/@HEAD@/$head/g" "$GHS/reviews" | jq -r "$filter"
+        else
+          printf '[]\n' | jq -r "$filter"
+        fi
+        exit
+        ;;
+    esac
     if [ -f "$GHS/behind" ]; then cat "$GHS/behind"; else echo 0; fi
     ;;
   'pr comment')
