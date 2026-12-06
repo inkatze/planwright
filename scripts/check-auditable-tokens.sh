@@ -62,7 +62,7 @@ Stay|auditable|^- \*\*Stay auditable\.\*\*
 are|small enough to read before trusting| are small enough to read before trusting
 gated by|planwright's self-hosting quality guards|gated by planwright's self-hosting quality guards
 shell lint and secret scan|lint and secret scan|lint and secret scan
-per|the dogfooding decision D-32|per the dogfooding decision D-32
+per|the dogfooding decision D-32|per the dogfooding decision D-32([^0-9]|$)
 EOF
 }
 
@@ -94,6 +94,17 @@ has_word() { # <text> <word>: <word> occurs with non-letters on both sides
   printf '%s\n' "$1" | grep -Eiq "(^|[^A-Za-z])$2([^A-Za-z]|\$)"
 }
 
+negated() { # <text> <ERE>: a negator directly precedes the phrase
+  case $2 in ^*) return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eiq -- "(^|[^A-Za-z])(no|not|never|without)( an?| the)? *($2)"
+}
+
+# A criterion counts whole: "unpinned checksum" or "non-reproducible build"
+# does not carry "pinned checksum" or "reproducible build".
+whole() { # <text> <ERE>
+  printf '%s\n' "$1" | grep -Eq -- "(^|[^A-Za-z-])($2)"
+}
+
 # Every modal verb in the original has a token row.
 verbs=$(tokens | cut -d'|' -f1)
 for m in must shall should may will never always stay keep; do
@@ -114,7 +125,7 @@ if [ -z "$line" ]; then
   finding "Stay -> auditable: $doc has no '- **Stay auditable.**' line"
 else
   while IFS='|' read -r verb duty re; do
-    if printf '%s\n' "$line" | grep -Eq -- "$re"; then
+    if printf '%s\n' "$line" | grep -Eq -- "$re" && ! negated "$line" "$re"; then
       kept="$kept$verb -> $duty: kept
 "
     else
@@ -124,8 +135,9 @@ else
 $(tokens)
 EOF
   while IFS='|' read -r label re; do
-    printf '%s\n' "$line" | grep -Eq -- "$re" \
-      || finding "language-neutral criterion missing: $label"
+    if ! whole "$line" "$re" || negated "$line" "$re"; then
+      finding "language-neutral criterion missing: $label"
+    fi
   done <<EOF
 $(criteria)
 EOF

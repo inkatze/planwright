@@ -155,6 +155,31 @@ with_bullet "$tmp/no-agg" 's/under the `check` aggregate/in CI/'
 run_g "$tmp/no-agg"
 want_fail "aggregate criterion dropped" "check aggregate"
 
+# --- a duty or criterion counts only whole and unnegated.
+with_bullet "$tmp/unpinned" 's/pinned checksum/unpinned checksum/'
+run_g "$tmp/unpinned"
+want_fail "prefixed criterion" "criterion missing: pinned checksum"
+
+with_bullet "$tmp/unresolved" 's/resolved literal/unresolved literal/'
+run_g "$tmp/unresolved"
+want_fail "prefixed criterion" "criterion missing: resolved literal absolute path"
+
+with_bullet "$tmp/non-repro" 's/a reproducible build/a non-reproducible build/'
+run_g "$tmp/non-repro"
+want_fail "hyphen-prefixed criterion" "criterion missing: reproducible build"
+
+with_bullet "$tmp/no-build-neg" 's/a reproducible build/no reproducible build/'
+run_g "$tmp/no-build-neg"
+want_fail "negated criterion" "criterion missing: reproducible build"
+
+with_bullet "$tmp/neg-scan" 's/and lint and secret scan/and no lint and secret scan/'
+run_g "$tmp/neg-scan"
+want_fail "negated duty" "token lost: shell lint and secret scan"
+
+with_bullet "$tmp/d320" 's/D-32/D-320/'
+run_g "$tmp/d320"
+want_fail "longer decision id" "token lost: per -> the dogfooding decision D-32"
+
 # --- naming a language again fails.
 with_bullet "$tmp/shell" 's/in any language/in portable shell/'
 run_g "$tmp/shell"
