@@ -156,6 +156,10 @@ for refusal in 'Out of quota for this month.' 'Upgrade your plan to resume revie
   REVIEWS="[$(cubic_review "$CUBIC" "$H" "$refusal")]" run "[]" --pr 42 --head "$H" --event ready_for_review
   want "nor one whose summary reads '$refusal'" false
 done
+for benign in '**1 issue found across 2 files.** The new rate limit on uploads has no test.' '**0 issues found.** Upgrades the parser and sets a per-user quota.'; do
+  REVIEWS="[$(cubic_review "$CUBIC" "$H" "$benign")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+  want "a real review whose summary reads '$benign' still counts" true
+done
 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND" 'You are at about 91% of the monthly reviewed-line limit, so conserve quota.')]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a quota warning in the footer of a real review still counts it" true
 run "[]" --pr 42 --head "$H" --event ready_for_review
