@@ -8,6 +8,7 @@ package floor
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -182,28 +183,29 @@ func (h *hits) mcpCommand(input json.RawMessage) {
 }
 
 // mcp judges a connector tool by its name and the fields that decide the act.
-// A name is read in any spelling (snake, kebab or camel case); a name that
-// starts with a reading verb only reads.
+// The name is everything after the server's, read as words in any spelling
+// (snake, kebab or camel case) and flat, for a name that writes its words
+// together; a name that starts with a reading verb and joins no second act
+// to it only reads.
 func (h *hits) mcp(tool string, input json.RawMessage) {
-	name := strings.ToLower(tool[strings.LastIndex(tool, "__")+2:])
-	flat := strings.NewReplacer("_", "", "-", "").Replace(name)
+	name := strings.TrimPrefix(tool, "mcp__")
+	if _, own, ok := strings.Cut(name, "__"); ok {
+		name = own
+	}
+	words := nameWords(name)
+	flat := strings.Join(words, "")
 	var obj map[string]any
 	if err := json.Unmarshal(input, &obj); err != nil {
 		h.unsure("the tool's input is unreadable", Kinds...)
 		return
 	}
 	h.mcpCommand(input)
-	for _, r := range readVerbs {
-		if strings.HasPrefix(flat, r) {
-			return
-		}
+	if len(words) == 0 || readsOnly(words, flat) {
+		return
 	}
 	// A tool that does not only read writes the paths it names as its target.
 	h.pathFields(input, tool, "path", "file_path", "filepath", "notebook_path", "destination", "dest", "target", "new_path")
 	switch {
-	case strings.HasPrefix(flat, "merge") && !strings.HasPrefix(flat, "mergebranch"),
-		strings.Contains(flat, "automerge") && !strings.HasPrefix(flat, "disable"), strings.HasPrefix(flat, "enqueue"):
-		h.deny(ClassMerge, "merging a pull request is a human gate")
 	case strings.HasPrefix(flat, "mergebranch"):
 		bases := fieldsFold(input, "base")
 		if len(bases) == 0 {
@@ -214,6 +216,8 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 			ok := json.Unmarshal(v, &b) == nil
 			h.forgeMerge(word{b, ok}, "a forge merge")
 		}
+	case mergeName(words, flat):
+		h.deny(ClassMerge, "merging a pull request is a human gate")
 	case flat == "updateref" || flat == "updatereference":
 		// A connector may honour the key in any letter case, and two readers of
 		// a repeated key may take different ones.
@@ -222,31 +226,167 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 			return
 		}
 		h.refFields(input, "a forced ref update", "ref")
-	case flat == "deletebranch" || flat == "deleteref":
+	case deletesRef(words, flat):
 		h.refFields(input, "deleting a branch on the forge", "branch", "ref")
+	case strings.Contains(flat, "forcepush"):
+		h.refFields(input, "a forced push", "branch", "ref")
 	case flat == "createpullrequestreview" || flat == "pullrequestreviewwrite" || flat == "submitpendingpullrequestreview" ||
 		flat == "createandsubmitpullrequestreview":
 		h.deny(ClassMessage, "a review is a message to a person")
-	case strings.Contains(flat, "event") && invites(input):
+	case gathering.MatchString(flat) && invites(input):
 		h.deny(ClassMessage, "an event with attendees invites people")
-	default:
-		for _, m := range messageActs {
-			if strings.Contains(flat, m) {
-				h.deny(ClassMessage, "the tool sends a message to a person")
-				return
-			}
-		}
+	case messageName(words, flat):
+		h.deny(ClassMessage, "the tool sends a message to a person")
 	}
 }
 
-// invites reports an input naming any attendee.
-func invites(input json.RawMessage) bool {
-	for _, v := range fieldsFold(input, "attendees") {
-		if s := string(v); s != "null" && s != "[]" && s != `""` {
+// nameWords splits a tool's name into its words, in lower case: at anything
+// that is no letter or digit, and where camel case starts a word.
+func nameWords(name string) []string {
+	var words []string
+	start := 0
+	upper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	lower := func(c byte) bool { return c >= 'a' && c <= 'z' }
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	cut := func(end int) {
+		if end > start {
+			words = append(words, strings.ToLower(name[start:end]))
+		}
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case !upper(c) && !lower(c) && !digit(c):
+			cut(i)
+			start = i + 1
+		case i > start && upper(c) && (!upper(name[i-1]) || i+1 < len(name) && lower(name[i+1])):
+			cut(i)
+			start = i
+		}
+	}
+	cut(len(name))
+	return words
+}
+
+// joiners join a second act to a name's first.
+var joiners = wordSet(`and or then`)
+
+// joinedAct is a second act joined to a name that writes its words together.
+var joinedAct = regexp.MustCompile(`(and|or|then)(merge|create|add|post|send|delete|remove|update|write|submit|push|reply|invite|notify|publish|edit|approve|close|comment)`)
+
+// readsOnly reports a name that starts with a reading verb and joins no
+// second act to it.
+func readsOnly(words []string, flat string) bool {
+	reads := false
+	for _, r := range readVerbs {
+		reads = reads || strings.HasPrefix(flat, r)
+	}
+	if !reads {
+		return false
+	}
+	for _, w := range words[1:] {
+		if joiners[w] {
+			return false
+		}
+	}
+	return len(words) > 1 || !joinedAct.MatchString(flat)
+}
+
+// notMerging start a name that asks about a merge, or undoes one, without
+// making it.
+var notMerging = wordSet(`can is has should check validate preview abort cancel disable dequeue remove leave`)
+
+// queueing start a name that puts a pull request into a merge queue.
+var queueing = wordSet(`add join push put submit enter`)
+
+// mergeName reports a name that merges a pull request: merge as its verb
+// (first, last, or joined to another act), an automatic merge turned on, or
+// an entry into a merge queue.
+func mergeName(words []string, flat string) bool {
+	switch {
+	case strings.Contains(flat, "automerge"):
+		return !strings.HasPrefix(flat, "disable")
+	case strings.HasPrefix(flat, "enqueue"):
+		return true
+	case notMerging[words[0]]:
+		return false
+	case strings.HasPrefix(flat, "merge"), strings.HasSuffix(flat, "merge"), strings.Contains(flat, "andmerge"),
+		strings.HasPrefix(flat, "accept") && strings.Contains(flat, "merge"):
+		return true
+	case strings.Contains(flat, "mergequeue"):
+		return queueing[words[0]]
+	}
+	for i := 1; i < len(words); i++ {
+		if words[i] == "merge" && joiners[words[i-1]] {
 			return true
 		}
 	}
 	return false
+}
+
+// refGuards are the words of a name that edits a branch's protection, which
+// deletes no ref.
+var refGuards = wordSet(`protection protections rule rules ruleset rulesets restriction restrictions policy`)
+
+// deletedRef is a ref's deletion in a name that writes its words together.
+var deletedRef = regexp.MustCompile(`^(delete|remove)(remote)?(branch|ref|reference)$`)
+
+// deletesRef reports a name that deletes a branch or a ref on the forge.
+func deletesRef(words []string, flat string) bool {
+	if deletedRef.MatchString(flat) {
+		return true
+	}
+	if words[0] != "delete" && words[0] != "remove" {
+		return false
+	}
+	ref := false
+	for _, w := range words[1:] {
+		if refGuards[w] {
+			return false
+		}
+		ref = ref || w == "branch" || w == "ref" || w == "reference"
+	}
+	return ref
+}
+
+// gathering is a name that makes or changes a meeting people are invited to.
+var gathering = regexp.MustCompile(`event|meeting|calendar|appointment`)
+
+// invitees are the fields that name the people an event invites.
+var invitees = regexp.MustCompile(`attendee|guest|invitee|participant`)
+
+// invites reports an input naming anyone to invite, in a field at any depth
+// and in every occurrence of a repeated one.
+func invites(input json.RawMessage) bool {
+	found := false
+	var walk func(json.RawMessage)
+	walk = func(v json.RawMessage) {
+		dec := json.NewDecoder(bytes.NewReader(v))
+		open, err := dec.Token()
+		if err != nil || open != json.Delim('{') && open != json.Delim('[') {
+			return
+		}
+		for dec.More() {
+			key := ""
+			if open == json.Delim('{') {
+				k, err := dec.Token()
+				if err != nil {
+					return
+				}
+				key, _ = k.(string)
+			}
+			var val json.RawMessage
+			if dec.Decode(&val) != nil {
+				return
+			}
+			if s := string(val); invitees.MatchString(strings.ToLower(key)) && s != "null" && s != "[]" && s != `""` {
+				found = true
+			}
+			walk(val)
+		}
+	}
+	walk(input)
+	return found
 }
 
 // readVerbs start the name of a connector tool that only reads.
@@ -256,6 +396,51 @@ var readVerbs = strings.Fields(`get list search read fetch find view describe co
 var messageActs = strings.Fields(`sendmessage postmessage addmessage reply forward addcomment addissuecomment
 createcomment postcomment issuewrite createissue sendemail sharefile schedulemessage respondtoevent invite
 requestaccess`)
+
+// messageVerbs write or send what messageNouns name; together they make a
+// message whatever comes between them.
+var (
+	messageVerbs = wordSet(`add create post publish update edit write submit send schedule`)
+	messageNouns = wordSet(`comment comments message messages reply replies email emails sms dm dms post posts tweet`)
+)
+
+// messageName reports a name that sends a message to a person: one of
+// messageActs, a notification, or a writing verb with a message's noun. A
+// draft is sent by a later act.
+func messageName(words []string, flat string) bool {
+	for _, m := range messageActs {
+		if strings.Contains(flat, m) {
+			return true
+		}
+	}
+	if words[0] == "notify" {
+		return true
+	}
+	if strings.Contains(flat, "draft") {
+		return false
+	}
+	if len(words) == 1 {
+		// A name written together: its verb starts it and its noun ends it.
+		for v := range messageVerbs {
+			rest, ok := strings.CutPrefix(flat, v)
+			for n := range messageNouns {
+				if ok && strings.HasSuffix(rest, n) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !messageVerbs[words[0]] {
+		return false
+	}
+	for _, w := range words[1:] {
+		if messageNouns[w] {
+			return true
+		}
+	}
+	return false
+}
 
 // refFields judges each ref a connector names under any of keys, in any
 // letter case; naming none, the ref is unreadable.

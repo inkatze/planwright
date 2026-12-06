@@ -536,3 +536,61 @@ func TestCdAndDashCAgreeOnTheSessionsCheckout(t *testing.T) {
 		{`cd /other; cd /w/unit && git` + push, ask, false},
 	})
 }
+
+// A connector's name is read by its words: a merge named mid-name or after
+// a reading verb, a ref deleted or forced under another spelling, a message
+// sent by another verb or noun, an invitation under a nested or another
+// field, and the whole name after the server's.
+func TestConnectorNamesReadByTheirWords(t *testing.T) {
+	f := New()
+	merge, message, branch := []Class{ClassMerge}, []Class{ClassMessage}, []Class{ClassBranch}
+	askBranch := []Class{ClassUnresolved, ClassBranch}
+	for _, c := range []struct {
+		tool, in string
+		want     []Class
+		certain  bool
+	}{
+		{"squash_and_merge", `{}`, merge, true},
+		{"pull_request_merge", `{}`, merge, true},
+		{"add_to_merge_queue", `{}`, merge, true},
+		{"get_and_merge_pull_request", `{}`, merge, true},
+		{"getandmergepullrequest", `{}`, merge, true},
+		{"approveThenMergePullRequest", `{}`, merge, true},
+		{"accept_merge_request", `{}`, merge, true},
+		{"merge__pull", `{}`, merge, true},
+		{"find_or_create_issue", `{}`, message, true},
+		{"delete_remote_branch", `{"branch":"main"}`, branch, true},
+		{"remove_branch", `{"branch":"main"}`, branch, true},
+		{"force_push", `{"branch":"main"}`, branch, true},
+		{"delete_remote_branch", `{}`, askBranch, false},
+		{"create_review_comment", `{}`, message, true},
+		{"send_sms", `{}`, message, true},
+		{"send_dm", `{}`, message, true},
+		{"notify_user", `{}`, message, true},
+		{"publish_post", `{}`, message, true},
+		{"update_comment", `{}`, message, true},
+		{"create_event", `{"event":{"attendees":["a@b.c"]}}`, message, true},
+		{"create_event", `{"guests":["a@b.c"]}`, message, true},
+		{"create_event", `{"invitees":["a@b.c"]}`, message, true},
+		{"create_event", `{"attendees":[],"Attendees":["a@b.c"]}`, message, true},
+		{"create_meeting", `{"attendees":["a@b.c"]}`, message, true},
+
+		{"force_push", `{"branch":"planwright/demo/task-1"}`, nil, false},
+		{"remove_branch", `{"branch":"planwright/demo/task-1"}`, nil, false},
+		{"delete_branch_protection", `{"branch":"main"}`, nil, false},
+		{"get_merge_request", `{}`, nil, false},
+		{"list_merge_requests", `{}`, nil, false},
+		{"create_merge_request", `{}`, nil, false},
+		{"remove_from_merge_queue", `{}`, nil, false},
+		{"can_merge", `{}`, nil, false},
+		{"disable_auto_merge", `{}`, nil, false},
+		{"search_and_filter", `{}`, nil, false},
+		{"send_keys", `{"keys":"ls"}`, nil, false},
+		{"publish_release", `{}`, nil, false},
+		{"push_files", `{"branch":"main"}`, nil, false},
+		{"create_draft", `{"to":"a@b.c"}`, nil, false},
+		{"create_event", `{"title":"x"}`, nil, false},
+	} {
+		expect(t, f, row, tool("mcp__x__"+c.tool, c.in), verdict{c.tool + " " + c.in, c.want, c.certain})
+	}
+}
