@@ -630,7 +630,9 @@ case $cmd in
     # mv would move the file into a directory there rather than replace it.
     [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
     partial=$(mktemp "$sdir/.comparison.XXXXXX") || fail_closed "cannot write in $sdir"
-    if ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$sdir/comparison.tsv"; then
+    # mktemp creates the file 0600 and cp keeps that, so it is opened up to a
+    # committed file's usual mode before it replaces one.
+    if ! chmod 644 "$partial" || ! cp "$work/comparison.tsv" "$partial" || ! mv "$partial" "$sdir/comparison.tsv"; then
       fail_closed "cannot write $sdir/comparison.tsv"
     fi
     partial=''

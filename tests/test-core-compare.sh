@@ -98,6 +98,8 @@ cmp -s "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv" || fail "a second 
 for f in "$r"/core/compare/same/.comparison.*; do
   [ ! -e "$f" ] || fail "record left a partial file behind: $f"
 done
+tsv_mode=$(ls -l "$r/core/compare/same/comparison.tsv" | cut -c1-10)
+[ "$tsv_mode" = -rw-r--r-- ] || fail "record wrote comparison.tsv with mode $tsv_mode, want -rw-r--r--"
 run_h compare --root "$r" "$r/core/compare/same"
 [ "$rc" = 0 ] || fail "compare, matching core: exit $rc: $(cat "$tmp/err")"
 
