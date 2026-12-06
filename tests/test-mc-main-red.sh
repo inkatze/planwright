@@ -209,15 +209,16 @@ main_run acme.widgets 45 failure
 jobs acme.widgets 45 "check:failure"
 store="$fleet/attention/mission-control/alpha/events"
 chmod a-w "$store"
-watch
-chmod u+w "$store"
-if [ "$(id -u)" -eq 0 ]; then
-  ok "a refused event (skipped as root, which writes anyway)"
-else
+if [ ! -w "$store" ]; then
+  watch
+  chmod u+w "$store"
   expect_rc "a refused event" 1
   expect_no_out "a refused event prints no red row" "red${tab}acme/widgets${tab}45"
   watch
   expect_out "the next pass raises it" "red${tab}acme/widgets${tab}45${tab}failure"
+else
+  chmod u+w "$store"
+  echo "skip: a refused event (the mode does not deny writes here)"
 fi
 
 # --- the runner's bare run, and the program ---------------------------------
