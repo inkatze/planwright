@@ -1134,7 +1134,7 @@ readonly PENDING_JQ='
   | if ($p | length) == 0 then "clear" else ($p | join(", ")) end end'
 
 # pending_checks <cwd> <head> — a flip waits until every check on the head has
-# finished, macOS shards and matrix jobs included, whatever the base policy: a
+# finished, matrix jobs included, whatever the base policy: a
 # check still queued or running means the PR is not ready to merge yet. Only
 # pending is judged here; a finished red check is the readiness walk's to hold.
 # Any doubt denies: a failed or timed-out read, an answer about another head,
@@ -1158,7 +1158,7 @@ $PENDING_JQ" 2>/dev/null) || verdict=''
     clear) return 0 ;;
     truncated) emit_deny "this pull request's check list came back at its cap of 100, so a check past it may still be running - refusing (fail closed)." ;;
     '') emit_deny "this pull request's checks could not be read, so whether any is still running is unknown - refusing (fail closed). Wait and retry." ;;
-    *) emit_deny "this pull request still has check(s) queued or running on its head: $(sanitize_printable "$verdict" 'unprintable') - refusing the draft->ready flip. Wait until every check has finished (macOS shards included), then retry." ;;
+    *) emit_deny "this pull request still has check(s) queued or running on its head: $(sanitize_printable "$verdict" 'unprintable') - refusing the draft->ready flip. Wait until every check has finished, then retry." ;;
   esac
 }
 
