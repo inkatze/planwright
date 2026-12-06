@@ -172,6 +172,8 @@ func (h *hits) mcpCommand(input json.RawMessage) {
 			var text string
 			var words []string
 			switch {
+			case string(bytes.TrimSpace(v)) == "null":
+				h.unsure("the tool's command is unreadable", Kinds...)
 			case json.Unmarshal(v, &text) == nil:
 				h.shell(text, 0)
 			case json.Unmarshal(v, &words) == nil:
@@ -508,55 +510,54 @@ var gathering = regexp.MustCompile(`event|meeting|calendar|appointment`)
 // invitees are the fields that name the people an event invites.
 var invitees = regexp.MustCompile(`attendee|guest|invitee|participant`)
 
-// invites reports an input naming anyone to invite, in a field at any depth
-// and in every occurrence of a repeated one. The input is decoded once and
-// walked as a tree, so nesting costs one pass.
+// invites reports an input naming anyone to invite: a field whose key names
+// invitees, at any depth and in every occurrence of a repeated one, holding a
+// string that is not empty at any depth. A flag, a count or an empty value
+// names nobody. The input's tokens are read once, in order, so a repeated key
+// hides nothing and nesting costs one pass.
 func invites(input json.RawMessage) bool {
-	var v any
-	if json.Unmarshal(input, &v) != nil {
-		return false
-	}
-	var walk func(any) bool
-	walk = func(v any) bool {
-		switch v := v.(type) {
-		case map[string]any:
-			for k, val := range v {
-				if invitees.MatchString(strings.ToLower(k)) && namesAnyone(val) || walk(val) {
-					return true
-				}
-			}
-		case []any:
-			for _, val := range v {
-				if walk(val) {
-					return true
-				}
-			}
+	type frame struct{ object, wantKey bool }
+	var stack []frame
+	mark, pending := -1, false // the invitee value's container, and a key just read
+	done := func() {
+		if n := len(stack); n > 0 && stack[n-1].object {
+			stack[n-1].wantKey = true
 		}
-		return false
 	}
-	return walk(v)
-}
-
-// namesAnyone reports a value holding a name or an address: a string that is
-// not empty, at any depth. A flag, a count or an empty value names nobody.
-func namesAnyone(v any) bool {
-	switch v := v.(type) {
-	case string:
-		return v != ""
-	case map[string]any:
-		for _, val := range v {
-			if namesAnyone(val) {
+	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.UseNumber()
+	for {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		n := len(stack)
+		d, delim := t.(json.Delim)
+		switch {
+		case delim && (d == '}' || d == ']'):
+			stack = stack[:n-1]
+			if mark == n-1 {
+				mark = -1
+			}
+			done()
+		case n > 0 && stack[n-1].object && stack[n-1].wantKey:
+			k, _ := t.(string)
+			stack[n-1].wantKey = false
+			pending = mark < 0 && invitees.MatchString(strings.ToLower(k))
+		case delim:
+			if pending {
+				mark = n
+			}
+			pending = false
+			stack = append(stack, frame{d == '{', d == '{'})
+		default:
+			if s, ok := t.(string); ok && s != "" && (pending || mark >= 0) {
 				return true
 			}
-		}
-	case []any:
-		for _, val := range v {
-			if namesAnyone(val) {
-				return true
-			}
+			pending = false
+			done()
 		}
 	}
-	return false
 }
 
 // readVerbs start the name of a connector tool that only reads.
