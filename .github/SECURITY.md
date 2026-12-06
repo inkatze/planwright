@@ -18,4 +18,5 @@ planwright's own rules for handling security-sensitive work (write-time
 triggers, artifact data hygiene, framework-script security) are public
 doctrine: see
 [doctrine/security-posture.md](../doctrine/security-posture.md). CI runs a
-secret scan over the full git history on every pull request.
+secret scan over each pull request's own commits, and over the history of
+`main` on every push to it.
