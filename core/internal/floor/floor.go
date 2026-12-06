@@ -194,19 +194,39 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	}
 	h.mcpCommand(input)
 	names := toolNames(tool)
-	writes := false
+	writes, open := false, false
 	for _, words := range names {
-		writes = writes || len(words) == 0 || !readsOnly(words, strings.Join(words, ""))
+		reads, sure := nameReads(words, strings.Join(words, ""))
+		writes = writes || !reads
+		open = open || !sure
 	}
-	if !writes {
+	if !writes && !open {
 		return
 	}
 	// A tool that does not only read writes the paths it names as its target.
+	from := len(h.out)
 	h.pathFields(input, tool, "path", "file_path", "filepath", "notebook_path", "destination", "dest", "target", "new_path")
+	if !writes {
+		h.demote(from, "the tool's name may join a second act to its read")
+	}
 	for _, words := range names {
-		if flat := strings.Join(words, ""); len(words) > 0 && !readsOnly(words, flat) {
+		flat := strings.Join(words, "")
+		if reads, sure := nameReads(words, flat); len(words) > 0 && (!reads || !sure) {
 			h.mcpName(words, flat, input)
 		}
+	}
+}
+
+// demote turns every hit found since from into an ask: what was judged there
+// rests on a reading the floor is not sure of.
+func (h *hits) demote(from int, reason string) {
+	found := false
+	for i := from; i < len(h.out); i++ {
+		found = found || h.out[i].Certain
+		h.out[i].Certain = false
+	}
+	if found {
+		h.ask(ClassUnresolved, reason)
 	}
 }
 
@@ -296,25 +316,40 @@ func nameWords(name string) []string {
 // joiners join a second act to a name's first.
 var joiners = wordSet(`and or then`)
 
-// joinedAct is a second act joined to a name that writes its words together.
-var joinedAct = regexp.MustCompile(`(and|or|then)(merge|create|add|post|send|delete|remove|update|write|submit|push|reply|invite|notify|publish|edit|approve|close|comment)`)
+// actVerbs are the acts a joiner may add to a name, and joinedAct one of
+// them joined in a name that writes its words together.
+const actVerbList = `merge create add post send delete remove update write submit push reply invite notify publish edit approve close comment`
 
-// readsOnly reports a name that starts with a reading verb and joins no
-// second act to it.
-func readsOnly(words []string, flat string) bool {
-	reads := false
+var (
+	actVerbs  = wordSet(actVerbList)
+	joinedAct = regexp.MustCompile(`(and|or|then)(` + strings.ReplaceAll(actVerbList, " ", "|") + `)`)
+)
+
+// nameReads reports a name that starts with a reading verb and joins no
+// second act to it, and whether that is sure: a joiner before a word that is
+// no listed act (terms and conditions, find and replace) may join one the
+// floor does not know. A name with no word reads nothing.
+func nameReads(words []string, flat string) (reads, sure bool) {
 	for _, r := range readVerbs {
-		reads = reads || strings.HasPrefix(flat, r)
+		reads = reads || len(words) > 0 && strings.HasPrefix(flat, r)
 	}
 	if !reads {
-		return false
+		return false, true
 	}
-	for _, w := range words[1:] {
-		if joiners[w] {
-			return false
+	if len(words) == 1 {
+		return !joinedAct.MatchString(flat), true
+	}
+	sure = true
+	for i := 1; i < len(words)-1; i++ {
+		switch {
+		case !joiners[words[i]]:
+		case actVerbs[words[i+1]]:
+			return false, true
+		default:
+			sure = false
 		}
 	}
-	return len(words) > 1 || !joinedAct.MatchString(flat)
+	return true, sure
 }
 
 // notMerging start a name that asks about a merge, or undoes one, without
@@ -502,8 +537,9 @@ func messageName(words []string, flat string) bool {
 	if !messageVerbs[words[0]] {
 		return false
 	}
-	for _, w := range words[1:] {
-		if messageNouns[w] {
+	for i, w := range words[1:] {
+		// A commit's message is written to nobody.
+		if messageNouns[w] && words[i] != "commit" {
 			return true
 		}
 	}

@@ -22,3 +22,30 @@ func TestAConnectorNameIsReadFromEitherStart(t *testing.T) {
 		expect(t, f, row, tool(c.tool, c.in), verdict{c.tool + " " + c.in, c.want, c.certain})
 	}
 }
+
+// A reading name joins a second act only where an act follows the joiner; a
+// joiner before any other word leaves that open, so a guarded path it is
+// given asks, and "terms and conditions" writes nothing for certain.
+func TestAJoinerBeforeNoActLeavesAReadOpen(t *testing.T) {
+	f := New()
+	guarded := `{"path":"/w/unit/.claude/settings.json"}`
+	askSecret := []Class{ClassUnresolved, ClassSecret}
+	for _, c := range []struct {
+		tool, in string
+		want     []Class
+		certain  bool
+	}{
+		{"get_terms_and_conditions", guarded, askSecret, false},
+		{"read_and_parse_file", guarded, askSecret, false},
+		{"get_terms_and_conditions", `{"path":"/w/unit/README.md"}`, nil, false},
+		{"search_and_filter", `{}`, nil, false},
+		{"read_file", guarded, nil, false},
+		{"find_and_replace", guarded, askSecret, false},
+		{"get_and_write_file", guarded, []Class{ClassSecret}, true},
+		{"get_and_merge_pull_request", `{}`, []Class{ClassMerge}, true},
+		{"create_commit_message", `{}`, nil, false},
+		{"generate_commit_message", `{}`, nil, false},
+	} {
+		expect(t, f, row, tool("mcp__x__"+c.tool, c.in), verdict{c.tool + " " + c.in, c.want, c.certain})
+	}
+}
