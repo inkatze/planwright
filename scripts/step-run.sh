@@ -146,8 +146,8 @@
 #           an earlier run's record of that round); `note<TAB><point>
 #           <TAB>unverified<TAB><detail>` where the events cannot settle the record.
 #           A fault that advises a supersede, on a record `untrue` names
-#           for the pipeline-entry rule, carries the stderr message's remedy
-#           as its detail instead, once a record.
+#           for the pipeline-entry rule, takes as its detail the remedy that
+#           stderr message gives instead, once a record.
 #
 # The context: SPEC, TASK_IDS, UNIT_KIND, BRANCH, BASE_BRANCH, WORKTREE, and
 # PR_NUMBER of the PLANWRIGHT_STEP_* fields come from the caller's
@@ -1381,7 +1381,8 @@ cmd_audit() {
       case $kind in
         fault)
           # No Skill call anchors a record naming a pipeline entry skill, so
-          # the events' advice to correct its start would settle nothing.
+          # the events' advice to correct its start would settle nothing. A
+          # fault without that advice states a fact of the record and stays.
           case " $entry_ids" in
             *" $ev_id "*)
               case $gaps in
