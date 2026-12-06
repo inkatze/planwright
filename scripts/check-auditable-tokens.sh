@@ -69,7 +69,7 @@ EOF
 # The language-neutral criteria (core-rewrite REQ-I1.5): label, then ERE.
 criteria() {
   cat <<'EOF'
-source in the repository|source is in this repository
+source in the repository|source (is )?in this repository
 reproducible build|reproducible build
 pinned checksum|pinned checksum
 resolved literal absolute path|resolved literal absolute path

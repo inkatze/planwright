@@ -134,7 +134,7 @@ run_g "$tmp/feasible"
 want_fail "hedged duty" "where feasible"
 
 # --- each language-neutral criterion is required.
-with_bullet "$tmp/no-repo" 's/source is in this repository/source is published/'
+with_bullet "$tmp/no-repo" 's/source in this repository/source published/'
 run_g "$tmp/no-repo"
 want_fail "source criterion dropped" "source in the repository"
 
@@ -156,7 +156,7 @@ run_g "$tmp/no-agg"
 want_fail "aggregate criterion dropped" "check aggregate"
 
 # --- naming a language again fails.
-with_bullet "$tmp/shell" 's/in whatever language/in portable shell/'
+with_bullet "$tmp/shell" 's/in any language/in portable shell/'
 run_g "$tmp/shell"
 want_fail "language named" "portable shell"
 
