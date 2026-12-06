@@ -35,19 +35,32 @@ S1=1111111111111111111111111111111111111111
 reset_mc_fixture
 mchome="$tmp/mchome"
 # The program's repositories: two checkouts of acme/widgets (one slug, read
-# once), one of acme/gears, one with no GitHub remote and one not cloned.
+# once), one of acme/gears whose main carries the ci workflow, one of
+# acme/plain whose main carries none, one with no GitHub remote and one not
+# cloned.
 second="$tmp/second"
 gears="$tmp/gears"
+plain="$tmp/plain"
 offforge="$tmp/offforge"
-mkdir -p "$mchome" "$second" "$gears" "$offforge"
-for r in "$second" "$gears" "$offforge"; do git -C "$r" init -q; done
+mkdir -p "$mchome" "$second" "$gears" "$plain" "$offforge"
+for r in "$second" "$gears" "$plain" "$offforge"; do git -C "$r" init -q; done
+commit_main() { # commit_main <repository> <file>: one commit on main holding the file
+  mkdir -p "$1/$(dirname "$2")"
+  printf 'name: ci\n' >"$1/$2"
+  git -C "$1" symbolic-ref HEAD refs/heads/main
+  git -C "$1" add -A
+  git -C "$1" -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false commit -q -m init
+}
+commit_main "$gears" .github/workflows/ci.yml
+commit_main "$plain" README
+git -C "$plain" remote add origin https://github.com/acme/plain.git
 git -C "$repo" remote add origin https://github.com/acme/widgets.git
 git -C "$second" remote add origin git@github.com:acme/widgets.git
 git -C "$gears" remote add origin https://github.com/acme/gears
 git -C "$offforge" remote add origin https://example.test/acme/elsewhere.git
 cat >"$tracked" <<EOF
 mission_control_programs: [alpha]
-program_alpha_repositories: [$repo, $second, $gears, $offforge, $tmp/not-cloned]
+program_alpha_repositories: [$repo, $second, $gears, $plain, $offforge, $tmp/not-cloned]
 program_alpha_spec_root: $repo
 program_alpha_home: $mchome
 EOF
@@ -116,10 +129,16 @@ if [ "$(grep -c 'repos/acme/widgets/actions/workflows/ci.yml/runs' "$tmp/gh/call
 else
   fail "the widgets read count: $(grep -c . "$tmp/gh/calls") call(s): $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
-if grep -q 'elsewhere\|not-cloned' "$tmp/gh/calls"; then
-  fail "a repository off GitHub or not cloned was read"
+# Every read is of one of the two repositories with a ci workflow to read.
+if grep -v '^api repos/acme/widgets/\|^api repos/acme/gears/' "$tmp/gh/calls" | grep -q .; then
+  fail "a repository off GitHub, not cloned, or with no ci workflow on its main was read: $(tr '\n' '|' <"$tmp/gh/calls")"
 else
-  ok "a repository with no GitHub remote, or not cloned, is skipped"
+  ok "a repository with no GitHub remote, not cloned, or with no ci workflow on its main is skipped"
+fi
+if grep -q '^api repos/acme/gears/actions/workflows/ci.yml/runs' "$tmp/gh/calls"; then
+  ok "a repository whose main carries the ci workflow is read"
+else
+  fail "the gears read is missing: $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
 
 # --- REQ-B1.8: a red main names the run and each failed job -----------------
@@ -203,6 +222,23 @@ case $ev in
   *"launch the fix before any new pull-request work"*"a-long-job-name-number-0"*) ok "the instruction comes before the job list, so the cut never drops it" ;;
   *) fail "the long event: $ev" ;;
 esac
+
+# --- a failed run being run again is neither green nor new -------------------
+printf '{"workflow_runs":[{"id":44,"name":"ci","event":"push","head_branch":"main","status":"in_progress","conclusion":null,"created_at":"2026-12-05T10:00:00Z","head_sha":"%s","run_attempt":2}]}\n' \
+  "$S1" >"$tmp/gh/acme.widgets/runs.json"
+before=$(event_count)
+watch
+expect_rc "a red run being run again" 0
+expect_eq "it prints nothing" ""
+if grep -q "^acme/widgets${tab}44\$" "$runtime/main-red.seen"; then
+  ok "the run stays remembered while it is run again"
+else
+  fail "the re-run forgot its run: $(tr '\n' '|' <"$runtime/main-red.seen")"
+fi
+main_run acme.widgets 44 failure
+watch
+expect_eq "the same run failing again is not raised twice" ""
+expect_events "no event for the re-run" "$before"
 
 # --- a refused event is tried again ------------------------------------------
 main_run acme.widgets 45 failure

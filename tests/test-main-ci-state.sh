@@ -56,9 +56,9 @@ PATH="$stub:$PATH"
 GH_FIXTURE_DIR="$tmp/gh"
 export PATH GH_FIXTURE_DIR
 
-run_json() { # run_json <id> <conclusion> <created> [<event> [<branch> [<status>]]]
-  printf '{"id":%s,"name":"ci","event":"%s","head_branch":"%s","status":"%s","conclusion":%s,"created_at":"%s","head_sha":"%s"}' \
-    "$1" "${4:-push}" "${5:-main}" "${6:-completed}" "$2" "$3" "$S1"
+run_json() { # run_json <id> <conclusion> <created> [<event> [<branch> [<status> [<attempt>]]]]
+  printf '{"id":%s,"name":"ci","event":"%s","head_branch":"%s","status":"%s","conclusion":%s,"created_at":"%s","head_sha":"%s","run_attempt":%s}' \
+    "$1" "${4:-push}" "${5:-main}" "${6:-completed}" "$2" "$3" "$S1" "${7:-1}"
 }
 runs() { # runs <run json>...: the runs list
   local out="" r
@@ -99,13 +99,14 @@ EOF
 runs "$(run_json 41 '"failure"' 2026-12-05T10:00:00Z)" "$(run_json 40 '"success"' 2026-12-05T09:00:00Z)"
 state --repo acme/widgets
 expect_rc "REQ-B1.8: the latest completed main run failed" 4
-expect_eq "REQ-B1.8: a red main names the run and each failed job, every page of them" "red${tab}41${tab}failure${tab}$S1
+expect_eq "REQ-B1.8: a red main names the run and each job that failed, timed out or was cancelled, every page of them" "red${tab}41${tab}failure${tab}$S1
 failed${tab}macos-suite (shard 2/4)${tab}failure
 failed${tab}macos-smoke${tab}timed_out
+failed${tab}alpine-suite (shard 1/2)${tab}cancelled
 failed${tab}evil[2Jnametab${tab}failure
 failed${tab}check${tab}failure"
-if grep -q '^api repos/acme/widgets/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100$' "$tmp/gh/calls"; then
-  ok "the read asks for main's completed push runs of ci.yml"
+if grep -q '^api repos/acme/widgets/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100$' "$tmp/gh/calls"; then
+  ok "the read asks for main's push runs of ci.yml"
 else
   fail "the runs read was not scoped: $(cat "$tmp/gh/calls")"
 fi
@@ -122,7 +123,22 @@ runs "$(run_json 41 '"failure"' 2026-12-05T10:00:00Z)" "$(run_json 42 '"success"
 state --repo acme/widgets
 expect_rc "the newest run decides, listed last" 0
 
-# --- a timeout is red; undecided conclusions decide nothing -----------------
+# Newest is by creation time, then by id: neither the id alone nor the
+# listing order decides.
+runs "$(run_json 99 '"failure"' 2026-12-05T10:00:00Z)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "a run created later decides over a higher id created earlier" 0
+printf '{"jobs":[]}\n' >"$tmp/gh/jobs-52.json"
+runs "$(run_json 52 '"failure"' 2026-12-05T11:00:00Z)" "$(run_json 51 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "of two runs created in the same second the higher id decides" 4
+
+# --- a timeout or a startup failure is red; undecided conclusions decide nothing
+printf '{"jobs":[]}\n' >"$tmp/gh/jobs-60.json"
+runs "$(run_json 60 '"startup_failure"' 2026-12-05T12:30:00Z)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "REQ-B1.8: a run that failed to start makes main red" 4
+expect_eq "it names the run" "red${tab}60${tab}startup_failure${tab}$S1"
 printf '{"jobs":[]}\n' >"$tmp/gh/jobs-43.json"
 runs "$(run_json 43 '"timed_out"' 2026-12-05T12:00:00Z)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
 state --repo acme/widgets
@@ -143,6 +159,21 @@ runs "$(run_json 48 '"failure"' 2026-12-05T17:00:00Z pull_request)" "$(run_json 
 state --repo acme/widgets
 expect_rc "a pull-request run, another branch's run and a run in progress decide nothing" 0
 expect_eq "the last decided main run stands" "green${tab}42${tab}success${tab}$S1"
+
+# --- a run being run again leaves main undecided ----------------------------
+# A re-run takes its run out of the completed ones, so the run before it would
+# otherwise decide: a failed run under re-run would read as a green main.
+runs "$(run_json 46 null 2026-12-05T15:00:00Z push main in_progress 2)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "REQ-B1.8: the newest run being run again decides nothing yet" 5
+expect_eq "it names the run being run again" "rerunning${tab}46${tab}$S1"
+runs "$(run_json 46 null 2026-12-05T15:00:00Z push main queued 3)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "a queued re-run is undecided too" 5
+runs "$(run_json 47 '"success"' 2026-12-05T16:00:00Z)" "$(run_json 46 null 2026-12-05T15:00:00Z push main in_progress 2)"
+state --repo acme/widgets
+expect_rc "a re-run older than a decided run decides nothing" 0
+expect_eq "the newer decided run stands" "green${tab}47${tab}success${tab}$S1"
 
 runs
 state --repo acme/widgets
@@ -174,9 +205,13 @@ expect_rc "a malformed runs answer" 1
 printf '{"workflow_runs":[{"id":"12a","event":"push","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-05T10:00:00Z","head_sha":"%s"}]}\n' "$S2" >"$tmp/gh/runs.json"
 state --repo acme/widgets
 expect_rc "a malformed run id" 1
+printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-05T10:00:00Z","head_sha":"XYZ"}]}\n' >"$tmp/gh/runs.json"
+state --repo acme/widgets
+expect_rc "a malformed head" 1
 
 # --- usage -------------------------------------------------------------------
-for bad in "--repo acme" "--repo a/b/c" "--repo -x/y" "--workflow a/b" "--workflow a?b" "--branch a&b" "--branch" "extra"; do
+for bad in "--repo acme" "--repo a/b/c" "--repo -x/y" "--repo a/" "--repo ../x" "--repo x/.." "--repo ./x" "--workflow a/b" "--workflow a?b" \
+  "--workflow .." "--workflow ." "--workflow -x" "--branch a&b" "--branch -x" "--branch .." "--branch a/../b" "--branch" "extra"; do
   # shellcheck disable=SC2086 # the words of one bad invocation
   state $bad
   expect_rc "usage: $bad" 2

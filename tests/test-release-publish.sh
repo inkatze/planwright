@@ -167,15 +167,8 @@ case "$1" in
     exit 0
     ;;
   api)
-    # Two distinct `gh api` calls: the statusCheckRollup GraphQL query
-    # ($2=graphql) and the relabel step's commit-to-PR lookup ($2 matches
-    # .../commits/<sha>/pulls, $4 carries the real `-q` filter). The latter is
-    # modeled as a synthetic PR list piped through the real filter — GH_PR_JSON
-    # supplies the list directly (multiple PRs / labels); GH_PR_NUMBER is the
-    # single-PR-no-labels shorthand used by the older fixtures. Unset/empty
-    # means no PR found, mirroring gh's real `-q` yielding "null" on `[]`.
     # main-ci-state.sh's two reads, which the red-main gate makes in a
-    # repository carrying a ci workflow: main's completed push runs of it
+    # repository carrying a ci workflow: main's push runs of it
     # (GH_MAIN_RUNS_JSON, default none; GH_MAIN_RUNS_FAIL=1 models the read
     # failing) and a failed run's jobs (GH_MAIN_JOBS_JSON, default none). The
     # path is $2, or $3 behind --paginate.
@@ -197,6 +190,13 @@ case "$1" in
         exit 0
         ;;
     esac
+    # Two distinct `gh api` calls: the statusCheckRollup GraphQL query
+    # ($2=graphql) and the relabel step's commit-to-PR lookup ($2 matches
+    # .../commits/<sha>/pulls, $4 carries the real `-q` filter). The latter is
+    # modeled as a synthetic PR list piped through the real filter — GH_PR_JSON
+    # supplies the list directly (multiple PRs / labels); GH_PR_NUMBER is the
+    # single-PR-no-labels shorthand used by the older fixtures. Unset/empty
+    # means no PR found, mirroring gh's real `-q` yielding "null" on `[]`.
     case "$2" in
       *"/pulls")
         # GH_API_PULLS_FAIL=1 models the query itself failing (network/auth/
@@ -625,6 +625,31 @@ assert_eq "REQ-B1.8 main-green: a release publishes when the latest completed ma
 want "REQ-B1.8 main-green: the main runs were read" gh_called "$LOG" "actions/workflows/ci.yml/runs"
 want "REQ-B1.8 main-green: tag pushed" origin_has_tag "$r" v0.1.0
 want "REQ-B1.8 main-green: Release created" gh_called "$LOG" "release create"
+
+# A failed run being run again decides nothing: it is neither the green that
+# publishes nor the red that names failed jobs.
+r="$tmp/main-rerunning"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
+  GH_MAIN_RUNS_JSON='{"workflow_runs":[{"id":4244,"event":"push","head_branch":"main","status":"in_progress","conclusion":null,"run_attempt":2,"created_at":"2026-12-01T00:00:00Z","head_sha":"1111111111111111111111111111111111111111"}]}'
+assert_ne "REQ-B1.8 main-rerunning: a release refuses while main's newest run is being run again" "$RC" "0"
+assert_contains "REQ-B1.8 main-rerunning: names the main gate" "$ERR" "main gate"
+assert_contains "REQ-B1.8 main-rerunning: names the run" "$ERR" "4244"
+assert_contains "REQ-B1.8 main-rerunning: says the run is being run again" "$ERR" "being run again"
+deny "REQ-B1.8 main-rerunning: no local tag created" local_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-rerunning: no Release created" gh_called "$LOG" "release create"
+
+# A resume finishes a release whose tag is already public: the main gate, a
+# creation gate, does not hold it back.
+r="$tmp/main-red-resume"
+ci_repo "$r" 0.1.0
+gc "$r" tag v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4245 failure)"
+assert_eq "REQ-B1.8 main-red-resume: a resume completes while main is red" "$RC" "0"
+assert_contains "REQ-B1.8 main-red-resume: reports a resume" "$OUT" "resumed"
+want "REQ-B1.8 main-red-resume: Release created" gh_called "$LOG" "release create"
+deny "REQ-B1.8 main-red-resume: no main run is read" gh_called "$LOG" "actions/workflows"
 
 # A read that fails is never taken for a green main.
 r="$tmp/main-unreadable"

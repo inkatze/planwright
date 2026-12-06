@@ -37,21 +37,23 @@ nothing it reads.
 WHAT IS READ. Each of the program's repositories that is cloned here and
 whose origin remote is on GitHub, once per repository however many checkouts
 list it, through scripts/main-ci-state.sh: the newest decided push run of
-ci.yml on main. A repository not cloned here, or with no GitHub remote, is
-skipped.
+ci.yml on main. A repository not cloned here, with no GitHub remote, or
+whose clone's main (origin/main, else main) carries no
+.github/workflows/ci.yml, is skipped.
 
 THE EVENT. A red main raises one event per failed run, subject
 <owner>:<name>:main, whose text names the repository, the run, its
 conclusion, its head and its link, says to launch the fix before any new
 pull-request work while green pull requests keep merging, and then lists
-the failed jobs, as many as the 500-character event leaves room for. The
+the failed jobs, as many as the event's length leaves room for. The
 runs already raised are kept in <runtime>/main-red.seen, so a pass over the
 same red run raises nothing; a new failing run while main is red is raised
-again, and a green main forgets its runs. A repository whose state cannot
-be read is never taken for green: it is named on stderr, the pass exits 1,
-and the runs already raised for it are kept, so an outage never raises one
-twice. An event is recorded as raised only once the store holds it, so a
-refused event is retried.
+again, and a green main forgets its runs. While the newest run is being run
+again nothing is decided: its event stays raised and no new one is. A
+repository whose state cannot be read is never taken for green: it is named
+on stderr, the pass exits 1, and the runs already raised for it are kept, so
+an outage never raises one twice. An event is recorded as raised only once
+the store holds it, so a refused event is retried.
 
 Usage:
   mc-main-red.sh [watch] [--program <p>]
@@ -102,6 +104,19 @@ repos=$(/bin/bash "$script_dir/mc-program.sh" get "$program" repositories) \
 runtime=$(mc_runtime "$program") || mc_fail "cannot resolve the runtime directory"
 seen="$runtime/main-red.seen"
 
+# no_ci_workflow <repository>: whether the clone's main is known to carry no
+# ci workflow, so there is no run to read and the forge would only answer
+# that the workflow does not exist. A clone with no main ref yet is not known
+# to lack one.
+no_ci_workflow() {
+  for ncw_ref in refs/remotes/origin/main refs/heads/main; do
+    mc_untrusted_git -C "$1" rev-parse -q --verify "$ncw_ref^{commit}" >/dev/null 2>&1 || continue
+    mc_untrusted_git -C "$1" cat-file -e "$ncw_ref:.github/workflows/ci.yml" 2>/dev/null && return 1
+    return 0
+  done
+  return 1
+}
+
 # seen_of <slug>: the runs already raised for the repository.
 seen_of() {
   [ -f "$seen" ] || return 0
@@ -137,6 +152,9 @@ $w_key
   esac
   slugs="$slugs$w_key
 "
+  if no_ci_workflow "$w_repo"; then
+    continue
+  fi
   w_state=$(/bin/bash "$script_dir/main-ci-state.sh" --repo "$w_slug")
   w_rc=$?
   w_id=""
@@ -151,6 +169,13 @@ EOF
   case $w_rc in
     0) continue ;;
     4) ;;
+    5)
+      # The newest run is being run again: nothing is decided, so the runs
+      # already raised stay raised and nothing new is.
+      live="$live$(seen_of "$w_slug")
+"
+      continue
+      ;;
     *)
       printf '%s\n' "$prog: whether main of $w_slug is red cannot be read" >&2
       rc=1

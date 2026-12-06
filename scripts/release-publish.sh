@@ -17,8 +17,8 @@
 #      release); GitHub CI green on the release SHA, checked against the real
 #      external state via `gh` (REQ-D1.3); main not red, where main carries
 #      .github/workflows/ci.yml (scripts/main-ci-state.sh: the newest decided
-#      push run of it on main, an unreadable state refusing; universal-binary
-#      REQ-B1.8); and, in a tree carrying core/, a
+#      push run of it on main; an unreadable state, or that run being run
+#      again, refuses); and, in a tree carrying core/, a
 #      version the core can be built at (one -prerelease or +build suffix,
 #      not both) and the release commit's core/release.sha256 matching a fresh
 #      reproducible build (its own scripts/check-core-pin.sh against the
@@ -363,6 +363,10 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
         main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "red" { print "run " $2 " (" $3 ") at " $4; exit }')
         main_failed=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "failed" { out = out (out == "" ? "" : ", ") $2 } END { print out }')
         die "main gate: main is red: ci $(sanitize_printable "${main_run:-run unknown}"); failed jobs: $(sanitize_printable "${main_failed:-none named}"). Fix main and wait for its ci run to pass, then re-run"
+        ;;
+      5)
+        main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "rerunning" { print $2; exit }')
+        die "main gate: ci run $(sanitize_printable "${main_run:-unknown}") on main is being run again, so whether main is red is not decided. Wait for it to end, then re-run"
         ;;
       *) die "main gate: could not read whether main is red (main-ci-state exited $main_rc); resolve connectivity/auth and re-run" ;;
     esac

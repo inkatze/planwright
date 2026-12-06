@@ -31,7 +31,10 @@ The newest decided run decides: of main's completed push runs of the
 workflow, the one created last whose conclusion is success (green) or
 failure, timed_out or startup_failure (red). A cancelled, skipped or
 neutral run decides nothing, and neither does a run still in progress, so
-main stays red while the run of the fixing push is still running.
+main stays red while the run of the fixing push is still running. A run
+being run again is the exception: it is no longer among the completed runs,
+so the run before it would decide in its place. While such a run is newer
+than every decided one, main's state is undecided.
 
 Usage:
   main-ci-state.sh [--repo <owner/name>] [--workflow <file>] [--branch <name>]
@@ -39,17 +42,19 @@ Usage:
                   from the working directory)
       --workflow  the workflow's file name (default ci.yml)
       --branch    the branch (default main)
-  It prints one state row, and under a red one a row per failed job (a job
-  that ended in failure or timed_out), every page of the run's jobs read:
+  It prints one state row, and under a red one a row per job that ended in
+  failure, timed_out or cancelled (a job past its timeout can end as
+  cancelled), every page of the run's jobs read:
       green<TAB><run id><TAB>success<TAB><head sha>
       red<TAB><run id><TAB><conclusion><TAB><head sha>
       failed<TAB><job><TAB><conclusion>
+      rerunning<TAB><run id><TAB><head sha>
       none                    no decided run among the last hundred
   Forge text is printed with its control bytes dropped.
 
-Exit codes: 0 green or none; 4 red; 1 the state cannot be read (gh or jq
-missing, a failed or malformed read: never taken for green, and nothing is
-printed); 2 usage.
+Exit codes: 0 green or none; 4 red; 5 undecided while the newest run is
+being run again; 1 the state cannot be read (gh or jq missing, a failed or
+malformed read: never taken for green, and nothing is printed); 2 usage.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -80,13 +85,15 @@ done
 if [ -n "$slug" ]; then
   case $slug in
     */*/* | /* | */ | -* | */-* | *[!A-Za-z0-9._/-]*) usage ;;
+    ./* | ../* | */. | */..) usage ;;
     ?*/?*) ;;
     *) usage ;;
   esac
 else
   slug='{owner}/{repo}'
 fi
-case $workflow in "" | -* | *[!A-Za-z0-9._-]*) usage ;; esac
+case $workflow in "" | -* | . | .. | *[!A-Za-z0-9._-]*) usage ;; esac
+case "/$branch/" in */./* | */../*) usage ;; esac
 case $branch in "" | -* | *[!A-Za-z0-9._/-]*) usage ;; esac
 
 command -v gh >/dev/null 2>&1 || fail "gh is not on PATH"
@@ -99,15 +106,17 @@ bounded() { /bin/sh "$script_dir/bounded-run.sh" 30 "$@"; }
 # shellcheck disable=SC2016 # a jq program
 JQ_CLEAN='def clean: tostring | explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode;'
 
-runs=$(bounded gh api "repos/$slug/actions/workflows/$workflow/runs?branch=$branch&event=push&status=completed&per_page=100" 2>/dev/null </dev/null) \
+runs=$(bounded gh api "repos/$slug/actions/workflows/$workflow/runs?branch=$branch&event=push&per_page=100" 2>/dev/null </dev/null) \
   || fail "the $workflow runs on $branch cannot be read"
 # The selection is repeated here, so an answer wider than the query asked for
 # cannot let a pull-request run or another branch's run decide.
 # shellcheck disable=SC2016 # a jq program
 row=$(printf '%s\n' "$runs" | B=$branch jq -r "$JQ_CLEAN"'
   [.workflow_runs[]
-    | select(.event == "push" and .head_branch == env.B and .status == "completed")
-    | select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")]
+    | select(.event == "push" and .head_branch == env.B)
+    | if .status == "completed" then
+        select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
+      else select((.run_attempt // 1) > 1) | .conclusion = "rerunning" end]
   | if length == 0 then "none"
     else max_by([.created_at, .id]) | [(.id | clean), (.conclusion | clean), (.head_sha | clean)] | join("\t") end' 2>/dev/null) \
   || fail "the $workflow runs on $branch cannot be read (malformed answer)"
@@ -126,12 +135,16 @@ if [ "$conclusion" = success ]; then
   printf 'green\t%s\t%s\t%s\n' "$run_id" "$conclusion" "$head_sha"
   exit 0
 fi
+if [ "$conclusion" = rerunning ]; then
+  printf 'rerunning\t%s\t%s\n' "$run_id" "$head_sha"
+  exit 5
+fi
 
 jobs=$(bounded gh api --paginate "repos/$slug/actions/runs/$run_id/jobs?per_page=100" 2>/dev/null </dev/null) \
   || fail "the jobs of $workflow run $run_id cannot be read"
 # shellcheck disable=SC2016 # a jq program
 failed=$(printf '%s\n' "$jobs" | jq -r "$JQ_CLEAN"' .jobs[]
-  | select(.conclusion == "failure" or .conclusion == "timed_out")
+  | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
   | ["failed", (.name | clean), (.conclusion | clean)] | join("\t")' 2>/dev/null) \
   || fail "the jobs of $workflow run $run_id cannot be read (malformed answer)"
 
