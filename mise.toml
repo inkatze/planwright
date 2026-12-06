@@ -440,8 +440,8 @@ description = "render the observations chronological view on demand (derived, ne
 run = "/bin/sh scripts/obs-render.sh"
 
 [tasks."scan:secrets"]
-description = "gitleaks over the full git history (redacted so a found secret never lands in logs)"
-run = "gitleaks detect --no-banner --redact --source ."
+description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
+run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
