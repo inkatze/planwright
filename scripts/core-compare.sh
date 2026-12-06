@@ -568,7 +568,10 @@ parse_root() {
   if [ -z "$root" ]; then
     root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || fail_closed "cannot find this script's repository"
   else
-    resolved_root=$(CDPATH='' cd -- "$root" && pwd -P) || fail_closed "--root $root is not a directory"
+    # cd reads a bare - as the previous directory, even after --.
+    root_path=$root
+    [ "$root_path" != - ] || root_path=./-
+    resolved_root=$(CDPATH='' cd -- "$root_path" && pwd -P) || fail_closed "--root $root is not a directory"
     root=$resolved_root
   fi
   # Output naming the root is rewritten to @ROOT@, which for / would be every slash.

@@ -477,6 +477,10 @@ run_h check --root "$tmp/nonexistent"
 [ "$rc" = 5 ] || fail "check, a root that is no directory: exit $rc, want 5"
 grep -q -- "--root $tmp/nonexistent is not a directory" "$tmp/err" \
   || fail "check, a root that is no directory: the path is not named: $(cat "$tmp/err")"
+# A root of - names a directory called -, never the previous directory.
+OLDPWD=$tmp/empty run_h check --root -
+[ "$rc" = 5 ] || fail "check, root - with no directory called -: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+grep -q -- '--root - is not a directory' "$tmp/err" || fail "check, root -: not reported: $(cat "$tmp/err")"
 
 # --- the timeout must be a positive whole number of at most five digits.
 for t in 0 01 abc -1 100000; do
