@@ -661,10 +661,47 @@ func shellRead(v string) bool {
 	return true
 }
 
-// script reports whether w names a script under scripts/.
+// literal is the text w spells when it is plain or quoted text that expands
+// nothing. A backslash, or a $'...' or $"..." quote, makes it no literal.
+func literal(w *syntax.Word) (string, bool) {
+	var b strings.Builder
+	for _, p := range w.Parts {
+		switch p := p.(type) {
+		case *syntax.Lit:
+			b.WriteString(p.Value)
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return "", false
+			}
+			b.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			if p.Dollar {
+				return "", false
+			}
+			for _, q := range p.Parts {
+				l, ok := q.(*syntax.Lit)
+				if !ok {
+					return "", false
+				}
+				b.WriteString(l.Value)
+			}
+		default:
+			return "", false
+		}
+	}
+	if strings.Contains(b.String(), `\`) {
+		return "", false
+	}
+	return b.String(), true
+}
+
+// script reports whether w names a script under scripts/. A ${{ }}
+// expression in the path is not one: GitHub writes its value into the
+// command block before the shell reads it.
 func script(w *syntax.Word) bool {
-	p := strings.TrimPrefix(w.Lit(), "./")
-	return strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
+	p, ok := literal(w)
+	p = strings.TrimPrefix(p, "./")
+	return ok && !strings.Contains(p, expr) && strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
 }
 
 // judge names the ways a step's command block breaks the rule, stopping at
@@ -718,14 +755,14 @@ func judge(s Step) []string {
 				break
 			}
 			called = true
-			name := n.Args[0].Lit()
+			name, _ := literal(n.Args[0])
 			if script(n.Args[0]) || shells[name] && len(n.Args) > 1 && script(n.Args[1]) {
 				break
 			}
-			switch name {
-			case expr:
+			switch {
+			case strings.Contains(name, expr):
 				say("calls a ${{ }} expression, not a script under scripts/")
-			case "":
+			case name == "":
 				say("calls a command named at run time, not a script under scripts/")
 			default:
 				say("calls %q, not a script under scripts/", name)

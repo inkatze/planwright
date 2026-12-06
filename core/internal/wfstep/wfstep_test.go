@@ -75,6 +75,10 @@ func TestAStepCallingAScriptPasses(t *testing.T) {
 		"- run: \"! scripts/c.sh\"\n",
 		"- run: scripts/d.sh &\n",
 		"- run: |\n    scripts/e.sh \"$(scripts/f.sh)\" <<EOF\n    text\n    EOF\n",
+		// A quoted path holding no expansion names the same script.
+		"- run: \"\\\"scripts/a.sh\\\" --x\"\n",
+		"- run: \"'./scripts/a.sh'\"\n",
+		"- run: bash \"scripts/a.sh\"\n",
 	} {
 		if got := judged(t, step); len(got) > 0 {
 			t.Errorf("%q: %v", step, got)
@@ -108,6 +112,13 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- shell: bash -e\n  run: scripts/a.sh\n",
 		"- shell: bash --posix {0}\n  run: scripts/a.sh\n",
 		"- shell: bash - {0}\n  run: scripts/a.sh\n",
+		// GitHub expands an expression into the text before the shell reads it.
+		"- run: scripts/${{ github.head_ref }}\n",
+		"- run: scripts/a${{ inputs.x }}.sh\n",
+		"- run: bash scripts/${{ inputs.x }}\n",
+		"- run: \"\\\"scripts/${{ inputs.x }}\\\"\"\n",
+		"- run: \"\\\"scripts/$X.sh\\\"\"\n",
+		"- run: $'scripts/a.sh'\n",
 	} {
 		if got := judged(t, step); len(got) == 0 {
 			t.Errorf("%q passed", step)
@@ -125,6 +136,8 @@ func TestAFindingNamesTheConstruct(t *testing.T) {
 		"- run: coproc scripts/a.sh\n":     "holds a coproc, not a script call",
 		"- run: 'f() { scripts/a.sh; }'\n": "holds a function definition, not a script call",
 		"- run: let x=1\n":                 "holds a let, not a script call",
+		"- run: scripts/${{ inputs.x }}\n": "calls a ${{ }} expression, not a script under scripts/",
+		"- run: \"'echo' x\"\n":            "calls \"echo\", not a script under scripts/",
 	} {
 		if got := judged(t, step); len(got) != 1 || !strings.Contains(got[0].What, want) {
 			t.Errorf("%q: %v, want %q", step, got, want)
