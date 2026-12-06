@@ -301,7 +301,9 @@ load_slice() {
       case $k in '' | [!a-z]* | *[!a-z0-9-]*) k_ok=no ;; *) k_ok=yes ;; esac
       [ "$k_ok" = yes ] && [ "$k" != none ] && [ "$k" != other ] \
         || fail_closed "$sname/kinds: $k is not a kind name (lowercase words; none and other are reserved)"
-      grep -Eq -e "${line#*'	'}" "$work/one-line"
+      # Silenced: busybox grep repeats the raw pattern in its error, which
+      # would reach the terminal unsanitized.
+      grep -Eq -e "${line#*'	'}" "$work/one-line" 2>/dev/null
       [ $? -le 1 ] || fail_closed "$sname/kinds: $k's pattern is not a valid ERE"
     done <"$kinds_file"
   else

@@ -582,6 +582,15 @@ grep -q 'kinds: unreadable' "$tmp/err" || fail "record, a dangling kinds: not re
 rm "$b/kinds"
 printf 'usage\t(\n' >"$b/kinds"
 expect5 "a kinds pattern that is not a valid ERE"
+# A grep that repeats the bad pattern in its error, as busybox's does, does
+# not carry the pattern's control bytes to stderr.
+put "$tmp/noisygrep/grep" "printf \"grep: bad regex '%s'\\\\n\" \"\$3\" >&2; exit 2"
+printf 'usage\tx\033[31m\n' >"$b/kinds"
+PATH="$tmp/noisygrep:$PATH" expect5 "a kinds pattern grep rejects noisily"
+grep -q "usage's pattern is not a valid ERE" "$tmp/err" || fail "record, a noisy grep: not reported: $(cat "$tmp/err")"
+if LC_ALL=C grep -q "$(printf '\033')" "$tmp/err"; then
+  fail "record, a noisy grep: a control byte from kinds reached stderr"
+fi
 printf 'usage\n' >"$b/kinds"
 expect5 "a kinds line with no pattern"
 printf '\t^usage:\n' >"$b/kinds"
