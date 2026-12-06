@@ -243,13 +243,13 @@ func (h *hits) envReads(name string, args []word) {
 	switch {
 	case name == "awk" || name == "gawk" || name == "mawk" || name == "nawk":
 		kind = "awk"
-	case strings.HasPrefix(name, "perl"):
+	case perlName.MatchString(name):
 		kind = "perl"
 	default:
 		return
 	}
 	r := envReaders[kind]
-	for _, a := range args {
+	for _, a := range programTexts(kind, args) {
 		for _, at := range r.mention.FindAllStringIndex(a.text, -1) {
 			text := a.text[at[0]:]
 			m := r.read.FindStringSubmatch(text)
@@ -264,6 +264,77 @@ func (h *hits) envReads(name string, args []word) {
 			}
 		}
 	}
+}
+
+// perlName is perl itself, with or without a version, and not the programs
+// named after it (perldoc, perltidy).
+var perlName = regexp.MustCompile(`^perl[0-9.]*$`)
+
+// programTexts returns the arguments that are an awk or perl program's own
+// text: awk's -e and --source values, or else its first operand unless -f
+// names a program file; perl's -e and -E values. Every other argument is an
+// option's value or a file's name.
+func programTexts(kind string, args []word) []word {
+	var texts []word
+	next := func(i int) []word {
+		if i+1 < len(args) {
+			return args[i+1 : i+2]
+		}
+		return nil
+	}
+	if kind == "perl" {
+		for i, a := range args {
+			t := a.text
+			if len(t) < 2 || t[0] != '-' || t[1] == '-' {
+				continue
+			}
+			// A letter that takes the rest of its word as a value ends the bundle.
+			for j := 1; j < len(t) && strings.IndexByte("iMmIxdDFCV", t[j]) < 0; j++ {
+				if t[j] != 'e' && t[j] != 'E' {
+					continue
+				}
+				if rest := t[j+1:]; rest != "" {
+					texts = append(texts, word{rest, a.lit})
+				} else {
+					texts = append(texts, next(i)...)
+				}
+				break
+			}
+		}
+		return texts
+	}
+	fromFile := false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		source, attached := strings.CutPrefix(t, "--source=")
+		switch {
+		case t == "--":
+			if len(texts) == 0 && !fromFile {
+				texts = append(texts, next(i)...)
+			}
+			return texts
+		case t == "-e" || t == "--source":
+			texts = append(texts, next(i)...)
+			i++
+		case attached:
+			texts = append(texts, word{source, args[i].lit})
+		case t == "-f" || t == "--file" || t == "-E" || t == "--exec":
+			fromFile = true
+			i++
+		case t == "-v" || t == "--assign" || t == "-F" || t == "--field-separator" || t == "-i" || t == "--include" ||
+			t == "-l" || t == "--load":
+			i++
+		case strings.HasPrefix(t, "-f") && !strings.HasPrefix(t, "--"), strings.HasPrefix(t, "--file="):
+			fromFile = true
+		case strings.HasPrefix(t, "-") && len(t) > 1:
+		default:
+			if len(texts) == 0 && !fromFile {
+				texts = append(texts, args[i])
+			}
+			return texts
+		}
+	}
+	return texts
 }
 
 // knownVars are the variables a script gives one literal value: assigned

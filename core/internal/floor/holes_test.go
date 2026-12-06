@@ -685,3 +685,28 @@ func TestContainerSubcommandsThatRunPrograms(t *testing.T) {
 		{`docker service ls`, nil, false},
 	})
 }
+
+// awk and perl read their environment in their program's text, not in a
+// file's name or a word given to another program whose name starts alike.
+func TestEnvironmentReadsAreReadInTheProgramText(t *testing.T) {
+	secret, ask := []Class{ClassSecret}, []Class{ClassUnresolved, ClassSecret}
+	expectBash(t, []verdict{
+		{`perldoc ENV`, nil, false},
+		{`perltidy ENV.pl`, nil, false},
+		{`awk 1 ENVIRON.txt`, nil, false},
+		{`awk '{print $1}' ENVIRON`, nil, false},
+		{`awk -f prog.awk ENVIRON`, nil, false},
+		{`awk -v x=ENVIRON '{print x}' f`, nil, false},
+		{`perl script.pl ENV`, nil, false},
+		{`perl -e 'print 1' ENV`, nil, false},
+		{`awk 'BEGIN{print ENVIRON["GH_TOKEN"]}'`, secret, true},
+		{`awk -F: 'BEGIN{print ENVIRON["GH_TOKEN"]}' f`, secret, true},
+		{`gawk -e 'BEGIN{print ENVIRON[k]}'`, ask, false},
+		{`gawk --source='BEGIN{for(k in ENVIRON)print k}'`, ask, false},
+		{`perl -e 'print $ENV{GH_TOKEN}'`, secret, true},
+		{`perl -lne 'print $ENV{GH_TOKEN}' f`, secret, true},
+		{`perl -pi -e 's/x/$ENV{GITHUB_TOKEN}/' f.txt`, secret, true},
+		{`perl -e'print $ENV{GH_TOKEN}'`, secret, true},
+		{`perl5.36 -E 'say %ENV'`, ask, false},
+	})
+}
