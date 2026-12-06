@@ -552,23 +552,45 @@ var wrappers = map[string]struct {
 // their own case judges their commands first.
 var runners = wordSet(`watch parallel nsenter setpriv unshare chroot runuser su script ssh mosh at
 batch crontab systemd-run tmux screen expect entr mapfile readarray complete compgen ltrace gdb
-chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl proot fakeroot
+chpst softlimit daemonize start-stop-daemon firejail bwrap docker podman kubectl docker-compose
+podman-compose proot fakeroot
 npx bunx pnpx dlx iex invoke-expression invoke-command icm start-process saps`)
 
 // runsPackages run a package's or a container's program by a subcommand.
 var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix hatch flit helm`)
 
-// containerClients run a program in a container or a pod by a subcommand.
-var containerClients = wordSet(`docker podman kubectl`)
+// containerClient is the subcommands by which a client runs a program: a
+// verb, or a group and its verb. groups are the groups among them.
+type containerClient struct{ runs, groups map[string]bool }
 
-// containerRuns are the subcommands that do it: a verb, or a group and its
-// verb. containerGroups are the groups.
-var (
-	containerRuns = map[string]bool{"run": true, "exec": true, "debug": true, "attach": true,
-		"container run": true, "container exec": true, "container attach": true,
-		"compose run": true, "compose exec": true}
-	containerGroups = wordSet(`container compose`)
-)
+// subcommands builds a client from its running subcommands, one per comma.
+func subcommands(list string) containerClient {
+	c := containerClient{map[string]bool{}, map[string]bool{}}
+	for _, s := range strings.Split(list, ",") {
+		f := strings.Fields(s)
+		c.runs[strings.Join(f, " ")] = true
+		if len(f) > 1 {
+			c.groups[f[0]] = true
+		}
+	}
+	return c
+}
+
+// containerClients run a program in a container, a pod or a machine by a
+// subcommand: at once, when a container made now is started, when a compose
+// file's services come up, or when a cluster runs a job, a deployment or a
+// manifest the call does not show.
+var containerClients = func() map[string]containerClient {
+	engine := subcommands(`run, exec, create, attach, debug, container run, container exec, container create,
+		container attach, compose run, compose exec, compose up, compose create, machine ssh, service create,
+		service update, stack deploy, kube play, play kube`)
+	compose := subcommands(`run, exec, up, create`)
+	return map[string]containerClient{
+		"docker": engine, "podman": engine, "docker-compose": compose, "podman-compose": compose,
+		"kubectl": subcommands(`run, exec, debug, attach, apply, replace, patch, edit, create job,
+			create cronjob, create deployment`),
+	}
+}()
 
 // containerValued are the options before a subcommand that take the next
 // word as their value, and containerFlags those that take none.
@@ -588,11 +610,17 @@ var (
 // running verb anywhere after it asks.
 func (h *hits) container(name string, args []word) {
 	ask := func() { h.unsure(name+" runs another program in a form the floor does not read", Kinds...) }
+	client := containerClients[name]
 	group := ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case !a.lit:
+			ask()
+			return
+		// kubectl create makes whatever a file or a directory it is given holds.
+		case name == "kubectl" && group == "create " && (strings.HasPrefix(a.text, "-f") || strings.HasPrefix(a.text, "-k") ||
+			strings.HasPrefix(a.text, "--filename") || strings.HasPrefix(a.text, "--kustomize")):
 			ask()
 			return
 		case strings.HasPrefix(a.text, "-"):
@@ -602,17 +630,17 @@ func (h *hits) container(name string, args []word) {
 				i++
 			default:
 				for _, r := range args[i+1:] {
-					if !r.lit || containerRuns[r.text] {
+					if !r.lit || client.runs[r.text] || client.groups[r.text] {
 						ask()
 						return
 					}
 				}
 				return
 			}
-		case containerRuns[group+a.text]:
+		case client.runs[group+a.text]:
 			ask()
 			return
-		case group == "" && containerGroups[a.text]:
+		case group == "" && client.groups[a.text]:
 			group = a.text + " "
 		default:
 			return
@@ -677,7 +705,7 @@ func (h *hits) command(w []word, depth int) {
 		if len(args) > 0 && args[0].text != "--version" && args[0].text != "--help" {
 			h.ask(ClassSecret, "a claude command can set what a session may do")
 		}
-	case containerClients[name]:
+	case containerClients[name].runs != nil:
 		h.container(name, args)
 	case runners[name]:
 		if len(args) > 0 {

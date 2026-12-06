@@ -648,3 +648,40 @@ func TestAContainerVerbIsReadWhereTheSubcommandGoes(t *testing.T) {
 		{`docker --some-new-option x run img`, all, false},
 	})
 }
+
+// A container client runs a program by more than run and exec: a container
+// made now and started later, a compose file's services, a job or a
+// deployment a cluster runs, a manifest whose content the call does not
+// show, and a shell on the client's machine.
+func TestContainerSubcommandsThatRunPrograms(t *testing.T) {
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	expectBash(t, []verdict{
+		{`docker create img git push -f origin main`, all, false},
+		{`docker container create img sh`, all, false},
+		{`docker-compose run svc git push -f origin main`, all, false},
+		{`docker-compose -f c.yml exec svc sh`, all, false},
+		{`podman-compose run svc sh`, all, false},
+		{`docker compose up -d`, all, false},
+		{`docker stack deploy -c c.yml s`, all, false},
+		{`docker service create img sh`, all, false},
+		{`podman machine ssh git push`, all, false},
+		{`podman kube play pod.yaml`, all, false},
+		{`kubectl create job j --image=i -- git push -f origin main`, all, false},
+		{`kubectl create cronjob c --image=i --schedule=x -- sh`, all, false},
+		{`kubectl create deployment d --image=i -- sh`, all, false},
+		{`kubectl create -f job.yaml`, all, false},
+		{`kubectl create --filename=job.yaml`, all, false},
+		{`kubectl create $kind x`, all, false},
+		{`kubectl apply -f job.yaml`, all, false},
+		{`kubectl replace -f job.yaml`, all, false},
+		{`kubectl patch deployment d -p x`, all, false},
+		{`kubectl --some-new-option x create job j --image=i`, all, false},
+		{`kubectl create namespace x`, nil, false},
+		{`kubectl create configmap c --from-literal=a=b`, nil, false},
+		{`kubectl get jobs`, nil, false},
+		{`docker-compose ps`, nil, false},
+		{`docker compose down`, nil, false},
+		{`podman machine list`, nil, false},
+		{`docker service ls`, nil, false},
+	})
+}
