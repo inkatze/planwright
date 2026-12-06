@@ -21,7 +21,7 @@ root=''
 while [ $# -gt 0 ]; do
   case $1 in
     --spec-root)
-      [ $# -ge 2 ] || {
+      [ $# -ge 2 ] && [ -n "$2" ] || {
         printf '%s\n' "$me: --spec-root needs a directory" >&2
         exit 2
       }

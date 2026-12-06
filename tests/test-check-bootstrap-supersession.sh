@@ -149,4 +149,12 @@ rc=0
 "$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "unknown argument: want exit 2, got $rc"
 
+# --- an empty or missing --spec-root is refused, never the resolved root.
+rc=0
+"$G" --spec-root "" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "empty --spec-root: want exit 2, got $rc"
+rc=0
+"$G" --spec-root >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "--spec-root without a value: want exit 2, got $rc"
+
 echo "PASS: test-check-bootstrap-supersession.sh"

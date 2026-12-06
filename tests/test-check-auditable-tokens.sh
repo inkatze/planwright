@@ -240,4 +240,12 @@ rc=0
 "$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "unknown argument: want exit 2, got $rc"
 
+# --- an empty or missing --root is refused, never the default root.
+rc=0
+"$G" --root "" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "empty --root: want exit 2, got $rc"
+rc=0
+"$G" --root >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "--root without a value: want exit 2, got $rc"
+
 echo "PASS: test-check-auditable-tokens.sh"
