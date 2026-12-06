@@ -289,7 +289,7 @@ load_slice() {
     fail_closed "$sname/slice.conf: shell and core name the same command, so the comparison would measure nothing"
   fi
   kinds_file=$sdir/kinds
-  if [ -e "$kinds_file" ]; then
+  if [ -e "$kinds_file" ] || [ -L "$kinds_file" ]; then
     [ -f "$kinds_file" ] && [ -r "$kinds_file" ] || fail_closed "$sname/kinds: unreadable"
     # One empty line to match against: busybox grep compiles a pattern only
     # once it reads a line, so on no input it would accept a malformed one.
