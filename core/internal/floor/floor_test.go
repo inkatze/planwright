@@ -116,6 +116,25 @@ func wordList(ss ...string) map[string]bool {
 	return m
 }
 
+// A GraphQL request the floor cannot read gets one reason, call after call:
+// a field read from a file is named before a query that is an expansion.
+func TestAGraphQLRequestGetsOneReason(t *testing.T) {
+	f := load(t)
+	for s, want := range map[string]string{
+		`gh api graphql -F a=@f -f query="$Q"`:         "a GraphQL field is read from a file",
+		`gh api graphql -f query="$Q" -F a=@f -F b=@g`: "a GraphQL field is read from a file",
+		`gh api graphql -f a=b -f query="$Q"`:          "the GraphQL query is an expansion",
+		`gh api graphql -f a=b`:                        "the GraphQL request has no readable query",
+	} {
+		for range 200 {
+			hs := f.Classify(row, bash(s))
+			if len(hs) != 1 || hs[0].Class != ClassUnresolved || hs[0].Reason != want {
+				t.Fatalf("%s: %+v, want one unresolved hit saying %q", s, hs, want)
+			}
+		}
+	}
+}
+
 // A floor that refused everything would pass every refusal fixture.
 func TestOrdinaryCallsPassTheFloor(t *testing.T) {
 	f := load(t)

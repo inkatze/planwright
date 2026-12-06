@@ -368,19 +368,21 @@ var mutations = []struct {
 var readableMutations = regexp.MustCompile(`^\s*mutation\b[^{]*\{\s*(?:\w+\s*:\s*)?(resolveReviewThread|unresolveReviewThread|addReaction|removeReaction)\b[^{}]*(\{[^{}]*(\{[^{}]*\}[^{}]*)*\})?`)
 
 func (h *hits) graphql(r apiCall) {
-	for k, v := range r.fields {
+	// Every field is checked for a file before the query is read, so a call
+	// gets the same reason whatever order its fields come out in.
+	for _, v := range r.fields {
 		if strings.Contains(v.text, "\x00file") {
 			h.ask(ClassUnresolved, "a GraphQL field is read from a file")
-			return
-		}
-		if k == "query" && !v.lit {
-			h.ask(ClassUnresolved, "the GraphQL query is an expansion")
 			return
 		}
 	}
 	q, ok := r.fields["query"]
 	if !ok {
 		h.ask(ClassUnresolved, "the GraphQL request has no readable query")
+		return
+	}
+	if !q.lit {
+		h.ask(ClassUnresolved, "the GraphQL query is an expansion")
 		return
 	}
 	before := len(h.out)
