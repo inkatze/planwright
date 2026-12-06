@@ -28,21 +28,23 @@ func TestWindow(t *testing.T) {
 // one on the fake clock passes.
 func TestARealClockReadInATestFails(t *testing.T) {
 	for name, src := range map[string]string{
-		"time.Now":            "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Now() }\n",
-		"time.Since":          "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Since(time.Time{}) }\n",
-		"time.Until":          "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Until(time.Time{}) }\n",
-		"time.Sleep":          "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { time.Sleep(1) }\n",
-		"time.After":          "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { <-time.After(1) }\n",
-		"time.AfterFunc":      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { time.AfterFunc(1, nil) }\n",
-		"time.Tick":           "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Tick(1) }\n",
-		"time.NewTimer":       "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.NewTimer(1) }\n",
-		"time.NewTicker":      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.NewTicker(1) }\n",
-		"a value, not a call": "package demo\nimport (\"testing\"; \"time\")\nvar now = time.Now\nfunc TestX(t *testing.T) { _ = now() }\n",
-		"a renamed import":    "package demo\nimport (\"testing\"; tm \"time\")\nfunc TestX(t *testing.T) { _ = tm.Now() }\n",
-		"a dot import":        "package demo\nimport (\"testing\"; . \"time\")\nfunc TestX(t *testing.T) { _ = Now() }\n",
-		"a context deadline":  "package demo\nimport (\"context\"; \"testing\")\nfunc TestX(t *testing.T) { context.WithTimeout(context.Background(), 1) }\n",
-		"a context date":      "package demo\nimport (\"context\"; \"testing\"; \"time\")\nfunc TestX(t *testing.T) { context.WithDeadline(context.Background(), time.Time{}) }\n",
-		"the real clock":      "package demo\nimport (\"testing\"; \"github.com/inkatze/planwright/core/internal/clock\")\nfunc TestX(t *testing.T) { _ = clock.Real{}.Now() }\n",
+		"time.Now":                        "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Now() }\n",
+		"time.Since":                      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Since(time.Time{}) }\n",
+		"time.Until":                      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Until(time.Time{}) }\n",
+		"time.Sleep":                      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { time.Sleep(1) }\n",
+		"time.After":                      "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { <-time.After(1) }\n",
+		"time.AfterFunc":                  "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { time.AfterFunc(1, nil) }\n",
+		"time.Tick":                       "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.Tick(1) }\n",
+		"time.NewTimer":                   "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.NewTimer(1) }\n",
+		"time.NewTicker":                  "package demo\nimport (\"testing\"; \"time\")\nfunc TestX(t *testing.T) { _ = time.NewTicker(1) }\n",
+		"a value, not a call":             "package demo\nimport (\"testing\"; \"time\")\nvar now = time.Now\nfunc TestX(t *testing.T) { _ = now() }\n",
+		"a renamed import":                "package demo\nimport (\"testing\"; tm \"time\")\nfunc TestX(t *testing.T) { _ = tm.Now() }\n",
+		"a dot import":                    "package demo\nimport (\"testing\"; . \"time\")\nfunc TestX(t *testing.T) { _ = Now() }\n",
+		"a context deadline":              "package demo\nimport (\"context\"; \"testing\")\nfunc TestX(t *testing.T) { context.WithTimeout(context.Background(), 1) }\n",
+		"a context date":                  "package demo\nimport (\"context\"; \"testing\"; \"time\")\nfunc TestX(t *testing.T) { context.WithDeadline(context.Background(), time.Time{}) }\n",
+		"a context deadline with a cause": "package demo\nimport (\"context\"; \"testing\")\nfunc TestX(t *testing.T) { context.WithTimeoutCause(context.Background(), 1, nil) }\n",
+		"a context date with a cause":     "package demo\nimport (\"context\"; \"testing\"; \"time\")\nfunc TestX(t *testing.T) { context.WithDeadlineCause(context.Background(), time.Time{}, nil) }\n",
+		"the real clock":                  "package demo\nimport (\"testing\"; \"github.com/inkatze/planwright/core/internal/clock\")\nfunc TestX(t *testing.T) { _ = clock.Real{}.Now() }\n",
 	} {
 		got, err := Check("demo/x_test.go", []byte(src))
 		if err != nil {

@@ -982,8 +982,8 @@ func TestManyShownWritesRead(t *testing.T) {
 		})
 	}
 	small, large := allocs(manyShownWrites[:len(manyShownWrites)/10]), allocs(manyShownWrites)
-	if large > perWrite*20000 {
-		t.Errorf("20,000 shown writes made %.0f allocations, over %d per write", large, perWrite)
+	if writes := strings.Count(manyShownWrites, "\n"); large > float64(perWrite*writes) {
+		t.Errorf("%d shown writes made %.0f allocations, over %d per write", writes, large, perWrite)
 	}
 	if large > growth*small {
 		t.Errorf("ten times the shown writes made %.1f times the allocations (%.0f against %.0f)", large/small, large, small)
