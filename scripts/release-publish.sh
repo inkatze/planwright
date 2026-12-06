@@ -69,8 +69,9 @@
 #   Run inside the repo, on a checkout of `main` synced with `origin/main`,
 #   after the release PR has merged. Exit 0 on a completed (or resumed) publish;
 #   1 on a gate refusal or an operational error (the message names the gate),
-#   and also when the tag and Release are published but step 4a could not move
-#   the release branch (the last line says so; a re-run retries it);
+#   and also when the tag and Release are published but step 4a could not
+#   create or move the release branch (the last line says so; a re-run retries
+#   it);
 #   2 on a usage error.
 
 set -u
@@ -619,11 +620,12 @@ if [ "$release_present" -eq 0 ]; then
   fi
 fi
 
-# --- Fast-forward the release branch to the published tag --------------------
+# --- Create or fast-forward the release branch at the published tag ----------
 
 # A marketplace entry that follows the release branch delivers whatever commit
 # that branch names, so the branch may name only a published release: this is
-# the one place it moves, once the tag is on origin and its Release exists.
+# the one place it is created or moved, once the tag is on origin and its
+# Release exists.
 advance_release_branch() {
   local branch="$RL_RELEASE_BRANCH" at="$release_sha:.claude-plugin" tab=$'\t' nl=$'\n'
   local refs rows sha name direct="" peeled="" tag_commit cur="" rc=0
@@ -665,10 +667,10 @@ EOF
     return 1
   fi
   # No branch yet: the first publish of a tree whose entry follows it creates
-  # it, with the same plain push that moves it, which can force nothing.
+  # it, a plain push of a new ref, which overwrites nothing.
   if [ -z "$cur" ]; then
     if ! hook_git push origin "$release_sha:refs/heads/$branch"; then
-      echo "release-publish: release branch: origin has no '$branch' branch, and creating '$branch' at $tag ($release_sha) failed" >&2
+      echo "release-publish: release branch: origin had no '$branch' branch, and creating '$branch' at $tag ($release_sha) failed" >&2
       return 1
     fi
     echo "release-publish: created $branch at $tag ($release_sha)"
@@ -814,7 +816,7 @@ EOF
 rerun_window_lock
 
 if [ "$release_branch_rc" -ne 0 ]; then
-  echo "release-publish: $tag is published, but '$RL_RELEASE_BRANCH' was not moved to it (named above): marketplace installs do not get this release until it is; clear the cause and re-run" >&2
+  echo "release-publish: $tag is published, but '$RL_RELEASE_BRANCH' does not name it, for the reason above: marketplace installs do not get this release until it does; clear the cause and re-run" >&2
   exit 1
 fi
 if [ "$release_present" -eq 1 ]; then

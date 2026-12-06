@@ -1879,7 +1879,8 @@ assert_eq "core-pin/resume: no rebuild judged the pin again" "$(cat "$tmp/stub-d
 # ===========================================================================
 # The release branch follows the pushed tag (universal-binary REQ-B1.9): where
 # the marketplace entry for the tree's own plugin follows `release`, a publish
-# fast-forwards origin's `release` to the tag's commit, and to nothing else.
+# fast-forwards origin's `release` to the tag's commit, or creates it there
+# when origin has none, and puts it nowhere else.
 # ===========================================================================
 # write_market <dir> <source-json> — a marketplace listing the fixture plugin.
 write_market() {
@@ -2047,7 +2048,7 @@ want "release-branch/non-ff: the tag is still published" origin_has_tag "$r" v0.
 want "release-branch/non-ff: the Release is still created" gh_called "$LOG" "release create"
 assert_contains "release-branch/non-ff: the relabel step still runs after the refusal" "$ERR" "relabel:"
 assert_contains "release-branch/non-ff: the run ends saying the release is out and the branch is not moved" \
-  "$ERR" "v0.2.0 is published, but 'release' was not moved"
+  "$ERR" "v0.2.0 is published, but 'release' does not name it"
 # Once the cause is cleared, a re-run moves it.
 gc "$r" push -q --force origin 'v0.1.0^{commit}:refs/heads/release' 2>/dev/null
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
@@ -2158,16 +2159,10 @@ want "release-branch/create: the tag is on origin" origin_has_tag "$r" v0.1.0
 assert_eq "REQ-B1.9 release-branch/create: a missing release is created at the pushed tag's commit" \
   "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
 assert_contains "release-branch/create: the creation is reported" "$OUT" "created release at v0.1.0"
-assert_eq "release-branch/create: the branch is created by a plain push, no force and no deletion" \
-  "$(grep 'refs/heads/release' "$tmp/rb-create.pushes")" \
-  "push origin $(git -C "$r.git" rev-parse 'v0.1.0^{commit}'):refs/heads/release"
-# The next release fast-forwards the branch the first one created.
-seed_version "$r" 0.2.0
-run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
-assert_eq "release-branch/create-then-move: exit 0" "$RC" "0"
-assert_eq "release-branch/create-then-move: the next release fast-forwards the created branch" \
-  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
-assert_contains "release-branch/create-then-move: reported as a move" "$OUT" "moved release to v0.2.0"
+assert_eq "release-branch/create: the run pushes the tag and then the branch, each plainly: no force, no deletion, nothing else" \
+  "$(cat "$tmp/rb-create.pushes")" \
+  "push origin refs/tags/v0.1.0
+push origin $(git -C "$r.git" rev-parse 'v0.1.0^{commit}'):refs/heads/release"
 
 # An entry that does not follow `release` creates nothing.
 r="$tmp/rb-create-pinned"
@@ -2181,15 +2176,29 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
 assert_eq "release-branch/create-other-ref: exit 0" "$RC" "0"
 assert_eq "release-branch/create-other-ref: an entry following another ref creates no branch" "$(origin_release "$r")" "none"
 
-# REQ-B1.9: the branch is not created before the tag is on origin.
+# REQ-B1.9: the branch is not created before the tag is on origin, here with
+# the tag-swallowing git of the tag-absent case above, nor for a tag origin
+# holds at another commit.
 r="$tmp/rb-create-tagabsent"
 first_release "$r" "$FOLLOWS"
 run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
 assert_ne "REQ-B1.9 release-branch/create-tag-absent: exits non-zero" "$RC" "0"
 assert_eq "REQ-B1.9 release-branch/create-tag-absent: no branch is created for a tag origin does not hold" \
   "$(origin_release "$r")" "none"
+r="$tmp/rb-create-tagelsewhere"
+first_release "$r" "$FOLLOWS"
+gc "$r" commit -q --allow-empty -m "chore: unrelated follow-up"
+gc "$r" push -q origin main 2>/dev/null
+gc "$r" tag v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_ne "release-branch/create-tag-elsewhere: exits non-zero" "$RC" "0"
+assert_eq "release-branch/create-tag-elsewhere: no branch is created for a tag at another commit" \
+  "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-tag-elsewhere: names the mismatch" "$ERR" "not the release commit"
 
-# A creating push origin rejects fails the run by name, and a re-run retries.
+# A creating push origin rejects fails the run by name after the rest of the
+# publish, and a re-run retries.
 r="$tmp/rb-create-pushfail"
 first_release "$r" "$FOLLOWS"
 cat >"$r.git/hooks/update" <<'HOOK'
@@ -2202,6 +2211,10 @@ assert_ne "release-branch/create-push-fail: exits non-zero" "$RC" "0"
 assert_eq "release-branch/create-push-fail: no branch exists" "$(origin_release "$r")" "none"
 assert_contains "release-branch/create-push-fail: names the failed creation" "$ERR" "creating 'release'"
 want "release-branch/create-push-fail: the tag is still published" origin_has_tag "$r" v0.1.0
+want "release-branch/create-push-fail: the Release is still created" gh_called "$LOG" "release create"
+assert_contains "release-branch/create-push-fail: the relabel step still runs after the refusal" "$ERR" "relabel:"
+assert_contains "release-branch/create-push-fail: the run ends saying the release is out and the branch does not name it" \
+  "$ERR" "v0.1.0 is published, but 'release' does not name it"
 case "$OUT" in
   *"created release"*) bad "release-branch/create-push-fail: a rejected push is reported as a creation" ;;
   *) pass "release-branch/create-push-fail: a rejected push is not reported as a creation" ;;

@@ -93,10 +93,13 @@ its own plugin names the `release` ref, planwright core's
 `scripts/release-publish.sh` fast-forwards `release` on `origin` to the tag's
 commit once the Release exists, so marketplace installs get published releases
 only. It never forces the branch, and creates it at the tag's commit when
-`origin` has none, so the first publish after your entry names `release` is
-what makes it. An entry with a relative source, or at any other ref, is left
-alone, and so is a branch named `release` in a repository whose entry does not
-follow it.
+`origin` has none: the first publish of a release whose own commit carries
+that entry is what makes it. Until then a new marketplace install of your
+plugin fails, since there is no `release` to fetch; and if `origin` refuses
+the push, the run fails after the tag and Release are out, to be re-run once
+the cause is cleared. An entry with a relative source, or at any other ref,
+is left alone, and so is a branch named `release` in a repository whose entry
+does not follow it.
 
 ### The publish CI gate refuses a no-CI repo by default
 

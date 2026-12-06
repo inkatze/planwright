@@ -46,9 +46,9 @@ release.
 
 To run `main` deliberately, run it from a checkout: the plugin directory flag
 below, or the writer (Option B), which copies from the checkout you choose.
-The same applies when an install fails because the repository has no
-`release` branch: none exists until the first release published after the
-entry began following it.
+If an install fails because the repository has no `release` branch, run from
+a checkout the same way: that branch does not exist until the first release
+published after the entry began following it.
 
 For local development against a checkout, launch with the plugin directory
 flag instead:
@@ -413,8 +413,8 @@ published; clear the cause and re-run, which retries only what is left.
 Nobody creates the branch by hand. When `origin` has no `release` branch, the
 first publish of a release whose entry follows it creates the branch at that
 tag's commit, with the same plain push. Until that publish, an install made
-earlier keeps the version it has, and a new marketplace install fails because
-there is no `release` to fetch.
+earlier fails to update and keeps the version it has, and a new marketplace
+install fails because there is no `release` to fetch.
 
 ### Armed mode (optional — shrinks the locked window)
 
