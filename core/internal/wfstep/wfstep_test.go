@@ -70,7 +70,11 @@ func TestAStepCallingAScriptPasses(t *testing.T) {
 		"- shell: bash --noprofile --norc -eo pipefail {0}\n  run: scripts/a.sh\n",
 		"- shell: sh -e {0}\n  run: sh scripts/a.sh\n",
 		// Grouping, negating, backgrounding and redirecting are joins too.
-		"- run: |\n    ( scripts/a.sh )\n    { scripts/b.sh; } >out 2>&1\n    ! scripts/c.sh\n    scripts/d.sh &\n    scripts/e.sh \"$(scripts/f.sh)\" <<EOF\n    text\n    EOF\n",
+		"- run: ( scripts/a.sh )\n",
+		"- run: \"{ scripts/b.sh; } >out 2>&1\"\n",
+		"- run: \"! scripts/c.sh\"\n",
+		"- run: scripts/d.sh &\n",
+		"- run: |\n    scripts/e.sh \"$(scripts/f.sh)\" <<EOF\n    text\n    EOF\n",
 	} {
 		if got := judged(t, step); len(got) > 0 {
 			t.Errorf("%q: %v", step, got)
@@ -256,11 +260,12 @@ func TestABlockUnderABareHeaderIsText(t *testing.T) {
 	}
 	const phantom = "steps:\n%[1]s  - run: if true; then echo; fi\n"
 	for name, note := range map[string]string{
-		"an item":                     "          - |\n            " + fmt.Sprintf(phantom, "            "),
-		"text one past the dash":      "          -   |\n           " + fmt.Sprintf(phantom, "           "),
-		"a nested item":               "          - - |\n              " + fmt.Sprintf(phantom, "              "),
-		"a header on its own line":    "          |\n            " + fmt.Sprintf(phantom, "            "),
-		"a header and its own indent": "          |\n           " + fmt.Sprintf(phantom, "           "),
+		"an item":                  "          - |\n            " + fmt.Sprintf(phantom, "            "),
+		"text one past the dash":   "          -   |\n           " + fmt.Sprintf(phantom, "           "),
+		"a nested item":            "          - - |\n              " + fmt.Sprintf(phantom, "              "),
+		"a header on its own line": "          |\n            " + fmt.Sprintf(phantom, "            "),
+		"a blank line in the text": "          - |\n            text\n\n            " + fmt.Sprintf(phantom, "            "),
+		"text one past the header": "          |\n           " + fmt.Sprintf(phantom, "           "),
 	} {
 		src := "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n" + note + "    steps:\n      - run: scripts/a.sh\n"
 		steps, err := Steps([]byte(src))
@@ -283,13 +288,13 @@ func TestABlockUnderABareHeaderIsText(t *testing.T) {
 // An escape the reader does not model is named in quoted form, so a control
 // byte after the backslash never reaches the CI log raw.
 func TestAnUnmodeledEscapeIsQuoted(t *testing.T) {
-	for _, step := range []string{"- run: \"scripts/a.sh \\\x1b[31m\"\n", "- run: \"scripts/a.sh \\\x07\"\n"} {
+	for step, want := range map[string]string{
+		"- run: \"scripts/a.sh \\\x1b[31m\"\n": `the escape "\\\x1b" is not modeled`,
+		"- run: \"scripts/a.sh \\\x07\"\n":     `the escape "\\\a" is not modeled`,
+	} {
 		got := judged(t, step)
-		if len(got) != 1 || !strings.Contains(got[0].What, "escape") {
-			t.Fatalf("%q: %v", step, got)
-		}
-		if strings.ContainsAny(got[0].What, "\x1b\x07") {
-			t.Errorf("%q: a raw control byte in %q", step, got[0].What)
+		if len(got) != 1 || !strings.HasSuffix(got[0].What, want) {
+			t.Errorf("%q: %v, want %s", step, got, want)
 		}
 	}
 }
