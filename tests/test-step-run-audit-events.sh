@@ -108,6 +108,118 @@ audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "no such call"
 verdict $? "a skill step with no Skill call in the events at all is a fault" "rc $RC: $(cat "$tmp/audit")"
 
+# --- 1b: a resumed fix round recorded under a pipeline entry skill ------------
+# A worker resuming an open PR (launched by a plain brief, or by a slash
+# command the harness never records as a Skill call) records the catalog's
+# in-session prompt step as a skill step targeting execute-task. No point can
+# run a pipeline entry skill, so no Skill call can anchor such a record: the
+# audit names it unaudited and never sends its writer to supersede a start,
+# and the step recorded as its point resolves it passes on its real start.
+# sevent <stamp> <session id> [<content JSON>]: one event of that session.
+sevent() {
+  printf '{"type":"user","timestamp":"%s.500Z","session_id":"%s","message":{"content":%s}}\n' \
+    "$1" "$2" "${3:-\"go\"}" >>"$sdir/events.jsonl"
+}
+FIXCAD='fix-round-cadence|kind: prompt|target: run only the targeted checks|hosting: in-session'
+fresh
+catalog "$FIXCAD"
+config 'steps_convergence: []' 'steps_post_pr: [fix-round-cadence]'
+# The original run's session, then a relaunch into the same stream-json
+# directory under a new session id, launched by a slash command.
+sdir="$tmp/fleet/streamjson/s$n"
+mkdir -p "$sdir"
+printf '%s\n' "$wt" >"$sdir/cwd"
+sevent 2026-11-04T09:00:02 sess-orig
+printf '{"type":"assistant","timestamp":"2026-11-04T09:00:03.200Z","session_id":"sess-orig","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:execute-task"}}]}}\n' >>"$sdir/events.jsonl"
+sevent 2026-11-04T14:35:28 sess-relaunch '"<command-message>planwright:execute-task</command-message>\n<command-name>/planwright:execute-task</command-name>"'
+sevent 2026-11-04T16:08:21 sess-relaunch
+# The resume session that opened the round, in its own directory, launched
+# with a plain brief.
+n=$((n + 1))
+sdir="$tmp/fleet/streamjson/s$n"
+mkdir -p "$sdir"
+printf '%s\n' "$wt" >"$sdir/cwd"
+sevent 2026-11-04T12:33:41 sess-plain
+sevent 2026-11-04T12:51:24 sess-plain '[{"type":"tool_result","content":"review requested"}]'
+sevent 2026-11-04T13:15:43 sess-plain
+fixrec() {
+  r=$(sr new-run)
+  prec "$r" post-pr fix-round-cadence "run only the targeted checks" passed "$1" 2026-11-04T16:02:10Z
+}
+# misclaim [<sed expression>...]: rewrite the run's first post-pr record on
+# disk, by default into the skill record targeting execute-task that write
+# refuses and only an older cache holds.
+misclaim() {
+  f="$wt/.claude/steps/$r/001-step-post-pr.rec"
+  [ $# -gt 0 ] || set -- -e "s/^kind${TAB}.*/kind${TAB}skill/" -e "s/^target${TAB}.*/target${TAB}execute-task/"
+  sed "$@" "$f" >"$f.new" || fail "fixture: the rewritten record"
+  mv "$f.new" "$f" || fail "fixture: the rewritten record"
+}
+REMEDY="pipeline entry skill.*in a fresh run, record the step with the kind and target its point resolves"
+fixrec 2026-11-04T12:51:24Z
+misclaim
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 1 ] && grep -qx "gap${TAB}post-pr${TAB}unaudited${TAB}fix-round-cadence" "$tmp/audit" \
+  && ! grep -q -e "Skill call" -e "supersede" "$tmp/audit"
+verdict $? "a record claiming a pipeline entry skill is unaudited, never sent to supersede its start" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+[ "$(grep -c "^gap${TAB}post-pr${TAB}fault${TAB}$r:post-pr:001 fix-round-cadence: target is a $REMEDY" "$tmp/audit")" -eq 1 ] \
+  && grep -q "$REMEDY" "$tmp/audit.err"
+verdict $? "its fault stays, once, saying how to record such a step truthfully" \
+  "$(cat "$tmp/audit" "$tmp/audit.err")"
+# A start moved onto the original run's execute-task call satisfies the events
+# and still covers nothing.
+fixrec 2026-11-04T09:00:03Z
+misclaim
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 1 ] && grep -qx "gap${TAB}post-pr${TAB}unaudited${TAB}fix-round-cadence" "$tmp/audit" \
+  && ! grep -q "^gap${TAB}post-pr${TAB}fault" "$tmp/audit" && grep -q "$REMEDY" "$tmp/audit.err"
+verdict $? "a start on a real execute-task call leaves the record unaudited, with the remedy" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# An unaudited gap of another cause, beside those older runs' records, is not
+# given the pipeline entry remedy.
+fixrec 2026-11-04T12:51:24Z
+misclaim -e "s/^start${TAB}.*/start${TAB}2026-11-04T13:00:00Z/" -e "s/^end${TAB}.*/end${TAB}2026-11-04T16:02:00Z/"
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 1 ] && grep -qx "gap${TAB}post-pr${TAB}unaudited${TAB}fix-round-cadence" "$tmp/audit" \
+  && ! grep -q "pipeline entry" "$tmp/audit" "$tmp/audit.err"
+verdict $? "a record unaudited for its round times is not called a pipeline entry record" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+fixrec 2026-11-04T12:51:24Z
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit" && ! grep -q "pipeline entry" "$tmp/audit.err"
+verdict $? "recorded as its point resolves it, a fresh run's resumed round passes on its real start" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+fixrec 2026-11-04T08:40:07Z
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 1 ] && faulted post-pr "start 2026-11-04T08:40:07Z is before the session first event at 2026-11-04T09:00:02Z"
+verdict $? "a start before every session of the worktree is still a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
+# Beside such a record in the same run, another step's fault keeps the events'
+# own detail, and the record's two start faults (off its Skill call, before
+# the first event) are told once.
+fresh
+catalog "$FIXCAD" "$BOT"
+config 'steps_convergence: []' 'steps_post_pr: [fix-round-cadence, cubic-pr]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:03 Skill planwright:execute-task
+call 2026-11-04T10:05:00 Skill bot-review
+r=$(sr new-run)
+prec "$r" post-pr fix-round-cadence "run only the targeted checks" passed 2026-11-04T09:58:11Z 2026-11-04T10:03:27Z
+misclaim
+srec "$r" post-pr cubic-pr bot-review limited 2026-11-04T10:04:58Z 2026-11-04T10:06:00Z
+done_at "$r" post-pr
+audit --through post-pr
+[ "$RC" -eq 1 ] && faulted post-pr "$r:post-pr:002 cubic-pr: start 2026-11-04T10:04:58Z .*bot-review Skill call.*supersede" \
+  && faulted post-pr "$r:post-pr:001 fix-round-cadence: target is a pipeline entry skill" \
+  && [ "$(grep -c "^gap${TAB}post-pr${TAB}fault" "$tmp/audit")" -eq 2 ]
+verdict $? "another step's misdated start beside it keeps its own advice" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 # --- 2: a polish passed or applied has an Agent call in its span --------------
 fresh
 catalog "$POLISH"
@@ -163,6 +275,16 @@ audit --through convergence --head "$(head_of)"
 verdict $? "the audit faults a polish record that says passed on a moved head" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 grep -q "^gap${TAB}convergence${TAB}unaudited${TAB}polish$" "$tmp/audit"
 verdict $? "and the step-record truth check leaves the same step unaudited beside the fault" "$(cat "$tmp/audit")"
+# The same record naming a pipeline entry skill: the fault that states a fact
+# of the record keeps its text, and only the advice to supersede a start is
+# replaced.
+sed -e "s/^target${TAB}.*/target${TAB}execute-task/" "$forged" >"$forged.new" && mv "$forged.new" "$forged"
+audit --through convergence --head "$(head_of)"
+[ "$RC" -eq 1 ] && faulted convergence "$r:convergence:001 polish: polish recorded passed, but the head moved" \
+  && faulted convergence "$r:convergence:001 polish: target is a pipeline entry skill" \
+  && [ "$(grep -c "^gap${TAB}convergence${TAB}fault" "$tmp/audit")" -eq 2 ]
+verdict $? "a pipeline entry record's moved-head fault keeps its own text beside the remedy" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # --- 4: write refuses an end later than the clock ------------------------------
 fresh
