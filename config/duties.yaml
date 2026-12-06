@@ -150,6 +150,16 @@ duties:
     files: throughput
     lifecycle: live
     never-propose: false
+  - id: red-main
+    summary: "Reports a red main with its failed jobs, so its fix launches before new pull-request work"
+    triggers: [main-red]
+    watchers: [scripts/mc-main-red.sh@5m/low]
+    wake: main-red
+    rules: [red-main]
+    kinds: [blocker]
+    files: red-main
+    lifecycle: live
+    never-propose: false
   - id: usage-window
     summary: "Holds launches near the usage limit, queues the next units, resumes at the reset"
     triggers: [usage-held, usage-probe, usage-bypass, usage-reset, usage-drained]
