@@ -182,6 +182,8 @@ mise run check      # the full local equivalent of the CI gate
     [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-shims`: every core shim only execs its own tree's launcher,
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  - `check:core-migrations`: the store's migration list,
+    `core/internal/store/migrations.sum`, only appends to the merge base's;
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
