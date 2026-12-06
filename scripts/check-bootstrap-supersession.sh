@@ -100,7 +100,9 @@ EOF
 # part <body|note|tail|count>: one part of the D-34 section. The note is the
 # paragraph opening with the marker; body is what precedes it, tail follows.
 # The shared grammar names the heading; the fence lexer is left out because
-# the body is compared byte for byte, fenced lines included.
+# the body is compared byte for byte, fenced lines included. Each awk read of
+# a design file takes it on stdin: awk would treat a relative path such as
+# x=y/specs/... as a variable assignment, not a file.
 part() {
   awk -v want="$1" "$spec_parse_awk_grammar"'
     spec_parse_dec_id($0) == "D-34" { heads++; on = 1; where = "body"; if (want == "body") print; next }
@@ -110,7 +112,7 @@ part() {
     where == "note" && /^$/ { where = "tail" }
     where == want { print }
     END { if (want == "count") printf "%d %d\n", heads, notes }
-  ' "$old"
+  ' <"$old"
 }
 
 counts=$(part count)
@@ -122,8 +124,9 @@ elif [ "$heads" != 1 ]; then
   finding "$old_rel has $heads D-34 decision headings"
 else
   # The trailing dot keeps $(...) from stripping trailing blank lines, so a
-  # blank line added before the note is a difference too. The pin ends with
-  # the one blank line that separates the body from the note.
+  # blank line added before the note is a difference too. The pin itself ends
+  # at the body's last line; the newline printed after it stands for the one
+  # blank line that separates the body from the note.
   want=$(
     pinned
     printf '\n.'
@@ -152,7 +155,7 @@ fi
 awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
   spec_parse_dec_id($0) == "D-2" { found = 1; exit }
   END { exit !found }
-' "$new" \
+' <"$new" \
   || finding "$new_rel has no D-2 decision, which D-34's note names"
 
 if [ "$findings" -gt 0 ]; then

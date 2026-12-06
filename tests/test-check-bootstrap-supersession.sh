@@ -115,7 +115,23 @@ grep -B2 '^\*\*Superseded-by: core-rewrite D-2\*\*' "$tmp/blank/specs/bootstrap/
   || fail "blank fixture: the edit did not apply"
 run_g "$tmp/blank"
 [ "$rc" = 1 ] || fail "blank line before the note: want exit 1, got $rc"
-want_err "blank line before the note" "signed wording changed"
+want_err "blank line before the note" "signed wording changed (first difference at line 15 "
+
+# --- a relative spec root whose first component holds '=' is still a path:
+# awk would read such an operand as an assignment.
+new_tree "$tmp/rel=root"
+rc=0
+(cd "$tmp" && "$G" --spec-root rel=root/specs) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "relative root holding '=': exit $rc: $(cat "$tmp/err")"
+
+# --- a copy missing its sourced parser refuses as a broken install.
+mkdir -p "$tmp/broken"
+cp "$G" "$tmp/broken/"
+new_tree "$tmp/broken-tree"
+rc=0
+"$tmp/broken/check-bootstrap-supersession.sh" --spec-root "$tmp/broken-tree/specs" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "spec-parse.sh missing: want exit 2, got $rc"
+want_err "spec-parse.sh missing" "broken install: spec-parse.sh is missing"
 
 # --- a note naming another decision is not the note.
 new_tree "$tmp/wrong-target"
