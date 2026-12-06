@@ -152,7 +152,7 @@ run_wrapper --emit-launch - claude --settings "$sdir/off-hooks.json"
 # Read wider than the CLI, never narrower: any occurrence of a key counts, a
 # value written with a JSON escape cannot be read so it counts, and a value
 # that is no readable file is read as a document whatever byte opens it.
-bs='\'
+bs="\\"
 printf '%s\n' '{"env":{"CLAUDE_CODE_SIMPLE":"1"},"x":{"CLAUDE_CODE_SIMPLE":"0"}}' >"$sdir/off-first.json"
 printf '%s\n' '{"a":{"CLAUDE_CODE_SIMPLE":"0"},"env":{"CLAUDE_CODE_SIMPLE":true}}' >"$sdir/off-last.json"
 printf '%s\n' '{"env":{"CLAUDE_CODE_SIMPLE":"1'"$bs"'n"}}' >"$sdir/off-escaped.json"

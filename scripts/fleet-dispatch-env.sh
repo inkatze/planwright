@@ -395,7 +395,7 @@ settings_hookless() {
         if (v ~ /^"/) { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[]",}[:space:]].*/, "", v)
         print v
       }
-    }') || sh_vals='\' # a reader that failed: the backslash arm below counts it as true
+    }') || sh_vals="\\" # a reader that failed: the backslash arm below counts it as true
     # Split on newlines only and glob nothing: a value can hold blanks or a `*`.
     sh_ifs=$IFS
     IFS='
