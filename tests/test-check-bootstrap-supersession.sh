@@ -42,15 +42,20 @@ edit() {
   sed "$2" "$1" >"$1.new" && mv "$1.new" "$1"
 }
 
+# run_g <tree>: the check over <tree>'s spec root.
 run_g() {
   rc=0
-  "$G" --root "$1" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$G" --spec-root "$1/specs" >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
 
-# --- REQ-I1.4: the real bundle passes.
-run_g "$REPO_ROOT"
-[ "$rc" = 0 ] || fail "real tree: exit $rc: $(cat "$tmp/err")"
+# --- REQ-I1.4: the real bundle passes, its spec root resolved by default.
+rc=0
+"$G" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "real tree, resolved root: exit $rc: $(cat "$tmp/err")"
 grep -q 'D-34' "$tmp/out" || fail "real tree: the pass line should name D-34: $(cat "$tmp/out")"
+
+run_g "$REPO_ROOT"
+[ "$rc" = 0 ] || fail "real tree, given root: exit $rc: $(cat "$tmp/err")"
 
 # --- an unedited copy passes (the fixture builder itself is sound).
 new_tree "$tmp/ok"
