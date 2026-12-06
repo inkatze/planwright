@@ -354,6 +354,25 @@ func TestOrdinaryLinesAreRead(t *testing.T) {
 	}
 }
 
+// An alias puts text where it is not written, so a step could change with
+// none of its own lines touched; a file holding one fails whole.
+func TestAnAliasFailsTheFile(t *testing.T) {
+	file := func(run string) []byte {
+		return []byte("jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - &s\n            run: " + run +
+			"\n    steps:\n      - *s\n")
+	}
+	got, err := Check(file("if true; then :; fi"), file("scripts/a.sh"))
+	if err == nil || !strings.Contains(err.Error(), "an alias is not modeled") {
+		t.Errorf("an alias step whose anchor changed: %v %v", got, err)
+	}
+	for _, line := range []string{"env: *e", "<<: *base", "*k : v"} {
+		_, err := Steps([]byte("jobs:\n  a:\n    " + line + "\n    steps:\n      - run: scripts/a.sh\n"))
+		if err == nil || !strings.Contains(err.Error(), "an alias is not modeled") {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+}
+
 // A tab inside a block scalar is the block's text, as YAML reads it, and a
 // line of only whitespace is blank; a tab indenting structure still fails.
 func TestATabInsideABlockIsText(t *testing.T) {

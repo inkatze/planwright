@@ -155,8 +155,9 @@ const oddBreaks = "\r\u0085\u2028\u2029"
 // shape refuses a structural line that could put a value where the subset
 // does not look: text on a document-start line, a list dash followed by a
 // tab, an explicit key or its value (a line opening with ? or :), a key
-// behind an anchor, tag or alias, a key with escapes, a key the subset
-// cannot split from its value, a steps key in another case, a flow mapping,
+// behind an anchor or tag, a key with escapes, a key the subset cannot
+// split from its value, a steps key in another case, an alias, which puts
+// text where it is not written, a flow mapping,
 // a flow list holding a brace or a quote YAML readers take two ways, and a
 // quoted value or flow list left open at the line's end or followed by more
 // text. A quote or list running on unseen would have its next lines read as
@@ -175,8 +176,8 @@ func shape(l line) error {
 	if c := text[0]; (c == '?' || c == ':') && (len(text) == 1 || text[1] == ' ' || text[1] == '\t') {
 		return errors.New("an explicit key is not modeled")
 	}
-	if strings.ContainsRune("&!*", rune(text[0])) && strings.Contains(text, ":") {
-		return errors.New("an anchor, tag or alias on a key is not modeled")
+	if strings.ContainsRune("&!", rune(text[0])) && strings.Contains(text, ":") {
+		return errors.New("an anchor or tag on a key is not modeled")
 	}
 	k, v, ok := key(text)
 	if !ok {
@@ -190,6 +191,8 @@ func shape(l line) error {
 		return fmt.Errorf("the key %q is not modeled", k)
 	case v == "":
 		return nil
+	case v[0] == '*':
+		return errors.New("an alias is not modeled")
 	case v[0] == '{' && !emptyMapping.MatchString(v):
 		return errors.New("a flow mapping is not modeled")
 	case v[0] == '"' || v[0] == '\'':
