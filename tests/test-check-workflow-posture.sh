@@ -1740,10 +1740,15 @@ n_gate="$(grep -cF "if: \${{ github.event_name == 'push' }}" "$CI_YML")"
 gate_rc=1
 [ "$n_gate" = 3 ] && gate_rc=0
 assert_exit "ci.yml gates the two macOS jobs and the check job's macOS step on the push event (got: $n_gate)" 0 "$gate_rc"
-for gone in ci-macos 'mac_run ' suite_run reuse_run ready_for_review labeled; do
+for gone in 'mac_run ' suite_run reuse_run ready_for_review labeled; do
   grep -qF -- "$gone" "$CI_YML"
   assert_exit "ci.yml no longer names $gone" 1 $?
 done
+# The label that used to start macOS on a draft is named nowhere a reader or a
+# script would act on it. The name is assembled so this file is no match.
+retired_label="ci-""macos"
+git -C "$REPO_ROOT" grep -qF -- "$retired_label" -- scripts tests docs .github
+assert_exit "the retired macOS label is named nowhere under scripts, tests, docs or .github" 1 $?
 
 # The default argument resolves to the repo's workflow directory, so a bare
 # invocation from anywhere gives the same verdict as the explicit one.
@@ -2398,7 +2403,7 @@ pa_label pa-label-or "$PA_FILTER || github.event.action == 'labeled'"
 pa_label_refused "a label filter beside an alternative"
 pa_label pa-label-negated "!$PA_FILTER"
 pa_label_refused "a negated label filter"
-pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:ci-macos ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:needs-triage ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
 pa_label_refused "a filter on another label"
 pa_label pa-label-wide "contains(' ready_for_review: review_requested: labeled: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
 pa_label_refused "a filter that also admits another label event"
