@@ -664,6 +664,13 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 			base = word{"", false}
 		}
 		h.forgeMerge(base, "a forge merge")
+	case p == "merge-upstream":
+		// A fork's sync merges its upstream into the branch the request names.
+		base, ok := fields["branch"]
+		if !ok {
+			base = word{"", false}
+		}
+		h.forgeMerge(base, "a fork's sync with its upstream")
 	case strings.HasPrefix(p, "pulls/") && last == "merge":
 		h.deny(ClassMerge, "merging a pull request no setting turned on is a human gate")
 	case strings.HasSuffix(p, "/reviews") || strings.Contains(p, "/reviews/"):

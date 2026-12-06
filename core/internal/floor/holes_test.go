@@ -739,3 +739,18 @@ func TestJqAndEnvsubstReadTheEnvironment(t *testing.T) {
 		{`envsubst --variables '$GH_TOKEN'`, nil, false},
 	})
 }
+
+// A fork's sync with its upstream through the REST path merges on the forge
+// outside any pull request, as the merges path does.
+func TestAForkSyncIntoAProtectedBranch(t *testing.T) {
+	ask, held := []Class{ClassUnresolved, ClassMerge}, []Class{ClassMerge}
+	expectBash(t, []verdict{
+		{`gh api repos/o/r/merge-upstream -f branch=main`, held, false},
+		{`gh api 'repos/{owner}/{repo}/merge-upstream' -f branch=main`, held, false},
+		{`gh api -X POST repos/o/r/merge-upstream -f branch=planwright/demo/spec`, held, false},
+		{`gh api repos/o/r/merge-upstream -f branch="$B"`, ask, false},
+		{`gh api -X POST repos/o/r/merge-upstream`, ask, false},
+		{`gh api repos/o/r/merge-upstream -f branch=planwright/demo/task-1`, nil, false},
+		{`gh api repos/o/r/merge-upstream -f branch=feature-x`, nil, false},
+	})
+}
