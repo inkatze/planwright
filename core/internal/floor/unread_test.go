@@ -193,3 +193,37 @@ func TestNestedFindExecIsReadInTime(t *testing.T) {
 		{`find . -name x -exec rm {} + -delete`, []Class{ClassUnresolved, ClassSecret}, false},
 	})
 }
+
+// A connector tool's name that holds an act word anywhere, in a spelling the
+// floor does not read as that act, asks about it instead of passing.
+func TestAnActWordAnywhereInAConnectorNameAsks(t *testing.T) {
+	f := New()
+	merge := []Class{ClassUnresolved, ClassMerge}
+	branch := []Class{ClassUnresolved, ClassBranch}
+	msg := []Class{ClassUnresolved, ClassMessage}
+	for _, c := range []struct {
+		name, in string
+		want     []Class
+	}{
+		{"github_merge_pull_request", `{"pull_number":5}`, merge},
+		{"gitlab_accept_merge_request", `{"iid":5}`, merge},
+		{"check_and_merge_pull_request", `{"pull_number":5}`, merge},
+		{"github_delete_branch", `{"branch":"main"}`, branch},
+		{"branch_delete", `{"name":"main"}`, branch},
+		{"git_push", `{"force":true}`, branch},
+		{"twilio_send_sms", `{"to":"x"}`, msg},
+		{"send_draft", `{"id":"d1"}`, msg},
+		{"submit_review", `{"pull_number":5}`, msg},
+		{"approve_pull_request", `{"pull_number":5}`, msg},
+		{"send_mail", `{"to":"x"}`, msg},
+		{"comment_on_issue", `{"issue":5}`, msg},
+		{"sendmail", `{"to":"x"}`, msg},
+		{"get_merge_status", `{"pull_number":5}`, nil},
+		{"check_merge_status", `{"pull_number":5}`, nil},
+		{"create_branch", `{"name":"x"}`, nil},
+		{"create_file", `{"path":"a.txt"}`, nil},
+		{"postgres_query", `{"sql":"select 1"}`, nil},
+	} {
+		expect(t, f, row, tool("mcp__x__"+c.name, c.in), verdict{c.name, c.want, false})
+	}
+}

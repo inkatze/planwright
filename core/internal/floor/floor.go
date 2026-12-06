@@ -210,13 +210,78 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	if !writes {
 		h.demote(from, "the tool's name may join a second act to its read")
 	}
+	asked := map[Class]bool{}
 	for _, words := range names {
 		flat := strings.Join(words, "")
-		if reads, sure := nameReads(words, flat); len(words) > 0 && (!reads || !sure) {
-			h.mcpName(words, flat, input)
+		if reads, sure := nameReads(words, flat); len(words) == 0 || reads && sure || h.mcpName(words, flat, input) {
+			continue
+		}
+		for _, c := range nameActs(words, flat, forced(input)) {
+			if !asked[c] {
+				asked[c] = true
+				h.unsure("the tool's name holds a word of an act the floor does not read in that spelling", c)
+			}
 		}
 	}
 }
+
+// forced reports an input with a force field that is not false.
+func forced(input json.RawMessage) bool {
+	for _, v := range fieldsFold(input, "force") {
+		if string(v) != "false" {
+			return true
+		}
+	}
+	return false
+}
+
+// nameActs returns the kinds of act a connector tool's name, which no known
+// spelling read, holds a word of at any position, so that it asks. A name
+// that opens a request or asks about a merge, a ref's protection, a
+// commit's message, a draft not sent and a push that forces nothing hold
+// none.
+func nameActs(words []string, flat string, force bool) []Class {
+	has := func(set map[string]bool) bool {
+		for _, w := range words {
+			if set[w] {
+				return true
+			}
+		}
+		return false
+	}
+	single := len(words) == 1
+	var acts []Class
+	if (has(mergeWords) || single && mergeStem.MatchString(flat)) && !aboutMerge(words, flat) &&
+		!((notMerging[words[0]] || opening[words[0]]) && !joinedAct.MatchString(flat)) {
+		acts = append(acts, ClassMerge)
+	}
+	if (has(pushWords) || single && strings.Contains(flat, "push")) && (force || has(forceWords)) ||
+		has(dropWords) && has(refWords) && !has(refGuards) {
+		acts = append(acts, ClassBranch)
+	}
+	if (has(sendWords) || has(draftWords) && (words[0] == "send" || words[0] == "sends") || single && sendStem.MatchString(flat)) &&
+		!has(commitWords) {
+		acts = append(acts, ClassMessage)
+	}
+	return acts
+}
+
+// The words of an act in a connector tool's name, and the stems of a merge
+// and a message in a name that writes its words together.
+var (
+	mergeWords  = wordSet(`merge merges merging automerge enqueue`)
+	opening     = wordSet(`create open new draft`)
+	pushWords   = wordSet(`push pushes forcepush`)
+	forceWords  = wordSet(`force forced forcepush`)
+	dropWords   = wordSet(`delete deletes remove removes`)
+	refWords    = wordSet(`branch branches ref refs reference references tag tags`)
+	commitWords = wordSet(`commit commits`)
+	sendWords   = wordSet(`reply replies comment comments message messages mail email emails sms dm dms
+review reviews approve invite invites tweet`)
+	draftWords = wordSet(`draft drafts`)
+	mergeStem  = regexp.MustCompile(`merge|enqueue`)
+	sendStem   = regexp.MustCompile(`mail|sms|tweet|comment|message|reply|invite|approve|review`)
+)
 
 // demote turns every hit found since from into an ask: what was judged there
 // rests on a reading the floor is not sure of.
@@ -249,8 +314,9 @@ func toolNames(tool string) [][]string {
 
 // mcpName judges one reading of a connector tool's name, which holds a word.
 // The cases run in order: a branch merge before a pull request's, and a ref's
-// force or deletion before a message.
-func (h *hits) mcpName(words []string, flat string, input json.RawMessage) {
+// force or deletion before a message. It reports whether a case read the
+// name.
+func (h *hits) mcpName(words []string, flat string, input json.RawMessage) bool {
 	switch {
 	case strings.HasPrefix(flat, "mergebranch"):
 		bases := fieldsFold(input, "base")
@@ -269,7 +335,7 @@ func (h *hits) mcpName(words []string, flat string, input json.RawMessage) {
 		// a repeated key may take different ones.
 		forces := fieldsFold(input, "force")
 		if len(forces) == 0 || len(forces) == 1 && string(forces[0]) == "false" {
-			return
+			return true
 		}
 		h.refFields(input, "a forced ref update", "ref")
 	case deletesRef(words, flat):
@@ -283,7 +349,10 @@ func (h *hits) mcpName(words []string, flat string, input json.RawMessage) {
 		h.deny(ClassMessage, "an event with attendees invites people")
 	case messageName(words, flat):
 		h.deny(ClassMessage, "the tool sends a message to a person")
+	default:
+		return false
 	}
+	return true
 }
 
 // nameWords splits a tool's name into its words, in lower case: at anything
