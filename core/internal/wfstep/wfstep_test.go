@@ -275,6 +275,8 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	for _, v := range []string{
 		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
 		`{}`, `{ }`, `{} # none`,
+		// Text that only looks like a steps key inside a flow mapping.
+		`Build, steps: all`, `push # {steps: x}`, `a {steps: b}`,
 		`[]`, `[a, b]`, `[ a , "b" ]`, "[a,\t\"b\"]", `!!seq [a, b]`, `[[a, "b"], ["c"]]`, `[a: ["b"]]`,
 		`[a"b, c]`, `[it's, x]`, `['it''s', 'x']`, `["a\\", "x"]`, `["a]", "x"]`, `["[", 'x']`,
 		`[a#b, c]`, `["#", '#']`, `[a, b] # {why}`, `[a, b]  # ]`,
@@ -287,13 +289,18 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	}
 }
 
-// A flow mapping fails wherever it is written, an unquoted ${{ }} expression
-// in a flow list being one to YAML.
+// A flow mapping fails wherever it is written, and so does any brace outside
+// quotes in a flow list: an unquoted ${{ }} expression there opens a mapping
+// to YAML.
 func TestAFlowMappingFails(t *testing.T) {
-	for _, v := range []string{`{a: b}`, `{} x`, `[a, {b: c}]`, `[src/*.{ts,tsx}]`, `[x, ${{ matrix.os }}]`} {
+	const mapping, brace = "a flow mapping is not modeled", "a brace outside quotes in a flow list is not modeled"
+	for v, want := range map[string]string{
+		`{a: b}`: mapping, `{} x`: mapping, `{}#x`: mapping,
+		`[a, {b: c}]`: brace, `[src/*.{ts,tsx}]`: brace, `[x, ${{ matrix.os }}]`: brace,
+	} {
 		_, err := Steps([]byte("name: " + v + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
-		if err == nil || !strings.Contains(err.Error(), "a flow mapping is not modeled") {
-			t.Errorf("%s: %v", v, err)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", v, err, want)
 		}
 	}
 }

@@ -71,9 +71,6 @@ var (
 	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
 	// emptyMapping is a flow mapping holding nothing, closed on its line.
 	emptyMapping = regexp.MustCompile(`^\{\s*\}(\s+#.*)?$`)
-	// flowSteps is a steps key inside a flow mapping, a list Steps would
-	// otherwise never see.
-	flowSteps = regexp.MustCompile(`[{,]\s*["']?steps["']?\s*:`)
 )
 
 func split(text string) []line {
@@ -180,7 +177,7 @@ func shape(l line) error {
 	case ok && k != "steps" && strings.EqualFold(k, "steps"):
 		return fmt.Errorf("the key %q is not modeled", k)
 	case strings.HasPrefix(v, "{") && !emptyMapping.MatchString(v):
-		return errFlowMapping
+		return errors.New("a flow mapping is not modeled")
 	case v != "" && (v[0] == '"' || v[0] == '\'') && quoteEnd(v) < 0:
 		return errors.New("a quoted value left open at the line's end is not modeled")
 	case strings.HasPrefix(v, "["):
@@ -205,10 +202,7 @@ func bare(v string) string {
 	return v
 }
 
-var (
-	errFlowMapping = errors.New("a flow mapping is not modeled")
-	errOpenList    = errors.New("a flow list left open at the line's end is not modeled")
-)
+var errOpenList = errors.New("a flow list left open at the line's end is not modeled")
 
 // Where a flowList scan stands in an entry.
 const (
@@ -223,7 +217,8 @@ const (
 )
 
 // flowList judges a value opening a flow list: nil when the list closes on
-// its line and holds no flow mapping. A # outside plain text is taken for a
+// its line and holds no brace outside quotes, which would open a flow
+// mapping. A # outside plain text is taken for a
 // comment, which leaves the list open whatever brackets follow it, and a
 // quote that readers could take two ways is refused: a list called closed
 // here that YAML kept open would run on over lines read as structure.
@@ -246,7 +241,7 @@ func flowList(v string) error {
 			}
 			at = inGap
 		case c == '{':
-			return errFlowMapping
+			return errors.New("a brace outside quotes in a flow list is not modeled")
 		case c == '#' && at != inWord:
 			return errOpenList
 		case (c == '"' || c == '\'') && at == atStart:
@@ -308,10 +303,6 @@ func Steps(src []byte) ([]Step, error) {
 	for i := 0; i < len(ls); i++ {
 		if !content(ls, inBlock, i) {
 			continue
-		}
-		switch text := ls[i].text; {
-		case flowSteps.MatchString(text):
-			return nil, fmt.Errorf("line %d: a steps list inside a flow mapping is not modeled", ls[i].n)
 		}
 		k, v, ok := key(ls[i].text)
 		if !ok || k != "steps" {
