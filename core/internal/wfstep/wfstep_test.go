@@ -248,7 +248,7 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 func TestAValueLeftOpenFails(t *testing.T) {
 	const hidden = "\n|\n jobs:\n  a:\n   steps:\n    - run: if true; then :; fi\n"
 	for _, v := range []string{
-		`"a\"`, `'a''`, `&n    "x`, "&n\t\"x", `!!str &n 'x`,
+		`"a\"`, `'a''`, `"a"" "`, `&n    "x`, "&n\t\"x", `!!str &n 'x`,
 		`[main,`, `[[main],`, `[[a]`, "!!seq\t[a,",
 		`[a, "x]`, `[a, 'x]`, "[a,\t\"x]", `['a''b]`, `["a\"]`, `["a\\\"]`, `["a]", "x`, `[[a], "x`,
 		// A comment ends the line with the list still open, whatever
@@ -274,7 +274,7 @@ func TestAValueLeftOpenFails(t *testing.T) {
 // trailing comment hold.
 func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	for _, v := range []string{
-		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `'a\'`, `['a\', b]`, `"a""`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
+		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `'a\'`, `['a\', b]`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
 		`{}`, `{ }`, `{} # none`,
 		// Text that only looks like a steps key inside a flow mapping.
 		`Build, steps: all`, `push # {steps: x}`, `a {steps: b}`,
@@ -302,6 +302,54 @@ func TestAFlowMappingFails(t *testing.T) {
 		_, err := Steps([]byte("name: " + v + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", v, err, want)
+		}
+	}
+}
+
+// A value the reader cannot find on its line fails the file: behind a key
+// it cannot split off, after a quote or flow list that closed, or on a
+// document-start line. A quote left open there ran on unseen and hid every
+// later step, and a flow mapping there held steps no one read.
+func TestAValueTheReaderCannotFindFails(t *testing.T) {
+	item := func(text string) string {
+		return "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - " + text +
+			"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n"
+	}
+	for name, src := range map[string]string{
+		"a key holding a #":            item(`a#b: "`),
+		"a key holding a colon":        item(`a:b: "`),
+		"a key opening with a dash":    item(`-x: "`),
+		"a key with an escaped quote":  item(`"a\"b": "`),
+		"a key with a doubled quote":   item(`'a''b': "`),
+		"a flow list as a key":         item(`[a]: "`),
+		"a key followed by a tab":      item("a#b:\t\""),
+		"a flow document":              "--- {jobs: {a: {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}}}\n",
+		"a tagged flow document":       "---\t!!map {jobs: {a: {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}}}\n",
+		"a flow job behind an odd key": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - a#b: &j {runs-on: x, steps: [{run: \"if true; then :; fi\"}]}\n  b: *j\n",
+		"text after a quoted value":    "jobs:\n  a:\n    steps:\n      - run: 'scripts/a.sh' x\n",
+	} {
+		got, err := Check([]byte(src), nil)
+		if err == nil && len(got) == 0 {
+			t.Errorf("%s: passed", name)
+		}
+	}
+}
+
+// Ordinary lines near those forms are read: a colon inside a comment, a
+// quote or a word, an anchored value, a key with a backslash in single
+// quotes, and a document-start line alone or with a comment.
+func TestOrdinaryLinesAreRead(t *testing.T) {
+	const job = "jobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"
+	for name, src := range map[string]string{
+		"a document start":           "---\n" + job,
+		"a commented document start": "--- # ci\n" + job,
+		"list items": "on:\n  push:\n    paths:\n      - docs # note: kept\n      - https://example.com/a\n      - ::notice::x\n" +
+			"      - \"a: b\"\n      - 'a: b' # c: d\n      - &a ubuntu\n      - [a, b] # c: d\n      - 12:30\n" + job,
+		"a quoted key with a backslash": "env:\n  'a\\b': x\n" + job,
+	} {
+		steps, err := Steps([]byte(src))
+		if err != nil || len(steps) != 1 {
+			t.Errorf("%s: %d steps, %v", name, len(steps), err)
 		}
 	}
 }

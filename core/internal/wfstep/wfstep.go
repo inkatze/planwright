@@ -69,6 +69,12 @@ var (
 	blockHeader = regexp.MustCompile(`^([|>])([-+]?)([0-9]?)([-+]?)\s*(#.*)?$`)
 	keyLine     = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s"'#:{}\[\],&*!|>%@` + "`" + `-][^:#]*?)\s*:(?:\s+(.*))?$`)
 	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	// docStartText is a document-start line that goes on to hold text.
+	docStartText = regexp.MustCompile(`^---[ \t]+[^#]`)
+	// plainComment is the comment a line of plain text ends with.
+	plainComment = regexp.MustCompile(`[ \t]#.*$`)
+	// keyColon is the colon that ends a mapping key.
+	keyColon = regexp.MustCompile(`:([ \t]|$)`)
 	// emptyMapping is a flow mapping holding nothing, closed on its line.
 	emptyMapping = regexp.MustCompile(`^\{\s*\}(\s+#.*)?$`)
 )
@@ -146,13 +152,19 @@ func blockLines(ls []line) []bool {
 // and NEL, LS and PS.
 const oddBreaks = "\r\u0085\u2028\u2029"
 
-// shape refuses a structural line whose meaning the subset would misread: a
-// list dash followed by a tab, an explicit key or its value (a line opening
-// with ? or :), a key behind an anchor, tag or alias, a key
-// with escapes, a steps key in another case, a flow mapping, and a quoted
-// value or flow list left open at the line's end, whose next lines could
-// read as keys or block headers.
+// shape refuses a structural line that could put a value where the subset
+// does not look: text on a document-start line, a list dash followed by a
+// tab, an explicit key or its value (a line opening with ? or :), a key
+// behind an anchor, tag or alias, a key with escapes, a key the subset
+// cannot split from its value, a steps key in another case, a flow mapping,
+// a flow list holding a brace or a quote YAML readers take two ways, and a
+// quoted value or flow list left open at the line's end or followed by more
+// text. A quote or list running on unseen would have its next lines read as
+// keys or block headers.
 func shape(l line) error {
+	if l.indent == 0 && docStartText.MatchString(l.text) {
+		return errors.New("text on a document-start line is not modeled")
+	}
 	text, _, _ := afterDashes(l)
 	if text == "" {
 		return nil
@@ -176,12 +188,24 @@ func shape(l line) error {
 		return errors.New("a key with an escape is not modeled")
 	case ok && k != "steps" && strings.EqualFold(k, "steps"):
 		return fmt.Errorf("the key %q is not modeled", k)
-	case strings.HasPrefix(v, "{") && !emptyMapping.MatchString(v):
+	case v == "":
+		return nil
+	case v[0] == '{' && !emptyMapping.MatchString(v):
 		return errors.New("a flow mapping is not modeled")
-	case v != "" && (v[0] == '"' || v[0] == '\'') && quoteEnd(v) < 0:
-		return errors.New("a quoted value left open at the line's end is not modeled")
-	case strings.HasPrefix(v, "["):
-		return flowList(v)
+	case v[0] == '"' || v[0] == '\'':
+		n := quoteEnd(v)
+		if n < 0 {
+			return errors.New("a quoted value left open at the line's end is not modeled")
+		}
+		return rest(v[n+1:])
+	case v[0] == '[':
+		n, err := flowList(v)
+		if err != nil {
+			return err
+		}
+		return rest(v[n+1:])
+	case !ok && v[0] != '{' && keyColon.MatchString(plainComment.ReplaceAllString(v, "")):
+		return errors.New("a key the reader cannot split from its value is not modeled")
 	}
 	return nil
 }
@@ -216,13 +240,13 @@ const (
 	inGap
 )
 
-// flowList judges a value opening a flow list: nil when the list closes on
-// its line and holds no brace outside quotes, which would open a flow
-// mapping. A # outside plain text is taken for a
+// flowList judges a value opening a flow list, returning where the list
+// closes when it does so on its line and holds no brace outside quotes,
+// which would open a flow mapping. A # outside plain text is taken for a
 // comment, which leaves the list open whatever brackets follow it, and a
 // quote that readers could take two ways is refused: a list called closed
 // here that YAML kept open would run on over lines read as structure.
-func flowList(v string) error {
+func flowList(v string) (end int, err error) {
 	depth, at := 0, atStart
 	for i := 0; i < len(v); i++ {
 		switch c := v[i]; {
@@ -237,29 +261,29 @@ func flowList(v string) error {
 			at = atStart
 		case c == ']':
 			if depth--; depth == 0 {
-				return nil
+				return i, nil
 			}
 			at = inGap
 		case c == '{':
-			return errors.New("a brace outside quotes in a flow list is not modeled")
+			return 0, errors.New("a brace outside quotes in a flow list is not modeled")
 		case c == '#' && at != inWord:
-			return errOpenList
+			return 0, errOpenList
 		case (c == '"' || c == '\'') && at == atStart:
 			n := quoteEnd(v[i:])
 			if n < 0 {
-				return errOpenList
+				return 0, errOpenList
 			}
 			i += n
 			at = inGap
 		case (c == '"' || c == '\'') && at == inGap:
-			return errors.New("a quote inside a flow list's entry is not modeled")
+			return 0, errors.New("a quote inside a flow list's entry is not modeled")
 		case c == ':':
 			at = inGap
 		default:
 			at = inWord
 		}
 	}
-	return errOpenList
+	return 0, errOpenList
 }
 
 // quoteEnd is the index of the quote closing the quoted text v opens with,
@@ -580,10 +604,10 @@ func doubleQuoted(v string) (string, error) {
 	return "", errors.New("an unclosed double-quoted value")
 }
 
-// rest refuses text after a closing quote other than a comment.
+// rest refuses text after a closing quote or bracket other than a comment.
 func rest(s string) error {
 	if t := strings.TrimSpace(s); t != "" && !strings.HasPrefix(t, "#") {
-		return errors.New("text after a quoted value")
+		return errors.New("text after a quoted value or flow list is not modeled")
 	}
 	return nil
 }
