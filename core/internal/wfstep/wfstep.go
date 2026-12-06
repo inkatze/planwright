@@ -68,6 +68,8 @@ var (
 	blockHeader = regexp.MustCompile(`^([|>])([-+]?)([0-9]?)([-+]?)\s*(#.*)?$`)
 	keyLine     = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s"'#:{}\[\],&*!|>%@` + "`" + `-][^:#]*?)\s*:(?:\s+(.*))?$`)
 	ghExpr      = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	// emptyMapping is a flow mapping holding nothing, closed on its line.
+	emptyMapping = regexp.MustCompile(`^\{\s*\}(\s+#.*)?$`)
 	// flowSteps is a steps key inside a flow mapping, a list Steps would
 	// otherwise never see.
 	flowSteps = regexp.MustCompile(`[{,]\s*["']?steps["']?\s*:`)
@@ -147,13 +149,17 @@ func blockLines(ls []line) []bool {
 const oddBreaks = "\r\u0085\u2028\u2029"
 
 // shape refuses a structural line whose meaning the subset would misread: a
-// key behind an anchor, tag or alias, a key with escapes, a steps key in
-// another case, a flow mapping, and a quoted value or flow list left open at
-// the line's end, whose next lines could read as keys or block headers.
+// list dash followed by a tab, a key behind an anchor, tag or alias, a key
+// with escapes, a steps key in another case, a flow mapping, and a quoted
+// value or flow list left open at the line's end, whose next lines could
+// read as keys or block headers.
 func shape(l line) error {
 	text, _, _ := afterDashes(l)
 	if text == "" {
 		return nil
+	}
+	if strings.HasPrefix(text, "-\t") {
+		return errors.New("a tab after a list dash is not modeled")
 	}
 	if strings.ContainsRune("&!*", rune(text[0])) && strings.Contains(text, ":") {
 		return errors.New("an anchor, tag or alias on a key is not modeled")
@@ -168,12 +174,12 @@ func shape(l line) error {
 		return errors.New("a key with an escape is not modeled")
 	case ok && k != "steps" && strings.EqualFold(k, "steps"):
 		return fmt.Errorf("the key %q is not modeled", k)
-	case strings.HasPrefix(v, "{") && v != "{}", strings.HasPrefix(v, "[") && strings.Contains(ghExpr.ReplaceAllString(v, expr), "{"):
-		return errors.New("a flow mapping is not modeled")
+	case strings.HasPrefix(v, "{") && !emptyMapping.MatchString(v):
+		return errFlowMapping
 	case v != "" && (v[0] == '"' || v[0] == '\'') && quoteEnd(v) < 0:
 		return errors.New("a quoted value left open at the line's end is not modeled")
-	case strings.HasPrefix(v, "[") && !listClosed(v):
-		return errors.New("a flow list left open at the line's end is not modeled")
+	case strings.HasPrefix(v, "["):
+		return flowList(v)
 	}
 	return nil
 }
@@ -185,41 +191,75 @@ func shape(l line) error {
 func bare(v string) string {
 	v = strings.TrimSpace(v)
 	for v != "" && (v[0] == '&' || v[0] == '!') {
-		_, rest, _ := strings.Cut(v, " ")
-		v = strings.TrimSpace(rest)
+		i := strings.IndexAny(v, " \t")
+		if i < 0 {
+			return ""
+		}
+		v = strings.TrimSpace(v[i:])
 	}
 	return v
 }
 
-// listClosed reports whether a flow list closes on its line, every quoted
-// entry in it included.
-func listClosed(v string) bool {
-	depth, entry := 0, false
+var (
+	errFlowMapping = errors.New("a flow mapping is not modeled")
+	errOpenList    = errors.New("a flow list left open at the line's end is not modeled")
+)
+
+// Where a flowList scan stands in an entry.
+const (
+	// atStart is before the entry's text, where a quote opens a quoted
+	// entry.
+	atStart = iota
+	// inWord is inside plain text, where a quote or # is only a character.
+	inWord
+	// inGap is after a space, colon, quoted text or nested list, where YAML
+	// readers differ on what a quote opens.
+	inGap
+)
+
+// flowList judges a value opening a flow list: nil when the list closes on
+// its line and holds no flow mapping. A # outside plain text is taken for a
+// comment, which leaves the list open whatever brackets follow it, and a
+// quote that readers could take two ways is refused: a list called closed
+// here that YAML kept open would run on over lines read as structure.
+func flowList(v string) error {
+	depth, at := 0, atStart
 	for i := 0; i < len(v); i++ {
 		switch c := v[i]; {
-		case c == ' ':
-			continue
+		case c == ' ' || c == '\t':
+			if at == inWord {
+				at = inGap
+			}
 		case c == '[':
 			depth++
-			entry = true
-			continue
+			at = atStart
+		case c == ',':
+			at = atStart
 		case c == ']':
 			if depth--; depth == 0 {
-				return true
+				return nil
 			}
-		case c == ',':
-			entry = true
-			continue
-		case entry && (c == '"' || c == '\''):
+			at = inGap
+		case c == '{':
+			return errFlowMapping
+		case c == '#' && at != inWord:
+			return errOpenList
+		case (c == '"' || c == '\'') && at == atStart:
 			n := quoteEnd(v[i:])
 			if n < 0 {
-				return false
+				return errOpenList
 			}
 			i += n
+			at = inGap
+		case (c == '"' || c == '\'') && at == inGap:
+			return errors.New("a quote inside a flow list's entry is not modeled")
+		case c == ':':
+			at = inGap
+		default:
+			at = inWord
 		}
-		entry = false
 	}
-	return false
+	return errOpenList
 }
 
 // quoteEnd is the index of the quote closing the quoted text v opens with,

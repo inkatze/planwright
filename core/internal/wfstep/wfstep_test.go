@@ -222,10 +222,72 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		"an open flow list, tagged":    " on:\n  push:\n   branches: !!seq ['x\n|\n ', main]\n" + hidden,
 		"an open quote on its line":    " name:\n  \"x\n|\n \"\n" + hidden,
 		"an open flow list as an item": " on:\n  push:\n   branches:\n    - [\"x\n|\n \"]\n" + hidden,
+		// A line the reader takes for the end of a steps list while YAML
+		// reads on leaves the steps after it unread.
+		"a comment in a flow list": "jobs:\n  a:\n    steps:\n      - env: [a, # ]\n      b]\n      - run: if true; then :; fi\n",
+		"a tab after a dash":       "jobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n      -\trun: if true; then :; fi\n      - run: if true; then :; fi\n",
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {
 			t.Errorf("%s: passed", name)
+		}
+	}
+}
+
+// A quote or flow list left open at its line's end runs on over lines that
+// may read as a block header, hiding every step after them. However it is
+// left open, and wherever two YAML readers could disagree that it is, the
+// file fails.
+func TestAValueLeftOpenFails(t *testing.T) {
+	const hidden = "\n|\n jobs:\n  a:\n   steps:\n    - run: if true; then :; fi\n"
+	for _, v := range []string{
+		`"a\"`, `'a''`, `&n    "x`, "&n\t\"x", `!!str &n 'x`,
+		`[main,`, `[[main],`, `[[a]`, "!!seq\t[a,",
+		`[a, "x]`, `[a, 'x]`, "[a,\t\"x]", `['a''b]`, `["a\"]`, `["a\\\"]`, `["a]", "x`, `[[a], "x`,
+		// A comment ends the line with the list still open, whatever
+		// brackets the comment holds.
+		`[a, # ]`, `[a, #]`, `[a # , b]`, `["a" # ]`, `["a"#]`, `[#a]`,
+		// A quote after a space or colon inside an entry opens a quoted
+		// text for some readers and is a plain character for others.
+		`[a: "b, c]`, `[a "b #", c]`,
+	} {
+		got, err := Check([]byte(" name: "+v+hidden), nil)
+		if err == nil && len(got) == 0 {
+			t.Errorf("%s: passed", v)
+		}
+	}
+	// The rows above prove nothing unless a value closed on its line leaves
+	// the step hidden.
+	if got, err := Check([]byte(" name: [a]"+hidden), nil); err != nil || len(got) != 0 {
+		t.Fatalf("the closed control no longer hides its step: %v %v", got, err)
+	}
+}
+
+// A value closed on its line is read, whatever its quotes, brackets and
+// trailing comment hold.
+func TestAValueClosedOnItsLineIsRead(t *testing.T) {
+	for _, v := range []string{
+		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
+		`{}`, `{ }`, `{} # none`,
+		`[]`, `[a, b]`, `[ a , "b" ]`, "[a,\t\"b\"]", `!!seq [a, b]`, `[[a, "b"], ["c"]]`,
+		`[a"b, c]`, `[it's, x]`, `['it''s', 'x']`, `["a\\", "x"]`, `["a]", "x"]`, `["[", 'x']`,
+		`[a#b, c]`, `["#", '#']`, `[a, b] # {why}`, `[a, b]  # ]`,
+		`['src/**/*.{ts,tsx}']`, `["{"]`, `["${{ matrix.os }}"]`, `[https://example.com/a]`,
+	} {
+		steps, err := Steps([]byte("name: " + v + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
+		if err != nil || len(steps) != 1 {
+			t.Errorf("%s: %d steps, %v", v, len(steps), err)
+		}
+	}
+}
+
+// A flow mapping fails wherever it is written, an unquoted ${{ }} expression
+// in a flow list being one to YAML.
+func TestAFlowMappingFails(t *testing.T) {
+	for _, v := range []string{`{a: b}`, `{} x`, `[a, {b: c}]`, `[src/*.{ts,tsx}]`, `[x, ${{ matrix.os }}]`} {
+		_, err := Steps([]byte("name: " + v + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
+		if err == nil || !strings.Contains(err.Error(), "a flow mapping is not modeled") {
+			t.Errorf("%s: %v", v, err)
 		}
 	}
 }
