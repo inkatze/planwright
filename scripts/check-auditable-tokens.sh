@@ -127,7 +127,7 @@ has_word() { # <text> <word>: <word> occurs with non-letters on both sides
 # unrelated clauses as denials.
 negated() { # <text> <ERE>: a negator shortly precedes the phrase
   case $2 in ^*) return 1 ;; esac
-  printf '%s\n' "$1" | grep -Eiq -- "(^|[^A-Za-z])(no|not|never|without|lacks?|lacking)( [A-Za-z']+){0,3} *($2)"
+  printf '%s\n' "$1" | grep -Eiq -- "(^|[^A-Za-z])(no|not|never|without|lacks?|lacking|neither|nor|cannot|nothing|[a-z]+n't)( [A-Za-z0-9'-]+){0,3} *($2)"
 }
 
 # A criterion counts whole: "unpinned checksum" or "non-reproducible build"

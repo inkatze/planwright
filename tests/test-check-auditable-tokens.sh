@@ -191,6 +191,14 @@ with_bullet "$tmp/lacks" 's/and pinned checksum/and lacks a pinned checksum/'
 run_g "$tmp/lacks"
 want_fail "criterion denied by 'lacks'" "criterion missing: pinned checksum"
 
+with_bullet "$tmp/isnt" "s/a reproducible build/a build that isn't a reproducible build/"
+run_g "$tmp/isnt"
+want_fail "criterion denied by a contraction" "criterion missing: reproducible build"
+
+with_bullet "$tmp/neg-hyphen" 's/and pinned checksum/and not a SHA-256 pinned checksum/'
+run_g "$tmp/neg-hyphen"
+want_fail "criterion denied across a hyphenated word" "criterion missing: pinned checksum"
+
 with_bullet "$tmp/neg-scan" 's/and lint and secret scan/and no lint and secret scan/'
 run_g "$tmp/neg-scan"
 want_fail "negated duty" "token lost: shell lint and secret scan"
