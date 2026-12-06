@@ -101,6 +101,7 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- shell: bash -c \"if true; then :; fi; . {0}\" {0}\n  run: scripts/a.sh\n",
 		"- shell: bash --rcfile /tmp/x -i {0}\n  run: scripts/a.sh\n",
 		"- shell: bash -e\n  run: scripts/a.sh\n",
+		"- shell: bash --posix {0}\n  run: scripts/a.sh\n",
 	} {
 		if got := judged(t, step); len(got) == 0 {
 			t.Errorf("%q passed", step)

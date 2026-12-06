@@ -140,7 +140,8 @@ mise run check      # the full local equivalent of the CI gate
   through `sh` or `bash` with no options), with no `if`, `case`, `for`,
   `while` or other shell construct (`until`, `select`, `[[ ]]`, `(( ))`,
   `time`, `let`, `coproc`, a function, a declaration builtin) and no shell
-  but bash or sh, given no option that runs code, so move an edited step's
+  but bash or sh, alone or with only `-e`, `-u`, `-v`, `-x`, `-o <name>`,
+  `--noprofile` or `--norc`, so move an edited step's
   inline logic, `echo` and `mise run` included, into a script; how the
   scripts are joined, grouped or redirected (`&&`, `||`, a pipe, `( )`,
   `{ }`, `!`, `&`, a redirect, a heredoc) is not judged; steps you leave

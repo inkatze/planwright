@@ -2,8 +2,8 @@
 // runs is a script under scripts/, called directly or through sh or bash
 // with no options, however the scripts are joined, grouped or redirected,
 // and the block holds no if, case, for, while or other shell construct and
-// runs under bash or sh, given no option that runs code. A step with no run
-// block is not judged.
+// runs under bash or sh, alone or with the few options shellOption allows.
+// A step with no run block is not judged.
 // Only steps a change touches are judged, so an untouched step keeps its
 // inline logic until someone edits it.
 //
@@ -618,7 +618,7 @@ func judge(s Step) []string {
 		}
 	}
 	if s.Shell != "" && !shellRead(s.Shell) {
-		say("runs under %q; only bash or sh is read, with no option that runs code", s.Shell)
+		say("runs under %q; only bash or sh is read, alone or with -e, -u, -v, -x, -o <name>, --noprofile or --norc before {0}", s.Shell)
 		return why
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(ghExpr.ReplaceAllString(s.Run, expr)), "")
