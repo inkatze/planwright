@@ -45,8 +45,9 @@ whole number of seconds, at most five digits and without a leading zero
 (default 60); the first run past it ends the case.
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
-or a slower core; 2 usage; 5 an unreadable or malformed input, or no usable
-perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
+or a slower core; 2 usage; 5 an unreadable or malformed input (the timeout
+included), a side that cannot be started, a failure of the harness's own
+scratch work, or no usable perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
 }
 

@@ -70,8 +70,9 @@ pattern matches a line of stderr, otherwise `other`. A kind name is a
 lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
 are reserved. The wording of an error may change; its kind may not.
 
-`comparison.tsv` holds one row per case, sorted by name: each side's exit
-code, error kind and stdout checksum (`cksum:<crc>:<bytes>`), then `same` or
+`comparison.tsv` holds a header row naming the columns, then one row per
+case, sorted by name: the case name, each side's exit code, error kind and
+stdout checksum (`cksum:<crc>:<bytes>`), then `same` or
 `differs:` and the fields that differ (`exit`, `error-kind`, `stdout`,
 `timeout`). An exit cell holds the exit code, `128+N` for a run ended by
 signal N, `timeout` for a run the harness stopped at the bound, or `not-run`
@@ -119,9 +120,11 @@ each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
-file, or a slower core; 2 usage; 5 an unreadable or malformed input, or no
-perl, or one missing `Time::HiRes` with a monotonic clock, `POSIX` or
-`File::Path`; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
+file, or a slower core; 2 usage; 5 an unreadable or malformed input (an
+invalid `PLANWRIGHT_CORE_COMPARE_TIMEOUT` among them), a side that cannot be
+started, a failure of the harness's own scratch work (staging or clearing a
+run's directories, writing a result), or no perl, or one missing `Time::HiRes`
+with a monotonic clock, `POSIX` or `File::Path`; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 
 ## What a slice does
 
