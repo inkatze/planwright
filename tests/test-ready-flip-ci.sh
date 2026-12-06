@@ -344,6 +344,37 @@ check "a list shorter than the forge's count is a failed precondition" [ "$CODE"
 check "and no flip is made on a partial list" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 150 >"$GHS/rollup_total"
+run_helper evaluate --spec specs/demo --task 1
+check "the evaluation says the list could not be read whole, at the end of the wait" \
+  grep -q 'ci-rollup	fail	.*could not be read whole.* at the end of the' <<<"$OUT"
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 119 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a list longer than the forge's count is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on a list the count does not match" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 121 >"$GHS/rollup_total_first"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a count that moved between the two reads is read again within the wait, then flips" [ "$CODE" = 0 ]
+check "the count is read for the repository the pull request's url names and the pinned head" \
+  grep -Eq "^CALL api graphql -f owner=acme -f name=widgets -f sha=$(git --git-dir="$F/origin.git" rev-parse "refs/heads/$BRANCH")" "$GHS/log"
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+echo 120 >"$GHS/rollup_total_first"
+printf '%s' ',"url":"https://example.com/acme/widgets/pull/42"' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a pull request url off github.com is not counted, so a long list is a failed precondition" [ "$CODE" = 4 ]
+fixture
+set_policy unit-owner
 echo 0123456789012345678901234567890123456789 >"$GHS/head_override"
 run_helper flip --spec specs/demo --task 1
 check "a rollup that keeps naming another head is refused unparked (exit 5)" [ "$CODE" = 5 ]

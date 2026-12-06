@@ -133,8 +133,17 @@ case "$1 $2" in
     esac
     ;;
   # The forge's count of the head's rollup entries: rollup_total, or a failed
-  # read when the fixture sets none.
+  # read when the fixture sets none; rollup_total_first stands in for the
+  # first count read alone.
   'api graphql')
+    t=0
+    [ ! -f "$GHS/total_n" ] || t=$(cat "$GHS/total_n")
+    t=$((t + 1))
+    echo "$t" >"$GHS/total_n"
+    if [ "$t" = 1 ] && [ -f "$GHS/rollup_total_first" ]; then
+      cat "$GHS/rollup_total_first"
+      exit 0
+    fi
     [ -f "$GHS/rollup_total" ] || exit 1
     cat "$GHS/rollup_total"
     ;;

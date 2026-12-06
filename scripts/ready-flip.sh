@@ -932,10 +932,9 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
           set_pred ci-rollup fail "a check failed on ${HEAD_SHA:0:12}"
           return
           ;;
-        truncated)
-          set_pred ci-rollup fail "the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown"
-          return
-          ;;
+        # A check registering between the two reads, or a failed count read,
+        # clears on a later read, so it is waited on like an unread rollup.
+        truncated) last="the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown" ;;
         moved) ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
