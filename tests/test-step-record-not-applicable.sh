@@ -65,6 +65,8 @@ refuse() {
   verdict $? "write refuses $_l" "write $_l: rc=$_rc err=$_err"
 }
 refuse "a not-applicable skip with no detail" --skip-reason --skip-code not-applicable
+refuse "a not-applicable skip with an empty detail" --skip-reason --skip-code not-applicable --skip-reason ''
+refuse "a not-applicable skip with a blank detail" --skip-reason --skip-code not-applicable --skip-reason '  '
 refuse "a not-applicable skip standing on a record" --stands-on --skip-code not-applicable \
   --skip-reason "$WHY" --stands-on "$r:convergence:001"
 refuse "a near spelling of the code" --skip-code --skip-code not_applicable --skip-reason "$WHY"

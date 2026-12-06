@@ -1270,8 +1270,12 @@ cmd_write() {
       missing | reuse | resume | answered | not-applicable) ;;
       *) bad --skip-code "not missing, reuse, resume, answered, or not-applicable" ;;
     esac
-    [ "$skip_code" != not-applicable ] || [ -n "$skip_reason" ] \
-      || bad --skip-reason "required for a not-applicable skip: say why the step does not apply to this work"
+    if [ "$skip_code" = not-applicable ]; then
+      case $skip_reason in
+        *[!\ ]*) ;;
+        *) bad --skip-reason "required for a not-applicable skip: say why the step does not apply to this work" ;;
+      esac
+    fi
     [ -z "$skip_reason" ] || is_text "$skip_reason" \
       || bad --skip-reason "must be single-line text of at most $TEXT_MAX bytes"
   else
