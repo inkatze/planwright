@@ -23,8 +23,9 @@ floor, `check:bash32`); every other duty the shell wording carried is kept.
   built reproducibly from that source, and its SHA-256 is committed in the
   tree (`core/release.sha256`). The launcher verifies a fetched executable
   against the pin and refuses one whose recorded checksum is not the pin's;
-  it rehashes an installed executable whenever its size or modification
-  time changed since install, and otherwise trusts the check made then.
+  it rehashes an installed executable whenever its size differs from the
+  install record or its modification time is newer than the record's, and
+  otherwise trusts the check made then.
   [Delivering the core executable](delivery.md) covers the fetch and
   verification.
 - **Run by a resolved literal absolute path.** A skill calls a plugin script
@@ -35,7 +36,7 @@ floor, `check:bash32`); every other duty the shell wording carried is kept.
   install puts nothing on `PATH` and reaches the core only through the
   shims. A shim execs that launcher by the path it resolved, and the
   launcher runs the executable only by the absolute path it resolved in its
-  core home, subject to the checksum checks above.
+  data home, subject to the checksum checks above.
 - **Lint and secret scan for each language under the check aggregate.**
   `mise run check` lints shell with shellcheck and Go with `gofmt` and
   `go vet`, and the secret scan runs over the whole history. This is the
