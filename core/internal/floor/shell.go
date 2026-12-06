@@ -405,8 +405,8 @@ func programTexts(kind string, args []word) []word {
 			switch {
 			case t == "--arg" || t == "--argjson" || t == "--slurpfile" || t == "--rawfile":
 				i += 2
-			case t == "--indent" || short && strings.ContainsRune(t, 'L'):
-				i++
+			case t == "--indent" || short && strings.IndexByte(t, 'L') == len(t)-1:
+				i++ // -L's directory is the next word, unless it follows in this one
 			case t == "--from-file" || short && strings.ContainsRune(t, 'f'):
 				return nil
 			case strings.HasPrefix(t, "-") && len(t) > 1:
