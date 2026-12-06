@@ -1222,23 +1222,66 @@ var (
 
 // drivesEnv reports an env: that names the drive. One inside a quoted
 // string, after other words of that string, is prose: a commit message, a
-// sentence.
+// sentence. A comment opens no string, and a subexpression inside a
+// double-quoted string is code until its parenthesis closes. One scan
+// carries that state to every match.
 func drivesEnv(src string) bool {
-	for _, m := range psEnvDrive.FindAllStringSubmatchIndex(src, -1) {
-		at := m[2]
-		quote, open := byte(0), 0
-		for i := 0; i < at; i++ {
-			switch c := src[i]; {
-			case quote == 0 && (c == '\'' || c == '"'):
-				quote, open = c, i+1
-			case quote == '"' && c == '`':
-				i++ // a backtick escapes the next character
-			case c == quote:
-				quote = 0
+	type frame struct {
+		quote byte
+		open  int
+		depth int
+	}
+	matches := psEnvDrive.FindAllStringSubmatchIndex(src, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	var outer []frame
+	cur := frame{}
+	next := 0
+	for i := 0; i < len(src) && next < len(matches); i++ {
+		for next < len(matches) && matches[next][2] <= i {
+			at := matches[next][2]
+			if at == i && (cur.quote == 0 || strings.TrimSpace(src[cur.open:at]) == "") {
+				return true
 			}
+			next++
 		}
-		if quote == 0 || strings.TrimSpace(src[open:at]) == "" {
-			return true
+		c := src[i]
+		switch {
+		case cur.quote == '\'':
+			if c == '\'' {
+				cur.quote = 0
+			}
+		case cur.quote == '"' && c == '$' && i+1 < len(src) && src[i+1] == '(':
+			outer = append(outer, cur)
+			cur = frame{}
+			i++
+		case c == '`':
+			i++ // a backtick escapes the next character
+		case cur.quote == '"':
+			if c == '"' {
+				cur.quote = 0
+			}
+		case c == '\'' || c == '"':
+			cur.quote, cur.open = c, i+1
+		case c == '<' && i+1 < len(src) && src[i+1] == '#':
+			end := strings.Index(src[i+2:], "#>")
+			if end < 0 {
+				return false
+			}
+			i += end + 3
+		case c == '#' && (i == 0 || strings.IndexByte(" \t\r\n;|&({", src[i-1]) >= 0):
+			end := strings.IndexByte(src[i:], '\n')
+			if end < 0 {
+				return false
+			}
+			i += end
+		case c == '(':
+			cur.depth++
+		case c == ')' && cur.depth > 0:
+			cur.depth--
+		case c == ')' && len(outer) > 0:
+			cur, outer = outer[len(outer)-1], outer[:len(outer)-1]
 		}
 	}
 	return false

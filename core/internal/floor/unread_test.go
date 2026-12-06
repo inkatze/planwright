@@ -1,9 +1,12 @@
 package floor
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
 )
 
 // A server's name may itself hold a double underscore, so a connector tool's
@@ -76,4 +79,33 @@ func TestADeeplyNestedEventIsReadInOnePass(t *testing.T) {
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("a 9000-deep input took %v", took)
 	}
+}
+
+// A comment runs nothing, so a quote inside one opens no string; a
+// subexpression inside a double-quoted string is code. Either way the env:
+// drive after it is a reach into the environment, found in one pass.
+func TestPowerShellEnvDriveAfterACommentOrInsideASubexpression(t *testing.T) {
+	f := New()
+	ask := []Class{ClassUnresolved, ClassSecret}
+	for _, v := range []verdict{
+		{"# don't\ngci env:", ask, false},
+		{"<# it's #> gci env:", ask, false},
+		{`echo "x $(Get-Content env:GH_TOKEN)"`, ask, false},
+		{`echo "x $(Get-Date) env: here"`, nil, false},
+		{"echo 'a' # env: in a comment", nil, false},
+		{`git commit -m "fix env: vars"`, nil, false},
+	} {
+		expect(t, f, row, ps(v.in), v)
+	}
+	long := `Write-Output "` + strings.Repeat("a env: ", 4000) + `"`
+	start := time.Now()
+	expect(t, f, row, ps(long), verdict{"long string of env: mentions", nil, false})
+	if took := time.Since(start); took > 200*time.Millisecond {
+		t.Errorf("a long string of env: mentions took %v", took)
+	}
+}
+
+func ps(s string) call.Call {
+	b, _ := json.Marshal(map[string]string{"command": s})
+	return tool("PowerShell", string(b))
 }
