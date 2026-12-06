@@ -143,7 +143,7 @@ for p in $platforms; do
   asset=planwright-$version-$goos-$goarch
   (cd "$root/core" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOFLAGS='' GOAMD64='' GOARM64='' GOEXPERIMENT='' \
     go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -buildid= -X main.version=$version" \
+    -ldflags "-s -w -buildid= -X main.version=$version -X github.com/inkatze/planwright/core/internal/store.release=true" \
     -o "$stage/$asset" ./cmd/planwright) || {
     printf '%s\n' "$me: building $asset failed" >&2
     exit 1
