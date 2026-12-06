@@ -469,6 +469,16 @@ Recorded while building; not part of the signed register above.
   call does not say which branch the id is. A copy into a spec file asks as a
   possible write to a guarded directory, not as a sign-off. A repository
   deletion, open before, is held as a deletion of every branch.
+- **Forge merges into a protected branch.** "What left the set" above names
+  local and forge base merges, and that still holds for a local merge and for
+  a forge merge into a branch that is not protected. A merge made on the
+  forge outside any pull request into a protected or spec branch (the
+  `merges` and `merge-upstream` REST paths, the `mergeBranch` mutation, a
+  connector's `merge_branch`) now asks as a merge. REQ-D1.10 names only
+  pull-request merges, so this ask has no stated home in the requirement; it
+  is recorded here as an execution finding. The reason on the dropped rows
+  `p2-merge-1` and `p2-merge-2` still gives the older wording and is listed
+  as a follow-up.
 - **The must-allow cases.** The floor now passes the case it denied and one
   of the five it asked on (a read-only `sed` of `mise.toml`). The other four
   still ask: each writes to a path that is an expansion or follows a `cd`,
