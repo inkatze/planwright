@@ -178,7 +178,13 @@ b2() {
   refused "b2 (twice)" task-1 "$(record b2-twice "spec_branch=$AM" "spec_branch=$AM")"
   refused "b2 (unit_branch only)" task-1 "$(record b2-unit "unit_branch=$AM")"
   refused "b2 (missing file)" task-1 "$SANDBOX/records/none"
-  refused "b2 (relative path)" task-1 records/b2-other
+  # A record that would name the branch, reached by a path relative to the
+  # caller's directory: the file exists there, so only the path's form refuses.
+  record b2-rel "spec_branch=$AM" >/dev/null
+  cd "$SANDBOX"
+  [ -f records/b2-rel ] || fail "b2: the relative record is not reachable from the caller's directory"
+  refused "b2 (relative path)" task-1 records/b2-rel
+  cd "$here"
   inside="$W/.claude-record"
   printf 'spec_branch=%s\n' "$AM" >"$inside"
   refused "b2 (inside the worktree)" task-1 "$inside"
@@ -190,11 +196,14 @@ b2() {
 
 # The other spec branches stay out: only an amendment branch is admitted.
 b3() {
-  local b before
+  local b before long
   fixture b3
   set_knobs
+  # One character past the spec-name bound.
+  long=$(printf '%065d' 0)
   for b in planwright/demo/spec planwright/demo/spec-rework planwright/demo/amendment-x planwright/demo/amendment- \
-    planwright/demo/amendment-3/x planwright/flight/amendment-2 planwright/Other/amendment-2; do
+    planwright/demo/amendment-3/x planwright/flight/amendment-2 planwright/Other/amendment-2 \
+    "planwright/$long/amendment-2"; do
     gitc "$W" checkout -q -b "$b" "$AM"
     before=$(gitc "$W" rev-parse HEAD)
     run_sync kickoff-demo "$(record "b3" "spec_branch=$b")" "$W"
@@ -233,6 +242,10 @@ b4() {
   before=$(gitc "$W" rev-parse HEAD)
   PROJ="$T/unit" run_sync kickoff-demo '' "$W"
   [ "$RC" -eq 10 ] || fail "b4: a sync into a worktree that is not the session's should exit 10, got $RC: $ERR"
+  case $ERR in
+    *"is not this session's"*) ;;
+    *) fail "b4: the refusal does not say the branch is not the session's: $ERR" ;;
+  esac
   [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "b4: a refused sync moved the amendment branch"
 
   # An operator's protected_branches addition still protects it.
