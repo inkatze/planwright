@@ -62,11 +62,24 @@ func schemeShaped(s string) bool {
 	for _, m := range bare.FindAllStringSubmatch(s, -1) {
 		run := strings.TrimRight(m[1], "=")
 		if hexRun.MatchString(run) || strings.ContainsAny(run, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
-			strings.ContainsAny(run, "abcdefghijklmnopqrstuvwxyz") && strings.ContainsAny(run, "0123456789") {
+			strings.ContainsAny(run, "abcdefghijklmnopqrstuvwxyz") && strings.ContainsAny(run, "0123456789") && !wordy(run) {
 			return true
 		}
 	}
 	return false
+}
+
+// word is a word of a name: lower case, capitalised or not.
+var word = regexp.MustCompile(`[A-Z]?[a-z]{2,}`)
+
+// wordy reports a run made mostly of words, with separators between them:
+// a camel-case identifier or a path, which a random credential is not.
+func wordy(run string) bool {
+	covered := strings.Count(run, "/") + strings.Count(run, "-") + strings.Count(run, "_")
+	for _, w := range word.FindAllString(run, -1) {
+		covered += len(w)
+	}
+	return covered*10 >= len(run)*7
 }
 
 // Text returns s with every credential it recognises replaced.
