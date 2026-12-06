@@ -374,9 +374,9 @@ settings_hookless() {
   sh_hit=''
   case $sh_doc in
     *'"disableAllHooks"'*)
-      if printf '%s\n' "$sh_doc" | grep -Eq '"disableAllHooks"[[:space:]]*:[[:space:]]*true'; then
-        sh_hit=disableAllHooks
-      fi
+      # Only a clean "no match" clears it: a grep that cannot run cannot tell.
+      printf '%s\n' "$sh_doc" | grep -Eq '"disableAllHooks"[[:space:]]*:[[:space:]]*true'
+      [ "$?" -eq 1 ] || sh_hit=disableAllHooks
       ;;
   esac
   for sh_k in CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE; do

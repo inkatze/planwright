@@ -165,20 +165,38 @@ expect_refused_settings "inline --settings behind a no-break space" - "$session"
 expect_refused_settings "inline --settings with a variable" - "$session" --settings '{"env":{"CLAUDE_CODE_SAFE_MODE":"on"}}'
 printf '%s\n' '{"env":{"NOTE":"CLAUDE_CODE_SIMPLE"},"x":"1","disableAllHooks":false}' >"$sdir/on-named.json"
 expect_allowed "a settings file that only names a variable" - "$session" --settings "$sdir/on-named.json"
+expect_allowed "an inline --settings with a variable set to a bare false" - "$session" --settings '{"env":{"CLAUDE_CODE_SIMPLE":false,"CLAUDE_CODE_SAFE_MODE":0}}'
 # A reader that cannot run is not a clean read: without awk a variable's
-# value cannot be told, so a document that names one is refused.
-noawk="$tmp/noawk"
-mkdir -p "$noawk"
-for t in tr grep cat cut sed; do
-  t_path=$(command -v "$t") || fail "no $t on PATH to build the awk-less PATH from"
-  ln -s "$t_path" "$noawk/$t"
-done
-RC=0
-OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --check "$session" --settings "$sdir/off-simple.json" 2>&1) || RC=$?
+# value cannot be told, and without grep neither can disableAllHooks, so a
+# document that names one is refused. One naming neither needs no reader.
+# reduced_path <dir> <tool...>: a PATH directory holding only those tools.
+reduced_path() {
+  rp_dir=$1
+  shift
+  mkdir -p "$rp_dir"
+  for rp_t in "$@"; do
+    rp_path=$(command -v "$rp_t") || fail "no $rp_t on PATH to build a reduced PATH from"
+    case $rp_path in /*) ;; *) fail "$rp_t is not a program on this host ($rp_path)" ;; esac
+    ln -s "$rp_path" "$rp_dir/$rp_t"
+  done
+}
+# run_on_path <dir> <settings-value>: the wrapper's --check under that PATH.
+run_on_path() {
+  RC=0
+  OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$1" "$FDE" --check "$session" --settings "$2" 2>&1) || RC=$?
+}
+reduced_path "$tmp/noawk" tr grep cat cut
+reduced_path "$tmp/nogrep" tr awk cat cut
+run_on_path "$tmp/noawk" "$sdir/off-simple.json"
 [ "$RC" -eq 2 ] || fail "a settings variable that cannot be read without awk: expected exit 2, got $RC ($OUT)"
-RC=0
-OUT=$(env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE PATH="$noawk" "$FDE" --check "$session" --settings '{"model":"x"}' 2>&1) || RC=$?
-[ "$RC" -eq 0 ] || fail "a settings document naming no variable must pass without awk, got $RC ($OUT)"
+case $OUT in *'sets CLAUDE_CODE_SIMPLE'*) ;; *) fail "the refusal without awk does not name the variable ($OUT)" ;; esac
+run_on_path "$tmp/nogrep" '{"disableAllHooks": false}'
+[ "$RC" -eq 2 ] || fail "a disableAllHooks that cannot be read without grep: expected exit 2, got $RC ($OUT)"
+case $OUT in *'sets disableAllHooks'*) ;; *) fail "the refusal without grep does not name the setting ($OUT)" ;; esac
+for rp in noawk nogrep; do
+  run_on_path "$tmp/$rp" '{"model":"x"}'
+  [ "$RC" -eq 0 ] || fail "a settings document naming no hook setting must pass on the $rp PATH, got $RC ($OUT)"
+done
 # A file that happens to be named like an inline document does not stand in
 # for it: the CLI reads the value as the document.
 mkdir -p "$sdir/named"
