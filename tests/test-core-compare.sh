@@ -13,6 +13,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/poll-until.sh
+. "$here/lib/poll-until.sh"
 REPO_ROOT=$(cd "$here/.." && pwd)
 H="$REPO_ROOT/scripts/core-compare.sh"
 
@@ -98,8 +100,8 @@ cmp -s "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv" || fail "a second 
 for f in "$r"/core/compare/same/.comparison.*; do
   [ ! -e "$f" ] || fail "record left a partial file behind: $f"
 done
-tsv_mode=$(ls -l "$r/core/compare/same/comparison.tsv" | cut -c1-10)
-[ "$tsv_mode" = -rw-r--r-- ] || fail "record wrote comparison.tsv with mode $tsv_mode, want -rw-r--r--"
+[ "$(find "$r/core/compare/same/comparison.tsv" -perm 0644)" = "$r/core/compare/same/comparison.tsv" ] \
+  || fail "record wrote comparison.tsv with mode other than 0644: $(ls -l "$r/core/compare/same/comparison.tsv")"
 run_h compare --root "$r" "$r/core/compare/same"
 [ "$rc" = 0 ] || fail "compare, matching core: exit $rc: $(cat "$tmp/err")"
 
@@ -124,7 +126,7 @@ EOF
   run_h compare --root "$r" "$r/core/compare/$s"
   [ "$rc" = 1 ] || fail "compare, core differing in $field: exit $rc, want 1"
 done
-grep -q 'other' "$r/core/compare/kind/comparison.tsv" \
+grep -q '^no-args	2	usage	.*	2	other	.*	differs:error-kind$' "$r/core/compare/kind/comparison.tsv" \
   || fail "stderr matching no kinds pattern is not classed other: $(cat "$r/core/compare/kind/comparison.tsv")"
 slice "$r" nokinds script "$original" "$original"
 rm "$r/core/compare/nokinds/kinds"
@@ -147,6 +149,7 @@ grep -q 'does not regenerate' "$tmp/err" || fail "compare, stale comparison.tsv:
 rm "$r/core/compare/same/comparison.tsv"
 run_h compare --root "$r" "$r/core/compare/same"
 [ "$rc" = 1 ] || fail "compare, no comparison.tsv: exit $rc, want 1"
+grep -q 'no committed comparison.tsv' "$tmp/err" || fail "compare, no comparison.tsv: not reported: $(cat "$tmp/err")"
 cp "$tmp/first.tsv" "$r/core/compare/same/comparison.tsv"
 # An unreadable comparison file is a malformed input, not a stale one.
 chmod 000 "$r/core/compare/same/comparison.tsv"
@@ -221,12 +224,7 @@ signal_test() {
   rm -f "$tmp/hung.pid"
   perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV or die' "$H" "$@" >"$tmp/out" 2>"$tmp/err" &
   hp=$!
-  i=0
-  while [ ! -s "$tmp/hung.pid" ] && [ "$i" -lt 100 ]; do
-    sleep 0.1
-    i=$((i + 1))
-  done
-  if [ ! -s "$tmp/hung.pid" ]; then
+  if ! poll_until --what "the hung side's start ($label)" test -s "$tmp/hung.pid"; then
     kill -KILL "$hp"
     fail "signal, $label: the hung side never started"
   fi
@@ -255,23 +253,14 @@ put "$tmp/slowcp/cp" "echo \$\$ >'$tmp/hung.pid'; exec sleep 30"
 PATH="$tmp/slowcp:$PATH" signal_test "record, TERM while staging" TERM 143 record --root "$r" "$r/core/compare/staged"
 
 # --- whatever a side leaves running in its process group is stopped, when
-# it exits and when it runs past the bound.
-# gone <pid>: true once the process is gone. A killed orphan stays visible
-# until its new parent reaps it, so it gets a few seconds.
-gone() {
-  i=0
-  while kill -0 "$1" 2>/dev/null; do
-    [ "$i" -lt 30 ] || return 1
-    sleep 0.1
-    i=$((i + 1))
-  done
-}
+# it exits and when it runs past the bound. A killed orphan stays visible
+# until its new parent reaps it, so its exit is waited for.
 slice "$r" bg script "$original" "sleep 30 >/dev/null 2>&1 & echo \$! >'$tmp/bg.pid'; $original"
 rm -r "$r/core/compare/bg/cases/no-args"
 run_h record --root "$r" "$r/core/compare/bg"
 [ "$rc" = 0 ] || fail "record, a core leaving a background process: exit $rc: $(cat "$tmp/err")"
 [ -s "$tmp/bg.pid" ] || fail "record: the core never started its background process"
-if ! gone "$(cat "$tmp/bg.pid")"; then
+if ! poll_until --what "the core's background process exit" pid_gone "$(cat "$tmp/bg.pid")"; then
   kill -KILL "$(cat "$tmp/bg.pid")"
   fail "record: a process the core left running outlived its run"
 fi
@@ -280,7 +269,7 @@ rm -r "$r/core/compare/bghang/cases/no-args"
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=1 run_h record --root "$r" "$r/core/compare/bghang"
 [ "$rc" = 1 ] || fail "record, a core waiting on a background process: exit $rc, want 1"
 [ -s "$tmp/bghang.pid" ] || fail "record: the hung core never started its background process"
-if ! gone "$(cat "$tmp/bghang.pid")"; then
+if ! poll_until --what "the hung core's background process exit" pid_gone "$(cat "$tmp/bghang.pid")"; then
   kill -KILL "$(cat "$tmp/bghang.pid")"
   fail "record: a process the core left running outlived the timeout"
 fi
@@ -370,7 +359,7 @@ hook_slice "$r" broken "$original" 'exit 1'
 run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
-grep -q 'faster' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
+grep -q 'broken/words' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
 # Each side runs the fixed run count plus the one warm-up, the two sides in
 # turns; the verdict on two equal sides is noise, so only the order is checked.
 hook_slice "$r" count "echo s >>'$tmp/order'; $original" "echo c >>'$tmp/order'; $original"
@@ -525,14 +514,16 @@ printf '#!/nonexistent/interpreter\n' >"$m/fx/bad/noexec1.sh"
 printf '#!/nonexistent/interpreter\n' >"$m/fx/bad/noexec2.sh"
 chmod +x "$m/fx/bad/noexec1.sh" "$m/fx/bad/noexec2.sh"
 printf 'echo plain\n' >"$m/fx/bad/plain.sh"
-conf kind=script shell=../fx/bad/shell.sh core=fx/bad/core.sh
-expect5 "a path leaving the root"
-conf kind=script shell=/bin/sh core=fx/bad/core.sh
-expect5 "an absolute path"
-conf kind=script shell=./fx/bad/shell.sh core=fx/bad/core.sh
-expect5 "a path with a . part"
+# Each refusal is named, so a later check failing on the same input cannot
+# stand in for the one under test.
+for p in ../fx/bad/shell.sh /bin/sh ./fx/bad/shell.sh fx/../fx/bad/shell.sh; do
+  conf kind=script "shell=$p" core=fx/bad/core.sh
+  expect5 "a path $p"
+  grep -q 'must be a path inside the root' "$tmp/err" || fail "record, a path $p: wrong reason: $(cat "$tmp/err")"
+done
 conf kind=script shell=fx/bad/plain.sh core=fx/bad/core.sh
 expect5 "a file that is not executable"
+grep -q 'plain.sh is not an executable file' "$tmp/err" || fail "record, a file that is not executable: wrong reason: $(cat "$tmp/err")"
 conf kind=script shell=fx/bad/alias.sh core=fx/bad/core.sh
 expect5 "a command that is a symlink"
 conf kind=script shell=fx/linkdir/x.sh core=fx/bad/core.sh
@@ -555,15 +546,32 @@ conf kind=script shell=fx/bad/shell.sh core=fx/bad/shell.sh
 expect5 "shell and core naming the same command"
 conf kind=daemon shell=fx/bad/shell.sh core=fx/bad/core.sh
 expect5 "an unknown kind"
-conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh shell=fx/bad/core.sh
+# The repeat names the same command, so only the repeat itself is wrong.
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh shell=fx/bad/shell.sh
 expect5 "a repeated key"
+grep -q 'shell is repeated' "$tmp/err" || fail "record, a repeated key: not reported: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh junk
+expect5 "a line that is not key=value"
+grep -q 'not a key=value line: junk' "$tmp/err" || fail "record, a line that is not key=value: not reported: $(cat "$tmp/err")"
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh pass=PLANWRIGHT_A-B
+expect5 "pass holding a character outside a variable name"
+grep -q 'pass is variable names separated by spaces' "$tmp/err" \
+  || fail "record, pass holding a -: not reported: $(cat "$tmp/err")"
 for v in PATH PLANWRIGHT_ROOT LD_PRELOAD BASH_ENV PLANWRIGHT_lower CLAUDE_; do
   conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh "pass=PLANWRIGHT_OK $v"
   expect5 "pass naming $v"
 done
 conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
-printf 'other\t^x\n' >"$b/kinds"
-expect5 "a reserved kind name"
+for k in other none Usage 1usage; do
+  printf '%s\t^x\n' "$k" >"$b/kinds"
+  expect5 "a kind named $k"
+  grep -q "kinds: $k is not a kind name" "$tmp/err" || fail "record, a kind named $k: not reported: $(cat "$tmp/err")"
+done
+rm "$b/kinds"
+mkdir "$b/kinds"
+expect5 "a kinds that is a directory"
+grep -q 'kinds: unreadable' "$tmp/err" || fail "record, a kinds that is a directory: not reported: $(cat "$tmp/err")"
+rmdir "$b/kinds"
 printf 'usage\t(\n' >"$b/kinds"
 expect5 "a kinds pattern that is not a valid ERE"
 printf 'usage\n' >"$b/kinds"
@@ -601,6 +609,8 @@ expect5 "a stdin that is a directory"
 rmdir "$b/cases/words/stdin"
 : >"$b/cases/words/files"
 expect5 "a files/ that is not a directory"
+grep -q 'words: files is not a directory' "$tmp/err" \
+  || fail "record, a files/ that is not a directory: not reported: $(cat "$tmp/err")"
 rm "$b/cases/words/files"
 for f in stdin files; do
   ln -s missing "$b/cases/words/$f"
@@ -631,7 +641,29 @@ if [ "$(id -u)" != 0 ]; then
   chmod 0600 "$b/cases/words"
   expect5 "a case directory that cannot be entered"
   chmod 0700 "$b/cases/words"
+  grep -q 'cannot enter case words' "$tmp/err" \
+    || fail "record, a case directory that cannot be entered: not reported: $(cat "$tmp/err")"
+  chmod 0600 "$b"
+  expect5 "a slice directory that cannot be entered"
+  chmod 0700 "$b"
+  grep -q "cannot enter $b" "$tmp/err" \
+    || fail "record, a slice directory that cannot be entered: not reported: $(cat "$tmp/err")"
 fi
+# A slice directory record cannot write in fails, leaving no partial file.
+chmod 0500 "$b"
+if hermetic_access_denied w "$b"; then
+  expect5 "a slice directory that cannot be written"
+  grep -q 'cannot write in' "$tmp/err" \
+    || fail "record, a slice directory that cannot be written: not reported: $(cat "$tmp/err")"
+fi
+chmod 0700 "$b"
+for f in "$b"/.comparison.*; do
+  [ ! -e "$f" ] || fail "record, a slice directory that cannot be written: a partial file was left: $f"
+done
+mv "$b/slice.conf" "$m/slice.conf.saved"
+expect5 "a slice directory with no slice.conf"
+grep -q 'bad: no readable slice.conf' "$tmp/err" || fail "record, no slice.conf: not reported: $(cat "$tmp/err")"
+mv "$m/slice.conf.saved" "$b/slice.conf"
 # An unreadable one is named as that input, not as a failed write or run.
 chmod 000 "$b/cases/words/args"
 if hermetic_access_denied r "$b/cases/words/args"; then
