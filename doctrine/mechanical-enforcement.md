@@ -84,9 +84,9 @@ than reading part of it. `scripts/enforcement-lens.sh --doc <doc>` is the
 lens's rule-doc form: it flags a unit with no entry (a rule held only by its
 prose) or both exempt and listed, an entry or exempt record naming no unit, a
 malformed gap, and a test arm with any of these faults: its code home or
-fixture is missing, is a symbolic link, lies outside the repository once
-links resolve, or is an instruction (a `.md` file); its fixture is its code
-home; or its fixture never names its code home's file.
+fixture is missing, is a symbolic link or lies outside the repository once
+links resolve; its code home is an instruction (a `.md` file) or is its
+fixture; or its fixture never names its code home's file.
 `scripts/check-rule-blocks.sh` runs it over the docs that must have a rule
 file and every other doc that has one, so a doc that gains a heading or row
 its rule file does not list fails the build.
