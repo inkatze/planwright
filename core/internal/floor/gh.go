@@ -64,43 +64,82 @@ var ghBuiltins = wordSet(`agent-task alias api attestation auth browse cache co 
 config copilot extension gist gpg-key help issue label licenses org pr preview project release repo
 ruleset run search secret skill ssh-key status variable version workflow`)
 
-// gh judges a gh command's arguments, the program name removed.
+// gh judges a gh command's arguments, the program name removed. gh's parser
+// takes the word after an option a command group does not define as that
+// option's value, and the floor does not know which options a group defines,
+// so the words are read both ways and each reading is judged.
 func (h *hits) gh(args []word) {
-	// gh accepts -R before, between and after its subcommands.
-	var pos, opts []word
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a.text == "-R" || a.text == "--repo" || a.text == "--hostname":
-			i++
-		case len(pos) < 2 && !a.lit:
-			h.unsure("the gh subcommand is an expansion", Kinds...)
-			return
-		case strings.HasPrefix(a.text, "-"):
-			opts = append(opts, a)
-		default:
-			pos = append(pos, a)
-			if a.text == "api" && len(pos) == 1 {
-				h.ghAPI(args[i+1:])
-				return
-			}
-		}
-	}
-	if len(pos) == 0 {
+	pos, opts, apiAt, ok := ghWords(args, false)
+	switch {
+	case !ok:
+		h.unsure("the gh subcommand is an expansion", Kinds...)
 		return
-	}
-	group, verb := pos[0].text, ""
-	if len(pos) > 1 {
-		verb = pos[1].text
-	}
-	if !ghBuiltins[group] {
-		h.unsure("gh "+group+" is an alias or an extension the floor does not know", Kinds...)
+	case apiAt >= 0:
+		h.ghAPI(args[apiAt+1:])
+		return
+	case len(pos) == 0:
+		return
+	case !ghBuiltins[pos[0].text]:
+		h.unsure("gh "+pos[0].text+" is an alias or an extension the floor does not know", Kinds...)
 		return
 	}
 	for _, o := range opts {
 		if !o.lit && strings.HasPrefix(o.text, "-$") {
 			h.unsure("a gh option is an expansion", Kinds...)
 		}
+	}
+	h.ghVerb(pos, args)
+	valued, _, _, ok := ghWords(args, true)
+	switch {
+	case !ok:
+		h.unsure("the gh subcommand is an expansion", Kinds...)
+	case ghText(valued) != ghText(pos):
+		h.ghVerb(valued, args)
+	}
+}
+
+// ghWords splits gh's arguments into its subcommand words and its options.
+// With valued set, an option without = between the group and the verb takes
+// the next word as its value. apiAt is the index of an api group, or -1; ok
+// is false where a subcommand word is an expansion.
+func ghWords(args []word, valued bool) (pos, opts []word, apiAt int, ok bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a.text == "-R" || a.text == "--repo" || a.text == "--hostname":
+			i++ // gh accepts these before, between and after its subcommands
+		case len(pos) < 2 && !a.lit:
+			return nil, nil, -1, false
+		case strings.HasPrefix(a.text, "-"):
+			opts = append(opts, a)
+			if valued && len(pos) >= 1 && len(pos) < 3 && !strings.Contains(a.text, "=") &&
+				(strings.HasPrefix(a.text, "--") || len(a.text) == 2) {
+				i++
+			}
+		default:
+			pos = append(pos, a)
+			if a.text == "api" && len(pos) == 1 {
+				return pos, opts, i, true
+			}
+		}
+	}
+	return pos, opts, -1, true
+}
+
+// ghText is the subcommand words that name an act, joined.
+func ghText(pos []word) string {
+	var t []string
+	for _, p := range pos[:min(len(pos), 3)] {
+		t = append(t, p.text)
+	}
+	return strings.Join(t, " ")
+}
+
+// ghVerb judges the act a gh group and verb name.
+func (h *hits) ghVerb(pos, args []word) {
+	group, verb := pos[0].text, ""
+	if len(pos) > 1 {
+		verb = pos[1].text
 	}
 	key := group + " " + verb
 	if act, ok := ghActs[key]; ok {

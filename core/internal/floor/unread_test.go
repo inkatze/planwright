@@ -162,3 +162,18 @@ func TestASchemeWordBeforeWordsIsNoSecret(t *testing.T) {
 		{`echo "auth: basic dXNlcjpQYXNzd29yZDEyMzQ1Ng=="`, []Class{ClassSecret}, true},
 	})
 }
+
+// gh's parser takes the word after an option a command group does not define
+// as that option's value, so the verb may come after it; both readings are
+// judged.
+func TestAValuedOptionBeforeAGhVerbHidesNothing(t *testing.T) {
+	expectBash(t, []verdict{
+		{`gh pr -t subject merge 5`, []Class{ClassMerge}, true},
+		{`gh pr --title subject merge 5`, []Class{ClassMerge}, true},
+		{`gh pr -b body comment 5`, []Class{ClassMessage}, true},
+		{`gh auth -h github.com token`, []Class{ClassSecret}, true},
+		{`gh repo -x y deploy-key -z w delete 7`, []Class{ClassSecret}, true},
+		{`gh pr -t subject view 5`, nil, false},
+		{`gh pr -t=subject view 5`, nil, false},
+	})
+}
