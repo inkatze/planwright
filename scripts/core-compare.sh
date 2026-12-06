@@ -43,7 +43,8 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
 --root is the tree a slice's paths are relative to (default: this script's
 repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
 whole number of seconds, at most five digits and without a leading zero
-(default 60); the first run past it ends the case.
+(60 when unset; a set but empty value is refused); the first run past it ends
+the case.
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
 or a slower core; 2 usage; 5 an unreadable or malformed input (an invalid
@@ -102,7 +103,8 @@ for my $af (@argvf) {
 my ($cwd, $home) = ("$run/cwd", "$run/home");
 mkpath([$run]);
 # Not redundant with the per-run truncation: a shell side that times out ends
-# the repetitions before the core runs, and its files must still exist below.
+# the repetitions before the core runs, and the core files must still exist
+# below.
 for my $i (0 .. $#argv) {
   for my $p ("$run/$i.out", "$run/$i.err") { open(my $t, ">", $p) or die "cannot write $p\n"; close $t; }
 }
@@ -153,7 +155,8 @@ REP: for my $rep (1 .. $reps) {
     my $wait_err = $r == $pid ? "" : "$!";
     alarm 0;
     my $ms = (clock_gettime(CLOCK_MONOTONIC) - $t0) * 1000;
-    # The side is already reaped; this stops what it left running in its group.
+    # Stops what the side left running in its group (and, after a failed
+    # wait, the side itself).
     kill "KILL", -$pid;
     $pid = 0;
     my $why = "";

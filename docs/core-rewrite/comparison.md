@@ -51,14 +51,15 @@ and so does an entry under `cases/` that is not a directory, or is a symlink
 
 Every run starts from a fresh working directory holding only the case's
 `files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
-`TMPDIR`, `PLANWRIGHT_ROOT` (the root) and the `pass` names, nothing else.
+`TMPDIR` (the home), `PLANWRIGHT_ROOT` (the root) and the `pass` names, nothing else.
 Both sides share the root, so a case must not write outside its working
 directory and home: the shell side runs first and the core would see what it
 left. Before comparing, the run's working directory, home and root are
 replaced in its output by `@CWD@`, `@HOME@` and `@ROOT@`, so output naming
 them compares equal on both sides and on every machine. Each run is bounded
 (`PLANWRIGHT_CORE_COMPARE_TIMEOUT`, a positive whole number of seconds, at
-most five digits and without a leading zero, default 60), and the first run
+most five digits and without a leading zero; 60 when unset, while a set but
+empty value is refused), and the first run
 past the bound ends the case as a difference. A side that cannot be started
 (its interpreter missing, say) fails the slice closed rather than comparing
 equal to another that cannot.
@@ -67,7 +68,8 @@ equal to another that cannot.
 
 For each case, both sides' exit code, error kind and stdout bytes. The error
 kind is `none` when stderr is empty, otherwise the first `kinds` line whose
-pattern matches a line of stderr, otherwise `other`. A kind name is a
+pattern matches a line of stderr (with the placeholders above already in
+place, so a pattern names `@CWD@`, never a real path), otherwise `other`. A kind name is a
 lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
 are reserved. The wording of an error may change; its kind may not.
 
@@ -109,7 +111,9 @@ The slice directory is a path from the working directory, not from the root.
 whose comparison passed; a directory there with no `slice.conf` fails it, as
 does anything else there that is not a directory, or is a symlink (dangling
 or to a directory), and with no `core/compare/` at all it passes with zero
-slices and says so.
+slices and says so. When slices fail differently, `check` exits with the
+highest of their codes, so a malformed slice (5) is never reported as a
+mere difference (1).
 `judge` reads one non-negative decimal per line from each file.
 
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
