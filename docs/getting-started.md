@@ -47,8 +47,8 @@ release.
 To run `main` deliberately, run it from a checkout: the plugin directory flag
 below, or the writer (Option B), which copies from the checkout you choose.
 If an install fails because the repository has no `release` branch, run from
-a checkout the same way: that branch does not exist until the first release
-published after the entry began following it.
+a checkout the same way: that branch does not exist until the first publish
+of a release whose own commit carries the entry that follows it.
 
 For local development against a checkout, launch with the plugin directory
 flag instead:

@@ -48,7 +48,7 @@
 #      one. Either is a plain push, which forces and deletes nothing. A tag
 #      origin does not hold at the release commit, a move that is not a
 #      fast-forward, or manifests that cannot be read leaves the branch alone
-#      and fails the run after steps 5 and 6; a re-run retries the move.
+#      and fails the run after steps 5 and 6; a re-run retries it.
 #   5. Relabel the merged release PR at the release SHA from `autorelease:
 #      pending` to `autorelease: tagged` (create-if-missing), so release-
 #      please's own label tracking stays in sync with the tag/window tracker

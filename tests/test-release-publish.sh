@@ -2185,6 +2185,7 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
 assert_ne "REQ-B1.9 release-branch/create-tag-absent: exits non-zero" "$RC" "0"
 assert_eq "REQ-B1.9 release-branch/create-tag-absent: no branch is created for a tag origin does not hold" \
   "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-tag-absent: names the missing tag" "$ERR" "is not on origin"
 r="$tmp/rb-create-tagelsewhere"
 first_release "$r" "$FOLLOWS"
 gc "$r" commit -q --allow-empty -m "chore: unrelated follow-up"
