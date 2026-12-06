@@ -18,8 +18,8 @@
 #               how often to look (default 30). The window runs from the
 #               newest comment naming the reviewer after an `@` when that
 #               comment predates this run, else from this run's start.
-#   A read that fails, or a --refusal that is no usable expression, answers
-#   needed with a warning: an unread pull request is reviewed, not skipped.
+#   A read or a wait that fails, or a --refusal that is no usable expression,
+#   answers needed with a warning: a pull request left unread is reviewed.
 # Exit: 0 answered; 2 usage.
 set -u
 LC_ALL=C
@@ -92,7 +92,7 @@ comments_jq='.[] | (.user.login // "" | ascii_downcase) as $who
   | (.body // "") as $body
   | if $who == "'"$login"'" then
       "reply\t\($at)\t" + ([$body | split("\n")[] | select(test("^[ \t]*>") | not)]
-        | join(" ") | gsub("[\t\r]+"; " ") | .[0:4000])
+        | join(" ") | gsub("[ \t\r]+"; " ") | .[0:4000])
     elif ($body | test("'"$mention"'($|[^A-Za-z0-9_-])"; "i")) then "ask\t\($at)"
     else empty end'
 

@@ -165,6 +165,9 @@ says "and is named" 'refused the review'
 run "[]" "[$(ask 60), $(comment "$BOT" 55 '@alice Your workspace has REACHED ITS monthly LIMIT.')]" --pr 42 --window-seconds 75
 want "a refusal that only names the limit, in any case, is one" true
 says "and is named too" 'refused the review'
+run "[]" "[$(ask 60), $(comment "$BOT" 55 "@alice cubic can't start\\r\\nthis review, the limit is reached.")]" --pr 42 --window-seconds 75
+want "a refusal broken over two lines is one" true
+says "and is named as well" 'refused the review'
 LATER_REVIEWS="[$(review "$BOT" 0)]" LATER_COMMENTS="[$(ask 3900), $(refusal 3895), $(ask 3), $(ack 1)]" \
   run "[]" "[$(ask 3900), $(refusal 3895), $(ask 3)]" --pr 42 --window-seconds 30
 want "an old refusal waits for the reply to a newer request" false
@@ -244,6 +247,21 @@ if [ ! -s "$tmp/gh/log" ]; then ok "and nothing is read under it"; else fail "a 
 run "[$(review "$BOT" 300)]" "[]" --pr 42 --refusal '.*'
 want "a refusal pattern that would match every comment needs PR-Agent" true
 says "and is named" '::warning title=PR-Agent gate unread::The refusal pattern matches an empty comment'
+mkdir -p "$tmp/nosleep"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/nosleep/sleep"
+chmod +x "$tmp/nosleep/sleep"
+rm -rf "$tmp/gh"
+mkdir -p "$tmp/gh"
+echo '[]' >"$tmp/gh/reviews.json"
+echo '[]' >"$tmp/gh/comments.json"
+OUT=$(env PATH="$tmp/nosleep:$tmp/bin:$PATH" GHS_DIR="$tmp/gh" GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out3" \
+  /bin/bash "$SCRIPT" --pr 42 --window-seconds 30 2>&1)
+if [ "$(cat "$tmp/out3")" = "needed=true" ] && [ "$(reads reviews)" = 1 ]; then
+  ok "a wait that cannot sleep needs PR-Agent after one read"
+else
+  fail "a failed sleep reads '$(cat "$tmp/out3")' after $(reads reviews) read(s): $OUT"
+fi
+says "and is named" '::warning title=PR-Agent gate unread::The wait for the hosted reviewer could not sleep'
 
 # The knobs.
 run "[$(review 'other-reviewer[bot]' 300)]" "[]" --pr 42 --reviewer 'other-reviewer[bot]'
