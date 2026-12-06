@@ -524,8 +524,13 @@ speed_slice() {
     sed 1,2d "$work/timings" >"$work/timed" || fail_closed "cannot write $work/timed"
     want=$(side_status "$work/timings" 0)
     # Every status is held to the shell's first, the warm-ups' included.
-    if [ -z "$want" ] || [ "$want" = timeout ] || [ ! -s "$work/timed" ] \
-      || awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit !bad }' "$work/timings"; then
+    status_rc=1
+    if [ -n "$want" ] && [ "$want" != timeout ] && [ -s "$work/timed" ]; then
+      awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit bad ? 1 : 0 }' "$work/timings"
+      status_rc=$?
+      [ "$status_rc" -le 1 ] || fail_closed "cannot read $work/timings"
+    fi
+    if [ "$status_rc" != 0 ]; then
       say "$sname/$cname: a run timed out or its status differs from the shell's first ($want), so its time measures something else"
       slower=1
       continue
