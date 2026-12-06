@@ -335,7 +335,7 @@ for size in short capped over partial uncounted; do
   expect_no_out "and never says the head has no checks ($size)" "no individual check context"
   case $size in
     short | capped | over) expect_no_out "nor that the read was capped ($size)" "fail${tab}truncated${tab}the checks read" ;;
-    partial | uncounted) expect_out "and names the capped read ($size)" "fail${tab}truncated${tab}the checks read" ;;
+    partial | uncounted) expect_out "and names the read not shown whole ($size)" "fail${tab}truncated${tab}the checks read could not be shown whole" ;;
   esac
 done
 rollup_total none
@@ -433,7 +433,9 @@ walk_with "truncated" '-' "truncated${tab}files"
 expect_rc "a truncated read is refused" 4
 expect_out "named" "fail${tab}truncated${tab}the files read came back incomplete"
 walk_with "truncated checks" '-' "truncated${tab}checks"
-expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the checks read hit its cap"
+expect_out "a check list not shown whole is named as such, never as a cap" "fail${tab}truncated${tab}the checks read could not be shown whole"
+walk_with "truncated labels" '-' "truncated${tab}labels"
+expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the labels read hit its cap"
 
 # ---------------------------------------------------------------------------
 # watch: one readiness-due event per new head of a green draft, landed in the

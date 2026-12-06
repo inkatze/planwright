@@ -550,7 +550,8 @@ $1 == "thread" && $3 != "resolved" { fail("thread", $2 " is open") }
 $1 == "finding" && $4 != "answered" { fail("finding", $2 " " $3 " is unanswered") }
 $1 == "guard" && $3 != "pass" { fail("guard", $2 ": " $4) }
 $1 == "truncated" && $2 == "files" { fail("truncated", "the files read came back incomplete; what it left out is unread") }
-$1 == "truncated" && $2 != "files" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
+$1 == "truncated" && $2 == "checks" { fail("truncated", "the checks read could not be shown whole (100 or more entries, and the forge'"'"'s count of them did not match or could not be read); what it left out is unread") }
+$1 == "truncated" && $2 != "files" && $2 != "checks" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
 $1 == "path" && ($3 == "RENAMED" || $3 == "COPIED") && $4 == "" { fail("path", $2 " is " tolower($3) " from a path the file list of the forge did not name, so the gates and sign-off its source brings cannot be read; collect again") }
 $1 == "step" { steps[++ns] = $2 "\t" $3 "\t" $4 }
 $1 == "cadence" && $2 == "audited" { audited = $3 }
