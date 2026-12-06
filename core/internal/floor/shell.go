@@ -1213,9 +1213,36 @@ func (h *hits) powershell(args []word, depth int) {
 // psEnvRead is PowerShell's read of one environment variable by name.
 var psEnvRead = regexp.MustCompile(`(?i)\$\{?env:([A-Za-z_][A-Za-z0-9_]*)`)
 
-// psEnvAny is any other reach into PowerShell's environment: the env: drive,
-// or .NET's environment reads.
-var psEnvAny = regexp.MustCompile(`(?i)(^|[^$\{a-z0-9_])env:|getenvironmentvariable`)
+// psEnvDrive is the env: drive, and psEnvDotNet .NET's environment reads:
+// the other reaches into PowerShell's environment.
+var (
+	psEnvDrive  = regexp.MustCompile(`(?i)(?:^|[^$\{a-z0-9_])(env:)`)
+	psEnvDotNet = regexp.MustCompile(`(?i)getenvironmentvariable`)
+)
+
+// drivesEnv reports an env: that names the drive. One inside a quoted
+// string, after other words of that string, is prose: a commit message, a
+// sentence.
+func drivesEnv(src string) bool {
+	for _, m := range psEnvDrive.FindAllStringSubmatchIndex(src, -1) {
+		at := m[2]
+		quote, open := byte(0), 0
+		for i := 0; i < at; i++ {
+			switch c := src[i]; {
+			case quote == 0 && (c == '\'' || c == '"'):
+				quote, open = c, i+1
+			case quote == '"' && c == '`':
+				i++ // a backtick escapes the next character
+			case c == quote:
+				quote = 0
+			}
+		}
+		if quote == 0 || strings.TrimSpace(src[open:at]) == "" {
+			return true
+		}
+	}
+	return false
+}
 
 // powershellText judges PowerShell text: its reads of the environment, which
 // shell syntax does not see, then the text as shell, which reads the external
@@ -1226,7 +1253,7 @@ func (h *hits) powershellText(src string, depth int) {
 			h.deny(ClassSecret, "PowerShell reads a forge token variable")
 		}
 	}
-	if psEnvAny.MatchString(src) {
+	if psEnvDotNet.MatchString(src) || drivesEnv(src) {
 		h.unsure("PowerShell reads its environment by a name the call does not spell, which may hold a forge token", ClassSecret)
 	}
 	h.shell(src, depth)

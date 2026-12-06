@@ -252,3 +252,30 @@ func TestAnUnreadableCallNamesEachKindItMayBe(t *testing.T) {
 		}
 	}
 }
+
+// PowerShell's env: drive is a reach into the environment; the same letters
+// inside a quoted string, after other words of it, are prose.
+func TestPowerShellEnvDriveIsNotProse(t *testing.T) {
+	f := New()
+	ps := func(s string) call.Call {
+		b, _ := json.Marshal(map[string]string{"command": s})
+		return tool("PowerShell", string(b))
+	}
+	ask := []Class{ClassUnresolved, ClassSecret}
+	for _, v := range []verdict{
+		{`git commit -m "fix env: vars"`, nil, false},
+		{`git commit -m 'docs: explain the env: drive'`, nil, false},
+		{`Write-Output "see env: for details"`, nil, false},
+		{`dir env:`, ask, false},
+		{`Get-ChildItem Env:\`, ask, false},
+		{`gci env:GH*`, ask, false},
+		{`ls env: | sort`, ask, false},
+		{`Get-Item "env:GH_TOKEN"`, ask, false},
+		{`Get-Content 'env:GH_TOKEN'`, ask, false},
+		{`Write-Output "a"; dir env:`, ask, false},
+		{`[Environment]::GetEnvironmentVariable("GH_TOKEN")`, ask, false},
+		{`echo $env:GH_TOKEN`, []Class{ClassSecret}, true},
+	} {
+		expect(t, f, row, ps(v.in), v)
+	}
+}
