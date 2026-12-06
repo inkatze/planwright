@@ -15,7 +15,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib/hermetic-env.sh"
 # shellcheck source=tests/lib/poll-until.sh
 . "$here/lib/poll-until.sh"
-REPO_ROOT=$(cd "$here/.." && pwd)
+# Physical, as the harness resolves its default root, so the two compare equal
+# in a checkout reached through a symlink.
+REPO_ROOT=$(cd "$here/.." && pwd -P)
 H="$REPO_ROOT/scripts/core-compare.sh"
 
 fail() {
@@ -104,6 +106,15 @@ done
   || fail "record wrote comparison.tsv with mode other than 0644: $(ls -l "$r/core/compare/same/comparison.tsv")"
 run_h compare --root "$r" "$r/core/compare/same"
 [ "$rc" = 0 ] || fail "compare, matching core: exit $rc: $(cat "$tmp/err")"
+# The slice directory is a path from the working directory, not the root.
+rc=0
+(cd "$r/core" && "$H" compare --root "$r" compare/same) >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "compare, a slice path relative to the working directory: exit $rc: $(cat "$tmp/err")"
+# No usable perl fails closed.
+put "$tmp/noperl/perl" 'exit 1'
+PATH="$tmp/noperl:$PATH" run_h compare --root "$r" "$r/core/compare/same"
+[ "$rc" = 5 ] || fail "compare, a perl that cannot load its modules: exit $rc, want 5"
+grep -q 'perl cannot load' "$tmp/err" || fail "compare, a perl that cannot load its modules: not reported: $(cat "$tmp/err")"
 
 # --- a core version differing in output, error kind or exit code fails, and
 # the report names the case and the field.
@@ -135,6 +146,15 @@ run_h record --root "$r" "$r/core/compare/nokinds"
 [ ! -s "$tmp/err" ] || fail "record, a slice with no kinds file: unexpected stderr: $(cat "$tmp/err")"
 grep -q '^no-args	2	other	.*	2	other	.*	same$' "$r/core/compare/nokinds/comparison.tsv" \
   || fail "with no kinds file, stderr is not classed other: $(cat "$r/core/compare/nokinds/comparison.tsv")"
+# A kind name may hold digits and -, and stderr is matched with the run's
+# directories already replaced by their placeholders.
+# shellcheck disable=SC2016 # expanded by the fixture scripts, not here
+slice "$r" atcwd script 'echo "$PWD: oops" >&2; exit 2' 'echo "$PWD: oops" >&2; exit 2; true'
+printf 'at-cwd2\t^@CWD@: oops$\n' >"$r/core/compare/atcwd/kinds"
+run_h record --root "$r" "$r/core/compare/atcwd"
+[ "$rc" = 0 ] || fail "record, a kind matching a placeholder: exit $rc: $(cat "$tmp/err")"
+grep -q '^words	2	at-cwd2	.*	2	at-cwd2	.*	same$' "$r/core/compare/atcwd/comparison.tsv" \
+  || fail "stderr not matched with placeholders, or kind name refused: $(cat "$r/core/compare/atcwd/comparison.tsv")"
 
 # --- the committed fixture slice's comparison file regenerates identically.
 run_h compare --root "$REPO_ROOT" "$REPO_ROOT/tests/fixtures/core-compare/match"
@@ -171,25 +191,51 @@ run_h compare --root "$r" "$r/core/compare/tsvdir"
 # --- output naming the run's own directories is recorded with placeholders,
 # so the file regenerates on any machine.
 # shellcheck disable=SC2016 # expanded by the fixture scripts, not here
-slice "$r" paths script 'echo "$PWD $HOME $PLANWRIGHT_ROOT"' 'echo "$PWD $HOME $PLANWRIGHT_ROOT"; true'
+slice "$r" paths script 'echo "$PWD $HOME $PLANWRIGHT_ROOT $TMPDIR $LC_ALL"' 'echo "$PWD $HOME $PLANWRIGHT_ROOT $TMPDIR $LC_ALL"; true'
 run_h record --root "$r" "$r/core/compare/paths"
 [ "$rc" = 0 ] || fail "record, both sides printing their directories: exit $rc: $(cat "$tmp/err")"
-grep -q "^words	0	none	$(cksum_of '@CWD@ @HOME@ @ROOT@')	" "$r/core/compare/paths/comparison.tsv" \
-  || fail "directories are not replaced by placeholders: $(cat "$r/core/compare/paths/comparison.tsv")"
+grep -q "^words	0	none	$(cksum_of '@CWD@ @HOME@ @ROOT@ @HOME@ C')	" "$r/core/compare/paths/comparison.tsv" \
+  || fail "directories are not replaced by placeholders, or TMPDIR and LC_ALL not set: $(cat "$r/core/compare/paths/comparison.tsv")"
+
+# --- each run starts in a fresh working directory and home, so the core
+# never sees what the shell side left there.
+# shellcheck disable=SC2016 # expanded by the fixture scripts, not here
+fresh='for p in "$HOME/mark" mark; do if [ -e "$p" ]; then echo stale; else echo fresh; fi; : >"$p"; done'
+slice "$r" fresh script "$fresh" "$fresh; true"
+rm -r "$r/core/compare/fresh/cases/no-args"
+run_h record --root "$r" "$r/core/compare/fresh"
+[ "$rc" = 0 ] || fail "record, sides leaving files in their home and directory: exit $rc: $(cat "$r/core/compare/fresh/comparison.tsv")"
+grep -q "^words	0	none	$(cksum_of 'fresh
+fresh')	" "$r/core/compare/fresh/comparison.tsv" \
+  || fail "a run's home or working directory is not fresh: $(cat "$r/core/compare/fresh/comparison.tsv")"
+
+# --- the words after a side's command are fixed arguments, taken literally;
+# the same command with other fixed arguments is a different side.
+# shellcheck disable=SC2016 # expanded by the fixture scripts, not here
+slice "$r" fixed script 'echo "$# $*"' 'echo "$# $*"; true'
+printf 'kind=script\nshell=fx/fixed/shell.sh a *\ncore=fx/fixed/core.sh a *\n' >"$r/core/compare/fixed/slice.conf"
+rm -r "$r/core/compare/fixed/cases/no-args"
+run_h record --root "$r" "$r/core/compare/fixed"
+[ "$rc" = 0 ] || fail "record, fixed arguments: exit $rc: $(cat "$tmp/err")"
+grep -q "^words	0	none	$(cksum_of '4 a * alpha beta gamma')	" "$r/core/compare/fixed/comparison.tsv" \
+  || fail "fixed arguments not passed literally: $(cat "$r/core/compare/fixed/comparison.tsv")"
+printf 'kind=script\nshell=fx/fixed/shell.sh one\ncore=fx/fixed/shell.sh two\n' >"$r/core/compare/fixed/slice.conf"
+run_h record --root "$r" "$r/core/compare/fixed"
+[ "$rc" = 1 ] || fail "record, one command with two sets of fixed arguments: exit $rc, want 1: $(cat "$tmp/err")"
 
 # --- a case's files/ are staged in its working directory, and only the
 # variables pass names reach the sides.
 # shellcheck disable=SC2016 # expanded by the fixture scripts, not here
-slice "$r" staged script 'cat data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"' \
-  'while IFS= read -r l; do echo "$l"; done <data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CC_SECRET:-unset}"'
-printf 'pass=PLANWRIGHT_CC_PASSED\n' >>"$r/core/compare/staged/slice.conf"
+slice "$r" staged script 'cat data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CLAUDE_CC_PASSED:-unset} ${CC_SECRET:-unset}"' \
+  'while IFS= read -r l; do echo "$l"; done <data.txt; echo "${PLANWRIGHT_CC_PASSED:-unset} ${CLAUDE_CC_PASSED:-unset} ${CC_SECRET:-unset}"'
+printf 'pass=PLANWRIGHT_CC_PASSED CLAUDE_CC_PASSED\n' >>"$r/core/compare/staged/slice.conf"
 mkdir -p "$r/core/compare/staged/cases/words/files"
 printf 'staged\n' >"$r/core/compare/staged/cases/words/files/data.txt"
 rm -r "$r/core/compare/staged/cases/no-args"
-PLANWRIGHT_CC_PASSED=hello CC_SECRET=leak run_h record --root "$r" "$r/core/compare/staged"
+PLANWRIGHT_CC_PASSED=hello CLAUDE_CC_PASSED=claude CC_SECRET=leak run_h record --root "$r" "$r/core/compare/staged"
 [ "$rc" = 0 ] || fail "record, staged files and passed variables: exit $rc: $(cat "$tmp/err")"
 grep -q "^words	0	none	$(cksum_of 'staged
-hello unset')	" "$r/core/compare/staged/comparison.tsv" \
+hello claude unset')	" "$r/core/compare/staged/comparison.tsv" \
   || fail "files/ not staged, or the environment not limited to pass: $(cat "$r/core/compare/staged/comparison.tsv")"
 
 # --- a side running past the bound ends the case as a difference, at once.
@@ -409,6 +455,15 @@ mkdir -p "$cr/core/compare/aaa-stray/cases/x"
 run_h check --root "$cr"
 [ "$rc" = 5 ] || fail "check, a directory with no slice.conf beside a stale slice: exit $rc, want 5"
 grep -q 'aaa-stray: a directory with no slice.conf' "$tmp/err" || fail "check, no slice.conf: not reported: $(cat "$tmp/err")"
+# A slice whose own check fails closed outranks a stale slice sorting before
+# it, so the highest code wins rather than the first.
+rm -r "$cr/core/compare/aaa-stray"
+mkdir -p "$cr/core/compare/zzz-bad/cases/x"
+printf 'kind=daemon\n' >"$cr/core/compare/zzz-bad/slice.conf"
+run_h check --root "$cr"
+[ "$rc" = 5 ] || fail "check, a malformed slice after a stale one: exit $rc, want 5: $(cat "$tmp/err")"
+grep -q 'zzz-bad/slice.conf: kind must be' "$tmp/err" || fail "check, a malformed slice: not reported: $(cat "$tmp/err")"
+rm -r "$cr/core/compare/zzz-bad"
 mkdir -p "$tmp/empty"
 run_h check --root "$tmp/empty"
 [ "$rc" = 0 ] || fail "check, no slices: exit $rc: $(cat "$tmp/err")"
@@ -681,13 +736,19 @@ if hermetic_access_denied w "$b"; then
     || fail "record, a slice directory that cannot be written: not reported: $(cat "$tmp/err")"
 fi
 chmod 0700 "$b"
-# A write that fails once the partial file exists leaves none behind.
-put "$tmp/failcp/cp" 'exit 1'
+# A write that fails once the partial file exists, after writing part of it,
+# leaves none behind and the committed file as it was.
+printf 'committed\n' >"$b/comparison.tsv"
+# shellcheck disable=SC2016 # expanded by the stub, not here
+put "$tmp/failcp/cp" 'printf partial >"$2"; exit 1'
 PATH="$tmp/failcp:$PATH" expect5 "a comparison.tsv whose copy fails"
 grep -q 'cannot write .*comparison.tsv' "$tmp/err" || fail "record, a failing copy: not reported: $(cat "$tmp/err")"
 for f in "$b"/.comparison.*; do
   [ ! -e "$f" ] || fail "record, a failing copy: a partial file was left: $f"
 done
+[ "$(cat "$b/comparison.tsv")" = committed ] \
+  || fail "record, a failing copy: the committed comparison.tsv changed: $(cat "$b/comparison.tsv")"
+rm "$b/comparison.tsv"
 mv "$b/slice.conf" "$m/slice.conf.saved"
 expect5 "a slice directory with no slice.conf"
 grep -q 'bad: no readable slice.conf' "$tmp/err" || fail "record, no slice.conf: not reported: $(cat "$tmp/err")"

@@ -117,7 +117,7 @@ REP: for my $rep (1 .. $reps) {
       # A child of its own, held in $pid, so a signal stops the copy too.
       $pid = fork;
       die "fork: $!\n" unless defined $pid;
-      if ($pid == 0) { setpgrp(0, 0); exec { "cp" } "cp", "-R", "--", "$files/.", "$cwd/"; POSIX::_exit(127); }
+      if ($pid == 0) { setpgrp(0, 0); no warnings "exec"; exec { "cp" } "cp", "-R", "--", "$files/.", "$cwd/"; POSIX::_exit(127); }
       my $r;
       do { $r = waitpid($pid, 0) } while ($r == -1 && $!{EINTR});
       my $ok = $r == $pid && $? == 0;
