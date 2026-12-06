@@ -67,6 +67,9 @@ planwright installs through Claude Code's standard marketplace flow:
 /plugin install planwright@planwright
 ```
 
+A marketplace install tracks releases: it delivers the latest published
+release, never unreleased `main`.
+
 For environments without plugin support there is a portable no-plugin
 installer. Both modes, and the upgrade path, are covered in
 [Install](docs/getting-started.md#1-install).

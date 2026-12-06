@@ -339,6 +339,35 @@ rl_version_at() {
   git show "$ref:$path" 2>/dev/null | rl_extract_version "$selector"
 }
 
+# The branch a marketplace entry follows so that an install delivers only a
+# published release: the publish step is its one writer, and the repository
+# check holds planwright's own entry to it.
+# shellcheck disable=SC2034  # read by the scripts that source this lib
+RL_RELEASE_BRANCH="release"
+
+# rl_marketplace_own_refs <plugin-json> <marketplace-json> — for each
+# marketplace entry named for the tree's own plugin, one line
+# `<kind><TAB><pin><TAB><ref>`: the kind of its source (`relative` for a path,
+# `unknown` for an object naming none); `pinned` when the source names a
+# commit (`sha`), which an install checks out in place of the ref, else
+# `moving`; and the git ref the source names, empty for a relative source or
+# one naming no ref.
+# Both arguments are the manifests' text. Control bytes print as `?`, so no
+# ref can span lines or pass for another. Exit 2 when either text is not the
+# JSON expected or the plugin manifest names no plugin.
+rl_marketplace_own_refs() {
+  local name
+  name=$(jq -er '.name | select(type == "string" and . != "")' <<<"$1" 2>/dev/null) || return 2
+  jq -r --arg name "$name" '
+    def clean: gsub("[[:cntrl:]]"; "?");
+    .plugins[] | select(.name == $name) | .source
+    | if type == "object"
+      then ((.source | strings | select(. != "") | clean) // "unknown")
+        + "\t" + (if .sha == null or .sha == "" then "moving" else "pinned" end)
+        + "\t" + ((.ref | strings | clean) // "")
+      else "relative\tmoving\t" end' <<<"$2" 2>/dev/null || return 2
+}
+
 # rl_latest_release_tag — print the highest `v<semver>` tag by SemVer
 # precedence, or nothing when the repo has no release tags. Uses an explicit
 # precedence fold rather than `sort -V` (absent on the BSD sort of the macOS

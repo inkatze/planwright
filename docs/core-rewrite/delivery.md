@@ -102,8 +102,11 @@ overrides all three.
   NOTICE of the bundled licences.
 
 A version whose pin says `version none`, or whose release has no assets, fails
-closed at first use. That includes the time between the release PR's merge and
-the assets' upload, when a plugin update already carries the new version. A
+closed at first use. For a marketplace install that includes the time between
+the publish step moving the `release` branch, once the GitHub Release exists,
+and the assets' upload, when a plugin update already carries the new version;
+for a writer install from a checkout of `main` it starts at the release PR's
+merge. A
 tag whose build does not reproduce its pin never gets assets, and re-running
 the workflow rebuilds the same tag; the way out is the next patch release.
 
