@@ -369,7 +369,7 @@ most recent anchor entry never describes spec content that was not walked.
    **Terminal re-anchor (REQ-C1.4, D-5):** anchored content edited after the
    sign-off record was written takes `spec-format`'s recompute-and-re-record
    ritual as the final pre-push step. Then push:
-   `scripts/kickoff-spec-push.sh <spec>` (a kickoff's
+   `<installed root>/scripts/kickoff-spec-push.sh <spec>` (a kickoff's
    only push, alone or after cd, from the spec or amendment branch). Then
    the PR: if one exists for the branch,
    update its body; otherwise `gh pr create --draft` with `--title`
