@@ -1,0 +1,146 @@
+#!/bin/bash
+# Tests for scripts/check-bootstrap-supersession.sh — the bootstrap bundle's
+# portable-shell decision keeps its superseded-by note naming core-rewrite's
+# Go decision, and its own wording stays as signed (core-rewrite REQ-I1.4).
+#
+# The fixture bundles are copies of the real design files, edited per case,
+# so they track the real text; the real tree is the passing case.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-check-bootstrap-supersession.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+REPO_ROOT=$(cd "$here/.." && pwd)
+G="$REPO_ROOT/scripts/check-bootstrap-supersession.sh"
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+[ -x "$G" ] || fail "scripts/check-bootstrap-supersession.sh missing or not executable"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-check-bootstrap-supersession.XXXXXX") || fail "mktemp -d failed"
+[ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
+trap 'rm -rf "$tmp"' EXIT
+
+# new_tree <dir>: both design files, copied from the real tree.
+new_tree() {
+  mkdir -p "$1/specs/bootstrap" "$1/specs/core-rewrite"
+  cp "$REPO_ROOT/specs/bootstrap/design.md" "$1/specs/bootstrap/design.md"
+  cp "$REPO_ROOT/specs/core-rewrite/design.md" "$1/specs/core-rewrite/design.md"
+}
+
+# edit <file> <sed-script>: rewrite <file> in place portably.
+edit() {
+  sed "$2" "$1" >"$1.new" && mv "$1.new" "$1"
+}
+
+run_g() {
+  rc=0
+  "$G" --root "$1" >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+
+# --- REQ-I1.4: the real bundle passes.
+run_g "$REPO_ROOT"
+[ "$rc" = 0 ] || fail "real tree: exit $rc: $(cat "$tmp/err")"
+grep -q 'D-34' "$tmp/out" || fail "real tree: the pass line should name D-34: $(cat "$tmp/out")"
+
+# --- an unedited copy passes (the fixture builder itself is sound).
+new_tree "$tmp/ok"
+run_g "$tmp/ok"
+[ "$rc" = 0 ] || fail "copied tree: exit $rc: $(cat "$tmp/err")"
+
+# --- REQ-I1.4: the fixture bundle with the note removed fails.
+new_tree "$tmp/no-note"
+edit "$tmp/no-note/specs/bootstrap/design.md" '/^\*\*Superseded-by: core-rewrite D-2\*\*/,/^$/d'
+grep -q 'Superseded-by: core-rewrite D-2' "$tmp/no-note/specs/bootstrap/design.md" \
+  && fail "no-note fixture still carries the note"
+run_g "$tmp/no-note"
+[ "$rc" = 1 ] || fail "note removed: want exit 1, got $rc"
+grep -q 'superseded-by note' "$tmp/err" || fail "note removed: stderr should name the missing note: $(cat "$tmp/err")"
+
+# --- REQ-I1.4: the fixture bundle whose old wording changed fails.
+new_tree "$tmp/reworded"
+edit "$tmp/reworded/specs/bootstrap/design.md" 's/^\*\*Decision:\*\* The validator, hooks, and writer scripts are portable shell (bash, POSIX$/**Decision:** The validator, hooks, and writer scripts are portable shell (zsh, POSIX/'
+grep -q 'portable shell (zsh, POSIX' "$tmp/reworded/specs/bootstrap/design.md" \
+  || fail "reworded fixture: the edit did not apply"
+run_g "$tmp/reworded"
+[ "$rc" = 1 ] || fail "wording changed: want exit 1, got $rc"
+grep -q 'wording' "$tmp/err" || fail "wording changed: stderr should name the changed wording: $(cat "$tmp/err")"
+
+# --- a changed heading is a changed wording too.
+new_tree "$tmp/heading"
+edit "$tmp/heading/specs/bootstrap/design.md" 's/^### D-34: Implementation runtime is portable POSIX\/bash  (N)$/### D-34: Implementation runtime is portable shell  (N)/'
+grep -q '^### D-34: Implementation runtime is portable shell  (N)$' "$tmp/heading/specs/bootstrap/design.md" \
+  || fail "heading fixture: the edit did not apply"
+run_g "$tmp/heading"
+[ "$rc" = 1 ] || fail "heading changed: want exit 1, got $rc"
+
+# --- text appended after the note is a changed wording.
+new_tree "$tmp/appended"
+edit "$tmp/appended/specs/bootstrap/design.md" '/^executable replaces the shell implementation, and shell stays only as thin shims that exec it\.$/a\
+\
+A later afterthought.'
+grep -q '^A later afterthought\.$' "$tmp/appended/specs/bootstrap/design.md" \
+  || fail "appended fixture: the edit did not apply"
+run_g "$tmp/appended"
+[ "$rc" = 1 ] || fail "text appended after the note: want exit 1, got $rc"
+
+# --- a note naming another decision is not the note.
+new_tree "$tmp/wrong-target"
+edit "$tmp/wrong-target/specs/bootstrap/design.md" 's/^\*\*Superseded-by: core-rewrite D-2\*\*/**Superseded-by: core-rewrite D-3**/'
+run_g "$tmp/wrong-target"
+[ "$rc" = 1 ] || fail "note naming D-3: want exit 1, got $rc"
+grep -q 'superseded-by note' "$tmp/err" || fail "note naming D-3: stderr should name the note: $(cat "$tmp/err")"
+
+# --- the note moved into the next decision is missing from D-34.
+new_tree "$tmp/moved"
+awk '
+  /^\*\*Superseded-by: core-rewrite D-2\*\*/ { held = $0; skip = 1; next }
+  skip && /^$/ { skip = 0; next }
+  skip { held = held "\n" $0; next }
+  { print }
+  /^### D-35:/ { print ""; print held }
+' "$REPO_ROOT/specs/bootstrap/design.md" >"$tmp/moved/specs/bootstrap/design.md"
+run_g "$tmp/moved"
+[ "$rc" = 1 ] || fail "note moved under D-35: want exit 1, got $rc"
+
+# --- the named decision must exist in core-rewrite.
+new_tree "$tmp/no-target"
+edit "$tmp/no-target/specs/core-rewrite/design.md" 's/^### D-2: /### D-2x: /'
+run_g "$tmp/no-target"
+[ "$rc" = 1 ] || fail "core-rewrite without D-2: want exit 1, got $rc"
+grep -q 'core-rewrite' "$tmp/err" || fail "core-rewrite without D-2: stderr should name it: $(cat "$tmp/err")"
+
+# --- D-34 gone entirely fails.
+new_tree "$tmp/no-d34"
+edit "$tmp/no-d34/specs/bootstrap/design.md" 's/^### D-34: /### D-340: /'
+run_g "$tmp/no-d34"
+[ "$rc" = 1 ] || fail "no D-34 heading: want exit 1, got $rc"
+
+# --- an edit outside D-34 passes: the check pins D-34 alone.
+new_tree "$tmp/elsewhere"
+edit "$tmp/elsewhere/specs/bootstrap/design.md" 's/^\*\*Decision:\*\* v1 targets GitHub through the `gh` CLI/**Decision:** v1 targets GitHub only through the `gh` CLI/'
+grep -q 'v1 targets GitHub only through' "$tmp/elsewhere/specs/bootstrap/design.md" \
+  || fail "elsewhere fixture: the edit did not apply"
+run_g "$tmp/elsewhere"
+[ "$rc" = 0 ] || fail "edit outside D-34: want exit 0, got $rc: $(cat "$tmp/err")"
+
+# --- a tree without the bootstrap design file is a usage-class refusal.
+mkdir -p "$tmp/empty"
+run_g "$tmp/empty"
+[ "$rc" = 2 ] || fail "missing design file: want exit 2, got $rc"
+
+# --- an unknown argument is a usage error.
+rc=0
+"$G" --bogus >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "unknown argument: want exit 2, got $rc"
+
+echo "PASS: test-check-bootstrap-supersession.sh"
