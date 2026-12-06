@@ -515,6 +515,17 @@ run_h check --root "$hr"
 [ "$rc" = 1 ] || fail "check, a hook slice that differs: exit $rc, want 1"
 grep -q 'hf: speed not checked' "$tmp/err" || fail "check, a hook slice that differs: not reported: $(cat "$tmp/err")"
 grep -q 'hf/words	' "$tmp/out" && fail "check, a hook slice that differs: it was timed: $(cat "$tmp/out")"
+# A slice whose own check is stopped while the harness runs on is a harness
+# failure, named, not the harness stopped: the runner's perl kills its
+# parent, the slice's subshell.
+kr=$tmp/killedcheck
+slice "$kr" ok script "$original" "$original"
+run_h record --root "$kr" "$kr/core/compare/ok"
+put "$tmp/killperl/perl" "if [ \"\$1\" = -e ]; then kill -KILL \"\$PPID\"; exit 0; fi; exec '$(command -v perl)' \"\$@\""
+PATH="$tmp/killperl:$PATH" run_h check --root "$kr"
+[ "$rc" = 5 ] || fail "check, a slice whose check was stopped: exit $rc, want 5: $(cat "$tmp/err")"
+grep -q 'core/compare/ok: its check was stopped (exit 137)' "$tmp/err" \
+  || fail "check, a slice whose check was stopped: not reported: $(cat "$tmp/err")"
 
 # --- this repository's own slices pass.
 run_h check
