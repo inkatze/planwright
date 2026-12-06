@@ -138,9 +138,12 @@ EOF
   IFS=$old_ifs
   named=$(printf '%s\n' "$line" | grep -Eo 'portable shell|shell lint|POSIX|[Bb]ash' | head -n 1)
   [ -z "$named" ] || finding "the line names a language ('$named'); its criteria are language-neutral"
+  # Doctrine may not relative-link docs/ (scripts/check-doc-links.sh), so the
+  # page is named by its resolution path in backticks.
   case $line in
-    *"(../$page)"*) ;;
-    *) finding "the line does not link its docs page (../$page)" ;;
+    *"../$page"*) finding "the line relative-links its docs page; name it as \`$page\`" ;;
+    *"(\`$page\`)"*) ;;
+    *) finding "the line does not name its docs page (\`$page\`)" ;;
   esac
 fi
 [ -f "$root/$page" ] || finding "the docs page $page is missing"
