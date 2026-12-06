@@ -43,16 +43,16 @@ check "a rollup still pending at the bound parks (exit 4)" [ "$CODE" = 4 ]
 check "the wait polled to its bound" [ "$(rollups)" = 3 ]
 fixture
 set_policy unit-owner
-echo pending-macos >"$GHS/ci"
+echo pending-shard >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
-check "a queued macOS shard keeps the flip parked (exit 4)" [ "$CODE" = 4 ]
-check "the flip is not made over a queued macOS shard" [ "$(calls 'pr ready')" = 0 ]
+check "a queued suite shard keeps the flip parked (exit 4)" [ "$CODE" = 4 ]
+check "the flip is not made over a queued suite shard" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner
-echo pending-macos >"$GHS/ci"
+echo pending-shard >"$GHS/ci"
 handp="$SANDBOX/handp-$RANDOM"
 run_helper evaluate --spec specs/demo --task 1 --out "$handp"
-check "the evaluation names the pending macOS shard" grep -q 'macos-suite (shard 2/4)' "$handp"
+check "the evaluation names the pending suite shard" grep -q 'alpine-suite (shard 2/4)' "$handp"
 fixture
 set_policy unit-owner
 echo none >"$GHS/ci"

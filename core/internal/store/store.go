@@ -5,7 +5,9 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,11 +36,17 @@ const (
 var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 var (
-	ErrNewerStore   = errors.New("the store is newer than this executable")
-	ErrBusy         = errors.New("the store's write lock was not free in time")
-	ErrInRepository = errors.New("the store may not sit inside a repository")
-	ErrPermissions  = errors.New("the store must be readable by its user only")
+	ErrNewerStore       = errors.New("the store is newer than this executable")
+	ErrBusy             = errors.New("the store's write lock was not free in time")
+	ErrInRepository     = errors.New("the store may not sit inside a repository")
+	ErrPermissions      = errors.New("the store must be readable by its user only")
+	ErrMigrationDiffers = errors.New("the store applied a migration this executable does not hold")
+	ErrNotRelease       = errors.New("only a release build opens the operator's store")
 )
+
+// release is "true" only in an executable the release recipe linked
+// (scripts/core-dist.sh stamps it with -X); no caller can set it.
+var release string
 
 // Session is a stored session row.
 type Session = call.Session
@@ -72,6 +80,11 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	}
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
+	}
+	if release != "true" {
+		if err := notOperatorStore(o.Dir); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
@@ -155,12 +168,20 @@ func busy(err error) error {
 
 func (s *Store) migrate(ctx context.Context, steps []string) error {
 	for {
-		var have int
-		if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&have); err != nil {
+		have, recorded, err := s.applied(ctx)
+		if err != nil {
 			return err
 		}
 		if have > len(steps) {
 			return fmt.Errorf("%w: the store has schema %d, this executable supports %d", ErrNewerStore, have, len(steps))
+		}
+		if len(recorded) != have {
+			return fmt.Errorf("%w: the store records a digest for %d of its %d migrations, so it cannot be shown to match", ErrMigrationDiffers, len(recorded), have)
+		}
+		for i, d := range recorded {
+			if d != digest(steps[i]) {
+				return fmt.Errorf("%w: migration %d differs from the one the store applied, so this executable was built from another migration list", ErrMigrationDiffers, i+1)
+			}
 		}
 		if have == len(steps) {
 			return nil
@@ -170,13 +191,19 @@ func (s *Store) migrate(ctx context.Context, steps []string) error {
 				return fmt.Errorf("no snapshot, so no migration: %w", err)
 			}
 		}
-		err := s.write(ctx, func(tx *sql.Tx) error {
+		err = s.write(ctx, func(tx *sql.Tx) error {
 			// Another process may have migrated while this one waited.
 			var now int
 			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&now); err != nil || now != have {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, appliedTable); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, steps[have]); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO applied_migrations (position, digest) VALUES (?, ?)", have+1, digest(steps[have])); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", have+1))
@@ -185,6 +212,117 @@ func (s *Store) migrate(ctx context.Context, steps []string) error {
 		if err != nil {
 			return fmt.Errorf("migration %d: %w", have+1, err)
 		}
+	}
+}
+
+// appliedTable sits outside the migration list, as user_version does: the
+// record of the list cannot be an entry in it.
+const appliedTable = `CREATE TABLE IF NOT EXISTS applied_migrations (
+  position INTEGER PRIMARY KEY, digest TEXT NOT NULL
+) STRICT`
+
+// digest is what the store records for an applied migration, and what
+// migrations.sum lists for it.
+func digest(step string) string {
+	h := sha256.Sum256([]byte(step))
+	return hex.EncodeToString(h[:])
+}
+
+// applied reads the schema version and the recorded digests, in position
+// order, from one statement, so a migration committing meanwhile cannot fall
+// between them.
+func (s *Store) applied(ctx context.Context) (int, []string, error) {
+	var have int
+	var recorded bool
+	err := s.db.QueryRowContext(ctx, `SELECT user_version, EXISTS (SELECT 1 FROM sqlite_schema
+		WHERE type='table' AND name='applied_migrations') FROM pragma_user_version`).Scan(&have, &recorded)
+	// The table comes with the first migration, in its transaction, and is
+	// never dropped.
+	if err != nil || !recorded {
+		return have, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT v.user_version, m.position, m.digest
+		FROM pragma_user_version AS v LEFT JOIN applied_migrations AS m ORDER BY m.position`)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var digests []string
+	for rows.Next() {
+		var pos sql.NullInt64
+		var d sql.NullString
+		if err := rows.Scan(&have, &pos, &d); err != nil {
+			return 0, nil, err
+		}
+		if !pos.Valid {
+			continue
+		}
+		if pos.Int64 != int64(len(digests)+1) {
+			return 0, nil, fmt.Errorf("%w: the store's record of applied migrations skips position %d", ErrMigrationDiffers, len(digests)+1)
+		}
+		digests = append(digests, d.String)
+	}
+	return have, digests, rows.Err()
+}
+
+// notOperatorStore refuses a directory inside the Claude directory, the plugin
+// data directory or the PLANWRIGHT_CORE_HOME override, where a release build
+// keeps the operator's store, or
+// one it cannot tell apart from them. Case is folded, since macOS file systems
+// usually fold it.
+func notOperatorStore(dir string) error {
+	if filepath.Clean(dir) != dir {
+		// Lexical cleaning reads a .. after a link differently from the file
+		// system.
+		return fmt.Errorf("%w: %s is not a clean path, so it cannot be told from the operator's store", ErrNotRelease, dir)
+	}
+	var homes []string
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_DIR"} {
+		if p := os.Getenv(v); p != "" {
+			homes = append(homes, p)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		homes = append(homes, filepath.Join(home, ".claude"))
+	}
+	if len(homes) == 0 {
+		return fmt.Errorf("%w: neither HOME nor a Claude directory is set, so %s cannot be told from the operator's store", ErrNotRelease, dir)
+	}
+	// These name a data home, not the Claude directory, so alone they cannot
+	// show that no other copy of the operator's store exists.
+	for _, v := range []string{"CLAUDE_PLUGIN_DATA", "PLANWRIGHT_CORE_HOME"} {
+		if p := os.Getenv(v); p != "" {
+			homes = append(homes, p)
+		}
+	}
+	at := strings.ToLower(resolved(dir))
+	for _, h := range homes {
+		h, err := filepath.Abs(h)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(strings.ToLower(resolved(h)), at)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("%w: %s is inside %s", ErrNotRelease, dir, h)
+		}
+	}
+	return nil
+}
+
+// resolved follows the links in the longest part of the clean path p that
+// exists.
+func resolved(p string) string {
+	rest := ""
+	for {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, rest)
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
 	}
 }
 

@@ -748,6 +748,20 @@ $msr_repos
 EOF
 }
 
+# mc_github_slug <repository>: owner/name of its origin remote on GitHub; 1
+# when it has no origin or one off GitHub, 2 when git cannot read it.
+mc_github_slug() {
+  mgs_url=$(mc_untrusted_git -C "$1" remote get-url origin 2>/dev/null)
+  case $? in
+    0) ;;
+    2) return 1 ;;
+    *) return 2 ;;
+  esac
+  mgs_slug=$(printf '%s\n' "$mgs_url" | sed -n -e 's#^[a-z+]*://\([^@/]*@\)\{0,1\}github\.com\(:[0-9]*\)\{0,1\}/##p' -e 's#^[^@/:]*@github\.com:##p' | sed -e 's#/$##' -e 's#\.git$##')
+  mc_valid_slug "$mgs_slug" || return 1
+  printf '%s\n' "$mgs_slug"
+}
+
 # mc_program_home <program>: the program home, or the script fails.
 mc_program_home() {
   /bin/bash "$script_dir/mc-program.sh" get "$1" home || mc_fail "the home of program $1 does not resolve"

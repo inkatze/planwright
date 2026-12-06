@@ -302,7 +302,6 @@ test-worker-command-guard-wrappers.sh	4.449
 test-flight-id.sh	4.414
 test-orchestrate-select-v2.sh	4.361
 test-fleet-lock-token-release.sh	4.349
-test-ci-reuse.sh	4.163
 test-discipline-cards.sh	4.093
 test-fleet-attention-watch.sh	3.987
 test-check-spec-literals.sh	3.956
