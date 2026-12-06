@@ -70,8 +70,9 @@ enqueue() {
   QID=$(col queued 2)
   [ -n "$QID" ] || fail "fixture: the launch of $1 was not queued: $RC $ERR"
 }
-# drain_as <token>: a drain run by a runner whose starting session held it.
-drain_as() { RUN_MC_TOKEN=$1 run mc-usage.sh drain --program alpha; }
+# drain_as <token>: a drain run by a runner whose starting session held it,
+# with that session's plugin root, which a launched profile's hooks name.
+drain_as() { RUN_MC_TOKEN=$1 RUN_PLUGIN_ROOT=$repo_root run mc-usage.sh drain --program alpha; }
 registered() {
   run mission-control-launch.sh list
   case $OUT in *"${tab}$1${tab}"*) return 0 ;; *) return 1 ;; esac
@@ -103,12 +104,16 @@ ho take --program alpha --session "$b" --window 1s
 holder_is "fixture: the successor holds the program" "$b"
 [ ! -e "$(rowfile "$a")" ] || fail "fixture: the handover left the predecessor's registry row"
 
+# With the user layer gone only the profile B's registry row records meets
+# the posture floor, so a launch here ran under B's token, not under none.
+mv "$fixhome/.claude/settings.json" "$tmp/user-settings.keep"
 enqueue after-handover
 drain_as "$tok_a"
 case $OUT in
   *"launched${tab}${QID}${tab}"*) ok "a drain by the runner the retired holder started launches as the live holder" ;;
   *) fail "the drain after a handover did not launch: $OUT $ERR" ;;
 esac
+mv "$tmp/user-settings.keep" "$fixhome/.claude/settings.json"
 registered after-handover && ok "and the queued unit is a registered session" || fail "the queued unit was never registered: $OUT"
 
 # The same through the runner itself: a pass arms the usage watcher, whose
@@ -121,6 +126,10 @@ if poll_until --what "the runner's drain to launch the queued unit" -- registere
 else
   fail "the runner's watch never launched the queued unit: $(cat "$fleet/mission-control/alpha/watchers/"*.log 2>&1)"
 fi
+# The watcher's run ends before the stop, which would otherwise cut its
+# drain short with the duty's lock held.
+poll_until --what "the usage watcher's run to end" -- sh -c "ls '$fleet/mission-control/alpha/watchers/'*.last >/dev/null 2>&1" \
+  || fail "fixture: the usage watcher's run never ended"
 run mc-watch.sh stop --program alpha
 
 # ---------------------------------------------------------------------------
