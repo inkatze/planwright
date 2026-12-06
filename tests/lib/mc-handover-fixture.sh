@@ -90,7 +90,8 @@ mkdir -p "$tmp/shim"
 # run <script> <args...>: against the fixture, the shim on PATH, as the
 # Claude session RUN_SESSION names (none when unset), from RUN_CWD (default
 # the fixture repository), with RUN_OVERLAY as the adopter overlay (default
-# the fixture's). Sets RC, OUT, ERR.
+# the fixture's), holding RUN_MC_TOKEN as its mission-control token (none
+# when unset). Sets RC, OUT, ERR.
 run() {
   r_script=$1
   shift
@@ -101,6 +102,7 @@ run() {
     -u PLANWRIGHT_MC_TOKEN -u CLAUDE_CONFIG_DIR \
     -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID ${RUN_SESSION:+"CLAUDE_CODE_SESSION_ID=$RUN_SESSION"} \
     ${RUN_TMUX_PANE:+"TMUX=$tmp/tmux.sock,1,0" "TMUX_PANE=$RUN_TMUX_PANE"} \
+    ${RUN_MC_TOKEN:+"PLANWRIGHT_MC_TOKEN=$RUN_MC_TOKEN"} \
     PATH="$tmp/bin:$PATH" PLANWRIGHT_ROOT="$core" PLANWRIGHT_REPO_ROOT="$repo" \
     PLANWRIGHT_ADOPTER_OVERLAY="${RUN_OVERLAY:-$adopter}" PLANWRIGHT_LOCAL_CONFIG="$tmp/absent.yml" \
     CLAUDE_DIR="$tmp/claude" HOME="$fixhome" PLANWRIGHT_FLEET_STATE_DIR="$fleet" \
