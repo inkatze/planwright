@@ -77,8 +77,8 @@ if [ "${1:-}" = --doc ]; then
   nl='
 '
   add() { findings="$findings$1$nl"; }
-  # Each test arm's paths: inside the root, present, not an instruction, and
-  # the fixture naming its code home's file.
+  # Each test arm's paths: inside the root and present, the code home no
+  # instruction, and the fixture naming its code home's file.
   old_ifs=$IFS
   IFS=$nl
   for line in $entries; do
