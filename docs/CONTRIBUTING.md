@@ -211,7 +211,7 @@ userland) and `macos-smoke`, on GitHub's hosted runners or, once the
 self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
 push runs in a `ci` run of its own that no later push cancels or replaces, and
 `check` joins the macOS jobs there, so a macOS failure fails that run. `main`
-is **red** from the moment a `ci` run on it fails or times out until a later
+is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
 one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
 before any new pull-request work (mission control's `red-main` duty reports
