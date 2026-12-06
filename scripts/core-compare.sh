@@ -17,7 +17,8 @@ unset CDPATH
 me=core-compare
 # The speed check's fixed run count per side, after one discarded warm-up.
 runs=21
-timeout_s=${PLANWRIGHT_CORE_COMPARE_TIMEOUT:-60}
+# Only an unset bound defaults; a set but empty one is refused below.
+timeout_s=${PLANWRIGHT_CORE_COMPARE_TIMEOUT-60}
 
 usage_text() {
   cat <<'EOF'

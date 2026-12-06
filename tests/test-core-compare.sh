@@ -483,7 +483,7 @@ OLDPWD=$tmp/empty run_h check --root -
 grep -q -- '--root - is not a directory' "$tmp/err" || fail "check, root -: not reported: $(cat "$tmp/err")"
 
 # --- the timeout must be a positive whole number of at most five digits.
-for t in 0 01 abc -1 100000; do
+for t in 0 01 abc -1 100000 ''; do
   PLANWRIGHT_CORE_COMPARE_TIMEOUT=$t run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
   [ "$rc" = 5 ] || fail "timeout $t: exit $rc, want 5"
 done
