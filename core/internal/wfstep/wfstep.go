@@ -344,7 +344,7 @@ func Steps(src []byte) ([]Step, error) {
 			if err := defaultShell(ls, inBlock, i, v); err != nil {
 				return nil, fmt.Errorf("line %d: %w", ls[i].n, err)
 			}
-		case k == "working-directory":
+		case k == "working-directory" && parent(ls, inBlock, i) == "run" && parent(ls, inBlock, parentLine(ls, inBlock, i)) == "defaults":
 			return nil, fmt.Errorf("line %d: a default working-directory, which moves where scripts/ resolves, is not modeled", ls[i].n)
 		case shellVar(k):
 			return nil, fmt.Errorf("line %d: an env setting %s, which bash reads as code or options, is not modeled", ls[i].n, k)
@@ -363,6 +363,30 @@ func Steps(src []byte) ([]Step, error) {
 		i = end - 1
 	}
 	return out, nil
+}
+
+// parentLine is the index of the key line holding line i, the nearest
+// content line above it at a smaller indent, or -1 at the top.
+func parentLine(ls []line, inBlock []bool, i int) int {
+	if i < 0 {
+		return -1
+	}
+	for j := i - 1; j >= 0; j-- {
+		if content(ls, inBlock, j) && ls[j].indent < ls[i].indent {
+			return j
+		}
+	}
+	return -1
+}
+
+// parent is the key holding line i, or "" when none does.
+func parent(ls []line, inBlock []bool, i int) string {
+	j := parentLine(ls, inBlock, i)
+	if j < 0 {
+		return ""
+	}
+	k, _, _ := key(ls[j].text)
+	return k
 }
 
 // shellVar reports whether an environment variable named k is one bash

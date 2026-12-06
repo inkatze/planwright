@@ -219,6 +219,10 @@ func TestADefaultShellIsJudged(t *testing.T) {
 		"jobs:\n  a:\n    defaults:\n      run:\n        shell: 'sh -e {0}'\n" + steps,
 		// An action input named shell is a mapping, not a shell.
 		"inputs:\n  shell:\n    description: x\nruns:\n  using: composite\n" + steps,
+		// So is one named working-directory, and a reusable workflow's input
+		// of that name sets no default for this file's steps.
+		"inputs:\n  working-directory:\n    description: x\nruns:\n  using: composite\n" + steps,
+		"jobs:\n  b:\n    uses: ./.github/workflows/x.yml\n    with:\n      working-directory: other\n  a:\n" + steps,
 	} {
 		if _, err := Steps([]byte(src)); err != nil {
 			t.Errorf("%q: %v", src, err)
@@ -261,6 +265,7 @@ func TestWhatAStepHandsItsScriptIsJudged(t *testing.T) {
 		"env:\n  BASH_ENV: ./x\njobs:\n  a:\n" + steps,
 		"jobs:\n  a:\n    env:\n      SHELLOPTS: xtrace\n" + steps,
 		"jobs:\n  a:\n    defaults:\n      run:\n        working-directory: other\n" + steps,
+		"defaults:\n  run:\n    working-directory: other\njobs:\n  a:\n" + steps,
 	} {
 		if _, err := Steps([]byte(src)); err == nil {
 			t.Errorf("%q passed", src)
