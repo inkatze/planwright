@@ -148,7 +148,8 @@ mise run check      # the full local equivalent of the CI gate
   untouched are not judged, a changed file the check cannot read fails
   whole, and a touched step in a form it does not model fails, even one
   with no `run:` block (a `uses:` step it can read is not judged); a local
-  run judges your working tree, CI the pushed commit;
+  run judges your working tree, CI the commit it checks out (for a pull
+  request, its merge with the base branch);
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
@@ -159,14 +160,12 @@ mise run check      # the full local equivalent of the CI gate
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the core gates: `check:core`, whose suite fails any core test that reads
   the real clock directly (a `time` package clock read or timer, a context
-  deadline, or any mention of `clock.Real`; take `internal/clock`'s fake
-  instead) and any
-  core code outside that package doing the same (naming `clock.Real` only
-  to hand it on, as the command's entry point does, is not a read), a read
-  hidden behind
-  another package's function, or made through a `clock.Real` held in a
-  variable, behind a type alias or embedded in a struct, staying out of its
-  sight; and
+  deadline, or `clock.Real`, which a test outside the clock package may not
+  even name; take `internal/clock`'s fake instead) and any core code outside
+  that package that reads it (naming `clock.Real` only to hand it on, as the
+  command's entry point does, is not a read); a read hidden behind another
+  package's function, or made through a `clock.Real` held in a variable,
+  behind a type alias or embedded in a struct, stays out of its sight; and
   `check:core-pin` (the committed checksum pin
   `core/release.sha256` is well formed and, off a release, stays the merge
   base's) and `check:core-shims` (every core shim only execs its own tree's

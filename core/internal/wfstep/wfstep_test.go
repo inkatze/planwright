@@ -221,14 +221,14 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		"an open quote, tagged":        " name: !!str \"x\n|\n \"\n" + hidden,
 		"an open quote, anchored":      " name: &n 'x\n|\n '\n" + hidden,
 		"an open flow list, tagged":    " on:\n  push:\n   branches: !!seq ['x\n|\n ', main]\n" + hidden,
-		"an open quote on its line":    " name:\n  \"x\n|\n \"\n" + hidden,
+		"an open quote under its key":  " name:\n  \"x\n|\n \"\n" + hidden,
 		"an open flow list as an item": " on:\n  push:\n   branches:\n    - [\"x\n|\n \"]\n" + hidden,
 		// A line the reader takes for the end of a steps list while YAML
 		// reads on leaves the steps after it unread.
 		"a comment in a flow list": "jobs:\n  a:\n    steps:\n      - env: [a, # ]\n      b]\n      - run: if true; then :; fi\n",
 		"a tab after a dash":       "jobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n      -\trun: if true; then :; fi\n      - run: if true; then :; fi\n",
-		// An explicit key or its value inside a list item, where a quote left
-		// open behind the indicator went unseen.
+		// An explicit key or its value, in a list item or under a key, where
+		// a quote left open behind the indicator went unseen.
 		"an explicit key in an item": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - ? k\n            : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
 		"an explicit value":          "jobs:\n  a:\n    name:\n      : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
 		"an explicit key left open":  "jobs:\n  a:\n    name:\n      ? \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
@@ -276,7 +276,7 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	for _, v := range []string{
 		`"a # b"`, `'[a,'`, `"{"`, `'it''s'`, `"a\\"`, `'a\'`, `['a\', b]`, `&n`, `!!null`, `&n    "x"`, "&n\t\"x\"",
 		`{}`, `{ }`, `{} # none`,
-		// Text that only looks like a steps key inside a flow mapping.
+		// Plain text holding a brace and a steps key, which is no flow mapping.
 		`Build, steps: all`, `push # {steps: x}`, `a {steps: b}`,
 		`[]`, `[a, b]`, `[ a , "b" ]`, "[a,\t\"b\"]", `!!seq [a, b]`, `[[a, "b"], ["c"]]`, `[a: ["b"]]`,
 		`[a"b, c]`, `[it's, x]`, `['it''s', 'x']`, `["a\\", "x"]`, `["a]", "x"]`, `["[", 'x']`,
@@ -290,9 +290,9 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 	}
 }
 
-// A flow mapping fails wherever it is written, and so does any brace outside
-// quotes in a flow list: an unquoted ${{ }} expression there opens a mapping
-// to YAML.
+// A flow mapping holding anything fails wherever it is written, and so does
+// any brace outside quotes in a flow list: an unquoted ${{ }} expression
+// there opens a mapping to YAML.
 func TestAFlowMappingFails(t *testing.T) {
 	const mapping, brace = "a flow mapping is not modeled", "a brace outside quotes in a flow list is not modeled"
 	for v, want := range map[string]string{
@@ -439,7 +439,8 @@ func TestABlockUnderABareHeaderIsText(t *testing.T) {
 		}
 	}
 	// The block ends where the indent returns to the item's dash: the
-	// nested item's sibling is structure again, and so is a later job.
+	// nested item's sibling is structure again, and so is a later key of
+	// the job.
 	for name, src := range map[string]string{
 		"a sibling of a nested item": "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - - |\n              text\n            - x: 1\n              steps:\n                - run: if true; then echo; fi\n",
 		"a step after the block":     "jobs:\n  a:\n    strategy:\n      matrix:\n        note:\n          - |\n            text\n    steps:\n      - run: if true; then echo; fi\n",

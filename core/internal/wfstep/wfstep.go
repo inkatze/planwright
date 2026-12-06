@@ -33,7 +33,9 @@ type Step struct {
 	// by.
 	Text   string
 	HasRun bool
-	// Run is the command block, a block scalar's indent removed.
+	// Run is the command block: a block scalar's indent removed and a
+	// folded one joined, ending in one line break whatever its chomping
+	// indicator says.
 	Run   string
 	Shell string
 	// Err names a part of the step the subset does not model.
