@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/redact"
 	_ "modernc.org/sqlite"
 )
@@ -49,14 +50,17 @@ type Options struct {
 	BusyTimeout time.Duration
 	// Snapshots is how many snapshots are kept.
 	Snapshots int
-	Now       func() time.Time
+	// Clock stamps every record and is required: Open reads it once and
+	// refuses when there is none or reading it panics. There is no default,
+	// so no store reads the real clock unasked.
+	Clock clock.Clock
 }
 
 // Store is an open store.
 type Store struct {
-	db   *sql.DB
-	opts Options
-	now  func() time.Time
+	db    *sql.DB
+	opts  Options
+	clock clock.Clock
 }
 
 // Open opens or creates the store at o.Dir, migrating it to this
@@ -67,8 +71,8 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if !filepath.IsAbs(o.Dir) || o.BusyTimeout < time.Millisecond || o.Snapshots < 1 {
 		return nil, errors.New("store: want an absolute directory, a busy timeout of at least a millisecond and a snapshot count")
 	}
-	if o.Now == nil {
-		o.Now = time.Now
+	if !readable(o.Clock) {
+		return nil, errors.New("store: want a clock that can be read")
 	}
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
@@ -98,12 +102,28 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, opts: o, now: o.Now}
+	s := &Store{db: db, opts: o, clock: o.Clock}
 	if err := s.migrate(ctx, steps); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: %w", file, busy(err))
 	}
 	return s, nil
+}
+
+// readable reports whether clk gives a reading. A nil pointer of a clock type
+// is not a nil Clock and panics when read, so the clock is read once here
+// rather than compared to nil.
+func readable(clk clock.Clock) (ok bool) {
+	if clk == nil {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	clk.Now()
+	return true
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -247,7 +267,7 @@ func (s *Store) Snapshot(ctx context.Context) error {
 	// A clock that reads the same twice must not make a snapshot, and so a
 	// migration, impossible: the sequence keeps names apart and in order. One
 	// that steps back must not name the new copy older than the newest kept.
-	at := s.now().UnixNano()
+	at := s.clock.Now().UnixNano()
 	if len(kept) > 0 {
 		if newest, ok := stampOf(kept[len(kept)-1]); ok && newest >= at {
 			at = newest + 1
@@ -309,7 +329,7 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 		return false, err
 	}
 	if len(kept) > 0 {
-		if at, ok := stampOf(kept[len(kept)-1]); ok && s.now().Sub(time.Unix(0, at)) < interval {
+		if at, ok := stampOf(kept[len(kept)-1]); ok && s.clock.Now().Sub(time.Unix(0, at)) < interval {
 			return false, nil
 		}
 	}
@@ -340,7 +360,7 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.Policy == nil {
 		policy = []byte("{}")
 	}
-	at := s.now().Unix()
+	at := s.clock.Now().Unix()
 	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,created,updated)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
@@ -414,19 +434,19 @@ func harnessSession(b []byte) (string, error) {
 // PutRule writes a standing rule.
 func (s *Store) PutRule(ctx context.Context, id, text string) error {
 	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text, at=excluded.at",
-		id, redact.Text(text), s.now().Unix())
+		id, redact.Text(text), s.clock.Now().Unix())
 }
 
 // PutPrompt stores a prompt envelope.
 func (s *Store) PutPrompt(ctx context.Context, id, session, envelope string) error {
 	return s.exec(ctx, "INSERT INTO prompts (id,session,envelope,at) VALUES (?,?,?,?)",
-		id, session, redact.Text(envelope), s.now().Unix())
+		id, session, redact.Text(envelope), s.clock.Now().Unix())
 }
 
 // AddEvent appends an event.
 func (s *Store) AddEvent(ctx context.Context, session, kind, body string) error {
 	return s.exec(ctx, "INSERT INTO events (session,kind,body,at) VALUES (?,?,?,?)",
-		session, kind, redact.Text(body), s.now().Unix())
+		session, kind, redact.Text(body), s.clock.Now().Unix())
 }
 
 // DecisionEntry is one line of the decision log.
@@ -443,7 +463,7 @@ type DecisionEntry struct {
 // LogDecision appends to the log file, then indexes the line. The write lock
 // spans both, so an index row always points at a whole line.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
-	at := s.now().UTC()
+	at := s.clock.Now().UTC()
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {
@@ -491,7 +511,7 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		return 0, errors.New("store: a retention limit needs an age or a row count")
 	}
 	var total int64
-	now := s.now()
+	now := s.clock.Now()
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		del := func(q string, args ...any) error {
 			r, err := tx.ExecContext(ctx, q, args...)
