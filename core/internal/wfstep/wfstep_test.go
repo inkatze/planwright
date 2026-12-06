@@ -107,6 +107,7 @@ func TestAStepCallingAnythingElseFails(t *testing.T) {
 		"- shell: bash --rcfile /tmp/x -i {0}\n  run: scripts/a.sh\n",
 		"- shell: bash -e\n  run: scripts/a.sh\n",
 		"- shell: bash --posix {0}\n  run: scripts/a.sh\n",
+		"- shell: bash - {0}\n  run: scripts/a.sh\n",
 	} {
 		if got := judged(t, step); len(got) == 0 {
 			t.Errorf("%q passed", step)
@@ -229,10 +230,13 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		"a tab after a dash":       "jobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n      -\trun: if true; then :; fi\n      - run: if true; then :; fi\n",
 		// An explicit key or its value, in a list item or under a key, where
 		// a quote left open behind the indicator went unseen.
-		"an explicit key in an item": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - ? k\n            : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
-		"an explicit value":          "jobs:\n  a:\n    name:\n      : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
-		"an explicit key left open":  "jobs:\n  a:\n    name:\n      ? \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
-		"an explicit key, tabbed":    "jobs:\n  a:\n    ?\tsteps\n    :\n      - run: if true; then :; fi\n",
+		"an explicit key in an item":  "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - ? k\n            : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit value":           "jobs:\n  a:\n    name:\n      : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit key left open":   "jobs:\n  a:\n    name:\n      ? \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit key, tabbed":     "jobs:\n  a:\n    ?\tsteps\n    :\n      - run: if true; then :; fi\n",
+		"an explicit key alone":       "jobs:\n  a:\n    ?\n      - run: if true; then :; fi\n",
+		"an explicit key and a tab":   "jobs:\n  a:\n    ?\tsteps\n      - run: if true; then :; fi\n",
+		"an explicit value and a tab": "jobs:\n  a:\n    name:\n      :\t\"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {
@@ -256,7 +260,7 @@ func TestAValueLeftOpenFails(t *testing.T) {
 		`[a, # ]`, `[a, #]`, `[a # , b]`, `["a" # ]`, `["a"#]`, `[#a]`, `[[a]#]`,
 		// A quote after a space or colon inside an entry opens a quoted
 		// text for some readers and is a plain character for others.
-		`[a: "b, c]`, `[a "b #", c]`, `["a":"b, c]`, `[a: 'b, c]`, `[[a]'b']`, `["a" 'b']`,
+		`[a: "b, c]`, `[a "b #", c]`, `["a":"b, c]`, `[a: 'b, c]`, `[[a]'b']`, `["a" 'b']`, "[a\t\"b, c]",
 	} {
 		got, err := Check([]byte(" name: "+v+hidden), nil)
 		if err == nil && len(got) == 0 {
@@ -296,7 +300,7 @@ func TestAValueClosedOnItsLineIsRead(t *testing.T) {
 func TestAFlowMappingFails(t *testing.T) {
 	const mapping, brace = "a flow mapping is not modeled", "a brace outside quotes in a flow list is not modeled"
 	for v, want := range map[string]string{
-		`{a: b}`: mapping, `{} x`: mapping, `{}#x`: mapping,
+		`{a: b}`: mapping, `{} x`: mapping, `{}#x`: mapping, `{a: b} # {}`: mapping,
 		`[a, {b: c}]`: brace, `[src/*.{ts,tsx}]`: brace, `[x, ${{ matrix.os }}]`: brace,
 	} {
 		_, err := Steps([]byte("name: " + v + "\njobs:\n  a:\n    steps:\n      - run: scripts/a.sh\n"))
@@ -392,6 +396,59 @@ func TestABlockIsReadAsYAMLReadsIt(t *testing.T) {
 		if steps[0].Run != c[1] {
 			t.Errorf("%s: run %q, want %q", name, steps[0].Run, c[1])
 		}
+	}
+}
+
+// The layouts a steps list and its items are commonly written in are read:
+// CRLF line ends, the list at its key's own indent, a comment after the
+// steps key, and an item whose keys start on the line after its dash.
+func TestCommonLayoutsAreRead(t *testing.T) {
+	for name, src := range map[string]string{
+		"CRLF line ends":        "jobs:\r\n  a:\r\n    steps:\r\n      - run: scripts/a.sh\r\n",
+		"a list at its key":     "jobs:\n  a:\n    steps:\n    - run: scripts/a.sh\n",
+		"a comment after steps": "jobs:\n  a:\n    steps: # the job's steps\n      - run: scripts/a.sh\n",
+		"a dash on its own":     "jobs:\n  a:\n    steps:\n      -\n        run: scripts/a.sh\n",
+	} {
+		steps, err := Steps([]byte(src))
+		if err != nil || len(steps) != 1 || steps[0].Err != nil || steps[0].Run != "scripts/a.sh" {
+			t.Errorf("%s: %+v %v", name, steps, err)
+		}
+		if got, err := Check([]byte(src), nil); err != nil || len(got) != 0 {
+			t.Errorf("%s: %v %v", name, got, err)
+		}
+	}
+	for name, step := range map[string]string{
+		"a dash on its own, with logic": "-\n  run: if true; then :; fi\n",
+		"a dash and nothing else":       "-\n",
+	} {
+		if got := judged(t, step); len(got) != 1 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// A comment or blank line between two steps belongs to neither, so editing
+// it touches no step.
+func TestACommentBetweenStepsTouchesNone(t *testing.T) {
+	file := func(note string) []byte {
+		return workflow("- run: if true; then :; fi\n", "", "# "+note, "- run: scripts/a.sh\n")
+	}
+	if got, err := Check(file("new words"), file("old words")); err != nil || len(got) != 0 {
+		t.Errorf("%v %v", got, err)
+	}
+}
+
+// A double-quoted command is judged as the text its escapes stand for.
+func TestAQuotedCommandIsDecoded(t *testing.T) {
+	steps, err := Steps(workflow("- run: \"scripts/a.sh\\n\\tscripts/b.sh \\\"x\\\" \\/y \\\\z\"\n"))
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("%v %v", steps, err)
+	}
+	if want := "scripts/a.sh\n\tscripts/b.sh \"x\" /y \\z"; steps[0].Run != want {
+		t.Errorf("run %q, want %q", steps[0].Run, want)
+	}
+	if got := judged(t, "- run: \"scripts/a.sh\\nrm -rf x\"\n"); len(got) != 1 {
+		t.Errorf("a second command behind an escaped line break: %v", got)
 	}
 }
 
