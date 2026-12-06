@@ -33,8 +33,9 @@
 #      signature is re-verified keyed off the origin tag's own signedness — the
 #      creation gates and the tag create+push stay skipped. And a resume that
 #      finds the Release already present but the merged release PR still
-#      `autorelease: pending` performs only the idempotent relabel (REQ-B1.4,
-#      D-12) and the step-6 re-run, rather than dying "already published" and
+#      `autorelease: pending` performs only the step-4a release-branch advance,
+#      the idempotent relabel (REQ-B1.4, D-12) and the step-6 re-run, rather
+#      than dying "already published" and
 #      leaving release-please deadlocked.
 #   3. Create the annotated tag on the release SHA, signing per the
 #      `require_signed_tags` knob (`auto`/`require`/`never`, D-4/REQ-D1.4).
@@ -630,8 +631,9 @@ changelog_notes() {
 }
 
 # Skipped when the Release already exists (release_present): on that path only the
-# idempotent relabel below (closing the release-please deadlock window, REQ-B1.4)
-# and the window-lock re-run happen, without re-creating the Release.
+# release-branch advance and the idempotent relabel below (closing the
+# release-please deadlock window, REQ-B1.4) and the window-lock re-run happen,
+# without re-creating the Release.
 if [ "$release_present" -eq 0 ]; then
   notes_file=$(mktemp "${TMPDIR:-/tmp}/release-publish-notes.XXXXXX") || die "could not create a temp file for the release notes"
   trap 'rm -f "$notes_file"' EXIT
