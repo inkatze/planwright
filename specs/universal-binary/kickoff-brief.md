@@ -869,3 +869,147 @@ Class: meaning
 Lens-pass: section 10, "Amendment — the unbuilt verdict and migration work retired into core-rewrite", "Lens review pass (delta-scoped, spec class, 2026-12-02)"
 Anchor: `e83a4802be062a45250658c4f1651b0ef0067f20` — computed as
 `scripts/spec-anchor.sh specs/universal-binary`
+
+### Amendment — macOS once per merge on main, Linux-only pull-request checks, installs on releases (meaning-class, 2026-12-04)
+
+**Mode:** post-merge amendment on its own spec PR (meaning-class, per
+REQ-A3.3), operator-directed through mission control ("I like your plan
+including only running the mac tests once on main for what really needs
+it"); branch `planwright/universal-binary/amendment-2`. Walked from spec
+commit `323bd24e`; the prior anchor recomputed clean and the validator
+reported 0 errors, 0 warnings before the walk. Every question was relayed
+to the operator by mission control, and each answer below is theirs.
+
+**What changed.** REQ-B1.7 supersedes REQ-B1.6: macOS leaves the
+pull-request workflow and runs once per push to main, each push in a run
+and concurrency group of its own, carrying the full suite, harness and
+smoke until an amendment narrows it; pull requests require exactly `check`
+and `title`. REQ-B1.8 defines a red main, puts its fix ahead of new
+pull-request work while green pull requests keep merging, and bars a
+release while main is red or from a commit whose own main run is not
+green. REQ-B1.9 makes marketplace installs follow a `release` ref that
+only the publish step moves. D-20 records the decision and supersedes
+D-13, keeping its platforms, repair-first, blocking and revert rules. Task
+4.3 carries the CI, tooling and red-main change; Task 4.4 the marketplace
+pin.
+
+**Operator decisions** (2026-12-04, verbatim answers relayed by the hub):
+
+- REQ-F1.6 was already superseded by REQ-H1.1 and lives in core-rewrite as
+  its REQ-B1.13, so it is not superseded again: one rule in REQ-B1.7 covers
+  every macOS job, that first-run test included ("One rule for all
+  (Recommended)").
+- While main is red on macOS, the fix goes first and merges continue ("Fix
+  first, keep merging (Recommended)").
+- The spec carries a task for the follow-up CI work ("Add a task
+  (Recommended)"): Task 4.3.
+- Raised by the hub mid-walk and checked on this host (the installed
+  `0.88.0` recorded a commit past the `v0.88.0` tag): installs are pinned to
+  releases ("Pin to releases (Recommended)"): REQ-B1.9 and Task 4.4.
+- Tasks 4.3 and 4.4 carry no ordering edge ("Both now (Recommended)").
+- The pin is a `release` branch the publish step fast-forwards ("Release
+  branch (Recommended)").
+- The lens-pass dispositions below, as a set ("Approve all
+  (Recommended)").
+
+**Spec edits:** `requirements.md` (REQ-B1.6 `Superseded-by`; REQ-B1.7,
+REQ-B1.8, REQ-B1.9 added; a Scope bullet; REQ-H1.1's kill-switch citations
+qualified as core-rewrite's, annotated; Changelog entry dated 2026-12-04);
+`design.md` (D-13 `Superseded-by`; D-20 added); `tasks.md` (Tasks 4.3 and
+4.4 added; the Task 4.1 Awaiting-input note's required-check ask marked
+superseded); `test-spec.md` (REQ-B1.6 entry marked superseded; entries for
+REQ-B1.7, REQ-B1.8, REQ-B1.9; a coverage-mix note). `Last reviewed:` bumped
+on all four files.
+
+**Design ledger.** D-13 superseded by D-20; every other D-ID confirmed,
+rationale intact.
+
+**Task graph.** Task 4.3 depends on Task 4.2; Task 4.4 depends on nothing.
+Deliberate non-edge: Task 4.3 does not depend on Task 4.4, by the
+operator's choice; the window before the pin lands carries the exposure
+unreleased main already carries.
+
+**Out-of-bundle follow-ups.** Observation `455c84f4` routes to
+core-rewrite's batched amendment its REQ-B1.13 entry citing REQ-B1.7 and
+the narrowing of the main macOS run to a marked platform-dependent set.
+Mission control launches Tasks 4.3 and 4.4 after this spec PR merges; its
+program rule tying ready flips to the `ci-macos` label is its own to
+update.
+
+#### Lens review pass (delta-scoped, spec class, 2026-12-04)
+
+Path: fan-out, one read-only reviewer per spec-class lens over the
+amendment diff, then a self-critique pass; findings validated against the
+files (`release-publish.sh`'s CI gate, `ci.yml`'s concurrency, the
+release flow) before disposition.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 6 | release gate misattributed to release-please; two release rules in one sentence; uncancelled runs under-specified; shipped Tasks 4.1 and 4.2 required-check text; pin mechanics; scope wording |
+| Ambiguity and interpretation forks | 11 | "run", "red main", "ahead of", "MAY keep merging", publishing act, release commit, "Linux jobs", reader set, pin form, pin writer, unnamed test |
+| Citation and coverage integrity | 6 | REQ-H1.1's unqualified REQ-B1.7 collides; changelog incomplete; D-20 heading marker; Task 4.2 citations; reflow; B1.6 dependency |
+| Dead verification paths | 7 | pin-move test absent; watcher unnamed; post-merge clauses; branch protection unowned; reader set ungreppable; release gate test; post-release check |
+| Decision-domain gaps | 8 | adopter refs; hotfix path; tag vs commit; rollback and pin timing; extra-files seam; write permission; burst cost; red-main release PR |
+| Testability | 10 | post-merge and post-release Done-when clauses; unnamed operator act; unasserted deliverables; release-tag definition |
+| Cross-file consistency | 7 | Task 4.1 and 4.2 required checks and Awaiting note; docs unnamed; `title` home; `mc-readiness.sh`; core-rewrite back-pointer; coverage-mix; Windows bullet |
+| Documentation and glossary drift | 9 | Tasks 4.1 and 4.2 stale; D-13 revert rule; two release rules; release-please claim; "pin" collides with the core pin job; undefined terms; unverifiable install claim; figures in an Alternatives item |
+| Rendered-content safety | n/a | the prose renders into no executing or markup context |
+| Performance, concurrency / state, error handling | n/a | a prose contract has no execution path |
+
+Altitude check (REQ-H1.3): not applicable; the altitude record from first
+activation stands and nothing here moves it. Ship-gate check (REQ-L1.4):
+the out-of-band follow-ups are Tasks 4.3 and 4.4 and observation
+`455c84f4`, each a recorded home. Enforcement check: the enforcement lens
+flags none of REQ-B1.7, REQ-B1.8 or REQ-B1.9.
+
+**Dispositions** (operator, 2026-12-04, approved as a set). Overlapping
+findings across lenses are merged here.
+
+- Applied: the release gate attributed to `scripts/release-publish.sh`'s
+  CI check; a new refusal while main is red added to Task 4.3, covering the
+  tip-red reading of "no release while main is red"; "red main" defined
+  with its clearing condition; "fix first" scoped to new launches, with no
+  merge block; per-push concurrency groups with the burst cost accepted;
+  "Linux jobs" and the exact required checks (`check`, `title`) named;
+  D-13's revert rule kept in D-20; the `release` branch pin with its writer,
+  ordering, adopter-ref documentation, hotfix path and the rejected
+  tag-bump and extra-files alternatives; post-merge and post-release
+  evidence moved to operator-owned `[manual]` lines; Tasks 4.3 and 4.4
+  naming their files, tests and the operator's branch-protection act, with
+  a `ci-macos`-absent clause; the REQ-H1.1 qualifier; changelog
+  completeness; the scope wording; the installed-commit evidence named;
+  "marketplace pin" distinguished from the core release pin; the Task 4.1
+  Awaiting note reworded.
+- Deferred: the core-rewrite back-pointer and narrowing, to core-rewrite's
+  batched amendment through observation `455c84f4`.
+- Declined: editing the text of shipped Tasks 4.1 and 4.2 (kept as the
+  record; Task 4.3 sets branch protection); a supersession marker in D-20's
+  heading (this bundle's D-19 carries it in the body); relabelling D-20's
+  measured figures (the number-copy guard passes them); the validator's
+  REQ-H1.1 warning (a citation qualifier, with no change to what is
+  verified).
+
+**Post-lens sweep.** REQ-B1.6 and D-13 remain cited by shipped Tasks 4,
+4.1, 4.2 and 10, by superseded records, by the Windows Deferred bullet
+(whose rationale is D-13's) and by earlier brief sections (append-only); no
+other stale reference. Lint: markdownlint clean on the edited files; the
+number-copy guard passes.
+
+Signed off: 2026-12-04 (operator, via the hub: "Sign off (Recommended)").
+
+Class: meaning
+Lens-pass: section 9, "Amendment — macOS once per merge on main, Linux-only pull-request checks, installs on releases", "Lens review pass (delta-scoped, spec class, 2026-12-04)"
+Anchor: `41fba90a24b7fcd3fbd1472e33de7629ff096f20` — computed as
+`scripts/spec-anchor.sh specs/universal-binary`
+
+### Re-anchor — the REQ-H1.1 kill-switch citation qualified (expression-only, 2026-12-04)
+
+A review thread on the spec PR found REQ-H1.1's kill-switch parenthetical
+qualified REQ-H1.3 as core-rewrite's but left REQ-B1.7 bare, which this
+bundle now also defines. The citation now reads core-rewrite REQ-B1.7,
+matching what the amendment's changelog already stated. Cites the
+2026-12-04 expression-only Changelog entry in `requirements.md`.
+
+Class: expression-only
+Anchor: `25ffac3b7d84a4ee2f3caa8aa7cba1f605f7277f` — computed as
+`scripts/spec-anchor.sh specs/universal-binary`
