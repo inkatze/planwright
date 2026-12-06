@@ -161,6 +161,10 @@ hook_git() {
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# Every check below reads the repository at the target directory, never one an
+# inherited selector names.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_NAMESPACE GIT_PREFIX
 
 # A headless worker that hits a credential prompt would hang the whole
 # convergence loop with no output. Failing the fetch fast, with a reason the

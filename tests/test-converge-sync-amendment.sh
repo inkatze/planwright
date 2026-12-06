@@ -11,6 +11,8 @@ set -eu
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_NAMESPACE GIT_PREFIX
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
@@ -291,6 +293,27 @@ c1() {
   echo "ok c1: a unit branch syncs as before"
 }
 
+# A git selector the caller's environment carries does not choose the
+# repository the checks read: pointed at a unit branch's worktree, it would
+# otherwise pass that branch off as the one being synced.
+d1() {
+  local before
+  fixture d1
+  set_knobs
+  gitc "$T/primary" worktree add -q -b planwright/demo/task-1 "$T/unit" origin/main 2>/dev/null
+  before=$(gitc "$W" rev-parse HEAD)
+  RC=0
+  ERR=$(GIT_DIR="$T/primary/.git/worktrees/unit" PLANWRIGHT_WORKER_SCOPE=task-1 PLANWRIGHT_WORKER_SESSION_RECORD='' \
+    CLAUDE_PROJECT_DIR="$W" "$SYNC" "$W" 2>&1 >/dev/null) || RC=$?
+  [ "$RC" -eq 10 ] || fail "d1: an inherited GIT_DIR should not admit the amendment branch, got $RC: $ERR"
+  case $ERR in
+    *"launch does not name"*) ;;
+    *) fail "d1: the refusal does not name the amendment branch's own reason: $ERR" ;;
+  esac
+  [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "d1: a refused sync moved the amendment branch"
+  echo "ok d1: an inherited git selector does not redirect the sync's checks"
+}
+
 a1
 a2
 a3
@@ -299,5 +322,6 @@ b2
 b3
 b4
 c1
+d1
 
 echo "PASS: test-converge-sync-amendment.sh"
