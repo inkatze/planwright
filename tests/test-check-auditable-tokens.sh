@@ -160,15 +160,22 @@ with_bullet "$tmp/shell" 's/in any language/in portable shell/'
 run_g "$tmp/shell"
 want_fail "language named" "portable shell"
 
-# --- the docs page is required, and the line links it.
+# --- the docs page is required, and the line names it by its resolution path:
+# doctrine may not relative-link docs/ (check-doc-links), so a backticked path.
 new_tree "$tmp/no-page"
 rm "$tmp/no-page/$PAGE"
 run_g "$tmp/no-page"
 want_fail "docs page missing" "$PAGE"
 
-with_bullet "$tmp/no-link" 's|(../docs/core-rewrite/auditability.md)||'
-run_g "$tmp/no-link"
-want_fail "docs link dropped" "auditability.md"
+# shellcheck disable=SC2016 # the backticks are the line's literal text
+with_bullet "$tmp/no-ref" 's|(`docs/core-rewrite/auditability.md`)||'
+run_g "$tmp/no-ref"
+want_fail "docs reference dropped" "auditability.md"
+
+# shellcheck disable=SC2016 # the backticks are the line's literal text
+with_bullet "$tmp/rel-link" 's|(`docs/core-rewrite/auditability.md`)|([criteria](../docs/core-rewrite/auditability.md))|'
+run_g "$tmp/rel-link"
+want_fail "relative docs link" "auditability.md"
 
 # --- the bullet gone fails, naming the head token.
 new_tree "$tmp/no-bullet"
