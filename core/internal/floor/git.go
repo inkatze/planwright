@@ -585,7 +585,7 @@ func (h *hits) gitPrograms(sub string, args []word) {
 	dashes := false
 	for i, a := range args {
 		t := a.text
-		if strings.HasPrefix(strings.ToLower(t), "ext::") {
+		if lower := strings.ToLower(t); strings.HasPrefix(lower, "ext::") || strings.Contains(lower, "=ext::") {
 			ask("reaches a remote through a command the URL names")
 			continue
 		}
