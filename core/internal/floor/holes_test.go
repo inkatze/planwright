@@ -621,3 +621,30 @@ func TestAnEventThatNamesNobodyInvitesNobody(t *testing.T) {
 		expect(t, f, row, tool("mcp__x__create_event", in), verdict{in, []Class{ClassMessage}, true})
 	}
 }
+
+// A container client runs a program by its subcommand, not by a word that
+// happens to be one elsewhere in the command.
+func TestAContainerVerbIsReadWhereTheSubcommandGoes(t *testing.T) {
+	all := append([]Class{ClassUnresolved}, Kinds...)
+	expectBash(t, []verdict{
+		{`docker logs run`, nil, false},
+		{`docker build -t run .`, nil, false},
+		{`kubectl get pods -n debug`, nil, false},
+		{`kubectl -n debug get pods`, nil, false},
+		{`kubectl --namespace=exec logs p`, nil, false},
+		{`docker --context run ps`, nil, false},
+		{`podman inspect attach`, nil, false},
+		{`docker logs web-1`, nil, false},
+		{`docker compose logs run`, nil, false},
+		{`docker --context x run img sh`, all, false},
+		{`docker -H unix:///x exec c sh`, all, false},
+		{`kubectl -n ns exec p -- sh`, all, false},
+		{`kubectl --namespace=ns debug p`, all, false},
+		{`docker container run img`, all, false},
+		{`docker compose -f c.yml run svc sh`, all, false},
+		{`docker $verb img`, all, false},
+		{`docker "$opt" ps`, all, false},
+		{`docker compose $verb svc`, all, false},
+		{`docker --some-new-option x run img`, all, false},
+	})
+}

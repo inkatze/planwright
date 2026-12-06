@@ -558,11 +558,67 @@ npx bunx pnpx dlx iex invoke-expression invoke-command icm start-process saps`)
 // runsPackages run a package's or a container's program by a subcommand.
 var runsPackages = wordSet(`npm pnpm yarn bun cargo gem twine poetry uv mix hatch flit helm`)
 
-// containerClients run a program in a container or a pod by a verb.
+// containerClients run a program in a container or a pod by a subcommand.
 var containerClients = wordSet(`docker podman kubectl`)
 
-// containerRuns are the verbs that do it, wherever they come in the command.
-var containerRuns = wordSet(`run exec debug attach`)
+// containerRuns are the subcommands that do it: a verb, or a group and its
+// verb. containerGroups are the groups.
+var (
+	containerRuns = map[string]bool{"run": true, "exec": true, "debug": true, "attach": true,
+		"container run": true, "container exec": true, "container attach": true,
+		"compose run": true, "compose exec": true}
+	containerGroups = wordSet(`container compose`)
+)
+
+// containerValued are the options before a subcommand that take the next
+// word as their value, and containerFlags those that take none.
+var (
+	containerValued = wordSet(`--config -c --context -H --host -l --log-level --tlscacert --tlscert --tlskey
+--connection --url --identity --root --runroot --storage-driver --storage-opt --tmpdir --runtime -n --namespace
+--kubeconfig -s --server --cluster --user --token --as --as-group --request-timeout --cache-dir
+--certificate-authority --client-certificate --client-key --tls-server-name -f --file -p --project-name
+--profile --env-file --project-directory --ansi --progress --parallel`)
+	containerFlags = wordSet(`-D --debug --tls --tlsverify --insecure-skip-tls-verify --match-server-version
+--warnings-as-errors --dry-run --compatibility`)
+)
+
+// container judges a container client's command by its subcommand, which
+// follows the client's own options. An option the floor does not know may
+// take the next word as its value, so the subcommand's place is lost and a
+// running verb anywhere after it asks.
+func (h *hits) container(name string, args []word) {
+	ask := func() { h.unsure(name+" runs another program in a form the floor does not read", Kinds...) }
+	group := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case !a.lit:
+			ask()
+			return
+		case strings.HasPrefix(a.text, "-"):
+			switch {
+			case strings.Contains(a.text, "=") || containerFlags[a.text]:
+			case containerValued[a.text]:
+				i++
+			default:
+				for _, r := range args[i+1:] {
+					if !r.lit || containerRuns[r.text] {
+						ask()
+						return
+					}
+				}
+				return
+			}
+		case containerRuns[group+a.text]:
+			ask()
+			return
+		case group == "" && containerGroups[a.text]:
+			group = a.text + " "
+		default:
+			return
+		}
+	}
+}
 
 // mailers send a message to a person.
 var mailers = wordSet(`mail mailx sendmail mutt neomutt msmtp swaks s-nail`)
@@ -622,12 +678,7 @@ func (h *hits) command(w []word, depth int) {
 			h.ask(ClassSecret, "a claude command can set what a session may do")
 		}
 	case containerClients[name]:
-		for _, a := range args {
-			if !a.lit || containerRuns[a.text] {
-				h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
-				break
-			}
-		}
+		h.container(name, args)
 	case runners[name]:
 		if len(args) > 0 {
 			h.unsure(name+" runs another program in a form the floor does not read", Kinds...)
