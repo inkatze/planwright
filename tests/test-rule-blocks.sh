@@ -960,6 +960,16 @@ fake_root "$sixth_root" 0.70.0
 PATH="$stub:$PATH" mc_run mc-panel.sh install --program alpha --root "$sixth_root" --now 5110
 expect_rc "a record that cannot be written after both events fails the check" 1
 expect_err "naming both events as stored" "the planwright-updated and doctrine-changed events are stored but the install record could not be written"
+# A doctrine event that cannot be stored after the update event was names the
+# stored one too.
+stub2="$tmp/stub2"
+mkdir -p "$stub2"
+# shellcheck disable=SC2016 # the stub expands these, not this shell
+printf '#!/bin/sh\nfor a; do prev=${last:-}; last=$a; done\ncase $last in */events/e*) ! grep -q "	doctrine-changed	" "$prev" || exit 1 ;; esac\nexec %s "$@"\n' "$real_mv" >"$stub2/mv"
+chmod 755 "$stub2/mv"
+PATH="$stub2:$PATH" mc_run mc-panel.sh install --program alpha --root "$sixth_root" --now 5115
+expect_rc "a doctrine event that cannot be stored after the update event fails the check" 1
+expect_err "naming the update event as stored" "the planwright-updated event is stored but the doctrine-changed event could not be stored"
 
 # A copy whose doctrine cannot be digested fails the check with nothing stored.
 events_before=$(events_of planwright-updated)

@@ -925,7 +925,7 @@ if [ "$verb" = install ]; then
   # again by the next check.
   if [ -n "$doc_text" ]; then
     mc_event emit --program "$program" --now "$NOW" -- doctrine-changed "$program" "$doc_text" >/dev/null \
-      || mc_fail "the doctrine-changed event could not be stored"
+      || mc_fail "${kind:+the $kind event is stored but }the doctrine-changed event could not be stored"
   fi
   stored=$kind
   [ -z "$doc_text" ] || stored="${stored:+$stored and }doctrine-changed"
