@@ -334,9 +334,13 @@ func (h *hits) mcpName(words []string, flat string, input json.RawMessage) bool 
 		h.deny(ClassMerge, "merging a pull request is a human gate")
 	case flat == "updateref" || flat == "updatereference":
 		// A connector may honour the key in any letter case, and two readers of
-		// a repeated key may take different ones.
-		forces := fieldsFold(input, "force")
-		if len(forces) == 0 || len(forces) == 1 && string(forces[0]) == "false" {
+		// a repeated key may take different ones, so every occurrence must be
+		// a literal false.
+		forced := false
+		for _, v := range fieldsFold(input, "force") {
+			forced = forced || string(v) != "false"
+		}
+		if !forced {
 			return true
 		}
 		h.refFields(input, "a forced ref update", "ref")
