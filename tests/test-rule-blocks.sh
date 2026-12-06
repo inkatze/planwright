@@ -794,6 +794,15 @@ ln -s "$tmp/no-such.rules" "$droot/doctrine/alpha.rules"
 out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
 assert_exit "doctrine-digest refuses a rule file that is a dangling link" 2 $?
 rm "$droot/doctrine/alpha.rules"
+# A link to a regular file is refused too, as the lens and the rule check
+# refuse it: its target can sit outside the doctrine directory.
+printf 'exempt: x\nwhy: y\n' >"$tmp/linked.rules"
+ln -s "$tmp/linked.rules" "$droot/doctrine/alpha.rules"
+out=$(/bin/sh "$DIGEST" --root "$droot" 2>"$tmp/err")
+assert_exit "doctrine-digest refuses a rule file that is a link to a regular file" 2 $?
+assert_has_line "the refusal names the linked rule file" "$(cat "$tmp/err")" "^doctrine-digest: cannot digest alpha\\.rules \\(a symbolic link\\)\$"
+if [ -z "$out" ]; then ok "and prints no digest through the link"; else fail "a linked rule file printed '$out'"; fi
+rm "$droot/doctrine/alpha.rules"
 mkdir -p "$tmp/nodocs/.claude-plugin"
 cp "$droot/.claude-plugin/plugin.json" "$tmp/nodocs/.claude-plugin/"
 out=$(/bin/sh "$DIGEST" --root "$tmp/nodocs" 2>"$tmp/err")
