@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func open(t *testing.T, o Options) *Store {
 func (s *Store) one(t *testing.T, q string, args ...any) string {
 	t.Helper()
 	var v sql.NullString
-	if err := s.db.QueryRow(q, args...).Scan(&v); err != nil {
+	if err := s.db.QueryRowContext(t.Context(), q, args...).Scan(&v); err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
 	return v.String
@@ -79,10 +80,12 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 	for _, marker := range []string{"dir", "file"} {
 		repo := t.TempDir()
 		git := filepath.Join(repo, ".git")
-		if marker == "dir" {
-			os.Mkdir(git, 0o755)
-		} else {
-			os.WriteFile(git, []byte("gitdir: x"), 0o644)
+		mk := func() error { return os.Mkdir(git, 0o755) }
+		if marker == "file" {
+			mk = func() error { return os.WriteFile(git, []byte("gitdir: x"), 0o644) }
+		}
+		if err := mk(); err != nil {
+			t.Fatal(err)
 		}
 		o := options(t)
 		o.Dir = filepath.Join(repo, "a", "b")
@@ -99,8 +102,12 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 		}
 	}
 	loose := options(t)
-	os.MkdirAll(loose.Dir, 0o755)
-	os.Chmod(loose.Dir, 0o755)
+	if err := os.MkdirAll(loose.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(loose.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Open(context.Background(), loose); !errors.Is(err, ErrPermissions) {
 		t.Errorf("a group-readable store directory opened: %v", err)
 	}
@@ -135,11 +142,10 @@ func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	defer db.Close()
 	var text string
 	var n int
-	if err := db.QueryRow("SELECT text FROM rules WHERE id='r-1'").Scan(&text); err != nil || text != "kept" {
+	if err := db.QueryRowContext(t.Context(), "SELECT text FROM rules WHERE id='r-1'").Scan(&text); err != nil || text != "kept" {
 		t.Errorf("snapshot rule %q, %v", text, err)
 	}
-	db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='later'").Scan(&n)
-	if n != 0 {
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_master WHERE name='later'").Scan(&n); err != nil || n != 0 {
 		t.Error("the snapshot was taken after the migration")
 	}
 
@@ -162,7 +168,7 @@ func TestAFailedMigrationLeavesTheStoreAsItWas(t *testing.T) {
 		t.Fatal("a broken migration opened")
 	}
 	s := open(t, o)
-	if s.one(t, "PRAGMA user_version") != fmt.Sprint(len(migrations)) || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
+	if s.one(t, "PRAGMA user_version") != strconv.Itoa(len(migrations)) || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
 		t.Error("a failed migration left a change behind")
 	}
 }
@@ -170,8 +176,12 @@ func TestAFailedMigrationLeavesTheStoreAsItWas(t *testing.T) {
 // REQ-B1.9, REQ-A1.3: an unreadable store refuses.
 func TestACorruptStoreRefuses(t *testing.T) {
 	o := options(t)
-	os.MkdirAll(o.Dir, 0o700)
-	os.WriteFile(filepath.Join(o.Dir, dbName), []byte(strings.Repeat("not a database ", 100)), 0o600)
+	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Dir, dbName), []byte(strings.Repeat("not a database ", 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Open(context.Background(), o); err == nil {
 		t.Fatal("a corrupt store opened")
 	}
@@ -198,7 +208,9 @@ func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	if d := time.Since(start); d < o.BusyTimeout || d > 20*o.BusyTimeout {
 		t.Errorf("refused after %s with a %s timeout", d, o.BusyTimeout)
 	}
-	conn.ExecContext(context.Background(), "ROLLBACK")
+	if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.PutRule(context.Background(), "r-2", "on time"); err != nil {
 		t.Errorf("a free lock refused: %v", err)
 	}
@@ -240,7 +252,7 @@ func TestAnOlderStoreGainsPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.db.Exec(`INSERT INTO sessions (id,type,created,updated) VALUES ('w','headless-worker',1,1)`); err != nil {
+	if _, err := old.db.ExecContext(t.Context(), `INSERT INTO sessions (id,type,created,updated) VALUES ('w','headless-worker',1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -340,12 +352,16 @@ func TestPruningRecordsItself(t *testing.T) {
 	s := open(t, o)
 	ctx := context.Background()
 	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
-	for i := 0; i < 2; i++ {
-		s.AddEvent(ctx, "x", "old", "a")
+	for range 2 {
+		if err := s.AddEvent(ctx, "x", "old", "a"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.now = func() time.Time { return clock }
-	for i := 0; i < 5; i++ {
-		s.AddEvent(ctx, "x", "new", "b")
+	for range 5 {
+		if err := s.AddEvent(ctx, "x", "new", "b"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	n, err := s.Prune(ctx, "events", Limit{MaxAge: 24 * time.Hour, MaxRows: 3})
 	if err != nil || n != 4 {
@@ -398,7 +414,7 @@ func TestSnapshotsAtOneClockReading(t *testing.T) {
 	}
 	defer db.Close()
 	var text string
-	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "second" {
+	if err := db.QueryRowContext(t.Context(), "SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "second" {
 		t.Errorf("the newest snapshot holds %q, %v", text, err)
 	}
 }
@@ -414,7 +430,7 @@ func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 		t.Fatalf("a snapshot was due right after the migration's: %v %v", took, err)
 	}
 	now = now.Add(2 * time.Hour)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
 			t.Fatalf("snapshot %d: %v %v", i, took, err)
 		}
@@ -458,7 +474,7 @@ func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
 	}
 	defer db.Close()
 	var text string
-	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "after" {
+	if err := db.QueryRowContext(t.Context(), "SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "after" {
 		t.Errorf("the kept snapshot is the older one: %q, %v", text, err)
 	}
 }
@@ -503,7 +519,7 @@ func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
 	}
 	log := filepath.Join(o.Dir, logName)
 	before, _ := os.Stat(log)
-	if _, err := s.db.Exec("DROP TABLE decisions"); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), "DROP TABLE decisions"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.LogDecision(ctx, d); err == nil {
@@ -545,10 +561,10 @@ func TestPruningKeepsPendingAndQueuedPrompts(t *testing.T) {
 		}
 	}
 	s.now = func() time.Time { return clock }
-	if _, err := s.db.Exec(`UPDATE prompts SET state='answered', answer='allow' WHERE id IN ('queued','done')`); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE prompts SET state='answered', answer='allow' WHERE id IN ('queued','done')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO inbox (owner,prompt,at) VALUES ('mc','queued',0)`); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO inbox (owner,prompt,at) VALUES ('mc','queued',0)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, l := range []Limit{{MaxAge: time.Hour}, {MaxRows: 1}} {
@@ -587,7 +603,7 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(o.Dir, logName)); fi.Mode().Perm() != 0o600 {
 		t.Errorf("the log is %o", fi.Mode().Perm())
 	}
-	rows, err := s.db.Query("SELECT digest, log_offset FROM decisions")
+	rows, err := s.db.QueryContext(t.Context(), "SELECT digest, log_offset FROM decisions")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,6 +621,9 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 			t.Errorf("offset %d of %s points at %q", off, digest, line)
 		}
 		seen++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if seen != 2 {
 		t.Errorf("%d index rows left, want 2", seen)
@@ -644,8 +663,12 @@ func TestAPanickingWriteReleasesTheLock(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
 	func() {
-		defer func() { recover() }()
-		s.write(ctx, func(tx *sql.Tx) error {
+		defer func() {
+			if r := recover(); r != "callback" {
+				t.Fatalf("the write did not panic in its callback: %v", r)
+			}
+		}()
+		_ = s.write(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('p','x',0)"); err != nil {
 				return err
 			}

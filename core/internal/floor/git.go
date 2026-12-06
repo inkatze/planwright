@@ -3,6 +3,7 @@ package floor
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -45,7 +46,7 @@ update-server-info var verify-commit verify-pack verify-tag version whatchanged 
 
 func wordSet(s string) map[string]bool {
 	m := map[string]bool{}
-	for _, f := range strings.Fields(s) {
+	for f := range strings.FieldsSeq(s) {
 		m[f] = true
 	}
 	return m
@@ -222,8 +223,8 @@ func (h *hits) gitPaths(sub string, args []word) {
 			if _, after, ok := strings.Cut(t, ")"); ok {
 				t = after
 			}
-		} else if strings.HasPrefix(t, ":/") {
-			t = strings.TrimPrefix(t, ":/")
+		} else if after, ok := strings.CutPrefix(t, ":/"); ok {
+			t = after
 		}
 		// An operand after -- is a path, and so is any restore operand but the
 		// literal value of -s, --source or --pathspec-from-file; elsewhere a bare
@@ -290,7 +291,7 @@ func mayHoldGuarded(p string) bool {
 func (h *hits) gitOutputs(sub string, args []word) {
 	valueOf := func(i int, short string, long ...string) (word, int, bool) {
 		a := args[i]
-		if short != "" && a.text == short || slicesContain(long, a.text) {
+		if short != "" && a.text == short || slices.Contains(long, a.text) {
 			if i+1 < len(args) {
 				return args[i+1], i + 1, true
 			}
@@ -390,15 +391,6 @@ func longOption(name string, opts []string) string {
 var cloneValued = wordSet(`-b --branch -o --origin -c --config --depth --reference --reference-if-able
 -u --upload-pack -j --jobs --filter --server-option --shallow-since --shallow-exclude --bundle-uri
 --object-format --ref-format --initial-branch`)
-
-func slicesContain(list []string, s string) bool {
-	for _, l := range list {
-		if l == s {
-			return true
-		}
-	}
-	return false
-}
 
 // hasShort reports a short option given alone or bundled (-fa holds -a).
 func hasShort(args []word, c byte) bool {

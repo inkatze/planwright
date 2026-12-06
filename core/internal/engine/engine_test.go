@@ -3,7 +3,9 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,19 +127,19 @@ func TestDigestCoversTheInputs(t *testing.T) {
 // REQ-B1.9: a decision past its time limit asks and never allows.
 func TestTimeLimitNeverAllows(t *testing.T) {
 	slow := fake{TierParser, &Verdict{Outcome: Allow}, 300 * time.Millisecond}
-	if d := New(slow).DecideWithin(20*time.Millisecond, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+	if d := New(slow).DecideContext(within(t, 20*time.Millisecond), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
 		t.Errorf("past the limit: %+v", d)
 	}
 	// The floor's deny is sent within microseconds of the call; the margin
 	// against the limit is wide so a loaded machine cannot reorder them.
 	floorThenSlow := &lateFloor{}
-	if d := New(floorThenSlow).DecideWithin(500*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
+	if d := New(floorThenSlow).DecideContext(within(t, 500*time.Millisecond), row, ls); d.Outcome != Deny || d.Tier != TierFloor {
 		t.Errorf("a floor act past the limit: %+v", d)
 	}
-	if d := New(says(TierParser, Allow)).DecideWithin(0, row, ls); d.Outcome == Allow {
+	if d := New(says(TierParser, Allow)).DecideContext(within(t, 0), row, ls); d.Outcome == Allow {
 		t.Errorf("no time at all: %+v", d)
 	}
-	if d := New(says(TierParser, Allow)).DecideWithin(5*time.Second, row, ls); d.Outcome != Allow {
+	if d := New(says(TierParser, Allow)).DecideContext(within(t, 5*time.Second), row, ls); d.Outcome != Allow {
 		t.Errorf("within the limit: %+v", d)
 	}
 }
@@ -194,7 +196,7 @@ func (c *countingFloor) Judge(*call.Session, call.Call) *Verdict {
 // its deny ends the decision.
 func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
 	f := &countingFloor{}
-	if d := New(f).DecideWithin(5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
+	if d := New(f).DecideContext(within(t, 5*time.Second), row, ls); d.Outcome != Deny || f.calls != 1 {
 		t.Errorf("%+v after %d floor calls", d, f.calls)
 	}
 }
@@ -211,7 +213,7 @@ func (s signalingTier) Judge(*call.Session, call.Call) *Verdict {
 // A decision with no time at all asks at once and judges nothing.
 func TestNoTimeJudgesNothing(t *testing.T) {
 	s := signalingTier{make(chan struct{}, 1)}
-	if d := New(s).DecideWithin(0, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+	if d := New(s).DecideContext(within(t, 0), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
 		t.Errorf("%+v", d)
 	}
 	select {
@@ -219,6 +221,65 @@ func TestNoTimeJudgesNothing(t *testing.T) {
 		t.Error("a decision with no time started judging")
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// A decision given no deadline asks at once rather than waiting unbounded,
+// and one cancelled says it was cancelled, not timed out.
+func TestAnUnboundedOrCancelledDecisionAsks(t *testing.T) {
+	s := signalingTier{make(chan struct{}, 1)}
+	if d := New(s).DecideContext(context.Background(), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+		t.Errorf("no deadline: %+v", d)
+	}
+	select {
+	case <-s.judged:
+		t.Error("a decision with no deadline started judging")
+	default:
+	}
+	ctx, cancel := context.WithCancel(within(t, 5*time.Second))
+	cancel()
+	d := New(says(TierParser, Allow)).DecideContext(ctx, row, ls)
+	if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
+		t.Errorf("cancelled: %+v", d)
+	}
+	unbounded, stop := context.WithCancel(context.Background())
+	stop()
+	if d := New(says(TierParser, Allow)).DecideContext(unbounded, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
+		t.Errorf("cancelled with no deadline: %+v", d)
+	}
+}
+
+// heldTier judges only once it is released, saying when it has started.
+type heldTier struct{ started, release chan struct{} }
+
+func (heldTier) Name() TierName { return TierParser }
+func (h heldTier) Judge(*call.Session, call.Call) *Verdict {
+	close(h.started)
+	<-h.release
+	return &Verdict{Outcome: Allow}
+}
+
+// A cancel that lands while a tier is judging is named a cancel, not a time
+// limit.
+func TestACancelWhileJudgingIsNamedACancel(t *testing.T) {
+	h := heldTier{make(chan struct{}), make(chan struct{})}
+	defer close(h.release)
+	ctx, cancel := context.WithCancel(within(t, time.Minute))
+	go func() {
+		<-h.started
+		cancel()
+	}()
+	if d := New(h).DecideContext(ctx, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
+		t.Errorf("%+v", d)
+	}
+}
+
+// within is a context done after limit, or already done when limit is not
+// positive.
+func within(t *testing.T, limit time.Duration) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	t.Cleanup(cancel)
+	return ctx
 }
 
 type verbTier struct{ verbs []string }

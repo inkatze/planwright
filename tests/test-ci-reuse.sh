@@ -188,12 +188,14 @@ mac_step() {
 }
 
 # gate <REUSE_RUN> <MAC_RUN> <test> <alpine> <macos-suite> <macos-smoke>
-# [<alpine-smoke>]: the check job's gate step, lint and plan succeeded unless
-# GATE_LINT or GATE_PLAN says otherwise; the Alpine smoke takes the Alpine
-# suite's result unless given its own, and the core build and smoke the test
-# job's unless GATE_CORE_DIST or GATE_CORE_SMOKE gives one.
+# [<alpine-smoke>]: the check job's gate step, lint, the core jobs and plan
+# succeeded unless GATE_LINT, GATE_CORE, GATE_CORE_RACE or GATE_PLAN says
+# otherwise; the Alpine smoke takes the Alpine suite's result unless given its
+# own, and the core build and smoke the test job's unless GATE_CORE_DIST or
+# GATE_CORE_SMOKE gives one.
 gate() {
   LINT_RESULT="${GATE_LINT-success}" PLAN_RESULT="${GATE_PLAN-success}" REUSE_RUN="$1" MAC_RUN="$2" \
+    CORE_RESULT="${GATE_CORE-success}" CORE_RACE_RESULT="${GATE_CORE_RACE-success}" \
     TEST_RESULT="$3" ALPINE_RESULT="$4" MACOS_RESULT="$5" MACOS_SMOKE_RESULT="$6" \
     ALPINE_SMOKE_RESULT="${7-$4}" CORE_SMOKE_RESULT="${GATE_CORE_SMOKE-$3}" CORE_DIST_RESULT="${GATE_CORE_DIST-$3}" \
     GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=acme/widgets \
@@ -584,6 +586,18 @@ superseded="true cancelled cancelled cancelled cancelled cancelled cancelled"
   assert_eq "superseded: ci.yml's check job ends cancelled, not red" \
     cancelled "$(check_outcome "$CHECK_IF" $superseded)"
 }
+# The core jobs run on every event: one that did not succeed fails the check,
+# a reused ready flip included.
+for result in failure cancelled skipped; do
+  GATE_CORE=$result gate "" true success success success success
+  assert_eq "a $result core job fails the check" 1 "$gate_rc"
+  GATE_CORE_RACE=$result gate "" true success success success success
+  assert_eq "a $result core-race job fails the check" 1 "$gate_rc"
+  GATE_CORE=$result gate 900 true skipped skipped skipped skipped
+  assert_eq "a $result core job fails a reused ready flip's check" 1 "$gate_rc"
+  GATE_CORE_RACE=$result gate 900 true skipped skipped skipped skipped
+  assert_eq "a $result core-race job fails a reused ready flip's check" 1 "$gate_rc"
+done
 for job_if in "$ALWAYS_IF" "$CHECK_IF"; do
   assert_eq "live run under $job_if: a failed test job fails the check" \
     failure "$(check_outcome "$job_if" false success success failure success success success)"

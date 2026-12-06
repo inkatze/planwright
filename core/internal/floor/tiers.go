@@ -2,6 +2,7 @@ package floor
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -24,7 +25,7 @@ var tierRules = mustLoad(parseTierRules(tierRulesData))
 
 func parseTierRules(text string) ([]tierRule, error) {
 	var out []tierRule
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -56,7 +57,7 @@ func parseTierRules(text string) ([]tierRule, error) {
 		out = append(out, r)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("tier-rules.tsv holds no row")
+		return nil, errors.New("tier-rules.tsv holds no row")
 	}
 	return out, nil
 }

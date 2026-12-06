@@ -3,14 +3,15 @@
 # prescribes runs on every PR. `mise run check`, the aggregate gate
 # contributors run locally, runs here split across parallel jobs, with tool
 # versions pinned in mise.toml (contributor/CI parity by construction): the
-# lint job runs `check:non-test` (every gate but the suite), the plan job
-# picks how many shards the suite needs, one test job runs each shard, the
-# macOS and Alpine jobs run the suite in shards of their own, and the `check`
-# job joins them all and judges the suite's timing over every Linux shard's
-# report. The status branch protection and the
-# ready-flip tooling read is `check`, so that job id must not change. The bash
-# 3.2 parse step needs Docker, so it runs here only. Actions are pinned to
-# full commit SHAs (supply-chain discipline per the security posture).
+# lint job runs `check:non-test` (every gate but the suite and the core's Go
+# gate), the core jobs run that Go gate, the plan job picks how many shards
+# the suite needs, one test job runs each shard, the macOS and Alpine jobs run
+# the suite in shards of their own, and the `check` job joins them all and
+# judges the suite's timing over every Linux shard's report. The status branch
+# protection and the ready-flip tooling read is `check`, so that job id must
+# not change. The bash 3.2 parse step needs Docker, so it runs here only.
+# Actions are pinned to full commit SHAs (supply-chain discipline per the
+# security posture).
 #
 # "on" is quoted so yamllint's truthy rule (which this repo runs on
 # .github/) does not flag the key.
@@ -136,18 +137,18 @@ jobs:
       # deliberately.
       - run: /bin/sh scripts/wire-githooks.sh
 
-      # Every gate in `mise run check` but the suite: shellcheck, shfmt,
-      # markdownlint, yamllint, plugin-manifest JSON lint, plugin/marketplace
-      # schema validation (claude plugin validate; enforced here because the
-      # step above installs the Claude Code CLI on the runner), doctrine
-      # link-check, the machine-local [[name]] memory-link guard over spec
-      # files (REQ-D1.1), the options-reference drift check (REQ-K1.8), the
-      # tasks.md ledger structural-corruption + duplicate-Status guards
-      # (REQ-E1.1, REQ-E1.2), the hook-registration guard over hooks.json and
-      # its payload fixtures (REQ-H1.1, REQ-H1.2), the spec validator
-      # (enforced, REQ-A2.1), and the full-history gitleaks scan. lint:commits
-      # inside it covers local runs; the strict PR-range lint is the dedicated
-      # step below.
+      # Every gate in `mise run check` but the suite and the core jobs' Go
+      # gates: shellcheck, shfmt, markdownlint, yamllint, plugin-manifest JSON
+      # lint, plugin/marketplace schema validation (claude plugin validate;
+      # enforced here because the step above installs the Claude Code CLI on
+      # the runner), doctrine link-check, the machine-local [[name]]
+      # memory-link guard over spec files (REQ-D1.1), the options-reference
+      # drift check (REQ-K1.8), the tasks.md ledger structural-corruption +
+      # duplicate-Status guards (REQ-E1.1, REQ-E1.2), the hook-registration
+      # guard over hooks.json and its payload fixtures (REQ-H1.1, REQ-H1.2),
+      # the spec validator (enforced, REQ-A2.1), and the full-history gitleaks
+      # scan. lint:commits inside it covers local runs; the strict PR-range
+      # lint is the dedicated step below.
       # On a release PR, check:core-pin leaves the pin's cold rebuild to the
       # core-pin status the next step requires.
       - env:
@@ -285,7 +286,8 @@ jobs:
       # read off the merge commit the checkout holds, and the evidence job
       # uploads an artifact under that name; the lookup matches it exactly,
       # and anything short of a full match, a failed or slow lookup included,
-      # runs every job. lint always runs, and the check job names the run.
+      # runs every job. lint and the core jobs always run, and the check job
+      # names the run.
       - id: evidence
         if: github.event_name == 'pull_request'
         env:
@@ -439,6 +441,69 @@ jobs:
           path: ${{ runner.temp }}/timing-report.tsv
           overwrite: true
 
+  # The core's Go quality gate, `check:go` (its parts are its depends list in
+  # mise.toml), and its race-detector run, `check:go-race`, which needs cgo and
+  # so runs apart from the cgo-free build. Like lint, both run on every event,
+  # a reused ready flip included. Neither pushes, so neither keeps the token.
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PLANWRIGHT_FUZZTIME: 10s
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+
+      # Pin rationale: see the lint job.
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+
+      # mise.toml holds the Go pin, so it keys the cache with go.sum.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: core-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
+          restore-keys: core-go-
+
+      - run: mise run check:go
+
+      # A fuzz crash writes its input under the target's testdata/fuzz; kept
+      # here, it can be replayed with go test -run.
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: core-fuzz-inputs
+          path: core/**/testdata/fuzz/**
+          if-no-files-found: ignore
+
+  core-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+
+      # Pin rationale: see the lint job.
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: core-race-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
+          restore-keys: core-race-go-
+
+      - run: mise run check:go-race
+
   # The core executable's release assets, built from this head exactly as a
   # release builds them (scripts/core-dist.sh), for the core install smokes
   # below: each platform's job serves them to bin/planwright as a fixture
@@ -567,7 +632,7 @@ jobs:
   # that run's own check job passed, does not run again.
   check:
     # yamllint disable-line rule:line-length
-    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]
+    needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -575,6 +640,8 @@ jobs:
       - id: gate
         env:
           LINT_RESULT: ${{ needs.lint.result }}
+          CORE_RESULT: ${{ needs.core.result }}
+          CORE_RACE_RESULT: ${{ needs.core-race.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
           MAC_RUN: ${{ needs.plan.outputs.mac_run }}
@@ -587,6 +654,7 @@ jobs:
           CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
+          echo "core: $CORE_RESULT; core-race: $CORE_RACE_RESULT"
           echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
           echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
           echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
@@ -617,6 +685,7 @@ jobs:
             MACOS_SMOKE_RESULT=success
           fi
           [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
+            && [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ] \
             && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
             && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
             && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
@@ -802,8 +871,9 @@ jobs:
   # tool without a musl build, Docker, or the Claude CLI's plugin schema check,
   # so they run on Ubuntu only, in the lint job:
   # `mise run check:non-test`, the bash 3.2 parse step, the PR-range commit
-  # lint, and the purged-identifier screen; the timing gate runs in the check
-  # job. The install smoke has a job of its own, alpine-smoke below.
+  # lint, and the purged-identifier screen; the core jobs run the Go gates and
+  # the timing gate runs in the check job. The install smoke has a job of its
+  # own, alpine-smoke below.
   #
   # The suite runs in the planned shards, since this runner type is the one
   # the plan job measures. The install smoke runs once per workflow run in

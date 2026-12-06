@@ -19,7 +19,7 @@
 # lefthook is NOT this repo's hooks manager. guard-coverage D-2 chose four
 # tracked scripts under githooks/, wired once per clone by
 # scripts/wire-githooks.sh, and explicitly rejected adopting a hooks manager;
-# that decision stands. lefthook is only the runner for the job below, reached
+# that decision stands. lefthook is only the runner for the jobs below, reached
 # through githooks/pre-commit, so the install step stays the one already
 # documented in docs/CONTRIBUTING.md and no second wiring mechanism exists.
 #
@@ -58,3 +58,16 @@ pre-commit:
         - ".github/actions/*.{yml,yaml}"
         - "bin/*"
       run: /bin/sh scripts/check-comment-budget.sh {staged_files}
+
+    # The core's fast linters, gofmt and goimports among them, on commits that
+    # stage Go code; lint:go in `mise run check` runs every linter. The whole
+    # module is linted, since a change in one file can break another. A shell
+    # without a golangci-lint 2 on PATH skips it, as a missing convenience
+    # must never block a commit (githooks/pre-commit); an older major reads
+    # neither the config nor --fast-only.
+    - name: go-lint
+      root: core/
+      glob: "core/**/*.go"
+      run: >-
+        golangci-lint version 2>/dev/null | grep -q 'has version v\{0,1\}2\.' || exit 0;
+        golangci-lint run --fast-only ./...

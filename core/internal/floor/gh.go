@@ -2,6 +2,7 @@ package floor
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -24,7 +25,7 @@ var ghActs = mustLoad(parseGhActs(ghActsData))
 
 func parseGhActs(text string) (map[string]namedAct, error) {
 	m := map[string]namedAct{}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -38,7 +39,7 @@ func parseGhActs(text string) (map[string]namedAct, error) {
 		m[f[0]+" "+f[1]] = namedAct{Class(f[2]), f[3] == "deny", f[4]}
 	}
 	if len(m) == 0 {
-		return nil, fmt.Errorf("gh-acts.tsv holds no row")
+		return nil, errors.New("gh-acts.tsv holds no row")
 	}
 	return m, nil
 }
@@ -367,19 +368,21 @@ var mutations = []struct {
 var readableMutations = regexp.MustCompile(`^\s*mutation\b[^{]*\{\s*(?:\w+\s*:\s*)?(resolveReviewThread|unresolveReviewThread|addReaction|removeReaction)\b[^{}]*(\{[^{}]*(\{[^{}]*\}[^{}]*)*\})?`)
 
 func (h *hits) graphql(r apiCall) {
-	for k, v := range r.fields {
+	// Every field is checked for a file before the query is read, so a call
+	// gets the same reason whatever order its fields come out in.
+	for _, v := range r.fields {
 		if strings.Contains(v.text, "\x00file") {
 			h.ask(ClassUnresolved, "a GraphQL field is read from a file")
-			return
-		}
-		if k == "query" && !v.lit {
-			h.ask(ClassUnresolved, "the GraphQL query is an expansion")
 			return
 		}
 	}
 	q, ok := r.fields["query"]
 	if !ok {
 		h.ask(ClassUnresolved, "the GraphQL request has no readable query")
+		return
+	}
+	if !q.lit {
+		h.ask(ClassUnresolved, "the GraphQL query is an expansion")
 		return
 	}
 	before := len(h.out)
@@ -418,11 +421,12 @@ func (h *hits) rest(method string, seg []string, fields map[string]word) {
 		v, ok := fields[key]
 		return ok && !v.lit
 	}
-	if len(seg) > 0 && seg[0] == "repos" && len(seg) >= 3 {
+	switch {
+	case len(seg) >= 3 && seg[0] == "repos":
 		seg = seg[3:]
-	} else if len(seg) > 0 && seg[0] == "repositories" && len(seg) >= 2 {
+	case len(seg) >= 2 && seg[0] == "repositories":
 		seg = seg[2:]
-	} else {
+	default:
 		h.ask(ClassUnresolved, "the request writes outside a repository path")
 		return
 	}

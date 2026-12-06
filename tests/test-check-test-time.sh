@@ -37,6 +37,7 @@ assert_contains() {
       ;;
   esac
 }
+
 assert_not_contains() {
   case "$2" in
     *"$3"*)
@@ -634,11 +635,26 @@ check_block="$(job_block check)"
 test_block="$(job_block test)"
 plan_block="$(job_block plan)"
 lint_block="$(job_block lint)"
+core_block="$(job_block core)"
+core_race_block="$(job_block core-race)"
 # The expected strings are workflow text, so `$` and `${{` in them are literal.
 # shellcheck disable=SC2016
 {
-  assert_contains "ci.yml has an aggregate check job needing lint, plan, test, and every platform job" "$check_block" \
-    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]"
+  assert_contains "the core job runs the core's Go gate" "$core_block" "run: mise run check:go"
+  assert_contains "the core-race job runs the race detector" "$core_race_block" "run: mise run check:go-race"
+  assert_contains "the core job's checkout keeps no token" "$core_block" "persist-credentials: false"
+  assert_contains "the core-race job's checkout keeps no token" "$core_race_block" "persist-credentials: false"
+  assert_contains "the core job warms its Go cache from an older key" "$core_block" "restore-keys: core-go-"
+  assert_contains "the core-race job warms its Go cache from an older key" "$core_race_block" "restore-keys: core-race-go-"
+  assert_contains "the core job keeps a failed fuzz run's inputs" "$core_block" "path: core/**/testdata/fuzz/**"
+  assert_contains "the core job uploads them only when it failed" "$core_block" "if: failure()"
+  assert_contains "the check job reads the core job's result" "$check_block" 'CORE_RESULT: ${{ needs.core.result }}'
+  assert_contains "the check job reads the core-race job's result" "$check_block" \
+    'CORE_RACE_RESULT: ${{ needs.core-race.result }}'
+  assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, every platform job, and the core build and smoke" "$check_block" \
+    "needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]"
+  assert_contains "the check job fails unless both core jobs passed" "$check_block" \
+    '&& [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ]'
   assert_contains "the check job runs whatever its needs did, unless its run was cancelled" "$check_block" 'if: ${{ !cancelled() }}'
   assert_contains "the check job fails unless lint and the plan passed" "$check_block" \
     '[ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ]'
@@ -655,7 +671,7 @@ lint_block="$(job_block lint)"
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
-  assert_contains "the lint job runs every other gate" "$lint_block" "mise run check:non-test"
+  assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
 }
 
 # ---------------------------------------------------------------------------

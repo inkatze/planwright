@@ -2,6 +2,7 @@ package gate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func parseRequired(text string) ([]required, error) {
 		out = append(out, r)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no fixture")
+		return nil, errors.New("no fixture")
 	}
 	return out, nil
 }
@@ -153,7 +154,7 @@ var loaderActs = map[string]bool{"pr-merge": true, "flip": true, "merge-helper":
 // corpusRows reads every row of those acts: act, tier, value and spelling.
 func corpusRows(text string) []string {
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 11 || !loaderActs[f[0]] {
 			continue

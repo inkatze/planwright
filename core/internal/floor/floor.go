@@ -54,8 +54,8 @@ func WriteTargets(c call.Call) []string {
 func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 	paths := map[string]string{}
 	for _, t := range WriteTargets(c) {
-		if real, ok := resolve(t); ok {
-			paths[t] = real
+		if resolved, ok := resolve(t); ok {
+			paths[t] = resolved
 		}
 	}
 	c.Paths = paths
@@ -65,11 +65,31 @@ func Resolve(c call.Call, resolve func(string) (string, bool)) call.Call {
 func (h *hits) judge(c call.Call) {
 	switch c.Tool {
 	case "Bash", "Monitor":
+		// A runtime may read the key in another letter case, or another of a
+		// repeat, than this does: ask, and judge every one given, each on its own
+		// so what one does to the shell's state hides no act of the next.
+		if cmds := fieldsFold(c.Input, "command"); len(cmds) > 1 {
+			h.ask(ClassUnresolved, "the command is given more than once")
+			for _, v := range cmds {
+				var s string
+				if json.Unmarshal(v, &s) == nil {
+					one := *h
+					one.out, one.targets = nil, nil
+					one.shell(s, 0)
+					h.out = append(h.out, one.out...)
+					h.targets = append(h.targets, one.targets...)
+				}
+			}
+			break
+		}
 		var in struct {
 			Command *string `json:"command"`
 		}
-		if json.Unmarshal(c.Input, &in) != nil || in.Command == nil {
-			if c.Tool == "Monitor" && json.Valid(c.Input) {
+		err := json.Unmarshal(c.Input, &in)
+		if err != nil || in.Command == nil {
+			// Monitor's own input may name no command, but it runs commands, so
+			// anything but an object without one asks.
+			if c.Tool == "Monitor" && err == nil && bytes.HasPrefix(bytes.TrimSpace(c.Input), []byte("{")) {
 				break
 			}
 			h.ask(ClassUnresolved, "the command is unreadable")
@@ -131,13 +151,19 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 	case "merge_pull_request", "enable_pull_request_auto_merge", "enable_pr_auto_merge":
 		h.deny(ClassMerge, "merging a pull request is a human gate")
 	case "create_or_update_file", "push_files", "delete_file":
-		if b, ok := in["branch"].(string); ok && b != "" {
-			if h.isProtected(b) {
+		// A connector may read the key in another letter case, or another of a
+		// repeat, than the map lookup does.
+		branches := fieldsFold(input, "branch")
+		for _, v := range branches {
+			var b string
+			if json.Unmarshal(v, &b) == nil && b != "" && h.isProtected(b) {
 				h.deny(ClassProtectedPush, "the write lands on a protected branch")
+				return
 			}
-			return
 		}
-		h.ask(ClassProtectedPush, "the write lands on a branch the call does not name")
+		if b, ok := in["branch"].(string); !ok || b == "" || len(branches) > 1 {
+			h.ask(ClassProtectedPush, "the write lands on a branch the call does not name exactly once")
+		}
 	case "update_pull_request_branch":
 		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
 	case "update_pull_request":
@@ -156,8 +182,17 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 		if forces := fieldsFold(input, "force"); len(forces) > 0 && (len(forces) > 1 || string(forces[0]) != "false") {
 			h.deny(ClassAPIForcedRef, "a forced ref update is reserved")
 		}
-		if ref, ok := in["ref"].(string); !ok || h.isProtected(ref) {
-			h.ask(ClassProtectedPush, "a ref write names a protected branch, or none")
+		// Every spelling of the ref is read, as a branch's is above; here a
+		// protected one asks.
+		refs := fieldsFold(input, "ref")
+		_, named := in["ref"].(string)
+		named = named && len(refs) == 1
+		for _, v := range refs {
+			var ref string
+			named = named && json.Unmarshal(v, &ref) == nil && !h.isProtected(ref)
+		}
+		if !named {
+			h.ask(ClassProtectedPush, "a ref write names a protected branch, or not one branch")
 		}
 	case "delete_branch", "delete_ref":
 		h.deny(ClassRemoteDelete, "deleting a remote branch is a human gate")

@@ -1,34 +1,813 @@
 // Package redact removes credentials from text before it is stored.
 package redact
 
-import "regexp"
+import (
+	"encoding/json"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
 
 // keyBody is what a PEM or OpenSSH key holds between its markers: base64,
-// header lines, and newlines raw or JSON-escaped with any indentation or
-// trailing spaces around them. Spaces count only beside a newline, so a key
-// with no END marker ends where these stop and a quote or a shell word on
-// its marker's line survives.
-const keyBody = `(?:[A-Za-z0-9+/=:,.-]|(?:(?:[ \t]|\\t)*(?:\r?\n|(?:\\r)?\\n|\\r))+(?:[ \t]|\\t)*|: )`
+// header lines, and newlines raw or JSON-escaped, at any depth of escaping,
+// with any indentation or trailing spaces around them. Spaces count only
+// beside a newline, so a key with no END marker ends where these stop and a
+// quote or a shell word on its marker's line survives. A dash run counts only
+// short of five, so a key cut off before its END marker stops at the next
+// key's marker rather than hiding it.
+const keyBody = `(?:[A-Za-z0-9+/=:,.]|-{1,4}[A-Za-z0-9+/=:,.]|\\+/|(?:(?:[ \t]|\\+t)*(?:\r\n?|\n|(?:\\+r)?\\+n|\\+r|(?:\\+u000[dD])?\\+u000[aA]|\\+u000[dD]))+(?:[ \t]|\\+t)*|: )`
 
-var rules = []struct {
-	re   *regexp.Regexp
-	with string
-}{
-	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*)`), "[redacted:private-key]"},
-	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`), "[redacted:jwt]"},
-	{regexp.MustCompile(`\b(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`), "[redacted:token]"},
-	{regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), "[redacted:token]"},
-	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}`), "[redacted:aws-key-id]"},
-	{regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`), "[redacted:token]"},
-	{regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), "$1 [redacted]"},
-	{regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), "$1[redacted]@"},
-	{regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), "$1=[redacted]"},
+// start is where a credential may begin: the start of the text, a character
+// that is not part of a word, a JSON string escape, or a URL-encoded byte. A
+// word boundary alone misses the escapes, since `\n` before a token ends in a
+// letter. It is captured, and the replacement keeps it.
+const start = `(^|[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})`
+
+// rule is one credential pattern and what replaces it. Every match holds one
+// of its hints, so text holding none skips the expression: a hint must stay a
+// literal its expression requires, and a folded rule's hints are lower case.
+type rule struct {
+	re    *regexp.Regexp
+	with  string
+	hints []string
+	fold  bool
 }
 
-// Text returns s with every credential it recognises replaced.
+var rules = []rule{
+	{
+		re:    regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*)`),
+		with:  "[redacted:private-key]",
+		hints: []string{"PRIVATE KEY-----"},
+	},
+	{
+		re:    regexp.MustCompile(start + `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`),
+		with:  "${1}[redacted:jwt]",
+		hints: []string{"eyJ"},
+	},
+	{
+		re:    regexp.MustCompile(start + `(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`),
+		with:  "${1}[redacted:token]",
+		hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-ant-", "xox", "xapp-", "ops_"},
+	},
+	{
+		re:    regexp.MustCompile(start + `sk-[A-Za-z0-9_-]{20,}`),
+		with:  "${1}[redacted:token]",
+		hints: []string{"sk-"},
+	},
+	{
+		re:    regexp.MustCompile(start + `(?:AKIA|ASIA)[0-9A-Z]{16}`),
+		with:  "${1}[redacted:aws-key-id]",
+		hints: []string{"AKIA", "ASIA"},
+	},
+	{
+		re:    regexp.MustCompile(start + `AIza[A-Za-z0-9_-]{35}`),
+		with:  "${1}[redacted:token]",
+		hints: []string{"AIza"},
+	},
+	{
+		re:    regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+(?:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,}`),
+		with:  "${1}${2} [redacted]",
+		hints: []string{"bearer", "basic", "token"},
+		fold:  true,
+	},
+	{
+		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)[^@\s/"']+@`),
+		with:  "$1[redacted]@",
+		hints: []string{"://", `:\/\/`},
+	},
+}
+
+// nameEnd finds a credential-named variable from its keyword through its
+// `=`, the value starting right after it. Searching for the keyword rather
+// than the whole word keeps one pass over the text.
+var nameEnd = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*=`)
+
+// nameHints holds a literal from each of nameEnd's keywords: a keyword added
+// there needs its hint here, or text naming only it is never read.
+var nameHints = []string{"password", "passwd", "secret", "token", "api", "access"}
+
+// unquoted is a plain character of an unquoted shell value. The value stops
+// at shell syntax and never starts at `$`, and a `$` inside it is taken only
+// with the character after it, never before a `(`: redacting half a
+// substitution or pipeline would leave the floor a command it cannot read.
+const (
+	unquoted = "[^\\s\"'\\\\&;|()<>`$]"
+	dollar   = `\$(?:` + unquoted + `|\$)`
+)
+
+// jsonShellPair is a shell escape as JSON writes it (`\\`, `\"` or `\` before
+// another character), or JSON's escaped slash.
+const jsonShellPair = `\\\\\\\\|\\\\\\"|\\\\[^\\"]|\\/`
+
+// nonASCII is a JSON escape of a character past ASCII, which a shell word
+// holds like any other letter.
+const nonASCII = `\\u(?:00[89A-Fa-f][0-9A-Fa-f]|0[1-9A-Fa-f][0-9A-Fa-f]{2}|[1-9A-Fa-f][0-9A-Fa-f]{3})`
+
+// The quoted parts of a shell word: single, double, and the double quotes
+// JSON escapes, which pass a shell escape (`\"`, `\\`) through whole. In plain
+// text a joined word's quoted part ends at its line, since text that is not
+// valid JSON may still hold JSON records, one to a line.
+const (
+	inSingle     = `'[^']*'`
+	inDouble     = `"(?:[^"\\]|\\.)*"`
+	lineSingle   = `'[^'\n]*'`
+	lineDouble   = `"(?:[^"\\\n]|\\.)*"`
+	escapedBody  = `(?:\\\\\\\\|\\\\\\"|[^"\\]|\\[^"])`
+	jsonSingle   = `'(?:[^'"\\]|\\.)*'`
+	jsonDouble   = `\\"` + escapedBody + `*\\"`
+	ansiText     = `\$'(?:[^'\\\n]|\\.)*'`
+	ansiJSON     = `\$'(?:[^'"\\]|\\.)*'`
+	jsonBareChar = unquoted + `|` + jsonShellPair + `|` + nonASCII
+)
+
+// shape is how a value may follow a credential's `=`, capturing the opening
+// quote the redaction keeps and the value it replaces. A whole shape is a
+// word joining quoted and unquoted parts, which is redacted whole.
+type shape struct {
+	re    *regexp.Regexp
+	whole bool
+}
+
+// The value shapes, tried in order right after a name's `=`. In JSON the shell
+// text is escaped, so a shell escape is a JSON pair (`\\ ` is an escaped
+// space) and a raw `"` only closes the string; every shape takes a JSON pair
+// whole, so JSON stays valid. Plain text is read as the shell reads it.
+var (
+	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
+	inJSON       = []shape{
+		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true},
+		{re: escapedQuote},
+		{re: regexp.MustCompile(`^(')((?:[^'"\\]|\\.){6,})`)},
+		{re: regexp.MustCompile(`^()((?:` + jsonBareChar + `)(?:` + jsonBareChar + `|` + dollar + `){5,})`)},
+	}
+	inText = []shape{
+		{re: regexp.MustCompile(`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + unquoted + `)+)`), whole: true},
+		{re: escapedQuote},
+		{re: regexp.MustCompile(`^(')([^']{6,})`)},
+		{re: regexp.MustCompile(`^(")((?:[^"\\]|\\.){6,})`)},
+		{re: regexp.MustCompile(`^()((?:` + unquoted + `|\\.)(?:` + unquoted + `|` + dollar + `|\\.){5,})`)},
+	}
+	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
+)
+
+// variable is a value that names a shell variable rather than holding one,
+// and variables a word that only joins such names.
+var (
+	variable  = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+	variables = regexp.MustCompile(`^(?:\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}))+$`)
+)
+
+// Reading a name's value scans the rest of its word, so the cost grows with
+// names times length. Past any of these bounds, text holding a name is
+// redacted whole: the product bound caps that cost, the other two cap each
+// factor, and nothing is redacted less. All three sit well past the largest
+// tool inputs the fleet's logs hold.
+const (
+	maxNamedLen  = 64 << 10
+	maxNames     = 256
+	maxNamedWork = 2_000_000
+)
+
+// Text returns s with every credential it recognises replaced. Text holding a
+// name is redacted whole when it is past a bound on the reading's cost, or
+// holds every placeholder mark.
 func Text(s string) string {
 	for _, r := range rules {
-		s = r.re.ReplaceAllString(s, r.with)
+		if mayHold(s, r.hints, r.fold) {
+			s = r.re.ReplaceAllString(s, r.with)
+		}
 	}
-	return s
+	if !strings.Contains(s, "=") || !mayHold(s, nameHints, true) {
+		return s
+	}
+	names := nameEnd.FindAllStringIndex(s, -1)
+	if names == nil {
+		return s
+	}
+	shapes, isJSON := inText, json.Valid([]byte(s))
+	// A quoted name's value is read first, as the nested shell reads it; its
+	// placeholder carries a mark the shapes leave alone, so none runs past
+	// where that shell ends the value. Text holding every mark has none, and
+	// the shapes alone would leave part of a quoted value.
+	mark := freeMark(s)
+	if mark == "" || len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
+		if isJSON {
+			return `"[redacted]"`
+		}
+		return "[redacted]"
+	}
+	if isJSON {
+		shapes = inJSON
+	}
+	if t, changed := quotedNames(s, names, isJSON, mark); changed {
+		s, names = t, nameEnd.FindAllStringIndex(t, -1)
+	}
+	// Shape by shape, so a quoted value is taken before a bare one, which
+	// would otherwise run into the quoted value's name. The names are found
+	// again only when a shape changed the text.
+	for _, sh := range shapes {
+		if t, changed := assign(s, names, sh, isJSON, mark); changed {
+			s, names = t, nameEnd.FindAllStringIndex(t, -1)
+		}
+	}
+	return strings.ReplaceAll(s, mark, "")
+}
+
+// freeMark is a noncharacter s does not hold, or "" when it holds them all.
+// Text does not carry noncharacters in practice, so one tags a placeholder
+// unambiguously.
+func freeMark(s string) string {
+	for r := rune(0xFDD0); r <= 0xFDEF; r++ {
+		if !strings.ContainsRune(s, r) {
+			return string(r)
+		}
+	}
+	return ""
+}
+
+// assign redacts each value in s that follows one of the credential names
+// found at names in shape, reporting whether it redacted any. No value runs
+// into a mark: the quotes a placeholder replaced may have bounded it. One
+// that starts at a mark was redacted already and is left.
+func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
+	var b strings.Builder
+	outer, inner := openQuotes(s, names, inJSON)
+	marks := markAt(s, mark)
+	done, skip := 0, 0
+	for i, m := range names {
+		at := m[1]
+		if m[0] < done || m[0] < skip {
+			continue
+		}
+		for len(marks) > 1 && marks[0] < at {
+			marks = marks[1:]
+		}
+		limit := max(marks[0], at)
+		g := sh.re.FindStringSubmatchIndex(s[at:limit])
+		if g == nil {
+			continue
+		}
+		quote, value := s[at+g[2]:at+g[3]], s[at+g[4]:at+g[5]]
+		// A name inside a quoted string whose value quotedNames leaves, as one
+		// holding a substitution, is left to the other shapes when its word
+		// closes that string: they take only its leading plain run. A word
+		// holding no quote that would close it was misread, so it stays
+		// joined.
+		if sh.whole && (!joined(value, inJSON) || closes(value, outer[i], inJSON)) {
+			// A word left to the other shapes is left whole: a name inside it
+			// would only scan the rest of it again.
+			skip = at + g[1]
+			continue
+		}
+		if !sh.whole && quote != "'" && variable.MatchString(value) {
+			continue
+		}
+		if closesNamesQuote(s, at, outer[i], inner[i], inJSON) {
+			continue
+		}
+		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
+		if end <= at+len(quote) {
+			continue
+		}
+		b.WriteString(s[done:at])
+		b.WriteString(quote + "[redacted]")
+		done = end
+	}
+	if done == 0 {
+		return s, false
+	}
+	b.WriteString(s[done:])
+	return b.String(), true
+}
+
+// closesNamesQuote reports whether the quote at s[at], right after a name's
+// `=`, closes the quote the name sits in, the shell's own (q) or the nested
+// shell's (inner), with a space or shell operator after it. The name then has
+// no value, and what follows is command text: shown, even when it is a bare
+// word that may have been meant as the value.
+func closesNamesQuote(s string, at int, q, inner quoteState, inJSON bool) bool {
+	if q.open() == 0 || q.ansi || at >= len(s) {
+		return false
+	}
+	c, n, edge := shellByte(s, at, inJSON)
+	if edge {
+		return false
+	}
+	if c != q.open() {
+		// A double-quoted string hands an escaped quote on as a quote.
+		if q.double && c == '\\' && at+n < len(s) {
+			d, m, e := shellByte(s, at+n, inJSON)
+			if e || d != '"' {
+				return false
+			}
+			c, n = d, n+m
+		}
+		if inner.open() == 0 || inner.ansi || c != inner.open() {
+			return false
+		}
+	}
+	if at+n >= len(s) {
+		return false
+	}
+	next, _, _ := shellByte(s, at+n, inJSON)
+	return strings.IndexByte(stops, next) >= 0
+}
+
+// markAt is where each mark in s starts, then len(s).
+func markAt(s, mark string) []int {
+	var at []int
+	for i := 0; mark != ""; {
+		j := strings.Index(s[i:], mark)
+		if j < 0 {
+			break
+		}
+		at = append(at, i+j)
+		i += j + len(mark)
+	}
+	return append(at, len(s))
+}
+
+// cutAt is where a value ending at end stops: before a later name, surely
+// unquoted, whose `=` ends the value and which the shape gives a value of its
+// own, so that value is read next rather than left after a swallowed name. A
+// name with nothing to take, as before a space or a substitution, stays part
+// of the value, and so does one before an escape, which the shell reads as no
+// quote though a shape may.
+func cutAt(s string, later [][]int, outer []quoteState, end int, sh shape, inJSON bool) int {
+	for j, n := range later {
+		if n[0] >= end {
+			break
+		}
+		if n[1] == end && outer[j].open() == 0 && !outer[j].unsure && !escapes(s, end, inJSON) && sh.re.MatchString(s[end:]) {
+			return n[0]
+		}
+	}
+	return end
+}
+
+// escapes reports whether the shell's byte at s[i] is a backslash.
+func escapes(s string, i int, inJSON bool) bool {
+	if i >= len(s) {
+		return false
+	}
+	c, _, _ := shellByte(s, i, inJSON)
+	return c == '\\'
+}
+
+// quoteState is the shell's reading of the quotes it has seen. A `$'...'`
+// string is single-quoted but reads a backslash as an escape; `$$` is a
+// parameter, so a quote after it opens a plain string.
+// unsure marks a name openQuotes's two readings place differently.
+type quoteState struct{ single, double, escaped, ansi, dollar, unsure bool }
+
+func (q *quoteState) read(c byte) {
+	dollar := q.dollar
+	q.dollar = false
+	switch {
+	case q.escaped:
+		q.escaped = false
+	case c == '\\' && (!q.single || q.ansi):
+		q.escaped = true
+	case c == '\'' && !q.double:
+		q.single = !q.single
+		q.ansi = q.single && dollar
+	case c == '"' && !q.single:
+		q.double = !q.double
+	case c == '$' && !q.single && !q.double:
+		q.dollar = !dollar
+	}
+}
+
+// pass reads c as the shell reading a string in quote state q does, and
+// returns what that string hands a nested shell for it: nothing for an
+// escaping backslash, and the backslash too before a byte double quotes do
+// not escape. A `$'...'` string's escapes are not decoded. closed reports
+// that c closed the string.
+func (q *quoteState) pass(c byte) (out string, closed bool) {
+	escaped := q.escaped
+	q.read(c)
+	switch {
+	case q.open() == 0:
+		return "", true
+	case q.escaped:
+		return "", false
+	case escaped && strings.IndexByte("\"\\$`", c) < 0:
+		return `\` + string(c), false
+	}
+	return string(c), false
+}
+
+func (q *quoteState) open() byte {
+	switch {
+	case q.single:
+		return '\''
+	case q.double:
+		return '"'
+	}
+	return 0
+}
+
+// openQuotes reports, for each of names in order, the shell quote it sits
+// inside, none when its open is 0. The text is read two ways at once, carrying a quote
+// across lines as the shell does and afresh at each line as prose with a
+// stray apostrophe needs, and a quote counts only where both agree. JSON is
+// read within each of its strings, through its escapes. One pass serves
+// every name. inner is, for a name inside a quote, the reading of the shell
+// the word holding that quoted string is handed to: quoted parts joined into
+// one word reach it as one text. A `$'...'` part, whose escapes are not
+// decoded, leaves that reading unknown for the rest of its word, reported as
+// a `$'...'` quote, which nestedValue leaves.
+func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState) {
+	outer, inner = make([]quoteState, len(names)), make([]quoteState, len(names))
+	var carried, line, nested quoteState
+	inString, blind := false, false
+	i := 0
+	for k, m := range names {
+		for i < m[0] && i < len(s) {
+			c, n, edge := shellByte(s, i, inJSON)
+			i += n
+			switch {
+			case edge:
+				inString = !inString
+				carried, line, nested = quoteState{}, quoteState{}, quoteState{}
+				blind = false
+				continue
+			case inJSON && !inString:
+				continue
+			}
+			if carried.open() == 0 {
+				escaped := carried.escaped
+				carried.read(c)
+				switch {
+				case carried.open() != 0 || carried.escaped || carried.dollar:
+				case !escaped && strings.IndexByte(stops, c) >= 0:
+					nested, blind = quoteState{}, false
+				default:
+					nested.read(c)
+				}
+			} else if carried.ansi {
+				blind = true
+				carried.read(c)
+			} else if got, closed := carried.pass(c); !closed {
+				for j := range len(got) {
+					nested.read(got[j])
+				}
+			}
+			if c == '\n' {
+				line = quoteState{}
+			} else {
+				line.read(c)
+			}
+		}
+		if carried.open() != line.open() {
+			outer[k].unsure = true
+		} else {
+			outer[k] = quoteState{single: carried.single, double: carried.double, ansi: carried.ansi}
+			switch {
+			case carried.open() != 0 && blind:
+				inner[k] = quoteState{single: true, ansi: true}
+			case carried.open() != 0:
+				inner[k] = quoteState{single: nested.single, double: nested.double, ansi: nested.ansi}
+			}
+		}
+	}
+	return outer, inner
+}
+
+// shellByte is the shell's byte at s[i] and how many bytes of s it spans:
+// in JSON an escape is decoded, and edge reports a quote opening or closing a
+// JSON string.
+func shellByte(s string, i int, inJSON bool) (c byte, n int, edge bool) {
+	c = s[i]
+	switch {
+	case !inJSON:
+	case c == '"':
+		return c, 1, true
+	case c == '\\' && i+6 <= len(s) && s[i+1] == 'u':
+		return unicodeEscape(s[i+2 : i+6]), 6, false
+	case c == '\\' && i+1 < len(s):
+		switch c = s[i+1]; c {
+		case 'n':
+			c = '\n'
+		case 't':
+			c = '\t'
+		}
+		return c, 2, false
+	}
+	return c, 1, false
+}
+
+// unicodeEscape is the byte a JSON unicode escape's hex digits stand for;
+// past ASCII, a letter, which is all the shell sees in it.
+func unicodeEscape(hex string) byte {
+	r, err := strconv.ParseUint(hex, 16, 16)
+	if err != nil || r >= utf8.RuneSelf {
+		return 'u'
+	}
+	return byte(r)
+}
+
+// stops are the bytes that end an unquoted shell word, operators those
+// that start a command.
+const (
+	operators = ";&|()<>"
+	stops     = " \t\n" + operators
+)
+
+// quotedNames redacts the value of each name in s that sits inside a quoted
+// string, as `bash -c "..."` hands a command to a nested shell, reading it as
+// that shell does (see nestedValue), and reports whether it redacted any. It
+// leaves what follows the value's first space or shell operator outside the
+// quotes opened within it, and text the shell glues on after the close of a
+// quote the name sits in.
+func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, bool) {
+	var b strings.Builder
+	done := 0
+	for i, end := range quotedValues(s, names, inJSON) {
+		if end < 0 {
+			continue
+		}
+		b.WriteString(s[done:names[i][1]])
+		b.WriteString(mark + "[redacted]")
+		done = end
+	}
+	if done == 0 {
+		return s, false
+	}
+	b.WriteString(s[done:])
+	return b.String(), true
+}
+
+// shapeReach is the furthest any shape reads a value starting at s[at].
+func shapeReach(s string, at int, isJSON bool) int {
+	shapes, end := inText, at
+	if isJSON {
+		shapes = inJSON
+	}
+	for _, sh := range shapes {
+		if g := sh.re.FindStringIndex(s[at:]); g != nil {
+			end = max(end, at+g[1])
+		}
+	}
+	return end
+}
+
+// quotedValues is where the value of each of names ends when quotedNames
+// takes it, -1 for one it leaves to the other shapes.
+func quotedValues(s string, names [][]int, inJSON bool) []int {
+	outer, inner := openQuotes(s, names, inJSON)
+	ends := make([]int, len(names))
+	skip := 0
+	for i, m := range names {
+		ends[i] = -1
+		if m[0] < skip {
+			continue
+		}
+		// A name in what the other shapes read as the value of a name this
+		// pass leaves, as one outside quotes, is part of that value.
+		if outer[i].open() == 0 {
+			skip = shapeReach(s, m[1], inJSON)
+			continue
+		}
+		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
+		// A value holding another name, or whose word runs straight on into
+		// one, may be part of that name's word, so both are left to the other
+		// shapes; oneWord holds for a name starting inside the value.
+		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
+			ok, end = false, max(end, names[i+1][1])
+		}
+		switch {
+		case ok:
+			ends[i], skip = end, end
+		case closesNamesQuote(s, m[1], outer[i], inner[i], inJSON):
+			// The other shapes leave a name with no value too.
+			skip = end
+		default:
+			skip = max(end, shapeReach(s, m[1], inJSON))
+		}
+	}
+	return ends
+}
+
+// nestedValue reads the value at s[at] of a name inside the quoted string q,
+// inner being the nested shell's quote state at the name. A name the nested
+// shell reads unquoted has its value read as that shell reads it, through
+// the quotes opened within it, to its first space or shell operator outside
+// them. One inside a quote of its own is read a level deeper still, as text
+// that quote hands on, to its first space or shell operator. Either way the
+// value never runs past a line break or the close of a quote the name sits
+// in. It returns where the value ends, and false for a value it leaves to the
+// other shapes: an empty one, one naming only variables, one holding a
+// substitution, which the floor must still read, one in a `$'...'` string,
+// whose escapes it does not decode, one a level deeper holding a quote,
+// which may be a deeper shell's, one whose own quote runs past a line
+// break, and one whose own quote holds a shell operator and closes within
+// the value, or is left open at the outer close with more of the word glued
+// on after it.
+func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool) {
+	r := valueReader{inner: inner, enclosed: inner.open() != 0}
+	if q.ansi || r.enclosed && inner.ansi {
+		return at, false
+	}
+	// from is where the byte being read began, with any escape handing it
+	// on, which is where the value ends when that byte stops it.
+	end, from := at, at
+	for end < len(s) {
+		if !q.escaped && !r.inner.escaped {
+			from = end
+		}
+		c, n, edge := shellByte(s, end, inJSON)
+		// A quote of the value's own carries it on past a line break, which
+		// the value is not read past.
+		if c == '\n' && r.word.open() != 0 {
+			return end + n, false
+		}
+		if edge || c == '\n' {
+			return from, r.taken()
+		}
+		got, closed := q.pass(c)
+		// A quote of the value's own holding a shell operator, left open at
+		// the close, may be closed by text glued on after it, which hands
+		// the nested shell that operator as a command.
+		if closed && r.operator && glued(s, end+n, inJSON) {
+			return end + n, false
+		}
+		if closed {
+			return from, r.taken()
+		}
+		switch stop, leave := r.feed(got); {
+		case leave:
+			return end + n, false
+		case stop:
+			return from, r.taken()
+		}
+		end += n
+	}
+	if q.escaped || r.inner.escaped {
+		return from, r.taken()
+	}
+	return end, r.taken()
+}
+
+// oneWord reports whether no shell word stop lies from s[from] to s[to].
+func oneWord(s string, from, to int, inJSON bool) bool {
+	for i := from; i < to; {
+		c, n, edge := shellByte(s, i, inJSON)
+		if edge || strings.IndexByte(stops, c) >= 0 {
+			return false
+		}
+		i += n
+	}
+	return true
+}
+
+// glued reports whether the shell word goes on at s[i].
+func glued(s string, i int, inJSON bool) bool {
+	if i >= len(s) {
+		return false
+	}
+	c, _, edge := shellByte(s, i, inJSON)
+	return !edge && strings.IndexByte(stops, c) < 0
+}
+
+// valueReader reads a quoted name's value from the text its outer string
+// hands on: through inner, the quote the name sits in when enclosed, then as
+// a shell word.
+type valueReader struct {
+	inner    quoteState
+	enclosed bool
+	word     quoteState
+	value    []byte
+	dollar   bool
+	operator bool
+}
+
+// feed reads the text the outer string hands on for one of its bytes,
+// reporting whether it ends the value or makes it one to leave.
+func (r *valueReader) feed(got string) (stop, leave bool) {
+	for j := range len(got) {
+		text := got[j : j+1]
+		if r.enclosed {
+			var closed bool
+			if text, closed = r.inner.pass(got[j]); closed {
+				return true, false
+			}
+		}
+		for k := range len(text) {
+			if stop, leave = r.step(text[k]); stop || leave {
+				return stop, leave
+			}
+		}
+	}
+	return false, false
+}
+
+// step reads a byte of the value's own shell word, reporting whether it ends
+// the value or makes it one to leave.
+func (r *valueReader) step(b byte) (stop, leave bool) {
+	// Inside a quote of the nested shell's own, a quote may be a deeper
+	// shell's, whose state at the name is not read, so neither where the
+	// value ends nor what follows it is known.
+	if b == '`' || b == '(' && r.dollar || r.enclosed && (b == '\'' || b == '"') {
+		return false, true
+	}
+	quoted := r.word.open() != 0
+	if !r.word.escaped && !quoted && strings.IndexByte(stops, b) >= 0 {
+		return true, false
+	}
+	// A shell operator inside a quote the value opens is a command to any
+	// shell that reads the value again, as eval does, so a value whose such
+	// quote closes is left to the other shapes.
+	r.operator = r.operator || quoted && strings.IndexByte(operators, b) >= 0
+	r.word.read(b)
+	if r.word.open() == 0 && r.operator {
+		return false, true
+	}
+	// A `$(` counts however it is escaped, as the joined-word check counts
+	// it, even with a backslash between: a shell further out may expand it.
+	r.dollar = b == '$' || r.dollar && b == '\\'
+	r.value = append(r.value, b)
+	return false, false
+}
+
+// taken reports whether the value read holds a credential: something other
+// than quotes and variable names.
+func (r *valueReader) taken() bool {
+	return strings.Trim(string(r.value), `'"`) != "" && !onlyVariables(string(r.value))
+}
+
+// onlyVariables reports whether shell text, its double quotes aside, only
+// joins variable names.
+func onlyVariables(shell string) bool {
+	for part := range strings.SplitSeq(shell, `"`) {
+		if part != "" && !variables.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
+// closes reports whether a word closes the quoted string q its name sits
+// inside, read as the shell reads it, so an escaped quote does not.
+func closes(word string, q quoteState, inJSON bool) bool {
+	if q.open() == 0 {
+		return false
+	}
+	shell, ok := shellText(word, inJSON)
+	if !ok {
+		return true
+	}
+	for i := range len(shell) {
+		q.read(shell[i])
+		if q.open() == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// shellText is a word as the shell reads it: in JSON, decoded first.
+func shellText(word string, inJSON bool) (string, bool) {
+	if !inJSON {
+		return word, true
+	}
+	var s string
+	return s, json.Unmarshal([]byte(`"`+word+`"`), &s) == nil
+}
+
+// joined reports whether a whole word is one the other shapes would cut
+// short: quoted parts joined to more, or a `$'...'` string. A substitution
+// in it, however JSON escapes it, leaves it to them, so the floor still reads
+// the command; so does a word naming only variables.
+func joined(word string, inJSON bool) bool {
+	if len(word) < 6 || !strings.ContainsAny(word, `"'`) || onePart.MatchString(word) {
+		return false
+	}
+	shell, ok := shellText(word, inJSON)
+	if !ok {
+		return false
+	}
+	if strings.Contains(shell, "$(") || strings.Contains(shell, "`") {
+		return false
+	}
+	return !onlyVariables(shell)
+}
+
+// mayHold reports whether s holds one of hints. Folded, it also passes text
+// holding U+017F, which (?i) matches as s and lower-casing leaves apart; the
+// other such letter, U+212A, lower-cases to k.
+func mayHold(s string, hints []string, fold bool) bool {
+	if fold {
+		if strings.Contains(s, "ſ") {
+			return true
+		}
+		s = strings.ToLower(s)
+	}
+	for _, h := range hints {
+		if strings.Contains(s, h) {
+			return true
+		}
+	}
+	return false
 }

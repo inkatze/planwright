@@ -2,11 +2,14 @@ package knobs
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -51,26 +54,114 @@ func TestUnreadableSettingsRefuse(t *testing.T) {
 		if body == "" {
 			os.Remove(filepath.Join(dir, "scripts", "resolve-config-knob.sh"))
 		}
-		if d, err := Duration(dir, "core_replay_window", ""); err == nil {
+		if d, err := Duration(t.Context(), dir, "core_replay_window", ""); err == nil {
 			t.Errorf("%s: resolved to %v", name, d)
 		}
-		if n, err := Count(dir, "core_snapshot_keep"); err == nil {
+		if n, err := Count(t.Context(), dir, "core_snapshot_keep"); err == nil {
 			t.Errorf("%s: counted %d", name, n)
 		}
 	}
-	if _, err := Duration(root(t, "echo 7d"), "Core; rm", ""); err == nil {
+	if _, err := Duration(t.Context(), root(t, "echo 7d"), "Core; rm", ""); err == nil {
 		t.Error("a malformed name reached the resolver")
 	}
+}
+
+// A cancelled lookup returns even while a command the resolver started still
+// holds its output open.
+func TestACancelledLookupDoesNotWaitOnTheResolversChildren(t *testing.T) {
+	dir := root(t, "sleep 5; echo 7d")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
+		t.Errorf("a cancelled lookup resolved to %v", d)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("the cancelled lookup took %v", took)
+	}
+}
+
+// A cancelled lookup leaves nothing the resolver started running.
+func TestACancelledLookupEndsTheResolversChildren(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	dir := root(t, "sleep 30 &\necho $! > '"+pidfile+"'\nwait\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if b, err := os.ReadFile(pidfile); err == nil && strings.HasSuffix(string(b), "\n") {
+				break
+			}
+		}
+		cancel()
+	}()
+	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
+		t.Fatalf("a cancelled lookup resolved to %v", d)
+	}
+	b, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the resolver's child %d outlived the cancelled lookup", pid)
+		}
+	}
+}
+
+// ended reports whether the process is gone or killed. A killed process that
+// nothing has reaped yet still takes a signal, as an orphan does where no
+// init collects it, so its state is read where the system shows one.
+func ended(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return true
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	// The state follows the command name, which may hold a parenthesis itself.
+	return bytes.HasPrefix(b[bytes.LastIndexByte(b, ')')+1:], []byte(" Z"))
+}
+
+// A killed child its parent has not waited on counts as ended.
+func TestEndedCountsAKilledProcessNothingReaped(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no process states to read here")
+	}
+	cmd := exec.CommandContext(t.Context(), "sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if ended(pid) {
+		t.Fatalf("the running child %d reads as ended", pid)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the killed child %d, not yet waited on, never read as ended", pid)
+		}
+	}
+	if syscall.Kill(pid, 0) != nil {
+		t.Errorf("the killed child %d was reaped before the wait", pid)
+	}
+	_ = cmd.Wait()
 }
 
 // A resolver asked for the key, its type and no degraded value is read; an
 // override is taken without running it.
 func TestValueReadsTheResolverOrTheOverride(t *testing.T) {
 	asked := root(t, `[ "$1 $2 $3 $4 $5" = "--key core_replay_window --type duration --no-degrade" ] && echo 7d`)
-	if v, from, err := Value(asked, "core_replay_window", "duration", ""); v != "7d" || from != "config" || err != nil {
+	if v, from, err := Value(t.Context(), asked, "core_replay_window", "duration", ""); v != "7d" || from != "config" || err != nil {
 		t.Errorf("read %q from %q, %v", v, from, err)
 	}
-	if v, from, err := Value(root(t, "exit 9"), "core_replay_window", "duration", "2d"); v != "2d" || from != "flag" || err != nil {
+	if v, from, err := Value(t.Context(), root(t, "exit 9"), "core_replay_window", "duration", "2d"); v != "2d" || from != "flag" || err != nil {
 		t.Errorf("override read as %q from %q, %v", v, from, err)
 	}
 }
@@ -87,7 +178,7 @@ func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 	t.Setenv("PLANWRIGHT_ROOT", t.TempDir())
 	t.Setenv("CLAUDE_PLUGIN_ROOT", t.TempDir())
 	repo := shippedOnly(t)
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("%v, %v", d, err)
 	}
 }
@@ -106,17 +197,17 @@ func shippedOnly(t *testing.T) string {
 
 func TestShippedSettingsResolve(t *testing.T) {
 	repo := shippedOnly(t)
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("core_replay_window resolved to %v, %v; the shipped default is 7d", d, err)
 	}
 	for _, key := range []string{"core_replay_window", "core_store_busy_timeout", "core_hook_time_limit",
 		"core_snapshot_interval", "core_decision_log_max_age", "core_prompts_max_age", "core_events_max_age"} {
-		if d, err := Duration(repo, key, ""); err != nil || d <= 0 {
+		if d, err := Duration(t.Context(), repo, key, ""); err != nil || d <= 0 {
 			t.Errorf("%s: %v, %v", key, d, err)
 		}
 	}
 	for _, key := range []string{"core_snapshot_keep", "core_retention_max_rows"} {
-		if n, err := Count(repo, key); err != nil || n < 1 {
+		if n, err := Count(t.Context(), repo, key); err != nil || n < 1 {
 			t.Errorf("%s: %d, %v", key, n, err)
 		}
 	}
@@ -139,7 +230,7 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := exec.Command("git", "init", "-q", other).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", other).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
 	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", adopter)
@@ -153,7 +244,7 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 			}
 		}
 	}
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("an overlay the caller named chose %v, %v", d, err)
 	}
 }
@@ -176,7 +267,7 @@ func TestTheCallersClaudeDirCannotChooseSettings(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_DIR", dir)
 	t.Setenv("PLANWRIGHT_REPO_ROOT_CHECKED", dir)
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("CLAUDE_DIR chose %v, %v", d, err)
 	}
 }
@@ -199,6 +290,7 @@ func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":                   "/home/u/.claude/plugins/data/planwright-acme/overlay",
 		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":                   "/srv/claude-config/plugins/data/planwright-inline/overlay",
+		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                                    "plugins/data/planwright-acme/overlay",
 		"/home/u/.claude/plugins/data/planwright-planwright/core/0.87.0/linux-amd64/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/srv/c/plugins/data/planwright-acme/core/1.2.3/darwin-arm64/planwright":                "/srv/c/plugins/data/planwright-acme/overlay",
 		"/home/u/.claude/plugins/data/other-acme/core/1.0.0/linux-amd64/planwright":             "",
@@ -234,7 +326,7 @@ func TestAnInstallReadsItsPersonalLayer(t *testing.T) {
 	}
 	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", elsewhere)
 	t.Setenv("CLAUDE_PLUGIN_DATA", elsewhere)
-	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 48*time.Hour {
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 48*time.Hour {
 		t.Errorf("read %v, %v; want the install's personal layer, 2d", d, err)
 	}
 }
@@ -244,8 +336,8 @@ func TestAnInstallReadsItsPersonalLayer(t *testing.T) {
 func TestADevBuildFallsBackOnce(t *testing.T) {
 	repo := shippedOnly(t)
 	b := installedAt(t, "/home/u/dev/planwright/core/planwright")
-	for i := 0; i < 2; i++ {
-		if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+	for range 2 {
+		if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 			t.Errorf("read %v, %v", d, err)
 		}
 	}

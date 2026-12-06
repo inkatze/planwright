@@ -205,7 +205,8 @@ func TestDataFilesRefuseMalformedRows(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "floor:") {
+		r := recover()
+		if s, ok := r.(string); !ok || !strings.Contains(s, "floor:") {
 			t.Errorf("a malformed data file did not stop the floor: %v", r)
 		}
 	}()
@@ -454,7 +455,10 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 		"/w/unit/.git/refs/heads/main": true, "/repo/.git/worktrees/x/config.worktree": true,
 		"/w/unit/mise.toml": false, "/w/unit/lefthook.yml": false,
 	} {
-		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		in, err := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
 		hs := f.Classify(row, c)
 		if len(hs) == 0 || hs[0].Class != ClassSelfPermission || hs[0].Certain != certain {
@@ -465,7 +469,10 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 		t.Errorf("a redirect into mise.toml: want self-permission, got %v", got)
 	}
 	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs"} {
-		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		in, err := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
 			t.Errorf("a Write to %s reached the floor: %v", p, hs)
 		}
@@ -488,6 +495,23 @@ func TestConnectorActs(t *testing.T) {
 		{"mcp__github__push_files", `{"branch":"topic"}`, nil, false},
 		{"mcp__github__create_or_update_file", `{}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__delete_file", `{"branch":"master"}`, []Class{ClassProtectedPush}, true},
+		// A connector may read the branch in another letter case, or another of
+		// a repeat: any spelling naming a protected branch denies, and a branch
+		// not named exactly once asks.
+		{"mcp__github__push_files", `{"branch":"topic","Branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__push_files", `{"branch":"main","branch":"topic"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__create_or_update_file", `{"Branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__create_or_update_file", `{"branch":"topic","BRANCH":"topic2"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__create_or_update_file", `{"Branch":"topic"}`, []Class{ClassProtectedPush}, false},
+		// A spelling that names no branch hides no other and still counts.
+		{"mcp__github__push_files", `{"branch":5,"Branch":"main"}`, []Class{ClassProtectedPush}, true},
+		{"mcp__github__delete_file", `{"branch":"topic","Branch":""}`, []Class{ClassProtectedPush}, false},
+		// A ref write asks in both cases: a protected spelling asks there, where
+		// a file write's denies.
+		{"mcp__github__update_ref", `{"ref":"heads/topic","Ref":"heads/main"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__update_ref", `{"ref":"heads/topic","ref":"heads/topic2"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__update_ref", `{"Ref":"heads/topic"}`, []Class{ClassProtectedPush}, false},
+		{"mcp__github__update_reference", `{"ref":"heads/topic","REF":7}`, []Class{ClassProtectedPush}, false},
 		{"mcp__github__update_pull_request_branch", `{}`, []Class{ClassAPIBaseMerge}, true},
 		{"mcp__github__update_pull_request", `{"title":"x"}`, nil, false},
 		{"mcp__github__update_ref", `{"ref":"heads/topic","force":false}`, nil, false},
@@ -959,6 +983,9 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 
 // A long script of shown writes is read in time well under the hook's limit.
 func TestManyShownWritesReadInTime(t *testing.T) {
+	if raceEnabled {
+		t.Skip("a wall-clock budget is not measured under the race detector")
+	}
 	f := load(t)
 	s := strings.Repeat("echo a > /tmp/x\n", 20000)
 	start := time.Now()
