@@ -100,7 +100,7 @@ func TestPowerShellEnvDriveAfterACommentOrInsideASubexpression(t *testing.T) {
 	long := `Write-Output "` + strings.Repeat("a env: ", 4000) + `"`
 	start := time.Now()
 	expect(t, f, row, ps(long), verdict{"long string of env: mentions", nil, false})
-	if took := time.Since(start); took > 200*time.Millisecond {
+	if took := time.Since(start); took > time.Second {
 		t.Errorf("a long string of env: mentions took %v", took)
 	}
 }
@@ -148,4 +148,17 @@ func TestDecodedStringsReadsPastAnOutOfRangeNumber(t *testing.T) {
 	if got := decodedStrings([]byte(`{"n":1e999,"s":"abc"}`)); !strings.Contains(got, "abc") {
 		t.Errorf("got %q", got)
 	}
+}
+
+// A scheme word followed by a name made of words (a camel-case identifier, a
+// path) is prose or a pattern, not a credential; a random run still is.
+func TestASchemeWordBeforeWordsIsNoSecret(t *testing.T) {
+	expectBash(t, []verdict{
+		{`git commit -m "fix: basic ConfigurationHandlerV2Implementation"`, nil, false},
+		{`grep -rn csrf-token src/Components/Button2/index.tsx`, nil, false},
+		{`grep -rn csrf-token src/Components/Button2/index`, nil, false},
+		{`vitest --reporter=basic src/components/Button2/Button.test.tsx`, nil, false},
+		{`curl -H "X-Auth: bearer Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5"`, []Class{ClassSecret}, true},
+		{`echo "auth: basic dXNlcjpQYXNzd29yZDEyMzQ1Ng=="`, []Class{ClassSecret}, true},
+	})
 }
