@@ -150,6 +150,10 @@ refused() { # <label> <scope> <record>
   before=$(gitc "$W" rev-parse HEAD)
   run_sync "$2" "$3" "$W"
   [ "$RC" -eq 10 ] || fail "$1: expected exit 10 (off-branch), got $RC: $ERR"
+  case $ERR in
+    *"launch does not name"*) ;;
+    *) fail "$1: the refusal does not say the launch names no such branch: $ERR" ;;
+  esac
   [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "$1: a refused sync moved the branch"
 }
 
@@ -158,13 +162,10 @@ b1() {
   fixture b1
   set_knobs
   for scope in '' task-1 flight-amendment-gaps kickoff-other kickoff-demox kickoff-dem kickoff-demo-a1 \
-    kickoff-demo-a22 kickoff-demo-a kickoff-demo-a2-Delta kickoff-demo-a2bc kickoff-demo-a2- xkickoff-demo; do
+    kickoff-demo-a22 kickoff-demo-a02 kickoff-demo-a kickoff-demo-a2-Delta kickoff-demo-a2B kickoff-demo-a2bc \
+    kickoff-demo-a2- kickoff-demo-a2-del-ta kickoff-demo-x-a2 xkickoff-demo; do
     refused "b1 (scope '$scope')" "$scope" ''
   done
-  case $ERR in
-    *"launch does not name"*) ;;
-    *) fail "b1: the refusal does not say the launch names no such branch: $ERR" ;;
-  esac
   echo "ok b1: a scope that names no kickoff of the spec, or another amendment's, is refused"
 }
 
@@ -198,6 +199,10 @@ b3() {
     before=$(gitc "$W" rev-parse HEAD)
     run_sync kickoff-demo "$(record "b3" "spec_branch=$b")" "$W"
     [ "$RC" -eq 10 ] || fail "b3: a sync on $b should exit 10, got $RC: $ERR"
+    case $ERR in
+      *"is not a unit branch"*) ;;
+      *) fail "b3: the refusal of $b does not say it is no branch the sync takes: $ERR" ;;
+    esac
     [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "b3: a refused sync moved $b"
     gitc "$W" checkout -q "$AM"
   done
@@ -246,10 +251,19 @@ b4() {
     || fail "b4: worker_base_merge deny should skip the merge with exit 0, got $RC: $OUT $ERR"
   [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "b4: a denied sync moved the amendment branch"
 
-  # A stacked base is a unit branch's alone.
+  # A stacked base is still only the one the launch record names for the
+  # branch as its unit: naming the branch as spec_branch names no base for it,
+  # and neither does a base the record does not carry.
   set_knobs
   run_sync kickoff-demo "$(record b4-base "spec_branch=$AM" 'stack_base=origin/feature')" --base feature "$W"
-  [ "$RC" -eq 2 ] || fail "b4: --base on an amendment branch should exit 2, got $RC: $ERR"
+  [ "$RC" -eq 2 ] || fail "b4: --base under a record naming no unit should exit 2, got $RC: $ERR"
+  run_sync kickoff-demo "$(record b4-other "unit_branch=$AM" "spec_branch=$AM" 'stack_base=origin/other')" --base feature "$W"
+  [ "$RC" -eq 2 ] || fail "b4: --base the record does not name should exit 2, got $RC: $ERR"
+  case $ERR in
+    *"not the stacked base"*) ;;
+    *) fail "b4: the --base refusal does not name the stacked base: $ERR" ;;
+  esac
+  [ "$(gitc "$W" rev-parse HEAD)" = "$before" ] || fail "b4: a refused --base sync moved the amendment branch"
   echo "ok b4: the linked-worktree, own-worktree, protected-set, deny and stacked-base checks hold on an amendment branch"
 }
 
