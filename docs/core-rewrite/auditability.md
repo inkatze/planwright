@@ -14,8 +14,9 @@ wording carried is kept.
   executable links are judged at adoption instead, in
   [Core dependency adoption](dependencies.md).
 - **Source in this repository.** Nothing runs that cannot be read here: the
-  shell under `scripts/`, `githooks/` and `bin/`, and the executable's Go
-  source under `core/`.
+  shell under `scripts/`, `githooks/` and `bin/`, the executable's Go
+  source under `core/`, and the mission-control mod's TypeScript under
+  `hooks/mission-control/`.
 - **A reproducible build with a pinned checksum.** A compiled artifact is
   built reproducibly from that source, and its SHA-256 is committed in the
   tree (`core/release.sha256`). The launcher refuses any executable whose
@@ -29,11 +30,12 @@ wording carried is kept.
   path it resolved; the launcher in turn runs the executable only by the
   absolute path it resolved in the plugin's data home, and only while its
   checksum matches the pin.
-- **Lint and secret scan for each language under the check aggregate.** Every
-  language planwright ships has its linter in `mise run check` (shellcheck
-  for shell; `gofmt` and `go vet` for Go), and the secret scan runs over the
-  whole history. This is the self-hosting guard set the dogfooding decision
-  (bootstrap D-32) calls for.
+- **Lint and secret scan for each language under the check aggregate.**
+  `mise run check` lints shell with shellcheck and Go with `gofmt` and
+  `go vet`, and the secret scan runs over the whole history. This is the
+  self-hosting guard set the dogfooding decision (bootstrap D-32) calls for.
+  The mission-control mod's TypeScript has no linter there yet, so it does
+  not meet this criterion until one is wired in.
 
 A new language joins only by meeting all of these, its linter wired into the
 check aggregate first.
