@@ -63,4 +63,4 @@ stricter bar than the code they help review:
   repository, a reproducible build and pinned checksum when compiled,
   invocation by a resolved literal absolute path, and lint and secret scan
   for each language under the `check` aggregate
-  ([criteria](../docs/core-rewrite/auditability.md)).
+  (`docs/core-rewrite/auditability.md`).
