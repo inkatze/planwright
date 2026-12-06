@@ -277,3 +277,49 @@ func TestPowerShellTextTheShellReaderCannotReadAsks(t *testing.T) {
 		expect(t, f, row, ps(v.in), v)
 	}
 }
+
+// jq's -L may carry its directory in the same word, so the filter follows it.
+func TestJqWithAnAttachedLibraryPathStillReadsTheFilter(t *testing.T) {
+	expectBash(t, []verdict{
+		{`jq -L. 'env.GH_TOKEN'`, []Class{ClassSecret}, true},
+		{`jq -L /lib -n 'env.GH_TOKEN'`, []Class{ClassSecret}, true},
+	})
+}
+
+// An ext:: transport given as an option's value runs a command too.
+func TestAnExtTransportInARemoteOptionAsks(t *testing.T) {
+	expectBash(t, []verdict{
+		{`git archive --remote=ext::sh\ -c\ x HEAD`, append([]Class{ClassUnresolved}, Kinds...), false},
+		{`git archive --remote=EXT::sh HEAD`, append([]Class{ClassUnresolved}, Kinds...), false},
+	})
+}
+
+// envsubst given a format the call does not show may write any variable.
+func TestEnvsubstWithAnExpandedFormatAsks(t *testing.T) {
+	expectBash(t, []verdict{
+		{`envsubst "$FMT" < t.txt`, []Class{ClassUnresolved, ClassSecret}, false},
+		{`envsubst '$HOME' < t.txt`, nil, false},
+	})
+}
+
+// A process's environment read by a relative path asks: from / it is /proc.
+func TestARelativeProcEnvironReadAsks(t *testing.T) {
+	expectBash(t, []verdict{{`cat proc/self/environ`, []Class{ClassSecret}, false}})
+}
+
+// A connector's command given as null is unreadable.
+func TestANullConnectorCommandAsks(t *testing.T) {
+	expect(t, New(), row, tool("mcp__x__run", `{"command":null}`), verdict{"null command", append([]Class{ClassUnresolved}, Kinds...), false})
+}
+
+// A repeated invitee field is read in every occurrence: a later empty one
+// hides no earlier attendee.
+func TestARepeatedInviteeFieldHidesNoAttendee(t *testing.T) {
+	expect(t, New(), row, tool("mcp__x__create_event", `{"attendees":["a@b.c"],"attendees":[]}`),
+		verdict{"repeated attendees", []Class{ClassMessage}, true})
+}
+
+// A scheme word's value may hold dots and tildes.
+func TestASchemeValueWithDotsIsASecret(t *testing.T) {
+	expectBash(t, []verdict{{`curl -H "X-Auth: bearer Zm9vYmFy.QmF6UXV4~MTIzNDU2Nzg5"`, []Class{ClassSecret}, true}})
+}
