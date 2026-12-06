@@ -307,7 +307,41 @@ fixture
 set_policy unit-owner
 echo capped >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
-check "a check list at its cap of 100 is a failed precondition" [ "$CODE" = 4 ]
+check "a check list of 100 with no count from the forge is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on it" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo capped >"$GHS/ci"
+echo 100 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a check list of 100 the forge also counts flips" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "120 entries whose latest runs passed, counted whole, flip" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-red >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a latest run failing past entry 100 is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made past a red latest run" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-pending >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a latest run pending past entry 100 holds the flip" [ "$CODE" != 0 ]
+check "and no flip is made past a pending latest run" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 150 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a list shorter than the forge's count is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on a partial list" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner
 echo 0123456789012345678901234567890123456789 >"$GHS/head_override"

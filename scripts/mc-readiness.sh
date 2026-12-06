@@ -70,8 +70,7 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       no earlier, succeeded (SUCCESS or
                                       NEUTRAL; a skip does not count) at
                                       a shard of it (within
-                                      scripts/check-runs.jq's bounds, and
-                                      only in a rollup under the cap);
+                                      scripts/check-runs.jq's bounds);
                                       SUCCESS, NEUTRAL and SKIPPED pass, and
                                       a skipped PR-Agent run never replaces
                                       one that succeeded
@@ -142,12 +141,12 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   guard<TAB><name><TAB>pass|fail<TAB><detail>
                                       a ready-flip guard's verdict
   truncated<TAB><what>                a forge list that came back at its
-                                      cap of 100 (checks, labels, review
-                                      threads), so it may have been cut, or
-                                      a changed-file list not shown to hold
-                                      exactly the forge's count of files
-                                      (no count given, or a walk past the
-                                      cap that failed or came back with
+                                      cap of 100 (labels, review threads),
+                                      so it may have been cut, or a
+                                      changed-file list or check rollup
+                                      not shown to hold exactly the
+                                      forge's count of entries (no count
+                                      given, or a list that came back with
                                       fewer or more)
   bodyline<TAB><text>                 one per line of the pull request body
   report<TAB><text>                   a session's own claim: read, never
@@ -761,8 +760,8 @@ branch_worktree() {
 
 # The forge reads cap a list at 100; a list that comes back full may have
 # been cut, and the walk refuses on a `truncated` line rather than pass. The
-# changed files are walked past the cap instead, and judged against the
-# forge's own count.
+# changed files are walked past the cap instead, and the check rollup read
+# whole by gh, each judged against the forge's own count.
 CAP=100
 
 # spec_home <program> <slug>: print `<repository><TAB><spec root relative to
@@ -1146,6 +1145,19 @@ collect() {
     || mc_fail "the pull request read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   cl_head=$(awk -F '\t' '$1 == "head" { print $2; exit }' "$cl_tmp/pr")
   mc_valid_sha "$cl_head" || mc_fail "the pull request read returned no head"
+  # gh pages the check rollup past 100 entries on current releases and stops
+  # at 100 on older ones. A rollup at the cap or past it is judged whole only
+  # against the forge's own count of the head's entries, which the evidence
+  # carries as a total line ahead of the count; an unread count is `-`, which
+  # reads truncated.
+  cl_nc=$(awk -F '\t' '$1 == "count" && $2 == "checks" { print $3; exit }' "$cl_tmp/pr")
+  if [[ $cl_nc =~ ^[0-9]+$ ]] && [ "$cl_nc" -ge "$CAP" ]; then
+    cl_tc=$(/bin/sh "$script_dir/check-rollup-total.sh" "$2" "$cl_head" 2>"$cl_tmp/err") || cl_tc='-'
+    if ! { printf 'total\tchecks\t%s\n' "${cl_tc:--}" && cat -- "$cl_tmp/pr"; } >"$cl_tmp/pr.total" \
+      || ! mv "$cl_tmp/pr.total" "$cl_tmp/pr"; then
+      mc_fail "the pull request's check count cannot be joined"
+    fi
+  fi
   # The view carries only the first page of changed files. When it holds
   # fewer than the forge counts, the list is walked page by page, and the walk
   # replaces the view's paths only when it exits clean with that count of

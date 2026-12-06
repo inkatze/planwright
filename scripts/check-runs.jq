@@ -66,19 +66,17 @@ def check_succeeded: .context == null and (.status // "COMPLETED") == "COMPLETED
 # names come from the workflow a pull request carries, and ready-guard.sh runs
 # this selection inside a hook with no time bound on jq, so past any bound a
 # name is never matched and a placeholder's cancellation keeps counting. A
-# successor's length is judged once, before any pairing. At these bounds a
-# 99-entry rollup built to fail every match late costs well under a second.
+# successor's length is judged once, before any pairing. The pairing grows
+# with the rollup's length, so a rollup past rollup_pairing_max entries drops
+# no placeholder: its cancellations keep counting, which can only refuse.
+# Its entries are still selected, since mc-readiness.sh's unfinished and
+# not-red verdicts judge by rows alone and would take a head with no rows for
+# clean. At these bounds a rollup at rollup_pairing_max built to fail every
+# match late costs well under a second.
 def placeholder_name_max: 128;
 def placeholder_expressions_max: 4;
 def placeholders_considered_max: 16;
-
-# The length at which ready-guard.sh, ready-flip.sh and mc-readiness.sh's walk
-# each refuse a rollup (their own literals, to change together; mc-readiness's
-# CAP also caps its label list). No placeholder is dropped from such a list,
-# which bounds the pairing; its entries are still selected, since
-# mc-readiness.sh's unfinished and not-red verdicts judge by rows alone and
-# would take a head with no rows for clean.
-def rollup_cap: 100;
+def rollup_pairing_max: 1000;
 
 # A matrix job cancelled before it expanded keeps `${{ … }}` in its name. Its
 # fixed parts, the text around each expression, are what an expanded name of
@@ -129,7 +127,7 @@ def fits_parts($parts):
 # only a later run reported under its own unexpanded name supersedes it, a
 # skip of the whole job included, but not a macOS job's skip (mac_skip).
 def drop_superseded_cancels:
-  if length >= rollup_cap or (any(.[]; cancelled_placeholder) | not) then . else
+  if length > rollup_pairing_max or (any(.[]; cancelled_placeholder) | not) then . else
     (reduce (.[] | cancelled_placeholder) as $p
       ({n: 0, considered: []}; .considered += [$p and .n < placeholders_considered_max] | .n += (if $p then 1 else 0 end))
       | .considered) as $considered
