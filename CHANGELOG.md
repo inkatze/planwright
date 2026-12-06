@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.89.1](https://github.com/inkatze/planwright/compare/v0.89.0...v0.89.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** scan only a pull request's own commits for secrets ([#1241](https://github.com/inkatze/planwright/issues/1241)) ([82c454a](https://github.com/inkatze/planwright/commit/82c454a265c682a3f780e63f743815bb2c7e1d86))
+* end the orphan scan's command-line read when a read fails instead of spinning ([#1229](https://github.com/inkatze/planwright/issues/1229)) ([f7b24d6](https://github.com/inkatze/planwright/commit/f7b24d6e89c8f8e8cacf9df694fe6e5593692af1))
+
 ## [0.89.0](https://github.com/inkatze/planwright/compare/v0.88.0...v0.89.0) (2026-12-05)
 
 
