@@ -174,7 +174,8 @@ func credentialPath(p string, lit bool) (hit, certain bool) {
 		parent == ".ssh" && strings.HasPrefix(last, "id_") && !strings.HasSuffix(last, ".pub"),
 		parent != "" && len(seg) > 2 && seg[1] == "proc" && last == "environ":
 		return true, lit && !strings.ContainsAny(p, "*?[{$")
-	case last == ".ssh" || last == "gh" && parent == ".config":
+	case last == ".ssh" || last == "gh" && parent == ".config",
+		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
 		return true, false
 	}
 	return false, false
