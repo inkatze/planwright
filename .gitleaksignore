@@ -27,3 +27,5 @@ eac526e7a189998e1b393dab8cd1896d7b8f28b7:core/internal/redact/redact_test.go:pri
 6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:96
 6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:98
 45cd291fdaff9d5518383f1d42f562f749cd763f:core/internal/floor/kinds_test.go:curl-auth-header:94
+3a0f958636efbd32ce1f3d8dccc5c1d047c05a48:core/internal/redact/fuzz_test.go:private-key:33
+3a0f958636efbd32ce1f3d8dccc5c1d047c05a48:core/internal/redact/redact_test.go:private-key:243
