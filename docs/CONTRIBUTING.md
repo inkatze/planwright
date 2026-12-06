@@ -157,7 +157,7 @@ mise run check      # the full local equivalent of the CI gate
     redirect, a heredoc) is not judged; steps you leave untouched are not
     judged, a changed file the check cannot read fails whole, and a touched
     step in a form it does not model fails, even one with no `run:` block (a
-    `uses:` step it can read is not judged); a local run judges your working
+    `uses:` step it can read has only its `env:` judged); a local run judges your working
     tree, CI the commit it checks out (for a pull request, its merge with the
     base branch);
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
