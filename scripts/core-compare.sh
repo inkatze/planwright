@@ -46,10 +46,10 @@ whole number of seconds, at most five digits and without a leading zero
 (default 60); the first run past it ends the case.
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
-or a slower core; 2 usage; 5 an unreadable or malformed input (the timeout
-included), a side that cannot be started, any other failure of the harness
-itself (writing comparison.tsv included), or no usable perl; 128+N when
-signal N (HUP, INT, QUIT or TERM) stops the harness.
+or a slower core; 2 usage; 5 an unreadable or malformed input (an invalid
+PLANWRIGHT_CORE_COMPARE_TIMEOUT included), a side that cannot be started, any
+other failure of the harness itself (writing comparison.tsv included), or no
+usable perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
 }
 
@@ -101,6 +101,8 @@ for my $af (@argvf) {
 }
 my ($cwd, $home) = ("$run/cwd", "$run/home");
 mkpath([$run]);
+# Not redundant with the per-run truncation: a shell side that times out ends
+# the repetitions before the core runs, and its files must still exist below.
 for my $i (0 .. $#argv) {
   for my $p ("$run/$i.out", "$run/$i.err") { open(my $t, ">", $p) or die "cannot write $p\n"; close $t; }
 }
@@ -151,6 +153,7 @@ REP: for my $rep (1 .. $reps) {
     my $wait_err = $r == $pid ? "" : "$!";
     alarm 0;
     my $ms = (clock_gettime(CLOCK_MONOTONIC) - $t0) * 1000;
+    # The side is already reaped; this stops what it left running in its group.
     kill "KILL", -$pid;
     $pid = 0;
     my $why = "";
@@ -447,7 +450,8 @@ build() {
 compare_slice() {
   crc=0
   build "$work/comparison.tsv" || crc=1
-  # Not missing: record, which that report names, refuses a directory there.
+  # Refused here rather than reported missing: that report says to run
+  # record, which refuses a directory there too.
   [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
   if [ ! -f "$sdir/comparison.tsv" ]; then
     say "$sname: no committed comparison.tsv (run: core-compare.sh record $sdir)"

@@ -23,7 +23,8 @@ core/compare/<slice>/
 `slice.conf` keys:
 
 - `kind`: `script`, compared only, or `hook`, compared and timed.
-- `shell`: the shell original, a path relative to the root (below), then any
+- `shell`: the shell original, a path relative to the root (below) with no
+  `.` or `..` parts (so `scripts/x.sh`, not `./scripts/x.sh`), then any
   fixed arguments: the remaining blank-separated words, taken literally (no
   quoting or expansion), so an argument holding a space goes in a case's
   `args` instead. Once the shim takes over `scripts/<name>.sh`, the original
@@ -74,8 +75,8 @@ are reserved. The wording of an error may change; its kind may not.
 case, sorted by name: the case name, each side's exit code, error kind and
 stdout checksum (`cksum:<crc>:<bytes>`), then `same` or
 `differs:` and the fields that differ (`exit`, `error-kind`, `stdout`,
-`timeout`). An exit cell holds the exit code, `128+N` for a run ended by
-signal N, `timeout` for a run the harness stopped at the bound, or `not-run`
+`timeout`). An exit cell holds the exit code, 128 plus N for a run ended by
+signal N (`143` for TERM), `timeout` for a run the harness stopped at the bound, or `not-run`
 for a core skipped because the shell side timed out. The file contains no
 timing or path, so it regenerates identically on any machine.
 
