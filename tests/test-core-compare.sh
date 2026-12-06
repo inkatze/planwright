@@ -237,6 +237,17 @@ PLANWRIGHT_CC_PASSED=hello CLAUDE_CC_PASSED=claude CC_SECRET=leak run_h record -
 grep -q "^words	0	none	$(cksum_of 'staged
 hello claude unset')	" "$r/core/compare/staged/comparison.tsv" \
   || fail "files/ not staged, or the environment not limited to pass: $(cat "$r/core/compare/staged/comparison.tsv")"
+# A symlink inside files/ is staged as a link, never followed.
+slice "$r" staged-link script 'if [ -L alias ]; then echo link; else echo followed; fi' \
+  '[ -L alias ] && echo link || echo followed'
+mkdir -p "$r/core/compare/staged-link/cases/words/files"
+printf 'outside\n' >"$tmp/staged-link-target"
+ln -s "$tmp/staged-link-target" "$r/core/compare/staged-link/cases/words/files/alias"
+rm -r "$r/core/compare/staged-link/cases/no-args"
+run_h record --root "$r" "$r/core/compare/staged-link"
+[ "$rc" = 0 ] || fail "record, a symlink inside files/: exit $rc: $(cat "$tmp/err")"
+grep -q "^words	0	none	$(cksum_of link)	" "$r/core/compare/staged-link/comparison.tsv" \
+  || fail "a symlink inside files/ was not staged as a link: $(cat "$r/core/compare/staged-link/comparison.tsv")"
 
 # --- a side running past the bound ends the case as a difference, at once.
 slice "$r" hang script "$original" "sleep 5; $original"
@@ -655,7 +666,7 @@ grep -q 'kinds: unreadable' "$tmp/err" || fail "record, a kinds that is a direct
 rmdir "$b/kinds"
 ln -s missing "$b/kinds"
 expect5 "a kinds that is a dangling symlink"
-grep -q 'kinds: unreadable' "$tmp/err" || fail "record, a dangling kinds: not reported: $(cat "$tmp/err")"
+grep -q 'kinds is a symlink' "$tmp/err" || fail "record, a dangling kinds: not reported: $(cat "$tmp/err")"
 rm "$b/kinds"
 printf 'usage\t(\n' >"$b/kinds"
 expect5 "a kinds pattern that is not a valid ERE"
@@ -789,6 +800,35 @@ if hermetic_access_denied r "$b/cases/words/stdin"; then
   grep -q 'stdin is not a readable file' "$tmp/err" || fail "record, an unreadable stdin: not named: $(cat "$tmp/err")"
 fi
 rm -f "$b/cases/words/stdin"
+# Every slice input is refused as a symbolic link, even one to a usable
+# target beside it, as cases and slices are: followed, a link could print a
+# host file into the comparison or copy a tree from outside the root.
+conf kind=script shell=fx/bad/shell.sh core=fx/bad/core.sh
+: >"$b/cases/words/stdin"
+mkdir "$b/cases/words/files"
+run_h record --root "$m" "$b"
+[ "$rc" = 0 ] || fail "record, the symlinked inputs' baseline: exit $rc, want 0: $(cat "$tmp/err")"
+# linked <cmd> <path> <label> <named>: <path> moved aside and replaced by a
+# symlink to it, so only the link is wrong; <cmd> wants exit 5 naming it.
+linked() {
+  mv "$2" "$2.real"
+  ln -s "${2##*/}.real" "$2"
+  run_h "$1" --root "$m" "$b"
+  [ "$rc" = 5 ] || fail "$1, $3 that is a symlink: exit $rc, want 5: $(cat "$tmp/err")"
+  grep -q "$4 is a symlink" "$tmp/err" || fail "$1, $3 that is a symlink: not reported: $(cat "$tmp/err")"
+  rm "$2"
+  mv "$2.real" "$2"
+}
+linked record "$b/slice.conf" "a slice.conf" "bad: slice.conf"
+linked record "$b/kinds" "a kinds" "bad: kinds"
+linked record "$b/cases" "a cases/" "bad: cases"
+linked record "$b/cases/words/args" "an args" "bad/words: args"
+linked record "$b/cases/words/stdin" "a stdin" "bad/words: stdin"
+linked record "$b/cases/words/files" "a files/" "bad/words: files"
+linked record "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
+linked compare "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
+linked speed "$b/cases/no-args/args" "an args" "bad/no-args: args"
+rm -r "$b/cases/words/stdin" "$b/cases/words/files" "$b/comparison.tsv"
 
 # --- usage.
 run_h

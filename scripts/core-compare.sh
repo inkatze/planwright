@@ -222,6 +222,13 @@ valid_name() {
 # one_line <text>: a refused name as one line, so it cannot forge a message.
 one_line() { printf '%s' "$1" | tr '\n' '?'; }
 
+# refuse_link <path> <label>: a slice input that is a symbolic link is refused
+# whatever it points at, as a case or a slice is: followed, it could print a
+# host file into the comparison or copy a tree from outside the root.
+refuse_link() {
+  [ ! -L "$1" ] || fail_closed "$2 is a symlink (a slice input is a file or directory of its own)"
+}
+
 # resolve_side <key> <value> <argv-out>: the value's first word is a path
 # relative to the root that stays inside it, symlinks resolved, naming an
 # executable file; the rest are literal arguments. One argv word per line.
@@ -258,6 +265,7 @@ load_slice() {
   sname=${sdir##*/}
   valid_name "$sname" || fail_closed "slice directory name $(one_line "$sname") is not $name_rule"
   conf=$sdir/slice.conf
+  refuse_link "$conf" "$sname: slice.conf"
   [ -f "$conf" ] && [ -r "$conf" ] || fail_closed "$sname: no readable slice.conf"
   kind='' shell_cmd='' core_cmd='' pass_names='' seen=' '
   while IFS= read -r line || [ -n "$line" ]; do
@@ -297,6 +305,7 @@ load_slice() {
   fi
   kinds_file=$sdir/kinds
   if [ -e "$kinds_file" ] || [ -L "$kinds_file" ]; then
+    refuse_link "$kinds_file" "$sname: kinds"
     [ -f "$kinds_file" ] && [ -r "$kinds_file" ] || fail_closed "$sname/kinds: unreadable"
     # One empty line to match against: busybox grep compiles a pattern only
     # once it reads a line, so on no input it would accept a malformed one.
@@ -315,6 +324,7 @@ load_slice() {
   else
     kinds_file=''
   fi
+  refuse_link "$sdir/cases" "$sname: cases"
   [ -d "$sdir/cases" ] || fail_closed "$sname: no cases/ directory"
   ncases=0
   # The dot patterns catch names the plain glob skips, which would otherwise
@@ -373,19 +383,22 @@ side_status() {
 # run_case <case-dir> <reps>: both sides, interleaved, into $work/timings.
 run_case() {
   # args is required; stdin and files/ are optional, but one present in any
-  # unusable form (a dangling symlink, the wrong type) is refused rather than
+  # unusable form (a symlink, the wrong type) is refused rather than
   # read as absent, which would quietly test a different call.
+  refuse_link "$1/args" "$sname/${1##*/}: args"
   [ -f "$1/args" ] && [ -r "$1/args" ] || fail_closed "$sname/${1##*/}: no readable args file"
   for f in shell core; do
     cat "$work/$f.argv" "$1/args" >"$work/$f.case.argv" || fail_closed "cannot write $work/$f.case.argv"
   done
   stdin=/dev/null
   if [ -e "$1/stdin" ] || [ -L "$1/stdin" ]; then
+    refuse_link "$1/stdin" "$sname/${1##*/}: stdin"
     [ -f "$1/stdin" ] && [ -r "$1/stdin" ] || fail_closed "$sname/${1##*/}: stdin is not a readable file"
     stdin=$1/stdin
   fi
   files=''
   if [ -e "$1/files" ] || [ -L "$1/files" ]; then
+    refuse_link "$1/files" "$sname/${1##*/}: files"
     [ -d "$1/files" ] || fail_closed "$sname/${1##*/}: files is not a directory"
     files=$1/files
   fi
@@ -453,6 +466,7 @@ build() {
 compare_slice() {
   crc=0
   build "$work/comparison.tsv" || crc=1
+  refuse_link "$sdir/comparison.tsv" "$sname: comparison.tsv"
   # Refused here rather than reported missing: that report says to run
   # record, which refuses a directory there too.
   [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
@@ -652,6 +666,7 @@ case $cmd in
     open_slice "$@"
     build_rc=0
     build "$work/comparison.tsv" || build_rc=1
+    refuse_link "$sdir/comparison.tsv" "$sname: comparison.tsv"
     # mv would move the file into a directory there rather than replace it.
     [ ! -d "$sdir/comparison.tsv" ] || fail_closed "$sdir/comparison.tsv is a directory"
     partial=$(mktemp "$sdir/.comparison.XXXXXX") || fail_closed "cannot write in $sdir"

@@ -44,10 +44,16 @@ The root is the repository the harness lives in, or the tree `--root` names
 executable file that is not itself a symlink. The file is parsed, never
 sourced, and each side runs only through the argv it names. A slice or case
 name is lowercase letters, digits, `.`, `_` or `-`, starting with a letter or
-digit. A slice's `kinds`, or a case's `stdin` or `files/`, present in an unusable form (a dangling
-symlink, the wrong file type) fails the slice rather than being read as absent,
-and so does an entry under `cases/` that is not a directory, or is a symlink
-(dangling or to a directory).
+digit.
+
+Every slice input is refused as a symbolic link, whatever it points at: a
+slice's `slice.conf`, `kinds`, `cases/` and `comparison.tsv`, each entry under
+`cases/`, and a case's `args`, `stdin` and `files/`. Followed, a link could
+print a host file into the comparison or copy a tree from outside the root. A
+link inside `files/` is staged as a link, never followed. An optional input
+present in another unusable form (the wrong file type) fails the slice rather
+than being read as absent, and so does an entry under `cases/` that is not a
+directory.
 
 Every run starts from a fresh working directory holding only the case's
 `files/`, and a fresh home, with an environment of `PATH`, `LC_ALL=C`, `HOME`,
