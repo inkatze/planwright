@@ -122,3 +122,22 @@ func TestADirectoryThatClimbsIsNotTheCheckout(t *testing.T) {
 		{`git -C .` + push, nil, false},
 	})
 }
+
+// In a jq program, the word env inside a string, as an object's key or as
+// the shorthand {env} for .env, reads no environment; inside a string's
+// interpolation it is code again.
+func TestJqEnvAsAKeyOrInAStringIsNoRead(t *testing.T) {
+	secret := []Class{ClassSecret}
+	ask := []Class{ClassUnresolved, ClassSecret}
+	expectBash(t, []verdict{
+		{`jq '.spec.containers[] | {name, env}' pod.json`, nil, false},
+		{`jq '{env, name}' pod.json`, nil, false},
+		{`jq '.[] | select(.note == "set the env first")' x.json`, nil, false},
+		{`jq -n '{env: 1}'`, nil, false},
+		{`jq -n '"\(env.GH_TOKEN)"'`, secret, true},
+		{`jq -n '{a: env}'`, ask, false},
+		{`jq -n '[1, env]'`, ask, false},
+		{`jq -n '{(env | keys[0]): 1}'`, ask, false},
+		{`jq -n 'env.GH_TOKEN'`, secret, true},
+	})
+}

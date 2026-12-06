@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"slices"
@@ -289,7 +290,11 @@ func (h *hits) envReads(name string, args []word) {
 	}
 	r := envReaders[kind]
 	for _, a := range programTexts(kind, args) {
-		for _, at := range r.mention.FindAllStringIndex(a.text, -1) {
+		code := a.text
+		if kind == "jq" {
+			code = jqCode(code)
+		}
+		for _, at := range r.mention.FindAllStringIndex(code, -1) {
 			text := a.text[at[0]:]
 			m := r.read.FindStringSubmatch(text)
 			if kind == "perl" && (at[0] == 0 || a.text[at[0]-1] != '$') {
@@ -303,6 +308,77 @@ func (h *hits) envReads(name string, args []word) {
 			}
 		}
 	}
+}
+
+// jqCode returns a jq program with what is not an environment read blanked,
+// keeping every offset: a string's text (its interpolations stay code), and
+// env as an object's key or as the shorthand {env} for .env.
+func jqCode(src string) string {
+	b := []byte(src)
+	type scope struct {
+		str   bool
+		depth int
+	}
+	scopes := []scope{{}}
+	for i := 0; i < len(b); i++ {
+		top := &scopes[len(scopes)-1]
+		c := b[i]
+		if top.str {
+			switch {
+			case c == '\\' && i+1 < len(b) && b[i+1] == '(':
+				b[i] = ' '
+				i++
+				scopes = append(scopes, scope{})
+			case c == '\\':
+				b[i] = ' '
+				if i+1 < len(b) {
+					i++
+					b[i] = ' '
+				}
+			case c == '"':
+				scopes = scopes[:len(scopes)-1]
+			default:
+				b[i] = ' '
+			}
+			continue
+		}
+		switch {
+		case c == '"':
+			scopes = append(scopes, scope{str: true})
+		case c == '(':
+			top.depth++
+		case c == ')' && top.depth > 0:
+			top.depth--
+		case c == ')' && len(scopes) > 1:
+			scopes = scopes[:len(scopes)-1]
+		}
+	}
+	var open []byte
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; c {
+		case '{', '[', '(':
+			open = append(open, c)
+		case '}', ']', ')':
+			if len(open) > 0 {
+				open = open[:len(open)-1]
+			}
+		}
+		if !bytes.HasPrefix(b[i:], []byte("env")) || len(open) == 0 || open[len(open)-1] != '{' ||
+			i > 0 && (b[i-1] == '.' || b[i-1] == '$' || isWordByte(b[i-1])) || i+3 < len(b) && isWordByte(b[i+3]) {
+			continue
+		}
+		before := bytes.TrimRight(b[:i], " \t\r\n")
+		after := bytes.TrimLeft(b[i+3:], " \t\r\n")
+		if len(before) > 0 && (before[len(before)-1] == '{' || before[len(before)-1] == ',') &&
+			len(after) > 0 && bytes.IndexByte([]byte(",}:"), after[0]) >= 0 {
+			copy(b[i:i+3], "   ")
+		}
+	}
+	return string(b)
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // perlName is perl itself, with or without a version, and not the programs
