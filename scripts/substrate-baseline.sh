@@ -204,14 +204,17 @@ if [ "$capture" -eq 1 ]; then
   : >"$work/capture"
   while IFS=$tab read -r run created sha; do
     # Every gate step must be there: the lint job's one and each of the
-    # N shard jobs' one, all N agreeing on N. Anything else, the pre-shard
-    # layout's single check step included, prints nothing.
+    # N shard jobs' one, all N agreeing on N, and the one of each core job a
+    # run has. Anything else, the pre-shard layout's single check step
+    # included, prints nothing.
     # shellcheck disable=SC2016 # the $ names are jq variables, not expansions
     secs=$(cd "$repo_root" && gh run view "$run" --json jobs --jq '
       def secs: (.completedAt | fromdateiso8601) - (.startedAt | fromdateiso8601);
       [.jobs[] | select(.name == "lint") | .steps[] | select(.name == "Run mise run check:non-test") | secs] as $lint
-      | [.jobs[] | select(.name == "core" or .name == "core-race") | .steps[]
-         | select(.name == "Run mise run check:go" or .name == "Run mise run check:go-race") | secs] as $core
+      | [.jobs[] | select(.name == "core" or .name == "core-race")] as $cores
+      | [$cores[] | [.steps[]
+         | select(.name == "Run mise run check:go" or .name == "Run mise run check:go-race") | secs]
+         | select(length == 1) | .[0]] as $core
       | [.jobs[] | select(.name | test("^test \\(shard [1-9][0-9]*/[1-9][0-9]*\\)$"))] as $shards
       | [$shards[] | .name | capture("/(?<n>[0-9]+)\\)$").n | tonumber] | unique as $ns
       | [$shards[] | [.steps[] | select(.name | startswith("Run mise run test ")) | secs]
@@ -219,6 +222,7 @@ if [ "$capture" -eq 1 ]; then
       | if ($lint | length) == 1 and ($ns | length) == 1
           and ([$shards[] | .name] | unique | length) == $ns[0]
           and ($shards | length) == $ns[0] and ($tests | length) == $ns[0]
+          and ($core | length) == ($cores | length)
         then $lint + $tests + $core | max else empty end') \
       || fail_closed "gh could not read run $run"
     case $run in *[!0-9]* | "") fail_closed "a run id is not numeric" ;; esac
@@ -227,7 +231,7 @@ if [ "$capture" -eq 1 ]; then
       *) fail_closed "run $run has a malformed creation time" ;;
     esac
     printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$' || fail_closed "run $run has a malformed head"
-    printf '%s\n' "$secs" | grep -Eq '^[1-9][0-9]*$' || fail_closed "run $run lacks the timed lint and test shard steps of the sharded ci layout"
+    printf '%s\n' "$secs" | grep -Eq '^[1-9][0-9]*$' || fail_closed "run $run lacks the timed lint and test shard steps of the sharded ci layout, or a core job's gate step"
     printf '%s\t%s\t%s\t%s\n' "$run" "$created" "$sha" "$secs" >>"$work/capture" || fail_closed "the capture could not be written"
   done <<EOF
 $picked

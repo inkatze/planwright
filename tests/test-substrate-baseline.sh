@@ -390,6 +390,13 @@ out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2
 check_eq "the race run counts as the core gate does" "1800 1800" \
   "$(printf '%s\n' "$out" | grep -v '^#' | cut -f4 | tr '\n' ' ' | sed 's/ $//')"
 check_has "the capture names the core gates it times" "$out" "lint, core and test shard"
+# A core job a run has is held to its gate step as the lint job is: one that
+# ran something else would be timed without it.
+other=$(printf '%s' "$race" | sed 's/Run mise run check:go-race/Run something else/')
+sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$core$other|" "$tmp/gh.keep" >"$stub/gh"
+out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>"$tmp/err")
+check_eq "a core job with no timed gate step fails closed" 5 "$?"
+check_has "the refusal names the core job's gate step" "$(cat "$tmp/err")" "or a core job's gate step"
 cp "$tmp/gh.keep" "$stub/gh"
 
 sed 's/^    jq -r .*/    exit 1/' "$stub/gh" >"$stub/gh.new" && mv "$stub/gh.new" "$stub/gh" && chmod +x "$stub/gh"
