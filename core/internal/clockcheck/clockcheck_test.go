@@ -78,14 +78,16 @@ func TestOnlyTheClockPackageReadsTheRealClock(t *testing.T) {
 		t.Errorf("code handing on the real clock: %v %v", got, err)
 	}
 	for name, src := range map[string]string{
-		"a call":              "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real{}.Now()\n",
-		"a method expression": "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real.Now(clock.Real{})\n",
-		"a renamed import":    "package x\nimport c \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (c.Real{}).After(1)\n",
-		"a pointer":           "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (&clock.Real{}).Now()\n",
-		"new":                 "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = new(clock.Real).Now()\n",
-		"a conversion":        "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real(struct{}{}).Now()\n",
-		"the interface":       "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Clock(clock.Real{}).Now()\n",
-		"a pointer method":    "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (*clock.Real).Now(&clock.Real{})\n",
+		"a call":                    "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real{}.Now()\n",
+		"a method expression":       "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real.Now(clock.Real{})\n",
+		"a renamed import":          "package x\nimport c \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (c.Real{}).After(1)\n",
+		"a pointer":                 "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (&clock.Real{}).Now()\n",
+		"new":                       "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = new(clock.Real).Now()\n",
+		"a conversion":              "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Real(struct{}{}).Now()\n",
+		"the interface":             "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = clock.Clock(clock.Real{}).Now()\n",
+		"a pointer method":          "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (*clock.Real).Now(&clock.Real{})\n",
+		"a pointer conversion":      "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar r clock.Real\nvar t = (*clock.Real)(&r).Now()\n",
+		"a parenthesized interface": "package x\nimport \"github.com/inkatze/planwright/core/internal/clock\"\nvar t = (clock.Clock)(clock.Real{}).Now()\n",
 	} {
 		if got, _ := Check("internal/store/x.go", []byte(src)); len(got) == 0 {
 			t.Errorf("core code reading the real clock through %s passed", name)

@@ -107,7 +107,7 @@ func Check(rel string, src []byte) ([]Finding, error) {
 	}
 	// isReal reports whether e is the Real type, a pointer to it, or a value
 	// of it written in place: a literal, its address, new(Real), a conversion
-	// to Real, or one to Clock. A Real held in a variable, behind an alias or
+	// to Real or a pointer to it, or one to Clock. A Real held in a variable, behind an alias or
 	// embedded in a struct needs type information to see.
 	isReal := func(e ast.Expr) bool {
 		for {
@@ -124,12 +124,22 @@ func Check(rel string, src []byte) ([]Finding, error) {
 			case *ast.CompositeLit:
 				e = t.Type
 			case *ast.CallExpr:
+				fun := t.Fun
+				for {
+					if p, ok := fun.(*ast.ParenExpr); ok {
+						fun = p.X
+					} else if s, ok := fun.(*ast.StarExpr); ok {
+						fun = s.X
+					} else {
+						break
+					}
+				}
 				switch {
-				case named(t.Fun, "Real"):
+				case named(fun, "Real"):
 					return true
 				case len(t.Args) != 1:
 					return false
-				case named(t.Fun, "Clock"):
+				case named(fun, "Clock"):
 					e = t.Args[0]
 				case isNew(t.Fun):
 					e = t.Args[0]
