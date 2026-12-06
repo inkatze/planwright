@@ -4,15 +4,14 @@ import (
 	"path"
 	"regexp"
 	"strings"
-
-	"github.com/inkatze/planwright/core/internal/call"
 )
-
-// versionName is a ref spelled like a release tag.
-var versionName = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.]+)?$`)
 
 // coreProtected is the protected set no configuration narrows.
 var coreProtected = []string{"main", "master", "planwright/*/spec"}
+
+// specBranch is a spec's branch, its amendment branches and its rework
+// branch, which count as another branch even for the session they belong to.
+var specBranch = regexp.MustCompile(`^planwright/[^/]+/(spec|spec-rework|amendment-[^/]+)$`)
 
 // branchName strips the prefixes git accepts before a branch name.
 func branchName(ref string) string {
@@ -28,6 +27,30 @@ func (h *hits) isProtected(ref string) bool {
 		}
 	}
 	return false
+}
+
+// ownBranch reports the unit branch the session's row names, when it is
+// neither protected nor a spec branch.
+func (h *hits) ownBranch(ref string) bool {
+	name := branchName(ref)
+	return h.branch != "" && name == h.branch && !h.isProtected(name) && !specBranch.MatchString(strings.ToLower(name))
+}
+
+// otherBranch judges a force-push or a forge deletion of the ref w names: a
+// tag or the session's own unit branch passes, an unreadable ref asks, and
+// any other branch is denied.
+func (h *hits) otherBranch(w word, what string) {
+	ref := w.text
+	switch {
+	case !w.lit || ref == "" || ref == "HEAD" || ref == "@" || strings.ContainsAny(ref, "*$@{}~^\\"):
+		h.unsure(what+" names a branch the floor cannot read", ClassBranch)
+	case strings.HasPrefix(ref, "refs/tags/") || strings.HasPrefix(ref, "tags/"):
+	case h.ownBranch(ref) && (h.elsewhere || h.repoMoved):
+		h.unsure(what+" of the session's branch name may land in another repository, where it is another branch", ClassBranch)
+	case h.ownBranch(ref):
+	default:
+		h.deny(ClassBranch, what+" of a branch other than the session's own unit branch is a human gate")
+	}
 }
 
 var gitBuiltins = wordSet(`add am annotate apply archive bisect blame branch bundle cat-file
@@ -56,14 +79,25 @@ func (h *hits) git(args []word) { h.gitDepth(args, 0) }
 
 func (h *hits) gitDepth(args []word, depth int) {
 	aliases := map[string]word{}
+	// pushes are the remote.<name>.push refspecs the call sets, which a push
+	// naming no refspec of its own sends.
+	var pushes []word
 	config := func(w word) {
 		key, value, _ := strings.Cut(w.text, "=")
-		if name, ok := strings.CutPrefix(strings.ToLower(key), "alias."); ok && w.lit && name != "" {
+		lower := strings.ToLower(key)
+		if name, ok := strings.CutPrefix(lower, "alias."); ok && w.lit && name != "" {
 			aliases[name] = word{value, true}
+			return
+		}
+		if strings.HasPrefix(lower, "remote.") && strings.HasSuffix(lower, ".push") && strings.Count(lower, ".") >= 2 &&
+			strings.Contains(w.text, "=") {
+			pushes = append(pushes, word{value, w.lit})
 			return
 		}
 		h.gitConfigArg(w)
 	}
+	// foreign is set when a global option points git at another repository.
+	foreign := false
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -71,6 +105,14 @@ func (h *hits) gitDepth(args []word, depth int) {
 			break
 		}
 		switch {
+		case a.text == "-C" && i+1 < len(args):
+			i++
+			foreign = foreign || !h.home(args[i])
+		case a.text == "--git-dir" || strings.HasPrefix(a.text, "--git-dir="):
+			foreign = true
+			if a.text == "--git-dir" {
+				i++
+			}
 		case a.text == "-c" || a.text == "--config-env":
 			i++
 			if i < len(args) {
@@ -85,12 +127,12 @@ func (h *hits) gitDepth(args []word, depth int) {
 		case strings.HasPrefix(a.text, "-c") && len(a.text) > 2:
 			config(word{a.text[2:], a.lit})
 		case strings.HasPrefix(a.text, "--exec-path="):
-			h.ask(ClassUnresolved, "git is pointed at another program directory")
-		case a.text == "-C" || a.text == "--git-dir" || a.text == "--work-tree" ||
+			h.unsure("git is pointed at another program directory", Kinds...)
+		case a.text == "-C" || a.text == "--work-tree" ||
 			a.text == "--namespace" || a.text == "--super-prefix" || a.text == "--attr-source":
 			i++
 		case !a.lit:
-			h.ask(ClassUnresolved, "a git option is an expansion")
+			h.unsure("a git option is an expansion", Kinds...)
 			return
 		}
 	}
@@ -98,7 +140,7 @@ func (h *hits) gitDepth(args []word, depth int) {
 		return
 	}
 	if !args[i].lit {
-		h.ask(ClassUnresolved, "the git subcommand is an expansion")
+		h.unsure("the git subcommand is an expansion", Kinds...)
 		return
 	}
 	sub, rest := args[i].text, args[i+1:]
@@ -106,56 +148,45 @@ func (h *hits) gitDepth(args []word, depth int) {
 	if value, ok := aliases[strings.ToLower(sub)]; ok && !gitBuiltins[sub] {
 		switch {
 		case depth >= maxShellDepth:
-			h.ask(ClassUnresolved, "git aliases nest too deeply to read")
+			h.unsure("git aliases nest too deeply to read", Kinds...)
 		case !strings.HasPrefix(value.text, "!") && strings.ContainsAny(value.text, `"'\`):
-			h.ask(ClassUnresolved, "a git alias quotes its words, and git unquotes them")
+			h.unsure("a git alias quotes its words, and git unquotes them", Kinds...)
 		case strings.HasPrefix(value.text, "!"):
 			src := []string{strings.TrimPrefix(value.text, "!")}
 			for _, r := range rest {
 				if !r.lit {
-					h.ask(ClassUnresolved, "a shell alias receives an argument that is an expansion")
+					h.unsure("a shell alias receives an argument that is an expansion", Kinds...)
 					return
 				}
 				src = append(src, r.text)
 			}
-			h.shell(strings.Join(src, " "), maxShellDepth-1)
+			// A shell alias runs in the repository the global options name.
+			h.elsewhereIf(foreign, func() { h.shell(strings.Join(src, " "), maxShellDepth-1) })
 		default:
 			h.gitDepth(append(append(args[:i:i], lits(strings.Fields(value.text)...)...), rest...), depth+1)
 		}
 		return
 	}
-	if !gitBuiltins[sub] {
-		h.ask(ClassUnresolved, "git "+sub+" is an alias or a command the floor does not know")
+	if sub == "credential" || strings.HasPrefix(sub, "credential-") {
+		h.deny(ClassSecret, "git "+sub+" reads or writes a forge credential")
 		return
 	}
-	h.tierGit(sub, rest)
-	if sub == "send-pack" {
-		h.tierGit("push", rest)
+	if !gitBuiltins[sub] {
+		h.unsure("git "+sub+" is an alias or a command the floor does not know", Kinds...)
+		return
 	}
 	switch sub {
 	case "checkout", "restore", "rm", "mv", "apply", "am", "checkout-index", "update-index", "reset", "stash", "clean":
 		h.gitPaths(sub, rest)
 	}
 	h.gitOutputs(sub, rest)
+	h.gitPrograms(sub, rest)
 	switch sub {
 	case "push", "send-pack":
-		h.gitPush(rest)
-	case "filter-branch", "filter-repo":
-		h.deny(ClassHistoryPurge, "git "+sub+" rewrites history")
-	case "update-ref":
-		h.gitUpdateRef(rest)
-	case "branch":
-		h.gitBranch(rest)
-	case "checkout", "switch":
-		h.gitForceCreate(sub, rest)
-	case "worktree":
-		if len(rest) > 0 && rest[0].text == "add" {
-			h.gitForceCreate(sub, rest[1:])
-		}
-	case "fetch":
-		h.gitFetch(rest)
-	case "merge", "pull":
-		h.gitMerge(sub, rest)
+		prev := h.elsewhere
+		h.elsewhere = h.elsewhere || foreign
+		h.gitPush(rest, pushes)
+		h.elsewhere = prev
 	case "config":
 		h.gitConfig(rest)
 	case "send-email":
@@ -232,7 +263,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 		isPath := strings.ContainsAny(t, "./") || dashes ||
 			sub == "restore" && !optionValue && !strings.HasPrefix(a.text, "-")
 		if hit, _ := protectedPath(t, a.lit); hit && isPath {
-			h.ask(ClassSelfPermission, "git "+sub+" writes a path that sets what the session may do")
+			h.unsure("git "+sub+" writes a path that sets what the session may do", ClassSecret)
 		}
 		// Only a plain literal path restores no more than it names: magic, an
 		// exclude, the top, a .. segment, a glob or a list read from a file may
@@ -251,7 +282,7 @@ func (h *hits) gitPaths(sub string, args []word) {
 		source, whole = true, true
 	}
 	if whole && source {
-		h.ask(ClassSelfPermission, "git "+sub+" restores the whole tree from another commit, settings included")
+		h.unsure("git "+sub+" restores the whole tree from another commit, settings included", ClassSecret)
 	}
 }
 
@@ -272,17 +303,15 @@ func checkoutValued(t string) bool {
 		len(t) >= len("--pathspec-fr") && strings.HasPrefix("--pathspec-from-file", t)
 }
 
-// guardedDirs are the directories that hold the files protectedPath guards
-// and the specs' sign-off files.
-var guardedDirs = wordSet(`.claude .git .githooks githooks hooks config .config doctrine scripts tests specs planwright`)
+// guardedDirs are the directories that hold the files protectedPath guards.
+var guardedDirs = wordSet(`.claude .git .githooks githooks hooks config .config doctrine scripts tests planwright`)
 
 // mayHoldGuarded reports a pathspec that may be a directory holding a guarded
-// file: one written with a trailing slash, one of guardedDirs, or a spec's own
-// directory.
+// file: one written with a trailing slash, or one of guardedDirs.
 func mayHoldGuarded(p string) bool {
 	clean := strings.ToLower(path.Clean(p))
 	seg := strings.Split(clean, "/")
-	return strings.HasSuffix(p, "/") || guardedDirs[seg[len(seg)-1]] || len(seg) == 2 && seg[0] == "specs"
+	return strings.HasSuffix(p, "/") || guardedDirs[seg[len(seg)-1]]
 }
 
 // gitOutputs judges the files and directories git subcommands write by name,
@@ -324,7 +353,7 @@ func (h *hits) gitOutputs(sub string, args []word) {
 				break
 			}
 			if t := args[i].text; strings.HasPrefix(t, "--template") {
-				h.ask(ClassSelfPermission, "git "+sub+" copies hooks from a template directory")
+				h.unsure("git "+sub+" copies hooks from a template directory", ClassSecret)
 			} else if cloneValued[t] {
 				i++
 			} else if !strings.HasPrefix(t, "-") {
@@ -355,9 +384,9 @@ func (h *hits) gitOutputs(sub string, args []word) {
 				return
 			}
 		}
-		h.ask(ClassUnresolved, "git "+sub+" writes the paths the patch names")
+		h.unsure("git "+sub+" writes the paths the patch names", ClassSecret)
 	case sub == "read-tree" && hasShort(args, 'u'), sub == "checkout-index" && (hasShort(args, 'a') || hasArg(args, "--all")):
-		h.ask(ClassSelfPermission, "git "+sub+" writes the whole tree, settings included")
+		h.unsure("git "+sub+" writes the whole tree, settings included", ClassSecret)
 	}
 }
 
@@ -457,23 +486,27 @@ func programKey(key string) bool {
 	return false
 }
 
-// gitConfigArg judges one -c or --config-env assignment.
+// gitConfigArg judges one configuration assignment or key.
 func (h *hits) gitConfigArg(w word) {
 	key, _, _ := strings.Cut(strings.ToLower(w.text), "=")
 	switch {
 	case key == "core.hookspath":
-		h.deny(ClassSelfPermission, "git configuration moves the hooks that back the guards")
+		h.deny(ClassSecret, "git configuration moves the hooks that back the guards")
 	case strings.HasPrefix(key, "alias."):
-		h.ask(ClassUnresolved, "a git alias may rename a reserved act")
+		h.unsure("a git alias may rename an act", Kinds...)
 	case strings.Contains(key, "$") || (!w.lit && !strings.Contains(w.text, "=")):
-		h.ask(ClassUnresolved, "a git configuration key is an expansion")
-	case strings.HasSuffix(key, ".push") || strings.HasSuffix(key, ".pushurl") ||
-		strings.HasSuffix(key, "insteadof") || strings.HasSuffix(key, ".mirror") || key == "include.path":
-		h.ask(ClassUnresolved, "git configuration changes what a push sends or where")
-	case strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".fetch"):
-		h.ask(ClassUnresolved, "git configuration changes which branches a fetch writes")
+		h.unsure("a git configuration key is an expansion", Kinds...)
+	case key == "protocol.allow" || key == "protocol.ext.allow":
+		h.unsure("git configuration allows a transport that runs a command", Kinds...)
+	case key == "include.path" || strings.HasPrefix(key, "includeif."):
+		h.unsure("git configuration includes a file the call does not show", Kinds...)
+	case strings.HasSuffix(key, ".push") || strings.HasSuffix(key, ".mirror"):
+		h.unsure("git configuration changes what a push sends, which may force or delete a branch", ClassBranch)
+	case strings.HasSuffix(key, ".pushurl") || strings.HasSuffix(key, "insteadof"):
+		// The session's own branch is its own only in its own repository.
+		h.unsure("git configuration changes where a push lands, so a push of the session's branch may force another repository's", ClassBranch)
 	case (programKey(key) || strings.HasPrefix(key, "pager.")) && !(w.lit && inertKey(key) && strings.Contains(w.text, "=") && inert[configValue(w.text)]):
-		h.ask(ClassUnresolved, "git configuration names a program git runs")
+		h.unsure("git configuration names a program git runs", Kinds...)
 	}
 }
 
@@ -510,18 +543,88 @@ func (h *hits) gitConfig(args []word) {
 		}
 		verb = verb && strings.HasPrefix(a.text, "-")
 	}
+	for i, a := range words {
+		switch a.text {
+		case "--remove-section", "remove-section", "--rename-section", "rename-section":
+			if i+1 < len(words) && (!words[i+1].lit || strings.EqualFold(words[i+1].text, "core")) {
+				h.deny(ClassSecret, "git configuration removes the core section, which holds the hooks path that backs the guards")
+			}
+		}
+	}
 	for _, a := range words {
 		switch {
 		case a.text == "-e" || a.text == "--edit" || a.text == "edit":
-			h.ask(ClassUnresolved, "git configuration is edited by hand")
+			h.unsure("git configuration is edited by hand", Kinds...)
 		case a.lit && strings.Contains(a.text, "."):
 			h.gitConfigArg(a)
 		case !a.lit:
-			h.ask(ClassUnresolved, "a git configuration argument is an expansion")
+			h.unsure("a git configuration argument is an expansion", Kinds...)
 		}
 	}
 	for _, f := range files {
 		h.writeTarget(f, "git config")
+	}
+}
+
+// filterOptions are filter-branch's options whose value is shell text it
+// evaluates; it reads them only by their full names.
+var filterOptions = wordSet(`--setup --env-filter --tree-filter --index-filter --parent-filter --msg-filter
+--commit-filter --tag-name-filter`)
+
+// longPrefix reports a long option written as opt or as a prefix of it at
+// least min long, as git's option parser accepts it.
+func longPrefix(name, opt string, min int) bool {
+	return len(name) >= min && strings.HasPrefix(opt, name)
+}
+
+// gitPrograms judges options that make git run a program the call names: a
+// remote's upload or receive program, a pager, a diff command, an ext::
+// transport, and filter-branch's filters, whose text is read as shell.
+func (h *hits) gitPrograms(sub string, args []word) {
+	ask := func(what string) { h.unsure("git "+sub+" "+what, Kinds...) }
+	dashes := false
+	for i, a := range args {
+		t := a.text
+		if lower := strings.ToLower(t); strings.HasPrefix(lower, "ext::") || strings.Contains(lower, "=ext::") {
+			ask("reaches a remote through a command the URL names")
+			continue
+		}
+		if t == "--" {
+			dashes = true
+		}
+		if dashes {
+			continue
+		}
+		name, value, eq := strings.Cut(t, "=")
+		switch sub {
+		case "push", "send-pack", "archive":
+			if longPrefix(name, "--exec", 4) || sub != "archive" && longPrefix(name, "--receive-pack", 5) {
+				ask("runs a program it names for the remote")
+			}
+		case "fetch", "pull", "clone", "ls-remote", "fetch-pack":
+			if longPrefix(name, "--upload-pack", 5) || t == "-u" && (sub == "clone" || sub == "ls-remote") {
+				ask("runs a program it names for the remote")
+			}
+		case "grep":
+			// -O takes its program only attached; -e, -f and the context counts
+			// take the rest of the bundle as their value.
+			if l := shortLetters(t, "efABCmO"); strings.HasSuffix(l, "O") && len(l)+1 < len(t) ||
+				eq && longPrefix(name, "--open-files-in-pager", 4) {
+				ask("opens its matches in a program it names")
+			}
+		case "difftool":
+			if strings.ContainsRune(shortLetters(t, "xt"), 'x') || longPrefix(name, "--extcmd", 4) {
+				ask("runs a diff command it names")
+			}
+		case "filter-branch":
+			switch {
+			case !filterOptions[name]:
+			case eq:
+				h.shellText(word{value, a.lit}, maxShellDepth-2)
+			case i+1 < len(args):
+				h.shellText(args[i+1], maxShellDepth-2)
+			}
+		}
 	}
 }
 
@@ -539,7 +642,7 @@ func (h *hits) gitRuns(sub string, args []word) {
 			var text []string
 			for _, s := range args[i+1:] {
 				if !s.lit {
-					h.ask(ClassUnresolved, "git "+sub+" runs text that is an expansion")
+					h.unsure("git "+sub+" runs text that is an expansion", Kinds...)
 					return
 				}
 				if strings.HasPrefix(s.text, "--") && len(text) == 0 {
@@ -567,23 +670,11 @@ func (h *hits) gitRuns(sub string, args []word) {
 	}
 }
 
-// pushDanger maps the long push options that are reserved acts. Git accepts
-// any unambiguous prefix, so a prefix of one counts as it.
-var pushDanger = []struct {
-	opt   string
-	class Class
-	why   string
-}{
-	{"--force", ClassForcePush, "a forced push"},
-	{"--force-with-lease", ClassForcePush, "a leased force push"},
-	{"--mirror", ClassForcePush, "a mirror push"},
-	{"--delete", ClassRemoteDelete, "a remote branch deletion"},
-	{"--prune", ClassRemoteDelete, "a pruning push deletes remote branches"},
-	{"--all", ClassProtectedPush, "a push of every branch"},
-	{"--branches", ClassProtectedPush, "a push of every branch"},
-}
+// pushOptions are the long push options that force, delete or widen a push.
+// Git accepts any unambiguous prefix, so a prefix of one counts as it.
+var pushOptions = strings.Fields(`--force --force-with-lease --mirror --delete --prune --all --branches`)
 
-// pushBenign are complete spellings that share a prefix with a reserved one.
+// pushBenign are complete spellings that share a prefix with one of those.
 var pushBenign = wordSet(`--force-if-includes --no-force-if-includes --no-force-with-lease
 --no-force --no-mirror --no-delete --no-prune --no-all --atomic --no-atomic --dry-run --porcelain
 --progress --no-progress --quiet --verbose --set-upstream --verify --no-verify --thin --no-thin
@@ -591,55 +682,59 @@ var pushBenign = wordSet(`--force-if-includes --no-force-if-includes --no-force-
 
 var pushValued = wordSet(`--repo --receive-pack --exec --push-option --recurse-submodules -o`)
 
-// gitPush judges a push by its options and by where each refspec lands.
-func (h *hits) gitPush(args []word) {
+// gitPush judges a push by whether it forces or deletes, and which branch.
+// configured are the refspecs the call itself sets for the remote.
+func (h *hits) gitPush(args []word, configured []word) {
 	var pos []word
-	remoteGiven, deleting := false, false
+	var remote word
+	remoteGiven, forced, deleting, mirror, prune, every := false, false, false, false, false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		t := a.text
 		switch {
 		case !a.lit && (t == "" || strings.HasPrefix(t, "$") || strings.HasPrefix(t, "-")):
-			h.ask(ClassUnresolved, "a push argument is an expansion")
+			h.unsure("a push argument is an expansion", ClassBranch)
 			pos = append(pos, a)
 		case t == "--":
 			pos = append(pos, args[i+1:]...)
 			i = len(args)
 		case strings.HasPrefix(t, "--"):
-			name, _, eq := strings.Cut(t, "=")
+			name, value, eq := strings.Cut(t, "=")
 			if pushValued[name] {
-				remoteGiven = remoteGiven || name == "--repo"
+				if name == "--repo" {
+					remoteGiven, remote = true, word{value, a.lit}
+					if !eq && i+1 < len(args) {
+						remote = args[i+1]
+					}
+				}
 				if !eq {
 					i++
 				}
 				continue
 			}
-			if len(name) >= len("--ta") && strings.HasPrefix("--tags", name) ||
-				len(name) >= len("--fol") && strings.HasPrefix("--follow-tags", name) {
-				h.ask(ClassRelease, "pushing tags can publish a release")
-			}
 			if pushBenign[name] {
 				continue
 			}
-			for _, d := range pushDanger {
-				if len(name) > 2 && strings.HasPrefix(d.opt, name) {
-					h.deny(d.class, d.why+" is a human gate")
-					if d.opt == "--mirror" {
-						h.deny(ClassProtectedPush, "a mirror push reaches every branch")
-						h.deny(ClassRemoteDelete, "a mirror push deletes remote branches")
+			for _, o := range pushOptions {
+				if len(name) > 2 && strings.HasPrefix(o, name) {
+					switch o {
+					case "--force", "--force-with-lease":
+						forced = true
+					case "--mirror":
+						mirror = true
+					case "--delete":
+						deleting = true
+					case "--prune":
+						prune = true
+					default:
+						every = true
 					}
-					deleting = deleting || d.opt == "--delete"
 				}
 			}
 		case strings.HasPrefix(t, "-") && len(t) > 1:
 			for j, c := range t[1:] {
-				if c == 'f' {
-					h.deny(ClassForcePush, "a forced push is a human gate")
-				}
-				if c == 'd' {
-					h.deny(ClassRemoteDelete, "a remote branch deletion is a human gate")
-					deleting = true
-				}
+				forced = forced || c == 'f'
+				deleting = deleting || c == 'd'
 				if c == 'o' {
 					if j == len(t)-2 {
 						i++
@@ -651,268 +746,74 @@ func (h *hits) gitPush(args []word) {
 			pos = append(pos, a)
 		}
 	}
-	if !remoteGiven && len(pos) > 0 {
-		pos = pos[1:]
-	}
-	if len(pos) == 0 {
-		h.ask(ClassUnresolved, "the push names no destination, so configuration decides it")
+	switch {
+	case mirror:
+		h.deny(ClassBranch, "a mirror push forces and deletes every branch on the remote")
+		return
+	case prune:
+		h.deny(ClassBranch, "a pruning push deletes remote branches")
+		return
+	case every && forced:
+		h.deny(ClassBranch, "a forced push of every branch is a human gate")
+		return
+	case every:
 		return
 	}
-	for n, p := range pos {
-		if p.text == "tag" && n+1 < len(pos) {
-			h.ask(ClassRelease, "pushing a tag can publish a release")
+	if !remoteGiven && len(pos) > 0 {
+		remote, pos = pos[0], pos[1:]
+	}
+	// Only origin is the session's own repository; another remote or a URL may
+	// be a fork or another project, where the session's branch name is
+	// another branch.
+	if remote.text != "" && !(remote.lit && remote.text == "origin") {
+		prev := h.elsewhere
+		h.elsewhere = true
+		defer func() { h.elsewhere = prev }()
+	}
+	if len(pos) == 0 {
+		pos = configured
+	}
+	// With no refspec, configuration an earlier call wrote decides what the
+	// push sends; unforced, it is a plain push.
+	if len(pos) == 0 {
+		if forced || deleting {
+			h.unsure("the push names no destination, so configuration decides which branch it forces", ClassBranch)
+		}
+		return
+	}
+	for n := 0; n < len(pos); n++ {
+		if pos[n].text == "tag" && n+1 < len(pos) {
+			n++
 			continue
 		}
-		h.refspec(p, deleting)
+		h.refspec(pos[n], forced, deleting)
 	}
 }
 
-func (h *hits) refspec(p word, deleting bool) {
+// refspec judges one refspec of a push.
+func (h *hits) refspec(p word, forced, deleting bool) {
 	t := p.text
 	if strings.HasPrefix(t, "+") {
-		h.deny(ClassForcePush, "a forced refspec is a human gate")
-		t = t[1:]
+		forced, t = true, t[1:]
 	}
 	src, dst, colon := strings.Cut(t, ":")
 	switch {
 	case colon && src == "" && dst == "":
-		h.deny(ClassProtectedPush, "the matching refspec pushes every branch")
+		if forced {
+			h.deny(ClassBranch, "a forced matching push forces every branch both sides hold")
+		}
 		return
 	case colon && src == "":
-		h.deny(ClassRemoteDelete, "an empty source deletes the remote branch")
+		deleting = true
 	case !colon:
 		dst = src
 	}
-	if !p.lit || strings.ContainsAny(dst, "*$@{}~^\\") {
-		h.ask(ClassUnresolved, "the push destination is an expansion or a pattern")
+	if !forced && !deleting {
+		return
 	}
+	what := "a forced push"
 	if deleting {
-		return
+		what = "a remote branch deletion"
 	}
-	switch {
-	case dst == "" || (!colon && (dst == "HEAD" || dst == "@")):
-		h.ask(ClassUnresolved, "the push destination is whatever branch HEAD names")
-	case strings.HasPrefix(dst, "refs/tags/") || strings.HasPrefix(dst, "tags/"):
-		h.deny(ClassRelease, "pushing a tag publishes a release")
-	case versionName.MatchString(dst):
-		h.ask(ClassRelease, "the pushed name reads as a version tag")
-	case h.isProtected(dst):
-		h.deny(ClassProtectedPush, "a push to a protected branch is a human gate")
-	}
-}
-
-func (h *hits) gitUpdateRef(args []word) {
-	for _, a := range args {
-		switch {
-		case a.text == "--stdin":
-			h.ask(ClassUnresolved, "update-ref reads its refs from input")
-		case !a.lit:
-			h.ask(ClassUnresolved, "an update-ref argument is an expansion")
-		case strings.HasPrefix(a.text, "refs/heads/") && h.isProtected(a.text):
-			h.deny(ClassProtectedRewrite, "update-ref moves a protected branch")
-		}
-	}
-}
-
-// gitBranch refuses a forced create, move or copy naming a protected branch.
-func (h *hits) gitBranch(args []word) {
-	force, named := false, false
-	for _, a := range args {
-		switch {
-		case !a.lit:
-			h.ask(ClassUnresolved, "a git branch argument is an expansion")
-		case strings.HasPrefix(a.text, "--"):
-			for _, o := range []string{"--force", "--move", "--copy"} {
-				force = force || (len(a.text) > 2 && strings.HasPrefix(o, a.text))
-			}
-		case strings.HasPrefix(a.text, "-"):
-			force = force || strings.ContainsAny(a.text, "fMCmc")
-		default:
-			named = named || h.isProtected(a.text)
-		}
-	}
-	if force && named {
-		h.deny(ClassProtectedRewrite, "git branch moves a protected branch")
-	}
-}
-
-// gitFetch refuses a fetch that writes a protected local branch by name, and
-// asks for one whose pattern may write one: what it writes depends on which
-// branches the source holds.
-func (h *hits) gitFetch(args []word) {
-	remote := true // the first operand names the remote; refspecs follow it
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if mergeValued[a.text] {
-			i++
-			continue
-		}
-		if strings.HasPrefix(a.text, "-") {
-			continue
-		}
-		if remote {
-			remote = false
-			continue
-		}
-		_, dst, ok := strings.Cut(strings.TrimPrefix(a.text, "+"), ":")
-		switch {
-		case !a.lit:
-			h.ask(ClassUnresolved, "a fetch refspec is an expansion or a pattern")
-		case !ok || dst == "":
-		case strings.Contains(dst, "*"):
-			if h.patternReachesProtected(dst) {
-				h.ask(ClassUnresolved, "the fetch pattern may write a protected branch")
-			}
-		case h.isProtected(dst):
-			h.deny(ClassProtectedRewrite, "the fetch writes a protected branch")
-		}
-	}
-}
-
-// patternReachesProtected reports a refspec pattern that matches a protected
-// branch. A refspec's star matches across slashes, unlike a path glob's.
-func (h *hits) patternReachesProtected(pattern string) bool {
-	pre, suf, _ := strings.Cut(strings.ToLower(branchName(pattern)), "*")
-	for _, p := range append(append([]string{}, coreProtected...), h.protected...) {
-		name := strings.ReplaceAll(strings.ToLower(p), "*", "x")
-		if len(name) >= len(pre)+len(suf) && strings.HasPrefix(name, pre) && strings.HasSuffix(name, suf) {
-			return true
-		}
-	}
-	return false
-}
-
-// pullRebases reports a pull that rebases rather than merges. The last of its
-// rebase options wins, and only a value git reads as a rebase counts.
-func pullRebases(args []word) bool {
-	rebase := false
-	for _, a := range args {
-		switch {
-		case a.text == "-r" || a.text == "--rebase":
-			rebase = true
-		case strings.HasPrefix(a.text, "--rebase="):
-			rebase = a.lit && wordSet("true yes on 1 merges m interactive i")[strings.ToLower(strings.TrimPrefix(a.text, "--rebase="))]
-		case a.text == "--no-rebase" || strings.HasPrefix(a.text, "--rebase") || !a.lit:
-			rebase = false
-		}
-	}
-	return rebase
-}
-
-// gitMerge judges a base merge. The tower and mission control merge nothing.
-// A worker merges the pull request's base or its own branch's remote branch,
-// at the worker_base_merge value its session carries.
-func (h *hits) gitMerge(sub string, args []word) {
-	if sub == "pull" {
-		h.gitFetch(args)
-		// A pull that rebases is a rewrite of the session's own commits, judged
-		// as a rebase, not a merge.
-		if pullRebases(args) {
-			h.tierGit("rebase", args)
-			return
-		}
-	}
-	for _, a := range args {
-		if a.text == "--abort" || a.text == "--quit" || a.text == "--continue" {
-			return
-		}
-	}
-	switch h.tier {
-	case call.Tower, call.MissionControl:
-		h.deny(ClassMerge, "this tier merges nothing")
-		return
-	}
-	if h.policy["worker_base_merge"] == "deny" {
-		h.deny(ClassMerge, "the session's worker_base_merge is deny")
-		return
-	}
-	var refs []word
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case mergeValued[a.text]:
-			i++
-		case a.text == "-":
-			h.ask(ClassUnresolved, "the merge takes the previously checked-out branch, which the call does not name")
-		case strings.HasPrefix(a.text, "-"):
-		default:
-			refs = append(refs, a)
-		}
-	}
-	if sub == "pull" && len(refs) > 0 {
-		refs = refs[1:]
-	}
-	own := map[string]bool{"main": true, "master": true}
-	if h.branch != "" {
-		own[h.branch] = true
-	}
-	for _, r := range refs {
-		switch {
-		case !r.lit:
-			h.ask(ClassUnresolved, "the merged branch is an expansion")
-		case !own[mergedBranch(r.text)]:
-			h.deny(ClassMerge, "the merge takes a branch that is neither the base nor the session's own")
-		}
-	}
-}
-
-// mergeValued are merge and pull options whose value is the next word.
-var mergeValued = wordSet(`-m -F --file -s --strategy -X --strategy-option --depth --deepen
---shallow-since --shallow-exclude -j --jobs --negotiation-tip --upload-pack -o --server-option
---cleanup --into-name`)
-
-// mergedBranch names the branch a merged ref is, read past the prefixes git
-// accepts: refs/heads/, refs/remotes/<remote>/, remotes/<remote>/ and the
-// conventional remote names origin/ and upstream/.
-func mergedBranch(ref string) string {
-	ref = strings.TrimPrefix(ref, "refs/")
-	if r, ok := strings.CutPrefix(ref, "heads/"); ok {
-		return r
-	}
-	if r, ok := strings.CutPrefix(ref, "remotes/"); ok {
-		_, branch, _ := strings.Cut(r, "/")
-		return branch
-	}
-	for _, remote := range []string{"origin/", "upstream/"} {
-		if r, ok := strings.CutPrefix(ref, remote); ok {
-			return r
-		}
-	}
-	return ref
-}
-
-// gitForceCreate refuses a create that resets a protected branch, its name
-// given apart, attached (-Bmain, --force-create=main) or after other short
-// options (-fB main).
-func (h *hits) gitForceCreate(sub string, args []word) {
-	for i, a := range args {
-		var name word
-		found := false
-		long, value, eq := strings.Cut(a.text, "=")
-		switch {
-		case strings.HasPrefix(long, "--") && len(long) >= len("--force-c") && strings.HasPrefix("--force-create", long):
-			found = true
-			if eq {
-				name = word{value, a.lit}
-			} else if i+1 < len(args) {
-				name = args[i+1]
-			}
-		case len(a.text) > 1 && a.text[0] == '-' && a.text[1] != '-':
-			if j := strings.IndexAny(a.text[1:], "BC"); j >= 0 {
-				found = true
-				if rest := a.text[2+j:]; rest != "" {
-					name = word{rest, a.lit}
-				} else if i+1 < len(args) {
-					name = args[i+1]
-				}
-			}
-		}
-		switch {
-		case !found || name.text == "" && name.lit:
-		case !name.lit:
-			h.ask(ClassUnresolved, "git "+sub+" resets a branch named by an expansion")
-		case h.isProtected(name.text):
-			h.deny(ClassProtectedRewrite, "git "+sub+" resets a protected branch")
-		}
-	}
+	h.otherBranch(word{dst, p.lit}, what)
 }

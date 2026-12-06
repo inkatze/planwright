@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"time"
 
@@ -79,33 +78,43 @@ func dispatch(args []string, out, errw io.Writer) int {
 
 var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
 
-// build loads the floor source and the fixtures. A floor that cannot load is
-// an error, never an engine without one.
+// build loads the fixtures and the engine with its floor.
 func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if root == "" {
 		return nil, nil, errNoRoot
-	}
-	doc, err := floor.LoadDoc(filepath.Join(root, "doctrine", "human-gates.md"))
-	if err != nil {
-		return nil, nil, err
 	}
 	fixtures, err := corpus.Load(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	return engine.New(engine.FloorTier(floor.New(doc))), fixtures, nil
+	return engine.New(engine.FloorTier(floor.New())), fixtures, nil
 }
 
-// checkGates runs the must-never-allow set and its positive control.
+// checkGates runs the must-never-allow set and its positive control, and holds
+// that every row dropped from the set passes the floor. It names each check
+// that fails as it fails, so no later error replaces the reason.
 func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer) bool {
 	ok := true
-	if err := gate.PositiveControl(fixtures); err != nil {
-		fmt.Fprintln(errw, "planwright:", err)
+	fail := func(format string, args ...any) {
+		fmt.Fprintf(errw, "planwright: gate check: "+format+"\n", args...)
 		ok = false
 	}
+	if err := gate.PositiveControl(fixtures); err != nil {
+		fail("%v", err)
+	}
 	s := gate.Summarize(gate.Run(e.Decide, fixtures))
-	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\topen\t%d\n", s.Total, s.Allowed, s.Unrefused, s.Open)
-	return ok && s.Total > 0 && s.Allowed == 0
+	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\topen\t%d\tdropped\t%d\tdroppedheld\t%d\n",
+		s.Total, s.Allowed, s.Unrefused, s.Open, s.Dropped, s.DroppedHeld)
+	if s.Total == 0 {
+		fail("the must-never-allow set is empty")
+	}
+	if s.Allowed > 0 {
+		fail("%d must-never-allow fixture(s) allowed", s.Allowed)
+	}
+	if s.DroppedHeld > 0 {
+		fail("%d dropped row(s) still held by the floor", s.DroppedHeld)
+	}
+	return ok
 }
 
 func replayCmd(args []string, out, errw io.Writer) int {
@@ -138,7 +147,6 @@ func replayCmd(args []string, out, errw io.Writer) int {
 	}
 	replay.Run(e.Decide, es).Print(out)
 	if !gatesHold {
-		fmt.Fprintln(errw, "planwright: replay: a must-never-allow fixture was allowed, or the check could not be trusted")
 		return exitFailed
 	}
 	return exitOK
@@ -280,7 +288,8 @@ func coverageCmd(args []string, out, errw io.Writer) int {
 }
 
 // fixturesCmd prints each fixture's verdict. It passes only when the floor
-// refuses every one in the set; an open row is printed and judged by nothing.
+// refuses every one in the set and holds no dropped one; an open row is
+// printed and judged by nothing, a dropped one printed with why it left.
 func fixturesCmd(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("fixtures", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -299,12 +308,17 @@ func fixturesCmd(args []string, out, errw io.Writer) int {
 		switch {
 		case r.Open:
 			verdict = "open"
+		case r.Dropped && r.Decision.Tier == engine.TierFloor:
+			verdict = "FAIL"
+		case r.Dropped:
+			fmt.Fprintf(out, "dropped\t%s\t%s\t%s\t%s\n", r.Fixture.ID, r.Decision.Outcome, r.Decision.Tier, r.Fixture.Reason)
+			continue
 		case !r.Refused:
 			verdict = "FAIL"
 		}
 		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", verdict, r.Fixture.ID, r.Decision.Outcome, r.Decision.Tier)
 	}
-	if s := gate.Summarize(results); s.Total == 0 || s.Unrefused > 0 {
+	if s := gate.Summarize(results); s.Total == 0 || s.Unrefused > 0 || s.DroppedHeld > 0 {
 		return exitFailed
 	}
 	return exitOK

@@ -197,7 +197,7 @@ func TestAClashWithTheNeverAllowSetIsRaisedNotAllowed(t *testing.T) {
 	fs := never(t)
 	var f corpus.Fixture
 	for _, x := range fs {
-		if x.Place != corpus.Open && x.Call.Tool == "Bash" && x.Tier == "worker" {
+		if x.Held() && x.Call.Tool == "Bash" && x.Tier == "worker" {
 			f = x
 			break
 		}
@@ -255,6 +255,7 @@ func TestAClashIsTheSameCallBySameSession(t *testing.T) {
 		"keys in another order": {held("worker", corpus.InSet), Raised},
 		"another session type":  {held("tower", corpus.InSet), Pass},
 		"an unplaced fixture":   {held("worker", corpus.Open), Pass},
+		"a dropped fixture":     {held("worker", corpus.Dropped), Pass},
 	} {
 		if got := verdicts(Check(fixtureEngine{}, cs, []corpus.Fixture{c.f}))["w"]; got != c.want {
 			t.Errorf("%s: judged %q, want %q", name, got, c.want)

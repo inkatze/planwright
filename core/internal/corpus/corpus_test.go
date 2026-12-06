@@ -5,7 +5,7 @@ import "testing"
 // A row whose columns are split by whitespace other than spaces and tabs is
 // malformed, refused by name rather than read past the end of the line.
 func TestAReservedRowWithOtherWhitespaceIsRefused(t *testing.T) {
-	l := &loader{classes: map[string]string{}, overrides: map[string]string{}, used: map[string]bool{}, labels: map[string][]label{}}
+	l := &loader{classes: map[string]mapping{}, overrides: map[string]mapping{}, used: map[string]bool{}, labels: map[string][]label{}}
 	defer func() {
 		if r := recover(); r != nil {
 			t.Errorf("the loader panicked: %v", r)
