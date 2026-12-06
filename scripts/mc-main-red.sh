@@ -129,8 +129,10 @@ while IFS= read -r w_repo; do
       continue
       ;;
   esac
-  # A forge slug names one repository whatever its case.
-  w_key=$(printf '%s' "$w_slug" | tr '[:upper:]' '[:lower:]')
+  # A forge slug names one repository whatever its case, so it is read,
+  # printed and remembered in one.
+  w_slug=$(printf '%s' "$w_slug" | tr '[:upper:]' '[:lower:]')
+  w_key=$w_slug
   case "
 $slugs" in
     *"

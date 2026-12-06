@@ -192,7 +192,7 @@ mise run check      # the full local equivalent of the CI gate
 The `check` task's `depends` list in `mise.toml`, with the `check:non-test`
 aggregate it names, is the authoritative inventory; the two registration
 guards are what keep it complete. GitHub Actions runs the same gate on every
-pull request, split across parallel jobs: a `lint` job runs `check:non-test`,
+pull request, on Linux, split across parallel jobs: a `lint` job runs `check:non-test`,
 a `plan` job picks the shard count (`scripts/run-tests.sh --plan-shards`,
 below), one `test` job runs each shard of the suite (`scripts/run-tests.sh
 --shard <i>/<N>`), the `alpine-suite` job runs the suite in shards of its own

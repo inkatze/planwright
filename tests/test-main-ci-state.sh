@@ -261,6 +261,17 @@ expect_rc "a malformed run id" 1
 printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-05T10:00:00Z","head_sha":"XYZ"}]}\n' >"$tmp/gh/runs.json"
 state --repo acme/widgets
 expect_rc "a malformed head" 1
+# A head is a whole commit id: a truncated or numeric one is no green.
+printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"success","created_at":"2026-12-05T10:00:00Z","head_sha":"abc1234"}]}\n' >"$tmp/gh/runs.json"
+state --repo acme/widgets
+expect_rc "a truncated head" 1
+expect_eq "a truncated head prints no green" ""
+printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"success","created_at":"2026-12-05T10:00:00Z","head_sha":1234567}]}\n' >"$tmp/gh/runs.json"
+state --repo acme/widgets
+expect_rc "a numeric head" 1
+printf '{"workflow_runs":[{"id":12,"event":"push","head_branch":"main","status":"completed","conclusion":"success","created_at":"2026-12-05T10:00:00Z","head_sha":"%s%s"}]}\n' "$S1" "${S1%????????????????}" >"$tmp/gh/runs.json"
+state --repo acme/widgets
+expect_rc "a 64-character head is a commit id too" 0
 
 # --- usage -------------------------------------------------------------------
 for bad in "--repo acme" "--repo a/b/c" "--repo -x/y" "--repo a/" "--repo a/." "--repo ../x" "--repo x/.." "--repo ./x" "--workflow a/b" "--workflow a?b" \

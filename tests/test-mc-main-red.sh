@@ -44,7 +44,9 @@ offforge="$tmp/offforge"
 mkdir -p "$mchome" "$second" "$gears" "$plain" "$offforge"
 for r in "$second" "$gears" "$plain" "$offforge"; do git -C "$r" init -q; done
 git -C "$plain" remote add origin https://github.com/acme/plain.git
-git -C "$repo" remote add origin https://github.com/acme/widgets.git
+# Written in another case than the second checkout's: one repository, named
+# in lower case everywhere it is read, printed and remembered.
+git -C "$repo" remote add origin https://github.com/Acme/Widgets.git
 git -C "$second" remote add origin git@github.com:acme/widgets.git
 git -C "$gears" remote add origin https://github.com/acme/gears
 git -C "$offforge" remote add origin https://example.test/acme/elsewhere.git
