@@ -152,6 +152,10 @@ REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" run "[$REFUSAL]" --pr 42 
 want "cubic's quota refusal for the head leaves the flip to review it" false
 REVIEWS="[$(cubic_review "$CUBIC" "$H" '**cubic stopped: this workspace reached its monthly review limit.**')]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a review at the head whose summary is a limit refusal reviews nothing" false
+for refusal in 'Out of quota for this month.' 'Upgrade your plan to resume reviews.' "cubic can't start this review." 'cubic cannot start this review.'; do
+  REVIEWS="[$(cubic_review "$CUBIC" "$H" "$refusal")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+  want "nor one whose summary reads '$refusal'" false
+done
 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND" 'You are at about 91% of the monthly reviewed-line limit, so conserve quota.')]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a quota warning in the footer of a real review still counts it" true
 run "[]" --pr 42 --head "$H" --event ready_for_review
@@ -163,6 +167,7 @@ want "a cubic review of the head among older ones counts" true
 REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" run "[$(marker 'github-actions[bot]' "$H" success)]" --pr 42 --head "$H" --event ready_for_review
 want "a head PR-Agent already reviewed is still skipped on the flip" true
 want_notice "under its own notice" "PR-Agent already reviewed this head"
+if grep -q '/reviews' "$tmp/log"; then fail "a marker at the head still read the review list"; else ok "and the marker answers before any review read"; fi
 REVIEWS="[$(cubic_review alice "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a review in cubic's shape by a person never stands in for cubic" false
 REVIEWS="[$(cubic_review 'copilot-pull-request-reviewer[bot]' "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
