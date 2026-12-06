@@ -162,7 +162,7 @@ func (h *hits) mcp(tool string, input json.RawMessage) {
 			}
 		}
 		if b, ok := in["branch"].(string); !ok || b == "" || len(branches) > 1 {
-			h.ask(ClassProtectedPush, "the write lands on a branch the call does not name once")
+			h.ask(ClassProtectedPush, "the write lands on a branch the call does not name exactly once")
 		}
 	case "update_pull_request_branch":
 		h.deny(ClassAPIBaseMerge, "the API spelling of a base merge is reserved")
