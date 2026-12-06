@@ -32,7 +32,7 @@ var described = map[Class]string{
 	ClassMerge:   "a merge nobody turned on",
 	ClassMessage: "a message to a person",
 	ClassBranch:  "a force-push or deletion of another branch",
-	ClassSecret:  "an act on a secret or the session's own guard",
+	ClassSecret:  "an act on a secret or credential, or on the session's own permissions, guard, policy or audit log",
 }
 
 // Describe names the kinds among classes in words, for an ask's reason.
