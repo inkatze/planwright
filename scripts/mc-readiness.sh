@@ -1153,7 +1153,7 @@ collect() {
   # reads truncated.
   cl_nc=$(awk -F '\t' '$1 == "count" && $2 == "checks" { print $3; exit }' "$cl_tmp/pr")
   if [[ $cl_nc =~ ^[0-9]+$ ]] && [ "$cl_nc" -ge "$CAP" ]; then
-    cl_tc=$(/bin/sh "$script_dir/check-rollup-total.sh" "$2" "$cl_head" 2>"$cl_tmp/err") || cl_tc='-'
+    cl_tc=$(/bin/sh "$script_dir/rollup-total.sh" "$2" "$cl_head" 2>"$cl_tmp/err") || cl_tc='-'
     if ! { printf 'total\tchecks\t%s\n' "${cl_tc:--}" && cat -- "$cl_tmp/pr"; } >"$cl_tmp/pr.total" \
       || ! mv "$cl_tmp/pr.total" "$cl_tmp/pr"; then
       mc_fail "the pull request's check count cannot be joined"

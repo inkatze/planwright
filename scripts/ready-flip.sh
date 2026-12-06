@@ -862,7 +862,7 @@ ROLLUP_JQ='
 # rollup_whole <pr view json> — whether its check list is the head's whole
 # rollup. gh pages the rollup past 100 entries on current releases and stops
 # at 100 on older ones, so a list of 100 or more is whole only when the
-# forge's own count of the head's entries (scripts/check-rollup-total.sh, for
+# forge's own count of the head's entries (scripts/rollup-total.sh, for
 # the repository the view's url names) matches its length.
 rollup_whole() {
   local n url repo total
@@ -873,7 +873,7 @@ rollup_whole() {
   repo=${url#https://github.com/}
   repo=${repo%/pull/*}
   case $url in "https://github.com/$repo/pull/"*) ;; *) return 1 ;; esac
-  total=$(/bin/sh "$SCRIPTS/check-rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
+  total=$(/bin/sh "$SCRIPTS/rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
   [ "$total" = "$n" ]
 }
 

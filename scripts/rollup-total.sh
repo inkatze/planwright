@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-rollup-total.sh <owner>/<name> <commit sha> — print how many entries
+# rollup-total.sh <owner>/<name> <commit sha> — print how many entries
 # the commit's check rollup holds (every check run and status, superseded runs
 # included), as the forge counts them.
 #
@@ -15,29 +15,29 @@
 set -u
 
 case $# in 2) ;; *)
-  printf 'usage: check-rollup-total.sh <owner>/<name> <commit sha>\n' >&2
+  printf 'usage: rollup-total.sh <owner>/<name> <commit sha>\n' >&2
   exit 2
   ;;
 esac
 case $1 in
   */*/* | /* | */ | *[!A-Za-z0-9._/-]*)
-    printf 'check-rollup-total: not an <owner>/<name>: %s\n' "$1" >&2
+    printf 'rollup-total: not an <owner>/<name>: %s\n' "$1" >&2
     exit 2
     ;;
   ?*/?*) ;;
   *)
-    printf 'check-rollup-total: not an <owner>/<name>: %s\n' "$1" >&2
+    printf 'rollup-total: not an <owner>/<name>: %s\n' "$1" >&2
     exit 2
     ;;
 esac
 case $2 in
   *[!0-9a-f]* | '')
-    printf 'check-rollup-total: not a commit sha: %s\n' "$2" >&2
+    printf 'rollup-total: not a commit sha: %s\n' "$2" >&2
     exit 2
     ;;
 esac
 case ${#2} in 40 | 64) ;; *)
-  printf 'check-rollup-total: not a commit sha: %s\n' "$2" >&2
+  printf 'rollup-total: not a commit sha: %s\n' "$2" >&2
   exit 2
   ;;
 esac

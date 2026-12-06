@@ -1051,7 +1051,7 @@ readonly EXCLUDED_CONTEXTS='["planwright/pre-ready-flip","planwright/pre-spec-re
 # the head's whole rollup. gh pages the rollup past 100 entries on current
 # releases and stops at 100 on older ones, so a list of 100 or more is taken
 # as whole only when the forge's own count of the head's entries
-# (scripts/check-rollup-total.sh) matches its length. A failed, timed-out or
+# (scripts/rollup-total.sh) matches its length. A failed, timed-out or
 # unreadable count is not whole. A rollup that is no list passes here: the
 # judge that reads it next refuses it as unreadable.
 rollup_whole() {
@@ -1059,8 +1059,8 @@ rollup_whole() {
   n=$(printf '%s' "$GH_VIEW_OUT" | jq -r '(.statusCheckRollup // []) | if type == "array" then length else 0 end' 2>/dev/null) || n=''
   valid_count "$n" || return 1
   [ "$n" -ge 100 ] || return 0
-  [ -n "$GUARD_DIR" ] && [ -r "$GUARD_DIR/check-rollup-total.sh" ] || return 1
-  total=$("$RG_TIMEOUT_BIN" "$RG_GH_T" /bin/sh "$GUARD_DIR/check-rollup-total.sh" "$1" "$2" 2>/dev/null </dev/null) || return 1
+  [ -n "$GUARD_DIR" ] && [ -r "$GUARD_DIR/rollup-total.sh" ] || return 1
+  total=$("$RG_TIMEOUT_BIN" "$RG_GH_T" /bin/sh "$GUARD_DIR/rollup-total.sh" "$1" "$2" 2>/dev/null </dev/null) || return 1
   valid_count "$total" && [ "$total" = "$n" ]
 }
 

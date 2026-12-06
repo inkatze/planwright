@@ -1,17 +1,17 @@
 #!/bin/bash
-# Tests for scripts/check-rollup-total.sh: the forge's count of a commit's
+# Tests for scripts/rollup-total.sh: the forge's count of a commit's
 # check rollup entries, which the readiness readers match a rollup of 100
 # entries or more against before judging it.
 #
 # Runs standalone under /bin/bash:
-#   ./tests/test-check-rollup-total.sh
+#   ./tests/test-rollup-total.sh
 set -euf
 LC_ALL=C
 export LC_ALL
 unset CDPATH
 
 here=$(cd "$(dirname "$0")" && pwd)
-CRT="$here/../scripts/check-rollup-total.sh"
+CRT="$here/../scripts/rollup-total.sh"
 
 failures=0
 fail() {
@@ -21,7 +21,7 @@ fail() {
 ok() { echo "ok: $1"; }
 
 [ -r "$CRT" ] || {
-  echo "FAIL: scripts/check-rollup-total.sh is missing" >&2
+  echo "FAIL: scripts/rollup-total.sh is missing" >&2
   exit 1
 }
 
@@ -100,7 +100,7 @@ for args in "acme $SHA" "acme/widgets/x $SHA" "/widgets $SHA" "acme/ $SHA" "acme
 done
 
 if [ "$failures" -gt 0 ]; then
-  echo "test-check-rollup-total: $failures failure(s)" >&2
+  echo "test-rollup-total: $failures failure(s)" >&2
   exit 1
 fi
-echo "test-check-rollup-total: all passed"
+echo "test-rollup-total: all passed"
