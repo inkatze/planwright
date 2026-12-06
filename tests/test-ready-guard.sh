@@ -1210,6 +1210,52 @@ run_checks "checks (default): a failure beside a superseded placeholder is never
   "$(ci_check_run 601 check FAILURE "$TIE"),$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS "$TIE")" 'check is FAILURE'
 run_checks "checks (default): a re-run of the older run failing after the newer run passed denies" deny \
   "$(ci_check_run 780 check SUCCESS),$(ci_check_run 601 check FAILURE 2026-11-26T13:03:00Z)" 'check is FAILURE'
+# A head re-run through several workflow runs: 30 checks, each run three
+# times before (failed, cancelled, failed) and once last. gh pages the rollup
+# past 100, so the guard counts it whole against the forge's own total and
+# judges the latest run of each check. reruns <last conclusion> [<last status>]
+# prints the 120 entries, the last run of c29 being the final entry.
+reruns() {
+  local r i out='' started c
+  for r in 1 2 3 4; do
+    i=0
+    while [ $i -lt 30 ]; do
+      started="2026-12-06T0${r}:00:00Z"
+      case $r in 1 | 3) c=FAILURE ;; 2) c=CANCELLED ;; *) c=SUCCESS ;; esac
+      if [ $r = 4 ] && [ $i = 29 ]; then
+        out="$out$(ci_check_run "90$r" "c$i" "$1" "$started" ci "${2:-COMPLETED}"),"
+      else
+        out="$out$(ci_check_run "90$r" "c$i" "$c" "$started"),"
+      fi
+      i=$((i + 1))
+    done
+  done
+  printf '%s' "${out%,}"
+}
+run_rollup() { # run_rollup <label> <defer|deny> <entries> <total> [reason] [total rc]
+  reset_stub_env
+  STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7 STUB_CHECKS_JSON=$(checks_read "$3")
+  STUB_TOTAL_OUT=$4 STUB_TOTAL_RC=${6:-0}
+  run_hook "$(bash_payload 'gh pr ready 42')"
+  if [ "$2" = defer ]; then assert_defer "$1"; else assert_deny_because "$1" "$5"; fi
+}
+run_rollup "checks (default): 120 entries whose latest runs all passed, counted whole, pass" defer "$(reruns SUCCESS)" 120
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t' "$STATE/argv.log"; then
+  pass "checks (default): the count is read for the repository and head the guard judged"
+else
+  fail "checks (default): the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
+fi
+run_rollup "checks (default): a list longer than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 119 'could not be read whole'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7 STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)")
+STUB_TOTAL_OUT=120 STUB_TOTAL_SLEEP=4 RG_GH_TIMEOUT=1
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "checks (default): a count read that outlasts the query bound denies" 'could not be read whole'
+run_rollup "checks (default): a latest run failing past entry 100 denies" deny "$(reruns FAILURE)" 120 'c29 is FAILURE'
+run_rollup "checks (default): a latest run pending past entry 100 denies" deny "$(reruns '' IN_PROGRESS)" 120 'c29 is PENDING'
+run_rollup "checks (default): a list shorter than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 150 'could not be read whole'
+run_rollup "checks (default): a count that cannot be read denies (fail closed)" deny "$(reruns SUCCESS)" '' 'could not be read whole' 1
+run_rollup "checks (default): a count that is no number denies (fail closed)" deny "$(reruns SUCCESS)" 'null' 'could not be read whole'
 many=$(
   i=0
   while [ $i -lt 100 ]; do
@@ -1217,7 +1263,50 @@ many=$(
     i=$((i + 1))
   done
 )
-run_checks "checks (default): a check list at its cap of 100 denies" deny "${many%,}" 'cap of 100'
+run_rollup "checks (default): exactly 100 entries the forge also counts pass" defer "${many%,}" 100
+run_rollup "checks (default): 100 entries of a longer list deny (fail closed)" deny "${many%,}" 101 'could not be read whole'
+# scripts/check-runs.jq pairs a placeholder's cancellation with its successor
+# only up to rollup_pairing_max entries; past it the cancellation keeps
+# counting. padded <n> prints a superseded placeholder, its passing shard and
+# n more passing checks, each kept short so the stub's environment stays
+# under the per-variable size limit.
+padded() {
+  local i=0 out=''
+  while [ $i -lt "$1" ]; do
+    out="$out{\"name\":\"p$i\",\"conclusion\":\"SUCCESS\"},"
+    i=$((i + 1))
+  done
+  printf '%s' "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),${out%,}"
+}
+run_rollup "checks (default): a placeholder superseded in a 1000-entry rollup is dropped" defer "$(padded 998)" 1000
+run_rollup "checks (default): past 1000 entries a placeholder's cancellation keeps counting" deny "$(padded 999)" 1001 "$SHARDS_CANCELLED"
+run_checks "checks (default): 99 entries need no count" defer "$(printf '%s' "${many%,}" | sed 's/,{"name":"c99"[^}]*}//')"
+if grep -q $'\tgraphql\t' "$STATE/argv.log"; then
+  fail "checks (default): a list under 100 makes no count read: argv was $(cat "$STATE/argv.log")"
+else
+  pass "checks (default): a list under 100 makes no count read"
+fi
+# The flip waits on a pending latest run past entry 100 on a current head too.
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=120
+STUB_CHECKS_JSON=$(checks_read "$(reruns '' IN_PROGRESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "pending: a latest run still running past entry 100 denies" 'queued or running on its head: c29'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=120
+STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_defer "pending: 120 entries with every latest run finished pass"
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t' "$STATE/argv.log"; then
+  pass "pending: the count is read for the repository and head the guard judged"
+else
+  fail "pending: the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
+fi
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=121
+STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "pending: a list shorter than the forge's count denies (fail closed)" 'could not be read whole'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7
