@@ -248,8 +248,36 @@ going at the flip means the flip came too early. The configured flip
 same way. The flip's own `ready_for_review` event still fires the workflow,
 which skips a head its run marker already records as reviewed
 (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
-gets one and one already reviewed pays for no second. A fix that changes code
-makes a new head, which needs one more run: request a review again.
+gets one where the stand-in rule below calls for it, and one already reviewed
+pays for no second. A fix that changes code makes a new head, which needs one
+more run: request a review again.
+
+PR-Agent is the stand-in for the hosted reviewer (cubic), not a second
+reviewer. Each run first asks `scripts/pr-agent-fallback.sh` whether its
+review is needed, and reviews only in two cases: cubic's newest comment on the
+pull request is a quota refusal newer than its last review, or cubic posted no
+review within its window. The window is ten minutes, counted from the newest
+comment that asks cubic (one that names it after an `@`) when that comment
+predates the run, and otherwise from the run's start. In every other case,
+where cubic has reviewed the pull request at any head, the run skips the
+review and still succeeds, and that green `PR-Agent` check is the run the
+gates above wait for: on such a pull request it stands for cubic's review,
+which may be of an earlier head. Such a run posts no run marker, so a re-run
+of an older run that ends this way never counts for a newer head: fire a new
+event instead. A read that fails reviews anyway, and so does a gate step that
+fails or runs past its limit.
+
+A run waits for cubic's reply to a request newer than its last review or its
+last refusal, so the answer to that request is the one acted on. One gap is
+known: when cubic is asked again only after a run already answered from the
+earlier review, that run cannot see a refusal of the new request, so request
+PR-Agent's review again (`scripts/request-reviewer.sh`), which starts a new
+run. To force a review whatever cubic did, set the repository
+variable `PR_AGENT_FALLBACK_ONLY` to `false`, start the run and unset it.
+`PR_AGENT_FALLBACK_REVIEWER`, `PR_AGENT_FALLBACK_WINDOW_SECONDS` and
+`PR_AGENT_FALLBACK_REFUSAL` name the hosted reviewer's login, its window (keep
+it at least two minutes under the gate step's limit in the workflow) and the
+pattern its refusal matches.
 
 Adding the `bot-review` label to an open pull request also starts the run, on
 a draft too, under the same once-per-head skip: adding it again on a head

@@ -47,7 +47,7 @@ jobs:
       && contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))
       && format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 58
     # Queued, never cancelled: a second event (the flip, another request)
     # waits for the running review, then skips the head it recorded. Any other
     # label gets a group of its own, so it cannot replace a queued review.
@@ -104,6 +104,32 @@ jobs:
           HEAD_SHA: ${{ steps.head.outputs.sha }}
         run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA"
 
+      # PR-Agent stands in for the hosted reviewer (cubic): it reviews only
+      # when that one refused for quota or posted no review within its window,
+      # and otherwise the job succeeds with no review. A failed read reviews
+      # anyway, and so does a step that fails or runs past its limit, which
+      # is why it continues on error. The repository variable
+      # PR_AGENT_FALLBACK_ONLY set to `false` reviews on every run, the way to
+      # force one by hand (set it, start the run, unset it); the three below
+      # name the hosted reviewer, its window and what its quota refusal reads
+      # like. The step waits out the window: keep its limit above the window,
+      # and the job's above this limit plus the Review step's.
+      - name: Skip a review the hosted reviewer covered
+        id: fallback
+        continue-on-error: true
+        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && vars.PR_AGENT_FALLBACK_ONLY != 'false'
+        timeout-minutes: 13
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REVIEWER: ${{ vars.PR_AGENT_FALLBACK_REVIEWER || 'cubic-dev-ai[bot]' }}
+          WINDOW: ${{ vars.PR_AGENT_FALLBACK_WINDOW_SECONDS || '600' }}
+          REFUSAL: ${{ vars.PR_AGENT_FALLBACK_REFUSAL }}
+        run: >-
+          /bin/bash scripts/pr-agent-fallback.sh --pr "$PR"
+          --reviewer "$REVIEWER" --window-seconds "$WINDOW"
+          ${REFUSAL:+--refusal "$REFUSAL"}
+
       # The wrapper retries a try whose model output came back empty or
       # unparseable (whether the action then exits 0 or 1) up to
       # PR_AGENT_REVIEW_RETRIES times, rate limits on a budget of their own,
@@ -115,7 +141,7 @@ jobs:
       # wrapper then names its own failure, and the run marker still posts.
       - name: Review
         id: review
-        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true'
+        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false'
         timeout-minutes: 40
         run: >-
           /bin/bash scripts/pr-agent-review.sh --image "$PR_AGENT_IMAGE"
@@ -181,9 +207,9 @@ jobs:
       # summary, and posts nothing when an automatic run fails. /bot-review's
       # pr_agent_* regexes and scripts/pr-agent-reviewed.sh match the marker
       # line; change them together. A skipped head keeps the marker of the run
-      # that reviewed it.
+      # that reviewed it, and a run the hosted reviewer covered writes none.
       - name: Record the run for /bot-review
-        if: ${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' }}
+        if: ${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}

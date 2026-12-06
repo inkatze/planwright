@@ -835,11 +835,11 @@ marker=$(awk '/^      - name: / { on = ($0 == "      - name: Record the run for 
 # shellcheck disable=SC2016 # the workflow's literal text
 for want in "STATUS: \${{ steps.review.outcome == 'skipped' && 'failure' || steps.review.outcome }}" \
   'PR: ${{ github.event.pull_request.number }}' 'HEAD_SHA: ${{ steps.head.outputs.sha }}' \
-  "if: \${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' }}"; do
+  "if: \${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false' }}"; do
   case "$marker" in *"$want"*) ;; *) missing="$missing [marker step: $want]" ;; esac
 done
 # A head already reviewed skips the review and keeps its marker.
-printf '%s\n' "$review" | grep -qF "if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true'" \
+printf '%s\n' "$review" | grep -qxF "        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true' && steps.fallback.outputs.needed != 'false'" \
   || missing="$missing [the Review step waits on the once-per-head check]"
 prior=$(awk '/^      - name: / { on = ($0 == "      - name: Skip a head already reviewed") } on' "$WORKFLOW")
 # shellcheck disable=SC2016 # the workflow's literal text
