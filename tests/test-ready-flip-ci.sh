@@ -333,7 +333,7 @@ set_policy unit-owner
 echo reruns-pending >"$GHS/ci"
 echo 120 >"$GHS/rollup_total"
 run_helper flip --spec specs/demo --task 1
-check "a latest run pending past entry 100 holds the flip" [ "$CODE" != 0 ]
+check "a latest run pending past entry 100 holds the flip" [ "$CODE" = 4 ]
 check "and no flip is made past a pending latest run" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner

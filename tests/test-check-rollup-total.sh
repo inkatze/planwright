@@ -65,6 +65,13 @@ case $(cat "$tmp/argv") in
   *) fail "the count is read for the named repository and commit: argv $(cat "$tmp/argv")" ;;
 esac
 
+run acme/widgets "$SHA${SHA%????????????????}"
+expect "a SHA-256 commit id is read too" 0 120
+
+answer '{"data":{"repository":{"object":{"statusCheckRollup":{"contexts":{"totalCount":0}}}}}}'
+run acme/widgets "$SHA"
+expect "a rollup the forge counts at zero counts zero" 0 0
+
 answer '{"data":{"repository":{"object":{"statusCheckRollup":null}}}}'
 run acme/widgets "$SHA"
 expect "a commit with no checks counts zero" 0 0
@@ -86,7 +93,7 @@ run acme/widgets "$SHA"
 expect "a failed forge read has no count" 1 ''
 
 answer '{"data":{"repository":{"object":{"statusCheckRollup":{"contexts":{"totalCount":1}}}}}}'
-for args in "acme $SHA" "acme/widgets/x $SHA" "/widgets $SHA" "acme/ $SHA" "acme/wid;gets $SHA" "acme/widgets 0123" "acme/widgets ${SHA%?}G" "acme/widgets"; do
+for args in "acme $SHA" "acme/widgets/x $SHA" "/widgets $SHA" "acme/ $SHA" "acme/wid;gets $SHA" "acme/widgets 0123" "acme/widgets ${SHA%?}" "acme/widgets ${SHA}0" "acme/widgets ${SHA%?}G" "acme/widgets"; do
   # shellcheck disable=SC2086 # each case is split into its arguments on purpose
   run $args
   expect "a usage error is refused: $args" 2 ''

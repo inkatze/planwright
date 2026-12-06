@@ -1249,11 +1249,17 @@ run_rollup() { # run_rollup <label> <defer|deny> <entries> <total> [reason] [tot
   if [ "$2" = defer ]; then assert_defer "$1"; else assert_deny_because "$1" "$5"; fi
 }
 run_rollup "checks (default): 120 entries whose latest runs all passed, counted whole, pass" defer "$(reruns SUCCESS)" 120
-if grep -q $'\tapi\tgraphql\t.*bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' "$STATE/argv.log"; then
-  pass "checks (default): the count is read for the head the guard judged"
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t' "$STATE/argv.log"; then
+  pass "checks (default): the count is read for the repository and head the guard judged"
 else
-  fail "checks (default): the count is read for the head the guard judged: argv was $(cat "$STATE/argv.log")"
+  fail "checks (default): the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
 fi
+run_rollup "checks (default): a list longer than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 119 'could not be read whole'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7 STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)")
+STUB_TOTAL_OUT=120 STUB_TOTAL_SLEEP=4 RG_GH_TIMEOUT=1
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "checks (default): a count read that outlasts the query bound denies" 'could not be read whole'
 run_rollup "checks (default): a latest run failing past entry 100 denies" deny "$(reruns FAILURE)" 120 'c29 is FAILURE'
 run_rollup "checks (default): a latest run pending past entry 100 denies" deny "$(reruns '' IN_PROGRESS)" 120 'c29 is PENDING'
 run_rollup "checks (default): a list shorter than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 150 'could not be read whole'
@@ -1268,6 +1274,21 @@ many=$(
 )
 run_rollup "checks (default): exactly 100 entries the forge also counts pass" defer "${many%,}" 100
 run_rollup "checks (default): 100 entries of a longer list deny (fail closed)" deny "${many%,}" 101 'could not be read whole'
+# scripts/check-runs.jq pairs a placeholder's cancellation with its successor
+# only up to rollup_pairing_max entries; past it the cancellation keeps
+# counting. padded <n> prints a superseded placeholder, its passing shard and
+# n more passing checks, each kept short so the stub's environment stays
+# under the per-variable size limit.
+padded() {
+  local i=0 out=''
+  while [ $i -lt "$1" ]; do
+    out="$out{\"name\":\"p$i\",\"conclusion\":\"SUCCESS\"},"
+    i=$((i + 1))
+  done
+  printf '%s' "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),${out%,}"
+}
+run_rollup "checks (default): a placeholder superseded in a 1000-entry rollup is dropped" defer "$(padded 998)" 1000
+run_rollup "checks (default): past 1000 entries a placeholder's cancellation keeps counting" deny "$(padded 999)" 1001 "$SHARDS_CANCELLED"
 run_checks "checks (default): 99 entries need no count" defer "$(printf '%s' "${many%,}" | sed 's/,{"name":"c99"[^}]*}//')"
 if grep -q $'\tgraphql\t' "$STATE/argv.log"; then
   fail "checks (default): a list under 100 makes no count read: argv was $(cat "$STATE/argv.log")"
@@ -1285,6 +1306,11 @@ STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=120
 STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
 run_hook "$(bash_payload 'gh pr ready 42')"
 assert_defer "pending: 120 entries with every latest run finished pass"
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t' "$STATE/argv.log"; then
+  pass "pending: the count is read for the repository and head the guard judged"
+else
+  fail "pending: the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
+fi
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=121
 STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
