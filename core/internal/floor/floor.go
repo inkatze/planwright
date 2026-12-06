@@ -310,7 +310,7 @@ func mergeName(words []string, flat string) bool {
 		return true
 	case notMerging[words[0]], aboutMerge(words, flat):
 		return false
-	case strings.HasPrefix(flat, "merge"),strings.HasSuffix(flat, "merge"), strings.Contains(flat, "andmerge"),
+	case strings.HasPrefix(flat, "merge"), strings.HasSuffix(flat, "merge"), strings.Contains(flat, "andmerge"),
 		strings.HasPrefix(flat, "accept") && strings.Contains(flat, "merge"):
 		return true
 	case strings.Contains(flat, "mergequeue"):
