@@ -241,12 +241,12 @@ func quoteEnd(v string) int {
 
 // Steps finds every steps list in a workflow and reads its items.
 func Steps(src []byte) ([]Step, error) {
-	text := strings.ReplaceAll(string(src), "\r\n", "\n")
-	if i := strings.IndexAny(text, oddBreaks); i >= 0 {
-		n := 1 + strings.Count(text[:i], "\n")
+	lf := strings.ReplaceAll(string(src), "\r\n", "\n")
+	if i := strings.IndexAny(lf, oddBreaks); i >= 0 {
+		n := 1 + strings.Count(lf[:i], "\n")
 		return nil, fmt.Errorf("line %d: a line break other than LF or CRLF is not modeled", n)
 	}
-	ls := split(text)
+	ls := split(lf)
 	inBlock := blockLines(ls)
 	for i, l := range ls {
 		if l.tab && !inBlock[i] {
