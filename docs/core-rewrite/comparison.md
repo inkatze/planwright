@@ -125,7 +125,7 @@ mere difference (1).
 The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
 for both sides in the same run, wherever the suite runs: on each platform
 `.github/workflows/ci.yml` runs it on, under the conditions that file sets
-(macOS, for one, not on a draft pull request without the `ci-macos` label). A
+(macOS, for one, only on a push to `main`, never on a pull request). A
 slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
