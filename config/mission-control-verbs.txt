@@ -43,6 +43,7 @@ mc-kb.sh index-add
 mc-kb.sh init
 mc-kb.sh inventory-refresh
 mc-keeper.sh -
+mc-main-red.sh -
 mc-merge-ready.sh -
 mc-merge-ready.sh list
 mc-packet.sh assemble
