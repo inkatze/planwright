@@ -159,7 +159,8 @@ mise run check      # the full local equivalent of the CI gate
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the core gates: `check:core`, whose suite fails any core test that reads
   the real clock directly (a `time` package clock read or timer, a context
-  deadline, or `clock.Real`; take `internal/clock`'s fake instead) and any
+  deadline, or any mention of `clock.Real`; take `internal/clock`'s fake
+  instead) and any
   core code outside that package doing the same (naming `clock.Real` only
   to hand it on, as the command's entry point does, is not a read), a read
   hidden behind

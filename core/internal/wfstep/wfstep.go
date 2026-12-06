@@ -33,7 +33,7 @@ type Step struct {
 	// by.
 	Text   string
 	HasRun bool
-	// Run is the command block, its indent removed.
+	// Run is the command block, a block scalar's indent removed.
 	Run   string
 	Shell string
 	// Err names a part of the step the subset does not model.
@@ -211,8 +211,8 @@ const (
 	atStart = iota
 	// inWord is inside plain text, where a quote or # is only a character.
 	inWord
-	// inGap is after a space, colon, quoted text or nested list, where YAML
-	// readers differ on what a quote opens.
+	// inGap is after a space that ends plain text, a colon, quoted text or
+	// a nested list, where YAML readers differ on what a quote opens.
 	inGap
 )
 
@@ -634,8 +634,9 @@ func script(w *syntax.Word) bool {
 	return strings.HasPrefix(p, "scripts/") && len(p) > len("scripts/") && path.Clean(p) == p
 }
 
-// judge names every way a step's command block breaks the rule; a step read
-// whole that has no run key has none.
+// judge names the ways a step's command block breaks the rule, stopping at
+// the first of an unmodeled step, a shell it does not read and a block that
+// does not parse; a step read whole that has no run key has none.
 func judge(s Step) []string {
 	if s.Err != nil {
 		return []string{s.Err.Error()}
