@@ -231,6 +231,7 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		// open behind the indicator went unseen.
 		"an explicit key in an item": "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - ? k\n            : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
 		"an explicit value":          "jobs:\n  a:\n    name:\n      : \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
+		"an explicit key left open":  "jobs:\n  a:\n    name:\n      ? \"\nx: |\n \"\n    steps:\n      - run: if true; then :; fi\n",
 		"an explicit key, tabbed":    "jobs:\n  a:\n    ?\tsteps\n    :\n      - run: if true; then :; fi\n",
 	} {
 		got, err := Check([]byte(src), nil)
