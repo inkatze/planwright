@@ -1,11 +1,8 @@
 # Security Posture
 
-planwright's security doctrine has three parts: when written code gets a
-focused security pass, what committed framework artifacts may contain, and
-how planwright's own scripts behave. The hard-disqualifier zones in
-[finding-categorization.md](finding-categorization.md) are the gate-side
-expression of the same posture: security-sensitive findings never apply
-autonomously.
+The hard-disqualifier zones in
+[finding-categorization.md](finding-categorization.md) are this posture's
+gate-side expression: security-sensitive findings never apply autonomously.
 
 Citations: REQ-D1.6.
 
@@ -60,10 +57,10 @@ stricter bar than the code they help review:
   `scripts/echo-safety.sh` (`sanitize_printable`), sourced behind a
   readability test; inline copies must keep its byte range. The
   awk `gsub(/[^[:print:]]/, "")` header parsers are its in-awk form.
-- **Stay auditable.** Scripts and executables planwright ships, in whatever
-  language, are small enough to read before trusting and gated by
-  planwright's self-hosting quality guards (per the dogfooding decision
-  D-32): their source is in this repository, a compiled one comes from a
-  reproducible build with a pinned checksum, each runs by a resolved literal
-  absolute path, and lint and secret scan run for each language under the
-  `check` aggregate ([criteria](../docs/core-rewrite/auditability.md)).
+- **Stay auditable.** Scripts and executables, in any language, are small
+  enough to read before trusting and gated by planwright's self-hosting
+  quality guards (per the dogfooding decision D-32): source in this
+  repository, a reproducible build and pinned checksum when compiled,
+  invocation by a resolved literal absolute path, and lint and secret scan
+  for each language under the `check` aggregate
+  ([criteria](../docs/core-rewrite/auditability.md)).
