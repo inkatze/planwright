@@ -436,7 +436,7 @@ description = "render the observations chronological view on demand (derived, ne
 run = "/bin/sh scripts/obs-render.sh"
 
 [tasks."scan:secrets"]
-description = "gitleaks over the git history of every ref, or of the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it (redacted so a found secret never lands in logs)"
+description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
 run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks.check]
