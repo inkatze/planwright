@@ -180,6 +180,9 @@ func TestStepsAreFoundWhereTheyAre(t *testing.T) {
 
 // A workflow the parser does not model fails rather than passing unread.
 func TestAnUnmodeledWorkflowFails(t *testing.T) {
+	// A job indented under a root one column in, so a line at column zero
+	// sits outside it.
+	const hidden = " jobs:\n  a:\n   steps:\n    - run: if true; then :; fi\n"
 	for name, src := range map[string]string{
 		"flow steps":           "jobs:\n  a:\n    steps: [{run: scripts/a.sh}]\n",
 		"empty steps":          "jobs:\n  a:\n    steps:\n    runs-on: x\n",
@@ -205,6 +208,15 @@ func TestAnUnmodeledWorkflowFails(t *testing.T) {
 		"a flow job, escaped":  "jobs:\n  a: { runs-on: x, \"st\\x65ps\": [ { run: \"if true; then :; fi\" } ] }\n",
 		"an open quote":        "jobs:\n  a:\n    name: \"x\n y: |\n    \"\n    steps:\n      - run: if true; then :; fi\n",
 		"an open quote, step":  "jobs:\n  a:\n    steps:\n      - name: \"x\n y: |\n        \"\n        run: if true; then :; fi\n",
+		// A quoted string may run on at any indent, so a line of it that
+		// reads as a block header would hide every step after it.
+		"an open quote in a flow list": " on:\n  push:\n   branches: [\"x\n|\n \", main]\n" + hidden,
+		"an open flow list":            " on:\n  push:\n   branches: [main,\n \"x\n|\n \"]\n" + hidden,
+		"an open quote, tagged":        " name: !!str \"x\n|\n \"\n" + hidden,
+		"an open quote, anchored":      " name: &n 'x\n|\n '\n" + hidden,
+		"an open flow list, tagged":    " on:\n  push:\n   branches: !!seq ['x\n|\n ', main]\n" + hidden,
+		"an open quote on its line":    " name:\n  \"x\n|\n \"\n" + hidden,
+		"an open flow list as an item": " on:\n  push:\n   branches:\n    - [\"x\n|\n \"]\n" + hidden,
 	} {
 		got, err := Check([]byte(src), nil)
 		if err == nil && len(got) == 0 {

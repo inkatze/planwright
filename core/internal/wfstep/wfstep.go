@@ -162,7 +162,7 @@ func shape(l line) error {
 	if !ok {
 		v = text
 	}
-	v = strings.TrimSpace(v)
+	v = bare(v)
 	switch {
 	case ok && text[0] == '"' && strings.Contains(k, `\`):
 		return errors.New("a key with an escape is not modeled")
@@ -170,14 +170,61 @@ func shape(l line) error {
 		return fmt.Errorf("the key %q is not modeled", k)
 	case strings.HasPrefix(v, "{") && v != "{}", strings.HasPrefix(v, "[") && strings.Contains(ghExpr.ReplaceAllString(v, expr), "{"):
 		return errors.New("a flow mapping is not modeled")
-	case v != "" && (v[0] == '"' || v[0] == '\'') && !closed(v):
+	case v != "" && (v[0] == '"' || v[0] == '\'') && quoteEnd(v) < 0:
 		return errors.New("a quoted value left open at the line's end is not modeled")
+	case strings.HasPrefix(v, "[") && !listClosed(v):
+		return errors.New("a flow list left open at the line's end is not modeled")
 	}
 	return nil
 }
 
-// closed reports whether a quoted value closes on its line.
-func closed(v string) bool {
+// bare strips the anchors and tags a value opens with. A quote or flow list
+// behind one runs on over later lines as any other does, and those lines may
+// sit at any indent, where one reading as a block header would hide the
+// steps after it.
+func bare(v string) string {
+	v = strings.TrimSpace(v)
+	for v != "" && (v[0] == '&' || v[0] == '!') {
+		_, rest, _ := strings.Cut(v, " ")
+		v = strings.TrimSpace(rest)
+	}
+	return v
+}
+
+// listClosed reports whether a flow list closes on its line, every quoted
+// entry in it included.
+func listClosed(v string) bool {
+	depth, entry := 0, false
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c == ' ':
+			continue
+		case c == '[':
+			depth++
+			entry = true
+			continue
+		case c == ']':
+			if depth--; depth == 0 {
+				return true
+			}
+		case c == ',':
+			entry = true
+			continue
+		case entry && (c == '"' || c == '\''):
+			n := quoteEnd(v[i:])
+			if n < 0 {
+				return false
+			}
+			i += n
+		}
+		entry = false
+	}
+	return false
+}
+
+// quoteEnd is the index of the quote closing the quoted text v opens with,
+// or -1 when it stays open.
+func quoteEnd(v string) int {
 	q := v[0]
 	for i := 1; i < len(v); i++ {
 		switch {
@@ -186,10 +233,10 @@ func closed(v string) bool {
 		case v[i] == q && q == '\'' && i+1 < len(v) && v[i+1] == '\'':
 			i++
 		case v[i] == q:
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 // Steps finds every steps list in a workflow and reads its items.
