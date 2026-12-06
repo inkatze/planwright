@@ -3,21 +3,17 @@
 # runs, and the commit range CI narrows it to.
 #
 # Contract under test:
-#   - with no range, or an empty one, it walks every ref, so a finding on any
-#     branch fails it;
-#   - with PLANWRIGHT_SECRET_SCAN_RANGE it walks that range's commits only: a
-#     finding on a ref outside the range does not fail it, whether or not that
-#     ref allowlists the finding in its own .gitleaksignore;
-#   - a finding inside the range fails it, in a commit a later one reverted and
-#     behind a merge commit too, unless the checked-out tree's .gitleaksignore
-#     names it;
-#   - the ranged walk gives git every option the unranged walk does, with the
-#     range's commit ids in place of --all, and the script walks the range the
-#     same way first;
-#   - a range that starts like an option, names no revision or no commit, or
-#     that git resolves or walks with a complaint is refused (2) before
-#     gitleaks runs; a missing gitleaks is refused too; a finding's text never
-#     reaches the output.
+#   - with no range, or an empty one, it walks every ref;
+#   - with PLANWRIGHT_SECRET_SCAN_RANGE it walks that range's commits only, so
+#     a finding on a ref outside it does not fail it, whichever ignore file
+#     names that finding;
+#   - a finding inside the range fails it, behind a merge commit and in a
+#     commit a later one reverted, unless the checked-out ignore file names it;
+#   - the ranged walk gives git the unranged walk's options, the range's commit
+#     ids in place of --all and rename detection off, and the script walks the
+#     range the same way first;
+#   - a range git cannot take without complaint is refused (2) before gitleaks
+#     runs, as is a missing gitleaks; a finding's text never reaches the output.
 #
 # The cases that need gitleaks are skipped, by name, where it is not installed.
 #
@@ -86,11 +82,6 @@ commit "other: add a fixture"
 printf '%s:other-fixture.txt:private-key:1\n' "$(g rev-parse HEAD)" >"$repo/.gitleaksignore"
 commit "other: allowlist the fixture"
 
-# bare: a second unrelated branch whose fixture nothing allowlists.
-g checkout -q -b bare main
-write_key bare-fixture.txt
-commit "bare: add a fixture"
-
 # clean: a branch whose own commits carry nothing.
 g checkout -q -b clean main
 echo change >"$repo/change.txt"
@@ -116,6 +107,22 @@ write_key shadowed.txt
 echo x >"$repo/HEAD"
 commit "shadow: add a key and a file named HEAD"
 
+# moved: a commit removing and adding more files than the rename limit, which
+# git's rename detection warns about when it gives up pairing them.
+g config diff.renameLimit 3
+g checkout -q -b moved main
+mkdir "$repo/before"
+for n in 1 2 3 4 5 6 7 8; do
+  printf 'file %s\nshared line\nanother shared line\n' "$n" >"$repo/before/$n.txt"
+done
+commit "moved: add files"
+g rm -q -r before
+mkdir "$repo/after"
+for n in 1 2 3 4 5 6 7 8; do
+  printf 'successor %s\nof another shape\n' "$n" >"$repo/after/new-$n.txt"
+done
+commit "moved: replace them all"
+
 # The base moves on and is fetched under two names, one of them spelled with
 # characters a branch name may carry; merged is leaky as CI checks a pull
 # request out, a merge commit over the moved base.
@@ -138,7 +145,7 @@ cat >"$tmp/bin/git" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GIT_WORDS"
 case ${GIT_STUB_WARNS:-0}:$1 in
-  1:log) printf '%s\n' 'warning: a fixture complaint' >&2 ;;
+  1:log) printf 'warning: a fixture\033[31m complaint\n' >&2 ;;
 esac
 exec "$REAL_GIT" "$@"
 STUB
@@ -182,10 +189,14 @@ refused clean 'clean..clean' 'names no commit' "a range holding no commit is ref
 # the tag, here one that would leave the key's commit out of the range.
 g tag origin/main leaky~1
 refused leaky 'origin/main..HEAD' 'does not resolve' "a range git resolves with a complaint is refused"
+grep -q "refname 'origin/main' is ambiguous" "$tmp/out" || fail "git's complaint about the range is not printed"
 g tag -d origin/main >"$tmp/discard"
 
 scan_warns=1
 refused leaky 'origin/main..HEAD' 'cannot walk' "a range git walks with a complaint is refused"
+grep -q 'warning: a fixture' "$tmp/out" || fail "git's complaint about the walk is not printed"
+grep -q "$(printf '\033')" "$tmp/out" && fail "a control byte of git's complaint reached the output"
+ok "git's complaint is printed without its control bytes"
 scan_warns=0
 
 scan_path=$tmp/nobin
@@ -196,8 +207,17 @@ scan_path=$tmp/gitonly
 scan clean origin/main..HEAD
 [ "$rc" -eq 2 ] || fail "a missing gitleaks, ranged: exited $rc, expected 2"
 grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" || fail "a missing gitleaks, ranged: not named"
-scan_path=$tmp/bin:$PATH
 ok "a missing gitleaks fails the scan instead of passing it"
+
+# With no gitleaks the script stops at that refusal only once every check of
+# the range has passed, so reaching it shows the walk raised no complaint.
+g log -p --format= moved~1..moved 2>&1 >"$tmp/discard" | grep -q 'rename detection was skipped' \
+  || fail "the moved fixture does not make git warn about its rename limit"
+scan moved origin/main..HEAD
+grep -q '^scan-secrets: gitleaks is not installed' "$tmp/out" \
+  || fail "a commit replacing more files than the rename limit is refused as a complaint"
+ok "a commit replacing more files than the rename limit is walked without complaint"
+scan_path=$tmp/bin:$PATH
 
 # --- wiring -------------------------------------------------------------------
 
@@ -230,6 +250,10 @@ scanned() { # scanned <label>: the last scan walked commits, so its pass is not 
 
 scan clean ''
 expect 1 "with an empty range, a finding on another branch fails the scan"
+# other, leaky, owned and shadow each carry one, and the two ignore files that
+# name one are on other branches than the checkout.
+grep -q 'leaks found: 4' "$tmp/out" \
+  || fail "the unranged scan does not count the fixture its own branch allowlists among its findings"
 grep -q "$key_body" "$tmp/out" && fail "the finding's text reached the output"
 ok "a finding is reported redacted"
 walk >"$tmp/walk-all"
@@ -237,17 +261,20 @@ walk >"$tmp/walk-all"
 scan clean origin/main..HEAD
 expect 0 "a finding on a ref outside the range does not fail a clean range"
 scanned "the clean range"
-walk >"$tmp/walk-range"
+grep -q '^scan-secrets: .* 1 commit(s)' "$tmp/out" || fail "the scan does not say it covers the range's one commit"
+walk | grep -Fxv -e '--no-renames' >"$tmp/walk-range"
 [ -s "$tmp/walk-all" ] || fail "the unranged scan's git log call was not recorded"
 cmp -s "$tmp/walk-all" "$tmp/walk-range" \
   || fail "the ranged walk's git options differ from the unranged walk's: $(tr '\n' ' ' <"$tmp/walk-all") vs $(tr '\n' ' ' <"$tmp/walk-range")"
 ok "the ranged walk gives git every option the unranged walk does"
 sed -n 's/^-C [^ ]* log //p' "$GIT_WORDS" >"$tmp/walk-gitleaks"
 sed -n 's/^log //p' "$GIT_WORDS" >"$tmp/walk-own"
-[ -s "$tmp/walk-own" ] || fail "the script did not walk the range itself before gitleaks"
+echo "-p -U0 --full-history --diff-filter=tuxdb --no-renames $(g rev-parse clean) ^$(g rev-parse origin/main) --" >"$tmp/walk-want"
+cmp -s "$tmp/walk-own" "$tmp/walk-want" \
+  || fail "the script's own walk is not the range's commit ids, rename detection off, closed with --: $(cat "$tmp/walk-own")"
 cmp -s "$tmp/walk-own" "$tmp/walk-gitleaks" \
   || fail "the script's own walk differs from gitleaks': $(cat "$tmp/walk-own") vs $(cat "$tmp/walk-gitleaks")"
-ok "the script walks the range first, exactly as gitleaks then does"
+ok "the script walks the range's commit ids first, exactly as gitleaks then does"
 
 scan merged origin/main..HEAD
 expect 1 "a finding inside the range fails it, behind a merge commit and though a later commit removed the file"
@@ -256,6 +283,7 @@ grep -q "$key_body" "$tmp/out" && fail "the ranged finding's text reached the ou
 scan owned 'origin/rel#1,2..HEAD'
 expect 0 "a finding inside the range passes when the checked-out ignore file names it"
 scanned "the allowlisted range"
+grep -q '^scan-secrets: .* 2 commit(s)' "$tmp/out" || fail "the scan does not say it covers the range's two commits"
 
 scan main HEAD
 expect 0 "the checkout's own history passes while other branches carry findings"
