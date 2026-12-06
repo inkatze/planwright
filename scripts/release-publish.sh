@@ -17,8 +17,9 @@
 #      release); GitHub CI green on the release SHA, checked against the real
 #      external state via `gh` (REQ-D1.3); main not red, where main carries
 #      .github/workflows/ci.yml (scripts/main-ci-state.sh: the newest decided
-#      push run of it on main; an unreadable state, or a newer run being run
-#      again, refuses); and, in a tree carrying core/, a
+#      push run of it on main; an unreadable state, or a newer run that was
+#      run again and has no result yet, refuses); and, in a tree carrying
+#      core/, a
 #      version the core can be built at (one -prerelease or +build suffix,
 #      not both) and the release commit's core/release.sha256 matching a fresh
 #      reproducible build (its own scripts/check-core-pin.sh against the
@@ -349,7 +350,8 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
 
   # Main not red: the newest decided push run of the ci workflow on main, which
   # a later commit than the release commit may own. A read that fails is never
-  # taken for green. A repository whose main carries no ci.yml has no such run,
+  # taken for green, and neither is a newer run that was run again and has no
+  # result yet. A repository whose main carries no ci.yml has no such run,
   # and asking the forge for one would fail every release there, so the gate
   # applies only where the workflow exists.
   if git cat-file -e "$MAIN_REF:.github/workflows/ci.yml" 2>/dev/null; then
@@ -366,7 +368,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
         ;;
       5)
         main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "rerunning" { print $2; exit }')
-        die "main gate: ci run $(sanitize_printable "${main_run:-unknown}") on main is being run again, so whether main is red is not decided. Wait for it to end, then re-run"
+        die "main gate: ci run $(sanitize_printable "${main_run:-unknown}") on main was run again and has no result yet (still running, or ended cancelled or skipped), so whether main is red is not decided. Let it end in a pass or a failure, running it again if it must, then re-run"
         ;;
       *) die "main gate: could not read whether main is red (main-ci-state exited $main_rc); resolve connectivity/auth and re-run" ;;
     esac

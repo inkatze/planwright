@@ -47,8 +47,9 @@ pull-request work while green pull requests keep merging, and then lists
 the failed jobs, as many as the event's length leaves room for. The
 runs already raised are kept in <runtime>/main-red.seen, so a pass over the
 same red run raises nothing; a new failing run while main is red is raised
-again, and a green main forgets its runs. While the newest run is being run
-again nothing is decided: its event stays raised and no new one is. A
+again, and a green main forgets its runs. While the newest run was run again
+and has no result yet, nothing is decided: its event stays raised and no new
+one is. A
 repository whose state cannot be read is never taken for green: it is named
 on stderr, the pass exits 1, and the runs already raised for it are kept, so
 an outage never raises one twice. An event is recorded as raised only once
@@ -61,7 +62,7 @@ Usage:
         red<TAB><owner/name><TAB><run id><TAB><conclusion>
         failed<TAB><owner/name><TAB><run id><TAB><job>
       the second once per failed job, and nothing for a green main, a run
-      already raised or a run being run again.
+      already raised or a run that was run again and has no result yet.
 
 Exit codes: 0 done; 1 a failed read, store or event; 2 usage; 3 the program
 is not configured.
@@ -153,8 +154,8 @@ EOF
     0) continue ;;
     4) ;;
     5)
-      # The newest run is being run again: nothing is decided, so the runs
-      # already raised stay raised and nothing new is.
+      # The newest run was run again and has no result yet: nothing is
+      # decided, so the runs already raised stay raised and nothing new is.
       live="$live$(seen_of "$w_slug")
 "
       continue

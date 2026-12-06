@@ -131,8 +131,9 @@ else
 fi
 # The pass above exited 0 though acme/plain's runs read failed: its workflow
 # list settled that it has no ci workflow, which is no failed read.
-if grep -q '^api --paginate repos/acme/plain/actions/workflows?per_page=100$' "$tmp/gh/calls"; then
-  ok "a repository with no ci workflow is settled by its workflow list"
+if grep -q '^api --paginate repos/acme/plain/actions/workflows?per_page=100$' "$tmp/gh/calls" \
+  && [ "$(grep -c 'repos/acme/plain/' "$tmp/gh/calls")" = 2 ]; then
+  ok "a repository with no ci workflow is settled by its workflow list, in two reads"
 else
   fail "the plain workflow list read is missing: $(tr '\n' '|' <"$tmp/gh/calls")"
 fi

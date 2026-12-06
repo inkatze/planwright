@@ -32,9 +32,11 @@ workflow, the one created last whose conclusion is success (green) or
 failure, timed_out or startup_failure (red). A cancelled, skipped or
 neutral run decides nothing, and neither does a run still in progress, so
 main stays red while the run of the fixing push is still running. A run
-being run again is the exception: it is no longer among the completed runs,
-so the run before it would decide in its place. While such a run is newer
-than every decided one, main's state is undecided.
+that was run again is the exception: until the new attempt ends in one of
+those conclusions the run has no result (being run again, or run again and
+ended cancelled, skipped or neutral), and the run before it would decide in
+its place. While such a run is newer than every decided one, main's state
+is undecided.
 
 Usage:
   main-ci-state.sh [--repo <owner/name>] [--workflow <file>] [--branch <name>]
@@ -57,8 +59,9 @@ Usage:
   Forge text is printed with its control bytes dropped.
 
 Exit codes: 0 green, none or absent; 4 red; 5 undecided while the newest run
-is being run again; 1 the state cannot be read (gh or jq missing, a failed
-or malformed read: never taken for green, and nothing is printed); 2 usage.
+was run again and has no result yet; 1 the state cannot be read (gh or jq
+missing, a failed or malformed read: never taken for green, and nothing is
+printed); 2 usage.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -114,11 +117,15 @@ if ! runs=$(bounded gh api "repos/$slug/actions/workflows/$workflow/runs?branch=
   # The read fails alike for an outage and for a workflow the repository does
   # not have. Only the repository's own list of workflows, read whole and
   # lacking this one, says it is the second.
+  unreadable="the $workflow runs on $branch cannot be read"
   listed=$(bounded gh api --paginate "repos/$slug/actions/workflows?per_page=100" 2>/dev/null </dev/null) \
-    || fail "the $workflow runs on $branch cannot be read"
-  known=$(printf '%s\n' "$listed" | W=".github/workflows/$workflow" jq -rs '[.[].workflows[] | select(.path == env.W)] | length' 2>/dev/null) \
-    || fail "the $workflow runs on $branch cannot be read"
-  [ "$known" = 0 ] || fail "the $workflow runs on $branch cannot be read"
+    || fail "$unreadable"
+  # An answer with no page in it is no list.
+  # shellcheck disable=SC2016 # a jq program
+  known=$(printf '%s\n' "$listed" | W=".github/workflows/$workflow" jq -rs '
+    if length == 0 then error("no page") else [.[].workflows[] | select(.path == env.W)] | length end' 2>/dev/null) \
+    || fail "$unreadable"
+  [ "$known" = 0 ] || fail "$unreadable"
   printf 'absent\n'
   exit 0
 fi
@@ -128,8 +135,7 @@ fi
 row=$(printf '%s\n' "$runs" | B=$branch jq -r "$JQ_CLEAN"'
   [.workflow_runs[]
     | select(.event == "push" and .head_branch == env.B)
-    | if .status == "completed" then
-        select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
+    | if .status == "completed" and (.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") then .
       else select((.run_attempt // 1) > 1) | .conclusion = "rerunning" end]
   | if length == 0 then "none"
     else max_by([.created_at, .id]) | [(.id | clean), (.conclusion | clean), (.head_sha | clean)] | join("\t") end' 2>/dev/null) \

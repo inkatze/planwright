@@ -182,6 +182,23 @@ expect_eq "it names no job of the older run" "rerunning${tab}46${tab}$S1"
 runs "$(run_json 46 null 2026-12-05T15:00:00Z push main queued 3)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
 state --repo acme/widgets
 expect_rc "a queued re-run is undecided too" 5
+# A re-run that ends without deciding replaced its run's earlier result, so
+# the run before it must not decide either.
+runs "$(run_json 46 '"cancelled"' 2026-12-05T15:00:00Z push main completed 2)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "REQ-B1.8: a re-run that ended cancelled leaves main undecided, not green" 5
+expect_eq "it names the run that was run again" "rerunning${tab}46${tab}$S1"
+printf '{"jobs":[]}\n' >"$tmp/gh/jobs-46.json"
+runs "$(run_json 46 '"failure"' 2026-12-05T15:00:00Z push main completed 2)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_rc "a re-run that ended in failure decides" 4
+runs "$(run_json 46 null 2026-12-05T15:00:00Z push main in_progress 2)"
+state --repo acme/widgets
+expect_rc "a run being run again with no decided run behind it is undecided" 5
+runs "$(run_json 46 null 2026-12-05T15:00:00Z push main in_progress 1)"
+state --repo acme/widgets
+expect_rc "a first attempt in progress with no decided run behind it decides nothing" 0
+expect_eq "it is no decided run" "none"
 runs "$(run_json 47 '"success"' 2026-12-05T16:00:00Z)" "$(run_json 46 null 2026-12-05T15:00:00Z push main in_progress 2)"
 state --repo acme/widgets
 expect_rc "a re-run older than a decided run decides nothing" 0
@@ -227,6 +244,11 @@ rm -f "$tmp/gh/workflows.json"
 GH_FIXTURE_RUNS_FAIL=1 state --repo acme/widgets
 expect_rc "a failed runs read with an unreadable workflow list" 1
 expect_eq "an unreadable workflow list is never reported absent" ""
+: >"$tmp/gh/workflows.json"
+GH_FIXTURE_RUNS_FAIL=1 state --repo acme/widgets
+expect_rc "a failed runs read with an empty workflow list answer" 1
+expect_eq "a list with no page read is never reported absent" ""
+rm -f "$tmp/gh/workflows.json"
 GH_FIXTURE_JOBS_FAIL=1 state --repo acme/widgets
 expect_rc "a red run whose jobs cannot be read" 1
 expect_eq "prints no partial state" ""

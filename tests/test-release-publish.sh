@@ -167,7 +167,7 @@ case "$1" in
     exit 0
     ;;
   api)
-    # main-ci-state.sh's two reads, which the red-main gate makes in a
+    # main-ci-state.sh's reads, which the red-main gate makes in a
     # repository carrying a ci workflow: main's push runs of it
     # (GH_MAIN_RUNS_JSON, default none; GH_MAIN_RUNS_FAIL=1 models the read
     # failing) and a failed run's jobs (GH_MAIN_JOBS_JSON, default none). The
@@ -197,7 +197,7 @@ case "$1" in
         exit 0
         ;;
     esac
-    # Two distinct `gh api` calls: the statusCheckRollup GraphQL query
+    # The two other `gh api` calls: the statusCheckRollup GraphQL query
     # ($2=graphql) and the relabel step's commit-to-PR lookup ($2 matches
     # .../commits/<sha>/pulls, $4 carries the real `-q` filter). The latter is
     # modeled as a synthetic PR list piped through the real filter — GH_PR_JSON
@@ -642,7 +642,8 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
 assert_ne "REQ-B1.8 main-rerunning: a release refuses while main's newest run is being run again" "$RC" "0"
 assert_contains "REQ-B1.8 main-rerunning: names the main gate" "$ERR" "main gate"
 assert_contains "REQ-B1.8 main-rerunning: names the run" "$ERR" "4244"
-assert_contains "REQ-B1.8 main-rerunning: says the run is being run again and main undecided" "$ERR" "being run again, so whether main is red is not decided"
+assert_contains "REQ-B1.8 main-rerunning: says the run was run again and main is undecided" "$ERR" "was run again and has no result yet"
+assert_contains "REQ-B1.8 main-rerunning: says main is undecided" "$ERR" "whether main is red is not decided"
 deny "REQ-B1.8 main-rerunning: no local tag created" local_has_tag "$r" v0.1.0
 deny "REQ-B1.8 main-rerunning: no Release created" gh_called "$LOG" "release create"
 

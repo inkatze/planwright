@@ -216,9 +216,9 @@ one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
 before any new pull-request work (mission control's `red-main` duty reports
 the failed run and its failed jobs), and `scripts/release-publish.sh`
-publishes no release while it lasts. While the newest run is being run again
-`main` is undecided: nothing new is reported, and no release is published
-until that run ends.
+publishes no release while it lasts. While the newest run was run again and
+has not yet passed or failed, `main` is undecided: nothing new is reported,
+and no release is published until it does or a later run does.
 
 The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
