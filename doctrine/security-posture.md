@@ -60,6 +60,10 @@ stricter bar than the code they help review:
   `scripts/echo-safety.sh` (`sanitize_printable`), sourced behind a
   readability test; inline copies must keep its byte range. The
   awk `gsub(/[^[:print:]]/, "")` header parsers are its in-awk form.
-- **Stay auditable.** Scripts are plain portable shell, small enough to
-  read before trusting, and gated by planwright's self-hosting quality
-  guards (shell lint and secret scan, per the dogfooding decision D-32).
+- **Stay auditable.** Scripts and executables planwright ships, in whatever
+  language, are small enough to read before trusting and gated by
+  planwright's self-hosting quality guards (per the dogfooding decision
+  D-32): their source is in this repository, a compiled one comes from a
+  reproducible build with a pinned checksum, each runs by a resolved literal
+  absolute path, and lint and secret scan run for each language under the
+  `check` aggregate ([criteria](../docs/core-rewrite/auditability.md)).
