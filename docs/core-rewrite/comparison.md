@@ -49,7 +49,10 @@ digit.
 Every slice input is refused as a symbolic link, whatever it points at: a
 slice's `slice.conf`, `kinds`, `cases/` and `comparison.tsv`, each entry under
 `cases/`, and a case's `args`, `stdin` and `files/`. Followed, a link could
-print a host file into the comparison or copy a tree from outside the root. A
+print a host file into the comparison or copy a tree from outside the root. So
+are the slice directory named to `record`, `compare` or `speed` (a trailing
+slash included), and for `check`, `core` and `core/compare` themselves:
+followed, a tree from anywhere would run as a slice. A
 link inside `files/` is staged as a link, never followed. An optional input
 present in another unusable form (the wrong file type) fails the slice rather
 than being read as absent, and so does an entry under `cases/` that is not a

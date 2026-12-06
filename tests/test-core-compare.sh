@@ -549,6 +549,21 @@ PATH="$tmp/killperl:$PATH" run_h check --root "$kr"
 [ "$rc" = 5 ] || fail "check, a slice whose check was stopped: exit $rc, want 5: $(cat "$tmp/err")"
 grep -q 'core/compare/ok: its check was stopped (exit 137)' "$tmp/err" \
   || fail "check, a slice whose check was stopped: not reported: $(cat "$tmp/err")"
+# A core/compare, or a core, that is a symlink is refused rather than listed,
+# even when it leads to slices that pass: followed, a tree outside the root
+# would run as its slices.
+run_h check --root "$kr"
+[ "$rc" = 0 ] || fail "check, the symlinked core/compare baseline: exit $rc, want 0: $(cat "$tmp/err")"
+mkdir -p "$tmp/linkedcompare/core" "$tmp/linkedcore"
+ln -s "$kr/core/compare" "$tmp/linkedcompare/core/compare"
+ln -s "$kr/core" "$tmp/linkedcore/core"
+cp -R "$kr/fx" "$tmp/linkedcompare/fx"
+cp -R "$kr/fx" "$tmp/linkedcore/fx"
+for want in linkedcompare/core/compare linkedcore/core; do
+  run_h check --root "$tmp/${want%%/*}"
+  [ "$rc" = 5 ] || fail "check, a $want that is a symlink: exit $rc, want 5: $(cat "$tmp/out" "$tmp/err")"
+  grep -q "$want is a symlink" "$tmp/err" || fail "check, a $want that is a symlink: not reported: $(cat "$tmp/err")"
+done
 
 # --- this repository's own slices pass.
 run_h check
@@ -833,6 +848,19 @@ linked record "$b/cases/words/files" "a files/" "bad/words: files"
 linked record "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
 linked compare "$b/comparison.tsv" "a comparison.tsv" "bad: comparison.tsv"
 linked speed "$b/cases/no-args/args" "an args" "bad/no-args: args"
+# A named slice directory that is itself a symlink is refused, as check
+# refuses one, even with a trailing slash (which would test as its target):
+# followed, a tree from anywhere would run as the slice and take its write.
+ln -s bad "$m/core/compare/bad-link"
+for c in record compare speed; do
+  for arg in "$m/core/compare/bad-link" "$m/core/compare/bad-link/"; do
+    run_h "$c" --root "$m" "$arg"
+    [ "$rc" = 5 ] || fail "$c, a slice directory $arg that is a symlink: exit $rc, want 5: $(cat "$tmp/err")"
+    grep -q 'core/compare/bad-link is a symlink' "$tmp/err" \
+      || fail "$c, a slice directory $arg that is a symlink: not reported: $(cat "$tmp/err")"
+  done
+done
+rm "$m/core/compare/bad-link"
 rm -r "$b/cases/words/stdin" "$b/cases/words/files" "$b/comparison.tsv"
 
 # --- usage.

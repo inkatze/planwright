@@ -624,6 +624,12 @@ physical() {
 open_slice() {
   parse_root "$@"
   [ -n "$slice_arg" ] || usage
+  # Followed, a link would run a tree from anywhere as the slice and take its
+  # comparison.tsv write, as check refuses. A trailing slash is dropped first,
+  # since a link named with one tests as its target.
+  link=$slice_arg
+  while [ "${link%/}" != "$link" ] && [ -n "${link%/}" ]; do link=${link%/}; done
+  [ ! -L "$link" ] || fail_closed "$(one_line "$link") is a symlink (a slice is a directory of its own)"
   slice_dir=$(physical "$slice_arg") || exit 5
   load_slice "$slice_dir"
 }
@@ -692,6 +698,10 @@ case $cmd in
     # The highest code wins: a slice that could not be read (5) outranks one
     # that differs (1), so a malformed slice is never reported as a mere diff.
     worst=0 count=0
+    # Followed, a link here would check a tree outside the root as its slices.
+    for p in core core/compare; do
+      [ ! -L "$root/$p" ] || fail_closed "$root/$p is a symlink, which check refuses ($p is a directory of its own)"
+    done
     # Anything there that cannot be listed (not a directory, a dangling
     # symlink, no permission) would glob to nothing and pass with zero slices.
     if [ -d "$root/core/compare" ]; then
