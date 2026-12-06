@@ -183,28 +183,53 @@ func (h *hits) mcpCommand(input json.RawMessage) {
 }
 
 // mcp judges a connector tool by its name and the fields that decide the act.
-// The name is everything after the server's, read as words in any spelling
-// (snake, kebab or camel case) and flat, for a name that writes its words
-// together; a name that starts with a reading verb and joins no second act
-// to it only reads.
+// The name is read as words in any spelling (snake, kebab or camel case) and
+// flat, for a name that writes its words together; a name that starts with a
+// reading verb and joins no second act to it only reads.
 func (h *hits) mcp(tool string, input json.RawMessage) {
-	name := strings.TrimPrefix(tool, "mcp__")
-	if _, own, ok := strings.Cut(name, "__"); ok {
-		name = own
-	}
-	words := nameWords(name)
-	flat := strings.Join(words, "")
 	var obj map[string]any
 	if err := json.Unmarshal(input, &obj); err != nil {
 		h.unsure("the tool's input is unreadable", Kinds...)
 		return
 	}
 	h.mcpCommand(input)
-	if len(words) == 0 || readsOnly(words, flat) {
+	names := toolNames(tool)
+	writes := false
+	for _, words := range names {
+		writes = writes || len(words) == 0 || !readsOnly(words, strings.Join(words, ""))
+	}
+	if !writes {
 		return
 	}
 	// A tool that does not only read writes the paths it names as its target.
 	h.pathFields(input, tool, "path", "file_path", "filepath", "notebook_path", "destination", "dest", "target", "new_path")
+	for _, words := range names {
+		if flat := strings.Join(words, ""); len(words) > 0 && !readsOnly(words, flat) {
+			h.mcpName(words, flat, input)
+		}
+	}
+}
+
+// toolNames returns the readings of a connector tool's own name, each as its
+// words: what follows the server's name, and, where that still holds a
+// double underscore, what follows the last one, since a server's name may
+// hold one as well as a tool's.
+func toolNames(tool string) [][]string {
+	name := strings.TrimPrefix(tool, "mcp__")
+	if _, own, ok := strings.Cut(name, "__"); ok {
+		name = own
+	}
+	names := [][]string{nameWords(name)}
+	if i := strings.LastIndex(name, "__"); i >= 0 {
+		names = append(names, nameWords(name[i+2:]))
+	}
+	return names
+}
+
+// mcpName judges one reading of a connector tool's name, which holds a word.
+// The cases run in order: a branch merge before a pull request's, and a ref's
+// force or deletion before a message.
+func (h *hits) mcpName(words []string, flat string, input json.RawMessage) {
 	switch {
 	case strings.HasPrefix(flat, "mergebranch"):
 		bases := fieldsFold(input, "base")
