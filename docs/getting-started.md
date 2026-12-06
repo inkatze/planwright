@@ -374,7 +374,7 @@ strictly greater than the latest release tag (monotonicity), GitHub CI not
 green on the release commit (checked against the real external state via `gh`),
 a red `main` (where `main` carries `.github/workflows/ci.yml`: its newest
 finished push run of that workflow failed or timed out, on whichever commit, or
-is being run again, or that state cannot be read),
+a newer push run of it is being run again, or that state cannot be read),
 or, when the release commit carries the core (`core/`), its checksum pin
 missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
 toolchain `mise.toml` pins). A

@@ -184,6 +184,13 @@ case "$1" in
         printf '%s\n' "$GH_MAIN_RUNS_JSON"
         exit 0
         ;;
+      *actions/workflows\?*)
+        # The repository's workflow list, read when the runs read fails:
+        # unreadable too unless GH_MAIN_WORKFLOWS_JSON supplies it.
+        [ -n "${GH_MAIN_WORKFLOWS_JSON:-}" ] || exit 1
+        printf '%s\n' "$GH_MAIN_WORKFLOWS_JSON"
+        exit 0
+        ;;
       */actions/runs/*/jobs*)
         [ -n "${GH_MAIN_JOBS_JSON:-}" ] || GH_MAIN_JOBS_JSON='{"jobs":[]}'
         printf '%s\n' "$GH_MAIN_JOBS_JSON"
@@ -635,7 +642,7 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
 assert_ne "REQ-B1.8 main-rerunning: a release refuses while main's newest run is being run again" "$RC" "0"
 assert_contains "REQ-B1.8 main-rerunning: names the main gate" "$ERR" "main gate"
 assert_contains "REQ-B1.8 main-rerunning: names the run" "$ERR" "4244"
-assert_contains "REQ-B1.8 main-rerunning: says the run is being run again" "$ERR" "being run again"
+assert_contains "REQ-B1.8 main-rerunning: says the run is being run again and main undecided" "$ERR" "being run again, so whether main is red is not decided"
 deny "REQ-B1.8 main-rerunning: no local tag created" local_has_tag "$r" v0.1.0
 deny "REQ-B1.8 main-rerunning: no Release created" gh_called "$LOG" "release create"
 
@@ -658,6 +665,13 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1
 assert_ne "REQ-B1.8 main-unreadable: a release refuses when main's state cannot be read" "$RC" "0"
 assert_contains "REQ-B1.8 main-unreadable: names the main gate" "$ERR" "main gate"
 deny "REQ-B1.8 main-unreadable: no local tag created" local_has_tag "$r" v0.1.0
+
+# A forge that lists no such workflow has no run of it to be red.
+r="$tmp/main-absent"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1 GH_MAIN_WORKFLOWS_JSON='{"workflows":[]}'
+assert_eq "REQ-B1.8 main-absent: a release publishes when the forge lists no ci workflow" "$RC" "0"
+want "REQ-B1.8 main-absent: the workflow list was read" gh_called "$LOG" "actions/workflows?per_page=100"
 
 # A main with no decided run yet (a new repository's first release) passes.
 r="$tmp/main-none"

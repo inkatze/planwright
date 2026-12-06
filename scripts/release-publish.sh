@@ -17,7 +17,7 @@
 #      release); GitHub CI green on the release SHA, checked against the real
 #      external state via `gh` (REQ-D1.3); main not red, where main carries
 #      .github/workflows/ci.yml (scripts/main-ci-state.sh: the newest decided
-#      push run of it on main; an unreadable state, or that run being run
+#      push run of it on main; an unreadable state, or a newer run being run
 #      again, refuses); and, in a tree carrying core/, a
 #      version the core can be built at (one -prerelease or +build suffix,
 #      not both) and the release commit's core/release.sha256 matching a fresh

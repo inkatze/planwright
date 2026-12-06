@@ -35,24 +35,14 @@ S1=1111111111111111111111111111111111111111
 reset_mc_fixture
 mchome="$tmp/mchome"
 # The program's repositories: two checkouts of acme/widgets (one slug, read
-# once), one of acme/gears whose main carries the ci workflow, one of
-# acme/plain whose main carries none, one with no GitHub remote and one not
-# cloned.
+# once), one of acme/gears, one of acme/plain which has no ci workflow, one
+# with no GitHub remote and one not cloned.
 second="$tmp/second"
 gears="$tmp/gears"
 plain="$tmp/plain"
 offforge="$tmp/offforge"
 mkdir -p "$mchome" "$second" "$gears" "$plain" "$offforge"
 for r in "$second" "$gears" "$plain" "$offforge"; do git -C "$r" init -q; done
-commit_main() { # commit_main <repository> <file>: one commit on main holding the file
-  mkdir -p "$1/$(dirname "$2")"
-  printf 'name: ci\n' >"$1/$2"
-  git -C "$1" symbolic-ref HEAD refs/heads/main
-  git -C "$1" add -A
-  git -C "$1" -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false commit -q -m init
-}
-commit_main "$gears" .github/workflows/ci.yml
-commit_main "$plain" README
 git -C "$plain" remote add origin https://github.com/acme/plain.git
 git -C "$repo" remote add origin https://github.com/acme/widgets.git
 git -C "$second" remote add origin git@github.com:acme/widgets.git
@@ -65,10 +55,13 @@ program_alpha_spec_root: $repo
 program_alpha_home: $mchome
 EOF
 
-# A gh stand-in serving each repository's fixture runs and jobs from a
-# directory of its own, <owner>.<name>/, and failing where it holds `fail`.
+# A gh stand-in serving each repository's fixture runs, jobs and workflow list
+# from a directory of its own, <owner>.<name>/, failing where it holds `fail`
+# and for a read whose fixture is missing. acme/plain has only a workflow
+# list, an empty one: the forge's answer for a repository with no ci workflow.
 stub="$tmp/bin"
-mkdir -p "$stub" "$tmp/gh/acme.widgets" "$tmp/gh/acme.gears"
+mkdir -p "$stub" "$tmp/gh/acme.widgets" "$tmp/gh/acme.gears" "$tmp/gh/acme.plain"
+printf '{"workflows":[]}\n' >"$tmp/gh/acme.plain/workflows.json"
 cat >"$stub/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GH_FIXTURE_DIR/calls"
@@ -82,6 +75,7 @@ dir="$GH_FIXTURE_DIR/$owner.${d%%/*}"
 [ ! -f "$dir/fail" ] || exit 1
 case $1 in
   repos/*/actions/workflows/*/runs\?*) cat "$dir/runs.json" ;;
+  repos/*/actions/workflows\?per_page=100) cat "$dir/workflows.json" ;;
   repos/*/actions/runs/*/jobs\?per_page=100)
     id=${1%/jobs*}
     cat "$dir/jobs-${id##*/}.json"
@@ -129,14 +123,21 @@ if [ "$(grep -c 'repos/acme/widgets/actions/workflows/ci.yml/runs' "$tmp/gh/call
 else
   fail "the widgets read count: $(grep -c . "$tmp/gh/calls") call(s): $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
-# Every read is of one of the two repositories with a ci workflow to read.
-if grep -v '^api repos/acme/widgets/\|^api repos/acme/gears/' "$tmp/gh/calls" | grep -q .; then
-  fail "a repository off GitHub, not cloned, or with no ci workflow on its main was read: $(tr '\n' '|' <"$tmp/gh/calls")"
+# Every read is of one of the three repositories cloned here from GitHub.
+if grep -v '^api repos/acme/widgets/\|^api repos/acme/gears/\|^api repos/acme/plain/\|^api --paginate repos/acme/plain/' "$tmp/gh/calls" | grep -q .; then
+  fail "a repository off GitHub or not cloned was read: $(tr '\n' '|' <"$tmp/gh/calls")"
 else
-  ok "a repository with no GitHub remote, not cloned, or with no ci workflow on its main is skipped"
+  ok "a repository with no GitHub remote or not cloned is skipped"
+fi
+# The pass above exited 0 though acme/plain's runs read failed: its workflow
+# list settled that it has no ci workflow, which is no failed read.
+if grep -q '^api --paginate repos/acme/plain/actions/workflows?per_page=100$' "$tmp/gh/calls"; then
+  ok "a repository with no ci workflow is settled by its workflow list"
+else
+  fail "the plain workflow list read is missing: $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
 if grep -q '^api repos/acme/gears/actions/workflows/ci.yml/runs' "$tmp/gh/calls"; then
-  ok "a repository whose main carries the ci workflow is read"
+  ok "each repository cloned here from GitHub is read"
 else
   fail "the gears read is missing: $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
@@ -239,6 +240,18 @@ main_run acme.widgets 44 failure
 watch
 expect_eq "the same run failing again is not raised twice" ""
 expect_events "no event for the re-run" "$before"
+# A run being run again that was never raised raises nothing either.
+printf '{"workflow_runs":[{"id":46,"name":"ci","event":"push","head_branch":"main","status":"in_progress","conclusion":null,"created_at":"2026-12-05T11:00:00Z","head_sha":"%s","run_attempt":2}]}\n' \
+  "$S1" >"$tmp/gh/acme.widgets/runs.json"
+watch
+expect_rc "a run being run again that was never raised" 0
+expect_eq "it prints nothing either" ""
+expect_events "no event for a run not yet decided" "$before"
+if grep -q "^acme/widgets${tab}46\$" "$runtime/main-red.seen"; then
+  fail "an undecided run was recorded as raised: $(tr '\n' '|' <"$runtime/main-red.seen")"
+else
+  ok "an undecided run is not recorded as raised"
+fi
 
 # --- a refused event is tried again ------------------------------------------
 main_run acme.widgets 45 failure

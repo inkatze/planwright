@@ -37,9 +37,8 @@ nothing it reads.
 WHAT IS READ. Each of the program's repositories that is cloned here and
 whose origin remote is on GitHub, once per repository however many checkouts
 list it, through scripts/main-ci-state.sh: the newest decided push run of
-ci.yml on main. A repository not cloned here, with no GitHub remote, or
-whose clone's main (origin/main, else main) carries no
-.github/workflows/ci.yml, is skipped.
+ci.yml on main. A repository not cloned here, or with no GitHub remote, is
+skipped, and one the forge lists no ci.yml workflow for has no run to be red.
 
 THE EVENT. A red main raises one event per failed run, subject
 <owner>:<name>:main, whose text names the repository, the run, its
@@ -61,8 +60,8 @@ Usage:
       program from PLANWRIGHT_MC_PROGRAM), printing on the pass that raises
         red<TAB><owner/name><TAB><run id><TAB><conclusion>
         failed<TAB><owner/name><TAB><run id><TAB><job>
-      the second once per failed job, and nothing for a green main or a
-      run already raised.
+      the second once per failed job, and nothing for a green main, a run
+      already raised or a run being run again.
 
 Exit codes: 0 done; 1 a failed read, store or event; 2 usage; 3 the program
 is not configured.
@@ -104,19 +103,6 @@ repos=$(/bin/bash "$script_dir/mc-program.sh" get "$program" repositories) \
 runtime=$(mc_runtime "$program") || mc_fail "cannot resolve the runtime directory"
 seen="$runtime/main-red.seen"
 
-# no_ci_workflow <repository>: whether the clone's main is known to carry no
-# ci workflow, so there is no run to read and the forge would only answer
-# that the workflow does not exist. A clone with no main ref yet is not known
-# to lack one.
-no_ci_workflow() {
-  for ncw_ref in refs/remotes/origin/main refs/heads/main; do
-    mc_untrusted_git -C "$1" rev-parse -q --verify "$ncw_ref^{commit}" >/dev/null 2>&1 || continue
-    mc_untrusted_git -C "$1" cat-file -e "$ncw_ref:.github/workflows/ci.yml" 2>/dev/null && return 1
-    return 0
-  done
-  return 1
-}
-
 # seen_of <slug>: the runs already raised for the repository.
 seen_of() {
   [ -f "$seen" ] || return 0
@@ -152,9 +138,6 @@ $w_key
   esac
   slugs="$slugs$w_key
 "
-  if no_ci_workflow "$w_repo"; then
-    continue
-  fi
   w_state=$(/bin/bash "$script_dir/main-ci-state.sh" --repo "$w_slug")
   w_rc=$?
   w_id=""

@@ -43,18 +43,22 @@ Usage:
       --workflow  the workflow's file name (default ci.yml)
       --branch    the branch (default main)
   It prints one state row, and under a red one a row per job that ended in
-  failure, timed_out or cancelled (a job past its timeout can end as
-  cancelled), every page of the run's jobs read:
+  failure or timed_out, every page of the run's jobs read; where no job
+  ended so, a row per cancelled job instead (a job past its timeout can end
+  as cancelled, while one cancelled beside a failed job only followed it):
       green<TAB><run id><TAB>success<TAB><head sha>
       red<TAB><run id><TAB><conclusion><TAB><head sha>
       failed<TAB><job><TAB><conclusion>
       rerunning<TAB><run id><TAB><head sha>
       none                    no decided run among the last hundred
+      absent                  the repository has no such workflow: the runs
+                              read failed and its list of workflows, read
+                              whole, does not hold the file
   Forge text is printed with its control bytes dropped.
 
-Exit codes: 0 green or none; 4 red; 5 undecided while the newest run is
-being run again; 1 the state cannot be read (gh or jq missing, a failed or
-malformed read: never taken for green, and nothing is printed); 2 usage.
+Exit codes: 0 green, none or absent; 4 red; 5 undecided while the newest run
+is being run again; 1 the state cannot be read (gh or jq missing, a failed
+or malformed read: never taken for green, and nothing is printed); 2 usage.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -106,8 +110,18 @@ bounded() { /bin/sh "$script_dir/bounded-run.sh" 30 "$@"; }
 # shellcheck disable=SC2016 # a jq program
 JQ_CLEAN='def clean: tostring | explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode;'
 
-runs=$(bounded gh api "repos/$slug/actions/workflows/$workflow/runs?branch=$branch&event=push&per_page=100" 2>/dev/null </dev/null) \
-  || fail "the $workflow runs on $branch cannot be read"
+if ! runs=$(bounded gh api "repos/$slug/actions/workflows/$workflow/runs?branch=$branch&event=push&per_page=100" 2>/dev/null </dev/null); then
+  # The read fails alike for an outage and for a workflow the repository does
+  # not have. Only the repository's own list of workflows, read whole and
+  # lacking this one, says it is the second.
+  listed=$(bounded gh api --paginate "repos/$slug/actions/workflows?per_page=100" 2>/dev/null </dev/null) \
+    || fail "the $workflow runs on $branch cannot be read"
+  known=$(printf '%s\n' "$listed" | W=".github/workflows/$workflow" jq -rs '[.[].workflows[] | select(.path == env.W)] | length' 2>/dev/null) \
+    || fail "the $workflow runs on $branch cannot be read"
+  [ "$known" = 0 ] || fail "the $workflow runs on $branch cannot be read"
+  printf 'absent\n'
+  exit 0
+fi
 # The selection is repeated here, so an answer wider than the query asked for
 # cannot let a pull-request run or another branch's run decide.
 # shellcheck disable=SC2016 # a jq program
@@ -143,8 +157,9 @@ fi
 jobs=$(bounded gh api --paginate "repos/$slug/actions/runs/$run_id/jobs?per_page=100" 2>/dev/null </dev/null) \
   || fail "the jobs of $workflow run $run_id cannot be read"
 # shellcheck disable=SC2016 # a jq program
-failed=$(printf '%s\n' "$jobs" | jq -r "$JQ_CLEAN"' .jobs[]
-  | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
+failed=$(printf '%s\n' "$jobs" | jq -rs "$JQ_CLEAN"' [.[].jobs[]]
+  | map(select(.conclusion == "failure" or .conclusion == "timed_out")) as $failed
+  | (if ($failed | length) > 0 then $failed else map(select(.conclusion == "cancelled")) end)[]
   | ["failed", (.name | clean), (.conclusion | clean)] | join("\t")' 2>/dev/null) \
   || fail "the jobs of $workflow run $run_id cannot be read (malformed answer)"
 
