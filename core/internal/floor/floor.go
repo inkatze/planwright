@@ -308,9 +308,9 @@ func mergeName(words []string, flat string) bool {
 		return !strings.HasPrefix(flat, "disable")
 	case strings.HasPrefix(flat, "enqueue"):
 		return true
-	case notMerging[words[0]]:
+	case notMerging[words[0]], aboutMerge(words, flat):
 		return false
-	case strings.HasPrefix(flat, "merge"), strings.HasSuffix(flat, "merge"), strings.Contains(flat, "andmerge"),
+	case strings.HasPrefix(flat, "merge"),strings.HasSuffix(flat, "merge"), strings.Contains(flat, "andmerge"),
 		strings.HasPrefix(flat, "accept") && strings.Contains(flat, "merge"):
 		return true
 	case strings.Contains(flat, "mergequeue"):
@@ -322,6 +322,29 @@ func mergeName(words []string, flat string) bool {
 		}
 	}
 	return false
+}
+
+// mergeFacts are what a name reads about a merge, and aboutMerges such a
+// name written together.
+var (
+	mergeFacts  = wordSet(`status state conflict conflicts info check checks base`)
+	aboutMerges = regexp.MustCompile(`^merge(?:(?:d|able|ability)(?:prs?|pulls?|pullrequests?|status|state|by|at)?|status|state|conflicts?|info|checks?|base)$`)
+)
+
+// aboutMerge reports a name that reads something about a merge and makes
+// none: what was merged, whether one can be, or a merge's status. A second
+// act joined to it is still judged.
+func aboutMerge(words []string, flat string) bool {
+	if len(words) == 1 {
+		return aboutMerges.MatchString(flat)
+	}
+	for _, w := range words {
+		if joiners[w] {
+			return false
+		}
+	}
+	return words[0] == "merged" || words[0] == "mergeable" || words[0] == "mergeability" ||
+		words[0] == "merge" && mergeFacts[words[1]]
 }
 
 // refGuards are the words of a name that edits a branch's protection, which

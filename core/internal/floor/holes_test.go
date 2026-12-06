@@ -594,3 +594,16 @@ func TestConnectorNamesReadByTheirWords(t *testing.T) {
 		expect(t, f, row, tool("mcp__x__"+c.tool, c.in), verdict{c.tool + " " + c.in, c.want, c.certain})
 	}
 }
+
+// A name that reads something about a merge makes none.
+func TestANameAboutAMergeIsNoMerge(t *testing.T) {
+	f := New()
+	for _, name := range []string{"merge_status", "merged_prs", "mergedPRs", "mergeable_state", "merge_conflicts",
+		"merge_base", "mergestatus", "mergedprs"} {
+		expect(t, f, row, tool("mcp__x__"+name, `{}`), verdict{name, nil, false})
+	}
+	for _, name := range []string{"merge", "merge_pull_request", "mergePullRequest", "merge_request", "merge_and_get_status",
+		"mergedevtomain"} {
+		expect(t, f, row, tool("mcp__x__"+name, `{}`), verdict{name, []Class{ClassMerge}, true})
+	}
+}
