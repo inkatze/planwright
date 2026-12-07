@@ -83,7 +83,8 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       review: once per head, on the draft
                                       when a review is requested or the
                                       bot-review label is added, and the
-                                      ready flip waits for it
+                                      ready flip waits for it unless cubic
+                                      reviewed the head (a cubicreview row)
   state<TAB>draft|ready               whether the pull request is a draft
   flip<TAB><time>                     when the pull request was last marked
                                       ready (its ready_for_review event)
