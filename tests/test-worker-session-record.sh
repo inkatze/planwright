@@ -1171,7 +1171,7 @@ $d
     *) missing="$missing [$d: no fixture detects it]" ;;
   esac
 done <<EOF
-$(sed -n 's/^[[:blank:]]*worker_checks:[[:blank:]]*"\(.*\)"[[:blank:]]*$/\1/p' "$REPO_ROOT/config/guard-catalog.yaml" | tr ';' '\n' | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//; /^$/d')
+$(sed -n 's/^[[:blank:]]*worker_checks:[[:blank:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:blank:]]*$/\1/p' "$REPO_ROOT/config/guard-catalog.yaml" | tr ';' '\n' | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//; /^$/d')
 EOF
 if [ -n "$shipped" ] && [ -z "$missing" ]; then
   pass "stack: every shipped declaration reaches the record and the guard"
