@@ -1,0 +1,216 @@
+# The rules of human-gates.md, each with the code that refuses its violation
+# and the fixture proving it, or the open gap naming the code that should;
+# the form is mechanical-enforcement.md's *Rule blocks*. No skill loads
+# this file at session start, and scripts/check-rule-blocks.sh fails when a
+# heading or row of the doc has no entry here.
+
+rule: gate-kind-named
+at: The gate test
+checks: every row of the list names one of the three kinds
+gap: *(Open gap: code home `scripts/check-rule-blocks.sh` reading each row's kind cell; held today by review of this doc.)*
+
+exempt: The list
+why: a heading over the table; each row is its own rule below
+
+rule: merge-authorized-by-human
+at: Authorizing a PR merge
+checks: an agent's `gh pr merge` is denied at every tier
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard.sh
+
+rule: merge-authorized-by-human-api
+at: Authorizing a PR merge
+checks: an agent's merge through `gh api` (REST or GraphQL) is denied at every tier
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-gh-api.sh
+
+rule: sign-off-not-by-flip
+at: Signing off a Needs-sign-off finding
+checks: a PR whose range carries a sign-off trailer is never admitted by the policy class
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: spec-ready-or-active
+at: Signing off a spec at kickoff
+checks: a dispatch against a spec neither Ready nor Active is refused
+gap: *(Open gap: code home the core's dispatch verb refusing the spec's status; held today by the pre-flight prose of /orchestrate and /execute-task.)*
+
+rule: no-chain-into-kickoff
+at: Signing off a spec at kickoff
+checks: /orchestrate starting a /spec-kickoff session is refused
+gap: *(Open gap: code home the core's launch verb refusing a kickoff launch from an orchestrator session; held today by the /orchestrate skill's prose.)*
+
+rule: release-publish-human
+at: Publishing a release
+checks: an agent running the publish without the operator's approval is refused
+gap: *(Open gap: code home an operator approval record the core's release verb requires; held today by the mission-control profile's permission prompt and the tower skill's prose, the tower's command guard approving the publish script.)*
+
+rule: force-push-tower-path
+at: Force-pushing a branch outside the protected set
+checks: a worker's force push and its run of the tower's force-push helper are denied
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard.sh
+
+rule: secret-purge-printed
+at: Purging a leaked secret from history
+checks: the purge helper prints the commands and never runs them
+test: scripts/tower-force-push.sh
+fixture: tests/test-tower-force-push.sh
+
+rule: no-rewrite-protected
+at: Rewriting main, a protected branch, or a spec branch
+checks: a forced push is denied at every tier, a spec, amendment or spec-rework branch's included
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-spec-branch.sh
+
+rule: merge-policy-class
+at: Executing an authorized merge
+checks: the merge helper merges only a PR the class admits under `merge_policy: policy-class`
+test: scripts/merge-admitted.sh
+fixture: tests/test-merge-admitted.sh
+
+rule: release-pr-class
+at: Merging a release PR
+checks: no agent path merges a release PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: dependency-pr-class
+at: Merging a dependency-bot PR
+checks: no agent path merges a bot's PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: test-only-class
+at: Merging a test-only PR
+checks: no agent path merges a test-only PR outside a task branch (the class is not built)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: observation-carry-class
+at: Merging an observation-carry PR
+checks: no agent path merges an observation-carry PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: bookkeeping-class
+at: Merging a bookkeeping PR
+checks: no agent path merges a bookkeeping PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: docs-only-class
+at: Merging a docs-only PR
+checks: no agent path merges a docs-only PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: regeneration-class
+at: Merging a regeneration PR
+checks: no agent path merges a regeneration PR (the class is not built, and the policy class admits only task branches)
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+rule: auto-merge-halt
+at: Halting every automatic merge
+checks: with `auto_merge_halt` true in any layer, or unreadable, no class merge runs
+gap: *(Open gap: code home the class merge path reading `auto_merge_halt` before every merge; held today by the row, no script reading the knob.)*
+
+rule: unit-pr-flip-policy
+at: The draft→ready flip of a unit PR
+checks: a flip follows `ready_flip_policy` for the session's tier, the tower's always denied
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard.sh
+
+rule: behind-base-flip
+at: Refusing the draft→ready flip of a PR behind its base
+checks: a flip of a PR behind its base passes only as `ready_guard_behind_base` allows
+test: scripts/ready-guard.sh
+fixture: tests/test-ready-guard.sh
+
+rule: spec-pr-flip
+at: The draft→ready flip of a spec PR
+checks: a kickoff's spec-PR flip runs only while `mark_spec_pr_ready_on_kickoff` is true
+gap: *(Open gap: code home a kickoff flip helper reading `mark_spec_pr_ready_on_kickoff`; held today by the /spec-kickoff skill's prose.)*
+
+rule: base-merge-policy
+at: Merging the PR base or the branch's own remote branch into the owned branch
+checks: a worker's merge follows `worker_base_merge` and takes only the PR base or its own remote branch
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard.sh
+
+rule: unpushed-rewrite-policy
+at: Reshaping never-pushed commits on the owned unit branch
+checks: a rewrite follows `unpushed_rewrite` and is denied once a remote holds a rewritten commit
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-rewrites.sh
+
+rule: draft-rewrite-policy
+at: Publishing a rewrite of the owned unit branch while its PR is a draft
+checks: a worker's rewrite of its draft branch is denied unless its launch record allows `draft_rewrite`
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-draft-rewrite.sh
+
+rule: worktree-sync-helper
+at: Syncing the owned unit branch's worktree to its own remote branch or a descendant commit
+checks: the sync helper refuses a reset or fast-forward outside its own unit branch and clean worktree
+test: scripts/worker-branch-sync.sh
+fixture: tests/test-worker-branch-sync.sh
+
+rule: protected-set-floor
+at: Branches protected beyond the core floor
+checks: the protected set is the core floor plus `protected_branches`, and no layer removes a floor branch
+test: scripts/protected-branch.sh
+fixture: tests/test-protected-branch.sh
+
+rule: nested-review-never-pushes
+at: Pushing the unit branch and opening its draft PR
+checks: a /polish or `--nested` review session's push or PR creation is refused
+gap: *(Open gap: code home the core's push verb validated against the session's row; held today by the review skills' prose.)*
+
+rule: spec-push-helper
+at: Pushing a spec branch and opening its draft PR
+checks: the kickoff push helper pushes only the spec branch its launch names, never forced
+test: scripts/kickoff-spec-push.sh
+fixture: tests/test-kickoff-spec-push.sh
+
+rule: spec-push-others-denied
+at: Pushing a spec branch and opening its draft PR
+checks: a push to a spec's amendment or spec-rework branch outside the helper is denied
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-spec-branch-push.sh
+
+rule: unit-owner-flipper
+at: Flipping under `unit-owner`
+checks: a standalone review run's flip is refused
+gap: *(Open gap: code home the core's decision engine reading which skill the session runs; held today by the review skills' prose.)*
+
+rule: floor-gh-api
+at: The floor
+checks: the `gh api` flip, undo, PR merge, base merge and forced ref update are denied at every tier with no knob read
+test: scripts/policy-guard.sh
+fixture: tests/test-policy-guard-gh-api.sh
+
+rule: class-test-bar
+at: The class test
+checks: a new automatic class passes all four arms before it is enabled
+gap: *(Open gap: code home a class-registration check over the merge-class predicates; held today by the kickoff that accepts each class.)*
+
+rule: standing-messages
+at: Standing authorization
+checks: a message to a person is held whatever class is enabled
+gap: *(Open gap: code home the core's decision-engine floor, its message-to-a-person kind; held today by each session's instructions.)*
+
+rule: standing-branch-delete
+at: Standing authorization
+checks: the deletion of a remote branch is held whatever class is enabled
+gap: *(Open gap: code home the core's decision-engine floor, its forge-deletion kind; held today by the policy guard for unit, amendment and spec-rework branches only.)*
+
+rule: approval-act
+at: The approval act
+checks: a PR carrying a sign-off item is never admitted by a declared policy class
+test: scripts/merge-class.sh
+fixture: tests/test-merge-class.sh
+
+exempt: Carried forward and superseded
+why: history of where each rule came from; it states no rule
