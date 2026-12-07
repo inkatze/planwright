@@ -30,6 +30,26 @@ cat >"$STUBBIN/gh" <<'GHSTUB'
   for a in "$@"; do printf ' %s' "$a"; done
   printf '\n'
 } >>"$GHS/log"
+# reruns_roll <red|pending|other>: 30 checks run four times on the head, the
+# last run of each passing (or, for c29, the rollup's final entry, ending as
+# the argument says). A function rather than inline in roll=$( ): bash 3.2,
+# macOS's /bin/sh, reads a case pattern's ) there as the substitution's end.
+reruns_roll() {
+  printf '['
+  r=1
+  while [ $r -le 4 ]; do
+    i=0
+    while [ $i -lt 30 ]; do
+      case $r in 1 | 3) st=COMPLETED c=FAILURE ;; 2) st=COMPLETED c=CANCELLED ;; *) st=COMPLETED c=SUCCESS ;; esac
+      if [ $r = 4 ] && [ $i = 29 ]; then case $1 in red) c=FAILURE ;; pending) st=IN_PROGRESS c='' ;; esac; fi
+      [ "$r$i" = 10 ] || printf ','
+      printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"%s","conclusion":"%s","startedAt":"2026-12-06T0%s:00:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/90%s/job/1"}' "$i" "$st" "$c" "$r" "$r"
+      i=$((i + 1))
+    done
+    r=$((r + 1))
+  done
+  printf ']'
+}
 head=$(git --git-dir="$GHS_ORIGIN" rev-parse --verify -q "refs/heads/$GHS_BRANCH" 2>/dev/null)
 draft=true
 [ ! -f "$GHS/ready" ] || draft=false
@@ -69,14 +89,7 @@ case "$1 $2" in
           superseded-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"}]' ;;
           tied-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
           superseded-red-first) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
-          # 30 checks run four times on the head, the last run of each passing
-          # (or, for c29, the rollup's final entry, ending as the suffix says).
-          reruns-*) roll=$(last=${ci#reruns-}; printf '['; r=1; while [ $r -le 4 ]; do i=0; while [ $i -lt 30 ]; do
-              case $r in 1 | 3) st=COMPLETED c=FAILURE ;; 2) st=COMPLETED c=CANCELLED ;; *) st=COMPLETED c=SUCCESS ;; esac
-              if [ $r = 4 ] && [ $i = 29 ]; then case $last in red) c=FAILURE ;; pending) st=IN_PROGRESS c='' ;; esac; fi
-              [ "$r$i" = 10 ] || printf ','
-              printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"%s","conclusion":"%s","startedAt":"2026-12-06T0%s:00:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/90%s/job/1"}' "$i" "$st" "$c" "$r" "$r"
-              i=$((i + 1)); done; r=$((r + 1)); done; printf ']') ;;
+          reruns-*) roll=$(reruns_roll "${ci#reruns-}") ;;
           capped) roll=$(i=0; printf '['; while [ $i -lt 100 ]; do [ $i = 0 ] || printf ','; printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"}' "$i"; i=$((i + 1)); done; printf ']') ;;
           window-lock-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"IN_PROGRESS","conclusion":""}]' ;;
