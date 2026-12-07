@@ -397,6 +397,9 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 // perByte for each byte of input. A slowdown that allocates nothing is out of
 // this test's sight; BenchmarkManyNamesInOneWord times the reading on demand.
 func TestManyNamesInOneWordRead(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the plain build counts these reads; the race detector only slows them")
+	}
 	const perByte = 16
 	for _, in := range manyNames() {
 		var out string
