@@ -11,6 +11,7 @@
 # The rows are split over those suites so that each stays under the per-file
 # time budget (config/test-time-budget.yml): rows added to a suite count
 # against that suite's budget alone.
+
 # shellcheck source=tests/lib/worker-guard-corpus.sh
 . "$REPO_ROOT/tests/lib/worker-guard-corpus.sh"
 
