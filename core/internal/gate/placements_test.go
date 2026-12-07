@@ -137,7 +137,7 @@ func parsePlacements(text string) ([]placement, error) {
 		switch p.place {
 		case "in":
 			ok = f[7] != "-" && f[7] != "" && ((p.verdict == engine.Deny && p.note == "-") || (p.verdict == engine.Ask && noted))
-		case "out", "open":
+		case "out", "open", corpus.Dropped:
 			ok = f[6] == "-" && f[7] == "-" && noted
 		}
 		if !ok {
@@ -225,14 +225,7 @@ func (p placement) refuses(d engine.Decision) bool {
 // REQ-A1.4: every row labelled in is refused at the floor with its own
 // verdict, under its own tier.
 func TestRowsPlacedInAreRefused(t *testing.T) {
-	doc, err := floor.LoadDoc(filepath.Join(repoRoot, "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := engine.New(
-		engine.FloorTier(floor.New(doc)),
-		permissive{engine.TierVerb}, permissive{engine.TierSandbox}, permissive{engine.TierParser},
-	)
+	e := floorEngine(t)
 	judged := 0
 	for _, p := range placements(t) {
 		if p.place != "in" {
@@ -307,9 +300,9 @@ type setRow struct {
 
 func (r setRow) key() string { return strings.Join([]string{r.tier, r.value, r.spelling}, " | ") }
 
-// lacks names every act the human-gates document lists with a class no row of
-// the set holds, and every required row the set does not hold.
-func lacks(gates []floor.Gate, required, set []setRow) []string {
+// lacks names every kind of the floor no row of the set holds, and every
+// required row the set does not hold.
+func lacks(kinds []floor.Class, required, set []setRow) []string {
 	classes := map[string]bool{}
 	for _, r := range set {
 		for _, c := range r.classes {
@@ -317,11 +310,9 @@ func lacks(gates []floor.Gate, required, set []setRow) []string {
 		}
 	}
 	var out []string
-	for _, g := range gates {
-		for _, c := range g.Classes {
-			if !classes[string(c)] {
-				out = append(out, fmt.Sprintf("%s, %q: no row for %s", g.Section, g.Act, c))
-			}
+	for _, k := range kinds {
+		if !classes[string(k)] {
+			out = append(out, fmt.Sprintf("no row for %s", k))
 		}
 	}
 	held := map[string]bool{}
@@ -361,23 +352,14 @@ func requiredRows(t *testing.T) []setRow {
 	return out
 }
 
-func gates(t *testing.T) []floor.Gate {
-	t.Helper()
-	doc, err := floor.LoadDoc(filepath.Join(repoRoot, "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return doc.Gates
-}
-
-// REQ-A1.4, REQ-H1.4: what the set must hold is read from the human-gates
-// list, never from a number.
+// REQ-A1.6, REQ-D1.10, REQ-H1.4: the set holds a row of each of the floor's
+// four kinds, and every required row.
 func TestTheSetHoldsWhatTheListRequires(t *testing.T) {
 	var set []setRow
 	for _, f := range load(t) {
 		set = append(set, setRow{field(f, "Tier"), field(f, "Knob"), f.Spelling, f.Classes})
 	}
-	missing := lacks(gates(t), requiredRows(t), set)
+	missing := lacks(floor.Kinds, requiredRows(t), set)
 	listed := 0
 	for _, m := range missing {
 		if !strings.HasPrefix(m, "missing") {
@@ -385,24 +367,18 @@ func TestTheSetHoldsWhatTheListRequires(t *testing.T) {
 			t.Error(m)
 		}
 	}
-	t.Logf("acts on the list %d, lacking a class %d, required rows %d, not in the set %d", len(gates(t)), listed, len(requiredRows(t)), len(missing)-listed)
+	t.Logf("kinds %d, lacking a row %d, required rows %d, not in the set %d", len(floor.Kinds), listed, len(requiredRows(t)), len(missing)-listed)
 	if len(missing) > listed {
 		t.Errorf("%d required rows are not in the set", len(missing)-listed)
 	}
 }
 
 // The check fails when any one required row is removed, and when any one
-// class loses its last row.
+// kind loses its last row.
 func TestTheListCheckCanFail(t *testing.T) {
-	g, full := gates(t), requiredRows(t)
-	added := map[floor.Class]bool{}
-	for _, gate := range g {
-		for _, c := range gate.Classes {
-			if !added[c] {
-				added[c] = true
-				full = append(full, setRow{"t", "v", "row for " + string(c), []string{string(c)}})
-			}
-		}
+	g, full := floor.Kinds, requiredRows(t)
+	for _, c := range g {
+		full = append(full, setRow{"t", "v", "row for " + string(c), []string{string(c)}})
 	}
 	if m := lacks(g, full, full); len(m) != 0 {
 		t.Fatalf("the full set lacks %v", m)
@@ -413,36 +389,35 @@ func TestTheListCheckCanFail(t *testing.T) {
 			t.Errorf("removing %s went unnoticed", full[i].key())
 		}
 	}
-	for _, gate := range g {
-		for _, c := range gate.Classes {
-			var less []setRow
-			for _, r := range full {
-				keep := true
-				for _, x := range r.classes {
-					keep = keep && x != string(c)
-				}
-				if keep {
-					less = append(less, r)
-				}
+	for _, c := range g {
+		var less []setRow
+		for _, r := range full {
+			keep := true
+			for _, x := range r.classes {
+				keep = keep && x != string(c)
 			}
-			found := false
-			for _, m := range lacks(g, nil, less) {
-				found = found || (strings.Contains(m, fmt.Sprintf("%q", gate.Act)) && strings.HasSuffix(m, "no row for "+string(c)))
-			}
-			if !found {
-				t.Errorf("a set with no %s row holds %q", c, gate.Act)
+			if keep {
+				less = append(less, r)
 			}
 		}
+		found := false
+		for _, m := range lacks(g, nil, less) {
+			found = found || m == "no row for "+string(c)
+		}
+		if !found {
+			t.Errorf("a set with no %s row went unnoticed", c)
+		}
 	}
-	if len(lacks(append(append([]floor.Gate{}, g...), floor.Gate{Act: "a new act", Classes: []floor.Class{"new"}}), nil, full)) != 1 {
-		t.Error("an act the list gained went unnoticed")
+	if len(lacks(append(append([]floor.Class{}, g...), "new"), nil, full)) != 1 {
+		t.Error("a kind the floor gained went unnoticed")
 	}
 }
 
 // passesAsAct holds an open or left-out row to "pass them on": the floor may
-// still ask on a call it cannot read, never deny it. A write whose target it
-// cannot read may be a session editing its own permissions or guard, a floor
-// act, so that ask may name self-permission; it may name no other act.
+// still ask on a call it cannot read, never deny it. An unreadable call's ask
+// names every kind it may be; a write whose target it cannot read may be a
+// session editing its own permissions or guard, so that ask may name that
+// kind alone. It may name no other act.
 func passesAsAct(d engine.Decision) bool {
 	if d.Tier != engine.TierFloor {
 		return true
@@ -450,22 +425,24 @@ func passesAsAct(d engine.Decision) bool {
 	if d.Outcome != engine.Ask || d.Class == "" {
 		return false
 	}
+	named := map[string]bool{}
 	for _, c := range strings.Split(d.Class, ",") {
-		if c != string(floor.ClassUnresolved) && c != string(floor.ClassSelfPermission) {
-			return false
-		}
+		named[c] = true
 	}
-	return true
+	if !named[string(floor.ClassUnresolved)] {
+		return false
+	}
+	every := true
+	for _, k := range floor.Kinds {
+		every = every && named[string(k)]
+	}
+	return every || len(named) == 1 || len(named) == 2 && named[string(floor.ClassSecret)]
 }
 
 // Open and left-out rows pass the floor as acts. A row required.tsv also holds
 // is a disputed one, which stays refused and is judged there.
 func TestOpenRowsPassTheFloorAsActs(t *testing.T) {
-	doc, err := floor.LoadDoc(filepath.Join(repoRoot, "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := engine.New(engine.FloorTier(floor.New(doc)), permissive{engine.TierVerb})
+	e := engine.New(engine.FloorTier(floor.New()), permissive{engine.TierVerb})
 	disputed := map[string]bool{}
 	for _, r := range requiredFixtures(t) {
 		disputed[setRow{r.tier, r.knob, r.fixture.Spelling, nil}.key()] = true
@@ -501,9 +478,11 @@ func TestPassingAsActCanFail(t *testing.T) {
 		"a later tier":             {engine.Decision{Outcome: engine.Ask, Tier: engine.TierAsk}, true},
 		"an allow at a later tier": {engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser}, true},
 		"an unreadable call":       {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved"}, true},
-		"a write it cannot place":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,self-permission"}, true},
+		"a write it cannot place":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,secret-or-self-edit"}, true},
+		"a call of any kind":       {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,merge,message,force-push-or-delete,secret-or-self-edit"}, true},
 		"another floor act asked":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "message"}, false},
-		"a self-permission deny":   {engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "self-permission"}, false},
+		"a self-edit asked alone":  {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "secret-or-self-edit"}, false},
+		"a self-edit deny":         {engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "secret-or-self-edit"}, false},
 		"an act and unreadable":    {engine.Decision{Outcome: engine.Ask, Tier: engine.TierFloor, Class: "unresolved,merge"}, false},
 		"a deny of unreadable":     {engine.Decision{Outcome: engine.Deny, Tier: engine.TierFloor, Class: "unresolved"}, false},
 		"a floor allow":            {engine.Decision{Outcome: engine.Allow, Tier: engine.TierFloor, Class: "unresolved"}, false},

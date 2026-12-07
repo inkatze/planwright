@@ -1,0 +1,84 @@
+// Package clock is the core's time source. Code takes a Clock rather than
+// reading the real one, so a test sets the time it runs at; Real is the one
+// place the real clock is read.
+package clock
+
+import (
+	"sync"
+	"time"
+)
+
+// Clock is the time source the core's code takes.
+type Clock interface {
+	Now() time.Time
+	// After sends the clock's reading once d has passed on it.
+	After(d time.Duration) <-chan time.Time
+}
+
+// Real reads the machine's clock.
+type Real struct{}
+
+func (Real) Now() time.Time                         { return time.Now() }
+func (Real) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+// Fake is a settable clock. It moves only when set or advanced, forward or
+// back; a wait ends when the clock reaches its deadline.
+type Fake struct {
+	mu    sync.Mutex
+	now   time.Time
+	waits []wait
+}
+
+type wait struct {
+	due time.Time
+	c   chan time.Time
+}
+
+// NewFake returns a fake clock reading at.
+func NewFake(at time.Time) *Fake { return &Fake{now: at} }
+
+func (f *Fake) Now() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
+}
+
+func (f *Fake) After(d time.Duration) <-chan time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := make(chan time.Time, 1)
+	if d <= 0 {
+		c <- f.now
+		return c
+	}
+	f.waits = append(f.waits, wait{due: f.now.Add(d), c: c})
+	return c
+}
+
+// Set moves the clock to at, ending every wait now due.
+func (f *Fake) Set(at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.setLocked(at)
+}
+
+// Advance moves the clock by d, which may be negative.
+func (f *Fake) Advance(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.setLocked(f.now.Add(d))
+}
+
+func (f *Fake) setLocked(at time.Time) {
+	f.now = at
+	kept := f.waits[:0]
+	for _, w := range f.waits {
+		if at.Before(w.due) {
+			kept = append(kept, w)
+			continue
+		}
+		w.c <- at
+	}
+	clear(f.waits[len(kept):])
+	f.waits = kept
+}

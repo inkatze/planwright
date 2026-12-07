@@ -1728,30 +1728,27 @@ assert_exit "too many arguments is a usage error" 2 $?
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "the repo's own workflows pass" 0 $?
 
-# macOS CI runs only on a push to main, on a ready pull request, or when a pull
-# request carries the ci-macos label: the real workflow must wake on the events
-# that start it, gate both macOS jobs on the plan job's verdict, and let the
-# aggregate check job accept a skip only when that verdict was no.
+# macOS CI runs once per push to main and never on a pull request
+# (universal-binary REQ-B1.7): the real workflow wakes on no pull-request event
+# that existed only to start macOS, gates both macOS jobs and the check job's
+# macOS step on the push event, and plans or reuses no macOS run for a pull
+# request.
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
-for ev in opened reopened synchronize ready_for_review labeled; do
-  grep -qE "^    types: \[.*\b$ev\b.*\]" "$CI_YML"
-  assert_exit "ci.yml wakes on pull_request $ev" 0 $?
-done
-n_gate="$(grep -cF "if: \${{ needs.plan.outputs.mac_run == 'true' }}" "$CI_YML")"
+grep -qxF '    types: [opened, reopened, synchronize]' "$CI_YML"
+assert_exit "ci.yml wakes on pull_request opened, reopened and synchronize only" 0 $?
+n_gate="$(grep -cF "if: \${{ github.event_name == 'push' }}" "$CI_YML")"
 gate_rc=1
-[ "$n_gate" = 2 ] && gate_rc=0
-assert_exit "ci.yml gates exactly the two macOS jobs on the plan job's mac_run" 0 "$gate_rc"
-grep -qF "ci-macos" "$CI_YML"
-assert_exit "ci.yml names the ci-macos label" 0 $?
-# shellcheck disable=SC2016 # a literal GitHub expression
-grep -qF 'MAC_RUN: ${{ needs.plan.outputs.mac_run }}' "$CI_YML"
-assert_exit "the aggregate check job reads the mac_run verdict" 0 $?
-grep -qE 'MACOS_RESULT" = skipped' "$CI_YML"
-assert_exit "the aggregate check job accepts a macOS skip only by that verdict" 0 $?
-n_suite="$(grep -cF "if: \${{ needs.plan.outputs.suite_run == 'true' }}" "$CI_YML")"
-suite_rc=1
-[ "$n_suite" = 5 ] && suite_rc=0
-assert_exit "ci.yml gates exactly the test, the two Alpine and the two core jobs on the plan job's suite_run" 0 "$suite_rc"
+[ "$n_gate" = 3 ] && gate_rc=0
+assert_exit "ci.yml gates the two macOS jobs and the check job's macOS step on the push event (got: $n_gate)" 0 "$gate_rc"
+for gone in 'mac_run ' suite_run reuse_run ready_for_review labeled; do
+  grep -qF -- "$gone" "$CI_YML"
+  assert_exit "ci.yml no longer names $gone" 1 $?
+done
+# The label that used to start macOS on a draft is named nowhere a reader or a
+# script would act on it. The name is assembled so this file is no match.
+retired_label="ci-""macos"
+git -C "$REPO_ROOT" grep -qF -- "$retired_label" -- scripts tests docs .github
+assert_exit "the retired macOS label is named nowhere under scripts, tests, docs or .github" 1 $?
 
 # The default argument resolves to the repo's workflow directory, so a bare
 # invocation from anywhere gives the same verdict as the explicit one.
@@ -1759,241 +1756,37 @@ out="$(cd "$TMP" && "$GUARD" 2>&1)"
 assert_exit "the default workflows dir resolves to the repo's" 0 $?
 
 # ---------------------------------------------------------------------------
-# Release-commit concurrency (release-hardening REQ-I1.1). A release commit's
-# push runs in an uncancellable group of its own, so a later merge cannot
-# cancel the run release-arm.sh waits on and release-publish.sh gates on;
-# every other event keeps the per-ref group with cancellation.
-# ---------------------------------------------------------------------------
-
-# rel_value <file> <key> — the value of <key> under the top-level
-# `concurrency:`, a `>-` block folded onto one line. Outside quoted literals,
-# runs of whitespace collapse to one space and the spaces just inside
-# parentheses are dropped, so a literal's own spacing still counts.
-rel_value() {
-  awk -v key="$2" -v sq="'" '
-    /^[^ #]/ {
-      in_concurrency = ($0 ~ /^concurrency:[ \t]*$/)
-      in_value = 0
-      next
-    }
-    !in_concurrency { next }
-    in_value {
-      if ($0 ~ /^[ \t]*$/) next
-      if ($0 ~ /^   /) {
-        out = out " " $0
-        next
-      }
-      in_value = 0
-    }
-    $0 ~ "^  " key ":" {
-      v = $0
-      sub(/^[^:]*:[ \t]*/, "", v)
-      if (v == ">-") {
-        in_value = 1
-        out = ""
-      } else {
-        out = v
-      }
-    }
-    END {
-      n = split(out, part, sq)
-      res = ""
-      for (i = 1; i <= n; i++) {
-        p = part[i]
-        if (i % 2 == 1) {
-          gsub(/[ \t]+/, " ", p)
-          gsub(/[(] /, "(", p)
-          gsub(/ [)]/, ")", p)
-        }
-        res = res (i > 1 ? sq : "") p
-      }
-      sub(/^ /, "", res)
-      sub(/ $/, "", res)
-      print res
-    }
-  ' "$1"
-}
-
-# The predicate is built from release-please's own title pattern (its root
-# package's, else the top-level one), so if that pattern changes and its prefix
-# no longer matches the subject ci.yml tests for, this fails now rather than
-# at the next release.
-RELEASE_PATTERN="$(jq -r '.packages["."]["pull-request-title-pattern"] // ."pull-request-title-pattern" // empty' \
-  "$REPO_ROOT/release-please-config.json")"
-# shellcheck disable=SC2016 # release-please's literal placeholder
-RELEASE_PREFIX="${RELEASE_PATTERN%'${version}'}"
-pattern_rc=0
-[ -n "$RELEASE_PREFIX" ] && [ "$RELEASE_PREFIX" != "$RELEASE_PATTERN" ] || pattern_rc=1
-assert_exit "release concurrency: release-please's title pattern is a prefix then the version (got: $RELEASE_PATTERN)" 0 "$pattern_rc"
-
-# rel_predicate [<prefix>] — the ten-digit release test: one startsWith per
-# leading version digit, joined with ||, over release-please's prefix by
-# default.
-rel_predicate() {
-  local d terms=""
-  for d in 0 1 2 3 4 5 6 7 8 9; do
-    terms="$terms${terms:+ || }startsWith(github.event.head_commit.message, '${1-$RELEASE_PREFIX}$d')"
-  done
-  printf "github.event_name == 'push' && (%s)" "$terms"
-}
-RELEASE_PRED="$(rel_predicate)"
-# shellcheck disable=SC2016 # literal GitHub expressions
-REL_GROUP_TAIL=" && format('ci-release-{0}', github.sha) || format('ci-{0}', github.ref) }}"
-REL_NOT_CHOICE="group is not a ci-release-<sha> / ci-<ref> choice"
-REL_NOT_NEGATED="cancel-in-progress is not the negated predicate"
-REL_SPLIT="the group and the cancel flag carry different predicates"
-REL_NOT_TEN="the predicate is not the ten-digit release test"
-REL_JOB_LEVEL="a job declares its own concurrency"
-
-# rel_check <file> — exit 0 when the group and the cancel flag carry the one
-# release predicate and no job overrides them; otherwise print why and exit 1.
-rel_check() {
-  local group cancel group_pred cancel_pred
-  # A job-level group would let a later merge cancel that job of the release
-  # commit's run, whatever the top-level block says.
-  if grep -qE '^[[:space:]]+concurrency:' "$1"; then
-    echo "$REL_JOB_LEVEL"
-    return 1
-  fi
-  group="$(rel_value "$1" group)"
-  cancel="$(rel_value "$1" cancel-in-progress)"
-  case "$group" in
-    "\${{ "*"$REL_GROUP_TAIL") ;;
-    *)
-      echo "$REL_NOT_CHOICE: $group"
-      return 1
-      ;;
-  esac
-  case "$cancel" in
-    "\${{ !("*") }}") ;;
-    *)
-      echo "$REL_NOT_NEGATED: $cancel"
-      return 1
-      ;;
-  esac
-  group_pred="${group#"\${{ "}"
-  group_pred="${group_pred%"$REL_GROUP_TAIL"}"
-  cancel_pred="${cancel#"\${{ !("}"
-  cancel_pred="${cancel_pred%") }}"}"
-  [ "$group_pred" = "$cancel_pred" ] || {
-    echo "$REL_SPLIT"
-    return 1
-  }
-  [ "$group_pred" = "$RELEASE_PRED" ] || {
-    echo "$REL_NOT_TEN: $group_pred"
-    return 1
-  }
-}
-
-out="$(rel_check "$CI_YML")"
-assert_exit "release concurrency: ci.yml keys a release commit's push on its own uncancellable group${out:+: $out}" 0 $?
-
-# rel_kind <group value> <event> <subject> — release or ordinary, from the
-# value's own push gate (in its canonical spelling) and startsWith prefixes,
-# matched case-insensitively as GitHub's startsWith is.
-rel_kind() {
-  local prefix subject
-  case "$1" in
-    *"github.event_name == 'push' && ("*)
-      [ "$2" = push ] || {
-        echo ordinary
-        return
-      }
-      ;;
-  esac
-  subject="$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')"
-  while IFS= read -r prefix; do
-    [ -n "$prefix" ] || continue
-    case "$subject" in "$prefix"*)
-      echo release
-      return
-      ;;
-    esac
-  done <<EOF
-$(printf '%s\n' "$1" | grep -o "startsWith(github.event.head_commit.message, '[^']*')" | sed "s/^[^']*'//; s/'.*//" | tr '[:upper:]' '[:lower:]')
-EOF
-  echo ordinary
-}
-# rel_assert_kind <want> <group value> <event> <subject> <label>
-rel_assert_kind() {
-  local kind kind_rc=0
-  kind="$(rel_kind "$2" "$3" "$4")"
-  [ "$kind" = "$1" ] || kind_rc=1
-  assert_exit "release concurrency: $5 (got: $kind)" 0 "$kind_rc"
-}
-REL_CI_GROUP="$(rel_value "$CI_YML" group)"
-for subj in "chore: release 0.85.0 (#1190)" "chore: release 1.0.0" "chore: release 9.9.9" \
-  "Chore: release 1.0.0"; do
-  rel_assert_kind release "$REL_CI_GROUP" push "$subj" "a push titled '$subj' runs in the release group"
-done
-for subj in "chore: release-window tweak" "chore: release notes" "chore: releases 1" \
-  "chore:  release 1.0.0" "feat: x"; do
-  rel_assert_kind ordinary "$REL_CI_GROUP" push "$subj" "a push titled '$subj' stays in the ordinary group"
-done
-rel_assert_kind ordinary "$REL_CI_GROUP" pull_request "chore: release 1.0.0" \
-  "a pull_request run with a release title stays ordinary"
-# The cases above must be able to fail: with no push gate a pull_request run
-# would land in the release group.
-rel_assert_kind release "\${{ (${RELEASE_PRED#"github.event_name == 'push' && ("}$REL_GROUP_TAIL" \
-  pull_request "chore: release 1.0.0" "without the push gate a pull_request run is judged release"
-
-# rel_case <name> <group> <cancel> [<indicator>] [<job lines>] — a concurrency
-# block whose two values are one-line block scalars (`>-` by default), then
-# `jobs:` and any job lines given (newline-separated), at $TMP/rel-<name>.yml.
-rel_case() {
-  printf '%s\n' '---' 'concurrency:' "  group: ${4:->-}" "    $2" \
-    "  cancel-in-progress: ${4:->-}" "    $3" 'jobs:' >"$TMP/rel-$1.yml"
-  [ -z "${5:-}" ] || printf '%s\n' "$5" >>"$TMP/rel-$1.yml"
-}
-# rel_mutation <name> <group> <cancel> <reason> [<indicator>] [<job lines>] —
-# that block must fail the check, and for its own reason.
-rel_mutation() {
-  local out rc
-  rel_case "$1" "$2" "$3" "${5:-}" "${6:-}"
-  out="$(rel_check "$TMP/rel-$1.yml")"
-  rc=$?
-  assert_exit "release concurrency: mutation '$1' fails the check" 1 "$rc"
-  assert_contains "release concurrency: mutation '$1' is refused because $4" "$4" "$out"
-}
-rel_case good "\${{ $RELEASE_PRED$REL_GROUP_TAIL" "\${{ !($RELEASE_PRED) }}"
-out="$(rel_check "$TMP/rel-good.yml")"
-assert_exit "release concurrency: a block carrying the intended predicate passes${out:+: $out}" 0 $?
-
-term7="'${RELEASE_PREFIX}7'"
-term7_spaced="'${RELEASE_PREFIX} 7'"
-pred_spaced="${RELEASE_PRED/"$term7"/$term7_spaced}"
-pred_no7="${RELEASE_PRED/" || startsWith(github.event.head_commit.message, $term7)"/}"
-pred_other="$(rel_predicate 'chore(main): release ')"
-# shellcheck disable=SC2016 # literal GitHub expressions
-{
-  rel_mutation ref-only 'ci-${{ github.ref }}' 'true' "$REL_NOT_CHOICE"
-  rel_mutation every-push "ci-\${{ github.event_name == 'pull_request' && github.ref || github.sha }}" \
-    "\${{ github.event_name == 'pull_request' }}" "$REL_NOT_CHOICE"
-  rel_mutation release-on-ref \
-    "\${{ $RELEASE_PRED && format('ci-release-{0}', github.ref) || format('ci-{0}', github.ref) }}" \
-    "\${{ !($RELEASE_PRED) }}" "$REL_NOT_CHOICE"
-  rel_mutation keep-newline "\${{ $RELEASE_PRED$REL_GROUP_TAIL" "\${{ !($RELEASE_PRED) }}" \
-    "$REL_NOT_CHOICE" '>'
-  rel_mutation cancel-false "\${{ $RELEASE_PRED$REL_GROUP_TAIL" 'false' "$REL_NOT_NEGATED"
-  rel_mutation group-drops-7 "\${{ $pred_no7$REL_GROUP_TAIL" "\${{ !($RELEASE_PRED) }}" "$REL_SPLIT"
-  rel_mutation cancel-drops-7 "\${{ $RELEASE_PRED$REL_GROUP_TAIL" "\${{ !($pred_no7) }}" "$REL_SPLIT"
-  rel_mutation both-drop-7 "\${{ $pred_no7$REL_GROUP_TAIL" "\${{ !($pred_no7) }}" "$REL_NOT_TEN"
-  rel_mutation literal-spacing "\${{ $pred_spaced$REL_GROUP_TAIL" "\${{ !($pred_spaced) }}" "$REL_NOT_TEN"
-  rel_mutation other-title-prefix "\${{ $pred_other$REL_GROUP_TAIL" "\${{ !($pred_other) }}" "$REL_NOT_TEN"
-  rel_mutation job-level "\${{ $RELEASE_PRED$REL_GROUP_TAIL" "\${{ !($RELEASE_PRED) }}" "$REL_JOB_LEVEL" '' \
-    "$(printf '%s\n' '  x:' '    concurrency:' '      group: x-${{ github.ref }}' '      cancel-in-progress: true')"
-}
-
-# ---------------------------------------------------------------------------
-# The platform matrix (--matrix; universal-binary REQ-B1.6). Each case is the
+# The platform matrix (--matrix; universal-binary REQ-B1.7). Each case is the
 # passing matrix below with one edit, so each failure is pinned to that edit.
 # ---------------------------------------------------------------------------
 
+# The defaults a case replaces: the macOS job's push gate, the push trigger,
+# the per-push concurrency block, and the check job's macOS step.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  PUSH_GATE='    if: ${{ github.event_name == '"'push'"' }}'
+  PUSH_TRIGGER='  push:
+    branches: [main]'
+  PUSH_GROUP='    ${{ github.event_name == '"'push'"' && format('"'ci-push-{0}'"', github.run_id)
+    || format('"'ci-{0}'"', github.ref) }}'
+  PUSH_CANCEL='${{ github.event_name != '"'push'"' }}'
+  CHECK_NEEDS='    needs: [lint, macos-suite, alpine-suite]'
+  CHECK_STEP_IF='        if: ${{ github.event_name == '"'push'"' }}'
+  CHECK_STEP_ENV='          MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}'
+  CHECK_STEP_RUN='          [ "$MACOS_SUITE_RESULT" = success ]'
+}
+
 # matrix_yml: the passing matrix, with the M_* variables spliced in (each a
-# run of whole lines, empty by default) and the jobs the DROP_* flags remove.
+# run of whole lines; a set one replaces its default, an empty one drops it)
+# and the jobs the DROP_* flags remove.
 matrix_yml() {
-  printf '%s\n' '---' 'name: ci' '"on":' '  pull_request:' 'permissions:' \
-    '  contents: read' 'jobs:'
+  printf '%s\n' '---' 'name: ci' '"on":' '  pull_request:' "${M_PUSH-$PUSH_TRIGGER}" \
+    'permissions:' '  contents: read'
+  if [ -z "${DROP_CONCURRENCY:-}" ]; then
+    printf '%s\n' 'concurrency:' '  group: >-' "${M_GROUP-$PUSH_GROUP}"
+    [ -n "${DROP_CANCEL:-}" ] || printf '%s\n' "  cancel-in-progress: ${M_CANCEL-$PUSH_CANCEL}"
+  fi
+  printf '%s\n' 'jobs:'
   if [ -z "${DROP_UBUNTU:-}" ]; then
     printf '%s\n' '  lint:' '    runs-on: ubuntu-latest'
     [ -z "${M_LINT_JOB:-}" ] || printf '%s\n' "$M_LINT_JOB"
@@ -2003,7 +1796,7 @@ matrix_yml() {
     [ -z "${M_LINT_STEP:-}" ] || printf '%s\n' "$M_LINT_STEP"
   fi
   if [ -z "${DROP_MACOS:-}" ]; then
-    printf '%s\n' '  macos-suite:' "    runs-on: ${M_MAC_RUNS_ON:-macos-latest}"
+    printf '%s\n' '  macos-suite:' "    runs-on: ${M_MAC_RUNS_ON:-macos-latest}" "${M_MAC_IF-$PUSH_GATE}"
     [ -z "${M_MAC_JOB:-}" ] || printf '%s\n' "$M_MAC_JOB"
     printf '%s\n' '    steps:' '      - name: shell suite' '        run: |' \
       "${M_MAC_RUN:-          mise run test}"
@@ -2019,6 +1812,14 @@ matrix_yml() {
     [ -n "${DROP_ALPINE_SMOKE:-}" ] \
       || printf '%s\n' '      - name: install smoke' '        run: /bin/sh scripts/install-smoke.sh'
     [ -z "${M_ALP_STEP:-}" ] || printf '%s\n' "$M_ALP_STEP"
+  fi
+  if [ -z "${DROP_CHECK:-}" ]; then
+    # shellcheck disable=SC2016 # a literal GitHub expression
+    printf '%s\n' '  check:' "${M_CHECK_NEEDS-$CHECK_NEEDS}" '    if: ${{ !cancelled() }}' \
+      '    runs-on: ubuntu-latest' '    steps:' '      - name: Linux results' '        run: echo ok'
+    [ -n "${DROP_CHECK_STEP:-}" ] \
+      || printf '%s\n' "      - name: ${M_CHECK_STEP_NAME:-macOS results}" "${M_CHECK_STEP_IF-$CHECK_STEP_IF}" \
+        '        env:' "${M_CHECK_STEP_ENV-$CHECK_STEP_ENV}" '        run: |' "${M_CHECK_STEP_RUN-$CHECK_STEP_RUN}"
   fi
 }
 
@@ -2067,56 +1868,176 @@ matrix_case "matrix: || true in a run block fails" 1 "swallows a failure" \
 matrix_case "matrix: || : in a run block fails" 1 "swallows a failure" \
   "M_MAC_RUN=          mise run test ||:"
 matrix_case "matrix: a branch filter on the macOS job fails" 1 "carries a job-level" \
-  "M_MAC_JOB=    if: github.head_ref == 'planwright/x'"
-# The one job-level if a macOS job may carry: the plan job's own verdict that
-# macOS runs for this event (a push, a ready pull request, or the ci-macos
-# label). It names no platform and cannot be widened.
+  "M_MAC_IF=    if: github.head_ref == 'planwright/x'"
+# The one job-level if a macOS job carries, and must: the push event, alone
+# (REQ-B1.7). Without it a pull_request event reaches the job; widened, it
+# stops running on some push to main.
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
-  matrix_case "matrix: the plan job's mac_run gate on the macOS job passes" 0 \
+  matrix_case "matrix: the bare push gate on the macOS job passes, its install smoke still counted" 0 \
     "holds the platform matrix" \
-    "M_MAC_JOB=    if: \${{ needs.plan.outputs.mac_run == 'true' }}"
-  matrix_case "matrix: the bare mac_run gate on the macOS job passes, its install smoke still counted" 0 \
+    "M_MAC_IF=    if: github.event_name == 'push'"
+  matrix_case "matrix: a block-scalar push gate on the macOS job passes" 0 \
     "holds the platform matrix" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run == 'true'"
-  matrix_case "matrix: mac_run joined to another condition on the macOS job fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run == 'true' && github.head_ref == 'planwright/x'"
-  matrix_case "matrix: a mac_run gate spread over two lines with another condition fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: >-
-      needs.plan.outputs.mac_run == 'true'
-      || github.event_name == 'push'"
-  matrix_case "matrix: mac_run compared to anything but 'true' fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run != 'true'"
-  matrix_case "matrix: the mac_run gate on the Alpine job fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.mac_run == 'true'"
-  matrix_case "matrix: the mac_run gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
-    "M_LINT_JOB=    if: needs.plan.outputs.mac_run == 'true'"
+    "M_MAC_IF=    if: >-
+      github.event_name == 'push'"
+  matrix_case "matrix: a macOS job with no job-level if is reachable from pull_request" 1 \
+    "reachable from a \`pull_request\` event" "M_MAC_IF="
+  matrix_case "matrix: a macOS job gated on always() is reachable from pull_request" 1 \
+    "reachable from a \`pull_request\` event" 'M_MAC_IF=    if: ${{ always() }}'
+  matrix_case "matrix: a macOS job gated on the pull_request event fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name == 'pull_request'"
+  matrix_case "matrix: a macOS job gated on anything but the push event fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name != 'push'"
+  matrix_case "matrix: the push gate joined to another condition on the macOS job fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name == 'push' && github.head_ref == 'planwright/x'"
+  matrix_case "matrix: a push gate widened to pull requests over two lines fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: >-
+      github.event_name == 'push'
+      || github.event.pull_request.draft == false"
+  matrix_case "matrix: the old plan-job mac_run gate on the macOS job fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: needs.plan.outputs.mac_run == 'true'"
+  matrix_case "matrix: the push gate on the Alpine job fails" 1 "carries a job-level" \
+    "M_ALP_JOB=    if: github.event_name == 'push'"
+  matrix_case "matrix: the push gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
+    "M_LINT_JOB=    if: github.event_name == 'push'"
+  matrix_case "matrix: a macOS job needing a job a push can skip fails" 1 "can skip it on a push to main" \
+    "M_MAC_JOB=    needs: plan" \
+    "M_LINT_STEP=  plan:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan"
+  matrix_case "matrix: a macOS job needing an ungated job passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: [plan]" \
+    "M_LINT_STEP=  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan"
+  matrix_case "matrix: a gated job behind an ungated need of the macOS job still fails" 1 "can skip it on a push to main" \
+    "M_MAC_JOB=    needs:
+      - dist" \
+    "M_LINT_STEP=  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan
+  dist:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo dist"
 }
-# shellcheck disable=SC2016 # a literal GitHub expression
-matrix_case "matrix: any job-level if on the Alpine job fails" 1 "carries a job-level" \
-  'M_ALP_JOB=    if: ${{ !cancelled() }}'
-# The one job-level if the Alpine job may carry: the plan job's verdict that
-# the suite runs, false only on a ready flip reusing a prior run's evidence.
+# A Linux job runs on every pull-request run: no job-level if on an Alpine job.
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
-  matrix_case "matrix: the plan job's suite_run gate on the Alpine job passes" 0 \
-    "holds the platform matrix" \
-    "M_ALP_JOB=    if: \${{ needs.plan.outputs.suite_run == 'true' }}"
-  matrix_case "matrix: the bare suite_run gate on the Alpine job passes" 0 \
-    "holds the platform matrix" \
+  matrix_case "matrix: any job-level if on the Alpine job fails" 1 "carries a job-level" \
+    'M_ALP_JOB=    if: ${{ !cancelled() }}'
+  matrix_case "matrix: the old plan-job suite_run gate on the Alpine job fails" 1 "carries a job-level" \
     "M_ALP_JOB=    if: needs.plan.outputs.suite_run == 'true'"
-  matrix_case "matrix: suite_run joined to another condition on the Alpine job fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.suite_run == 'true' && github.head_ref == 'planwright/x'"
-  matrix_case "matrix: a suite_run gate spread over two lines with another condition fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: >-
-      needs.plan.outputs.suite_run == 'true'
-      || github.event_name == 'push'"
-  matrix_case "matrix: suite_run compared to anything but 'true' fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.suite_run != 'true'"
-  matrix_case "matrix: the suite_run gate on the macOS job fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.suite_run == 'true'"
-  matrix_case "matrix: the suite_run gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
-    "M_LINT_JOB=    if: needs.plan.outputs.suite_run == 'true'"
+}
+
+# Every push to main runs the macOS jobs: the push trigger is main, unfiltered.
+matrix_case "matrix: a workflow with no push trigger fails" 1 "no \`push\` trigger" "M_PUSH="
+matrix_case "matrix: a push trigger with no branch filter fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:"
+matrix_case "matrix: a push trigger on another branch as well fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [main, release]"
+matrix_case "matrix: a push trigger on another branch only fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [release]"
+matrix_case "matrix: a path filter on the push trigger fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [main]
+    paths-ignore: ['docs/**']"
+matrix_case "matrix: a block-style branch list on the push trigger fails closed" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches:
+      - main"
+d="$(mkdir_case matrix-inline-on)"
+matrix_yml | sed 's/^"on":$/"on": [push, pull_request]/; /^  pull_request:$/d; /^  push:$/d; /^    branches: \[main\]$/d' >"$d/ci.yml"
+out="$("$GUARD" --matrix ci.yml "$d" 2>&1)"
+assert_exit "matrix: an inline on: list, which names no push branch, fails" 1 $?
+assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
+
+# Each push to main takes a concurrency group of its own that nothing cancels.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  matrix_case "matrix: a per-push group on one line passes" 0 "holds the platform matrix" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: cancel-in-progress false passes" 0 "holds the platform matrix" "M_CANCEL=false"
+  matrix_case "matrix: no cancel-in-progress at all passes (the default cancels nothing)" 0 \
+    "holds the platform matrix" DROP_CANCEL=1
+  matrix_case "matrix: no concurrency block fails" 1 "no top-level \`concurrency:\` group" DROP_CONCURRENCY=1
+  matrix_case "matrix: main pushes sharing the per-ref group fail" 1 "a group of its own" \
+    'M_GROUP=    ci-${{ github.ref }}'
+  matrix_case "matrix: a push group keyed on the ref fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.ref) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: a per-run group for release commits only fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore: release 1') && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: a per-run group with a later alternative fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) || 'ci' }}"
+  matrix_case "matrix: a per-run group for pull requests instead of pushes fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'pull_request' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: main pushes cancelling in progress fail" 1 "cancels a run in progress" "M_CANCEL=true"
+  matrix_case "matrix: cancelling exactly the pushes fails" 1 "cancels a run in progress" \
+    "M_CANCEL=\${{ github.event_name == 'push' }}"
+  matrix_case "matrix: an unreadable cancel-in-progress fails closed" 1 "cancels a run in progress" \
+    "M_CANCEL=\${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}"
+  matrix_case "matrix: a job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+    "M_MAC_JOB=    concurrency:
+      group: mac-\${{ github.ref }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a one-line job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+}
+
+# The check job joins the macOS results on a main run.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  matrix_case "matrix: a block-style needs list on the check job passes" 0 "holds the platform matrix" \
+    "M_CHECK_NEEDS=    needs:
+      - lint
+      - macos-suite
+      - alpine-suite"
+  matrix_case "matrix: no check job fails" 1 "no \`check\` job" DROP_CHECK=1
+  matrix_case "matrix: a check job that does not need the macOS job fails" 1 "does not need macOS job" \
+    "M_CHECK_NEEDS=    needs: [lint, alpine-suite]"
+  matrix_case "matrix: a check job with no needs fails" 1 "does not need macOS job" "M_CHECK_NEEDS="
+  matrix_case "matrix: a check job with no macOS results step skips the macOS result on main" 1 \
+    "no \`macOS results\` step" DROP_CHECK_STEP=1
+  matrix_case "matrix: the macOS results step under another name fails" 1 "no \`macOS results\` step" \
+    "M_CHECK_STEP_NAME=mac"
+  matrix_case "matrix: a macOS results step with no if fails" 1 "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF="
+  matrix_case "matrix: a macOS results step that runs on pull requests only fails" 1 \
+    "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF=        if: github.event_name == 'pull_request'"
+  matrix_case "matrix: a macOS results step switched off fails" 1 "must carry \`if: github.event_name == 'push'\`" \
+    'M_CHECK_STEP_IF=        if: ${{ false }}'
+  matrix_case "matrix: a macOS results step narrowed past the push event fails" 1 \
+    "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF=        if: github.event_name == 'push' && github.actor == 'x'"
+  matrix_case "matrix: a macOS results step that reads no macOS result fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_ENV=          LINT_RESULT: ${{ needs.lint.result }}'
+  matrix_case "matrix: a macOS results step that reads the result and never tests it fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          echo "$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: a macOS results step that accepts a skip fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" != failure ]'
+  matrix_case "matrix: a macOS results step that swallows its failure fails" 1 "swallows a failure" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] || true'
+  matrix_case "matrix: a second macOS job the check job's step does not test fails" 1 \
+    "does not require \`needs.macos-smoke.result\`" \
+    "M_CHECK_NEEDS=    needs: [lint, macos-suite, macos-smoke, alpine-suite]" \
+    "M_LINT_STEP=  macos-smoke:
+    runs-on: macos-latest
+    if: github.event_name == 'push'
+    steps:
+      - run: echo smoke"
 }
 matrix_case "matrix: a job-level if naming a platform fails" 1 "naming a platform" \
   "M_LINT_JOB=    if: runner.os == 'Linux'"
@@ -2127,7 +2048,7 @@ matrix_case "matrix: a step-level if naming a platform fails" 1 "naming a platfo
   "M_LINT_STEP=      - name: mac only
         if: runner.os == 'macOS'
         run: true"
-matrix_case "matrix: no Ubuntu job fails" 1 "no Ubuntu job" DROP_UBUNTU=1
+matrix_case "matrix: no Ubuntu job fails" 1 "no Ubuntu job" DROP_UBUNTU=1 DROP_CHECK=1
 matrix_case "matrix: no macOS job fails" 1 "no macOS job" DROP_MACOS=1
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
@@ -2178,7 +2099,7 @@ matrix_case "matrix: a second Alpine job carrying a second shell suite fails" 1 
       - name: shell suite
         run: true"
 
-# REQ-B1.6: the Alpine scope may span several jobs, each scope step in exactly
+# REQ-B1.7: the Alpine scope may span several jobs, each scope step in exactly
 # one, and no Alpine job carrying the smoke or the harness is sharded.
 SMOKE_JOB="  alpine-smoke:
     runs-on: ubuntu-latest
@@ -2197,11 +2118,6 @@ matrix_case "matrix: the install smoke in its own Alpine job passes" 0 \
   "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_LINT_STEP=$SMOKE_JOB"
 matrix_case "matrix: a sharded suite job beside an unsharded smoke job passes" 0 \
   "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_ALP_JOB=$SHARDED" "M_LINT_STEP=$SMOKE_JOB"
-matrix_case "matrix: the suite_run gate on an Alpine smoke job of its own passes" 0 \
-  "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_LINT_STEP=  alpine-smoke:
-    if: \${{ needs.plan.outputs.suite_run == 'true' }}
-${SMOKE_JOB#*alpine-smoke:
-}"
 matrix_case "matrix: another condition on an Alpine smoke job of its own fails" 1 "carries a job-level" \
   DROP_ALPINE_SMOKE=1 "M_LINT_STEP=  alpine-smoke:
     if: github.event_name == 'push'
@@ -2487,7 +2403,7 @@ pa_label pa-label-or "$PA_FILTER || github.event.action == 'labeled'"
 pa_label_refused "a label filter beside an alternative"
 pa_label pa-label-negated "!$PA_FILTER"
 pa_label_refused "a negated label filter"
-pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:ci-macos ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:needs-triage ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
 pa_label_refused "a filter on another label"
 pa_label pa-label-wide "contains(' ready_for_review: review_requested: labeled: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
 pa_label_refused "a filter that also admits another label event"

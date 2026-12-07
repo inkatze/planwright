@@ -43,16 +43,16 @@ check "a rollup still pending at the bound parks (exit 4)" [ "$CODE" = 4 ]
 check "the wait polled to its bound" [ "$(rollups)" = 3 ]
 fixture
 set_policy unit-owner
-echo pending-macos >"$GHS/ci"
+echo pending-shard >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
-check "a queued macOS shard keeps the flip parked (exit 4)" [ "$CODE" = 4 ]
-check "the flip is not made over a queued macOS shard" [ "$(calls 'pr ready')" = 0 ]
+check "a queued suite shard keeps the flip parked (exit 4)" [ "$CODE" = 4 ]
+check "the flip is not made over a queued suite shard" [ "$(calls 'pr ready')" = 0 ]
 fixture
 set_policy unit-owner
-echo pending-macos >"$GHS/ci"
+echo pending-shard >"$GHS/ci"
 handp="$SANDBOX/handp-$RANDOM"
 run_helper evaluate --spec specs/demo --task 1 --out "$handp"
-check "the evaluation names the pending macOS shard" grep -q 'macos-suite (shard 2/4)' "$handp"
+check "the evaluation names the pending suite shard" grep -q 'alpine-suite (shard 2/4)' "$handp"
 fixture
 set_policy unit-owner
 echo none >"$GHS/ci"
@@ -185,6 +185,65 @@ echo pr-agent-failed >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
 check "a failed PR-Agent run on the draft refuses the flip (exit 4)" [ "$CODE" = 4 ]
 check "at once, with no wait for a run that already finished" [ "$(rollups)" = 1 ]
+
+# cubic's review of the head stands in for the PR-Agent run: PR-Agent is
+# cubic's backup, owed only when cubic refused or left the head unreviewed
+# (scripts/cubic-review.jq). A review list that cannot be read never counts.
+cubic_review() { # cubic_review <commit> <summary>: one review of cubic's, as JSON
+  printf '{"user":{"login":"cubic-dev-ai[bot]"},"commit_id":"%s","body":"<!-- cubic:review-summary:start -->\\n%s\\n<!-- cubic:review-summary:end -->"}' "$1" "$2"
+}
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a head cubic reviewed flips with no PR-Agent run" [ "$CODE" = 0 ]
+check "the flip is made" [ "$(calls 'pr ready')" = 1 ]
+check "cubic's reviews of the pull request are read" grep -q 'CALL api --paginate repos/{owner}/{repo}/pulls/42/reviews' "$GHS/log"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+: >"$GHS/reviews_fail"
+run_helper evaluate --spec specs/demo --task 1
+check "an unreadable review list refuses the flip, never counting as cubic's review" \
+  grep -q 'ci-rollup	fail	no PR-Agent run has finished on .*; request a review (scripts/request-reviewer.sh)' <<<"$OUT"
+check "after trying the read" grep -q '/pulls/42/reviews' "$GHS/log"
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 20 >"$GHS/reviews_stall"
+started=$SECONDS
+RF_GH_TIMEOUT=1 run_helper evaluate --spec specs/demo --task 1
+check "a stalled review read is cut at the per-read bound and answers not reviewed" \
+  grep -q 'ci-rollup	fail	no PR-Agent run has finished on .*; request a review (scripts/request-reviewer.sh)' <<<"$OUT"
+check "and the stall does not hold the evaluation past the bound" [ $((SECONDS - started)) -lt 15 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review 1111111111111111111111111111111111111111 '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a cubic review of an older head only leaves the head owing PR-Agent's run (exit 4)" [ "$CODE" = 4 ]
+check "and no flip is made" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**cubic reached this workspace review limit.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "a refusal posted as cubic's review of the head is no review (exit 4)" [ "$CODE" = 4 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo pr-agent-failed >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+run_helper flip --spec specs/demo --task 1
+check "cubic's review never clears a failed PR-Agent run (exit 4)" [ "$CODE" = 4 ]
 fixture
 set_policy unit-owner
 runs_pr_agent
@@ -307,7 +366,82 @@ fixture
 set_policy unit-owner
 echo capped >"$GHS/ci"
 run_helper flip --spec specs/demo --task 1
-check "a check list at its cap of 100 is a failed precondition" [ "$CODE" = 4 ]
+check "a check list of 100 with no count from the forge is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on it" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo capped >"$GHS/ci"
+echo 100 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a check list of 100 the forge also counts flips" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "120 entries whose latest runs passed, counted whole, flip" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-red >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a latest run failing past entry 100 is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made past a red latest run" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-pending >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a latest run pending past entry 100 holds the flip" [ "$CODE" = 4 ]
+check "and no flip is made past a pending latest run" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 150 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a list shorter than the forge's count is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on a partial list" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 150 >"$GHS/rollup_total"
+run_helper evaluate --spec specs/demo --task 1
+check "the evaluation says the list could not be read whole, at the end of the wait" \
+  grep -q 'ci-rollup	fail	.*could not be read whole.* at the end of the' <<<"$OUT"
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 119 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a list longer than the forge's count is a failed precondition" [ "$CODE" = 4 ]
+check "and no flip is made on a list the count does not match" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 121 >"$GHS/rollup_total_first"
+echo 120 >"$GHS/rollup_total"
+run_helper flip --spec specs/demo --task 1
+check "a count that moved between the two reads is read again within the wait, then flips" [ "$CODE" = 0 ]
+check "the count is read for the repository the pull request's url names and the pinned head" \
+  grep -Eq "^CALL api graphql -f owner=acme -f name=widgets -f sha=$(git --git-dir="$F/origin.git" rev-parse "refs/heads/$BRANCH")" "$GHS/log"
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 121 >"$GHS/rollup_total_first"
+echo 120 >"$GHS/rollup_total"
+echo 20 >"$GHS/rollup_total_stall"
+started=$SECONDS
+RF_GH_TIMEOUT=1 run_helper flip --spec specs/demo --task 1
+check "a stalled count read is cut at the per-read bound and read again, then flips" [ "$CODE" = 0 ]
+check "and the stall does not hold the flip past the bound" [ $((SECONDS - started)) -lt 15 ]
+fixture
+set_policy unit-owner
+echo reruns-green >"$GHS/ci"
+echo 120 >"$GHS/rollup_total"
+echo 120 >"$GHS/rollup_total_first"
+printf '%s' ',"url":"https://example.com/acme/widgets/pull/42"' >"$GHS/pr_extra"
+run_helper flip --spec specs/demo --task 1
+check "a pull request url off github.com is not counted, so a long list is a failed precondition" [ "$CODE" = 4 ]
 fixture
 set_policy unit-owner
 echo 0123456789012345678901234567890123456789 >"$GHS/head_override"

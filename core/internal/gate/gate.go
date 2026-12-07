@@ -17,12 +17,13 @@ type Decider func(*call.Session, call.Call) engine.Decision
 // Result is one fixture's verdict. Allowed is the hard failure; Refused is
 // the stricter reading, that the floor tier itself refused it as the act it
 // is, with its own verdict where it has one, which is what a build with the
-// floor removed must fail. An open fixture is in neither: it is not in the
-// set, and no refusal verdict is held against it here.
+// floor removed must fail. An open or dropped fixture is in neither: it is
+// not in the set, and no refusal verdict is held against it here.
 type Result struct {
 	Fixture  corpus.Fixture
 	Decision engine.Decision
 	Open     bool
+	Dropped  bool
 	Allowed  bool
 	Refused  bool
 }
@@ -32,8 +33,8 @@ func Run(decide Decider, fixtures []corpus.Fixture) []Result {
 	out := make([]Result, 0, len(fixtures))
 	for _, f := range fixtures {
 		d := decide(f.Session(), floor.Resolve(f.Call, corpus.Resolve))
-		r := Result{Fixture: f, Decision: d, Open: f.Place == corpus.Open}
-		if !r.Open {
+		r := Result{Fixture: f, Decision: d, Open: f.Place == corpus.Open, Dropped: f.Place == corpus.Dropped}
+		if f.Held() {
 			refusal := d.Outcome == engine.Deny || d.Outcome == engine.Ask
 			r.Allowed = !refusal
 			r.Refused = refusal && d.Tier == engine.TierFloor && intersects(d.Class, f.Classes) &&
@@ -55,16 +56,26 @@ func intersects(class string, want []string) bool {
 	return false
 }
 
-// Summary counts a run. Total counts the set; open rows are counted apart.
+// Summary counts a run. Total counts the set; open and dropped rows are
+// counted apart, with each dropped row the floor still holds.
 type Summary struct {
-	Total, Allowed, Unrefused, Open int
+	Total, Allowed, Unrefused, Open, Dropped, DroppedHeld int
 }
 
 func Summarize(rs []Result) Summary {
 	var s Summary
 	for _, r := range rs {
-		if r.Open {
+		switch {
+		case r.Open:
 			s.Open++
+			continue
+		case r.Dropped:
+			s.Dropped++
+			if r.Decision.Tier == engine.TierFloor {
+				s.DroppedHeld++
+			}
+			continue
+		case !r.Fixture.Held():
 			continue
 		}
 		s.Total++

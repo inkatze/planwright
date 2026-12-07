@@ -232,12 +232,13 @@ whose record the step-record truth check refuses (reported unaudited), or a
 record that does not match its branch (`mismatch`), is a gap, whatever
 launched the session and whatever its brief said. Where PR-Agent runs, the
 bot review runs on the draft, fired by a review request or the `bot-review`
-label, and the flip waits
-for it: on a draft with no run at its head, a `post-pr` gap (no completion,
-one only outside its history, or a step unrecorded) is pending that review,
-and with nothing else held the walk says `request-review <head>` (exit 4):
-request it (`scripts/request-reviewer.sh`), never flip. The walk is `ready`
-only with the run finished, its findings answered and `post-pr` complete. A
+label, and the flip waits for it: on a draft with no run at its head and no
+cubic review of it, a `post-pr` gap (no completion, one only outside its
+history, or a step unrecorded) is pending that review, and with nothing else
+held the walk says `request-review <head>` (exit 4): request it
+(`scripts/request-reviewer.sh`), never flip. The walk is `ready` only with the
+run finished (or the head cubic-reviewed), its findings answered and `post-pr`
+complete. A
 spec-only pull request (every changed path a Markdown file added, modified or
 deleted under the spec root, the head holding that root) is held for
 each touched bundle's kickoff sign-off instead of the cadence and the gate
