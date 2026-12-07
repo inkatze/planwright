@@ -99,6 +99,11 @@ fixture relative '"./"'
 run_guard "$tmp/relative"
 expect_rc "REQ-B1.9: a relative source, which carries no ref, fails" 1
 expect_out "the relative source's missing ref is named" "names no ref"
+case $OUT in
+  *'give its source "ref"'*) fail "a relative source, a string, is told to take a \"ref\" key it cannot hold" ;;
+  *) ok "a relative source is not told to take a \"ref\" key" ;;
+esac
+expect_out "a relative source is told to become a git source at the release ref" "git source object"
 
 fixture noref '{ "source": "url", "url": "https://example.invalid/fixture.git" }'
 run_guard "$tmp/noref"
@@ -191,6 +196,16 @@ fixture broken '"./"'
 printf '{ not json\n' >"$tmp/broken/.claude-plugin/marketplace.json"
 run_guard "$tmp/broken"
 expect_rc "a marketplace manifest that is not JSON is an input error" 2
+
+fixture blank '"./"'
+printf '  \n' >"$tmp/blank/.claude-plugin/marketplace.json"
+run_guard "$tmp/blank"
+expect_rc "an empty marketplace manifest is an input error, not a missing entry" 2
+
+fixture scalar '"./"'
+printf '"text"\n' >"$tmp/scalar/.claude-plugin/marketplace.json"
+run_guard "$tmp/scalar"
+expect_rc "a marketplace manifest holding no JSON object is an input error" 2
 
 mkdir -p "$tmp/empty"
 run_guard "$tmp/empty"

@@ -72,6 +72,8 @@ while IFS=$'\t' read -r kind pin ref; do
   [ -n "$kind" ] || continue
   if [ "$pin" = pinned ]; then
     finding "the marketplace entry for '$(sanitize_printable "$name")' ($(sanitize_printable "$kind") source) pins a commit (\"sha\"), which an install checks out in place of its ref, so it never follows '$RL_RELEASE_BRANCH'; remove the \"sha\""
+  elif [ "$kind" = relative ]; then
+    finding "the marketplace entry for '$(sanitize_printable "$name")' (relative source) names no ref, so an install takes the tree the marketplace was added from; make its source a git source object (\"url\" or \"github\") with \"ref\": \"$RL_RELEASE_BRANCH\""
   elif [ -z "$ref" ]; then
     finding "the marketplace entry for '$(sanitize_printable "$name")' ($(sanitize_printable "$kind") source) names no ref, so an install takes the default branch's latest commit; give its source \"ref\": \"$RL_RELEASE_BRANCH\""
   elif [ "$ref" != "$RL_RELEASE_BRANCH" ]; then

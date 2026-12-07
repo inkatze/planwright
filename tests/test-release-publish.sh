@@ -2153,6 +2153,20 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
 assert_ne "release-branch/unreadable: exits non-zero" "$RC" "0"
 assert_eq "release-branch/unreadable: release is unchanged" "$(origin_release "$r")" "$OLD"
 assert_contains "release-branch/unreadable: names the unreadable manifests" "$ERR" "could not read the marketplace manifests"
+# An empty manifest holds no JSON at all, which jq reads as no input and no
+# error: it is unreadable all the same.
+r="$tmp/rb-empty-market"
+new_repo "$r"
+write_market "$r" "$FOLLOWS"
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+printf '  \n' >"$r/.claude-plugin/marketplace.json"
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/empty-manifest: exits non-zero" "$RC" "0"
+assert_eq "release-branch/empty-manifest: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/empty-manifest: names the unreadable manifests" "$ERR" "could not read the marketplace manifests"
 
 # REQ-B1.9: the move is not a fast-forward. The tag and the Release stand; the
 # branch does not move and the run fails naming why.

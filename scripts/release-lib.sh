@@ -358,6 +358,9 @@ RL_RELEASE_BRANCH="release"
 rl_marketplace_own_refs() {
   local name
   name=$(jq -er '.name | select(type == "string" and . != "")' <<<"$1" 2>/dev/null) || return 2
+  # jq reads empty text as no input and exits 0, which would pass for a
+  # marketplace with no entry for the plugin.
+  jq -e 'type == "object"' <<<"$2" >/dev/null 2>&1 || return 2
   jq -r --arg name "$name" '
     def clean: gsub("[[:cntrl:]]"; "?");
     .plugins[] | select(.name == $name) | .source
