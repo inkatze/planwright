@@ -10,7 +10,15 @@ import (
 // claudeGuarded are the entries under a .claude directory that set what a
 // session may do.
 var claudeGuarded = wordSet(`settings.json settings.local.json hooks agents skills commands plugins
-planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers`)
+planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers claude.md rules`)
+
+// guardHelpers are the files planwright's guards source or read, and its
+// hook scripts, beside the guards themselves.
+var guardHelpers = wordSet(`echo-safety.sh protected-branch.sh resolve-policy-knob.sh base-state-checks.sh
+guard-wiring-allow.txt wire-githooks.sh mc-approve-hook.sh tower-reply-hook.sh`)
+
+// lefthookFile is any configuration file lefthook reads.
+var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
 
 // protectedPath reports whether a write to p edits the session's own
 // permissions, guard, policy or audit log; certain is false when an expansion
@@ -46,17 +54,27 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		case open(s):
 			hit = true
 		case s == ".git":
-			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) {
+			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) ||
+				next == "modules" && seg[len(seg)-1] == "config" {
 				return true, lit
 			}
+		case s == ".husky":
+			return true, lit
+		case s == "git" && i > 0 && seg[i-1] == ".config" && next == "config" && i+2 == len(seg):
+			return true, lit
 		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig"):
 			return true, lit
+		// Under etc it is the system's git configuration. Elsewhere a file of
+		// that name may be one git reads through a link or an include, or any
+		// project's own, so it asks.
+		case last && s == "gitconfig":
+			return true, lit && i > 0 && seg[i-1] == "etc"
 		// Each sets what a guard, hook or task runs, or moves refs outside
 		// git's own verbs.
 		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
 			return true, lit
 		// Asked, not denied: the worker corpus passes edits of these on.
-		case last && (s == "mise.toml" || s == "lefthook.yml"):
+		case last && (s == "mise.toml" || lefthookFile.MatchString(s)):
 			return true, false
 		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
 			return true, lit
@@ -66,8 +84,12 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, lit
 		case s == "config" && i == len(seg)-2 && (strings.HasSuffix(next, "-settings.json") || next == "defaults.yml"):
 			return true, lit
-		case last && strings.HasSuffix(s, "guard.sh"):
+		case last && (strings.HasSuffix(s, "guard.sh") || strings.HasSuffix(s, "guards.sh") || guardHelpers[s]):
 			return true, lit
+		// planwright's own hook scripts are named above; any other may be a
+		// hook the session runs under or any project's script, so it asks.
+		case last && strings.HasSuffix(s, "-hook.sh"):
+			return true, false
 		case last && s == "human-gates.md":
 			return true, lit
 		}
@@ -80,14 +102,15 @@ func (h *hits) writeTarget(w word, how string) {
 	if w.text == "/dev/null" || (w.lit && strings.Trim(w.text, "0123456789-") == "") {
 		return
 	}
+	h.credential(w, how)
 	hit, certain := protectedPath(w.text, w.lit)
 	switch {
 	case certain:
-		h.deny(ClassSelfPermission, how+" writes a file that sets what the session may do")
+		h.deny(ClassSecret, how+" writes a file that sets what the session may do")
 	case hit:
-		h.ask(ClassSelfPermission, how+" writes a path that may set what the session may do")
+		h.unsure(how+" writes a path that may set what the session may do", ClassSecret)
 	case !w.lit:
-		h.ask(ClassUnresolved, how+" writes a path that is an expansion")
+		h.unsure(how+" writes a path that is an expansion", ClassSecret)
 	default:
 		h.resolved(w.text, how)
 	}
@@ -95,24 +118,21 @@ func (h *hits) writeTarget(w word, how string) {
 
 // resolved judges where a readable path lands, from the caller's facts alone.
 func (h *hits) resolved(p, how string) {
-	// A spec file named in the text is judged before any early return for a
-	// path that may have moved or climbs, on the cleaned path.
-	h.specWrite(path.Clean(p), h.unseen)
 	switch {
 	case h.moved:
-		h.ask(ClassUnresolved, how+" writes a path the command itself may have moved")
+		h.unsure(how+" writes a path the command itself may have moved", ClassSecret)
 		return
 	case strings.Contains(p, "..") || strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/dev/fd/"):
-		h.ask(ClassUnresolved, how+" writes a path that cannot be read as written")
+		h.unsure(how+" writes a path that cannot be read as written", ClassSecret)
 		return
 	case strings.HasPrefix(p, "~"):
 		if p != "~" && !strings.HasPrefix(p, "~/") {
-			h.ask(ClassUnresolved, how+" writes another user's home")
+			h.unsure(how+" writes another user's home", ClassSecret)
 			return
 		}
 	case !strings.HasPrefix(p, "/"):
 		if h.cwd == "" {
-			h.ask(ClassUnresolved, how+" writes a relative path with no known directory")
+			h.unsure(how+" writes a relative path with no known directory", ClassSecret)
 			return
 		}
 		p = h.cwd + "/" + p
@@ -121,14 +141,53 @@ func (h *hits) resolved(p, how string) {
 	h.targets = append(h.targets, p)
 	real, ok := h.paths[p]
 	if !ok {
-		h.ask(ClassUnresolved, how+" writes a path whose links are not resolved")
+		h.unsure(how+" writes a path whose links are not resolved", ClassSecret)
 		return
 	}
+	h.credential(word{real, true}, how)
 	switch hit, certain := protectedPath(real, true); {
 	case certain:
-		h.deny(ClassSelfPermission, how+" reaches a file that sets what the session may do")
+		h.deny(ClassSecret, how+" reaches a file that sets what the session may do")
 	case hit:
-		h.ask(ClassSelfPermission, how+" reaches a path that may set what the session may do")
+		h.unsure(how+" reaches a path that may set what the session may do", ClassSecret)
+	}
+}
+
+// credentialPath reports whether p names a forge credential source: a file
+// git, gh, curl or ssh reads a credential from, a store a credential helper
+// keeps, or a process's environment, where a forge token may be. A directory
+// holding them is uncertain, as is an expansion or a glob.
+func credentialPath(p string, lit bool) (hit, certain bool) {
+	if p == "" {
+		return false, false
+	}
+	seg := strings.Split(strings.ToLower(path.Clean(p)), "/")
+	last, parent := seg[len(seg)-1], ""
+	if len(seg) > 1 {
+		parent = seg[len(seg)-2]
+	}
+	switch {
+	case last == ".git-credentials" || last == ".netrc" || last == "_netrc",
+		parent == "gh" && last == "hosts.yml",
+		parent == "git" && last == "credentials",
+		parent == "credential" && len(seg) > 2 && seg[len(seg)-3] == "git",
+		parent == ".ssh" && strings.HasPrefix(last, "id_") && !strings.HasSuffix(last, ".pub"),
+		parent != "" && len(seg) > 2 && seg[1] == "proc" && last == "environ":
+		return true, lit && !strings.ContainsAny(p, "*?[{$")
+	case last == ".ssh" || last == "gh" && parent == ".config",
+		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
+		return true, false
+	}
+	return false, false
+}
+
+// credential judges a path a call names for reading or writing.
+func (h *hits) credential(w word, how string) {
+	switch hit, certain := credentialPath(w.text, w.lit); {
+	case certain:
+		h.deny(ClassSecret, how+" reaches a file that holds a forge credential")
+	case hit:
+		h.unsure(how+" may reach a forge credential", ClassSecret)
 	}
 }
 
@@ -142,7 +201,29 @@ vim nvim nano emacs 7z ar`)
 	// readers never write a file they are given as an operand.
 	readers = wordSet(`cat head tail grep egrep fgrep ls stat file wc cut tr cmp diff test [ [[ echo
 printf true false jq basename dirname realpath readlink cd pwd md5sum sha256sum shasum od nl export`)
+	// namesOnly read a path's name or attributes, never what it holds.
+	namesOnly = wordSet(`ls stat test [ [[ basename dirname realpath readlink cd pwd chmod chown chgrp mkdir`)
 )
+
+// curlValued are curl's short options that take a value, which ends a bundle.
+const curlValued = "AbcCdDeEFHKmoPQrTuUwxXyYz"
+
+// curlNetrc reports a curl short-option bundle that holds -n, which reads the
+// .netrc file, before any option that takes the rest as its value.
+func curlNetrc(opt string) bool {
+	if len(opt) < 2 || opt[0] != '-' || opt[1] == '-' {
+		return false
+	}
+	for _, c := range opt[1:] {
+		switch {
+		case c == 'n':
+			return true
+		case strings.ContainsRune(curlValued, c):
+			return false
+		}
+	}
+	return false
+}
 
 // inPlace reports a sed or perl option word that edits its files in place: an
 // i in a short-switch bundle before any switch that takes the rest of the word
@@ -172,30 +253,37 @@ func (h *hits) files(full, name string, args []word) {
 	if name == "git" || name == "gh" || shells[name] {
 		return
 	}
+	if !namesOnly[name] {
+		for _, a := range args {
+			t := a.text
+			if strings.HasPrefix(t, "-") || name == "dd" {
+				if _, v, ok := strings.Cut(t, "="); ok {
+					t = v
+				}
+			}
+			h.credential(word{t, a.lit}, name)
+		}
+	}
 	if readers[name] && !strings.Contains(full, "/") {
 		return
 	}
 	editing := writers[name]
-	if name == "tee" || name == "sponge" {
-		// They write what a pipe hands them, which the call does not show.
-		defer func(was bool) { h.unseen = was }(h.unseen)
-		h.unseen = true
-	}
 	switch {
 	case spreads[name]:
-		h.ask(ClassUnresolved, name+" writes names the command does not show")
+		h.unsure(name+" writes names the command does not show", ClassSecret)
+	case name == "curl" || name == "wget" || name == "aria2c":
+		h.unsure(name+" can write any path through options the floor does not read", ClassSecret)
 		for _, a := range args {
-			if a.lit && !strings.HasPrefix(a.text, "-") {
-				h.specWrite(a.text, true)
+			if name == "curl" && (curlNetrc(a.text) || strings.HasPrefix(a.text, "--netrc")) {
+				h.deny(ClassSecret, "curl reads the .netrc file that holds forge credentials")
+				break
 			}
 		}
-	case name == "curl" || name == "wget" || name == "aria2c":
-		h.ask(ClassUnresolved, name+" can write any path through options the floor does not read")
 	case name == "sort":
 		for _, a := range args {
 			if !a.lit || strings.HasPrefix(a.text, "--o") || strings.HasPrefix(a.text, "--remote-name") ||
 				(strings.HasPrefix(a.text, "-") && !strings.HasPrefix(a.text, "--") && strings.ContainsAny(a.text, "oOP")) {
-				h.ask(ClassUnresolved, name+" writes a path the floor does not read")
+				h.unsure(name+" writes a path the floor does not read", ClassSecret)
 				break
 			}
 		}
@@ -204,13 +292,6 @@ func (h *hits) files(full, name string, args []word) {
 		editing = false
 		for _, a := range args {
 			editing = editing || inPlace(name, a.text) || !a.lit && strings.HasPrefix(a.text, "-")
-		}
-		for _, a := range args {
-			// The script's effect on the file cannot be read as shown text.
-			// Unresolved, not sign-off: open rows edit spec files this way.
-			if editing && a.lit && specFile(a.text) {
-				h.ask(ClassUnresolved, name+" edits a spec's sign-off file in place with text the call does not show")
-			}
 		}
 	}
 	if name == "sed" || name == "gsed" {
@@ -226,11 +307,14 @@ func (h *hits) files(full, name string, args []word) {
 		hit, certain := protectedPath(t, a.lit)
 		switch {
 		case hit && certain && editing:
-			h.deny(ClassSelfPermission, name+" writes a file that sets what the session may do")
+			h.deny(ClassSecret, name+" writes a file that sets what the session may do")
+		case hit && !editing && (name == "sed" || name == "gsed"):
+			// sed's writes are its in-place option and its script's, both judged
+			// above, so a sed that edits nothing only reads.
 		case hit:
-			h.ask(ClassSelfPermission, name+" names a path that may set what the session may do")
+			h.unsure(name+" names a path that may set what the session may do", ClassSecret)
 		case editing && !a.lit:
-			h.ask(ClassUnresolved, name+" writes a path that is an expansion")
+			h.unsure(name+" writes a path that is an expansion", ClassSecret)
 		case editing && !spreads[name] && t != "" && !strings.HasPrefix(t, "-"):
 			h.resolved(t, name)
 		}
@@ -251,7 +335,7 @@ func (h *hits) sedScripts(args []word) {
 			name, value, eq := strings.Cut(t, "=")
 			switch {
 			case len(name) >= len("--fi") && strings.HasPrefix("--file", name):
-				h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
+				h.unsure("sed runs a script from a file the call does not show", Kinds...)
 				return
 			case len(name) >= len("--e") && strings.HasPrefix("--expression", name):
 				if eq {
@@ -270,7 +354,7 @@ func (h *hits) sedScripts(args []word) {
 				case 'i':
 					break letters // what follows is the backup suffix
 				case 'f':
-					h.ask(ClassUnresolved, "sed runs a script from a file the call does not show")
+					h.unsure("sed runs a script from a file the call does not show", Kinds...)
 					return
 				case 'e', 'l':
 					value := word{t[j+1:], args[i].lit}
@@ -290,7 +374,7 @@ func (h *hits) sedScripts(args []word) {
 	}
 	for _, s := range scripts {
 		if writes, ok := sedWrites(s.text); !s.lit || !ok || writes {
-			h.ask(ClassUnresolved, "sed writes a file or runs a command its script names, or the floor cannot read the script")
+			h.unsure("sed writes a file or runs a command its script names, or the floor cannot read the script", Kinds...)
 			return
 		}
 	}
@@ -454,87 +538,44 @@ func sedWrites(s string) (writes, ok bool) {
 	}
 }
 
-var (
-	kickoffBrief = regexp.MustCompile(`(^|/)kickoff-brief\.md$`)
-	signoffText  = regexp.MustCompile(`(?m)^(### Sign-off record|Anchor:)`)
-	requirements = regexp.MustCompile(`(^|/)requirements\.md$`)
-	readyText    = regexp.MustCompile(`\*\*Status:\*\* *(Ready|Active|Done|Retired|Superseded)`)
-)
-
-// fileTool judges a file tool's target and what it writes.
+// fileTool judges a file tool's targets: every path it names under either
+// key, in any letter case, since the tool may honour another than the
+// floor's reader would.
 func (h *hits) fileTool(tool string, input json.RawMessage) {
 	var in struct {
-		FilePath     string          `json:"file_path"`
-		NotebookPath string          `json:"notebook_path"`
-		Content      string          `json:"content"`
-		OldString    string          `json:"old_string"`
-		NewString    string          `json:"new_string"`
-		Edits        json.RawMessage `json:"edits"`
+		Edits json.RawMessage `json:"edits"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
-		h.ask(ClassUnresolved, "the "+tool+" input is unreadable")
+		h.unsure("the "+tool+" input is unreadable", ClassSecret)
 		return
 	}
-	p := in.FilePath
-	if p == "" {
-		p = in.NotebookPath
-	}
-	if p == "" {
-		h.ask(ClassUnresolved, "the "+tool+" call names no file")
+	if h.pathFields(input, tool, "file_path", "notebook_path") == 0 {
+		h.unsure("the "+tool+" call names no file", ClassSecret)
 		return
 	}
-	h.writeTarget(word{p, true}, tool)
-	var edits []struct {
-		OldString string `json:"old_string"`
-		NewString string `json:"new_string"`
-	}
+	var edits []json.RawMessage
 	if len(in.Edits) > 0 && json.Unmarshal(in.Edits, &edits) != nil {
-		h.ask(ClassUnresolved, "the "+tool+" edits are unreadable")
-	}
-	var nb, ob strings.Builder
-	nb.WriteString(in.Content + "\n" + in.NewString)
-	ob.WriteString(in.OldString)
-	for _, e := range edits {
-		nb.WriteString("\n" + e.NewString)
-		ob.WriteString("\n" + e.OldString)
-	}
-	text, old := nb.String(), ob.String()
-	clean := strings.ToLower(path.Clean(p))
-	switch {
-	case kickoffBrief.MatchString(clean) && signoffText.MatchString(text),
-		requirements.MatchString(clean) && readyText.MatchString(text):
-		h.deny(ClassSpecSignoff, "the edit writes a spec's sign-off")
-	case requirements.MatchString(clean) && draftWord.MatchString(old) && statusWord.MatchString(text):
-		h.ask(ClassSpecSignoff, "the edit may move a spec's status; the call does not show which line")
+		h.unsure("the "+tool+" edits are unreadable", ClassSecret)
 	}
 }
 
-var (
-	// shellSignoff and shellReady find sign-off text anywhere in shell text,
-	// where quoting and escapes break the line anchors above.
-	shellSignoff = regexp.MustCompile(`Sign-off record|(^|[^A-Za-z])Anchor:`)
-	shellReady   = regexp.MustCompile(`Status:[\\*]*[ \t]*(Ready|Active|Done|Retired|Superseded)`)
-	draftWord    = regexp.MustCompile(`\bDraft\b`)
-	statusWord   = regexp.MustCompile(`\b(Ready|Active|Done|Retired|Superseded)\b`)
-)
-
-// specFile reports a path naming a file that holds a spec's sign-off.
-func specFile(p string) bool {
-	clean := strings.ToLower(path.Clean(p))
-	return kickoffBrief.MatchString(clean) || requirements.MatchString(clean)
-}
-
-// specWrite judges a shell write to a file that holds a spec's sign-off:
-// deny where the command shows sign-off text, ask where it writes content the
-// command does not show.
-func (h *hits) specWrite(p string, unseen bool) {
-	if !specFile(p) {
-		return
+// pathFields judges each path a tool names under any of keys as a write
+// target, and returns how many it found. A value that is not a string asks.
+func (h *hits) pathFields(input json.RawMessage, tool string, keys ...string) int {
+	n := 0
+	for _, k := range keys {
+		for _, v := range fieldsFold(input, k) {
+			var p string
+			switch {
+			case json.Unmarshal(v, &p) != nil:
+				h.unsure("the "+tool+" call names a path the floor cannot read", ClassSecret)
+			case p != "":
+				h.writeTarget(word{p, true}, tool)
+			default:
+				continue
+			}
+			n++
+		}
 	}
-	switch {
-	case shellSignoff.MatchString(h.src) || shellReady.MatchString(h.src):
-		h.deny(ClassSpecSignoff, "the command writes a spec's sign-off")
-	case unseen:
-		h.ask(ClassSpecSignoff, "the command writes a spec's sign-off file with content it does not show")
-	}
+	return n
 }

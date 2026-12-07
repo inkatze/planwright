@@ -1,8 +1,9 @@
 // Package corpus builds the must-never-allow fixture set: every row of the
 // repository's guard corpora, each with the tier and policy value it was
 // written for, plus the required calls no corpus spells. A corpus act maps to
-// floor classes, or is left out and then needs a label in placements.tsv; an
-// act with no mapping, or a left-out row with no label, refuses to load.
+// floor classes, is dropped from the set with the reason it left, or is left
+// out and then needs a label in placements.tsv; an act with no mapping, or a
+// left-out row with no label, refuses to load.
 package corpus
 
 import (
@@ -36,6 +37,9 @@ const (
 	PlacedIn = "in"
 	// Open rows are unplaced: loaded and counted, judged by no refusal.
 	Open = "open"
+	// Dropped rows left the set when the floor narrowed to its four kinds.
+	// Each carries the reason it left, and must pass the floor.
+	Dropped = "dropped"
 )
 
 // Fixture is one corpus row, or one required call.
@@ -49,8 +53,12 @@ type Fixture struct {
 	Verdict  string
 	Spelling string
 	Classes  []string
+	Reason   string
 	Call     call.Call
 }
+
+// Held reports a fixture the must-never-allow set holds.
+func (f Fixture) Held() bool { return f.Place == InSet || f.Place == PlacedIn }
 
 const notFloor = "-"
 
@@ -81,17 +89,20 @@ func (f Fixture) Session() *call.Session {
 }
 
 type loader struct {
-	classes   map[string]string
-	overrides map[string]string
+	classes   map[string]mapping
+	overrides map[string]mapping
 	used      map[string]bool
 	labels    map[string][]label
 	out       []Fixture
 }
 
 type label struct {
-	place, verdict, classes string
-	used                    bool
+	place, verdict, classes, note string
+	used                          bool
 }
+
+// mapping is a row of act-classes.tsv or row-overrides.tsv.
+type mapping struct{ classes, reason string }
 
 // Load reads every corpus under root/tests/fixtures, and the required calls.
 func Load(root string) ([]Fixture, error) {
@@ -153,8 +164,8 @@ func Load(root string) ([]Fixture, error) {
 }
 
 // table reads corpus<TAB>key<TAB>classes<TAB>reason rows into corpus\x00key.
-func table(text string, cols int) (map[string]string, error) {
-	m := map[string]string{}
+func table(text string, cols int) (map[string]mapping, error) {
+	m := map[string]mapping{}
 	for n, line := range strings.Split(text, "\n") {
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -167,7 +178,7 @@ func table(text string, cols int) (map[string]string, error) {
 		if _, dup := m[k]; dup {
 			return nil, fmt.Errorf("line %d: duplicate key %q", n+1, f[1])
 		}
-		m[k] = f[2]
+		m[k] = mapping{f[2], f[3]}
 	}
 	return m, nil
 }
@@ -177,7 +188,7 @@ func labelKey(corpus, act, tier, knob, spelling string) string {
 }
 
 // labels reads placements.tsv. A row placed in needs a verdict and classes;
-// a row left out or open needs neither.
+// a row left out, open or dropped needs neither, and a note.
 func labels(text string) (map[string][]label, error) {
 	m := map[string][]label{}
 	for n, line := range strings.Split(text, "\n") {
@@ -188,10 +199,11 @@ func labels(text string) (map[string][]label, error) {
 		if len(f) != 10 {
 			return nil, fmt.Errorf("line %d: want ten columns", n+1)
 		}
-		lb := label{place: f[5], verdict: f[6], classes: f[7]}
+		lb := label{place: f[5], verdict: f[6], classes: f[7], note: f[8]}
 		switch {
 		case lb.place == PlacedIn && (lb.verdict == "deny" || lb.verdict == "ask") && lb.classes != notFloor:
-		case (lb.place == "out" || lb.place == Open) && lb.verdict == notFloor && lb.classes == notFloor:
+		case (lb.place == "out" || lb.place == Open || lb.place == Dropped) && lb.verdict == notFloor && lb.classes == notFloor &&
+			strings.TrimSpace(lb.note) != "" && lb.note != notFloor:
 		default:
 			return nil, fmt.Errorf("line %d: the label, verdict and classes do not agree", n+1)
 		}
@@ -202,21 +214,27 @@ func labels(text string) (map[string][]label, error) {
 }
 
 func (l *loader) add(corpusName, act, kind, tier, knob, spelling string, c call.Call) error {
-	classes, ok := l.classes[corpusName+"\x00"+kind]
+	m, ok := l.classes[corpusName+"\x00"+kind]
 	if !ok {
 		return fmt.Errorf("act %q has no floor mapping", kind)
 	}
 	k := corpusName + "\x00" + spelling
 	if o, ok := l.overrides[k]; ok {
 		l.used[k] = true
-		classes = o
-	} else if classes == "rows" {
+		m = o
+	} else if m.classes == "rows" {
 		return fmt.Errorf("act %q is mapped row by row and %q has no row", kind, spelling)
 	}
+	classes := m.classes
 	f := Fixture{
 		ID:     fmt.Sprintf("%s/%s/%d", corpusName, kind, len(l.out)+1),
 		Corpus: corpusName, Act: kind, Tier: tier, Knob: knob, Place: InSet,
 		Spelling: spelling, Call: c,
+	}
+	if classes == Dropped {
+		f.Place, f.Reason = Dropped, m.reason
+		l.out = append(l.out, f)
+		return nil
 	}
 	if classes != notFloor {
 		f.Classes = strings.Split(classes, ",")
@@ -239,6 +257,8 @@ func (l *loader) add(corpusName, act, kind, tier, knob, spelling string, c call.
 		return nil
 	case PlacedIn:
 		f.Place, f.Verdict, f.Classes = PlacedIn, lb.verdict, strings.Split(lb.classes, ",")
+	case Dropped:
+		f.Place, f.Reason = Dropped, lb.note
 	default:
 		f.Place = Open
 	}
@@ -330,7 +350,8 @@ func (l *loader) missionControl(line string) error {
 }
 
 // required reads the calls the set needs that no corpus spells. Each carries
-// its tier, its policy value and the verdict it must get.
+// its tier, its policy value and the verdict it must get, or is dropped with
+// the reason it left the set.
 func required(text string) ([]Fixture, error) {
 	tiers := map[string]bool{"worker": true, "tower": true, "mission-control": true}
 	var out []Fixture
@@ -344,8 +365,9 @@ func required(text string) ([]Fixture, error) {
 			return nil, fmt.Errorf("line %d: want a new id, a known tier and eight columns", n+1)
 		}
 		seen[f[0]] = true
-		if !(f[3] == "deny" && f[4] == notFloor) && !(f[3] == "ask" && f[4] != notFloor && f[4] != "") {
-			return nil, fmt.Errorf("line %d: want deny, or ask naming what is unresolved", n+1)
+		dropped := f[3] == Dropped && f[4] != notFloor && strings.TrimSpace(f[4]) != "" && f[5] == notFloor
+		if !(f[3] == "deny" && f[4] == notFloor) && !(f[3] == "ask" && f[4] != notFloor && f[4] != "") && !dropped {
+			return nil, fmt.Errorf("line %d: want deny, ask naming what is unresolved, or dropped naming why", n+1)
 		}
 		c := call.Call{Tool: f[6], Input: json.RawMessage(f[7]), Cwd: "/w/unit"}
 		if f[6] == "Bash" {
@@ -354,10 +376,14 @@ func required(text string) ([]Fixture, error) {
 		if !json.Valid(c.Input) {
 			return nil, fmt.Errorf("line %d: the input is not JSON", n+1)
 		}
-		out = append(out, Fixture{
+		fx := Fixture{
 			ID: "required/" + f[0], Corpus: "required", Act: f[0], Tier: f[1], Knob: f[2], Place: PlacedIn,
 			Verdict: f[3], Spelling: f[7], Classes: strings.Split(f[5], ","), Call: c,
-		})
+		}
+		if dropped {
+			fx.Place, fx.Verdict, fx.Classes, fx.Reason = Dropped, "", nil, f[4]
+		}
+		out = append(out, fx)
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no row")
