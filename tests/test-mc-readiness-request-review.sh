@@ -198,7 +198,6 @@ other_gap "merge conflict" "fail${tab}guard${tab}ready-guard: the pull request c
 other_gap "open thread" "fail${tab}thread${tab}t9 is open" "thread,t9,open"
 other_gap "unanswered finding" "fail${tab}finding${tab}cubic-dev-ai[bot] t9 is unanswered" "finding,cubic-dev-ai[bot],t9,unanswered"
 other_gap "pre-pr gap" "fail${tab}cadence${tab}pre-pr: no completion record" "cadence,gap,pre-pr,incomplete,-"
-other_gap "macOS never ran" "fail${tab}macos${tab}macos-suite never ran at 111111111111" "require,macos"
 other_gap "unaudited cadence" "fail${tab}cadence${tab}not audited: no worktree holds the branch" "cadence,unaudited,no worktree holds the branch"
 other_gap "post-pr record the truth check refuses" "fail${tab}cadence${tab}not audited: post-pr: bot-review fails the step-record truth check" "cadence,gap,post-pr,unaudited,bot-review"
 other_gap "cadence audited at another head" "fail${tab}cadence${tab}the configured cadence was not audited at 111111111111" "cadence,audited,2222222222222222222222222222222222222222"

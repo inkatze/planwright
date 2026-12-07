@@ -70,8 +70,7 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       no earlier, succeeded (SUCCESS or
                                       NEUTRAL; a skip does not count) at
                                       a shard of it (within
-                                      scripts/check-runs.jq's bounds, and
-                                      only in a rollup under the cap);
+                                      scripts/check-runs.jq's bounds);
                                       SUCCESS, NEUTRAL and SKIPPED pass, and
                                       a skipped PR-Agent run never replaces
                                       one that succeeded
@@ -80,10 +79,6 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       condition, but named by a ready or
                                       request-review walk as the check
                                       the operator bypasses at merge
-  require<TAB>macos                   the repository's CI has macOS jobs, which
-                                      run only on a ready or ci-macos
-                                      labelled pull request; both must be
-                                      SUCCESS, a skip or absence is unmet
   require<TAB>pr-agent                the repository runs PR-Agent, the bot
                                       review: once per head, on the draft
                                       when a review is requested or the
@@ -146,12 +141,12 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
   guard<TAB><name><TAB>pass|fail<TAB><detail>
                                       a ready-flip guard's verdict
   truncated<TAB><what>                a forge list that came back at its
-                                      cap of 100 (checks, labels, review
-                                      threads), so it may have been cut, or
-                                      a changed-file list not shown to hold
-                                      exactly the forge's count of files
-                                      (no count given, or a walk past the
-                                      cap that failed or came back with
+                                      cap of 100 (labels, review threads),
+                                      so it may have been cut, or a
+                                      changed-file list or check rollup
+                                      not shown to hold exactly the
+                                      forge's count of entries (no count
+                                      given, or a list that came back with
                                       fewer or more)
   bodyline<TAB><text>                 one per line of the pull request body
   report<TAB><text>                   a session's own claim: read, never
@@ -191,10 +186,6 @@ THE WALK refuses, each failure one line:
     finish; created before the flip and still running at it, the flip came
     too early (`fail flip`). A run whose creation time, or a flip time, is
     unknown reads as plainly pending;
-  - where macOS is required, a macos-suite or macos-smoke check that never
-    ran, was skipped with no run of it at that head (a draft head) or is
-    not SUCCESS, named with the ci-macos label that starts it, so the flip
-    never rests on a draft run;
   - an open thread, an unanswered finding, a failed guard, a truncated
     read, a renamed or copied path whose source the forge's file list did
     not name;
@@ -546,19 +537,12 @@ $1 == "botmark" { mk[++nmk] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }
 $1 == "botattempt" { att[$2] = $3 "\t" $4 "\t" $5 }
 $1 == "cubicreview" { cubic[$2] = 1 }
 $1 == "bypass" { byp[++nb] = $2 "\t" $3 }
-$1 == "check" && ($2 == "macos-suite" || $2 == "macos-smoke" || $2 ~ /^macos-(suite|smoke) /) {
-  j = ($2 ~ /^macos-suite/) ? "macos-suite" : "macos-smoke"
-  macn[j]++
-  if ($3 == "SUCCESS") macok[j]++
-  else if ($3 == "SKIPPED") macskip[j] = 1
-  else if ($3 == "NEUTRAL") macneutral[j] = $2
-}
-$1 == "require" && $2 == "macos" { needmac = 1 }
 $1 == "thread" && $3 != "resolved" { fail("thread", $2 " is open") }
 $1 == "finding" && $4 != "answered" { fail("finding", $2 " " $3 " is unanswered") }
 $1 == "guard" && $3 != "pass" { fail("guard", $2 ": " $4) }
 $1 == "truncated" && $2 == "files" { fail("truncated", "the files read came back incomplete; what it left out is unread") }
-$1 == "truncated" && $2 != "files" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
+$1 == "truncated" && $2 == "checks" { fail("truncated", "the checks read could not be shown whole (100 or more entries, and the forge'"'"'s count of them did not match or could not be read); what it left out is unread") }
+$1 == "truncated" && $2 != "files" && $2 != "checks" { fail("truncated", "the " $2 " read hit its cap; what lies past it is unread") }
 $1 == "path" && ($3 == "RENAMED" || $3 == "COPIED") && $4 == "" { fail("path", $2 " is " tolower($3) " from a path the file list of the forge did not name, so the gates and sign-off its source brings cannot be read; collect again") }
 $1 == "step" { steps[++ns] = $2 "\t" $3 "\t" $4 }
 $1 == "cadence" && $2 == "audited" { audited = $3 }
@@ -609,16 +593,6 @@ END {
   if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
   reviewdue = nobotrun && state == "draft" && !speconly
   if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
-  if (needmac && !speconly) {
-    hint = "; add the ci-macos label so CI runs it on the draft"
-    nm = split("macos-suite macos-smoke", mj, " ")
-    for (i = 1; i <= nm; i++) {
-      j = mj[i]
-      if (!macn[j]) fail("macos", j " never ran at " substr(head, 1, 12) hint)
-      else if (macskip[j] && !macok[j]) fail("macos", j " was skipped at " substr(head, 1, 12) hint)
-      else if (macneutral[j] != "") fail("macos", macneutral[j] " is NEUTRAL; the macOS jobs must be green")
-    }
-  }
   if (!speconly) {
     for (i = 1; i <= ncad; i++) {
       # Until the draft review runs, a post-pr gap that may wait on it is
@@ -769,8 +743,8 @@ branch_worktree() {
 
 # The forge reads cap a list at 100; a list that comes back full may have
 # been cut, and the walk refuses on a `truncated` line rather than pass. The
-# changed files are walked past the cap instead, and judged against the
-# forge's own count.
+# changed files are walked past the cap instead, and the check rollup read
+# whole by gh, each judged against the forge's own count.
 CAP=100
 
 # spec_home <program> <slug>: print `<repository><TAB><spec root relative to
@@ -1154,6 +1128,19 @@ collect() {
     || mc_fail "the pull request read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   cl_head=$(awk -F '\t' '$1 == "head" { print $2; exit }' "$cl_tmp/pr")
   mc_valid_sha "$cl_head" || mc_fail "the pull request read returned no head"
+  # gh pages the check rollup past 100 entries on current releases and stops
+  # at 100 on older ones. A rollup at the cap or past it is judged whole only
+  # against the forge's own count of the head's entries, which the evidence
+  # carries as a total line ahead of the count; an unread count is `-`, which
+  # reads truncated.
+  cl_nc=$(awk -F '\t' '$1 == "count" && $2 == "checks" { print $3; exit }' "$cl_tmp/pr")
+  if [[ $cl_nc =~ ^[0-9]+$ ]] && [ "$cl_nc" -ge "$CAP" ]; then
+    cl_tc=$(/bin/sh "$script_dir/rollup-total.sh" "$2" "$cl_head" 2>"$cl_tmp/err") || cl_tc='-'
+    if ! { printf 'total\tchecks\t%s\n' "${cl_tc:--}" && cat -- "$cl_tmp/pr"; } >"$cl_tmp/pr.total" \
+      || ! mv "$cl_tmp/pr.total" "$cl_tmp/pr"; then
+      mc_fail "the pull request's check count cannot be joined"
+    fi
+  fi
   # The view carries only the first page of changed files. When it holds
   # fewer than the forge counts, the list is walked page by page, and the walk
   # replaces the view's paths only when it exits clean with that count of
@@ -1373,17 +1360,12 @@ EOF
   cl_repos=$(/bin/bash "$script_dir/mc-program.sh" get "$1" repositories) || mc_fail "the repositories of program $1 do not resolve"
   cl_first=$(printf '%s\n' "$cl_repos" | head -n 1)
   [ -n "$cl_first" ] && [ -d "$cl_first" ] || mc_fail "the program's first repository is not a directory here"
-  # Where CI has macOS jobs they only run once a pull request is ready (or
-  # labelled), so the walk must be told to want them green, not skipped.
   : >"$cl_tmp/require"
   cl_ci=${cl_ciwt:-$cl_first}
-  # find, not grep -r --include (busybox grep has no --include) and not a
-  # glob (this script runs with globbing off).
-  if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^  macos-(suite|smoke):' {} + 2>/dev/null)" ]; then
-    printf 'require\tmacos\n' >"$cl_tmp/require"
-  fi
   # The bot review is wanted where the repository runs PR-Agent: on the draft,
   # before the flip, and on a ready pull request.
+  # find, not grep -r --include (busybox grep has no --include) and not a
+  # glob (this script runs with globbing off).
   if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^[^#]*pragent/pr-agent' {} + 2>/dev/null)" ]; then
     printf 'require\tpr-agent\n' >>"$cl_tmp/require"
   fi

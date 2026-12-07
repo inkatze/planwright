@@ -62,13 +62,21 @@ case "$1 $2" in
           green) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"lint","state":"SUCCESS"}]' ;;
           failing) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           pending) roll='[{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":""}]' ;;
-          pending-macos) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"macos-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}]' ;;
+          pending-shard) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"alpine-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}]' ;;
           none) roll='[]' ;;
           own-status-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"planwright/pre-ready-flip","state":"FAILURE"},{"__typename":"StatusContext","context":"planwright/pre-spec-ready-flip","state":"PENDING"}]' ;;
           own-status-only) roll='[{"__typename":"StatusContext","context":"planwright/pre-ready-flip","state":"SUCCESS"}]' ;;
           superseded-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"}]' ;;
           tied-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
           superseded-red-first) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
+          # 30 checks run four times on the head, the last run of each passing
+          # (or, for c29, the rollup's final entry, ending as the suffix says).
+          reruns-*) roll=$(last=${ci#reruns-}; printf '['; r=1; while [ $r -le 4 ]; do i=0; while [ $i -lt 30 ]; do
+              case $r in 1 | 3) st=COMPLETED c=FAILURE ;; 2) st=COMPLETED c=CANCELLED ;; *) st=COMPLETED c=SUCCESS ;; esac
+              if [ $r = 4 ] && [ $i = 29 ]; then case $last in red) c=FAILURE ;; pending) st=IN_PROGRESS c='' ;; esac; fi
+              [ "$r$i" = 10 ] || printf ','
+              printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"%s","conclusion":"%s","startedAt":"2026-12-06T0%s:00:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/90%s/job/1"}' "$i" "$st" "$c" "$r" "$r"
+              i=$((i + 1)); done; r=$((r + 1)); done; printf ']') ;;
           capped) roll=$(i=0; printf '['; while [ $i -lt 100 ]; do [ $i = 0 ] || printf ','; printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"}' "$i"; i=$((i + 1)); done; printf ']') ;;
           window-lock-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"IN_PROGRESS","conclusion":""}]' ;;
@@ -87,7 +95,7 @@ case "$1 $2" in
         # pr_extra holds more top-level fields (labels, author), comma-led.
         extra=''
         [ ! -f "$GHS/pr_extra" ] || extra=$(cat "$GHS/pr_extra")
-        printf '{"headRefOid":"%s","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
+        printf '{"headRefOid":"%s","url":"https://github.com/acme/widgets/pull/42","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
         ;;
       *'--jq .headRefOid'*)
         h=0
@@ -123,6 +131,23 @@ case "$1 $2" in
         printf '{"number":42,"isDraft":%s,"state":"OPEN","baseRefName":"%s","headRefName":"%s","headRefOid":"%s","isCrossRepository":%s}\n' "$draft" "$base" "$GHS_BRANCH" "$head" "$fork"
         ;;
     esac
+    ;;
+  # The forge's count of the head's rollup entries: rollup_total, or a failed
+  # read when the fixture sets none; rollup_total_first stands in for the
+  # first count read alone.
+  'api graphql')
+    t=0
+    [ ! -f "$GHS/total_n" ] || t=$(cat "$GHS/total_n")
+    t=$((t + 1))
+    echo "$t" >"$GHS/total_n"
+    # rollup_total_stall makes the first count read hang that many seconds.
+    [ "$t" != 1 ] || [ ! -f "$GHS/rollup_total_stall" ] || sleep "$(cat "$GHS/rollup_total_stall")"
+    if [ "$t" = 1 ] && [ -f "$GHS/rollup_total_first" ]; then
+      cat "$GHS/rollup_total_first"
+      exit 0
+    fi
+    [ -f "$GHS/rollup_total" ] || exit 1
+    cat "$GHS/rollup_total"
     ;;
   'api '*)
     case "$*" in
@@ -271,6 +296,7 @@ run_polled() {
     GHS_BRANCH="$BRANCH" PLANWRIGHT_REPO_ROOT="$F/wt" PLANWRIGHT_LOCAL_CONFIG= \
     PLANWRIGHT_ADOPTER_OVERLAY="$SANDBOX/noadopter" PLANWRIGHT_READY_FLIP_POLL_SECONDS="$poll" \
     PLANWRIGHT_READY_FLIP_MAX_POLLS="$max" PLANWRIGHT_READY_GUARD_RETRY_DELAY=0 \
+    PLANWRIGHT_READY_GUARD_GH_TIMEOUT="${RF_GH_TIMEOUT:-}" \
     /bin/bash "$HELPER" "$@" 2>&1)
   CODE=$?
 }

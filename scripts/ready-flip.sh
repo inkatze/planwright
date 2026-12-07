@@ -840,12 +840,11 @@ pred_review() {
 }
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
-# pred_ci prepends). A list at the read's cap of 100 may have been cut. Takes
+# pred_ci prepends), over a list rollup_whole has found whole. Takes
 # --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
 # shellcheck disable=SC2016
 ROLLUP_JQ='
-  if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  if ((.statusCheckRollup // []) | type) != "array" then empty else
   [ (.statusCheckRollup // []) | latest_check_runs[]
     | select((.__typename == "StatusContext" and ((.context // "") as $n | any($ex[]; . == $n))) | not)
     | (.name // .context // "-" | tostring) as $n
@@ -875,6 +874,29 @@ cubic_reviewed_head() {
   printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
 }
 
+# rollup_whole <pr view json> — whether its check list is the head's whole
+# rollup. gh pages the rollup past 100 entries on current releases and stops
+# at 100 on older ones, so a list of 100 or more is whole only when the
+# forge's own count of the head's entries (scripts/rollup-total.sh, for
+# the repository the view's url names) matches its length. The count read is
+# bounded per read, by the ready-guard's own bound
+# (PLANWRIGHT_READY_GUARD_GH_TIMEOUT, default 10 seconds), so a stalled read
+# is read again within the wait instead of holding it past its deadline.
+rollup_whole() {
+  local n url repo total secs=${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}
+  case $secs in '' | *[!0-9]* | 0 | 0?*) secs=10 ;; esac
+  [ "${#secs}" -le 4 ] || secs=10
+  n=$(printf '%s' "$1" | jq -r '(.statusCheckRollup // []) | if type == "array" then length else 0 end' 2>/dev/null) || return 1
+  case $n in '' | *[!0-9]*) return 1 ;; esac
+  [ "$n" -ge 100 ] || return 0
+  url=$(printf '%s' "$1" | jq -r '.url // ""' 2>/dev/null) || return 1
+  repo=${url#https://github.com/}
+  repo=${repo%/pull/*}
+  case $url in "https://github.com/$repo/pull/"*) ;; *) return 1 ;; esac
+  total=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$secs" /bin/sh "$SCRIPTS/rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
+  [ "$total" = "$n" ]
+}
+
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
@@ -889,14 +911,14 @@ pred_ci() {
   # overrun it, by that re-read's pauses.
   while :; do
     i=$((i + 1))
-    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository 2>/dev/null) || raw=''
+    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw=''
     if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
       # Another head goes through the lag-tolerant re-read; one that persists
       # is a branch someone else moved.
       if [ "$oid" != "$HEAD_SHA" ]; then
         pr_head_pinned
         case $? in
-          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository 2>/dev/null) || raw='' ;;
+          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw='' ;;
           1)
             HEAD_MOVED=1
             set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
@@ -911,6 +933,8 @@ pred_ci() {
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
+      elif ! rollup_whole "$raw"; then
+        verdict=truncated
       else
         verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
@@ -933,10 +957,9 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
           set_pred ci-rollup fail "a check failed on ${HEAD_SHA:0:12}"
           return
           ;;
-        truncated)
-          set_pred ci-rollup fail "the check list on ${HEAD_SHA:0:12} came back at its cap of 100, so a check past it is unread"
-          return
-          ;;
+        # A check registering between the two reads, or a failed count read,
+        # clears on a later read, so it is waited on like an unread rollup.
+        truncated) last="the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown" ;;
         moved) ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
