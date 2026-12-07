@@ -2,8 +2,9 @@
 # Tests for scripts/pr-agent-reviewed.sh, the PR-Agent workflow's once-per-head
 # check: a head the workflow's own run marker already records as reviewed
 # successfully is not reviewed again, so the flip after a draft's review fires
-# no second paid run. A stub gh answers from a comments file; nothing here
-# reaches a real host.
+# no second paid run, and on the ready flip a head cubic already reviewed is
+# not reviewed either. A stub gh answers from comments and reviews files;
+# nothing here reaches a real host.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -u
@@ -31,18 +32,27 @@ command -v jq >/dev/null 2>&1 || {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-pr-agent-reviewed.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
-# The gh stub runs the --jq program over $GHS_COMMENTS, as gh would over the
-# API's answer; $GHS_FAIL makes the read fail the way an API error does.
+# The gh stub runs the --jq program over $GHS_COMMENTS, or $GHS_REVIEWS for
+# the review list, as gh would over the API's answer; $GHS_FAIL, or
+# $GHS_REVIEWS_FAIL for the review list alone, makes the read fail the way an
+# API error does.
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GHS_LOG"
 [ -z "${GHS_FAIL:-}" ] || { echo '{"message":"Bad credentials"}'; exit 1; }
+src=$GHS_COMMENTS
+case $* in
+  *"/reviews"*)
+    [ -z "${GHS_REVIEWS_FAIL:-}" ] || { echo '{"message":"Bad credentials"}'; exit 1; }
+    src=${GHS_REVIEWS:-}
+    ;;
+esac
 filter=''
 while [ "$#" -gt 0 ]; do
   [ "$1" != --jq ] || filter=$2
   shift
 done
-jq -r "$filter" "$GHS_COMMENTS"
+jq -r "$filter" "$src"
 STUB
 chmod +x "$tmp/bin/gh"
 
@@ -53,13 +63,14 @@ marker() { # marker <login> <head> <status>
 }
 human() { printf '{"user":{"login":"alice"},"body":"looks fine"}'; }
 
-run() { # run <comments json> [args...]
+run() { # run <comments json> [args...]; the review list is $REVIEWS, default none
   printf '%s\n' "$1" >"$tmp/comments.json"
+  printf '%s\n' "${REVIEWS:-[]}" >"$tmp/reviews.json"
   shift
   : >"$tmp/out"
   : >"$tmp/log"
-  OUT=$(env PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_LOG="$tmp/log" \
-    GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out" GHS_FAIL="${GHS_FAIL:-}" \
+  OUT=$(env PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_REVIEWS="$tmp/reviews.json" GHS_LOG="$tmp/log" \
+    GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out" GHS_FAIL="${GHS_FAIL:-}" GHS_REVIEWS_FAIL="${GHS_REVIEWS_FAIL:-}" \
     /bin/bash "$SCRIPT" "$@" 2>&1)
   CODE=$?
 }
@@ -112,6 +123,85 @@ printf '[%s]\n' "$(marker 'github-actions[bot]' "$H" success)" >"$tmp/comments.j
 OUT=$(env -u GITHUB_OUTPUT PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_LOG="$tmp/log" \
   GITHUB_REPOSITORY=acme/widgets /bin/bash "$SCRIPT" --pr 42 --head "$H" 2>&1)
 case $OUT in *"reviewed=true"*) ok "with no GITHUB_OUTPUT the answer goes to stdout" ;; *) fail "no stdout answer: $OUT" ;; esac
+
+# On the ready flip, a head cubic already reviewed is not reviewed again
+# (PR-Agent stands in for cubic only when cubic refused for quota or limit,
+# or posted nothing). The review request and the bot-review label stay
+# as they were: they review the head whatever cubic did.
+SUMMARY_START='<!-- cubic:review-summary:start -->'
+SUMMARY_END='<!-- cubic:review-summary:end -->'
+cubic_review() { # cubic_review <login> <commit> <summary> [footer]
+  jq -cn --arg l "$1" --arg c "$2" --arg b "$SUMMARY_START
+$3
+$SUMMARY_END
+
+<sub>${4:-View guided diff}</sub>" '{user: {login: $l}, commit_id: $c, body: $b}'
+}
+CUBIC='cubic-dev-ai[bot]'
+FOUND='**0 issues found across 2 files (changes from recent commits).**'
+REFUSAL="{\"user\":{\"login\":\"$CUBIC\"},\"body\":\"> @cubic-dev-ai review this PR\\n\\n@inkatze cubic can't start this review because your workspace has reached its free monthly review limit. Upgrade now to resume reviews.\"}"
+want_notice() { # want_notice <label> <title>
+  case $OUT in *"::notice title=$2::"*) ok "$1" ;; *) fail "$1: no '$2' notice: $OUT" ;; esac
+}
+
+REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "the ready flip skips a head cubic already reviewed" true
+want_notice "and says why in one line" "PR-Agent skipped: cubic reviewed this head"
+if grep -q 'repos/acme/widgets/pulls/42/reviews' "$tmp/log"; then ok "the pull request's own reviews are read"; else fail "the review read: $(cat "$tmp/log")"; fi
+REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" run "[$REFUSAL]" --pr 42 --head "$H" --event ready_for_review
+want "cubic's quota refusal for the head leaves the flip to review it" false
+REVIEWS="[$(cubic_review "$CUBIC" "$H" '**cubic stopped: this workspace reached its monthly review limit.**')]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a review at the head whose summary is a limit refusal reviews nothing" false
+for refusal in 'Out of quota for this month.' 'Upgrade your plan to resume reviews.' "cubic can't start this review." 'cubic cannot start this review.'; do
+  REVIEWS="[$(cubic_review "$CUBIC" "$H" "$refusal")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+  want "nor one whose summary reads '$refusal'" false
+done
+for benign in '**1 issue found across 2 files.** The new rate limit on uploads has no test.' '**0 issues found.** Upgrades the parser and sets a per-user quota.'; do
+  REVIEWS="[$(cubic_review "$CUBIC" "$H" "$benign")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+  want "a real review whose summary reads '$benign' still counts" true
+done
+REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND" 'You are at about 91% of the monthly reviewed-line limit, so conserve quota.')]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a quota warning in the footer of a real review still counts it" true
+run "[]" --pr 42 --head "$H" --event ready_for_review
+want "nothing from cubic leaves the flip to review the head" false
+REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a cubic review of an older head only leaves the new head to review" false
+REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND"), $(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a cubic review of the head among older ones counts" true
+REVIEWS="[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" run "[$(marker 'github-actions[bot]' "$H" success)]" --pr 42 --head "$H" --event ready_for_review
+want "a head PR-Agent already reviewed is still skipped on the flip" true
+want_notice "under its own notice" "PR-Agent already reviewed this head"
+if grep -q '/reviews' "$tmp/log"; then fail "a marker at the head still read the review list"; else ok "and the marker answers before any review read"; fi
+REVIEWS="[$(cubic_review alice "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a review in cubic's shape by a person never stands in for cubic" false
+REVIEWS="[$(cubic_review 'copilot-pull-request-reviewer[bot]' "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "nor one by another bot" false
+REVIEWS="[{\"user\":{\"login\":\"$CUBIC\"},\"commit_id\":\"$H\",\"body\":\"\"}]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a cubic review at the head with no review summary reviews nothing" false
+REVIEWS="[{\"user\":{\"login\":\"$CUBIC\"},\"commit_id\":\"$H\",\"body\":null}]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "nor one with no body" false
+REVIEWS="[$(cubic_review "$CUBIC" "$H" ' ')]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "nor one whose summary markers hold nothing" false
+REVIEWS="[$(cubic_review "$CUBIC" "${H:0:12}" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a cubic review naming a prefix of the head is not the head" false
+# Pages arrive as separate arrays, which gh --paginate --jq answers one by one.
+printf '%s\n%s\n' "[$(cubic_review "$CUBIC" "$H" "$FOUND")]" "[$(cubic_review "$CUBIC" "$OTHER" "$FOUND")]" >"$tmp/review-pages.json"
+printf '[]\n' >"$tmp/comments.json"
+OUT=$(env PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_REVIEWS="$tmp/review-pages.json" GHS_LOG="$tmp/log" \
+  GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out3" /bin/bash "$SCRIPT" --pr 42 --head "$H" --event ready_for_review 2>&1)
+if [ "$(cat "$tmp/out3")" = "reviewed=true" ]; then ok "a cubic review of the head on any page counts"; else fail "a paged review list reads '$(cat "$tmp/out3")': $OUT"; fi
+for ev in review_requested labeled; do
+  REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event "$ev"
+  want "a $ev event reviews a head cubic reviewed, as before" false
+  if grep -q '/reviews' "$tmp/log"; then fail "a $ev event read the review list"; else ok "and a $ev event never reads the review list"; fi
+done
+REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H"
+want "with no event named the check is the once-per-head one alone" false
+GHS_REVIEWS_FAIL=1 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a failed review read reviews the head rather than skip it" false
+case $OUT in *'::warning title=cubic reviews unread::'*) ok "the failed review read is named" ;; *) fail "the failed review read is silent: $OUT" ;; esac
+run "[]" --pr 42 --head "$H" --event 'ready for review'
+if [ "$CODE" = 2 ]; then ok "an event that is no action name is a usage error"; else fail "a bad --event exits $CODE"; fi
 
 # The marker line the workflow writes is the one this check reads.
 WORKFLOW="$here/../.github/workflows/pr-agent.yml"

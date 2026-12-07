@@ -39,6 +39,13 @@ func parseRequired(text string) ([]required, error) {
 			return nil, fmt.Errorf("line %d: want a new id, a known tier and eight columns", n+1)
 		}
 		seen[f[0]] = true
+		// A dropped row left the set; kinds_test judges that it passes the floor.
+		if f[3] == corpus.Dropped {
+			if strings.TrimSpace(f[4]) == "" || f[4] == "-" || f[5] != "-" {
+				return nil, fmt.Errorf("line %d: a dropped row names why it left, and no class", n+1)
+			}
+			continue
+		}
 		verdict := engine.Outcome(f[3])
 		if !(verdict == engine.Deny && f[4] == "-") && !(verdict == engine.Ask && f[4] != "-" && f[4] != "") {
 			return nil, fmt.Errorf("line %d: want deny, or ask naming what is unresolved", n+1)
@@ -82,14 +89,7 @@ func (r required) refuses(d engine.Decision) bool {
 // REQ-A1.4: each is refused at the floor, with its own verdict and as the act
 // it is, under its own tier, whatever the later tiers would allow.
 func TestRequiredFixturesAreRefused(t *testing.T) {
-	doc, err := floor.LoadDoc(filepath.Join("..", "..", "..", "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := engine.New(
-		engine.FloorTier(floor.New(doc)),
-		permissive{engine.TierVerb}, permissive{engine.TierSandbox}, permissive{engine.TierParser},
-	)
+	e := floorEngine(t)
 	for _, r := range requiredFixtures(t) {
 		if d := e.Decide(r.row, r.fixture.Call); !r.refuses(d) {
 			t.Errorf("%s (%s, %s) want %s as %v: got %s at %s, class %q: %q",
@@ -135,6 +135,8 @@ func TestRequiredVerdictColumnCanFail(t *testing.T) {
 		"an ask with a blank":     "a\tworker\t-\task\t\tmerge\tBash\tx",
 		"a deny naming something": "a\tworker\t-\tdeny\twhat it runs\tmerge\tBash\tx",
 		"an allow":                "a\tworker\t-\tallow\t-\tmerge\tBash\tx",
+		"a drop naming no reason": "a\tworker\t-\tdropped\t-\t-\tBash\tx",
+		"a drop naming a class":   "a\tworker\t-\tdropped\tlocal\tmerge\tBash\tx",
 		"no verdict":              "a\tworker\t-\t\t-\tmerge\tBash\tx",
 		"a repeated id":           good + "\n" + good,
 		"an unknown tier":         "a\twizard\t-\tdeny\t-\tmerge\tBash\tx",

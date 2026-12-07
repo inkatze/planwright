@@ -198,6 +198,11 @@ mise run check      # the full local equivalent of the CI gate
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
   commit, so a marketplace install delivers published releases only, and the
   marketplace is named `planwright`, as `planwright@planwright` needs);
+- the auditability guards: `check:auditable-tokens` (the security-posture
+  "Stay auditable" line keeps every duty of its shell-era wording) and
+  `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
+  decision keeps its signed body), described in
+  [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
@@ -308,10 +313,13 @@ to flip (a spec-only draft excepted: its flip fires the review, as the
 kickoff flip does); a draft whose run is still going or red is not-ready; and a run still
 going at the flip means the flip came too early. The configured flip
 (`scripts/ready-flip.sh`) waits for a finished PR-Agent run on the head the
-same way. The flip's own `ready_for_review` event still fires the workflow,
-which skips a head its run marker already records as reviewed
-(`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no review
-gets one and one already reviewed pays for no second. A fix that changes code
+same way, or for cubic's review of it. The flip's own `ready_for_review` event still fires the workflow,
+which skips a head its run marker already records as reviewed, or one cubic
+already reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped
+with no review gets one and one already reviewed pays for no second. PR-Agent
+is cubic's backup: a head cubic reviewed (a refusal for quota or limit is no
+review, `scripts/cubic-review.jq`) needs no PR-Agent run, and the readiness
+check asks for none, though a review request or the label still runs one. A fix that changes code
 makes a new head, which needs one more run: request a review again.
 
 Adding the `bot-review` label to an open pull request also starts the run, on
@@ -333,7 +341,8 @@ draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
 passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
-head from another repository) and its findings answered. The gates read the
+head from another repository), or with cubic's review of that head, and its
+findings answered. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
 request a review again. An opted-out draft needs one event that fires the
