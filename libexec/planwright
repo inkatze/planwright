@@ -1,6 +1,7 @@
 #!/bin/sh
-# planwright: the one stable command name for the core executable. A skill
-# reaches it on the Bash tool's PATH; a shim execs its own tree's copy by path.
+# planwright: the one stable command name for the core executable. A shim,
+# or a skill holding the plugin's resolved root, execs it by path
+# (`<root>/libexec/planwright`); nothing puts it on the Bash tool's PATH.
 #
 # The executable never lives in the plugin tree. It is fetched on first use
 # into the plugin's data home and runs only while it matches the pin committed
