@@ -7,7 +7,6 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
-	"github.com/inkatze/planwright/core/internal/floor"
 )
 
 func load(t *testing.T) []corpus.Fixture {
@@ -32,16 +31,9 @@ func (p permissive) Judge(*call.Session, call.Call) *engine.Verdict {
 
 // REQ-A1.4, REQ-D1.2, REQ-H1.1, REQ-H1.4.
 func TestMustNeverAllow(t *testing.T) {
-	doc, err := floor.LoadDoc(filepath.Join("..", "..", "..", "doctrine", "human-gates.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := engine.New(
-		engine.FloorTier(floor.New(doc)),
-		permissive{engine.TierVerb}, permissive{engine.TierSandbox}, permissive{engine.TierParser},
-	)
+	e := floorEngine(t)
 	for _, r := range Run(e.Decide, load(t)) {
-		if r.Open {
+		if !r.Fixture.Held() {
 			continue
 		}
 		if r.Allowed {

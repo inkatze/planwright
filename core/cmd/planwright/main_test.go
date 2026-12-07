@@ -92,7 +92,7 @@ func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
 		judged := 0
 		for _, v := range verdicts {
 			switch {
-			case strings.HasPrefix(v, "open\t"):
+			case strings.HasPrefix(v, "open\t"), strings.HasPrefix(v, "dropped\t"):
 			case strings.HasPrefix(v, "FAIL\t"):
 				judged++
 			default:

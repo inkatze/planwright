@@ -17,8 +17,8 @@ name: PR-Agent
 # and so does this one on a closed pull request. The label never marks a pull
 # request ready; to review a new head, remove it and add it again.
 # ready_for_review covers a pull request flipped with no review yet; a head
-# already reviewed is skipped (scripts/pr-agent-reviewed.sh). Never on opened,
-# synchronize or reopened, a head still changing;
+# already reviewed (on the flip, by cubic too) is skipped
+# (scripts/pr-agent-reviewed.sh). Never on opened, synchronize or reopened;
 # scripts/check-workflow-posture.sh enforces the triggers and the draft run.
 #
 # Set the repository secret OPENROUTER_API_KEY to turn it on. Tune it with the
@@ -94,7 +94,10 @@ jobs:
           sparse-checkout: scripts
 
       # Once per head: the flip after a draft's review, or a second request on
-      # an unchanged head, reviews nothing new. A failed read reviews anyway.
+      # an unchanged head, reviews nothing new. The flip also skips a head
+      # cubic already reviewed, PR-Agent being cubic's backup; a review
+      # request or the bot-review label still reviews it. A failed read
+      # reviews anyway.
       - name: Skip a head already reviewed
         id: prior
         if: env.HAS_KEY == 'true' && steps.head.outputs.sha != ''
@@ -102,7 +105,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ steps.head.outputs.sha }}
-        run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA"
+          EVENT: ${{ github.event.action }}
+        run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA" --event "$EVENT"
 
       # The wrapper retries a try whose model output came back empty or
       # unparseable (whether the action then exits 0 or 1) up to
