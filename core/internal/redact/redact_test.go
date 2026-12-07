@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestTextRemovesCredentials(t *testing.T) {
@@ -393,13 +392,35 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 // A long word holding many credential names is read in one pass. Each input
 // holds as many names as are read at all, so the bound does not redact it whole;
 // the short ones pin that and each shape, and only the frontLoaded inputs,
-// which reach the length bound, can show a slow read.
-func TestManyNamesInOneWordReadInTime(t *testing.T) {
-	if raceEnabled {
-		t.Skip("a wall-clock budget is not measured under the race detector")
+// which reach the length bound, can show a slow read. A test may not time the
+// reading on the real clock, so its allocations bound it instead, at most
+// perByte for each byte of input. A slowdown that allocates nothing is out of
+// this test's sight; BenchmarkManyNamesInOneWord times the reading on demand.
+func TestManyNamesInOneWordRead(t *testing.T) {
+	const perByte = 16
+	for _, in := range manyNames() {
+		var out string
+		if a := testing.AllocsPerRun(1, func() { out = Text(in) }); a > float64(perByte*len(in)) {
+			t.Errorf("a %d-byte input made %.0f allocations, over %d per byte", len(in), a, perByte)
+		}
+		if out == "[redacted]" || out == `"[redacted]"` {
+			t.Errorf("a %d-byte input was redacted whole, so its read was not measured", len(in))
+		}
 	}
+}
+
+func BenchmarkManyNamesInOneWord(b *testing.B) {
+	ins := manyNames()
+	for b.Loop() {
+		for _, in := range ins {
+			Text(in)
+		}
+	}
+}
+
+func manyNames() []string {
 	const n = maxNames
-	for _, in := range []string{
+	return []string{
 		strings.Repeat("password=abc", n), `{"c":"` + strings.Repeat("password=abc", n) + `"}`,
 		strings.Repeat(`password="$(x)"`, n),
 		`echo "` + strings.Repeat("password=ab'c", n), `{"c":"echo \"` + strings.Repeat("password=ab'c", n) + `"}`,
@@ -416,15 +437,6 @@ func TestManyNamesInOneWordReadInTime(t *testing.T) {
 		underBounds(`sh -c 'echo `, `"token=" `, `'`),
 		frontLoaded(`sh -c '`, `"token=" `, `"x"`, `'`),
 		frontLoaded(`{"c":"sh -c '`, `\"token=\" `, `\"x\"`, `'"}`),
-	} {
-		start := time.Now()
-		out := Text(in)
-		if took := time.Since(start); took > 5*time.Second {
-			t.Errorf("a %d-byte input took %v", len(in), took)
-		}
-		if out == "[redacted]" || out == `"[redacted]"` {
-			t.Errorf("a %d-byte input was redacted whole, so its read was not timed", len(in))
-		}
 	}
 }
 

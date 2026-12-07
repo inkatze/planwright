@@ -5,12 +5,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -169,9 +169,14 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 
 // An interrupt while a command reads its window setting stops it with the
 // shell's interrupt status, neither as a plain failure nor unnoticed. Replay
-// and the must-allow coverage share the lookup, and each names itself.
+// and the must-allow coverage share the lookup, and each names itself. The
+// resolver says it has started on one named pipe and holds another, alive,
+// open until it ends; a test may not bound a wait on the real clock, so a
+// resolver that never starts or outlives the command hangs the test rather
+// than fail it.
 func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
-	root, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	pipes := t.TempDir()
+	root, started, alive := t.TempDir(), filepath.Join(pipes, "started"), filepath.Join(pipes, "alive")
 	for _, d := range []string{"doctrine", "tests"} {
 		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
 			t.Fatal(err)
@@ -180,7 +185,7 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	resolver := "echo $$ > '" + started + "'\nexec sleep 30\n"
+	resolver := "exec 3>'" + alive + "'\necho $$ > '" + started + "'\nexec sleep 3600\n"
 	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +210,13 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	}
 	for command, commandArgs := range commands {
 		for _, c := range cases {
-			if err := os.Remove(started); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Fatal(err)
+			for _, p := range []string{started, alive} {
+				if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				if err := syscall.Mkfifo(p, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			args := append([]string{compile(t, "")}, commandArgs...)
 			if c.nohup {
@@ -219,36 +229,34 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			var resolverPid int
-			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-				if b, err := os.ReadFile(started); err == nil && strings.HasSuffix(string(b), "\n") {
-					if resolverPid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
-						t.Fatal(err)
-					}
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("%s, %s: the settings resolver never started", command, c.name)
-				}
+			// The resolver opens alive before it says it has started, so
+			// opening alive here returns before started can be read.
+			held, err := os.Open(alive)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for i, sig := range c.sigs {
-				if i > 0 {
-					time.Sleep(200 * time.Millisecond)
-				}
+			if _, err := os.ReadFile(started); err != nil {
+				t.Fatal(err)
+			}
+			// A process takes its pending signals lowest number first, so a
+			// hangup sent before an interrupt is taken first however close
+			// together they land.
+			for _, sig := range c.sigs {
 				if err := syscall.Kill(c.to(cmd.Process.Pid), sig); err != nil {
 					t.Fatal(err)
 				}
 			}
-			err := cmd.Wait()
+			err = cmd.Wait()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), "planwright: "+command+": "+c.saying) {
 				t.Errorf("%s stopped by %s ended %v: %s", command, c.name, err, errw.String())
 			}
-			for deadline := time.Now().Add(5 * time.Second); syscall.Kill(resolverPid, 0) == nil; time.Sleep(20 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Errorf("%s, %s: the settings resolver outlived the command", command, c.name)
-					break
-				}
+			// alive reads to its end once the resolver, its last writer, ends.
+			if _, err := io.ReadAll(held); err != nil {
+				t.Error(err)
+			}
+			if err := held.Close(); err != nil {
+				t.Error(err)
 			}
 		}
 	}

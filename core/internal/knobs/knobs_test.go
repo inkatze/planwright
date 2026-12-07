@@ -3,10 +3,10 @@ package knobs
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -67,91 +67,76 @@ func TestUnreadableSettingsRefuse(t *testing.T) {
 }
 
 // A cancelled lookup returns even while a command the resolver started still
-// holds its output open.
+// holds its output open. A lookup that waited on it would hang the test
+// rather than fail it, as a test may not bound the wait on the real clock.
 func TestACancelledLookupDoesNotWaitOnTheResolversChildren(t *testing.T) {
-	dir := root(t, "sleep 5; echo 7d")
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	start := time.Now()
+	started := fifo(t, "started")
+	dir := root(t, "echo > '"+started+"'\nsleep 3600\necho 7d\n")
+	ctx := cancelOnRead(t, started)
 	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
 		t.Errorf("a cancelled lookup resolved to %v", d)
 	}
-	if took := time.Since(start); took > 4*time.Second {
-		t.Errorf("the cancelled lookup took %v", took)
+	if ctx.Err() == nil {
+		t.Error("the lookup ended before the resolver started")
 	}
 }
 
-// A cancelled lookup leaves nothing the resolver started running.
+// A cancelled lookup leaves nothing the resolver started running: the
+// resolver and its child each hold alive's write end, which reads to its end
+// only once both are gone. One left running hangs the test rather than fail
+// it, as a test may not bound the wait on the real clock.
 func TestACancelledLookupEndsTheResolversChildren(t *testing.T) {
-	pidfile := filepath.Join(t.TempDir(), "pid")
-	dir := root(t, "sleep 30 &\necho $! > '"+pidfile+"'\nwait\n")
-	ctx, cancel := context.WithCancel(t.Context())
+	alive, started := fifo(t, "alive"), fifo(t, "started")
+	dir := root(t, "exec 3>'"+alive+"'\nsleep 3600 &\necho > '"+started+"'\nwait\n")
+	held := make(chan *os.File, 1)
 	go func() {
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if b, err := os.ReadFile(pidfile); err == nil && strings.HasSuffix(string(b), "\n") {
-				break
-			}
+		f, err := os.Open(alive)
+		if err != nil {
+			t.Error(err)
 		}
-		cancel()
+		held <- f
 	}()
+	ctx := cancelOnRead(t, started)
 	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
 		t.Fatalf("a cancelled lookup resolved to %v", d)
 	}
-	b, err := os.ReadFile(pidfile)
-	if err != nil {
-		t.Fatal(err)
+	if ctx.Err() == nil {
+		t.Fatal("the lookup ended before the resolver started")
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatal(err)
+	f := <-held
+	if f == nil {
+		t.FailNow()
 	}
-	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the resolver's child %d outlived the cancelled lookup", pid)
-		}
+	defer f.Close()
+	if _, err := io.ReadAll(f); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// ended reports whether the process is gone or killed. A killed process that
-// nothing has reaped yet still takes a signal, as an orphan does where no
-// init collects it, so its state is read where the system shows one.
-func ended(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
-		return true
+// fifo makes a named pipe: opening one end blocks until the other is open,
+// and reading it ends once every writer has closed it, so a test waits on a
+// process without reading the clock.
+func fifo(t *testing.T, name string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return false
-	}
-	// The state follows the command name, which may hold a parenthesis itself.
-	return bytes.HasPrefix(b[bytes.LastIndexByte(b, ')')+1:], []byte(" Z"))
+	return p
 }
 
-// A killed child its parent has not waited on counts as ended.
-func TestEndedCountsAKilledProcessNothingReaped(t *testing.T) {
-	if _, err := os.Stat("/proc/self/stat"); err != nil {
-		t.Skip("no process states to read here")
-	}
-	cmd := exec.CommandContext(t.Context(), "sleep", "30")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	pid := cmd.Process.Pid
-	if ended(pid) {
-		t.Fatalf("the running child %d reads as ended", pid)
-	}
-	if err := cmd.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(5 * time.Second); !ended(pid); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the killed child %d, not yet waited on, never read as ended", pid)
+// cancelOnRead is a context cancelled once something has written to the named
+// pipe p and closed it.
+func cancelOnRead(t *testing.T, p string) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	go func() {
+		if _, err := os.ReadFile(p); err == nil {
+			cancel()
 		}
-	}
-	if syscall.Kill(pid, 0) != nil {
-		t.Errorf("the killed child %d was reaped before the wait", pid)
-	}
-	_ = cmd.Wait()
+	}()
+	return ctx
 }
 
 // A resolver asked for the key, its type and no degraded value is read; an
