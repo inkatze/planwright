@@ -168,9 +168,22 @@ printf '%s\n' "{\"type\":\"rate_limit_event\",\"decoy\":{\"five_hour\":{\"utiliz
   || fail "persist: a decoy or the overage window was read as a window: $(cat "$w/ratelimit")"
 frame - - 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 360)) \
   || fail "persist: a frame without a five-hour window was refused"
-[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 360))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
-  || fail "persist: a window the frame left out was read from another window: $(cat "$w/ratelimit")"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 360))${TAB}absent${TAB}absent${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+  || fail "persist: a window the frame left out was not stored as absent: $(cat "$w/ratelimit")"
 pass "persist stores whole-number readings and reads windows by exact name inside unifiedWindows"
+
+# A window the frame carries out of grammar is unknown (`-`), never absent: a
+# five-hour window over its limit reads above 1.
+frame 1.17 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 420)) \
+  || fail "persist: a frame with a five-hour window over its limit was refused"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+  || fail "persist: a five-hour window over its limit was stored as other than unknown: $(cat "$w/ratelimit")"
+before=$(cat "$w/ratelimit")
+rc=0
+frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
+[ "$rc" = 1 ] || fail "persist: a frame with neither window exited $rc, not 1"
+[ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with neither window replaced the stored frame"
+pass "a window the frame leaves out is absent, one out of grammar unknown, and a frame with neither is refused"
 
 # The link's target is a real directory, so only the link check can refuse it.
 mkdir -p "$tmp/elsewhere"
@@ -247,10 +260,11 @@ win "$out" weekly | grep -q "${TAB}above$" || fail "clearance: the weekly window
 pass "clearance refused when the session is low but the weekly is not"
 
 new_home session-prehold
-# The session reading with the furthest reset arrived before the hold; only
-# the weekly window has a post-hold reading.
+# The session reading with the furthest reset arrived before the hold; the
+# post-hold frame carries the five-hour window over its limit, so only the
+# weekly window has a post-hold reading.
 put early $((NOW - 3600)) 0.10 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
-put late $((NOW - 60)) - - 0.10 $((NOW + 2 * 86400))
+put late $((NOW - 60)) 1.17 $((NOW + 2 * HOUR)) 0.10 $((NOW + 2 * 86400))
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a session window without a post-hold reading exited $rc, not 1: $out"
@@ -274,6 +288,39 @@ out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a reading received at the hold's start cleared it: $out"
 win "$out" session | grep -q "${TAB}pre-hold$" || fail "clearance: a reading at the hold's start is not pre-hold: $out"
 pass "clearance refused on a reading received in the hold's first second"
+
+# An account with no five-hour window (only the weekly limit): its frames
+# leave the window out, so a five-hour reading from before the hold, an
+# earlier account's over its limit, holds nothing once a frame received after
+# the hold shows the window absent. The weekly window still governs.
+new_home no-five-hour
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+put new $((NOW - 60)) - - 0.10 $((NOW + 2 * 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a stale five-hour reading held an account with no five-hour window (exit $rc): $out"
+win "$out" session | grep -q "${TAB}absent$" || fail "clearance: the session window is not reported absent: $out"
+[ "$(verdict "$out")" = cleared ] || fail "clearance: the verdict with no five-hour window is not cleared: $out"
+put new $((NOW - 60)) - - 0.65 $((NOW + 2 * 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a weekly window above threshold cleared with no five-hour window: $out"
+win "$out" weekly | grep -q "${TAB}above$" || fail "clearance: the weekly window is not reported above: $out"
+# Only the newest post-hold frame says whether the account has the window: a
+# later one carrying it governs again.
+put new $((NOW - 120)) - - 0.10 $((NOW + 2 * 86400))
+put newer $((NOW - 60)) 0.95 $((NOW + 2 * HOUR)) 0.10 $((NOW + 2 * 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a later frame carrying the five-hour window over threshold cleared: $out"
+win "$out" session | grep -q "${TAB}above$" || fail "clearance: the later five-hour reading is not reported above: $out"
+# A frame from before the hold leaving the window out is no evidence.
+new_home no-five-hour-prehold
+put old $((NOW - 3600)) - - 0.10 $((NOW + 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a pre-hold frame without the five-hour window cleared: $out"
+pass "an account with no five-hour window clears on its weekly window alone, shown by the newest post-hold frame"
 
 new_home one-window
 # Frames carrying only the session window leave the weekly with no reading.

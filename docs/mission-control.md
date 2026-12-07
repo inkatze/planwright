@@ -186,7 +186,14 @@ recorded, and named in the report after the reset.
 When the window resets, nobody has to be there: the watcher sees the reset
 time pass, starts the queued work, and resumes each background session it
 started that stopped on the limit, telling it what happened and to pick up
-where it left off.
+where it left off. It resumes them one at a time across the computer: a
+session idle for hours has lost its prompt cache, so its first turn re-reads
+its whole conversation, and several at once can spend the fresh window in a
+minute. Each next resume waits five minutes after the last
+(`mission_control_usage_resume_gap`) and, when a reading since then shows
+the five-hour window, for it to be under 60%
+(`mission_control_usage_resume_ceiling`); the sessions waiting their turn
+sit in the queue meanwhile.
 Mission control is then woken without you: a background session gets the
 wake as a turn, and an attended one through its panel (one running without
 the panel only has the wake waiting in its input box). The first thing it
@@ -205,7 +212,10 @@ after the limit was hit, under each window's lowest restriction threshold,
 releases the rest. If that session hits the limit again, everything stays
 held until the next stated reset. With no stopped session to try, the
 watcher tells you once, and the hold waits for a reading or for you to
-tell mission control to resume.
+tell mission control to resume. An account with no five-hour window (only
+the weekly limit) needs the weekly reading alone: once a reading taken after
+the limit was hit leaves the five-hour window out, an older five-hour
+reading, such as one from the account used before a switch, holds nothing.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
