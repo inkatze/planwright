@@ -197,6 +197,7 @@ func installedAt(t *testing.T, exe string) *bytes.Buffer {
 func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 	for exe, want := range map[string]string{
 		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/libexec/planwright":         "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/home/u/.claude/plugins/cache/planwright/planwright/0.86.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":                   "/home/u/.claude/plugins/data/planwright-acme/overlay",
 		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":                   "/srv/claude-config/plugins/data/planwright-inline/overlay",
 		"/home/u/.claude/plugins/data/planwright-planwright/core/0.87.0/linux-amd64/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
