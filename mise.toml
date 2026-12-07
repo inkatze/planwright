@@ -448,12 +448,13 @@ description = "gitleaks over the git history, redacted so a found secret never l
 run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks."lint:go"]
-description = "golangci-lint over the core executable under core/, the default build and the broken-build harness's tags: the linters and the reason each other one stays off are in core/.golangci.yml"
+description = "golangci-lint over the core executable under core/, the default build and each of the broken-build harness's tags alone, as the harness builds them: the linters and the reason each other one stays off are in core/.golangci.yml"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 run = [
   'golangci-lint run ./...',
-  'golangci-lint run --build-tags planwright_allowall,planwright_nofloor ./...',
+  'golangci-lint run --build-tags planwright_allowall ./...',
+  'golangci-lint run --build-tags planwright_nofloor ./...',
 ]
 
 [tasks."scan:go-vuln"]
