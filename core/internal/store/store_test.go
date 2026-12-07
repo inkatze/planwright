@@ -31,7 +31,13 @@ func options(t *testing.T) Options {
 }
 
 // fake is the settable clock options gives a store.
-func fake(s *Store) *clock.Fake { return s.clock.(*clock.Fake) }
+func fake(s *Store) *clock.Fake {
+	f, ok := s.clock.(*clock.Fake)
+	if !ok {
+		panic("the store does not hold the fake clock options gives it")
+	}
+	return f
+}
 
 func open(t *testing.T, o Options) *Store {
 	t.Helper()
@@ -251,7 +257,7 @@ func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	// SQLite waits out the timeout on the real clock, out of the fake's
 	// reach, so the test reads back the timeout it was given instead of
 	// timing the wait.
-	if got, want := s.one(t, "PRAGMA busy_timeout"), fmt.Sprint(o.BusyTimeout.Milliseconds()); got != want {
+	if got, want := s.one(t, "PRAGMA busy_timeout"), strconv.FormatInt(o.BusyTimeout.Milliseconds(), 10); got != want {
 		t.Errorf("busy timeout %s ms, want %s", got, want)
 	}
 	err = s.PutRule(context.Background(), "r-2", "late")

@@ -18,7 +18,10 @@ type Clock interface {
 // Real reads the machine's clock.
 type Real struct{}
 
-func (Real) Now() time.Time                         { return time.Now() }
+// Now reads the machine's clock.
+func (Real) Now() time.Time { return time.Now() }
+
+// After sends the machine's reading once d has passed.
 func (Real) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
 // Fake is a settable clock. It moves only when set or advanced, forward or
@@ -37,12 +40,15 @@ type wait struct {
 // NewFake returns a fake clock reading at.
 func NewFake(at time.Time) *Fake { return &Fake{now: at} }
 
+// Now reads the fake's time.
 func (f *Fake) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.now
 }
 
+// After sends the fake's reading once it has been moved d past now; a d
+// not positive sends at once.
 func (f *Fake) After(d time.Duration) <-chan time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()

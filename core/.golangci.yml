@@ -190,6 +190,13 @@ linters:
         text: "of func `(\\(\\*hits\\)\\.(files|gh|gitDepth|gitPaths|gitOutputs|gitPush|shell|command|wrapper)|sedWrites|parseAPI|knownVars)` is high"
         linters:
           - gocognit
+      # The workflow-step rule's two walkers, each one pass over a step.
+      # Splitting either changes what the rule passes, so it is made with
+      # the rule's tests, never as a lint fix.
+      - path: ^internal/wfstep/
+        text: "of func `(step|judge)` is high"
+        linters:
+          - gocognit
       # Test fixtures are built loosely; a failing setup fails the test.
       - path: _test\.go
         linters:
