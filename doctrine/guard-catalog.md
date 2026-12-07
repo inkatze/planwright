@@ -69,7 +69,6 @@ consuming script. Each entry is one mapping with scalar fields:
   advisory breadth dimensions.
 - **`disposition`** (optional) — the [finding category](finding-categorization.md)
   a raised finding takes.
-- **`worker_checks`** (optional, `guards:` only): see the catalog's header.
 
 ### Supported format
 
