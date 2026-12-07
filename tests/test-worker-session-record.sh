@@ -1159,6 +1159,20 @@ while IFS= read -r d; do
 done <<EOF
 $shipped
 EOF
+# The fixture's stacks must cover every declaration the catalog ships, or a
+# new stack's malformed one would pass this check unseen.
+while IFS= read -r d; do
+  case "
+$shipped
+" in
+    *"
+$d
+"*) ;;
+    *) missing="$missing [$d: no fixture detects it]" ;;
+  esac
+done <<EOF
+$(sed -n 's/^[[:blank:]]*worker_checks:[[:blank:]]*"\(.*\)"[[:blank:]]*$/\1/p' "$REPO_ROOT/config/guard-catalog.yaml" | tr ';' '\n' | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//; /^$/d')
+EOF
 if [ -n "$shipped" ] && [ -z "$missing" ]; then
   pass "stack: every shipped declaration reaches the record and the guard"
 else

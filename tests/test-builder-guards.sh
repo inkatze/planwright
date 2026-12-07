@@ -552,7 +552,14 @@ mkdir -p "$tmp_wc/py" "$tmp_wc/x" "$tmp_wc/vend/deps/dep" "$tmp_wc/vend/_build/b
 : >"$tmp_wc/vend/deps/dep/package.json"
 : >"$tmp_wc/vend/_build/b/Cargo.toml"
 : >"$tmp_wc/vend/target/t/pyproject.toml"
+mkdir -p "$tmp_wc/vend/node_modules/n" "$tmp_wc/vend/.venv/v" "$tmp_wc/vend/venv/v" "$tmp_wc/vend/vendor/v"
+: >"$tmp_wc/vend/node_modules/n/Cargo.toml"
+: >"$tmp_wc/vend/.venv/v/a_test.go"
+: >"$tmp_wc/vend/venv/v/go.mod"
+: >"$tmp_wc/vend/vendor/v/package.json"
 for d in ex go js rs py none nested x vend; do wc_git "$tmp_wc/$d"; done
+# A host's global ignore list must not make the excluded trees untracked.
+git -C "$tmp_wc/vend" add -f .
 # An untracked dependency tree's manifest, the way `mix deps.get` leaves one.
 mkdir -p "$tmp_wc/ex/deps/dep"
 : >"$tmp_wc/ex/deps/dep/package.json"
@@ -618,9 +625,47 @@ out=$(wc_run "$tmp_wc/vend")
 if [ "$out" = "mix test
 mix test <path>...
 mix deps.get" ]; then
-  pass "a tracked manifest under deps/, _build/ or target/ detects nothing"
+  pass "a tracked manifest under a dependency or build tree detects nothing"
 else
   fail "a vendored or build tree's manifest detected a stack: $out"
+fi
+# Signal globs: `.` is literal, `*` stops at `/`, and a signal with a `/`
+# matches the end of a tracked path.
+cat >"$tmp_wc/globcat.yaml" <<'EOF'
+guards:
+  - id: g-dot
+    category: test-runner
+    tool: g
+    detect: "x.cfg"
+    core: true
+    worker_checks: "g dot"
+  - id: g-slash
+    category: test-runner
+    tool: g
+    detect: "conf/*.ini"
+    core: true
+    worker_checks: "g slash"
+EOF
+mkdir -p "$tmp_wc/globno/conf/deep" "$tmp_wc/globno/a/conf/deep" "$tmp_wc/globyes/sub/conf" "$tmp_wc/globyes/d"
+: >"$tmp_wc/globno/xacfg"
+: >"$tmp_wc/globno/conf/deep/z.ini"
+: >"$tmp_wc/globno/a/conf/deep/z.ini"
+: >"$tmp_wc/globyes/sub/conf/k.ini"
+: >"$tmp_wc/globyes/d/x.cfg"
+wc_git "$tmp_wc/globno"
+wc_git "$tmp_wc/globyes"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/globcat.yaml" "$tmp_wc/globno" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a signal's '.' is literal and its '*' never crosses '/'"
+else
+  fail "signal globs over-matched: $out"
+fi
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/globcat.yaml" "$tmp_wc/globyes" 2>/dev/null)
+if [ "$out" = "g dot
+g slash" ]; then
+  pass "a bare signal matches a file name, a dir/glob signal a path's end"
+else
+  fail "signal globs under-matched: $out"
 fi
 mkdir -p "$tmp_wc/nogit"
 : >"$tmp_wc/nogit/mix.exs"
