@@ -7,7 +7,7 @@
 # fails on every new occurrence instead of trusting review to spot it.
 #
 # SCANNED: every file under scripts/ (at any depth) with a .sh suffix or a
-# `#!` first line, every file under githooks/, the `#!` files under bin/,
+# `#!` first line, every file under githooks/, the `#!` files under libexec/,
 # the task `run` and `run_windows` values in mise.toml (not their
 # descriptions), lefthook.yml, .gitignore, and the YAML under .github/workflows/
 # and .github/actions/. Skipped: full-line
@@ -143,10 +143,10 @@ list_file() {
 # never follows a link.
 # A newline in a name would split it across two list lines, so such a name is
 # refused before the list is read; a tab is refused by list_file.
-# bin/ and .github/actions/ are scanned where they exist; an adopter tree may
+# libexec/ and .github/actions/ are scanned where they exist; an adopter tree may
 # have neither.
 scan_dirs='scripts githooks .github/workflows'
-for f in bin .github/actions; do
+for f in libexec .github/actions; do
   [ ! -L "$repo_root/$f" ] || die "$f/ is a symlink; refusing to follow it out of the tree"
   if [ -d "$repo_root/$f" ]; then scan_dirs="$scan_dirs $f"; fi
 done
@@ -163,7 +163,7 @@ while IFS= read -r rel; do
   case $rel in
     scripts/*.sh | githooks/* | .github/workflows/*.yml | .github/workflows/*.yaml) ;;
     .github/actions/*.yml | .github/actions/*.yaml) ;;
-    scripts/* | bin/*)
+    scripts/* | libexec/*)
       # An unreadable file cannot show its shebang, so it is refused here
       # rather than quietly classed as not a script.
       [ ! -L "$f" ] || die "$rel is a symlink; refusing to follow it out of the tree"
@@ -239,7 +239,7 @@ scan='
   function scan_plain(rel, path,   line, n, r, term, dash_term, body) {
     n = 0; term = ""
     strip_trailing = (rel != ".gitignore")
-    shell = (rel ~ /^(scripts|githooks|bin)\//)
+    shell = (rel ~ /^(scripts|githooks|libexec)\//)
     while ((r = (getline line < path)) > 0) {
       n++
       if (term != "") {

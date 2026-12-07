@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests for bin/planwright: it fetches the core executable on first use,
+# Tests for libexec/planwright: it fetches the core executable on first use,
 # verifies it against the committed pin, the release's attestation and its
 # version, and holds every later call to the pin
 # (core-rewrite REQ-B1.7, REQ-B1.9, REQ-B1.1).
@@ -21,7 +21,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/no-timeout-path.sh
 . "$here/lib/no-timeout-path.sh"
 REPO_ROOT=$(cd "$here/.." && pwd)
-L="$REPO_ROOT/bin/planwright"
+L="$REPO_ROOT/libexec/planwright"
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME PLANWRIGHT_CORE_FIXTURE_RELEASE
 # The fixture release is honoured only beside this second, test-only opt-in.
 export PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
@@ -31,7 +31,7 @@ fail() {
   exit 1
 }
 
-[ -x "$L" ] || fail "bin/planwright missing or not executable"
+[ -x "$L" ] || fail "libexec/planwright missing or not executable"
 
 # The PATH a hasher stub delegates to, captured before any stub dir joins it.
 real_path=$PATH
@@ -64,8 +64,8 @@ sha() {
 # new_tree <dir> <version>: a plugin tree holding the launcher, the lock
 # library it sources, and a manifest at <version>.
 new_tree() {
-  mkdir -p "$1/bin" "$1/scripts" "$1/.claude-plugin" "$1/core"
-  cp "$L" "$1/bin/planwright"
+  mkdir -p "$1/libexec" "$1/scripts" "$1/.claude-plugin" "$1/core"
+  cp "$L" "$1/libexec/planwright"
   cp "$REPO_ROOT/scripts/lock-lib.sh" "$1/scripts/"
   cat >"$1/.claude-plugin/plugin.json" <<EOF
 {
@@ -138,7 +138,7 @@ run_l() {
   shift 3
   rc=0
   PLANWRIGHT_CORE_HOME=$h PLANWRIGHT_CORE_FIXTURE_RELEASE=$rel \
-    "$t/bin/planwright" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    "$t/libexec/planwright" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
 
 no_leftovers() {
@@ -221,7 +221,7 @@ no_leftovers "$tmp/h6" 2.0.0 "unpinned version"
 t="$tmp/t6b"
 new_tree "$t" 1.2.3
 rc=0
-PLANWRIGHT_CORE_HOME="$tmp/h6b" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+PLANWRIGHT_CORE_HOME="$tmp/h6b" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "committed pin without a release: exit $rc, want 69"
 grep -q "the pin names 'none'" "$tmp/err" || fail "committed pin without a release: $(cat "$tmp/err")"
 [ ! -e "$tmp/h6b/1.2.3" ] || fail "committed pin without a release: something was installed"
@@ -277,7 +277,7 @@ cp "$tmp/r7d-real/release.sha256" "$t/core/release.sha256"
 run_l "$t" "$tmp/h7d" "$tmp/r7d" --version
 [ "$rc" = 0 ] || fail "fixture leftover setup: exit $rc: $(cat "$tmp/err")"
 rc=0
-PLANWRIGHT_CORE_HOME="$tmp/h7d" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+PLANWRIGHT_CORE_HOME="$tmp/h7d" "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "fixture leftover: exit $rc, want 69"
 [ ! -s "$tmp/out" ] || fail "fixture leftover: the fixture executable ran: $(cat "$tmp/out")"
 grep -q 'is not the asset' "$tmp/err" || fail "fixture leftover: $(cat "$tmp/err")"
@@ -321,7 +321,7 @@ new_release "$tmp/r9" 1.2.3
 for i in 1 2; do
   (
     PLANWRIGHT_CORE_HOME="$tmp/h9" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r9" \
-      "$t/bin/planwright" --version >"$tmp/c$i.out" 2>"$tmp/c$i.err"
+      "$t/libexec/planwright" --version >"$tmp/c$i.out" 2>"$tmp/c$i.err"
     echo $? >"$tmp/c$i.rc"
   ) &
 done
@@ -339,7 +339,7 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r10" 1.2.3
 rc=0
 PATH=$nohash PLANWRIGHT_CORE_HOME="$tmp/h10" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r10" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "no hasher: exit $rc, want 69: $(cat "$tmp/err")"
 grep -q 'sha256' "$tmp/err" || fail "no hasher: stderr names no hasher"
 no_leftovers "$tmp/h10" 1.2.3 "no hasher"
@@ -390,7 +390,7 @@ gh_case() {
   : >"$tmp/g-$1.log"
   rc=0
   PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-$1.log" FAKE_GH_SRC="$tmp/gr-$1" FAKE_GH_FAIL="${2-}" \
-    PLANWRIGHT_CORE_HOME="$tmp/gh-$1" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+    PLANWRIGHT_CORE_HOME="$tmp/gh-$1" "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
 gh_case ok
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "gh fetch: exit $rc: $(cat "$tmp/err")"
@@ -420,7 +420,7 @@ new_tree "$t" 1.2.3
 new_release "$tmp/gr-nogh" 1.2.3
 cp "$tmp/gr-nogh/release.sha256" "$t/core/release.sha256"
 rc=0
-PATH=$nogh PLANWRIGHT_CORE_HOME="$tmp/gh-nogh" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+PATH=$nogh PLANWRIGHT_CORE_HOME="$tmp/gh-nogh" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "no gh: exit $rc, want 69"
 grep -q 'gh is needed' "$tmp/err" || fail "no gh: stderr does not name gh: $(cat "$tmp/err")"
 no_leftovers "$tmp/gh-nogh" 1.2.3 "no gh"
@@ -433,13 +433,13 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r11" 1.2.3
 rc=0
 CLAUDE_PLUGIN_DATA="$tmp/pd" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r11" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/pd/core/1.2.3/$plat/planwright" ] \
   || fail "CLAUDE_PLUGIN_DATA home: exit $rc, $(cat "$tmp/err")"
 t="$tmp/claude/plugins/cache/mkt/planwright/1.2.3"
 new_tree "$t" 1.2.3
 rc=0
-PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r11" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r11" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/claude/plugins/data/planwright-mkt/core/1.2.3/$plat/planwright" ] \
   || fail "derived marketplace home: exit $rc, $(cat "$tmp/err")"
 
@@ -454,10 +454,26 @@ cmp -s "$tmp/wclaude/planwright/core/release.sha256" "$REPO_ROOT/core/release.sh
 new_release "$tmp/rw" "$v"
 rc=0
 CLAUDE_DIR="$tmp/wclaude" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/rw" \
-  "$tmp/wclaude/planwright/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$tmp/wclaude/planwright/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "planwright $v" ] \
   && [ -x "$tmp/wclaude/planwright/planwright/core/$v/$plat/planwright" ] \
   || fail "writer install: the launcher did not fetch and run ($rc): $(cat "$tmp/err")"
+[ ! -e "$tmp/wclaude/planwright/bin" ] || fail "writer install: a fresh install created bin/"
+
+# --- an install from before the launcher left bin/ keeps working by that
+# path: a re-install replaces its stale bin/planwright with the current one.
+mkdir -p "$tmp/wclaude/planwright/bin" || fail "cannot stage the old bin/"
+printf '#!/bin/sh\necho stale launcher\n' >"$tmp/wclaude/planwright/bin/planwright"
+chmod +x "$tmp/wclaude/planwright/bin/planwright"
+CLAUDE_DIR="$tmp/wclaude" /bin/sh scripts/install.sh >"$tmp/out" 2>"$tmp/err" \
+  || fail "writer re-install failed: $(cat "$tmp/err")"
+cmp -s "$tmp/wclaude/planwright/bin/planwright" "$L" \
+  || fail "writer re-install: the old bin/planwright was not refreshed"
+rc=0
+CLAUDE_DIR="$tmp/wclaude" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/rw" \
+  "$tmp/wclaude/planwright/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "planwright $v" ] \
+  || fail "writer re-install: the old bin/planwright path did not run ($rc): $(cat "$tmp/err")"
 
 # --- macOS: a quarantined asset still runs once verified.
 if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
@@ -481,7 +497,7 @@ rc=0
 (
   unset PLANWRIGHT_CORE_FIXTURE_OPT_IN
   PLANWRIGHT_CORE_HOME="$tmp/h13" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r13" \
-    "$t/bin/planwright" --version
+    "$t/libexec/planwright" --version
 ) >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "fixture without opt-in: exit $rc, want 69"
 grep -q 'PLANWRIGHT_CORE_FIXTURE_OPT_IN' "$tmp/err" || fail "fixture without opt-in: stderr names no opt-in: $(cat "$tmp/err")"
@@ -489,7 +505,7 @@ grep -q 'PLANWRIGHT_CORE_FIXTURE_OPT_IN' "$tmp/err" || fail "fixture without opt
 no_leftovers "$tmp/h13" 1.2.3 "fixture without opt-in"
 rc=0
 PLANWRIGHT_CORE_HOME="$tmp/h13" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r13" PLANWRIGHT_CORE_FIXTURE_OPT_IN=yes \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "fixture with a wrong opt-in value: exit $rc, want 69"
 run_l "$t" "$tmp/h13" "$tmp/r13" --version
 [ "$rc" = 0 ] || fail "fixture with opt-in: exit $rc: $(cat "$tmp/err")"
@@ -532,7 +548,7 @@ chmod +x "$tmp/vanishhash/sha256sum"
 rc=0
 PATH="$tmp/vanishhash:$PATH" PW_TEST_REALPATH=$real_path PW_TEST_EXE="$tmp/h15/1.2.3/$plat/planwright" \
   PLANWRIGHT_CORE_HOME="$tmp/h15" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15" \
-  "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "vanished executable: exit $rc, want 69: $(cat "$tmp/err")"
 grep -q 'was removed while starting' "$tmp/err" || fail "vanished executable: stderr does not say it was removed: $(cat "$tmp/err")"
 
@@ -554,7 +570,7 @@ count_run() {
   rc=0
   PATH="$tmp/counthash:$PATH" PW_TEST_REALPATH=$real_path PW_TEST_HASHES="$tmp/t15b.hashes" \
     PW_TEST_CALLS="$tmp/t15b.calls" PLANWRIGHT_CORE_HOME="$tmp/h15b" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r15b" \
-    "$t/bin/planwright" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    "$t/libexec/planwright" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
 count_run --version
 [ "$rc" = 0 ] || fail "unchanged executable setup: exit $rc: $(cat "$tmp/err")"
@@ -582,13 +598,13 @@ run_l "$t" "$tmp/h16" "$tmp/r16" --version
 rc=0
 (
   unset LC_ALL CDPATH
-  PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" "$t/bin/planwright" env
+  PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" "$t/libexec/planwright" env
 ) >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL=<unset> CDPATH=<unset>" ] \
   || fail "caller env unset: exit $rc, got $(cat "$tmp/out")"
 rc=0
 LC_ALL=en_US.UTF-8 CDPATH=/nowhere PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
-  "$t/bin/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL=en_US.UTF-8 CDPATH=/nowhere" ] \
   || fail "caller env set: exit $rc, got $(cat "$tmp/out")"
 
@@ -643,7 +659,7 @@ for mode in fail junk; do
   new_release "$tmp/r20-$mode" 1.2.3
   rc=0
   PATH="$fh:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h20-$mode" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r20-$mode" \
-    "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+    "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" = 69 ] || fail "hasher $mode: exit $rc, want 69"
   grep -q 'does not match' "$tmp/err" && fail "hasher $mode: read as a mismatch: $(cat "$tmp/err")"
   if [ "$mode" = fail ]; then
@@ -662,7 +678,7 @@ if command -v openssl >/dev/null 2>&1; then
   new_release "$tmp/r21" 1.2.3
   rc=0
   PATH=$onlyssl PLANWRIGHT_CORE_HOME="$tmp/h21" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r21" \
-    "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+    "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "openssl only: exit $rc: $(cat "$tmp/err")"
 fi
 
@@ -676,19 +692,19 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r22" 1.2.3
 rc=0
 PLANWRIGHT_CORE_HOME="$tmp/h22" CLAUDE_PLUGIN_DATA="$tmp/pd22" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/h22/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/pd22" ] \
   || fail "PLANWRIGHT_CORE_HOME does not win: exit $rc"
 rc=0
 CLAUDE_PLUGIN_DATA="$tmp/pd22" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/pd22/core/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/claude2/plugins/data" ] \
   || fail "CLAUDE_PLUGIN_DATA does not win over the marketplace path: exit $rc"
 # ...and a marketplace name outside [A-Za-z0-9_-] is made safe in the id.
 t="$tmp/claude3/plugins/cache/mk.t/planwright/1.2.3"
 new_tree "$t" 1.2.3
 rc=0
-PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r22" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/claude3/plugins/data/planwright-mk-t/core/1.2.3/$plat/planwright" ] \
   || fail "marketplace id not sanitised: exit $rc: $(ls "$tmp/claude3/plugins/data" 2>&1)"
 
@@ -738,7 +754,7 @@ for case_repo in 'git:https://github.com/example/planwright.git' 'other:https://
   : >"$tmp/g-repo-$name.log"
   rc=0
   PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g-repo-$name.log" FAKE_GH_SRC="$tmp/gr-repo-$name" \
-    PLANWRIGHT_CORE_HOME="$tmp/gh-repo-$name" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+    PLANWRIGHT_CORE_HOME="$tmp/gh-repo-$name" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
   if [ "$name" = git ]; then
     [ "$rc" = 0 ] || fail "repository with .git: exit $rc: $(cat "$tmp/err")"
     grep -q -- '--repo example/planwright --dir' "$tmp/g-repo-$name.log" || fail "repository with .git: $(cat "$tmp/g-repo-$name.log")"
@@ -783,16 +799,16 @@ run_l "$t" "$tmp/h43" "$tmp/r43" status 'a b' c
 # --- an empty LC_ALL comes back empty, not unset.
 rc=0
 LC_ALL='' PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
-  "$tmp/t16/bin/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$tmp/t16/libexec/planwright" env >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "LC_ALL= CDPATH=<unset>" ] || fail "empty LC_ALL: got $(cat "$tmp/out")"
 
 # --- a relative call resolves its own tree whatever the caller's CDPATH.
-mkdir -p "$tmp/decoy/bin"
+mkdir -p "$tmp/decoy/libexec"
 rc=0
 (
   cd "$tmp/t16" || exit 99
   CDPATH="$tmp/decoy" PLANWRIGHT_CORE_HOME="$tmp/h16" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r16" \
-    bin/planwright --version
+    libexec/planwright --version
 ) >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "planwright 1.2.3" ] || fail "relative call under CDPATH: exit $rc: $(cat "$tmp/err")"
 
@@ -829,7 +845,7 @@ new_release "$tmp/r28" 1.2.3
 rc=0
 (
   unset HOME CLAUDE_DIR
-  PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r28" "$t/bin/planwright" --version
+  PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r28" "$t/libexec/planwright" --version
 ) >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "HOME unset: exit $rc, want 69: $(cat "$tmp/err")"
 grep -q 'PLANWRIGHT_CORE_HOME' "$tmp/err" || fail "HOME unset: stderr names no remedy: $(cat "$tmp/err")"
@@ -849,7 +865,7 @@ chmod +x "$tmp/prunehash/sha256sum"
 rc=0
 PATH="$tmp/prunehash:$PATH" PW_TEST_EXE="$tmp/h29/1.2.3/$plat/planwright" \
   PLANWRIGHT_CORE_HOME="$tmp/h29" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r29" \
-  "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "prune race: exit $rc, want 69"
 grep -q 'was removed while starting' "$tmp/err" || fail "prune race: $(cat "$tmp/err")"
 
@@ -864,7 +880,7 @@ printf '#!/bin/sh\ncase $2 in */planwright) exit 1 ;; esac\nexec /bin/mv "$@"\n'
 chmod +x "$tmp/failmv/mv"
 rc=0
 PATH="$tmp/failmv:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r30" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "failed move: exit $rc, want 69"
 no_leftovers "$tmp/h30" 1.2.3 "failed move"
 # ...and so does one whose record cannot be moved, after the executable was:
@@ -883,7 +899,7 @@ EOF
 chmod +x "$tmp/failmvr/mv"
 rc=0
 MV_LOG="$tmp/t30r.mv" PATH="$tmp/failmvr:$PATH" PLANWRIGHT_CORE_HOME="$tmp/h30r" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r30r" \
-  "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] || fail "failed record move: exit $rc, want 69"
 no_leftovers "$tmp/h30r" 1.2.3 "failed record move"
 [ "$(sed -n 1p "$tmp/t30r.mv")" = "$tmp/h30r/1.2.3/$plat/planwright" ] \
@@ -987,7 +1003,7 @@ interrupted_case() {
       cp "$tmp/gr-int-$name/release.sha256" "$t/core/release.sha256"
       PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/$name.log" FAKE_GH_SRC="$tmp/gr-int-$name" FAKE_GH_FAIL=hang \
         PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=8 \
-        PLANWRIGHT_CORE_HOME="$tmp/h-int-$name" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+        PLANWRIGHT_CORE_HOME="$tmp/h-int-$name" "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
       ;;
     version)
       t="$tmp/t-int-$name"
@@ -995,7 +1011,7 @@ interrupted_case() {
       new_release "$tmp/r-int-$name" 1.2.3
       PW_TEST_VERSION_HANG=1 PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=8 \
         PLANWRIGHT_CORE_HOME="$tmp/h-int-$name" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-int-$name" \
-        "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+        "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
       ;;
   esac
   lpid=$!
@@ -1023,11 +1039,11 @@ interrupted_case() {
   fi
   # The watchdog ends on its own signal, so give it the same grace.
   i=0
-  while pgrep -f "$t/bin/planwright" >"$tmp/left" && [ "$i" -lt 30 ]; do
+  while pgrep -f "$t/libexec/planwright" >"$tmp/left" && [ "$i" -lt 30 ]; do
     sleep 0.1
     i=$((i + 1))
   done
-  if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
+  if pgrep -f "$t/libexec/planwright" >"$tmp/left"; then
     fail "interrupted $name: a process of the launcher outlived it: $(cat "$tmp/left")"
   fi
 }
@@ -1048,7 +1064,7 @@ pidfile="$tmp/killed.pid"
 # is waited for before the stalled pid is judged.
 PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/killed.log" FAKE_GH_SRC="$tmp/gr-killed" FAKE_GH_FAIL=hang \
   PW_TEST_PIDFILE="$pidfile" PLANWRIGHT_CORE_FIXTURE_BOUND=3 \
-  PLANWRIGHT_CORE_HOME="$tmp/h-killed" "$t/bin/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
+  PLANWRIGHT_CORE_HOME="$tmp/h-killed" "$t/libexec/planwright" fixtures >"$tmp/out" 2>"$tmp/err" &
 lpid=$!
 i=0
 until [ -s "$pidfile" ] || [ "$i" -ge 100 ]; do
@@ -1059,11 +1075,11 @@ done
 kill -KILL "$lpid"
 wait "$lpid" 2>"$tmp/kill.err"
 i=0
-while pgrep -f "$t/bin/planwright" >"$tmp/left" && [ "$i" -lt 100 ]; do
+while pgrep -f "$t/libexec/planwright" >"$tmp/left" && [ "$i" -lt 100 ]; do
   sleep 0.1
   i=$((i + 1))
 done
-if pgrep -f "$t/bin/planwright" >"$tmp/left"; then
+if pgrep -f "$t/libexec/planwright" >"$tmp/left"; then
   fail "killed launcher: its watchdog outlived the bound: $(cat "$tmp/left")"
 fi
 kill -0 "$(cat "$pidfile")" 2>"$tmp/kill.err" \
@@ -1078,7 +1094,7 @@ new_release "$tmp/r-noterm" 1.2.3
 start=$(date +%s)
 rc=0
 PLANWRIGHT_CORE_FIXTURE_BOUND=20 PLANWRIGHT_CORE_HOME="$tmp/h-noterm" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r-noterm" \
-  /bin/sh -c 'trap "" TERM; exec "$1" fixtures' _ "$t/bin/planwright" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  /bin/sh -c 'trap "" TERM; exec "$1" fixtures' _ "$t/libexec/planwright" >"$tmp/out" 2>"$tmp/err" || rc=$?
 took=$(($(date +%s) - start))
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "fixtures ran" ] || fail "TERM ignored: exit $rc: $(cat "$tmp/err")"
 [ "$took" -lt 10 ] || fail "TERM ignored: took ${took}s, so a watchdog ran out its 20s bound"
@@ -1098,7 +1114,7 @@ t="$tmp/plugins/cache/x/claude/plugins/cache/mkt/planwright/1.2.3"
 new_tree "$t" 1.2.3
 new_release "$tmp/r33" 1.2.3
 rc=0
-PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r33" "$t/bin/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r33" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/plugins/cache/x/claude/plugins/data/planwright-mkt/core/1.2.3/$plat/planwright" ] \
   || fail "nested cache path: exit $rc, home not under the install's own Claude directory"
 

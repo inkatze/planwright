@@ -2,8 +2,8 @@
 # check-core-shims.sh — every scripts/*.sh carrying a
 # `# planwright-core-shim: <verb>` line is, under a `#!/bin/sh` first line,
 # exactly these two code lines and nothing else:
-#   bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
-#   exec "$bin/planwright" <verb> "$@"
+#   libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+#   exec "$libexec/planwright" <verb> "$@"
 # so it runs its own tree's launcher by path whatever PATH or CDPATH say, and
 # no body survives beside it. 69 is every shim's code (check-entry-points.sh).
 #
@@ -47,8 +47,8 @@ finding() {
   findings=$((findings + 1))
 }
 
-[ -f "$root/bin/planwright" ] && [ -x "$root/bin/planwright" ] \
-  || finding "bin/planwright is missing or not executable: shims have no stable name to exec"
+[ -f "$root/libexec/planwright" ] && [ -x "$root/libexec/planwright" ] \
+  || finding "libexec/planwright is missing or not executable: shims have no stable name to exec"
 
 # Unreadable scripts are findings: whether one is a shim is unknown.
 unread=0
@@ -88,11 +88,11 @@ for f in $marked; do
   [ "$(sed -n 1p "$f")" = '#!/bin/sh' ] || finding "$rel: a shim's first line is #!/bin/sh"
   # shellcheck disable=SC2016 # the shim's own text, compared literally
   want=$(printf '%s\n' \
-    'bin=$(CDPATH='"''"' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69' \
-    "exec \"\$bin/planwright\" $verb \"\$@\"")
+    'libexec=$(CDPATH='"''"' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69' \
+    "exec \"\$libexec/planwright\" $verb \"\$@\"")
   got=$(grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$')
   [ "$got" = "$want" ] \
-    || finding "$rel: a shim's code is exactly its own bin/ resolved and \`exec \"\$bin/planwright\" $verb \"\$@\"\`, nothing else"
+    || finding "$rel: a shim's code is exactly its own libexec/ resolved and \`exec \"\$libexec/planwright\" $verb \"\$@\"\`, nothing else"
 done
 IFS=$old_ifs
 set +f

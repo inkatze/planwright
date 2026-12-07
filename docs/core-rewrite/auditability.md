@@ -16,7 +16,7 @@ floor, `check:bash32`); every other duty the shell wording carried is kept.
   executable links are judged at adoption instead, in
   [Core dependency adoption](dependencies.md).
 - **Source in this repository.** Nothing runs that cannot be read here: the
-  shell under `scripts/`, `githooks/` and `bin/`, the executable's Go
+  shell under `scripts/`, `githooks/` and `libexec/`, the executable's Go
   source under `core/`, and the mission-control mod's TypeScript under
   `hooks/mission-control/`.
 - **A reproducible build with a pinned checksum.** A compiled artifact is
@@ -31,10 +31,10 @@ floor, `check:bash32`); every other duty the shell wording carried is kept.
 - **Run by a resolved literal absolute path.** A skill calls a plugin script
   by its resolved literal absolute path, never through an unexpanded variable
   ([plugin-script invocation](../../doctrine/plugin-script-invocation.md)).
-  In plugin delivery, the `planwright` command a skill reaches on the Bash
-  tool's `PATH` is the launcher in the plugin's own `bin/`; a writer-mode
-  install puts nothing on `PATH` and reaches the core only through the
-  shims. A shim execs that launcher by the path it resolved, and the
+  Neither delivery puts the launcher on the Bash tool's `PATH` (claude.ai
+  refuses a plugin with files in a top-level `bin/`, the folder Claude Code
+  would put there), so the core is reached through the shims or by the
+  launcher's own path, `libexec/planwright` in the installed tree. A shim execs that launcher by the path it resolved, and the
   launcher runs the executable only by the absolute path it resolved in its
   data home, subject to the checksum checks above.
 - **Lint and secret scan for each language under the check aggregate.**

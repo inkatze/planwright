@@ -2,14 +2,16 @@
 
 The core is one `planwright` executable, prebuilt per platform. Nobody
 installs a toolchain for it: the plugin ships a small shell launcher,
-`bin/planwright`, and the launcher fetches the executable the first time it
-runs.
+`libexec/planwright`, and the launcher fetches the executable the first time
+it runs.
 
 ## What happens on first use
 
-Claude Code puts the plugin's `bin/` on the Bash tool's `PATH`, so a skill or
-a shim runs `planwright <verb>`. On first use for a plugin version the
-launcher:
+A shim, or a skill holding the plugin's resolved root, runs
+`<root>/libexec/planwright <verb>`. The launcher is kept out of a top-level
+`bin/`: Claude Code would put that folder on the Bash tool's `PATH`, but
+claude.ai refuses a plugin with any file in it, and `claude plugin validate
+--strict` fails on one. On first use for a plugin version the launcher:
 
 1. reads the version from the installed manifest and picks the asset for this
    OS and architecture (`planwright-<version>-<os>-<arch>`);
@@ -47,9 +49,10 @@ elsewhere) can place an executable with a matching record, as they could
 already run code as the user. The fixture release's opt-in guards against
 accident, not against such a user.
 
-In writer mode (`scripts/install.sh`) nothing puts the launcher's `bin/` on
-the Bash tool's `PATH`, so the core is reached only through the shims, which
-exec their own tree's launcher by path.
+Writer mode (`scripts/install.sh`) copies the launcher to the same
+`libexec/planwright` under its namespace. An install made before the launcher
+moved keeps its `bin/planwright`, which a re-install refreshes with the
+current launcher so a caller using that path keeps working.
 
 The data home is `$CLAUDE_PLUGIN_DATA/core` when the harness sets it, the same
 `~/.claude/plugins/data/<plugin>-<marketplace>/core` derived from the install
@@ -115,8 +118,8 @@ becomes a shim of exactly this form, which `check:core-shims` enforces:
 ```sh
 #!/bin/sh
 # planwright-core-shim: <verb>
-bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
-exec "$bin/planwright" <verb> "$@"
+libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+exec "$libexec/planwright" <verb> "$@"
 ```
 
 ## Testing against a local release

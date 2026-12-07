@@ -166,7 +166,7 @@ mise run check      # the full local equivalent of the CI gate
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `libexec/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the core gates, one entry each:
   - `check:core`, whose suite fails any core test that reads the real clock
@@ -194,7 +194,7 @@ mise run check      # the full local equivalent of the CI gate
   decision keeps its signed body), described in
   [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `libexec/` where it
   exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the

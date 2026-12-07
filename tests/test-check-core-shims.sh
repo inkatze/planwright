@@ -32,15 +32,15 @@ trap 'rm -rf "$tmp"' EXIT
 
 # new_tree <dir>: the launcher, one ordinary script, and one good shim.
 new_tree() {
-  mkdir -p "$1/bin" "$1/scripts"
-  cp "$REPO_ROOT/bin/planwright" "$1/bin/"
+  mkdir -p "$1/libexec" "$1/scripts"
+  cp "$REPO_ROOT/libexec/planwright" "$1/libexec/"
   printf '#!/bin/sh\necho plain\n' >"$1/scripts/plain.sh"
   cat >"$1/scripts/replay.sh" <<'EOF'
 #!/bin/sh
 # planwright-core-shim: replay
 # Replays a window of recorded prompts through the core.
-bin=$(CDPATH='' cd -- "$(dirname -- "$0")/../bin" && pwd -P) || exit 69
-exec "$bin/planwright" replay "$@"
+libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+exec "$libexec/planwright" replay "$@"
 EOF
   chmod +x "$1/scripts/plain.sh" "$1/scripts/replay.sh"
 }
@@ -66,7 +66,7 @@ run_g "$tmp/bypass"
 [ "$rc" = 1 ] || fail "bypassing shim: exit $rc, want 1"
 grep -q 'scripts/replay.sh' "$tmp/err" || fail "bypassing shim: the finding does not name the file"
 
-# --- a shim that resolves its own bin/ but execs anything other than the
+# --- a shim that resolves its own libexec/ but execs anything other than the
 # launcher there fails: the exec line alone is the bypass. A bare
 # `planwright` resolves from the caller's PATH, which may hold another
 # install's launcher.
@@ -74,11 +74,11 @@ grep -q 'scripts/replay.sh' "$tmp/err" || fail "bypassing shim: the finding does
 for target in planwright \
   '"$HOME/.claude/plugins/data/planwright-planwright/core/1.0.0/linux-amd64/planwright"'; do
   new_tree "$tmp/bypass2"
-  T=$target awk '/^exec "\$bin\/planwright" / { print "exec " ENVIRON["T"] " replay \"$@\""; next } { print }' \
+  T=$target awk '/^exec "\$libexec\/planwright" / { print "exec " ENVIRON["T"] " replay \"$@\""; next } { print }' \
     "$tmp/bypass2/scripts/replay.sh" >"$tmp/s"
   mv "$tmp/s" "$tmp/bypass2/scripts/replay.sh"
-  grep -q '^bin=' "$tmp/bypass2/scripts/replay.sh" || fail "bypass2 fixture lost its bin line"
-  grep -q '"\$bin/planwright"' "$tmp/bypass2/scripts/replay.sh" && fail "bypass2 fixture kept the launcher exec"
+  grep -q '^libexec=' "$tmp/bypass2/scripts/replay.sh" || fail "bypass2 fixture lost its libexec line"
+  grep -q '"\$libexec/planwright"' "$tmp/bypass2/scripts/replay.sh" && fail "bypass2 fixture kept the launcher exec"
   run_g "$tmp/bypass2"
   [ "$rc" = 1 ] || fail "shim exec'ing $target: exit $rc, want 1"
   rm -rf "$tmp/bypass2"
@@ -115,7 +115,7 @@ chmod 644 "$tmp/unreadable/scripts/plain.sh"
 
 # --- a shim doing anything beside the exec fails.
 new_tree "$tmp/extra"
-awk '{ print } /^bin=/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay.sh" >"$tmp/s"
+awk '{ print } /^libexec=/ { print "rm -f \"$HOME/x\"" }' "$tmp/extra/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/extra/scripts/replay.sh"
 run_g "$tmp/extra"
 [ "$rc" = 1 ] || fail "shim with an extra command: exit $rc, want 1"
@@ -124,21 +124,21 @@ grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim w
 # --- a shim exec'ing a verb other than its marker names fails.
 new_tree "$tmp/verb"
 # shellcheck disable=SC2016 # the shim's own text
-sed 's|^exec "$bin/planwright" replay|exec "$bin/planwright" fixtures|' "$tmp/verb/scripts/replay.sh" >"$tmp/s"
+sed 's|^exec "$libexec/planwright" replay|exec "$libexec/planwright" fixtures|' "$tmp/verb/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/verb/scripts/replay.sh"
 run_g "$tmp/verb"
 [ "$rc" = 1 ] || fail "shim with a mismatched verb: exit $rc, want 1"
 grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim with a mismatched verb: refused for another reason: $(cat "$tmp/err")"
 
-# --- a shim resolving the launcher from PATH alone (no ../bin) fails: it
+# --- a shim resolving the launcher from PATH alone (no ../libexec) fails: it
 # could reach another install's launcher and its pin.
 new_tree "$tmp/path"
 # shellcheck disable=SC2016 # the shim's own text
-grep -v '^bin=' "$tmp/path/scripts/replay.sh" | sed 's|^exec "$bin/planwright"|exec planwright|' >"$tmp/s"
+grep -v '^libexec=' "$tmp/path/scripts/replay.sh" | sed 's|^exec "$libexec/planwright"|exec planwright|' >"$tmp/s"
 mv "$tmp/s" "$tmp/path/scripts/replay.sh"
 run_g "$tmp/path"
-[ "$rc" = 1 ] || fail "shim without its own bin: exit $rc, want 1"
-grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim without its own bin: refused for another reason: $(cat "$tmp/err")"
+[ "$rc" = 1 ] || fail "shim without its own libexec: exit $rc, want 1"
+grep -q "scripts/replay.sh: a shim's code is exactly" "$tmp/err" || fail "shim without its own libexec: refused for another reason: $(cat "$tmp/err")"
 
 # --- a malformed marker fails rather than being skipped.
 new_tree "$tmp/marker"
@@ -181,7 +181,7 @@ grep -q 'has no scripts/ directory' "$tmp/err" || fail "root with no scripts/: $
 # so only the verb's own check can refuse it.
 new_tree "$tmp/upper"
 # shellcheck disable=SC2016 # the shim's own text
-sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay/; s|^exec "$bin/planwright" replay|exec "$bin/planwright" Replay|' \
+sed 's/^# planwright-core-shim: replay$/# planwright-core-shim: Replay/; s|^exec "$libexec/planwright" replay|exec "$libexec/planwright" Replay|' \
   "$tmp/upper/scripts/replay.sh" >"$tmp/s"
 mv "$tmp/s" "$tmp/upper/scripts/replay.sh"
 run_g "$tmp/upper"
@@ -190,7 +190,7 @@ grep -q 'must name one verb of lowercase words' "$tmp/err" || fail "uppercase ve
 
 # --- no launcher, or one not executable, fails closed.
 new_tree "$tmp/nolauncher"
-chmod -x "$tmp/nolauncher/bin/planwright"
+chmod -x "$tmp/nolauncher/libexec/planwright"
 run_g "$tmp/nolauncher"
 [ "$rc" = 1 ] || fail "launcher not executable: exit $rc, want 1"
 
@@ -228,7 +228,7 @@ out=$(PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGHT_CORE_FIXTUR
   "$t/scripts/replay.sh" --window 1h) || fail "shim through the launcher: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim through the launcher printed: $out"
 
-# --- the shim's own bin/ wins over another `planwright` earlier on PATH.
+# --- the shim's own libexec/ wins over another `planwright` earlier on PATH.
 mkdir -p "$tmp/decoy"
 printf '#!/bin/sh\necho decoy\n' >"$tmp/decoy/planwright"
 chmod +x "$tmp/decoy/planwright"
@@ -236,11 +236,11 @@ out=$(PATH="$tmp/decoy:/usr/bin:/bin" PLANWRIGHT_CORE_HOME="$tmp/home" PLANWRIGH
   "$t/scripts/replay.sh" --window 1h) || fail "shim beside a decoy: exit $?"
 [ "$out" = "verb: replay --window 1h" ] || fail "shim beside a decoy reached: $out"
 
-# --- a relative call finds its own bin/ whatever the caller's CDPATH: a
-# decoy tree on CDPATH holding scripts/ and bin/planwright is never reached.
-mkdir -p "$tmp/cdecoy/scripts" "$tmp/cdecoy/bin"
-printf '#!/bin/sh\necho cdpath decoy\n' >"$tmp/cdecoy/bin/planwright"
-chmod +x "$tmp/cdecoy/bin/planwright"
+# --- a relative call finds its own libexec/ whatever the caller's CDPATH: a
+# decoy tree on CDPATH holding scripts/ and libexec/planwright is never reached.
+mkdir -p "$tmp/cdecoy/scripts" "$tmp/cdecoy/libexec"
+printf '#!/bin/sh\necho cdpath decoy\n' >"$tmp/cdecoy/libexec/planwright"
+chmod +x "$tmp/cdecoy/libexec/planwright"
 out=$(cd "$t" && CDPATH="$tmp/cdecoy" PATH=/usr/bin:/bin PLANWRIGHT_CORE_HOME="$tmp/home" \
   PLANWRIGHT_CORE_FIXTURE_RELEASE="$t/rel" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
   scripts/replay.sh --window 1h) || fail "relative shim under CDPATH: exit $?"

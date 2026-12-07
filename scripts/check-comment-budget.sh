@@ -35,7 +35,7 @@ knobs (lines, boundary-inclusive: a run equal to a threshold trips it).
 
 Surface (tracked files only, or every file under <tree> for --audit):
   *.sh under scripts/, tests/, githooks/, hooks/; the extensionless
-  githooks/ and bin/ files whose first line is a shebang; *.yml and *.yaml
+  githooks/ and libexec/ files whose first line is a shebang; *.yml and *.yaml
   under config/; lefthook.yml and mise.toml at the root; *.yml and *.yaml
   under .github/workflows/ and .github/actions/. Nothing else, so the
   suppression list, JSON, and seeds are outside it. A symlinked surface file is refused.
@@ -103,7 +103,7 @@ blank lines and lines starting `#` are skipped; one entry per path):
   other (untracked files included), compare the sequence of code lines.
   A trailing comment is part of its code line, so editing one is a code
   change. A changed sequence, or a surface file added or deleted since the
-  merge-base, is named and exits 1. githooks/ and bin/ files without an
+  merge-base, is named and exits 1. githooks/ and libexec/ files without an
   extension count as surface by name here. --root must be the repository's top
   level. The known limit holds here too: a changed heredoc body line
   beginning with `#` is not seen as a code change.
@@ -198,7 +198,7 @@ surface_names() {
   function surface(p) {
     return p ~ /^(scripts|tests|githooks|hooks)\/.*\.sh$/ || p ~ /^config\/.*\.ya?ml$/ ||
       p == "lefthook.yml" || p == "mise.toml" || p ~ /^\.github\/(workflows|actions)\/.*\.ya?ml$/ ||
-      (p ~ /^(githooks|bin)\// && p !~ /^(githooks|bin)\/.*\./)
+      (p ~ /^(githooks|libexec)\// && p !~ /^(githooks|libexec)\/.*\./)
   }
   {
     p = substr($0, length($1) + 2)
@@ -208,7 +208,7 @@ surface_names() {
 }
 
 # keep_files <dir> <out>: read surface_names output; refuse quoted paths and
-# symlinks, drop what is gone, and keep an extensionless githooks/ or bin/ file
+# symlinks, drop what is gone, and keep an extensionless githooks/ or libexec/ file
 # only with a shebang.
 keep_files() {
   : >"$2"
@@ -221,8 +221,8 @@ keep_files() {
     fi
     [ -f "$1/$kf_path" ] || continue
     case $kf_path in
-      githooks/*.* | bin/*.*) ;;
-      githooks/* | bin/*)
+      githooks/*.* | libexec/*.*) ;;
+      githooks/* | libexec/*)
         [ -r "$1/$kf_path" ] || die "surface file $(clean "$kf_path") is unreadable; failing closed"
         kf_first=""
         IFS= read -r kf_first <"$1/$kf_path" || [ -n "$kf_first" ] || continue

@@ -84,10 +84,10 @@ run
 expect 1 "a literal in githooks/ fails" "githooks/pre-commit:3:"
 
 fixture
-mkdir -p "$tmp/r/bin"
-printf '#!/bin/sh\nls specs/\n' >"$tmp/r/bin/launcher"
+mkdir -p "$tmp/r/libexec"
+printf '#!/bin/sh\nls specs/\n' >"$tmp/r/libexec/launcher"
 run
-expect 1 "a literal in bin/, where it exists, fails" "bin/launcher:2:"
+expect 1 "a literal in libexec/, where it exists, fails" "libexec/launcher:2:"
 
 fixture
 mkdir -p "$tmp/r/.github/actions/pin"
