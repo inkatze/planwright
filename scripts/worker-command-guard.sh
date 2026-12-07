@@ -1113,7 +1113,9 @@ step_call_ok() {
     word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
   done
   j=$((i + 1))
-  # Usage alone: printed before any record or cache is opened.
+  # Usage alone writes nothing but the script's own scratch. step-run.sh has
+  # no help arm: it reads the session record and runs the resolver's env
+  # check before falling through to usage, still read-only.
   if [ $((j + 1)) -eq "$cwn" ]; then
     case ${cw[j]} in
       --help | -h) return 0 ;;

@@ -1068,15 +1068,16 @@ worker_hook_exclude:
 # optionally suffixed `...` for one or more words, e.g.
 # `mix test <path>...; mix format --check-formatted`. Resolved once into the
 # worker's session record at launch from the primary checkout, like the
-# policy; a malformed declaration is dropped alone. Empty approves none.
+# policy; a malformed declaration is dropped alone. Empty declares none;
+# worker_stack_checks may still add the detected stack's own.
 worker_check_commands:
 
-# Whether a dispatched worker also runs its repository's routine test and
-# dependency commands without a prompt: those config/guard-catalog.yaml's
+# Whether a dispatched worker also runs its repository's routine test, lint
+# and dependency commands without a prompt: those config/guard-catalog.yaml's
 # worker_checks names for each stack the builder detects at the primary
-# checkout (mix test, go test, npm test, npm ci and the like), added to
-# worker_check_commands at launch and held to the same rules. false keeps
-# only the declared ones.
+# checkout, added after worker_check_commands' declarations in the worker's
+# session record at launch and held to the same rules. false keeps only the
+# declared ones.
 worker_stack_checks: true
 
 # How many days a worker's audit log of allow decisions is kept under the

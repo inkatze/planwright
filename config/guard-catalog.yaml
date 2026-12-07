@@ -28,13 +28,14 @@
 #   disposition  optional: the finding category a raised finding takes, as a
 #             slug, auto-applicable | agent-resolvable | needs-sign-off
 #             (doctrine/finding-categorization.md)
-#   worker_checks  optional: the stack's routine test and dependency commands
-#             a dispatched worker runs without a prompt, `;`-separated, in
-#             worker_check_commands' declaration syntax (config/defaults.yml).
-#             `builder-guards.sh --worker-checks` prints them for the detected
-#             guards; the worker's session record takes them at launch unless
-#             worker_stack_checks is false. Only test and dependency verbs
-#             belong here: a declaration runs repository code unprompted.
+#   worker_checks  optional: the stack's routine test, lint and dependency
+#             commands a dispatched worker runs without a prompt,
+#             `;`-separated, in worker_check_commands' declaration syntax
+#             (config/defaults.yml). `builder-guards.sh --worker-checks`
+#             prints them for the detected guards; the worker's session
+#             record takes them at launch unless worker_stack_checks is
+#             false. Only test, lint and dependency verbs belong here: a
+#             declaration runs repository code unprompted.
 #
 # The reader is a constrained awk parser, not full YAML: keep list items at
 # two-space and fields at four-space indentation, and values unquoted or

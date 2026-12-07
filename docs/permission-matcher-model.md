@@ -693,7 +693,12 @@ What still runs code a worker wrote without a prompt:
   prompts while a file of that name sits in the working directory and not in
   the base. A declaration whose `<path>` is the
   script it runs (`bash <path>`) admits any file in the worktree, committed or
-  not, so it is the repository's own choice to make.
+  not, so it is the repository's own choice to make. A detected stack's
+  routine commands (the guard catalog's `worker_checks`, which
+  `worker_stack_checks` adds by default) are check commands too, held to every rule
+  above; with no file named in their words, they run whatever manifest, build
+  script, install hook and test file the worker wrote, and only
+  `worker_stack_checks: false` puts that behind a prompt.
 - **What a trusted script reaches.** The guard checks the script it runs,
   not a path it is handed, a sibling it sources or calls, or a test file it
   globs, any of which a worker may have written or edited. A declared step

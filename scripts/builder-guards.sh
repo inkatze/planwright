@@ -10,7 +10,7 @@
 # Usage: builder-guards.sh [--core | --worker-checks] [--catalog <path>] [<target-dir>]
 #   --core            emit only the universal core guards (skip advisory
 #                     breadth dimensions)
-#   --worker-checks   emit the detected guards' `worker_checks` lines instead
+#   --worker-checks   emit the detected guards' `worker_checks`, one per line
 #   --catalog <path>  use this catalog instead of planwright's own; also
 #                     settable via PLANWRIGHT_GUARD_CATALOG (flag wins)
 #   <target-dir>      project to inspect (default: current directory)
