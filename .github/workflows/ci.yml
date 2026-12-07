@@ -364,7 +364,7 @@ jobs:
           key: core-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
           restore-keys: core-go-
 
-      - run: mise run check:go
+      - run: /bin/sh scripts/ci-core.sh check:go
 
       # A fuzz crash writes its input under the target's testdata/fuzz; kept
       # here, it can be replayed with go test -run.
@@ -396,7 +396,7 @@ jobs:
           key: core-race-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
           restore-keys: core-race-go-
 
-      - run: mise run check:go-race
+      - run: /bin/sh scripts/ci-core.sh check:go-race
 
   # The core executable's release assets, built from this head exactly as a
   # release builds them (scripts/core-dist.sh), for the core install smokes
@@ -535,16 +535,7 @@ jobs:
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
           CORE_DIST_RESULT: ${{ needs.core-dist.result }}
           CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
-        run: |
-          echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
-          echo "core: $CORE_RESULT; core-race: $CORE_RACE_RESULT"
-          echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
-          echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
-          [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
-            && [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ] \
-            && [ "$TEST_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
-            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
-            && [ "$CORE_SMOKE_RESULT" = success ]
+        run: /bin/sh scripts/ci-check-gate.sh
 
       # On a push to main the macOS jobs join the gate, so a macOS failure
       # fails main's run; on a pull request both are skipped and this step
