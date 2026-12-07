@@ -182,7 +182,8 @@ STUB_BUILD_LOG="$tmp/build.log" CGO_ENABLED=1 GOAMD64=v3 GOARM64=v9.0 GOEXPERIME
 for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   grep -q "^$p cgo=0 \[\] \[\] \[\] " "$tmp/build.log" || fail "build flags: $p kept the caller's cgo or levels: $(cat "$tmp/build.log")"
 done
-for want in ' -trimpath ' ' -buildvcs=false ' ' -buildid= ' ' -X main.version=1.2.3'; do
+for want in ' -trimpath ' ' -buildvcs=false ' ' -buildid= ' ' -X main.version=1.2.3' \
+  ' -X github.com/inkatze/planwright/core/internal/store.release=true'; do
   [ "$(grep -c -e "$want" "$tmp/build.log")" = 4 ] || fail "build flags: not every build carries '$want': $(cat "$tmp/build.log")"
 done
 

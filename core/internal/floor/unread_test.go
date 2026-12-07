@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
@@ -73,12 +72,11 @@ func TestAnEventFieldAboutGuestsInvitesNobody(t *testing.T) {
 
 // A deeply nested input is walked once, not once per level.
 func TestADeeplyNestedEventIsReadInOnePass(t *testing.T) {
-	in := `{"a":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`
-	start := time.Now()
-	expect(t, New(), row, tool("mcp__x__create_event", in), verdict{"nested 9000 deep", nil, false})
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("a 9000-deep input took %v", took)
+	nested := func(n int) call.Call {
+		return tool("mcp__x__create_event", `{"a":`+strings.Repeat("[", n)+strings.Repeat("]", n)+`}`)
 	}
+	expect(t, New(), row, nested(9000), verdict{"nested 9000 deep", nil, false})
+	readsInLinearAllocs(t, "levels", 9000, 10, nested)
 }
 
 // A comment runs nothing, so a quote inside one opens no string; a
@@ -97,12 +95,9 @@ func TestPowerShellEnvDriveAfterACommentOrInsideASubexpression(t *testing.T) {
 	} {
 		expect(t, f, row, ps(v.in), v)
 	}
-	long := `Write-Output "` + strings.Repeat("a env: ", 4000) + `"`
-	start := time.Now()
-	expect(t, f, row, ps(long), verdict{"long string of env: mentions", nil, false})
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("a long string of env: mentions took %v", took)
-	}
+	long := func(n int) call.Call { return ps(`Write-Output "` + strings.Repeat("a env: ", n) + `"`) }
+	expect(t, f, row, long(4000), verdict{"long string of env: mentions", nil, false})
+	readsInLinearAllocs(t, "env: mentions", 4000, 4, long)
 }
 
 func ps(s string) call.Call {
@@ -181,12 +176,9 @@ func TestAValuedOptionBeforeAGhVerbHidesNothing(t *testing.T) {
 // Each find -exec tail is judged once, so nesting does not multiply work;
 // nesting past what the floor reads asks.
 func TestNestedFindExecIsReadInTime(t *testing.T) {
-	cmd := "find ." + strings.Repeat(" -exec find .", 40) + ` -exec gh pr merge 5 \;`
-	start := time.Now()
-	expectBash(t, []verdict{{cmd, append([]Class{ClassUnresolved}, Kinds...), false}})
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("nested find -exec took %v", took)
-	}
+	nested := func(n int) string { return "find ." + strings.Repeat(" -exec find .", n) + ` -exec gh pr merge 5 \;` }
+	expectBash(t, []verdict{{nested(40), append([]Class{ClassUnresolved}, Kinds...), false}})
+	readsInLinearAllocs(t, "nested finds", 40, 150, func(n int) call.Call { return bash(nested(n)) })
 	expectBash(t, []verdict{
 		{`find . -exec find . -exec find . -exec gh pr merge 5 \;`, []Class{ClassMerge}, true},
 		{`find . -exec true \; -exec gh pr merge 5 \;`, []Class{ClassMerge}, true},
@@ -248,11 +240,30 @@ func TestAnUnknownWrapperBeforeAHeldProgramAsks(t *testing.T) {
 
 // Unknown programs and wrappers repeated do not multiply the work.
 func TestRepeatedUnknownWrappersAreReadInTime(t *testing.T) {
-	cmd := "foo" + strings.Repeat(" sudo foo bash eval foo git a", 120) + " gh pr merge 5"
-	start := time.Now()
-	New().Classify(row, bash(cmd))
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("repeated unknown wrappers took %v", took)
+	readsInLinearAllocs(t, "repeated wrappers", 120, 200, func(n int) call.Call {
+		return bash("foo" + strings.Repeat(" sudo foo bash eval foo git a", n) + " gh pr merge 5")
+	})
+}
+
+// readsInLinearAllocs bounds the reading of an input built n units long by
+// its allocations, since a test may not time it on the real clock: at most
+// perUnit for each unit, and ten times the units no more than about ten
+// times as many. A slowdown that allocates nothing is out of its sight; the
+// hook's time limit asks rather than allows when a reading runs long.
+func readsInLinearAllocs(t *testing.T, units string, n, perUnit int, build func(n int) call.Call) {
+	t.Helper()
+	const growth = 12
+	f := New()
+	allocs := func(n int) float64 {
+		c := build(n)
+		return testing.AllocsPerRun(1, func() { f.Classify(row, c) })
+	}
+	small, large := allocs(n/10), allocs(n)
+	if large > float64(perUnit*n) {
+		t.Errorf("%d %s made %.0f allocations, over %d each", n, units, large, perUnit)
+	}
+	if large > growth*small {
+		t.Errorf("ten times the %s made %.1f times the allocations (%.0f against %.0f)", units, large/small, large, small)
 	}
 }
 

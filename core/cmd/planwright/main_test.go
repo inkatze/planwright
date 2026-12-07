@@ -10,7 +10,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
 )
+
+// fixed is the clock every run in these tests reads.
+var fixed = clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 
 func repo(t *testing.T) string {
 	t.Helper()
@@ -110,7 +116,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 		t.Errorf("a built replay does not name the commit it was built from:\n%s", out)
 	}
 	var b, e bytes.Buffer
-	if rc := run(args, &b, &e); rc != exitOK {
+	if rc := run(args, fixed, &b, &e); rc != exitOK {
 		t.Errorf("the real build's replay exited %d: %s", rc, e.String())
 	}
 }
@@ -118,7 +124,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 // REQ-H1.1: the replay runs offline over the committed corpus.
 func TestReplayOverTheSyntheticCorpus(t *testing.T) {
 	var out, errw bytes.Buffer
-	rc := run([]string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, &out, &errw)
+	rc := run([]string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, fixed, &out, &errw)
 	if rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw.String())
 	}
@@ -145,7 +151,7 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 			args = append(args, "--window", c.window)
 		}
 		var out, errw bytes.Buffer
-		if rc := run(args, &out, &errw); rc != exitOK {
+		if rc := run(args, fixed, &out, &errw); rc != exitOK {
 			t.Fatalf("exit %d: %s", rc, errw.String())
 		}
 		for _, want := range append(c.want, "\ncode\tdev\t") {
@@ -165,7 +171,7 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 		"must-allow coverage": {"must-allow", "coverage", "--kb", kb, "--program", "planwright", "--root", repo(t), "--window", "soon"},
 	} {
 		var out, errw bytes.Buffer
-		if rc := run(args, &out, &errw); rc == exitOK {
+		if rc := run(args, fixed, &out, &errw); rc == exitOK {
 			t.Errorf("%s: a bad window exited 0", name)
 		}
 		if out.Len() != 0 {
@@ -182,7 +188,7 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 func TestCoverageNeedsARoot(t *testing.T) {
 	var out, errw bytes.Buffer
 	args := []string{"must-allow", "coverage", "--root", "", "--kb", t.TempDir(), "--program", "planwright", "--window", "1d"}
-	if rc := run(args, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
+	if rc := run(args, fixed, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
 		t.Errorf("coverage with no root exited %d: %q", rc, errw.String())
 	}
 }
@@ -210,7 +216,7 @@ func TestBadInvocationsRefuse(t *testing.T) {
 		{[]string{"must-allow", "coverage", "--kb", filepath.Join(dir, "absent"), "--program", "planwright", "--root", repo(t), "--window", "1d"}, exitFailed},
 	} {
 		var out, errw bytes.Buffer
-		if rc := run(c.args, &out, &errw); rc != c.rc {
+		if rc := run(c.args, fixed, &out, &errw); rc != c.rc {
 			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
 		}
 	}
@@ -249,7 +255,7 @@ func TestMustAllowCoverage(t *testing.T) {
 	}
 	args := []string{"must-allow", "coverage", "--root", repo(t), "--kb", kb, "--program", "planwright", "--until", "2099-01-05T00:00:00Z", "--window", "7d"}
 	var out, errw bytes.Buffer
-	if rc := run(args, &out, &errw); rc != exitFailed {
+	if rc := run(args, fixed, &out, &errw); rc != exitFailed {
 		t.Errorf("coverage with an uncovered refusal exited %d", rc)
 	}
 	if !strings.Contains(out.String(), "uncovered\tdecisions-209901-1\n") || strings.Contains(out.String(), "secret words") {
@@ -266,7 +272,7 @@ func TestMustAllowCoverage(t *testing.T) {
 	}
 	out.Reset()
 	args[len(args)-3] = "2099-01-01T12:00:00Z"
-	if rc := run(args, &out, &errw); rc != exitOK {
+	if rc := run(args, fixed, &out, &errw); rc != exitOK {
 		t.Errorf("coverage of a window holding no refusal exited %d:\n%s", rc, out.String())
 	}
 }
@@ -310,11 +316,23 @@ func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 // truncated report.
 func TestAnUnwritableReportFails(t *testing.T) {
 	var errw bytes.Buffer
-	if rc := run([]string{"--version"}, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run([]string{"--version"}, fixed, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("--version exited %d with its output unwritable", rc)
 	}
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z", "--window", "2d"}
-	if rc := run(args, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run(args, fixed, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("replay exited %d with its report unwritable", rc)
+	}
+}
+
+// REQ-A1.8: a window given no end ends at the clock's now.
+func TestAWindowWithNoEndEndsAtTheClocksNow(t *testing.T) {
+	var out, errw bytes.Buffer
+	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--window", "2d"}
+	if rc := run(args, fixed, &out, &errw); rc != exitOK {
+		t.Fatalf("exit %d: %s", rc, errw.String())
+	}
+	if want := "window\t2026-11-29T00:00:00Z\t2026-12-01T00:00:00Z\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("want %q in:\n%s", want, out.String())
 	}
 }

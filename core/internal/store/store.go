@@ -5,7 +5,9 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/redact"
 	_ "modernc.org/sqlite"
 )
@@ -34,11 +37,17 @@ const (
 var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 var (
-	ErrNewerStore   = errors.New("the store is newer than this executable")
-	ErrBusy         = errors.New("the store's write lock was not free in time")
-	ErrInRepository = errors.New("the store may not sit inside a repository")
-	ErrPermissions  = errors.New("the store must be readable by its user only")
+	ErrNewerStore       = errors.New("the store is newer than this executable")
+	ErrBusy             = errors.New("the store's write lock was not free in time")
+	ErrInRepository     = errors.New("the store may not sit inside a repository")
+	ErrPermissions      = errors.New("the store must be readable by its user only")
+	ErrMigrationDiffers = errors.New("the store applied a migration this executable does not hold")
+	ErrNotRelease       = errors.New("only a release build opens the operator's store")
 )
+
+// release is "true" only in an executable the release recipe linked
+// (scripts/core-dist.sh stamps it with -X); no caller can set it.
+var release string
 
 // Session is a stored session row.
 type Session = call.Session
@@ -49,14 +58,17 @@ type Options struct {
 	BusyTimeout time.Duration
 	// Snapshots is how many snapshots are kept.
 	Snapshots int
-	Now       func() time.Time
+	// Clock stamps every record and is required: Open reads it once and
+	// refuses when there is none or reading it panics. There is no default,
+	// so no store reads the real clock unasked.
+	Clock clock.Clock
 }
 
 // Store is an open store.
 type Store struct {
-	db   *sql.DB
-	opts Options
-	now  func() time.Time
+	db    *sql.DB
+	opts  Options
+	clock clock.Clock
 }
 
 // Open opens or creates the store at o.Dir, migrating it to this
@@ -67,11 +79,16 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if !filepath.IsAbs(o.Dir) || o.BusyTimeout < time.Millisecond || o.Snapshots < 1 {
 		return nil, errors.New("store: want an absolute directory, a busy timeout of at least a millisecond and a snapshot count")
 	}
-	if o.Now == nil {
-		o.Now = time.Now
+	if !readable(o.Clock) {
+		return nil, errors.New("store: want a clock that can be read")
 	}
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
+	}
+	if release != "true" {
+		if err := notOperatorStore(o.Dir); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
@@ -98,12 +115,28 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, opts: o, now: o.Now}
+	s := &Store{db: db, opts: o, clock: o.Clock}
 	if err := s.migrate(ctx, steps); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: %w", file, busy(err))
 	}
 	return s, nil
+}
+
+// readable reports whether clk gives a reading. A nil pointer of a clock type
+// is not a nil Clock and panics when read, so the clock is read once here
+// rather than compared to nil.
+func readable(clk clock.Clock) (ok bool) {
+	if clk == nil {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	clk.Now()
+	return true
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -155,12 +188,20 @@ func busy(err error) error {
 
 func (s *Store) migrate(ctx context.Context, steps []string) error {
 	for {
-		var have int
-		if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&have); err != nil {
+		have, recorded, err := s.applied(ctx)
+		if err != nil {
 			return err
 		}
 		if have > len(steps) {
 			return fmt.Errorf("%w: the store has schema %d, this executable supports %d", ErrNewerStore, have, len(steps))
+		}
+		if len(recorded) != have {
+			return fmt.Errorf("%w: the store records a digest for %d of its %d migrations, so it cannot be shown to match", ErrMigrationDiffers, len(recorded), have)
+		}
+		for i, d := range recorded {
+			if d != digest(steps[i]) {
+				return fmt.Errorf("%w: migration %d differs from the one the store applied, so this executable was built from another migration list", ErrMigrationDiffers, i+1)
+			}
 		}
 		if have == len(steps) {
 			return nil
@@ -170,13 +211,19 @@ func (s *Store) migrate(ctx context.Context, steps []string) error {
 				return fmt.Errorf("no snapshot, so no migration: %w", err)
 			}
 		}
-		err := s.write(ctx, func(tx *sql.Tx) error {
+		err = s.write(ctx, func(tx *sql.Tx) error {
 			// Another process may have migrated while this one waited.
 			var now int
 			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&now); err != nil || now != have {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, appliedTable); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, steps[have]); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO applied_migrations (position, digest) VALUES (?, ?)", have+1, digest(steps[have])); err != nil {
 				return err
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", have+1))
@@ -185,6 +232,117 @@ func (s *Store) migrate(ctx context.Context, steps []string) error {
 		if err != nil {
 			return fmt.Errorf("migration %d: %w", have+1, err)
 		}
+	}
+}
+
+// appliedTable sits outside the migration list, as user_version does: the
+// record of the list cannot be an entry in it.
+const appliedTable = `CREATE TABLE IF NOT EXISTS applied_migrations (
+  position INTEGER PRIMARY KEY, digest TEXT NOT NULL
+) STRICT`
+
+// digest is what the store records for an applied migration, and what
+// migrations.sum lists for it.
+func digest(step string) string {
+	h := sha256.Sum256([]byte(step))
+	return hex.EncodeToString(h[:])
+}
+
+// applied reads the schema version and the recorded digests, in position
+// order, from one statement, so a migration committing meanwhile cannot fall
+// between them.
+func (s *Store) applied(ctx context.Context) (int, []string, error) {
+	var have int
+	var recorded bool
+	err := s.db.QueryRowContext(ctx, `SELECT user_version, EXISTS (SELECT 1 FROM sqlite_schema
+		WHERE type='table' AND name='applied_migrations') FROM pragma_user_version`).Scan(&have, &recorded)
+	// The table comes with the first migration, in its transaction, and is
+	// never dropped.
+	if err != nil || !recorded {
+		return have, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT v.user_version, m.position, m.digest
+		FROM pragma_user_version AS v LEFT JOIN applied_migrations AS m ORDER BY m.position`)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var digests []string
+	for rows.Next() {
+		var pos sql.NullInt64
+		var d sql.NullString
+		if err := rows.Scan(&have, &pos, &d); err != nil {
+			return 0, nil, err
+		}
+		if !pos.Valid {
+			continue
+		}
+		if pos.Int64 != int64(len(digests)+1) {
+			return 0, nil, fmt.Errorf("%w: the store's record of applied migrations skips position %d", ErrMigrationDiffers, len(digests)+1)
+		}
+		digests = append(digests, d.String)
+	}
+	return have, digests, rows.Err()
+}
+
+// notOperatorStore refuses a directory inside the Claude directory, the plugin
+// data directory or the PLANWRIGHT_CORE_HOME override, where a release build
+// keeps the operator's store, or
+// one it cannot tell apart from them. Case is folded, since macOS file systems
+// usually fold it.
+func notOperatorStore(dir string) error {
+	if filepath.Clean(dir) != dir {
+		// Lexical cleaning reads a .. after a link differently from the file
+		// system.
+		return fmt.Errorf("%w: %s is not a clean path, so it cannot be told from the operator's store", ErrNotRelease, dir)
+	}
+	var homes []string
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_DIR"} {
+		if p := os.Getenv(v); p != "" {
+			homes = append(homes, p)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		homes = append(homes, filepath.Join(home, ".claude"))
+	}
+	if len(homes) == 0 {
+		return fmt.Errorf("%w: neither HOME nor a Claude directory is set, so %s cannot be told from the operator's store", ErrNotRelease, dir)
+	}
+	// These name a data home, not the Claude directory, so alone they cannot
+	// show that no other copy of the operator's store exists.
+	for _, v := range []string{"CLAUDE_PLUGIN_DATA", "PLANWRIGHT_CORE_HOME"} {
+		if p := os.Getenv(v); p != "" {
+			homes = append(homes, p)
+		}
+	}
+	at := strings.ToLower(resolved(dir))
+	for _, h := range homes {
+		h, err := filepath.Abs(h)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(strings.ToLower(resolved(h)), at)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("%w: %s is inside %s", ErrNotRelease, dir, h)
+		}
+	}
+	return nil
+}
+
+// resolved follows the links in the longest part of the clean path p that
+// exists.
+func resolved(p string) string {
+	rest := ""
+	for {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, rest)
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
 	}
 }
 
@@ -247,7 +405,7 @@ func (s *Store) Snapshot(ctx context.Context) error {
 	// A clock that reads the same twice must not make a snapshot, and so a
 	// migration, impossible: the sequence keeps names apart and in order. One
 	// that steps back must not name the new copy older than the newest kept.
-	at := s.now().UnixNano()
+	at := s.clock.Now().UnixNano()
 	if len(kept) > 0 {
 		if newest, ok := stampOf(kept[len(kept)-1]); ok && newest >= at {
 			at = newest + 1
@@ -309,7 +467,7 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 		return false, err
 	}
 	if len(kept) > 0 {
-		if at, ok := stampOf(kept[len(kept)-1]); ok && s.now().Sub(time.Unix(0, at)) < interval {
+		if at, ok := stampOf(kept[len(kept)-1]); ok && s.clock.Now().Sub(time.Unix(0, at)) < interval {
 			return false, nil
 		}
 	}
@@ -340,7 +498,7 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.Policy == nil {
 		policy = []byte("{}")
 	}
-	at := s.now().Unix()
+	at := s.clock.Now().Unix()
 	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,created,updated)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
@@ -414,19 +572,19 @@ func harnessSession(b []byte) (string, error) {
 // PutRule writes a standing rule.
 func (s *Store) PutRule(ctx context.Context, id, text string) error {
 	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text, at=excluded.at",
-		id, redact.Text(text), s.now().Unix())
+		id, redact.Text(text), s.clock.Now().Unix())
 }
 
 // PutPrompt stores a prompt envelope.
 func (s *Store) PutPrompt(ctx context.Context, id, session, envelope string) error {
 	return s.exec(ctx, "INSERT INTO prompts (id,session,envelope,at) VALUES (?,?,?,?)",
-		id, session, redact.Text(envelope), s.now().Unix())
+		id, session, redact.Text(envelope), s.clock.Now().Unix())
 }
 
 // AddEvent appends an event.
 func (s *Store) AddEvent(ctx context.Context, session, kind, body string) error {
 	return s.exec(ctx, "INSERT INTO events (session,kind,body,at) VALUES (?,?,?,?)",
-		session, kind, redact.Text(body), s.now().Unix())
+		session, kind, redact.Text(body), s.clock.Now().Unix())
 }
 
 // DecisionEntry is one line of the decision log.
@@ -443,7 +601,7 @@ type DecisionEntry struct {
 // LogDecision appends to the log file, then indexes the line. The write lock
 // spans both, so an index row always points at a whole line.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
-	at := s.now().UTC()
+	at := s.clock.Now().UTC()
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {
@@ -491,7 +649,7 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		return 0, errors.New("store: a retention limit needs an age or a row count")
 	}
 	var total int64
-	now := s.now()
+	now := s.clock.Now()
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		del := func(q string, args ...any) error {
 			r, err := tx.ExecContext(ctx, q, args...)
