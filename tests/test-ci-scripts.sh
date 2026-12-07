@@ -80,4 +80,16 @@ for arg in '' check:test-time check check:go-racex 'check:go check:go-race'; do
 done
 echo "ok: ci-core.sh refuses any other argument, running nothing"
 
+# A job's steps start from an empty workspace, so a step running one of these
+# scripts must come after that job's checkout.
+early=$(awk '
+  /^  [A-Za-z0-9_-]+:$/ { job = $1; checked = 0 }
+  /uses: actions\/checkout@/ { checked = 1 }
+  /scripts\/ci-(check-gate|core)\.sh/ && !checked { print job " line " NR }
+' "$here/../.github/workflows/ci.yml")
+[ -z "$early" ] || fail "a CI step runs a ci script before its job's checkout: $early"
+grep -q 'scripts/ci-check-gate\.sh' "$here/../.github/workflows/ci.yml" \
+  || fail "ci.yml no longer runs scripts/ci-check-gate.sh"
+echo "ok: every ci.yml step running these scripts follows its job's checkout"
+
 echo "PASS: test-ci-scripts.sh"
