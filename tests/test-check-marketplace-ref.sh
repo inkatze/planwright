@@ -104,6 +104,13 @@ run_guard "$tmp/renamed"
 expect_rc "a marketplace whose name is not its plugin's fails" 1
 expect_out "the marketplace's own name is named" "marketplace is named 'renamed'"
 
+fixture unnamed '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
+sed '/^  "name": "fixture",$/d' "$tmp/unnamed/.claude-plugin/marketplace.json" >"$tmp/unnamed.json" \
+  && mv "$tmp/unnamed.json" "$tmp/unnamed/.claude-plugin/marketplace.json"
+run_guard "$tmp/unnamed"
+expect_rc "a marketplace with no name fails" 1
+expect_out "the missing name is named as empty" "marketplace is named ''"
+
 # REQ-B1.9: no ref.
 fixture relative '"./"'
 run_guard "$tmp/relative"
@@ -113,7 +120,7 @@ case $OUT in
   *'give its source "ref"'*) fail "a relative source, a string, is told to take a \"ref\" key it cannot hold" ;;
   *) ok "a relative source is not told to take a \"ref\" key" ;;
 esac
-expect_out "a relative source is told to become a git source at the release ref" "git source object"
+expect_out "a relative source is told to become a git source at the release ref" "git source object (\"url\" or \"github\") with \"ref\": \"release\""
 
 fixture noref '{ "source": "url", "url": "https://example.invalid/fixture.git" }'
 run_guard "$tmp/noref"
