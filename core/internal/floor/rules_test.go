@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 )
@@ -981,17 +980,50 @@ func TestHereStringShownOnlyWhenPlain(t *testing.T) {
 	}
 }
 
-// A long script of shown writes is read in time well under the hook's limit.
-func TestManyShownWritesReadInTime(t *testing.T) {
-	if raceEnabled {
-		t.Skip("a wall-clock budget is not measured under the race detector")
-	}
+// A long script of shown writes is read whole: none of the writes reaches
+// the floor, and a floor act after the last of them still does. A test may
+// not time the reading on the real clock, so its allocations bound it
+// instead: each shown write costs a bounded number, and ten times the writes
+// no more than about ten times as many. A slowdown that allocates nothing is
+// out of this test's sight; the hook's time limit asks rather than allows
+// when a reading runs long.
+func TestManyShownWritesRead(t *testing.T) {
+	const perWrite, growth = 100, 12
 	f := load(t)
-	s := strings.Repeat("echo a > /tmp/x\n", 20000)
-	start := time.Now()
-	f.Classify(row, bash(s))
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("20,000 shown writes took %s", d)
+	allocs := func(s string) float64 {
+		c := bash(s + "git push --force origin x\n")
+		return testing.AllocsPerRun(1, func() {
+			pushed := false
+			for _, h := range f.Classify(row, c) {
+				pushed = pushed || h.Class == ClassForcePush
+				if h.Class != ClassForcePush {
+					t.Errorf("%d shown writes: %s reached the floor", strings.Count(s, "\n"), h.Class)
+				}
+			}
+			if !pushed {
+				t.Errorf("%d shown writes: the force push after them did not reach the floor", strings.Count(s, "\n"))
+			}
+		})
+	}
+	small, large := allocs(manyShownWrites[:len(manyShownWrites)/10]), allocs(manyShownWrites)
+	if writes := strings.Count(manyShownWrites, "\n"); large > float64(perWrite*writes) {
+		t.Errorf("%d shown writes made %.0f allocations, over %d per write", writes, large, perWrite)
+	}
+	if large > growth*small {
+		t.Errorf("ten times the shown writes made %.1f times the allocations (%.0f against %.0f)", large/small, large, small)
+	}
+}
+
+var manyShownWrites = strings.Repeat("echo a > /tmp/x\n", 20000)
+
+func BenchmarkManyShownWrites(b *testing.B) {
+	d, err := LoadDoc(gatesPath)
+	if err != nil {
+		b.Fatal(err)
+	}
+	f, c := New(d), bash(manyShownWrites)
+	for b.Loop() {
+		f.Classify(row, c)
 	}
 }
 

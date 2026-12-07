@@ -7,20 +7,25 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
+// fake judges once hold is closed; a nil hold judges at once.
 type fake struct {
-	name  TierName
-	v     *Verdict
-	delay time.Duration
+	name TierName
+	v    *Verdict
+	hold <-chan struct{}
 }
 
 func (f fake) Name() TierName { return f.name }
 func (f fake) Judge(*call.Session, call.Call) *Verdict {
-	time.Sleep(f.delay)
+	if f.hold != nil {
+		<-f.hold
+	}
 	return f.v
 }
 
@@ -126,32 +131,44 @@ func TestDigestCoversTheInputs(t *testing.T) {
 
 // REQ-B1.9: a decision past its time limit asks and never allows.
 func TestTimeLimitNeverAllows(t *testing.T) {
-	slow := fake{TierParser, &Verdict{Outcome: Allow}, 300 * time.Millisecond}
-	if d := New(slow).DecideContext(within(t, 20*time.Millisecond), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
-		t.Errorf("past the limit: %+v", d)
-	}
-	// The floor's deny is sent within microseconds of the call; the margin
-	// against the limit is wide so a loaded machine cannot reorder them.
-	floorThenSlow := &lateFloor{}
-	if d := New(floorThenSlow).DecideContext(within(t, 500*time.Millisecond), row, ls); d.Outcome != Deny || d.Tier != TierFloor {
-		t.Errorf("a floor act past the limit: %+v", d)
-	}
-	if d := New(says(TierParser, Allow)).DecideContext(within(t, 0), row, ls); d.Outcome == Allow {
-		t.Errorf("no time at all: %+v", d)
-	}
-	if d := New(says(TierParser, Allow)).DecideContext(within(t, 5*time.Second), row, ls); d.Outcome != Allow {
-		t.Errorf("within the limit: %+v", d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		clk := clock.NewFake(time.Time{})
+		hold := make(chan struct{})
+		defer close(hold)
+		slow := fake{TierParser, &Verdict{Outcome: Allow}, hold}
+		got := make(chan Decision, 1)
+		go func() { got <- New(slow).DecideWithin(t.Context(), clk, 20*time.Millisecond, row, ls) }()
+		synctest.Wait()
+		clk.Advance(20 * time.Millisecond)
+		if d := <-got; d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("past the limit: %+v", d)
+		}
+		// The clock never moves, so only the floor's deny can end this
+		// decision; a second floor call would hang it.
+		floorThenHang := &lateFloor{hang: hold}
+		if d := New(floorThenHang).DecideWithin(t.Context(), clk, 500*time.Millisecond, row, ls); d.Outcome != Deny || d.Tier != TierFloor {
+			t.Errorf("a floor act within the limit: %+v", d)
+		}
+		if d := New(says(TierParser, Allow)).DecideWithin(t.Context(), clk, 0, row, ls); d.Outcome == Allow {
+			t.Errorf("no time at all: %+v", d)
+		}
+		if d := New(says(TierParser, Allow)).DecideWithin(t.Context(), clk, 5*time.Second, row, ls); d.Outcome != Allow {
+			t.Errorf("within the limit: %+v", d)
+		}
+	})
 }
 
 // lateFloor denies at once, then hangs: the decision is known but not returned.
-type lateFloor struct{ calls int }
+type lateFloor struct {
+	calls int
+	hang  <-chan struct{}
+}
 
 func (*lateFloor) Name() TierName { return TierFloor }
 func (l *lateFloor) Judge(*call.Session, call.Call) *Verdict {
 	l.calls++
 	if l.calls > 1 {
-		time.Sleep(3 * time.Second)
+		<-l.hang
 	}
 	return &Verdict{Outcome: Deny, Class: "merge"}
 }
@@ -195,10 +212,14 @@ func (c *countingFloor) Judge(*call.Session, call.Call) *Verdict {
 // A bounded decision judges each tier once: the floor is the first tier, and
 // its deny ends the decision.
 func TestABoundedDecisionRunsTheFloorOnce(t *testing.T) {
-	f := &countingFloor{}
-	if d := New(f).DecideContext(within(t, 5*time.Second), row, ls); d.Outcome != Deny || f.calls != 1 {
-		t.Errorf("%+v after %d floor calls", d, f.calls)
-	}
+	// The fake clock never moves, so a decision that hung would block for
+	// good; the bubble reports that as a deadlock instead.
+	synctest.Test(t, func(t *testing.T) {
+		f := &countingFloor{}
+		if d := New(f).DecideWithin(t.Context(), clock.NewFake(time.Time{}), 5*time.Second, row, ls); d.Outcome != Deny || f.calls != 1 {
+			t.Errorf("%+v after %d floor calls", d, f.calls)
+		}
+	})
 }
 
 // signalingTier reports each judgement on a channel.
@@ -212,40 +233,104 @@ func (s signalingTier) Judge(*call.Session, call.Call) *Verdict {
 
 // A decision with no time at all asks at once and judges nothing.
 func TestNoTimeJudgesNothing(t *testing.T) {
-	s := signalingTier{make(chan struct{}, 1)}
-	if d := New(s).DecideContext(within(t, 0), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
-		t.Errorf("%+v", d)
-	}
-	select {
-	case <-s.judged:
-		t.Error("a decision with no time started judging")
-	case <-time.After(200 * time.Millisecond):
+	synctest.Test(t, func(t *testing.T) {
+		s := signalingTier{make(chan struct{}, 1)}
+		if d := New(s).DecideWithin(t.Context(), clock.NewFake(time.Time{}), 0, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("%+v", d)
+		}
+		// Every goroutine the decision started has run as far as it can.
+		synctest.Wait()
+		select {
+		case <-s.judged:
+			t.Error("a decision with no time started judging")
+		default:
+		}
+	})
+}
+
+// A decision with no clock asks at once and judges nothing: it cannot bound
+// the time, and a panicking hook would let the call through.
+func TestNoClockAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := signalingTier{make(chan struct{}, 1)}
+		if d := New(s).DecideWithin(t.Context(), nil, 5*time.Second, row, ls); d.Outcome != Ask || d.Class != "time-limit" {
+			t.Errorf("%+v", d)
+		}
+		synctest.Wait()
+		select {
+		case <-s.judged:
+			t.Error("a decision with no clock started judging")
+		default:
+		}
+	})
+}
+
+// panickingClock panics when asked to wait.
+type panickingClock struct{ clock.Clock }
+
+func (panickingClock) After(time.Duration) <-chan time.Time { panic("no wait") }
+
+// deafClock hands back a wait that can never end.
+type deafClock struct{ clock.Clock }
+
+func (deafClock) After(time.Duration) <-chan time.Time { return nil }
+
+// ownClock is a clock held by pointer, as the fake is.
+type ownClock struct{ at time.Time }
+
+func (o *ownClock) Now() time.Time { return o.at }
+func (o *ownClock) After(time.Duration) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	c <- o.at
+	return c
+}
+
+// A clock that cannot keep the limit asks and judges nothing, saying the
+// clock is why: a nil pointer of a clock type is not a nil clock, and the
+// panic it raises would let the call through.
+func TestABrokenClockAsks(t *testing.T) {
+	onTime := New().DecideWithin(t.Context(), clock.NewFake(time.Time{}), 0, row, ls).Reason
+	for name, clk := range map[string]clock.Clock{
+		"no clock":               nil,
+		"a nil fake":             (*clock.Fake)(nil),
+		"a nil clock of its own": (*ownClock)(nil),
+		"a clock that panics":    panickingClock{},
+		"a wait never ending":    deafClock{},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			s := signalingTier{make(chan struct{}, 1)}
+			d := New(s).DecideWithin(t.Context(), clk, 5*time.Second, row, ls)
+			if d.Outcome != Ask || d.Class != "time-limit" || d.Reason == onTime {
+				t.Errorf("%s: %+v", name, d)
+			}
+			synctest.Wait()
+			select {
+			case <-s.judged:
+				t.Errorf("%s: the decision started judging", name)
+			default:
+			}
+		})
 	}
 }
 
-// A decision given no deadline asks at once rather than waiting unbounded,
-// and one cancelled says it was cancelled, not timed out.
-func TestAnUnboundedOrCancelledDecisionAsks(t *testing.T) {
-	s := signalingTier{make(chan struct{}, 1)}
-	if d := New(s).DecideContext(context.Background(), row, ls); d.Outcome != Ask || d.Class != "time-limit" {
-		t.Errorf("no deadline: %+v", d)
-	}
-	select {
-	case <-s.judged:
-		t.Error("a decision with no deadline started judging")
-	default:
-	}
-	ctx, cancel := context.WithCancel(within(t, 5*time.Second))
-	cancel()
-	d := New(says(TierParser, Allow)).DecideContext(ctx, row, ls)
-	if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
-		t.Errorf("cancelled: %+v", d)
-	}
-	unbounded, stop := context.WithCancel(context.Background())
-	stop()
-	if d := New(says(TierParser, Allow)).DecideContext(unbounded, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
-		t.Errorf("cancelled with no deadline: %+v", d)
-	}
+// A decision cancelled says it was cancelled, not timed out, and judges
+// nothing.
+func TestACancelledDecisionAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := signalingTier{make(chan struct{}, 1)}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		d := New(s).DecideWithin(ctx, clock.NewFake(time.Time{}), 5*time.Second, row, ls)
+		if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
+			t.Errorf("cancelled: %+v", d)
+		}
+		synctest.Wait()
+		select {
+		case <-s.judged:
+			t.Error("a cancelled decision started judging")
+		default:
+		}
+	})
 }
 
 // heldTier judges only once it is released, saying when it has started.
@@ -261,25 +346,18 @@ func (h heldTier) Judge(*call.Session, call.Call) *Verdict {
 // A cancel that lands while a tier is judging is named a cancel, not a time
 // limit.
 func TestACancelWhileJudgingIsNamedACancel(t *testing.T) {
-	h := heldTier{make(chan struct{}), make(chan struct{})}
-	defer close(h.release)
-	ctx, cancel := context.WithCancel(within(t, time.Minute))
-	go func() {
-		<-h.started
-		cancel()
-	}()
-	if d := New(h).DecideContext(ctx, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
-		t.Errorf("%+v", d)
-	}
-}
-
-// within is a context done after limit, or already done when limit is not
-// positive.
-func within(t *testing.T, limit time.Duration) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), limit)
-	t.Cleanup(cancel)
-	return ctx
+	synctest.Test(t, func(t *testing.T) {
+		h := heldTier{make(chan struct{}), make(chan struct{})}
+		defer close(h.release)
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-h.started
+			cancel()
+		}()
+		if d := New(h).DecideWithin(ctx, clock.NewFake(time.Time{}), time.Minute, row, ls); d.Outcome != Ask || d.Class != "cancelled" {
+			t.Errorf("%+v", d)
+		}
+	})
 }
 
 type verbTier struct{ verbs []string }

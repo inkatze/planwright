@@ -14,9 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
-var clock = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 func options(t *testing.T) Options {
 	t.Helper()
@@ -24,9 +26,12 @@ func options(t *testing.T) Options {
 		Dir:         filepath.Join(t.TempDir(), "core"),
 		BusyTimeout: 100 * time.Millisecond,
 		Snapshots:   3,
-		Now:         func() time.Time { return clock },
+		Clock:       clock.NewFake(epoch),
 	}
 }
+
+// fake is the settable clock options gives a store.
+func fake(s *Store) *clock.Fake { return s.clock.(*clock.Fake) }
 
 func open(t *testing.T, o Options) *Store {
 	t.Helper()
@@ -187,6 +192,49 @@ func TestACorruptStoreRefuses(t *testing.T) {
 	}
 }
 
+// REQ-A1.8: a store given no clock refuses rather than reading the real one.
+func TestAStoreWithNoClockRefuses(t *testing.T) {
+	o := options(t)
+	o.Clock = nil
+	if _, err := Open(context.Background(), o); err == nil {
+		t.Fatal("a store with no clock opened")
+	}
+}
+
+// brokenClock panics when read.
+type brokenClock struct{ clock.Clock }
+
+func (brokenClock) Now() time.Time { panic("no reading") }
+
+// ownClock is a clock held by pointer, as the fake is.
+type ownClock struct {
+	clock.Clock
+	at time.Time
+}
+
+func (o *ownClock) Now() time.Time { return o.at }
+
+// A clock that cannot be read refuses the same way: a nil pointer of a clock
+// type is not a nil clock, and would panic at the first record.
+func TestAStoreWithABrokenClockRefuses(t *testing.T) {
+	for name, clk := range map[string]clock.Clock{
+		"a nil fake":             (*clock.Fake)(nil),
+		"a nil clock of its own": (*ownClock)(nil),
+		"a clock that panics":    brokenClock{},
+	} {
+		o := options(t)
+		o.Clock = clk
+		s, err := Open(context.Background(), o)
+		if err == nil {
+			s.Close()
+			t.Errorf("%s: the store opened", name)
+		}
+		if _, statErr := os.Stat(o.Dir); statErr == nil {
+			t.Errorf("%s: a refused store left its directory", name)
+		}
+	}
+}
+
 // REQ-B1.9: a direct-mode write past its busy timeout refuses.
 func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	o := options(t)
@@ -200,13 +248,15 @@ func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
+	// SQLite waits out the timeout on the real clock, out of the fake's
+	// reach, so the test reads back the timeout it was given instead of
+	// timing the wait.
+	if got, want := s.one(t, "PRAGMA busy_timeout"), fmt.Sprint(o.BusyTimeout.Milliseconds()); got != want {
+		t.Errorf("busy timeout %s ms, want %s", got, want)
+	}
 	err = s.PutRule(context.Background(), "r-2", "late")
 	if !errors.Is(err, ErrBusy) {
 		t.Fatalf("want ErrBusy, got %v", err)
-	}
-	if d := time.Since(start); d < o.BusyTimeout || d > 20*o.BusyTimeout {
-		t.Errorf("refused after %s with a %s timeout", d, o.BusyTimeout)
 	}
 	if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
 		t.Fatal(err)
@@ -351,13 +401,13 @@ func TestPruningRecordsItself(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	ctx := context.Background()
-	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
+	fake(s).Set(epoch.Add(-48 * time.Hour))
 	for range 2 {
 		if err := s.AddEvent(ctx, "x", "old", "a"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.now = func() time.Time { return clock }
+	fake(s).Set(epoch)
 	for range 5 {
 		if err := s.AddEvent(ctx, "x", "new", "b"); err != nil {
 			t.Fatal(err)
@@ -423,13 +473,12 @@ func TestSnapshotsAtOneClockReading(t *testing.T) {
 func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
-	now := clock
-	s.now = func() time.Time { return now }
+	c := fake(s)
 	// Opening migrated the store and snapshotted it first, so none is due yet.
 	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || took {
 		t.Fatalf("a snapshot was due right after the migration's: %v %v", took, err)
 	}
-	now = now.Add(2 * time.Hour)
+	c.Advance(2 * time.Hour)
 	for i := range 5 {
 		if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
 			t.Fatalf("snapshot %d: %v %v", i, took, err)
@@ -437,7 +486,7 @@ func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 		if took, _ := s.SnapshotIfDue(context.Background(), time.Hour); took {
 			t.Fatal("a snapshot was taken before its interval")
 		}
-		now = now.Add(2 * time.Hour)
+		c.Advance(2 * time.Hour)
 	}
 	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
 	if len(snaps) != o.Snapshots {
@@ -460,7 +509,7 @@ func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
 	if err := s.PutRule(ctx, "r", "after"); err != nil {
 		t.Fatal(err)
 	}
-	s.now = func() time.Time { return clock.Add(-time.Hour) }
+	fake(s).Set(epoch.Add(-time.Hour))
 	if err := s.Snapshot(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -497,11 +546,11 @@ func TestALostPruneRaceIsNoFailure(t *testing.T) {
 func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
-	empty := filepath.Join(o.Dir, "snapshots", fmt.Sprintf("%020d-000.db", clock.Add(time.Hour).UnixNano()))
+	empty := filepath.Join(o.Dir, "snapshots", fmt.Sprintf("%020d-000.db", epoch.Add(time.Hour).UnixNano()))
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.now = func() time.Time { return clock.Add(90 * time.Minute) }
+	fake(s).Set(epoch.Add(90 * time.Minute))
 	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
 		t.Errorf("an empty snapshot file counted as fresh: took %v, %v", took, err)
 	}
@@ -554,13 +603,13 @@ func TestSessionRowKeepsEveryField(t *testing.T) {
 func TestPruningKeepsPendingAndQueuedPrompts(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
-	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
+	fake(s).Set(epoch.Add(-48 * time.Hour))
 	for _, id := range []string{"pending", "queued", "done"} {
 		if err := s.PutPrompt(ctx, id, "s", "{}"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.now = func() time.Time { return clock }
+	fake(s).Set(epoch)
 	if _, err := s.db.ExecContext(t.Context(), `UPDATE prompts SET state='answered', answer='allow' WHERE id IN ('queued','done')`); err != nil {
 		t.Fatal(err)
 	}
@@ -583,11 +632,11 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	ctx := context.Background()
-	s.now = func() time.Time { return clock.Add(-48 * time.Hour) }
+	fake(s).Set(epoch.Add(-48 * time.Hour))
 	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:old"}); err != nil {
 		t.Fatal(err)
 	}
-	s.now = func() time.Time { return clock }
+	fake(s).Set(epoch)
 	for _, d := range []string{"sha256:a", "sha256:b"} {
 		if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "ask", Tier: "ask", Digest: d}); err != nil {
 			t.Fatal(err)

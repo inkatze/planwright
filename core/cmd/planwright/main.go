@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
@@ -37,7 +38,7 @@ const (
 )
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(context.Background(), os.Args[1:], clock.Real{}, os.Stdout, os.Stderr))
 }
 
 // recorded keeps the first error writing the report, so a report cut short
@@ -56,9 +57,9 @@ func (r *recorded) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func run(ctx context.Context, args []string, out, errw io.Writer) int {
+func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	rec := &recorded{w: out}
-	rc := dispatch(ctx, args, rec, errw)
+	rc := dispatch(ctx, args, clk, rec, errw)
 	if rec.err != nil {
 		fmt.Fprintln(errw, "planwright: the report could not be written:", rec.err)
 		return exitFailed
@@ -66,9 +67,9 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 	return rc
 }
 
-func dispatch(ctx context.Context, args []string, out, errw io.Writer) int {
+func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps")
 		return exitUsage
 	}
 	switch args[0] {
@@ -76,11 +77,13 @@ func dispatch(ctx context.Context, args []string, out, errw io.Writer) int {
 		fmt.Fprintln(out, "planwright", version)
 		return exitOK
 	case "replay":
-		return replayCmd(ctx, args[1:], out, errw)
+		return replayCmd(ctx, args[1:], clk, out, errw)
 	case "fixtures":
 		return fixturesCmd(args[1:], out, errw)
 	case "must-allow":
-		return mustAllowCmd(ctx, args[1:], out, errw)
+		return mustAllowCmd(ctx, args[1:], clk, out, errw)
+	case "workflow-steps":
+		return workflowStepsCmd(args[1:], out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage
@@ -117,7 +120,7 @@ func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer
 	return ok && s.Total > 0 && s.Allowed == 0
 }
 
-func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+func replayCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
@@ -133,7 +136,7 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: replay:", err)
 		return exitFailed
 	}
-	w, rows, rc := replayWindow(ctx, "replay", *root, *window, *until, errw)
+	w, rows, rc := replayWindow(ctx, "replay", *root, *window, *until, clk, errw)
 	if rc != exitOK {
 		return rc
 	}
@@ -153,12 +156,12 @@ func replayCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 	return exitOK
 }
 
-// replayWindow sizes the window ending at until (default now) by the
+// replayWindow sizes the window ending at until (default clk's now) by the
 // core_replay_window setting, or by window when given. Its rows name the window,
 // the setting and where its value came from; a failure is reported as cmd's,
 // and a signal that stops the settings lookup ends with the shell's status
 // for it.
-func replayWindow(ctx context.Context, cmd, root, window, until string, errw io.Writer) (replay.Window, string, int) {
+func replayWindow(ctx context.Context, cmd, root, window, until string, clk clock.Clock, errw io.Writer) (replay.Window, string, int) {
 	const setting = "core_replay_window"
 	prefix := "planwright: " + cmd + ":"
 	if root == "" {
@@ -188,7 +191,7 @@ func replayWindow(ctx context.Context, cmd, root, window, until string, errw io.
 		fmt.Fprintln(errw, prefix, setting+":", err)
 		return replay.Window{}, "", exitFailed
 	}
-	end := time.Now()
+	end := clk.Now()
 	if until != "" {
 		if end, err = time.Parse(time.RFC3339, until); err != nil {
 			fmt.Fprintln(errw, prefix, "--until is not an RFC 3339 time")
@@ -267,9 +270,9 @@ func revision() string {
 // go-live task runs before its live switch turns on. It fails while any case
 // is refused, asked or has no verb; a case the must-never-allow set also holds
 // is raised, never allowed.
-func mustAllowCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+func mustAllowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) > 0 && args[0] == "coverage" {
-		return coverageCmd(ctx, args[1:], out, errw)
+		return coverageCmd(ctx, args[1:], clk, out, errw)
 	}
 	fs := flag.NewFlagSet("must-allow", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -302,7 +305,7 @@ func mustAllowCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 // window that the set neither holds as a case nor leaves out with a reason.
 // It prints entry ids, or the position of a row or segment it cannot read,
 // never what an entry says.
-func coverageCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+func coverageCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("must-allow coverage", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
@@ -314,7 +317,7 @@ func coverageCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
 		return exitUsage
 	}
-	w, rows, rc := replayWindow(ctx, "must-allow coverage", *root, *window, *until, errw)
+	w, rows, rc := replayWindow(ctx, "must-allow coverage", *root, *window, *until, clk, errw)
 	if rc != exitOK {
 		return rc
 	}

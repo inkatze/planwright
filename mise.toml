@@ -68,6 +68,12 @@ run = [
   'for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do GOOS="${p%/*}" GOARCH="${p#*/}" go build ./... || exit 1; done',
 ]
 
+[tasks."check:workflow-steps"]
+description = "The workflow-step rule: every CI workflow step this branch touches (against origin/main's merge base, uncommitted edits included) calls a script under scripts/ and holds no if, case, for or while; untouched steps and unchanged workflows are left alone (planwright workflow-steps, core/internal/wfstep)"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = "go run ./cmd/planwright workflow-steps --root .."
+
 [tasks."check:core-pin"]
 description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version; on a release change (the manifest version differs from origin/main's merge base) it matches a fresh reproducible build, and otherwise it is the merge base's byte for byte (scripts/check-core-pin.sh)"
 run = "/bin/sh scripts/check-core-pin.sh"
@@ -278,6 +284,10 @@ run = "/bin/bash scripts/check-doctrine-index.sh"
 [tasks."check:doctrine-manifest"]
 description = "REQ-A1.3 manifest-citation guard: each attended surface instantiated so far (the list is DEFAULT_SURFACES in the script) must cite interaction-style on a Doctrine: manifest line, not merely in prose (operator-dialogue Task 6, REQ-A1.3, REQ-H1.2, D-11)"
 run = "/bin/bash scripts/check-doctrine-manifest.sh"
+
+[tasks."check:rule-blocks"]
+description = "core-rewrite REQ-A1.7: every heading and table row of the interaction-style, tower-comms and human-gates docs (and any other doc with a rule file) is listed in the <doc>.rules file beside it with its test or an open gap; see doctrine/mechanical-enforcement.md, Rule blocks"
+run = "/bin/sh scripts/check-rule-blocks.sh"
 
 [tasks."check:sidedness"]
 description = "advisory sidedness check: report emit mandates in skill and doctrine prose that declare no destination side (turn or artifact). Reporting-only, always exits zero: prose heuristics have false positives, and a wrong gate teaches gate-dodging (operator-dialogue REQ-M1.3, D-19)"
@@ -574,6 +584,7 @@ depends = [
   "check:hook-contracts",
   "check:doctrine-index",
   "check:doctrine-manifest",
+  "check:rule-blocks",
   "check:cdpath",
   "check:test-hermeticity",
   "check:echo-discipline",
@@ -605,6 +616,7 @@ depends = [
   "check:sidedness",
   "check:backend-capability-drift",
   "check:core",
+  "check:workflow-steps",
   "check:core-pin",
   "check:core-shims",
   "check:core-migrations",
