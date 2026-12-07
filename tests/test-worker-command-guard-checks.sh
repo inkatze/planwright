@@ -72,6 +72,16 @@ for col in 2 3 4; do
   assert_allow "A1.18: approved under policy column $col too" "mix test test/a_test.exs" Bash "$WT"
 done
 
+echo "### a <path> whose first component names nothing (a go import path)"
+under "$(with_checks checks.go 1 'go test <path>...')"
+assert_allow "a ./-led go package pattern" "go test ./..." Bash "$WT"
+assert_allow "a ./-led go package" "go test ./test" Bash "$WT"
+assert_allow "a path whose first component exists, the rest not yet" "go test test/not-yet" Bash "$WT"
+assert_defer "a standard-library import path" "go test os/exec" Bash "$WT"
+assert_defer "a module import path, which can fetch the module" "go test example.com/m/x" Bash "$WT"
+assert_defer "a bare word naming nothing" "go test fmt" Bash "$WT"
+under "$REC"
+
 echo "### REQ-A1.18 — nothing else"
 under "$REC"
 assert_defer "A1.18: a repeat needs one word" "mix test" Bash "$WT"

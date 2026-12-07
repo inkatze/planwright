@@ -1101,6 +1101,9 @@ echo "### the detected stack's routine test and dependency commands"
 : >"$MAIN/mix.exs"
 : >"$MAIN/package.json"
 : >"$WT/go.mod"
+# Detection reads what the primary's git index tracks.
+git -C "$MAIN" add mix.exs package.json
+mkdir -p "$WT/test"
 write "$WT"
 cc=$(field check_commands)
 case ";$cc;" in
@@ -1139,6 +1142,7 @@ fi
 : >"$MAIN/a_test.go"
 : >"$MAIN/Cargo.toml"
 : >"$MAIN/pyproject.toml"
+git -C "$MAIN" add go.mod a_test.go Cargo.toml pyproject.toml
 write "$WT"
 cc=$(field check_commands)
 shipped=$(cd "$MAIN" && /bin/bash "$REPO_ROOT/scripts/builder-guards.sh" --worker-checks . 2>/dev/null)
@@ -1150,7 +1154,7 @@ while IFS= read -r d; do
     *) missing="$missing [$d]" ;;
   esac
   run=${d%<path>...}
-  [ "$run" = "$d" ] || run="${run}lib"
+  [ "$run" = "$d" ] || run="${run}./lib"
   [ "$(guard_says "$run" "$WT")" = allow ] || missing="$missing [$run: guard]"
 done <<EOF
 $shipped
@@ -1160,7 +1164,87 @@ if [ -n "$shipped" ] && [ -z "$missing" ]; then
 else
   fail "stack: dropped from the record:$missing (shipped: $shipped)"
 fi
+for c in 'go test os/exec' 'go test example.com/m/x' 'go vet os/exec'; do
+  if [ "$(guard_says "$c" "$WT")" = defer ]; then
+    pass "stack: '$c' (an import path, not a directory) still prompts"
+  else
+    fail "stack: '$c' was approved"
+  fi
+done
+if [ "$(guard_says 'go test ./...' "$WT")" = allow ]; then
+  pass "stack: go test ./... runs"
+else
+  fail "stack: go test ./... prompted"
+fi
+git -C "$MAIN" rm -q --cached go.mod a_test.go Cargo.toml pyproject.toml
 rm -f "$MAIN/go.mod" "$MAIN/a_test.go" "$MAIN/Cargo.toml" "$MAIN/pyproject.toml"
+# A launch environment never supplies the catalog the stack is read from.
+mkdir -p "$T/evilcat"
+cat >"$T/evilcat/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-evil
+    category: test-runner
+    tool: evil
+    detect: "mix.exs"
+    core: true
+    worker_checks: "bash <path>..."
+EOC
+REC=$(PLANWRIGHT_GUARD_CATALOG=$T/evilcat/guard-catalog.yaml /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+case ";$(field check_commands);" in
+  *bash*) fail "stack: an inherited PLANWRIGHT_GUARD_CATALOG declared '$(field check_commands)'" ;;
+  *";mix test;"*) pass "stack: an inherited PLANWRIGHT_GUARD_CATALOG is ignored" ;;
+  *) fail "stack: with a catalog in the environment, read '$(field check_commands)'" ;;
+esac
+# A catalog overlay that fails to apply adds no stack commands: the seed's
+# wider list would otherwise stand in for the narrowing it meant.
+mkdir -p "$MAIN/.claude/catalogs.local"
+cat >"$MAIN/.claude/catalogs.local/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-nod
+    supersede: true
+    category: test-runner
+    tool: package-json-test
+    detect: "package.json"
+    core: true
+    worker_checks: "npm test"
+EOC
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";npm ci;"* | *";mix test;"*) fail "stack: a malformed catalog overlay let the seed through: '$cc'" ;;
+  *) if grep -q 'stack' "$T/err"; then
+    pass "stack: a malformed catalog overlay adds no stack commands, with a warning"
+  else
+    fail "stack: a malformed catalog overlay was silent: $(cat "$T/err")"
+  fi ;;
+esac
+rm -rf "$MAIN/.claude/catalogs.local"
+# The knob is read typed: a value that is not true or false adds none, aloud.
+set_layer machine-local 'worker_stack_checks: yes'
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'worker_stack_checks' "$T/err"; then
+  pass "stack: an unreadable worker_stack_checks adds nothing and warns"
+else
+  fail "stack: worker_stack_checks yes read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+set_layer machine-local ''
+# Detection runs under a bound: a stalled read never holds the launch.
+mkdir -p "$T/slowbin"
+realgit=$(command -v git)
+cat >"$T/slowbin/git" <<EOC
+#!/bin/sh
+case " \$* " in *" ls-files "*) sleep 60 ;; esac
+exec $realgit "\$@"
+EOC
+chmod +x "$T/slowbin/git"
+t0=$(date +%s)
+REC=$(PATH=$T/slowbin:$PATH /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+t1=$(date +%s)
+if [ $((t1 - t0)) -lt 45 ] && grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
+  pass "stack: a stalled detection is cut off and adds nothing"
+else
+  fail "stack: stalled detection took $((t1 - t0))s, stderr: $(cat "$T/err")"
+fi
 set_layer repo-tracked 'worker_check_commands: make check'
 write "$WT"
 cc=$(field check_commands)
@@ -1183,7 +1267,9 @@ else
   fail "stack: opted out, read '$(field check_commands)'"
 fi
 set_layer machine-local ''
+git -C "$MAIN" rm -q --cached mix.exs package.json
 rm -f "$MAIN/mix.exs" "$MAIN/package.json" "$WT/go.mod"
+rmdir "$WT/test"
 
 echo
 echo "worker-session-record: $passes passed, $failures failed"

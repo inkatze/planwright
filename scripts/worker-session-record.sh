@@ -155,6 +155,8 @@ MAX_CHECKS_LEN=2048
 # scripts/policy-guard.sh, scripts/worker-branch-sync.sh,
 # scripts/converge-sync-main.sh; they change together).
 MAX_RECORD_SIZE=4096
+# Seconds the stack detection may take at a launch.
+STACK_DETECT_SECONDS=10
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 
 die() {
@@ -363,15 +365,25 @@ if [ -n "$primary" ]; then
     printf '%s: worker_check_commands is far past %s bytes; the worker gets no check commands\n' "$me" "$MAX_CHECKS_LEN" >&2
   fi
   # The detected stack's routine commands follow the declared ones. Detection
-  # reads the primary checkout, whose nested worktrees it skips, so nothing a
-  # worker writes adds one. A knob that cannot be read adds none.
-  stack=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
-    /bin/sh "$script_dir/config-get.sh" worker_stack_checks 2>/dev/null </dev/null) || stack=false
-  if [ "$stack" = true ]; then
-    stack=$(cd -- "$primary" && /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>/dev/null </dev/null) || {
-      stack=''
-      printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
-    }
+  # reads what the primary checkout tracks, so nothing a worker writes adds
+  # one. The catalog comes from the layers alone, never the launch
+  # environment, and a run that warns (an overlay that did not apply), fails
+  # or overruns the bound adds none: the seed's wider list would otherwise
+  # stand in for the narrowing an overlay meant.
+  knob=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary /bin/sh "$script_dir/resolve-config-knob.sh" \
+    --key worker_stack_checks --type enum --values 'true false' --fallback false --degrade false </dev/null) || knob=false
+  if [ "$knob" = true ]; then
+    errf=$(mktemp "${TMPDIR:-/tmp}/worker-session-record.XXXXXX") || errf=''
+    stack=''
+    if [ -n "$errf" ]; then
+      if ! stack=$(unset PLANWRIGHT_GUARD_CATALOG && cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
+        /bin/sh "$script_dir/bounded-run.sh" -k 2 "$STACK_DETECT_SECONDS" \
+        /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>"$errf" </dev/null) || [ -s "$errf" ]; then
+        stack=''
+        printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
+      fi
+      rm -f "$errf"
+    fi
     stack=$(printf '%s' "$stack" | tr '\n' ';')
     case $stack in
       *[[:cntrl:]]*) stack='' ;;

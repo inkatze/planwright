@@ -7079,7 +7079,7 @@ check_path_in() {
 # read `<file>:<line>`, so the part before the first `:` is held to the same
 # rules as the whole word.
 check_path_ok() {
-  local p=$1
+  local p=$1 first
   case $p in
     '' | -* | /* | *[!A-Za-z0-9._/:+-]*) return 1 ;;
   esac
@@ -7089,6 +7089,18 @@ check_path_ok() {
   [ -n "${p%%:*}" ] || return 1
   case $p in
     *:*/*) return 1 ;;
+  esac
+  # A word whose first component names nothing may be read as something
+  # else: go takes `os/exec` or `example.com/m` as an import path, which can
+  # fetch a module. So the path is spelled from `./`, or its first component
+  # exists (a file it names may be one the command writes).
+  case $p in
+    ./*) ;;
+    *)
+      first=${p%%:*}
+      first=${first%%/*}
+      [ -e "$2/$first" ] || return 1
+      ;;
   esac
   check_path_in "$p" "$2" || return 1
   [ "${p%%:*}" = "$p" ] || check_path_in "${p%%:*}" "$2"

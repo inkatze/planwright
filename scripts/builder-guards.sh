@@ -8,15 +8,15 @@
 # dogfood loop runs this against planwright itself.
 #
 # Usage: builder-guards.sh [--core | --worker-checks] [--catalog <path>] [<target-dir>]
-#   --core            emit only the universal core guards (skip advisory
-#                     breadth dimensions)
-#   --worker-checks   emit the detected guards' `worker_checks`, one per line
+#   --core            emit only the universal core guards (no breadth)
+#   --worker-checks   emit the detected guards' `worker_checks`, one per line,
+#                     detecting from git-tracked files outside dependency trees
 #   --catalog <path>  use this catalog instead of planwright's own; also
 #                     settable via PLANWRIGHT_GUARD_CATALOG (flag wins)
 #   <target-dir>      project to inspect (default: current directory)
 #
-# Output: one guard per line, tab-separated `<id>\t<category>\t<tool>`,
-# sorted by id. Detection signals (catalog `detect` field, space-separated):
+# Output otherwise: one guard per line, `<id>\t<category>\t<tool>`, sorted by
+# id. Detection signals (catalog `detect` field, space-separated):
 # a glob matched by file name, a "dir/glob" matched by relative path, or the
 # literal "git" (matches inside a git work tree). "manual" never auto-fires.
 #
@@ -81,6 +81,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$core_only" -eq 1 ] && [ "$worker_checks" -eq 1 ]; then
+  echo "builder-guards: --core and --worker-checks are exclusive" >&2
+  exit 2
+fi
+
 # Default catalog: planwright's own, read THROUGH the overlay merge path
 # (Task 5, scripts/resolve-catalog.sh) so adopter / repo-tracked / machine-local
 # overlay catalogs apply automatically — the guard catalog is one of the two
@@ -143,6 +148,44 @@ if [ ! -d "$target" ]; then
   echo "builder-guards: target directory not found: $target" >&2
   exit 2
 fi
+
+# --worker-checks reads the files git tracks, never the working tree: what a
+# dependency fetch or a build leaves there, or a vendored or build tree
+# committed beside the project, is another project's manifest. The fsmonitor
+# hook is pinned off, as the worker guard's own git reads pin it.
+tracked=""
+basenames=""
+if [ "$worker_checks" -eq 1 ]; then
+  tracked=$(git -c core.fsmonitor=false -c core.quotepath=off -C "$target" ls-files 2>/dev/null) || {
+    echo "builder-guards: --worker-checks needs a git checkout: $target" >&2
+    exit 1
+  }
+  tracked=$(printf '%s\n' "$tracked" \
+    | awk '!/(^|\/)(node_modules|\.venv|venv|vendor|deps|_build|target)\// && !/(^|\/)\.claude\/worktrees\//')
+  basenames=$(printf '%s\n' "$tracked" | sed 's|.*/||')
+fi
+
+# tracked_match <detect-string>: detect_match over the tracked file list. A
+# glob's `*` and `?` stop at `/`; a signal holding a `/` matches the end of a
+# path, a bare one a file name.
+tracked_match() {
+  local sig ere
+  local -a signals
+  read -ra signals <<<"$1"
+  [ "${#signals[@]}" -gt 0 ] || return 1
+  for sig in "${signals[@]}"; do
+    case "$sig" in
+      git) return 0 ;;
+      manual) continue ;;
+    esac
+    ere=$(printf '%s\n' "$sig" | sed 's/[].\\^$+(){}|[]/\\&/g; s/\*/[^\/]*/g; s/?/[^\/]/g')
+    case "$sig" in
+      */*) printf '%s\n' "$tracked" | sed 's|^|/|' | grep -Eq -- "/$ere\$" && return 0 ;;
+      *) printf '%s\n' "$basenames" | grep -Eq -- "^$ere\$" && return 0 ;;
+    esac
+  done
+  return 1
+}
 
 # detect_match <target> <detect-string> — true if any signal matches. Nothing
 # under a nested .claude/worktrees/ matches: those are other checkouts.
@@ -238,7 +281,7 @@ while IFS='|' read -r id cat tool detect core section wc; do
   fi
   if [ "$worker_checks" -eq 1 ]; then
     [ "$section" != "breadth" ] && [ -n "$wc" ] || continue
-    detect_match "$target" "$detect" || continue
+    tracked_match "$detect" || continue
     while [ -n "$wc" ]; do
       d=${wc%%;*}
       case $wc in

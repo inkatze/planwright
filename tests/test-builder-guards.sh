@@ -543,6 +543,19 @@ mkdir -p "$tmp_wc/ex" "$tmp_wc/go/sub" "$tmp_wc/js" "$tmp_wc/rs" "$tmp_wc/none" 
 : >"$tmp_wc/rs/Cargo.toml"
 : >"$tmp_wc/none/README.md"
 : >"$tmp_wc/nested/.claude/worktrees/w/mix.exs"
+# Detection reads only what git tracks: wc_git commits a fixture's files.
+wc_git() { git -C "$1" init -q && git -C "$1" add -A; }
+mkdir -p "$tmp_wc/py" "$tmp_wc/x" "$tmp_wc/vend/deps/dep" "$tmp_wc/vend/_build/b" "$tmp_wc/vend/target/t"
+: >"$tmp_wc/py/pyproject.toml"
+: >"$tmp_wc/x/x.cfg"
+: >"$tmp_wc/vend/mix.exs"
+: >"$tmp_wc/vend/deps/dep/package.json"
+: >"$tmp_wc/vend/_build/b/Cargo.toml"
+: >"$tmp_wc/vend/target/t/pyproject.toml"
+for d in ex go js rs py none nested x vend; do wc_git "$tmp_wc/$d"; done
+# An untracked dependency tree's manifest, the way `mix deps.get` leaves one.
+mkdir -p "$tmp_wc/ex/deps/dep"
+: >"$tmp_wc/ex/deps/dep/package.json"
 out=$(wc_run "$tmp_wc/ex")
 assert_exit "--worker-checks exits clean" 0 $?
 wc_has "elixir: mix test" "$out" "mix test"
@@ -563,12 +576,12 @@ wc_has "node: npm ci" "$out" "npm ci"
 out=$(wc_run "$tmp_wc/rs")
 wc_has "rust: cargo test" "$out" "cargo test"
 wc_has "rust: cargo fetch" "$out" "cargo fetch"
-mkdir -p "$tmp_wc/py"
-: >"$tmp_wc/py/pyproject.toml"
 out=$(wc_run "$tmp_wc/py")
 wc_has "python: pytest" "$out" "pytest"
 wc_has "python: pytest on paths" "$out" "pytest <path>..."
-if [ -z "$(/bin/bash "$SCRIPT" --core "$tmp_wc/nested" 2>/dev/null)" ]; then
+mkdir -p "$tmp_wc/nestedcore/.claude/worktrees/w"
+: >"$tmp_wc/nestedcore/.claude/worktrees/w/mix.exs"
+if [ -z "$(/bin/bash "$SCRIPT" --core "$tmp_wc/nestedcore" 2>/dev/null)" ]; then
   pass "a nested worktree's files detect nothing in --core mode either"
 else
   fail "--core detected a guard under .claude/worktrees"
@@ -589,8 +602,6 @@ breadth:
     core: false
     worker_checks: "x breadth"
 EOF
-mkdir -p "$tmp_wc/x"
-: >"$tmp_wc/x/x.cfg"
 out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/catalog.yaml" "$tmp_wc/x" 2>/dev/null)
 if [ "$out" = "x test
 x fetch" ]; then
@@ -598,6 +609,30 @@ x fetch" ]; then
 else
   fail "fixture catalog printed: $out"
 fi
+out=$(wc_run "$tmp_wc/ex")
+case $out in
+  *npm*) fail "an untracked deps/ manifest detected another stack: $out" ;;
+  *) pass "an untracked dependency tree's manifest detects nothing" ;;
+esac
+out=$(wc_run "$tmp_wc/vend")
+if [ "$out" = "mix test
+mix test <path>...
+mix deps.get" ]; then
+  pass "a tracked manifest under deps/, _build/ or target/ detects nothing"
+else
+  fail "a vendored or build tree's manifest detected a stack: $out"
+fi
+mkdir -p "$tmp_wc/nogit"
+: >"$tmp_wc/nogit/mix.exs"
+out=$(/bin/bash "$SCRIPT" --worker-checks "$tmp_wc/nogit" 2>/dev/null)
+rc=$?
+if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
+  pass "--worker-checks outside a git checkout prints nothing and fails"
+else
+  fail "--worker-checks outside git: rc=$rc out=$out"
+fi
+/bin/bash "$SCRIPT" --core --worker-checks "$tmp_wc/ex" >/dev/null 2>&1
+assert_exit "--core with --worker-checks is a usage error" 2 $?
 out=$(wc_run "$tmp_wc/none")
 if [ -z "$out" ]; then pass "no detected stack prints nothing"; else fail "no stack printed: $out"; fi
 out=$(wc_run "$tmp_wc/nested")
