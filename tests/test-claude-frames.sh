@@ -178,6 +178,14 @@ frame 1.17 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $(
   || fail "persist: a frame with a five-hour window over its limit was refused"
 [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
   || fail "persist: a five-hour window over its limit was stored as other than unknown: $(cat "$w/ratelimit")"
+# A five-hour key present in a shape the parser does not read is unknown too:
+# reading it as absent would clear a hold on a window that may be exhausted.
+for odd in '"five_hour":null,' "\"five_hour\": {\"utilization\":0.99,\"resetsAt\":$((NOW + HOUR))},"; do
+  printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{%s"seven_day":{"utilization":0.3,"resetsAt":%s}}}}\n' "$odd" "$((NOW + 86400))" \
+    | cf persist --dir "$w" --now $((NOW + 450)) || fail "persist: a frame with an unreadable five-hour window was refused: $odd"
+  [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 450))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+    || fail "persist: an unreadable five-hour window was stored as other than unknown ($odd): $(cat "$w/ratelimit")"
+done
 before=$(cat "$w/ratelimit")
 rc=0
 frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?

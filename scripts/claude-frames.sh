@@ -168,8 +168,11 @@ if [ "$verb" = persist ]; then
     # The object a key opens inside obj, without its braces; the window
     # objects are flat, so the first closing brace ends one.
     function window(obj, key,   p, body, e, u, r) {
+      # Absent only when the key is missing: a window present in a shape this
+      # parser does not read (null, spaced) is unknown, never "no limit".
+      if (!index(obj, "\"" key "\"")) return "absent\tabsent"
       p = index(obj, "\"" key "\":{")
-      if (!p) return "absent\tabsent"
+      if (!p) return "-\t-"
       body = substr(obj, p + length(key) + 4)
       e = index(body, "}")
       if (!e) return "-\t-"
