@@ -562,6 +562,42 @@ wc_has "node: npm test" "$out" "npm test"
 wc_has "node: npm ci" "$out" "npm ci"
 out=$(wc_run "$tmp_wc/rs")
 wc_has "rust: cargo test" "$out" "cargo test"
+wc_has "rust: cargo fetch" "$out" "cargo fetch"
+mkdir -p "$tmp_wc/py"
+: >"$tmp_wc/py/pyproject.toml"
+out=$(wc_run "$tmp_wc/py")
+wc_has "python: pytest" "$out" "pytest"
+wc_has "python: pytest on paths" "$out" "pytest <path>..."
+if [ -z "$(/bin/bash "$SCRIPT" --core "$tmp_wc/nested" 2>/dev/null)" ]; then
+  pass "a nested worktree's files detect nothing in --core mode either"
+else
+  fail "--core detected a guard under .claude/worktrees"
+fi
+cat >"$tmp_wc/catalog.yaml" <<'EOF'
+guards:
+  - id: test-x
+    category: test-runner
+    tool: x-test
+    detect: "x.cfg"
+    core: true
+    worker_checks: " x test ;; x fetch "
+breadth:
+  - id: breadth-x
+    category: test-runner
+    tool: x-breadth
+    detect: "x.cfg"
+    core: false
+    worker_checks: "x breadth"
+EOF
+mkdir -p "$tmp_wc/x"
+: >"$tmp_wc/x/x.cfg"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/catalog.yaml" "$tmp_wc/x" 2>/dev/null)
+if [ "$out" = "x test
+x fetch" ]; then
+  pass "declarations are trimmed, empty ones dropped, breadth entries skipped"
+else
+  fail "fixture catalog printed: $out"
+fi
 out=$(wc_run "$tmp_wc/none")
 if [ -z "$out" ]; then pass "no detected stack prints nothing"; else fail "no stack printed: $out"; fi
 out=$(wc_run "$tmp_wc/nested")

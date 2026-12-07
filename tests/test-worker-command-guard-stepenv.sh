@@ -121,6 +121,24 @@ assert_defer "a quoted worktree that is not the recorded one" \
   "export PLANWRIGHT_STEP_WORKTREE='/tmp' && $SREC new-run" Bash "$WT"
 assert_defer "a quoted equals-led value" \
   "env PLANWRIGHT_STEP_BRANCH='=ls' $SREC new-run" Bash "$WT"
+assert_defer "a quoted equals sign: no assignment, a program named by the word" \
+  "PLANWRIGHT_STEP_BRANCH'='main $SREC new-run" Bash "$WT"
+assert_defer "a quoted equals sign under env" \
+  "env PLANWRIGHT_STEP_BRANCH'='main $SREC new-run" Bash "$WT"
+assert_defer "a quoted name" "'PLANWRIGHT_STEP_BRANCH'=main $SREC new-run" Bash "$WT"
+assert_defer "a quoted equals sign in an export" \
+  "export PLANWRIGHT_STEP_BRANCH'='main && $SR audit --through pre-pr" Bash "$WT"
+assert_defer "a backslash-escaped value" "env PLANWRIGHT_STEP_BRANCH=ma\\in $SREC new-run" Bash "$WT"
+assert_defer "an escaped equals sign" "env PLANWRIGHT_STEP_BRANCH=\\=ls $SREC new-run" Bash "$WT"
+assert_defer "an escaped space" "env PLANWRIGHT_STEP_BRANCH=main\\ x $SREC new-run" Bash "$WT"
+assert_defer "a backtick inside double quotes" \
+  "env PLANWRIGHT_STEP_BRANCH=\"a\`id\`\" $SREC new-run" Bash "$WT"
+assert_defer "ANSI-C quoting" "env PLANWRIGHT_STEP_TASK_IDS=\$'3 4' $SREC new-run" Bash "$WT"
+assert_defer "task ids quoted part-way around a space" \
+  "env PLANWRIGHT_STEP_TASK_IDS=3' 4' $SREC new-run" Bash "$WT"
+assert_defer "-h with a second word" "$SREC -h x" Bash "$WT"
+assert_defer "--help under the own --worktree" "$SR --worktree $WT --help" Bash "$WT"
+assert_defer "--help with its output redirected to a file" "$SREC --help > out.txt" Bash "$WT"
 assert_defer "a sourced env file before the call" \
   ". $SANDBOX/install/env.sh; $SR audit --through pre-pr" Bash "$WT"
 assert_defer "a hand-timed write, even after a quoted export" \

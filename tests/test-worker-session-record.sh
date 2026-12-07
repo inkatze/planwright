@@ -1133,6 +1133,34 @@ if [ "$(guard_says 'npm test' "$T")" = defer ]; then
 else
   fail "stack: npm test ran outside the worktree"
 fi
+# Every declaration the catalog ships is one the guard approves: a malformed
+# one would otherwise be dropped there without a word.
+: >"$MAIN/go.mod"
+: >"$MAIN/a_test.go"
+: >"$MAIN/Cargo.toml"
+: >"$MAIN/pyproject.toml"
+write "$WT"
+cc=$(field check_commands)
+shipped=$(cd "$MAIN" && /bin/bash "$REPO_ROOT/scripts/builder-guards.sh" --worker-checks . 2>/dev/null)
+missing=''
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  case ";$cc;" in
+    *";$d;"*) ;;
+    *) missing="$missing [$d]" ;;
+  esac
+  run=${d%<path>...}
+  [ "$run" = "$d" ] || run="${run}lib"
+  [ "$(guard_says "$run" "$WT")" = allow ] || missing="$missing [$run: guard]"
+done <<EOF
+$shipped
+EOF
+if [ -n "$shipped" ] && [ -z "$missing" ]; then
+  pass "stack: every shipped declaration reaches the record and the guard"
+else
+  fail "stack: dropped from the record:$missing (shipped: $shipped)"
+fi
+rm -f "$MAIN/go.mod" "$MAIN/a_test.go" "$MAIN/Cargo.toml" "$MAIN/pyproject.toml"
 set_layer repo-tracked 'worker_check_commands: make check'
 write "$WT"
 cc=$(field check_commands)
