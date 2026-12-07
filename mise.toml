@@ -82,6 +82,14 @@ run = "/bin/sh scripts/check-core-shims.sh"
 description = "The store's migration list (core/internal/store/migrations.sum) only appends to the merge base with origin/main: no migration the default branch holds is edited, reordered or removed (scripts/check-core-migrations.sh)"
 run = "/bin/sh scripts/check-core-migrations.sh"
 
+[tasks."check:bootstrap-supersession"]
+description = "The bootstrap bundle's portable-shell runtime decision keeps its signed wording and carries a superseded-by note naming core-rewrite's Go decision (scripts/check-bootstrap-supersession.sh)"
+run = "/bin/sh scripts/check-bootstrap-supersession.sh"
+
+[tasks."check:auditable-tokens"]
+description = "The security-posture \"Stay auditable\" line keeps every normative token of its shell-era wording as language-neutral criteria, names no language, and has its docs page (scripts/check-auditable-tokens.sh)"
+run = "/bin/sh scripts/check-auditable-tokens.sh"
+
 [tasks."core:pin"]
 description = "Rebuild the core release assets reproducibly and rewrite core/release.sha256 from them (scripts/core-dist.sh --pin)"
 run = "/bin/sh scripts/core-dist.sh --pin"
@@ -528,6 +536,8 @@ depends = [
   "check:core-pin",
   "check:core-shims",
   "check:core-migrations",
+  "check:bootstrap-supersession",
+  "check:auditable-tokens",
   "check:specs",
   "scan:secrets",
 ]

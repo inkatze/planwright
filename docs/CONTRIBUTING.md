@@ -184,6 +184,11 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the auditability guards: `check:auditable-tokens` (the security-posture
+  "Stay auditable" line keeps every duty of its shell-era wording) and
+  `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
+  decision keeps its signed body), described in
+  [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's
