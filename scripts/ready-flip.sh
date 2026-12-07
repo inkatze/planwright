@@ -866,11 +866,23 @@ ROLLUP_JQ='
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
 
+# gh_read_secs: the per-read bound on a forge read inside the CI wait, the
+# ready-guard's own (PLANWRIGHT_READY_GUARD_GH_TIMEOUT, default 10 seconds),
+# so a stalled read is read again within the wait instead of holding it past
+# its deadline.
+gh_read_secs() {
+  local secs=${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}
+  case $secs in '' | *[!0-9]* | 0 | 0?*) secs=10 ;; esac
+  [ "${#secs}" -le 4 ] || secs=10
+  printf '%s' "$secs"
+}
+
 # cubic_reviewed_head: whether cubic reviewed the pinned head, which spares it
-# the PR-Agent run (scripts/cubic-review.jq). A failed read answers no.
+# the PR-Agent run (scripts/cubic-review.jq). A failed or timed-out read
+# answers no.
 cubic_reviewed_head() {
   local commits
-  commits=$(gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null) || return 1
+  commits=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null </dev/null) || return 1
   printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
 }
 
@@ -879,13 +891,9 @@ cubic_reviewed_head() {
 # at 100 on older ones, so a list of 100 or more is whole only when the
 # forge's own count of the head's entries (scripts/rollup-total.sh, for
 # the repository the view's url names) matches its length. The count read is
-# bounded per read, by the ready-guard's own bound
-# (PLANWRIGHT_READY_GUARD_GH_TIMEOUT, default 10 seconds), so a stalled read
-# is read again within the wait instead of holding it past its deadline.
+# bounded per read (gh_read_secs).
 rollup_whole() {
-  local n url repo total secs=${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}
-  case $secs in '' | *[!0-9]* | 0 | 0?*) secs=10 ;; esac
-  [ "${#secs}" -le 4 ] || secs=10
+  local n url repo total
   n=$(printf '%s' "$1" | jq -r '(.statusCheckRollup // []) | if type == "array" then length else 0 end' 2>/dev/null) || return 1
   case $n in '' | *[!0-9]*) return 1 ;; esac
   [ "$n" -ge 100 ] || return 0
@@ -893,7 +901,7 @@ rollup_whole() {
   repo=${url#https://github.com/}
   repo=${repo%/pull/*}
   case $url in "https://github.com/$repo/pull/"*) ;; *) return 1 ;; esac
-  total=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$secs" /bin/sh "$SCRIPTS/rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
+  total=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" /bin/sh "$SCRIPTS/rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
   [ "$total" = "$n" ]
 }
 
