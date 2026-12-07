@@ -94,6 +94,16 @@ fixture github '{ "source": "github", "repo": "example/fixture", "ref": "release
 run_guard "$tmp/github"
 expect_rc "REQ-B1.9: the release ref passes in the github source form too" 0
 
+# The install smoke adds a scratch marketplace, not the shipped one, so the
+# documented `<plugin>@<plugin>` install is held here: a marketplace renamed
+# away from its plugin fails.
+fixture renamed '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
+sed 's/"name": "fixture",$/"name": "renamed",/' "$tmp/renamed/.claude-plugin/marketplace.json" >"$tmp/renamed.json" \
+  && mv "$tmp/renamed.json" "$tmp/renamed/.claude-plugin/marketplace.json"
+run_guard "$tmp/renamed"
+expect_rc "a marketplace whose name is not its plugin's fails" 1
+expect_out "the marketplace's own name is named" "marketplace is named 'renamed'"
+
 # REQ-B1.9: no ref.
 fixture relative '"./"'
 run_guard "$tmp/relative"

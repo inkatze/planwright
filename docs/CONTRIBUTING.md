@@ -196,7 +196,8 @@ mise run check      # the full local equivalent of the CI gate
     `core/internal/store/migrations.sum`, only appends to the merge base's;
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
-  commit, so a marketplace install delivers published releases only);
+  commit, so a marketplace install delivers published releases only, and the
+  marketplace is named `planwright`, as `planwright@planwright` needs);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
   task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
   exists: each rule's

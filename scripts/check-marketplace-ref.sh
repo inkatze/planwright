@@ -10,6 +10,8 @@
 #
 # Reads .claude-plugin/plugin.json for the plugin's name and
 # .claude-plugin/marketplace.json for its entries. Fails when the marketplace
+# is not named for the plugin (the documented install is <plugin>@<plugin>,
+# and the install smoke adds a scratch marketplace, not this one), when it
 # has no entry for the plugin, or when any entry for it names no ref, a ref
 # other than the release branch, or a commit pin (`sha`), which an install
 # checks out in place of the ref.
@@ -67,6 +69,9 @@ finding() {
   findings=$((findings + 1))
 }
 
+market_name=$(jq -r '.name // "" | tostring' <<<"$market_json")
+[ "$market_name" = "$name" ] \
+  || finding "the marketplace is named '$(sanitize_printable "$market_name")', not '$(sanitize_printable "$name")', so the documented install '$(sanitize_printable "$name")@$(sanitize_printable "$name")' finds no marketplace"
 [ -n "$refs" ] || finding "the marketplace has no entry for the plugin '$(sanitize_printable "$name")'"
 while IFS=$'\t' read -r kind pin ref; do
   [ -n "$kind" ] || continue
