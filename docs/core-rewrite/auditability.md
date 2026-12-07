@@ -31,12 +31,14 @@ floor, `check:bash32`); every other duty the shell wording carried is kept.
 - **Run by a resolved literal absolute path.** A skill calls a plugin script
   by its resolved literal absolute path, never through an unexpanded variable
   ([plugin-script invocation](../../doctrine/plugin-script-invocation.md)).
-  Neither delivery puts the launcher on the Bash tool's `PATH` (claude.ai
-  refuses a plugin with files in a top-level `bin/`, the folder Claude Code
-  would put there), so the core is reached through the shims or by the
-  launcher's own path, `libexec/planwright` in the installed tree. A shim execs that launcher by the path it resolved, and the
-  launcher runs the executable only by the absolute path it resolved in its
-  data home, subject to the checksum checks above.
+  Neither delivery puts the launcher on the Bash tool's `PATH` (a plugin
+  distributed through claude.ai organization settings is rejected if it
+  carries a top-level `bin/`, the folder Claude Code would put there), so the
+  core is reached through the shims or by the launcher's own path,
+  `libexec/planwright` in the installed tree. A shim execs that launcher by
+  the path it resolved, and the launcher runs the executable only by the
+  absolute path it resolved in its data home, subject to the checksum checks
+  above.
 - **Lint and secret scan for each language under the check aggregate.**
   `mise run check` lints shell with shellcheck and Go with `gofmt` and
   `go vet`, and the secret scan runs over the whole history. This is the

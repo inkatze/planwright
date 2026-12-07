@@ -61,7 +61,8 @@ It writes rule docs to `~/.claude/planwright/doctrine/`, scripts, config,
 templates, the core launcher (`libexec/planwright`) and its checksum pin
 alongside, and any shipped skills/commands into `~/.claude/skills/` and
 `~/.claude/commands/`. Nothing puts the launcher on the Bash tool's `PATH`, so
-the core executable is reached through the scripts that shim it (see
+the core executable is reached through the scripts that shim it or by the
+launcher's own path, `~/.claude/planwright/libexec/planwright` (see
 [`core-rewrite/delivery.md`](core-rewrite/delivery.md)). Hook wiring needs a
 `settings.json` merge and is **printed as a manual step** rather than performed (the writer never edits
 files it does not own); the plugin install gets hooks automatically via

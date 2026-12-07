@@ -11,6 +11,9 @@
 #   <claude-dir>/planwright/config/     tracked default config
 #   <claude-dir>/planwright/templates/  shipped templates
 #   <claude-dir>/planwright/libexec/    the core launcher (libexec/planwright)
+#   <claude-dir>/planwright/bin/planwright
+#                                       refreshed with the current launcher,
+#                                       only when an older install left one
 #   <claude-dir>/planwright/core/release.sha256
 #                                       the checksum pin the launcher
 #                                       verifies the core executable against

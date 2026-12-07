@@ -9,9 +9,9 @@ it runs.
 
 A shim, or a skill holding the plugin's resolved root, runs
 `<root>/libexec/planwright <verb>`. The launcher is kept out of a top-level
-`bin/`: Claude Code would put that folder on the Bash tool's `PATH`, but
-claude.ai refuses a plugin with any file in it, and `claude plugin validate
---strict` fails on one. On first use for a plugin version the launcher:
+`bin/`: Claude Code would put that folder on the Bash tool's `PATH`, but a
+plugin distributed through claude.ai organization settings is rejected if it
+carries one, and `claude plugin validate --strict` fails on one. On first use for a plugin version the launcher:
 
 1. reads the version from the installed manifest and picks the asset for this
    OS and architecture (`planwright-<version>-<os>-<arch>`);
