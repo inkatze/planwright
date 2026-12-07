@@ -333,8 +333,8 @@ func notOperatorStore(dir string) error {
 func resolved(p string) string {
 	rest := ""
 	for {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(real, rest)
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(r, rest)
 		}
 		parent := filepath.Dir(p)
 		if parent == p {
