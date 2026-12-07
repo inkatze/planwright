@@ -22,8 +22,8 @@
 #               to main: the ci workflow runs the gate as parallel jobs, the
 #               lint job's `mise run check:non-test` step beside one
 #               `mise run test -- --shard` step per test shard and, where a
-#               run has them, the core jobs' `mise run check:go` and
-#               `check:go-race` steps, so a run's wall-clock is the slowest
+#               run has them, the core jobs' `scripts/ci-core.sh check:go`
+#               and `check:go-race` steps, so a run's wall-clock is the slowest
 #               of those steps, the time the gate's own work kept the `check`
 #               status waiting (runner setup and the aggregate's report read
 #               excluded). Read from a committed capture (below), as median,
@@ -213,7 +213,7 @@ if [ "$capture" -eq 1 ]; then
       [.jobs[] | select(.name == "lint") | .steps[] | select(.name == "Run mise run check:non-test") | secs] as $lint
       | [.jobs[] | select(.name == "core" or .name == "core-race")] as $cores
       | [$cores[] | [.steps[]
-         | select(.name == "Run mise run check:go" or .name == "Run mise run check:go-race") | secs]
+         | select(.name == "Run /bin/sh scripts/ci-core.sh check:go" or .name == "Run /bin/sh scripts/ci-core.sh check:go-race") | secs]
          | select(length == 1) | .[0]] as $core
       | [.jobs[] | select(.name | test("^test \\(shard [1-9][0-9]*/[1-9][0-9]*\\)$"))] as $shards
       | [$shards[] | .name | capture("/(?<n>[0-9]+)\\)$").n | tonumber] | unique as $ns

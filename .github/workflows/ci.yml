@@ -364,7 +364,7 @@ jobs:
           key: core-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
           restore-keys: core-go-
 
-      - run: mise run check:go
+      - run: /bin/sh scripts/ci-core.sh check:go
 
       # A fuzz crash writes its input under the target's testdata/fuzz; kept
       # here, it can be replayed with go test -run.
@@ -396,7 +396,7 @@ jobs:
           key: core-race-go-${{ hashFiles('core/go.sum', 'mise.toml') }}
           restore-keys: core-race-go-
 
-      - run: mise run check:go-race
+      - run: /bin/sh scripts/ci-core.sh check:go-race
 
   # The core executable's release assets, built from this head exactly as a
   # release builds them (scripts/core-dist.sh), for the core install smokes
@@ -524,6 +524,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # Before the gate step, which runs a script from the checkout.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
       - id: gate
         env:
           LINT_RESULT: ${{ needs.lint.result }}
@@ -535,16 +538,7 @@ jobs:
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
           CORE_DIST_RESULT: ${{ needs.core-dist.result }}
           CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
-        run: |
-          echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
-          echo "core: $CORE_RESULT; core-race: $CORE_RACE_RESULT"
-          echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
-          echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
-          [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
-            && [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ] \
-            && [ "$TEST_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
-            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
-            && [ "$CORE_SMOKE_RESULT" = success ]
+        run: /bin/sh scripts/ci-check-gate.sh
 
       # On a push to main the macOS jobs join the gate, so a macOS failure
       # fails main's run; on a pull request both are skipped and this step
@@ -557,8 +551,6 @@ jobs:
         run: |
           echo "macos-suite: $MACOS_SUITE_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
           [ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]
-
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:

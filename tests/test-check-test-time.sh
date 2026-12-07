@@ -637,11 +637,15 @@ plan_block="$(job_block plan)"
 lint_block="$(job_block lint)"
 core_block="$(job_block core)"
 core_race_block="$(job_block core-race)"
+# The check job's gate step runs scripts/ci-check-gate.sh, which
+# tests/test-ci-scripts.sh runs over every result; here each job the check job
+# needs is held to be one that script requires.
+gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
 # The expected strings are workflow text, so `$` and `${{` in them are literal.
 # shellcheck disable=SC2016
 {
-  assert_contains "the core job runs the core's Go gate" "$core_block" "run: mise run check:go"
-  assert_contains "the core-race job runs the race detector" "$core_race_block" "run: mise run check:go-race"
+  assert_contains "the core job runs the core's Go gate" "$core_block" "run: /bin/sh scripts/ci-core.sh check:go"
+  assert_contains "the core-race job runs the race detector" "$core_race_block" "run: /bin/sh scripts/ci-core.sh check:go-race"
   assert_contains "the core job's checkout keeps no token" "$core_block" "persist-credentials: false"
   assert_contains "the core-race job's checkout keeps no token" "$core_race_block" "persist-credentials: false"
   assert_contains "the core job warms its Go cache from an older key" "$core_block" "restore-keys: core-go-"
@@ -653,13 +657,14 @@ core_race_block="$(job_block core-race)"
     'CORE_RACE_RESULT: ${{ needs.core-race.result }}'
   assert_contains "ci.yml has an aggregate check job needing lint, the core jobs, plan, test, every platform job, and the core build and smoke" "$check_block" \
     "needs: [lint, core, core-race, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]"
-  assert_contains "the check job fails unless both core jobs passed" "$check_block" \
-    '&& [ "$CORE_RESULT" = success ] && [ "$CORE_RACE_RESULT" = success ]'
+  assert_contains "the check job runs the gate script" "$check_block" "run: /bin/sh scripts/ci-check-gate.sh"
+  assert_contains "the gate fails unless every result it reads is success" "$gate_script" '[ "$r" = success ] || exit 1'
+  assert_contains "the check job fails unless the core job passed" "$gate_script" '"${CORE_RESULT-}"'
+  assert_contains "the check job fails unless the core-race job passed" "$gate_script" '"${CORE_RACE_RESULT-}"'
   assert_contains "the check job runs whatever its needs did, unless its run was cancelled" "$check_block" 'if: ${{ !cancelled() }}'
-  assert_contains "the check job fails unless lint and the plan passed" "$check_block" \
-    '[ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ]'
-  assert_contains "the check job fails unless every shard passed" "$check_block" \
-    '&& [ "$TEST_RESULT" = success ]'
+  assert_contains "the check job fails unless lint passed" "$gate_script" '"${LINT_RESULT-}"'
+  assert_contains "the check job fails unless the plan passed" "$gate_script" '"${PLAN_RESULT-}"'
+  assert_contains "the check job fails unless every shard passed" "$gate_script" '"${TEST_RESULT-}"'
   assert_contains "the plan job runs the planner" "$plan_block" 'shards=$(/bin/bash scripts/run-tests.sh --plan-shards)'
   assert_contains "the plan job hands the list on" "$plan_block" 'shards: ${{ steps.plan.outputs.shards }}'
   assert_contains "the test job waits for the plan" "$test_block" "needs: plan"
@@ -692,17 +697,16 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the check job reads the macOS smoke's result" "$check_block" 'MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}'
   assert_contains "the check job reads the Alpine suite's result" "$check_block" 'ALPINE_RESULT: ${{ needs.alpine-suite.result }}'
   assert_contains "the check job reads the Alpine smoke's result" "$check_block" 'ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}'
-  assert_contains "the check job fails unless the Alpine smoke passed" "$check_block" '&& [ "$ALPINE_SMOKE_RESULT" = success ]'
+  assert_contains "the check job fails unless the Alpine smoke passed" "$gate_script" '"${ALPINE_SMOKE_RESULT-}"'
   assert_contains "the check job reads the core smoke's result" "$check_block" 'CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}'
-  assert_contains "the check job fails unless the core smoke passed" "$check_block" '&& [ "$CORE_SMOKE_RESULT" = success ]'
+  assert_contains "the check job fails unless the core smoke passed" "$gate_script" '"${CORE_SMOKE_RESULT-}"'
   assert_contains "the core smoke runs on the build it is handed" "$(job_block core-smoke)" 'needs: core-dist'
   assert_contains "the check job reads the core build's result" "$check_block" 'CORE_DIST_RESULT: ${{ needs.core-dist.result }}'
-  assert_contains "the check job fails unless the core build passed" "$check_block" '&& [ "$CORE_DIST_RESULT" = success ]'
+  assert_contains "the check job fails unless the core build passed" "$gate_script" '"${CORE_DIST_RESULT-}"'
   assert_contains "the core smoke covers glibc" "$(job_block core-smoke)" '"$GLIBC_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
   assert_contains "the core smoke covers musl and busybox" "$(job_block core-smoke)" '"$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
   assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
-  assert_contains "the check job fails unless the Alpine suite passed" "$check_block" \
-    '&& [ "$TEST_RESULT" = success ] && [ "$ALPINE_RESULT" = success ]'
+  assert_contains "the check job fails unless the Alpine suite passed" "$gate_script" '"${ALPINE_RESULT-}"'
   assert_contains "on a push to main the check job fails unless the macOS suite and smoke passed" "$check_block" \
     '[ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]'
   assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' }}"
