@@ -316,21 +316,23 @@ func TestABrokenClockAsks(t *testing.T) {
 // A decision cancelled says it was cancelled, not timed out, and judges
 // nothing.
 func TestACancelledDecisionAsks(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := signalingTier{make(chan struct{}, 1)}
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		d := New(s).DecideWithin(ctx, clock.NewFake(time.Time{}), 5*time.Second, row, ls)
-		if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
-			t.Errorf("cancelled: %+v", d)
-		}
-		synctest.Wait()
-		select {
-		case <-s.judged:
-			t.Error("a cancelled decision started judging")
-		default:
-		}
-	})
+	for _, limit := range []time.Duration{5 * time.Second, 0} {
+		synctest.Test(t, func(t *testing.T) {
+			s := signalingTier{make(chan struct{}, 1)}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			d := New(s).DecideWithin(ctx, clock.NewFake(time.Time{}), limit, row, ls)
+			if d.Outcome != Ask || d.Class != "cancelled" || strings.Contains(d.Reason, "time limit") {
+				t.Errorf("cancelled with a %v limit: %+v", limit, d)
+			}
+			synctest.Wait()
+			select {
+			case <-s.judged:
+				t.Errorf("a cancelled decision with a %v limit started judging", limit)
+			default:
+			}
+		})
+	}
 }
 
 // heldTier judges only once it is released, saying when it has started.
