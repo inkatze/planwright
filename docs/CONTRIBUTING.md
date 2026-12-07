@@ -131,9 +131,35 @@ mise run check      # the full local equivalent of the CI gate
   where it describes sessions that launcher created before the change, the
   prior launcher), since the tmux rung launches its worker in a detached
   session of its own;
-- the CI posture guards: the fork-PR and platform-matrix workflow-posture
-  check, the transitive CI-eval exclusion over the workflows and the task
-  graph, and the glob-allow-rule discipline check;
+- the CI posture guards, one entry each:
+  - the fork-PR and platform-matrix workflow-posture check;
+  - the transitive CI-eval exclusion over the workflows and the task graph;
+  - the glob-allow-rule discipline check;
+  - the workflow-step rule (`check:workflow-steps`): in a step your branch
+    adds or edits, in a workflow or in a composite action under
+    `.github/actions/`, every command the `run:` block runs must be a script
+    under `scripts/` (called directly or through `sh` or `bash` with no
+    options), with no `if`, `case`, `for`, `while` or other shell construct
+    (`until`, `select`, `[[ ]]`, `(( ))`, `time`, `let`, `coproc`, a
+    function, a declaration builtin) and no shell but bash or sh, alone or
+    with only `-e`, `-u`, `-v`, `-x`, `-o <name>`, `--noprofile` or `--norc`
+    ahead of a closing `{0}` (a default shell set under `defaults:` is held
+    to the same, failing the file; a Windows runner's own default,
+    PowerShell, is not seen, so the rule assumes Linux or macOS runners), so
+    move an edited step's inline logic, `echo` and `mise run` included, into
+    a script; such a step also fails when it hands a script a shell's name
+    or `-c` as an argument, sets `working-directory:`, or has an `env:` that
+    sets `BASH_ENV`, `ENV`, `BASH_FUNC_*`, `SHELLOPTS`, `BASHOPTS` or `PS4`
+    (an `env:` written as anything but a mapping fails too, and a workflow
+    or job setting one of these, or a default working directory, fails the
+    file); how the scripts are joined,
+    grouped or redirected (`&&`, `||`, a pipe, `( )`, `{ }`, `!`, `&`, a
+    redirect, a heredoc) is not judged; steps you leave untouched are not
+    judged, a changed file the check cannot read fails whole, and a touched
+    step in a form it does not model fails, even one with no `run:` block (a
+    `uses:` step it can read has only its `env:` judged); a local run judges your working
+    tree, CI the commit it checks out (for a pull request, its merge with the
+    base branch);
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
@@ -142,12 +168,22 @@ mise run check      # the full local equivalent of the CI gate
   test before every source of `scripts/echo-safety.sh`, and every
   `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
-- the core gates: `check:core-pin` (the committed checksum pin
-  `core/release.sha256` is well formed and, off a release, stays the merge
-  base's) and `check:core-shims` (every core shim only execs its own tree's
-  launcher), described in [core-rewrite/delivery.md](core-rewrite/delivery.md),
-  and `check:core-migrations` (the store's migration list,
-  `core/internal/store/migrations.sum`, only appends to the merge base's);
+- the core gates, one entry each:
+  - `check:core`, whose suite fails any core test that reads the real clock
+    directly (a `time` package clock read or timer, a context deadline, or
+    `clock.Real`, which a test outside the clock package may not even name;
+    take `internal/clock`'s fake instead) and any core code outside that
+    package that reads it (naming `clock.Real` only to hand it on, as the
+    command's entry point does, is not a read); a read hidden behind another
+    package's function, or made through a `clock.Real` held in a variable,
+    behind a type alias or embedded in a struct, stays out of its sight;
+  - `check:core-pin`: the committed checksum pin `core/release.sha256` is
+    well formed and, off a release, stays the merge base's, described in
+    [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  - `check:core-shims`: every core shim only execs its own tree's launcher,
+    described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  - `check:core-migrations`: the store's migration list,
+    `core/internal/store/migrations.sum`, only appends to the merge base's;
 - the side-by-side comparison and hook speed check every slice moving a
   script or hook into the core passes (`scripts/core-compare.sh`, run by the
   shell suite wherever CI runs it), described in
