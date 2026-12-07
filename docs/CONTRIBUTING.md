@@ -198,6 +198,10 @@ mise run check      # the full local equivalent of the CI gate
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
   commit, so a marketplace install delivers published releases only, and the
   marketplace is named `planwright`, as `planwright@planwright` needs);
+- the side-by-side comparison and hook speed check every slice moving a
+  script or hook into the core passes (`scripts/core-compare.sh`, run by the
+  shell suite wherever CI runs it), described in
+  [core-rewrite/comparison.md](core-rewrite/comparison.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
   `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
