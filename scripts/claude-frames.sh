@@ -49,11 +49,14 @@
 #     `unmeasured` (no reading), `above`, `pre-hold` (clearance only: received
 #     no later than --since), `absent` (clearance and the session window only:
 #     the newest frame received after --since leaves the five-hour window out,
-#     so the account has none and an older reading of it holds nothing; its
-#     received field is that frame's), or `below`. The read verdict is
+#     a frame carrying it winning a tie in receipt, so the account has none and
+#     an older reading of it holds nothing, unless one received after --since
+#     is at or over the threshold and not yet reset; its received field is that
+#     newest frame's), or `below`. The read verdict is
 #     `measured` or `unmeasured`; the clearance verdict is `cleared` only when
 #     the weekly window is `below` and the session window `below` or
-#     `absent`, `unmeasured` when neither has a reading, and `held` otherwise. A
+#     `absent`, `unmeasured` when neither window has a reading (an `absent`
+#     session window counts as one), and `held` otherwise. A
 #     backend that emits no frames leaves no file, so a fleet running only
 #     such workers reads unmeasured, never as headroom.
 #   claude-frames.sh label
@@ -284,8 +287,12 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
       reset[k] = r; util[k] = u; recv[k] = t
     }
   }
+  # A stored pair: both unknown, both absent, or a reading in grammar.
+  function pair_ok(u, r) { return (u == r && (u == "-" || u == "absent")) || (util_ok(u) && reset_ok(r)) }
   function state(k, thr) {
-    if (k == "s" && verb == "clearance" && last != "" && lastabs) return "absent"
+    # Workers on two accounts disagree on the window; one reading at or over
+    # the threshold since the hold began keeps it held until that reading resets.
+    if (k == "s" && post_recv != "" && post_absent && !post_hot) return "absent"
     if (!(k in reset)) return "unmeasured"
     # Against the threshold as a fraction: util * 100 rounds 0.57 to just
     # under 57, which would clear a reading sitting exactly at it.
@@ -296,18 +303,18 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
   function show(k, name, thr,   st) {
     st = state(k, thr)
     if (st == "unmeasured") printf "window\t%s\t-\t-\t-\t%s\tunmeasured\n", name, thr
-    else if (st == "absent") printf "window\t%s\t-\t-\t%s\t%s\tabsent\n", name, last, thr
+    else if (st == "absent") printf "window\t%s\t-\t-\t%s\t%s\tabsent\n", name, post_recv, thr
     else printf "window\t%s\t%g\t%s\t%s\t%s\t%s\n", name, util[k] * 100, reset[k], recv[k], thr, st
     return st
   }
   NF == 7 && $1 == "frame" && $7 == "end" && $2 ~ /^[0-9]+$/ && length($2) <= 15 && $2 + 0 <= now + 0 {
-    if (!(($3 == "-" && $4 == "-") || ($3 == "absent" && $4 == "absent") || (util_ok($3) && reset_ok($4)))) next
-    if (!(($5 == "-" && $6 == "-") || ($5 == "absent" && $6 == "absent") || (util_ok($5) && reset_ok($6)))) next
+    if (!pair_ok($3, $4) || !pair_ok($5, $6)) next
     # The newest frame received after the hold began says whether the account
     # has a five-hour window; on a tie in receipt, one that carries it wins.
     if (verb == "clearance" && $2 + 0 > since + 0) {
-      if (last == "" || $2 + 0 > last + 0) { last = $2; lastabs = ($3 == "absent") }
-      else if ($2 + 0 == last + 0 && $3 != "absent") lastabs = 0
+      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent = ($3 == "absent") }
+      else if ($2 + 0 == post_recv + 0 && $3 != "absent") post_absent = 0
+      if (util_ok($3) && $4 + 0 > now + 0 && $4 + 0 <= now + ceiling && $3 + 0 >= sthr / 100) post_hot = 1
     }
     take("s", $3, $4, $2)
     take("w", $5, $6, $2)

@@ -191,6 +191,10 @@ rc=0
 frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
 [ "$rc" = 1 ] || fail "persist: a frame with neither window exited $rc, not 1"
 [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with neither window replaced the stored frame"
+rc=0
+frame - - 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 540)) || rc=$?
+[ "$rc" = 1 ] || fail "persist: a frame with one window absent and the other unknown exited $rc, not 1"
+[ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no reading replaced the stored frame"
 pass "a window the frame leaves out is absent, one out of grammar unknown, and a frame with neither is refused"
 
 # The link's target is a real directory, so only the link check can refuse it.
@@ -328,6 +332,54 @@ put old $((NOW - 3600)) - - 0.10 $((NOW + 86400))
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a pre-hold frame without the five-hour window cleared: $out"
+# A post-hold reading at or over the threshold, from a worker still on an
+# account with the window, holds until it resets, whatever a newer frame says.
+new_home no-five-hour-hot
+put old $((NOW - 120)) 0.95 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+put new $((NOW - 60)) - - 0.10 $((NOW + 2 * 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a newer frame without the window overrode a post-hold reading over threshold: $out"
+rc=0
+out=$(cf clearance --since "$SINCE" --now $((NOW + 2 * HOUR))) || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a post-hold reading over threshold held past its reset: $out"
+# A same-second tie in receipt goes to the frame carrying the window, in
+# either listing order: the worker directories are made in both orders, as a
+# directory may list its entries in creation order.
+for first in absent carrying; do
+  new_home "no-five-hour-tie-$first"
+  for w in "$first" absent carrying; do
+    [ -d "$home/fleet/streamjson/$w" ] && continue
+    if [ "$w" = absent ]; then
+      put absent $((NOW - 60)) - - 0.10 $((NOW + 86400))
+    else
+      put carrying $((NOW - 60)) 0.10 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+    fi
+  done
+  out=$(cf clearance --since "$SINCE" --now "$NOW") || :
+  win "$out" session | grep -q "${TAB}below$" || fail "clearance: a same-second frame without the window won the tie ($first made first): $out"
+done
+# The read verb never reports absent: it shows the last reading it has.
+new_home no-five-hour-read
+put x $((NOW - 120)) 0.70 $((NOW + HOUR)) 0.20 $((NOW + 86400))
+put y $((NOW - 60)) - - 0.20 $((NOW + 86400))
+out=$(cf read --now "$NOW") || fail "read with a frame without the window exited non-zero"
+win "$out" session | grep -q "^window${TAB}session${TAB}70${TAB}.*${TAB}above$" || fail "read: the session reading was hidden by a frame without the window: $out"
+[ "$(verdict "$out")" = measured ] || fail "read: the verdict is not measured: $out"
+# An absent session window with no weekly reading is held, not unmeasured.
+new_home no-five-hour-no-weekly
+put n $((NOW - 60)) - - 0.10 $((NOW - 60))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: an absent session window cleared with no weekly reading: $out"
+[ "$(verdict "$out")" = held ] || fail "clearance: an absent session window with no weekly reading is not held: $out"
+# A stored pair half absent is out of grammar, and its frame is skipped.
+new_home half-absent
+mkdir -p "$home/fleet/streamjson/h"
+printf 'frame\t%s\tabsent\t%s\t0.1\t%s\tend\n' $((NOW - 60)) $((NOW + HOUR)) $((NOW + 86400)) >"$home/fleet/streamjson/h/ratelimit"
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$(verdict "$out")" = unmeasured ] || fail "clearance: a half-absent stored pair was read: $out"
 pass "an account with no five-hour window clears on its weekly window alone, shown by the newest post-hold frame"
 
 new_home one-window
