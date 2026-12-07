@@ -3,7 +3,7 @@
 # lens agents run constantly (`ss` beside grep, cat, ls, md5sum, ps, file), the
 # routine polish commands (a suite under `umask 022`, the router's kind-flag
 # form, the step scripts of the installed root), the scratch arm's TMPDIR
-# rule, and the profile's static entries (WebSearch, WebFetch and the
+# rule, and the profile's static entries (WebSearch allowed, WebFetch and the
 # unclassifiable tools left to the prompt). Each allowed shape sits beside the
 # write, chain and redirect variants that must keep deferring.
 # tests/test-worker-command-guard.sh holds the suite's overview; every file
@@ -200,10 +200,14 @@ assert_defer "a step script of a decoy sibling root" "$PLUGIN_DECOY/scripts/step
 
 under
 echo "### the profile's static entries"
-if jq -e '[.permissions.allow[] | select(startswith("WebSearch"))] | length == 0' "$PROFILE" >/dev/null 2>&1; then
-  pass "WebSearch keeps its prompt: a query can carry text off the machine"
+# The operator chose to let a worker search unprompted (2026-12-07): a query
+# reaches only the search provider and returns results, where a fetch can put
+# any data in a URL of the worker's choosing.
+if jq -e '[.permissions.allow[] | select(. == "WebSearch")] | length == 1' "$PROFILE" >/dev/null 2>&1 \
+  && jq -e '[.permissions.allow[] | select(startswith("WebSearch"))] | length == 1' "$PROFILE" >/dev/null 2>&1; then
+  pass "WebSearch runs unprompted, by one bare allow entry"
 else
-  fail "WebSearch must have no static allow entry"
+  fail "WebSearch must have exactly one bare static allow entry"
 fi
 if jq -e '[.permissions.allow[] | select(startswith("WebFetch"))] | length == 0' "$PROFILE" >/dev/null 2>&1; then
   pass "WebFetch keeps its prompt: a URL can carry data out"
