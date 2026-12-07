@@ -7,9 +7,10 @@
 # detect-and-map step lives here so it is reproducible and CI-testable — the
 # dogfood loop runs this against planwright itself.
 #
-# Usage: builder-guards.sh [--core] [--catalog <path>] [<target-dir>]
+# Usage: builder-guards.sh [--core | --worker-checks] [--catalog <path>] [<target-dir>]
 #   --core            emit only the universal core guards (skip advisory
 #                     breadth dimensions)
+#   --worker-checks   emit the detected guards' `worker_checks` lines instead
 #   --catalog <path>  use this catalog instead of planwright's own; also
 #                     settable via PLANWRIGHT_GUARD_CATALOG (flag wins)
 #   <target-dir>      project to inspect (default: current directory)
@@ -29,6 +30,7 @@ export LC_ALL
 unset CDPATH
 
 core_only=0
+worker_checks=0
 catalog="${PLANWRIGHT_GUARD_CATALOG:-}"
 target="."
 target_set=0
@@ -36,6 +38,7 @@ target_set=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --core) core_only=1 ;;
+    --worker-checks) worker_checks=1 ;;
     --catalog)
       shift
       # A non-empty path is required: an empty value (e.g. --catalog "$VAR"
@@ -141,7 +144,8 @@ if [ ! -d "$target" ]; then
   exit 2
 fi
 
-# detect_match <target> <detect-string> — true if any signal matches.
+# detect_match <target> <detect-string> — true if any signal matches. Nothing
+# under a nested .claude/worktrees/ matches: those are other checkouts.
 detect_match() {
   local t="$1" detect="$2" sig
   local -a signals
@@ -158,12 +162,14 @@ detect_match() {
       manual) : ;; # advisory only; never auto-fires
       */*)
         find "$t" \( -name .git -o -name node_modules -o -name .venv \
-          -o -name vendor \) -prune -o -path "*/$sig" -print 2>/dev/null \
+          -o -name vendor -o -path "*/.claude/worktrees" \) -prune \
+          -o -path "*/$sig" -print 2>/dev/null \
           | grep -q . && return 0
         ;;
       *)
         find "$t" \( -name .git -o -name node_modules -o -name .venv \
-          -o -name vendor \) -prune -o -name "$sig" -print 2>/dev/null \
+          -o -name vendor -o -path "*/.claude/worktrees" \) -prune \
+          -o -name "$sig" -print 2>/dev/null \
           | grep -q . && return 0
         ;;
     esac
@@ -172,7 +178,8 @@ detect_match() {
 }
 
 # Parse the catalog's guards: / breadth: sequences into pipe-delimited records
-# (id|category|tool|detect|core|section), read back below with IFS='|'. (The
+# (id|category|tool|detect|core|section|worker_checks), read back below with
+# IFS='|', worker_checks last so a stray `|` in it stays in it. (The
 # script's final stdout is the tab-separated `<id><TAB><category><TAB><tool>`
 # contract; this intermediate record format is separate.)
 parse_catalog() {
@@ -185,7 +192,7 @@ parse_catalog() {
       return line
     }
     function flush() {
-      if (have) printf "%s|%s|%s|%s|%s|%s\n", id, cat, tool, detect, core, section
+      if (have) printf "%s|%s|%s|%s|%s|%s|%s\n", id, cat, tool, detect, core, section, wc
       have = 0
     }
     /^guards:[ \t]*$/   { flush(); section = "guards";  next }
@@ -193,18 +200,20 @@ parse_catalog() {
     /^[A-Za-z]/         { flush(); section = "" }
     section == ""       { next }
     /^[ \t]*#/          { next }
-    /^  -[ \t]+id:/     { flush(); id = val($0); cat = tool = detect = core = ""; have = 1; next }
+    /^  -[ \t]+id:/     { flush(); id = val($0); cat = tool = detect = core = wc = ""; have = 1; next }
     have && /^    category:/ { cat = val($0); next }
     have && /^    tool:/     { tool = val($0); next }
     have && /^    detect:/   { detect = val($0); next }
     have && /^    core:/     { core = val($0); next }
+    have && /^    worker_checks:/ { wc = val($0); next }
     END { flush() }
   ' "$catalog"
 }
 
 emit=""
 parsed=0
-while IFS='|' read -r id cat tool detect core section; do
+decls=""
+while IFS='|' read -r id cat tool detect core section wc; do
   [ -n "$id" ] || continue
   parsed=$((parsed + 1))
   # A guard missing any required field is a malformed catalog entry — most
@@ -227,7 +236,27 @@ while IFS='|' read -r id cat tool detect core section; do
     echo "builder-guards: catalog entry '$id' missing $missing; skipping" >&2
     continue
   fi
-  if [ "$core_only" -eq 1 ]; then
+  if [ "$worker_checks" -eq 1 ]; then
+    [ "$section" != "breadth" ] && [ -n "$wc" ] || continue
+    detect_match "$target" "$detect" || continue
+    while [ -n "$wc" ]; do
+      d=${wc%%;*}
+      case $wc in
+        *';'*) wc=${wc#*;} ;;
+        *) wc='' ;;
+      esac
+      d=$(printf '%s' "$d" | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//')
+      [ -n "$d" ] || continue
+      case "
+$decls" in
+        *"
+$d
+"*) ;;
+        *) decls="$decls$d
+" ;;
+      esac
+    done
+  elif [ "$core_only" -eq 1 ]; then
     [ "$core" = "true" ] || continue
     if detect_match "$target" "$detect"; then
       emit="$emit$id	$cat	$tool
@@ -261,5 +290,9 @@ if [ "$parsed" -eq 0 ] && grep -Eq '^[[:blank:]]*(guards|breadth):' "$catalog"; 
   echo "builder-guards: catalog '$catalog' declares a guards:/breadth: section but no entries parsed — check 2-space list / 4-space field indentation and that scalars are unquoted or double-quoted (single quotes and inline # comments are not supported). See doctrine/guard-catalog.md." >&2
 fi
 
+if [ "$worker_checks" -eq 1 ]; then
+  printf '%s' "$decls"
+  exit 0
+fi
 [ -n "$emit" ] || exit 0
 printf '%s' "$emit" | sort

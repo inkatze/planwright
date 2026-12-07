@@ -1095,6 +1095,68 @@ else
   fail "neither unit nor spec PR branch: the guard ran a script with no PR base recorded"
 fi
 
+echo "### the detected stack's routine test and dependency commands"
+# A stack the primary checkout holds adds its routine commands to the check
+# commands with no worker_check_commands; a worktree's own files never do.
+: >"$MAIN/mix.exs"
+: >"$MAIN/package.json"
+: >"$WT/go.mod"
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";mix test <path>...;"*) case ";$cc;" in
+    *";npm test;"*) pass "stack: the primary's stacks reach the record unconfigured" ;;
+    *) fail "stack: no npm test in '$cc'" ;;
+  esac ;;
+  *) fail "stack: check_commands read '$cc' ($(cat "$T/err"))" ;;
+esac
+case ";$cc;" in
+  *";go "*) fail "stack: the worktree's own go.mod detected a stack: '$cc'" ;;
+  *) pass "stack: a worktree's own manifest detects nothing" ;;
+esac
+if [ "$(guard_says 'mix test' "$WT")" = allow ] && [ "$(guard_says 'mix test test/a_test.exs:12' "$WT")" = allow ] \
+  && [ "$(guard_says 'mix deps.get' "$WT")" = allow ] && [ "$(guard_says 'npm test' "$WT")" = allow ] \
+  && [ "$(guard_says 'npm ci' "$WT")" = allow ]; then
+  pass "stack: the guard runs the routine test and dependency commands in the worktree"
+else
+  fail "stack: mix test=$(guard_says 'mix test' "$WT") mix deps.get=$(guard_says 'mix deps.get' "$WT") npm test=$(guard_says 'npm test' "$WT") npm ci=$(guard_says 'npm ci' "$WT")"
+fi
+for c in 'mix run -e x' 'mix test --cover' 'npm install left-pad' 'npm run build' 'npm exec x' 'mix test /etc/passwd' 'mix test ../x'; do
+  if [ "$(guard_says "$c" "$WT")" = defer ]; then
+    pass "stack: '$c' still prompts"
+  else
+    fail "stack: '$c' was approved"
+  fi
+done
+if [ "$(guard_says 'npm test' "$T")" = defer ]; then
+  pass "stack: a run outside the worktree still prompts"
+else
+  fail "stack: npm test ran outside the worktree"
+fi
+set_layer repo-tracked 'worker_check_commands: make check'
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";make check;"*";mix test;"*) pass "stack: the stack's commands follow the declared ones" ;;
+  *) fail "stack: declared plus stack read '$cc'" ;;
+esac
+set_layer machine-local 'worker_stack_checks: false'
+write "$WT"
+if [ "$(field check_commands)" = "make check" ]; then
+  pass "stack: worker_stack_checks false keeps only the declared commands"
+else
+  fail "stack: opted out, read '$(field check_commands)'"
+fi
+set_layer repo-tracked ''
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && [ "$(guard_says 'npm test' "$WT")" = defer ]; then
+  pass "stack: opted out with nothing declared, no check commands"
+else
+  fail "stack: opted out, read '$(field check_commands)'"
+fi
+set_layer machine-local ''
+rm -f "$MAIN/mix.exs" "$MAIN/package.json" "$WT/go.mod"
+
 echo
 echo "worker-session-record: $passes passed, $failures failed"
 [ "$failures" -eq 0 ]

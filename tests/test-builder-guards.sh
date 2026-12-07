@@ -143,8 +143,8 @@ done
 # fault on an unset var and mask the original failure. Empty values are inert
 # under `rm -rf` with `-f`.
 tmp_py="$(mktemp -d)"
-tmp_md="" tmp_git="" tmp_ext="" tmp_bad="" tmp_jf="" tmp_bb="" tmp_zp="" tmp_empty="" tmp_zc=""
-trap 'rm -rf "$tmp_py" "$tmp_md" "$tmp_git" "$tmp_ext" "$tmp_bad" "$tmp_jf" "$tmp_bb" "$tmp_zp" "$tmp_empty" "$tmp_zc"' EXIT
+tmp_md="" tmp_git="" tmp_ext="" tmp_bad="" tmp_jf="" tmp_bb="" tmp_zp="" tmp_empty="" tmp_zc="" tmp_wc=""
+trap 'rm -rf "$tmp_py" "$tmp_md" "$tmp_git" "$tmp_ext" "$tmp_bad" "$tmp_jf" "$tmp_bb" "$tmp_zp" "$tmp_empty" "$tmp_zc" "$tmp_wc"' EXIT
 : >"$tmp_py/app.py"
 : >"$tmp_py/pyproject.toml"
 py_tools="$(/bin/bash "$SCRIPT" --core "$tmp_py" 2>/dev/null | tools_of)"
@@ -524,6 +524,57 @@ assert_exit "a second positional argument is a usage error" 2 $?
 assert_exit "an empty --catalog path is a usage error" 2 $?
 /bin/bash "$SCRIPT" --catalog= /tmp >/dev/null 2>&1
 assert_exit "an empty --catalog= path is a usage error" 2 $?
+
+# ---------------------------------------------------------------------------
+# --worker-checks: the routine test and dependency commands of each detected
+# stack, as worker_check_commands declarations, one per line.
+# ---------------------------------------------------------------------------
+tmp_wc="$(mktemp -d)"
+wc_run() { /bin/bash "$SCRIPT" --worker-checks "$1" 2>/dev/null; }
+wc_has() {
+  # wc_has <label> <output> <declaration>
+  if printf '%s\n' "$2" | grep -Fqx -- "$3"; then pass "$1"; else fail "$1: '$3' missing from: $2"; fi
+}
+mkdir -p "$tmp_wc/ex" "$tmp_wc/go/sub" "$tmp_wc/js" "$tmp_wc/rs" "$tmp_wc/none" "$tmp_wc/nested/.claude/worktrees/w"
+: >"$tmp_wc/ex/mix.exs"
+: >"$tmp_wc/go/go.mod"
+: >"$tmp_wc/go/sub/a_test.go"
+: >"$tmp_wc/js/package.json"
+: >"$tmp_wc/rs/Cargo.toml"
+: >"$tmp_wc/none/README.md"
+: >"$tmp_wc/nested/.claude/worktrees/w/mix.exs"
+out=$(wc_run "$tmp_wc/ex")
+assert_exit "--worker-checks exits clean" 0 $?
+wc_has "elixir: mix test" "$out" "mix test"
+wc_has "elixir: mix test on paths" "$out" "mix test <path>..."
+wc_has "elixir: mix deps.get" "$out" "mix deps.get"
+out=$(wc_run "$tmp_wc/go")
+wc_has "go: go test on paths" "$out" "go test <path>..."
+wc_has "go: go vet on paths" "$out" "go vet <path>..."
+wc_has "go: go mod download" "$out" "go mod download"
+if [ "$(printf '%s\n' "$out" | sort | uniq -d)" = "" ]; then
+  pass "a declaration two detected guards share prints once"
+else
+  fail "duplicate declarations: $out"
+fi
+out=$(wc_run "$tmp_wc/js")
+wc_has "node: npm test" "$out" "npm test"
+wc_has "node: npm ci" "$out" "npm ci"
+out=$(wc_run "$tmp_wc/rs")
+wc_has "rust: cargo test" "$out" "cargo test"
+out=$(wc_run "$tmp_wc/none")
+if [ -z "$out" ]; then pass "no detected stack prints nothing"; else fail "no stack printed: $out"; fi
+out=$(wc_run "$tmp_wc/nested")
+if [ -z "$out" ]; then
+  pass "a nested worktree's files never detect a stack"
+else
+  fail "a file under .claude/worktrees detected a stack: $out"
+fi
+if printf '%s\n' "$(wc_run "$REPO_ROOT")" | grep -q "	"; then
+  fail "--worker-checks printed a guard row, not a declaration"
+else
+  pass "--worker-checks prints declarations only"
+fi
 
 if [ "$failures" -eq 0 ]; then
   echo "all builder-guards tests passed"

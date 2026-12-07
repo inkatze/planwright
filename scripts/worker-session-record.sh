@@ -362,6 +362,22 @@ if [ -n "$primary" ]; then
     raw=''
     printf '%s: worker_check_commands is far past %s bytes; the worker gets no check commands\n' "$me" "$MAX_CHECKS_LEN" >&2
   fi
+  # The detected stack's routine commands follow the declared ones. Detection
+  # reads the primary checkout, whose nested worktrees it skips, so nothing a
+  # worker writes adds one. A knob that cannot be read adds none.
+  stack=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
+    /bin/sh "$script_dir/config-get.sh" worker_stack_checks 2>/dev/null </dev/null) || stack=false
+  if [ "$stack" = true ]; then
+    stack=$(cd -- "$primary" && /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>/dev/null </dev/null) || {
+      stack=''
+      printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
+    }
+    stack=$(printf '%s' "$stack" | tr '\n' ';')
+    case $stack in
+      *[[:cntrl:]]*) stack='' ;;
+    esac
+    raw=${raw:+$raw;}$stack
+  fi
   dropped=0
   while [ -n "$raw" ]; do
     decl=${raw%%;*}

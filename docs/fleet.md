@@ -2899,8 +2899,12 @@ nor refuses, so a duplicate shows up only in the session listing.
 **A repository's own check commands.** A worker may not edit the mise
 configuration, so a repository whose tests run through their own runner
 (`mix test`, `cargo test`, a `bin/check` script) would otherwise prompt on
-every run. Declare those commands in `worker_check_commands` and the worker's
-command guard approves them by shape. A declaration is literal words plus the
+every run. The routine test and dependency commands of each stack the
+builder detects (`mix test`, `mix deps.get`, `go test`, `npm test`, `npm ci`
+and the like, `config/guard-catalog.yaml`'s `worker_checks`) are approved
+with no setup, unless `worker_stack_checks` is `false`. Declare any other
+command in `worker_check_commands` and the worker's command guard approves
+it by shape the same way. A declaration is literal words plus the
 placeholders `<word>` (a token with no `/`), `<int>` and `<path>` (a path
 inside the worktree, never a hooks, git or tool configuration path, even
 with a `:<line>` suffix), the last

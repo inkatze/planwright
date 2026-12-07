@@ -69,6 +69,10 @@ consuming script. Each entry is one mapping with scalar fields:
   advisory breadth dimensions.
 - **`disposition`** (optional) — the [finding category](finding-categorization.md)
   a raised finding takes.
+- **`worker_checks`** (optional) — the stack's routine test and dependency
+  commands a dispatched worker runs without a prompt, `;`-separated, in
+  `worker_check_commands`' declaration syntax. Only test and dependency verbs
+  belong here: each runs repository code unprompted.
 
 ### Supported format
 
