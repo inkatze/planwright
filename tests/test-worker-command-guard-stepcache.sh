@@ -1,10 +1,11 @@
 #!/bin/bash
-# Tests for scripts/worker-command-guard.sh: how a step-script call is read
-# and which worktree it may name (REQ-F1.12): one two-word --worktree then
-# the verb, the own-cache rule in its other spellings, and the verbs that
-# read no cache (excerpt, args-digest). The rows run in the sandbox
-# tests/lib/worker-guard-stepcache.sh builds on
-# tests/lib/worker-guard-corpus.sh, under the policy values its helpers name.
+# Tests for scripts/worker-command-guard.sh: how a call of
+# scripts/step-record.sh or scripts/step-run.sh is read and which worktree it
+# may name (REQ-F1.12): one two-word --worktree then the verb, the own-cache
+# rule in its other spellings, and the verbs that read no cache (excerpt,
+# args-digest). The rows run in the sandbox tests/lib/worker-guard-stepcache.sh
+# builds (on tests/lib/worker-guard-corpus.sh), under the policy values that
+# lib's helpers name.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-command-guard-harness.sh
@@ -31,9 +32,11 @@ each assert_defer "a step-record verb given to step-run" "$SRUN render"
 each assert_defer "no verb" "$SREC"
 
 echo "### REQ-F1.12 — the own-cache rule, in its other spellings"
-# The spellings tests/test-worker-command-guard-stepcache-verbs.sh does not
-# run, on one call of each script: the rule is read before the verb, so it
-# holds for every verb that suite runs alike.
+# The own-cache rule in its other spellings, on a few calls: the rule is
+# read before the verb, so it holds alike for every verb
+# tests/test-worker-command-guard-stepcache-verbs.sh runs. That suite runs
+# the --worktree-naming-another-worktree and no-worktree rows under the
+# empty policy alone; here they run under every policy value.
 for p in "$SREC new-run" "$SREC write --completion --run 000001 --point pre-pr" "$SRUN audit --through pre-pr"; do
   script=${p%% *}
   rest=${p#* }
