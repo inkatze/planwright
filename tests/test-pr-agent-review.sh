@@ -844,9 +844,9 @@ printf '%s\n' "$review" | grep -qF "if: env.HAS_KEY == 'true' && steps.prior.out
 prior=$(awk '/^      - name: / { on = ($0 == "      - name: Skip a head already reviewed") } on' "$WORKFLOW")
 # shellcheck disable=SC2016 # the workflow's literal text
 for want in '        id: prior' "if: env.HAS_KEY == 'true' && steps.head.outputs.sha != ''" \
-  'run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA"' \
+  'run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA" --event "$EVENT"' \
   'GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}' 'PR: ${{ github.event.pull_request.number }}' \
-  'HEAD_SHA: ${{ steps.head.outputs.sha }}'; do
+  'HEAD_SHA: ${{ steps.head.outputs.sha }}' 'EVENT: ${{ github.event.action }}'; do
   case "$prior" in *"$want"*) ;; *) missing="$missing [once-per-head step: $want]" ;; esac
 done
 # It runs after the checkout that brings scripts/ and before the review.
