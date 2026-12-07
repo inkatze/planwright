@@ -377,6 +377,26 @@ sed 's/"completedAt":"2026-10-30T01:04:00Z"/"completedAt":"2026-10-30T01:20:00Z"
 out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>/dev/null)
 check_eq "a lint step slower than every shard sets the run's time" "1200 1200" \
   "$(printf '%s\n' "$out" | grep -v '^#' | cut -f4 | tr '\n' ' ' | sed 's/ $//')"
+# The core jobs' Go gates hold the check status too, so a run that has them
+# times them with the rest.
+core='{"name":"core","steps":[{"name":"Run mise run check:go","startedAt":"2026-10-30T01:00:00Z","completedAt":"2026-10-30T01:25:00Z"}]},'
+race='{"name":"core-race","steps":[{"name":"Run mise run check:go-race","startedAt":"2026-10-30T01:00:00Z","completedAt":"2026-10-30T01:30:00Z"}]},'
+sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$core|" "$tmp/gh.keep" >"$stub/gh"
+out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>/dev/null)
+check_eq "a core gate step slower than every other sets the run's time" "1500 1500" \
+  "$(printf '%s\n' "$out" | grep -v '^#' | cut -f4 | tr '\n' ' ' | sed 's/ $//')"
+sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$core$race|" "$tmp/gh.keep" >"$stub/gh"
+out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>/dev/null)
+check_eq "the race run counts as the core gate does" "1800 1800" \
+  "$(printf '%s\n' "$out" | grep -v '^#' | cut -f4 | tr '\n' ' ' | sed 's/ $//')"
+check_has "the capture names the core gates it times" "$out" "lint, core and test shard"
+# A core job a run has is held to its gate step as the lint job is: one that
+# ran something else would be timed without it.
+other=$(printf '%s' "$race" | sed 's/Run mise run check:go-race/Run something else/')
+sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$core$other|" "$tmp/gh.keep" >"$stub/gh"
+out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>"$tmp/err")
+check_eq "a core job with no timed gate step fails closed" 5 "$?"
+check_has "the refusal names the core job's gate step" "$(cat "$tmp/err")" "or a core job's gate step"
 cp "$tmp/gh.keep" "$stub/gh"
 
 sed 's/^    jq -r .*/    exit 1/' "$stub/gh" >"$stub/gh.new" && mv "$stub/gh.new" "$stub/gh" && chmod +x "$stub/gh"

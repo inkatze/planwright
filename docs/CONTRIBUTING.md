@@ -234,13 +234,22 @@ mise run check      # the full local equivalent of the CI gate
   can never exist only in CI logs;
 - the instruction-budget guard over skills and doctrine, the comment-block
   budget guard over the comments in shell, config YAML, root tool config and
-  workflow files, and the advisory emit-sidedness report.
+  workflow files, and the advisory emit-sidedness report;
+- the core executable's Go quality gate under `core/`, beside `check:core`'s
+  format, vet, test and cross-build run: `check:go` (golangci-lint,
+  govulncheck, module tidiness, every fuzz target for `PLANWRIGHT_FUZZTIME`
+  each, the task's default unless CI's core job raises it, and a
+  statement-coverage floor raised with coverage, never lowered)
+  and `check:go-race` (the tests under the race detector). The vulnerability
+  scan needs the network, and the race run needs cgo and a C compiler.
 
 The `check` task's `depends` list in `mise.toml`, with the `check:non-test`
-aggregate it names, is the authoritative inventory; the two registration
+and `check:go` aggregates it names, is the authoritative inventory; the two registration
 guards are what keep it complete. GitHub Actions runs the same gate on every
 pull request, on Linux, split across parallel jobs: a `lint` job runs `check:non-test`,
-a `plan` job picks the shard count (`scripts/run-tests.sh --plan-shards`,
+a `core` job runs `check:go` and a `core-race` job `check:go-race`, both on
+every event, a `plan` job picks the shard count
+(`scripts/run-tests.sh --plan-shards`,
 below), one `test` job runs each shard of the suite (`scripts/run-tests.sh
 --shard <i>/<N>`), the `alpine-suite` job runs the suite in shards of its own
 in an Alpine container (musl, dash, busybox; the planned count), and the
@@ -605,6 +614,14 @@ same posture as the anchor-freshness mirror: best-effort, reading the working
 tree rather than the staged index, with `mise run check` in CI as the
 normative gate. The rule it enforces is
 [comment-hygiene](../doctrine/comment-hygiene.md).
+
+### The Go lint mirror at commit time
+
+Another `pre-commit` job runs golangci-lint's fast linters over the whole
+`core/` module on commits that stage Go code under it; `lint:go` in
+`mise run check` runs every linter and is the normative gate. It runs only
+when a golangci-lint 2 is on `PATH` and is skipped otherwise, but a lint
+failure it reports blocks the commit.
 
 ### Commit and PR conventions
 

@@ -11,7 +11,7 @@ func workflow(steps ...string) []byte {
 	var b strings.Builder
 	b.WriteString("name: ci\n\"on\": [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n")
 	for _, s := range steps {
-		for _, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(s, "\n"), "\n") {
 			if line == "" {
 				b.WriteString("\n")
 				continue

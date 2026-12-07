@@ -22,6 +22,10 @@ lefthook = "2.1.11"
 # contributor or CI job that never touches core/ still installs it; an
 # adopter never does, since the core ships prebuilt.
 go = "1.27.4"
+# Lints the core under core/ (lint:go, core/.golangci.yml). Built with a Go
+# of at least the module's language version (major.minor), or it refuses the
+# module.
+golangci-lint = "2.15.0"
 
 [env]
 # Self-hosting: this checkout, and each worktree of it through its own tracked
@@ -154,8 +158,8 @@ markdownlint-cli2 README.md 'doctrine/*.md' 'docs/*.md' 'docs/substrate/**/*.md'
 '''
 
 [tasks."lint:yaml"]
-description = "yamllint on tracked config, workflows, and the pre-commit mirror config"
-run = "yamllint --strict config/ .github/ lefthook.yml"
+description = "yamllint on tracked config, workflows, the pre-commit mirror config, and the core's golangci-lint config"
+run = "yamllint --strict config/ .github/ lefthook.yml core/.golangci.yml"
 
 [tasks."lint:commits"]
 description = "conventional-commit lint on commits ahead of origin/main. Reports rather than fails: an existing subject cannot be corrected without rewriting history, so format and length are both enforced where the subject is still editable — githooks/commit-msg at write time, and the PR title in CI"
@@ -461,16 +465,104 @@ run = "/bin/sh scripts/obs-render.sh"
 description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
 run = "/bin/sh scripts/scan-secrets.sh"
 
+[tasks."lint:go"]
+description = "golangci-lint over the core executable under core/, the default build and each of the broken-build harness's tags alone, as the harness builds them: the linters and the reason each other one stays off are in core/.golangci.yml"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = [
+  'golangci-lint run ./...',
+  'golangci-lint run --build-tags planwright_allowall ./...',
+  'golangci-lint run --build-tags planwright_nofloor ./...',
+]
+
+[tasks."scan:go-vuln"]
+description = "govulncheck over the core executable: fails on a known vulnerability its code can reach, in a dependency or in the standard library of the pinned Go. Fetches the tool and the vulnerability database, so it needs the network"
+env = { GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = 'go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'
+
+[tasks."check:go-mod"]
+description = "The core module's go.mod and go.sum are tidy (go mod tidy -diff, which changes neither) and every downloaded module matches go.sum (go mod verify)"
+env = { GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = '''
+if ! diff=$(GOFLAGS= go mod tidy -diff); then
+  if [ -n "$diff" ]; then
+    printf '%s\n' "$diff"
+    echo "check:go-mod: go.mod or go.sum is not tidy: run go mod tidy in core/" >&2
+  else
+    echo "check:go-mod: go mod tidy -diff failed before it could compare (its error is above)" >&2
+  fi
+  exit 1
+fi
+go mod verify
+'''
+
+[tasks."check:go-fuzz"]
+description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets its own), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for check:core and the coverage and race runs, whose timing tests a saturated machine would slow"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+wait_for = ["check:core", "check:go-coverage", "check:go-race"]
+run = '''
+list=$(go test -list '^Fuzz' ./...) || exit 1
+# Each package's targets print before its "ok <package>" line.
+pairs=$(printf '%s\n' "$list" | awk '/^Fuzz/ { t[++k] = $1; next } $1 == "ok" { for (i = 1; i <= k; i++) print $2, t[i]; k = 0 }')
+n=0
+while read -r pkg target; do
+  [ -n "$target" ] || continue
+  go test -run '^$' -fuzz "^$target\$" -fuzztime "${PLANWRIGHT_FUZZTIME:-2s}" "$pkg" </dev/null || exit 1
+  n=$((n + 1))
+done <<EOF
+$pairs
+EOF
+if [ "$n" -eq 0 ]; then
+  echo "check:go-fuzz: no fuzz target found" >&2
+  exit 1
+fi
+'''
+
+[tasks."check:go-coverage"]
+description = "The core's statement coverage, every package's tests counted across the whole module, stays at or above the floor this task sets: raise it with coverage, never lower it to pass"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly", COVERAGE_FLOOR = "90.1" }
+dir = "{{ config_root }}/core"
+run = '''
+t=$(mktemp -d "${TMPDIR:-/tmp}/check-go-coverage.XXXXXX") || exit 1
+trap 'rm -rf "$t"' EXIT
+go test -count=1 -coverpkg=./... -coverprofile="$t/cover.out" ./... || exit 1
+total=$(go tool cover -func="$t/cover.out" | awk '$1 == "total:" { sub(/%$/, "", $3); print $3 }')
+if [ -z "$total" ]; then
+  echo "check:go-coverage: the coverage report holds no total" >&2
+  exit 1
+fi
+if ! awk -v t="$total" -v f="$COVERAGE_FLOOR" 'BEGIN { exit !(t + 0 >= f + 0) }'; then
+  echo "check:go-coverage: statement coverage $total% is under the floor of $COVERAGE_FLOOR%" >&2
+  exit 1
+fi
+echo "check:go-coverage: $total% (floor $COVERAGE_FLOOR%)"
+'''
+
+[tasks."check:go-race"]
+description = "The core's tests under the race detector. The detector needs cgo and a C compiler, so this runs apart from the cgo-free build. It skips the floor's PowerShell allocation bound, which the detector's own allocations break and which check:core holds; the floor's rewrite gives it a race-aware bound"
+env = { CGO_ENABLED = "1", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = 'go test -race -count=1 -skip "^TestPowerShellEnvDriveAfterACommentOrInsideASubexpression$" ./...'
+
+[tasks."check:go"]
+description = "The core's Go quality gate beside check:core: lint, the vulnerability scan, module tidiness, the fuzz targets and the coverage floor. CI's core job runs it; the race detector, which needs cgo, is check:go-race, CI's core-race job"
+depends = ["lint:go", "scan:go-vuln", "check:go-mod", "check:go-fuzz", "check:go-coverage"]
+
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
 depends = [
   "test",
   "check:test-time",
   "check:non-test",
+  "check:go",
+  "check:go-race",
 ]
 
 [tasks."check:non-test"]
-description = "Every gate in `check` except the test suite and its timing gate: what CI's lint job runs while the shard jobs run the suite (.github/workflows/ci.yml)"
+description = "Every gate in `check` except the test suite and its timing gate, check:go and check:go-race (check:core stays here): what CI's lint job runs while the shard jobs run the suite and the core jobs run check:go and check:go-race (.github/workflows/ci.yml)"
 depends = [
   "lint:shell",
   "lint:fmt",

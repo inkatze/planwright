@@ -1,0 +1,251 @@
+---
+# golangci-lint configuration for the core executable. `mise run lint:go`
+# runs it; the version is pinned in mise.toml.
+#
+# `default: none` and an explicit list, so a golangci-lint upgrade never turns
+# a linter on unreviewed. Every linter not enabled below is named in the
+# left-off list at the end with the reason it stays off.
+version: "2"
+
+run:
+  # The module pins its dependencies; the lint run must not rewrite go.mod.
+  modules-download-mode: readonly
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # The standard set.
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    # Correctness.
+    - asasalint
+    - bidichk
+    - contextcheck
+    - durationcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecksumtype
+    - gosec
+    - makezero
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - reassign
+    - recvcheck
+    - rowserrcheck
+    - sqlclosecheck
+    - unparam
+    - wastedassign
+    # Idiom and clarity.
+    - asciicheck
+    - copyloopvar
+    - dupword
+    - errname
+    - exptostd
+    - gocritic
+    - iface
+    - intrange
+    - mirror
+    - misspell
+    - modernize
+    - nakedret
+    - nolintlint
+    - perfsprint
+    - predeclared
+    - revive
+    - unconvert
+    - usestdlibvars
+    - usetesting
+    - thelper
+    # Complexity, at thresholds that flag only outliers.
+    - gocognit
+    - nestif
+    # Duplication.
+    - dupl
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+    exhaustive:
+      # A switch with a default arm handles every value on purpose.
+      default-signifies-exhaustive: true
+    gocognit:
+      min-complexity: 40
+    nestif:
+      min-complexity: 8
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+        - style
+      disabled-checks:
+        # Parameter-type grouping and named results are style choices the
+        # code makes deliberately for readability at each site.
+        - paramTypeCombine
+        - unnamedResult
+        # The floor matches git's abbreviated long options on purpose:
+        # strings.HasPrefix("--force", arg) is "arg abbreviates --force",
+        # which this check reads as reversed arguments.
+        - argOrder
+        # Fixtures, sessions and decisions are passed and ranged by value so
+        # no callee can change the caller's copy; at a few hundred bytes the
+        # copy is not measurable beside the parsing each call does.
+        - hugeParam
+        - rangeValCopy
+        # Grammars spell digits [0-9], as the shell resolver's grammars they
+        # mirror must; in Go's RE2 \d means the same ASCII digits.
+        - regexpSimplify
+    govet:
+      enable-all: true
+      disable:
+        # Field order follows meaning, not padding; none of these structs is
+        # allocated in bulk.
+        - fieldalignment
+        # Shadowing `err` in a nested scope is idiomatic Go.
+        - shadow
+    staticcheck:
+      checks:
+        - all
+        # De Morgan rewrites turn "not this shape and not that shape" into a
+        # chain of inequalities that reads worse.
+        - -QF1001
+        # Doc comments on every exported name are revive's `exported` rule.
+        - -ST1000
+        - -ST1020
+        - -ST1021
+        - -ST1022
+    nakedret:
+      max-func-lines: 0
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+        - name: early-return
+        - name: unnecessary-stmt
+        - name: deep-exit
+        - name: defer
+        - name: identical-branches
+        - name: use-any
+        - name: useless-break
+        - name: unconditional-recursion
+        - name: datarace
+        - name: confusing-results
+    gosec:
+      excludes:
+        # G104 repeats errcheck, which applies the standard exclusions.
+        - G104
+
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    # The permission floor is being rewritten under its own spec, which
+    # brings it under this gate; a lint fix there is a change to the
+    # security floor, made with its rule tests.
+    paths:
+      - ^internal/floor/
+    rules:
+      # These packages read only paths their operator names (the planwright
+      # root, the store directory, the stream-json home) or fixed names under
+      # them; the one name a record supplies, a replay request id, is refused
+      # when it holds a path separator.
+      - path: ^internal/(corpus|replay|store)/
+        text: G304
+        linters:
+          - gosec
+      # The workflow-step rule's two walkers, each one pass over a step.
+      # Splitting either changes what the rule passes, so it is made with
+      # the rule's tests, never as a lint fix.
+      - path: ^internal/wfstep/
+        text: "of func `(step|judge)` is high"
+        linters:
+          - gocognit
+      # Test fixtures are built loosely; a failing setup fails the test.
+      - path: _test\.go
+        linters:
+          - gosec
+          - forcetypeassert
+          - gocognit
+          - nestif
+          - dupword
+
+# Left off, each on purpose:
+#   wrapcheck       - flags every unwrapped error from another package, most of
+#                     them already carry their context; errorlint and the
+#                     review of %w use cover the wrapping that matters.
+#   err113          - forbids fmt.Errorf without a sentinel; the core reports
+#                     errors to a person, rarely matches on them.
+#   varnamelen, nlreturn, wsl, wsl_v5, whitespace, lll, godot, godox,
+#   funcorder, grouper, decorder, tagalign, tagliatelle, nonamedreturns,
+#   inamedparam, noinlineerr
+#                   - layout and naming taste; gofmt and revive hold the style
+#                     that carries meaning.
+#   godoclint       - doc comments are held by revive's exported rule.
+#   exhaustruct, exhaustruct_v5
+#                   - zero values are meaningful throughout the core.
+#   mnd, goconst    - flag the literal tables the floor's rules are built from.
+#   gochecknoglobals, gochecknoinits
+#                   - the package-level compiled regexps and rule tables are
+#                     read-only by construction.
+#   ireturn         - the engine returns interfaces where callers want them.
+#   depguard, gomodguard, gomodguard_v2, importas, gomoddirectives, goheader
+#                   - no import policy or header to enforce yet.
+#   funlen, cyclop, gocyclo, maintidx
+#                   - overlap gocognit and nestif, which flag the outliers
+#                     with fewer false alarms.
+#   paralleltest, tparallel
+#                   - many tests set process-wide state (the environment,
+#                     the working directory); forcing t.Parallel breaks them.
+#   testpackage     - white-box tests of unexported parsers are the norm here.
+#   prealloc        - micro-optimisation with frequent false alarms.
+#   containedctx, embeddedstructfieldcheck, iotamixing,
+#   interfacebloat, dogsled, forbidigo
+#                   - nothing in the core they would catch that review does
+#                     not, at a cost in noise.
+#   bodyclose, canonicalheader, nosprintfhostport, sloglint, loggercheck,
+#   musttag, spancheck, promlinter, protogetter, zerologlint, ginkgolinter,
+#   testifylint, testableexamples, arangolint, clickhouselint, unqueryvet,
+#   gosmopolitan, goprintffuncname
+#                   - target libraries or patterns the core does not use.
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/inkatze/planwright/core
