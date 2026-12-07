@@ -184,6 +184,10 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the side-by-side comparison and hook speed check every slice moving a
+  script or hook into the core passes (`scripts/core-compare.sh`, run by the
+  shell suite wherever CI runs it), described in
+  [core-rewrite/comparison.md](core-rewrite/comparison.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
   `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
