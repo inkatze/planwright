@@ -81,6 +81,37 @@ func TestACancelledLookupDoesNotWaitOnTheResolversChildren(t *testing.T) {
 	}
 }
 
+// A cancelled lookup returns even while a command that left the resolver's
+// process group, which the cancel cannot kill, holds its output open. The
+// command waits on release, which the test opens once the lookup has returned;
+// a lookup that waited on the command hangs the test rather than fail it.
+func TestACancelledLookupDoesNotWaitOnAChildOutsideItsGroup(t *testing.T) {
+	setsid, err := exec.LookPath("setsid")
+	if err != nil {
+		t.Skip("no setsid to start a command outside the group")
+	}
+	started, release := fifo(t, "started"), fifo(t, "release")
+	// The command says it has started only once it is outside the group.
+	dir := root(t, "'"+setsid+"' /bin/sh -c 'echo > \"$1\"; read x < \"$2\"' sh '"+started+"' '"+release+"' &\nexec sleep 3600\n")
+	t.Cleanup(func() {
+		f, err := os.OpenFile(release, os.O_WRONLY, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := cancelOnRead(t, started)
+	if d, err := Duration(ctx, dir, "core_replay_window", ""); err == nil {
+		t.Errorf("a cancelled lookup resolved to %v", d)
+	}
+	if ctx.Err() == nil {
+		t.Error("the lookup ended before the resolver started")
+	}
+}
+
 // A cancelled lookup leaves nothing the resolver started running: the
 // resolver and its child each hold alive's write end, which reads to its end
 // only once both are gone. One left running hangs the test rather than fail
