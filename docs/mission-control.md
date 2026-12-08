@@ -190,9 +190,10 @@ where it left off. It resumes them one at a time across the computer: a
 session idle for hours has lost its prompt cache, so its first turn re-reads
 its whole conversation, and several at once can spend the fresh window in a
 minute. Each next resume waits a set gap after the last one, a probe
-included (`mission_control_usage_resume_gap`), and, when a reading since
-then shows the five-hour window, for it to be under a set ceiling
-(`mission_control_usage_resume_ceiling`); the sessions waiting their turn
+included (`mission_control_usage_resume_gap`), and, when the status line's
+figure or the session reading with the latest reset, taken since then,
+shows the five-hour window, for the higher of them to be under a set
+ceiling (`mission_control_usage_resume_ceiling`); the sessions waiting their turn
 sit in the queue meanwhile, and one you retire while it waits is not
 resumed.
 Mission control is then woken without you: a background session gets the

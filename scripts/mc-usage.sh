@@ -105,9 +105,10 @@ session at once spends the fresh window in a minute. Resumes therefore go
 one at a time host-wide, under <fleet-home>/mission-control/usage-resume.lock,
 each recorded in <fleet-home>/mission-control/usage-resume.last: the next
 waits mission_control_usage_resume_gap seconds after the last and, where a
-mirror written since then, or the session reading claude-frames.sh read
-takes (the furthest reset) when received since then, shows the window, for
-it to be under mission_control_usage_resume_ceiling percent; a run resumes
+mirror written since then or the session reading claude-frames.sh read
+takes (the furthest reset), when received since then, shows the window, for
+the higher of them to be under mission_control_usage_resume_ceiling percent;
+a run resumes
 at most one session while the gap is on. A probe is a resume too, held back
 and recorded alike. A stopped session that has to wait is queued as a resume
 entry carrying its handover (a staggered one, dropped unresumed once its
