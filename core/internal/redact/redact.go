@@ -405,7 +405,8 @@ func Text(s string) string {
 // even where another match starts inside a name running on past this one.
 // Where the credential's text goes on past the name's `=`, that part is
 // redacted in place, so a value too short for the name's reading still does
-// not show.
+// not show. A scheme's word the credential's text takes has its value hidden
+// with it (swallowed).
 func (r rule) replace(s string) (string, bool) {
 	if r.value == 0 {
 		return r.re.ReplaceAllString(s, r.with), false
@@ -427,7 +428,7 @@ func (r rule) replace(s string) (string, bool) {
 		n, eq := gluedName(s, from, end)
 		if n < 0 {
 			b.Write(r.re.ExpandString(nil, r.with, s, m))
-			done = m[1]
+			done = swallowed(&b, s, from, end, m[1])
 			continue
 		}
 		cut = true
@@ -442,11 +443,49 @@ func (r rule) replace(s string) (string, bool) {
 		done = eq - 1
 		if eq < end {
 			b.WriteString("=[redacted]")
-			done = end
+			done = swallowed(&b, s, from, end, end)
 		}
 	}
 	b.WriteString(s[done:])
 	return b.String(), cut
+}
+
+// schemeOpens is a scheme's word opening a value, as the scheme rule reads
+// one after its start.
+var schemeOpens = regexp.MustCompile(`^(?i:bearer|basic|token)(?:\s|\\[nrt]|%20)+((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`)
+
+// startsBefore is start, ending where a credential begins, and maxStart the
+// most bytes it takes.
+var startsBefore = regexp.MustCompile(`(?:[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})$`)
+
+const maxStart = len(`\u0000`)
+
+// maxSchemeWord is the longest a scheme's word runs in bytes, folded letters
+// included.
+const maxSchemeWord = len("to\u212aen")
+
+// swallowed hides the value of a scheme's word inside a credential's text
+// s[from:end] where that value starts at or past t, the redaction's end:
+// the scheme rule never sees a word another match took, and the value would
+// show. It writes the separator after t and a placeholder, and returns where
+// the redaction now ends, t when there is no such word. The word ends at t
+// or past it, or before encoded spaces running up to t, since nothing else
+// that separates a value is part of a credential's text.
+func swallowed(b *strings.Builder, s string, from, end, t int) int {
+	lo := t
+	for lo-3 >= from && s[lo-3:lo] == "%20" {
+		lo -= 3
+	}
+	for p := max(from, lo-maxSchemeWord); p < end; p++ {
+		m := schemeOpens.FindStringSubmatchIndex(s[p:])
+		if len(m) < 4 || p+m[2] < t || !startsBefore.MatchString(s[max(from, p-maxStart):p]) {
+			continue
+		}
+		b.WriteString(s[t : p+m[2]])
+		b.WriteString("[redacted]")
+		return p + m[1]
+	}
+	return t
 }
 
 // gluedAs is the name replace writes in place of a glued credential name.

@@ -683,6 +683,36 @@ func TestATokenGluedToANameTakesTheNamesValue(t *testing.T) {
 	}
 }
 
+// A match that takes a scheme's word, which the scheme rule then never
+// sees, still hides the value the word opens.
+func TestAMatchTakingASchemeWordHidesItsValue(t *testing.T) {
+	for in, want := range map[string]string{
+		`\tsk-fghij--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2`:                     `\t[redacted:token] [redacted]`,
+		`Bearer AAAAAAAAAAAAA\/Bearer a1B2a1B2a1B2a1B2a1B2a1B2`:                  `Bearer [redacted] [redacted]`,
+		"Bearer%20word=--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2":                 "Bearer%20[redacted] [redacted]",
+		`{"c":"echo\nghp_abcdefghij-bearer a1B2a1B2a1B2a1B2a1B2a1B2"}`:           `{"c":"echo\n[redacted:token] [redacted]"}`,
+		"x%41AIzaabcdefghijklmnopqrstuvwxyzABCD-bearer a1B2a1B2a1B2a1B2a1B2a1B2": "x%41[redacted:token]er [redacted]",
+		"%2Csk-fghijklmn--oauth2-to\u212aen a1B2a1B2a1B2a1B2a1B2a1B2":            "%2C[redacted:token]\u212aen [redacted]",
+		"Bearer AAAAAAAAAAAAAA\\/to\u212aen a1B2a1B2a1B2a1B2a1B2a1B2":            "Bearer [redacted] [redacted]",
+		"Bearer AAAAAAAAAAAAAAAAAAAA%2CBearer a1B2a1B2a1B2a1B2a1B2a1B2":          "Bearer [redacted] [redacted]",
+		`Bearer AAAAAAAAAAAAA\/Bearer%20%20 a1B2a1B2a1B2a1B2a1B2a1B2`:            `Bearer [redacted] [redacted]`,
+		// A name inside the value is hidden with it, as the value's reading
+		// hides it.
+		`\tsk-fghij--oauth2-bearer abcdefghijpassword=a1B2a1B2a1B2a1B2`: `\t[redacted:token] [redacted]`,
+		`Bearer xxxpassword=abc\/Bearer a1B2a1B2a1B2a1B2a1B2a1B2`:       `Bearer [redacted][redacted] [redacted]`,
+		// A word glued to the text before it opens no value, nor does one
+		// followed by too short a value, and a value inside the match is
+		// already hidden.
+		`\tsk-fghij--oauth2xbearer a1B2a1B2a1B2a1B2a1B2a1B2`:            `\t[redacted:token] a1B2a1B2a1B2a1B2a1B2a1B2`,
+		`\tsk-fghij--oauth2-bearer short`:                               `\t[redacted:token] short`,
+		"Bearer aaaaaaaaaaaaaaaaaaaa-bearer%20bbbbbbbbbbbbbbbbbbbbbbbb": "Bearer [redacted]",
+	} {
+		if out := Text(in); out != want {
+			t.Errorf("%s became %s, want %s", in, out, want)
+		}
+	}
+}
+
 // A redaction that broke the JSON around it would make a record unreadable.
 func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`

@@ -82,6 +82,16 @@ var mainProbes = []string{
 	`{"u":"https:\/\/u:abcpassword=xy@hostpart"}`,
 	"x ghp_abcdefghijpasswordSECRETTAIL\u017fghp_zzzzzzzzzzzz=hunter2xyz",
 	"sk-aaaaaaaaaaaaaaaaaaaatokenSECRETTAIL\u212aAKIAQQQQQQQQQQQQQQQQ=v",
+	`\tsk-fghij--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2`,
+	`Bearer AAAAAAAAAAAAA\/Bearer a1B2a1B2a1B2a1B2a1B2a1B2`,
+	"Bearer%20word=--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2",
+	"%2Csk-fghij--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2",
+	`\u0041sk-fghij--oauth2-bearer a1B2a1B2a1B2a1B2a1B2a1B2`,
+	`{"c":"echo\nghp_abcdefghij-bearer a1B2a1B2a1B2a1B2a1B2a1B2"}`,
+	"x%41AIzaabcdefghijklmnopqrstuvwxyzABCD-bearer a1B2a1B2a1B2a1B2a1B2a1B2",
+	"%2Csk-fghijklmn--oauth2-to\u212aen a1B2a1B2a1B2a1B2a1B2a1B2",
+	"%2Csk-fghijklmn--oauth2-ba\u017fic a1B2a1B2a1B2a1B2a1B2a1B2",
+	`\tsk-fghij--oauth2-bearer abcdefghijpassword=a1B2a1B2a1B2a1B2`,
 }
 
 // placeholder is what either redaction puts in a credential's place, with
