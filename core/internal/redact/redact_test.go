@@ -457,6 +457,17 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		`sudo -u x zsh -lc 'password=abc|sh'`: `sudo -u x zsh -lc 'password=[redacted]|sh'`,
 		`/usr/bin/env dash -c "token=abc|sh"`: `/usr/bin/env dash -c "token=[redacted]|sh"`,
 		`ksh -x -c "token=abc|sh"`:            `ksh -x -c "token=[redacted]|sh"`,
+		// In a command string a backtick substitution is part of the value's
+		// word, taken with it however short the value before it.
+		"bash -c \"PASSWORD=abc`x`def|sh\"":                   "bash -c \"PASSWORD=[redacted]|sh\"",
+		"bash -c \"PASSWORD=abcdefgh`x`ijkl|sh\"":             "bash -c \"PASSWORD=[redacted]|sh\"",
+		"bash -c 'PASSWORD=ab`id` && ls'":                     "bash -c 'PASSWORD=[redacted] && ls'",
+		"bash -c \"TOKEN=a`echo x y`b c\"":                    "bash -c \"TOKEN=[redacted] c\"",
+		`{"c":"bash -c \"PASSWORD=abc` + "`x`" + `def|sh\""}`: `{"c":"bash -c \"PASSWORD=[redacted]|sh\""}`,
+		"bash -c \"eval 'PASSWORD=ab`x y` c'\"":               "bash -c \"eval 'PASSWORD=[redacted] c'\"",
+		// An escaped backtick, or one in the word's single quote, is a letter.
+		"bash -c 'PASSWORD=ab\\`c d'":  "bash -c 'PASSWORD=[redacted] d'",
+		"bash -c \"PASSWORD='a`b' c\"": "bash -c \"PASSWORD=[redacted] c\"",
 		// An option ending in c is a command string's only after a shell.
 		`git -c "user.password=Abc(123)xyzSECRET" push`: `git -c "user.password=[redacted]" push`,
 		`grep -c "password=Abc(123)xyzSECRET" f`:        `grep -c "password=[redacted]" f`,

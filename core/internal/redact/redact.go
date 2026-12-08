@@ -976,6 +976,7 @@ type valueReader struct {
 	value    []byte
 	dollar   bool
 	operator bool
+	tick     bool
 }
 
 // feed reads the text the outer string hands on for one of its bytes,
@@ -1011,10 +1012,19 @@ func (r *valueReader) step(b byte) (stop, leave bool) {
 		r.value = append(r.value, b)
 		return false, false
 	}
+	// A backtick substitution in the value's own word is part of the value,
+	// taken whole with it: leaving the value to the other shapes would keep
+	// a short one, and the word after the substitution, in clear.
+	if r.tick || b == '`' && !r.word.escaped && !r.word.single {
+		r.tick = r.tick != (b == '`')
+		r.value = append(r.value, b)
+		return false, false
+	}
 	// Inside a quote of the nested shell's own, a quote may be a deeper
 	// shell's, whose state at the name is not read, so neither where the
-	// value ends nor what follows it is known.
-	if b == '`' || b == '(' && r.dollar || r.enclosed && (b == '\'' || b == '"') {
+	// value ends nor what follows it is known. An escaped backtick, or one in
+	// the word's single quote, is a letter.
+	if b == '(' && r.dollar || r.enclosed && (b == '\'' || b == '"') {
 		return false, true
 	}
 	quoted := r.word.open() != 0
