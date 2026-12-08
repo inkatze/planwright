@@ -175,7 +175,8 @@ Usage:
 Exit codes: 0 done (held: held); 1 clear (held), a store that cannot be
 read or written, an invalid knob (the hold threshold, the resume gap or
 ceiling; a watch fails on one after setting or keeping the hold, but
-before releasing one, so launches stay held past the reset), a drain
+before releasing one, so launches stay held past the reset, and with no
+hold before it drains), a drain
 refused under a hold, or a
 blocked daemon gate (watch, drain); 2 usage, or a broken install; 3 the
 program is not configured, or no such entry (drop). Exit 1 is both clear
@@ -982,9 +983,10 @@ watch() {
   mc_gate_or_exit mc-usage
   take_lock
   thr=$(mc_knob mission_control_usage_hold parse_hold) || exit 1
-  # An invalid stagger knob fails the watch only once a hold is set or kept,
-  # so a setting that matters after a reset never keeps launches unheld; it
-  # fails before a release, whose drain needs the knobs, so the hold stays.
+  # An invalid stagger knob fails the watch only once the hold is up to date
+  # (set or kept), so a setting that matters after a reset never keeps
+  # launches unheld; it fails before a release, whose drain needs the knobs,
+  # so the hold stays, and with no hold, before draining.
   knobs_bad=""
   resume_knobs || knobs_bad=1
   PREV=$(held_rows) || mc_fail "cannot read the usage hold"
