@@ -139,7 +139,7 @@ pass "persist keeps the newest frame's session and weekly readings"
 before=$(cat "$w/ratelimit")
 for bad in '{"type":"result","subtype":"success"}' \
   '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}' \
-  "$(frame 1.5 $((NOW + HOUR)) -0.1 $((NOW + HOUR)))" \
+  "$(frame -1.5 $((NOW + HOUR)) -0.1 $((NOW + HOUR)))" \
   "$(frame 1e3 $((NOW + HOUR)) 0.2 1234567890123456)" \
   "$(frame 0.2 abc 0.2 '"x"')"; do
   rc=0
@@ -172,12 +172,18 @@ frame - - 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 360)) \
   || fail "persist: a window the frame left out was not stored as absent: $(cat "$w/ratelimit")"
 pass "persist stores whole-number readings and reads windows by exact name inside unifiedWindows"
 
-# A window the frame carries out of grammar is unknown (`-`), never absent: a
-# five-hour window over its limit reads above 1.
+# A five-hour window over its limit reads above 1: it is stored at the limit,
+# 1 with its reset, so it reads as the exhausted window it is and ages out
+# with its reset, never as no reading.
 frame 1.17 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 420)) \
   || fail "persist: a frame with a five-hour window over its limit was refused"
-[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
-  || fail "persist: a five-hour window over its limit was stored as other than unknown: $(cat "$w/ratelimit")"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}1${TAB}$((NOW + HOUR))${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+  || fail "persist: a five-hour window over its limit was not stored at the limit: $(cat "$w/ratelimit")"
+# A window the frame carries out of grammar otherwise is unknown (`-`).
+frame 1e3 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 430)) \
+  || fail "persist: a frame with an unreadable five-hour utilization was refused"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 430))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+  || fail "persist: an unreadable five-hour utilization was stored as other than unknown: $(cat "$w/ratelimit")"
 # A five-hour key present in a shape the parser does not read is unknown too:
 # reading it as absent would clear a hold on a window that may be exhausted.
 for odd in '"five_hour":null,' "\"five_hour\": {\"utilization\":0.99,\"resetsAt\":$((NOW + HOUR))},"; do
@@ -273,10 +279,10 @@ pass "clearance refused when the session is low but the weekly is not"
 
 new_home session-prehold
 # The session reading with the furthest reset arrived before the hold; the
-# post-hold frame carries the five-hour window over its limit, so only the
-# weekly window has a post-hold reading.
+# post-hold frame carries a five-hour utilization the parser cannot read, so
+# only the weekly window has a post-hold reading.
 put early $((NOW - 3600)) 0.10 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
-put late $((NOW - 60)) 1.17 $((NOW + 2 * HOUR)) 0.10 $((NOW + 2 * 86400))
+put late $((NOW - 60)) 1e3 $((NOW + 2 * HOUR)) 0.10 $((NOW + 2 * 86400))
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a session window without a post-hold reading exited $rc, not 1: $out"
@@ -326,6 +332,18 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a later frame carrying the five-hour window over threshold cleared: $out"
 win "$out" session | grep -q "${TAB}above$" || fail "clearance: the later five-hour reading is not reported above: $out"
+# A post-hold five-hour reading over its limit holds the window exhausted
+# until its reset, whatever a newer frame without the window says.
+new_home no-five-hour-over-limit
+put old $((NOW - 120)) 1.17 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+put new $((NOW - 60)) - - 0.10 $((NOW + 2 * 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a newer frame without the window overrode a post-hold reading over the limit: $out"
+win "$out" session | grep -q "${TAB}100${TAB}.*${TAB}above$" || fail "clearance: the over-limit reading is not reported above at 100: $out"
+rc=0
+out=$(cf clearance --since "$SINCE" --now $((NOW + 2 * HOUR))) || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a post-hold reading over the limit held past its reset: $out"
 # A frame from before the hold leaving the window out is no evidence.
 new_home no-five-hour-prehold
 put old $((NOW - 3600)) - - 0.10 $((NOW + 86400))
