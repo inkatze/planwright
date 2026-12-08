@@ -1,10 +1,10 @@
 # The SHA-256 of each core executable release asset. The launcher
-# (bin/planwright) verifies a fetched asset against this file, never
+# (libexec/planwright) verifies a fetched asset against this file, never
 # against a checksum served beside the asset. Written by
 # scripts/core-dist.sh (--out on the release pull request, --pin
 # locally) and checked by scripts/check-core-pin.sh; never edit it by hand.
-version 0.89.0
-37db4198a77fde18afddd4fdb7e83671009f7ae323a467b41f7e42ebab53853f  planwright-0.89.0-linux-amd64
-2106f2fe58273e0140b59640b845dc5a627733afd5141b8de78eb010b5ca521e  planwright-0.89.0-linux-arm64
-83807e37b523026bd6318d2ab304893812582ca8425afdb04233e9bbca08f274  planwright-0.89.0-darwin-amd64
-3d9c59641f486502f6dd1bc2c1abf76cd08aaa8f0f679a14ee260c4e92c776d5  planwright-0.89.0-darwin-arm64
+version 0.90.0
+966477e9b62c99660ed1b806c29afa0e49f91f4e8a5aaf24fadce810a094566b  planwright-0.90.0-linux-amd64
+107f6b71776cbd5584289e8a738da6b3c646d64fd75f65a8d5ee39d08d95785d  planwright-0.90.0-linux-arm64
+c525faf377bf83fdd2cd278510dee9ca741d1d24db6e043fd55f106db1a19daa  planwright-0.90.0-darwin-amd64
+182f4e7e4394c2132ccce560fe70091d8cffa534d1cfacca598fd755969afb66  planwright-0.90.0-darwin-arm64
