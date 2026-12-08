@@ -174,8 +174,8 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
    - **In the spec worktree, not on `<branch>`:** when the tree is clean and
-     every commit on HEAD is on `<branch>` (local or origin; else the main
-     view), switch to it (created off the main view if neither), say so, and
+     every commit on HEAD is on `<branch>` (local, else origin, else the
+     main view), switch to it (created off the main view if neither), say so, and
      restart at step 2; otherwise (or on failure) stop and ask.
    - **Otherwise (main checkout or another worktree):** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
