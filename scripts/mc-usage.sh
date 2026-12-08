@@ -56,7 +56,9 @@ THE HOLD starts when a window reaches mission_control_usage_hold percent
 (`off` holds on the quota alone) and lasts until every held window's reset
 epoch has passed, or a fresh reading of it is under the threshold, so a
 mirror gone stale while the account is held does not hold it past the
-reset. The quota is the exception: a stated reset passing is no evidence
+reset. A held session window with no fresh reading also ends once the
+frames since the hold began leave it out, as clearance reads them below
+(an account switched to with no five-hour window). The quota is the exception: a stated reset passing is no evidence
 its limit cleared, so it lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
 began, under that window's lowest restriction threshold, the session window
@@ -408,11 +410,25 @@ cleared() {
   return 0
 }
 
+# session_absent <since>: SABSENT 1 when the newest frame received after
+# <since> leaves the five-hour window out and none since is over its threshold
+# (scripts/claude-frames.sh clearance), so the account has no five-hour window
+# and a five-hour row an earlier account left holds nothing.
+session_absent() {
+  SABSENT=0
+  [ -n "$1" ] || return 0
+  sa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null) || :
+  if printf '%s\n' "$sa_out" | awk -F '\t' '$1 == "window" && $2 == "session" && $7 == "absent" { f = 1 } END { exit !f }'; then
+    SABSENT=1
+  fi
+  return 0
+}
+
 # hold_now <threshold>: CUR, the windows held at NOW, from the readings, the
 # hold so far, the quota and its clearance.
 hold_now() {
-  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW awk '
-    BEGIN { part = 1; now = ENVIRON["N"] + 0 }
+  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW A=${SABSENT:-0} awk '
+    BEGIN { part = 1; now = ENVIRON["N"] + 0; absent = ENVIRON["A"] == 1 }
     $0 == "--" { part++; next }
     NF == 0 { next }
     part == 1 { pct[$1] = $2; rst[$1] = $3; seen[$1] = 1; next }
@@ -425,6 +441,7 @@ hold_now() {
         if (w == "quota" || (w in cur)) continue
         if (prst[w] != "-" && now >= prst[w] + 0) continue
         if ((w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
+        if (w == "session" && absent && !(w in seen)) continue
         cur[w] = ppct[w] " " prst[w]
       }
       if (qstate == "held" && qclear != 1) cur["quota"] = "- " qreset
@@ -1002,6 +1019,10 @@ watch() {
   cleared
   # A held quota with no usage hold recorded began at its own since.
   windows "${since:-$QUOTA_SINCE}"
+  SABSENT=0
+  if printf '%s\n' "$PREV" | awk '$1 == "session" { f = 1 } END { exit !f }'; then
+    session_absent "$since"
+  fi
   hold_now "$thr"
   printf '%s\n' "$CUR" | awk 'NF == 3 { print "held\t" $1 "\t" $2 "\t" $3 }'
   # A held quota that has cleared is a reset even with no hold recorded: its

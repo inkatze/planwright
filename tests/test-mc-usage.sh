@@ -448,6 +448,23 @@ expect_out "no five-hour window releases the earlier account's five-hour hold" "
 mc_run mc-usage.sh held --program alpha --now "$((after + 1000))"
 expect_rc "launches are clear again with no five-hour window" 1
 rm -rf "$fleet/streamjson/mc-alpha-old-account" "$fleet/streamjson/mc-alpha-new-account"
+
+# The same switch ends a five-hour usage hold the earlier account left: once
+# the newest frame since the hold began leaves the window out, the earlier
+# reading holds nothing until its own reset.
+printf '{"five_hour":{"used_percentage":95,"resets_at":%s},"seven_day":{"used_percentage":10,"resets_at":%s}}\n' "$((after + 4700))" "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1100))"
+watch "$((after + 1100))"
+expect_out "the earlier account's five-hour window enters the hold" "event${tab}usage-held${tab}session${tab}"
+printf '{"seven_day":{"used_percentage":10,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1200))"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account"
+printf 'frame\t%s\tabsent\tabsent\t0.1\t%s\tend\n' "$((after + 1150))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+watch "$((after + 1200))"
+expect_out "no five-hour window releases the earlier account's five-hour usage hold" "event${tab}usage-reset${tab}session${tab}"
+mc_run mc-usage.sh held --program alpha --now "$((after + 1200))"
+expect_rc "launches are clear once the account reports no five-hour window" 1
+rm -rf "$fleet/streamjson/mc-alpha-new-account"
 touch -t 202001010000 "$mirror"
 
 # A drain outside a reset keeps a resume it could not make, uncounted.

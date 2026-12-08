@@ -221,8 +221,9 @@ tell mission control to resume. An account with no five-hour window (only
 the weekly limit) needs the weekly reading alone: while the newest reading
 taken after the limit was hit leaves the five-hour window out, an older
 five-hour reading, such as one from the account used before a switch, holds
-nothing. A five-hour reading at or over its lowest restriction threshold,
-taken after the limit was hit, keeps the window from reading absent until
+nothing, and neither does a five-hour hold set before the switch. A
+five-hour reading at or over its lowest restriction threshold, taken after
+the limit was hit, keeps the window from reading absent until
 its own reset, and one over the limit counts as 100%. A reading that carries any window other than the
 weekly ones (the five-hour one renamed, say) never counts as having none;
 the five-hour window then needs a reading of its own, as before.
