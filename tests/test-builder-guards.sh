@@ -8,6 +8,9 @@
 # Portable bash 3.2 floor; runs under /bin/bash in CI (REQ-K1.5).
 set -u
 unset CDPATH
+# The fixtures' git calls and the detection's own must not follow a selector
+# inherited from a hook into the invoking repository.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/builder-guards.sh"
@@ -529,7 +532,7 @@ assert_exit "an empty --catalog= path is a usage error" 2 $?
 # --worker-checks: the routine test and dependency commands of each detected
 # stack, as worker_check_commands declarations, one per line.
 # ---------------------------------------------------------------------------
-tmp_wc="$(mktemp -d)"
+tmp_wc="$(mktemp -d "${TMPDIR:-/tmp}/test-builder-guards-wc.XXXXXX")" || exit 1
 wc_run() { PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash "$SCRIPT" --worker-checks "$1" 2>/dev/null; }
 wc_has() {
   # wc_has <label> <output> <declaration>
