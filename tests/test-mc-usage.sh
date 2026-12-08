@@ -280,7 +280,7 @@ touch -t 202001010000 "$mirror"
 printf 'format\t1\nat\t%s\nprogram\tbeta\nsession\tmc-beta-x\n' "$((after - 10))" >"$fleet/mission-control/usage-resume.last"
 # A staggered entry left from an earlier reset carries that reset's
 # handover; the probe goes by the session itself, never that entry.
-stale_q="$fleet/mission-control/alpha/usage/queue/q$((now - 100)).abcd0003"
+stale_q="$fleet/mission-control/alpha/usage/queue/q$((now - 100)).abcd0000"
 mkdir -p "$stale_q"
 printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
   "${stale_q##*/}" "$((now - 100))" "$fleet/mission-control/alpha/usage" "$limited" >"$stale_q/entry"
@@ -579,12 +579,33 @@ qu="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0002"
 mkdir -p "$qu"
 sed -e "s/abcd0001/abcd0002/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-gone-1/" "$qd/entry" >"$qu/entry"
 cp "$qd/brief" "$qu/brief"
+cp "$fleet/mission-control/sessions/$1" "$fleet/mission-control/sessions/mc-alpha-gone-1"
+# One whose session the program no longer lists (retired while it waited) is
+# dropped, never brought back.
+qr="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0000"
+mkdir -p "$qr"
+sed -e "s/abcd0001/abcd0000/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-retired-1/" "$qd/entry" >"$qr/entry"
+cp "$qd/brief" "$qr/brief"
+# Another program holding the host's resume gate keeps the rest, counting
+# nothing.
+rlock="$fleet/mission-control/usage-resume.lock"
+/bin/sh -c '. "$1" && pw_lock_try_detached "$2"' sh "$here/../scripts/lock-lib.sh" "$rlock" \
+  || fail "the fixture could not hold the host's resume lock"
+mc_run mc-usage.sh drain --program alpha --now "$((r0 + 2000))"
+expect_no_out "a held resume gate resumes nothing" "resumed${tab}"
+expect_out "a held resume gate keeps the waiting resume" "kept${tab}${qu##*/}${tab}another program holds the host's resume gate"
+grep -q "^attempts${tab}0$" "$qu/entry" || fail "a resume kept by a held resume gate counted an attempt"
+[ ! -d "$qr" ] || fail "a staggered resume whose session was retired stayed queued"
+printf '%s\n' "$OUT" | grep -q -e mc-alpha-retired-1 -e "${qr##*/}" && fail "a retired session's staggered resume was tried: $OUT"
+/bin/sh -c '. "$1" && pw_lock_break_force "$2"' sh "$here/../scripts/lock-lib.sh" "$rlock" \
+  || fail "the fixture could not clear the host's resume lock"
 mc_run mc-usage.sh drain --program alpha --now "$((r0 + 2000))"
 expect_no_out "a staggered resume whose session runs again is not resumed" "resumed${tab}"
 [ ! -d "$qd" ] || fail "a staggered resume whose session runs again stayed queued"
 expect_out "a staggered resume whose status cannot be read is kept" "kept${tab}${qu##*/}${tab}"
 grep -q "^attempts${tab}1$" "$qu/entry" || fail "a failed staggered resume outside a reset counted no attempt"
 mc_run mc-usage.sh drop --program alpha "${qu##*/}"
+rm -f "$fleet/mission-control/sessions/mc-alpha-gone-1"
 for sname in $stagger; do
   mc_run fleet-streamjson.sh status "$sname"
   expect_no_out "staggered session $sname is no longer stopped" " limited "

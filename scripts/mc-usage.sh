@@ -643,7 +643,6 @@ resume_gate() {
   RO_LOCK="$FH/mission-control/usage-resume.lock"
   RO_SHUT=""
   RO_DONE=0
-  ro_last=""
   RO_NOW=$NOW
 }
 
@@ -662,7 +661,7 @@ resume_open() {
   case $? in
     0) ;;
     1)
-      RO_WHY="another program is resuming a session now; this one waits"
+      RO_WHY="another program holds the host's resume gate; this one waits"
       RO_SHUT=$RO_WHY
       return 1
       ;;
@@ -680,7 +679,7 @@ resume_open() {
   # wait; one less ahead is another program's, whose run read the clock later.
   if mc_valid_uint "$ro_last" && [ "$ro_last" -le $((RO_NOW + GAP)) ]; then
     if [ "$RO_NOW" -lt $((ro_last + GAP)) ]; then
-      RO_WHY="waiting out the resume gap: the last resume was at $(mc_iso "$ro_last"), the next goes from $(mc_iso $((ro_last + GAP)))"
+      RO_WHY=$(gap_why "$ro_last")
     elif [ "$CEIL" != off ]; then
       fresh_session "$ro_last"
       if [ -n "$FS_PCT" ] && [ "$FS_PCT" -ge "$CEIL" ]; then
@@ -694,19 +693,31 @@ resume_open() {
   return 1
 }
 
+# gap_why <at>: why a resume waits out the gap after the one at <at>.
+gap_why() {
+  printf 'waiting out the resume gap: the last resume was at %s, the next goes from %s' "$(mc_iso "$1")" "$(mc_iso $(($1 + GAP)))"
+}
+
 # record_resume <session>: record a resume as the host's latest, which the
-# next resume_open measures its gap from, never moving the record back
-# within a gap (a writer that read the clock earlier), and shut the gate for
-# the run even when the record cannot be written.
+# next resume_open measures its gap from, and shut the gate for the run even
+# when the record cannot be written. The clock and the record are read again
+# here, since a resume made without the lock may follow another program's,
+# and the record never moves back within a gap (a writer that read the clock
+# earlier).
 record_resume() {
   rr_at=$RO_NOW
-  if mc_valid_uint "$ro_last" && [ "$ro_last" -gt "$rr_at" ] && [ "$ro_last" -le $((rr_at + GAP)) ]; then
-    rr_at=$ro_last
+  if [ -z "$now" ]; then
+    rr_t=$(mc_now)
+    ! mc_valid_uint "$rr_t" || [ "$rr_t" -le "$rr_at" ] || rr_at=$rr_t
+  fi
+  rr_last=$(field "$RO_REC" at 2>/dev/null)
+  if mc_valid_uint "$rr_last" && [ "$rr_last" -gt "$rr_at" ] && [ "$rr_last" -le $((rr_at + GAP)) ]; then
+    rr_at=$rr_last
   fi
   printf 'format\t1\nat\t%s\nprogram\t%s\nsession\t%s\n' "$rr_at" "$program" "$1" | mc_write "$RO_REC" \
     || printf '%s\n' "$prog: cannot record the resume of $1; another program may resume before its gap" >&2
   RO_DONE=1
-  [ "$GAP" -eq 0 ] || RO_SHUT="waiting out the resume gap: the last resume was at $(mc_iso "$rr_at"), the next goes from $(mc_iso $((rr_at + GAP)))"
+  [ "$GAP" -eq 0 ] || RO_SHUT=$(gap_why "$rr_at")
 }
 
 resume_close() { pw_lock_release "$RO_LOCK" || :; }
@@ -784,6 +795,13 @@ drain() {
   FH=$(mc_fleet_home) || mc_fail "cannot resolve the fleet home"
   resume_gate
   dr_resumed=" "
+  dr_listed=1
+  dr_list=$(/bin/bash "$script_dir/mission-control-launch.sh" list 2>/dev/null) || {
+    noted failed sessions "cannot list the sessions a limit stopped"
+    dr_listed=0
+    dr_list=""
+  }
+  dr_ws=" $(printf '%s\n' "$dr_list" | P=$program awk -F '\t' '$2 == ENVIRON["P"] && $5 == "stream-json" { printf "%s ", $1 }')"
   dr_ids=$(queue_ids)
   for id in $dr_ids; do
     valid_id "$id" || continue
@@ -801,10 +819,21 @@ drain() {
           noted kept "$id" "$RO_SHUT"
           continue
         fi
-        if [ "$(field "$e/entry" staggered)" = 1 ]; then
+        dr_stag=$(field "$e/entry" staggered)
+        if [ "$dr_stag" = 1 ]; then
           # A resume the stagger queued is moot once its session has run
-          # again; a status that cannot say so keeps it. An ended run may be
-          # this resume's own failed recovery, so it is tried and counted.
+          # again, or is no longer the program's (retired while it waited);
+          # a status that cannot say so keeps it. An ended run may be this
+          # resume's own failed recovery, so it is tried and counted.
+          if [ "$dr_listed" = 1 ]; then
+            case $dr_ws in
+              *" $w "*) ;;
+              *)
+                rm -rf "$e"
+                continue
+                ;;
+            esac
+          fi
           case $(/bin/sh "$script_dir/fleet-streamjson.sh" status "$w" 2>/dev/null) in
             "status $w "running* | "status $w "awaiting-input* | "status $w "completed* | "status $w "parked*)
               rm -rf "$e"
@@ -813,7 +842,9 @@ drain() {
           esac
         fi
         dr_file=""
-        if [ -s "$e/brief" ]; then
+        # A staggered entry met at a later reset carries the earlier reset's
+        # handover, so it gets this one's.
+        if [ -s "$e/brief" ] && { [ "$dr_stag" != 1 ] || [ "$DR_RESET" = 0 ]; }; then
           dr_file="$e/brief"
         elif handover_text "$dr_windows" >"$e/handover"; then
           dr_file="$e/handover"
@@ -876,11 +907,7 @@ drain() {
       *) printf '%s\n' "$prog: skipping queue entry $id: no action it knows" >&2 ;;
     esac
   done
-  dr_list=$(/bin/bash "$script_dir/mission-control-launch.sh" list 2>/dev/null) || {
-    noted failed sessions "cannot list the sessions a limit stopped"
-    dr_list=""
-  }
-  for w in $(printf '%s\n' "$dr_list" | P=$program awk -F '\t' '$2 == ENVIRON["P"] && $5 == "stream-json" { print $1 }'); do
+  for w in $dr_ws; do
     mc_valid_handle "$w" || continue
     case $dr_resumed in *" $w "*) continue ;; esac
     case $(/bin/sh "$script_dir/fleet-streamjson.sh" status "$w" 2>/dev/null) in
