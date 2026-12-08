@@ -19,8 +19,8 @@
 # Output otherwise: one guard per line, `<id>\t<category>\t<tool>`, sorted by
 # id. Detection signals: the catalog header's `detect`; "manual" never fires.
 #
-# Exit: 0 on success, 1 on a missing/unreadable catalog or a --worker-checks
-# target outside a git checkout, 2 on usage error.
+# Exit: 0 on success, 1 on a missing/unreadable catalog or, under
+# --worker-checks, an unusable catalog layer or a target outside git; 2 on usage.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
@@ -285,9 +285,10 @@ detect_match() {
 
 # Parse the catalog's guards: / breadth: sequences into pipe-delimited records
 # (id|category|tool|detect|core|section|worker_checks), read back below with
-# IFS='|', worker_checks last so a stray `|` in it stays in it. (The
-# script's final stdout is the tab-separated `<id><TAB><category><TAB><tool>`
-# contract; this intermediate record format is separate.)
+# IFS='|', worker_checks last so a stray `|` in it stays in it. (Outside
+# --worker-checks the script's final stdout is the tab-separated
+# `<id><TAB><category><TAB><tool>` contract; this intermediate record format
+# is separate.)
 parse_catalog() {
   awk '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }

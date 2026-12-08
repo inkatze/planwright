@@ -200,9 +200,9 @@ assert_defer "a step script of a decoy sibling root" "$PLUGIN_DECOY/scripts/step
 
 under
 echo "### the profile's static entries"
-# The operator chose to let a worker search unprompted (2026-12-07): a query
-# reaches only the search provider and returns results, where a fetch can put
-# any data in a URL of the worker's choosing.
+# A worker may search unprompted: a query reaches only the search provider
+# and returns results, where a fetch can put any data in a URL of the
+# worker's choosing.
 if jq -e '[.permissions.allow[] | select(. == "WebSearch")] | length == 1' "$PROFILE" >/dev/null 2>&1 \
   && jq -e '[.permissions.allow[] | select(startswith("WebSearch"))] | length == 1' "$PROFILE" >/dev/null 2>&1; then
   pass "WebSearch runs unprompted, by one bare allow entry"

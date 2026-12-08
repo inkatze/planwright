@@ -19,7 +19,7 @@
 #     a simple command that a `Bash(…)` rule of the worker profile's deny
 #     block matches, or that is a reserved act (a push, rebase, reset, amend,
 #     hook skip, squash, or `gh` write), defers, the check commands and
-#     steps' lines included, save the own-unit acts (see own_unit_act): a push of
+#     declared steps' lines included, save the own-unit acts (see own_unit_act): a push of
 #     the recorded unit branch to origin, a body edit of its own open pull
 #     request, and a reply to or resolve of a bot-only review thread on it.
 #     The guard reads the deny block itself rather than trusting
@@ -96,8 +96,8 @@
 # analysis on the inner string within a bounded depth.
 # A segment none of these shapes approve is still approved when it matches a
 # check command the repository declares or its tracked stack carries (see
-# check_command_ok), or is exactly
-# a command step an operator declared (see declared_line_ok).
+# check_command_ok), or is exactly a command step an operator declared (see
+# declared_line_ok).
 #
 # Portable bash (3.2 floor / BSD compatible), no dependency on python, fish,
 # mise, tmux, or Ansible; the security-critical analysis is pure shell. jq is
@@ -2136,8 +2136,8 @@ review_state_call_ok() {
 # untracked and ignored files likewise, and no tracked file may be hidden from
 # the diff by an assume-unchanged or skip-worktree flag. Code the PR adds or
 # changes therefore keeps this arm prompting; a check command
-# (check_command_ok), declared or detected from the stack, is the one route
-# that runs it unprompted. Words are held to a short flag list, and
+# (check_command_ok), declared or detected from the stack, still runs it
+# unprompted, as a repository task does. Words are held to a short flag list, and
 # the paths to relative ones inside the worktree.
 
 # mix_path_inert <path>: the path names a file mix does not execute: an image
@@ -9407,9 +9407,9 @@ main() {
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
-  # the step resolver, and
-  # the partners verify_tokens places before it (git add or commit, a gate
-  # task): never with a file write, another git act or a spec-root write.
+  # the step resolver, and the partners verify_tokens places before it (git
+  # add or commit, a gate task): never with a file write, another git act or
+  # a spec-root write.
   [ "$AUDIT_OU" = 0 ] || [ "$ARM_ACT" = 0 ] || return 0
   audit_append "$cmd" "$sid"
   emit_allow
