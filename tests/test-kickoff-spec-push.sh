@@ -332,7 +332,7 @@ pass "[doc] /spec-kickoff names the amendment branch and creates and commits on 
 # and asks otherwise; it is never told to re-open the worktree it is in (that
 # loops).
 # shellcheck disable=SC2016 # the backticks are literal text under test
-for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is already on `<branch>` (on the main view if absent, origin included), switch to `<branch>` (`git switch -c` off the main view if absent) and say so; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
+for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is on `<branch>` (local or origin; else the main view), switch to it (created off the main view if neither), say so, and restart at step 2; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
 done
 # shellcheck disable=SC2016 # the backticks are literal text under test
