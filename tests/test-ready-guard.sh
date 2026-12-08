@@ -1017,19 +1017,19 @@ run_checks() { # run_checks <label> <defer|deny> <entries> [reason]
 }
 run_checks "checks (default): only skipped and neutral checks are not a pass" deny \
   '{"name":"a","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"b","workflowName":"ci","status":"COMPLETED","conclusion":"NEUTRAL","startedAt":"2026-11-05T19:00:00Z"}' 'no passed check'
-run_checks "checks (default): a skipped macOS job (a draft run) is not a pass" deny \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard 1/4)","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}' 'macos-suite .shard 1/4. is SKIPPED'
 # shellcheck disable=SC2016 # the matrix expression is the literal check name
-run_checks "checks (default): a stale skipped macOS shard beside green shards of the same job passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard 1/4)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:10:00Z"}'
-run_checks "checks (default): a macOS skip after a pass of the same job at the head passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}'
-run_checks "checks (default): a macOS skip after a failure of the same job at the head denies" deny \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}' 'macos-smoke is FAILURE'
-run_checks "checks (default): a macOS pass after a skip of the same job passes" defer \
-  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}'
-run_checks "checks (default): a skipped non-macOS job still passes" defer \
+run_checks "checks (default): the macOS jobs a pull-request run skips (they run on main only) pass like any skip" defer \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}'
+run_checks "checks (default): a skipped check never hides another check's failure: a red check beside skipped ones denies" deny \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"},{"name":"macos-smoke","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}' 'test is FAILURE'
+run_checks "checks (default): a check whose latest run at the head is a skip passes, its earlier failure superseded as by any later run" defer \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}'
+run_checks "checks (default): a skip started in the same second as its check's failure supersedes nothing" deny \
+  '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:30:00Z"}' 'docs is FAILURE'
+run_checks "checks (default): a skipped job beside a passing one passes" defer \
   '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"docs","workflowName":"ci","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-05T19:00:00Z"}'
+run_checks "checks (default): another label's skipped PR-Agent run never replaces the review that succeeded" defer \
+  '{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:00:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:30:00Z"}'
 run_checks "checks (default): a queued re-run, its start the zero time gh reports, is the latest" deny \
   '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:00:00Z"},{"name":"test","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z","completedAt":"0001-01-01T00:00:00Z"}' 'test is PENDING'
 run_checks "checks (default): the same check name in another workflow is its own context" deny \
@@ -1072,6 +1072,190 @@ run_checks "checks (default): a failure started in the same second as a success 
   '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"},{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"}' 'test is FAILURE'
 run_checks "checks (default): a failure started in the same second as a success of its context denies, listed before it" deny \
   '{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"},{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}' 'test is FAILURE'
+# ci_check_run <run id> <name> <conclusion> [<started>] [<workflow>] [<status>]:
+# one check run of that workflow run, by default a ci one. Run 601 is the
+# cancelled run; any other run is its successor, whose jobs start later, as a
+# successor's do on GitHub, unless <started> says otherwise.
+ci_check_run() {
+  local started=${4:-2026-11-26T10:34:15Z}
+  [ -n "${4:-}" ] || [ "$1" != 601 ] || started=2026-11-26T10:34:05Z
+  printf '{"name":"%s","workflowName":"%s","status":"%s","conclusion":"%s","startedAt":"%s","detailsUrl":"https://github.com/acme/widgets/actions/runs/%s/job/1"}' \
+    "$2" "${5:-ci}" "${6:-COMPLETED}" "$3" "$started" "$1"
+}
+TIE=2026-11-26T10:34:15Z
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix names, verbatim
+{
+  SHARDS='test (shard ${{ matrix.shard }}/${{ strategy.job-total }})'
+}
+# The denial reason naming $SHARDS as cancelled.
+SHARDS_CANCELLED='job-total[ }]*[)] is CANCELLED'
+SUPERSEDED="$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 601 check CANCELLED)"
+run_checks "checks (default): a run's cancellations, superseded by a passing run of its workflow at the head, pass" defer \
+  "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS)"
+run_checks "checks (default): a cancelled run with no passing successor denies" deny \
+  "$SUPERSEDED" "$SHARDS_CANCELLED"
+run_checks "checks (default): a successor that has not reported the job yet supersedes nothing" deny \
+  "$SUPERSEDED,$(ci_check_run 780 lint SUCCESS),$(ci_check_run 780 'test (shard 1/2)' SUCCESS)" 'check is CANCELLED'
+run_checks "checks (default): a successor still running still holds the flip" deny \
+  "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check '' 0001-01-01T00:00:00Z ci IN_PROGRESS)" 'check is PENDING'
+run_checks "checks (default): a successor's skip of the job supersedes nothing" deny \
+  "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SKIPPED),$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a job's later skip under the placeholder's own name supersedes it, as the latest run" defer \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 "$SHARDS" SKIPPED),$(ci_check_run 780 check SUCCESS)"
+run_checks "checks (default): a successor is told by its start, not by a greater run id" defer \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 500 'test (shard 1/2)' SUCCESS)"
+run_checks "checks (default): a placeholder with only a completion time is dropped by it" defer \
+  '{"name":"'"$SHARDS"'","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"0001-01-01T00:00:00Z","completedAt":"2026-11-26T10:34:05Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},'"$(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
+run_checks "checks (default): a cancellation whose URL names no Actions run is never dropped" deny \
+  '{"name":"'"$SHARDS"'","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:05Z","detailsUrl":"https://ci.example/build/601"},'"$(ci_check_run 780 'test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a successor whose URL names no Actions run supersedes nothing" deny \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED)"',{"name":"test (shard 1/2)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:15Z","detailsUrl":"https://ci.example/build/780"}' "$SHARDS_CANCELLED"
+run_checks "checks (default): another workflow's passing check of the same name supersedes nothing" deny \
+  "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS '' lint)" 'check is CANCELLED'
+run_checks "checks (default): a pass of another job sharing the first word supersedes nothing" deny \
+  "$(ci_check_run 601 'Test integration' CANCELLED),$(ci_check_run 780 'Test unit' SUCCESS)" 'Test integration is CANCELLED'
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix names, verbatim
+{
+  run_checks "checks (default): another matrix job's shard sharing the first word supersedes no placeholder" deny \
+    "$(ci_check_run 601 'test integration (shard ${{ matrix.shard }})' CANCELLED),$(ci_check_run 780 'test unit and more (shard 1/2)' SUCCESS)" 'integration .shard [^ ]+ matrix.shard [^ ]+ is CANCELLED'
+  run_checks "checks (default): another job sharing the text before its own parenthesis supersedes no placeholder" deny \
+    "$(ci_check_run 601 'build (linux) (${{ matrix.arch }})' CANCELLED),$(ci_check_run 780 'build (windows)' SUCCESS)" 'build .linux. [(][^ ]+ matrix.arch [^ ]+ is CANCELLED'
+  run_checks "checks (default): a name with text before the placeholder's start does not fit it" deny \
+    "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'integration test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+  run_checks "checks (default): an empty stand-in for an expression does not fit the placeholder" deny \
+    "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard /2)' SUCCESS)" "$SHARDS_CANCELLED"
+  run_checks "checks (default): a placeholder's fixed text is matched literally" deny \
+    "$(ci_check_run 601 'build v1.2 (${{ matrix.os }})' CANCELLED),$(ci_check_run 780 'build v1x2 (linux)' SUCCESS)" 'v1.2 [(][^ ]+ matrix.os [^ ]+ is CANCELLED'
+  run_checks "checks (default): a shard whose fixed text holds regex characters fits its placeholder" defer \
+    "$(ci_check_run 601 'a+b [${{ matrix.os }}]' CANCELLED),$(ci_check_run 780 'a+b [linux]' SUCCESS)"
+  run_checks "checks (default): an empty stand-in for the last expression does not fit the placeholder" deny \
+    "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 12/)' SUCCESS)" "$SHARDS_CANCELLED"
+  run_checks "checks (default): an empty stand-in for a lone expression does not fit the placeholder" deny \
+    "$(ci_check_run 601 'test (shard ${{ matrix.shard }})' CANCELLED),$(ci_check_run 780 'test (shard )' SUCCESS)" 'matrix.shard [^ ]+ is CANCELLED'
+  run_checks "checks (default): a shard holding every middle part in order fits the placeholder" defer \
+    "$(ci_check_run 601 't ${{ a }} x ${{ b }} y ${{ c }} z' CANCELLED),$(ci_check_run 780 't 1 x 2 y 3 z' SUCCESS)"
+  run_checks "checks (default): a name missing a middle part does not fit the placeholder" deny \
+    "$(ci_check_run 601 't ${{ a }} x ${{ b }} y ${{ c }} z' CANCELLED),$(ci_check_run 780 't 1 q 2 y 3 z' SUCCESS)" 'c [^ ]+ z is CANCELLED'
+  run_checks "checks (default): a name holding the middle parts out of order does not fit the placeholder" deny \
+    "$(ci_check_run 601 't ${{ a }} x ${{ b }} y ${{ c }} z' CANCELLED),$(ci_check_run 780 't 1 y 2 x 3 z' SUCCESS)" 'c [^ ]+ z is CANCELLED'
+  run_checks "checks (default): two expressions side by side take one character each" defer \
+    "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 12 z' SUCCESS)"
+  run_checks "checks (default): two expressions side by side need a character each" deny \
+    "$(ci_check_run 601 'a ${{ x }}${{ y }} z' CANCELLED),$(ci_check_run 780 'a 1 z' SUCCESS)" 'y [^ ]+ z is CANCELLED'
+  # The long name in each of these two is one character past the bound.
+  run_checks "checks (default): a placeholder past the length bound fits nothing, so its cancellation counts" deny \
+    "$(ci_check_run 601 "t \${{ a$(printf '%0117d' 0) }} z" CANCELLED),$(ci_check_run 780 't 1 z' SUCCESS)" '0000 [^ ]+ z is CANCELLED'
+  run_checks "checks (default): a successor past the length bound fits nothing" deny \
+    "$(ci_check_run 601 't ${{ a }} z' CANCELLED),$(ci_check_run 780 "t $(printf '%0125d' 0) z" SUCCESS)" 'a [^ ]+ z is CANCELLED'
+  run_checks "checks (default): a placeholder at the expression bound still fits" defer \
+    "$(ci_check_run 601 's ${{ a }}.${{ a }}.${{ a }}.${{ a }} e' CANCELLED),$(ci_check_run 780 's 1.1.1.1 e' SUCCESS)"
+  run_checks "checks (default): a placeholder past the expression bound fits nothing" deny \
+    "$(ci_check_run 601 's ${{ a }}.${{ a }}.${{ a }}.${{ a }}.${{ a }} e' CANCELLED),$(ci_check_run 780 's 1.1.1.1.1 e' SUCCESS)" 'a [^ ]+ e is CANCELLED'
+  decoys=""
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+    decoys="$decoys$(ci_check_run 601 "d$i (\${{ m }})" CANCELLED),$(ci_check_run 780 "d$i (x)" SUCCESS),"
+  done
+  run_checks "checks (default): a placeholder past the considered count fits nothing" deny \
+    "$decoys$(ci_check_run 601 'late (${{ m }})' CANCELLED),$(ci_check_run 780 'late (x)' SUCCESS)" 'late [(][^ ]+ m [^ ]+ is CANCELLED'
+  run_checks "checks (default): a placeholder ending in its expression fits no job" deny \
+    "$(ci_check_run 601 'build ${{ matrix.os }}' CANCELLED),$(ci_check_run 780 'build docs' SUCCESS)" 'check build [^ ]+ matrix.os [^ ]+ is CANCELLED'
+  run_checks "checks (default): a placeholder starting with its expression fits no job" deny \
+    "$(ci_check_run 601 '${{ matrix.os }} build' CANCELLED),$(ci_check_run 780 'deploy build' SUCCESS)" 'matrix.os .. build is CANCELLED'
+  run_checks "checks (default): a name missing the placeholder's middle text does not fit it" deny \
+    "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard integration)' SUCCESS)" "$SHARDS_CANCELLED"
+  run_checks "checks (default): a name with text after the placeholder's end does not fit it" deny \
+    "$(ci_check_run 601 'test (shard ${{ matrix.shard }})' CANCELLED),$(ci_check_run 780 'test (shard 1) extra' SUCCESS)" 'matrix.shard ..[)] is CANCELLED'
+}
+run_checks "checks (default): an expanded shard's cancellation needs a pass of that same shard" deny \
+  "$(ci_check_run 601 'test (shard 1/2)' CANCELLED),$(ci_check_run 780 'test (shard 2/2)' SUCCESS),$(ci_check_run 780 check SUCCESS)" 'shard 1/2. is CANCELLED'
+run_checks "checks (default): a neutral successor supersedes a cancellation" defer \
+  "$SUPERSEDED,$(ci_check_run 780 'test (shard 1/2)' NEUTRAL),$(ci_check_run 780 check SUCCESS)"
+run_checks "checks (default): a successor naming no workflow run supersedes nothing" deny \
+  "$SUPERSEDED,"'{"name":"test (shard 1/2)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:15Z"},'"$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a shard passed in another workflow supersedes no placeholder" deny \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS '' lint),$(ci_check_run 780 check SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a shard passed before the placeholder's cancellation supersedes nothing" deny \
+  "$(ci_check_run 500 'test (shard 1/2)' SUCCESS 2026-11-26T10:30:00Z),$(ci_check_run 601 "$SHARDS" CANCELLED)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a shard started in the placeholder's own second supersedes it" defer \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED "$TIE"),$(ci_check_run 780 'test (shard 1/2)' SUCCESS "$TIE")"
+# A superseded placeholder of another job beside it, so the drop runs.
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix name, verbatim
+run_checks "checks (default): a failed placeholder is never dropped" deny \
+  "$(ci_check_run 601 "$SHARDS" FAILURE),$(ci_check_run 601 'lint (${{ matrix.os }})' CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 'lint (linux)' SUCCESS)" 'job-total[ }]*[)] is FAILURE'
+run_checks "checks (default): a successor of exactly the length bound still fits" defer \
+  "$(ci_check_run 601 "t$(printf '%0100d' 0) (\${{ m }})" CANCELLED),$(ci_check_run 780 "t$(printf '%0100d' 0) ($(printf '%024d' 0))" SUCCESS)"
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix name, verbatim
+run_checks "checks (default): a placeholder of exactly the length bound still fits" defer \
+  "$(ci_check_run 601 "t$(printf '%0116d' 0) (\${{ m }})" CANCELLED),$(ci_check_run 780 "t$(printf '%0116d' 0) (x)" SUCCESS)"
+same_name=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  same_name="$same_name$(ci_check_run 601 "s$i" CANCELLED),$(ci_check_run 780 "s$i" SUCCESS),"
+done
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix name, verbatim
+run_checks "checks (default): same-name cancellations do not use up the considered placeholders" defer \
+  "$same_name$(ci_check_run 601 'late (${{ m }})' CANCELLED),$(ci_check_run 780 'late (x)' SUCCESS)"
+run_checks "checks (default): a pass in the cancelled check's own run supersedes nothing" deny \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 601 'test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): an older pass does not absorb a later cancellation" deny \
+  "$(ci_check_run 780 check SUCCESS),$(ci_check_run 800 check CANCELLED 2026-11-26T11:00:00Z)" 'check is CANCELLED'
+run_checks "checks (default): a cancellation with no time at all is never dropped" deny \
+  "$(ci_check_run 601 "$SHARDS" CANCELLED 0001-01-01T00:00:00Z),$(ci_check_run 780 'test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): a cancellation naming no workflow run is never dropped" deny \
+  '{"name":"'"$SHARDS"'","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z"},'"$(ci_check_run 780 'test (shard 1/2)' SUCCESS)" "$SHARDS_CANCELLED"
+run_checks "checks (default): an older run's failure tied with a later run's pass denies" deny \
+  "$(ci_check_run 601 check FAILURE "$TIE"),$(ci_check_run 780 check SUCCESS "$TIE")" 'check is FAILURE'
+run_checks "checks (default): a same-name cancellation tied with a pass is never dropped" deny \
+  "$(ci_check_run 601 check CANCELLED "$TIE"),$(ci_check_run 780 check SUCCESS "$TIE")" 'check is CANCELLED'
+run_checks "checks (default): a failure beside a superseded placeholder is never dropped" deny \
+  "$(ci_check_run 601 check FAILURE "$TIE"),$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),$(ci_check_run 780 check SUCCESS "$TIE")" 'check is FAILURE'
+run_checks "checks (default): a re-run of the older run failing after the newer run passed denies" deny \
+  "$(ci_check_run 780 check SUCCESS),$(ci_check_run 601 check FAILURE 2026-11-26T13:03:00Z)" 'check is FAILURE'
+# A head re-run through several workflow runs: 30 checks, each run three
+# times before (failed, cancelled, failed) and once last. gh pages the rollup
+# past 100, so the guard counts it whole against the forge's own total and
+# judges the latest run of each check. reruns <last conclusion> [<last status>]
+# prints the 120 entries, the last run of c29 being the final entry.
+reruns() {
+  local r i out='' started c
+  for r in 1 2 3 4; do
+    i=0
+    while [ $i -lt 30 ]; do
+      started="2026-12-06T0${r}:00:00Z"
+      case $r in 1 | 3) c=FAILURE ;; 2) c=CANCELLED ;; *) c=SUCCESS ;; esac
+      if [ $r = 4 ] && [ $i = 29 ]; then
+        out="$out$(ci_check_run "90$r" "c$i" "$1" "$started" ci "${2:-COMPLETED}"),"
+      else
+        out="$out$(ci_check_run "90$r" "c$i" "$c" "$started"),"
+      fi
+      i=$((i + 1))
+    done
+  done
+  printf '%s' "${out%,}"
+}
+run_rollup() { # run_rollup <label> <defer|deny> <entries> <total> [reason] [total rc]
+  reset_stub_env
+  STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7 STUB_CHECKS_JSON=$(checks_read "$3")
+  STUB_TOTAL_OUT=$4 STUB_TOTAL_RC=${6:-0}
+  run_hook "$(bash_payload 'gh pr ready 42')"
+  if [ "$2" = defer ]; then assert_defer "$1"; else assert_deny_because "$1" "$5"; fi
+}
+run_rollup "checks (default): 120 entries whose latest runs all passed, counted whole, pass" defer "$(reruns SUCCESS)" 120
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t' "$STATE/argv.log"; then
+  pass "checks (default): the count is read for the repository and head the guard judged"
+else
+  fail "checks (default): the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
+fi
+run_rollup "checks (default): a list longer than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 119 'could not be read whole'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7 STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)")
+STUB_TOTAL_OUT=120 STUB_TOTAL_SLEEP=4 RG_GH_TIMEOUT=1
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "checks (default): a count read that outlasts the query bound denies" 'could not be read whole'
+run_rollup "checks (default): a latest run failing past entry 100 denies" deny "$(reruns FAILURE)" 120 'c29 is FAILURE'
+run_rollup "checks (default): a latest run pending past entry 100 denies" deny "$(reruns '' IN_PROGRESS)" 120 'c29 is PENDING'
+run_rollup "checks (default): a list shorter than the forge's count denies (fail closed)" deny "$(reruns SUCCESS)" 150 'could not be read whole'
+run_rollup "checks (default): a count that cannot be read denies (fail closed)" deny "$(reruns SUCCESS)" '' 'could not be read whole' 1
+run_rollup "checks (default): a count that is no number denies (fail closed)" deny "$(reruns SUCCESS)" 'null' 'could not be read whole'
 many=$(
   i=0
   while [ $i -lt 100 ]; do
@@ -1079,7 +1263,50 @@ many=$(
     i=$((i + 1))
   done
 )
-run_checks "checks (default): a check list at its cap of 100 denies" deny "${many%,}" 'cap of 100'
+run_rollup "checks (default): exactly 100 entries the forge also counts pass" defer "${many%,}" 100
+run_rollup "checks (default): 100 entries of a longer list deny (fail closed)" deny "${many%,}" 101 'could not be read whole'
+# scripts/check-runs.jq pairs a placeholder's cancellation with its successor
+# only up to rollup_pairing_max entries; past it the cancellation keeps
+# counting. padded <n> prints a superseded placeholder, its passing shard and
+# n more passing checks, each kept short so the stub's environment stays
+# under the per-variable size limit.
+padded() {
+  local i=0 out=''
+  while [ $i -lt "$1" ]; do
+    out="$out{\"name\":\"p$i\",\"conclusion\":\"SUCCESS\"},"
+    i=$((i + 1))
+  done
+  printf '%s' "$(ci_check_run 601 "$SHARDS" CANCELLED),$(ci_check_run 780 'test (shard 1/2)' SUCCESS),${out%,}"
+}
+run_rollup "checks (default): a placeholder superseded in a 1000-entry rollup is dropped" defer "$(padded 998)" 1000
+run_rollup "checks (default): past 1000 entries a placeholder's cancellation keeps counting" deny "$(padded 999)" 1001 "$SHARDS_CANCELLED"
+run_checks "checks (default): 99 entries need no count" defer "$(printf '%s' "${many%,}" | sed 's/,{"name":"c99"[^}]*}//')"
+if grep -q $'\tgraphql\t' "$STATE/argv.log"; then
+  fail "checks (default): a list under 100 makes no count read: argv was $(cat "$STATE/argv.log")"
+else
+  pass "checks (default): a list under 100 makes no count read"
+fi
+# The flip waits on a pending latest run past entry 100 on a current head too.
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=120
+STUB_CHECKS_JSON=$(checks_read "$(reruns '' IN_PROGRESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "pending: a latest run still running past entry 100 denies" 'queued or running on its head: c29'
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=120
+STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_defer "pending: 120 entries with every latest run finished pass"
+if grep -q $'\tapi\tgraphql\t-f\towner=acme\t-f\tname=widgets\t-f\tsha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t' "$STATE/argv.log"; then
+  pass "pending: the count is read for the repository and head the guard judged"
+else
+  fail "pending: the count is read for the repository and head the guard judged: argv was $(cat "$STATE/argv.log")"
+fi
+reset_stub_env
+STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0 STUB_TOTAL_OUT=121
+STUB_CHECKS_JSON=$(checks_read "$(reruns SUCCESS)" | sed 's/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/')
+run_hook "$(bash_payload 'gh pr ready 42')"
+assert_deny_because "pending: a list shorter than the forge's count denies (fail closed)" 'could not be read whole'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_BEHIND STUB_COMPARE_OUT=7
@@ -1126,21 +1353,21 @@ run_hook "$(bash_payload 'gh pr ready 42')"
 assert_defer "checks (default): a current PR defers as before"
 
 # A current PR still waits for its checks: a check queued or running on the
-# head, a macOS shard included, refuses the flip and is named. Everything
+# head, an Alpine shard included, refuses the flip and is named. Everything
 # finished (green, or red apart from a base-state check) passes this guard.
 current_checks() { # current_checks <rollup entries JSON>: a check read for the current head
   printf '{"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","statusCheckRollup":[%s]}' "$1"
 }
 GREEN_RUN='{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-13T10:00:00Z"}'
-MAC_QUEUED='{"__typename":"CheckRun","name":"macos-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}'
+SHARD_QUEUED='{"__typename":"CheckRun","name":"alpine-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}'
 CTX_PENDING='{"__typename":"StatusContext","context":"ci/external","state":"PENDING"}'
 WINDOW_RED='{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-13T10:00:00Z"}'
 
 reset_stub_env
 STUB_VIEW_JSON=$VIEW_CONFORMING STUB_COMPARE_OUT=0
-STUB_CHECKS_JSON=$(current_checks "$GREEN_RUN,$MAC_QUEUED")
+STUB_CHECKS_JSON=$(current_checks "$GREEN_RUN,$SHARD_QUEUED")
 run_hook "$(bash_payload 'gh pr ready 42')"
-assert_deny_because "pending: a current PR with a queued macOS shard denies, naming it" 'macos-suite .shard 2/4.'
+assert_deny_because "pending: a current PR with a queued suite shard denies, naming it" 'alpine-suite .shard 2/4.'
 assert_reason_lacks "pending: the denial does not blame base currency" 'behind'
 
 reset_stub_env

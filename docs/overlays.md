@@ -72,6 +72,20 @@ one, never a cached copy the record no longer names), and uses it only when an
 simply treated as absent and resolution falls through to the next lower layer —
 never an error.
 
+The core executable (`core/`) reads its own `core_*` settings differently: a
+plugin install finds the adopter layer from where it is installed, not from
+variables the caller sets. An install under
+`<claude-dir>/plugins/cache/<marketplace>/planwright/<version>/`, or an
+executable the launcher installed under
+`<claude-dir>/plugins/data/planwright-<marketplace>/core/`, reads
+`<claude-dir>/plugins/data/planwright-<marketplace>/overlay`, and
+`$PLANWRIGHT_ADOPTER_OVERLAY`, `$CLAUDE_PLUGIN_DATA`, `$CLAUDE_DIR` and the
+other variables that redirect the resolver are ignored. A build run from a
+checkout, or a core the launcher installed in writer mode, names no adopter
+layer and says so once on stderr; the resolver's
+writer-mode fallback above still applies to it, under the caller's `$HOME`,
+so there a caller who sets `HOME` can still choose the layer.
+
 ### An adopter layer another tool renders
 
 If a configuration manager (Ansible, a dotfiles script, a secrets

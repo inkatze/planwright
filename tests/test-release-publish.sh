@@ -167,7 +167,37 @@ case "$1" in
     exit 0
     ;;
   api)
-    # Two distinct `gh api` calls: the statusCheckRollup GraphQL query
+    # main-ci-state.sh's reads, which the red-main gate makes in a
+    # repository carrying a ci workflow: main's push runs of it
+    # (GH_MAIN_RUNS_JSON, default none; GH_MAIN_RUNS_FAIL=1 models the read
+    # failing) and a failed run's jobs (GH_MAIN_JOBS_JSON, default none). The
+    # path is $2, or $3 behind --paginate.
+    api_path=$2
+    [ "$2" != --paginate ] || api_path=$3
+    case "$api_path" in
+      *actions/workflows/*/runs\?*)
+        if [ "${GH_MAIN_RUNS_FAIL:-0}" = 1 ]; then
+          echo "gh: error connecting to api.github.com" >&2
+          exit 1
+        fi
+        [ -n "${GH_MAIN_RUNS_JSON:-}" ] || GH_MAIN_RUNS_JSON='{"workflow_runs":[]}'
+        printf '%s\n' "$GH_MAIN_RUNS_JSON"
+        exit 0
+        ;;
+      *actions/workflows\?*)
+        # The repository's workflow list, read when the runs read fails:
+        # unreadable too unless GH_MAIN_WORKFLOWS_JSON supplies it.
+        [ -n "${GH_MAIN_WORKFLOWS_JSON:-}" ] || exit 1
+        printf '%s\n' "$GH_MAIN_WORKFLOWS_JSON"
+        exit 0
+        ;;
+      */actions/runs/*/jobs*)
+        [ -n "${GH_MAIN_JOBS_JSON:-}" ] || GH_MAIN_JOBS_JSON='{"jobs":[]}'
+        printf '%s\n' "$GH_MAIN_JOBS_JSON"
+        exit 0
+        ;;
+    esac
+    # The two other `gh api` calls: the statusCheckRollup GraphQL query
     # ($2=graphql) and the relabel step's commit-to-PR lookup ($2 matches
     # .../commits/<sha>/pulls, $4 carries the real `-q` filter). The latter is
     # modeled as a synthetic PR list piped through the real filter — GH_PR_JSON
@@ -566,6 +596,99 @@ run_publish "$r" GH_CI=red GH_RELEASE_EXISTS=0
 assert_ne "gate/ci: exits non-zero" "$RC" "0"
 assert_contains "gate/ci: names the ci gate" "$ERR" "ci gate"
 deny "gate/ci: no local tag created" local_has_tag "$r" v0.1.0
+
+# 4f-2. THE RED-MAIN GATE (universal-binary REQ-B1.8): no release publishes
+#       while main is red, whatever the release commit's own checks say. In a
+#       repository carrying the ci workflow, the newest decided push run of it
+#       on main decides.
+# ci_repo <dir> <version> — a fixture repository whose main carries ci.yml.
+ci_repo() {
+  new_repo "$1"
+  mkdir -p "$1/.github/workflows"
+  printf 'name: ci\n' >"$1/.github/workflows/ci.yml"
+  seed_version "$1" "$2"
+}
+# main_run <id> <conclusion> — one completed push run of ci on main.
+main_run() {
+  printf '{"workflow_runs":[{"id":%s,"event":"push","head_branch":"main","status":"completed","conclusion":"%s","created_at":"2026-12-01T00:00:00Z","head_sha":"1111111111111111111111111111111111111111"}]}' "$1" "$2"
+}
+r="$tmp/main-red"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4242 failure)" \
+  GH_MAIN_JOBS_JSON='{"jobs":[{"name":"macos-test (2)","conclusion":"failure"},{"name":"test (1)","conclusion":"success"},{"name":"macos-smoke","conclusion":"timed_out"}]}'
+assert_ne "REQ-B1.8 main-red: a release refuses while the latest completed main run failed" "$RC" "0"
+assert_contains "REQ-B1.8 main-red: names the main gate" "$ERR" "main gate"
+assert_contains "REQ-B1.8 main-red: names the failed run" "$ERR" "4242"
+assert_contains "REQ-B1.8 main-red: names a failed job" "$ERR" "macos-test (2)"
+assert_contains "REQ-B1.8 main-red: names a timed-out job" "$ERR" "macos-smoke"
+deny "REQ-B1.8 main-red: no local tag created" local_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-red: no tag pushed" origin_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-red: no Release created" gh_called "$LOG" "release create"
+
+r="$tmp/main-green"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4243 success)"
+assert_eq "REQ-B1.8 main-green: a release publishes when the latest completed main run succeeded" "$RC" "0"
+want "REQ-B1.8 main-green: the main runs were read" gh_called "$LOG" "actions/workflows/ci.yml/runs"
+want "REQ-B1.8 main-green: tag pushed" origin_has_tag "$r" v0.1.0
+want "REQ-B1.8 main-green: Release created" gh_called "$LOG" "release create"
+
+# A failed run being run again decides nothing: it is neither the green that
+# publishes nor the red that names failed jobs.
+r="$tmp/main-rerunning"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 \
+  GH_MAIN_RUNS_JSON='{"workflow_runs":[{"id":4244,"event":"push","head_branch":"main","status":"in_progress","conclusion":null,"run_attempt":2,"created_at":"2026-12-01T00:00:00Z","head_sha":"1111111111111111111111111111111111111111"}]}'
+assert_ne "REQ-B1.8 main-rerunning: a release refuses while main's newest run is being run again" "$RC" "0"
+assert_contains "REQ-B1.8 main-rerunning: names the main gate" "$ERR" "main gate"
+assert_contains "REQ-B1.8 main-rerunning: names the run" "$ERR" "4244"
+assert_contains "REQ-B1.8 main-rerunning: says the run was run again and main is undecided" "$ERR" "was run again and has no result yet"
+assert_contains "REQ-B1.8 main-rerunning: says main is undecided" "$ERR" "whether main is red is not decided"
+deny "REQ-B1.8 main-rerunning: no local tag created" local_has_tag "$r" v0.1.0
+deny "REQ-B1.8 main-rerunning: no Release created" gh_called "$LOG" "release create"
+
+# A resume finishes a release whose tag is already public: the main gate, a
+# creation gate, does not hold it back.
+r="$tmp/main-red-resume"
+ci_repo "$r" 0.1.0
+gc "$r" tag v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_JSON="$(main_run 4245 failure)"
+assert_eq "REQ-B1.8 main-red-resume: a resume completes while main is red" "$RC" "0"
+assert_contains "REQ-B1.8 main-red-resume: reports a resume" "$OUT" "resumed"
+want "REQ-B1.8 main-red-resume: Release created" gh_called "$LOG" "release create"
+deny "REQ-B1.8 main-red-resume: no main run is read" gh_called "$LOG" "actions/workflows"
+
+# A read that fails is never taken for a green main.
+r="$tmp/main-unreadable"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1
+assert_ne "REQ-B1.8 main-unreadable: a release refuses when main's state cannot be read" "$RC" "0"
+assert_contains "REQ-B1.8 main-unreadable: names the main gate" "$ERR" "main gate"
+deny "REQ-B1.8 main-unreadable: no local tag created" local_has_tag "$r" v0.1.0
+
+# A forge that lists no such workflow has no run of it to be red.
+r="$tmp/main-absent"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1 GH_MAIN_WORKFLOWS_JSON='{"workflows":[]}'
+assert_eq "REQ-B1.8 main-absent: a release publishes when the forge lists no ci workflow" "$RC" "0"
+want "REQ-B1.8 main-absent: the workflow list was read" gh_called "$LOG" "actions/workflows?per_page=100"
+
+# A main with no decided run yet (a new repository's first release) passes.
+r="$tmp/main-none"
+ci_repo "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "REQ-B1.8 main-none: a release publishes when main has no decided run" "$RC" "0"
+want "REQ-B1.8 main-none: the main runs were read" gh_called "$LOG" "actions/workflows/ci.yml/runs"
+
+# A repository with no ci workflow has no main run to read: the gate does not
+# apply, and no read that could fail is made.
+r="$tmp/main-no-workflow"
+new_repo "$r"
+seed_version "$r" 0.1.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_MAIN_RUNS_FAIL=1
+assert_eq "REQ-B1.8 no-workflow: a repository without ci.yml publishes" "$RC" "0"
+deny "REQ-B1.8 no-workflow: no main run is read" gh_called "$LOG" "actions/workflows"
 
 # 4h. THE UNTAGGED-WINDOW DEADLOCK FIX (REQ-E1.1 vs REQ-D1.3). The window-lock
 #     check (release-window.yml) is RED BY DESIGN on `main` throughout the
@@ -1657,6 +1780,588 @@ RC=0
 ERR=$(/bin/bash "$tmp/no-sanitizer/release-publish.sh" 2>&1 >/dev/null) || RC=$?
 assert_eq "broken-install: a missing sanitizer exits 1, not usage" "$RC" "1"
 assert_contains "broken-install: the refusal names the missing helper" "$ERR" "echo-safety.sh is missing"
+
+# A tree carrying the core publishes only while the release commit's pin
+# matches a fresh build of that commit, judged against the previous release
+# tag; anything else refuses before any tag exists. The tree's own
+# scripts/core-dist.sh is a stub writing every sum as the digit in its
+# STUB_SUM file (or failing on `fail`), and logging that it ran.
+cat >"$tmp/stub-core-dist" <<'EOF'
+#!/bin/bash
+# stub core-dist.sh: --version <v> --out <dir>
+v=$2 out=$4
+printf '%s\n' "$v" >>"$STUB_DIST_LOG"
+n=$(cat "$(dirname "$0")/STUB_SUM")
+[ "$n" != fail ] || { echo "go: build failed" >&2; exit 1; }
+mkdir -p "$out"
+{
+  printf 'version %s\n' "$v"
+  for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
+  done
+} >"$out/release.sha256"
+EOF
+chmod +x "$tmp/stub-core-dist"
+# An override that would pass any pin, for the case that must ignore it.
+cat >"$tmp/pass-core-dist" <<'EOF'
+#!/bin/bash
+mkdir -p "$4"
+cp core/release.sha256 "$4/release.sha256"
+EOF
+chmod +x "$tmp/pass-core-dist"
+# pin_tree <dir> <version|none> [<digit>]: the pin, the checker and the stub.
+pin_tree() {
+  local d="$1" v="$2" n="${3:-1}" p
+  mkdir -p "$d/core" "$d/scripts"
+  cp "$here/../scripts/check-core-pin.sh" "$d/scripts/"
+  cp "$tmp/stub-core-dist" "$d/scripts/core-dist.sh"
+  printf '1\n' >"$d/scripts/STUB_SUM"
+  if [ "$v" = none ]; then
+    printf 'version none\n' >"$d/core/release.sha256"
+  else
+    {
+      printf 'version %s\n' "$v"
+      for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+        printf '%064d  planwright-%s-%s\n' "$n" "$v" "$p"
+      done
+    } >"$d/core/release.sha256"
+  fi
+}
+for pin_case in good stale untagged-base local-tag-differs override no-build no-pin no-checker no-scratch; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  gc "$r" tag -a -m v0.1.0 v0.1.0
+  gc "$r" push -q origin v0.1.0 2>/dev/null
+  case $pin_case in
+    good | untagged-base | local-tag-differs) pin_tree "$r" 0.2.0 ;;
+    override) pin_tree "$r" 0.2.0 2 ;;
+    no-build)
+      pin_tree "$r" 0.2.0
+      printf 'fail\n' >"$r/scripts/STUB_SUM"
+      ;;
+    no-pin)
+      pin_tree "$r" 0.2.0
+      rm "$r/core/release.sha256"
+      printf 'module example.invalid/core\n' >"$r/core/go.mod"
+      ;;
+    no-checker)
+      pin_tree "$r" 0.2.0
+      rm "$r/scripts/check-core-pin.sh"
+      ;;
+    no-scratch) pin_tree "$r" 0.2.0 ;;
+  esac
+  seed_version "$r" 0.2.0
+  # The previous release tag lives on origin only: the gate must fetch it.
+  [ "$pin_case" != untagged-base ] || gc "$r" tag -d v0.1.0 >"$tmp/tag-d.log"
+  # A local tag of the base's name on another commit is the caller's; the gate
+  # judges origin's and leaves the local one alone.
+  [ "$pin_case" != local-tag-differs ] || gc "$r" tag -f v0.1.0 HEAD >"$tmp/tag-f.log"
+  # Another session's worktree whose directory is missing for now is not the
+  # gate's to prune.
+  if [ "$pin_case" = good ]; then
+    gc "$r" worktree add -q --detach "$tmp/core-pin-away" HEAD 2>"$tmp/wt-add.log"
+    rm -rf "$tmp/core-pin-away"
+  fi
+  : >"$tmp/stub-dist.log"
+  set -- GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  [ "$pin_case" != override ] || set -- "$@" PLANWRIGHT_CORE_DIST="$tmp/pass-core-dist" PLANWRIGHT_CORE_PIN_BUILD=status
+  [ "$pin_case" != no-scratch ] || set -- "$@" TMPDIR="$tmp/no-such-dir"
+  run_publish "$r" "$@"
+  case $pin_case in
+    good | untagged-base | local-tag-differs)
+      assert_eq "core-pin/$pin_case: exit 0" "$RC" "0"
+      want "core-pin/$pin_case: tag pushed" origin_has_tag "$r" v0.2.0
+      assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+      assert_eq "core-pin/$pin_case: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
+      ;;
+    *)
+      assert_ne "core-pin/$pin_case: exits non-zero" "$RC" "0"
+      assert_contains "core-pin/$pin_case: names the core pin" "$ERR" "core pin"
+      deny "core-pin/$pin_case: no local tag" local_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no tag pushed" origin_has_tag "$r" v0.2.0
+      deny "core-pin/$pin_case: no Release created" gh_called "$LOG" "release create"
+      ;;
+  esac
+  case $pin_case in
+    good)
+      assert_contains "core-pin/good: another worktree's registration is kept" \
+        "$(git -C "$r" worktree list --porcelain)" "$tmp/core-pin-away"
+      ;;
+    untagged-base) deny "core-pin/untagged-base: the gate left no local tag of the base" local_has_tag "$r" v0.1.0 ;;
+    local-tag-differs)
+      assert_eq "core-pin/local-tag-differs: the local tag is untouched" \
+        "$(git -C "$r" rev-parse "v0.1.0^{commit}")" "$(git -C "$r" rev-parse "v0.2.0^{commit}")"
+      ;;
+  esac
+  case $pin_case in
+    stale | override | no-pin)
+      assert_contains "core-pin/$pin_case: says the pin does not hold" "$ERR" "does not hold"
+      ;;
+    no-build)
+      assert_contains "core-pin/no-build: says the pin could not be judged" "$ERR" "could not judge"
+      ;;
+    no-checker)
+      assert_contains "core-pin/no-checker: names the missing checker" "$ERR" "no scripts/check-core-pin.sh"
+      ;;
+    no-scratch)
+      assert_contains "core-pin/no-scratch: names the scratch directory" "$ERR" "could not create a scratch directory"
+      assert_eq "core-pin/no-scratch: no verification ref is left" "$(git -C "$r" for-each-ref refs/release-verify)" ""
+      ;;
+  esac
+done
+
+# A tree without core/ publishes with no pin gate at all, its checker and
+# build stub present but never run.
+r="$tmp/core-pin-no-core"
+new_repo "$r"
+pin_tree "$r" none
+rm -r "$r/core"
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/no-core: exit 0" "$RC" "0"
+want "core-pin/no-core: tag pushed" origin_has_tag "$r" v0.2.0
+assert_eq "core-pin/no-core: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
+
+# A version SemVer allows but the core cannot be built at (a prerelease with
+# build metadata) is refused before anything is built or tagged.
+r="$tmp/core-pin-unbuildable"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+pin_tree "$r" 0.2.0-rc.1+b5
+seed_version "$r" 0.2.0-rc.1+b5
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_ne "core-pin/unbuildable: exits non-zero" "$RC" "0"
+assert_contains "core-pin/unbuildable: says the core cannot be built at it" "$ERR" "not a version the core builds"
+assert_eq "core-pin/unbuildable: nothing was built" "$(cat "$tmp/stub-dist.log")" ""
+deny "core-pin/unbuildable: no tag pushed" origin_has_tag "$r" v0.2.0-rc.1+b5
+# ...while a version with one suffix the core takes publishes.
+r="$tmp/core-pin-prerelease"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+pin_tree "$r" 0.2.0-rc.1
+seed_version "$r" 0.2.0-rc.1
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/prerelease: exit 0" "$RC" "0"
+want "core-pin/prerelease: tag pushed" origin_has_tag "$r" v0.2.0-rc.1
+
+# With no previous release tag, the release commit's parent is the base: a
+# first release still has its pin judged by a fresh build.
+for pin_case in first-good first-stale; do
+  r="$tmp/core-pin-$pin_case"
+  new_repo "$r"
+  pin_tree "$r" none
+  seed_version "$r" 0.1.0
+  # first-stale pins sums its build does not write.
+  if [ "$pin_case" = first-good ]; then pin_tree "$r" 0.2.0; else pin_tree "$r" 0.2.0 2; fi
+  seed_version "$r" 0.2.0
+  : >"$tmp/stub-dist.log"
+  run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+  assert_eq "core-pin/$pin_case: the release was rebuilt to judge its pin" "$(cat "$tmp/stub-dist.log")" "0.2.0"
+  if [ "$pin_case" = first-good ]; then
+    assert_eq "core-pin/first-good: exit 0" "$RC" "0"
+    want "core-pin/first-good: tag pushed" origin_has_tag "$r" v0.2.0
+  else
+    assert_ne "core-pin/first-stale: exits non-zero" "$RC" "0"
+    assert_contains "core-pin/first-stale: says the pin does not hold" "$ERR" "does not hold"
+    deny "core-pin/first-stale: no tag pushed" origin_has_tag "$r" v0.2.0
+  fi
+done
+
+# Resuming a release whose tag is already pushed creates only its Release: the
+# pin was judged before that tag existed, so it is not rebuilt again.
+r="$tmp/core-pin-resume"
+new_repo "$r"
+pin_tree "$r" none
+seed_version "$r" 0.1.0
+gc "$r" tag -a -m v0.1.0 v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+seed_version "$r" 0.2.0
+gc "$r" tag -a -m v0.2.0 v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+gc "$r" tag -d v0.2.0 >"$tmp/tag-d.log"
+: >"$tmp/stub-dist.log"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 STUB_DIST_LOG="$tmp/stub-dist.log"
+assert_eq "core-pin/resume: exit 0" "$RC" "0"
+want "core-pin/resume: the Release is created" gh_called "$LOG" "release create"
+assert_eq "core-pin/resume: no rebuild judged the pin again" "$(cat "$tmp/stub-dist.log")" ""
+
+# ===========================================================================
+# The release branch follows the pushed tag (universal-binary REQ-B1.9): where
+# the marketplace entry for the tree's own plugin follows `release`, a publish
+# fast-forwards origin's `release` to the tag's commit, or creates it there
+# when origin has none, and puts it nowhere else.
+# ===========================================================================
+# write_market <dir> <source-json> — a marketplace listing the fixture plugin.
+write_market() {
+  mkdir -p "$1/.claude-plugin"
+  cat >"$1/.claude-plugin/marketplace.json" <<EOF
+{
+  "name": "fixture",
+  "plugins": [{ "name": "fixture", "source": $2 }]
+}
+EOF
+}
+FOLLOWS='{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release" }'
+origin_release() { git -C "$1.git" rev-parse -q --verify refs/heads/release 2>/dev/null || echo none; }
+# released <dir> <source-json> — v0.1.0 tagged and pushed with origin's
+# `release` at its commit, then the 0.2.0 bump on main, unpublished. An empty
+# <source-json> leaves the tree without a marketplace.
+released() {
+  new_repo "$1"
+  [ -z "$2" ] || write_market "$1" "$2"
+  seed_version "$1" 0.1.0
+  gc "$1" tag -a -m v0.1.0 v0.1.0
+  gc "$1" push -q origin v0.1.0 HEAD:refs/heads/release 2>/dev/null
+  seed_version "$1" 0.2.0
+}
+
+r="$tmp/rb-move"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "REQ-B1.9 release-branch/move: exit 0" "$RC" "0"
+want "release-branch/move: the tag is on origin" origin_has_tag "$r" v0.2.0
+assert_eq "REQ-B1.9 release-branch/move: origin's release is the pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+assert_ne "release-branch/move: release left the previous release (the move is real)" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/move: the move is reported" "$OUT" "moved release to v0.2.0"
+
+# A re-run after the publish leaves it where it is.
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/rerun: exit 0" "$RC" "0"
+assert_eq "release-branch/rerun: release stays on the tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+case "$OUT" in
+  *"moved release"*) bad "release-branch/rerun: a branch already on the tag's commit is reported as moved" ;;
+  *) pass "release-branch/rerun: nothing is pushed or reported when the branch is already there" ;;
+esac
+
+# A partial publish (tag pushed, Release absent) moves it once the resumed run
+# has created the Release.
+r="$tmp/rb-resume"
+released "$r" "$FOLLOWS"
+gc "$r" tag -a -m v0.2.0 v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/resume: exit 0" "$RC" "0"
+want "release-branch/resume: the resumed run created the Release" gh_called "$LOG" "release create"
+assert_eq "release-branch/resume: release is the resumed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# A publish killed after its Release was created heals on the re-run.
+r="$tmp/rb-heal"
+released "$r" "$FOLLOWS"
+gc "$r" tag v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/heal: exit 0" "$RC" "0"
+assert_eq "release-branch/heal: a re-run moves release to the already-pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# A tree whose entry does not follow `release` keeps a branch of that name
+# untouched, and one with no marketplace publishes as before.
+r="$tmp/rb-relative"
+released "$r" '"./"'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/relative: exit 0" "$RC" "0"
+assert_eq "release-branch/relative: an entry with a relative source moves nothing" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-otherref"
+released "$r" '{ "source": "github", "repo": "example/fixture", "ref": "stable" }'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/other-ref: exit 0" "$RC" "0"
+assert_eq "release-branch/other-ref: an entry following another ref moves nothing" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-pinned"
+released "$r" '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release", "sha": "0123456789abcdef0123456789abcdef01234567" }'
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/pinned: exit 0" "$RC" "0"
+assert_eq "release-branch/pinned: an entry that pins a commit follows no branch, so nothing moves" "$(origin_release "$r")" "$OLD"
+r="$tmp/rb-nomarket"
+released "$r" ""
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/no-marketplace: exit 0" "$RC" "0"
+assert_eq "release-branch/no-marketplace: a tree with no marketplace moves nothing" "$(origin_release "$r")" "$OLD"
+# Another plugin's entry following `release` is not the tree's own.
+r="$tmp/rb-otherentry"
+new_repo "$r"
+write_market "$r" '"./"'
+cat >"$r/.claude-plugin/marketplace.json" <<EOF
+{
+  "name": "fixture",
+  "plugins": [{ "name": "other", "source": $FOLLOWS }, { "name": "fixture", "source": "./" }]
+}
+EOF
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/other-entry: exit 0" "$RC" "0"
+assert_eq "release-branch/other-entry: another plugin's entry following release moves nothing" "$(origin_release "$r")" "$OLD"
+
+# The entry judged is the release commit's, whatever main says by now.
+r="$tmp/rb-atcommit"
+released "$r" "$FOLLOWS"
+write_market "$r" '"./"'
+gc "$r" add -A
+gc "$r" commit -q -m "chore: the entry stops following release"
+gc "$r" push -q origin main 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/at-commit: exit 0" "$RC" "0"
+assert_eq "release-branch/at-commit: a release commit that follows moves release, though main no longer does" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+r="$tmp/rb-atcommit-later"
+released "$r" '"./"'
+OLD=$(origin_release "$r")
+write_market "$r" "$FOLLOWS"
+gc "$r" add -A
+gc "$r" commit -q -m "chore: the entry starts following release"
+gc "$r" push -q origin main 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/at-commit-later: exit 0" "$RC" "0"
+assert_eq "release-branch/at-commit-later: a release commit that does not follow moves nothing, though main now does" \
+  "$(origin_release "$r")" "$OLD"
+
+# A marketplace manifest the release commit carries but that cannot be read is
+# not a tree that follows nothing: the run fails rather than skip in silence.
+r="$tmp/rb-unreadable"
+new_repo "$r"
+write_market "$r" "$FOLLOWS"
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+printf '{ not json\n' >"$r/.claude-plugin/marketplace.json"
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/unreadable: exits non-zero" "$RC" "0"
+assert_eq "release-branch/unreadable: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/unreadable: names the unreadable manifests" "$ERR" "could not read the marketplace manifests"
+# An empty manifest holds no JSON at all, which jq reads as no input and no
+# error: it is unreadable all the same.
+r="$tmp/rb-empty-market"
+new_repo "$r"
+write_market "$r" "$FOLLOWS"
+seed_version "$r" 0.1.0
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+printf '  \n' >"$r/.claude-plugin/marketplace.json"
+seed_version "$r" 0.2.0
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/empty-manifest: exits non-zero" "$RC" "0"
+assert_eq "release-branch/empty-manifest: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/empty-manifest: names the unreadable manifests" "$ERR" "could not read the marketplace manifests"
+
+# REQ-B1.9: the move is not a fast-forward. The tag and the Release stand; the
+# branch does not move and the run fails naming why.
+r="$tmp/rb-nonff"
+released "$r" "$FOLLOWS"
+gc "$r" checkout -q --detach v0.1.0
+gc "$r" commit -q --allow-empty -m "chore: a commit only release carries"
+gc "$r" push -q origin HEAD:refs/heads/release 2>/dev/null
+gc "$r" checkout -q main
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "REQ-B1.9 release-branch/non-ff: exits 1" "$RC" "1"
+assert_eq "REQ-B1.9 release-branch/non-ff: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/non-ff: names the refused fast-forward" "$ERR" "not a fast-forward"
+want "release-branch/non-ff: the tag is still published" origin_has_tag "$r" v0.2.0
+want "release-branch/non-ff: the Release is still created" gh_called "$LOG" "release create"
+assert_contains "release-branch/non-ff: the relabel step still runs after the refusal" "$ERR" "relabel:"
+assert_contains "release-branch/non-ff: the run ends saying the release is out and the branch is not moved" \
+  "$ERR" "v0.2.0 is published, but 'release' does not name it"
+# Once the cause is cleared, a re-run moves it.
+gc "$r" push -q --force origin 'v0.1.0^{commit}:refs/heads/release' 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/non-ff-retry: exit 0" "$RC" "0"
+assert_eq "release-branch/non-ff-retry: a re-run after the cause is cleared moves release" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.2.0^{commit}')"
+
+# Origin's release at a commit this clone never fetched is named as that.
+r="$tmp/rb-unfetched"
+released "$r" "$FOLLOWS"
+git clone -q "$r.git" "$r.other" 2>/dev/null
+gc "$r.other" checkout -q --detach origin/release
+gc "$r.other" commit -q --allow-empty -m "chore: a commit the publisher never fetched"
+gc "$r.other" push -q origin HEAD:refs/heads/release 2>/dev/null
+OLD=$(origin_release "$r")
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/unfetched: exits non-zero" "$RC" "0"
+assert_eq "release-branch/unfetched: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/unfetched: names the commit this clone does not hold" "$ERR" "this clone does not hold"
+
+# A push origin rejects, and a query that fails, each fail the run by name.
+r="$tmp/rb-pushfail"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+cat >"$r.git/hooks/update" <<'HOOK'
+#!/bin/sh
+[ "$1" != refs/heads/release ]
+HOOK
+chmod +x "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/push-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/push-fail: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/push-fail: names the failed push" "$ERR" "pushing 'release'"
+case "$OUT" in
+  *"moved release"*) bad "release-branch/push-fail: a rejected push is reported as a move" ;;
+  *) pass "release-branch/push-fail: a rejected push is not reported as a move" ;;
+esac
+r="$tmp/rb-queryfail"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+qshim="$tmp/rb-qshim"
+mkdir -p "$qshim"
+cat >"$qshim/git" <<SHIM
+#!/bin/sh
+case " \$* " in *" ls-remote origin "*" refs/heads/release "*) exit 128 ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$qshim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$qshim:$stub:$PATH"
+assert_ne "release-branch/query-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/query-fail: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/query-fail: names the failed query" "$ERR" "git ls-remote failed"
+
+# REQ-B1.9: the tag is absent from the remote. A git that reports the tag push
+# done without sending it stands in for a remote that dropped it.
+r="$tmp/rb-tagabsent"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+shim="$tmp/rb-shim"
+mkdir -p "$shim"
+cat >"$shim/git" <<SHIM
+#!/bin/sh
+case " \$* " in *" push origin refs/tags/"*) exit 0 ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$shim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
+assert_ne "REQ-B1.9 release-branch/tag-absent: exits non-zero" "$RC" "0"
+deny "release-branch/tag-absent: the tag never reached origin (the case is real)" origin_has_tag "$r" v0.2.0
+assert_eq "REQ-B1.9 release-branch/tag-absent: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/tag-absent: names the missing tag" "$ERR" "is not on origin"
+
+# A tag on origin at another commit than the release commit is not followed.
+r="$tmp/rb-tagelsewhere"
+released "$r" "$FOLLOWS"
+OLD=$(origin_release "$r")
+gc "$r" commit -q --allow-empty -m "chore: unrelated follow-up"
+gc "$r" push -q origin main 2>/dev/null
+gc "$r" tag v0.2.0
+gc "$r" push -q origin v0.2.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_ne "release-branch/tag-elsewhere: exits non-zero" "$RC" "0"
+assert_eq "release-branch/tag-elsewhere: release is unchanged" "$(origin_release "$r")" "$OLD"
+assert_contains "release-branch/tag-elsewhere: names the mismatch" "$ERR" "not the release commit"
+
+# Origin has no `release` yet: the first publish of a tree whose entry follows
+# it creates the branch at the tag's commit, with a plain push of a new ref.
+# first_release <dir> <source-json> — 0.1.0 on main, unpublished, and no
+# `release` on origin.
+first_release() {
+  new_repo "$1"
+  write_market "$1" "$2"
+  seed_version "$1" 0.1.0
+}
+r="$tmp/rb-create"
+first_release "$r" "$FOLLOWS"
+pshim="$tmp/rb-pshim"
+mkdir -p "$pshim"
+cat >"$pshim/git" <<SHIM
+#!/bin/sh
+case "\$1" in push) printf '%s\n' "\$*" >>"$tmp/rb-create.pushes" ;; esac
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$pshim/git"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$pshim:$stub:$PATH"
+assert_eq "REQ-B1.9 release-branch/create: exit 0" "$RC" "0"
+want "release-branch/create: the tag is on origin" origin_has_tag "$r" v0.1.0
+assert_eq "REQ-B1.9 release-branch/create: a missing release is created at the pushed tag's commit" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
+assert_contains "release-branch/create: the creation is reported" "$OUT" "created release at v0.1.0"
+assert_eq "release-branch/create: the run pushes the tag and then the branch, each plainly: no force, no deletion, nothing else" \
+  "$(cat "$tmp/rb-create.pushes")" \
+  "push origin refs/tags/v0.1.0
+push origin $(git -C "$r.git" rev-parse 'v0.1.0^{commit}'):refs/heads/release"
+
+# An entry that does not follow `release` creates nothing.
+r="$tmp/rb-create-pinned"
+first_release "$r" '{ "source": "url", "url": "https://example.invalid/fixture.git", "ref": "release", "sha": "0123456789abcdef0123456789abcdef01234567" }'
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/create-pinned: exit 0" "$RC" "0"
+assert_eq "release-branch/create-pinned: an entry that pins a commit creates no branch" "$(origin_release "$r")" "none"
+r="$tmp/rb-create-otherref"
+first_release "$r" '{ "source": "github", "repo": "example/fixture", "ref": "stable" }'
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_eq "release-branch/create-other-ref: exit 0" "$RC" "0"
+assert_eq "release-branch/create-other-ref: an entry following another ref creates no branch" "$(origin_release "$r")" "none"
+
+# REQ-B1.9: the branch is not created before the tag is on origin, here with
+# the tag-swallowing git of the tag-absent case above, nor for a tag origin
+# holds at another commit.
+r="$tmp/rb-create-tagabsent"
+first_release "$r" "$FOLLOWS"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 PATH="$shim:$stub:$PATH"
+assert_ne "REQ-B1.9 release-branch/create-tag-absent: exits non-zero" "$RC" "0"
+assert_eq "REQ-B1.9 release-branch/create-tag-absent: no branch is created for a tag origin does not hold" \
+  "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-tag-absent: names the missing tag" "$ERR" "is not on origin"
+r="$tmp/rb-create-tagelsewhere"
+first_release "$r" "$FOLLOWS"
+gc "$r" commit -q --allow-empty -m "chore: unrelated follow-up"
+gc "$r" push -q origin main 2>/dev/null
+gc "$r" tag v0.1.0
+gc "$r" push -q origin v0.1.0 2>/dev/null
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_ne "release-branch/create-tag-elsewhere: exits non-zero" "$RC" "0"
+assert_eq "release-branch/create-tag-elsewhere: no branch is created for a tag at another commit" \
+  "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-tag-elsewhere: names the mismatch" "$ERR" "not the release commit"
+
+# A creating push origin rejects fails the run by name after the rest of the
+# publish, and a re-run retries.
+r="$tmp/rb-create-pushfail"
+first_release "$r" "$FOLLOWS"
+cat >"$r.git/hooks/update" <<'HOOK'
+#!/bin/sh
+[ "$1" != refs/heads/release ]
+HOOK
+chmod +x "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0
+assert_ne "release-branch/create-push-fail: exits non-zero" "$RC" "0"
+assert_eq "release-branch/create-push-fail: no branch exists" "$(origin_release "$r")" "none"
+assert_contains "release-branch/create-push-fail: names the failed creation" "$ERR" "creating 'release'"
+want "release-branch/create-push-fail: the tag is still published" origin_has_tag "$r" v0.1.0
+want "release-branch/create-push-fail: the Release is still created" gh_called "$LOG" "release create"
+assert_contains "release-branch/create-push-fail: the relabel step still runs after the refusal" "$ERR" "relabel:"
+assert_contains "release-branch/create-push-fail: the run ends saying the release is out and the branch does not name it" \
+  "$ERR" "v0.1.0 is published, but 'release' does not name it"
+case "$OUT" in
+  *"created release"*) bad "release-branch/create-push-fail: a rejected push is reported as a creation" ;;
+  *) pass "release-branch/create-push-fail: a rejected push is not reported as a creation" ;;
+esac
+rm -f "$r.git/hooks/update"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
+assert_eq "release-branch/create-retry: exit 0" "$RC" "0"
+assert_eq "release-branch/create-retry: a re-run after the cause is cleared creates release" \
+  "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

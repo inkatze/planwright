@@ -31,6 +31,25 @@ marketplace, then install the plugin (`<plugin>@<marketplace>`, both named
 /plugin install planwright@planwright
 ```
 
+**Marketplace installs track releases.** The marketplace entry follows this
+repository's `release` branch, which only the release publish step moves, and
+only to the commit of a release tag it has already pushed. An install or an
+update therefore delivers the latest published release, never a later commit
+on `main`: a fix reaches a marketplace install through the next release.
+
+A marketplace added at a ref of your own
+(`/plugin marketplace add inkatze/planwright#<ref>`) reads that ref's entry
+instead of the default branch's. A ref from before the entry followed
+`release` lists the plugin at its own tree, so it installs that ref; a later
+ref, `main` included, lists it at `release` and still installs the latest
+release.
+
+To run `main` deliberately, run it from a checkout: the plugin directory flag
+below, or the writer (Option B), which copies from the checkout you choose.
+If an install fails because the repository has no `release` branch, run from
+a checkout the same way: that branch does not exist until the first publish
+of a release whose own commit carries the entry that follows it.
+
 For local development against a checkout, launch with the plugin directory
 flag instead:
 
@@ -57,10 +76,15 @@ scripts/install.sh            # installs into ~/.claude/planwright/
 CLAUDE_DIR=/custom scripts/install.sh   # override the destination
 ```
 
-It writes rule docs to `~/.claude/planwright/doctrine/`, scripts, config and
-templates alongside, and any shipped skills/commands into `~/.claude/skills/` and
-`~/.claude/commands/`. Hook wiring needs a `settings.json` merge and is
-**printed as a manual step** rather than performed (the writer never edits
+It writes rule docs to `~/.claude/planwright/doctrine/`, scripts, config,
+templates, the core launcher (`libexec/planwright`) and its checksum pin
+alongside, and any shipped skills/commands into `~/.claude/skills/` and
+`~/.claude/commands/`. Nothing puts the launcher on the Bash tool's `PATH`, so
+the core executable is reached through the scripts that shim it or by the
+launcher's own path, `$CLAUDE_DIR/planwright/libexec/planwright`
+(`~/.claude/planwright/libexec/planwright` by default; see
+[`core-rewrite/delivery.md`](core-rewrite/delivery.md)). Hook wiring needs a
+`settings.json` merge and is **printed as a manual step** rather than performed (the writer never edits
 files it does not own); the plugin install gets hooks automatically via
 `hooks/hooks.json`.
 
@@ -86,7 +110,8 @@ core doctrine beside its own script. See
 
 ### Upgrading and cleaning up
 
-- **Plugin:** upgrade through the marketplace; Claude Code manages versions.
+- **Plugin:** upgrade through the marketplace; Claude Code manages versions,
+  and each upgrade is to the latest published release.
 - **Writer:** re-running `scripts/install.sh` refresh-copies but never deletes,
   so files removed or renamed in a newer planwright would linger. To upgrade
   cleanly, **delete `~/.claude/planwright/` first, then re-run the writer**
@@ -320,8 +345,11 @@ policy and the altitude split behind it live in the doctrine.
 1. **A release PR is proposed automatically.** release-please runs in PR-only
    mode: conventional commits landing on `main` open (or update) a standing
    release PR that bumps the version of truth
-   (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. Editing the PR
-   corrects the proposal; closing it cancels. CI never creates a tag or Release.
+   (`.claude-plugin/plugin.json`) and updates `CHANGELOG.md`. CI also commits
+   the core executable's checksum pin to it (a signed commit, made through the
+   API) and posts a `core-pin` status, which CI requires on the release PR
+   ([core delivery](core-rewrite/delivery.md)). Editing the PR corrects the
+   proposal; closing it cancels. CI never creates a tag or Release.
 2. **You merge the release PR.** The merge *is* the release approval, and it
    stays a human act in GitHub's UI (or, under `merge_policy: on-approval`,
    your enabling auto-merge) under every `merge_policy` value: the policy class
@@ -339,14 +367,17 @@ policy and the altitude split behind it live in the doctrine.
 4. **You publish.** Run the publish command (below) after the merge. It cuts the
    signed annotated tag on the observed release-merge commit, verifies the
    signature, pushes the tag, creates the GitHub Release from the version's
-   `CHANGELOG.md` section, and relabels the merged release PR from
+   `CHANGELOG.md` section, fast-forwards the `release` branch that marketplace
+   installs follow to the tag's commit, and relabels the merged release PR from
    `autorelease: pending` to `autorelease: tagged` (best-effort — a failure here
    only warns, it never blocks the publish) so release-please's own state
    tracking stays in sync and doesn't deadlock on the next run. The window
    closes and the required check goes green; where the repository has the
    lock, the command also re-runs it on each open pull request whose latest run
    of it failed (best-effort too), since a pull request's check never re-runs
-   by itself.
+   by itself. Publishing the Release then starts the workflow that builds,
+   attests and attaches the core executable's assets; until they are attached,
+   an install of this version cannot fetch its core.
 
 Merge (step 2) and publish (step 4) are the two irreversible, externally-visible
 acts; both are always conscious human steps. planwright automates everything up
@@ -362,11 +393,35 @@ scripts/release-publish.sh
 The script is signer-agnostic and refuses **without side effects** on any safety
 gate: a dirty tree, a local `main` out of sync with `origin/main`, the target
 tag already present locally or on `origin` (idempotency), the target version not
-strictly greater than the latest release tag (monotonicity), or GitHub CI not
-green on the release commit (checked against the real external state via `gh`). A
+strictly greater than the latest release tag (monotonicity), GitHub CI not
+green on the release commit (checked against the real external state via `gh`),
+a `main` that is red, undecided or unreadable (where `main` carries
+`.github/workflows/ci.yml`: red when the newest push run of that workflow to
+end in a pass or a failure ended in a failure, a timeout or a failed start, on
+whichever commit; undecided while a newer push run of it was run again and has
+not yet passed or failed; `scripts/main-ci-state.sh --help` states the rule),
+or, when the release commit carries the core (`core/`), its checksum pin
+missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
+toolchain `mise.toml` pins). A
 partial publish — tag pushed but its Release missing — resumes by creating the
 Release rather than refusing. It tags the observed release-merge commit, never
 `HEAD`.
+
+Once the Release exists, the script fast-forwards the `release` branch on
+`origin` to the tag's commit: that branch is what
+[marketplace installs follow](#option-a--claude-code-plugin-primary), so this
+is the moment a release reaches them. It moves the branch only where the
+release commit's own marketplace entry follows it, and never forces it. When
+`origin` does not hold the tag at the release commit, the move is not a
+fast-forward, or the release commit's manifests cannot be read, the branch
+stays where it is and the run fails with the tag and Release already
+published; clear the cause and re-run, which retries only what is left.
+
+Nobody creates the branch by hand. When `origin` has no `release` branch, the
+first publish of a release whose entry follows it creates the branch at that
+tag's commit, with the same plain push. Until that publish, an install made
+earlier fails to update and keeps the version it has, and a new marketplace
+install fails because there is no `release` to fetch.
 
 ### Armed mode (optional — shrinks the locked window)
 

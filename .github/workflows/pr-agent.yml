@@ -10,15 +10,16 @@ name: PR-Agent
 # exception), so a fork PR never reaches the key. Never switch the trigger to
 # pull_request_target.
 #
-# When it runs: once per pull request, on the run the ready flip fires
-# (ready_for_review), and again only when a fix round after the flip changes
-# code and asks for one more by requesting a reviewer (review_requested, which
-# scripts/request-reviewer.sh sends). Never on opened, synchronize or reopened:
-# each paid review is a review of a head that is still changing. The request is
-# the same pull_request event, so the conditions below apply unchanged. Any
-# reviewer's request counts, since the event does not say which; a draft never
-# runs, and a pull request opened ready needs a request to get its one run.
-# scripts/check-workflow-posture.sh enforces the trigger set.
+# When it runs: once per head, on the draft, when a review is requested
+# (scripts/request-reviewer.sh) or the `bot-review` label is added, once every
+# other check is green; the ready flip waits for that run. Any reviewer's
+# request counts; any other label starts no review, only a run the job skips,
+# and so does this one on a closed pull request. The label never marks a pull
+# request ready; to review a new head, remove it and add it again.
+# ready_for_review covers a pull request flipped with no review yet; a head
+# already reviewed (on the flip, by cubic too) is skipped
+# (scripts/pr-agent-reviewed.sh). Never on opened, synchronize or reopened;
+# scripts/check-workflow-posture.sh enforces the triggers and the draft run.
 #
 # Set the repository secret OPENROUTER_API_KEY to turn it on. Tune it with the
 # repository variables PR_AGENT_MODEL, PR_AGENT_FALLBACK_MODELS,
@@ -30,23 +31,29 @@ name: PR-Agent
 
 "on":
   pull_request:
-    types: [ready_for_review, review_requested]
+    types: [ready_for_review, review_requested, labeled]
 
 permissions: {}
 
 jobs:
   review:
+    # A constant: GitHub leaves an expression unevaluated on a skipped job, and
+    # the ready gates read the opt-out's skip by this name.
     name: PR-Agent
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && !contains(github.event.pull_request.labels.*.name, 'skip-pr-agent')
-      && github.event.pull_request.draft == false
+      && contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))
+      && format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Queued, never cancelled: a second event (the flip, another request)
+    # waits for the running review, then skips the head it recorded. Any other
+    # label gets a group of its own, so it cannot replace a queued review.
     concurrency:
-      group: pr-agent-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      group: pr-agent-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -86,6 +93,21 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
 
+      # Once per head: the flip after a draft's review, or a second request on
+      # an unchanged head, reviews nothing new. The flip also skips a head
+      # cubic already reviewed, PR-Agent being cubic's backup; a review
+      # request or the bot-review label still reviews it. A failed read
+      # reviews anyway.
+      - name: Skip a head already reviewed
+        id: prior
+        if: env.HAS_KEY == 'true' && steps.head.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ steps.head.outputs.sha }}
+          EVENT: ${{ github.event.action }}
+        run: /bin/bash scripts/pr-agent-reviewed.sh --pr "$PR" --head "$HEAD_SHA" --event "$EVENT"
+
       # The wrapper retries a try whose model output came back empty or
       # unparseable (whether the action then exits 0 or 1) up to
       # PR_AGENT_REVIEW_RETRIES times, rate limits on a budget of their own,
@@ -97,7 +119,7 @@ jobs:
       # wrapper then names its own failure, and the run marker still posts.
       - name: Review
         id: review
-        if: env.HAS_KEY == 'true'
+        if: env.HAS_KEY == 'true' && steps.prior.outputs.reviewed != 'true'
         timeout-minutes: 40
         run: >-
           /bin/bash scripts/pr-agent-review.sh --image "$PR_AGENT_IMAGE"
@@ -149,7 +171,7 @@ jobs:
           # The action skips any action this list leaves out. Keep it equal to
           # the trigger types above; scripts/check-workflow-posture.sh
           # enforces it.
-          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["ready_for_review", "review_requested"]'
+          GITHUB_ACTION_CONFIG__PR_ACTIONS: '["ready_for_review", "review_requested", "labeled"]'
           # Nothing here reacts to a push, whatever the action's default.
           GITHUB_ACTION_CONFIG__HANDLE_PUSH_TRIGGER: "false"
 
@@ -161,9 +183,11 @@ jobs:
       # One comment per PR, edited in place on every run, for /bot-review:
       # PR-Agent names the reviewed commit only when a full review edits its
       # summary, and posts nothing when an automatic run fails. /bot-review's
-      # pr_agent_* regexes match the marker line; change them together.
+      # pr_agent_* regexes and scripts/pr-agent-reviewed.sh match the marker
+      # line; change them together. A skipped head keeps the marker of the run
+      # that reviewed it.
       - name: Record the run for /bot-review
-        if: ${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' }}
+        if: ${{ !cancelled() && env.HAS_KEY == 'true' && steps.head.outputs.sha != '' && steps.prior.outputs.reviewed != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}

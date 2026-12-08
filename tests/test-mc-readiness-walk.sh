@@ -89,54 +89,27 @@ expect_rc "a pending check is refused" 4
 walk_with "no checks" '/^check/d'
 expect_rc "no check context at all is refused" 4
 
-# macOS CI runs only once a pull request is ready (or carries the ci-macos
-# label), so a draft head's macOS jobs are skipped or absent. Where the
-# repository's CI has those jobs the evidence says so (`require macos`), and
-# the walk then wants both green at the head: a skip is no pass.
-mac_green="check${tab}macos-suite (shard 1/4)${tab}SUCCESS
-check${tab}macos-suite (shard 2/4)${tab}SUCCESS
-check${tab}macos-smoke${tab}SUCCESS"
-walk_with "macos green" '-' "require${tab}macos
-$mac_green"
-expect_rc "macOS required and both macOS jobs green: ready" 0
-walk_with "macos stale skip" '-' "require${tab}macos
-check${tab}macos-suite (shard \${{ matrix.shard }}/\${{ strategy.job-total }})${tab}SKIPPED
-$mac_green"
-expect_rc "a stale skipped shard of a job whose shards later ran green is not a block" 0
-walk_with "macos skipped" '-' "require${tab}macos
-check${tab}macos-suite${tab}SKIPPED
+# macOS CI runs once per push to main and never on a pull request, so a
+# pull-request head only ever shows its macOS jobs skipped: they are no flip
+# condition, and evidence written before that still carrying the retired
+# requirement row reads the same.
+mac_skipped="check${tab}macos-suite (shard \${{ matrix.shard }}/\${{ strategy.job-total }})${tab}SKIPPED
 check${tab}macos-smoke${tab}SKIPPED"
-expect_rc "macOS required and its jobs skipped (a draft run): not ready" 4
-expect_out "the skip is named with the label that starts it" "fail${tab}macos${tab}macos-suite was skipped at 111111111111; add the ci-macos label (or mark the pull request ready) so CI runs it"
-walk_with "macos never ran" '-' "require${tab}macos"
-expect_rc "macOS required and no macOS job at the head: not ready" 4
-expect_out "never ran is named" "fail${tab}macos${tab}macos-suite never ran at 111111111111; add the ci-macos label (or mark the pull request ready) so CI runs it"
-walk_with "macos smoke missing" '-' "require${tab}macos
-check${tab}macos-suite${tab}SUCCESS"
-expect_out "one macOS job missing is named on its own" "fail${tab}macos${tab}macos-smoke never ran at 111111111111"
-walk_with "macos failed" '-' "require${tab}macos
-check${tab}macos-suite (shard 1/4)${tab}FAILURE
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "macOS required and a macOS shard failed: not ready" 4
-expect_out "the failure is named" "fail${tab}check${tab}macos-suite (shard 1/4) is FAILURE"
-walk_with "macos shard pending" '-' "require${tab}macos
-check${tab}macos-suite (shard 1/4)${tab}SUCCESS
-check${tab}macos-suite (shard 2/4)${tab}PENDING
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "a macOS shard still pending: not ready" 4
-expect_out "the pending shard is named" "fail${tab}check${tab}macos-suite (shard 2/4) is PENDING"
+walk_with "macos skipped" '-' "$mac_skipped"
+expect_rc "the macOS jobs a pull-request run skips do not hold the flip" 0
+expect_no_out "a skipped macOS job is named as no failure" "fail${tab}"
+walk_with "macos absent" '-'
+expect_rc "a head with no macOS check at all is ready" 0
+walk_with "retired macos requirement" '-' "require${tab}macos
+$mac_skipped"
+expect_rc "evidence still carrying the retired macOS requirement row is ready all the same" 0
+expect_no_out "the retired requirement names nothing unmet" "fail${tab}"
 walk_with "bypass" '-' "bypass${tab}window-lock${tab}FAILURE"
 expect_rc "everything finished but a base-state check: ready" 0
 expect_out "the check the operator bypasses is named" "bypass${tab}window-lock${tab}FAILURE"
 walk_with "no bypass" -
 expect_out "an all-green head names no bypass" "ready${tab}$H"
 expect_no_out "an all-green head names no bypass check" "bypass"
-walk_with "macos neutral" '-' "require${tab}macos
-check${tab}macos-suite${tab}NEUTRAL
-check${tab}macos-smoke${tab}SUCCESS"
-expect_rc "a neutral macOS job is no green" 4
-walk_with "macos not required" '-' "check${tab}macos-suite${tab}SKIPPED"
-expect_rc "without the requirement a skipped macos-named job still passes (a repository with no such CI)" 0
 
 # A spec-only pull request (every path under the spec root) is held for its
 # bundles' kickoff sign-off instead of the code cadence and the gate-data
@@ -152,10 +125,6 @@ spec_only -
 expect_rc "a signed-off spec-only pull request needs no code cadence step" 0
 spec_only - "cadence${tab}gap${tab}convergence${tab}missing${tab}polish"
 expect_rc "an audit gap does not hold a spec-only pull request" 0
-spec_only - "require${tab}macos
-check${tab}macos-suite${tab}SKIPPED
-check${tab}macos-smoke${tab}SKIPPED"
-expect_rc "skipped macOS jobs do not hold a spec-only pull request (no code to run them on)" 0
 spec_only - "cadence${tab}unaudited${tab}no worktree holds the branch"
 expect_rc "nor does a cadence that could not be audited" 0
 spec_only 's/^signoff.*/signoff\tdemo\tunsigned\tits status is Draft/'
@@ -220,8 +189,8 @@ expect_rc "a screenshot judged ok at another head is refused, required or not" 4
 expect_out "named" "x.png was judged at another head"
 
 # ---------------------------------------------------------------------------
-# The bot review (PR-Agent) runs once, on the run the ready flip fires: a draft
-# is flipped with none, merge-ready needs a successful run on the final head.
+# The bot review (PR-Agent) runs on the draft, on the review request, and the
+# flip waits for it: merge-ready needs a successful run on the final head.
 # ---------------------------------------------------------------------------
 nl=$(printf '\n_')
 nl=${nl%_}
@@ -231,11 +200,16 @@ rowsof() { # rowsof <row>...: each row's commas are tabs, one row per line
   printf '%s' "$out_rows"
 }
 walk_with "draft, no bot review" - "$(rowsof state,draft require,pr-agent)"
-expect_rc "a draft with no PR-Agent run can still be flipped" 0
+expect_rc "a draft with no PR-Agent run is not flipped" 4
+expect_out "it is told to request the review" "request-review${tab}111111111111"
 walk_with "draft, failed bot review" - "$(rowsof state,draft require,pr-agent check,PR-Agent,FAILURE)"
-expect_rc "a draft's stale failed PR-Agent run does not hold the flip" 0
+expect_rc "a draft's failed PR-Agent run holds the flip" 4
+expect_out "named" "fail${tab}check${tab}PR-Agent is FAILURE"
 walk_with "draft, pending bot review" - "$(rowsof state,draft require,pr-agent check,PR-Agent,PENDING)"
-expect_rc "a draft's pending PR-Agent run does not hold the flip either" 0
+expect_rc "a draft's pending PR-Agent run holds the flip until it finishes" 4
+expect_out "named" "fail${tab}check${tab}PR-Agent is PENDING"
+walk_with "draft, passed bot review" - "$(rowsof state,draft require,pr-agent check,PR-Agent,SUCCESS)"
+expect_rc "a draft whose PR-Agent run passed on the head is flip-ready" 0
 walk_with "draft, failed ci" - "$(rowsof state,draft require,pr-agent check,lint,FAILURE)"
 expect_rc "a draft's failed ordinary check still holds the flip" 4
 
@@ -250,13 +224,31 @@ expect_rc "a successful PR-Agent run on the head passes" 0
 walk_with "ready, unanswered bot finding" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SUCCESS 'finding,github-actions[bot],t9,unanswered')"
 expect_rc "an unsettled PR-Agent finding is refused" 4
 expect_out "named by its thread" "fail${tab}finding${tab}github-actions[bot] t9 is unanswered"
-walk_with "ready, label opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED)"
-expect_rc "a skipped PR-Agent job (the skip-pr-agent label, a dependabot head) is the opt-out" 0
+# A skipped PR-Agent job is the opt-out only where collect found a reason the
+# workflow's own job condition skips it (the optout row; which pull requests
+# carry one is tested in test-mc-readiness-collect.sh). Any other skip ran no
+# review.
+walk_with "ready, opt-out" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED optout,pr-agent)"
+expect_rc "a skipped PR-Agent job with the opt-out is the bot review's opt-out" 0
+walk_with "ready, unexcused skip" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED)"
+expect_rc "a skipped PR-Agent job with no opt-out is refused" 4
+expect_out "named as no run, with the skip" "fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
+expect_out "the skip is named" "skipped with no opt-out"
+walk_with "ready, label row alone" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED label,skip-pr-agent)"
+expect_rc "a label row is no opt-out by itself: only collect's optout row is" 4
+walk_with "ready, opt-out beside a failure" - "$(rowsof state,ready require,pr-agent check,PR-Agent,FAILURE optout,pr-agent)"
+expect_rc "the opt-out never turns a failed PR-Agent run into a pass" 4
+walk_with "draft, unexcused skip" - "$(rowsof state,draft require,pr-agent check,PR-Agent,SKIPPED)"
+expect_rc "a draft whose only PR-Agent run is an unexcused skip is not flipped" 4
+expect_out "it is told to request the review" "request-review${tab}111111111111"
+walk_with "ready, unexcused skip, marker" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED "botmark,github-actions[bot],77.1,$H,success,2026-11-30T00:00:00Z" "botattempt,77.1,PR-Agent,2026-11-30T00:00:00Z,SUCCESS")"
+expect_rc "a run marker proving a review of the head still counts beside an unexcused skip" 0
 walk_with "ready, repository without PR-Agent" - "state${tab}ready"
 expect_rc "a repository with no PR-Agent workflow needs no run" 0
 walk_with "old evidence" - "require${tab}pr-agent"
 expect_rc "evidence with no draft state reads as ready: a required run missing is refused" 4
 expect_out "named" "fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
+case $OUT in "request-review${tab}"*) fail "evidence with no draft state was told to request a review: $OUT" ;; *) ok "evidence with no draft state is refused, never told to request a review" ;; esac
 walk_with "old evidence, run present" - "$(rowsof require,pr-agent check,PR-Agent,SUCCESS)"
 expect_rc "and a successful run passes it" 0
 walk_with "ready, check refusal leads" - "$(rowsof state,ready require,pr-agent check,PR-Agent,FAILURE 'thread,t8,open')"
@@ -305,7 +297,7 @@ expect_out "unfinished: the flip's own run is named so" "fail${tab}check${tab}PR
   echo
 } >"$tmp/ev"
 mc_run mc-readiness.sh unfinished --evidence "$tmp/ev"
-expect_rc "unfinished: a draft's PR-Agent run is none of its business" 0
+expect_rc "unfinished: a draft's PR-Agent run still going is unfinished, since the flip waits for it" 4
 
 # ---------------------------------------------------------------------------
 # record: evidence the session opened and judged.

@@ -37,7 +37,6 @@ assert_contains() {
       ;;
   esac
 }
-
 assert_not_contains() {
   case "$2" in
     *"$3"*)
@@ -620,7 +619,8 @@ fi
 #     shard jobs, and the gate runs in the
 #     aggregate job whose id `check` is the status branch protection and the
 #     ready-flip tooling read. That job must run whatever the jobs it needs
-#     did, fail unless they all passed, and judge every shard's report at once.
+#     did unless its run was cancelled, fail unless they all passed, and judge
+#     every shard's report at once.
 # ---------------------------------------------------------------------------
 ci="$REPO_ROOT/.github/workflows/ci.yml"
 job_block() {
@@ -638,8 +638,8 @@ lint_block="$(job_block lint)"
 # shellcheck disable=SC2016
 {
   assert_contains "ci.yml has an aggregate check job needing lint, plan, test, and every platform job" "$check_block" \
-    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]"
-  assert_contains "the check job runs whatever its needs did" "$check_block" 'if: ${{ always() }}'
+    "needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]"
+  assert_contains "the check job runs whatever its needs did, unless its run was cancelled" "$check_block" 'if: ${{ !cancelled() }}'
   assert_contains "the check job fails unless lint and the plan passed" "$check_block" \
     '[ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ]'
   assert_contains "the check job fails unless every shard passed" "$check_block" \
@@ -660,8 +660,9 @@ lint_block="$(job_block lint)"
 
 # ---------------------------------------------------------------------------
 # 14. The macOS and Alpine suites run sharded like the test job, and `check`
-#     joins them: a failed, cancelled, or skipped shard on either platform,
-#     or the macOS install smoke, fails it. macOS takes the count the plan
+#     joins them: a failed, cancelled, or skipped Alpine shard fails it on
+#     every run, and a macOS shard or the macOS install smoke on a push to
+#     main, the only event macOS runs on. macOS takes the count the plan
 #     job's choice (four shards on either runner kind); Alpine takes the
 #     planned list.
 # ---------------------------------------------------------------------------
@@ -671,23 +672,34 @@ alpine_block="$(job_block alpine-suite)"
 alpine_smoke_block="$(job_block alpine-smoke)"
 # shellcheck disable=SC2016
 {
-  assert_contains "the check job reads the macOS suite's result" "$check_block" 'MACOS_RESULT: ${{ needs.macos-suite.result }}'
+  assert_contains "the check job reads the macOS suite's result" "$check_block" 'MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}'
   assert_contains "the check job reads the macOS smoke's result" "$check_block" 'MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}'
   assert_contains "the check job reads the Alpine suite's result" "$check_block" 'ALPINE_RESULT: ${{ needs.alpine-suite.result }}'
   assert_contains "the check job reads the Alpine smoke's result" "$check_block" 'ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}'
   assert_contains "the check job fails unless the Alpine smoke passed" "$check_block" '&& [ "$ALPINE_SMOKE_RESULT" = success ]'
-  assert_contains "the check job fails unless the macOS suite passed" "$check_block" \
-    '&& [ "$MACOS_RESULT" = success ]'
-  assert_contains "the check job fails unless the macOS smoke and the Alpine suite passed" "$check_block" \
-    '&& [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ]'
+  assert_contains "the check job reads the core smoke's result" "$check_block" 'CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}'
+  assert_contains "the check job fails unless the core smoke passed" "$check_block" '&& [ "$CORE_SMOKE_RESULT" = success ]'
+  assert_contains "the core smoke runs on the build it is handed" "$(job_block core-smoke)" 'needs: core-dist'
+  assert_contains "the check job reads the core build's result" "$check_block" 'CORE_DIST_RESULT: ${{ needs.core-dist.result }}'
+  assert_contains "the check job fails unless the core build passed" "$check_block" '&& [ "$CORE_DIST_RESULT" = success ]'
+  assert_contains "the core smoke covers glibc" "$(job_block core-smoke)" '"$GLIBC_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
+  assert_contains "the core smoke covers musl and busybox" "$(job_block core-smoke)" '"$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
+  assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
+  assert_contains "the check job fails unless the Alpine suite passed" "$check_block" \
+    '&& [ "$TEST_RESULT" = success ] && [ "$ALPINE_RESULT" = success ]'
+  assert_contains "on a push to main the check job fails unless the macOS suite and smoke passed" "$check_block" \
+    '[ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]'
+  assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' }}"
+  assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' }}"
   assert_contains "the macOS shard list comes from the plan's runner choice" "$macos_block" \
     'shard: ${{ fromJSON(needs.plan.outputs.mac_shards) }}'
   assert_contains "the plan job hands on the macOS runner and its shards" "$plan_block" \
     'mac_shards: ${{ steps.mac.outputs.shards }}'
   assert_contains "both runner kinds take the same four shards" "$plan_block" \
     "shards='[1, 2, 3, 4]'"
-  assert_contains "only this repository's pull requests reach the self-hosted runner" "$plan_block" \
-    '[ "$EVENT" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]'
+  assert_contains "only a push reaches the self-hosted runner" "$plan_block" \
+    'elif [ "$EVENT" = push ]; then'
+  assert_not_contains "no pull request is routed to the self-hosted runner" "$plan_block" 'pull_request'
   assert_contains "the self-hosted runner is opt-in by repository variable" "$plan_block" \
     'if [ "$SWITCH" != self-hosted ]; then'
   mac_ro="$(printf '%s\n' "$macos_block" | grep '^    runs-on: ')"

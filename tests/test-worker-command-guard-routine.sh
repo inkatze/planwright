@@ -171,6 +171,17 @@ assert_allow "a reply in a thread holding the operator's own earlier reply" "gh 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
 RES='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
 assert_allow "a resolve of a thread only a bot and the operator spoke in" "gh api graphql -f query='$RES' -f id=PRRT_bot" Bash "$WT"
+# Under the scratch posture the launcher exports TMPDIR as the scratch root,
+# which the guard seeds as a tracked name: that alone is no assignment.
+cp "$REC" "$REC.plain"
+printf '%s\n' "policy=scratch" "unit_branch=$B" "worktree_root=$WT" "pr_base=origin/main" \
+  "worker_base_merge=allow" "scratch_root=$SCR" \
+  "audit_log_home=$(cd -P -- "$REC.audit" && pwd -P)" >"$REC"
+HOOK_ENV=("${HOOK_ENV[@]}" "TMPDIR=$SCR")
+assert_allow "a reply under the scratch posture" "$REPLY" Bash "$WT"
+assert_defer "a reply after an assignment under the scratch posture" "X=1 && $REPLY" Bash "$WT"
+mv "$REC.plain" "$REC"
+HOOK_ENV=("${HOOK_ENV[@]}" "TMPDIR=/tmp")
 HOOK_ENV=("${HOOK_ENV[@]}" "UNIT_STATE=MERGED")
 assert_defer "a bot-only thread on a pull request that is no longer open" "$REPLY" Bash "$WT"
 HOOK_ENV=("${HOOK_ENV[@]}" "UNIT_STATE=OPEN")
@@ -220,7 +231,7 @@ assert_allow "mix test with a file:line, flags and an option value" "mix test te
 assert_allow "mix test --failed" "mix test --failed" Bash "$WT"
 assert_allow "mix test --seed=0" "mix test --seed=0 --no-color --partitions 2" Bash "$WT"
 assert_defer "mix test --seed= with a shell word" "mix test --seed=\$(id)" Bash "$WT"
-assert_defer "mix deps.get" "mix deps.get" Bash "$WT"
+assert_allow "mix deps.get" "mix deps.get" Bash "$WT"
 assert_defer "mix run" "mix run -e 'System.cmd(\"id\", [])'" Bash "$WT"
 assert_defer "mix test --require" "mix test --require lib/a.ex" Bash "$WT"
 assert_defer "mix format --dot-formatter" "mix format --dot-formatter /etc/x.exs" Bash "$WT"
@@ -257,6 +268,13 @@ fixture_git -C "$WT" config core.worktree "$CS/clean-tree"
 assert_defer "a core.worktree that points git at another tree" "mix test" Bash "$WT"
 mkwt mix-flag-value
 assert_defer "a flag value that is another flag" "mix test --seed --trace" Bash "$WT"
+# A spec PR branch's record names the PR base but no unit branch: mix stays
+# the unit's alone, even with the tree at the base.
+mkwt mix-spec-branch
+fixture_git -C "$WT" checkout -q -b planwright/demo/spec
+assert_allow "the same tree under the unit's record" "mix test" Bash "$WT"
+grep -v '^unit_branch=' "$REC" >"$REC.tmp" && mv "$REC.tmp" "$REC"
+assert_defer "a spec PR branch's record, the tree at the base" "mix test" Bash "$WT"
 
 echo "### class 4, the unsafe cases: code that differs from the PR base never runs unprompted"
 mkwt mix-commit-test

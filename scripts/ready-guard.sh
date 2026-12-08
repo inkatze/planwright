@@ -46,7 +46,8 @@
 #     its base, one bounded local config read (behind_base_policy) and, under
 #     `checks`, a third read of its head's checks (behind_checks); any other
 #     passing flip reads the head's checks once (pending_checks), refusing
-#     while one is queued or running.
+#     while one is queued or running. A check list of 100 entries or more
+#     adds one read of GitHub's count of them (rollup_whole).
 #   * The intercepted command / tool payload is strictly INERT DATA (REQ-C1.5):
 #     never eval-ed, re-expanded, glob-expanded, or executed. Selectors are
 #     grammar-validated and passed to gh as separate argv arguments, never
@@ -67,8 +68,10 @@
 # endpoint `repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid>`:
 # `behind_by`. DEFER only when `mergeable == MERGEABLE` AND either
 # `behind_by == 0` or the behind-base policy lets it through: under the shipped
-# `checks`, when the latest run of every check on the head passed; under
-# `conflict-only`, always; under `refuse`, never (see behind_base_policy).
+# `checks`, when the latest run of every check on the head passed (over
+# scripts/check-runs.jq's selection: base-state checks and a matrix job's
+# superseded placeholder cancellation left out); under `conflict-only`,
+# always; under `refuse`, never (see behind_base_policy).
 # Currency is deliberately NOT keyed on `mergeStateStatus`, which reports
 # `BEHIND` only under the base's "require up to date" branch protection — on an
 # unprotected base (planwright's own `main`) a stale PR reads `CLEAN`, which is
@@ -257,8 +260,9 @@ lower() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]'; }
 # tree's sibling wall-clock bounds, so all three behave identically on
 # malformed input. The default is 10 rather than fleet-cleanup's 20 because
 # this bound sits in the interactive tool-call path, where the worst case is
-# four calls (view, UNKNOWN re-query, compare, and a behind PR's check read)
-# plus the policy read.
+# five calls (view, UNKNOWN re-query, compare, a behind PR's check read, and
+# the count of a check list of 100 entries or more) plus the policy and
+# base-state reads.
 gh_timeout() {
   gt_v="${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}"
   case $gt_v in
@@ -1022,7 +1026,7 @@ evaluate_predicate() {
     case $(behind_base_policy) in
       conflict-only) ;;
       checks)
-        behind_checks "$cwd" "$head_oid" "$behind" "$base"
+        behind_checks "$cwd" "$head_oid" "$behind" "$base" "$owner/$repo"
         checked=1
         ;;
       *)
@@ -1031,7 +1035,7 @@ evaluate_predicate() {
     esac
   fi
   # behind_checks already judged every check, pending ones included.
-  [ "$checked" = 1 ] || pending_checks "$cwd" "$head_oid"
+  [ "$checked" = 1 ] || pending_checks "$cwd" "$head_oid" "$owner/$repo"
 
   # mergeable == MERGEABLE and either behind_by == 0, conflict-only, or
   # checks with every latest check run passed: emit nothing and let the flip
@@ -1043,20 +1047,36 @@ evaluate_predicate() {
 # leaves out the same two).
 readonly EXCLUDED_CONTEXTS='["planwright/pre-ready-flip","planwright/pre-spec-ready-flip"]'
 
+# rollup_whole <owner/repo> <head> — whether the check list in GH_VIEW_OUT is
+# the head's whole rollup. gh pages the rollup past 100 entries on current
+# releases and stops at 100 on older ones, so a list of 100 or more is taken
+# as whole only when the forge's own count of the head's entries
+# (scripts/rollup-total.sh) matches its length. A failed, timed-out or
+# unreadable count is not whole. A rollup that is no list passes here: the
+# judge that reads it next refuses it as unreadable.
+rollup_whole() {
+  local n total
+  n=$(printf '%s' "$GH_VIEW_OUT" | jq -r '(.statusCheckRollup // []) | if type == "array" then length else 0 end' 2>/dev/null) || n=''
+  valid_count "$n" || return 1
+  [ "$n" -ge 100 ] || return 0
+  [ -n "$GUARD_DIR" ] && [ -r "$GUARD_DIR/rollup-total.sh" ] || return 1
+  total=$("$RG_TIMEOUT_BIN" "$RG_GH_T" /bin/sh "$GUARD_DIR/rollup-total.sh" "$1" "$2" 2>/dev/null </dev/null) || return 1
+  valid_count "$total" && [ "$total" = "$n" ]
+}
+
 # Judges the latest run of each check context (scripts/check-runs.jq, which
 # behind_checks prepends; a missing module fails the program, so it denies).
 # A run passes by check_passed, the rule the module breaks ties by, so a tie it
-# settled is never read the other way here.
+# settled is never read the other way here. The caller has already found the
+# list whole (rollup_whole).
 # Prints `green` (at least one SUCCESS, the rest NEUTRAL or SKIPPED), `none`,
-# `truncated` (a list at the read's cap of 100, which may have been cut), or
-# `<check> is <state>` for the first that did not pass.
+# or `<check> is <state>` for the first that did not pass.
 # shellcheck disable=SC2016 # a jq program
 readonly CHECKS_JQ='
   def state: if .context != null then (.state // "PENDING")
     elif (.status // "COMPLETED") != "COMPLETED" then "PENDING"
     elif (.conclusion // "") == "" then "PENDING" else .conclusion end;
-  if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  if ((.statusCheckRollup // []) | type) != "array" then empty else
   [ (.statusCheckRollup // [])
     | map(select((.context // "") as $c | any($ex[]; . == $c) | not))
     | latest_check_runs[]
@@ -1066,12 +1086,15 @@ readonly CHECKS_JQ='
     elif any($v[]; .s == "SUCCESS") then "green"
     else "none" end end'
 
-# behind_checks <cwd> <head> <behind> <base> — the `checks` policy: being
+# behind_checks <cwd> <head> <behind> <base> <owner/repo> — the `checks` policy: being
 # behind is no condition by itself, so a MERGEABLE PR behind its base passes
 # when the latest run of every check on its head passed. For a pull_request
 # workflow that run built GitHub's merge ref, the head merged into the base.
-# Checks listed in ready_base_state_checks are left out first. Any doubt denies: a failed or timed-out read, an answer about another head,
-# no check at all, or a check failing or still pending.
+# Checks listed in ready_base_state_checks, and a matrix job's superseded
+# placeholder cancellation, are left out (scripts/check-runs.jq). Any doubt
+# denies: a failed or timed-out read, an answer about another head, a list that
+# is not the head's whole rollup, no check at all, or a check failing or still
+# pending.
 behind_checks() {
   local cwd=$1 head=$2 behind=$3 base why oid verdict runs_jq base_state
   base=$(sanitize_printable "$4" 'its base')
@@ -1089,6 +1112,8 @@ behind_checks() {
   # first read may have turned it.
   [ "$(printf '%s' "$GH_VIEW_OUT" | jq -r '"\(.mergeable // "")\t\(.baseRefName // "")"' 2>/dev/null)" = "MERGEABLE	$4" ] \
     || emit_deny "this pull request's mergeability or base changed while the guard read it, and $why - refusing (fail closed). Wait a few seconds and retry."
+  rollup_whole "$5" "$head" \
+    || emit_deny "this pull request's check list could not be read whole (it holds 100 or more entries and GitHub's count of them did not match or could not be read), so a check past the part read is unknown, and $why - refusing (fail closed). Wait and retry."
   runs_jq=''
   [ -z "$GUARD_DIR" ] || runs_jq=$(cat -- "$GUARD_DIR/check-runs.jq" 2>/dev/null) || runs_jq=''
   base_state=$(load_base_state)
@@ -1097,7 +1122,6 @@ $CHECKS_JQ" 2>/dev/null) || verdict=''
   case $verdict in
     green) return 0 ;;
     none) emit_deny "this pull request has no passed check on its current head, and $why - refusing the draft->ready flip. Let CI run on the head, then retry." ;;
-    truncated) emit_deny "this pull request's check list came back at its cap of 100, so a check past it is unread, and $why - refusing (fail closed)." ;;
     '') emit_deny "this pull request's checks could not be read, and $why - refusing (fail closed). Wait and retry." ;;
     *) emit_deny "this pull request's check $(sanitize_printable "$verdict" 'unprintable'), and $why - refusing the draft->ready flip. Let CI finish green on the head (or merge the base branch into it and let CI re-run), then retry." ;;
   esac
@@ -1116,25 +1140,24 @@ load_base_state() {
 
 # Names the latest run of each check context that is still queued, running,
 # waiting or pending (scripts/check-runs.jq, which pending_checks prepends).
-# Prints `truncated` for a list at the read's cap of 100, `clear` when none is
-# pending, else the names, comma separated.
+# The caller has already found the list whole (rollup_whole). Prints `clear`
+# when none is pending, else the names, comma separated.
 # shellcheck disable=SC2016 # a jq program
 readonly PENDING_JQ='
   def pending: if .context != null then ((.state // "PENDING") == "PENDING" or .state == "EXPECTED")
     else (.status // "COMPLETED") != "COMPLETED" or (.conclusion // "") == "" end;
-  if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  if ((.statusCheckRollup // []) | type) != "array" then empty else
   [ (.statusCheckRollup // [])
     | map(select((.context // "") as $c | any($ex[]; . == $c) | not))
     | latest_check_runs[] | select(pending) | (.name // .context // "-" | tostring) ] as $p
   | if ($p | length) == 0 then "clear" else ($p | join(", ")) end end'
 
-# pending_checks <cwd> <head> — a flip waits until every check on the head has
-# finished, macOS shards and matrix jobs included, whatever the base policy: a
+# pending_checks <cwd> <head> <owner/repo> — a flip waits until every check on the head has
+# finished, matrix jobs included, whatever the base policy: a
 # check still queued or running means the PR is not ready to merge yet. Only
 # pending is judged here; a finished red check is the readiness walk's to hold.
 # Any doubt denies: a failed or timed-out read, an answer about another head,
-# or a list cut at its cap.
+# or a list that is not the head's whole rollup.
 pending_checks() {
   local cwd=$1 head=$2 oid verdict runs_jq
   gh_pr_view "$cwd" headRefOid,statusCheckRollup
@@ -1146,15 +1169,16 @@ pending_checks() {
   oid=$(printf '%s' "$GH_VIEW_OUT" | jq -r '.headRefOid // ""' 2>/dev/null) || oid=''
   [ "$oid" = "$head" ] \
     || emit_deny "this pull request's head moved while the guard read its checks - refusing (fail closed). Retry."
+  rollup_whole "$3" "$head" \
+    || emit_deny "this pull request's check list could not be read whole (it holds 100 or more entries and GitHub's count of them did not match or could not be read), so a check past the part read may still be running - refusing (fail closed). Wait and retry."
   runs_jq=''
   [ -z "$GUARD_DIR" ] || runs_jq=$(cat -- "$GUARD_DIR/check-runs.jq" 2>/dev/null) || runs_jq=''
   verdict=$(printf '%s' "$GH_VIEW_OUT" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$(load_base_state)" "$runs_jq
 $PENDING_JQ" 2>/dev/null) || verdict=''
   case $verdict in
     clear) return 0 ;;
-    truncated) emit_deny "this pull request's check list came back at its cap of 100, so a check past it may still be running - refusing (fail closed)." ;;
     '') emit_deny "this pull request's checks could not be read, so whether any is still running is unknown - refusing (fail closed). Wait and retry." ;;
-    *) emit_deny "this pull request still has check(s) queued or running on its head: $(sanitize_printable "$verdict" 'unprintable') - refusing the draft->ready flip. Wait until every check has finished (macOS shards included), then retry." ;;
+    *) emit_deny "this pull request still has check(s) queued or running on its head: $(sanitize_printable "$verdict" 'unprintable') - refusing the draft->ready flip. Wait until every check has finished, then retry." ;;
   esac
 }
 

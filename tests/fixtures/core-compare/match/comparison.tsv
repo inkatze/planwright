@@ -1,0 +1,4 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+no-args	2	usage	cksum:4294967295:0	2	usage	cksum:4294967295:0	same
+stdin	0	none	cksum:2918217884:22	0	none	cksum:2918217884:22	same
+words	0	none	cksum:617876435:21	0	none	cksum:617876435:21	same

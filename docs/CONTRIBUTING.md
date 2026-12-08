@@ -58,6 +58,16 @@ is what the customization-overlay seam is for (see
 [getting-started.md §4](getting-started.md)); baking local preferences into core
 makes it less general for everyone and pollutes the upstream observation stream.
 
+## What reaches a marketplace install
+
+A merge to `main` does not: marketplace installs
+[track releases](getting-started.md#option-a--claude-code-plugin-primary).
+The marketplace entry follows the `release` branch, and
+`scripts/release-publish.sh` is the only thing that moves it, to a release tag
+it has just pushed, creating it on the first such publish. Nothing
+else pushes `release`, and the entry names no other ref; to run `main` or a
+branch, load it from a checkout as the next section does.
+
 ## Trying a branch in a fresh session
 
 To see what a newcomer sees with a branch's planwright (first-run setup
@@ -131,19 +141,75 @@ mise run check      # the full local equivalent of the CI gate
   where it describes sessions that launcher created before the change, the
   prior launcher), since the tmux rung launches its worker in a detached
   session of its own;
-- the CI posture guards: the fork-PR and platform-matrix workflow-posture
-  check, the transitive CI-eval exclusion over the workflows and the task
-  graph, and the glob-allow-rule discipline check;
+- the CI posture guards, one entry each:
+  - the fork-PR and platform-matrix workflow-posture check;
+  - the transitive CI-eval exclusion over the workflows and the task graph;
+  - the glob-allow-rule discipline check;
+  - the workflow-step rule (`check:workflow-steps`): in a step your branch
+    adds or edits, in a workflow or in a composite action under
+    `.github/actions/`, every command the `run:` block runs must be a script
+    under `scripts/` (called directly or through `sh` or `bash` with no
+    options), with no `if`, `case`, `for`, `while` or other shell construct
+    (`until`, `select`, `[[ ]]`, `(( ))`, `time`, `let`, `coproc`, a
+    function, a declaration builtin) and no shell but bash or sh, alone or
+    with only `-e`, `-u`, `-v`, `-x`, `-o <name>`, `--noprofile` or `--norc`
+    ahead of a closing `{0}` (a default shell set under `defaults:` is held
+    to the same, failing the file; a Windows runner's own default,
+    PowerShell, is not seen, so the rule assumes Linux or macOS runners), so
+    move an edited step's inline logic, `echo` and `mise run` included, into
+    a script; such a step also fails when it hands a script a shell's name
+    or `-c` as an argument, sets `working-directory:`, or has an `env:` that
+    sets `BASH_ENV`, `ENV`, `BASH_FUNC_*`, `SHELLOPTS`, `BASHOPTS` or `PS4`
+    (an `env:` written as anything but a mapping fails too, and a workflow
+    or job setting one of these, or a default working directory, fails the
+    file); how the scripts are joined,
+    grouped or redirected (`&&`, `||`, a pipe, `( )`, `{ }`, `!`, `&`, a
+    redirect, a heredoc) is not judged; steps you leave untouched are not
+    judged, a changed file the check cannot read fails whole, and a touched
+    step in a form it does not model fails, even one with no `run:` block (a
+    `uses:` step it can read has only its `env:` judged); a local run judges your working
+    tree, CI the commit it checks out (for a pull request, its merge with the
+    base branch);
 - the house-pattern checks: `unset CDPATH` before a `cd` in command
   substitution, printf over echo for any expanded value in a file whose
   shebang does not name bash or that turns on bash's `xpg_echo` (an `echo`
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `libexec/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
+- the core gates, one entry each:
+  - `check:core`, whose suite fails any core test that reads the real clock
+    directly (a `time` package clock read or timer, a context deadline, or
+    `clock.Real`, which a test outside the clock package may not even name;
+    take `internal/clock`'s fake instead) and any core code outside that
+    package that reads it (naming `clock.Real` only to hand it on, as the
+    command's entry point does, is not a read); a read hidden behind another
+    package's function, or made through a `clock.Real` held in a variable,
+    behind a type alias or embedded in a struct, stays out of its sight;
+  - `check:core-pin`: the committed checksum pin `core/release.sha256` is
+    well formed and, off a release, stays the merge base's, described in
+    [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  - `check:core-shims`: every core shim only execs its own tree's launcher,
+    described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
+  - `check:core-migrations`: the store's migration list,
+    `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the marketplace gate: `check:marketplace-ref` (the entry for planwright in
+  `.claude-plugin/marketplace.json` follows the `release` branch and pins no
+  commit, so a marketplace install delivers published releases only, and the
+  marketplace is named `planwright`, as `planwright@planwright` needs);
+- the side-by-side comparison and hook speed check every slice moving a
+  script or hook into the core passes (`scripts/core-compare.sh`, run by the
+  shell suite wherever CI runs it), described in
+  [core-rewrite/comparison.md](core-rewrite/comparison.md);
+- the auditability guards: `check:auditable-tokens` (the security-posture
+  "Stay auditable" line keeps every duty of its shell-era wording) and
+  `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
+  decision keeps its signed body), described in
+  [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/` and `tests/lib/`: each rule's
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `libexec/` where it
+  exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the
   catalog's other `shell-*` rules ride shellcheck, `check:echo-discipline`
@@ -187,28 +253,43 @@ mise run check      # the full local equivalent of the CI gate
 The `check` task's `depends` list in `mise.toml`, with the `check:non-test`
 aggregate it names, is the authoritative inventory; the two registration
 guards are what keep it complete. GitHub Actions runs the same gate on every
-pull request, split across parallel jobs: a `lint` job runs `check:non-test`,
+pull request, on Linux, split across parallel jobs: a `lint` job runs `check:non-test`,
 a `plan` job picks the shard count (`scripts/run-tests.sh --plan-shards`,
 below), one `test` job runs each shard of the suite (`scripts/run-tests.sh
---shard <i>/<N>`), the `macos-suite` and `alpine-suite` jobs run the suite
-in shards of their own on macOS (the system bash 3.2 and BSD userland; a
-fixed count of four shards, on GitHub's scarce hosted runners or, once the
-`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the
-offload Mac's self-hosted runners for this repository's own branches, as
-[`ci-self-hosted-mac.md`](ci-self-hosted-mac.md) describes; the two macOS
-jobs run on a push, a ready pull request, or a draft labelled `ci-macos`, and
-skip on a plain draft push) and in an Alpine container
-(musl, dash, busybox; the planned count), and the `check` job, the status
-branch protection reads, passes only when every one of those jobs and shards
-does (the macOS jobs may be skipped on a plain draft) and the test-time budget
-gate passes over every Linux shard's timing report together. A ready flip
-whose head, base and `ci.yml` an earlier run already passed every suite job
-on skips the suite jobs and the timing gate, and `check` names that run
-([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). The install smoke
+--shard <i>/<N>`), the `alpine-suite` job runs the suite in shards of its own
+in an Alpine container (musl, dash, busybox; the planned count), and the
+`check` job, the status branch protection reads, passes only when every one of
+those jobs and shards does and the test-time budget gate passes over every
+Linux shard's timing report together. A pull-request run is Linux only: a
+pull request's required checks are `check` and the `title` check of the
+pull-request title workflow, and marking it ready or labelling it starts no
+`ci` run.
+
+The macOS jobs run once for every push to `main` and on no pull-request event:
+`macos-suite` (the suite in four shards under the system bash 3.2 and BSD
+userland) and `macos-smoke`, on GitHub's hosted runners or, once the
+`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's
+self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
+push runs in a `ci` run of its own that no later push cancels or replaces, and
+`check` joins the macOS jobs there, so a macOS failure fails that run. `main`
+is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
+one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
+stop a pull request with green checks from merging, but its fix is launched
+before any new pull-request work (mission control's `red-main` duty reports
+the failed run and its failed jobs), and `scripts/release-publish.sh`
+publishes no release while it lasts. While the newest run was run again and
+has not yet passed or failed, `main` is undecided: nothing new is reported,
+and no release is published until it does or a later run does.
+
+The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
 an adopter entry point with PATH narrowed to the allowlist the script defines:
-sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on macOS in
-the `macos-smoke` job, and once on Alpine in the `alpine-smoke` job. CI also runs a parse
+sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on Alpine in
+the `alpine-smoke` job, and on `main` once on macOS in the `macos-smoke` job. The core install smoke
+(`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
+executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)
+runs in toolchain-free Debian and Alpine containers in the `core-smoke` job, which `check`
+requires with `core-dist`, and on `main` in the `macos-smoke` job. CI also runs a parse
 of every tracked shell file (outside `tests/fixtures/bash32/`) under the real
 bash 3.2, a step of the `lint` job in Docker's official `bash:3.2` image pinned by
 digest in `.github/workflows/ci.yml`. To reproduce the parse, set
@@ -221,32 +302,57 @@ dependency.
 ### The bot review (PR-Agent)
 
 The PR-Agent workflow (`.github/workflows/pr-agent.yml`) is a paid review, so
-it runs once per pull request, on the run the ready flip fires
-(`ready_for_review`), and never on `opened`, `synchronize` or `reopened`;
-`scripts/check-workflow-posture.sh` refuses a trigger set that drifts. A draft
-never runs it (the job skips a draft), so open pull requests as drafts: the
-readiness check never asks for a run before the flip (a draft whose only gap
-is the `post-pr` point, which waits on that run, gets the
-`flip-for-review <head>` verdict, telling the caller to flip; any other gap
-keeps it not-ready), and a check created at
-or after the flip is a run the flip started, the flip's to finish, while one
-created before it and still running means the flip came too early. After the
-flip, wait for the runs it started, PR-Agent included, then settle its
-findings. A fix that changes code makes a new head, which needs one more run:
-request a review from anyone on the ready pull request (the `review_requested`
-event does not say who, and `scripts/request-reviewer.sh --copilot` sends one).
-That is the explicit trigger: the same pull-request event, so the
-same-repository, dependabot and `skip-pr-agent` label conditions apply
-unchanged. GitHub can accept a request and add no reviewer, which fires
+it runs once per head, on the draft, when a review is requested
+(`review_requested`) or the `bot-review` label is added, and never on
+`opened`, `synchronize` or `reopened`;
+`scripts/check-workflow-posture.sh` refuses a trigger set that drifts or a job
+that skips drafts. The order is: every other check green on the draft head,
+then request the review (`scripts/request-reviewer.sh --copilot` sends one; the
+event does not say who, so anyone's counts), then wait for PR-Agent's run on
+that head and settle its findings, then flip. A ready pull request can then
+merge at once. The readiness check holds to it: a draft with no run at its
+head (and nothing else owing but the `post-pr` point that waits on it) gets
+the `request-review <head>` verdict, telling the caller to request it, never
+to flip (a spec-only draft excepted: its flip fires the review, as the
+kickoff flip does); a draft whose run is still going or red is not-ready; and a run still
+going at the flip means the flip came too early. The configured flip
+(`scripts/ready-flip.sh`) waits for a finished PR-Agent run on the head the
+same way, or for cubic's review of it. The flip's own `ready_for_review` event still fires the workflow,
+which skips a head its run marker already records as reviewed, or one cubic
+already reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped
+with no review gets one and one already reviewed pays for no second. PR-Agent
+is cubic's backup: a head cubic reviewed (a refusal for quota or limit is no
+review, `scripts/cubic-review.jq`) needs no PR-Agent run, and the readiness
+check asks for none, though a review request or the label still runs one. A fix that changes code
+makes a new head, which needs one more run: request a review again.
+
+Adding the `bot-review` label to an open pull request also starts the run, on
+a draft too, under the same once-per-head skip: adding it again on a head
+already reviewed pays for no second run, and to review a new head remove the
+label and add it again. Any other label, and this one on a closed pull
+request, starts no review: it leaves a skipped `PR-Agent` check, which counts
+only with an opt-out, as below, and never supersedes a review of the head that
+succeeded. The label only starts the review: it does not mark the pull request
+ready, and the flip keeps its own conditions. The request route above is
+unchanged. Neither the label nor a review request starts a `ci` run (`ci.yml`
+runs on no label event), so the run on the head stands.
+
+The same-repository, dependabot and `skip-pr-agent` label conditions apply to
+every event. GitHub can accept a request and add no reviewer, which fires
 nothing, so the helper waits for the request to land and exits 6 when none
-does; converting the pull request to draft and marking it ready again then
-fires the run instead (the re-draft is the operator's: the policy guard keeps
-it from agents). A pull request opened ready has no flip, so it needs that
-request for its one run. A ready pull request is merge-ready only with a PR-Agent run
-on its final head, created at or after the flip where there is one, that passed (or was skipped by
-the `skip-pr-agent` label or a dependabot head) and its findings answered; a
-run that predates the flip is not the flip's, and a ready pull request whose
-flip-fired run is still running is never merge-ready.
+does; on a draft, request again; on a ready pull request, converting it to
+draft and marking it ready again fires the run instead (the re-draft is the
+operator's: the policy guard keeps it from agents). A pull request is
+flip-ready or merge-ready only with a PR-Agent run on its final head that
+passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
+head from another repository), or with cubic's review of that head, and its
+findings answered. The gates read the
+opt-out from the pull request as it stands, so a skip for any other reason
+counts as no run, and so does a label-skipped run once the label is removed:
+request a review again. An opted-out draft needs one event that fires the
+workflow, a review request or any label, the `skip-pr-agent` label itself
+included: the run it fires skips the review, and that skip is the check the
+flip waits for.
 
 ### Opt-in suites, outside the gate
 

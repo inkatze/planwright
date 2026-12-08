@@ -261,8 +261,8 @@ full_suite_pool: heavy-run
 # SSH host alias through `fleet-remote.sh compute` instead of running here.
 # `local` (or empty) keeps every run on this machine, which is the shipped
 # posture: an adopter has no second machine. A host that is unreachable, over
-# fleet_compute_load_cap (one-minute load per core), or failing before its
-# command starts is passed over with one warning and the run happens here.
+# fleet_compute_load_cap, held or in use per remote_hosts_file, or failing
+# before its command starts is passed over with one warning; the run goes here.
 # fleet_compute_timeout is the run's budget in seconds; empty takes the
 # channel's own default (long for the full check, short for one file).
 fleet_compute_host: local
@@ -648,11 +648,13 @@ fleet_usage_sustained_loss_count: 3
 # Per-window percentage thresholds mapping usage to a rung (>= at the threshold
 # trips it). `off` disables a rung. Each window's enabled thresholds MUST be
 # strictly ascending and within 1-100 (validated; a non-monotonic or
-# out-of-range set is refused). The session
-# window has no defer-all threshold — it is capped at defer-heavy by design (a
-# session spike never proactively halts the fleet; the reactive backstop catches
-# a genuine session wall). The weekly window escalates harder and earlier and
-# alone can reach defer-all (hitting the weekly wall can halt work for days).
+# out-of-range set is refused), except that rungs at 100, the wall, may repeat:
+# a window's top rungs can be parked at 100, where they trip only at the wall,
+# though no rung below 100 may follow one. The session window has no defer-all
+# threshold — it is capped at defer-heavy by design (a session spike never
+# proactively halts the fleet; the reactive backstop catches a genuine session
+# wall). The weekly window escalates harder and earlier and alone can reach
+# defer-all (hitting the weekly wall can halt work for days).
 fleet_usage_session_downshift: 50
 fleet_usage_session_reduce_concurrency: 70
 fleet_usage_session_defer_heavy: 85
@@ -909,12 +911,13 @@ tower_picklist_window: 30m
 tower_batch_max: 3
 
 # How a tower's bring-up is to respond to running in a checkout's main tree
-# rather than its own linked worktree; no bring-up reads it yet, so today no
-# value changes what a tower does. `warn` says so once and continues; `refuse`
-# holds repo-mutating routes and relay until the tower moves or the operator
-# acknowledges; `allow` says nothing, and is how a dedicated tower clone (which
-# git cannot tell from the primary checkout) declares itself, set in that
-# clone's machine-local layer. Read by scripts/tower-placement.sh through the
+# rather than its own linked worktree; the bring-up of /tower and /orchestrate
+# reads it. `warn` says so once and continues; `refuse` holds repo-mutating
+# routes and relay (for /orchestrate, dispatch, relay, and the bookkeeping push
+# and PR) until the tower moves or the operator acknowledges, and a failed read
+# counts as `refuse`; `allow` says nothing, and is how a dedicated tower clone
+# (which git cannot tell from the primary checkout) declares itself, set in
+# that clone's machine-local layer. Read by scripts/tower-placement.sh through the
 # shared knob resolver; a value outside the three is malformed under the
 # by-layer policy.
 tower_placement: warn
@@ -997,12 +1000,16 @@ messaging_heal_cadence_seconds: 300
 #                               through when GitHub reports it MERGEABLE and
 #                               the latest run of every check on its head
 #                               passed, neutral and skipped counting, with at
-#                               least one success), refuse (refused however few commits
-#                               behind), or conflict-only (let through when
-#                               MERGEABLE, whatever its checks say). Read
-#                               from the core and adopter layers only
-#                               (merge-currency-guard REQ-C1.12); a malformed
-#                               or unread value applies refuse.
+#                               least one success; base-state checks and a
+#                               matrix job's superseded placeholder
+#                               cancellation left out, see
+#                               docs/options-reference.md), refuse (refused
+#                               however few commits behind), or conflict-only
+#                               (let through when MERGEABLE, whatever its
+#                               checks say). Read from the core and adopter
+#                               layers only (merge-currency-guard
+#                               REQ-C1.12); a malformed or unread value
+#                               applies refuse.
 # ready_base_state_checks       <workflow>/<check> names a ready flip does not count
 #                               because they describe the base branch, not
 #                               the pull request (the release-window lock is
@@ -1012,7 +1019,8 @@ messaging_heal_cadence_seconds: 300
 #                               Read by scripts/base-state-checks.sh
 #                               from the core and adopter layers only; a
 #                               malformed or unread value excludes nothing,
-#                               so every check counts.
+#                               so every check counts but a matrix job's
+#                               superseded placeholder cancellation.
 # protected_branches            branch names or globs added to the protected
 #                               floor (main, master, planwright/*/spec), space
 #                               separated on one line; every layer's list
@@ -1099,7 +1107,7 @@ mission_control_home_root: ~/.config/planwright/mission-control
 # The duties a program enables when its block names none: the shipped set in
 # config/duties.yaml.
 # yamllint disable-line rule:line-length
-mission_control_default_duties: [session-keeper, inbox, readiness-check, conflict-radar, deadline-watch, prepared-moments, undo-ledger, self-audit, proposals, throughput, usage-window]
+mission_control_default_duties: [session-keeper, inbox, readiness-check, conflict-radar, deadline-watch, prepared-moments, undo-ledger, self-audit, proposals, throughput, red-main, usage-window]
 # The state-source map a program declaring none resolves to: class:
 # source:mode entries over the fact classes (work-items, code-state,
 # decisions, deadlines, designs), mode record, snapshot or cited. A class the
@@ -1306,3 +1314,27 @@ mission_control_kickoff_mode: relay
 # successor's own name). Applies to attended (tmux) successors; the
 # stream-json rung has no terminal to attach it to and ignores it.
 mission_control_successor_remote_control: "off"
+# The core executable's own settings (core/). How far back `planwright replay`
+# reads recorded prompts, and `planwright must-allow coverage` a decisions log.
+core_replay_window: 7d
+# How long a write waits for the store's lock before it refuses.
+core_store_busy_timeout: 5s
+# How long a hook decision may take; one not reached in time asks.
+# Below the shortest timeout hooks/hooks.json gives a guard, so the answer is
+# the core's and never the harness's timeout.
+core_hook_time_limit: 10s
+# How often the store is copied, beside the copy before every migration, and
+# how many copies are kept.
+core_snapshot_interval: 1d
+core_snapshot_keep: 7
+# How long decisions, answered prompts and events stay in the store (for
+# decisions, its index: the decision log file is not trimmed). The first two
+# match worker_audit_log_retention_days, the last
+# mission_control_event_retention.
+core_decision_log_max_age: 30d
+core_prompts_max_age: 30d
+core_events_max_age: 7d
+# The most rows each of those tables keeps, whatever their age, except a
+# pending prompt or one still in an inbox: about twice the prompts one busy
+# host had recorded when this was set.
+core_retention_max_rows: 200000

@@ -302,9 +302,13 @@
 #                  step began on). `untrue` also reports malformed-times.
 #   --outcome      passed | applied | halted | failed | skipped | limited
 #                  (a polish step that moved the head is applied, never passed)
-#   --skip-code    missing | reuse | resume | answered; a skipped record
-#                  carries exactly one, and only a skipped record carries one
-#   --skip-reason  free-text detail of a skip; optional, skipped only
+#   --skip-code    missing | reuse | resume | answered | not-applicable; a
+#                  skipped record carries exactly one, and only a skipped
+#                  record carries one. `not-applicable` is a step that does
+#                  not apply to the unit's work (spec-only work takes no code
+#                  review step), never one that failed to resolve (`missing`)
+#   --skip-reason  free-text detail of a skip; skipped only, optional but for
+#                  a `not-applicable` skip, which must say why
 #   --stands-on    <run>:<point>:<seq>, naming a step record of the cache
 #                  that the skip can stand on (the same step id, passed for
 #                  `reuse`, passed or applied and ending on this record's end
@@ -1329,7 +1333,16 @@ cmd_write() {
   fi
   if [ "$outcome" = skipped ]; then
     [ "$skip_codes" -eq 1 ] || bad --skip-code "a skipped step carries exactly one"
-    case $skip_code in missing | reuse | resume | answered) ;; *) bad --skip-code "not missing, reuse, resume, or answered" ;; esac
+    case $skip_code in
+      missing | reuse | resume | answered | not-applicable) ;;
+      *) bad --skip-code "not missing, reuse, resume, answered, or not-applicable" ;;
+    esac
+    if [ "$skip_code" = not-applicable ]; then
+      case $skip_reason in
+        *[!\ ]*) ;;
+        *) bad --skip-reason "required for a not-applicable skip: say why the step does not apply to this work" ;;
+      esac
+    fi
     [ -z "$skip_reason" ] || is_text "$skip_reason" \
       || bad --skip-reason "must be single-line text of at most $TEXT_MAX bytes"
   else

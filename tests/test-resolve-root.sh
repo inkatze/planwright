@@ -170,6 +170,134 @@ run base CLAUDE_DIR="$tmp/claudedir-empty" "$SH" "$RESOLVER" install
 assert_eq "install: a content-less writer-mode directory is skipped" "$REPO_ROOT" "$out"
 assert_contains "install: a content-less writer-mode directory warns" "writer-mode" "$err"
 
+# A writer-mode root holding only the installed core (the launcher's data
+# home) is skipped silently; any other unusable content still warns.
+mkdir -p "$tmp/claudedir-coreonly/planwright/planwright/core/1.2.3"
+run base CLAUDE_DIR="$tmp/claudedir-coreonly" "$SH" "$RESOLVER" install
+assert_eq "install: a writer-mode root holding only the namespaced core is skipped" \
+  "$REPO_ROOT" "$out"
+assert_empty "install: a writer-mode root holding only the namespaced core is silent" "$err"
+
+mkdir -p "$tmp/claudedir-coreonly-flat/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-coreonly-flat" "$SH" "$RESOLVER" install
+assert_eq "install: a writer-mode root holding only core/ is skipped" "$REPO_ROOT" "$out"
+assert_empty "install: a writer-mode root holding only core/ is silent" "$err"
+
+mkdir -p "$tmp/claudedir-coreplus/planwright/planwright/core" "$tmp/claudedir-coreplus/planwright/stray"
+: >"$tmp/claudedir-coreplus/planwright/stray/x"
+run base CLAUDE_DIR="$tmp/claudedir-coreplus" "$SH" "$RESOLVER" install
+assert_contains "install: a writer-mode root with a stray directory beside core warns" \
+  "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-corefile/planwright/core"
+: >"$tmp/claudedir-corefile/planwright/notes.txt"
+run base CLAUDE_DIR="$tmp/claudedir-corefile" "$SH" "$RESOLVER" install
+assert_contains "install: a writer-mode root with a stray file beside core warns" \
+  "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nscore/planwright/planwright/core" "$tmp/claudedir-nscore/planwright/planwright/other"
+run base CLAUDE_DIR="$tmp/claudedir-nscore" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace holding more than core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-emptyns/planwright/core" "$tmp/claudedir-emptyns/planwright/leftover"
+run base CLAUDE_DIR="$tmp/claudedir-emptyns" "$SH" "$RESOLVER" install
+assert_contains "install: an empty namespace beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-hidden/planwright/core"
+: >"$tmp/claudedir-hidden/planwright/.stray"
+run base CLAUDE_DIR="$tmp/claudedir-hidden" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden file beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-hiddenns/planwright/planwright/core"
+: >"$tmp/claudedir-hiddenns/planwright/planwright/.stray"
+run base CLAUDE_DIR="$tmp/claudedir-hiddenns" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden file beside a namespace's core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-hiddendir/planwright/.backup/core"
+run base CLAUDE_DIR="$tmp/claudedir-hiddendir" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden directory holding core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-hiddendir-beside/planwright/core" "$tmp/claudedir-hiddendir-beside/planwright/.backup/core"
+run base CLAUDE_DIR="$tmp/claudedir-hiddendir-beside" "$SH" "$RESOLVER" install
+assert_contains "install: a hidden directory holding core beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-corehidden/planwright/planwright/core/.fetch.staging"
+: >"$tmp/claudedir-corehidden/planwright/planwright/core/.fetch.lock"
+run base CLAUDE_DIR="$tmp/claudedir-corehidden" "$SH" "$RESOLVER" install
+assert_eq "install: hidden launcher entries inside core/ are still core-only" "$REPO_ROOT" "$out"
+assert_empty "install: hidden launcher entries inside core/ are silent" "$err"
+
+mkdir -p "$tmp/claudedir-mixed/planwright/core" "$tmp/claudedir-mixed/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-mixed" "$SH" "$RESOLVER" install
+assert_eq "install: core/ beside a core-only namespace falls through" "$REPO_ROOT" "$out"
+assert_empty "install: core/ beside a core-only namespace is silent" "$err"
+
+mkdir -p "$tmp/claudedir-dots/planwright/core"
+: >"$tmp/claudedir-dots/planwright/..stray"
+run base CLAUDE_DIR="$tmp/claudedir-dots" "$SH" "$RESOLVER" install
+assert_contains "install: a double-dot file beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dotsns/planwright/planwright/core"
+: >"$tmp/claudedir-dotsns/planwright/planwright/..stray"
+run base CLAUDE_DIR="$tmp/claudedir-dotsns" "$SH" "$RESOLVER" install
+assert_contains "install: a double-dot file beside a namespace's core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dangle/planwright/core"
+ln -s "$tmp/no-such-target" "$tmp/claudedir-dangle/planwright/zlink"
+run base CLAUDE_DIR="$tmp/claudedir-dangle" "$SH" "$RESOLVER" install
+assert_contains "install: a dangling symlink beside core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-dangle-ns/planwright/planwright/core"
+ln -s "$tmp/no-such-target" "$tmp/claudedir-dangle-ns/planwright/planwright/zlink"
+run base CLAUDE_DIR="$tmp/claudedir-dangle-ns" "$SH" "$RESOLVER" install
+assert_contains "install: a dangling symlink beside a namespace's core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-corefilea/planwright"
+: >"$tmp/claudedir-corefilea/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-corefilea" "$SH" "$RESOLVER" install
+assert_contains "install: a file named core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nscorefile/planwright/planwright"
+: >"$tmp/claudedir-nscorefile/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-nscorefile" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace whose core is a file warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-nslink/planwright/planwright" "$tmp/elsewhere-nscore"
+ln -s "$tmp/elsewhere-nscore" "$tmp/claudedir-nslink/planwright/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-nslink" "$SH" "$RESOLVER" install
+assert_contains "install: a namespace whose core is a symlink warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-twons/planwright/a/core" "$tmp/claudedir-twons/planwright/b/core"
+run base CLAUDE_DIR="$tmp/claudedir-twons" "$SH" "$RESOLVER" install
+assert_eq "install: two core-only namespaces fall through" "$REPO_ROOT" "$out"
+assert_empty "install: two core-only namespaces are silent" "$err"
+
+mkdir -p "$tmp/claudedir-twons-empty/planwright/a/core" "$tmp/claudedir-twons-empty/planwright/b"
+run base CLAUDE_DIR="$tmp/claudedir-twons-empty" "$SH" "$RESOLVER" install
+assert_contains "install: an empty namespace after a core-holding one warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/claudedir-linkcore/planwright" "$tmp/elsewhere-core"
+ln -s "$tmp/elsewhere-core" "$tmp/claudedir-linkcore/planwright/core"
+run base CLAUDE_DIR="$tmp/claudedir-linkcore" "$SH" "$RESOLVER" install
+assert_contains "install: a symlinked core warns" "writer-mode" "$err"
+
+mkdir -p "$tmp/home-coreonly/.claude/planwright/planwright/core"
+run base HOME="$tmp/home-coreonly" "$SH" "$RESOLVER" install
+assert_eq "install: a core-only writer-mode root under HOME falls through" "$REPO_ROOT" "$out"
+assert_empty "install: a core-only writer-mode root under HOME is silent" "$err"
+
+run base CLAUDE_DIR="$tmp/claudedir-coreonly" "$SH" "$RESOLVER" install --all
+assert_empty "install --all: a core-only writer-mode root is silent" "$err"
+
+run base PLANWRIGHT_ROOT="$tmp/claudedir-coreonly-flat/planwright" CLAUDE_PLUGIN_ROOT="$tmp/plugin" \
+  "$SH" "$RESOLVER" install
+assert_eq "install: a core-only PLANWRIGHT_ROOT is still skipped" "$tmp/plugin" "$out"
+assert_contains "install: a core-only PLANWRIGHT_ROOT still warns" "PLANWRIGHT_ROOT" "$err"
+
+run base CLAUDE_PLUGIN_ROOT="$tmp/claudedir-coreonly-flat/planwright" "$SH" "$RESOLVER" install
+assert_eq "install: a core-only CLAUDE_PLUGIN_ROOT is still skipped" "$REPO_ROOT" "$out"
+assert_contains "install: a core-only CLAUDE_PLUGIN_ROOT still warns" "CLAUDE_PLUGIN_ROOT" "$err"
+
 run base PLANWRIGHT_ROOT="$tmp/no-such-root" CLAUDE_PLUGIN_ROOT="$tmp/plugin" \
   "$SH" "$RESOLVER" install
 assert_eq "install: a nonexistent explicit arm is skipped" "$tmp/plugin" "$out"

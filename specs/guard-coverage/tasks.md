@@ -1,12 +1,15 @@
 # Guard Coverage — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-07-17
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
-Eleven tasks. The dependency edges are authoritative in each block's
-`Dependencies:` field (rendered on demand via `scripts/spec-graph.sh`);
+Task 12 is the 2026-11-13 extension, a parallel root. Tasks 13 to 15
+are the 2026-12-03 stack-adoption extension: Task 14 builds on Task 13,
+and Task 15 is a parallel root. The dependency edges are authoritative
+in each block's `Dependencies:` field (rendered on demand via
+`scripts/spec-graph.sh`);
 in prose, most tasks are parallel roots, Task 3 builds on Task 2's hook,
 Task 7 gates on the full fixture-bearing suite, and Task 11 closes over
 the guard-shipping tasks. Per the guard-infrastructure-first selection
@@ -336,6 +339,94 @@ preference, roots are all dispatchable immediately.
   none missing.
 - **Dependencies:** 1, 2, 3, 4, 5, 7, 9, 10
 - **Citations:** D-13 · REQ-H1.1, REQ-H1.2, REQ-H1.3
+- **Estimated effort:** half day
+
+### Task 12 — Test-time early-warning band
+
+- **Deliverables:** `scripts/check-test-time.sh` reads a required
+  `warn_percent` key (positive, under 100, otherwise exit 2) and prints one
+  non-failing warning per file at or over that share of
+  `per_file_seconds` and under it, in both modes, as a `::warning::`
+  annotation too when `GITHUB_ACTIONS=true`, marking those files in the
+  ranked table; `config/test-time-budget.yml` sets `warn_percent: 80` with
+  its header documenting the band and the value's derivation; `--help`
+  describes it; fixture tests in `tests/test-check-test-time.sh`.
+- **Done when:** A fixture report with a file between the warn line and the
+  budget exits 0 in CI mode and in local mode and names that file in a
+  warning; a file at the warn line exactly warns and one just under it does
+  not; a file at or over the budget prints only the existing failure, once;
+  a budget file missing `warn_percent`, or holding 0, 100, a negative or a
+  non-number, exits 2; the real tree passes `mise run check`.
+- **Dependencies:** none
+- **Citations:** D-14 · REQ-E1.4
+- **Estimated effort:** half day
+
+### Task 13 — The adoption-cost record and its validator rule
+
+- **Deliverables:** `doctrine/spec-format.md`'s D-ID convention defines
+  the `**Adopts:**` line, the `**Adoption cost:**` line directly after it
+  with its `- Label: text` bullet list and five labels per REQ-I1.1 and
+  D-15, its growth funded under the instruction
+  budget by a same-doc trim; `doctrine/decision-domains.md`'s
+  dependency-adoption domain adds the trigger and disposition of
+  REQ-I1.2; `scripts/spec-validate.sh` errors on an `Adopts:` decision
+  whose list misses a label, holds an empty item, or has no `https://`
+  link in `Quality tooling:`; fixture cases in
+  `tests/test-spec-validate.sh`.
+- **Done when:** `grep` finds `**Adopts:**`, `**Adoption cost:**` and each
+  of the five labels in `doctrine/spec-format.md`; a fixture bundle whose
+  decision carries `Adopts:` and all five items with a link validates
+  clean, and `Release: none` is accepted; the same bundle missing each
+  label in turn, holding an empty item, or with no link in
+  `Quality tooling:` reports one error naming the decision and the item;
+  a decision without `Adopts:` is untouched; `scripts/spec-validate.sh`
+  over every bundle in `specs/` reports no error that it does not report
+  on `main`; `check:instructions` and `mise run check` pass.
+- **Dependencies:** none
+- **Citations:** D-15 · REQ-I1.1, REQ-I1.2
+- **Estimated effort:** half day
+
+### Task 14 — The build-manifest tripwire and fixtures out of detection
+
+- **Deliverables:** `scripts/check-stack-adoption.sh` per D-16, wired as
+  `check:stack-adoption` into the `check` aggregate and named in
+  `docs/CONTRIBUTING.md`'s quality gate; the `stack_adoption_baseline`
+  knob, empty in `config/defaults.yml`, with its
+  `docs/options-reference.md` row, set to `core/go.mod` in planwright's
+  `.claude/planwright.yml`; `fixtures` and `testdata` added to
+  `scripts/builder-guards.sh`'s pruned segments; fixture tests in
+  `tests/test-check-stack-adoption.sh` and `tests/test-builder-guards.sh`.
+- **Done when:** In a fixture git repository, an added `go.mod`, or a
+  second `package.json` in a subfolder, fails with a message naming the
+  manifest and both ways to cover it; the same path as a token on an
+  `Adopts:` line of a spec whose brief records an anchor passes, and of
+  a spec whose brief records none still fails; a baseline path passes; a
+  manifest under `tests/fixtures/`, `testdata/` or `vendor/` is ignored,
+  while one under `my-fixtures-tool/` is not; with no spec root an empty
+  baseline passes a manifest-free repository and fails one with a
+  manifest; an unreadable spec root fails closed; the builder run on a
+  fixture tree with a Rust sample under `tests/fixtures/` recommends no
+  Rust guard; `mise.toml`'s `check` depends on `check:stack-adoption`;
+  `mise run check` passes on the real tree.
+- **Dependencies:** 13
+- **Citations:** D-16 · REQ-I1.3, REQ-I1.4, REQ-H1.2, REQ-H1.3
+- **Estimated effort:** half day
+
+### Task 15 — Dependabot in place of the pinned-action entry
+
+- **Deliverables:** `.github/dependabot.yml` per D-17; the
+  `pinned-action-freshness` entry and its comment block removed from
+  `config/guard-catalog.yaml`, its paragraph and dogfood mention from
+  `doctrine/guard-catalog.md`, and its rows from
+  `tests/test-guard-catalog-schema.sh` and `tests/test-builder-guards.sh`.
+- **Done when:** `.github/dependabot.yml` passes `yamllint` and `grep`
+  finds `package-ecosystem: gomod`, `directory: /core`,
+  `package-ecosystem: github-actions`, `interval: weekly`, `groups:`,
+  `update-types:` and `prefix: chore(deps)` in it;
+  `grep -r pinned-action-freshness config/ doctrine/ scripts/` finds
+  nothing; `mise run check` passes.
+- **Dependencies:** none
+- **Citations:** D-17 · REQ-H1.4
 - **Estimated effort:** half day
 
 ## Awaiting input

@@ -18,6 +18,10 @@ gitleaks = "8.30.0"
 # (guard-coverage D-2 keeps that job with githooks/); a contributor without it
 # still commits, and CI still runs the normative check task.
 lefthook = "2.1.11"
+# Builds and tests the core executable under core/. A
+# contributor or CI job that never touches core/ still installs it; an
+# adopter never does, since the core ships prebuilt.
+go = "1.27.4"
 
 [env]
 # Self-hosting: this checkout, and each worktree of it through its own tracked
@@ -48,6 +52,51 @@ run = "/bin/bash tests/rehearsal-lifecycle.sh --live"
 [tasks.test]
 description = "Run the shell test suites under /bin/bash (the bash 3.2 floor), up to N files at a time via scripts/run-tests.sh (N = core count; PLANWRIGHT_TEST_JOBS overrides), bounded machine-wide by a shared ticket pool (PLANWRIGHT_TEST_SLOTS, default core count)"
 run = '/bin/bash scripts/run-tests.sh'
+
+[tasks."check:core"]
+description = "Format, vet, test and cross-build the core executable under core/: the engine's fixture suite, the broken-build harness and the replay over its synthetic corpus, offline and without cgo"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = [
+  '[ -z "$(gofmt -l cmd internal)" ]',
+  'go vet ./...',
+  'go test ./...',
+  'for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do GOOS="${p%/*}" GOARCH="${p#*/}" go build ./... || exit 1; done',
+]
+
+[tasks."check:workflow-steps"]
+description = "The workflow-step rule: every CI workflow step this branch touches (against origin/main's merge base, uncommitted edits included) calls a script under scripts/ and holds no if, case, for or while; untouched steps and unchanged workflows are left alone (planwright workflow-steps, core/internal/wfstep)"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = "go run ./cmd/planwright workflow-steps --root .."
+
+[tasks."check:core-pin"]
+description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version; on a release change (the manifest version differs from origin/main's merge base) it matches a fresh reproducible build, and otherwise it is the merge base's byte for byte (scripts/check-core-pin.sh)"
+run = "/bin/sh scripts/check-core-pin.sh"
+
+[tasks."check:core-shims"]
+description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own libexec/, and nothing else (scripts/check-core-shims.sh)"
+run = "/bin/sh scripts/check-core-shims.sh"
+
+[tasks."check:core-migrations"]
+description = "The store's migration list (core/internal/store/migrations.sum) only appends to the merge base with origin/main: no migration the default branch holds is edited, reordered or removed (scripts/check-core-migrations.sh)"
+run = "/bin/sh scripts/check-core-migrations.sh"
+
+[tasks."check:bootstrap-supersession"]
+description = "The bootstrap bundle's portable-shell runtime decision keeps its signed wording and carries a superseded-by note naming core-rewrite's Go decision (scripts/check-bootstrap-supersession.sh)"
+run = "/bin/sh scripts/check-bootstrap-supersession.sh"
+
+[tasks."check:auditable-tokens"]
+description = "The security-posture \"Stay auditable\" line keeps every normative token of its shell-era wording as language-neutral criteria, names no language, and has its docs page (scripts/check-auditable-tokens.sh)"
+run = "/bin/sh scripts/check-auditable-tokens.sh"
+
+[tasks."core:pin"]
+description = "Rebuild the core release assets reproducibly and rewrite core/release.sha256 from them (scripts/core-dist.sh --pin)"
+run = "/bin/sh scripts/core-dist.sh --pin"
+
+[tasks."core:dist"]
+description = "Build the core release assets, their pin and NOTICE into a directory: pass --out <dir> (scripts/core-dist.sh)"
+run = "/bin/sh scripts/core-dist.sh"
 
 [tasks."test:refresh-durations"]
 description = "Refresh config/test-durations.tsv, the table the suite's queue order, CI shard split, and shard planner read, from the timing reports of the last five main CI runs whose shard jobs all passed (warning when the last twenty completed runs hold fewer), each file taking its median time; needs a signed-in gh. On demand only, never in check or CI"
@@ -89,12 +138,12 @@ description = "Run the substrate bake-off harness: `run --bakeoff <dir> --out-di
 run = "/bin/sh scripts/substrate-bakeoff.sh"
 
 [tasks."lint:shell"]
-description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang)"
-run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/*"
+description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang), and libexec/ (the core launcher; whole-directory glob too)"
+run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* libexec/*"
 
 [tasks."lint:fmt"]
-description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, and the extensionless githooks/ hooks (whole-directory glob; style comes from .editorconfig; shfmt -w to fix)"
-run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/*"
+description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob), and libexec/ (the core launcher; whole-directory glob too) (style comes from .editorconfig; shfmt -w to fix)"
+run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* libexec/*"
 
 [tasks."lint:md"]
 description = "markdownlint on prose, the dated substrate snapshots under docs/substrate/ included (the spec root, from scripts/resolve-root.sh, gets the scoped relaxation from a .markdownlint.jsonc it carries, specs/.markdownlint.jsonc by default; the _observations accumulator is data, excluded)"
@@ -164,6 +213,10 @@ echo mission-control-settings.json valid
 description = "schema-deep plugin + marketplace manifest validation via `claude plugin validate` (the layer beneath lint:json's jq syntax check; degrades to a clean skip when the claude CLI is absent)"
 run = "/bin/bash scripts/check-plugin-schema.sh"
 
+[tasks."check:marketplace-ref"]
+description = "marketplace release-ref guard: fail when the marketplace entry for the repository's own plugin names no ref, a ref other than the release branch, or a commit pin, so a marketplace install delivers published releases only (scripts/check-marketplace-ref.sh)"
+run = "/bin/bash scripts/check-marketplace-ref.sh"
+
 [tasks."check:options"]
 description = "options-reference coverage drift check (D-43)"
 run = "/bin/bash scripts/check-options-reference.sh"
@@ -197,7 +250,7 @@ description = "instruction-hygiene size guard: per-file / start-load / closure w
 run = "/bin/bash scripts/check-instructions.sh --closeout"
 
 [tasks."check:comment-budget"]
-description = "comment-block budget guard: the largest contiguous comment block per file of the shell, config YAML, root tool config and workflow surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
+description = "comment-block budget guard: the largest contiguous comment block per file of the shell (libexec/ included), config YAML, root tool config, workflow and local action surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
 run = "/bin/sh scripts/check-comment-budget.sh"
 
 [tasks."check:no-ci-evals"]
@@ -205,7 +258,7 @@ description = "standing CI-exclusion guard, so evals never run in CI. Three pass
 run = "/bin/sh scripts/check-no-ci-evals.sh"
 
 [tasks."check:workflow-posture"]
-description = "fork-PR posture guard: no pull_request_target; read-only EFFECTIVE per-job permissions and zero stored secrets (secrets.GITHUB_TOKEN exempt) on everything reachable from pull_request, followed through local reusable-workflow uses:; privileged workflow_run keeps its base-branch filter, pins the originating repository (head_repository.full_name == github.repository), and consumes no PR artifact; and ci.yml carries the Ubuntu, macOS, and Alpine jobs, none gated on a platform, every step blocking (no continue-on-error, no soft `||`), an install smoke step on each, and the Alpine job held to its named scope; fails closed on a workflow it cannot parse (guard-coverage Task 4, REQ-C1.2, REQ-H1.3, D-6); universal-binary REQ-B1.4"
+description = "fork-PR posture guard: no pull_request_target; read-only EFFECTIVE per-job permissions and zero stored secrets (secrets.GITHUB_TOKEN exempt) on everything reachable from pull_request, followed through local reusable-workflow uses:; privileged workflow_run keeps its base-branch filter, pins the originating repository (head_repository.full_name == github.repository), and consumes no PR artifact; and ci.yml carries the Ubuntu, macOS, and Alpine jobs, none gated on a platform, every step blocking (no continue-on-error, no soft `||`), an install smoke step on each, the Alpine job held to its named scope, and the macOS jobs push-only, grouped per push and summed by `macOS results`; fails closed on a workflow it cannot parse (guard-coverage Task 4, REQ-C1.2, REQ-H1.3, D-6); universal-binary REQ-B1.4, REQ-B1.7"
 run = "/bin/bash scripts/check-workflow-posture.sh --matrix ci.yml"
 
 [tasks."check:githooks"]
@@ -240,6 +293,10 @@ run = "/bin/bash scripts/check-doctrine-index.sh"
 description = "REQ-A1.3 manifest-citation guard: each attended surface instantiated so far (the list is DEFAULT_SURFACES in the script) must cite interaction-style on a Doctrine: manifest line, not merely in prose (operator-dialogue Task 6, REQ-A1.3, REQ-H1.2, D-11)"
 run = "/bin/bash scripts/check-doctrine-manifest.sh"
 
+[tasks."check:rule-blocks"]
+description = "core-rewrite REQ-A1.7: every heading and table row of the interaction-style, tower-comms and human-gates docs (and any other doc with a rule file) is listed in the <doc>.rules file beside it with its test or an open gap; see doctrine/mechanical-enforcement.md, Rule blocks"
+run = "/bin/sh scripts/check-rule-blocks.sh"
+
 [tasks."check:sidedness"]
 description = "advisory sidedness check: report emit mandates in skill and doctrine prose that declare no destination side (turn or artifact). Reporting-only, always exits zero: prose heuristics have false positives, and a wrong gate teaches gate-dodging (operator-dialogue REQ-M1.3, D-19)"
 run = "/bin/sh scripts/check-sidedness.sh"
@@ -253,7 +310,7 @@ description = "backend capability-contract drift check: the prose contract, caps
 run = "/bin/bash scripts/check-backend-capability-drift.sh"
 
 [tasks."check:cdpath"]
-description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, or githooks/ that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
+description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
 run = "/bin/bash scripts/check-cdpath.sh"
 
 [tasks."check:test-hermeticity"]
@@ -261,7 +318,7 @@ description = "test-hermeticity guard: fail a test under tests/ (fixtures exclud
 run = "/bin/bash scripts/check-test-hermeticity.sh"
 
 [tasks."check:echo-discipline"]
-description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, or githooks/ whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
+description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
 run = "/bin/bash scripts/check-echo-discipline.sh"
 
 [tasks."check:shell-pipe-status"]
@@ -300,7 +357,7 @@ description = "test-vacuity guard over tests/: fails a test file asserting only 
 run = "/bin/bash scripts/check-test-vacuity.sh"
 
 [tasks."check:script-modes"]
-description = "executable-bit guard: every scripts/*.sh in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
+description = "executable-bit guard: every scripts/*.sh and libexec/ file in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
 run = "/bin/bash scripts/check-script-modes.sh"
 
 [tasks."check:spec-literals"]
@@ -344,7 +401,7 @@ description = "verdict-effort guard: fail when a universal-binary verdict decisi
 run = "/bin/sh scripts/check-verdict-effort.sh"
 
 [tasks."check:entry-points"]
-description = "frozen entry-point guard: every script a skill body, a hook registration, or a tracked git hook names (the partition's entry points) must have a recorded fixture under tests/fixtures/entry-points/ and, run from a read-only copy of the tree in a clean environment, still exit, print to stdout, and write stderr as recorded; fails on an entry point without a fixture, a fixture whose entry point is gone or no longer one, a run exiting with the reserved shim fetch-failure code, and a shim (`# planwright-shim-target:`) of a script the partition flags. Computes the partition and passes it in. Record a fixture with `scripts/check-entry-points.sh --partition <file> --record <path> -- <args>` (universal-binary Task 2.1, REQ-E1.2, REQ-A1.3, D-10)"
+description = "frozen entry-point guard: every script a skill body, a hook registration, or a tracked git hook names (the partition's entry points) must have a recorded fixture under tests/fixtures/entry-points/ and, run from a read-only copy of the tree in a clean environment, still exit, print to stdout, and write stderr as recorded; fails on an entry point without a fixture, a fixture whose entry point is gone or no longer one, a run exiting with the reserved shim fetch-failure code, and a shim (`# planwright-shim-target:`) or core shim (`# planwright-core-shim:`) of a script the partition flags. Computes the partition and passes it in. Record a fixture with `scripts/check-entry-points.sh --partition <file> --record <path> -- <args>` (universal-binary Task 2.1, REQ-E1.2, REQ-A1.3, D-10)"
 run = '''
 p=$(mktemp "${TMPDIR:-/tmp}/substrate-partition.XXXXXX") || exit 5
 trap 'rm -f "$p"' EXIT
@@ -356,7 +413,7 @@ trap 'exit 143' TERM
 '''
 
 [tasks."check:lock-primitive"]
-description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, or githooks/ that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
+description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
 run = "/bin/bash scripts/check-lock-primitive.sh"
 
 [tasks."check:script-invocation"]
@@ -405,8 +462,8 @@ description = "render the observations chronological view on demand (derived, ne
 run = "/bin/sh scripts/obs-render.sh"
 
 [tasks."scan:secrets"]
-description = "gitleaks over the full git history (redacted so a found secret never lands in logs)"
-run = "gitleaks detect --no-banner --redact --source ."
+description = "gitleaks over the git history, redacted so a found secret never lands in logs: every ref, or only the commit range PLANWRIGHT_SECRET_SCAN_RANGE names, as CI sets it"
+run = "/bin/sh scripts/scan-secrets.sh"
 
 [tasks.check]
 description = "Everything: the local equivalent of the CI gate (.github/workflows/ci.yml runs the same tasks, the suite split across parallel shard jobs)"
@@ -425,6 +482,7 @@ depends = [
   "lint:yaml",
   "lint:json",
   "lint:plugin-schema",
+  "check:marketplace-ref",
   "lint:commits",
   "check:links",
   "check:memory-links",
@@ -447,6 +505,7 @@ depends = [
   "check:hook-contracts",
   "check:doctrine-index",
   "check:doctrine-manifest",
+  "check:rule-blocks",
   "check:cdpath",
   "check:test-hermeticity",
   "check:echo-discipline",
@@ -477,6 +536,13 @@ depends = [
   "check:guard-wiring",
   "check:sidedness",
   "check:backend-capability-drift",
+  "check:core",
+  "check:workflow-steps",
+  "check:core-pin",
+  "check:core-shims",
+  "check:core-migrations",
+  "check:bootstrap-supersession",
+  "check:auditable-tokens",
   "check:specs",
   "scan:secrets",
 ]

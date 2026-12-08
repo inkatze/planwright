@@ -41,12 +41,54 @@
 # shell), and a writer in text the guard cannot parse. The file surface
 # refuses any link; Bash follows one, so a link to a plain file stays writable
 # there. The program homes come from scripts/mc-program.sh, the one read this
-# screen makes; a failed read leaves no home and so no allowance. Its flip,
-# for a PR of the repository it runs in or of a program-listed one it names
-# with --repo,
-# follows ready_flip_policy: unit-owner defers to the ready-guard's currency
-# check, human asks the operator; the MCP flip stays denied whole, as the
-# tower's is.
+# screen makes; a failed read leaves no home and so no allowance. A Bash write
+# target inside a work tree or bare repository denies in the same terms as the
+# file surface, read as written and followed on disk: a redirect (>, >>, >|,
+# &>), tee, dd's of=, truncate, the destination of cp and mv (-t included), sed
+# -i or --in-place, perl or ruby -i, awk or gawk including or loading the
+# inplace extension, and every file ed, ex or vi (under any of vim's names)
+# edits or writes; Homebrew's g-prefixed names (gsed, gcp, gtee and the rest)
+# are the same verbs. Each option value is read as its tool reads it, and a
+# variable the command assigned a plain literal as that literal. An in-place
+# editor behind xargs, find -exec, a shell's command string, eval or trap, in a
+# here-document or here-string a shell reads, or in text the guard cannot
+# parse denies too, and so does one named at any word after a runner whose
+# command sits among its words (ionice, flock, ssh and the like,
+# RE_MC_OPAQUE_NAMES), and one behind a wrapper option whose value the posture
+# reading takes for the command (sudo --user root perl -pi), wherever its files
+# are. A relative target counts from the directory the command starts in and
+# every one it changes to, unless it opens with its only cd, joined to every
+# later statement by &&. Not read, the accepted residual: rm,
+# touch and mkdir; a copy's or move's source (an mv out of a repository
+# removes the file there), rsync --remove-source-files and tar --remove-files;
+# an unpack into a repository (tar -x ... -C <repository>, unzip -d
+# <repository>); writes by install, rsync and ln and through the output
+# options of sort, curl, wget, tar and unzip, which pass the posture screen
+# alone; a program an interpreter runs; a script a shell reads from a pipe, a
+# file or a substitution (echo '...' | sh, bash < script, bash < <(...), bash
+# -c "$(...)"); a file an editor's own script writes (sed's w, ed's or vi's :w
+# to another name); a file a tool writes under a default name in the working
+# directory (wget, curl -O, an unpack with no -C or -d); writers the screen
+# does not parse (find -fprint, patch, sponge and the like); a runner it does
+# not list; an option spelled through an expansion the command does not
+# assign a literal; env's own options spelled inside its -S string (env
+# -S'-u X' perl -pi f); and, where the editor is read only as text (a shell's
+# command string, eval, a substitution, find -exec, or a wrapper env's -S
+# string names), a wrapper option's value before it (bash -c "sudo -u root
+# perl -pi f", env -S timeout -s KILL 5 perl -pi f). The runner and here-string
+# reading is a text reading that fails closed: it refuses an editor's name
+# opening a here-string beside a shell or runner even where a script reads it
+# as data, and awk text that names @include "inplace" anywhere after an awk,
+# even in a later statement; it misses a here-string a shell reads from a
+# later line (cat <<< '...' |, then bash), a compound closer that follows a
+# word or carries no space before a redirect (echo a ) <<<, }2>&1 <<<), and a
+# pipe between a closer and its here-string; a quoted span of one word in
+# unparsed text is read as no command.
+#
+# The mission-control tier's flip, for a PR of the repository it runs in or of
+# a program-listed one it names with --repo, follows ready_flip_policy:
+# unit-owner defers to the ready-guard's currency check, human asks the
+# operator; the MCP flip stays denied whole, as the tower's is.
 #
 # MODALITY. Like the ready-guard and unlike the allow-only command guards, this
 # guard emits deny, so a missed deny defeats it and a false deny blocks work;
@@ -67,9 +109,11 @@
 # refresh by PLANWRIGHT_POLICY_GUARD_FETCH_TIMEOUT (default 20), each with a
 # two-second kill grace, and all of them by a deadline for the whole call;
 # any read failure denies. A reserved act after an earlier segment of the same
-# command that changes git configuration, the checked-out branch, or refs (or,
-# for a rewrite, that pushes, fetches, or makes a commit) is refused: every
-# segment is checked against the state as it stands before the command runs.
+# command that changes git configuration (HOME or XDG_CONFIG_HOME set, dropped
+# or bound included), the checked-out branch, or refs (or, for a rewrite,
+# that pushes, fetches, or makes a commit) is refused, since every segment is
+# checked against the state as it stands before the command runs; so is one
+# that sets HOME or XDG_CONFIG_HOME on itself.
 # A guard that crashes or is signalled under a tier denies rather than leaving
 # the call undecided.
 #
@@ -135,30 +179,56 @@
 #               rewritten commit. A rebase with -x/--exec denies: its
 #               command runs below this hook. A commit with an expansion among
 #               its options denies: it could spell an amend.
-#   push       a force or bulk push denies; every other push reads the
-#               protected set and denies a target inside it. The one
-#               exception is the sign-off branch the session record names,
-#               pushed by explicit refspec as the command's only act: it reads
-#               no protected set and is decided by signoff_push_check, a
-#               fast-forward of nothing but clean merges of the base, read
-#               from the remote itself.
+#   push       a force or bulk push denies, and so does one with any word
+#               the shell expands (the remote, a refspec, an option or its
+#               value); so does every push to a spec PR branch outside the
+#               floor (planwright/<spec>/amendment-*,
+#               planwright/<spec>/spec-rework*): an amendment-<n> branch's
+#               content goes out through the kickoff push helper, anything
+#               else through the operator; every other push reads the
+#               protected set and denies a target inside it, a bare push's
+#               targets including branch.<b>.merge however it is spelled. A
+#               refspec naming a source with no destination denies where
+#               remote.<remote>.push is configured, since git maps it there,
+#               and under push.default=upstream (or tracking) also targets
+#               branch.<source>.merge. --repo with no positional argument is
+#               read as the remote it names. A worker's delete of a unit
+#               branch denies, and so does a worker's or the tower's delete of
+#               a spec's amendment or spec-rework branch. The exception
+#               is the spec branch the session record names, a sign-off,
+#               amendment-<n> or spec-rework branch, pushed by explicit
+#               refspec as the command's only act from the worker's worktree
+#               holding it: signoff_push_check decides it, a fast-forward of
+#               nothing but clean merges of the base, read from the remote
+#               itself, with worker_base_merge allow. A sign-off branch reads
+#               no protected set for it; the other two read it whole.
 #   gh api      classified by the act it performs, its names matched in any
 #               field: the flip, undo, PR merge, base merge, and forced ref
 #               update deny at every tier with no read; a ref, contents,
-#               commit, or rename write to a named branch reads only the
+#               commit, or rename write to a named branch denies a spec PR
+#               branch at every tier, record or not, then reads only the
 #               protected set (a rename checks both names; a contents write
-#               naming no branch denies, since it writes the default branch);
+#               naming no branch denies, since it writes the default branch;
+#               a ref DELETE refuses as the push row's delete does);
 #               a request the guard cannot read (a field from a file or stdin,
 #               an --input body, a non-literal endpoint, method, or query on a
-#               write, a rename with no literal new name, an unknown flag)
-#               denies before any read; anything else defers.
+#               write, a dot or empty segment, a trailing slash or a percent
+#               escape in the path, a GraphQL branch write whose query holds a
+#               string that does not close, a block string with an escaped
+#               delimiter, more target keys than a branch write needs, or a
+#               target key carrying anything but a plain string or naming a
+#               node id, a rename with no literal new name, an unknown flag)
+#               denies before any read; anything else defers. A
+#               repositories/<id>/ path reads as repos/<owner>/<repo>/.
 #   force-push helper  running scripts/tower-force-push.sh. worker: deny,
 #               with no read. tower: defer, so it reaches the permission
 #               prompt (the tower's command guard never approves it).
 #   branch sync running scripts/worker-branch-sync.sh, the one route by which
 #               a worker resets its unit branch's worktree hard to its own
-#               remote branch or fast-forwards it to a commit; it publishes
-#               nothing. tower and mission-control: deny. worker: only as
+#               remote branch, fast-forwards it to a commit, or publishes a
+#               rewrite of its own draft branch (push, leased on the tip the
+#               rewrite started from, where the launch record allows
+#               draft_rewrite). tower and mission-control: deny. worker: only as
 #               its own command or after one plain cd, by the installed copy,
 #               with literal arguments in its grammar, on the unit branch in
 #               the session's own checkout, outside the protected set, where
@@ -177,7 +247,8 @@
 #               refs/heads/) or a glob that can reach one, a non-literal
 #               refspec, --stdin, and --refmap with a value; a `git fetch` or
 #               `git remote` beside -c, a GIT_* variable, or a config or
-#               remote change in the same command; a `git remote add` fetching
+#               remote change (an upstream-recording fetch or pull included)
+#               in the same command; a `git remote add` fetching
 #               into a fetch mirror; `gh pr checkout`, `gh pr co`, the
 #               top-level `gh co`, and `gh repo sync`; and a gh or `git
 #               remote` subcommand given through an expansion. All deny with
@@ -1031,7 +1102,42 @@ tokenize() {
 # --------------------------------------------------------------------------
 # Small helpers.
 
-lower() { printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]'; }
+# fold_lower <text> — set FOLD to the text with A-Z folded to a-z, all that
+# tr's [:upper:] covers under this guard's LC_ALL=C. A tr that fails would fold
+# every name to empty, so nothing would match and the call would defer. Short
+# text folds by expansion. Long text, where the substitutions grow with the
+# square of its matches, takes tr's output only when it ends in the sentinel
+# at the input's length with no upper-case letter left, and folds by
+# expansion otherwise. Under nocasematch a substitution also rewrites the
+# lower-case letter, to itself.
+FOLD_UP=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+FOLD_LOW=abcdefghijklmnopqrstuvwxyz
+fold_lower() {
+  local i=0 out
+  FOLD=$1
+  case $FOLD in *[A-Z]*) ;; *) return 0 ;; esac
+  if [ "${#FOLD}" -gt 4096 ]; then
+    out=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' && printf x) || out=''
+    case $out in
+      *[A-Z]*) ;;
+      *x)
+        if [ "${#out}" = "$((${#1} + 1))" ]; then
+          FOLD=${out%x}
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  while [ "$i" -lt 26 ]; do
+    FOLD=${FOLD//${FOLD_UP:$i:1}/${FOLD_LOW:$i:1}}
+    i=$((i + 1))
+  done
+}
+
+lower() {
+  fold_lower "${1:-}"
+  printf '%s' "$FOLD"
+}
 
 # timeout_bin — the command that bounds a read: timeout or gtimeout, else the
 # bundled runner (stock macOS ships neither), else nothing.
@@ -1107,6 +1213,30 @@ is_unit_branch() {
   local re_flight='^planwright/flight/[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
   case $1 in planwright/flight/task-*) return 1 ;; esac
   [[ $1 =~ $re_task ]] || [[ $1 =~ $re_flight ]]
+}
+
+# is_spec_family <branch> — 0 when the branch, in any case, is a spec's
+# amendment branch (planwright/<spec>/amendment-<digits>) or its spec-rework
+# branch: spec branches the protected set does not hold. It reads the shape
+# kickoff_scope_names admits, more widely (case-blind, no length cap), which
+# only refuses more. scripts/tower-force-push.sh's spec_family keeps the same
+# rule; change both together.
+is_spec_family() {
+  local rest spec leaf
+  fold_lower "$1"
+  case $FOLD in planwright/?*/?*) ;; *) return 1 ;; esac
+  rest=${FOLD#planwright/}
+  spec=${rest%%/*}
+  leaf=${rest#*/}
+  case $spec in flight | -* | *[!a-z0-9-]*) return 1 ;; esac
+  case $leaf in
+    spec-rework) return 0 ;;
+    amendment-?*)
+      case ${leaf#amendment-} in *[!0-9]*) return 1 ;; esac
+      return 0
+      ;;
+  esac
+  return 1
 }
 
 # gitq <dir> <args...> — a local git read, stdout only. Local reads of refs and
@@ -1203,6 +1333,53 @@ check_unprotected() {
       emit_deny "the protected set could not be read (exit $rc), so $what is refused (fail closed). Repair protected_branches, then retry."
       ;;
   esac
+}
+
+# spec_pr_branch_hit <branch...> — 0, with SPB_HIT set to the first, when a
+# branch is a spec PR branch outside the protected floor: an amendment
+# (planwright/<spec>/amendment-*) or rework (planwright/<spec>/spec-rework*)
+# branch, `refs/heads/` stripped and case folded as the protected set is; the
+# flight namespace names no spec. The floor leaves these branches off because
+# the kickoff push helper publishes an amendment branch from below this hook.
+# eval_push decides the record-named worker's merge push before this rule
+# (signoff_push_check), so only the pushes it does not admit reach here.
+SPB_HIT=''
+spec_pr_branch_hit() {
+  local b LC # local: lc sets it, and a caller may hold its own
+  SPB_HIT=''
+  for b in "$@"; do
+    lc "$b"
+    case ${LC#refs/heads/} in
+      planwright/*/*/* | planwright/flight/*) ;;
+      planwright/?*/amendment-* | planwright/?*/spec-rework*)
+        SPB_HIT=$b
+        return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
+# spec_pr_branch_text <what> — the refusal for SPB_HIT. Only an exact
+# planwright/<spec>/amendment-<digits>, <spec> in the spec-id grammar, is
+# offered the kickoff push helper, since the helper refuses every other name.
+spec_pr_branch_text() {
+  local hit=${SPB_HIT#refs/heads/} n spec
+  n=${hit##*/amendment-}
+  spec=${hit#planwright/}
+  spec=${spec%%/*}
+  case $hit in
+    planwright/?*/amendment-?*)
+      case $n:$spec in
+        *[!0-9]*:* | *:*[!a-z0-9-]* | *:-*) ;;
+        *)
+          printf '%s' "$1 targets $(sanitize_printable "$SPB_HIT" 'a spec PR branch'), a spec PR branch (an amendment branch), whose content only its kickoff session publishes, through $KICK_FORM run as its own command; the one other push is the worker its launch record names landing a clean merge of main, by explicit refspec from its own worktree holding the branch, as the command's only act. No other agent push or write reaches it at any tier - refusing. Work on your own unit branch."
+          return 0
+          ;;
+      esac
+      ;;
+  esac
+  printf '%s' "$1 targets $(sanitize_printable "$SPB_HIT" 'a spec PR branch'), a spec PR branch (a spec-rework branch, or an amendment branch the kickoff push helper does not take). The one agent push it takes is the worker its launch record names landing a clean merge of main on planwright/<spec>/spec-rework or planwright/<spec>/amendment-<n>, by explicit refspec from its own worktree holding the branch, as the command's only act; the operator publishes anything else - refusing. Work on your own unit branch."
 }
 
 # --------------------------------------------------------------------------
@@ -1817,8 +1994,10 @@ tower_floor() {
 ST_CFG=0
 # A segment that may have set a filter program, or moved where git reads its
 # configuration: a git config naming a filter key, an include, an editor or a
-# word the shell may still expand; a clone or init; an alias; or a GIT_
-# variable, HOME or XDG_CONFIG_HOME assigned or exported. It, ST_REF, ST_CFG
+# word the shell may still expand; a clone or init; an alias; a GIT_
+# variable assigned or exported; or HOME or XDG_CONFIG_HOME set, dropped or
+# bound, whether assigned in a segment of its own or by any spelling
+# names_cfgenv reads. It, ST_REF, ST_CFG
 # and ST_HEAD are also read once every segment is classified
 # (kickoff_text_check).
 ST_FILT=0
@@ -1828,6 +2007,11 @@ ST_FETCHSPEC=0
 ST_PUSH=0
 ST_HEAD=0
 GIT_ENV_SET=0
+# CFGENV_SET: an earlier segment may have set, dropped or bound HOME or
+# XDG_CONFIG_HOME, where git reads its global configuration (names_cfgenv);
+# G_CFGENV: that, or this git segment's own prefix.
+CFGENV_SET=0
+G_CFGENV=0
 
 RESERVED_WORD_RE='^(merge|pull|rebase|push|commit|ready|api|--am.*|--sq.*|--fix.*)$'
 # A command word that is one variable naming a directory, then a literal
@@ -1835,13 +2019,152 @@ RESERVED_WORD_RE='^(merge|pull|rebase|push|commit|ready|api|--am.*|--sq.*|--fix.
 # shellcheck disable=SC2016 # a regex; `$` is literal
 RE_ROOTED_SCRIPT='^\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)/[^$`]+$'
 
-# lc <word> — set LC to the word in lower case, forking only when it has an
-# upper-case letter (this runs per word on every guarded call).
-lc() {
-  LC=$1
+# names_cfgenv <builtin> — 0 when the segment in SW[] may set or drop HOME or
+# XDG_CONFIG_HOME: a name word naming one bare, subscripted (HOME[0] makes it
+# an array, which is not exported), assigned, or attached to an option
+# (printf -vHOME, read -aHOME); a name word the shell still expands (an
+# expansion, a brace or an unquoted glob, which the tokenizer marks not
+# literal), since it could build either; a name whose subscript is other
+# than a plain number, which the shell evaluates as arithmetic even quoted
+# (a[HOME=1]); or any nameref, which a later assignment can bind to either.
+# Only name words are read: a for or select loop's names before its `in`
+# (zsh takes several), printf's -v target before its format, getopts' name
+# operand, and not the value a read or mapfile value option takes, attached
+# or as the next word (-rp). A declaration's value is not split, so only its
+# name need be literal, though a compound value it evaluates counts; any
+# other builtin's non-literal word counts whole, since splitting could make
+# it a name. A quoted name is what it spells, and a longer name sharing the
+# prefix (HOMEBREW_*) is not it.
+names_cfgenv() {
+  local w wl cl pre iscl nm lhs sub vopts='' vbefore='' k=1 n=${#SW[@]} skipv=0 pos=0 decl=0 aopt=0
   case $1 in
-    *[A-Z]*) LC=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]') ;;
+    for | select)
+      n=1
+      while [ "$n" -lt "${#SW[@]}" ] && [ "${SW[$n]}" != in ]; do
+        n=$((n + 1))
+      done
+      ;;
+    export | declare | typeset | readonly | local) decl=1 ;;
+    read)
+      vopts=dinNptu
+      vbefore=dinNptua
+      ;;
+    mapfile | readarray)
+      vopts=dnOsuCc
+      vbefore=$vopts
+      ;;
   esac
+  while [ "$k" -lt "$n" ]; do
+    w=${SW[$k]}
+    wl=${SWL[$k]:-0}
+    k=$((k + 1))
+    if [ "$skipv" = 1 ]; then
+      skipv=0
+      continue
+    fi
+    case $1 in
+      printf)
+        case $w in
+          -v)
+            # A -v with nothing after it names nothing.
+            [ "$k" -lt "$n" ] || return 1
+            w=${SW[$k]}
+            wl=${SWL[$k]:-0}
+            k=$((k + 1))
+            ;;
+          -v?*) w=${w#-v} ;;
+          *) return 1 ;;
+        esac
+        ;;
+      getopts)
+        # One leading -- is dropped before the optstring; k already points
+        # past this word, so 2 is the first operand.
+        [ "$k$w" != 2-- ] || continue
+        pos=$((pos + 1))
+        [ "$pos" = 2 ] || continue
+        ;;
+      readonly)
+        case $w in -*[aA]*) aopt=1 ;; esac
+        ;;
+    esac
+    # A read or mapfile value option (one of vopts) takes the next word when
+    # it ends a cluster with no other value option, nor read's -a (which
+    # takes the array's name), before it, and the rest of the word when it
+    # does not, which is then a value, not a name. A word the shell expands
+    # is a cluster only when nothing but plain letters stands before its
+    # first value letter, so an expansion can be the value (-p"$PS") but
+    # never build an option (-{,}p); otherwise it counts below, as any
+    # non-literal word does.
+    if [ -n "$vopts" ]; then
+      case $w in
+        -[!-]*)
+          cl=${w#-}
+          pre=${cl%%["$vopts"]*}
+          iscl=1
+          if [ "$wl" != 1 ]; then
+            case $pre in "$cl" | *[!A-Za-z]*) iscl=0 ;; esac
+          fi
+          if [ "$iscl" = 1 ]; then
+            case $cl in
+              *["$vopts"])
+                case ${cl%?} in *["$vbefore"]*) ;; *) skipv=1 ;; esac
+                ;;
+            esac
+            case $pre in
+              "$cl" | *a*) ;;
+              *) continue ;;
+            esac
+          fi
+          ;;
+      esac
+    fi
+    # The name ends at its first [ or =. Its subscript is cut at the first ]:
+    # a plain number holds no ], so a cut that leaves a plain number is that
+    # number, and any other subscript counts, since the shell evaluates it as
+    # arithmetic. Cuts here and below are suffix removals and offsets,
+    # linear on a long word, where a prefix removal such as ${w#*\[} or
+    # ${w#*=} would not be.
+    nm=${w%%[=[]*}
+    if [ "${w:${#nm}:1}" = '[' ]; then
+      sub=${w:$((${#nm} + 1))}
+      sub=${sub%%]*}
+      case $sub in '' | *[!0-9]*) return 0 ;; esac
+    fi
+    case "$decl:$w" in
+      1:*=*)
+        # A quoted compound value ('([HOME=1]=x)', one that starts with (
+        # and ends with )) is evaluated by declare, typeset and local, since
+        # the name may already be an array, and by readonly given -a or -A;
+        # export never evaluates it. The value sets a name only through a
+        # subscript or an expansion, so it counts when it holds [ or $. Only
+        # an unsubscripted name is read here, though under -a or -A bash also
+        # evaluates the value given to a subscripted name.
+        lhs=${w%%=*}
+        case ${w:${#nm}:1}${w:$((${#lhs} + 1)):1}${w:$((${#w} - 1))}:$1:$aopt in
+          '=()':declare:* | '=()':typeset:* | '=()':local:* | '=()':readonly:1)
+            case ${w:$((${#lhs} + 1))} in *'['* | *'$'*) return 0 ;; esac
+            ;;
+        esac
+        case $nm in *'$'* | *'`'* | *'{'* | *'*'* | *'?'*) [ "$wl" = 1 ] || return 0 ;; esac
+        ;;
+      *) [ "$wl" = 1 ] || return 0 ;;
+    esac
+    case $w in
+      HOME | HOME=* | HOME+=* | 'HOME['* | XDG_CONFIG_HOME | XDG_CONFIG_HOME=* | XDG_CONFIG_HOME+=* | 'XDG_CONFIG_HOME['*) return 0 ;;
+      -*[av]HOME | -*[av]'HOME['* | -*[av]XDG_CONFIG_HOME | -*[av]'XDG_CONFIG_HOME['*) return 0 ;;
+      -*n*)
+        case $1 in declare | typeset | local) return 0 ;; esac
+        ;;
+    esac
+  done
+  return 1
+}
+
+# lc <word> — set LC to the word in lower case, with no fork for a word of
+# up to 4096 bytes (this runs per word on every guarded call).
+lc() {
+  fold_lower "$1"
+  LC=$FOLD
 }
 
 # runs_force_push_helper <lowercased command name> — 0 when the segment runs
@@ -1900,8 +2223,10 @@ tower_wrapped_git_check() {
 
 # --------------------------------------------------------------------------
 # The kickoff sign-off push. scripts/kickoff-spec-push.sh pushes a spec's own
-# sign-off branch, which the protected set otherwise refuses to every agent
-# session. Only a worker whose launch scope (PLANWRIGHT_WORKER_SCOPE in the
+# sign-off branch, which the protected set (the spec branch) or the spec PR
+# branch rule (an amendment branch) otherwise refuses to every agent session;
+# eval_push's record-named merge push is the one other route there.
+# Only a worker whose launch scope (PLANWRIGHT_WORKER_SCOPE in the
 # hook's environment, which a command's inline assignment cannot change) names
 # that spec's kickoff may run it: kickoff-<spec>, from the spec branch or any of
 # its amendment branches (planwright/<spec>/amendment-<n>), or an amendment
@@ -1938,7 +2263,7 @@ KICK_FILT_STEP=''
 KICK_CD_AFTER=0
 KICK_NAME=kickoff-spec-push
 KICK_FILE=kickoff-spec-push.sh
-KICK_FORM="\${CLAUDE_PLUGIN_ROOT}/scripts/kickoff-spec-push.sh <spec>"
+KICK_FORM="<installed root>/scripts/kickoff-spec-push.sh <spec>"
 
 # The script is matched as a run of it, never as any word that merely contains
 # its name: a test file, a note, or a path that reads or stages it is not a run.
@@ -2278,14 +2603,42 @@ kickoff_cmd_reads() {
   done
 }
 
+# installed_copy <path> — 0 when the absolute path, read physically, is a file
+# in this guard's own install or in a root Claude Code installed planwright at.
+# A link or a second hard link elsewhere names the same file but runs from
+# another directory, whose sibling scripts it would run.
+installed_copy() {
+  local p=$1 d r want
+  [ -f "$p" ] && [ ! -L "$p" ] || return 1
+  d=$(cd -P -- "${p%/*}/" 2>/dev/null && pwd) || return 1
+  [ -n "$GUARD_DIR" ] || return 1
+  want=$(cd -P -- "$GUARD_DIR" 2>/dev/null && pwd) && [ "$d" = "$want" ] && return 0
+  [ -r "$GUARD_DIR/resolve-installed-roots.sh" ] || return 1
+  need_timeout
+  while IFS= read -r r; do
+    case $r in /?*) ;; *) continue ;; esac
+    want=$(cd -P -- "$r/scripts" 2>/dev/null && pwd) || continue
+    [ "$d" != "$want" ] || return 0
+  done <<EOF
+$("$TB" -k 2 "$KNOB_B" /bin/sh "$GUARD_DIR/resolve-installed-roots.sh" 2>/dev/null </dev/null)
+EOF
+  return 1
+}
+
 # RE_KICKOFF_SCRIPT: the planwright script itself, named through the plugin
-# root variable. A relative or literal path would run a copy of the script from
-# the session's own checkout, which the guard cannot read.
+# root variable. kickoff_script_at also takes the installed copy's literal
+# absolute path (installed_copy), under its exact name. A relative path, or a
+# literal one anywhere else, would run a copy of the script from the session's
+# own checkout, which the guard cannot read.
 RE_KICKOFF_SCRIPT='^\$\{?CLAUDE_PLUGIN_ROOT\}?/scripts/kickoff-spec-push\.sh$'
 
-# kickoff_script_at <index> — 0 when the command word at <index> is RE_KICKOFF_SCRIPT.
+# kickoff_script_at <index> — 0 when the command word at <index> is the script.
 kickoff_script_at() {
-  [[ ${SW[$1]} =~ $RE_KICKOFF_SCRIPT ]]
+  local w=${SW[$1]}
+  [[ $w =~ $RE_KICKOFF_SCRIPT ]] && return 0
+  [ "${SWL[$1]:-0}" = 1 ] || return 1
+  case $w in /*) ;; *) return 1 ;; esac
+  [ "${w##*/}" = "$KICK_FILE" ] && installed_copy "$w"
 }
 
 # kickoff_filt_passed — after a mention passed kickoff_cmd_reads, carry its
@@ -2756,7 +3109,10 @@ classify_segments() {
         GIT_ENV_SET=1
         ST_FILT=1
       fi
-      [ "$SW_CFGENV" = 0 ] || ST_FILT=1
+      if [ "$SW_CFGENV" = 1 ]; then
+        ST_FILT=1
+        CFGENV_SET=1
+      fi
       KICK_BESIDE=1
       [ "$KICK_PIPED" = 0 ] || [ "${SEG_RD[si]}" = 0 ] \
         || deny_now "this command pipes text that names scripts/kickoff-spec-push.sh into a redirect, which could save a copy of it - refusing (fail closed). Run it as $KICK_FORM."
@@ -2904,6 +3260,14 @@ classify_segments() {
           ;;
       esac
       case $base_verb in
+        export | declare | typeset | readonly | local | let | printf | read | mapfile | readarray | getopts | unset | for | select)
+          if names_cfgenv "$base_verb"; then
+            CFGENV_SET=1
+            ST_FILT=1
+          fi
+          ;;
+      esac
+      case $base_verb in
         xargs | parallel | find)
           local k=1 n=${#SW[@]}
           while [ "$k" -lt "$n" ]; do
@@ -2973,6 +3337,8 @@ classify_segments() {
         git)
           GIT_ENV=0
           { [ "$SW_GITENV" = 0 ] && [ "$GIT_ENV_SET" = 0 ]; } || GIT_ENV=1
+          G_CFGENV=0
+          { [ "$SW_CFGENV" = 0 ] && [ "$CFGENV_SET" = 0 ]; } || G_CFGENV=1
           classify_git "$si" "$eff" "$eff_ok"
           ;;
         gh)
@@ -3385,6 +3751,65 @@ norm_endpoint() {
   printf '%s' "$e"
 }
 
+# gql_mask <query> — set GQL_MASK to the query with each string literal's
+# contents blanked, every offset kept, so a key is read only where GraphQL
+# reads one, not inside a commit message. 1 when a string does not close, or a
+# block string carries the escaped delimiter \""", whose misreading would
+# swap what is string and what is query for the rest of it.
+gql_mask() {
+  local -a p=() mask=()
+  local n i=1 j tl b last
+  # One split on the quote, and only lengths kept for a string's body, so the
+  # walk stays linear; the here-string's newline keeps a trailing empty piece
+  # from being dropped.
+  IFS='"' read -r -d '' -a p <<<"$1" || :
+  n=${#p[@]}
+  last=$((n - 1))
+  p[last]=${p[last]%$'\n'}
+  mask[0]=${p[0]}
+  while [ "$i" -lt "$n" ]; do
+    if [ "$((i + 2))" -lt "$n" ] && [ -z "${p[$i]}" ] && [ -z "${p[$((i + 1))]}" ]; then
+      # A block string: its body runs to the next three quotes in a row.
+      j=$((i + 2))
+      tl=0
+      while :; do
+        [ "$((j + 3))" -lt "$n" ] || return 1
+        if [ -z "${p[$((j + 1))]}" ] && [ -z "${p[$((j + 2))]}" ]; then
+          case ${p[$j]} in *\\) return 1 ;; esac
+          tl=$((tl + ${#p[$j]}))
+          break
+        fi
+        tl=$((tl + ${#p[$j]} + 1))
+        j=$((j + 1))
+      done
+      printf -v b '%*s' "$tl" ''
+      mask[${#mask[@]}]='"""'$b'"""'
+      i=$((j + 3))
+    else
+      # A plain string closes at the first quote after an even run of
+      # backslashes; dropping each pair of them leaves the run's parity.
+      j=$i
+      tl=0
+      while :; do
+        [ "$((j + 1))" -lt "$n" ] || return 1
+        tl=$((tl + ${#p[$j]}))
+        case ${p[$j]//\\\\/} in
+          *\\) tl=$((tl + 1)) ;;
+          *) break ;;
+        esac
+        j=$((j + 1))
+      done
+      printf -v b '%*s' "$tl" ''
+      mask[${#mask[@]}]='"'$b'"'
+      i=$((j + 1))
+    fi
+    [ "$i" -ge "$n" ] || mask[${#mask[@]}]=${p[$i]}
+    i=$((i + 1))
+  done
+  local IFS=''
+  GQL_MASK="${mask[*]}"
+}
+
 classify_gh_api() {
   local si=$1 k=$2 eff=$3 eff_ok=$4 n=${#SW[@]} w wl name val endopts=0
   local method='' method_lit=1 nfields=0 endpoint='' endpoint_lit=1 npos=0 help=0
@@ -3621,16 +4046,16 @@ classify_gh_api() {
 
   ep=$(norm_endpoint "$endpoint")
   case $ep in
-    *%* | *..* | *//*)
+    *%* | *..* | *//* | */ | . | ./* | */. | */./*)
       ghapi_opaque 'its path carries a percent escape, a dot segment, or an empty segment'
       return 0
       ;;
   esac
 
   # GraphQL writes that name a branch: the target must be a literal branch
-  # name in the query, checked against the protected set.
+  # name in the query, checked as any host ref write (queue_host_write).
   case $all_fields in
-    *createCommitOnBranch* | *createRef*)
+    *createCommitOnBranch* | *createRef* | *createLinkedBranch*)
       # A variable or a comment in the query can carry the real target while
       # a literal one decoys the read, so either refuses.
       case $query_text in
@@ -3645,23 +4070,96 @@ classify_gh_api() {
         rest=${rest#*"${BASH_REMATCH[0]}"}
         t=${t#refs/heads/}
         case $t in refs/*) continue ;; esac
+        # An empty literal is the opening of a block string ("""name"""),
+        # whose content the pattern does not read.
+        [ -n "$t" ] || {
+          ghapi_opaque 'it creates a commit or a ref on a branch named in a form the guard does not read (an empty or block string)'
+          return 0
+        }
         targets="$targets $t"
       done
-      case "$targets" in
+      # GraphQL ignores a comma and a byte-order mark as it ignores white
+      # space, so a key can stand apart from its colon or its value by one,
+      # and a block string, an escape or a node id hides the name. Every
+      # occurrence of a key that can carry the target outside a string is
+      # read wherever it stands, and one whose value is not a plain string
+      # refuses, so a literal name elsewhere in the query cannot stand in for
+      # it. The byte-order mark becomes three blanks, keeping each offset.
+      local kre='(^|[^A-Za-z0-9_])(branchName|qualifiedName|name|id)[[:space:],]*:[[:space:],]*' key m pre off=0 qs nkeys=0
+      qs=${query_text//$'\357\273\277'/   }
+      gql_mask "$qs" || {
+        ghapi_opaque 'its query carries a string that does not close, or a block string with an escaped delimiter'
+        return 0
+      }
+      rest=$GQL_MASK
+      while [[ $rest =~ $kre ]]; do
+        # Each key costs a pass over the rest of the query; no branch write
+        # needs this many.
+        nkeys=$((nkeys + 1))
+        if [ "$nkeys" -gt 64 ]; then
+          ghapi_opaque 'its query carries more target keys than any branch write needs'
+          return 0
+        fi
+        key=${BASH_REMATCH[2]}
+        m=${BASH_REMATCH[0]}
+        pre=${rest%%"$m"*}
+        off=$((off + ${#pre} + ${#m}))
+        rest=${GQL_MASK:$off}
+        if [ "$key" = id ]; then
+          ghapi_opaque 'it names a target by node id, which the guard cannot resolve to a branch name'
+          return 0
+        fi
+        t=${qs:$off}
+        case $t in
+          '"""'*) t='' ;;
+          '"'*'"'*)
+            t=${t#\"}
+            t=${t%%\"*}
+            ;;
+          *) t='' ;;
+        esac
+        case $t in
+          *[![:space:]]*) ;;
+          *) t='' ;;
+        esac
+        case $t in
+          '' | *\\*)
+            ghapi_opaque "its $key key is not followed by a plain, non-empty string, so its target branch cannot be read"
+            return 0
+            ;;
+        esac
+        t=${t#refs/heads/}
+        case $t in
+          refs/*) continue ;;
+          heads/?*) targets="$targets ${t#heads/}" ;;
+        esac
+        targets="$targets $t"
+      done
+      # Each name once, and a list holding only blanks names nothing.
+      local uniq='' u
+      # shellcheck disable=SC2086 # the target list, split on purpose (noglob is on)
+      for u in $targets; do
+        case " $uniq " in *" $u "*) ;; *) uniq="$uniq $u" ;; esac
+      done
+      case "$uniq" in
         '' | *'{branch}'* | *'$'*)
           ghapi_opaque 'it creates a commit or a ref on a branch it does not name literally in the query'
           return 0
           ;;
       esac
       # shellcheck disable=SC2086 # the target list, split on purpose (noglob is on)
-      queue_protected "$eff" "$eff_ok" "this gh api commit or ref write" $targets
+      queue_host_write "$eff" "$eff_ok" "this gh api commit or ref write" $uniq
       return 0
       ;;
   esac
 
-  # REST paths, matched case-insensitively.
+  # REST paths, matched case-insensitively. repositories/<id>/ reaches the
+  # same routes as repos/<owner>/<repo>/, so it is read as that prefix.
   local lp seg_count
-  lp=$(lower "$ep")
+  fold_lower "$ep"
+  case $FOLD in repositories/*/*) ep="repos/-/${ep#*/}" ;; esac
+  fold_lower "$ep"
+  lp=$FOLD
   local IFS_save=$IFS
   IFS=/
   # shellcheck disable=SC2086 # split on / on purpose (noglob is on)
@@ -3729,19 +4227,22 @@ classify_gh_api() {
         return 0
         ;;
       heads/*)
-        if [ "$TIER" = worker ] && [ "$um" = DELETE ] && is_unit_branch "${orig_rest#heads/}"; then
-          deny_now "$(worker_delete_deny "this gh api request" "${orig_rest#heads/}")"
+        if [ "$um" = DELETE ] && { { [ "$TIER" = worker ] && is_unit_branch "${orig_rest#heads/}"; } \
+          || { [ "$TIER" != mission-control ] && is_spec_family "${orig_rest#heads/}"; }; }; then
+          deny_now "$(remote_delete_deny "this gh api request" "${orig_rest#heads/}")"
           return 0
         fi
-        queue_protected "$eff" "$eff_ok" "this gh api ref write" "${orig_rest#heads/}"
+        queue_host_write "$eff" "$eff_ok" "this gh api ref write" "${orig_rest#heads/}"
         ;;
     esac
     return 0
   fi
   if [ "${4:-}" = branches ] && [ "$seg_count" -ge 6 ] && [ "${!seg_count}" = rename ]; then
-    # A rename writes both branches: the one it moves away and the one it creates.
-    local renamed=${ep#*/*/*/branches/}
-    renamed=${renamed%/rename}
+    # A rename writes both branches: the one it moves away and the one it
+    # creates. The name is cut by segment, not by spelling, since the route
+    # is read whatever the case of branches/ and /rename.
+    local renamed=${ep#*/*/*/*/}
+    renamed=${renamed%/*}
     case $renamed in
       *'{branch}'*)
         ghapi_opaque 'its renamed branch is the {branch} placeholder'
@@ -3768,7 +4269,7 @@ classify_gh_api() {
         return 0
         ;;
     esac
-    queue_protected "$eff" "$eff_ok" "this gh api branch rename" "$renamed" "$new_name"
+    queue_host_write "$eff" "$eff_ok" "this gh api branch rename" "$renamed" "$new_name"
     return 0
   fi
   if [ "${4:-}" = contents ] && [ "$seg_count" -ge 5 ]; then
@@ -3797,14 +4298,41 @@ classify_gh_api() {
         return 0
         ;;
     esac
-    queue_protected "$eff" "$eff_ok" "this gh api contents write" "${br#refs/heads/}"
+    queue_host_write "$eff" "$eff_ok" "this gh api contents write" "${br#refs/heads/}"
   fi
   return 0
 }
 
-# worker_delete_deny <what> <branch> — the reason for a worker's deletion of a
-# unit branch on the remote.
-worker_delete_deny() {
+# queue_host_write <eff> <eff_ok> <what> <branch...> — a host ref write:
+# denied at once when it names a spec PR branch, else queued for the
+# protected-set read. A name the guard will not check, and the mission-control
+# tier, keep queue_protected's own refusal, so no unchecked name reaches a
+# reason.
+queue_host_write() {
+  local b
+  if [ "$TIER" != mission-control ]; then
+    for b in "${@:4}"; do
+      valid_branch "$b" || {
+        queue_protected "$@"
+        return 0
+      }
+    done
+    if spec_pr_branch_hit "${@:4}"; then
+      deny_now "$(spec_pr_branch_text "$3")"
+      return 0
+    fi
+  fi
+  queue_protected "$@"
+}
+
+# remote_delete_deny <what> <branch> — the reason for deleting, on the remote,
+# a unit branch (the worker tier's refusal) or a spec's amendment or
+# spec-rework branch (the worker's and the tower's).
+remote_delete_deny() {
+  if is_spec_family "$2"; then
+    printf '%s' "$1 deletes $(sanitize_printable "$2" 'a spec branch') on the remote, a spec PR branch (a spec's amendment or spec-rework branch) and so a spec branch; neither a worker nor the tower deletes one, since deleting and pushing it again would rewrite it with no lease - refusing. Leave it to the operator."
+    return 0
+  fi
   printf '%s' "$1 deletes $(sanitize_printable "$2" 'a unit branch') on the remote; a worker never deletes a unit branch, its own included, since deleting and pushing it again would publish a rewrite with no lease - refusing. Add new commits, or publish a rewrite of your own draft branch through scripts/worker-branch-sync.sh push."
 }
 
@@ -4046,7 +4574,7 @@ classify_git() {
   fi
   if [ "$TIER" = tower ] && { [ "$LC" = fetch ] || { [ "$LC" = remote ] && [ -n "$rsub" ] && [ "$rsub" != show ] && [ "$rsub" != get-url ]; }; } \
     && { [ "$cflag" = 1 ] || [ "$GIT_ENV" = 1 ] || [ "$ST_CFG" = 1 ]; }; then
-    deny_now "this git $LC runs with -c configuration, a GIT_* variable, or a git config or remote change in the same command, any of which can set a refspec writing a local branch where the guard cannot read it - refusing (fail closed). Run it on its own, without them."
+    deny_now "this git $LC runs with -c configuration, a GIT_* variable, or a git config or remote change (an upstream-recording fetch or pull included) in the same command, any of which can set a refspec writing a local branch, or record what a later fetch or pull reads, where the guard cannot read it - refusing (fail closed). Run it on its own, without them."
     return 0
   fi
   [ "$TIER" != tower ] || classify_tower_git "$LC" "$k" "$dir" "$dir_ok"
@@ -4058,7 +4586,7 @@ classify_git() {
       # a filter program included.
       ST_FILT=1
       if [ "$GIT_ENV" = 1 ] || [ "$ST_CFG" = 1 ]; then
-        deny_now "this git $(sanitize_printable "$sub" 'subcommand') runs where git configuration is set in the same command or its environment (a GIT_* variable, git config, or git remote), so the guard cannot tell what it runs - refusing (fail closed). Run the configuration change and the command separately."
+        deny_now "this git $(sanitize_printable "$sub" 'subcommand') runs where git configuration is set in the same command or its environment (a GIT_* variable, git config, git remote, or an upstream-recording fetch or pull), so the guard cannot tell what it runs - refusing (fail closed). Run the configuration change and the command separately."
         return 0
       fi
       # git reads aliases from a repository the guard cannot place here.
@@ -4079,7 +4607,8 @@ classify_git() {
 
 # act_gate <what> <kind> — refuse a reserved act whose repository, config, or
 # state the guard cannot read: a foreign repository option, a GIT_* variable
-# or -c setting, or a change an earlier segment of the same command makes.
+# or -c setting, HOME or XDG_CONFIG_HOME on the act or before it, or a change
+# an earlier segment of the same command makes.
 # <kind> is merge, rewrite, or push. Returns 1 after queuing the refusal.
 act_gate() {
   local what=$1 kind=$2
@@ -4095,8 +4624,12 @@ act_gate() {
     deny_now "$what carries -c configuration, which can change what it does (a pull into a rebase, a push into a mirror) where the guard cannot read it - refusing (fail closed). Run it without -c."
     return 1
   fi
+  if [ "$G_CFGENV" = 1 ]; then
+    deny_now "$what runs with, or after, HOME or XDG_CONFIG_HOME set, dropped or possibly bound (by an assignment, a builtin, a nameref, or a name the guard cannot read) in the same command, which can move the global configuration git reads away from the one the guard reads - refusing (fail closed). Run it without that setting, as its own command."
+    return 1
+  fi
   if [ "$ST_CFG" = 1 ] || [ "$ST_REF" = 1 ]; then
-    deny_now "$what follows a git config, remote, branch, checkout, switch, reset, or ref change in the same command; the guard checks the state as it is before the command runs - refusing (fail closed). Run the change first, as its own command."
+    deny_now "$what follows a git config, remote, branch, checkout, switch, reset, or ref change, or a fetch or pull that records an upstream, in the same command; the guard checks the state as it is before the command runs - refusing (fail closed). Run the change first, as its own command."
     return 1
   fi
   if [ "$kind" = rewrite ] && { [ "$ST_PUSH" = 1 ] || [ "$ST_FETCH" = 1 ] || [ "$ST_HEAD" = 1 ]; }; then
@@ -4124,14 +4657,75 @@ git_state_after() {
   done
   case $1 in
     config)
-      [ "$ro" = 1 ] || [ "$pos" -lt 2 ] || ST_CFG=1
-      # Every word is read whatever ro says, since a value or value-pattern
-      # can spell a read verb (git config filter.y.clean sh list writes the
-      # key). Any filter key but required may be a program, and a section
-      # renamed into filter.* brings its keys along; an include, an editor or
-      # a word the shell may still expand (a brace sequence spells
-      # fil{t..t}er) may set anything. The rename word may follow the key, so
-      # it is looked for first.
+      # A config command reads only by a read option standing as an option
+      # (before the first argument, not after --, not as a value option's
+      # value) or by a leading list or get subcommand: a read word anywhere
+      # else is a key, value, value-pattern or comment, and git writes the key
+      # all the same. A removal, rename, replace, add or edit changes the
+      # configuration, and a removal can uncover a value a lower layer or an
+      # earlier include sets.
+      local cro=0 cw=0 skip=0 args=0 cpos=0 x nm
+      for a in "${SW[@]:$2}"; do
+        # A value option's value counts toward the words, so a one-argument
+        # form beside one reads as a write (fail closed).
+        if [ "$skip" = 1 ]; then
+          skip=0
+          cpos=$((cpos + 1))
+          continue
+        fi
+        case $a in
+          --un* | --rem* | --ren* | --rep* | --add | --ed* | -e | -[!-]*e*) cw=1 ;;
+        esac
+        # From the first argument on, git reads every word as one.
+        if [ "$args" = 1 ]; then
+          cpos=$((cpos + 1))
+          continue
+        fi
+        case $a in
+          --) args=1 ;;
+          --get | --get-all | --get-regexp | --get-urlmatch | --get-color | --get-colorbool | --list | -l) cro=1 ;;
+          -[!-]*)
+            # A short cluster takes the next word when its first value
+            # option (f or t) ends it; -fof carries its value attached.
+            nm=${a#-}
+            case $nm in
+              *[ft])
+                case ${nm%?} in *[ft]*) ;; *) skip=1 ;; esac
+                ;;
+            esac
+            ;;
+          --?*)
+            # A value option in any abbreviation git takes (--c, --comm)
+            # takes the next word, whatever it spells.
+            nm=${a#--}
+            for x in comment file blob type default value; do
+              case $x in "$nm"*) skip=1 ;; esac
+            done
+            ;;
+          -*) ;;
+          list | get)
+            cro=1
+            args=1
+            ;;
+          set | unset | rename-section | remove-section | edit)
+            cw=1
+            args=1
+            ;;
+          *)
+            args=1
+            cpos=$((cpos + 1))
+            ;;
+        esac
+      done
+      [ "$cw" = 0 ] || ST_CFG=1
+      [ "$cro" = 1 ] || [ "$cpos" -lt 2 ] || ST_CFG=1
+      # Every word is screened here whatever the read evidence says, since a
+      # value or value-pattern can spell a read verb (git config
+      # filter.y.clean sh list writes the key). Any filter key but required
+      # may be a program, and a section renamed into filter.* brings its keys
+      # along; an include, an editor or a word the shell may still expand (a
+      # brace sequence spells fil{t..t}er) may set anything. The rename word
+      # may follow the key, so it is looked for first.
       renaming=0
       for a in "${SW[@]:$2}"; do
         case $a in --ren* | rename-section) renaming=1 ;; esac
@@ -4154,14 +4748,93 @@ git_state_after() {
     remote)
       case $rsub in '' | show | get-url) ;; *) ST_CFG=1 ;; esac
       ;;
-    branch | tag) [ "$ro" = 1 ] || [ "$pos" = 0 ] || ST_REF=1 ;;
+    tag) [ "$ro" = 1 ] || [ "$pos" = 0 ] || ST_REF=1 ;;
+    branch)
+      # Only a list-mode option makes a branch name a pattern; beside -v, or
+      # spelled list or show, it creates a branch, whose upstream git may
+      # record. A move, copy, delete, force, upstream or description option,
+      # in any abbreviation git takes, writes whatever stands beside it, and
+      # an upstream set in one word leaves no positional. A value option's
+      # value, spelled in full or abbreviated to two letters or more (--sor
+      # -committerdate), is neither a name nor a cluster; after -- or
+      # --end-of-options every word is a name.
+      # List mode is kept in four groups: --list and its siblings (-l, -a,
+      # -r), which --no-list clears; the --contains and --merged filters,
+      # which git keeps in list mode whatever follows; --points-at, which
+      # --no-points-at clears; and --show-current, which --no-show-current
+      # clears; each negation in any abbreviation git takes. A later list
+      # option sets its group again.
+      local bl_l=0 bl_f=0 bl_p=0 bl_c=0 bpos=0 skip=0 ends=0 x nm
+      for a in "${SW[@]:$2}"; do
+        if [ "$skip" = 1 ]; then
+          skip=0
+          continue
+        fi
+        if [ "$ends" = 1 ]; then
+          bpos=$((bpos + 1))
+          continue
+        fi
+        case $a in
+          --list | -l | -a | --all | -r | --remotes) bl_l=1 ;;
+          --contains* | --no-contains* | --merged* | --no-merged*) bl_f=1 ;;
+          --points-at*) bl_p=1 ;;
+          --show-current) bl_c=1 ;;
+        esac
+        case $a in
+          -- | --end-of-options) ends=1 ;;
+          --*)
+            nm=${a#--}
+            nm=${nm%%=*}
+            for x in move copy delete force track no-track set-upstream-to unset-upstream edit-description; do
+              case $x in "$nm"*) ST_REF=1 ;; esac
+            done
+            if [ "${#nm}" -ge 3 ]; then
+              x=no-list
+              case $x in "$nm"*) bl_l=0 ;; esac
+              x=no-points-at
+              case $x in "$nm"*) bl_p=0 ;; esac
+              x=no-show-current
+              case $x in "$nm"*) bl_c=0 ;; esac
+            fi
+            case $a in
+              *=*) ;;
+              *)
+                if [ "${#nm}" -ge 2 ]; then
+                  for x in sort format contains no-contains merged no-merged points-at; do
+                    case $x in "$nm"*) skip=1 ;; esac
+                  done
+                fi
+                ;;
+            esac
+            ;;
+          -?*)
+            case $a in -*[mMcCdDfut]*) ST_REF=1 ;; esac
+            ;;
+          *) bpos=$((bpos + 1)) ;;
+        esac
+      done
+      [ "$bl_l$bl_f$bl_p$bl_c" != 0000 ] || [ "$bpos" = 0 ] || ST_REF=1
+      ;;
     switch | checkout | update-ref | symbolic-ref | reset | worktree | stash | replace | notes) ST_REF=1 ;;
-    merge | pull | commit | cherry-pick | am | revert | rebase) ST_HEAD=1 ;;
+    merge | pull | commit | cherry-pick | am | revert | rebase)
+      ST_HEAD=1
+      # pull --set-upstream, or any abbreviation down to --set, records
+      # branch.<b>.merge.
+      if [ "$1" = pull ]; then
+        for a in "${SW[@]:$2}"; do
+          case $a in --set*) ST_CFG=1 ;; esac
+        done
+      fi
+      ;;
     push) ST_PUSH=1 ;;
     fetch)
       ST_FETCH=1
       for a in "${SW[@]:$2}"; do
-        case $a in -*) ;; *:*) ST_FETCHSPEC=1 ;; esac
+        case $a in
+          --set*) ST_CFG=1 ;;
+          -*) ;;
+          *:*) ST_FETCHSPEC=1 ;;
+        esac
       done
       ;;
   esac
@@ -4174,12 +4847,16 @@ classify_git_act() {
     merge | pull | rebase | commit | push) ;;
     *) return 0 ;;
   esac
-  for a in "${SW[@]:$((k + 1))}"; do
-    case $a in
-      --) break ;;
-      --help | -h) return 0 ;;
-    esac
-  done
+  # A push reads its own help flag, since one git takes as an option's value
+  # (--repo -h) leaves the push to run.
+  if [ "$sub" != push ]; then
+    for a in "${SW[@]:$((k + 1))}"; do
+      case $a in
+        --) break ;;
+        --help | -h) return 0 ;;
+      esac
+    done
+  fi
   case $sub in
     merge) classify_git_merge "$((k + 1))" "$dir" "$dir_ok" ;;
     pull) classify_git_pull "$((k + 1))" "$dir" "$dir_ok" ;;
@@ -4966,17 +5643,20 @@ classify_git_commit() {
 
 classify_git_push() {
   local k=$1 dir=$2 dir_ok=$3 n=${#SW[@]} w name endopts=0 b c force=0 bulk=0 del=0 repo_opt=0
-  local -a pos=() posl=()
+  local is_repo repo_val='' j help=0
+  local -a pos=()
   while [ "$k" -lt "$n" ]; do
     w=${SW[$k]}
     if [ "$endopts" = 1 ]; then
       pos[${#pos[@]}]=$w
-      posl[${#posl[@]}]=${SWL[$k]}
       k=$((k + 1))
       continue
     fi
     case $w in
-      --) endopts=1 ;;
+      # git takes every word after -- or --end-of-options as a positional
+      # (the remote, then refspecs).
+      -- | --end-of-options) endopts=1 ;;
+      -h | --help) help=1 ;;
       --no-*) ;;
       --*)
         name=${w#--}
@@ -4990,21 +5670,39 @@ classify_git_push() {
         done
         x=delete
         case $x in "$name"*) del=1 ;; esac
+        # --repo, or any abbreviation git takes for it, names the remote.
+        is_repo=0
+        x=repo
+        case $x in "$name"*) [ "${#name}" -lt 3 ] || is_repo=1 ;; esac
         case $w in
-          *=*) [ "$name" != repo ] || repo_opt=1 ;;
+          *=*)
+            if [ "$is_repo" = 1 ]; then
+              repo_opt=1
+              repo_val=${w#*=}
+            fi
+            ;;
           *)
-            case $name in
-              repo | push-option | receive-pack | exec | recurse-submodules)
-                [ "$name" != repo ] || repo_opt=1
-                k=$((k + 1))
-                ;;
-            esac
+            if [ "$is_repo" = 1 ]; then
+              repo_opt=1
+              k=$((k + 1))
+              repo_val=${SW[$k]:-}
+            else
+              # An abbreviated value option takes the next word as its value
+              # too, so it is never read as the remote.
+              for x in push-option receive-pack exec recurse-submodules; do
+                case $x in
+                  "$name"*)
+                    k=$((k + 1))
+                    break
+                    ;;
+                esac
+              done
+            fi
             ;;
         esac
         ;;
       -)
         pos[${#pos[@]}]=$w
-        posl[${#posl[@]}]=${SWL[$k]}
         ;;
       -*)
         b=${w#-}
@@ -5023,11 +5721,26 @@ classify_git_push() {
         ;;
       *)
         pos[${#pos[@]}]=$w
-        posl[${#posl[@]}]=${SWL[$k]}
         ;;
     esac
     k=$((k + 1))
   done
+  # Every word counts, not only the remote and refspecs: the shell expands
+  # --{delete,verbose} into options read above as none, and -{,v}o into
+  # -o -vo, so the value the guard skipped is spent as a refspec. An
+  # expansion could likewise turn a -h into an option's value, so this check
+  # comes before the help flag is honoured.
+  j=$1
+  while [ "$j" -lt "$n" ]; do
+    [ "${SWL[$j]}" = 1 ] \
+      || {
+        deny_now 'this git push spells a word through an expansion or pattern the guard cannot read, which could be an option or a target it refuses - refusing (fail closed). Write its options and branch literally (git push origin <branch>), or push HEAD.'
+        return 0
+      }
+    j=$((j + 1))
+  done
+  # A -h or --help git reads as an option prints usage and pushes nothing.
+  [ "$help" = 0 ] || return 0
   if [ "$force" = 1 ]; then
     deny_now 'this git push forces, and a raw force-push is refused at every tier. Push new commits instead; a worker whose launch record allows a draft-branch rewrite publishes it through scripts/worker-branch-sync.sh push, and any other force-push is the tower'"'"'s, on the operator'"'"'s explicit request.'
     return 0
@@ -5036,17 +5749,18 @@ classify_git_push() {
     deny_now 'this git push sends every branch (--all, --branches, --mirror) or prunes remote branches, which reaches main - refusing. Push your own branch by name.'
     return 0
   fi
-  local l
-  for l in ${posl[@]+"${posl[@]}"}; do
-    [ "$l" = 1 ] \
-      || {
-        deny_now 'this git push names its remote or refspec through an expansion the guard cannot read, so it cannot check the target against the protected set - refusing (fail closed). Name the branch literally (git push origin <branch>), or push HEAD.'
-        return 0
-      }
-  done
   if [ "$repo_opt" = 1 ] && [ "${#pos[@]}" -gt 0 ]; then
     deny_now 'this git push combines --repo with positional arguments, which the guard does not read - refusing (fail closed). Name the remote as the first argument.'
     return 0
+  fi
+  # With no positional argument, the remote is the one --repo names, so it is
+  # read as the remote a bare push goes to.
+  if [ "$repo_opt" = 1 ]; then
+    if [ -z "$repo_val" ]; then
+      deny_now 'this git push gives --repo but names no remote with it - refusing (fail closed). Name the remote as the first argument.'
+      return 0
+    fi
+    pos[0]=$repo_val
   fi
   local refs=() r i=1
   while [ "$i" -lt "${#pos[@]}" ]; do
@@ -5068,28 +5782,40 @@ classify_git_push() {
     refs[${#refs[@]}]=$r
     i=$((i + 1))
   done
-  # Deleting a unit branch on the remote, and pushing it again, would publish
-  # a rewrite with no lease: refused to the worker tier whatever the branch's
-  # state.
-  if [ "$TIER" = worker ]; then
+  # Deleting a unit branch, or a spec's amendment or spec-rework branch, on the
+  # remote and pushing it again would publish a rewrite with no lease: refused
+  # to the worker tier whatever the branch's state, and the spec branches to
+  # the tower too, which rewrites no spec branch.
+  if [ "$TIER" != mission-control ]; then
     local t
     for r in ${refs[@]+"${refs[@]}"}; do
       t=''
       if [ "$del" = 1 ]; then
         t=$r
       else
-        case $r in :?*) t=${r#:} ;; esac
+        # An all-zero source is the null object id, which deletes too.
+        case $r in
+          :?*) t=${r#:} ;;
+          0*:?*) case ${r%%:*} in *[!0]*) ;; *) t=${r#*:} ;; esac ;;
+        esac
       fi
       t=${t#refs/heads/}
       t=${t#heads/}
-      if [ -n "$t" ] && is_unit_branch "$t"; then
-        deny_now "$(worker_delete_deny "this git push" "$t")"
+      if [ -n "$t" ] && { { [ "$TIER" = worker ] && is_unit_branch "$t"; } || is_spec_family "$t"; }; then
+        deny_now "$(remote_delete_deny "this git push" "$t")"
         return 0
       fi
     done
   fi
   act_gate 'this git push' push || return 0
   need_dir "$dir_ok" 'this git push' || return 0
+  # The record is tab-separated, so a tab or newline in a field would split it.
+  case "$dir ${pos[*]-}" in
+    *"$TAB"* | *"$NL"*)
+      deny_now 'this git push carries a tab or newline in its directory, remote or refspec, which the guard does not read - refusing (fail closed). Name them as plain words.'
+      return 0
+      ;;
+  esac
   local alone=0
   [ "${#SEG_S[@]}" != 1 ] || alone=1
   PENDING[${#PENDING[@]}]="push$TAB$dir$TAB$del$TAB$alone$TAB${pos[0]:-}$TAB${refs[*]-}"
@@ -5262,6 +5988,8 @@ spec_route() {
 # (kickoff_amendment_scope) names planwright/<spec>/amendment-<n> alone, and
 # denies when another spec's kickoff could share that scope. 1 otherwise.
 # KSN_NAME: the branch's last component, set when 0.
+# scripts/worker-session-record.sh records a PR base for the same branch
+# shapes; the two change together.
 KSN_NAME=''
 kickoff_scope_names() {
   local b=$1 rest spec name
@@ -5293,7 +6021,8 @@ kickoff_scope_names() {
 # spec_branch_checkout <dir> [<act, for a refusal>] — 0 when the session's
 # project directory is a linked worktree with a spec branch its launch names
 # checked out (the session record's spec_branch, or its kickoff scope's,
-# kickoff_scope_names) and <dir> is that same checkout; sets SBC_BRANCH. Any other state, a unit branch
+# kickoff_scope_names) and <dir> is that same checkout; sets SBC_BRANCH,
+# SBC_SIGNOFF and SBC_RECORD (below). Any other state, a unit branch
 # included, is 1 and leaves the ordinary rules to decide. A kickoff's own
 # planwright/<spec>/spec is in the protected floor, which governs pushes; its
 # kickoff's sign-off push reaches it through the kickoff push helper, which
@@ -5306,8 +6035,12 @@ kickoff_scope_names() {
 # read exempts the floor's own entry alone (signoff_added_protection): the push
 # from it is decided by signoff_push_check, and eval_merge admits it the one
 # bare base merge.
+#
+# SBC_RECORD is 1 when the launch record, not a kickoff scope, names the
+# branch, whatever its kind; signoff_push_check admits a push only then.
 SBC_BRANCH=''
 SBC_SIGNOFF=0
+SBC_RECORD=0
 
 # signoff_seg_match <pattern> <branch> — protected-branch.sh's matching, both
 # names case-folded: segment by segment, `*` within one segment, the same
@@ -5384,10 +6117,28 @@ is_signoff_branch() {
   [ "${1##*/}" = spec ]
 }
 
+# is_merge_route_branch <branch> — 0 for an amendment branch
+# (planwright/<spec>/amendment-<n>) or a spec-rework branch
+# (planwright/<spec>/spec-rework), given a name in the same shape: the spec PR
+# branches whose recorded worker pushes merges of main (signoff_push_check).
+# Every other spelling the spec PR branch rule catches stays refused.
+is_merge_route_branch() {
+  case $1 in planwright/flight/*) return 1 ;; esac
+  case ${1##*/} in
+    spec-rework) return 0 ;;
+    amendment-[0-9]*)
+      case ${1##*/amendment-} in *[!0-9]*) return 1 ;; esac
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 spec_branch_checkout() {
   local d=$1 what=${2:-this git merge} pdir=${CLAUDE_PROJECT_DIR:-} b top gd kick=0
   SBC_BRANCH=''
   SBC_SIGNOFF=0
+  SBC_RECORD=0
   [ "$TIER" = worker ] && [ -n "$pdir" ] && [ -d "$pdir" ] || return 1
   b=$(current_branch "$pdir")
   [ -n "$b" ] && ! is_unit_branch "$b" || return 1
@@ -5401,6 +6152,7 @@ spec_branch_checkout() {
   [ "$(current_branch "$d")" = "$b" ] || return 1
   checkout_of "$d" && [ "$CO_TOP" = "$top" ] && [ "$CO_GD" = "$gd" ] || return 1
   SBC_BRANCH=$b
+  [ "$kick" = 1 ] || SBC_RECORD=1
   if [ "$kick" = 0 ] && is_signoff_branch "$b"; then
     signoff_added_protection "$d" "$what" "$b"
     SBC_SIGNOFF=1
@@ -5662,6 +6414,26 @@ check_root_unpushed() {
     || emit_deny 'this history rewrite names a commit a remote-tracking ref already contains; pushed history stays append-only - refusing. Add a new commit instead.'
 }
 
+# merge_dst <dir> <branch> — set MD to the branch named by
+# branch.<branch>.merge, where push.default=upstream sends <branch>: a
+# refs/heads/ value is that branch, and a value outside refs/ is the branch it
+# spells, heads/ dropped, since the remote resolves it so. Empty when unset or
+# a ref outside refs/heads/. A bare push checks it whatever push.default says,
+# so a stricter read never depends on that setting.
+merge_dst() {
+  local m
+  MD=''
+  m=$(gitq "$1" config --get "branch.$2.merge") || m=''
+  case $m in
+    '') return 0 ;;
+    refs/heads/*) MD=${m#refs/heads/} ;;
+    refs/*) return 0 ;;
+    *) MD=${m#heads/} ;;
+  esac
+  valid_branch "$MD" \
+    || emit_deny "this git push sends $(sanitize_printable "$2" 'a branch') to branch.<branch>.merge, which names a destination the guard will not check ($(sanitize_printable "$m" 'unprintable')) - refusing (fail closed). Name the destination: git push <remote> <branch>:<branch>."
+}
+
 # sgitq — gitq blind to replace objects, as pack-objects is when the push
 # sends the real ones; every sign-off read goes through it.
 sgitq() {
@@ -5757,20 +6529,24 @@ signoff_transport_stock() {
 }
 
 # signoff_push_check <dir> <del> <alone> <remote> <src> <branch> — 0 when a
-# push to the sign-off branch the launch record names is a forward-merge of
-# main and nothing else: the command's only act, no delete, run in the
-# worktree holding the branch (spec_branch_checkout), the branch's own
+# push to the spec branch the launch record names (a sign-off, amendment-<n>
+# or spec-rework branch: is_signoff_branch, is_merge_route_branch; the name
+# predates the latter two) is a forward-merge of main and nothing else: the
+# command's only act, no delete, run in the worktree holding the branch
+# (spec_branch_checkout), the branch's own
 # remote over a stock transport, no local state that changes git's reads
 # (signoff_local_trusted), a HEAD or local-branch source, and, against
 # the PR head and the remote's default branch as the remote itself reports
 # them, a fast-forward whose every new commit off that base lies on the
 # first-parent line and is a two-parent merge of a base commit whose tree is
-# the clean merge of its parents. SPC_WHY says why not.
+# the clean merge of its parents. SPC_WHY says why not. Its caller has
+# already refused the push unless worker_base_merge is allow (eval_push).
 SPC_WHY=''
 signoff_push_check() {
-  local d=$1 del=$2 alone=$3 rem=$4 src=$5 sb=$6 want base hoid roid moid lroid lmoid all fp fpm c line ls lines oldest_p1='' n=0 rc=0
+  local d=$1 del=$2 alone=$3 rem=$4 src=$5 sb=$6 sig=0 want base hoid roid moid lroid lmoid all fp fpm c line ls lines oldest_p1='' n=0 rc=0
   local -a par
   SPC_WHY=''
+  ! is_signoff_branch "$sb" || sig=1
   [ "$del" = 0 ] || {
     SPC_WHY='this push deletes'
     return 1
@@ -5779,8 +6555,8 @@ signoff_push_check() {
     SPC_WHY='this push is not the command'"'"'s only act, so what it pushes may change after the guard reads it; run it on its own'
     return 1
   }
-  { spec_branch_checkout "$d" 'this git push' && [ "$SBC_SIGNOFF" = 1 ] && [ "$SBC_BRANCH" = "$sb" ]; } || {
-    SPC_WHY="it runs outside the worktree holding $(sanitize_printable "$sb" 'the sign-off branch') (the session's own linked worktree, with that branch checked out); push from there"
+  { spec_branch_checkout "$d" 'this git push' && [ "$SBC_RECORD" = 1 ] && [ "$SBC_SIGNOFF" = "$sig" ] && [ "$SBC_BRANCH" = "$sb" ]; } || {
+    SPC_WHY="it runs outside the worktree holding $(sanitize_printable "$sb" 'the branch') (the session's own linked worktree, with that branch checked out); push from there"
     return 1
   }
   want=$(gitq "$d" config --get "branch.$sb.remote") || want=''
@@ -5904,7 +6680,7 @@ EOF
 }
 
 eval_push() {
-  local dir=${1%%"$TAB"*} rest=${1#*"$TAB"} del alone remote refs r src dst targets=() cb signoff=''
+  local dir=${1%%"$TAB"*} rest=${1#*"$TAB"} del alone remote refs r src dst targets=() cb recb=''
   del=${rest%%"$TAB"*}
   rest=${rest#*"$TAB"}
   alone=${rest%%"$TAB"*}
@@ -5937,12 +6713,15 @@ eval_push() {
         ;;
     esac
     targets[${#targets[@]}]=$cb
-    upstream_of "$dir" "$cb"
-    [ -z "$UP_BRANCH" ] || targets[${#targets[@]}]=$UP_BRANCH
+    merge_dst "$dir" "$cb"
+    [ -z "$MD" ] || targets[${#targets[@]}]=$MD
   else
+    local named_src=0 rp pd recb_ok=0
     if [ "$TIER" = worker ] && checkout_of "$dir"; then
       record_spec_branch "$CO_TOP"
-      ! is_signoff_branch "$SPEC_BRANCH" || signoff=$SPEC_BRANCH
+      if is_signoff_branch "$SPEC_BRANCH" || is_merge_route_branch "$SPEC_BRANCH"; then
+        recb=$SPEC_BRANCH
+      fi
     fi
     for r in $refs; do
       case $r in
@@ -5950,9 +6729,14 @@ eval_push() {
           src=${r%%:*}
           dst=${r#*:}
           ;;
+        HEAD | @)
+          src=$r
+          dst=$r
+          ;;
         *)
           src=$r
           dst=$r
+          named_src=1
           ;;
       esac
       [ -n "$dst" ] || emit_deny 'this git push carries a refspec with an empty destination, which the guard does not read - refusing (fail closed).'
@@ -5967,15 +6751,62 @@ eval_push() {
       esac
       valid_branch "$dst" \
         || emit_deny "this git push names a destination the guard will not check ($(sanitize_printable "$dst" 'unprintable')) - refusing (fail closed)."
-      if [ -n "$signoff" ] && [ "$dst" = "$signoff" ]; then
-        signoff_push_check "$dir" "$del" "$alone" "$remote" "$src" "$dst" \
+      if [ -n "$recb" ] && [ "$dst" = "$recb" ]; then
+        read_knob worker_base_merge "$dir" allow deny
+        [ "$KNOB_VAL" = allow ] \
+          || emit_deny "this git push to $(sanitize_printable "$dst" 'a spec branch') is refused: worker_base_merge is deny, which refuses the push of a merge of main to the spec branch a launch record names as it refuses the merge. The operator syncs this branch with its base."
+        if signoff_push_check "$dir" "$del" "$alone" "$remote" "$src" "$dst"; then
+          recb_ok=1
+          continue
+        fi
+        ! is_signoff_branch "$dst" \
           || emit_deny "this git push to $(sanitize_printable "$dst" 'a spec sign-off branch') is refused: $SPC_WHY. Only that spec's kickoff writes its sign-off branch; a session launched on its pull request pushes there only a fast-forward that adds nothing but clean merges of main, as the command's only act."
-        continue
+        emit_deny "this git push to $(sanitize_printable "$dst" 'a spec PR branch'), a spec PR branch, is refused: $SPC_WHY. The worker its launch record names pushes there only a fast-forward that adds nothing but clean merges of main, by explicit refspec from its own worktree holding the branch, as the command's only act; any other change goes through its kickoff session or the operator."
       fi
       targets[${#targets[@]}]=$dst
     done
+    # git sends a named source with no :<dst> where remote.<remote>.push maps
+    # it, forcing it when that refspec carries a +, else under
+    # push.default=upstream (or tracking) to branch.<source>.merge; HEAD is
+    # never mapped.
+    if [ "$named_src" = 1 ]; then
+      rp=$(gitq "$dir" config --get-all "remote.$remote.push") || rp=''
+      [ -z "$rp" ] \
+        || emit_deny "this git push names a refspec with no destination, and remote.$(sanitize_printable "$remote" '<remote>').push is configured, which git applies to it (another destination, or a + that forces it) and the guard does not read - refusing (fail closed). Name the destination: git push <remote> <branch>:<branch>."
+      pd=$(gitq "$dir" config --get push.default) || pd=''
+      case $(lower "$pd") in
+        upstream | tracking)
+          # A full refs/heads/ name is that branch; a shorter one may be the
+          # branch it spells or, after heads/, the one git also tries, so
+          # both are read.
+          for r in $refs; do
+            case $r in *:* | HEAD | @) continue ;; esac
+            case $r in
+              refs/heads/*) src=${r#refs/heads/} ;;
+              heads/?*)
+                src=${r#heads/}
+                merge_dst "$dir" "$r"
+                [ -z "$MD" ] || targets[${#targets[@]}]=$MD
+                ;;
+              *) src=$r ;;
+            esac
+            merge_dst "$dir" "$src"
+            # The recorded spec branch mapped onto itself is the push its
+            # check already admitted; any other mapped destination is read.
+            if [ "$recb_ok" = 1 ] && [ "$src" = "$recb" ] && [ "$MD" = "$recb" ]; then
+              continue
+            fi
+            [ -z "$MD" ] || targets[${#targets[@]}]=$MD
+          done
+          ;;
+      esac
+    fi
   fi
-  [ "${#targets[@]}" = 0 ] || check_unprotected "$dir" 'this git push' "${targets[@]}"
+  [ "${#targets[@]}" != 0 ] || return 0
+  if spec_pr_branch_hit "${targets[@]}"; then
+    emit_deny "$(spec_pr_branch_text 'this git push')"
+  fi
+  check_unprotected "$dir" 'this git push' "${targets[@]}"
 }
 
 # --------------------------------------------------------------------------
@@ -6122,8 +6953,19 @@ RE_MC_DATA_SCRATCHVAR='^\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)
 RE_MC_DATA_MEMORY='^(~|\$HOME|\$\{HOME\}|/[^$`*?[{]*)/\.c[l]aude/(projects/[^/$`*?[{]+/memory|tasks)/'
 # A word that runs the text it is handed, so quoted text stays in view.
 RE_MC_INTERPRETER='(^|[^[:alnum:]_.-])(sh|bash|zsh|dash|ksh|fish|eval|source|python3?|perl|ruby|node|xargs|ssh)([^[:alnum:]_-]|$)'
+# A cluster that may end in env's -S, loosely, where a match only decides how a
+# command is read: the screen's opening tests and its quoted-redirect test.
+RE_MC_SPLIT_S='-[A-Za-z]*S'
+# env, past its options and the values -u, -C, -a and BSD's -P, -L and -U take
+# (and --unset, --chdir and --argv0 in any prefix), at its first cluster
+# reaching -S before another value letter, or at --split-string= in any prefix,
+# with the string glued on (env -Scp, env -iS'tee f', env --split-string=vi):
+# the string runs as a command (mc_env_split). The bracket before that S is
+# any letter or digit but env's value letters, uCSaPLU; keep them in step with
+# mc_env_glued_s and mc_wrap_opt_value's env row.
+RE_MC_ENV_SPLIT='(^|[^[:alnum:]_.-])[Ee][Nn][Vv](([[:space:]]+(-[^uCSaPLU[:space:]-]*[uCaPLU][[:space:]]+[^[:space:];&|]+|--(u|c|a)[a-z0-9-]*[[:space:]]+[^[:space:];&|]+|-[^uCSaPLU[:space:]-]*([uCaPLU][^[:space:]]*)?|--[^s[:space:]][^[:space:]]*|--s[^=[:space:]]*))*)[[:space:]]+(-[ABD-KMNOQRTV-Zb-tv-z0-9]*S|--s(p(l(i(t(-(s(t(r(i(ng?)?)?)?)?)?)?)?)?)?)?=)[^[:space:]]'
 # A write verb in unparsed text; sed counts only with an in-place flag.
-RE_MC_WRITE_VERB='(^|[^[:alnum:]_.-])(((cp|mv|install|ln|tee|dd|rsync|truncate)([^[:alnum:]_-]|$))|(sed[^;&|]*[[:space:]]-([A-Za-z]*i|-in-place)))'
+RE_MC_WRITE_VERB='(^|[^[:alnum:]_.-])((g?(cp|mv|install|ln|tee|dd|rsync|truncate)([^[:alnum:]_-]|$))|(g?sed[^;&|]*[[:space:]]-([A-Za-z]*i|-in-place)))'
 # A construct that can rebind a variable the screen is trusting.
 RE_MC_REBIND='(^|[^[:alnum:]_])(eval|printf[[:space:]]+-v|declare|typeset|local|read|mapfile|readarray|unset|source|export[[:space:]]+-n)([^[:alnum:]_]|$)|\$\{!'
 MC_SETTINGS_DENY='mission control writes no settings or configuration file, and this command names one, or could through an expansion, in a form that is not a plain read - refusing. Read it with a plain reader such as cat, grep or jq, and hand a settings change to the operator ready to apply.'
@@ -6149,7 +6991,7 @@ MC_HOME_REBOUND=0
 MC_TMP_REBOUND=0
 # Verbs that copy, move, link or unpack: in their command, a path that does
 # not exist yet may become a link before a write lands on it.
-RE_MC_COPYISH='(^|[^[:alnum:]_.-])(cp|mv|ln|link|rsync|tar|bsdtar|unzip|cpio|pax)([^[:alnum:]_-]|$)'
+RE_MC_COPYISH='(^|[^[:alnum:]_.-])(g?(cp|mv|ln|link|rsync|tar)|bsdtar|unzip|cpio|pax)([^[:alnum:]_-]|$)'
 # Command words that run the next word as the command, whose options
 # mc_unwrap can skip.
 RE_MC_WRAPPER='^(env|nice|nohup|setsid|timeout|stdbuf|time|command|builtin|exec|sudo|doas|busybox|xargs)$'
@@ -6162,14 +7004,71 @@ RE_MC_RUNNER='^(env|sudo|doas|xargs|nohup|nice|ionice|timeout|gtimeout|stdbuf|se
 RE_MC_RUNNER_CMD=${RE_MC_RUNNER#^}
 RE_MC_RUNNER_CMD='(^|[;&|(){}!]|'$'\n'')[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|then|do|else|elif|if|while|until|!)[[:space:]]+)*([^[:space:];&|()]*/)?'${RE_MC_RUNNER_CMD%$}'([[:space:]]|$)'
 # A write verb as a word. Keep it in step with mc_settings_screen's verb
-# dispatch: a verb missing here is screened bare but not behind a runner.
-RE_MC_WRITE_WORDS='(^|[^[:alnum:]_.-])(cp|mv|install|ln|link|tee|dd|rsync|truncate|sed|sort|c[u]rl|w[g]et|tar|unzip)([^[:alnum:]_-]|$)'
+# dispatch: a verb missing here is screened bare but not behind a runner. The
+# in-place editors (mc_inplace_targets) have their own text form,
+# RE_MC_INPLACE_*, kept in step with that parser's verbs.
+RE_MC_WRITE_WORDS='(^|[^[:alnum:]_.-])(g?(cp|mv|install|ln|link|tee|dd|rsync|truncate|sed|tar)|sort|c[u]rl|w[g]et|unzip)([^[:alnum:]_-]|$)'
+# The same verbs glued to a cluster that may end in env's -S, for the opening
+# test alone; keep the list in step with RE_MC_WRITE_WORDS.
+RE_MC_SPLIT_WORDS=$RE_MC_SPLIT_S'(g?(cp|mv|install|ln|link|tee|dd|rsync|truncate|sed|tar)|sort|c[u]rl|w[g]et|unzip)'
 # The same verbs as whole words among a runner's text: a script or file named
 # after a verb (install.sh, sort.py) is no verb.
 # shellcheck disable=SC2016 # a regex; the backquote is literal
-RE_MC_RUNNER_WORDS='(^|[[:space:];&|(`{=/])(cp|mv|install|ln|link|tee|dd|rsync|truncate|sed|sort|c[u]rl|w[g]et|tar|unzip)([[:space:];&|)`}]|$)'
+RE_MC_RUNNER_WORDS='(^|[[:space:];&|(`{=/])(g?(cp|mv|install|ln|link|tee|dd|rsync|truncate|sed|tar)|sort|c[u]rl|w[g]et|unzip)([[:space:];&|)`}]|$)'
 MC_UNPARSED_DENY='mission control writes no settings or configuration file, and this command runs a write verb or writer in text the guard cannot parse (a command substitution, say), so it cannot read the target - refusing (fail closed). Run the write in a command of its own, with no substitution.'
 MC_WRAPPED_DENY='mission control writes no settings or configuration file, and this command hands a write verb to another command (behind a wrapper, xargs, a shell or find) whose targets the guard cannot read - refusing (fail closed). Run the write verb on its own with its target spelled out.'
+MC_REPO_DENY='mission control edits no repository, and this command writes a path that lies inside one (read as written and followed on disk, from every directory the command may run in); every change goes through a session it dispatches.'
+MC_REPO_WRAPPED_DENY='mission control edits no repository, and this command runs an in-place editor (perl -i, ruby -i, awk with the inplace extension, ed, ex or vi) behind another command (xargs, find, a shell, eval, or a runner such as flock or ssh), in a here-document or here-string a shell reads, or in text the guard cannot parse, so it cannot read the files it rewrites - refusing (fail closed). Run the editor as its own command with its files spelled out; every repository change goes through a session it dispatches.'
+# An in-place editor run in text: its name opening a statement (past
+# assignments, keywords, a wrapper and its options, and a directory prefix),
+# so a word that is only an argument (grep ex, find -name vi) is none. perl or
+# ruby with a switch cluster reaching i past flag letters only (and ruby's -K
+# with its one code character), awk or gawk
+# including the inplace extension, and the line editors and vi, whose every
+# file operand is opened for writing. The name is matched in any letter case,
+# perl's and ruby's i in their own (it is no I). A closing parenthesis or
+# backquote opens no statement, so the word after one is an argument, save in
+# text holding a case statement (mc_inplace_text). An opaque runner opening a
+# statement puts the tool at any of its later words (RE_MC_INPLACE_OPAQUE).
+# shellcheck disable=SC2016 # a regex; the backquote is literal
+RE_MC_INPLACE_LEAD='(^|[;&|({]|'$'\n''|(^|[[:space:]=])`|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|then|do|else|elif|if|while|until|!|eval|env|nice|nohup|timeout|stdbuf|setsid|sudo|doas|exec|command|builtin|time|xargs|busybox|-[^[:space:]]*|[0-9][^[:space:]]*)[[:space:]]+)*([^[:space:];&|()]*/)?'
+# The tool as any word, for the words a runner may run as a command whose
+# place among them the guard cannot tell (flock <lock> <command>, ssh <host>).
+RE_MC_INPLACE_WORD_LEAD='(^|[[:space:]])([^[:space:]]*/)?'
+# The words between a tool and its in-place switch, within one statement (a
+# line break ends one).
+RE_MC_INPLACE_SPAN='[[:blank:]]+([^;&|'$'\n'']*[[:blank:]])?'
+# perl's and ruby's switches end at their first other word, so a run whose
+# first word is no switch (perl script.pl -i) is no in-place run; past a first
+# switch any words may stand before the i cluster, since a switch's value
+# (-I lib, -e 1) is a word of its own (mc_ipt_perl parses the rest).
+RE_MC_INPLACE_PERL_TOOL='([Pp][Ee][Rr][Ll]|[Rr][Uu][Bb][Yy])[0-9.]*[[:blank:]]+-([^;&|'$'\n'']*[[:blank:]]-)?([0-9acdfgnpsStTuUvwWXyhl]|K[^[:space:];&|])*i'
+# gawk's flags that take no value, which a cluster may hold before -i, -l,
+# -E, -f or -W (-bi inplace).
+RE_MC_AWK_FLAGS='[bcCghIkMnNOPrsStV]*'
+RE_MC_INPLACE_AWK_TOOL='(awk|gawk[0-9.-]*)'$RE_MC_INPLACE_SPAN'(-'$RE_MC_AWK_FLAGS'[ilE][[:space:]]*|(--|-'$RE_MC_AWK_FLAGS'W[[:space:]]*)(i|lo|e|fil)[a-z]*[=[:space:]][[:space:]]*|-'$RE_MC_AWK_FLAGS'f[[:space:]]*)([^[:space:];&|]*/)?inplace([.]awk|[.]so)?([[:space:];&|)]|$)'
+# Program text including the extension, anywhere after the tool: the program's
+# own semicolons and line breaks end no statement of the shell's, and its text
+# may open a word (--source=, -e) rather than follow a blank.
+RE_MC_INPLACE_AWK_INCLUDE='(awk|gawk[0-9.-]*)[[:blank:]].*@(include|load)[[:space:]]*([^[:space:];&|]*/)?inplace([.]awk|[.]so)?([^[:alnum:]_.-]|$)'
+# vim's names: the g, r and e prefixes, the diff and x suffixes, and a
+# distribution's vim.<build>. Keep in step with mc_inplace_targets.
+RE_MC_VIM_NAMES='vi|vimx?|vim[.][a-z0-9]+|view|vimdiff|gvimx?|gvim[.][a-z0-9]+|gview|gvimdiff|rvim|rview|rgvim|rgview|evim|eview|nvim'
+# shellcheck disable=SC2016 # a regex; the backquote is literal
+RE_MC_INPLACE_EDITOR_TOOL='(r?ed|ex|'$RE_MC_VIM_NAMES')([[:space:];&|)`}]|$)'
+# The same tools named anywhere, as a word: the screen's opening test, which
+# only decides whether a command is parsed at all (a shell's command string
+# runs a tool its own words never put in command position).
+RE_MC_INPLACE_NAMES='(^|[^[:alnum:]_.-]|'$RE_MC_SPLIT_S')((perl|ruby)[0-9.]*|awk|gawk[0-9.-]*|g?sed|r?ed|ex|'$RE_MC_VIM_NAMES')([^[:alnum:]_-]|$)'
+# Runners that run their later words as a command, past options and values the
+# guard does not read (mc_unwrap reads RE_MC_WRAPPER's); the shells, the
+# interpreters, find, xargs and eval are read their own ways. Every name here
+# enters the runner check, RE_MC_RUNNER listing it or not.
+RE_MC_OPAQUE_NAMES='ionice|gtimeout|chronic|watch|flock|unbuffer|caffeinate|strace|ltrace|chroot|unshare|systemd-run|fakeroot|parallel|script|ssh|tmux|screen|taskset|chrt|su|runuser|setpriv|nsenter|bwrap|sg|entr|rlwrap|pkexec|at|batch|numactl|prlimit|setarch|linux32|linux64|faketime|xvfb-run|dbus-run-session|firejail|cpulimit|cgexec|choom|runcon|sshpass'
+RE_MC_OPAQUE_RUNNER='^('$RE_MC_OPAQUE_NAMES')$'
+# An opaque runner opening a statement, past its words: the tool after it may
+# be any of them.
+RE_MC_INPLACE_OPAQUE='('$RE_MC_OPAQUE_NAMES')'$RE_MC_INPLACE_SPAN'([^[:space:]]*/)?'
 # The hop bound for one link chain.
 readonly MC_HOP_MAX=40
 
@@ -6339,8 +7238,21 @@ mc_phys_dir() {
 # answer for itself), a chain past MC_HOP_MAX, more follows than
 # MC_FOLLOW_MAX, or the guard's deadline near. MC_PHYS_MISSING: 0 the path
 # exists, 1 only its last component is missing, 2 a directory above it is
-# missing too.
+# missing too. The last path followed is kept: the posture and repository
+# screens follow each target in turn, and the disk stands still between them.
+MC_RP_KEY=''
+MC_RP_PHYS=''
+MC_RP_MISSING=0
 mc_resolve_path() {
+  if [ -n "$MC_RP_KEY" ] && [ "$1" = "$MC_RP_KEY" ]; then
+    MC_PHYS=$MC_RP_PHYS MC_PHYS_MISSING=$MC_RP_MISSING
+    return 0
+  fi
+  mc_resolve_path_walk "$1" || return 1
+  MC_RP_KEY=$1 MC_RP_PHYS=$MC_PHYS MC_RP_MISSING=$MC_PHYS_MISSING
+}
+
+mc_resolve_path_walk() {
   local p=$1 n=0 dir leaf d rest phys tgt
   MC_PHYS_MISSING=0
   MC_FOLLOWS=$((MC_FOLLOWS + 1))
@@ -6527,6 +7439,233 @@ mc_reaches_posture() {
   return 1
 }
 
+# mc_repo_ancestor <absolute directory> — 0 when the directory or an ancestor
+# is a git work tree (it holds a .git entry) or a bare repository (HEAD,
+# objects and refs), or the path is not absolute.
+mc_repo_ancestor() {
+  local d=$1
+  case $d in /*) ;; *) return 0 ;; esac
+  while :; do
+    if [ -e "$d/.git" ] || { [ -f "$d/HEAD" ] && [ -d "$d/objects" ] && [ -d "$d/refs" ]; }; then
+      return 0
+    fi
+    [ "$d" != / ] || return 1
+    d=${d%/*}
+    [ -n "$d" ] || d=/
+  done
+}
+
+# mc_repo_path <absolute path> — 0 when a write to the path lands inside a
+# repository: the path as written or as followed on disk (mc_resolve_path) is
+# one, or lies in one, or it cannot be followed. A directory is the place a
+# copy lands in, so the walk starts at it; a file's starts at its parent.
+mc_repo_path() {
+  local d=$1
+  case $d in /*) ;; *) return 0 ;; esac
+  [ -d "$d" ] || d=${d%/*}
+  mc_repo_ancestor "${d:-/}" && return 0
+  mc_resolve_path "$1" || return 0
+  d=$MC_PHYS
+  [ -d "$d" ] || d=${d%/*}
+  mc_repo_ancestor "${d:-/}"
+}
+
+# mc_reaches_repo <literal word> — mc_repo_path for a write target, from every
+# directory the command may write it from (MC_REPO_BASES).
+mc_reaches_repo() {
+  local w=${1//[\"\'\\]/} b
+  case $w in /dev/null | /dev/stdout | /dev/stderr | /dev/tty) return 1 ;; esac
+  mc_tilde "$w" || return 0
+  w=$MC_TW
+  case $w in
+    /*)
+      mc_repo_path "$w"
+      return
+      ;;
+  esac
+  [ "$MC_BASES_OK" = 1 ] || return 0
+  for b in ${MC_REPO_BASES[@]+"${MC_REPO_BASES[@]}"}; do
+    mc_repo_path "${b%/}/$w" && return 0
+  done
+  return 1
+}
+
+# mc_runnable_text <text> — the text with what the shell only hands on as data
+# blanked, in MC_RT: a single-quoted span, and a double-quoted span bar the
+# command substitutions inside it, which run. For text no shell or runner is
+# handed (mc_inplace_unparsed), so quoted prose is no command.
+mc_runnable_text() {
+  local s=$1 out='' c i=0 n=${#1} q='' depth=0 seg
+  while [ "$i" -lt "$n" ]; do
+    c=${s:$i:1}
+    i=$((i + 1))
+    if [ "$depth" -gt 0 ]; then
+      out+=$c
+      case $c in
+        '(') depth=$((depth + 1)) ;;
+        ')') depth=$((depth - 1)) ;;
+      esac
+      continue
+    fi
+    if [ "$q" = "'" ]; then
+      [ "$c" != "'" ] || q=''
+      out+=' '
+      continue
+    fi
+    if [ "$q" = '"' ]; then
+      case $c in
+        '"') q='' ;;
+        \\) i=$((i + 1)) ;;
+        '$')
+          if [ "${s:$i:1}" = '(' ]; then
+            # shellcheck disable=SC2016 # the literal $( is the text kept
+            out+='$('
+            i=$((i + 1))
+            depth=1
+            continue
+          fi
+          ;;
+        '`')
+          # A backquoted substitution runs too, up to its closing backquote.
+          seg=${s:$i}
+          seg=${seg%%\`*}
+          out+="\`$seg\`"
+          i=$((i + ${#seg} + 1))
+          continue
+          ;;
+      esac
+      out+=' '
+      continue
+    fi
+    case $c in
+      "'" | '"')
+        q=$c
+        out+=' '
+        ;;
+      \\)
+        out+=$c${s:$i:1}
+        i=$((i + 1))
+        ;;
+      *) out+=$c ;;
+    esac
+  done
+  MC_RT=$out
+}
+
+# mc_quote_scan <text> — carry MC_QS, the quote open at the end of the text
+# read so far (', " or empty), across the text.
+mc_quote_scan() {
+  local s=$1 c i=0 n=${#1}
+  while [ "$i" -lt "$n" ]; do
+    c=${s:$i:1}
+    i=$((i + 1))
+    if [ "$MC_QS" = "'" ]; then
+      [ "$c" != "'" ] || MC_QS=''
+    elif [ "$MC_QS" = '"' ]; then
+      case $c in
+        \\) i=$((i + 1)) ;;
+        '"') MC_QS='' ;;
+      esac
+    else
+      case $c in
+        \\) i=$((i + 1)) ;;
+        "'" | '"') MC_QS=$c ;;
+      esac
+    fi
+  done
+}
+
+# mc_inplace_unparsed <text> — mc_inplace_text for a whole command text: read
+# whole, quotes dropped, where a shell or runner could run quoted text, else
+# only the text the shell itself runs (mc_runnable_text).
+mc_inplace_unparsed() {
+  local rc=1
+  # No tool's name anywhere: nothing to read (and no character scan).
+  shopt -s nocasematch
+  [[ ${1//[\"\'\\]/} =~ $RE_MC_INPLACE_NAMES ]] && rc=0
+  shopt -u nocasematch
+  [ "$rc" = 0 ] || return 1
+  mc_runnable_text "$1"
+  # A shell or runner the shell itself runs may run the quoted text too: the
+  # whole text is read, and so is each quoted span of more than one word as a
+  # command of its own (sh -c 'ed file'). The match is copied out first, since
+  # mc_inplace_text's own tests overwrite BASH_REMATCH.
+  if [[ $MC_RT =~ $RE_MC_INTERPRETER || $MC_RT =~ $RE_MC_RUNNER_CMD ]]; then
+    mc_inplace_text "$1" && return 0
+    local s=$1 re="'([^']*)'|\"([^\"]*)\"" m span
+    while [[ $s =~ $re ]]; do
+      m=${BASH_REMATCH[0]}
+      span=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
+      s=${s#*"$m"}
+      case $span in *[[:space:]]*) ! mc_inplace_text "$span" || return 0 ;; esac
+    done
+    return 1
+  fi
+  mc_inplace_text "$MC_RT"
+}
+
+# mc_env_split <text> — in MC_ES, the text with each env -S or --split-string=
+# string glued on parted off as a statement of its own (RE_MC_ENV_SPLIT); a
+# string opening with an option is read as env's again, so a later -S in it is
+# found. Callers whose patterns span words read the text as given too, apart:
+# a match in quoted data must not cut a write that follows it out of a scan.
+# The runner-word scans read the split text alone, as the split only adds
+# word boundaries. Run it outside nocasematch: a lowercase s is no -S, and a
+# word env does not open is no string of its (git log -Scp). Each match is
+# consumed, so the text is scanned once per match; past the bound the screen
+# refuses (fail closed).
+mc_env_split() {
+  local t=$1 out='' m pre n=0
+  case $t in *[Ee][Nn][Vv]*[S=]*) ;; *)
+    MC_ES=$t
+    return 0
+    ;;
+  esac
+  while [[ $t =~ $RE_MC_ENV_SPLIT ]]; do
+    n=$((n + 1))
+    [ "$n" -le 64 ] || emit_deny "$MC_WRAPPED_DENY"
+    m=${BASH_REMATCH[0]}
+    pre=${t%%"$m"*}
+    out+=$pre${m%?}' ; '
+    t=${t:$((${#pre} + ${#m} - 1))}
+    case $t in -*) t="env $t" ;; esac
+  done
+  MC_ES=$out$t
+}
+
+# mc_inplace_text <text> [word] — 0 when the text, its quotes and escapes
+# dropped, runs an in-place editor (RE_MC_INPLACE_*_TOOL, and
+# RE_MC_INPLACE_AWK_INCLUDE for awk program text): in command position
+# (RE_MC_INPLACE_LEAD), or with `word` as any word (RE_MC_INPLACE_WORD_LEAD).
+# In text holding a case statement a ) can end a pattern before a command, so
+# there it opens one.
+mc_inplace_text() {
+  local t=${1//[\"\'\\]/} rc=1 lead=$RE_MC_INPLACE_LEAD re u
+  if [ "${2:-}" = word ]; then
+    lead=$RE_MC_INPLACE_WORD_LEAD
+  else
+    lead="$lead($RE_MC_INPLACE_OPAQUE)?"
+  fi
+  re='(^|[;&|(){}[:space:]])case[[:space:]]'
+  [[ $t =~ $re ]] && t=${t//[)]/;}
+  # The text is read as given and, apart, with env's -S strings parted off.
+  mc_env_split "$t"
+  for u in "$t" "$MC_ES"; do
+    re=$lead$RE_MC_INPLACE_PERL_TOOL
+    [[ $u =~ $re ]] && return 0
+    shopt -s nocasematch
+    re=$lead$RE_MC_INPLACE_AWK_TOOL
+    [[ $u =~ $re ]] && rc=0
+    re=$lead$RE_MC_INPLACE_AWK_INCLUDE
+    [[ $u =~ $re ]] && rc=0
+    re=$lead$RE_MC_INPLACE_EDITOR_TOOL
+    [[ $u =~ $re ]] && rc=0
+    shopt -u nocasematch
+    [ "$rc" = 1 ] || return 0
+  done
+  return 1
+}
+
 # mc_env_rebound <name> — 0 when the command could rebind the variable, so its
 # value here is not the command's: an assignment, a declaring or reading verb
 # naming it as a bare word, a ${name:=} default, a nameref declaration (which
@@ -6545,10 +7684,12 @@ mc_env_rebound() {
 # substitution ($HOME/... aside), a cd whose target is relative,
 # expands, carries a . or .. step (bash's cd is logical, this lookup
 # physical), sits past a redirect or a line break, or more directories than
-# the bound.
+# the bound. MC_REPO_BASES is the same list but where a relative write can
+# only run after the one cd the command opens with (mc_cd_first).
 mc_rel_bases() {
-  local t=${1//[\"\'\\]/} cwd re seg w tgt b verb after
+  local t=${1//[\"\'\\]/} cwd re seg w tgt b verb after ncd=0
   MC_BASES=()
+  MC_REPO_BASES=()
   MC_BASES_OK=1
   cwd=''
   [ "$P_CWD_TYPE" != string ] || cwd=$P_CWD
@@ -6573,6 +7714,7 @@ mc_rel_bases() {
   while [[ $t =~ $re ]]; do
     verb=${BASH_REMATCH[2]} after=${BASH_REMATCH[3]}
     t=${t#*"${BASH_REMATCH[0]}"}
+    ncd=$((ncd + 1))
     if [ "$verb" = popd ]; then
       MC_BASES_OK=0
       continue
@@ -6623,7 +7765,34 @@ mc_rel_bases() {
     esac
   done
   [ "${#MC_BASES[@]}" -le 8 ] || MC_BASES_OK=0
+  MC_REPO_BASES=(${MC_BASES[@]+"${MC_BASES[@]}"})
+  if [ "$MC_BASES_OK" = 1 ] && [ "$ncd" = 1 ] && [ "${#MC_BASES[@]}" = 2 ] && mc_cd_first "$1"; then
+    MC_REPO_BASES=("${MC_BASES[1]}")
+  fi
   return 0
+}
+
+# mc_cd_first <text> — 0 when the command opens with a cd joined to the rest by
+# &&, and every later statement is joined the same way (a pipe within one
+# aside): nothing after the cd runs unless it moved the shell, so the working
+# directory the command started in is no place a relative write lands. Quoted
+# text is blanked first; quoted text a scan cannot blank (a quote left open, an
+# escape, a # beside quotes) is not read, so the cwd stays a base. The cd and
+# its && share a line: a bare cd ending its line is a statement of its own.
+mc_cd_first() {
+  local b after re
+  mc_blank_quotes "$1" all
+  b=$MC_BLANKED
+  if [ "$b" = "$1" ]; then
+    case $1 in *[\"\'\\]*) return 1 ;; esac
+  fi
+  re='^[[:space:]]*cd[[:blank:]][^;&|<>()`{}'$NL']*&&'
+  [[ $b =~ $re ]] || return 1
+  after=${b#"${BASH_REMATCH[0]}"}
+  # A here-document body dropped before this leaves its closing line break.
+  after=${after%"${after##*[![:space:]]}"}
+  re='[;()`{}'$NL']|\|\||(^|[^&>])&([^&>]|$)|\$\('
+  ! [[ $after =~ $re ]]
 }
 
 # mc_data_literal <word> — an expanding data-place target made literal, in
@@ -6959,12 +8128,34 @@ mc_under_store_root() {
   return 1
 }
 
-# mc_write_word_refused <word> [role] — 0 when a word in a write position
-# names a posture file or directory, could expand into one, leads to one on
-# disk, or cannot be followed there. <role> (default 1, a path the write
-# opens) is mc_target_posture's. MC_REFUSAL is the reason to give.
+# mc_write_word_refused <word> [role] [repo: 0|1|only|dd] — 0 when a word in a
+# write position names a posture file or directory, could expand into one,
+# leads to one on disk, or cannot be followed there, or, with <repo> 1, lands
+# inside a repository (mc_reaches_repo). <role> (default 1, a path the write
+# opens) is mc_target_posture's; <repo> defaults to 1 for every role but a copy
+# source (2), which is only read. <repo> `only` is the repository reading
+# alone, for a word an earlier call already passed through the posture screen:
+# it skips that screen's two on-disk follows (mc_write_via_link,
+# mc_reaches_posture). <repo> `dd` is the default for dd's operand, whose file
+# is named past of=; any other of= word is read both past the prefix and as the
+# path it spells. MC_REFUSAL is the reason to give.
 mc_write_word_refused() {
-  local w=${1#of=} rc
+  local w=${1#of=} rc repo=${3:-} lit=''
+  if [ "$repo" = dd ]; then
+    repo=''
+  else
+    case $1 in of=*) lit=./$1 ;; esac
+  fi
+  if [ -z "$repo" ]; then
+    repo=1
+    [ "${2:-1}" != 2 ] || repo=0
+  fi
+  # The path an of= word spells is read as well, posture first and the
+  # repository last, so a settings write keeps its own reason; both calls set
+  # their own MC_REFUSAL, the one exception to the rule below.
+  if [ -n "$lit" ] && [ "$repo" != only ]; then
+    ! mc_write_word_refused "$lit" "${2:-1}" 0 || return 0
+  fi
   # Each return 0 below gives the reason set last before it: keep a new check
   # beside the assignment that names its reason.
   MC_REFUSAL=$MC_SETTINGS_DENY
@@ -6978,7 +8169,7 @@ mc_write_word_refused() {
     mc_posture_word "$w" && return 0
   fi
   MC_REFUSAL=$MC_LINK_DENY
-  mc_write_via_link "$w" && return 0
+  [ "$repo" = only ] || ! mc_write_via_link "$w" || return 0
   MC_REFUSAL=$MC_SETTINGS_DENY
   if mc_expands "$w"; then
     # An expansion under a program home could assemble a link or a dot-dot
@@ -6990,12 +8181,26 @@ mc_write_word_refused() {
     mc_data_literal "$w" || rc=$?
     case $rc in
       0) w=$MC_DL ;;
-      2) return 1 ;;
+      2)
+        # A fresh mktemp -d directory sits in TMPDIR, or in /tmp with none set.
+        [ "$repo" != 0 ] || return 1
+        MC_REFUSAL=$MC_REPO_DENY
+        mc_repo_path "${TMPDIR:-/tmp}"
+        return
+        ;;
       *) return 0 ;;
     esac
   fi
   MC_REFUSAL=$MC_LINK_DENY
-  mc_reaches_posture "$w" "${2:-1}"
+  if [ "$repo" != only ]; then
+    mc_reaches_posture "$w" "${2:-1}" && return 0
+  fi
+  [ "$repo" != 0 ] || return 1
+  if [ -n "$lit" ]; then
+    ! mc_write_word_refused "$lit" "${2:-1}" only || return 0
+  fi
+  MC_REFUSAL=$MC_REPO_DENY
+  mc_reaches_repo "$w"
 }
 
 # mc_link_operand_refused <operand> <operands...> — 0 when an operand of a
@@ -7180,17 +8385,138 @@ XEOF_DOC
   MC_NODOC=$out
 }
 
+# mc_env_glued_s <option word> — 0 when env's option word carries its -S
+# string: a short cluster reaching S before any other letter that takes a
+# value, with the string glued on, or --split-string= in any prefix.
+# mc_env_sep_s <option word> — 0 when its short cluster ends at that S, or it
+# is --split-string, with the string in the next word. Keep the value
+# letters, uCSaPLU, in step with RE_MC_ENV_SPLIT and mc_wrap_opt_value's env
+# row.
+mc_env_glued_s() {
+  local c=${1#-} pre
+  case $1 in
+    --*=*)
+      mc_long_is "${1%%=*}" 3 --split-string
+      return
+      ;;
+    --*) return 1 ;;
+  esac
+  pre=${c%%[uCSaPLU]*}
+  [ "${c:${#pre}:1}" = S ] && [ -n "${c:$((${#pre} + 1))}" ]
+}
+mc_env_sep_s() {
+  local c=${1#-} pre
+  case $1 in
+    --*=*) return 1 ;;
+    --*)
+      mc_long_is "$1" 3 --split-string
+      return
+      ;;
+  esac
+  pre=${c%%[uCSaPLU]*}
+  [ "${c:${#pre}}" = S ]
+}
+
+# mc_env_string_runs <word> <sep: 0|1> — 0 when env's -S string in the word
+# (the whole word with sep 1, else past its S or =) names a command: a word
+# that is neither an option nor an assignment. env parts the string at any
+# blank or line break, and at \_.
+mc_env_string_runs() {
+  local s=$1 w ws=()
+  if [ "$2" = 0 ]; then
+    case $s in --*=*) s=${s#*=} ;; *) s=${s#*S} ;; esac
+  fi
+  s=${s//\\_/ }
+  s=${s//[\"\'\\]/}
+  s=${s//[$'\t\n\r\v\f']/ }
+  read -r -a ws <<<"$s"
+  for w in ${ws[@]+"${ws[@]}"}; do
+    case $w in
+      -*) ;;
+      *=*) [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || return 0 ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# mc_wrap_opt_value <wrapper> <option word> — 0 when the wrapper's option
+# takes the next word as its value: a long one with no = (in any prefix
+# getopt_long takes), or a short cluster whose first value letter ends it.
+# mc_unwrap's own option table is the posture reading's: keep every option it
+# names here too; this table may name more.
+mc_wrap_opt_value() {
+  local c vl pre
+  case $2 in
+    *=*) return 1 ;;
+    --?*)
+      c=$2
+      case $1 in
+        sudo)
+          mc_long_is "$c" 3 --user --group --type --other-user \
+            || mc_long_is "$c" 4 --host --close-from --role --command-timeout \
+            || mc_long_is "$c" 5 --prompt --chdir --chroot \
+            || mc_long_is "$c" 8 --login-class
+          ;;
+        env) mc_long_is "$c" 3 --unset --chdir --split-string --argv0 ;;
+        timeout) mc_long_is "$c" 3 --signal --kill-after ;;
+        nice) mc_long_is "$c" 3 --adjustment ;;
+        stdbuf) mc_long_is "$c" 3 --input --output --error ;;
+        time) mc_long_is "$c" 3 --format --output ;;
+        xargs)
+          mc_long_is "$c" 3 --arg-file --delimiter --process-slot-var \
+            || mc_long_is "$c" 7 --max-args --max-procs --max-chars
+          ;;
+        *) return 1 ;;
+      esac
+      ;;
+    -?*)
+      case $1 in
+        # BSD's -P (and FreeBSD's -L and -U) take a value too.
+        env) vl=uCSaPLU ;;
+        nice) vl=n ;;
+        timeout) vl=sk ;;
+        stdbuf) vl=ioe ;;
+        exec) vl=a ;;
+        sudo) vl=ugCpUhrtDRTc ;;
+        # BSD's -J, -R and -S take a value too.
+        xargs) vl=ILnPdEasJRS ;;
+        doas) vl=uCa ;;
+        time) vl=fo ;;
+        *) return 1 ;;
+      esac
+      c=${2#-}
+      # shellcheck disable=SC2295 # the bracket is a pattern of letters
+      pre=${c%%[$vl]*}
+      [ "$((${#pre} + 1))" = "${#c}" ]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # mc_unwrap — in MC_VI, the index in SW of the command a segment runs, past
 # any wrapper words (RE_MC_WRAPPER) with their options, option values, env
 # assignments and timeout's duration, and past the options segment_words
 # leaves when it drops a leading command or exec. MC_XARGS=1 when xargs is
-# among the wrappers.
+# among the wrappers. With `exact`, each wrapper option is read as getopt
+# reads it (a cluster's value letter, a long option's value in the next
+# word), and env's -S string ends the reading at the word holding it, its
+# index also in MC_ENV_SI (-1 for none): the option word itself when the string
+# is glued on (-Scp, --split-string=cp), MC_ENV_SEP 0, or the next word after
+# -S or --split-string, MC_ENV_SEP 1. A string of options and assignments
+# alone (mc_env_string_runs) names no command: it is stepped over and the
+# reading goes on. Without it, options are read as the posture screen always
+# has, whose refusals rest on that reading.
 mc_unwrap() {
-  local i=0 n=${#SW[@]} wrap
+  local i=0 n=${#SW[@]} wrap exact=${1:-}
   MC_XARGS=0
+  MC_ENV_SI=-1
+  MC_ENV_SEP=0
   while [ "$i" -lt "$n" ]; do
+    # exec's -a takes a name; after a dropped time, GNU time's -f and -o take
+    # a format and a file.
     case ${SW[$i]} in
-      -a) i=$((i + 2)) ;;
+      -a | -f | -o) i=$((i + 2)) ;;
       -*) i=$((i + 1)) ;;
       *) break ;;
     esac
@@ -7202,10 +8528,42 @@ mc_unwrap() {
     [ "$wrap" != xargs ] || MC_XARGS=1
     i=$((i + 1))
     while [ "$i" -lt "$n" ]; do
+      if [ "$exact" = exact ]; then
+        case ${SW[$i]} in
+          -?*)
+            # env's -S string, glued on or the next word, is the command it
+            # runs.
+            # A string of options and assignments alone names no command: env
+            # reads it as its own words and reads on.
+            if [ "$wrap" = env ]; then
+              if mc_env_glued_s "${SW[$i]}"; then
+                if mc_env_string_runs "${SW[$i]}" 0; then
+                  MC_ENV_SI=$i MC_ENV_SEP=0 MC_VI=$i
+                  return 0
+                fi
+                i=$((i + 1))
+                continue
+              fi
+              if mc_env_sep_s "${SW[$i]}" && [ $((i + 1)) -lt "$n" ]; then
+                if mc_env_string_runs "${SW[$((i + 1))]}" 1; then
+                  MC_ENV_SI=$((i + 1)) MC_ENV_SEP=1 MC_VI=$((i + 1))
+                  return 0
+                fi
+                i=$((i + 2))
+                continue
+              fi
+            fi
+            ! mc_wrap_opt_value "$wrap" "${SW[$i]}" || i=$((i + 1))
+            i=$((i + 1))
+            continue
+            ;;
+        esac
+      fi
+      # The posture reading's table; mc_wrap_opt_value holds all of it.
       case $wrap:${SW[$i]} in
         env:-u | env:-C | env:-S | env:--unset | env:--chdir | env:--split-string) i=$((i + 2)) ;;
         nice:-n | timeout:-s | timeout:-k | stdbuf:-[ioe] | exec:-a) i=$((i + 2)) ;;
-        sudo:-[ugCpUhrt] | xargs:-[ILnPdEas]) i=$((i + 2)) ;;
+        sudo:-[ugCpUhrt] | xargs:-[ILnPdEas] | doas:-[uC] | time:-[fo]) i=$((i + 2)) ;;
         *:-* | env:*=* | sudo:*=*) i=$((i + 1)) ;;
         *) break ;;
       esac
@@ -7288,17 +8646,494 @@ mc_outflag_screen() {
         outdir=$val
         ;;
     esac
-    ! mc_write_word_refused "$val" "$role" || emit_deny "$MC_REFUSAL"
+    # These writers' targets pass the posture screen alone: the repository
+    # screen covers the redirect, tee, dd, truncate, cp and mv destinations
+    # and the in-place editors.
+    ! mc_write_word_refused "$val" "$role" 0 || emit_deny "$MC_REFUSAL"
     case $verb:$key in *:-o | *:--output) outvals[${#outvals[@]}]=$val ;; esac
   done
   [ -n "$outdir" ] || return 0
   for w in ${outvals[@]+"${outvals[@]}"}; do
     case $w in
       /* | '~'*) ;;
-      *) ! mc_write_word_refused "${outdir%/}/$w" 1 || emit_deny "$MC_REFUSAL" ;;
+      *) ! mc_write_word_refused "${outdir%/}/$w" 1 0 || emit_deny "$MC_REFUSAL" ;;
     esac
   done
   return 0
+}
+
+# The in-place editors' operand parsers. Each reads the words of SW from
+# <first index> the way the tool's own option parser does, and on an in-place
+# run returns 0 with the files the tool rewrites in MC_IPT; 1 when the run
+# rewrites nothing. A word an option takes as its value is no file; a word the
+# parser cannot place counts as a file.
+
+# mc_ipt_word <index> — SW's word at the index, in MC_IW: a variable the
+# command assigned a plain literal (F=-i; sed $F) is read as that literal.
+mc_ipt_word() {
+  MC_IW=${SW[$1]}
+  [ "${SWL[$1]:-1}" = 1 ] || ! mc_resolve_word "$MC_IW" || MC_IW=$MC_RW
+}
+
+# mc_long_is <name> <shortest> <option>... — 0 when <name>, an option word up
+# to any =, is one of the options or a prefix of one at least <shortest>
+# characters long: getopt_long takes an unambiguous prefix as the option.
+mc_long_is() {
+  local c=$1 min=$2 o
+  shift 2
+  [ "${#c}" -ge "$min" ] || return 1
+  for o in "$@"; do
+    # shellcheck disable=SC2295 # the word is a literal prefix
+    case $o in "$c"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# mc_ipt_add <word> — append a file operand to MC_IPT; - (standard input) and
+# an empty word (BSD sed's -i '', no backup suffix) are no file.
+mc_ipt_add() {
+  case $1 in '' | -) return 0 ;; esac
+  MC_IPT[${#MC_IPT[@]}]=$1
+}
+
+# mc_ipt_files <script given> <positional words...> — MC_IPT from a tool's
+# positional words: with no script given by an option, the first is the
+# script and the rest are files.
+mc_ipt_files() {
+  local given=$1 w
+  shift
+  [ "$given" = 1 ] || [ "$#" = 0 ] || shift
+  for w in "$@"; do mc_ipt_add "$w"; done
+}
+
+# mc_ipt_sed <first> — GNU sed, whose parser permutes: -i, -iSUFFIX or
+# --in-place anywhere makes the run in-place; -e and -f (or --expression and
+# --file) give the script, so no positional word is; -l takes a value.
+mc_ipt_sed() {
+  local k=$1 n=${#SW[@]} w c ch j ip=0 given=0 val=0 ends=0 pos=()
+  while [ "$k" -lt "$n" ]; do
+    mc_ipt_word "$k"
+    w=$MC_IW
+    k=$((k + 1))
+    if [ "$val" = 1 ]; then
+      val=0
+      continue
+    fi
+    if [ "$ends" = 1 ]; then
+      pos[${#pos[@]}]=$w
+      continue
+    fi
+    case $w in
+      --) ends=1 ;;
+      --?*)
+        c=${w%%=*}
+        ! mc_long_is "$c" 3 --in-place || ip=1
+        # --f alone is ambiguous with --follow-symlinks, which sed refuses.
+        if mc_long_is "$c" 3 --expression || mc_long_is "$c" 4 --file; then
+          given=1
+          [ "$c" != "$w" ] || val=1
+        elif mc_long_is "$c" 3 --line-length; then
+          [ "$c" != "$w" ] || val=1
+        fi
+        ;;
+      -?*)
+        c=${w#-} j=0
+        while [ "$j" -lt "${#c}" ]; do
+          ch=${c:$j:1}
+          j=$((j + 1))
+          case $ch in
+            i)
+              ip=1
+              break
+              ;;
+            e | f | l)
+              [ "$ch" = l ] || given=1
+              [ "$j" -lt "${#c}" ] || val=1
+              break
+              ;;
+          esac
+        done
+        ;;
+      *) pos[${#pos[@]}]=$w ;;
+    esac
+  done
+  [ "$ip" = 1 ] || return 1
+  mc_ipt_files "$given" ${pos[@]+"${pos[@]}"}
+  return 0
+}
+
+# mc_ipt_chdir <dir> — apply one directory change to the calling mc_ipt_perl's
+# cdir (bash's dynamic scope): an absolute one replaces it, a relative one goes
+# under it.
+mc_ipt_chdir() {
+  case $1 in
+    /* | '~'*) cdir=$1 ;;
+    *) cdir=${cdir:+${cdir%/}/}$1 ;;
+  esac
+}
+
+# mc_ipt_perl <first> <perl|ruby> — perl or ruby, whose switches end at the
+# first word that is not one: a cluster's i makes the run in-place (the rest of
+# the cluster its backup suffix); e (and perl's E) gives the program, I (and
+# ruby's r and E) takes a value, 0 takes its octal or 0x hex digits and the
+# cluster goes on, and the switches that take the rest of their cluster end it.
+# ruby's -C, -X and -x<dir> (and perl's -x<dir>) change directory first, each
+# a relative one under the last, so a relative file is read under where they
+# lead. val is what the next word is: skip (a switch's value) or chdir.
+mc_ipt_perl() {
+  local k=$1 tool=$2 n=${#SW[@]} w c ch j ip=0 given=0 val='' stop=0 pos=() cdir='' f
+  while [ "$k" -lt "$n" ]; do
+    mc_ipt_word "$k"
+    w=$MC_IW
+    k=$((k + 1))
+    if [ "$val" = skip ]; then
+      val=''
+      continue
+    fi
+    if [ "$val" = chdir ]; then
+      val=''
+      mc_ipt_chdir "$w"
+      continue
+    fi
+    if [ "$stop" = 1 ]; then
+      pos[${#pos[@]}]=$w
+      continue
+    fi
+    case $w in
+      --) stop=1 ;;
+      -)
+        # The program comes from standard input.
+        stop=1
+        given=1
+        ;;
+      --?*)
+        # ruby's long options; the ones below take the next word when they
+        # carry no =.
+        case $tool:$w in
+          ruby:--encoding | ruby:--external-encoding | ruby:--internal-encoding | ruby:--enable | ruby:--disable | ruby:--dump | ruby:--backtrace-limit | ruby:--crash-report | ruby:--parser) val=skip ;;
+        esac
+        ;;
+      -?*)
+        c=${w#-} j=0
+        while [ "$j" -lt "${#c}" ]; do
+          ch=${c:$j:1}
+          j=$((j + 1))
+          case $tool:$ch in
+            *:i)
+              ip=1
+              break
+              ;;
+            *:0)
+              case ${c:$j:1} in
+                x | X)
+                  j=$((j + 1))
+                  while [ "$j" -lt "${#c}" ]; do
+                    case ${c:$j:1} in [0-9A-Fa-f]) j=$((j + 1)) ;; *) break ;; esac
+                  done
+                  ;;
+                *)
+                  while [ "$j" -lt "${#c}" ]; do
+                    case ${c:$j:1} in [0-7]) j=$((j + 1)) ;; *) break ;; esac
+                  done
+                  ;;
+              esac
+              ;;
+            ruby:C | ruby:X)
+              if [ "$j" -lt "${#c}" ]; then mc_ipt_chdir "${c:$j}"; else val=chdir; fi
+              break
+              ;;
+            perl:x | ruby:x)
+              [ "$j" -ge "${#c}" ] || mc_ipt_chdir "${c:$j}"
+              break
+              ;;
+            *:e | perl:E | *:I | ruby:r | ruby:E)
+              case $tool:$ch in *:e | perl:E) given=1 ;; esac
+              [ "$j" -lt "${#c}" ] || val=skip
+              break
+              ;;
+            perl:d)
+              # -d[t] reads on through the cluster; :module or =module ends it.
+              [ "${c:$j:1}" != t ] || j=$((j + 1))
+              case ${c:$j:1} in : | =) break ;; esac
+              ;;
+            # ruby's -K takes one character, its code, and reads on.
+            ruby:K) j=$((j + 1)) ;;
+            *:D | *:F | *:x | perl:C | perl:m | perl:M | perl:V) break ;;
+          esac
+        done
+        ;;
+      *)
+        stop=1
+        pos[${#pos[@]}]=$w
+        ;;
+    esac
+  done
+  [ "$ip" = 1 ] || return 1
+  mc_ipt_files "$given" ${pos[@]+"${pos[@]}"}
+  if [ -n "$cdir" ]; then
+    j=0
+    while [ "$j" -lt "${#MC_IPT[@]}" ]; do
+      f=${MC_IPT[$j]}
+      case $f in /* | '~'*) ;; *) MC_IPT[j]=${cdir%/}/$f ;; esac
+      j=$((j + 1))
+    done
+  fi
+  return 0
+}
+
+# mc_ipt_inplace_lib <word> — 0 when an awk include or load names the inplace
+# extension (inplace, inplace.awk or inplace.so, by any path), or expands, so
+# could.
+mc_ipt_inplace_lib() {
+  mc_expands "$1" && return 0
+  lc "${1##*/}"
+  case $LC in inplace | inplace.awk | inplace.so) return 0 ;; esac
+  return 1
+}
+
+# mc_ipt_awk_includes <program text> — 0 when awk program text includes or
+# loads the inplace extension.
+mc_ipt_awk_includes() {
+  local re='@(include|load)[[:space:]]*"([^"]*/)?inplace(\.awk|\.so)?"'
+  [[ $1 =~ $re ]]
+}
+
+# mc_ipt_awk_opt <letter> <value> — one awk option with its value, applied to
+# the calling mc_ipt_awk's ip, given, stop and val (bash's dynamic scope): -i
+# includes and -l loads a library, and -W spells a long option; -f, -e and -E
+# give the program, -E ending the options;
+# the program file named inplace.awk, or program text including it, is the
+# extension itself.
+mc_ipt_awk_opt() {
+  case $1 in
+    i | l) ! mc_ipt_inplace_lib "$2" || ip=1 ;;
+    W)
+      # -W name is --name, its value after = or in the next word.
+      mc_ipt_awk_long "--$2"
+      [ -n "$MC_AL" ] || return 0
+      case $2 in
+        *=*) mc_ipt_awk_opt "$MC_AL" "${2#*=}" ;;
+        *) val=$MC_AL ;;
+      esac
+      ;;
+    f | E)
+      given=1
+      [ "$1" != E ] || stop=1
+      lc "${2##*/}"
+      case $LC in inplace | inplace.awk) ip=1 ;; esac
+      ;;
+    e)
+      given=1
+      ! mc_ipt_awk_includes "$2" || ip=1
+      ;;
+  esac
+}
+
+# mc_ipt_awk_long <--name[=value]> — in MC_AL the short option a long one
+# spells, or nothing for one whose value the reading does not need.
+mc_ipt_awk_long() {
+  local c=${1%%=*}
+  MC_AL=''
+  if mc_long_is "$c" 3 --include; then
+    MC_AL=i
+  elif mc_long_is "$c" 3 --exec; then
+    MC_AL=E
+  elif mc_long_is "$c" 4 --file; then
+    MC_AL=f
+  elif mc_long_is "$c" 4 --source; then
+    MC_AL=e
+  elif mc_long_is "$c" 4 --load; then
+    MC_AL=l
+  elif mc_long_is "$c" 4 --assign --field-separator; then
+    MC_AL=v
+  fi
+}
+
+# mc_ipt_awk <first> — awk and gawk, whose options end at the program text:
+# including the inplace extension (mc_ipt_awk_opt, or the program text) makes
+# the run in-place; -f, -e and -E (or --file, --source, --exec) give the
+# program, so no positional word is; -v, -F, -l and -W take a value. A
+# var=value operand is an assignment, no file.
+mc_ipt_awk() {
+  local k=$1 n=${#SW[@]} w c ch j ip=0 given=0 val='' stop=0 pos=()
+  while [ "$k" -lt "$n" ]; do
+    mc_ipt_word "$k"
+    w=$MC_IW
+    k=$((k + 1))
+    if [ -n "$val" ]; then
+      # Cleared first: -W's value can name an option that takes one more.
+      ch=$val
+      val=''
+      mc_ipt_awk_opt "$ch" "$w"
+      continue
+    fi
+    if [ "$stop" = 1 ]; then
+      pos[${#pos[@]}]=$w
+      continue
+    fi
+    case $w in
+      --) stop=1 ;;
+      # A long option reads as -W's spelling of it.
+      --?*) mc_ipt_awk_opt W "${w#--}" ;;
+      -?*)
+        c=${w#-} j=0
+        while [ "$j" -lt "${#c}" ]; do
+          ch=${c:$j:1}
+          j=$((j + 1))
+          case $ch in
+            f | e | E | i | v | F | l | W)
+              if [ "$j" -lt "${#c}" ]; then
+                mc_ipt_awk_opt "$ch" "${c:$j}"
+              else
+                val=$ch
+              fi
+              break
+              ;;
+          esac
+        done
+        ;;
+      *)
+        stop=1
+        pos[${#pos[@]}]=$w
+        ;;
+    esac
+  done
+  if [ "$given" = 0 ] && [ "${#pos[@]}" -gt 0 ]; then
+    ! mc_ipt_awk_includes "${pos[0]}" || ip=1
+    pos=("${pos[@]:1}")
+  fi
+  [ "$ip" = 1 ] || return 1
+  for w in ${pos[@]+"${pos[@]}"}; do
+    [[ $w =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || mc_ipt_add "$w"
+  done
+  return 0
+}
+
+# mc_ipt_ed <first> — ed, which writes the file it edits: every operand but a
+# !command is one; -p (--prompt) takes a value.
+mc_ipt_ed() {
+  local k=$1 n=${#SW[@]} w c ch j val=0 ends=0
+  while [ "$k" -lt "$n" ]; do
+    mc_ipt_word "$k"
+    w=$MC_IW
+    k=$((k + 1))
+    if [ "$val" = 1 ]; then
+      val=0
+      continue
+    fi
+    if [ "$ends" = 0 ]; then
+      case $w in
+        --)
+          ends=1
+          continue
+          ;;
+        --?*)
+          ! mc_long_is "$w" 3 --prompt || val=1
+          continue
+          ;;
+        -?*)
+          c=${w#-} j=0
+          while [ "$j" -lt "${#c}" ]; do
+            ch=${c:$j:1}
+            j=$((j + 1))
+            if [ "$ch" = p ]; then
+              [ "$j" -lt "${#c}" ] || val=1
+              break
+            fi
+          done
+          continue
+          ;;
+      esac
+    fi
+    case $w in '!'*) ;; *) mc_ipt_add "$w" ;; esac
+  done
+  return 0
+}
+
+# mc_ipt_vi <first> — ex, vi and vim under each of their names, which can
+# write every file they edit: every operand is one, and so is each file an
+# option writes (-w and -W's script, -i's viminfo unless NONE, -V's log after
+# its level, --startuptime's and --log's); +cmd runs a command, and -c, -S, -u,
+# -U, -T, -t and -q (and the long options that take one) take a value. val is
+# what the next word is: skip (an option's value) or written (a file the option
+# writes).
+mc_ipt_vi() {
+  local k=$1 n=${#SW[@]} w c ch j val='' ends=0
+  while [ "$k" -lt "$n" ]; do
+    mc_ipt_word "$k"
+    w=$MC_IW
+    k=$((k + 1))
+    if [ -n "$val" ]; then
+      [ "$val" != written ] || [ "$w" = NONE ] || mc_ipt_add "$w"
+      val=''
+      continue
+    fi
+    if [ "$ends" = 0 ]; then
+      case $w in
+        --)
+          ends=1
+          continue
+          ;;
+        --startuptime | --log)
+          val=written
+          continue
+          ;;
+        --cmd | --servername | --remote-expr | --remote-send | --listen)
+          val=skip
+          continue
+          ;;
+        --* | +*) continue ;;
+        -?*)
+          c=${w#-} j=0
+          while [ "$j" -lt "${#c}" ]; do
+            ch=${c:$j:1}
+            j=$((j + 1))
+            case $ch in
+              c | S | u | U | i | T | t | q | w | W)
+                if [ "$j" -lt "${#c}" ]; then
+                  case $ch in w | W | i) [ "${c:$j}" = NONE ] || mc_ipt_add "${c:$j}" ;; esac
+                else
+                  val=skip
+                  case $ch in w | W | i) val=written ;; esac
+                fi
+                break
+                ;;
+              V)
+                # -V[level][file]: what follows the level digits is a log file.
+                while [ "$j" -lt "${#c}" ]; do
+                  case ${c:$j:1} in [0-9]) j=$((j + 1)) ;; *) break ;; esac
+                done
+                [ "$j" -ge "${#c}" ] || mc_ipt_add "${c:$j}"
+                break
+                ;;
+            esac
+          done
+          continue
+          ;;
+      esac
+    fi
+    mc_ipt_add "$w"
+  done
+  return 0
+}
+
+# mc_inplace_targets <verb> <first> — the parser for the verb; 1 for a verb
+# with none. Keep its verbs in step with RE_MC_INPLACE_*.
+mc_inplace_targets() {
+  MC_IPT=()
+  case $1 in
+    sed | gsed) mc_ipt_sed "$2" ;;
+    perl | perl[0-9]*) mc_ipt_perl "$2" perl ;;
+    ruby | ruby[0-9]*) mc_ipt_perl "$2" ruby ;;
+    awk | gawk | gawk[0-9.-]*) mc_ipt_awk "$2" ;;
+    ed | red) mc_ipt_ed "$2" ;;
+    # vim under each of its names: the g, r and e prefixes, the diff and x
+    # suffixes, and a distribution's vim.<build>.
+    ex | nvim | vi | vim | view | vimdiff | vimx | vim.* | gvim | gvim.* | gview | gvimdiff | gvimx | rvim | rview | rgvim | rgview | evim | eview)
+      mc_ipt_vi "$2"
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 # mc_blank_quotes <text> <all|messages> — MC_BLANKED is the text with quoted
@@ -7352,10 +9187,12 @@ mc_blank_quotes() {
 # a target the guard cannot follow are refused. Quoted text is scanned whole
 # where a runner or a substitution could run it. An expansion in a read
 # position is no write, and one in a data place that is no program home only
-# when it can be made literal and followed. The disk is read as it stands
-# now: what another process changes later is out of a text screen's sight.
+# when it can be made literal and followed. Every write target, and every file
+# an in-place editor rewrites, is also refused inside a repository
+# (mc_write_word_refused). The disk is read as it stands now: what another
+# process changes later is out of a text screen's sight.
 mc_settings_screen() {
-  local t=$1 r rs si=0 k named=0 w wg m c b dst dbases tmerge runner verb sedscript inplace makes_link ops vi outflag through re tdir dest_may_link stripped=0 scan
+  local t=$1 r rs si=0 k named=0 w wg m c ci rmode rr rq rsh oend vl pre b dst dbases tmerge runner verb sedscript inplace makes_link ops opsr vi vx envsi envsep gt outflag through re tdir dest_may_link stripped=0 scan
   # A backslash-newline is no character to the shell.
   t=${t//\\$NL/}
   MC_DOC_T=''
@@ -7375,8 +9212,11 @@ mc_settings_screen() {
     *)
       if [ "$named" = 0 ]; then
         k=1
+        # env's -S string reads \_ as a blank.
+        gt=${t//\\_/ }
+        gt=${gt//[\"\'\\]/}
         shopt -s nocasematch
-        [[ ${t//[\"\'\\]/} =~ $RE_MC_WRITE_WORDS ]] && k=0
+        [[ $gt =~ $RE_MC_WRITE_WORDS || $gt =~ $RE_MC_SPLIT_WORDS || $gt =~ $RE_MC_INPLACE_NAMES ]] && k=0
         shopt -u nocasematch
         [ "$k" = 0 ] || return 0
         k=0
@@ -7408,6 +9248,10 @@ mc_settings_screen() {
   # shellcheck disable=SC2016 # literal patterns
   [[ $r =~ $RE_MC_INTERPRETER || $r == *\\* || $r =~ $re || $r =~ $RE_MC_RUNNER_CMD || $r == *'"$('* || $r == *'"`'* ]] && scan=0
   case $r in *'<<'*) [ "$stripped" = 1 ] || scan=0 ;; esac
+  # eval joins its words before it parses them, so a redirect sign quoted apart
+  # from its target ('>' file) is read with the quotes gone as well.
+  re='(^|[;&|(){}]|'$NL')[[:space:]]*eval[[:space:]]'
+  [[ $r =~ $re ]] && r="$r$NL${r//[\"\']/}"
   MC_BLANKED=$r
   [ "$scan" = 0 ] || mc_blank_quotes "$r" messages
   # Text that names a posture file next to a redirect refuses, unless the only
@@ -7442,12 +9286,26 @@ mc_settings_screen() {
     *'<<'*)
       while IFS= read -r w; do
         case $w in *'<<'*) ;; *) continue ;; esac
-        [[ $w =~ $RE_MC_INTERPRETER || $w =~ $RE_MC_RUNNER_CMD ]] || continue
-        shopt -s nocasematch
-        k=1
-        [[ ${t//[\"\'\\]/} =~ $RE_MC_RUNNER_WORDS ]] && k=0
-        shopt -u nocasematch
-        [ "$k" = 1 ] || emit_deny "$MC_WRAPPED_DENY"
+        # A compound command's closer (}, ), done, fi, esac) opening a
+        # statement hands the here-string on its line, past any redirects, to
+        # a shell or runner the compound holds on an earlier line.
+        re='(^|[;&|])[[:space:]]*([})]|done|fi|esac)([[:space:]&<>][^;|]*)?<<<'
+        if [[ $w =~ $RE_MC_INTERPRETER || $w =~ $RE_MC_RUNNER_CMD ]]; then
+          mc_env_split "${t//[\"\'\\]/}"
+          shopt -s nocasematch
+          k=1
+          [[ $MC_ES =~ $RE_MC_RUNNER_WORDS ]] && k=0
+          shopt -u nocasematch
+          [ "$k" = 1 ] || emit_deny "$MC_WRAPPED_DENY"
+          ! mc_inplace_text "$t" || emit_deny "$MC_REPO_WRAPPED_DENY"
+        elif ! [[ $w =~ $re ]] || ! [[ $t =~ $RE_MC_INTERPRETER || $t =~ $RE_MC_RUNNER_CMD ]]; then
+          continue
+        fi
+        # A here-string on such a line is read as a command too, whatever
+        # reads it: telling a reader that runs it from one that only reads it
+        # as data (a script operand, a wrapper, a valued option) needs a parse
+        # this text screen does not make.
+        ! mc_inplace_text "${w//<<</ ; }" || emit_deny "$MC_REPO_WRAPPED_DENY"
       done <<XEOF_RUN
 $t
 XEOF_RUN
@@ -7457,21 +9315,48 @@ XEOF_RUN
   # read as one shell word (quotes and escapes kept); a target in a subshell
   # carries the group's closing parenthesis, so the word without it is vetted
   # too.
+  # A redirect sign inside quotes runs as one only where a shell or a runner
+  # of command text is handed the quoted text; elsewhere (awk '$1 > 5',
+  # python3 -c 'print(1 > 2)') it is program text, and the repository screen
+  # leaves it to the posture screen. That reading needs quoting a plain scan
+  # follows: text with a comment, a here-document, $'...', an escape or a
+  # substitution (whose double quotes nest, and which runs) gets the
+  # repository screen on every redirect.
+  rsh=1
+  case $t in
+    *[\"\']*)
+      # shellcheck disable=SC2016 # literal patterns
+      case $t in *'#'* | *'<<'* | *"\$'"* | *\\* | *'`'* | *'$('*) ;; *) rsh=0 ;; esac
+      ;;
+  esac
+  re='(^|[^[:alnum:]_.-])(bash|sh|zsh|dash|ksh|mksh|fish|eval|source|trap|su|runuser|ssh|script|watch|tmux|screen)([^[:alnum:]_-]|$)|split-string|(^|[[:space:]])'$RE_MC_SPLIT_S
+  [ "$rsh" = 1 ] || ! [[ ${t//[\"\'\\]/} =~ $re ]] || rsh=1
+  MC_QS=''
   re='>+([|&]?)[[:space:]]*(([^[:space:];|&<>"'\''\\]|\\.|"[^"]*"|'\''[^'\'']*'\'')+)'
   while [[ $r =~ $re ]]; do
     m=${BASH_REMATCH[0]}
     w=${BASH_REMATCH[2]}
+    c=${BASH_REMATCH[1]}
+    rq=''
+    if [ "$rsh" = 0 ]; then
+      mc_quote_scan "${r%%"$m"*}"
+      [ -z "$MC_QS" ] || rq=0
+      mc_quote_scan "$m"
+    fi
     r=${r#*"$m"}
     wg=$w
     while [ "${wg%[)]}" != "$wg" ]; do wg=${wg%[)]}; done
     # >&2, >&- and >&2- duplicate or close a descriptor and open no file.
-    if [ "${BASH_REMATCH[1]}" = '&' ] && [[ $wg =~ ^[0-9]*-?$ ]]; then
+    if [ "$c" = '&' ] && [[ $wg =~ ^[0-9]*-?$ ]]; then
       continue
     fi
-    ! mc_write_word_refused "$w" || emit_deny "$MC_REFUSAL"
+    # Both readings pass the posture screen before either the repository one,
+    # so a settings write keeps its own reason.
+    ! mc_write_word_refused "$w" 1 0 || emit_deny "$MC_REFUSAL"
     if [ -n "$wg" ] && [ "$wg" != "$w" ]; then
-      ! mc_write_word_refused "$wg" || emit_deny "$MC_REFUSAL"
+      ! mc_write_word_refused "$wg" 1 "$rq" || emit_deny "$MC_REFUSAL"
     fi
+    [ "$rq" = 0 ] || ! mc_write_word_refused "$w" 1 only || emit_deny "$MC_REFUSAL"
   done
   if ! tokenize "$t"; then
     # Unparsed text (a command substitution, say) fails closed where it could
@@ -7491,17 +9376,22 @@ XEOF_RUN
         esac
         ;;
     esac
-    [[ ${t//[\"\'\\]/} =~ $RE_MC_WRITE_VERB ]] && emit_deny "$MC_SETTINGS_DENY"
+    mc_env_split "${t//[\"\'\\]/}"
+    # Copied out: mc_inplace_unparsed below runs mc_env_split again. The text
+    # is read as given and, apart, split.
+    local es=$MC_ES
+    [[ ${t//[\"\'\\]/} =~ $RE_MC_WRITE_VERB || $es =~ $RE_MC_WRITE_VERB ]] && emit_deny "$MC_SETTINGS_DENY"
+    ! mc_inplace_unparsed "$t" || emit_deny "$MC_REPO_WRAPPED_DENY"
     # link(1) makes a hard link, to a link too; prose says "link", so only a
     # statement it opens counts.
     local re_link='(^|[;&|(){}'$'\n''])[[:space:]]*link[[:space:]]'
     [[ ${t//[\"\'\\]/} =~ $re_link ]] && emit_deny "$MC_LINKMAKE_DENY"
     # The writers whose names are common words count with their output option
     # (sort, curl, wget) or always (tar, unzip).
-    re='(^|[^[:alnum:]_.-])((sort|c[u]rl)[^;&|]*[[:space:]](-[A-Za-z]*o|--output)|w[g]et[^;&|]*[[:space:]](-[A-Za-z]*[OP]|--output-document|--directory-prefix)|(tar|unzip)([^[:alnum:]_-]|$))'
+    re='(^|[^[:alnum:]_.-])((sort|c[u]rl)[^;&|]*[[:space:]](-[A-Za-z]*o|--output)|w[g]et[^;&|]*[[:space:]](-[A-Za-z]*[OP]|--output-document|--directory-prefix)|(g?tar|unzip)([^[:alnum:]_-]|$))'
     shopt -s nocasematch
     k=1
-    [[ ${t//[\"\'\\]/} =~ $re ]] && k=0
+    [[ ${t//[\"\'\\]/} =~ $re || $es =~ $re ]] && k=0
     shopt -u nocasematch
     [ "$k" = 1 ] || emit_deny "$MC_UNPARSED_DENY"
     mc_copy_hazard 0
@@ -7518,7 +9408,11 @@ XEOF_RUN
     [ "${WL[$k]}" != 1 ] || continue
     # shellcheck disable=SC2016 # literal patterns
     case ${W[$k]} in
-      *'$('* | *'`'*) [[ ${W[$k]//[\"\'\\]/} =~ $RE_MC_WRITE_VERB ]] && emit_deny "$MC_SETTINGS_DENY" ;;
+      *'$('* | *'`'*)
+        mc_env_split "${W[$k]//[\"\'\\]/}"
+        [[ ${W[$k]//[\"\'\\]/} =~ $RE_MC_WRITE_VERB || $MC_ES =~ $RE_MC_WRITE_VERB ]] && emit_deny "$MC_SETTINGS_DENY"
+        ! mc_inplace_text "${W[$k]}" || emit_deny "$MC_REPO_WRAPPED_DENY"
+        ;;
     esac
   done
   while [ "$si" -lt "${#SEG_S[@]}" ]; do
@@ -7566,10 +9460,14 @@ XEOF_RUN
       case $LC in
         cat | head | tail | jq | grep | egrep | fgrep | wc | ls | stat | diff | cmp | cut | tr | nl | tac | rev | column) ;;
         sed | find | gh) mc_reader_segment "$LC" || emit_deny "$MC_SETTINGS_DENY" ;;
+        gsed) mc_reader_segment sed || emit_deny "$MC_SETTINGS_DENY" ;;
         *) emit_deny "$MC_SETTINGS_DENY" ;;
       esac
       continue
     fi
+    mc_unwrap exact
+    vx=$MC_VI
+    envsi=$MC_ENV_SI envsep=$MC_ENV_SEP
     mc_unwrap
     vi=$MC_VI
     # A runner (a wrapper, xargs, a shell, find and the like) hands text to
@@ -7578,16 +9476,63 @@ XEOF_RUN
     # that command operands the guard never sees, so it refuses too.
     lc "${SW[0]//[\"\'\\]/}"
     runner=${LC##*/}
-    if [ "$vi" -gt 0 ] || [[ $runner =~ $RE_MC_RUNNER ]]; then
+    if [ "$vi" -gt 0 ] || [[ $runner =~ $RE_MC_RUNNER ]] || [[ $runner =~ $RE_MC_OPAQUE_RUNNER ]]; then
       k=0
       c=''
+      ci=''
       for w in "${SW[@]}"; do
-        w=${w//[\"\'\\]/}
-        # The command found is vetted by its operands below; xargs's is not.
-        if [ "$k" != 0 ] && [ "$k" = "$vi" ] && [ "$MC_XARGS" = 0 ]; then
+        # env's -S string opens a command of its own, its \_ a blank there.
+        if [ "$k" = "$envsi" ]; then
+          w=${w//\\_/ }
+          w=${w//[\"\'\\]/}
+          case $envsep:$w in
+            1:*) w=" ; $w" ;;
+            0:--*=*) w="${w%%=*}= ; ${w#*=}" ;;
+            *) w="${w%%S*}S ; ${w#*S}" ;;
+          esac
+        else
+          w=${w//[\"\'\\]/}
+        fi
+        # The command found is vetted by its operands below; xargs's is not,
+        # nor a word at or past env's -S string, whose command the string
+        # names.
+        if [ "$k" != 0 ] && [ "$k" = "$vi" ] && [ "$MC_XARGS" = 0 ] && [ "$envsi" -lt 0 ]; then
           lc "$w"
           [[ " ${LC##*/} " =~ $RE_MC_RUNNER_WORDS ]] && w=CMD
         fi
+        # An in-place editor found here is vetted the same way, the runner
+        # itself among them (perl and awk run text too). xargs's command and
+        # the command after a find -exec open a statement; a word holding a
+        # command string (a shell's -c text) is read as one of its own. So
+        # does the command an exact reading of the wrapper options finds where
+        # it is not mc_unwrap's (a value read as the command). At or past
+        # env's -S string, mc_unwrap's word is the string itself or an
+        # argument of its command, save xargs's, which still opens a statement.
+        if [ "$k" = "$vi" ] && [ "$MC_XARGS" = 0 ] && [ "$envsi" -lt 0 ]; then
+          ci="$ci CMD "
+        elif { [ "$k" = "$vi" ] && { [ "$envsi" -lt 0 ] || [ "$MC_XARGS" = 1 ]; }; } || [ "$k" = "$vx" ]; then
+          ci="$ci ; $w "
+        else
+          ci="$ci $w "
+        fi
+        case $w in -exec | -execdir | -ok | -okdir) ci="$ci ; " ;; esac
+        case $w in
+          *[[:space:]\;\&\|\(\)\`]*)
+            ! mc_inplace_text "$w" || emit_deny "$MC_REPO_WRAPPED_DENY"
+            # An option's or a setting's command string: env -S<string> and
+            # --split-string=<string>, ssh's ProxyCommand=<string>.
+            case $w in *=*) ! mc_inplace_text "${w#*=}" || emit_deny "$MC_REPO_WRAPPED_DENY" ;; esac
+            case $w in
+              -S* | -[!-]*S*)
+                ! mc_inplace_text "${w#*S}" || emit_deny "$MC_REPO_WRAPPED_DENY"
+                # A string glued to any runner's -S cluster counts too.
+                shopt -s nocasematch
+                [[ " ${w#*S} " =~ $RE_MC_RUNNER_WORDS ]] && emit_deny "$MC_WRAPPED_DENY"
+                shopt -u nocasematch
+                ;;
+            esac
+            ;;
+        esac
         k=$((k + 1))
         c="$c $w "
       done
@@ -7602,10 +9547,29 @@ XEOF_RUN
         ;;
       esac
       m=1
+      mc_env_split "$c"
+      c=$MC_ES
       shopt -s nocasematch
       [[ $c =~ $RE_MC_RUNNER_WORDS ]] && m=0
       shopt -u nocasematch
       [ "$m" = 1 ] || emit_deny "$MC_WRAPPED_DENY"
+      ! mc_inplace_text "$ci" || emit_deny "$MC_REPO_WRAPPED_DENY"
+      if [ "$vi" -lt "${#SW[@]}" ]; then
+        lc "${SW[$vi]//[\"\'\\]/}"
+        rmode=''
+        # eval's words are one command; an opaque runner's command sits
+        # somewhere among its words.
+        if [ "${LC##*/}" = eval ]; then
+          rmode=lead
+        elif [[ ${LC##*/} =~ $RE_MC_OPAQUE_RUNNER ]]; then
+          rmode=word
+        fi
+        if [ -n "$rmode" ]; then
+          c=''
+          for w in "${SW[@]:$((vi + 1))}"; do c="$c${w//[\"\'\\]/} "; done
+          ! mc_inplace_text "$c" "$rmode" || emit_deny "$MC_REPO_WRAPPED_DENY"
+        fi
+      fi
     fi
     [ "$vi" -lt "${#SW[@]}" ] || continue
     w=${SW[$vi]}
@@ -7616,6 +9580,9 @@ XEOF_RUN
     fi
     lc "${w//[\"\'\\]/}"
     verb=${LC##*/}
+    # A g-prefixed name (Homebrew's GNU tools: gsed, gcp, gtar and the like)
+    # is the same verb.
+    case $verb in gcp | gmv | ginstall | gln | glink | gtee | gdd | grsync | gtruncate | gsed | gtar) verb=${verb#g} ;; esac
     inplace=0
     makes_link=0
     dest_may_link=0
@@ -7680,12 +9647,26 @@ XEOF_RUN
       tar) outflag='Cfg --directory --file --one-top-level= --listed-incremental --index-file --volno-file' ;;
       unzip) outflag='d' ;;
       sed)
+        # The files an in-place run rewrites, read as sed's own parser reads
+        # them; the operand scan below stays the posture screen's.
+        if mc_inplace_targets sed "$((vi + 1))"; then
+          for w in ${MC_IPT[@]+"${MC_IPT[@]}"}; do
+            ! mc_write_word_refused "$w" 1 || emit_deny "$MC_REFUSAL"
+          done
+        fi
         for w in "${SW[@]:$((vi + 1))}"; do
           case $w in -i* | -[!-]*i* | --in-place*) inplace=1 ;; esac
         done
         [ "$inplace" = 1 ] || continue
         ;;
-      *) continue ;;
+      *)
+        # An in-place editor's files; any other verb writes nothing here.
+        mc_inplace_targets "$verb" "$((vi + 1))" || continue
+        for w in ${MC_IPT[@]+"${MC_IPT[@]}"}; do
+          ! mc_write_word_refused "$w" 1 || emit_deny "$MC_REFUSAL"
+        done
+        continue
+        ;;
     esac
     if [ -n "$outflag" ]; then
       mc_outflag_screen "$verb" "$outflag" "$((vi + 1))"
@@ -7699,12 +9680,24 @@ XEOF_RUN
         case $w in -e | -f | --expression | --file) sedscript=0 ;; esac
       done
     fi
+    # opsr: per operand, the <repo> argument mc_write_word_refused takes; empty
+    # leaves it to the operand's role, and dd marks dd's own of= operand. The
+    # repository screen reads tee's and truncate's files, dd's of= file, and
+    # cp's and mv's destinations; the other verbs here (rsync, install, ln)
+    # pass the posture screen alone.
+    rr=0
+    case $verb in cp | mv | tee | dd | truncate) rr='' ;; esac
     ops=()
+    opsr=()
     tdir=''
     k=0
+    oend=0
     for w in "${SW[@]:$((vi + 1))}"; do
       # k: 1 when this word is the target directory, 2 when it is a file the
-      # verb writes beside its operands.
+      # verb writes beside its operands, 3 when it is an option's value kept
+      # among the operands, which the verb opens for no write, 4 when it is an
+      # option's value the verb only reads and is no operand (a copy verb's
+      # backup suffix, install's mode, owner and group).
       if [ "$k" = 1 ]; then
         k=0
         tdir=$w
@@ -7712,59 +9705,128 @@ XEOF_RUN
       fi
       if [ "$k" = 2 ]; then
         k=0
-        ! mc_write_word_refused "$w" 1 || emit_deny "$MC_REFUSAL"
+        ! mc_write_word_refused "$w" 1 0 || emit_deny "$MC_REFUSAL"
         continue
       fi
-      case $w in
-        -e | -f | --expression | --file)
-          # sed's script options; for any other verb these are plain flags.
-          [ "$verb" != sed ] || sedscript=1
+      if [ "$k" = 3 ]; then
+        k=0
+        ops[${#ops[@]}]=$w
+        opsr[${#opsr[@]}]=0
+        continue
+      fi
+      # A copy verb's value-only option (a backup suffix, install's mode,
+      # owner or group) is never an operand: GNU's parser permutes, so a
+      # suffix after the destination (cp a dest -S .bak) would otherwise read
+      # as the destination. It passes the posture screen as a word the verb
+      # only reads.
+      if [ "$k" = 4 ]; then
+        k=0
+        ! mc_write_word_refused "$w" 2 || emit_deny "$MC_REFUSAL"
+        continue
+      fi
+      # After --, every word is an operand, an option's spelling included.
+      if [ "$oend" = 0 ] && [ "$w" = -- ]; then
+        oend=1
+        continue
+      fi
+      if [ "$oend" = 1 ]; then
+        if [ "$sedscript" = 1 ]; then
+          sedscript=0
           continue
-          ;;
-        --?*)
-          # rsync's log and batch files are written as well.
-          case $verb:${w%%=*} in
-            rsync:--log-file | rsync:--write-batch | rsync:--only-write-batch | rsync:--backup-dir | rsync:--partial-dir | rsync:--temp-dir)
-              case $w in
-                *=*) ! mc_write_word_refused "${w#*=}" 1 || emit_deny "$MC_REFUSAL" ;;
-                *) k=2 ;;
-              esac
+        fi
+      else
+        # truncate's size and reference file are values.
+        case $verb:$w in
+          truncate:--?*) ! mc_long_is "$w" 3 --size --reference || k=3 ;;
+          truncate:-[!-]*)
+            c=${w#-}
+            case $c in *[rs]*) [ -n "${c#*[rs]}" ] || k=3 ;; esac
+            ;;
+          cp:--?* | mv:--?* | install:--?*) ! mc_long_is "$w" 4 --suffix || k=4 ;;
+          cp:-[!-]* | mv:-[!-]* | install:-[!-]*)
+            # The first letter of the cluster that takes a value takes the
+            # rest of it, or the next word when it ends the cluster: t the
+            # target directory (below), S a backup suffix and install's m, o
+            # and g their values (read, k=4).
+            c=${w#-}
+            case $verb in install) vl='Smog' ;; *) vl='S' ;; esac
+            # shellcheck disable=SC2295 # the bracket is a pattern of letters
+            pre=${c%%[t$vl]*}
+            if [ "${#pre}" -lt "${#c}" ] && [ "${c:${#pre}:1}" != t ]; then
+              [ -n "${c:$((${#pre} + 1))}" ] || k=4
               continue
-              ;;
-          esac
-          # --target-directory in any abbreviation getopt_long accepts.
-          case $verb in cp | mv | install | ln) ;; *) continue ;; esac
-          c=--target-directory
-          # shellcheck disable=SC2295 # the word is a literal prefix
-          case $c in "${w%%=*}"*) ;; *) continue ;; esac
-          case $w in *=*) tdir=${w#*=} ;; *) k=1 ;; esac
-          continue
-          ;;
-        -[!-]*)
-          # A t anywhere in a short cluster (-rt, -st) takes the rest of the
-          # cluster or the next word as the target directory.
-          case $verb in cp | mv | install | ln) ;; *) continue ;; esac
-          c=${w#-}
-          case $c in *t*) ;; *) continue ;; esac
-          c=${c#*t}
-          if [ -n "$c" ]; then tdir=$c; else k=1; fi
-          continue
-          ;;
-        -*) continue ;;
-        *)
-          if [ "$sedscript" = 1 ]; then
-            sedscript=0
+            fi
+            ;;
+        esac
+        case $w in
+          -e | -f | --expression | --file)
+            # sed's script options; for any other verb these are plain flags.
+            [ "$verb" != sed ] || sedscript=1
             continue
-          fi
+            ;;
+          --?*)
+            # rsync's log and batch files are written as well.
+            case $verb:${w%%=*} in
+              rsync:--log-file | rsync:--write-batch | rsync:--only-write-batch | rsync:--backup-dir | rsync:--partial-dir | rsync:--temp-dir)
+                case $w in
+                  *=*) ! mc_write_word_refused "${w#*=}" 1 0 || emit_deny "$MC_REFUSAL" ;;
+                  *) k=2 ;;
+                esac
+                continue
+                ;;
+            esac
+            # --target-directory in any abbreviation getopt_long accepts.
+            case $verb in cp | mv | install | ln) ;; *) continue ;; esac
+            c=--target-directory
+            # shellcheck disable=SC2295 # the word is a literal prefix
+            case $c in "${w%%=*}"*) ;; *) continue ;; esac
+            case $w in *=*) tdir=${w#*=} ;; *) k=1 ;; esac
+            continue
+            ;;
+          -[!-]*)
+            # A t in a short cluster (-rt, -st) takes the rest of the cluster
+            # or the next word as the target directory.
+            case $verb in cp | mv | install | ln) ;; *) continue ;; esac
+            c=${w#-}
+            case $c in *t*) ;; *) continue ;; esac
+            c=${c#*t}
+            if [ -n "$c" ]; then tdir=$c; else k=1; fi
+            continue
+            ;;
+          -*) continue ;;
+          *)
+            if [ "$sedscript" = 1 ]; then
+              sedscript=0
+              continue
+            fi
+            ;;
+        esac
+      fi
+      # sed's in-place files were read by its own parser above; dd writes only
+      # its of= file, named past that prefix.
+      case $verb:$w in
+        dd:of=*)
+          ops[${#ops[@]}]=$w
+          opsr[${#opsr[@]}]='dd'
+          ;;
+        dd:*)
+          ops[${#ops[@]}]=$w
+          opsr[${#opsr[@]}]=0
+          ;;
+        *)
+          ops[${#ops[@]}]=$w
+          opsr[${#opsr[@]}]=$rr
           ;;
       esac
-      ops[${#ops[@]}]=$w
     done
     # A copy verb's destination is its target directory or its last operand;
     # the rest it only reads. cp and rsync write each source into a
     # destination directory under the source's own name, through any link
     # already there.
-    [ -z "$tdir" ] || ops[${#ops[@]}]=$tdir
+    if [ -n "$tdir" ]; then
+      ops[${#ops[@]}]=$tdir
+      opsr[${#opsr[@]}]=$rr
+    fi
     k=0
     for w in ${ops[@]+"${ops[@]}"}; do
       k=$((k + 1))
@@ -7777,7 +9839,7 @@ XEOF_RUN
       else
         m=3
       fi
-      ! mc_write_word_refused "$w" "$m" || emit_deny "$MC_REFUSAL"
+      ! mc_write_word_refused "$w" "$m" "${opsr[$((k - 1))]}" || emit_deny "$MC_REFUSAL"
     done
     case $verb in
       cp | rsync)
@@ -7823,7 +9885,7 @@ XEOF_RUN
             esac
           done
           w=${w%/}
-          ! mc_write_word_refused "${dst%/}/${w##*/}" 1 || emit_deny "$MC_REFUSAL"
+          ! mc_write_word_refused "${dst%/}/${w##*/}" 1 "$rr" || emit_deny "$MC_REFUSAL"
         done
         ;;
     esac
@@ -7841,15 +9903,8 @@ XEOF_RUN
 # mc_repo_walk <dir> <how> — refuse when <dir> or an ancestor is a git work
 # tree (it holds a .git entry) or a bare repository (HEAD, objects and refs).
 mc_repo_walk() {
-  local d=$1
-  while :; do
-    if [ -e "$d/.git" ] || { [ -f "$d/HEAD" ] && [ -d "$d/objects" ] && [ -d "$d/refs" ]; }; then
-      emit_deny "mission control edits no repository, and this path $2 inside one; every change goes through a session it dispatches."
-    fi
-    [ "$d" != / ] || return 0
-    d=${d%/*}
-    [ -n "$d" ] || d=/
-  done
+  ! mc_repo_ancestor "$1" \
+    || emit_deny "mission control edits no repository, and this path $2 inside one; every change goes through a session it dispatches."
 }
 
 # mc_posture_path <path> <verb> — refuse a path naming a posture file or
@@ -7957,7 +10012,7 @@ mc_unparsed_command_names() {
 # passes to the ordinary rules.
 
 SYNC_FILE=worker-branch-sync.sh
-SYNC_FORM="<installed root>/scripts/worker-branch-sync.sh reset origin/<branch> or ff <full sha>"
+SYNC_FORM="<installed root>/scripts/worker-branch-sync.sh reset origin/<branch>, ff <full sha>, or push --force-with-lease=<branch>:<full sha> --force-if-includes"
 RE_SYNC_SCRIPT='^\$\{?CLAUDE_PLUGIN_ROOT\}?/scripts/worker-branch-sync\.sh$'
 
 # branch_sync_run <text> — 0 when the text runs the helper as a command. A
@@ -8092,27 +10147,12 @@ sync_wrapped_run() {
   return 1
 }
 
-# sync_installed <path> — 0 when the absolute path, read physically, is the
-# helper in this guard's own install or in a root Claude Code installed
-# planwright at. A link or a second hard link elsewhere names the same file but
-# runs from another directory, whose protected-branch.sh the helper would run.
+# sync_installed <path> — 0 when the absolute path is the installed helper
+# (installed_copy): a copy elsewhere would run that directory's
+# protected-branch.sh.
 sync_installed() {
-  local p=$1 d r want
-  [ -f "$p" ] && [ ! -L "$p" ] || return 1
-  d=$(cd -P -- "${p%/*}/" 2>/dev/null && pwd) || return 1
-  lc "${p##*/}"
-  [ "$LC" = "$SYNC_FILE" ] || return 1
-  [ -n "$GUARD_DIR" ] || return 1
-  want=$(cd -P -- "$GUARD_DIR" 2>/dev/null && pwd) && [ "$d" = "$want" ] && return 0
-  [ -r "$GUARD_DIR/resolve-installed-roots.sh" ] || return 1
-  while IFS= read -r r; do
-    case $r in /?*) ;; *) continue ;; esac
-    want=$(cd -P -- "$r/scripts" 2>/dev/null && pwd) || continue
-    [ "$d" != "$want" ] || return 0
-  done <<EOF
-$("$TB" -k 2 "$KNOB_B" /bin/sh "$GUARD_DIR/resolve-installed-roots.sh" 2>/dev/null </dev/null)
-EOF
-  return 1
+  lc "${1##*/}"
+  [ "$LC" = "$SYNC_FILE" ] && installed_copy "$1"
 }
 
 # sync_record_set <text> — 0 when a worker's command sets, exports, reads into
@@ -8162,7 +10202,7 @@ sync_refuse() {
 branch_sync_check() {
   local cmd=$1 si=0 eff=$PAYLOAD_CWD w a rtop
   [ "$TIER" = worker ] \
-    || emit_deny "scripts/worker-branch-sync.sh syncs a dispatched worker's own unit branch and runs under the worker profile only; it is refused at this tier. Any other pushed branch is rewritten by the tower, through scripts/tower-force-push.sh, on the operator's request."
+    || emit_deny "scripts/worker-branch-sync.sh syncs a dispatched worker's own unit branch and runs under the worker profile only; it is refused at this tier. Another pushed branch is rewritten by the tower, through scripts/tower-force-push.sh, on the operator's request, unless it is main, a protected branch, or a spec branch (a sign-off, amendment or spec-rework branch), which no tier rewrites."
   need_timeout
   tokenize "$cmd" || sync_refuse "this command runs scripts/worker-branch-sync.sh in a form the guard will not parse - refusing (fail closed)."
   [ "$HEREDOC_SUBST" = 0 ] || sync_refuse "this command runs scripts/worker-branch-sync.sh beside a here-document - refusing."

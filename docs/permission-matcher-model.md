@@ -427,19 +427,65 @@ The worker profile allows the `Read`, `Edit`, and `Write` tools everywhere, and
 those calls never reach the worker command guard. So the paths the guard's
 own-branch arm refuses, by name or by worktree containment, the profile refuses
 to the file tools with `Edit(...)` denies, and the one read the guard refuses
-gets a `Read(...)` deny:
+gets a `Read(...)` deny, as does one folder the guard does not name:
 
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
-  default hooks included), the repo-tracked hooks directories `githooks/` and
-  `.githooks/`, the worktree's `.claude/`, and the mise, lefthook, direnv, and
-  tool-version config names the guard refuses (`scripts/worker-command-guard.sh`,
-  `ob_excluded_name` and `ob_excluded_mise_child`, owns the list; a launch given
-  `--mise-task-edit` opens four of those names inside its worktree, and one
-  given `--lefthook-edit` opens `lefthook`, `lefthook.*` and `lefthook/`; see
-  "The mise task-file opt-in" and "The lefthook config opt-in" below). An adopter
-  whose `core.hooksPath` names another directory adds an `Edit(<dir>/**)` deny
-  of its own.
+  default hooks included), the worktree root's `githooks/` and `.githooks/`
+  (anchored rows, below), the worktree's `.claude/`, and the mise, lefthook,
+  direnv, and tool-version config names the guard refuses
+  (`scripts/worker-command-guard.sh`, `ob_excluded_name` and
+  `ob_excluded_mise_child`, owns the list; a launch given `--mise-task-edit`
+  opens four of those names inside its worktree, and one given
+  `--lefthook-edit` opens `lefthook`, `lefthook.*` and `lefthook/`; see "The
+  mise task-file opt-in" and "The lefthook config opt-in" below).
+- **The hooks directories** (REQ-F1.7, REQ-A1.15, REQ-B1.3): the worker
+  profile's `PreToolUse` hook on the `Edit|Write|MultiEdit|NotebookEdit`
+  matcher runs `scripts/worker-hooks-edit-guard.sh`, which refuses a path inside
+  the directory git runs hooks from (`core.hooksPath`, relative or absolute, or
+  the default one), the worktree root's `githooks/` and `.githooks/`, and the
+  primary checkout's, plus the same set for the checkout the target sits in
+  when that is not the worker's own (a sibling worktree, another repository,
+  read from that checkout's own config), and, outside the worker's worktree, any
+  `githooks/` or `.githooks/` component at any depth (a nested repository used
+  as a hooks directory, a symlinked foreign one, a core.worktree layout), judged
+  by spelling and by where the path resolves. It fails closed: a payload it
+  cannot read, a control character in a path field, a call carrying both
+  `file_path` and `notebook_path`, a path of `PATH_MAX` or longer, a `~user`
+  path (another home it does not resolve), a missing `jq` or `git`, a working
+  directory git cannot place, a crash or a signal all refuse. A path rule
+  cannot name a `core.hooksPath` directory, which the repository's config
+  chooses, so the hook is the only cover for it. One residual fails open: when
+  the guard script is missing (a stale plugin root, say), Claude Code cannot
+  run the hook and the call proceeds, where the older any-depth rows refused.
+  D-29 accepts a hook that cannot run failing open, and the launch preflight
+  (`edit_hook_preflight` in `scripts/fleet-streamjson.sh`) probes the file-tool
+  hook only for a launch opted into mise or lefthook edits, and never this
+  guard. The profile's own rows are the two anchored spellings
+  `Edit(githooks/**/*)` and `Edit(.githooks/**/*)`; the older any-depth rows
+  also refused `test/githooks/x` and `src/githooks/x`.
+
+  **Hooks-directory probe (CLI 2.1.314).** Which spelling of a deny path rule
+  matches the worktree root's hooks directory and not a deeper directory of the
+  same name, as the model reads it (`tests/test-permission-matcher.sh` replays
+  it, and fails when its stamp stops matching the version table above, so a
+  Claude Code upgrade re-reads it):
+
+  | Spelling | root `githooks/x` | `test/githooks/x` | `githooks/sub/x` |
+  | --- | --- | --- | --- |
+  | `githooks/**`, `./githooks/**` | match | **match** | match |
+  | `githooks/**/*`, `./githooks/**/*` | match | no match | match |
+  | `githooks/*` | match | no match | no match |
+  | `/githooks/**` | no match | no match | no match |
+
+  A single directory segment before `/**` matches at any depth in a deny rule
+  (M10), which is why the old spelling over-blocked; ending in `/**/*` keeps
+  the pattern anchored at the working directory, the worktree root. The
+  settings-anchored `/githooks/**` anchors at the profile's own directory,
+  never the worktree. The model is a snapshot, not the matcher (see "Modeling boundaries"), which is
+  why the guard covers the same paths and an anchored row that a Claude Code
+  release stops matching leaves the guard as the cover rather than opening
+  anything.
 - **User-level and system git config:** `~/.gitconfig`, its `~/.gitconfig*`
   siblings, and everything inside a `~/.gitconfig*` directory (a bare name does
   not cover what lies below it, MA-3). A name like that is closed before it
@@ -455,8 +501,8 @@ gets a `Read(...)` deny:
   `etc/gitconfig`.
 
   The profile cannot name host-specific targets. These stay residuals, closed
-  only by an adopter-added `Edit(<path>)` deny in their own settings (the
-  mechanism `core.hooksPath` uses; no shipped mechanism generates them): an
+  only by an adopter-added `Edit(<path>)` deny in their own settings (no
+  shipped mechanism generates them): an
   `include.path` or `includeIf` target the rules do not name (a gitconfig in a
   dotfiles checkout, the target of a symlinked `~/.gitconfig`), an
   `XDG_CONFIG_HOME` outside `~/.config`, another account's home, an alternate
@@ -477,15 +523,30 @@ gets a `Read(...)` deny:
   `/proc/<pid>/task/<tid>/environ`. The Read tool cannot read the worker's own
   `/proc/self/environ` either, and the command guard defers `/proc/self/environ`,
   bare `env` and bare `printenv`.
+- **The local-only backups folder:** `.claude/backups.local/` in any
+  checkout, gitignored by `.claude/*.local/`, where files that must never
+  leave the machine (employer material, for one) are kept. The rules (the
+  folder itself and everything under it, since Claude Code checks a `Grep` or
+  `Glob` against the directory it searches, best effort; one rooted above
+  the folder is not refused) are root-anchored with a leading `**`, so they
+  reach the primary checkout above a worktree on every machine without
+  naming a per-machine path. Only the worker profile carries them: mission
+  control reads the folder. They bind the file tools and, through MB-9, the
+  file commands Claude Code recognizes. The shell side stays open: the
+  command guard approves its read-only verbs (`grep`, `jq`, `wc`) on the
+  folder as on any path, and the static `ls` and `stat` allows list it;
+  only an OS-level sandbox closes that. A recased spelling on a
+  case-insensitive filesystem stays open too (MA-2).
 - **What these rules do not cover:** the other secret locations the command
   guard defers (the home's credential files, `/etc/shadow`, `/dev/fd`). The
   file tools and the static `ls` and `stat` allow rules never reach the guard,
   so those reads run unprompted; Read denies for them, and dropping those two
   static rules so the guard decides, are a recorded follow-up.
 
-Every rule except the worktree's `.claude/` and the home-anchored git config
-rules is anchored at the filesystem root (`//`), never at the settings file,
-whose directory is the plugin's `config/` (M10). Root-anchoring matters because
+Every rule except the worktree's `.claude/`, the two anchored hooks-directory
+rows above, and the home-anchored git config rules is anchored at the
+filesystem root (`//`), never at the settings file, whose directory is the
+plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
 worktree under its primary checkout picks up the
 primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
@@ -497,9 +558,9 @@ root-anchored `.claude` rule would refuse every file the worker edits. The two
 home directory's top level. The root-anchored directory rules cost the same kind
 of over-refusal: a worktree checked out beneath a directory named `.config`,
 `.mise`, `mise-tasks`, `.mise-tasks`, `mise/conf.d`, `mise/tasks`, one of
-mise's own directories below, a hooks directory, or a lefthook directory (a
-dotfiles checkout under `~/.config`, say) is refused every file-tool write, so
-such a repository is checked out elsewhere for workers.
+mise's own directories below, or a lefthook directory (a dotfiles checkout
+under `~/.config`, say) is refused every file-tool write, so such a repository
+is checked out elsewhere for workers.
 
 The mise rules follow the paths mise documents loading, not every path with a
 `mise` component: its project and global config names and `conf.d`
@@ -558,21 +619,27 @@ or another (`declared_location_ok`); an install copy, which is no checkout of
 its own, is trusted by location. Inside the worktree the session record
 names, that commit is the base: the merge base of HEAD and the record's
 `pr_base` remote-tracking ref (`trusted_rev`), since the worker can commit
-there and the guard never sees what a script runs. `pr_base` is the unit
-branch remote's default branch as the launcher recorded it, not a stacked
-PR's base, so a script only a stacked base holds prompts. Elsewhere the
+there and the guard never sees what a script runs. `pr_base` is the
+default branch of the checked-out unit or spec PR branch's remote as the
+launcher recorded it, not a stacked PR's base, so a script only a stacked
+base holds prompts. Elsewhere the
 commit is the checkout's HEAD. A script a worker wrote or edited prompts,
 committed or not, whichever spelling reaches it (`sh`, `bash`, a direct path,
 a symlinked folder, a `..` walk, inside `fish -c` or a loop, behind
 `timeout`), and so does `bats` on a folder; one the base gained counts once
 the worker merges the base. A record with no `pr_base` or a repeated one, a
-`pr_base` with no remote-tracking ref or one that is a symbolic ref, or a
+`pr_base` outside its grammar or with no remote-tracking ref or one that is a symbolic ref, or a
 base with no commit in common trusts no file in the worktree (a checkout
 outside it keeps HEAD), and a repository nested in the worktree trusts none
 either. The
-launcher writes `pr_base` only for a task or flight branch, so a kickoff,
-spec-branch or primary-checkout session prompts on every repository script,
-`bats` file and linter config in its worktree. A test suite the worker adds
+launcher writes `pr_base` for a task or flight branch and for a spec PR
+branch (`planwright/<spec>/spec`, `spec-rework` or `amendment-<n>`, the
+shapes a kickoff scope names), whose commits below that merge base are the
+base's own, as on a unit branch. A session launched with any other branch or
+a detached HEAD checked out, primary or linked, prompts on every repository
+script, `bats` file and linter config in it, and step-run's refusal says its
+record names no PR base; the record is the launch's, so a later branch
+switch keeps the base it recorded. A test suite the worker adds
 prompts on every run for the life of its PR, through the compute router too
 (`compute-route.sh --test tests/test-x.sh -- bash tests/test-x.sh`): mission
 control vets each run, and `mise run` and a declared check command stay the
@@ -854,12 +921,12 @@ What an opted-in launch gets:
 
 Still closed under the opt-in: `lefthook-local.*` and the `.lefthook`,
 `.lefthook.*`, `.lefthook-local` and `.lefthook-local.*` variants, `.githooks/`
-and `githooks/` (denied to the file tools by name), whichever directory
-`core.hooksPath` names (excluded from the arm by what git reports, so it follows
-the setting; the file tools know only the two names above, so a hooks path named
-otherwise is an adopter's own `Edit` deny, as under "What the path rules close"),
-`.git`, `.claude`, the mise names unless `--mise-task-edit` is also given, the scratch
-zone, and every write outside the worktree, the primary checkout's lefthook
+and `githooks/` (denied to the file tools by the anchored rows and the hooks
+guard), whichever directory `core.hooksPath` names (excluded from the arm by
+what git reports, and refused to the file tools by the hooks guard, so both
+follow the setting; see "What the path rules close"), `.git`, `.claude`, the
+mise names unless `--mise-task-edit` is also given, the scratch zone, and every
+write outside the worktree, the primary checkout's lefthook
 config included. The local variant stays closed because it is the gitignored,
 per-machine override: a change there never lands in the pull request, so review
 could not see it, where the tracked config shows up in the diff. The dotted
@@ -919,8 +986,9 @@ environment. A record that is a symlink, is not this user's own regular file,
 sits inside the worktree, names the field twice, or names anything outside
 `planwright/<spec>/<name>` (a task or flight branch, a branch in the protected
 set other than a sign-off branch, below) names no branch. Only the worker
-tier reads it. Two acts open (a sign-off branch takes the separate pair
-below instead), and nothing else:
+tier reads it. Two acts open, and on an amendment or spec-rework branch the
+push of the merge they build (below); a sign-off branch takes the separate
+pair below instead, and nothing else opens:
 
 - **Bring the branch in.** On the session's own flight branch,
   `git merge --ff-only origin/<spec branch>` (also spelled
@@ -929,12 +997,8 @@ below instead), and nothing else:
   local name, a SHA, a tag, or any other branch (another spec branch, another
   worker's flight branch) keeps today's refusal, and so does a local branch or
   tag of the same name at another commit. Merging `origin/main` afterwards is
-  the ordinary base merge, and the push of the result to the spec branch is an
-  ordinary push by explicit refspec (`git push origin HEAD:refs/heads/<spec
-  branch>`) that the guard never refused: such a spec branch is outside the
-  protected set, and the profile's force and `+` denies still refuse a force.
-  A sign-off branch is in the protected set and takes neither act; it has its
-  own pair, below.
+  the ordinary base merge. A sign-off branch is in the protected set and takes
+  neither act; it has its own pair, below.
 - **Sync it with its base.** In a linked worktree that is the session's
   project directory with the named spec branch checked out, `git merge
   origin/main` (the PR base alone, by name and by what git resolves it to) is
@@ -952,7 +1016,19 @@ below instead), and nothing else:
   worktree when it is elsewhere, then the fast-forward to the PR head, then
   the base merge.
 
-No force, reset or rebase is admitted by either act.
+No force, reset or rebase is admitted by either act. Every agent `git push`,
+and every `gh api` ref, commit, contents or rename write, naming a spec PR
+branch outside the protected floor (`planwright/<spec>/amendment-*`,
+`planwright/<spec>/spec-rework*`) is refused at every tier, the record or a
+kickoff scope notwithstanding, but one: the push of a clean merge of `main` by
+the worker the record names, below. A spec's content reaches such a branch
+only through the kickoff push helper, from below the hook, which takes
+`planwright/<spec>/spec` and `planwright/<spec>/amendment-<n>` alone.
+`scripts/tower-force-push.sh` refuses only the protected set, but pushing a
+spec branch is the kickoff's composition contract (`doctrine/human-gates.md`)
+and the tower skill keeps its force-push off spec branches, which human-gates
+counts the sign-off, amendment and spec-rework branches among, so no agent
+route publishes a spec-rework branch's content: the operator does.
 
 A spec's sign-off branch (`planwright/<spec>/spec`) sits in the protected
 floor, and only its kickoff writes the spec's content there. A record naming
@@ -994,12 +1070,26 @@ on that pull request can land a forward merge of `main` and nothing else:
   older git refuses with that reason), in every file and mode. A conflict
   resolved by hand or any edit inside the merge refuses, spec files or not,
   and so do a direct spec edit, any non-merge commit, a merge of anything but
-  `main`, a delete, a failed git read, and a push from a session with no
-  record or another pull request's. For both acts the protected-set read
+  `main`, a delete, a failed git read, a push from a session with no
+  record or another pull request's, and any push while `worker_base_merge`
+  is `deny`. For both acts the protected-set read
   exempts only the floor's own `planwright/*/spec` entry: a
   `protected_branches` addition that matches the sign-off branch, a
   duplicate of that entry included, still refuses them. Every other target
   of the same push is read as usual.
+
+An amendment branch (`planwright/<spec>/amendment-<n>`) or a spec-rework
+branch (`planwright/<spec>/spec-rework`) the record names takes that same
+push, built by the sync act above and decided by the same check, with one
+difference: the branch sits outside the protected floor, so the protected set
+is read for it whole and any entry matching it refuses. As on the sign-off
+branch, `worker_base_merge: deny` refuses the push as it refuses the merge,
+and a merge of any commit `main` holds, several merges in a row, and a push
+adding nothing are admitted. Any other spelling of these branches
+(`amendment-x`, `spec-rework-2`), a push from a session with no record or one
+naming another branch, a record variable assigned on the command line, and
+every host write still refuse, so a hand resolution or a spec edit never
+leaves the worker.
 
 A kickoff session needs no record for the sync act: its launch scope
 (`PLANWRIGHT_WORKER_SCOPE`, set by the launcher, which no command can change
@@ -1042,6 +1132,42 @@ are still held to it. The record is not revalidated: if the PR is retargeted
 to main, its old base stays mergeable until a relaunch writes a new record.
 The worker command guard approves only the default base's merge, so a
 stacked merge it sees prompts.
+
+## Mission control's repository writes in Bash
+
+The `mission-control` tier of `scripts/policy-guard.sh` refuses a Bash write
+into any git work tree or bare repository with the same refusal its file
+surface gives an Edit or Write there ("mission control edits no repository"):
+a redirect's target, the files `tee`, `truncate` and `dd of=` write, the
+destination of `cp` and `mv`, and every file an in-place editor rewrites
+(`sed -i`, `perl -i`, `ruby -i`, `awk` with the inplace extension, `ed`, `ex`
+and `vi`), each read as written and followed on disk. An in-place editor run
+behind another command, in a here-document or here-string a shell reads, or in
+text the guard cannot parse is refused fail closed, from a text reading of the
+command rather than a parse. Other writers the settings screen reads
+(`install`, `rsync`, `ln`, and the output options of `sort`, `curl`, `wget`,
+`tar` and `unzip`) pass that screen alone, so these writes into a repository
+go unscreened and are accepted residual: an unpack into one (`tar -x ... -C
+<repository>`, `unzip -d <repository>`), an `mv` whose source sits in one, a
+copy's source, `rsync --remove-source-files` and `tar --remove-files`. The
+guard's header comment names the rest of that residual, among it `rm`,
+`touch` and `mkdir`, a program an interpreter runs, and a script a shell
+reads from a pipe, a file or a substitution. Homebrew's g-prefixed names
+(`gsed`, `gcp`, `gtee` and the rest) are read as the same verbs.
+
+That text reading has known gaps and known over-refusals, named with the
+rest of the accepted residual in the guard's header comment. It misses
+writers and runners it does not list, env's own options spelled inside its
+`-S` string, a wrapper option's value before an editor it reads only as text
+(`bash -c "sudo -u root perl -pi f"`, the same command after `find -exec`,
+or a wrapper env's `-S` string names), a here-string a shell reads from a
+later line, and some spellings of a compound command's closer before a
+here-string. It refuses an editor's name opening a here-string that a script
+beside a shell or runner only reads as data, an editor's name at any word
+after a runner whose command sits among its words, awk text that includes the
+inplace extension anywhere after an awk, and an in-place editor behind a
+wrapper option whose value the posture reading takes for the command,
+wherever its files are.
 
 ## Changing any of this
 

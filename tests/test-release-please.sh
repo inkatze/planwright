@@ -423,14 +423,20 @@ fi
 
 # A step output is job-scoped: split the guard and the proposal into two jobs and
 # `steps.window-check.outputs.open` silently evaluates to '', skipping the
-# proposal forever while every assertion above still passes.
-job_count="$(awk '/^jobs:/ { injobs = 1; next }
-  injobs && /^[^[:space:]#]/ { injobs = 0 }
-  injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { n++ } END { print n + 0 }' "$WORKFLOW")"
-if [ "$job_count" -eq 1 ]; then
-  pass "H1.1 guard and proposal share one job (workflow declares a single job)"
+# proposal forever while every assertion above still passes. Other jobs may
+# follow; the two steps must sit in the same one.
+job_of() {
+  awk -v at="$1" '/^jobs:/ { injobs = 1; next }
+    injobs && /^[^[:space:]#]/ { injobs = 0 }
+    injobs && NR <= at && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { j = $1; sub(/:$/, "", j) }
+    END { print j }' "$WORKFLOW"
+}
+guard_job="$(job_of "${guard_line:-0}")"
+proposal_job="$(job_of "${proposal_line:-0}")"
+if [ -n "$guard_job" ] && [ "$guard_job" = "$proposal_job" ]; then
+  pass "H1.1 guard and proposal share one job ($guard_job)"
 else
-  fail "H1.1 expected a single job so the guard's output is in scope, found $job_count"
+  fail "H1.1 expected the guard and the proposal in one job so the guard's output is in scope, found '$guard_job' and '$proposal_job'"
 fi
 
 # --- REQ-H1.1: the guard's prerequisites --------------------------------------
@@ -664,6 +670,33 @@ else
   pass "the comment exclusion exempts a whole-line comment"
 fi
 rm -f "$excl_fixture"
+
+# --- The release PR carries only signed commits --------------------------------
+# Main refuses an unsigned commit, so the pin cannot be pushed over git from the
+# runner: it goes through the API, which GitHub signs, and the pin-check job
+# fails the core-pin status when any commit on the branch is unverified.
+PIN_ACTION="$REPO_ROOT/.github/actions/core-pin-commit/action.yml"
+for src in "$WORKFLOW" "$PIN_ACTION"; do
+  label="${src#"$REPO_ROOT"/}"
+  # A git call is split across continuation lines (`git -c ... \` then
+  # `push ...`), so the lines are joined before the match.
+  if grep -v '^[[:space:]]*#' "$src" | awk '{ if (sub(/\\$/, "")) buf = buf $0; else { print buf $0; buf = "" } }' \
+    | grep -qE '(^|[^[:alnum:]_.-])git[[:space:]][^|;&]*[[:space:]](push|commit)([[:space:]]|$)'; then
+    fail "signed: $label pushes or commits over git, which leaves the pin unsigned"
+  else
+    pass "signed: $label neither pushes nor commits over git"
+  fi
+done
+if grep -v '^[[:space:]]*#' "$WORKFLOW" | grep -q 'scripts/signed-commit-file\.sh'; then
+  pass "signed: the pin job commits through scripts/signed-commit-file.sh"
+else
+  fail "signed: the pin job does not commit through scripts/signed-commit-file.sh"
+fi
+if grep -v '^[[:space:]]*#' "$WORKFLOW" | grep -q 'scripts/check-commits-signed\.sh'; then
+  pass "signed: the pin-check job runs scripts/check-commits-signed.sh"
+else
+  fail "signed: the pin-check job does not run scripts/check-commits-signed.sh"
+fi
 
 # --- JSON validity for every shipped config/manifest -------------------------
 for j in "$CONFIG" "$MANIFEST" "$TEMPLATE_CONFIG" "$TEMPLATE_MANIFEST"; do

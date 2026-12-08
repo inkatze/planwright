@@ -55,4 +55,6 @@ pre-commit:
         - "lefthook.yml"
         - "mise.toml"
         - ".github/workflows/*.{yml,yaml}"
+        - ".github/actions/*.{yml,yaml}"
+        - "libexec/*"
       run: /bin/sh scripts/check-comment-budget.sh {staged_files}

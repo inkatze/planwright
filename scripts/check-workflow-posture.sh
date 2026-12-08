@@ -53,11 +53,16 @@
 # A separate consistency check, not a posture assertion: a workflow running the
 # PR-Agent image must set GITHUB_ACTION_CONFIG__PR_ACTIONS (or the dotted
 # spelling) to the same set as its first flow-style `types: [..]` list, since
-# the action silently skips any action its list leaves out. The types list
-# must carry ready_for_review (the run the ready flip fires) and nothing but
-# that and review_requested: the bot review runs once per pull request, not on
-# every push or edit, and a fix round after the flip asks for one more through
-# review_requested.
+# the action silently skips any action its list leaves out. The types list must
+# be review_requested (the request that runs the review on the draft, which the
+# flip then waits for) and ready_for_review (a pull request flipped with no
+# review yet): the bot review runs once per head, not on every push or edit. It
+# may add `labeled` (the bot-review label) only when every job's own `if:`
+# carries the filter label_filtered spells, since any label fires that event,
+# and its name is the constant PR-Agent: GitHub names a skipped job's check by
+# the raw expression, and the ready gates read the opt-out's skip by that name.
+# Its job must not skip a draft (no `pull_request.draft` condition outside a
+# comment), or the request on the draft fires nothing.
 #
 # Cache and artifact posture beyond assertion 4 carries no standing check: an
 # accepted residual recorded in D-6, covered by the REQ-C1.1 audit only.
@@ -156,7 +161,7 @@
 # `*.yml`/`*.yaml` pattern under the scanned directory, so no file CONTENT is
 # ever subject to expansion.
 #
-# THE PLATFORM MATRIX (--matrix, universal-binary REQ-B1.6, D-13). Given a
+# THE PLATFORM MATRIX (--matrix, universal-binary REQ-B1.7, D-20). Given a
 # workflow file name, a further assertion holds that file to the CI platform
 # matrix, failing closed when it is absent:
 #   - it carries an Ubuntu job (runs-on ubuntu-*, no container), a macOS job
@@ -176,28 +181,43 @@
 #     last fail silently;
 #   - no `if:`, job- or step-level and on every line of a multi-line value,
 #     names a platform (runner.os, runner.arch, matrix.os, or a platform
-#     word); an Alpine job carries only the plan job's
-#     `needs.plan.outputs.suite_run == 'true'` (false only on a ready flip
-#     reusing a prior run that passed every suite job on the same head, base
-#     and workflow), alone, since a matrix job runs on every pull request,
-#     and a macOS job only the plan job's
-#     `needs.plan.outputs.mac_run == 'true'` (macOS runs on a push, a ready
-#     pull request or the ci-macos label, never on a draft push), alone and
-#     not counted as gating its `install smoke`; and a step the scope names
+#     word); an Alpine job carries no job-level `if:` at all, since a Linux
+#     job runs on every pull-request run; and a step the scope names
 #     (`install smoke`, `shell suite`, `bake-off harness`) carries no `if:`
 #     beyond always(), !cancelled(), or success();
 #   - the Ubuntu and macOS sides each carry an `install smoke` step in a job
-#     with no job-level `if:` beyond those three;
+#     with no job-level `if:` beyond those three (a macOS job's push gate,
+#     below, is not counted as gating it);
 #   - every step of every Alpine job is named, each name either `setup: <what>`
-#     or one of the scope REQ-B1.6 gives the jobs, with exactly one `shell
+#     or one of the scope REQ-B1.7 gives the jobs, with exactly one `shell
 #     suite`, exactly one `install smoke`, and at most one `bake-off harness`
 #     across all the Alpine jobs, and no Alpine job carrying the install smoke
-#     or the harness has a `strategy.matrix`.
+#     or the harness has a `strategy.matrix`;
+#   - macOS runs once per push to main and on no pull-request event: every
+#     macOS job carries the job-level `if: github.event_name == 'push'`,
+#     alone, and no job it needs, directly or through another, carries a
+#     job-level `if:` that could skip it; the `push` trigger carries exactly
+#     `branches: [main]` and no other filter;
+#   - each push to main takes a concurrency group of its own that nothing
+#     cancels: the top-level `concurrency.group` is `${{ github.event_name ==
+#     'push' && format('<prefix>{0}', github.run_id) || <the other events'
+#     group> }}`, `cancel-in-progress` is absent, `false`, or
+#     `${{ github.event_name != 'push' }}`, and no job declares a
+#     `concurrency:` of its own;
+#   - the `check` job joins the macOS results on a main run: it needs every
+#     macOS job and carries a step named `macOS results`, whose `if:` is that
+#     same push gate, alone, and which binds each macOS job's
+#     `needs.<job>.result` to an env variable it tests with
+#     `[ "$<VAR>" = success ]`.
 # The scope is held by step name, so a step doing other work under a
 # `setup: ` name passes; the name is what a reviewer reads, and the guard
-# holds the list of names, not what each command does. The swallowing forms
+# holds the list of names, not what each command does. The macOS rules are
+# held by spelling for the same reason: an equivalent gate, group or result
+# test written another way fails loud and is corrected by spelling it the
+# canonical way, and a `macOS results` step that also resets its variable
+# before the test passes. The swallowing forms
 # are the spellings in use, not every one: `|| echo skipped`, an early
-# `exit 0`, or a platform job made to `needs:` a gated job all pass. A
+# `exit 0`, or a Linux job made to `needs:` a gated job all pass. A
 # flow-style step (`- {run: x}`) and a job id outside GitHub's grammar fail
 # closed. Workflow text reaches stderr with non-printable bytes dropped.
 #
@@ -281,6 +301,10 @@ trap 'rm -rf "$work"' EXIT
 #   R <line> <name>                 a stored-secret reference (GITHUB_TOKEN excluded)
 #   A <line>                        an artifact-download reference
 #   H <line>                        a head_repository == github.repository clause
+#   G 0 <job>                       a job gated to same-repository pull requests
+#   L 0 <job>                       a job carrying the bot-review label filter
+#   N <line> <job> <name>           a job's plain-scalar name, as written; a
+#                                   second row when it continues on a new line
 read -r -d '' awk_parser <<'AWK_PARSER' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function unquote(s) { sub(/^["']/, "", s); sub(/["']$/, "", s); return s }
@@ -405,11 +429,25 @@ function scan_refs(t, nr, jb, injif,   low, s, tok, hashed) {
   # evaluate it. The gate cannot tell, so such a line is never a gate.
   if (injif && jb != "") jif_text[jb] = jif_text[jb] " " low (hashed ? " || " : "")
 }
-# The same-repo clause must be one whole `&&` conjunct of the job's `if:`, and
-# that `if:` must hold no `||`: any other spelling (compared to a value,
-# parenthesised, negated, inside a string, split across lines) is not a gate
-# and is refused loud rather than judged.
-function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
+# The same-repo exception's clause, in either operand order.
+function same_repo_gated(text) {
+  return has_conjunct(text, "github.event.pull_request.head.repo.full_name == github.repository",
+    "github.repository == github.event.pull_request.head.repo.full_name", 0)
+}
+# The bot-review label filter, held to one spelling so it can be judged as
+# text: every event passes but a label other than bot-review being added. An
+# `==` on the label alone would stop every other event, and a spelling with
+# `||` could not be told from an alternative to the same-repo clause.
+function label_filtered(text,   f) {
+  f = "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+  return has_conjunct(text, f, f, 1)
+}
+# 1 when a or b is one whole `&&` conjunct of the job's `if:`, and that `if:`
+# holds no `||`: any other spelling (compared to a value, parenthesised,
+# negated, inside a string, split across lines) is not a gate and is refused
+# loud rather than judged. With exact, the conjunct's inner spacing counts too,
+# since spaces inside a string literal are part of what it matches.
+function has_conjunct(text, a, b, exact,   parts, n, i, p, s, out, tmp) {
   sub(/^[ \t]*if[ \t]*:[ \t]*/, "", text)
   sub(/^[>|][0-9]*[+-]?[ \t]+/, "", text)
   # An `if:` mixing text with `${{ }}` is a string, always truthy: only one
@@ -423,17 +461,16 @@ function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
     if (tmp ~ /\$\{\{|\}\}/) return 0
   }
   gsub(/\$\{\{|\}\}/, " ", text)
-  # A string literal is opaque: blank its contents so an `&&` or `||` inside
-  # one is neither a conjunct boundary nor an operator.
+  # A string literal holding an operator or a parenthesis is blanked, so an
+  # `&&` or `||` inside one is neither a conjunct boundary nor an operator.
   out = ""
   while (match(text, /'[^']*'/)) {
-    out = out substr(text, 1, RSTART - 1) "'_'"
+    s = substr(text, RSTART, RLENGTH)
+    out = out substr(text, 1, RSTART - 1) (s ~ /[&|()]/ ? "'_'" : s)
     text = substr(text, RSTART + RLENGTH)
   }
   text = out text
   if (text ~ /\|\|/) return 0
-  a = "github.event.pull_request.head.repo.full_name == github.repository"
-  b = "github.repository == github.event.pull_request.head.repo.full_name"
   n = split(text, parts, "&&")
   # A parenthesis opened in one conjunct and closed in another can wrap the
   # clause in a negation or a call that no per-conjunct test would see, so
@@ -444,8 +481,8 @@ function same_repo_gated(text,   parts, n, i, p, a, b, out, tmp) {
   }
   for (i = 1; i <= n; i++) {
     p = parts[i]
-    gsub(/[ \t]+/, " ", p)
-    sub(/^ /, "", p); sub(/ $/, "", p)
+    if (!exact) gsub(/[ \t]+/, " ", p)
+    sub(/^[ \t]+/, "", p); sub(/[ \t]+$/, "", p)
     if (p == a || p == b) return 1
   }
   return 0
@@ -625,14 +662,17 @@ BEGIN {
       cur_job = key; njobs++
       jobperm[cur_job] = "absent"; jobperm_n[cur_job] = 0
       joborder[njobs] = cur_job
-      job_body = -1; in_jperm = 0
+      job_body = -1; in_jperm = 0; in_jname = 0
       next
     }
     if (job_body < 0) job_body = indent
     if (indent < job_body) { err("inconsistent job-body indentation"); fatal = 1; next }
     if (indent == job_body) {
-      in_jperm = 0
+      in_jperm = 0; in_jname = 0
       if (!haskey) next
+      # A tab inside the name would split the row: show it, so the name stays
+      # one field and can never read as the constant.
+      if (key == "name") { jname_v = val; gsub(/\t/, "\\t", jname_v); printf "N\t%d\t%s\t%s\n", NR, cur_job, jname_v; in_jname = 1 }
       if (key == "permissions") {
         if (val != "") { jobperm[cur_job] = scalar_perm(val); jobperm_n[cur_job] = 1 } else { jobperm[cur_job] = "read"; jobperm_n[cur_job] = 0; in_jperm = 1; jperm_child = -1 }
       } else if (key == "uses") {
@@ -643,6 +683,8 @@ BEGIN {
       }
       next
     }
+    # A deeper line right after the name continues its plain scalar.
+    if (in_jname) { printf "N\t%d\t%s\t(continued)\n", NR, cur_job; in_jname = 0 }
     if (in_jperm) {
       if (jperm_child < 0) jperm_child = indent
       if (indent != jperm_child) { err("unexpected nesting under a job's `permissions:`"); fatal = 1; next }
@@ -657,6 +699,7 @@ END {
   # A backslash left dangling at EOF never reached the join's else branch.
   if (cont) scan_refs(logical, logical_nr, logical_job, logical_jif)
   for (j in jif_text) if (same_repo_gated(jif_text[j])) printf "G\t0\t%s\n", j
+  for (j in jif_text) if (label_filtered(jif_text[j])) printf "L\t0\t%s\n", j
   if (errs > 0) exit 0
   if (ntrig == 0) { printf "E\t0\t%s\n", "workflow declares no triggers"; exit 0 }
   if (njobs == 0) { printf "E\t0\t%s\n", "workflow declares no jobs"; exit 0 }
@@ -852,6 +895,14 @@ fi
 #   S <job> <seq>                   a step
 #   N <job> <seq> <name>            that step's name
 #   K <job> <seq> <line> <text>     step-level `if:` text, one per value line
+#   D <job> <need>                  a job the job `needs:`
+#   X <job> <seq> <text>            a line of that step, as written
+#   V <line> <trigger>              a trigger under a block-style `on:`, or
+#                                   `(inline)` for any other `on:` shape
+#   VK <line> <trigger> <key> <value>   a line under that trigger
+#   Q <key> <line> <text>           the top-level concurrency `group` or
+#                                   `cancel-in-progress`, one per value line
+#   QJ <job> <line>                 a job-level `concurrency:`
 #   F <line> <value>                a continue-on-error, at any depth
 #   H <line> <value>                a shell:, at any depth
 #   T <line>                        a content line that swallows a failure
@@ -872,7 +923,13 @@ function emit_if(text) {
   if (if_kind == "job") printf "I\t%s\t%d\t%s\n", cur, NR, clean(text)
   else printf "K\t%s\t%d\t%d\t%s\n", cur, seq, NR, clean(text)
 }
-BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind = ""; if_cont = 0 }
+function emit_needs(v,   n, parts, i, t) {
+  gsub(/^\[|\]$/, "", v)
+  n = split(v, parts, ",")
+  for (i = 1; i <= n; i++) { t = clean(unquote(trim(parts[i]))); if (t != "") printf "D\t%s\t%s\n", cur, t }
+}
+function emit_q(text) { printf "Q\t%s\t%d\t%s\n", q_kind, NR, clean(text) }
+BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind = ""; if_cont = 0; q_kind = ""; seq = 0 }
 {
   line = $0
   sub(/\r$/, "", line)
@@ -893,8 +950,13 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
   if (soft) printf "T\t%d\n", NR
 
   if (bs) {
-    if (indent > bs_indent) { if (if_kind != "") emit_if(rest); next }
-    bs = 0; if_kind = ""
+    if (indent > bs_indent) {
+      if (if_kind != "") emit_if(rest)
+      else if (q_kind != "") emit_q(rest)
+      else if (section == "jobs" && in_steps && seq > 0) printf "X\t%s\t%d\t%s\n", cur, seq, clean(rest)
+      next
+    }
+    bs = 0; if_kind = ""; if (section != "concurrency") q_kind = ""
   }
   if (if_cont) {
     if (indent > if_indent) { emit_if(rest); next }
@@ -918,9 +980,43 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
   if (haskey && key == "shell") printf "H\t%d\t%s\n", NR, clean(unquote(val))
 
   if (indent == 0) {
-    section = (haskey && key == "jobs") ? "jobs" : ""
-    jobs_child = -1
+    section = (haskey && (key == "jobs" || key == "on" || key == "concurrency")) ? key : ""
+    jobs_child = -1; on_child = -1; conc_child = -1; trig = ""; q_kind = ""
+    if (section == "on" && val != "") printf "V\t%d\t(inline)\n", NR
+    # The string form names the group and cancels nothing.
+    if (section == "concurrency" && val != "") {
+      q_kind = "group"
+      if (scalar) { bs = 1; bs_indent = kindent; next }
+      emit_q(unquote(val))
+    }
     if (scalar) { bs = 1; bs_indent = kindent }
+    next
+  }
+  if (section == "on") {
+    if (on_child < 0) on_child = indent
+    if (indent == on_child && haskey && !isseq) {
+      trig = clean(key)
+      printf "V\t%d\t%s\n", NR, trig
+      if (val != "") printf "VK\t%d\t%s\t(inline)\t%s\n", NR, trig, clean(val)
+    } else if (indent == on_child) {
+      trig = ""
+      printf "V\t%d\t(inline)\n", NR
+    } else if (trig != "") {
+      printf "VK\t%d\t%s\t%s\t%s\n", NR, trig, (haskey && !isseq) ? clean(key) : "(item)", clean(val)
+    }
+    if (scalar) { bs = 1; bs_indent = kindent }
+    next
+  }
+  if (section == "concurrency") {
+    if (conc_child < 0) conc_child = indent
+    if (indent == conc_child) {
+      q_kind = (haskey && !isseq && (key == "group" || key == "cancel-in-progress")) ? key : ""
+      if (scalar) { bs = 1; bs_indent = kindent; next }
+      if (q_kind != "") emit_q(unquote(val))
+    } else if (q_kind != "") {
+      # A plain scalar continued on deeper lines.
+      emit_q(rest)
+    }
     next
   }
   if (section != "jobs") { if (scalar) { bs = 1; bs_indent = kindent }; next }
@@ -932,12 +1028,14 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     cur = clean(key)
     if (cur !~ /^[A-Za-z_][A-Za-z0-9_-]*$/) printf "E\t%d\t%s\n", NR, "a job id outside GitHub's grammar"
     printf "J\t%s\n", cur
-    job_body = -1; in_steps = 0; in_container = 0; in_strategy = 0; steps_item = -1; step_key = -1; seq = 0
+    job_body = -1; in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0; steps_item = -1; step_key = -1; seq = 0
     next
   }
   if (job_body < 0) job_body = indent
   if (indent == job_body && !isseq) {
-    in_steps = 0; in_container = 0; in_strategy = 0
+    in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0
+    if (key == "needs") { if (val == "") in_needs = 1; else emit_needs(val) }
+    if (key == "concurrency") printf "QJ\t%s\t%d\n", cur, NR
     if (key == "strategy") { in_strategy = 1; if (val != "" && val !~ /^#/) printf "M\t%s\n", cur }
     if (key == "runs-on") printf "O\t%s\t%s\n", cur, clean(unquote(val))
     else if (key == "container") { if (val != "") printf "C\t%s\t%s\n", cur, clean(unquote(val)); else in_container = 1 }
@@ -950,6 +1048,7 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     if (scalar) { bs = 1; bs_indent = kindent }
     next
   }
+  if (in_needs && isseq) emit_needs(body)
   if (in_strategy && ((haskey && key == "matrix") || body ~ /^[{[]/)) printf "M\t%s\n", cur
   if (in_container && haskey && key == "image") { printf "C\t%s\t%s\n", cur, clean(unquote(val)); in_container = 0 }
   if (in_steps && indent >= job_body) {
@@ -961,6 +1060,7 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     } else if (indent == step_key && haskey && !isseq) {
       stepkey = 1
     }
+    if (seq > 0) printf "X\t%s\t%d\t%s\n", cur, seq, clean(rest)
     if (stepkey) {
       if (key == "name") printf "N\t%s\t%d\t%s\n", cur, seq, clean(unquote(val))
       else if (key == "if") {
@@ -975,7 +1075,7 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
 AWK_MATRIX
 
 # Judges the fact file in one pass and prints one violation per line. The
-# scope REQ-B1.6 gives the Alpine jobs is held by step name: a step named
+# scope REQ-B1.7 gives the Alpine jobs is held by step name: a step named
 # `setup: <what>` prepares the container and is the only other shape allowed.
 read -r -d '' awk_judge <<'AWK_JUDGE' || true
 function bare(t) {
@@ -985,22 +1085,17 @@ function bare(t) {
   return t
 }
 function run_anyway(t) { t = bare(t); return (t == "always()" || t == "!cancelled()" || t == "success()") }
-# A job-level `if:` as one plan output compared to 'true'. bare() would strip
-# the closing quote of a bare expression, so this trims only whitespace and
-# the ${{ }} wrapper.
-function plan_gate(t, output) {
+# The push gate: the one job-level `if:` a macOS job carries, and the `if:` of
+# the check job's `macOS results` step. bare() would strip the closing quote
+# of a bare expression, so this trims only whitespace and the ${{ }} wrapper.
+function mac_gate(t) {
   t = tolower(t)
   gsub(/^[ \t]+/, "", t); gsub(/[ \t]+$/, "", t)
   sub(/^\$\{\{[ \t]*/, "", t); sub(/[ \t]*\}\}$/, "", t)
-  return (t == "needs.plan.outputs." output " == 'true'")
+  return (t == "github.event_name == 'push'")
 }
-# The one job-level `if:` a macOS job may carry: the plan job's verdict that
-# macOS runs for this event (a push, a ready pull request, or the ci-macos
-# label, never a ready flip reusing a prior run).
-function mac_gate(t) { return plan_gate(t, "mac_run") }
-# The one job-level `if:` an Alpine job may carry: the plan job's verdict
-# that the suite runs, false only when a ready flip reuses a prior run.
-function suite_gate(t) { return plan_gate(t, "suite_run") }
+# Runs of whitespace as one space, none at either end.
+function squeeze(t) { gsub(/[ \t]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
 function platform(t) { return tolower(t) ~ /runner\.os|runner\.arch|matrix\.os|macos|ubuntu|alpine|linux|windows|darwin/ }
 function scope(n) { return (n == "shell suite" || n == "install smoke" || n == "bake-off harness") }
 # Reading nm[] by subscript would create the entry; every read goes through here.
@@ -1024,11 +1119,16 @@ $1 == "J" { nj++; job[nj] = $2 }
 $1 == "O" { ro[$2] = $3 }
 $1 == "C" { if (!($2 in img)) img[$2] = $3 }
 $1 == "M" { sharded[$2] = 1 }
+$1 == "D" { need[$2 SUBSEP $3] = 1; nd[$2]++; dep[$2 SUBSEP nd[$2]] = $3 }
+$1 == "X" { nx[$2 SUBSEP $3]++; xl[$2 SUBSEP $3 SUBSEP nx[$2 SUBSEP $3]] = $4 }
+$1 == "V" { if ($3 == "(inline)") inline_on = 1; else trig[$3] = 1 }
+$1 == "VK" && $3 == "push" { npush++; if ($4 == "branches") { pb = $5; gsub(/[ \t]/, "", pb) } }
+$1 == "Q" { if (!($2 in qline)) qline[$2] = $3; q[$2] = q[$2] " " $4 }
+$1 == "QJ" { v(file ":" $3 ": job '" $2 "' declares its own `concurrency:`; only the top-level group, one per push to main, may hold a run back") }
 $1 == "I" {
   jif[$2] = $3
   if (mac_gate($4)) macgate[$2] = 1
-  else if (suite_gate($4)) suitegate[$2] = 1
-  else { other_if[$2] = 1; if (!run_anyway($4)) gated[$2] = 1 }
+  else { other_if[$2] = 1; if (!run_anyway($4)) { gated[$2] = 1; cond[$2] = 1 } }
   if (platform($4)) v(file ":" $3 ": job '" $2 "' is gated by an `if:` naming a platform, so that platform can stop running it")
 }
 $1 == "S" { ns[$2] = $3 }
@@ -1047,11 +1147,14 @@ END {
     if (base ~ /^alpine([:@]|$)/) { kind[j] = "alpine"; nalpine++ }
     else if (img[j] == "" && mac_runs_on(ro[j])) kind[j] = "macos"
     else if (img[j] == "" && ro[j] ~ /^ubuntu-/) kind[j] = "ubuntu"
+    isjob[j] = 1
     if (kind[j] != "macos" && (j in macgate)) gated[j] = 1
-    if (kind[j] != "alpine" && (j in suitegate)) gated[j] = 1
-    if (((kind[j] == "macos" && ((j in other_if) || (j in suitegate))) ||
-         (kind[j] == "alpine" && ((j in other_if) || (j in macgate)))) && (j in jif))
-      v(file ":" jif[j] ": platform job '" j "' carries a job-level `if:`; a matrix job runs on every pull request")
+    if (kind[j] == "alpine" && (j in jif))
+      v(file ":" jif[j] ": Alpine job '" j "' carries a job-level `if:`; a Linux job runs on every pull-request run")
+    if (kind[j] == "macos" && (j in cond))
+      v(file ":" jif[j] ": macOS job '" j "' carries a job-level `if:` other than `github.event_name == 'push'`; a macOS job runs on every push to main and on no other event")
+    else if (kind[j] == "macos" && !(j in macgate))
+      v(file ": macOS job '" j "' is reachable from a `pull_request` event; it must carry the job-level `if: github.event_name == 'push'`, alone")
     for (s = 1; s <= ns[j]; s++) if (stepname(j, s) == "install smoke" && !gated[j]) smoke[kind[j]] = 1
     if (kind[j] != "") have[kind[j]] = 1
   }
@@ -1087,6 +1190,64 @@ END {
     if (smokes != 1) v(file ": the Alpine jobs carry " smokes " `install smoke` step(s); the Alpine scope needs exactly one")
     if (harness > 1) v(file ": the Alpine jobs carry " harness " `bake-off harness` steps; the Alpine scope allows one")
   }
+
+  # macOS once per push to main: the trigger, then what each macOS job needs.
+  if (inline_on) v(file ": the matrix pass reads a block-style `on:` only, so the `push` trigger's branch filter cannot be read (failing closed)")
+  else if (!("push" in trig)) v(file ": no `push` trigger, so no macOS job runs on a push to main")
+  else if (npush != 1 || pb != "[main]") v(file ": the `push` trigger must carry exactly `branches: [main]` and no other filter, so every push to main, and nothing else, starts the macOS jobs")
+  for (a = 1; a <= nj; a++) {
+    m = job[a]
+    if (kind[m] != "macos") continue
+    nmac++; mac[nmac] = m
+    # Everything m needs, directly or through another job.
+    split("", seen); nw = 1; walk[1] = m; seen[m] = 1
+    for (w = 1; w <= nw; w++) {
+      x = walk[w]
+      for (d = 1; d <= nd[x]; d++) {
+        y = dep[x SUBSEP d]
+        if (y in seen) continue
+        seen[y] = 1; walk[++nw] = y
+        if (y in cond) v(file ":" jif[y] ": macOS job '" m "' needs job '" y "', whose job-level `if:` can skip it on a push to main, and the macOS job with it")
+      }
+    }
+  }
+
+  # A group of its own for each push to main, and nothing cancelling it.
+  group = squeeze(q["group"]); cancel = squeeze(q["cancel-in-progress"])
+  if (group == "") v(file ": no top-level `concurrency:` group, so nothing gives each push to main a group of its own")
+  else if (group !~ /^[$][{][{] github[.]event_name == 'push' && format[(]'[A-Za-z0-9_-]*[{]0[}]', github[.]run_id[)] [|][|] [^|&]+ [}][}]$/)
+    v(file ":" qline["group"] ": the `concurrency.group` does not give each push to main a group of its own, so a later push could cancel or replace a pending run; spell it `${{ github.event_name == 'push' && format('<prefix>{0}', github.run_id) || <the other events' group> }}`")
+  if (cancel != "" && cancel != "false" && cancel != "${{ github.event_name != 'push' }}")
+    v(file ":" qline["cancel-in-progress"] ": `concurrency.cancel-in-progress` cancels a run in progress on a push to main, or cannot be read as sparing it; spell it `false` or `${{ github.event_name != 'push' }}`")
+
+  # The check job joins the macOS results on a main run.
+  if (!("check" in isjob)) v(file ": no `check` job, so nothing joins the macOS results on a main run")
+  else {
+    cs = 0
+    for (s = 1; s <= ns["check"]; s++) if (stepname("check", s) == "macOS results" && !cs) cs = s
+    if (!cs) v(file ": the `check` job has no `macOS results` step, so it skips the macOS results on a main run")
+    else {
+      nif = 0; okif = 0
+      for (k = 1; k <= nk; k++) if (kjob[k] == "check" && kseq[k] == cs) { nif++; if (mac_gate(ktext[k])) okif = 1 }
+      if (nif != 1 || !okif) v(file ": the `macOS results` step of the `check` job must carry `if: github.event_name == 'push'`, alone, so it runs on every main run")
+    }
+    for (a = 1; a <= nmac; a++) {
+      m = mac[a]
+      if (!(("check" SUBSEP m) in need)) v(file ": the `check` job does not need macOS job '" m "', so its failure cannot fail a main run's aggregate")
+      if (!cs) continue
+      tail = ": ${{ needs." m ".result }}"; var = ""; tested = 0
+      for (l = 1; l <= nx["check" SUBSEP cs]; l++) {
+        t = squeeze(xl["check" SUBSEP cs SUBSEP l])
+        if (var == "" && length(t) > length(tail) && substr(t, length(t) - length(tail) + 1) == tail) {
+          var = substr(t, 1, length(t) - length(tail))
+          if (var !~ /^[A-Za-z_][A-Za-z0-9_]*$/) var = ""
+        }
+      }
+      if (var != "") for (l = 1; l <= nx["check" SUBSEP cs]; l++)
+        if (index(xl["check" SUBSEP cs SUBSEP l], "[ \"$" var "\" = success ]")) tested = 1
+      if (!tested) v(file ": the `macOS results` step of the `check` job does not require `needs." m ".result` to be success, so a failed or skipped macOS job would pass a main run")
+    }
+  }
 }
 AWK_JUDGE
 
@@ -1119,15 +1280,31 @@ for ((i = 0; i < nfiles; i++)); do
   elif [ -z "$acts" ]; then
     fail "$file: a PR-Agent workflow must set GITHUB_ACTION_CONFIG__PR_ACTIONS (or GITHUB_ACTION_CONFIG.PR_ACTIONS) as a JSON list naming the trigger types, because the action skips any action its list leaves out and its default list differs"
   else
-    # The bot review is paid for per run: it runs once per pull request, on the
-    # run the ready flip fires, and again only when asked for.
+    # The bot review is paid for per run: it runs once per head, on the draft
+    # when a review is requested or the bot-review label is added, before the
+    # flip.
     while IFS= read -r a; do
       case $a in
         ready_for_review | review_requested) ;;
-        *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per pull request, on ready_for_review, and again only on an explicit review_requested" ;;
+        labeled)
+          # Any label fires it, so every job must hold the filter; a file the
+          # parser could not read already failed.
+          while IFS=$'\t' read -r _ job _; do
+            [ -n "${job:-}" ] || continue
+            fact "$i" L | cut -f3 | grep -qxF -- "$job" || fail "$file: a PR-Agent workflow must not trigger on 'labeled' unless job '$job' carries the bot-review label filter as one whole \`&&\` conjunct of its \`if:\`, with no \`||\`: any other label would start a review"
+            # GitHub names a skipped job's check by the raw expression.
+            [ "$(fact "$i" N | awk -F '\t' -v j="$job" '$3 == j { print $4 }')" = PR-Agent ] \
+              || fail "$file: a PR-Agent workflow that triggers on 'labeled' must give job '$job' the constant job name (name: PR-Agent): GitHub leaves an expression unevaluated on a skipped job, so the ready gates would stop counting the opt-out's skip"
+          done < <(fact "$i" J)
+          ;;
+        *) fail "$file: a PR-Agent workflow must not trigger on '$a': it runs once per head, on an explicit review_requested or the filtered bot-review label (or ready_for_review when no review ran)" ;;
       esac
     done <<<"$trig"
-    printf '%s\n' "$trig" | grep -qx -- ready_for_review || fail "$file: a PR-Agent workflow must trigger on ready_for_review, the one run the ready flip starts"
+    printf '%s\n' "$trig" | grep -qx -- review_requested || fail "$file: a PR-Agent workflow must trigger on review_requested, the request that runs the review on the draft before the flip"
+    printf '%s\n' "$trig" | grep -qx -- ready_for_review || fail "$file: a PR-Agent workflow must trigger on ready_for_review, for a pull request flipped with no review yet"
+    if grep -Eq '^[^#]*pull_request\.draft' "$file"; then
+      fail "$file: a PR-Agent workflow must run on a draft: drop its pull_request.draft condition, since the review request on the draft is what fires it and the flip waits for that run"
+    fi
     while IFS= read -r a; do
       printf '%s\n' "$acts" | grep -qx -- "$a" || fail "$file: PR_ACTIONS omits '$a', which the workflow triggers on, so PR-Agent skips it"
     done <<<"$trig"

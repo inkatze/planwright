@@ -117,6 +117,16 @@ else
 fi
 
 fresh_root "$root"
+mkdir -p "$root/libexec" || exit 1
+printf '%s\n' '#!/bin/sh' 'f=$(mktemp) || exit 2' >"$root/libexec/launcher"
+run_rule shell-mktemp-template "$root"
+if [ "$rc" -eq 1 ]; then
+  pass "a libexec/ file is scanned where libexec/ exists"
+else
+  fail "a libexec/ file was not scanned (exit $rc): $out"
+fi
+
+fresh_root "$root"
 printf '%s\n' 'f=$(mktemp) || exit 2' >"$root/tests/lib/helper.sh"
 run_rule shell-mktemp-template "$root"
 if [ "$rc" -eq 1 ]; then

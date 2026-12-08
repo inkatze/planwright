@@ -5,9 +5,11 @@
 # versions pinned in mise.toml (contributor/CI parity by construction): the
 # lint job runs `check:non-test` (every gate but the suite), the plan job
 # picks how many shards the suite needs, one test job runs each shard, the
-# macOS and Alpine jobs run the suite in shards of their own, and the `check`
-# job joins them all and judges the suite's timing over every Linux shard's
-# report. The status branch protection and the
+# Alpine jobs run the suite in shards of their own, and the `check` job joins
+# them all and judges the suite's timing over every Linux shard's report. A
+# pull-request run is Linux only. The macOS jobs run once per push to main and
+# on no pull-request event, and `check` joins them there, so a macOS failure
+# fails main's run. The status branch protection and the
 # ready-flip tooling read is `check`, so that job id must not change. The bash
 # 3.2 parse step needs Docker, so it runs here only. Actions are pinned to
 # full commit SHAs (supply-chain discipline per the security posture).
@@ -22,20 +24,27 @@
 name: ci
 
 "on":
-  # `ready_for_review` and `labeled` start the macOS jobs on a head a draft
-  # push skipped them for (see the plan job's mac step), unless a ready flip
-  # finds that head already proven (the plan job's reuse step).
+  # A ready flip and a label change start no run: nothing a pull-request run
+  # tests depends on either, so the run on the head stands.
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
+    types: [opened, reopened, synchronize]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
+# Each push to main runs in a group of its own that nothing cancels, so every
+# merge gets its own macOS run and a burst of merges neither cancels nor
+# replaces a pending one; release-publish.sh tags only a release commit whose
+# own run passed. A shared group would also drop a pending run, so keying the
+# group matters as much as the cancel flag. On a pull request a newer run
+# cancels the older one. check:workflow-posture holds both values.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id)
+    || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # The Claude Code CLI the lint and test jobs install; see the lint job's
 # install step for why it is pinned and its floor.
@@ -50,12 +59,13 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      statuses: read
     # The bash 3.2 parse step's image.
     env:
       BASH32_IMAGE: bash:3.2@sha256:0fd7cb8499c63a3c9345e7088a9cd83bb69f6e895e83833859aff838a0312091
     steps:
-      # Full history: gitleaks scans all commits and the commit lint walks
-      # the PR range.
+      # Full history: the commit lint walks the PR's range, and gitleaks walks
+      # it too, or the checkout's whole history on a push.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           fetch-depth: 0
@@ -86,8 +96,8 @@ jobs:
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude --version
 
-      # The Ubuntu leg of the install smoke the macOS and Alpine jobs below
-      # also run; here because this job already carries the Claude CLI its
+      # The Ubuntu leg of the install smoke the Alpine job and, on main, the
+      # macOS job below also run; here because this job already carries the Claude CLI its
       # marketplace mode installs through.
       - name: install smoke
         run: /bin/sh scripts/install-smoke.sh
@@ -112,10 +122,41 @@ jobs:
       # tasks.md ledger structural-corruption + duplicate-Status guards
       # (REQ-E1.1, REQ-E1.2), the hook-registration guard over hooks.json and
       # its payload fixtures (REQ-H1.1, REQ-H1.2), the spec validator
-      # (enforced, REQ-A2.1), and the full-history gitleaks scan. lint:commits
+      # (enforced, REQ-A2.1), and the gitleaks scan. lint:commits
       # inside it covers local runs; the strict PR-range lint is the dedicated
       # step below.
-      - run: mise run check:non-test
+      # On a release PR, check:core-pin leaves the pin's cold rebuild to the
+      # core-pin status the next step requires.
+      # The secret scan judges a PR on its own commits and a push on the
+      # history it lands on: the checkout above fetches every branch, and
+      # unscoped the scan walks them all, so one branch's fixture would turn
+      # every open PR red (scripts/scan-secrets.sh).
+      - env:
+          # yamllint disable-line rule:line-length
+          PLANWRIGHT_SECRET_SCAN_RANGE: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || 'HEAD' }}
+          # yamllint disable-line rule:line-length
+          PLANWRIGHT_CORE_PIN_BUILD: ${{ startsWith(github.head_ref, 'release-please--') && 'status' || '' }}
+        run: mise run check:non-test
+
+      # A release PR's core pin is judged by the `core-pin` status
+      # release-please.yml's pin-check job posts on its head, and must be green
+      # there: a stale pin that merges leaves a version nothing can tag. The
+      # core-dist job's release-pin step also judges it against the merge.
+      - if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
+            --jq '[.statuses[] | select(.context == "core-pin") | .state][0] // "missing"')
+          if [ "$state" != success ]; then
+            # A re-run replays this event, so it reads $HEAD_SHA again.
+            echo "::error::the release PR's core-pin status on $HEAD_SHA is $state, not success;" \
+              "once release-please.yml's pin-check job posts it green, re-run this job" \
+              "if the PR's head is still $HEAD_SHA, or start a fresh run on the new head" \
+              "(close and reopen the pull request)"
+            exit 1
+          fi
 
       # macOS ships bash 3.2 as /bin/bash and /bin/sh, and its parser rejects
       # constructs every later bash accepts, so every tracked shell file
@@ -199,19 +240,10 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # actions: read lets the reuse lookup list this workflow's runs, their
-    # jobs and their artifacts.
-    permissions:
-      contents: read
-      actions: read
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
-      mac_run: ${{ steps.mac.outputs.run }}
       mac_runner: ${{ steps.mac.outputs.runner }}
       mac_shards: ${{ steps.mac.outputs.shards }}
-      evidence: ${{ steps.evidence.outputs.name }}
-      reuse_run: ${{ steps.reuse.outputs.reuse_run }}
-      suite_run: ${{ steps.reuse.outputs.suite_run }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
 
@@ -220,117 +252,39 @@ jobs:
           shards=$(/bin/bash scripts/run-tests.sh --plan-shards)
           echo "shards=$shards" >>"$GITHUB_OUTPUT"
 
-      # A ready flip reuses the suite jobs of a prior run that tested the same
-      # head, base and workflow file with every one of them green, instead of
-      # running them all again (scripts/ci-reuse.sh; the jobs are the ones
-      # the reuse step names). Each pull_request run names what it tests,
-      # read off the merge commit the checkout holds, and the evidence job
-      # uploads an artifact under that name; the lookup matches it exactly,
-      # and anything short of a full match, a failed or slow lookup included,
-      # runs every job. lint always runs, and the check job names the run.
-      - id: evidence
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if name=$(/bin/sh scripts/ci-reuse.sh evidence --head "$HEAD_SHA"); then
-            echo "name=$name" >>"$GITHUB_OUTPUT"
-          else
-            echo "::warning::this run names no evidence, so a ready flip after it runs every job"
-          fi
-
-      - id: reuse
-        env:
-          EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          EVIDENCE: ${{ steps.evidence.outputs.name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          /bin/sh scripts/ci-reuse.sh lookup --repo "$GITHUB_REPOSITORY" \
-            --run-id "$GITHUB_RUN_ID" --event "$EVENT" --action "$ACTION" \
-            --evidence "$EVIDENCE" --matrix-job test --matrix-job alpine-suite \
-            --matrix-job macos-suite --job macos-smoke \
-            --job alpine-smoke >>"$GITHUB_OUTPUT"
-
-      # Where the macOS jobs run (docs/ci-self-hosted-mac.md). The offload
-      # Mac's self-hosted runner takes them only when the repository variable
-      # switches it on AND the code is this repository's own: a push here, or
-      # a pull request whose head branch lives here. Anything else, a fork's
-      # pull request above all, gets GitHub's hosted macOS, the reason in the
-      # run summary. The workflow cannot stop a fork's edited copy of itself
-      # from naming the runner's labels; the runner's job-started hook is what
-      # refuses that. Both paths run four shards, so no one job has to fit
-      # the whole suite inside its timeout.
-      #
-      # Whether they run at all is decided first (macOS runners are scarce, and
-      # draft pushes queued behind each other and main): a push to main, and a
-      # pull request that is not a draft, run them; a draft runs them only
-      # while it carries the `ci-macos` label, the label the ready-flip
-      # readiness check names when a head's macOS jobs were skipped. The Linux
-      # jobs run on every push regardless, bar a ready flip the reuse step
-      # found already proven, which runs no suite job. Both macOS jobs carry
-      # `if: needs.plan.outputs.mac_run == 'true'`, the one job-level condition
-      # check:workflow-posture accepts on them, and the check job below
-      # accepts their skip only when that output is not true.
+      # Where the macOS jobs run (docs/ci-self-hosted-mac.md). They run on a
+      # push to main only (each carries `if: github.event_name == 'push'`),
+      # so the code is always this repository's own, and the offload Mac's
+      # self-hosted runner takes them once the repository variable switches
+      # it on; otherwise GitHub's hosted macOS does, the reason in the run
+      # summary. The runner's job-started hook is what refuses a fork's
+      # edited copy of this workflow naming the runner's labels. Both paths
+      # run four shards, so no one job has to fit the whole suite inside its
+      # timeout. The outputs are set on a pull request too, where no job
+      # reads them, so the skipped macOS jobs' matrix always has a value.
       - id: mac
         env:
           EVENT: ${{ github.event_name }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'ci-macos') }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           SWITCH: ${{ vars.PLANWRIGHT_MAC_RUNNER }}
-          REUSE_RUN: ${{ steps.reuse.outputs.reuse_run }}
         run: |
-          run=true
-          if [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ] && [ "$LABELLED" != true ]; then
-            run=false
-          fi
-          if [ -n "$REUSE_RUN" ]; then
-            run=false
-          fi
           runner=hosted
           if [ "$SWITCH" != self-hosted ]; then
             reason="the PLANWRIGHT_MAC_RUNNER variable is not set to self-hosted"
           elif [ "$EVENT" = push ]; then
             runner=self-hosted
             reason="a push to $GITHUB_REPOSITORY"
-          elif [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
-            runner=self-hosted
-            reason="a pull request from a branch of $GITHUB_REPOSITORY"
           else
-            reason="a $EVENT from '$HEAD_REPO', not $GITHUB_REPOSITORY, stays on hosted macOS"
+            reason="a $EVENT stays on hosted macOS"
           fi
           shards='[1, 2, 3, 4]'
-          if [ -n "$REUSE_RUN" ]; then
-            msg="macOS jobs: skipped; run $REUSE_RUN passed them on this head, base and workflow"
-          elif [ "$run" = true ]; then
+          if [ "$EVENT" = push ]; then
             msg="macOS jobs: $runner runner, $shards shards ($reason)"
           else
-            msg="macOS jobs: skipped on a draft; label it ci-macos or mark it ready"
+            msg="macOS jobs: not run on a $EVENT; they run once per push to main"
           fi
           echo "$msg"
           echo "$msg" >>"$GITHUB_STEP_SUMMARY"
-          { echo "run=$run"; echo "runner=$runner"; echo "shards=$shards"; } >>"$GITHUB_OUTPUT"
-
-  # This run's evidence name as an artifact, for a later ready flip's reuse
-  # lookup. Off the shards' path, since only that later run reads it; a run
-  # it fails for is red, and so never reused.
-  evidence:
-    needs: plan
-    if: ${{ needs.plan.outputs.evidence != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          EVIDENCE: ${{ needs.plan.outputs.evidence }}
-        run: printf '%s\n' "$EVIDENCE" >"$RUNNER_TEMP/ci-evidence.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: ${{ needs.plan.outputs.evidence }}
-          path: ${{ runner.temp }}/ci-evidence.txt
-          if-no-files-found: error
-          retention-days: 30
-          overwrite: true
+          { echo "runner=$runner"; echo "shards=$shards"; } >>"$GITHUB_OUTPUT"
 
   # The suite in the planned shards (scripts/run-tests.sh --shard), split by
   # the same table so each runs about an equal share of the suite's time.
@@ -340,7 +294,6 @@ jobs:
   test:
     name: test (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: plan
-    if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -381,21 +334,129 @@ jobs:
           path: ${{ runner.temp }}/timing-report.tsv
           overwrite: true
 
-  # The aggregate status, joining every job on every platform. It always runs,
-  # so a failed, skipped, or cancelled job above fails it rather than leaving
-  # it skipped, which branch protection reads as passing; under `!cancelled()`
-  # a run cancelled while this job waited would skip it. A matrix job's result
-  # is success only when every one of its shards succeeded, and a failed plan
-  # skips every planned shard, which fails it too. Then it runs the timing
-  # gate (`check:test-time` in `mise run check`) over every Linux shard's
-  # report at once: the gate needs one row per test file, which only the union
-  # holds, and its budgets are the Ubuntu runner's. On a ready flip that
-  # reuses a prior run (the plan job's reuse step), the suite jobs are
-  # skipped, the gate stands on that run's evidence and names it, and the
-  # timing gate, which that run's own check job passed, does not run again.
+  # The core executable's release assets, built from this head exactly as a
+  # release builds them (scripts/core-dist.sh), for the core install smokes
+  # below: each platform's job serves them to libexec/planwright as a fixture
+  # release on an image or PATH with no toolchain.
+  # The Go build and module caches only speed the build: its bytes do not
+  # depend on them, which is what lets the release pin be checked anywhere.
+  core-dist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Depth 2, so the release-pin step below can name the merge's base.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          # The linux-x64 mise binary's SHA-256 (jdx/mise's SHASUMS256.txt);
+          # bump it with the version.
+          sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
+          install_args: go
+      # Keyed on the toolchain itself rather than all of mise.toml, so a task
+      # edit keeps the cache and a toolchain bump never restores another's.
+      - id: go
+        run: echo "version=$(go env GOVERSION)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          # yamllint disable-line rule:line-length
+          key: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-${{ hashFiles('core/go.mod', 'core/go.sum') }}
+          restore-keys: core-go-${{ runner.os }}-${{ steps.go.outputs.version }}-
+      - run: /bin/sh scripts/core-dist.sh --out "$RUNNER_TEMP/core-release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+      # A release PR's pin is written from its branch head, and the lint job
+      # leaves its rebuild to the core-pin status posted there. This build is
+      # of the PR merged into its base, so a core change the base gained after
+      # the pin was written fails here, before the merge, not at the tag.
+      - id: release-pin
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--')
+        run: |
+          rc=0
+          /bin/sh scripts/check-core-pin.sh --base HEAD^1 \
+            --dist "$RUNNER_TEMP/core-release" || rc=$?
+          case $rc in
+            0) ;;
+            1)
+              echo "::error::core/release.sha256 does not hold against a build of this release PR" \
+                "merged into its base (the reason is above); if the base gained core changes" \
+                "after the pin was written, update the release branch and pin it again" \
+                "(mise run core:pin) before merging"
+              exit 1
+              ;;
+            *)
+              echo "::error::the release pin could not be judged against a build of this PR" \
+                "merged into its base (check-core-pin exited $rc, above)"
+              exit 1
+              ;;
+          esac
+
+  # Stock images with no toolchain at all, nothing installed into them:
+  # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
+  # tools), each run through Docker with no network. Alpine's runs here
+  # rather than in alpine-smoke, so that job's install smoke does not wait on
+  # the core build.
+  core-smoke:
+    needs: core-dist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # yamllint disable-line rule:line-length
+      GLIBC_IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      # yamllint disable-line rule:line-length
+      MUSL_IMAGE: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
+      - name: core install smoke (glibc)
+        run: |
+          docker run --rm --init --network none -w /src -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/core-release:/release:ro" \
+            "$GLIBC_IMAGE" /bin/sh scripts/core-install-smoke.sh /release
+      - name: core install smoke (musl)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm --init --network none -w /src -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/core-release:/release:ro" \
+            "$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release
+
+  # The aggregate status: every Linux job on a pull-request run, and the macOS
+  # jobs as well on a push to main. It runs unless
+  # its run was cancelled, so a failed or skipped job above, or one that timed
+  # out (which reads as cancelled), fails it rather than leaving it skipped,
+  # which branch protection reads as passing. When a newer run on the same ref
+  # cancels the run, this job ends cancelled like every job of that run still
+  # waiting on its needs, not red beside the live run, and branch protection
+  # never reads cancelled as passing. A matrix job's result is success only
+  # when every one of its shards succeeded, and a failed plan skips every
+  # planned shard, which fails it too. Then it runs the timing gate
+  # (`check:test-time` in `mise run check`) over every Linux shard's report at
+  # once: the gate needs one row per test file, which only the union holds,
+  # and its budgets are the Ubuntu runner's.
   check:
-    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke]
-    if: ${{ always() }}
+    # yamllint disable-line rule:line-length
+    needs: [lint, plan, test, macos-suite, macos-smoke, alpine-suite, alpine-smoke, core-dist, core-smoke]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -404,55 +465,39 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          MAC_RUN: ${{ needs.plan.outputs.mac_run }}
-          REUSE_RUN: ${{ needs.plan.outputs.reuse_run }}
-          MACOS_RESULT: ${{ needs.macos-suite.result }}
-          MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
           ALPINE_RESULT: ${{ needs.alpine-suite.result }}
           ALPINE_SMOKE_RESULT: ${{ needs.alpine-smoke.result }}
+          CORE_DIST_RESULT: ${{ needs.core-dist.result }}
+          CORE_SMOKE_RESULT: ${{ needs.core-smoke.result }}
         run: |
           echo "lint: $LINT_RESULT; plan: $PLAN_RESULT; test: $TEST_RESULT"
-          echo "mac_run: $MAC_RUN; macos-suite: $MACOS_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
+          echo "core-dist: $CORE_DIST_RESULT; core-smoke: $CORE_SMOKE_RESULT"
           echo "alpine-suite: $ALPINE_RESULT; alpine-smoke: $ALPINE_SMOKE_RESULT"
-          echo "reuse_run: ${REUSE_RUN:-none}"
-          # Only every suite job skipped stands on the reused run; one that
-          # ran is judged on its own result.
-          if [ -n "$REUSE_RUN" ] && [ "$TEST_RESULT" = skipped ] \
-            && [ "$ALPINE_RESULT" = skipped ] && [ "$ALPINE_SMOKE_RESULT" = skipped ] \
-            && [ "$MACOS_RESULT" = skipped ] && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
-            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
-            msg="suite jobs: reused from run $REUSE_RUN (same head, base and workflow): $url"
-            echo "$msg"
-            echo "$msg" >>"$GITHUB_STEP_SUMMARY"
-            TEST_RESULT=success
-            ALPINE_RESULT=success
-            ALPINE_SMOKE_RESULT=success
-            MACOS_RESULT=success
-            MACOS_SMOKE_RESULT=success
-          fi
-          # A macOS job is skipped only on a draft run that planned no macOS;
-          # the ready-flip readiness check still wants them green on the head.
-          if [ "$MAC_RUN" = false ] && [ "$MACOS_RESULT" = skipped ] \
-            && [ "$MACOS_SMOKE_RESULT" = skipped ]; then
-            MACOS_RESULT=success
-            MACOS_SMOKE_RESULT=success
-          fi
           [ "$LINT_RESULT" = success ] && [ "$PLAN_RESULT" = success ] \
-            && [ "$TEST_RESULT" = success ] && [ "$MACOS_RESULT" = success ] \
-            && [ "$MACOS_SMOKE_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
-            && [ "$ALPINE_SMOKE_RESULT" = success ]
+            && [ "$TEST_RESULT" = success ] && [ "$ALPINE_RESULT" = success ] \
+            && [ "$ALPINE_SMOKE_RESULT" = success ] && [ "$CORE_DIST_RESULT" = success ] \
+            && [ "$CORE_SMOKE_RESULT" = success ]
 
-      - if: ${{ needs.plan.outputs.reuse_run == '' }}
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      # On a push to main the macOS jobs join the gate, so a macOS failure
+      # fails main's run; on a pull request both are skipped and this step
+      # with them. check:workflow-posture holds the step to this shape.
+      - name: macOS results
+        if: ${{ github.event_name == 'push' }}
+        env:
+          MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}
+          MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
+        run: |
+          echo "macos-suite: $MACOS_SUITE_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
+          [ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]
 
-      - if: ${{ needs.plan.outputs.reuse_run == '' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           pattern: timing-report-*
           path: ${{ runner.temp }}/timing
 
-      - if: ${{ needs.plan.outputs.reuse_run == '' }}
-        run: |
+      - run: |
           set --
           for r in "$RUNNER_TEMP"/timing/timing-report-*/timing-report.tsv; do
             set -- "$@" --report "$r"
@@ -461,8 +506,9 @@ jobs:
 
   # The two platforms the matrix adds beside the Ubuntu jobs above, each
   # joined by `check`: the full shell suite and the install smoke on macOS
-  # (the system bash 3.2 and the BSD awk and sed) and on Alpine (musl, dash
-  # as /bin/sh, busybox). Both run the suite in shards (scripts/run-tests.sh
+  # (the system bash 3.2 and the BSD awk and sed), once per push to main and
+  # on no pull-request event, and on Alpine (musl, dash as /bin/sh, busybox),
+  # on every run. Both run the suite in shards (scripts/run-tests.sh
   # --shard) as `mise run test` with the pinned dev toolchain, as the test
   # shard jobs do, so a tool-gated case runs rather than skipping. Full
   # history, for the tests that check fixture provenance. The install smoke
@@ -472,7 +518,8 @@ jobs:
   # with PATH narrowed to an allowlist of a POSIX shell's utilities, git, and
   # gh; it runs on Ubuntu in the lint job. check:workflow-posture holds these
   # jobs to the matrix: present, never gated on a platform, every step
-  # blocking, and the Alpine steps to its scope.
+  # blocking, the Alpine steps to its scope, and the macOS jobs to the push
+  # event.
   #
   # The macOS jobs narrow PATH to the system directories, so they meet the
   # system bash 3.2 and the BSD awk and sed rather than the GNU tools the
@@ -485,9 +532,10 @@ jobs:
     # The runner is the plan job's `mac` step's choice (the offload Mac's
     # runners carry the label offload-mac-ci); both kinds run four shards.
     # check:workflow-posture accepts exactly this runs-on shape as a
-    # macOS job; keep it identical in macos-smoke.
+    # macOS job; keep it identical in macos-smoke. The `if:` is the one it
+    # requires of a macOS job: a push to main, and no pull-request event.
     needs: plan
-    if: ${{ needs.plan.outputs.mac_run == 'true' }}
+    if: ${{ github.event_name == 'push' }}
     # yamllint disable-line rule:line-length
     runs-on: ${{ needs.plan.outputs.mac_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64", "offload-mac-ci"]') || 'macos-latest' }}
     timeout-minutes: 45
@@ -552,8 +600,12 @@ jobs:
           "$mise_bin" run test -- --shard "$SHARD/$SHARDS"
 
   macos-smoke:
-    needs: plan
-    if: ${{ needs.plan.outputs.mac_run == 'true' }}
+    # The core install smoke here needs core-dist's assets, so a failed core
+    # build skips this job's install smoke too. That is accepted: the failed
+    # core-dist already turns CI red, and a separate macOS core smoke job
+    # would take a second Mac runner slot every run.
+    needs: [plan, core-dist]
+    if: ${{ github.event_name == 'push' }}
     # yamllint disable-line rule:line-length
     runs-on: ${{ needs.plan.outputs.mac_runner == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64", "offload-mac-ci"]') || 'macos-latest' }}
     timeout-minutes: 15
@@ -588,10 +640,19 @@ jobs:
           mkdir -p "$allow"
           ln -s "$(command -v gh)" "$(command -v node)" "$(command -v mise)" \
             "$(command -v claude)" "$allow/"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: core-release
+          path: ${{ runner.temp }}/core-release
       - name: install smoke
         run: |
           PATH="$RUNNER_TEMP/allow-bin:/usr/bin:/bin:/usr/sbin:/sbin"
           /bin/sh scripts/install-smoke.sh
+      - name: core install smoke
+        if: ${{ !cancelled() }}
+        run: |
+          PATH="$RUNNER_TEMP/allow-bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          /bin/sh scripts/core-install-smoke.sh "$RUNNER_TEMP/core-release"
 
   # musl, dash as /bin/sh, and busybox for every other tool, in a stock
   # Alpine container pinned by digest, with an init so orphaned fixtures are
@@ -619,9 +680,6 @@ jobs:
   alpine-suite:
     name: alpine-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: plan
-    # The one job-level `if:` check:workflow-posture accepts here: the plan
-    # job's verdict, false only on a ready flip reusing a prior run.
-    if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -706,10 +764,6 @@ jobs:
   # image: it needs the Claude CLI and none of the suite's toolchain, so it
   # carries only its own setup and the suite shards no longer repeat it.
   alpine-smoke:
-    needs: plan
-    # The same plan-job verdict as alpine-suite: a ready flip reusing a prior
-    # run skips it with the suite jobs.
-    if: ${{ needs.plan.outputs.suite_run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:

@@ -175,7 +175,9 @@ Re-read the run-start docs and every skill or doc the changes touch, then
 write the knowledge-base entry `planwright.md` (the installed version and
 the commands the operator types for this program), indexed with
 `scripts/mc-kb.sh`'s `index-add`, adding it if absent. Answer from that
-entry, never from memory.
+entry, never from memory. A `doctrine-changed` event, with an update or
+alone, names doctrine docs that moved: re-read each and re-check this
+program's standing rules that rest on it.
 
 ## Guided first run (REQ-F1.12, D-18)
 
@@ -390,8 +392,8 @@ On every path (`doctrine/human-gates.md`):
 - **Policy:** flip a PR ready only inside the configured
   `ready_flip_policy`, and in a repository the operator does not own only on
   their request (REQ-I1.2), with the readiness check walked first
-  (`scripts/mc-readiness.sh`'s `check`; `flip-for-review` is its go-ahead
-  when only the bot review is left).
+  (`scripts/mc-readiness.sh`'s `check`; `request-review` means request the
+  bot review first, never flip).
 - **Never** send to a person without the yes on the exact text and
   recipient; standing exceptions exist only as named configuration
   (REQ-I1.3).

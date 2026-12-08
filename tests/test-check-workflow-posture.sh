@@ -1456,6 +1456,11 @@ sr_case sr-pass-inline "    if: $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: an inline job if with the clause passes" 0 $?
 
+# Spacing outside a string does not change what the clause compares.
+sr_case sr-pass-spaced "    if: github.event.pull_request.head.repo.full_name  ==  github.repository"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "same-repo exception: the clause with doubled spaces passes" 0 $?
+
 sr_case sr-fail-none "    runs-on-placeholder: x"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: no clause still fails" 1 $?
@@ -1536,6 +1541,13 @@ sr_case sr-pass-string-operand "    if: github.event.pull_request.user.login != 
       && $SR_CLAUSE"
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "same-repo exception: a string operand with && beside the clause passes" 0 $?
+for sr_op in '||' '(' ')'; do
+  sr_case sr-pass-string-op "    if: >-
+      github.event.pull_request.user.login != 'a $sr_op b'
+      && $SR_CLAUSE"
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "same-repo exception: a string operand holding $sr_op beside the clause passes" 0 $?
+done
 
 sr_case sr-fail-later-or "    if: >-
       $SR_CLAUSE
@@ -1716,30 +1728,27 @@ assert_exit "too many arguments is a usage error" 2 $?
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "the repo's own workflows pass" 0 $?
 
-# macOS CI runs only on a push to main, on a ready pull request, or when a pull
-# request carries the ci-macos label: the real workflow must wake on the events
-# that start it, gate both macOS jobs on the plan job's verdict, and let the
-# aggregate check job accept a skip only when that verdict was no.
+# macOS CI runs once per push to main and never on a pull request
+# (universal-binary REQ-B1.7): the real workflow wakes on no pull-request event
+# that existed only to start macOS, gates both macOS jobs and the check job's
+# macOS step on the push event, and plans or reuses no macOS run for a pull
+# request.
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
-for ev in opened reopened synchronize ready_for_review labeled; do
-  grep -qE "^    types: \[.*\b$ev\b.*\]" "$CI_YML"
-  assert_exit "ci.yml wakes on pull_request $ev" 0 $?
-done
-n_gate="$(grep -cF "if: \${{ needs.plan.outputs.mac_run == 'true' }}" "$CI_YML")"
+grep -qxF '    types: [opened, reopened, synchronize]' "$CI_YML"
+assert_exit "ci.yml wakes on pull_request opened, reopened and synchronize only" 0 $?
+n_gate="$(grep -cF "if: \${{ github.event_name == 'push' }}" "$CI_YML")"
 gate_rc=1
-[ "$n_gate" = 2 ] && gate_rc=0
-assert_exit "ci.yml gates exactly the two macOS jobs on the plan job's mac_run" 0 "$gate_rc"
-grep -qF "ci-macos" "$CI_YML"
-assert_exit "ci.yml names the ci-macos label" 0 $?
-# shellcheck disable=SC2016 # a literal GitHub expression
-grep -qF 'MAC_RUN: ${{ needs.plan.outputs.mac_run }}' "$CI_YML"
-assert_exit "the aggregate check job reads the mac_run verdict" 0 $?
-grep -qE 'MACOS_RESULT" = skipped' "$CI_YML"
-assert_exit "the aggregate check job accepts a macOS skip only by that verdict" 0 $?
-n_suite="$(grep -cF "if: \${{ needs.plan.outputs.suite_run == 'true' }}" "$CI_YML")"
-suite_rc=1
-[ "$n_suite" = 3 ] && suite_rc=0
-assert_exit "ci.yml gates exactly the test and the two Alpine jobs on the plan job's suite_run" 0 "$suite_rc"
+[ "$n_gate" = 3 ] && gate_rc=0
+assert_exit "ci.yml gates the two macOS jobs and the check job's macOS step on the push event (got: $n_gate)" 0 "$gate_rc"
+for gone in 'mac_run ' suite_run reuse_run ready_for_review labeled; do
+  grep -qF -- "$gone" "$CI_YML"
+  assert_exit "ci.yml no longer names $gone" 1 $?
+done
+# The label that used to start macOS on a draft is named nowhere a reader or a
+# script would act on it. The name is assembled so this file is no match.
+retired_label="ci-""macos"
+git -C "$REPO_ROOT" grep -qF -- "$retired_label" -- scripts tests docs .github
+assert_exit "the retired macOS label is named nowhere under scripts, tests, docs or .github" 1 $?
 
 # The default argument resolves to the repo's workflow directory, so a bare
 # invocation from anywhere gives the same verdict as the explicit one.
@@ -1747,15 +1756,37 @@ out="$(cd "$TMP" && "$GUARD" 2>&1)"
 assert_exit "the default workflows dir resolves to the repo's" 0 $?
 
 # ---------------------------------------------------------------------------
-# The platform matrix (--matrix; universal-binary REQ-B1.6). Each case is the
+# The platform matrix (--matrix; universal-binary REQ-B1.7). Each case is the
 # passing matrix below with one edit, so each failure is pinned to that edit.
 # ---------------------------------------------------------------------------
 
+# The defaults a case replaces: the macOS job's push gate, the push trigger,
+# the per-push concurrency block, and the check job's macOS step.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  PUSH_GATE='    if: ${{ github.event_name == '"'push'"' }}'
+  PUSH_TRIGGER='  push:
+    branches: [main]'
+  PUSH_GROUP='    ${{ github.event_name == '"'push'"' && format('"'ci-push-{0}'"', github.run_id)
+    || format('"'ci-{0}'"', github.ref) }}'
+  PUSH_CANCEL='${{ github.event_name != '"'push'"' }}'
+  CHECK_NEEDS='    needs: [lint, macos-suite, alpine-suite]'
+  CHECK_STEP_IF='        if: ${{ github.event_name == '"'push'"' }}'
+  CHECK_STEP_ENV='          MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}'
+  CHECK_STEP_RUN='          [ "$MACOS_SUITE_RESULT" = success ]'
+}
+
 # matrix_yml: the passing matrix, with the M_* variables spliced in (each a
-# run of whole lines, empty by default) and the jobs the DROP_* flags remove.
+# run of whole lines; a set one replaces its default, an empty one drops it)
+# and the jobs the DROP_* flags remove.
 matrix_yml() {
-  printf '%s\n' '---' 'name: ci' '"on":' '  pull_request:' 'permissions:' \
-    '  contents: read' 'jobs:'
+  printf '%s\n' '---' 'name: ci' '"on":' '  pull_request:' "${M_PUSH-$PUSH_TRIGGER}" \
+    'permissions:' '  contents: read'
+  if [ -z "${DROP_CONCURRENCY:-}" ]; then
+    printf '%s\n' 'concurrency:' '  group: >-' "${M_GROUP-$PUSH_GROUP}"
+    [ -n "${DROP_CANCEL:-}" ] || printf '%s\n' "  cancel-in-progress: ${M_CANCEL-$PUSH_CANCEL}"
+  fi
+  printf '%s\n' 'jobs:'
   if [ -z "${DROP_UBUNTU:-}" ]; then
     printf '%s\n' '  lint:' '    runs-on: ubuntu-latest'
     [ -z "${M_LINT_JOB:-}" ] || printf '%s\n' "$M_LINT_JOB"
@@ -1765,7 +1796,7 @@ matrix_yml() {
     [ -z "${M_LINT_STEP:-}" ] || printf '%s\n' "$M_LINT_STEP"
   fi
   if [ -z "${DROP_MACOS:-}" ]; then
-    printf '%s\n' '  macos-suite:' "    runs-on: ${M_MAC_RUNS_ON:-macos-latest}"
+    printf '%s\n' '  macos-suite:' "    runs-on: ${M_MAC_RUNS_ON:-macos-latest}" "${M_MAC_IF-$PUSH_GATE}"
     [ -z "${M_MAC_JOB:-}" ] || printf '%s\n' "$M_MAC_JOB"
     printf '%s\n' '    steps:' '      - name: shell suite' '        run: |' \
       "${M_MAC_RUN:-          mise run test}"
@@ -1781,6 +1812,14 @@ matrix_yml() {
     [ -n "${DROP_ALPINE_SMOKE:-}" ] \
       || printf '%s\n' '      - name: install smoke' '        run: /bin/sh scripts/install-smoke.sh'
     [ -z "${M_ALP_STEP:-}" ] || printf '%s\n' "$M_ALP_STEP"
+  fi
+  if [ -z "${DROP_CHECK:-}" ]; then
+    # shellcheck disable=SC2016 # a literal GitHub expression
+    printf '%s\n' '  check:' "${M_CHECK_NEEDS-$CHECK_NEEDS}" '    if: ${{ !cancelled() }}' \
+      '    runs-on: ubuntu-latest' '    steps:' '      - name: Linux results' '        run: echo ok'
+    [ -n "${DROP_CHECK_STEP:-}" ] \
+      || printf '%s\n' "      - name: ${M_CHECK_STEP_NAME:-macOS results}" "${M_CHECK_STEP_IF-$CHECK_STEP_IF}" \
+        '        env:' "${M_CHECK_STEP_ENV-$CHECK_STEP_ENV}" '        run: |' "${M_CHECK_STEP_RUN-$CHECK_STEP_RUN}"
   fi
 }
 
@@ -1829,56 +1868,176 @@ matrix_case "matrix: || true in a run block fails" 1 "swallows a failure" \
 matrix_case "matrix: || : in a run block fails" 1 "swallows a failure" \
   "M_MAC_RUN=          mise run test ||:"
 matrix_case "matrix: a branch filter on the macOS job fails" 1 "carries a job-level" \
-  "M_MAC_JOB=    if: github.head_ref == 'planwright/x'"
-# The one job-level if a macOS job may carry: the plan job's own verdict that
-# macOS runs for this event (a push, a ready pull request, or the ci-macos
-# label). It names no platform and cannot be widened.
+  "M_MAC_IF=    if: github.head_ref == 'planwright/x'"
+# The one job-level if a macOS job carries, and must: the push event, alone
+# (REQ-B1.7). Without it a pull_request event reaches the job; widened, it
+# stops running on some push to main.
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
-  matrix_case "matrix: the plan job's mac_run gate on the macOS job passes" 0 \
+  matrix_case "matrix: the bare push gate on the macOS job passes, its install smoke still counted" 0 \
     "holds the platform matrix" \
-    "M_MAC_JOB=    if: \${{ needs.plan.outputs.mac_run == 'true' }}"
-  matrix_case "matrix: the bare mac_run gate on the macOS job passes, its install smoke still counted" 0 \
+    "M_MAC_IF=    if: github.event_name == 'push'"
+  matrix_case "matrix: a block-scalar push gate on the macOS job passes" 0 \
     "holds the platform matrix" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run == 'true'"
-  matrix_case "matrix: mac_run joined to another condition on the macOS job fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run == 'true' && github.head_ref == 'planwright/x'"
-  matrix_case "matrix: a mac_run gate spread over two lines with another condition fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: >-
-      needs.plan.outputs.mac_run == 'true'
-      || github.event_name == 'push'"
-  matrix_case "matrix: mac_run compared to anything but 'true' fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.mac_run != 'true'"
-  matrix_case "matrix: the mac_run gate on the Alpine job fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.mac_run == 'true'"
-  matrix_case "matrix: the mac_run gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
-    "M_LINT_JOB=    if: needs.plan.outputs.mac_run == 'true'"
+    "M_MAC_IF=    if: >-
+      github.event_name == 'push'"
+  matrix_case "matrix: a macOS job with no job-level if is reachable from pull_request" 1 \
+    "reachable from a \`pull_request\` event" "M_MAC_IF="
+  matrix_case "matrix: a macOS job gated on always() is reachable from pull_request" 1 \
+    "reachable from a \`pull_request\` event" 'M_MAC_IF=    if: ${{ always() }}'
+  matrix_case "matrix: a macOS job gated on the pull_request event fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name == 'pull_request'"
+  matrix_case "matrix: a macOS job gated on anything but the push event fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name != 'push'"
+  matrix_case "matrix: the push gate joined to another condition on the macOS job fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: github.event_name == 'push' && github.head_ref == 'planwright/x'"
+  matrix_case "matrix: a push gate widened to pull requests over two lines fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: >-
+      github.event_name == 'push'
+      || github.event.pull_request.draft == false"
+  matrix_case "matrix: the old plan-job mac_run gate on the macOS job fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: needs.plan.outputs.mac_run == 'true'"
+  matrix_case "matrix: the push gate on the Alpine job fails" 1 "carries a job-level" \
+    "M_ALP_JOB=    if: github.event_name == 'push'"
+  matrix_case "matrix: the push gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
+    "M_LINT_JOB=    if: github.event_name == 'push'"
+  matrix_case "matrix: a macOS job needing a job a push can skip fails" 1 "can skip it on a push to main" \
+    "M_MAC_JOB=    needs: plan" \
+    "M_LINT_STEP=  plan:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan"
+  matrix_case "matrix: a macOS job needing an ungated job passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: [plan]" \
+    "M_LINT_STEP=  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan"
+  matrix_case "matrix: a gated job behind an ungated need of the macOS job still fails" 1 "can skip it on a push to main" \
+    "M_MAC_JOB=    needs:
+      - dist" \
+    "M_LINT_STEP=  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo plan
+  dist:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo dist"
 }
-# shellcheck disable=SC2016 # a literal GitHub expression
-matrix_case "matrix: any job-level if on the Alpine job fails" 1 "carries a job-level" \
-  'M_ALP_JOB=    if: ${{ !cancelled() }}'
-# The one job-level if the Alpine job may carry: the plan job's verdict that
-# the suite runs, false only on a ready flip reusing a prior run's evidence.
+# A Linux job runs on every pull-request run: no job-level if on an Alpine job.
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
-  matrix_case "matrix: the plan job's suite_run gate on the Alpine job passes" 0 \
-    "holds the platform matrix" \
-    "M_ALP_JOB=    if: \${{ needs.plan.outputs.suite_run == 'true' }}"
-  matrix_case "matrix: the bare suite_run gate on the Alpine job passes" 0 \
-    "holds the platform matrix" \
+  matrix_case "matrix: any job-level if on the Alpine job fails" 1 "carries a job-level" \
+    'M_ALP_JOB=    if: ${{ !cancelled() }}'
+  matrix_case "matrix: the old plan-job suite_run gate on the Alpine job fails" 1 "carries a job-level" \
     "M_ALP_JOB=    if: needs.plan.outputs.suite_run == 'true'"
-  matrix_case "matrix: suite_run joined to another condition on the Alpine job fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.suite_run == 'true' && github.head_ref == 'planwright/x'"
-  matrix_case "matrix: a suite_run gate spread over two lines with another condition fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: >-
-      needs.plan.outputs.suite_run == 'true'
-      || github.event_name == 'push'"
-  matrix_case "matrix: suite_run compared to anything but 'true' fails" 1 "carries a job-level" \
-    "M_ALP_JOB=    if: needs.plan.outputs.suite_run != 'true'"
-  matrix_case "matrix: the suite_run gate on the macOS job fails" 1 "carries a job-level" \
-    "M_MAC_JOB=    if: needs.plan.outputs.suite_run == 'true'"
-  matrix_case "matrix: the suite_run gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
-    "M_LINT_JOB=    if: needs.plan.outputs.suite_run == 'true'"
+}
+
+# Every push to main runs the macOS jobs: the push trigger is main, unfiltered.
+matrix_case "matrix: a workflow with no push trigger fails" 1 "no \`push\` trigger" "M_PUSH="
+matrix_case "matrix: a push trigger with no branch filter fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:"
+matrix_case "matrix: a push trigger on another branch as well fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [main, release]"
+matrix_case "matrix: a push trigger on another branch only fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [release]"
+matrix_case "matrix: a path filter on the push trigger fails" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches: [main]
+    paths-ignore: ['docs/**']"
+matrix_case "matrix: a block-style branch list on the push trigger fails closed" 1 "exactly \`branches: [main]\`" \
+  "M_PUSH=  push:
+    branches:
+      - main"
+d="$(mkdir_case matrix-inline-on)"
+matrix_yml | sed 's/^"on":$/"on": [push, pull_request]/; /^  pull_request:$/d; /^  push:$/d; /^    branches: \[main\]$/d' >"$d/ci.yml"
+out="$("$GUARD" --matrix ci.yml "$d" 2>&1)"
+assert_exit "matrix: an inline on: list, which names no push branch, fails" 1 $?
+assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
+
+# Each push to main takes a concurrency group of its own that nothing cancels.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  matrix_case "matrix: a per-push group on one line passes" 0 "holds the platform matrix" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: cancel-in-progress false passes" 0 "holds the platform matrix" "M_CANCEL=false"
+  matrix_case "matrix: no cancel-in-progress at all passes (the default cancels nothing)" 0 \
+    "holds the platform matrix" DROP_CANCEL=1
+  matrix_case "matrix: no concurrency block fails" 1 "no top-level \`concurrency:\` group" DROP_CONCURRENCY=1
+  matrix_case "matrix: main pushes sharing the per-ref group fail" 1 "a group of its own" \
+    'M_GROUP=    ci-${{ github.ref }}'
+  matrix_case "matrix: a push group keyed on the ref fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.ref) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: a per-run group for release commits only fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore: release 1') && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: a per-run group with a later alternative fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) || 'ci' }}"
+  matrix_case "matrix: a per-run group for pull requests instead of pushes fails" 1 "a group of its own" \
+    "M_GROUP=    \${{ github.event_name == 'pull_request' && format('ci-push-{0}', github.run_id) || format('ci-{0}', github.ref) }}"
+  matrix_case "matrix: main pushes cancelling in progress fail" 1 "cancels a run in progress" "M_CANCEL=true"
+  matrix_case "matrix: cancelling exactly the pushes fails" 1 "cancels a run in progress" \
+    "M_CANCEL=\${{ github.event_name == 'push' }}"
+  matrix_case "matrix: an unreadable cancel-in-progress fails closed" 1 "cancels a run in progress" \
+    "M_CANCEL=\${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}"
+  matrix_case "matrix: a job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+    "M_MAC_JOB=    concurrency:
+      group: mac-\${{ github.ref }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a one-line job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+}
+
+# The check job joins the macOS results on a main run.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  matrix_case "matrix: a block-style needs list on the check job passes" 0 "holds the platform matrix" \
+    "M_CHECK_NEEDS=    needs:
+      - lint
+      - macos-suite
+      - alpine-suite"
+  matrix_case "matrix: no check job fails" 1 "no \`check\` job" DROP_CHECK=1
+  matrix_case "matrix: a check job that does not need the macOS job fails" 1 "does not need macOS job" \
+    "M_CHECK_NEEDS=    needs: [lint, alpine-suite]"
+  matrix_case "matrix: a check job with no needs fails" 1 "does not need macOS job" "M_CHECK_NEEDS="
+  matrix_case "matrix: a check job with no macOS results step skips the macOS result on main" 1 \
+    "no \`macOS results\` step" DROP_CHECK_STEP=1
+  matrix_case "matrix: the macOS results step under another name fails" 1 "no \`macOS results\` step" \
+    "M_CHECK_STEP_NAME=mac"
+  matrix_case "matrix: a macOS results step with no if fails" 1 "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF="
+  matrix_case "matrix: a macOS results step that runs on pull requests only fails" 1 \
+    "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF=        if: github.event_name == 'pull_request'"
+  matrix_case "matrix: a macOS results step switched off fails" 1 "must carry \`if: github.event_name == 'push'\`" \
+    'M_CHECK_STEP_IF=        if: ${{ false }}'
+  matrix_case "matrix: a macOS results step narrowed past the push event fails" 1 \
+    "must carry \`if: github.event_name == 'push'\`" \
+    "M_CHECK_STEP_IF=        if: github.event_name == 'push' && github.actor == 'x'"
+  matrix_case "matrix: a macOS results step that reads no macOS result fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_ENV=          LINT_RESULT: ${{ needs.lint.result }}'
+  matrix_case "matrix: a macOS results step that reads the result and never tests it fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          echo "$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: a macOS results step that accepts a skip fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" != failure ]'
+  matrix_case "matrix: a macOS results step that swallows its failure fails" 1 "swallows a failure" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] || true'
+  matrix_case "matrix: a second macOS job the check job's step does not test fails" 1 \
+    "does not require \`needs.macos-smoke.result\`" \
+    "M_CHECK_NEEDS=    needs: [lint, macos-suite, macos-smoke, alpine-suite]" \
+    "M_LINT_STEP=  macos-smoke:
+    runs-on: macos-latest
+    if: github.event_name == 'push'
+    steps:
+      - run: echo smoke"
 }
 matrix_case "matrix: a job-level if naming a platform fails" 1 "naming a platform" \
   "M_LINT_JOB=    if: runner.os == 'Linux'"
@@ -1889,7 +2048,7 @@ matrix_case "matrix: a step-level if naming a platform fails" 1 "naming a platfo
   "M_LINT_STEP=      - name: mac only
         if: runner.os == 'macOS'
         run: true"
-matrix_case "matrix: no Ubuntu job fails" 1 "no Ubuntu job" DROP_UBUNTU=1
+matrix_case "matrix: no Ubuntu job fails" 1 "no Ubuntu job" DROP_UBUNTU=1 DROP_CHECK=1
 matrix_case "matrix: no macOS job fails" 1 "no macOS job" DROP_MACOS=1
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
@@ -1940,7 +2099,7 @@ matrix_case "matrix: a second Alpine job carrying a second shell suite fails" 1 
       - name: shell suite
         run: true"
 
-# REQ-B1.6: the Alpine scope may span several jobs, each scope step in exactly
+# REQ-B1.7: the Alpine scope may span several jobs, each scope step in exactly
 # one, and no Alpine job carrying the smoke or the harness is sharded.
 SMOKE_JOB="  alpine-smoke:
     runs-on: ubuntu-latest
@@ -1959,11 +2118,6 @@ matrix_case "matrix: the install smoke in its own Alpine job passes" 0 \
   "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_LINT_STEP=$SMOKE_JOB"
 matrix_case "matrix: a sharded suite job beside an unsharded smoke job passes" 0 \
   "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_ALP_JOB=$SHARDED" "M_LINT_STEP=$SMOKE_JOB"
-matrix_case "matrix: the suite_run gate on an Alpine smoke job of its own passes" 0 \
-  "holds the platform matrix" DROP_ALPINE_SMOKE=1 "M_LINT_STEP=  alpine-smoke:
-    if: \${{ needs.plan.outputs.suite_run == 'true' }}
-${SMOKE_JOB#*alpine-smoke:
-}"
 matrix_case "matrix: another condition on an Alpine smoke job of its own fails" 1 "carries a job-level" \
   DROP_ALPINE_SMOKE=1 "M_LINT_STEP=  alpine-smoke:
     if: github.event_name == 'push'
@@ -2186,24 +2340,176 @@ pa_case pa-no-actions "[$PA_ALL]" ""
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: a workflow with no pr_actions fails" 1 $?
 
-pa_case pa-extra-action "[ready_for_review]" "$PA_ALL_JSON"
+pa_case pa-extra-action "[$PA_ALL]" '["ready_for_review", "review_requested", "labeled"]'
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: a pr_actions entry the trigger never delivers fails" 1 $?
-assert_contains "pr-agent: the undelivered action is named" "review_requested" "$out"
+assert_contains "pr-agent: the undelivered action is named" "PR_ACTIONS names 'labeled', which the pull_request types never deliver" "$out"
 
-# The bot review runs once per pull request, on the ready flip, and again only
-# when asked for: a push-driven trigger burns the review budget on every commit.
-for pa_every in opened synchronize reopened labeled edited; do
+# The bot review runs once per head, on the draft when a review is requested:
+# a push-driven trigger burns the review budget on every commit.
+# An unfiltered `labeled` is the label fixtures' case below.
+for pa_every in opened synchronize reopened unlabeled edited; do
   pa_case "pa-every-$pa_every" "[$PA_ALL, $pa_every]" "[\"ready_for_review\", \"review_requested\", \"$pa_every\"]"
   out="$("$GUARD" "$d" 2>&1)"
   assert_exit "pr-agent: a trigger on $pa_every fails" 1 $?
   assert_contains "pr-agent: the push-driven type $pa_every is named" "must not trigger on '$pa_every'" "$out"
 done
 
+# The bot-review label starts the review too: `labeled` is accepted only when
+# every job's own `if:` holds the label filter as one whole `&&` conjunct.
+# pa_label <name> <if-expression-or-empty> [<extra yaml line>...]
+PA_LABEL_ALL="$PA_ALL, labeled"
+PA_LABEL_JSON='["ready_for_review", "review_requested", "labeled"]'
+PA_FILTER="contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+# GitHub reports a skipped job under its raw name, expression and all, so a
+# labeled workflow's job name must be the constant the ready gates read the
+# opt-out's skip by.
+PA_NAME=PR-Agent
+PA_JOB_NAME="    name: $PA_NAME"
+PA_NAME_EXPR="\${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && 'Other label (no review)' || 'PR-Agent' }}"
+pa_label() {
+  local name="$1" cond="$2"
+  shift 2
+  d="$(mkdir_case "$name")"
+  {
+    printf '%s\n' '---' 'name: PR-Agent' '"on":' '  pull_request:' "    types: [$PA_LABEL_ALL]" 'permissions: {}' 'jobs:' '  review:'
+    [ -z "$PA_JOB_NAME" ] || printf '%s\n' "$PA_JOB_NAME"
+    [ -z "$cond" ] || printf '%s\n' '    if: >-' "      $cond"
+    printf '%s\n' '    runs-on: ubuntu-latest' '    steps:' '      - name: Review' \
+      '        uses: docker://pragent/pr-agent@sha256:0000' '        env:' \
+      "          GITHUB_ACTION_CONFIG.PR_ACTIONS: '$PA_LABEL_JSON'"
+    [ "$#" -eq 0 ] || printf '%s\n' "$@"
+  } >"$d/pr-agent.yml"
+}
+
+pa_label pa-label-filtered "$PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger filtered to the bot-review label passes" 0 $?
+
+pa_label pa-label-filtered-more "github.event.pull_request.user.login != 'dependabot[bot]' && $PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter beside other conjuncts passes" 0 $?
+
+pa_label_refused() {
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "pr-agent: $1 fails" 1 $?
+  assert_contains "pr-agent: $1 names the label filter" "bot-review label filter" "$out"
+}
+pa_label pa-label-bare ""
+pa_label_refused "a labeled trigger with no job condition"
+pa_label pa-label-unfiltered "github.event.pull_request.user.login != 'dependabot[bot]'"
+pa_label_refused "a labeled trigger with an unrelated condition"
+pa_label pa-label-or "$PA_FILTER || github.event.action == 'labeled'"
+pa_label_refused "a label filter beside an alternative"
+pa_label pa-label-negated "!$PA_FILTER"
+pa_label_refused "a negated label filter"
+pa_label pa-label-other "contains(' ready_for_review: review_requested: labeled:needs-triage ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter on another label"
+pa_label pa-label-wide "contains(' ready_for_review: review_requested: labeled: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a filter that also admits another label event"
+pa_label pa-label-present "contains(github.event.pull_request.labels.*.name, 'bot-review')"
+pa_label_refused "a check for the label being present, which any other label's event passes"
+pa_label pa-label-quoted "'$(printf '%s' "$PA_FILTER" | tr -d "'")' != ''"
+pa_label_refused "a label filter inside a string"
+pa_label pa-label-hash "github.event.pull_request.user.login != 'dependabot[bot]' # && $PA_FILTER"
+pa_label_refused "a label filter after a # in the if"
+pa_label pa-label-swapped "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {1}:{0} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with its format arguments swapped"
+# Spaces inside the filter's strings are part of what it matches: a doubled
+# one never matches any event, so no review would ever start.
+pa_label pa-label-spaced "contains('  ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its list"
+pa_label pa-label-spaced-format "contains(' ready_for_review: review_requested: labeled:bot-review ', format('  {0}:{1} ', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a doubled space in its format"
+pa_label pa-label-tabbed "contains(' ready_for_review: review_requested: labeled:bot-review ', format(' {0}:{1}"$'\t'"', github.event.action, github.event.label.name))"
+pa_label_refused "a label filter with a tab in its format"
+pa_label pa-label-wrapped "\${{ $PA_FILTER }}"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the label filter in one \${{ }} wrapper passes" 0 $?
+pa_label pa-label-second-name "$PA_FILTER" '  other:' "    name: $PA_NAME_EXPR" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter but an expression for its name fails" 1 $?
+assert_contains "pr-agent: the later job is named" "must give job 'other' the constant job name" "$out"
+pa_label pa-label-second-ok "$PA_FILTER" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job with the filter and the name passes" 0 $?
+pa_label pa-label-second-prefixed "$PA_FILTER" '  review2:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a later job whose id starts with the first job's id is read as its own job" 0 $?
+pa_label pa-label-no-action "$PA_FILTER"
+sed "s/, \"labeled\"\]/]/" "$d/pr-agent.yml" >"$d/pr-agent.tmp"
+mv "$d/pr-agent.tmp" "$d/pr-agent.yml"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a labeled trigger pr_actions omits fails" 1 $?
+assert_contains "pr-agent: the omitted labeled action is named" "PR_ACTIONS omits 'labeled'" "$out"
+pa_label pa-label-second-job "$PA_FILTER" '  other:' '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a second job with no label filter"
+pa_label pa-label-first-job "" '  other:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "a first job with no label filter before one that has it"
+assert_contains "pr-agent: the unfiltered first job is named" "unless job 'review' carries" "$out"
+pa_label pa-label-name-inside "" '  xreview:' "    name: $PA_NAME" '    if: >-' "      $PA_FILTER" \
+  '    runs-on: ubuntu-latest' '    steps:' '      - run: echo ok'
+pa_label_refused "an unfiltered job whose name sits inside a filtered job's name"
+assert_contains "pr-agent: the unfiltered job inside another's name is named" "unless job 'review' carries" "$out"
+pa_label pa-label-step-only "" '      - name: Filtered step' "        if: $PA_FILTER" '        run: echo ok'
+pa_label_refused "a label filter on a step alone"
+
+pa_name_refused() {
+  PA_JOB_NAME="$2"
+  pa_label "pa-name-$1" "$PA_FILTER"
+  out="$("$GUARD" "$d" 2>&1)"
+  assert_exit "pr-agent: $3 fails" 1 $?
+  assert_contains "pr-agent: $3 names the job name" "the constant job name" "$out"
+  PA_JOB_NAME="    name: $PA_NAME"
+}
+pa_name_refused absent '' "a labeled trigger with no job name"
+pa_name_refused expression "    name: $PA_NAME_EXPR" "a labeled trigger whose job name is an expression"
+pa_name_refused other '    name: Other label (no review)' "a labeled trigger with another constant job name"
+pa_name_refused prefixed "    name: PR-Agent $PA_NAME_EXPR" "a job name with text before an expression"
+pa_name_refused continued "    name: $PA_NAME"$'\n      PR-Agent' "a job name continued on the next line"
+pa_name_refused twice "    name: $PA_NAME"$'\n    name: Other' "a job with a second name"
+pa_name_refused block $'    name: >-\n      PR-Agent' "a block-scalar job name"
+pa_name_refused quoted "    name: \"$PA_NAME\"" "a quoted job name"
+pa_name_refused tabbed "    name: $PA_NAME"$'\t'"x" "a job name with a tab inside it"
+
+# The gates match the job name, so a trailing comment is no part of it.
+PA_JOB_NAME="    name: $PA_NAME  # see the header"
+pa_label pa-name-comment "$PA_FILTER"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a comment after the job name passes" 0 $?
+PA_JOB_NAME="    name: $PA_NAME"
+
 pa_case pa-no-flip-trigger "[review_requested]" '["review_requested"]'
 out="$("$GUARD" "$d" 2>&1)"
 assert_exit "pr-agent: a workflow with no ready_for_review trigger fails" 1 $?
-assert_contains "pr-agent: the flip's own trigger is named" "ready_for_review" "$out"
+assert_contains "pr-agent: the flip's own trigger is named" "must trigger on ready_for_review" "$out"
+
+# The review runs on the draft, fired by a review request, and the flip waits
+# for it: without review_requested, or with a job that skips drafts, the flip
+# would be the only thing that starts it.
+pa_case pa-no-request-trigger "[ready_for_review]" '["ready_for_review"]'
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a workflow with no review_requested trigger fails" 1 $?
+assert_contains "pr-agent: the draft's own trigger is named" "must trigger on review_requested" "$out"
+
+pa_case pa-skips-drafts "[$PA_ALL]" "$PA_ALL_JSON"
+{
+  printf '%s\n' '---' 'name: PR-Agent' '"on":' '  pull_request:' "    types: [$PA_ALL]" 'permissions: {}' 'jobs:' '  review:'
+  printf '%s\n' '    if: github.event.pull_request.draft == false' '    runs-on: ubuntu-latest' '    steps:' '      - name: Review' \
+    '        uses: docker://pragent/pr-agent@sha256:0000' '        env:' "          GITHUB_ACTION_CONFIG.PR_ACTIONS: '$PA_ALL_JSON'"
+} >"$d/pr-agent.yml"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: a job that skips drafts fails" 1 $?
+assert_contains "pr-agent: the draft condition is named" "must run on a draft" "$out"
+
+pa_case pa-draft-comment "[$PA_ALL]" "$PA_ALL_JSON"
+printf '%s\n' '# once skipped on github.event.pull_request.draft == false' >>"$d/pr-agent.yml"
+out="$("$GUARD" "$d" 2>&1)"
+assert_exit "pr-agent: the draft condition named only in a comment passes" 0 $?
 
 pa_case pa-dunder-agree "[$PA_ALL]" "$PA_ALL_JSON" __
 out="$("$GUARD" "$d" 2>&1)"
@@ -2232,25 +2538,37 @@ assert_exit "pr-agent: a workflow naming the image only in a comment is not chec
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "pr-agent: the repo's own workflows agree" 0 $?
 
-# The repo's own PR-Agent workflow: one run on the ready flip, one more only on
-# a review request, and the safety conditions that gate the job stay.
+# The repo's own PR-Agent workflow: a run on the draft's review request or the
+# bot-review label, the flip only for a head with none, and the safety
+# conditions that gate the job.
 PA_REAL="$REPO_ROOT/.github/workflows/pr-agent.yml"
 pa_types="$(sed -n 's/^[[:space:]]*types:[[:space:]]*\[\([^]]*\)\].*/\1/p' "$PA_REAL" | head -n 1 | tr -d ' ')"
-[ "$pa_types" = "ready_for_review,review_requested" ]
-assert_exit "pr-agent: the repo's workflow triggers on the flip and a review request only (got: $pa_types)" 0 $?
+[ "$pa_types" = "ready_for_review,review_requested,labeled" ]
+assert_exit "pr-agent: the repo's workflow triggers on the flip, a review request and a label only (got: $pa_types)" 0 $?
+grep -qxF "      && $PA_FILTER" "$PA_REAL"
+assert_exit "pr-agent: the repo's workflow runs on the bot-review label only" 0 $?
+grep -qxF "      && format('{0}:{1}', github.event.action, github.event.pull_request.state) != 'labeled:closed'" "$PA_REAL"
+assert_exit "pr-agent: a label on a closed pull request starts no review in the repo's workflow" 0 $?
+grep -qxF "      group: pr-agent-\${{ github.event.pull_request.number }}\${{ github.event.action == 'labeled' && github.event.label.name != 'bot-review' && format('-other-label-{0}', github.run_id) || '' }}" "$PA_REAL"
+assert_exit "pr-agent: another label's event stays out of the review's concurrency group" 0 $?
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its same-repo head condition" 0 $?
 grep -q "user.login != 'dependabot\[bot\]'" "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its dependabot exclusion" 0 $?
 grep -q "contains(github.event.pull_request.labels.\*.name, 'skip-pr-agent')" "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its skip-pr-agent label" 0 $?
-grep -qx '    name: PR-Agent' "$PA_REAL"
-assert_exit "pr-agent: the job keeps the name the readiness check and the stall reasons match" 0 $?
-grep -q 'github.event.pull_request.draft == false' "$PA_REAL"
-assert_exit "pr-agent: the repo's workflow skips a draft" 0 $?
+grep -qxF "    name: $PA_NAME" "$PA_REAL"
+assert_exit "pr-agent: the job is named PR-Agent, the name the readiness check and the stall reasons match" 0 $?
+grep -Eq '^[^#]*pull_request\.draft' "$PA_REAL"
+assert_exit "pr-agent: the repo's workflow runs on a draft, where the review request fires it" 1 $?
+# tests/test-pr-agent-review.sh pins the step gates that act on its answer.
+grep -q '/bin/bash scripts/pr-agent-reviewed.sh' "$PA_REAL"
+assert_exit "pr-agent: the repo's workflow runs the once-per-head check" 0 $?
 # shellcheck disable=SC2016 # the workflow's literal text
 grep -q 'group: pr-agent-${{ github.event.pull_request.number }}' "$PA_REAL"
 assert_exit "pr-agent: the repo's workflow keeps its concurrency group" 0 $?
+grep -qx '      cancel-in-progress: false' "$PA_REAL"
+assert_exit "pr-agent: a second event queues behind a running review instead of cancelling it" 0 $?
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures test(s) failed" >&2

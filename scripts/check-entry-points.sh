@@ -42,7 +42,9 @@
 #     flags, or whose target is a layer script the partition flags: no flagged
 #     script is migrated. A marker whose target is not one path in the layer's
 #     grammar (`./`, `..`, a second word) is a finding too, so a spelling the
-#     lookup would miss cannot pass.
+#     lookup would miss cannot pass. A core shim (a `# planwright-core-shim:
+#     <verb>` line, whose form scripts/check-core-shims.sh holds) the
+#     partition flags is a finding the same way.
 #
 # RECORD. `--record <path> [--stdin <file>] [-- <arg>...]` captures a fixture
 # for an entry point from the current implementation: it runs twice, in two
@@ -346,6 +348,11 @@ while IFS= read -r s; do
   [ -f "$repo_root/$s" ] || continue
   # Read loosely (any spacing, a CR), then held to the path grammar, so a
   # spelling the flagged-list lookup would miss is a finding, never a skip.
+  if grep -q '^#[[:space:]]*planwright-core-shim:' "$repo_root/$s"; then
+    grep -Fqx -- "$s" "$work/flagged" \
+      && finding "$s: a core shim the partition flags; a flagged script is removed or given a caller, never migrated"
+    continue
+  fi
   grep -q '^#[[:space:]]*planwright-shim-target:' "$repo_root/$s" || continue
   target=$(sed -n 's/^#[[:space:]]*planwright-shim-target:[[:space:]]*//p' "$repo_root/$s" \
     | sed -n '1{s/[[:space:]]*$//;p;}')

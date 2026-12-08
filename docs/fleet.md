@@ -1044,14 +1044,38 @@ comment from a `[bot]` login and no comment from anyone but a bot or the
 authenticated account itself, on the unit's own open pull request.
 
 `mix ci`, `mix format` and `mix test`, with a short flag list and relative
-paths of the worktree, run unprompted only while the diff of the worktree
-against the merge base with `refs/remotes/<pr_base>`, the untracked and ignored
+paths of the worktree, and a bare `mix deps.get`, directly or through
+`mise exec --`, run unprompted only in a session whose record names a
+unit branch (the record of a `planwright/<spec>/spec`, `spec-rework` or
+`amendment-<n>` branch names a PR base but keeps prompting), and only while
+the diff of the worktree against the merge base with
+`refs/remotes/<pr_base>`, the untracked and ignored
 files, and the assume-unchanged and skip-worktree flags show nothing but
 images. Anything else the PR adds or changes keeps prompting, documents
 included (a base can read one as code), so committed code cannot be run
 unprompted, and so does an ignored `_build` or `deps` directory, which can hold
 planted code. Step records keep the rule above: a `--start` or `--end` the
-caller supplies prompts.
+caller supplies prompts. So mid-task, with the worker's own edits and the
+build directories in place, a test run passes only as one of the
+repository's declared check commands (`worker_check_commands` in
+`docs/options-reference.md`), for example
+`mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`:
+declaring a runner is the repository's choice to let workers run their own
+code through it.
+
+Every rule reads a command with its routine wrappers taken off: leading
+locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
+`LC_CTYPE`, `LC_COLLATE`, `LC_MESSAGES`, `LC_NUMERIC`, `LC_TIME` and
+`LC_MONETARY` with a plain locale name, `MIX_TEST_PARTITION` with a
+plain word, and `ELIXIR_ERL_OPTIONS` holding only the `+fnu` family of
+filename-encoding flags), then `nice` bare or as `nice -n <0..19>`. Any other
+leading assignment still prompts, since it can change what runs (`PATH`,
+`LD_PRELOAD`, `BASH_ENV`, `HOME`, `GIT_*`, `MISE_*`, `MIX_ENV`, `MIX_EXS`,
+`ERL_*`, or an `ELIXIR_ERL_OPTIONS` carrying `-eval` or `-pa`), and so does an
+own-unit act spelled with a wrapper. The step-context `export` may carry
+those locale and partition names too. A run's output may go to a file in the
+worker's own scratch root (a literal path or `$TMPDIR/...`), read back with
+`tail`; output anywhere else keeps the run prompting.
 
 Before spawning a worker-profile session, `launch` proves the auto-approve
 hook the worker will run (`scripts/worker-command-guard.sh` under the plugin
@@ -2481,10 +2505,10 @@ to a rung on one monotone restriction ladder —
 `normal → downshift → reduce-concurrency → defer-heavy → defer-all` — by
 deterministic `≥` comparison against the overlay-resolved per-window thresholds
 (`fleet_usage_session_*`, `fleet_usage_weekly_*`; strictly ascending and in
-1–100, validated; `off` disables a rung, so every soft rung `off` beside a
-`fleet_usage_weekly_defer_all` leaves one ladder stop, though the per-tier caps
-below still apply until set to `100`). The **more restrictive**
-window governs; the session window
+1–100, validated; rungs at 100, the wall, may repeat; `off` disables a rung,
+so every soft rung `off` beside a `fleet_usage_weekly_defer_all` leaves one
+ladder stop, though the per-tier caps below still apply until set to `100`).
+The **more restrictive** window governs; the session window
 is **capped at `defer-heavy`** (a session spike never proactively halts the
 fleet), while only the weekly window can reach `defer-all` (the weekly wall can
 halt work for days). `fleet-usage-gate.sh admit <model>` answers the
@@ -2891,7 +2915,7 @@ worker_check_commands: mix test <path>...; mix test --seed <int> <path>; mix for
 That approves `mix test test/a_test.exs test/b_test.exs:12` and
 `mise exec -- mix credo --strict`, and still prompts on `mix test --trace x`
 (an undeclared flag), `mix test ../other` (a path outside the worktree),
-`mise exec -- mix deps.get` (a runner prefix admits only its own declared
+`mise exec -- mix compile` (a runner prefix admits only its own declared
 sequence), a run from inside the hooks or `.claude` directory, and any word
 holding a metacharacter or an expansion. The `deny`
 block is read first, so no declaration lifts it, and a malformed declaration

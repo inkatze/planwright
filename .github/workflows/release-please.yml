@@ -15,7 +15,8 @@
 # (scripts/release-publish.sh, Task 4), never CI (REQ-C1.3). Merging the
 # release PR is the release approval and stays a human act unless the
 # operator enabled the `release` class in `auto_merge_classes`; no path in
-# this workflow merges it (REQ-C1.4).
+# this workflow merges it (REQ-C1.4). Its pin and pin-check jobs only add the
+# core's checksum pin to that PR and post the pin's verdict on it.
 #
 # THE UNTAGGED WINDOW (release-hardening Task 9; REQ-H1.1, D-13; obs:fd6c2f4f):
 # this workflow fires when `ci` completes on main, which is precisely the window
@@ -49,8 +50,9 @@ name: release-please
     branches: [main]
 
 # Least-privilege, no secrets: the default GITHUB_TOKEN with exactly the two
-# scopes release-please needs to open and maintain the PR. No PAT, no stored
-# secret — consistent with D-4's zero-CI-secrets posture (risk register row 3).
+# scopes release-please needs to open and maintain the PR (the pin jobs
+# declare their own, narrower ones). No PAT, no stored secret — consistent
+# with D-4's zero-CI-secrets posture (risk register row 3).
 permissions:
   contents: write
   pull-requests: write
@@ -154,7 +156,8 @@ jobs:
       #
       # Pinned to a full commit SHA (supply-chain discipline; risk register
       # row 6). Bump the SHA and the version comment together.
-      - if: steps.window-check.outputs.open == 'false'
+      - id: release
+        if: steps.window-check.outputs.open == 'false'
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -162,3 +165,243 @@ jobs:
           manifest-file: .release-please-manifest.json
           # PR-only: maintain the release PR, never tag or cut a Release.
           skip-github-release: true
+    outputs:
+      pr: ${{ steps.release.outputs.pr }}
+
+  # The core executable's checksum pin for the version the release PR
+  # proposes: the launcher verifies a fetched asset against
+  # core/release.sha256 in the installed tree, so the pin must be in the tree
+  # the tag lands on. release-please rewrites its branch on every
+  # update, so this job rewrites the pin after each one: it builds the assets
+  # reproducibly from the release PR's head and commits the pin there when it
+  # changed, handing on the build's own release.sha256 as an output. The
+  # pin-check job below posts check:core-pin's verdict on that head against
+  # it, and release-assets.yml refuses to attach assets that do not
+  # reproduce the pin.
+  #
+  # The pin is committed through the API, never pushed over git: main refuses
+  # unsigned commits, a commit made on the runner is unsigned, and one the API
+  # makes with the workflow token is signed by GitHub, as release-please's own
+  # is. The pin cannot ride in release-please's commit, which only bumps
+  # versions: it is a build of the tree that commit produces.
+  #
+  # The same originating-repository guard as the job above; the checkout is
+  # the release-please branch (main plus release-please's own commit), never a
+  # head a pull request supplies. The job's token can write contents and
+  # nothing else, and only the commit steps see it: the build runs without it,
+  # credentials stay out of .git/config, and no tool cache is restored into
+  # this privileged job.
+  pin:
+    needs: release-please
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.release-please.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          persist-credentials: false
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+          # The linux-x64 mise binary's SHA-256 (jdx/mise's SHASUMS256.txt);
+          # bump it with the version.
+          sha256: 7de295b32bc9d4dd894effe487d76ca46cd8cecbc588a76863e97d6b53c314be
+          install_args: go
+          cache: false
+          # Its default exports the workflow token to every later step as
+          # MISE_GITHUB_TOKEN; Go installs from go.dev and needs none.
+          github_token: ''
+      - id: pin
+        uses: ./.github/actions/core-pin-commit
+        with:
+          branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          out: ${{ runner.temp }}/core-release
+      # The commit is refused when the branch is no longer the head it was
+      # made on, which is read as release-please moving it; then the steps
+      # below pin its new head once more. Any other refusal fails here. The
+      # signed commit exists only on the remote, so the checkout takes it from
+      # there, and the head step below reads the signed head.
+      - id: commit
+        name: commit the pin
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          rc=0
+          oid=$(/bin/sh scripts/signed-commit-file.sh --repo "$GITHUB_REPOSITORY" \
+            --branch "$BRANCH" --expect "$(git rev-parse HEAD)" --file core/release.sha256 \
+            --message 'chore: pin the core release checksums') || rc=$?
+          case $rc in
+            0)
+              echo 'moved=false' >>"$GITHUB_OUTPUT"
+              echo "oid=$oid" >>"$GITHUB_OUTPUT"
+              ;;
+            3)
+              echo "::warning::release-please moved $BRANCH under the pin commit;" \
+                "pinning its new head once more"
+              echo 'moved=true' >>"$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::the pin commit to $BRANCH was refused though the branch did not" \
+                "move; see the output above"
+              exit 1
+              ;;
+          esac
+      - name: take the branch
+        if: steps.commit.outputs.moved != ''
+        env:
+          OID: ${{ steps.commit.outputs.oid }}
+        shell: bash
+        run: |
+          if [ -n "$OID" ]; then
+            git fetch origin "$OID"
+            git reset --hard "$OID"
+          else
+            git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            git reset --hard "refs/remotes/origin/$BRANCH"
+          fi
+      - id: repin
+        if: steps.commit.outputs.moved == 'true'
+        uses: ./.github/actions/core-pin-commit
+        with:
+          branch: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          out: ${{ runner.temp }}/core-release
+      - id: commit-again
+        name: commit the pin again
+        if: steps.repin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          oid=$(/bin/sh scripts/signed-commit-file.sh --repo "$GITHUB_REPOSITORY" \
+            --branch "$BRANCH" --expect "$(git rev-parse HEAD)" --file core/release.sha256 \
+            --message 'chore: pin the core release checksums') || {
+            echo "::error::the pin commit to $BRANCH was refused twice; re-run this" \
+              "workflow, or run 'mise run core:pin' on $BRANCH and commit core/release.sha256"
+            exit 1
+          }
+          echo "oid=$oid" >>"$GITHUB_OUTPUT"
+          git fetch origin "$oid"
+          git reset --hard "$oid"
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      # The pin of the build the head's pin was written from, the last one,
+      # handed on as an output: an artifact download in this privileged
+      # workflow is the poisoning path check:workflow-posture refuses.
+      - id: build
+        shell: bash
+        run: |
+          {
+            echo 'pin<<PIN_EOF'
+            cat "$RUNNER_TEMP/core-release/release.sha256"
+            echo 'PIN_EOF'
+          } >>"$GITHUB_OUTPUT"
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+      build_pin: ${{ steps.build.outputs.pin }}
+
+  # A commit made with the workflow token starts no CI run, so the release PR's
+  # pinned head would carry no check of its pin. This job runs check:core-pin
+  # there against main, comparing the pin job's build rather than building
+  # again, and posts the verdict as the `core-pin` commit status on that head,
+  # which ci.yml's lint job requires green on the release PR. The same status
+  # fails when any commit on the branch is one GitHub does not verify. When
+  # the pin job failed, it posts `error` on the branch's head instead, so a
+  # failed pin never reads as no status at all. It holds only statuses: write,
+  # and only the signature check and the step posting the status see the token.
+  pin-check:
+    needs: [release-please, pin]
+    if: >-
+      !cancelled() &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.release-please.result == 'success' &&
+      needs.release-please.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          # yamllint disable-line rule:line-length
+          ref: ${{ needs.pin.outputs.sha || fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      - id: check
+        if: needs.pin.result == 'success'
+        env:
+          BUILD_PIN: ${{ needs.pin.outputs.build_pin }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/core-release"
+          printf '%s\n' "$BUILD_PIN" >"$RUNNER_TEMP/core-release/release.sha256"
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          rc=0
+          /bin/sh scripts/check-core-pin.sh --base origin/main \
+            --dist "$RUNNER_TEMP/core-release" || rc=$?
+          case $rc in
+            0) echo 'state=success' >>"$GITHUB_OUTPUT" ;;
+            1) echo 'state=failure' >>"$GITHUB_OUTPUT" ;;
+            *) echo 'state=error' >>"$GITHUB_OUTPUT" ;;
+          esac
+      # Main refuses a commit GitHub does not verify, and every commit on this
+      # branch comes from a workflow, so one that arrives unsigned is a
+      # regression in how it was made; judging it here keeps it out of the merge
+      # box, where it reads as a block with no cause.
+      - id: signed
+        if: needs.pin.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.head.outputs.sha }}
+        shell: bash
+        run: |
+          rc=0
+          /bin/sh scripts/check-commits-signed.sh --repo "$GITHUB_REPOSITORY" \
+            --base main --head "$SHA" || rc=$?
+          case $rc in
+            0) echo 'state=success' >>"$GITHUB_OUTPUT" ;;
+            1) echo 'state=failure' >>"$GITHUB_OUTPUT" ;;
+            *) echo 'state=error' >>"$GITHUB_OUTPUT" ;;
+          esac
+      # Posted whatever happened above, so a failed pin or a broken setup
+      # reads as an error on the head rather than as no status at all.
+      - name: post the core-pin status
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.head.outputs.sha }}
+          PIN_RESULT: ${{ needs.pin.result }}
+          SIGNED: ${{ steps.signed.outputs.state || 'error' }}
+          STATE: ${{ steps.check.outputs.state || 'error' }}
+        shell: bash
+        run: |
+          case $PIN_RESULT:$SIGNED:$STATE in
+            success:failure:*)
+              STATE=failure desc='a commit on the release PR is unverified, which main refuses' ;;
+            success:error:*) STATE=error desc='the commit signatures could not be checked' ;;
+            success:success:success)
+              desc="the pin matches the pin job's reproducible build" ;;
+            success:success:failure)
+              desc="the pin does not match the pin job's build of this head" ;;
+            success:success:*) desc='the pin check could not run' ;;
+            *) STATE=error desc='the pin job failed, so this head carries no checked pin' ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=core-pin \
+            -f description="$desc" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ "$STATE" = success ]

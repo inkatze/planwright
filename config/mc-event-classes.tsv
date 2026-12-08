@@ -22,6 +22,7 @@ throughput-bottleneck	blocker
 keeper-sweep-failed	blocker
 throughput-unknown	failure
 pipeline-stalled	failure
+main-red	failure
 mission-control-escalated	blocker
 usage-probe	blocker
 blocker	blocker
@@ -57,6 +58,7 @@ handover-requested	act
 mission-control-announce	act
 planwright-recorded	act
 planwright-updated	act
+doctrine-changed	act
 usage-held	act
 usage-reset	act
 watcher-stopped	routine

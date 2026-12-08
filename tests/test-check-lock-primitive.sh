@@ -467,6 +467,14 @@ assert_contains "the shebang-less library is named" "$out" "scripts/helper.sh:2:
 assert_contains "the nested test library is named" "$out" "tests/lib/support.sh:2:"
 assert_not_contains "a non-shell file is not scanned" "$out" "notes.txt"
 
+make_root "$tmp/binreach"
+write_file "$tmp/binreach/libexec/launcher" \
+  '#!/bin/sh' \
+  'if mkdir "$lock"; then exit 0; fi'
+out="$(/bin/bash "$CHECKER" "$tmp/binreach" 2>&1)"
+assert "libexec/ is reached where it exists" 1 $?
+assert_contains "the libexec/ file is named" "$out" "libexec/launcher:2:"
+
 # ---------------------------------------------------------------------------
 # 8. Every offender is reported, not just the first, and the paths are
 #    relative to the scanned root rather than absolute.

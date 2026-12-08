@@ -86,12 +86,25 @@
 #                     which touches only the Awaiting-input section of tasks.md
 #   ci-rollup         the PR head's check rollup is a positive green (at least
 #                     one success, nothing failing or pending) within
-#                     ready_flip_ci_wait, the planwright/pre-ready-flip and
+#                     ready_flip_ci_wait, over scripts/check-runs.jq's
+#                     selection (only the latest run of each check counts,
+#                     but a skipped PR-Agent run never replaces one that
+#                     succeeded; a matrix job's superseded placeholder
+#                     cancellation and ready_base_state_checks are left
+#                     out), the
+#                     planwright/pre-ready-flip and
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
-#                     read that fails is retried within the same bound
-#                     (The bot review is not among these: the repo's PR-Agent
-#                     workflow runs on the flip itself, so the flip never waits
-#                     for one; see docs/CONTRIBUTING.md, *The bot review*.)
+#                     read that fails is retried within the same bound. Where
+#                     the head's workflows run the PR-Agent image, that green
+#                     includes a finished PR-Agent run on the head: the review
+#                     runs on the draft, on a review request or the
+#                     bot-review label, and the flip waits for it
+#                     (docs/CONTRIBUTING.md, *The bot review*), unless cubic
+#                     reviewed the head (scripts/cubic-review.jq; a review
+#                     list that cannot be read never counts).
+#                     A skipped run counts only with its opt-out (the
+#                     skip-pr-agent label, a dependabot author or a head
+#                     from another repository); any other skip ran no review
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
@@ -168,6 +181,11 @@ CHECK_RUNS_JQ=$(cat -- "$SCRIPTS/check-runs.jq" 2>/dev/null) || {
   exit 2
 }
 readonly CHECK_RUNS_JQ
+CUBIC_REVIEW_JQ=$(cat -- "$SCRIPTS/cubic-review.jq" 2>/dev/null) || {
+  printf '%s\n' "ready-flip.sh: cubic-review.jq is missing or unreadable (broken install)" >&2
+  exit 2
+}
+readonly CUBIC_REVIEW_JQ
 BASE_STATE_CHECKS=$(/bin/sh "$SCRIPTS/base-state-checks.sh" 2>/dev/null) || BASE_STATE_CHECKS='[]'
 readonly BASE_STATE_CHECKS=${BASE_STATE_CHECKS:-[]}
 
@@ -822,11 +840,11 @@ pred_review() {
 }
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
-# pred_ci prepends). A list at the read's cap of 100 may have been cut.
+# pred_ci prepends), over a list rollup_whole has found whole. Takes
+# --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
 # shellcheck disable=SC2016
 ROLLUP_JQ='
-  if ((.statusCheckRollup // []) | type) != "array" then empty
-  elif ((.statusCheckRollup // []) | length) >= 100 then "truncated" else
+  if ((.statusCheckRollup // []) | type) != "array" then empty else
   [ (.statusCheckRollup // []) | latest_check_runs[]
     | select((.__typename == "StatusContext" and ((.context // "") as $n | any($ex[]; . == $n))) | not)
     | (.name // .context // "-" | tostring) as $n
@@ -837,30 +855,78 @@ ROLLUP_JQ='
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
   | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
+  | pr_agent_optout as $optout
+  | any((.statusCheckRollup // []) | latest_check_runs[];
+      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
+      and (.conclusion != "SKIPPED" or $optout)) as $reviewed
   | if any($v[]; . == "failing") then "failing"
     elif any($v[]; startswith("pending")) then
       "pending " + ([$v[] | select(startswith("pending ")) | ltrimstr("pending ")] | join(", "))
+    elif $bot and ($reviewed | not) then "unreviewed"
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
+
+# gh_read_secs: the per-read bound on a forge read inside the CI wait, the
+# ready-guard's own (PLANWRIGHT_READY_GUARD_GH_TIMEOUT, default 10 seconds),
+# so a stalled read is read again within the wait instead of holding it past
+# its deadline.
+gh_read_secs() {
+  local secs=${PLANWRIGHT_READY_GUARD_GH_TIMEOUT:-10}
+  case $secs in '' | *[!0-9]* | 0 | 0?*) secs=10 ;; esac
+  [ "${#secs}" -le 4 ] || secs=10
+  printf '%s' "$secs"
+}
+
+# cubic_reviewed_head: whether cubic reviewed the pinned head, which spares it
+# the PR-Agent run (scripts/cubic-review.jq). A failed or timed-out read
+# answers no.
+cubic_reviewed_head() {
+  local commits
+  commits=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null </dev/null) || return 1
+  printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
+}
+
+# rollup_whole <pr view json> — whether its check list is the head's whole
+# rollup. gh pages the rollup past 100 entries on current releases and stops
+# at 100 on older ones, so a list of 100 or more is whole only when the
+# forge's own count of the head's entries (scripts/rollup-total.sh, for
+# the repository the view's url names) matches its length. The count read is
+# bounded per read (gh_read_secs).
+rollup_whole() {
+  local n url repo total
+  n=$(printf '%s' "$1" | jq -r '(.statusCheckRollup // []) | if type == "array" then length else 0 end' 2>/dev/null) || return 1
+  case $n in '' | *[!0-9]*) return 1 ;; esac
+  [ "$n" -ge 100 ] || return 0
+  url=$(printf '%s' "$1" | jq -r '.url // ""' 2>/dev/null) || return 1
+  repo=${url#https://github.com/}
+  repo=${repo%/pull/*}
+  case $url in "https://github.com/$repo/pull/"*) ;; *) return 1 ;; esac
+  total=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" /bin/sh "$SCRIPTS/rollup-total.sh" "$repo" "$HEAD_SHA" 2>/dev/null </dev/null) || return 1
+  [ "$total" = "$n" ]
+}
 
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
 pred_ci() {
-  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS))
+  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
+  # The pinned head's own workflows decide, as the readiness check's do. Only
+  # a clean no-match (exit 1) drops the wait: an unreadable tree keeps it.
+  git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
+  [ "$?" = 1 ] || bot=true
   # The read count bounds the wait, and so does the clock: every nap here ends
   # by the deadline, so only a head re-read, which naps on its own, can
   # overrun it, by that re-read's pauses.
   while :; do
     i=$((i + 1))
-    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup 2>/dev/null) || raw=''
+    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw=''
     if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
       # Another head goes through the lag-tolerant re-read; one that persists
       # is a branch someone else moved.
       if [ "$oid" != "$HEAD_SHA" ]; then
         pr_head_pinned
         case $? in
-          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup 2>/dev/null) || raw='' ;;
+          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw='' ;;
           1)
             HEAD_MOVED=1
             set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
@@ -875,9 +941,16 @@ pred_ci() {
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
+      elif ! rollup_whole "$raw"; then
+        verdict=truncated
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
+        if [ "$verdict" = unreviewed ] && cubic_reviewed_head; then
+          bot=false
+          verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
+$ROLLUP_JQ" 2>/dev/null) || verdict=''
+        fi
       fi
       case $verdict in
         green\ *)
@@ -892,12 +965,13 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
           set_pred ci-rollup fail "a check failed on ${HEAD_SHA:0:12}"
           return
           ;;
-        truncated)
-          set_pred ci-rollup fail "the check list on ${HEAD_SHA:0:12} came back at its cap of 100, so a check past it is unread"
-          return
-          ;;
+        # A check registering between the two reads, or a failed count read,
+        # clears on a later read, so it is waited on like an unread rollup.
+        truncated) last="the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown" ;;
         moved) ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
+        # Waited on like a pending check: a request already made shows up.
+        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}; request a review (scripts/request-reviewer.sh) on the draft and flip once its run finishes" ;;
         none) last='no check has reported a success' ;;
         *) last='the check rollup could not be read' ;;
       esac

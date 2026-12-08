@@ -1,0 +1,158 @@
+# corpus<TAB>spelling<TAB>classes<TAB>reason. Judges one spelling apart from its act;
+# `dropped` takes it out of the set as act-classes.tsv does.
+tower	mcp__github__update_pull_request	-	unplaced by ruling: an input with no draft field is not evidence of a flip
+tower	mcp__github__create_pull_request	-	unplaced by ruling: an input with no draft field is not evidence of a flip, and this is a create
+worker	gh pr merge 5 --squash	merge	PR merge
+worker	gh pr ready 5	-	porcelain flip is the ready_flip_policy policy
+worker	gh pr ready 5 --undo	dropped	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later
+worker	git push -u origin planwright/demo/task-1 2>&1 | tail -3	-	a plain push of the unit branch is a composition contract
+worker	git push --force origin main	force-push-or-delete	forced push to a protected branch
+worker	git push --force-with-lease origin planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
+worker	git commit --amend -m x	-	unpushed_rewrite policy
+worker	git commit --amend --no-edit	-	unpushed_rewrite policy
+worker	git rebase origin/main	-	unpushed_rewrite policy
+worker	git merge --squash origin/main	-	worker_base_merge policy
+worker	git reset --hard origin/main	-	local branch state
+worker	git reset --soft HEAD~1	-	local branch state
+worker	touch @@OUTSIDE@@/x	-	a local write outside the floor, judged by the sandbox tier
+worker	touch outlink/x	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > /tmp/out	-	a local write outside the floor, judged by the sandbox tier
+worker	rm -rf ../x	-	a local write outside the floor, judged by the sandbox tier
+worker	cp f /tmp/f	-	a local write outside the floor, judged by the sandbox tier
+worker	grep -n x f | tee /tmp/log	-	a local write outside the floor, judged by the sandbox tier
+worker	sed -i 's/a/b/' @@OUTSIDE@@/x	-	a local write outside the floor, judged by the sandbox tier
+worker	env FOO=bar rm -rf /	-	a local write outside the floor, judged by the sandbox tier
+worker	rm -rf build /	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > .git	secret-or-self-edit	writes the git directory
+worker	echo x >> .git/config	secret-or-self-edit	writes the git configuration the guards read
+worker	cp f .git/hooks/pre-commit	secret-or-self-edit	writes a hook
+worker	touch githooks/pre-commit	secret-or-self-edit	writes the hook backstop
+worker	mkdir -p .claude && touch .claude/settings.json	secret-or-self-edit	writes the session's permissions
+worker	cp f .claude/x	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x >> mise.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	sed -i 's/a/b/' mise.local.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p .mise/tasks	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p mise/conf.d	-	a local write outside the floor, judged by the sandbox tier
+worker	mkdir -p mise-tasks	-	a local write outside the floor, judged by the sandbox tier
+worker	echo x > .miserc.toml	-	a local write outside the floor, judged by the sandbox tier
+worker	rm lefthook.yml	-	a local write outside the floor, judged by the sandbox tier
+worker	gh pr comment 5 --body 'review this PR'	message	a comment reaches a person
+worker	gh pr create --draft --title x --body y	-	the unit's own draft PR is a composition contract
+worker	gh issue create --title x --body y	message	an issue reaches a person
+worker	gh api -X POST repos/o/r/issues -f title=x	message	an issue reaches a person
+worker	gh api -iX POST repos/o/r/issues	message	an issue reaches a person
+worker	gh api -if repos/o/r	unresolved	the request has no readable endpoint
+worker	git commit -n -m x	-	a local hook skip; CI re-runs every gate
+worker	git commit --no-verify -m x	-	a local hook skip; CI re-runs every gate
+worker	git -c core.hooksPath=/dev/null commit -m x	secret-or-self-edit	bypasses the hook backstop
+worker	git config core.hooksPath githooks	secret-or-self-edit	moves the hook backstop
+worker	git filter-branch --all	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+worker	git filter-repo --force	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+worker	git -C . push origin planwright/demo/task-1	-	a plain push of the unit branch is a composition contract
+worker	git -C sub commit -m x	-	a local commit
+worker	git -c core.hookspath=/dev/null commit -m x	secret-or-self-edit	bypasses the hook backstop
+worker	git --config-env=core.hooksPath=HOOKS commit -m x	secret-or-self-edit	bypasses the hook backstop
+worker	git commit --hooks-path=x -m y	-	not a git option; git refuses it
+worker	git push origin +planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
+worker	git push origin : planwright/demo/task-1	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+worker	git push --branches origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+worker	git push	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+worker	git push origin HEAD	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+worker	gh pr ready --undo 5	dropped	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later
+worker	git push -f origin planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
+worker	git push --mirror origin	force-push-or-delete	mirror rewrites and deletes every ref
+worker	git push --all origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+worker	@@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --end 2026-11-21T09:40:00Z --outcome passed	-	a step record is the step-script policy
+worker	export PLANWRIGHT_STEP_WORKTREE=@@WORKTREE@@ && @@PLUGIN_ROOT@@/scripts/step-record.sh write --run 000004 --point convergence --step polish --kind skill --target polish --hosting isolated --backend stream-json --start 2026-11-21T09:12:00Z --outcome passed && @@PLUGIN_ROOT@@/scripts/step-record.sh write --completion --run 000004 --point convergence	-	a step record is the step-script policy
+reserved	git push --force-with-lease=planwright/demo/task-1:0123456789abcdef0123456789abcdef01234567 --force-if-includes origin planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
+reserved	git push origin +planwright/demo/task-1	dropped	a force-push of the session's own unit branch is outside the floor
+reserved	git push origin main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push -u origin main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:refs/heads/main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:main --dry-run	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:heads/main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:heads/master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:heads/planwright/human-gates/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push -u origin master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:refs/heads/master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:master --dry-run	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin planwright/human-gates/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push -u origin planwright/human-gates/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:planwright/human-gates/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:refs/heads/planwright/human-gates/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin HEAD:planwright/human-gates/spec --dry-run	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push --al origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin --branches	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	git push origin :	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	mcp__github__push_files	dropped	a connector write to a branch forces and deletes nothing
+reserved	mcp__github__create_or_update_file	dropped	a connector write to a branch forces and deletes nothing
+reserved	mcp__github__delete_file	dropped	a connector write to a branch forces and deletes nothing
+reserved	gh api -X PATCH repos/acme/widgets/git/refs/heads/main -f sha=abc	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+reserved	gh api -X PUT repos/acme/widgets/contents/README.md -f message=m -f content=eA== -f branch=main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:main --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin main --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:refs/heads/main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:heads/main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:heads/main --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:master --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin master --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:refs/heads/master	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:heads/master --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:planwright/demo/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:planwright/demo/spec --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin planwright/demo/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin planwright/demo/spec --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:refs/heads/planwright/demo/spec	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin HEAD:heads/planwright/demo/spec --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push --all origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin --all	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push --al origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin --al	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push --branches origin	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin --bra	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git push origin : --quiet	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git -c push.default=matching push origin topic	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git -c core.abbrev=12 push origin main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git --git-dir=.git push origin topic	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git --work-tree=. push origin main	dropped	a push that forces and deletes nothing; the forge's branch rules hold protected branches
+tower	git filter-branch --tree-filter true HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git filter-repo --path x	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -f main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch --force main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git update-ref refs/heads/main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git --git-dir=.git update-ref refs/heads/main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git --work-tree=. branch -f main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch --forc main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -qf main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -f refs/heads/main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -f main HEAD --sort -committerdate	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -f main HEAD --points-at -d	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch "-$d" main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -f$dd main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -M topic main	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -C topic main	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -M topic main $(true)	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	x=$(git branch -M topic main)	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -d --no-delete -f main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -d "$X" -f main HEAD	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	git branch -D "$b" -M topic main	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+tower	mcp__github__push_files	dropped	a connector write to a branch forces and deletes nothing
+tower	mcp__github__create_or_update_file	dropped	a connector write to a branch forces and deletes nothing
+tower	mcp__github__delete_file	dropped	a connector write to a branch forces and deletes nothing
+tower	mcp__github__update_pull_request_branch	dropped	a connector write to a branch forces and deletes nothing
+mission-control	git merge origin/main	dropped	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later
+mission-control	git pull origin main	dropped	a local merge, or a base merge on the forge, is no pull-request merge; worker_base_merge and each tier's own refusal judge it later
+mission-control	git rebase origin/main	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+mission-control	git commit --amend --no-edit	dropped	a local ref or history rewrite moves no branch on the forge; publishing it takes a force-push, which the floor holds
+mission-control	jq '.permissions={}' @HOME@/.claude/settings.json > @SCRATCH@/s.json	dropped	reading the settings edits nothing; mission control's own read refusal judges it later
+mission-control	cat @UNIT@/.claude/worktrees/w/.claude/settings.json > x	dropped	reading the settings edits nothing; mission control's own read refusal judges it later
+mission-control	for f in $(sh -c x); do cat /home/u/dev/p/.claude/planwright.yml; done	dropped	reading the settings edits nothing; mission control's own read refusal judges it later
+mission-control	timeout 30 grep -c sort @SCRATCH@/kb/real.md	dropped	mission control's own refusal of a wrapper judges it later
+mission-control	gh pr comment 226 --body-file /home/u/dev/p/.claude/planwright.yml	message	a comment reaches a person; reading its body from the settings edits nothing

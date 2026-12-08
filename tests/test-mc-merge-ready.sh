@@ -78,7 +78,7 @@ case \$verb in
     case \$(cat "$tmp/verdict.\$n") in
       ready) printf 'ready\t-\n'; exit 0 ;;
       not-ready) printf 'not-ready\t-\nfail\tcheck\tci is PENDING\n'; exit 4 ;;
-      flip-for-review) printf 'flip-for-review\t-\npending\tpost-pr\tno completion record\n'; exit 4 ;;
+      request-review) printf 'request-review\t-\npending\tbot-review\tno PR-Agent run at -\n'; exit 4 ;;
     esac
     printf 'walk broke\n' >&2
     exit 1
@@ -118,6 +118,7 @@ if [ "\$1 \$2" = "api graphql" ]; then
   # The fresh read: raw JSON from fresh.<n> (default: an open pull request at
   # head.<n> whose PR-Agent check run there passed and with no bot thread),
   # run through the caller's own --jq program.
+  printf '%s\n' "\$*" >>"$tmp/graphql.calls"
   n="" q=""
   while [ \$# -gt 0 ]; do
     case \$1 in
@@ -184,8 +185,8 @@ for n in 7 8 9 10 11 12 13 14 15; do
   printf '%s\n' "$H" >"$tmp/head.$n"
   printf 'ready\n' >"$tmp/verdict.$n"
 done
-# A walk that says flip-for-review (exit 4) is not a merge-ready verdict.
-printf 'flip-for-review\n' >"$tmp/verdict.12"
+# A walk that says request-review (exit 4) is not a merge-ready verdict.
+printf 'request-review\n' >"$tmp/verdict.12"
 cmd() { printf 'gh pr merge %s --repo acme/web --%s --match-head-commit %s' "$1" "${3:-squash}" "$2"; }
 cmd7=$(cmd 7 "$H")
 ready7() { printf 'ready\tacme/web#7\t%s\t%s' "$1" "$(cmd 7 "$1" "${2:-squash}")"; }
@@ -558,9 +559,10 @@ run fresh --program alpha --repo acme/web --pr 38 --head "$H"
 expect_rc "no bot review on a truncated review page is unknown, never pending" 1
 # PR-Agent posts comments, never a review: its check run at the head stands
 # for the bot review.
-pragent() { # pragent <n> <head> <check's commit> <status> <conclusion|null>
-  printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"CheckRun","name":"PR-Agent","status":"%s","conclusion":%s}]}}}}]}}}}}' "$2" "$3" "$4" "$5" >"$tmp/fresh.$1"
+pragent() { # pragent <n> <head> <check's commit> <status> <conclusion|null> [<more pullRequest fields, comma-led>]
+  printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]}%s,"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"CheckRun","name":"PR-Agent","status":"%s","conclusion":%s}]}}}}]}}}}}' "$2" "${6:-}" "$3" "$4" "$5" >"$tmp/fresh.$1"
 }
+PERSON=',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[]}'
 pragent 39 "$H" "$H" COMPLETED '"SUCCESS"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a finished PR-Agent run at the head is the bot review" 0
@@ -573,9 +575,40 @@ expect_rc "a PR-Agent run on another commit is pending" 5
 printf '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}]}}}}}' "$H" "$H" >"$tmp/fresh.39"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "no PR-Agent run on a truncated check page is unknown, never pending" 1
-pragent 39 "$H" "$H" COMPLETED '"SKIPPED"'
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"Skip-PR-Agent"}]}'
+: >"$tmp/graphql.calls"
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
-expect_rc "a skipped PR-Agent run, its opt-out, is the bot review" 0
+expect_rc "a skipped PR-Agent run with the skip-pr-agent label in any case, its opt-out, is the bot review" 0
+q=$(cat "$tmp/graphql.calls")
+case $q in
+  *isCrossRepository*"author { __typename login }"*"labels(first: 100) { nodes { name } }"*) ok "the fresh read asks for the fields the opt-out is judged from" ;;
+  *) fail "the fresh read leaves out isCrossRepository, the author or the labels" ;;
+esac
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"Bot","login":"renovate"},"isCrossRepository":false,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run by a bot other than dependabot is no bot review" 5
+pragent 39 "$H" "$H" COMPLETED '"FAILURE"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"skip-pr-agent"}]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "the opt-out never turns a failed PR-Agent run into a bot review" 5
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"Bot","login":"dependabot"},"isCrossRepository":false,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run on a dependabot pull request, its opt-out, is the bot review" 0
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":true,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run on a head from another repository, its opt-out, is the bot review" 0
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"octo"},"isCrossRepository":false,"labels":{"nodes":[{"name":"documentation"}]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a skipped PR-Agent run with no opt-out is no bot review" 5
+pragent 39 "$H" "$H" COMPLETED '"SKIPPED"' ',"author":{"__typename":"User","login":"dependabot"},"isCrossRepository":false,"labels":{"nodes":[]}'
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a person whose login reads dependabot is no opt-out" 5
+pragent 39 "$H" "$H" COMPLETED '"SUCCESS"' "$PERSON"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "a successful PR-Agent run with no opt-out is the bot review" 0
+jq -c '(.data.repository.pullRequest.commits.nodes[].commit.statusCheckRollup.contexts.nodes) += [{__typename: "CheckRun", name: "PR-Agent", status: "COMPLETED", conclusion: "SKIPPED"}]' "$tmp/fresh.39" >"$tmp/fresh.39.two"
+mv "$tmp/fresh.39.two" "$tmp/fresh.39"
+run fresh --program alpha --repo acme/web --pr 39 --head "$H"
+expect_rc "another label's skipped run beside it takes nothing from it" 0
 pragent 39 "$H" "$H" COMPLETED '"FAILURE"'
 run fresh --program alpha --repo acme/web --pr 39 --head "$H"
 expect_rc "a failed PR-Agent run is not" 5

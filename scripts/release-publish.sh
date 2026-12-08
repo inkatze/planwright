@@ -15,8 +15,17 @@
 #      tag absent locally and on `origin` (idempotency); the target strictly
 #      greater than the latest release tag (monotonicity; vacuous on the first
 #      release); GitHub CI green on the release SHA, checked against the real
-#      external state via `gh` (REQ-D1.3). Idempotency exception: a tag already
-#      pushed whose GitHub Release is absent (a partial publish) resumes by
+#      external state via `gh` (REQ-D1.3); main not red, where main carries
+#      .github/workflows/ci.yml (scripts/main-ci-state.sh: the newest decided
+#      push run of it on main; an unreadable state, or a newer run that was
+#      run again and has no result yet, refuses); and, in a tree carrying
+#      core/, a
+#      version the core can be built at (one -prerelease or +build suffix,
+#      not both) and the release commit's core/release.sha256 matching a fresh
+#      reproducible build (its own scripts/check-core-pin.sh against the
+#      previous release tag, or, on a first release, the release commit's
+#      parent). Idempotency exception: a tag already pushed whose GitHub
+#      Release is absent (a partial publish) resumes by
 #      creating the Release rather than refusing. On that resume the tag is first
 #      HARDENED (release-hardening REQ-B1.1/B1.2, D-3): the ORIGIN tag object is
 #      fetched into a reserved verification ref (never the same-named local tag),
@@ -24,8 +33,9 @@
 #      signature is re-verified keyed off the origin tag's own signedness — the
 #      creation gates and the tag create+push stay skipped. And a resume that
 #      finds the Release already present but the merged release PR still
-#      `autorelease: pending` performs only the idempotent relabel (REQ-B1.4,
-#      D-12) and the step-6 re-run, rather than dying "already published" and
+#      `autorelease: pending` performs only the step-4a release-branch advance,
+#      the idempotent relabel (REQ-B1.4, D-12) and the step-6 re-run, rather
+#      than dying "already published" and
 #      leaving release-please deadlocked.
 #   3. Create the annotated tag on the release SHA, signing per the
 #      `require_signed_tags` knob (`auto`/`require`/`never`, D-4/REQ-D1.4).
@@ -35,6 +45,15 @@
 #   4. Push the tag, then create the GitHub Release from the version's
 #      CHANGELOG.md section, attached to the pushed tag (`gh release create
 #      --verify-tag`), never a tag `gh` creates itself (REQ-D1.7).
+#   4a. Where the release commit's marketplace entry for its own plugin follows
+#      the release branch (names release-lib.sh's RL_RELEASE_BRANCH as its ref
+#      and pins no commit), fast-forward that branch on origin to the tag's
+#      commit, or create it there when origin has none, so a marketplace
+#      install delivers the release just published and never an unpublished
+#      one. Either is a plain push, which forces and deletes nothing. A tag
+#      origin does not hold at the release commit, a move that is not a
+#      fast-forward, or manifests that cannot be read leaves the branch alone
+#      and fails the run after steps 5 and 6; a re-run retries it.
 #   5. Relabel the merged release PR at the release SHA from `autorelease:
 #      pending` to `autorelease: tagged` (create-if-missing), so release-
 #      please's own label tracking stays in sync with the tag/window tracker
@@ -54,7 +73,10 @@
 # Usage: release-publish.sh
 #   Run inside the repo, on a checkout of `main` synced with `origin/main`,
 #   after the release PR has merged. Exit 0 on a completed (or resumed) publish;
-#   1 on a gate refusal or an operational error (the message names the gate);
+#   1 on a gate refusal or an operational error (the message names the gate),
+#   and also when the tag and Release are published but step 4a could not
+#   create or move the release branch (the last line says so; a re-run retries
+#   it);
 #   2 on a usage error.
 
 set -u
@@ -338,6 +360,88 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
   elif [ "$ci_verdict" != "green" ]; then
     die "ci gate: GitHub CI is not green on the release commit $release_sha (verdict: ${ci_verdict:-unknown})"
   fi
+
+  # Main not red: the newest decided push run of the ci workflow on main, which
+  # a later commit than the release commit may own. A read that fails is never
+  # taken for green, and neither is a newer run that was run again and has no
+  # result yet. A repository whose main carries no ci.yml has no such run,
+  # and asking the forge for one would fail every release there, so the gate
+  # applies only where the workflow exists.
+  if git cat-file -e "$MAIN_REF:.github/workflows/ci.yml" 2>/dev/null; then
+    [ -r "$script_dir/main-ci-state.sh" ] \
+      || die "main gate: main-ci-state.sh is missing or unreadable (broken install)"
+    main_rc=0
+    main_state=$(/bin/bash "$script_dir/main-ci-state.sh") || main_rc=$?
+    case $main_rc in
+      0) ;;
+      4)
+        main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "red" { print "run " $2 " (" $3 ") at " $4; exit }')
+        main_failed=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "failed" { out = out (out == "" ? "" : ", ") $2 } END { print out }')
+        die "main gate: main is red: ci $(sanitize_printable "${main_run:-run unknown}"); failed jobs: $(sanitize_printable "${main_failed:-none named}"). Fix main and wait for its ci run to pass, then re-run"
+        ;;
+      5)
+        main_run=$(printf '%s\n' "$main_state" | awk -F '\t' '$1 == "rerunning" { print $2; exit }')
+        die "main gate: ci run $(sanitize_printable "${main_run:-unknown}") on main was run again and has no result yet (still running, or ended cancelled or skipped), so whether main is red is not decided. Let it end in a pass or a failure, running it again if it must, then re-run"
+        ;;
+      *) die "main gate: could not read whether main is red (main-ci-state exited $main_rc); resolve connectivity/auth and re-run" ;;
+    esac
+  fi
+
+  # Core checksum pin: in a tree that carries the core, the release commit's
+  # pin must match a fresh reproducible build, judged against the previous
+  # release tag (or, on a first release, the release commit's parent), or
+  # release-assets.yml attaches no assets to this tag and every install of it
+  # refuses the core. CI requires the release PR's core-pin status, so this is
+  # the last gate, not the only one. The tag is fetched from origin, as the
+  # monotonicity gate above read it, into a verification ref rather than
+  # refs/tags, and the check runs with no inherited build override or skip.
+  if git cat-file -e "$release_sha:core" 2>/dev/null; then
+    # core-dist.sh and libexec/planwright take one -prerelease or +build suffix,
+    # never both, so a version SemVer allows can still be one the core cannot
+    # be built or installed at; keep this grammar in step with theirs.
+    core_version_re='^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
+    [[ $target =~ $core_version_re ]] \
+      || die "core pin gate: $target is valid SemVer but not a version the core builds (one -prerelease or +build suffix, not both); release another version"
+    pin_base=$latest pin_ref=''
+    pin_scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-publish-pin.XXXXXX") \
+      || die "core pin gate: could not create a scratch directory"
+    pin_cleanup() {
+      rm -rf "$pin_scratch"
+      [ -z "$pin_ref" ] || git update-ref -d "$pin_ref" >/dev/null 2>&1
+    }
+    trap pin_cleanup EXIT
+    if [ -n "$pin_base" ]; then
+      pin_ref="refs/release-verify/$pin_base"
+      git fetch -q --no-tags origin "+refs/tags/$pin_base:$pin_ref" \
+        || die "core pin gate: could not fetch the previous release tag $pin_base from origin to judge the pin against"
+      pin_rev=$(git rev-parse -q --verify "$pin_ref") \
+        || die "core pin gate: could not resolve the fetched release tag $pin_base"
+    else
+      pin_base=$(git rev-parse -q --verify "$release_sha^1") \
+        || die "core pin gate: no previous release and no parent of $release_sha to judge the pin against"
+      pin_rev=$pin_base
+    fi
+    # A shared clone rather than a worktree: the check reads both revisions
+    # through the clone's alternates, and the repository registers nothing.
+    { git clone -q --shared --no-checkout --no-tags "$(git rev-parse --show-toplevel)" \
+      "$pin_scratch/tree" && git -C "$pin_scratch/tree" checkout -q --detach "$release_sha"; } \
+      >/dev/null 2>&1 \
+      || die "core pin gate: could not check out $release_sha to judge its pin"
+    [ -r "$pin_scratch/tree/scripts/check-core-pin.sh" ] \
+      || die "core pin gate: $release_sha carries core/ but no scripts/check-core-pin.sh"
+    pin_rc=0
+    (
+      unset PLANWRIGHT_CORE_DIST PLANWRIGHT_CORE_PIN_BUILD
+      exec /bin/sh "$pin_scratch/tree/scripts/check-core-pin.sh" --base "$pin_rev"
+    ) >&2 || pin_rc=$?
+    case $pin_rc in
+      0) ;;
+      1) die "core pin gate: core/release.sha256 at $release_sha does not hold against $pin_base (above); fix the pin on main before tagging" ;;
+      *) die "core pin gate: could not judge core/release.sha256 at $release_sha against $pin_base (check-core-pin exited $pin_rc, above); fix the cause and re-run" ;;
+    esac
+    pin_cleanup
+    trap - EXIT
+  fi
 fi
 
 # --- Create + verify + push the tag (skipped on any recovery path) ----------
@@ -527,8 +631,9 @@ changelog_notes() {
 }
 
 # Skipped when the Release already exists (release_present): on that path only the
-# idempotent relabel below (closing the release-please deadlock window, REQ-B1.4)
-# and the window-lock re-run happen, without re-creating the Release.
+# release-branch advance and the idempotent relabel below (closing the
+# release-please deadlock window, REQ-B1.4) and the window-lock re-run happen,
+# without re-creating the Release.
 if [ "$release_present" -eq 0 ]; then
   notes_file=$(mktemp "${TMPDIR:-/tmp}/release-publish-notes.XXXXXX") || die "could not create a temp file for the release notes"
   trap 'rm -f "$notes_file"' EXIT
@@ -546,6 +651,90 @@ if [ "$release_present" -eq 0 ]; then
     die "GitHub Release creation failed for $tag (the tag is pushed; re-run to resume)"
   fi
 fi
+
+# --- Create or fast-forward the release branch at the published tag ----------
+
+# A marketplace entry that follows the release branch delivers whatever commit
+# that branch names, so the branch may name only a published release: this is
+# the one place it is created or moved, once the tag is on origin and its
+# Release exists.
+advance_release_branch() {
+  local branch="$RL_RELEASE_BRANCH" at="$release_sha:.claude-plugin" tab=$'\t' nl=$'\n'
+  local refs rows sha name direct="" peeled="" tag_commit cur="" rc=0
+  # A tree with no marketplace, or one listing no plugin of its own, follows
+  # no branch. Manifests it carries but that cannot be read are another matter:
+  # whether installs follow the branch is then unknown, which is a failure.
+  git cat-file -e "$at/marketplace.json" 2>/dev/null || return 0
+  git cat-file -e "$at/plugin.json" 2>/dev/null || return 0
+  if ! refs=$(rl_marketplace_own_refs "$(git show "$at/plugin.json" 2>/dev/null)" \
+    "$(git show "$at/marketplace.json" 2>/dev/null)"); then
+    echo "release-publish: release branch: could not read the marketplace manifests at the release commit $release_sha, so whether its entry follows '$branch' is unknown and '$branch' was left where it is" >&2
+    return 1
+  fi
+  case "$nl$refs$nl" in
+    *"${tab}moving$tab$branch$nl"*) ;;
+    *) return 0 ;;
+  esac
+
+  if ! rows=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" "refs/heads/$branch" 2>/dev/null); then
+    echo "release-publish: release branch: could not query origin for $tag and '$branch' (git ls-remote failed)" >&2
+    return 1
+  fi
+  while read -r sha name; do
+    case "$name" in
+      "refs/tags/$tag") direct=$sha ;;
+      "refs/tags/$tag^{}") peeled=$sha ;;
+      "refs/heads/$branch") cur=$sha ;;
+    esac
+  done <<EOF
+$rows
+EOF
+  tag_commit=${peeled:-$direct}
+  if [ -z "$tag_commit" ]; then
+    echo "release-publish: release branch: $tag is not on origin, so '$branch' was left where it is" >&2
+    return 1
+  fi
+  if [ "$tag_commit" != "$release_sha" ]; then
+    echo "release-publish: release branch: origin's $tag names $(sanitize_printable "$tag_commit"), not the release commit $release_sha, so '$branch' was left where it is" >&2
+    return 1
+  fi
+  # No branch yet: the first publish of a tree whose entry follows it creates
+  # it, a plain push of a new ref, which overwrites nothing.
+  if [ -z "$cur" ]; then
+    if ! hook_git push origin "$release_sha:refs/heads/$branch"; then
+      echo "release-publish: release branch: origin had no '$branch' branch, and creating '$branch' at $tag ($release_sha) failed" >&2
+      return 1
+    fi
+    echo "release-publish: created $branch at $tag ($release_sha)"
+    return 0
+  fi
+  [ "$cur" != "$release_sha" ] || return 0
+  # Every ancestor of the release commit is in this clone unless it is
+  # shallow, so a commit it lacks is one the release does not carry.
+  if ! git cat-file -e "$cur^{commit}" 2>/dev/null; then
+    echo "release-publish: release branch: origin's '$branch' is at $(sanitize_printable "$cur"), a commit this clone does not hold, so moving it to $tag ($release_sha) is not a fast-forward from here and it was left where it is (in a shallow clone, fetch the full history and re-run)" >&2
+    return 1
+  fi
+  git merge-base --is-ancestor "$cur" "$release_sha" 2>/dev/null || rc=$?
+  case $rc in
+    0) ;;
+    1)
+      echo "release-publish: release branch: moving '$branch' from $(sanitize_printable "$cur") to $tag ($release_sha) is not a fast-forward, so it was left where it is; it carries a commit the release does not" >&2
+      return 1
+      ;;
+    *)
+      echo "release-publish: release branch: could not tell whether moving '$branch' from $(sanitize_printable "$cur") to $tag ($release_sha) is a fast-forward (git merge-base exited $rc), so it was left where it is" >&2
+      return 1
+      ;;
+  esac
+  if ! hook_git push origin "$release_sha:refs/heads/$branch"; then
+    echo "release-publish: release branch: pushing '$branch' to $tag ($release_sha) failed" >&2
+    return 1
+  fi
+  echo "release-publish: moved $branch to $tag ($release_sha)"
+}
+release_branch_rc=0
+advance_release_branch || release_branch_rc=1
 
 # --- Relabel the merged release PR (issue #173) ------------------------------
 
@@ -658,6 +847,10 @@ EOF
 }
 rerun_window_lock
 
+if [ "$release_branch_rc" -ne 0 ]; then
+  echo "release-publish: $tag is published, but '$RL_RELEASE_BRANCH' does not name it, for the reason above: marketplace installs do not get this release until it does; clear the cause and re-run" >&2
+  exit 1
+fi
 if [ "$release_present" -eq 1 ]; then
   echo "release-publish: $tag and its GitHub Release already exist; re-ran the idempotent post-publish steps (REQ-B1.4; any warning above names the manual follow-up)"
 elif [ "$resume" -eq 1 ]; then

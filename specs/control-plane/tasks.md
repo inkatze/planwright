@@ -1,8 +1,9 @@
 # Control plane — Tasks
 
-**Status:** Ready
-**Last reviewed:** 2026-11-19
+**Status:** Superseded
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
+**Superseded-by:** specs/core-rewrite/
 **Execution:** derived — see the status render
 
 Tasks 1 to 5.4 are slice one, specified in full (Tasks 5.1 to 5.4 are the
@@ -605,6 +606,8 @@ name them.
 
 ## Awaiting input
 
+(Both items below are moot: Tasks 4 and 7 are superseded, amendment 3.)
+
 - **Task 4** Do the answer-owner draft and the operator-signed answer-verb
   fixes (Sources) land before the wiring is enabled? The wiring refuses to
   enable without the owner check.
@@ -624,6 +627,45 @@ name them.
   **Gate:** surfaced free-text condition — the operator asks to hide, reorder
   or resize a panel section, or Tasks 23 to 25 have landed.
   Citations: D-21.
+- **The work queue and its dispatcher (Tasks 6 to 10, 21 and 22).** Deferred
+  by supersession to specs/core-rewrite/ (amendment 3): the new core's store
+  holds sessions, units and computed readiness, not the queue's dispatcher,
+  launch seam, named states or spec-root reader. Deferred because: the core
+  has to run live before a queue's shape can be judged. Confidence: medium.
+  **Gate:** surfaced free-text condition — the core's session and readiness
+  store has run live and a launch-ordering gap remains.
+  Citations: D-11, D-13, D-20; REQ-F1.1 to REQ-F1.9, REQ-B1.5.
+- **The reconciliation loop (Tasks 11 to 15).** Deferred by supersession to
+  specs/core-rewrite/ (amendment 3): the core's supervisor and typed verbs
+  cover process and push handling; the self-advancing sync, machine-recorded
+  evidence, event-only poller and landing under the merge mode wait.
+  Deferred because: they build on the queue. Confidence: medium.
+  **Gate:** surfaced free-text condition — revisit as soon as the core's
+  readiness loops are live (the operator's early trigger).
+  Citations: D-12, D-17, D-18; REQ-G1.1 to REQ-G1.7, REQ-B1.7.
+- **The thin hub and per-program supervisors (Tasks 16 to 20).** Deferred by
+  supersession to specs/core-rewrite/ (amendment 3): the core generates
+  handovers and tiers models (its Task 13.2 and 15), so brief generation and
+  wake tiers are covered there; the decision packet, the optional supervisors
+  and rule retirement wait. Deferred because: they build on the queue.
+  Confidence: medium.
+  **Gate:** surfaced free-text condition — the queue work above is revived.
+  Citations: D-13; REQ-H1.1 to REQ-H1.5.
+- **Leaf skills keep their behavior; layered rule files with `explain`.**
+  Deferred by supersession to specs/core-rewrite/ (amendment 3): the promise
+  that the control layer never adds or removes a step of a skill's own
+  judgment, and the layering and `explain` verb that name which layer and rule
+  gave a verdict. Deferred because: the core states neither. Confidence:
+  medium.
+  **Gate:** surfaced free-text condition — a core change alters a skill's
+  judgment, or someone cannot tell why a request was allowed.
+  Citations: REQ-A1.6, REQ-B1.2.
+- **The panel tasks (Tasks 23 to 25).** Deferred by supersession to
+  specs/core-rewrite/ (amendment 3), joining the panel gaps above and the
+  core's own deferred mod redesign; the core writes only the panel's status
+  lines. Confidence: medium.
+  **Gate:** surfaced free-text condition — the mod redesign is revived.
+  Citations: D-21; REQ-H1.6 to REQ-H1.9.
 
 ## Out of scope
 
@@ -639,3 +681,10 @@ name them.
   wording is its own amendment. Citations: D-11.
 - **The open issues the map in `design.md` names as out of scope.** Each has
   its stated reason there. Citations: D-2.
+- **Tasks 2 to 5.4 (policy data, approval engine, shadow wiring, dedupe gate,
+  request ledger).** Retired by supersession: carried into specs/core-rewrite/
+  (its guard model, approval flow and Tasks 5, 8, 10, 13.1 and 13.2). Never built
+  here. Citations: amendment 3; REQ-B1.1, REQ-B1.3, REQ-B1.4, REQ-C, REQ-D,
+  REQ-I, REQ-J.
+- **Task 1 stands.** Landed (measurement baseline); specs/core-rewrite/ builds
+  on it and does not redo it. Citations: amendment 3; REQ-E1.1, REQ-E1.2.

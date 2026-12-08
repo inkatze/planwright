@@ -587,7 +587,7 @@ assert_exit "a trailing slash is refused even with a '#' in a directory" 1 $?
 # Compare it against what the tree actually sources, so the claim cannot
 # outlive its accuracy.
 
-listed="$(sed -n 's|^#   \(scripts/[a-z0-9-]*\.sh\).*|\1|p' "$LIB" | sort -u)"
+listed="$(sed -n 's|^#   \(scripts/[a-z0-9-]*\.sh\).*|\1|p; s|^#   \(libexec/planwright\) .*|\1|p' "$LIB" | sort -u)"
 # An empty list is a legitimate state, but only when the header SAYS so. Read
 # it from an explicit marker rather than inferring it from a parse that found
 # nothing, or a header someone reformatted would pass as "no holders".
@@ -598,7 +598,7 @@ grep -q '^#   (none yet: ' "$LIB" && declares_none=yes
 # house style requires at the site. The guard is excluded because its usage
 # text shows the remedy as an example, which reads the same to a line scan.
 sourcing="$(grep -lE '^[[:space:]]*(\. .*lock-lib\.sh|# shellcheck source=scripts/lock-lib\.sh$)' \
-  "$REPO_ROOT"/scripts/*.sh 2>/dev/null \
+  "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT"/libexec/planwright 2>/dev/null \
   | sed "s|^$REPO_ROOT/||" \
   | grep -vE '^scripts/(lock-lib|check-lock-primitive)\.sh$' | sort -u)"
 if [ -z "$listed" ] && [ "$declares_none" = no ]; then

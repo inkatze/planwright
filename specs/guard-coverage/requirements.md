@@ -1,7 +1,7 @@
 # Guard Coverage — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-09-24
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -23,6 +23,19 @@ regressions in the invariant-protection layer are caught by tooling rather
 than reviewer vigilance. The deliverable's altitude split — which pieces
 are doctrine, capability, mechanism, and local value — is recorded in D-1
 (cites the pinned altitude claim in Sources).
+
+**Extension (2026-12-03): adopting a language or component.** The core
+executable under `core/` landed in Go with only `gofmt` and `go vet`. The
+decision that adopted Go walked the dependency-adoption decision domain,
+which asks about licence and maintenance but not about the toolchain,
+quality tooling, CI, release and ownership a new language brings, and
+nothing in CI connected the new `go.mod` to any decision. The extension
+puts that cost on the decision that adopts a language, runtime or
+separately built component, where the spec validator refuses sign-off
+without it; adds a CI tripwire that fails a pull request bringing a
+build manifest no approved decision covers; and leaves dependency
+freshness to a dependency-update bot. Its altitude is recorded in D-15
+(cites the pinned stack-adoption claim in Sources).
 
 ## Scope
 
@@ -47,14 +60,25 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
 - A test/CI wall-clock budget gate (`check:test-time`), splitting or
   slimming the three straggler test files, and a doctrine amendment naming
   test/CI ergonomics an explicit Performance-lens target.
+- An early-warning band on the gate's per-file budget (REQ-E1.4): a
+  non-failing warning when a file nears its ceiling, ahead of the trip.
 - Drift tethers: `doctrine/README.md` index completeness, the
   backend-capability-contract prose table vs the shipped `caps_for()`
   registry, and `docs/fleet.md`'s knobs-table defaults vs
   `config/defaults.yml`.
 - `templates/**/*.md` joining `lint:md`.
 - A pinned-action-freshness guard-catalog entry.
+  *(Amended at amendment 1 2026-12-03: removed again, Dependabot keeping
+  action pins fresh instead, REQ-H1.4.)*
 - A house-pattern check flagging `$(cd ...)` scripts lacking
   `unset CDPATH`.
+- Stack adoption (the 2026-12-03 extension): an adoption-cost record on
+  the decision that adopts a language, runtime or separately built
+  component, enforced by the spec validator and asked by the
+  dependency-adoption decision domain; a build-manifest tripwire in CI;
+  test fixtures excluded from the builder's detection; and Dependabot for
+  dependency and CI action freshness, replacing the signal-only
+  pinned-action entry.
 
 ### Out of scope
 
@@ -66,10 +90,17 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   server-side enforcement (branch protection) is out of scope here.
 - An isolated-runner CI redesign, unless the fork-PR audit concludes it is
   required (the audit decides; this spec does not presuppose it).
-- Automated action-pin bumping (freshness signal only, no update bot).
+- Automated merging of dependency updates: the bot opens pull requests
+  and a human merges each one.
+  *(Amended at amendment 1 2026-12-03: was "Automated action-pin bumping
+  (freshness signal only, no update bot)"; the operator chose a
+  dependency-update bot for freshness, REQ-H1.4.)*
 - Running evals in CI under any guard or flag.
 - Suite-wide performance work beyond the named stragglers and the budget
   gate.
+- A warn band on the mean-file and per-shard budgets, a warning that fails
+  anything, and splitting or slimming any particular file the warning
+  later names (REQ-E1.4 warns on the per-file budget only, D-14).
 - Applying the new guards to adopter repos (the catalog describes; the
   builder applies).
 - Reopening the bootstrap, prompt-hygiene, or output-hygiene bundles
@@ -79,6 +110,19 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   names (ephemeral and charset-validated). The purged-identifier guard
   covers the tracked tree and commit messages, the durable public
   vectors; the rest is an accepted residual.
+- A language that arrives with no build manifest (shell scripts, a
+  TypeScript mod its host runs): the tripwire watches manifests only, and
+  the decision-domain prompt at kickoff covers the rest (D-16).
+- Choosing any language's tools in this spec: the adopting spec's research
+  chooses them, once per language per repository; the Go tooling for
+  `core/` lands in its own unit.
+- Shipping the stack-adoption check to adopters as a guard-catalog
+  entry: the one recorded incident is planwright's own, and adopters get
+  the plan-time rule through the spec validator (D-16).
+- Per-folder tooling declarations, waivers, research refresh timers and a
+  language-idiom review lens, all proposed in this amendment's first draft
+  and dropped at its re-walk: no recorded failure calls for them, and each
+  adds upkeep (D-15).
 
 ## REQ-A — Worker permission-deny hardening
 
@@ -216,6 +260,20 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   reviewers apply the whole-system framing rather than a diff-scoped
   one; the mechanical catch itself is delivered by REQ-E1.1's gate.
   *(Cites: D-1, obs:cf6a2bd2, kickoff lens pass (2026-07-17).)*
+- **REQ-E1.4** `check:test-time` SHALL warn, in both CI and local modes
+  and without changing its exit status, for every test file whose measured
+  execution time is at or over a committed warn fraction of the per-file
+  budget and still under that budget, naming the file, its time and the
+  budget, so a file creeping toward the ceiling is seen before it trips
+  it. The warn threshold is the per-file budget times the fraction; the
+  boundary is at-or-over, the convention REQ-E1.1 uses. A file at or over
+  the budget itself is reported by REQ-E1.1's verdict alone, not twice.
+  The fraction SHALL live in the committed budget file beside the budgets
+  it derives from, be required there (a missing, non-numeric or
+  out-of-range value, outside the open interval from 0 to 100 percent, is
+  the gate's fail-closed exit 2, as every other budget key is), and be
+  documented in the file's header with its default value.
+  *(Cites: D-14, the release-process seed (Sources), REQ-E1.1 (extends).)*
 
 ## REQ-F — Drift tethers
 
@@ -257,6 +315,17 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   amending the catalog's category enum where none fits.
   *(Cites: D-13, pinned-action note (Sources), kickoff lens pass
   (2026-07-17).)*
+  **Superseded-by: REQ-H1.4** (2026-12-03) — a dependency-update bot keeps
+  action pins fresh, so the signal-only pinned-action entry is replaced.
+- **REQ-H1.4** (supersedes REQ-H1.1) Dependency and CI action freshness
+  SHALL come from Dependabot: planwright SHALL commit a Dependabot
+  configuration covering each package ecosystem that has a build
+  manifest in the repository (today `gomod` at `/core`) and GitHub
+  Actions, checked weekly, minor and patch updates grouped into one pull
+  request per configured directory, with `chore(deps)` commit messages,
+  and the pinned-action-freshness catalog entry SHALL be removed. Each
+  update arrives as a pull request a human merges.
+  *(Cites: D-17, the stack-adoption seed (Sources).)*
 - **REQ-H1.2** Every guard this spec ships SHALL be registered where the
   repo's guard inventory lives — the `check` aggregate, the guard catalog,
   or the docs, as applicable — so no guard is discoverable only by reading
@@ -273,6 +342,50 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   passing vacuously, and each guard's fixtures SHALL include the
   vacuous-input case.
   *(Cites: kickoff lens pass (2026-07-17).)*
+
+## REQ-I — Stack adoption
+
+- **REQ-I1.1** A design decision that adopts a language, a runtime, or a
+  separately built component SHALL carry an `**Adopts:**` line and an
+  `**Adoption cost:**` list. Adopting means bringing a build manifest, or
+  a language or runtime the repository does not yet build or run; a
+  library added through an existing manifest is a dependency, which the
+  dependency-adoption checklist already covers. The `Adopts:` line is one
+  line naming what is adopted and, as whitespace-separated tokens, the
+  repository-relative path of each manifest it brings. The
+  `**Adoption cost:**` line follows the `Adopts:` line directly and the
+  list is `- Label: text` bullets directly under it, one per label: `Toolchain:`,
+  `Quality tooling:` (chosen by researching the language's maintained
+  tools, with at least one `https://` source link), `CI:` (the checks
+  wired into the gate and, for a manifest, its dependency-update entry),
+  `Release:` (`none` allowed) and `Ownership:`. The spec validator SHALL
+  report an error for an `Adopts:` decision whose list misses a label,
+  holds an empty item, or has no link in `Quality tooling:`, so a bundle
+  at Ready or Active cannot be signed off without it. Decisions without
+  `Adopts:` are unaffected, and no format version changes.
+  *(Cites: D-15, the stack-adoption seed (Sources).)*
+- **REQ-I1.2** The dependency-adoption domain of the decision-domains
+  catalog SHALL add to its trigger the adoption of a language, runtime or
+  separately built component, with one disposition: record it as the
+  spec format's `Adopts:` line and adoption-cost list, so the kickoff gap
+  check asks every spec whether it adopts one.
+  *(Cites: D-15, the stack-adoption seed (Sources).)*
+- **REQ-I1.3** A stack-adoption check SHALL fail when a tracked build
+  manifest (a file named `go.mod`, `Cargo.toml`, `package.json`,
+  `pyproject.toml`, `Gemfile`, `pom.xml`, `build.gradle`, `mix.exs` or
+  `composer.json`, at any depth, outside any `fixtures`, `testdata` or
+  `vendor` path segment) is named neither as a token on an `Adopts:` line
+  of a signed-off spec (one whose kickoff brief records an anchor) nor in
+  the `stack_adoption_baseline` knob (the manifests present when the
+  check was first applied). Its failure SHALL name each manifest and both
+  ways to cover it. A repository with no spec root is covered by the
+  baseline alone; a spec root that exists but cannot be read SHALL fail
+  closed. planwright SHALL run it in the `check` aggregate.
+  *(Cites: D-16, the stack-adoption seed (Sources).)*
+- **REQ-I1.4** The builder's guard detection SHALL skip `fixtures` and
+  `testdata` path segments as it already skips `vendor`, so a Rust sample
+  under `tests/fixtures/` recommends nothing.
+  *(Cites: D-16, the stack-adoption seed (Sources).)*
 
 ## Changelog
 
@@ -333,8 +446,56 @@ are doctrine, capability, mechanism, and local value — is recorded in D-1
   guard by two same-doc restatement trims rather than a raise entry.
   No requirement or decision changes meaning.
 
+- 2026-11-13 — Reopened and extended by `/spec-draft` (meaning-class:
+  new REQ-E1.4, new D-14 superseding D-8 in part, new Task 12). The
+  bundle was Done, so its stored status moves Ready to Draft on all four
+  files until the scoped kickoff signs the delta. REQ-E1.4 adds a
+  non-failing warning when a test file reaches 80% of the per-file
+  budget; the 80% value is a drafting default for the kickoff to confirm.
+
+- 2026-12-03 — Amendment 1, stack adoption (meaning-class, walked by
+  `/spec-kickoff` under the operator's order through mission control;
+  brief amendment log): new REQ-I group (REQ-I1.1 to REQ-I1.4), REQ-H1.4
+  superseding REQ-H1.1, D-15 to D-17 (D-17 superseding D-13 in part),
+  Tasks 13 to 15, a Goal extension paragraph, and scope lines (one
+  out-of-scope line amended in place). The bundle was Active, so its
+  stored status stays Ready (Active is derived) and `Last reviewed:`
+  moves on the four files at sign-off.
+
 ## Sources
 
+- **The stack-adoption seed (2026-12-03).** The core executable under
+  `core/` (core-rewrite) landed on 2026-12-02 in Go with only `gofmt` and
+  `go vet` wired. core-rewrite's cross-cutting concerns, for its Go
+  decision D-2, list "dependency adoption (D-2: Go toolchain for
+  builds, SQLite, mvdan/sh)" among the domains it crossed, and that domain's considerations are
+  supply chain, maintenance, licence and transitive weight, with nothing
+  on quality tooling, CI, release or ownership. Nothing in CI tied the
+  new `core/go.mod` to a decision. The builder's detection also
+  recommended `format-rust` and `lint-rust` from Rust samples under
+  `tests/fixtures/`. The record holds one such incident: the only other
+  language adopted since the start, TypeScript for the mission-control
+  panel mod (2026-10-27), landed with its tests and validation wired by
+  its own check, and no stale-tooling incident is recorded (the
+  pinned-action note is a gap, not an incident). The operator's words
+  (hub picklist, 2026-12-03): "this was a test to our core doctrines and
+  it failed; we need to figure out a permanent solution", then, rejecting
+  a first draft of per-folder declarations, waivers and refresh timers,
+  "isn't this way too targeted? is this really the better direction?" and
+  "reshape it and figure out why you default to solutions that will only
+  pile-up", directing the fix to the decision point, a cheap CI
+  tripwire, and a dependency-update bot. **Pinned stack-adoption
+  claim:** the failure is at the decision that adopts a language, not in
+  one language's catalog entry. Resolved in D-15.
+- **The release-process seed (2026-11-13).** A mission-control relay naming
+  four release-process gaps; this amendment carries the third alone (the
+  test-time warning), the others going to the release-hardening work. Its
+  evidence: `tests/test-policy-guard.sh` crept to 134 to 137 s against the
+  120 s per-file budget and nobody saw it coming; the first anyone knew was
+  the release commit, which could no longer pass. Drafting-session decision
+  (2026-11-13): fold into this bundle, not test-throughput, because
+  REQ-E1.1 owns the gate's thresholds; test-throughput touches only the
+  report's wait column (its REQ-A1.6) and a future macOS job.
 - **The invocation brief (2026-07-17).** The `/spec-draft` invocation
   enumerating the nine confirmed holes, the seed UIDs and legacy lines,
   and the fold-detection and security-escalation constraints.

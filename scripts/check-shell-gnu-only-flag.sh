@@ -12,7 +12,7 @@ SR_RULE=shell-gnu-only-flag
 SR_USAGE='check-shell-gnu-only-flag.sh — flag GNU-only command options.
 
 Usage:
-  check-shell-gnu-only-flag.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-gnu-only-flag.sh [<root>]   scan scripts/, githooks/, tests/lib/, libexec/ (if present)
   check-shell-gnu-only-flag.sh --help
 
 Flagged, as a command word with the option before any -- operand:

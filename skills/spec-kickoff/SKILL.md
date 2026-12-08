@@ -63,7 +63,7 @@ gracefully instead:
   and the walk/sign-off spine below, and note which is missing.
 - `kickoff-verification` — the kickoff lens/verification mechanics: the
   mid-walk lens, the stale-reference sweep and sign-off lens-review scope,
-  fan-out, altitude and ship-gate checks, and the terminal ready-flip CI gate.
+  fan-out, altitude, ship-gate, enforcement checks, and the terminal ready-flip CI gate.
   Each pass's load-bearing spine stays inline.
   Absent: run each from
   that spine and its halt-if-absent base (`discovery-rigor`, `autopilot-reflex`),
@@ -204,7 +204,7 @@ it; written incrementally, one section to disk as signed). It covers components
 1–7; the rest (sign-off section, amendment log) are written by the
 sign-off flow below, not walked. Every exchange follows the `interaction-style`
 rules
-(progress indicator `[section <n>/7]`, small bites, selectors with a
+(progress indicator `section <n>/7`, small bites, selectors with a
 recommendation, delta-plus-open running summary after each section) and
 **instantiates the three disciplines in-band, and emits the structured
 decision/transcript log the eval grades, per `kickoff-dialogue`** (REQ-F1.1,
@@ -281,8 +281,8 @@ most recent anchor entry never describes spec content that was not walked.
    `Class:` line, but needed now to scope this pass). Then run the
    Discovery-Rigor lens review of the bundle per `kickoff-verification` (scope,
    fan-out, and the canonical lens-coverage table there; D-45, REQ-A3.3). The
-   **kickoff-specific altitude (REQ-H1.3)** and **ship-gate (REQ-L1.4)** check
-   items — not new lenses — run within this pass per `kickoff-verification`.
+   **kickoff-specific altitude (REQ-H1.3)**, **ship-gate (REQ-L1.4)** and
+   **enforcement** check items, not new lenses, run within this pass per `kickoff-verification`.
    Validate findings per `validation-rigor`, then disposition every one with the
    human (applied as a spec edit, declined with rationale, or deferred to a
    named backlog in the brief) — an undispositioned finding blocks the anchor.
@@ -369,7 +369,7 @@ most recent anchor entry never describes spec content that was not walked.
    **Terminal re-anchor (REQ-C1.4, D-5):** anchored content edited after the
    sign-off record was written takes `spec-format`'s recompute-and-re-record
    ritual as the final pre-push step. Then push:
-   `"$CLAUDE_PLUGIN_ROOT"/scripts/kickoff-spec-push.sh <spec>` (a kickoff's
+   `<installed root>/scripts/kickoff-spec-push.sh <spec>` (a kickoff's
    only push, alone or after cd, from the spec or amendment branch). Then
    the PR: if one exists for the branch,
    update its body; otherwise `gh pr create --draft` with `--title`
