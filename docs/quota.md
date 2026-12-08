@@ -99,14 +99,18 @@ after the hold began that is below the window's lowest enabled restriction
 threshold: its usage-gate `downshift` knob (`fleet_usage_session_downshift`,
 `fleet_usage_weekly_downshift`; [Options reference](options-reference.md)), the
 next enabled rung up when that one is `off`, or 100 when every rung of the
-window is `off`. The session window is the one exception: on an account with
-no five-hour limit the newest frame received after the hold began leaves that
-window out, and then an older reading of it holds nothing, unless a reading
-received after the hold began is at or over its threshold and not yet reset. A
-frame counts as leaving the window out only when its windows are exactly
-`seven_day` and, optionally, `seven_day_overage_included`; beside any other key
-(which may be the five-hour window renamed) the window is unknown, and it then
-needs a post-hold reading of its own below its threshold. A five-hour reading
+window is `off`. A window the account does not have is the exception: when
+the newest frame received after the hold began leaves a window out, an older
+reading of it holds nothing, unless a reading received after the hold began is
+at or over its threshold and not yet reset. An account with no limits at all
+leaves both out and clears on that frame alone. A frame leaves the five-hour
+window out when it has no `five_hour` key, whatever other windows it carries,
+and the weekly when it has no `seven_day` key; a key that may be that window
+renamed (one naming five, 5h, hour or session for the five-hour window; seven,
+7d, week or day for the weekly, `seven_day_overage_included` among them) makes
+the window unknown instead, and it then needs a post-hold reading of its own
+below its threshold. A frame with no `unifiedWindows` object is no reading at
+all, never one with no limits. A five-hour reading
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
 as 1, so 100%, with its reset. A threshold set the usage gate refuses as
 malformed clears nothing either.

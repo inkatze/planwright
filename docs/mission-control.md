@@ -217,18 +217,18 @@ after the limit was hit, under each window's lowest restriction threshold,
 releases the rest. If that session hits the limit again, everything stays
 held until the next stated reset. With no stopped session to try, the
 watcher tells you once, and the hold waits for a reading or for you to
-tell mission control to resume. An account with no five-hour window (only
-the weekly limit) needs the weekly reading alone: while the newest reading
-taken after the limit was hit leaves the five-hour window out, an older
-five-hour reading, such as one from the account used before a switch, holds
-nothing, and neither does a five-hour hold set before the switch. A
-five-hour reading a background session receives after the limit was hit,
-at or over the window's lowest restriction threshold, keeps the window from
-reading absent until its own reset (the status line's figure does not),
-and one over the limit counts as 100%. A reading that carries any window
-other than the weekly ones (the five-hour one renamed, say) never counts as
-having none; the five-hour window then needs a reading of its own, as
-before.
+tell mission control to resume. An account without one of the windows (no
+five-hour limit, no weekly limit, or no limits at all) needs a reading of the
+windows it has and nothing more: while the newest reading taken after the
+limit was hit leaves a window out, an older reading of that window, such as
+one from the account used before a switch, holds nothing, and neither does a
+hold on it set before the switch. A reading of the window a background
+session receives after the limit was hit, at or over the window's lowest
+restriction threshold, keeps it from reading absent until its own reset (the
+status line's figure does not), and a five-hour one over the limit counts as
+100%. A reading that carries a window whose name looks like the missing one
+(the five-hour one renamed, say) never counts as having none; that window
+then needs a reading of its own, as before.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
