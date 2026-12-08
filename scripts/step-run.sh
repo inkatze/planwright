@@ -150,7 +150,7 @@
 # heads at that point) are computed here. A field the caller leaves unset is
 # filled, for a flight worker only, from the launch record in
 # PLANWRIGHT_WORKER_SESSION_RECORD (UNIT_KIND, BRANCH, BASE_BRANCH, WORKTREE),
-# and then, from git (scripts/step-context.sh), WORKTREE, BRANCH, BASE_BRANCH
+# and then, unset or empty, from git (scripts/step-context.sh), WORKTREE, BRANCH, BASE_BRANCH
 # (main), and UNIT_KIND from the branch namespace, so the worker runs this
 # script with no variable prefix. An exported value that disagrees with git
 # exits 2 naming both, on every verb but audit, which derives nothing (end,

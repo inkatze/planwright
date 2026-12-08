@@ -264,13 +264,14 @@
 #                  not the top of a git work tree). Omitted, a step record
 #                  takes the head the run's begin record (step-run.sh begin)
 #                  holds for the step (refused when that names no commit),
-#                  else the worktree's HEAD commit when the step leaves it
-#                  where it found it; a skill or prompt step, not skipped,
-#                  with no begin record whose outcome is applied or whose end
-#                  head is not HEAD is refused rather than guessed at, since
-#                  the head it started on is unknown. A completion and status default
-#                  to HEAD, refused when it has none. Given, even empty, it is
-#                  never defaulted.
+#                  else the worktree's HEAD commit, which fits a step that
+#                  left HEAD where it found it. With no begin record, a skill
+#                  or prompt step that was not skipped is refused rather than
+#                  guessed at when its outcome is applied or its end head is
+#                  not HEAD; a command step takes HEAD unchecked, so one that
+#                  moved HEAD passes the head it started on. A completion and
+#                  status default to HEAD, refused when it has none. Given,
+#                  even empty, it is never defaulted.
 #   --end-head     a full commit id, checked at write as --head is, the head
 #                  at the step's end; omitted, the
 #                  worktree's HEAD commit when the record is written, given

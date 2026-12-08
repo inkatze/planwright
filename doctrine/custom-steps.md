@@ -137,7 +137,7 @@ Every step receives exactly these twelve fields:
 | `PLANWRIGHT_STEP_TASK_IDS` | the unit's space-separated bare task ids, each in the task-id grammar; empty for a spec or flight |
 | `PLANWRIGHT_STEP_UNIT_KIND` | `task`, `spec`, or `flight` |
 | `PLANWRIGHT_STEP_BRANCH` | the unit branch |
-| `PLANWRIGHT_STEP_BASE_BRANCH` | the base branch (the repository's default branch for a spec-kind unit); `main` when not exported |
+| `PLANWRIGHT_STEP_BASE_BRANCH` | the base branch (the repository's default branch for a spec-kind unit); when not exported, a flight worker's launch-record base under `step-run.sh`, else `main` |
 | `PLANWRIGHT_STEP_WORKTREE` | the worktree path |
 | `PLANWRIGHT_STEP_PR_NUMBER` | the PR number, empty while none exists (set at every point on a re-execution against an open PR) |
 | `PLANWRIGHT_STEP_POINT` | the point name |
@@ -155,14 +155,16 @@ is its own top), `PLANWRIGHT_STEP_UNIT_KIND` from the unit-branch grammar
 (`planwright/flight/<id>` a flight, `planwright/<spec>/spec` a spec,
 `planwright/<spec>/task-<ids>` a task, one segment each, and
 `planwright/flight/task-*` none), and `PLANWRIGHT_STEP_BASE_BRANCH` as `main`,
-which a repository on another base exports. An exported value that disagrees
+which a repository on another base exports; `step-run.sh` first fills a
+flight worker's unset fields from its launch record. An exported value that disagrees
 with git (a launch record's included) is refused naming both, with exit 2
 (the preamble's exit 6); `step-run.sh end`, run after its step, takes the
 branch and kind afresh instead. The spec, task ids, and PR number are never derived.
 
 A step record's `--head` defaults to the begin record's head, else HEAD for
-a step that left it unchanged; a skill or prompt step that changed it must
-pass it. A given sha must be the full id of a commit in the worktree's
+a step that left it unchanged; a step that changed it must pass it, and a
+skill or prompt step omitting it is refused when its outcome is applied or
+its end head is not HEAD. A given sha must be the full id of a commit in the worktree's
 repository.
 
 Among steps, a pooled step alone also carries the **hold mark**
