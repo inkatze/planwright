@@ -1054,9 +1054,9 @@ the diff of the worktree against the merge base with
 `refs/remotes/<pr_base>`, the untracked and ignored
 files, and the assume-unchanged and skip-worktree flags show nothing but
 images. Anything else the PR adds or changes keeps prompting, documents
-included (a base can read one as code), so this rule never runs committed
-code unprompted, and so does an ignored `_build` or `deps` directory, which can hold
-planted code. Step records keep the rule above: a `--start` or `--end` the
+included (a base can read one as code), and so does an ignored `_build` or
+`deps` directory, which can hold planted code, so this rule never runs
+committed code unprompted. Step records keep the rule above: a `--start` or `--end` the
 caller supplies prompts. So mid-task, with the worker's own edits and the
 build directories in place, a test run passes only as a check command in the
 session record: one the repository declares (`worker_check_commands` in
