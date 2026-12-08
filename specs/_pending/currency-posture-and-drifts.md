@@ -132,7 +132,9 @@ writes a validator error after the content is already committed.
 **Closed:** `/spec-kickoff` pre-flight now resolves the working location at
 step 2, right after parsing the argument, so the bundle check, validator and
 config read run once, on the spec branch. A bundle that exists only on its
-spec branch is no longer a false structural halt. Evidence was dotfiles
+spec branch is no longer a false structural halt, except after the
+pruned-worktree recreate arm, which names no switch to the spec branch (the
+2026-12-08 recreated-worktree observation). Evidence was dotfiles
 observation `5d46a147` (2026-08-05).
 
 ### 7. Doctrine that lags the scripts on where the freshness gate reads from
