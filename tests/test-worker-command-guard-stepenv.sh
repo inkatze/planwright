@@ -65,7 +65,8 @@ assert_defer "the prefix with no command" "env $CTX" Bash "$WT"
 assert_defer "a redirect to a real file" "env $CTX $SREC new-run > out.txt" Bash "$WT"
 
 echo "### the shapes workers prompted on: help, quoted context values"
-# Each line is a shape a worker session raised a prompt for on 0.89.0.
+# Each allowed line but a control is a shape a worker session raised a prompt
+# for on 0.89.0; a control was approved before and pins that it still is.
 assert_allow "step-run.sh --help" "$SR --help" Bash "$WT"
 assert_allow "step-record.sh --help" "$SREC --help" Bash "$WT"
 assert_allow "step-run.sh -h" "$SR -h" Bash "$WT"
@@ -73,8 +74,8 @@ assert_allow "step-record.sh -h" "$SREC -h" Bash "$WT"
 assert_allow "--help with an exit-status tail" "$SR --help; echo rc=\$?" Bash "$WT"
 RS="$PLUGIN_ROOT/scripts/resolve-steps.sh"
 : >"$RS"
-assert_allow "resolve-steps.sh --help" "$RS --help" Bash "$WT"
-assert_allow "resolve-steps.sh explaining the wired points" \
+assert_allow "resolve-steps.sh --help (control)" "$RS --help" Bash "$WT"
+assert_allow "resolve-steps.sh explaining the wired points (control)" \
   "$RS pre-implementation pre-ci convergence pre-pr post-pr --explain --unattended" Bash "$WT"
 assert_allow "resolve-steps.sh explaining a point under the step context" \
   "export PLANWRIGHT_STEP_SPEC='' PLANWRIGHT_STEP_UNIT_KIND=flight; $RS pre-ci --explain --unattended" Bash "$WT"
