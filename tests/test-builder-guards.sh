@@ -667,6 +667,30 @@ g slash" ]; then
 else
   fail "signal globs under-matched: $out"
 fi
+# A checkout that tracks nothing matches no signal, not even a bare `*`.
+cat >"$tmp_wc/starcat.yaml" <<'EOF'
+guards:
+  - id: g-star
+    category: test-runner
+    tool: g
+    detect: "*"
+    core: true
+    worker_checks: "g star"
+  - id: g-star-slash
+    category: test-runner
+    tool: g
+    detect: "*/*"
+    core: true
+    worker_checks: "g star slash"
+EOF
+mkdir -p "$tmp_wc/empty"
+git -C "$tmp_wc/empty" init -q
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/starcat.yaml" "$tmp_wc/empty" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a checkout tracking nothing matches no signal"
+else
+  fail "an empty tracked list matched: $out"
+fi
 # A launcher that ignores SIGPIPE passes it on: a match found early in a
 # long tracked list must not leave a writer's "Broken pipe" on stderr, which
 # the session record reads as a failed detection.

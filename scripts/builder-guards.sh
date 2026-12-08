@@ -182,6 +182,8 @@ tracked_match() {
       git) return 0 ;;
       manual) continue ;;
     esac
+    # An empty list is still one empty line, which a bare `*` matches.
+    [ -n "$tracked" ] || continue
     ere=$(printf '%s\n' "$sig" | sed 's/[].\\^$+(){}|[]/\\&/g; s/\*/[^\/]*/g; s/?/[^\/]/g')
     case "$sig" in
       */*) grep -Eq -- "/$ere\$" <<<"$rooted" && return 0 ;;
