@@ -60,6 +60,9 @@ var mainProbes = []string{
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----B-secret2\nsecret3",
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1- rest",
 	`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret1-"}`,
+	`{"c":"echo\nghp_abcdefghijklPASSWORD=hunter2hunter2"}`,
+	"x%41sk-abcdefghijklmnopqrstPASSWORD=hunter2hunter2",
+	`{"c":"echo\ntoken password=abcdefghijklmnopqrst|tail"}`,
 }
 
 // placeholder is what either redaction puts in a credential's place, with

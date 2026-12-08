@@ -37,12 +37,15 @@ const start = `(^|[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})`
 // literal its expression requires, and a folded rule's hints are lower case.
 // Where a rule's matches take ordinary text too, which redaction may, shaped
 // is the stricter test Shaped runs in its place, since Shaped refuses calls.
+// value, where set, is the submatch holding the credential's own text, which
+// a credential name glued on after it may run into (see replace).
 type rule struct {
 	re     *regexp.Regexp
 	with   string
 	hints  []string
 	fold   bool
 	shaped func(string) bool
+	value  int
 }
 
 var rules = []rule{
@@ -52,19 +55,22 @@ var rules = []rule{
 		hints: []string{"PRIVATE KEY-----"},
 	},
 	{
-		re:    regexp.MustCompile(start + `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`),
+		re:    regexp.MustCompile(start + `(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+)`),
 		with:  "${1}[redacted:jwt]",
 		hints: []string{"eyJ"},
+		value: 2,
 	},
 	{
-		re:    regexp.MustCompile(start + `(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`),
+		re:    regexp.MustCompile(start + `((?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,})`),
 		with:  "${1}[redacted:token]",
 		hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-ant-", "xox", "xapp-", "ops_"},
+		value: 2,
 	},
 	{
-		re:    regexp.MustCompile(start + `sk-[A-Za-z0-9_-]{20,}`),
+		re:    regexp.MustCompile(start + `(sk-[A-Za-z0-9_-]{20,})`),
 		with:  "${1}[redacted:token]",
 		hints: []string{"sk-"},
+		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `(?:AKIA|ASIA)[0-9A-Z]{16}`),
@@ -72,16 +78,18 @@ var rules = []rule{
 		hints: []string{"AKIA", "ASIA"},
 	},
 	{
-		re:    regexp.MustCompile(start + `AIza[A-Za-z0-9_-]{35}`),
+		re:    regexp.MustCompile(start + `(AIza[A-Za-z0-9_-]{35})`),
 		with:  "${1}[redacted:token]",
 		hints: []string{"AIza"},
+		value: 2,
 	},
 	{
-		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+(?:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,}`),
+		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+((?:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
 		with:   "${1}${2} [redacted]",
 		hints:  []string{"bearer", "basic", "token"},
 		fold:   true,
 		shaped: schemeShaped,
+		value:  3,
 	},
 	{
 		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)[^@\s/"']+@`),
@@ -338,9 +346,12 @@ const (
 // name is redacted whole when it is past a bound on the reading's cost, or
 // holds every placeholder mark.
 func Text(s string) string {
+	cut := false
 	for _, r := range rules {
 		if mayHold(s, r.hints, r.fold) {
-			s = r.re.ReplaceAllString(s, r.with)
+			var c bool
+			s, c = r.replace(s)
+			cut = cut || c
 		}
 	}
 	if !strings.Contains(s, "=") || !mayHold(s, nameHints, true) {
@@ -373,7 +384,56 @@ func Text(s string) string {
 			s, names = t, nameEnd.FindAllStringIndex(t, -1)
 		}
 	}
-	return strings.ReplaceAll(s, mark, "")
+	s = strings.ReplaceAll(s, mark, "")
+	if cut {
+		s = gluedNames.ReplaceAllString(s, "$1")
+	}
+	return s
+}
+
+// replace redacts r's matches in s, reporting whether it cut one short. A
+// credential's text that runs into a credential name's `=`, as a token glued
+// to an assignment does, ends before the name, so the name's reading takes
+// the value; Text then drops the name and its `=` from beside the placeholder
+// (gluedNames), as main's rules hid them with the token.
+func (r rule) replace(s string) (string, bool) {
+	if r.value == 0 {
+		return r.re.ReplaceAllString(s, r.with), false
+	}
+	var b strings.Builder
+	done, cut := 0, false
+	for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
+		end := m[1]
+		if n := gluedName(s, m[2*r.value], end); n >= 0 {
+			end, cut = n, true
+		}
+		b.WriteString(s[done:m[0]])
+		b.Write(r.re.ExpandString(nil, r.with, s, m))
+		done = end
+	}
+	if done == 0 {
+		return s, false
+	}
+	b.WriteString(s[done:])
+	return b.String(), cut
+}
+
+// gluedNames is a credential name and its `=` right after a rule's
+// placeholder.
+var gluedNames = regexp.MustCompile(`(?i)(\[redacted(?::[a-z-]+)?\])[a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*=`)
+
+// gluedName is where the first credential name in s[from:end] starts, its
+// `=` there or right after it, or -1 for none.
+func gluedName(s string, from, end int) int {
+	lim := end
+	if lim < len(s) && s[lim] == '=' {
+		lim++
+	}
+	n := nameEnd.FindStringIndex(s[from:lim])
+	if n == nil {
+		return -1
+	}
+	return from + n[0]
 }
 
 // freeMark is a noncharacter s does not hold, or "" when it holds them all.

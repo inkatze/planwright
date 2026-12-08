@@ -645,6 +645,28 @@ func TestURLEncodedCredentialsAreRedacted(t *testing.T) {
 	}
 }
 
+// A token or scheme value glued to a credential assignment is redacted with
+// the name and its `=`, and the name's value is read as its own.
+func TestATokenGluedToANameTakesTheNamesValue(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"c":"echo\nghp_abcdefghijklPASSWORD=hunter2hunter2"}`:  `{"c":"echo\n[redacted:token][redacted]"}`,
+		"x%41sk-abcdefghijklmnopqrstPASSWORD=hunter2hunter2":     "x%41[redacted:token][redacted]",
+		`{"c":"echo\ntoken password=abcdefghijklmnopqrst|tail"}`: `{"c":"echo\ntoken [redacted][redacted]"}`,
+		`echo ghp_abcdefghijklDB_PASSWORD="hunter2 x" run`:       `echo [redacted:token]"[redacted]" run`,
+		"Authorization: Bearer PASSWORD=abcdefghijklmnopqrst":    "Authorization: Bearer [redacted][redacted]",
+		"echo ghp_abcdefghijklPASSWORD=ab":                       "echo [redacted:token]ab",
+		// A name whose `=` has no value after it stays part of the token.
+		"Authorization: Bearer abcdefghijklmnopqrstuvsecret=":   "Authorization: Bearer [redacted]",
+		"Authorization: Bearer abcdefghijklmnopqrstuvsecret=&x": "Authorization: Bearer [redacted]&x",
+		// Text no rule cut keeps a name after a placeholder already in it.
+		"[redacted:token]PASSWORD=x": "[redacted:token]PASSWORD=x",
+	} {
+		if out := Text(in); out != want {
+			t.Errorf("%s became %s, want %s", in, out, want)
+		}
+	}
+}
+
 // A redaction that broke the JSON around it would make a record unreadable.
 func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`
