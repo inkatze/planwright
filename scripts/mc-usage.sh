@@ -58,8 +58,9 @@ epoch has passed, or a fresh reading of it is under the threshold, so a
 mirror gone stale while the account is held does not hold it past the
 reset. A held session window with no fresh reading also ends once the
 frames since the hold began leave it out, as clearance reads them below
-(an account switched to with no five-hour window). The quota is the exception: a stated reset passing is no evidence
-its limit cleared, so it lasts until scripts/claude-frames.sh clearance
+(an account switched to with no five-hour window). The quota is the
+exception: a stated reset passing is no evidence its limit cleared, so it
+lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
 began, under that window's lowest restriction threshold, the session window
 excepted on an account whose frames since leave it out) or the operator
@@ -411,7 +412,8 @@ cleared() {
 }
 
 # session_absent <since>: SABSENT 1 when the newest frame received after
-# <since> leaves the five-hour window out and none since is over its threshold
+# <since> leaves the five-hour window out and no frame since is at or over its
+# threshold and not yet reset
 # (scripts/claude-frames.sh clearance), so the account has no five-hour window
 # and a five-hour row an earlier account left holds nothing.
 session_absent() {
@@ -441,7 +443,7 @@ hold_now() {
         if (w == "quota" || (w in cur)) continue
         if (prst[w] != "-" && now >= prst[w] + 0) continue
         if ((w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
-        if (w == "session" && absent && !(w in seen)) continue
+        if (w == "session" && absent) continue
         cur[w] = ppct[w] " " prst[w]
       }
       if (qstate == "held" && qclear != 1) cur["quota"] = "- " qreset

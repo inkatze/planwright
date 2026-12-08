@@ -108,8 +108,8 @@ frame counts as leaving the window out only when its windows are exactly
 (which may be the five-hour window renamed) the window is unknown, and it then
 needs a post-hold reading of its own below its threshold. A five-hour reading
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
-as 1, so 100%, with its reset. A threshold set the
-usage gate refuses as malformed clears nothing either.
+as 1, so 100%, with its reset. A threshold set the usage gate refuses as
+malformed clears nothing either.
 `scripts/claude-frames.sh clearance --since <epoch>` answers that for a hold
 that began at `<epoch>`. A stated reset time passing is not evidence. The usage
 gate's own signal is the status-line mirror or its `/usage` read; these
