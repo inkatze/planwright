@@ -355,10 +355,14 @@ loc_run() {
   srun_loc command --run "$_lr" --point pre-ci --step loc >"$tmp/loc.out" 2>"$tmp/loc.err"
 }
 # srun_loc: srun, under the worker session record LOC_REC names when it is set.
+# Under a record git supplies the branch and kind, as in a launched session,
+# so a case that checks out another branch is not refused for the fixture's
+# task context.
 LOC_REC=''
 srun_loc() {
   if [ -n "$LOC_REC" ]; then
-    env_run env "PLANWRIGHT_WORKER_SESSION_RECORD=$LOC_REC" "$RUN" --worktree "$lw" "$@"
+    env_run env -u PLANWRIGHT_STEP_BRANCH -u PLANWRIGHT_STEP_UNIT_KIND \
+      "PLANWRIGHT_WORKER_SESSION_RECORD=$LOC_REC" "$RUN" --worktree "$lw" "$@"
   else
     srun "$@"
   fi
