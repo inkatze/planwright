@@ -6,15 +6,14 @@ import (
 	"testing"
 )
 
-// FuzzText plants a credential of a fuzz-chosen kind in arbitrary text.
-// Wherever one may begin, it is redacted, and redaction never turns valid
-// JSON invalid.
-func FuzzText(f *testing.F) {
+// fuzzKinds are the credentials FuzzText plants: what is planted, and the
+// secret that must not show.
+func fuzzKinds() []fuzzKind {
 	long := strings.Repeat("a1B2", 9)
 	// A password may hold shell punctuation; the short run before it is
 	// planted outside the secret, so a value cut at the first one leaks it.
 	punct := "a1B2|a1B2<a1B2(a1B2)a1B2>a1B2"
-	kinds := []struct{ name, plant, secret string }{
+	return []fuzzKind{
 		{"github", "ghp_" + long, "ghp_" + long},
 		{"github fine-grained", "github_pat_" + long, "github_pat_" + long},
 		{"anthropic", "sk-ant-" + long, "sk-ant-" + long},
@@ -38,6 +37,44 @@ func FuzzText(f *testing.F) {
 		{"key", "-----BEGIN " + "RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
 		{"key cr", "-----BEGIN " + "RSA PRIVATE KEY-----\r" + long + "\r-----END RSA PRIVATE KEY-----", long},
 	}
+}
+
+type fuzzKind struct{ name, plant, secret string }
+
+// fuzzSeeds are FuzzText's seed inputs: text before and after a credential
+// of a kind.
+var fuzzSeeds = []struct{ kind, before, after string }{
+	{"github", "echo ", " done"},
+	{"bearer", `{"command":"echo hi\n`, `"}`},
+	{"bearer escaped", `{"command":"x\u000a`, `\nEOF"}`},
+	{"github", "Authorization: Bearer ", ""},
+	{"url", "curl ", "/path"},
+	{"url escaped", `{"u":"`, `\/x"}`},
+	{"key", `{"content":"`, `\nnext"}`},
+	{"key cr", "key: ", "\rnext"},
+	{"assigned", "DB_", " run"},
+	{"github", "q=x%3D", ""},
+	{"assigned", `{"command":"export `, ` && run"}`},
+	{"assigned single", `{"command":"`, ` run"}`},
+	{"assigned joined", `{"command":"`, ` run"}`},
+	{"assigned single", "PASSWD=", "0"},
+	{"assigned quoted", `"PASSWD="'`, "0"},
+	{"bearer escaped", "ſ", "0"},
+	{"assigned joined", "cat <<EOF\nit's done\nEOF\n", " run"},
+	{"assigned ansi", `{"command":"echo hi # don't\n`, ` run"}`},
+	{"assigned ansi", `{"command":"echo $'it\\'s' `, ` run"}`},
+	{"assigned joined", `echo "$(echo "it's")" `, " run"},
+	{"assigned joined", "echo \"line one\nline two\" ", " run"},
+	{"assigned joined", "echo '", `'z run`},
+	{"assigned", `bash -c "`, ` gh pr view 5"`},
+	{"assigned joined", `{"c":"echo \"`, `\""}`},
+}
+
+// FuzzText plants a credential of a fuzz-chosen kind in arbitrary text.
+// Wherever one may begin, it is redacted, and redaction never turns valid
+// JSON invalid.
+func FuzzText(f *testing.F) {
+	kinds := fuzzKinds()
 	kind := func(name string) byte {
 		for i, k := range kinds {
 			if k.name == name {
@@ -50,30 +87,9 @@ func FuzzText(f *testing.F) {
 	for i := range kinds {
 		f.Add(byte(i), "", "")
 	}
-	f.Add(kind("github"), "echo ", " done")
-	f.Add(kind("bearer"), `{"command":"echo hi\n`, `"}`)
-	f.Add(kind("bearer escaped"), `{"command":"x\u000a`, `\nEOF"}`)
-	f.Add(kind("github"), "Authorization: Bearer ", "")
-	f.Add(kind("url"), "curl ", "/path")
-	f.Add(kind("url escaped"), `{"u":"`, `\/x"}`)
-	f.Add(kind("key"), `{"content":"`, `\nnext"}`)
-	f.Add(kind("key cr"), "key: ", "\rnext")
-	f.Add(kind("assigned"), "DB_", " run")
-	f.Add(kind("github"), "q=x%3D", "")
-	f.Add(kind("assigned"), `{"command":"export `, ` && run"}`)
-	f.Add(kind("assigned single"), `{"command":"`, ` run"}`)
-	f.Add(kind("assigned joined"), `{"command":"`, ` run"}`)
-	f.Add(kind("assigned single"), "PASSWD=", "0")
-	f.Add(kind("assigned quoted"), `"PASSWD="'`, "0")
-	f.Add(kind("bearer escaped"), "ſ", "0")
-	f.Add(kind("assigned joined"), "cat <<EOF\nit's done\nEOF\n", " run")
-	f.Add(kind("assigned ansi"), `{"command":"echo hi # don't\n`, ` run"}`)
-	f.Add(kind("assigned ansi"), `{"command":"echo $'it\\'s' `, ` run"}`)
-	f.Add(kind("assigned joined"), `echo "$(echo "it's")" `, " run")
-	f.Add(kind("assigned joined"), "echo \"line one\nline two\" ", " run")
-	f.Add(kind("assigned joined"), "echo '", `'z run`)
-	f.Add(kind("assigned"), `bash -c "`, ` gh pr view 5"`)
-	f.Add(kind("assigned joined"), `{"c":"echo \"`, `\""}`)
+	for _, sd := range fuzzSeeds {
+		f.Add(kind(sd.kind), sd.before, sd.after)
+	}
 	f.Fuzz(func(t *testing.T, which byte, before, after string) {
 		k := kinds[int(which)%len(kinds)]
 		in := before + k.plant + after

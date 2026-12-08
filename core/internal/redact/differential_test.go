@@ -1,0 +1,128 @@
+package redact
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Main's redaction, frozen in mainText, is the floor this one never goes
+// below: on the fuzz seeds, the fuzz corpus and the probes below, no byte
+// main redacts shows in Text's output.
+func TestNothingMainRedactedShows(t *testing.T) {
+	var corpus []string
+	for _, k := range fuzzKinds() {
+		corpus = append(corpus, k.plant)
+		for _, sd := range fuzzSeeds {
+			corpus = append(corpus, sd.before+k.plant+sd.after)
+		}
+	}
+	corpus = append(corpus, fuzzCorpus(t)...)
+	corpus = append(corpus, mainProbes...)
+	for _, in := range corpus {
+		hidden, ok := redactedBytes(in, mainText(in))
+		shown, ok2 := redactedBytes(in, Text(in))
+		if !ok || !ok2 {
+			t.Errorf("%s: an output does not align with its input", printable(in))
+			continue
+		}
+		for i := range hidden {
+			if hidden[i] && !shown[i] && !strings.ContainsRune(" \t\r\n", rune(in[i])) {
+				t.Errorf("%s shows byte %d, which main redacts", printable(in), i)
+				break
+			}
+		}
+	}
+}
+
+// mainProbes are inputs where the two redactions read a value differently.
+var mainProbes = []string{
+	"bash -c 'TOKEN=ab(1)cd$(id) rm'",
+	"{\"c\":\"bash -c 'TOKEN=abcPASSWORD=x(1)secretTail rm'\"}\n{\"c\":\"x\"}",
+	"bash -c \"PASSWORD=ab`x`hunter2xyz$(id) rest\"",
+	"bash -c $'PASSWORD=ab`x`hunter2xyz rest'",
+	"bash -c \"TOKEN=ab`x`hunter2xyzPASSWORD=q rest\"",
+	"bash -c \"PASSWORD=ab`x`cd'e f'$(id) rest\"",
+	"I don't know\nDB_PASSWORD=Pa55w0rd|Zq9Xk2Lm7Rt4Vb8",
+	"git -c \"user.password=Abc(123)xyzSECRET\" push",
+	"curl 'https://h/x?password=Abc(123)xyzSECRET&u=1' -o out",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2\nsecret3",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----ENsecret2\nsecret3",
+}
+
+// placeholder is what either redaction puts in a credential's place, with
+// the space a scheme's rule writes before it, which need not be the input's.
+var placeholder = regexp.MustCompile(` ?\[redacted(?::[a-z-]+)?\]`)
+
+// redactedBytes marks the bytes of in that out replaced, reading out as in's
+// text with placeholders standing for runs of it; false when out does not
+// read so.
+func redactedBytes(in, out string) ([]bool, bool) {
+	kept := placeholder.Split(out, -1)
+	var b strings.Builder
+	b.WriteString(`(?s)^` + regexp.QuoteMeta(kept[0]))
+	for _, k := range kept[1:] {
+		b.WriteString(`(.*?)` + regexp.QuoteMeta(k))
+	}
+	b.WriteString(`$`)
+	m := regexp.MustCompile(b.String()).FindStringSubmatchIndex(in)
+	if m == nil {
+		return nil, false
+	}
+	hidden := make([]bool, len(in))
+	for g := 2; g < len(m); g += 2 {
+		for i := m[g]; i < m[g+1]; i++ {
+			hidden[i] = true
+		}
+	}
+	return hidden, true
+}
+
+// fuzzCorpus is each input in FuzzText's committed corpus, its credential
+// planted.
+func fuzzCorpus(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", "fuzz", "FuzzText", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := fuzzKinds()
+	var out []string
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 4 {
+			t.Fatalf("%s: want a version line and three values", f)
+		}
+		// A byte is written as the character of its value.
+		which, err := strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(lines[1], "byte("), ")"))
+		r, n := utf8.DecodeRuneInString(which)
+		if err != nil || n != len(which) || r > 0xff {
+			t.Fatalf("%s: %q is no byte", f, lines[1])
+		}
+		var parts [2]string
+		for i, l := range lines[2:] {
+			if parts[i], err = strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(l, "string("), ")")); err != nil {
+				t.Fatalf("%s: %q is no string", f, l)
+			}
+		}
+		out = append(out, parts[0]+kinds[int(r)%len(kinds)].plant+parts[1])
+	}
+	return out
+}
+
+// printable is in quoted for a failure message, or only its length when it
+// holds a private key, whose lines are never printed.
+func printable(in string) string {
+	if strings.Contains(in, "PRIVATE"+" KEY") {
+		return "a " + strconv.Itoa(len(in)) + "-byte input holding a key"
+	}
+	return strconv.Quote(in)
+}
