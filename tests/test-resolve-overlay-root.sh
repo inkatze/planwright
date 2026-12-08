@@ -302,7 +302,7 @@ if command -v jq >/dev/null 2>&1; then
 
   # A marketplace name outside the charset never becomes a data path: not from
   # the cached copy's own location, and not from the installed record.
-  install_record 'mkt$bad'
+  install_record "mkt\$bad"
   rm -rf "$pd/plugins/data"
   mkdir -p "$pd/plugins/data/planwright-mkt\$bad/overlay"
   out="$(pd_env /bin/bash "$pd/plugins/cache/mkt\$bad/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
