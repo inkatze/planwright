@@ -499,10 +499,10 @@ go mod verify
 '''
 
 [tasks."check:go-fuzz"]
-description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets its own), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for check:core and the coverage and race runs, whose timing tests a saturated machine would slow"
+description = "Run every fuzz target in the core for PLANWRIGHT_FUZZTIME each (default 2s here; CI's core job sets its own), seeded from the committed corpora; a crash fails and writes its input under the target's testdata/fuzz. Waits for the test suite, check:core and the coverage and race runs, whose timing tests a saturated machine would slow"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
-wait_for = ["check:core", "check:go-coverage", "check:go-race"]
+wait_for = ["test", "check:core", "check:go-coverage", "check:go-race"]
 run = '''
 list=$(go test -list '^Fuzz' ./...) || exit 1
 # Each package's targets print before its "ok <package>" line.
