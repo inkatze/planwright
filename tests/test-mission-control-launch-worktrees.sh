@@ -311,7 +311,25 @@ SHIM_RECORD_DIR=$rec ML_CD="$tmp/inside" ml launch --program alpha --kind ad-hoc
 [ "$RC" = 0 ] && [ "$(launched_in "$rec")" = "$tmp/inside" ] \
   && ok "a caller working inside the named worktree is not a live session there" \
   || fail "a launch from inside its worktree exited $RC: $ERR"
+grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' "$(field brief)" \
+  && ok "a specless --cwd session off the unit namespace is told to export the flight kind" \
+  || fail "the --cwd brief on a plain branch names no flight kind: $(cat "$(field brief)" 2>/dev/null)"
 wait_done "$(field name)"
+
+# A specless --cwd session on a spec branch is never told to export a kind
+# step-context.sh would refuse there.
+gitc worktree add -q -b planwright/demo/spec "$tmp/specwt" main
+rec="$tmp/rec-specwt"
+mkdir -p "$rec"
+SHIM_RECORD_DIR=$rec ml launch --program alpha --kind ad-hoc --scope specwt --cwd "$tmp/specwt" --brief "$tmp/brief.md"
+if [ "$RC" = 0 ]; then
+  grep -qx '## Verification cadence' "$(field brief)" && ! grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' "$(field brief)" \
+    && ok "a specless --cwd session on a spec branch is not told to export the flight kind" \
+    || fail "the spec-branch --cwd brief: $(cat "$(field brief)" 2>/dev/null)"
+  wait_done "$(field name)"
+else
+  fail "the spec-branch --cwd launch exited $RC: $ERR"
+fi
 
 # ---------------------------------------------------------------------------
 # REQ-D1.11: a repository-changing brief carries the cadence; a skill command

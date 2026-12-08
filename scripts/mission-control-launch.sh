@@ -842,6 +842,13 @@ cadence_section() {
   else
     cs_unit="a specless session"
     cs_ctx="\`PLANWRIGHT_STEP_UNIT_KIND=flight\`, empty spec and task ids"
+    # A --cwd worktree on a spec or task branch takes its kind from the
+    # branch (scripts/step-context.sh), which refuses an exported `flight`.
+    cs_br=${pw_branch:-}
+    case ${cs_br#refs/heads/} in
+      planwright/flight/* | planwright/*/*/*) ;;
+      planwright/?*/spec | planwright/?*/task-?*) cs_ctx="empty spec and task ids, and no unit kind" ;;
+    esac
   fi
   cat <<EOF
 
