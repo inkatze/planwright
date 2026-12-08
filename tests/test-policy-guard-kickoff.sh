@@ -55,8 +55,8 @@ expect defer "[worker, kickoff-demo] the kickoff push on its own spec's amendmen
 mkdir -p "$AMEND/specs/demo"
 for status in Draft Ready Active Done Retired Superseded; do
   printf '# Requirements\n\n**Status:** %s\n' "$status" >"$AMEND/specs/demo/requirements.md"
-  gitq -C "$AMEND" add specs/demo/requirements.md
-  gitq -C "$AMEND" commit -m "mark demo $status"
+  gitq -C "$AMEND" add specs/demo/requirements.md || fail "[setup] could not stage the $status status"
+  gitq -C "$AMEND" commit -m "mark demo $status" || fail "[setup] could not commit the $status status"
   PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND" "$AMEND"
   expect defer "[worker, kickoff-demo] a $status spec's amendment-branch kickoff push defers"
 done
