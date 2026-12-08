@@ -469,6 +469,7 @@ run = "/bin/sh scripts/scan-secrets.sh"
 description = "golangci-lint over the core executable under core/, the default build and each of the broken-build harness's tags alone, as the harness builds them: the linters and the reason each other one stays off are in core/.golangci.yml"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
+wait_for = ["test"]
 run = [
   'golangci-lint run ./...',
   'golangci-lint run --build-tags planwright_allowall ./...',
@@ -479,6 +480,7 @@ run = [
 description = "govulncheck over the core executable: fails on a known vulnerability its code can reach, in a dependency or in the standard library of the pinned Go. Fetches the tool and the vulnerability database, so it needs the network"
 env = { GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
+wait_for = ["test"]
 run = 'go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'
 
 [tasks."check:go-mod"]
