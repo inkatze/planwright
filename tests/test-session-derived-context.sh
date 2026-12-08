@@ -159,7 +159,7 @@ verdict $? "a kind that disagrees with the branch namespace is refused naming bo
 r=$(sr new-run)
 hosted_show "$r" PLANWRIGHT_STEP_BASE_BRANCH=develop PLANWRIGHT_STEP_SPEC=demo PLANWRIGHT_STEP_TASK_IDS=1 PLANWRIGHT_STEP_PR_NUMBER=5
 grep -qx 'PLANWRIGHT_STEP_BASE_BRANCH=develop' "$tmp/show.show.env" && grep -qx 'PLANWRIGHT_STEP_SPEC=demo' "$tmp/show.show.env" \
-  && grep -qx 'PLANWRIGHT_STEP_PR_NUMBER=5' "$tmp/show.show.env"
+  && grep -qx 'PLANWRIGHT_STEP_TASK_IDS=1' "$tmp/show.show.env" && grep -qx 'PLANWRIGHT_STEP_PR_NUMBER=5' "$tmp/show.show.env"
 verdict $? "a base, spec, task ids and PR number git cannot know are taken as exported" "env: $(cat "$tmp/show.show.env" 2>&1)"
 
 # audit and list do not refuse an exported context that disagrees with git.
@@ -264,7 +264,8 @@ printf '%s' "$got" | grep -qF "PLANWRIGHT_STEP_WORKTREE='' "
 verdict $? "the prefix, which step-run.sh renders after deriving, derives nothing itself" "got: $got err: $(cat "$tmp/err")"
 mkdir -p "$tmp/nogit"
 got=$(cd "$tmp/nogit" && bare_ctx "$RS" pre-pr --preamble 2>"$tmp/err")
-printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_WORKTREE=' && printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_BRANCH='
+printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_WORKTREE=' && printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_BRANCH=' \
+  && printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_BASE_BRANCH=' && printf '%s\n' "$got" | grep -qx 'PLANWRIGHT_STEP_UNIT_KIND='
 verdict $? "a preamble rendered outside a work tree leaves those fields empty" "got: $got err: $(cat "$tmp/err")"
 
 # A refusal never prints a control byte an exported value carried.
