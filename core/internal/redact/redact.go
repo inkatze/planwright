@@ -218,8 +218,8 @@ const escapedQuote = `^(\\")(` + escapedBody + `{6,})`
 // space) and a raw `"` only closes the string; every shape takes a JSON pair
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
 var (
-	jsonShapes = compileShapes(jsonExprs)
-	textShapes = compileShapes(textExprs)
+	jsonShapes = compileShapes(jsonExprs, jsonTick)
+	textShapes = compileShapes(textExprs, textTick)
 	onePart    = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
 	// The whole shape with a backtick taken as a plain character, escaped
 	// in JSON too: a bare value beside one runs on through the quoted parts
@@ -261,12 +261,23 @@ func wordFor(inJSON bool) *regexp.Regexp {
 	return textWord
 }
 
+// A backtick substitution, in plain text or in a JSON string, is one unit
+// of a value inside a command string, spaces and all, so a value the nested
+// reading leaves to the shapes takes it whole. A backtick is otherwise a
+// plain character there, as in main's class: where the substitution as one
+// unit leaves the value under six, its bytes count one by one.
+const (
+	textTick = "`[^`\\n]*`"
+	jsonTick = "`[^`\"\\\\]*`"
+)
+
 // compileShapes compiles the expressions of gives, once with the plain
 // characters of a value outside every quote or in a string no shell reads
-// again (re) and once with those of one inside a command string (nested);
-// the first is the whole shape.
-func compileShapes(of func(bareChar, wordChar string) []string) []shape {
-	top, nested := of(plain, plainWord), of(plainWord, plainWord)
+// again (re) and once with those of one inside a command string, a backtick
+// substitution tick among them (nested); the first is the whole shape.
+func compileShapes(of func(bareChar, wordChar string) []string, tick string) []shape {
+	unit := `(?:` + tick + `|` + plain + `)`
+	top, nested := of(plain, plainWord), of(unit, unit)
 	out := make([]shape, len(top))
 	for i := range top {
 		out[i] = shape{re: regexp.MustCompile(top[i]), nested: regexp.MustCompile(nested[i]), whole: i == 0}

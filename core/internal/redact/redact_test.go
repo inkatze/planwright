@@ -471,15 +471,29 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		"bash -c \"TOKEN=a`echo x y`b c\"":                      "bash -c \"TOKEN=[redacted] c\"",
 		`{"c":"bash -c \"PASSWORD=abc` + "`x`" + `def|sh x\""}`: `{"c":"bash -c \"PASSWORD=[redacted] x\""}`,
 		"bash -c \"eval 'PASSWORD=ab`x y` c'\"":                 "bash -c \"eval 'PASSWORD=[redacted] c'\"",
+		// A value the nested reading leaves to the other shapes takes a backtick
+		// substitution whole there too, stopping before a `$(`.
+		"bash -c \"PASSWORD=ab`x`hunter2xyz$(id) rest\"":   "bash -c \"PASSWORD=[redacted]$(id) rest\"",
+		"bash -c $'PASSWORD=ab`x`hunter2xyz rest'":         "bash -c $'PASSWORD=[redacted] rest'",
+		"bash -c \"TOKEN=ab`x`hunter2xyzPASSWORD=q rest\"": "bash -c \"TOKEN=[redacted] rest\"",
+		// A substitution is not cut at a space inside it, and a short value
+		// counts its backticks as bytes.
+		"bash -c \"PASSWORD=abcdefgh`x y`z$(id) rest\"": "bash -c \"PASSWORD=[redacted]$(id) rest\"",
+		"bash -c \"PASSWORD=ab`x`cd'e f'$(id) rest\"":   "bash -c \"PASSWORD=[redacted]'e f'$(id) rest\"",
+		// Nor is it taken past a line break or the end of a JSON string.
+		"bash -c $'PASSWORD=abcdefgh`x\ny`z rest'":                     "bash -c $'PASSWORD=[redacted]\ny`z rest'",
+		"{\"c\":\"bash -c $'PASSWORD=abcdefgh`x\",\"d\":\"y` rest'\"}": "{\"c\":\"bash -c $'PASSWORD=[redacted]\",\"d\":\"y` rest'\"}",
+		// Nor does the value run on past the command string's close.
+		"bash -c \"TOKEN=ab`x`cdPASSWORD=q\" ; rm -rf / ; echo \"x\"": "bash -c \"TOKEN=[redacted]\" ; rm -rf / ; echo \"x\"",
 		// An escaped backtick, or one in the word's single quote, is a letter.
 		"bash -c 'PASSWORD=ab\\`c d'":  "bash -c 'PASSWORD=[redacted] d'",
 		"bash -c \"PASSWORD='a`b' c\"": "bash -c \"PASSWORD=[redacted] c\"",
 		// The run-on after a backtick is for a bare value read the plain way;
 		// a quoted one keeps its closing quote, and one in a command string
-		// stops where the nested shell's word does.
+		// takes the substitution and stops before a `$(`.
 		"PASSWORD=\"abc`x`def\" run":            "PASSWORD=\"[redacted]\" run",
 		"PASSWORD='abcdefgh`x`ij' run":          "PASSWORD='[redacted]' run",
-		"bash -c \"PASSWORD=abcdefgh`x`$(y)z\"": "bash -c \"PASSWORD=[redacted]`x`$(y)z\"",
+		"bash -c \"PASSWORD=abcdefgh`x`$(y)z\"": "bash -c \"PASSWORD=[redacted]$(y)z\"",
 		// A quote no shell reads again inside a command string leaves only a
 		// substitution its double quote expands.
 		`bash -c "curl \"https://h/?token=abcdefgh$(id)ij\" && ls"`: `bash -c "curl \"https://h/?token=[redacted]$(id)ij\" && ls"`,
