@@ -192,9 +192,8 @@ for odd in '"five_hour":null,' "\"five_hour\": {\"utilization\":0.99,\"resetsAt\
   [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 450))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
     || fail "persist: an unreadable five-hour window was stored as other than unknown ($odd): $(cat "$w/ratelimit")"
 done
-# A frame leaves the five-hour window out as an account with no five-hour
-# limit does only when its windows are exactly the known ones: any other key
-# (a renamed five_hour) makes the window unknown, never absent.
+# A key that may be five_hour renamed makes a left-out five-hour window
+# unknown, never absent.
 for odd in "\"five_hour_v2\":{\"utilization\":0.99,\"resetsAt\":$((NOW + HOUR))}," '"session_window":null,'; do
   printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{%s"seven_day":{"utilization":0.3,"resetsAt":%s}}}}\n' "$odd" "$((NOW + 86400))" \
     | cf persist --dir "$w" --now $((NOW + 460)) || fail "persist: a frame with an unknown window key was refused: $odd"
@@ -536,6 +535,21 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 0 ] || fail "clearance: an account with no weekly window stayed held (exit $rc): $out"
 win "$out" weekly | grep -q "${TAB}absent$" || fail "clearance: the weekly window is not reported absent: $out"
+# A same-second tie in receipt goes to the frame carrying the weekly window,
+# in either listing order.
+for first in absent carrying; do
+  new_home "no-weekly-tie-$first"
+  for w in "$first" absent carrying; do
+    [ -d "$home/fleet/streamjson/$w" ] && continue
+    if [ "$w" = absent ]; then
+      stored absent $((NOW - 60)) 0.10 $((NOW + HOUR)) absent absent
+    else
+      stored carrying $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+    fi
+  done
+  out=$(cf clearance --since "$SINCE" --now "$NOW") || :
+  win "$out" weekly | grep -q "${TAB}below$" || fail "clearance: a same-second frame without the weekly window won the tie ($first made first): $out"
+done
 # A weekly window unknown (a renamed key) beside an absent five-hour one holds.
 new_home no-five-hour-weekly-unknown
 put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
