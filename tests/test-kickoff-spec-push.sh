@@ -2,9 +2,9 @@
 # Tests for scripts/kickoff-spec-push.sh, the sanctioned route a kickoff
 # session pushes its own spec branch by: a plain push of
 # planwright/<spec>/spec or planwright/<spec>/amendment-<n> from that branch,
-# never forced, nothing else. The
-# policy guard decides which session may run it (tests/test-policy-guard.sh);
-# these cases pin what the script itself will and will not push.
+# never forced, nothing else. The policy guard decides which session may run
+# it (tests/test-policy-guard-kickoff.sh); these cases pin what the script
+# itself will and will not push.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-kickoff-spec-push.sh
