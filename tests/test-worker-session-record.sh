@@ -1101,8 +1101,10 @@ echo "### the detected stack's routine test and dependency commands"
 : >"$MAIN/mix.exs"
 : >"$MAIN/package.json"
 : >"$WT/go.mod"
-# Detection reads what the primary's git index tracks.
+# Detection reads what the primary's git index tracks; the worktree's own
+# index tracking a manifest adds nothing either.
 git -C "$MAIN" add mix.exs package.json
+git -C "$WT" add go.mod
 mkdir -p "$WT/test"
 write "$WT"
 cc=$(field check_commands)
@@ -1254,7 +1256,7 @@ chmod +x "$T/slowbin/git"
 t0=$(date +%s)
 REC=$(PATH=$T/slowbin:$PATH /bin/sh "$WRITER" write "$WT" 2>"$T/err")
 t1=$(date +%s)
-if [ $((t1 - t0)) -lt 45 ] && grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
+if [ $((t1 - t0)) -lt 25 ] && grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
   pass "stack: a stalled detection is cut off and adds nothing"
 else
   fail "stack: stalled detection took $((t1 - t0))s, stderr: $(cat "$T/err")"
@@ -1289,6 +1291,7 @@ else
 fi
 set_layer machine-local ''
 git -C "$MAIN" rm -q --cached mix.exs package.json
+git -C "$WT" rm -q --cached go.mod
 rm -f "$MAIN/mix.exs" "$MAIN/package.json" "$WT/go.mod"
 rmdir "$WT/test"
 
