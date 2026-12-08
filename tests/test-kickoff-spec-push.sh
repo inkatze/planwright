@@ -322,15 +322,15 @@ g -C "$clone" switch -q planwright/demo/spec
 skill="$here/../skills/spec-kickoff/SKILL.md"
 flat=$(tr -s '[:space:]' ' ' <"$skill")
 # shellcheck disable=SC2016 # the backticks are literal text under test
-for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment' 'then `git switch -c <branch>` inside it' 'one commit on `<branch>`'; do
+for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its launch scope)' 'then `git switch -c <branch>` inside it' 'one commit on `<branch>`'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
 done
 pass "[doc] /spec-kickoff names the amendment branch and creates and commits on <branch>"
 
-# A kickoff already in the spec worktree on another branch must switch there,
-# not be told to re-open the worktree it is in (that loops).
+# A kickoff already in the spec worktree off <branch> (detached HEAD included)
+# must switch there, not be told to re-open the worktree it is in (that loops).
 # shellcheck disable=SC2016 # the backticks are literal text under test
-for phrase in '**In the spec worktree on another branch:** when the tree is clean and every commit on the current branch is already on `<branch>`' 'switch to `<branch>`' 'and say so; otherwise stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
+for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is already on `<branch>` (on the main view if absent, origin included), switch to `<branch>` (`git switch -c` off the main view if absent) and say so; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
 done
 # shellcheck disable=SC2016 # the backticks are literal text under test

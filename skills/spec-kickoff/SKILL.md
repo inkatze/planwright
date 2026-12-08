@@ -168,15 +168,15 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    `mark_spec_pr_ready_on_kickoff` gates the terminal ready-flip and
    `kickoff_ready_ci_wait` bounds its CI wait (sign-off step 8).
 5. **Resolve the working location** (D-44, graceful in every starting state).
-   The branch (`<branch>`) is `planwright/<spec>/spec` (the namespace `tasks-pr-sync`
-   no-ops on), or `planwright/<spec>/amendment-<n>` for an amendment
-   (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   The branch (`<branch>`) is `planwright/<spec>/spec`, or
+   `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its
+   launch scope); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
-   - **In the spec worktree on another branch:** when the tree is clean and
-     every commit on the current branch is already on `<branch>` (on main, if
-     `<branch>` is absent), switch to `<branch>` (`git switch -c` off the main
-     view if absent) and say so; otherwise stop and ask.
+   - **In the spec worktree, not on `<branch>`:** when the tree is clean and
+     every commit on HEAD is already on `<branch>` (on the main view if absent,
+     origin included), switch to `<branch>` (`git switch -c` off the main view
+     if absent) and say so; otherwise (or on failure) stop and ask.
    - **Otherwise (main checkout or another worktree):** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
