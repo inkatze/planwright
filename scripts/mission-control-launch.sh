@@ -848,7 +848,8 @@ cadence_section() {
     case ${cs_br#refs/heads/} in
       planwright/flight/* | planwright/*/*/*) ;;
       planwright/?*/spec | planwright/?*/task-?*)
-        cs_ctx="the spec id and any task ids the worktree's branch names, and no unit kind" ;;
+        cs_ctx="the spec id and any task ids the worktree's branch names, and no unit kind"
+        ;;
     esac
   fi
   cat <<EOF
