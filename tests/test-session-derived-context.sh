@@ -271,8 +271,15 @@ verdict $? "a preamble rendered outside a work tree leaves those fields empty" "
 esc=$(printf '\033')
 bare_ctx env PLANWRIGHT_STEP_BRANCH="bad${esc}[31mname" "$SR" --worktree "$wt" new-run >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 2 ] && ! grep -q "$esc" "$tmp/err" && grep -q 'bad\[31mname' "$tmp/err"
-verdict $? "the disagreement message strips control bytes from the values it names" "rc $rc err: $(cat "$tmp/err")"
+[ "$rc" -eq 2 ] && ! grep -q "$esc" "$tmp/err" && ! grep -q 'bad' "$tmp/err" \
+  && grep -q 'PLANWRIGHT_STEP_BRANCH is a value carrying a control byte' "$tmp/err"
+verdict $? "the disagreement message names a control-byte value by its field alone" "rc $rc err: $(cat "$tmp/err")"
+nl='
+'
+(cd "$wt" && bare_ctx env PLANWRIGHT_STEP_BRANCH="secretish${nl}x" "$RS" pre-pr --preamble >"$tmp/out" 2>"$tmp/err")
+rc=$?
+[ "$rc" -eq 6 ] && ! grep -q secretish "$tmp/err"
+verdict $? "a preamble refusal never prints an exported value carrying a newline" "rc $rc err: $(cat "$tmp/err")"
 
 # An exported path that resolves to the worktree is accepted and replaced by it.
 ln -s "$wt" "$tmp/wt-link"

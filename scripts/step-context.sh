@@ -17,7 +17,8 @@
 #                                   planwright/<spec>/task-<ids>; none for any
 #                                   other branch, planwright/flight/task-* too
 #     A variable set non-empty is kept when it equals what git says, else
-#     refused (return 2, both values on stderr); the spec, task ids, and PR
+#     refused (return 2, both values on stderr, one carrying a control byte
+#     by its field alone); the spec, task ids, and PR
 #     number are never derived. Returns 0 otherwise.
 #
 # POSIX sh; the caller owns `die` handling of the return.
@@ -41,7 +42,7 @@ step_context_derive() {
       PLANWRIGHT_STEP_WORKTREE=$scd_wt
       export PLANWRIGHT_STEP_WORKTREE
     else
-      scd_bad="$scd_bad PLANWRIGHT_STEP_WORKTREE is '$scd_cur' but the worktree is '$scd_wt' (a literal absolute path);"
+      scd_bad="$scd_bad PLANWRIGHT_STEP_WORKTREE is $(step_context_show "$scd_cur") but the worktree is '$scd_wt' (a literal absolute path);"
     fi
   fi
 
@@ -60,7 +61,7 @@ step_context_derive() {
       PLANWRIGHT_STEP_BRANCH=$scd_branch
       export PLANWRIGHT_STEP_BRANCH
     elif [ "$scd_cur" != "$scd_branch" ]; then
-      scd_bad="$scd_bad PLANWRIGHT_STEP_BRANCH is '$scd_cur' but git's branch is '$scd_branch';"
+      scd_bad="$scd_bad PLANWRIGHT_STEP_BRANCH is $(step_context_show "$scd_cur") but git's branch is '$scd_branch';"
     fi
     scd_kind=''
     # The guards' unit-branch shape, without their id charsets: one segment
@@ -77,7 +78,7 @@ step_context_derive() {
         PLANWRIGHT_STEP_UNIT_KIND=$scd_kind
         export PLANWRIGHT_STEP_UNIT_KIND
       elif [ "$scd_cur" != "$scd_kind" ]; then
-        scd_bad="$scd_bad PLANWRIGHT_STEP_UNIT_KIND is '$scd_cur' but branch '$scd_branch' is a $scd_kind;"
+        scd_bad="$scd_bad PLANWRIGHT_STEP_UNIT_KIND is $(step_context_show "$scd_cur") but branch '$scd_branch' is a $scd_kind;"
       fi
     fi
   fi
@@ -90,6 +91,16 @@ step_context_derive() {
   [ -z "$scd_bad" ] && return 0
   printf '%s\n' "$scd_me:$(printf '%s' "$scd_bad" | tr -d '\000-\037\177\200-\237') an exported value that disagrees with git is refused; unset or correct it, or the launch record it came from" >&2
   return 2
+}
+
+# step_context_show <value>: quoted, or a placeholder if it has a control byte.
+step_context_show() {
+  scs_t=$(printf '%sx' "$1" | tr -d '\000-\037\177')
+  if [ "${scs_t%x}" = "$1" ]; then
+    printf "'%s'" "$1"
+  else
+    printf '%s' 'a value carrying a control byte'
+  fi
 }
 
 # step_context_git <args>: git with every inherited variable that would point
