@@ -11,6 +11,9 @@ import (
 // JSON invalid.
 func FuzzText(f *testing.F) {
 	long := strings.Repeat("a1B2", 9)
+	// A password may hold shell punctuation; the short run before it is
+	// planted outside the secret, so a value cut at the first one leaks it.
+	punct := "a1B2|a1B2<a1B2(a1B2)a1B2>a1B2"
 	kinds := []struct{ name, plant, secret string }{
 		{"github", "ghp_" + long, "ghp_" + long},
 		{"github fine-grained", "github_pat_" + long, "github_pat_" + long},
@@ -28,6 +31,8 @@ func FuzzText(f *testing.F) {
 		{"assigned escaped", `PASSWORD=\"` + long + ` x\"`, long},
 		{"assigned joined", `PASSWORD=ab"` + long + ` x"`, long},
 		{"assigned ansi", "PASSWORD=$'" + long + "'", long},
+		{"assigned punctuated", "PASSWORD=ab(" + punct, punct},
+		{"assigned command string", "bash -c 'PASSWORD=ab(" + punct + " x'", punct},
 		{"url", "https://u:" + long + "@h", long},
 		{"url escaped", `https:\/\/u:` + long + "@h", long},
 		{"key", "-----BEGIN " + "RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
