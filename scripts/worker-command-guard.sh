@@ -7161,17 +7161,20 @@ check_decl_match() {
   local n j i=0 d ph last
   IFS=' ' read -r -a dw <<<"$1"
   n=${#dw[@]}
-  # The runner is read as check_hazard_word reads a program: lowercased (a
-  # case-insensitive filesystem runs `GO` as go) and by its last component.
+  # A declaration runs go when any literal word names it as check_hazard_word
+  # reads a program: lowercased (a case-insensitive filesystem runs `GO` as
+  # go) and by its last component, a versioned binary (`go1.22.3`) included,
+  # wherever a runner prefix puts it. Over-reading one only adds prompts.
   CHECK_GO=0
-  lower "${dw[0]##*/}"
-  if [ "$LOWER" = go ]; then
-    CHECK_GO=1
-  elif [ "$LOWER" = mise ] && [ "${dw[1]-}" = exec ] && [ "${dw[2]-}" = -- ]; then
-    lower "${dw[3]-}"
-    LOWER=${LOWER##*/}
-    [ "$LOWER" != go ] || CHECK_GO=1
-  fi
+  for d in "${dw[@]}"; do
+    lower "${d##*/}"
+    case $LOWER in
+      go | go[0-9]*)
+        CHECK_GO=1
+        break
+        ;;
+    esac
+  done
   for ((j = 0; j < n; j++)); do
     d=${dw[j]}
     case $d in
@@ -7183,7 +7186,9 @@ check_decl_match() {
         while [ "$i" -le "$last" ]; do
           [ "$i" -lt "$swn" ] || return 1
           case $ph in
-            '<word>') check_word_ok "${sw[i]}" || return 1 ;;
+            # A `<word>` holds no `/` and is never `.`, so under go's
+            # `./` rule it matches nothing.
+            '<word>') [ "$CHECK_GO" = 0 ] && check_word_ok "${sw[i]}" || return 1 ;;
             '<int>') check_int_ok "${sw[i]}" || return 1 ;;
             '<path>') check_path_ok "${sw[i]}" "$2" || return 1 ;;
           esac

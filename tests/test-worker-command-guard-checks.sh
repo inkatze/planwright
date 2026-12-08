@@ -109,6 +109,24 @@ assert_defer "an import path through an absolute go runner" "mise exec -- /opt/p
 assert_allow "a ./-led package through an absolute go runner" "mise exec -- /opt/pw-none/bin/go test ./..." Bash "$WT"
 assert_defer "an import path through an upper-case runner after mise exec" "mise exec -- GO test os/exec" Bash "$WT"
 assert_allow "a ./-led package through an upper-case runner after mise exec" "mise exec -- GO test ./..." Bash "$WT"
+# Any literal word naming go, or a versioned go binary, makes it a go declaration.
+under "$(with_checks checks.gover 1 'mise exec go@1.22 -- go test <path>...; mise x -- go test <path>...; go1.22.3 test <path>...')"
+assert_defer "an import path through a tool-pinned mise exec" "mise exec go@1.22 -- go test os/exec" Bash "$WT"
+assert_defer "the all pattern through a tool-pinned mise exec" "mise exec go@1.22 -- go test all" Bash "$WT"
+assert_allow "a ./-led package through a tool-pinned mise exec" "mise exec go@1.22 -- go test ./..." Bash "$WT"
+assert_defer "an import path through mise x" "mise x -- go test example.com/m" Bash "$WT"
+assert_allow "a ./-led package through mise x" "mise x -- go test ./..." Bash "$WT"
+assert_defer "an import path through a versioned go binary" "go1.22.3 test os/exec" Bash "$WT"
+assert_allow "a ./-led package through a versioned go binary" "go1.22.3 test ./..." Bash "$WT"
+# A go `<word>` can never be `.`-led, so it matches nothing: go reads it as a
+# package or a pattern.
+under "$(with_checks checks.goword 1 'go test <word>; GO vet <word>...; mise x -- go test <word>; mix credo <word>')"
+assert_defer "the all pattern through a go <word>" "go test all" Bash "$WT"
+assert_defer "the std pattern through a go <word>" "go test std" Bash "$WT"
+assert_defer "a module path through a go <word>" "go test example.com" Bash "$WT"
+assert_defer "a pattern through an upper-case GO <word>..." "GO vet all std" Bash "$WT"
+assert_defer "a pattern through a mise x go <word>" "mise x -- go test all" Bash "$WT"
+assert_allow "a non-go <word> in the same record still matches" "mix credo strict" Bash "$WT"
 rmdir "$WT/os"
 under "$REC"
 
@@ -161,7 +179,6 @@ assert_defer "A1.18: a write redirect" "mix test test > build/out.txt" Bash "$WT
 assert_defer "A1.18: an undeclared segment after a declared one" "mix test test; rm -rf build" Bash "$WT"
 assert_defer "A1.18: a cd out of the worktree" "cd $OUT_DIR && mix test test/a_test.exs" Bash "$WT"
 assert_defer "A1.18: a working directory outside the worktree" "mix test test/a_test.exs" Bash "$OUT_DIR"
-
 echo "### REQ-A1.19 — the deny block and the floor win over every declaration"
 assert_defer "A1.19: a declared shape the deny block alone matches" "git config core.hooksPath x" Bash "$WT"
 assert_defer "A1.19: a declared reserved act" "git reset --hard origin" Bash "$WT"
