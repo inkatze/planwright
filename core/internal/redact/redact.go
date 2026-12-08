@@ -651,12 +651,14 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 
 // words follows the shell words a reading meets outside its quotes, to tell
 // whether a quote opens a command string, one a shell reads again: an `eval`
-// argument, or the argument of an option cluster ending in c, as `bash -lc`.
-// A word is the text of s it was read from, from start, and the word before
-// it ends at the stop after it.
+// argument, or the argument of an option cluster ending in c, as `bash -lc`,
+// once a shell has been named in the same command, so `git -c` is none. A
+// word is the text of s it was read from, from start, and the word before it
+// ends at the stop after it. shell holds from a shell's word to the next
+// shell operator or line break.
 type words struct {
 	start, prevStart, prevEnd int
-	command                   bool
+	shell, command            bool
 }
 
 // idleWords is a reading between words, with none before.
@@ -669,12 +671,17 @@ func (w *words) see(s string, from int, c byte, escaped bool) {
 	if !escaped && strings.IndexByte(stops, c) >= 0 {
 		if w.start >= 0 {
 			w.prevStart, w.prevEnd, w.start = w.start, from, -1
+			w.shell = w.shell || shellWord(s[w.prevStart:w.prevEnd])
+		}
+		if c != ' ' && c != '\t' {
+			w.shell = false
 		}
 		return
 	}
 	if w.start < 0 {
 		w.start = from
-		w.command = commandWord(s[w.prevStart:w.prevEnd])
+		prev := s[w.prevStart:w.prevEnd]
+		w.command = prev == "eval" || w.shell && commandOption(prev)
 	}
 }
 
@@ -687,12 +694,23 @@ func (w *words) read(q *quoteState, s string, from int, c byte) {
 	q.command = q.open() != 0 && w.command
 }
 
-// commandWord reports whether word is one whose next argument a shell reads
-// as commands.
-func commandWord(word string) bool {
-	if word == "eval" {
+// shellWord reports whether word ends in a shell's name, as a path does or
+// a JSON record's string read in text does after its key.
+func shellWord(word string) bool {
+	i := len(word)
+	for i > 0 && (word[i-1]|0x20 >= 'a' && word[i-1]|0x20 <= 'z' || word[i-1] >= '0' && word[i-1] <= '9' || word[i-1] == '_') {
+		i--
+	}
+	switch word[i:] {
+	case "sh", "bash", "zsh", "dash", "ksh", "su":
 		return true
 	}
+	return false
+}
+
+// commandOption reports whether word is an option cluster ending in c, whose
+// next argument a shell reads as commands.
+func commandOption(word string) bool {
 	if len(word) < 2 || word[0] != '-' || word[len(word)-1] != 'c' {
 		return false
 	}

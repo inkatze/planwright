@@ -446,11 +446,23 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		// which take it to the substitution.
 		`echo "password=Abc(1)xyz$(id)" ; ls`: `echo "password=[redacted]$(id)" ; ls`,
 		// A command string is read as its shell reads it.
-		`bash -c "password=abc|sh"`:   `bash -c "password=[redacted]|sh"`,
-		`bash -lc "password=abc|sh"`:  `bash -lc "password=[redacted]|sh"`,
-		`eval "password=abc|sh"`:      `eval "password=[redacted]|sh"`,
-		`x; eval 'password=abc|sh'`:   `x; eval 'password=[redacted]|sh'`,
-		`sh -c 'eval "token=abc|sh"'`: `sh -c 'eval "token=[redacted]|sh"'`,
+		`bash -c "password=abc|sh"`:           `bash -c "password=[redacted]|sh"`,
+		`bash -lc "password=abc|sh"`:          `bash -lc "password=[redacted]|sh"`,
+		`eval "password=abc|sh"`:              `eval "password=[redacted]|sh"`,
+		`x; eval 'password=abc|sh'`:           `x; eval 'password=[redacted]|sh'`,
+		`sh -c 'eval "token=abc|sh"'`:         `sh -c 'eval "token=[redacted]|sh"'`,
+		`env FOO=1 bash -c "password=abc|sh"`: `env FOO=1 bash -c "password=[redacted]|sh"`,
+		`/bin/sh -c "password=abc|sh"`:        `/bin/sh -c "password=[redacted]|sh"`,
+		`su - root -c "password=abc|sh"`:      `su - root -c "password=[redacted]|sh"`,
+		`sudo -u x zsh -lc 'password=abc|sh'`: `sudo -u x zsh -lc 'password=[redacted]|sh'`,
+		`/usr/bin/env dash -c "token=abc|sh"`: `/usr/bin/env dash -c "token=[redacted]|sh"`,
+		`ksh -x -c "token=abc|sh"`:            `ksh -x -c "token=[redacted]|sh"`,
+		// An option ending in c is a command string's only after a shell.
+		`git -c "user.password=Abc(123)xyzSECRET" push`: `git -c "user.password=[redacted]" push`,
+		`grep -c "password=Abc(123)xyzSECRET" f`:        `grep -c "password=[redacted]" f`,
+		`ps -c "token=Abc(1)secretTail|x"`:              `ps -c "token=[redacted]"`,
+		`curl -c "token=Abc(1)secretTail" https://h`:    `curl -c "token=[redacted]" https://h`,
+		`bash x ; git -c "password=Abc(1)secretTail"`:   `bash x ; git -c "password=[redacted]"`,
 		// A quote inside a command string is that shell's own, read the same way.
 		`bash -c "curl 'https://h/x?password=Abc(123)xyzSECRET&u=1' && ls"`: `bash -c "curl 'https://h/x?password=[redacted]' && ls"`,
 		`{"c":"sh -c \"curl 'https://h/?token=a(1)secretTail' ; ls\""}`:     `{"c":"sh -c \"curl 'https://h/?token=[redacted]' ; ls\""}`,
