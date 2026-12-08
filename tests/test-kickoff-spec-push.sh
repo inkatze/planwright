@@ -4,8 +4,8 @@
 # planwright/<spec>/spec or planwright/<spec>/amendment-<n> from that branch,
 # never forced, nothing else. The policy guard decides which session may run
 # it (tests/test-policy-guard-kickoff.sh); these cases pin what the script
-# itself will and will not push, and the /spec-kickoff wording that names the
-# branch it pushes from.
+# itself will and will not push, and the /spec-kickoff wording for that branch:
+# how it is named and created, and how a kickoff switches onto it.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-kickoff-spec-push.sh
