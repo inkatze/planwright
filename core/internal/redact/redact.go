@@ -157,18 +157,19 @@ var nameEnd = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|api_?key|a
 // there needs its hint here, or text naming only it is never read.
 var nameHints = []string{"password", "passwd", "secret", "token", "api", "access"}
 
-// plain is a character of a value outside every quote, which runs to its next
-// space or quote, `&` or `;`, as a value in a URL, a JSON string or a config
-// line does: a pipe, a parenthesis, an angle bracket or a backtick may be
-// part of a password. A backslash is no plain character; the shapes take it
-// with the character it escapes. plainWord is plain in a word joining quoted
-// parts, which ends at a backtick: joined leaves a word holding one to the
-// bare shapes, which would cut it short at its first quote. unquoted is a
-// character of a value inside a command string, which stops at the nested
-// shell's syntax too. A bare value never starts at `$` (a word
-// joining quoted parts may), and a `$` inside it is taken only with the
-// character after it, never before a `(` or a backtick: redacting half a
-// substitution or pipeline would leave the floor a command it cannot read.
+// plain is a character of a value outside every quote, or in a quoted string
+// no shell reads again, which runs to its next space or quote, `&` or `;`, as
+// a value in a URL, a JSON string or a config line does: a pipe, a
+// parenthesis, an angle bracket or a backtick may be part of a password. A
+// backslash is no plain character; the shapes take it with the character it
+// escapes. plainWord is plain in a word joining quoted parts, which ends at a
+// backtick: joined leaves a word holding one to the bare shapes, which would
+// cut it short at its first quote. unquoted is a character of a value inside
+// a command string, which stops at the nested shell's syntax too. A bare
+// value never starts at `$` (a word joining quoted parts may), and a `$`
+// inside it is taken only with the character after it, never before a `(` or
+// a backtick: redacting half a substitution or pipeline would leave the floor
+// a command it cannot read.
 const (
 	plain     = "[^\\s\"'\\\\&;$]"
 	plainWord = "[^\\s\"'\\\\&;$`]"
@@ -210,12 +211,13 @@ type shape struct {
 	whole      bool
 }
 
+// escapedQuote is a value opened by a quote JSON or a shell escapes.
+const escapedQuote = `^(\\")(` + escapedBody + `{6,})`
+
 // The value shapes, tried in order right after a name's `=`. In JSON the shell
 // text is escaped, so a shell escape is a JSON pair (`\\ ` is an escaped
 // space) and a raw `"` only closes the string; every shape takes a JSON pair
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
-const escapedQuote = `^(\\")(` + escapedBody + `{6,})`
-
 var (
 	jsonShapes = compileShapes(jsonExprs)
 	textShapes = compileShapes(textExprs)
@@ -261,8 +263,9 @@ func wordFor(inJSON bool) *regexp.Regexp {
 }
 
 // compileShapes compiles the expressions of gives, once with the plain
-// characters of a value outside every quote (re) and once with those of one
-// inside a command string (nested); the first is the whole shape.
+// characters of a value outside every quote or in a string no shell reads
+// again (re) and once with those of one inside a command string (nested);
+// the first is the whole shape.
 func compileShapes(of func(bareChar, wordChar string) []string) []shape {
 	top, nested := of(plain, plainWord), of(unquoted, unquoted)
 	out := make([]shape, len(top))
@@ -763,11 +766,12 @@ const (
 )
 
 // quotedNames redacts the value of each name in s that sits inside a quoted
-// string, as `bash -c "..."` hands a command to a nested shell, reading it as
-// that shell does (see nestedValue), and reports whether it redacted any. It
-// leaves what follows the value's first space or shell operator outside the
-// quotes opened within it, and text the shell glues on after the close of a
-// quote the name sits in.
+// string, read as nestedValue reads it, and reports whether it redacted any.
+// In a command string, as `bash -c "..."` hands to a nested shell, it leaves
+// what follows the value's first space or shell operator outside the quotes
+// opened within it; in any other quoted string the value runs to the
+// string's close. Either way it leaves text the shell glues on after the
+// close of a quote the name sits in.
 func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, bool) {
 	var b strings.Builder
 	done := 0
@@ -839,20 +843,23 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 }
 
 // nestedValue reads the value at s[at] of a name inside the quoted string q,
-// inner being the nested shell's quote state at the name. A name the nested
-// shell reads unquoted has its value read as that shell reads it, through
-// the quotes opened within it, to its first space or shell operator outside
-// them. One inside a quote of its own is read a level deeper still, as text
-// that quote hands on, to its first space or shell operator. Either way the
-// value never runs past a line break or the close of a quote the name sits
-// in. It returns where the value ends, and false for a value it leaves to the
-// other shapes: an empty one, one naming only variables, one holding a
-// substitution, which the floor must still read, one in a `$'...'` string,
-// whose escapes it does not decode, one a level deeper holding a quote,
-// which may be a deeper shell's, one whose own quote runs past a line
-// break, and one whose own quote holds a shell operator and closes within
-// the value, or is left open at the outer close with more of the word glued
-// on after it.
+// inner being the nested shell's quote state at the name; the innermost of
+// the two decides how. A name the nested shell reads unquoted in the command
+// string q has its value read as that shell reads it, through the quotes
+// opened within it, to its first space or shell operator outside them, a
+// backtick substitution in its word taken with it. One inside a command
+// string of the nested shell's own is read a level deeper still, as text that
+// quote hands on, to its first space or shell operator. One inside a quote no
+// shell reads again, the shell's own (see quotedValue) or the nested
+// shell's, runs to that quote's close. The value never runs past a line break
+// or the close of a quote the name sits in. It returns where the value ends,
+// and false for a value it leaves to the other shapes: an empty one, one
+// naming only variables, one holding a `$(` substitution, which the floor
+// must still read, one in a `$'...'` string, whose escapes it does not
+// decode, one a level deeper holding a quote, which may be a deeper shell's,
+// one whose own quote runs past a line break, and one whose own quote holds
+// a shell operator and closes within the value, or is left open at the
+// outer close with more of the word glued on after it.
 func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool) {
 	r := valueReader{inner: inner, enclosed: inner.open() != 0}
 	if q.ansi || r.enclosed && inner.ansi {
@@ -931,7 +938,7 @@ func quotedValue(s string, at int, q quoteState, inJSON bool) (int, bool) {
 	if end >= len(s) || double && (strings.Contains(v, "$(") || strings.Contains(v, "`")) {
 		return end, false
 	}
-	return end, strings.Trim(v, `'"`) != "" && !onlyVariables(v)
+	return end, holdsValue(v)
 }
 
 // oneWord reports whether no shell word stop lies from s[from] to s[to].
@@ -1046,10 +1053,15 @@ func (r *valueReader) step(b byte) (stop, leave bool) {
 	return false, false
 }
 
-// taken reports whether the value read holds a credential: something other
-// than quotes and variable names.
+// taken reports whether the value read holds a credential.
 func (r *valueReader) taken() bool {
-	return strings.Trim(string(r.value), `'"`) != "" && !onlyVariables(string(r.value))
+	return holdsValue(string(r.value))
+}
+
+// holdsValue reports whether shell text holds a credential: something other
+// than quotes and variable names.
+func holdsValue(shell string) bool {
+	return strings.Trim(shell, `'"`) != "" && !onlyVariables(shell)
 }
 
 // onlyVariables reports whether shell text, its double quotes aside, only
