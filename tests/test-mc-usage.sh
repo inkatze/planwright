@@ -305,6 +305,8 @@ expect_out "held names the quota" "held${tab}quota${tab}"
 watch "$((after + 60))"
 expect_rc "a watch during the probe" 0
 expect_no_out "one stated reset is probed once" "probe${tab}"
+grep -q "^session${tab}${limited}$" "$fleet/mission-control/usage-resume.last" 2>/dev/null \
+  || fail "the probe was not recorded as the host's latest resume"
 
 # The probe's reading, received after the hold began and under each window's
 # lowest threshold, is the evidence: the hold is released and the queue drains.
@@ -478,9 +480,9 @@ mc_run mc-usage.sh drop --program alpha "$bid"
 # After a hold, sessions a limit stopped are resumed one at a time: each
 # re-reads its whole context uncached, so resuming them all at once spends the
 # fresh window in a minute. The first goes at the reset; each next one waits
-# the resume gap (shipped 300 s) and, where a reading taken after the previous
-# resume shows the session window, for it to be under the resume ceiling
-# (shipped 60%). The rest wait in the queue, uncounted.
+# the resume gap and, where a reading taken after the previous resume shows
+# the session window, for it to be under the resume ceiling. The rest wait in
+# the queue, uncounted.
 # ---------------------------------------------------------------------------
 t0=$((after + 100000))
 stagger=""
@@ -495,6 +497,7 @@ for n in 1 2 3; do
     sleep 0.1
     pf_i=$((pf_i + 1))
   done
+  [ "$pf_i" -lt 100 ] || fail "stopped session $sname did not settle before its result was written"
   printf 'result\tsuccess\t%s\ttrue\tlimited=claude\n' "$t0" >"$sdir/result"
 done
 printf '{"five_hour":{"used_percentage":40,"resets_at":%s},"seven_day":{"used_percentage":92,"resets_at":%s}}\n' "$((t0 + 3600))" "$((t0 + 3600))" >"$mirror"
@@ -517,6 +520,11 @@ expect_out "the reset's report names a session waiting its turn" "kept${tab}q"
 watch "$((r0 + 60))"
 expect_no_out "inside the resume gap no session resumes" "resumed${tab}"
 expect_out "inside the resume gap the queue waits" "resume gap"
+mc_run mc-usage.sh list --program alpha
+waiting_n=$(printf '%s\n' "$OUT" | grep -c "${tab}resume${tab}usage-reset${tab}")
+[ "$waiting_n" = 2 ] || fail "a drain inside the gap queued a waiting session again: $OUT"
+grep -h "^attempts${tab}" "$fleet"/mission-control/alpha/usage/queue/q*/entry | grep -qv "^attempts${tab}0$" \
+  && fail "waiting out the gap counted an attempt"
 mkdir -p "$fleet/streamjson/mc-alpha-reading"
 printf 'frame\t%s\t0.7\t%s\t0.2\t%s\tend\n' "$((r0 + 100))" "$((r0 + 18000))" "$((r0 + 86400))" >"$fleet/streamjson/mc-alpha-reading/ratelimit"
 watch "$((r0 + 400))"
@@ -528,11 +536,30 @@ resumed_n=$(printf '%s\n' "$OUT" | grep -c "^resumed${tab}")
 [ "$resumed_n" = 1 ] || fail "past the gap with a reading under the ceiling, $resumed_n sessions resumed, not 1: $OUT"
 watch "$((r0 + 500))"
 expect_no_out "the gap runs again from the latest resume" "resumed${tab}"
+# Another program's resume, recorded by a watch that read the clock a few
+# seconds later, still holds the gap; one a day ahead is a clock stepped back.
+resume_rec="$fleet/mission-control/usage-resume.last"
+printf 'format\t1\nat\t%s\nprogram\tbeta\nsession\tmc-beta-x\n' "$((r0 + 805))" >"$resume_rec"
+watch "$((r0 + 800))"
+expect_no_out "another program's resume just ahead of the clock holds the gap" "resumed${tab}"
+expect_out "its wait names the gap" "resume gap"
+printf 'format\t1\nat\t%s\nprogram\tbeta\nsession\tmc-beta-x\n' "$((r0 + 800 + 86400))" >"$resume_rec"
 watch "$((r0 + 800))"
 resumed_n=$(printf '%s\n' "$OUT" | grep -c "^resumed${tab}")
-[ "$resumed_n" = 1 ] || fail "past the gap with no reading since the latest resume, $resumed_n sessions resumed, not 1: $OUT"
+[ "$resumed_n" = 1 ] || fail "past the gap, a resume recorded a day ahead held the next ($resumed_n resumed, not 1): $OUT"
 mc_run mc-usage.sh list --program alpha
 expect_no_out "every staggered session has left the queue" "${tab}resume${tab}"
+# A staggered resume whose session has run again since is dropped unresumed.
+# shellcheck disable=SC2086 # the staggered session names
+set -- $stagger
+qd="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0001"
+mkdir -p "$qd"
+printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
+  "${qd##*/}" "$((r0 + 900))" "$fleet/mission-control/alpha/usage" "$1" >"$qd/entry"
+printf '%s\n' "an earlier reset's handover" >"$qd/brief"
+mc_run mc-usage.sh drain --program alpha --now "$((r0 + 2000))"
+expect_no_out "a staggered resume whose session runs again is not resumed" "resumed${tab}"
+[ ! -d "$qd" ] || fail "a staggered resume whose session runs again stayed queued"
 for sname in $stagger; do
   mc_run fleet-streamjson.sh status "$sname"
   expect_no_out "staggered session $sname is no longer stopped" " limited "
