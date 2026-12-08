@@ -179,6 +179,10 @@ assert_defer "A1.18: a write redirect" "mix test test > build/out.txt" Bash "$WT
 assert_defer "A1.18: an undeclared segment after a declared one" "mix test test; rm -rf build" Bash "$WT"
 assert_defer "A1.18: a cd out of the worktree" "cd $OUT_DIR && mix test test/a_test.exs" Bash "$WT"
 assert_defer "A1.18: a working directory outside the worktree" "mix test test/a_test.exs" Bash "$OUT_DIR"
+# A top-level `cd X;` out of the worktree is approved on its own, and what
+# follows then runs there, not where the hook's cwd says.
+assert_defer "A1.18: a check command after a top-level cd out" "cd $OUT_DIR; mix test test/a_test.exs" Bash "$WT"
+assert_defer "A1.18: a literal check command after a top-level cd out" "cd $OUT_DIR; mix format --check-formatted" Bash "$WT"
 echo "### REQ-A1.19 — the deny block and the floor win over every declaration"
 assert_defer "A1.19: a declared shape the deny block alone matches" "git config core.hooksPath x" Bash "$WT"
 assert_defer "A1.19: a declared reserved act" "git reset --hard origin" Bash "$WT"

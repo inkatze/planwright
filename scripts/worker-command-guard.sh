@@ -7213,6 +7213,8 @@ check_decl_match() {
 check_command_ok() {
   local i k c t
   [ -n "$REC_CHECKS" ] && [ -n "$REC_WT" ] && [ "$swn" -gt 0 ] || return 1
+  # After a `cd` out of the worktree the command runs there, not in HOOK_CWD.
+  [ "$OUTSIDE_CD" = 0 ] || return 1
   [ "$swn" -le $((MAX_CHECK_WORDS + MAX_CHECK_PATHS)) ] || return 1
   for ((i = 0; i < rn; i++)); do
     t=${rt[i]}
