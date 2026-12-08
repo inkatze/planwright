@@ -1,0 +1,1 @@
+- 2026-12-08 [planwright] /spec-kickoff step 5 takes the amendment number <n> from the launch scope (kickoff-<spec>-a<n>), but an attended amendment kickoff has no launch scope and no rule for picking <n> (next free number, or one the human names); the skill had no word margin left for the attended rule.
