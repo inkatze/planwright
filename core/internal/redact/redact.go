@@ -152,11 +152,16 @@ var nameEnd = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|api_?key|a
 // there needs its hint here, or text naming only it is never read.
 var nameHints = []string{"password", "passwd", "secret", "token", "api", "access"}
 
-// unquoted is a plain character of an unquoted shell value. The value stops
-// at shell syntax and never starts at `$`, and a `$` inside it is taken only
-// with the character after it, never before a `(`: redacting half a
+// plain is a character of a value outside every quote, which runs to its next
+// space or quote, a `&`, `;` or `\`, as a value in a URL, a JSON string or a
+// config line does: a pipe, a parenthesis, an angle bracket or a backtick
+// may be part of a password. unquoted is one of a value inside a quoted
+// string a nested shell reads, which stops at that shell's syntax too. A
+// bare value never starts at `$`, and a `$` inside it is taken only with
+// the character after it, never before a `(` or a backtick: redacting half a
 // substitution or pipeline would leave the floor a command it cannot read.
 const (
+	plain    = "[^\\s\"'\\\\&;$]"
 	unquoted = "[^\\s\"'\\\\&;|()<>`$]"
 	dollar   = `\$(?:` + unquoted + `|\$)`
 )
@@ -174,24 +179,24 @@ const nonASCII = `\\u(?:00[89A-Fa-f][0-9A-Fa-f]|0[1-9A-Fa-f][0-9A-Fa-f]{2}|[1-9A
 // text a joined word's quoted part ends at its line, since text that is not
 // valid JSON may still hold JSON records, one to a line.
 const (
-	inSingle     = `'[^']*'`
-	inDouble     = `"(?:[^"\\]|\\.)*"`
-	lineSingle   = `'[^'\n]*'`
-	lineDouble   = `"(?:[^"\\\n]|\\.)*"`
-	escapedBody  = `(?:\\\\\\\\|\\\\\\"|[^"\\]|\\[^"])`
-	jsonSingle   = `'(?:[^'"\\]|\\.)*'`
-	jsonDouble   = `\\"` + escapedBody + `*\\"`
-	ansiText     = `\$'(?:[^'\\\n]|\\.)*'`
-	ansiJSON     = `\$'(?:[^'"\\]|\\.)*'`
-	jsonBareChar = unquoted + `|` + jsonShellPair + `|` + nonASCII
+	inSingle    = `'[^']*'`
+	inDouble    = `"(?:[^"\\]|\\.)*"`
+	lineSingle  = `'[^'\n]*'`
+	lineDouble  = `"(?:[^"\\\n]|\\.)*"`
+	escapedBody = `(?:\\\\\\\\|\\\\\\"|[^"\\]|\\[^"])`
+	jsonSingle  = `'(?:[^'"\\]|\\.)*'`
+	jsonDouble  = `\\"` + escapedBody + `*\\"`
+	ansiText    = `\$'(?:[^'\\\n]|\\.)*'`
+	ansiJSON    = `\$'(?:[^'"\\]|\\.)*'`
 )
 
 // shape is how a value may follow a credential's `=`, capturing the opening
-// quote the redaction keeps and the value it replaces. A whole shape is a
-// word joining quoted and unquoted parts, which is redacted whole.
+// quote the redaction keeps and the value it replaces: re for a name outside
+// every quote, nested for one inside a quoted string. A whole shape is a word
+// joining quoted and unquoted parts, which is redacted whole.
 type shape struct {
-	re    *regexp.Regexp
-	whole bool
+	re, nested *regexp.Regexp
+	whole      bool
 }
 
 // The value shapes, tried in order right after a name's `=`. In JSON the shell
@@ -200,21 +205,47 @@ type shape struct {
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
-	inJSON       = []shape{
-		{re: regexp.MustCompile(`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + jsonBareChar + `)+)`), whole: true},
-		{re: escapedQuote},
-		{re: regexp.MustCompile(`^(')((?:[^'"\\]|\\.){6,})`)},
-		{re: regexp.MustCompile(`^()((?:` + jsonBareChar + `)(?:` + jsonBareChar + `|` + dollar + `){5,})`)},
-	}
-	inText = []shape{
-		{re: regexp.MustCompile(`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + unquoted + `)+)`), whole: true},
-		{re: escapedQuote},
-		{re: regexp.MustCompile(`^(')([^']{6,})`)},
-		{re: regexp.MustCompile(`^(")((?:[^"\\]|\\.){6,})`)},
-		{re: regexp.MustCompile(`^()((?:` + unquoted + `|\\.)(?:` + unquoted + `|` + dollar + `|\\.){5,})`)},
-	}
+	inJSON       = shapes(func(c string) []string {
+		bare := c + `|` + jsonShellPair + `|` + nonASCII
+		return []string{
+			`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + bare + `)+)`,
+			escapedQuote.String(),
+			`^(')((?:[^'"\\]|\\.){6,})`,
+			`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
+		}
+	})
+	inText = shapes(func(c string) []string {
+		return []string{
+			`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + c + `)+)`,
+			escapedQuote.String(),
+			`^(')([^']{6,})`,
+			`^(")((?:[^"\\]|\\.){6,})`,
+			`^()((?:` + c + `|\\.)(?:` + c + `|` + dollar + `|\\.){5,})`,
+		}
+	})
 	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
 )
+
+// shapes compiles each expression of, for a value's plain characters, once
+// with those outside every quote and once with those inside one; the first
+// is the whole shape.
+func shapes(of func(chars string) []string) []shape {
+	top, nested := of(plain), of(unquoted)
+	out := make([]shape, len(top))
+	for i := range top {
+		out[i] = shape{re: regexp.MustCompile(top[i]), nested: regexp.MustCompile(nested[i]), whole: i == 0}
+	}
+	return out
+}
+
+// in is the expression sh reads a value with where q is the quote state
+// before its name.
+func (sh shape) in(q quoteState) *regexp.Regexp {
+	if q.open() != 0 || q.unsure {
+		return sh.nested
+	}
+	return sh.re
+}
 
 // variable is a value that names a shell variable rather than holding one,
 // and variables a word that only joins such names.
@@ -309,7 +340,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 			marks = marks[1:]
 		}
 		limit := max(marks[0], at)
-		g := sh.re.FindStringSubmatchIndex(s[at:limit])
+		g := sh.in(outer[i]).FindStringSubmatchIndex(s[at:limit])
 		if g == nil {
 			continue
 		}

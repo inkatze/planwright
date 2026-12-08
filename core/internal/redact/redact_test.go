@@ -124,7 +124,7 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 		`export PASSWORD="hunter2 hunter2" x`:                          `export PASSWORD="[redacted]" x`,
 		`export PASSWORD='hunter2 hunter2' x`:                          `export PASSWORD='[redacted]' x`,
 		`DB_PASSWORD=pa$$w0rd!x run`:                                   `DB_PASSWORD=[redacted] run`,
-		"SECRET=abcdef`id` gh pr merge 5":                              "SECRET=[redacted]`id` gh pr merge 5",
+		"SECRET=abcdef`id` gh pr merge 5":                              "SECRET=[redacted] gh pr merge 5",
 		`export PASSWORD="p\$ssw0rd123" x`:                             `export PASSWORD="[redacted]" x`,
 		`export PASSWORD="abcdefg\"hij" x`:                             `export PASSWORD="[redacted]" x`,
 		`export PASSWORD=" spaced secret" x`:                           `export PASSWORD="[redacted]" x`,
@@ -206,6 +206,24 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 	} {
 		if out := Text(in); out != in {
 			t.Errorf("%s became %s", in, out)
+		}
+	}
+}
+
+// A value outside quotes runs to its next space or quote, as main's
+// redaction read it: a pipe, a parenthesis, an angle bracket or a backtick
+// inside it is part of a password in a URL, a JSON value or a config line,
+// so none of them leaves a tail in clear.
+func TestAnUnquotedValueRunsPastShellPunctuation(t *testing.T) {
+	for in, want := range map[string]string{
+		"password=Pa55<w0rd>!":                       "password=[redacted]",
+		"https://h/x?password=Abc(123)xyzSECRET&u=1": "https://h/x?password=[redacted]&u=1",
+		"DB_PASSWORD=hunter2|secretTail":             "DB_PASSWORD=[redacted]",
+		"api_key=abc`def`ghi run":                    "api_key=[redacted] run",
+		`{"c":"TOKEN=abc(12)3>xyz run"}`:             `{"c":"TOKEN=[redacted] run"}`,
+	} {
+		if out := Text(in); out != want {
+			t.Errorf("%s became %s, want %s", in, out, want)
 		}
 	}
 }
