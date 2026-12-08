@@ -697,18 +697,19 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		// Or come before an escaped slash.
 		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIabc-\/secretbody\n-----END RSA PRIVATE KEY-----"}`:   `"}`,
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIabc--\\\\/secretbody\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
-		// A key cut off before its END marker does not hide the next one.
+		// A key cut off before its END marker is taken with the next one.
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret2\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
-		// A longer dash run in a key with no END marker ends it only before a
-		// BEGIN or END marker.
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2\nsecret3":           "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-------Bsecret2":                   "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----ENsecret2\nsecret3":           "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----BEGsecret2":                   "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----\nsecret2":                    "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----E\nsecret2":                   "",
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----END CERTIFICATE-----\nnext": "-----END CERTIFICATE-----\nnext",
-		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2"}`:            `"}`,
+		// A dash run of any length, and a marker line, are part of a key with no
+		// END marker.
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2\nsecret3":                "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-------Bsecret2":                        "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----ENsecret2\nsecret3":                "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----BEGsecret2":                        "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----\nsecret2":                         "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----E\nsecret2":                        "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----END CERTIFICATE-----\nsecret2":   "",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN CERTIFICATE-----\nsecret2": "",
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2"}`:                 `"}`,
 		// A key in a JSON document that is itself a JSON string.
 		`{"content":"{\n  \"private_key\": \"-----BEGIN ` + `PRIVATE KEY-----\\nMIIEsecret1\\nab\\/secret2\\n-----END PRIVATE KEY-----\\n\"\n}"}`: `\\n\"\n}"}`,
 	} {

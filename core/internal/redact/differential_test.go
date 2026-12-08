@@ -52,6 +52,14 @@ var mainProbes = []string{
 	"curl 'https://h/x?password=Abc(123)xyzSECRET&u=1' -o out",
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----secret2\nsecret3",
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----ENsecret2\nsecret3",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----ENDsecret2\nsecret3",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----END\nsecret3",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\n-----ENDx\nsecret\n-----END RSA PRIVATE KEY-----",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN CERTIFICATE-----\nCERTDATA",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----EN-secret2",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1-----B-secret2\nsecret3",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1- rest",
+	`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIEsecret1-"}`,
 }
 
 // placeholder is what either redaction puts in a credential's place, with

@@ -10,49 +10,17 @@ import (
 )
 
 // keyBody is what a PEM or OpenSSH key holds between its markers: base64,
-// header lines, and newlines raw or JSON-escaped, at any depth of escaping,
-// with any indentation or trailing spaces around them. Spaces count only
-// beside a newline, so a key with no END marker ends where these stop and a
-// quote or a shell word on its marker's line survives. A dash run counts only
-// before a body character, an escaped slash, a line break or the end of the
-// text, and one of five or more only where it starts no BEGIN or END, so a
-// key cut off before its END marker stops at the next key's marker rather
-// than hiding it.
-var keyBody = `(?:` + keyChar + `|-{1,4}(?:` + keyChar + `|` + keyStop + `)|-{5,}` + notMarker + `|\\+/|` + keyBreak + `|: )`
+// dashes, header lines, and newlines raw or JSON-escaped, at any depth of
+// escaping, with any indentation or trailing spaces around them. Spaces count
+// only beside a newline, so a key with no END marker ends where these stop and
+// a quote or a shell word on its marker's line survives. A marker line inside
+// the body is part of it: a key cut off before its END marker takes the next
+// block with it, rather than stopping at its marker or, as a dash run alone
+// would, at the marker's first space.
+const keyBody = `(?:` + keyMarker + `|[A-Za-z0-9+/=:,.-]|\\+/|` + keyBreak + `|: )`
 
-// keyChar is a key body's base64 or header character, keyStop what else may
-// follow a dash run in one.
-const (
-	keyChar = `[A-Za-z0-9+/=:,.]`
-	keyStop = `\\+/|` + keyBreak + `|$`
-)
-
-// notMarker is what may follow a run of five or more dashes in a key body:
-// anything a short run may come before, except the start of BEGIN or END.
-var notMarker = `(?:` + keyCharBut("BE") + `|` + keyStop + `|B` + notSpelling("EGIN") + `|E` + notSpelling("ND") + `)`
-
-// notSpelling matches the start of a key body's text that does not go on to
-// spell word: any of word's leading letters, then a byte other than its next.
-func notSpelling(word string) string {
-	alts := make([]string, len(word))
-	for i := range word {
-		alts[i] = word[:i] + `(?:` + keyCharBut(word[i:i+1]) + `|` + keyStop + `)`
-	}
-	return `(?:` + strings.Join(alts, `|`) + `)`
-}
-
-// keyCharBut is keyChar without the upper-case letters in but.
-func keyCharBut(but string) string {
-	var b strings.Builder
-	b.WriteByte('[')
-	for c := byte('A'); c <= 'Z'; c++ {
-		if strings.IndexByte(but, c) < 0 {
-			b.WriteByte(c)
-		}
-	}
-	b.WriteString(`a-z0-9+/=:,.]`)
-	return b.String()
-}
+// keyMarker is a PEM marker line's text.
+const keyMarker = `-----(?:BEGIN|END) [A-Z ]*-----`
 
 // keyBreak is one or more line breaks in a key, raw or JSON-escaped at any
 // depth, with the spaces or tabs around them.
