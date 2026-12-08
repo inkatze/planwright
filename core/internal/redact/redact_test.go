@@ -221,6 +221,9 @@ func TestAnUnquotedValueRunsPastShellPunctuation(t *testing.T) {
 		"DB_PASSWORD=hunter2|secretTail":             "DB_PASSWORD=[redacted]",
 		"api_key=abc`def`ghi run":                    "api_key=[redacted] run",
 		`{"c":"TOKEN=abc(12)3>xyz run"}`:             `{"c":"TOKEN=[redacted] run"}`,
+		// A word joining quoted parts stops at a backtick, so the joined value
+		// is taken whole rather than cut short at its first quote.
+		"PASSWORD=ab\"hunter2 x\"`": "PASSWORD=[redacted]",
 	} {
 		if out := Text(in); out != want {
 			t.Errorf("%s became %s, want %s", in, out, want)

@@ -160,15 +160,19 @@ var nameHints = []string{"password", "passwd", "secret", "token", "api", "access
 // plain is a character of a value outside every quote, which runs to its next
 // space or quote, a `&`, `;` or `\`, as a value in a URL, a JSON string or a
 // config line does: a pipe, a parenthesis, an angle bracket or a backtick
-// may be part of a password. unquoted is one of a value inside a quoted
-// string a nested shell reads, which stops at that shell's syntax too. A
-// bare value never starts at `$` (a word joining quoted parts may), and a
-// `$` inside it is taken only with the character after it, never before a `(` or a backtick: redacting half a
+// may be part of a password. plainWord is plain in a word joining quoted
+// parts, which ends at a backtick: joined leaves a word holding one to the
+// bare shapes, which would cut it short at its first quote. unquoted is a
+// character of a value inside a quoted string a nested shell reads, which
+// stops at that shell's syntax too. A bare value never starts at `$` (a word
+// joining quoted parts may), and a `$` inside it is taken only with the
+// character after it, never before a `(` or a backtick: redacting half a
 // substitution or pipeline would leave the floor a command it cannot read.
 const (
-	plain    = "[^\\s\"'\\\\&;$]"
-	unquoted = "[^\\s\"'\\\\&;|()<>`$]"
-	dollar   = `\$(?:` + unquoted + `|\$)`
+	plain     = "[^\\s\"'\\\\&;$]"
+	plainWord = "[^\\s\"'\\\\&;$`]"
+	unquoted  = "[^\\s\"'\\\\&;|()<>`$]"
+	dollar    = `\$(?:` + unquoted + `|\$)`
 )
 
 // jsonShellPair is a shell escape as JSON writes it (`\\`, `\"` or `\` before
@@ -210,18 +214,19 @@ type shape struct {
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
-	jsonShapes   = compileShapes(func(c string) []string {
+	jsonShapes   = compileShapes(func(c, w string) []string {
 		bare := c + `|` + jsonShellPair + `|` + nonASCII
+		word := w + `|` + jsonShellPair + `|` + nonASCII
 		return []string{
-			`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + bare + `)+)`,
+			`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + word + `)+)`,
 			escapedQuote.String(),
 			`^(')((?:[^'"\\]|\\.){6,})`,
 			`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
 		}
 	})
-	textShapes = compileShapes(func(c string) []string {
+	textShapes = compileShapes(func(c, w string) []string {
 		return []string{
-			`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + c + `)+)`,
+			`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + w + `)+)`,
 			escapedQuote.String(),
 			`^(')([^']{6,})`,
 			`^(")((?:[^"\\]|\\.){6,})`,
@@ -232,10 +237,10 @@ var (
 )
 
 // compileShapes compiles each expression of, for a value's plain
-// characters, once with those outside every quote and once with those inside
-// one; the first is the whole shape.
-func compileShapes(of func(chars string) []string) []shape {
-	top, nested := of(plain), of(unquoted)
+// characters (bare, and in a joined word), once with those outside every
+// quote and once with those inside one; the first is the whole shape.
+func compileShapes(of func(bare, word string) []string) []shape {
+	top, nested := of(plain, plainWord), of(unquoted, unquoted)
 	out := make([]shape, len(top))
 	for i := range top {
 		out[i] = shape{re: regexp.MustCompile(top[i]), nested: regexp.MustCompile(nested[i]), whole: i == 0}
