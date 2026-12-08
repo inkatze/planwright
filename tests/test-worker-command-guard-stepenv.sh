@@ -65,8 +65,8 @@ assert_defer "the prefix with no command" "env $CTX" Bash "$WT"
 assert_defer "a redirect to a real file" "env $CTX $SREC new-run > out.txt" Bash "$WT"
 
 echo "### the shapes workers prompted on: help, quoted context values"
-# Each allowed line but a control is a shape a worker session raised a prompt
-# for on 0.89.0; a control was approved before and pins that it still is.
+# Each allowed line but a control is a routine worker shape that must not
+# prompt; a control was approved before and pins that it still is.
 assert_allow "step-run.sh --help" "$SR --help" Bash "$WT"
 assert_allow "step-record.sh --help" "$SREC --help" Bash "$WT"
 assert_allow "step-run.sh -h" "$SR -h" Bash "$WT"

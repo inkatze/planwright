@@ -1075,9 +1075,9 @@ worker_check_commands:
 # Whether a dispatched worker also runs its repository's routine test, lint
 # and dependency commands without a prompt: those config/guard-catalog.yaml's
 # worker_checks names for each stack the builder detects in the primary
-# checkout's tracked files, added after worker_check_commands' declarations in the worker's
-# session record at launch and held to the same rules. false keeps only the
-# declared ones.
+# checkout's tracked files, added after worker_check_commands' declarations
+# in the worker's session record at launch and held to the same rules. false
+# keeps only the declared ones.
 worker_stack_checks: true
 
 # How many days a worker's audit log of allow decisions is kept under the
