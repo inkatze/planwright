@@ -530,7 +530,7 @@ assert_exit "an empty --catalog= path is a usage error" 2 $?
 # stack, as worker_check_commands declarations, one per line.
 # ---------------------------------------------------------------------------
 tmp_wc="$(mktemp -d)"
-wc_run() { /bin/bash "$SCRIPT" --worker-checks "$1" 2>/dev/null; }
+wc_run() { PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash "$SCRIPT" --worker-checks "$1" 2>/dev/null; }
 wc_has() {
   # wc_has <label> <output> <declaration>
   if printf '%s\n' "$2" | grep -Fqx -- "$3"; then pass "$1"; else fail "$1: '$3' missing from: $2"; fi

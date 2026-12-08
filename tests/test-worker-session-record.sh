@@ -343,7 +343,7 @@ else
 fi
 set_layer repo-tracked ''
 printf 'draft_rewrite: allow\n' >"$T/env-local.yml"
-cp "$REPO_ROOT/config/defaults.yml" "$T/env-defaults.yml"
+cp "$T/defaults.yml" "$T/env-defaults.yml"
 printf 'draft_rewrite: allow\n' >>"$T/env-defaults.yml"
 REC=$(PLANWRIGHT_LOCAL_CONFIG="$T/env-local.yml" /bin/sh "$WRITER" write "$WT" 2>/dev/null)
 r1=$(field draft_rewrite)
@@ -1295,7 +1295,7 @@ commit_catalog
 write "$WT"
 cc=$(field check_commands)
 case ";$cc;" in
-  *bash* | *";sh "* | *"mix run"*) fail "stack: a machine-local or adopter catalog layer declared: '$cc'" ;;
+  *bash* | *";sh "* | *"mix run"* | *";mix test;"* | *"mix deps.get"*) fail "stack: a machine-local or adopter catalog layer declared, or its supersede kept the seed's mix commands: '$cc'" ;;
   *";make team-check;"*) pass "stack: worker_checks come from the core and repo-tracked layers alone" ;;
   *) fail "stack: with catalog overlays, read '$cc' ($(cat "$T/err"))" ;;
 esac
@@ -1354,16 +1354,18 @@ rm -rf "$MAIN/.claude/catalogs"
 mkdir -p "$MAIN/.claude/catalogs.local" "$MAIN/.claude/local-cats"
 cat >"$MAIN/.claude/local-cats/guard-catalog.yaml" <<'EOC'
 guards:
-  - id: test-local-linked
+  - id: test-elixir
+    supersede: true
     category: test-runner
-    tool: local-linked
-    detect: "nothing-matches.cfg"
+    tool: mix-test
+    detect: "mix.exs"
     core: true
 EOC
 ln -s ../local-cats/guard-catalog.yaml "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
 write "$WT"
 case ";$(field check_commands);" in
-  *";mix test;"*) pass "stack: a machine-local catalog linked inside .claude is read" ;;
+  *";mix test;"*) fail "stack: a linked local catalog was not read: '$(field check_commands)'" ;;
+  *";npm test;"*) pass "stack: a machine-local catalog linked inside .claude is read" ;;
   *) fail "stack: with a linked local catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
 esac
 rm -f "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
