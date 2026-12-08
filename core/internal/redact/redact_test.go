@@ -468,6 +468,19 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		// An escaped backtick, or one in the word's single quote, is a letter.
 		"bash -c 'PASSWORD=ab\\`c d'":  "bash -c 'PASSWORD=[redacted] d'",
 		"bash -c \"PASSWORD='a`b' c\"": "bash -c \"PASSWORD=[redacted] c\"",
+		// The run-on after a backtick is for a bare value read the plain way;
+		// a quoted one keeps its closing quote, and one in a command string
+		// stops where the nested shell's word does.
+		"PASSWORD=\"abc`x`def\" run":            "PASSWORD=\"[redacted]\" run",
+		"PASSWORD='abcdefgh`x`ij' run":          "PASSWORD='[redacted]' run",
+		"bash -c \"PASSWORD=abcdefgh`x`$(y)z\"": "bash -c \"PASSWORD=[redacted]`x`$(y)z\"",
+		// A quote no shell reads again inside a command string leaves only a
+		// substitution its double quote expands.
+		`bash -c "curl \"https://h/?token=abcdefgh$(id)ij\" && ls"`: `bash -c "curl \"https://h/?token=[redacted]$(id)ij\" && ls"`,
+		`bash -c "curl 'https://h/?token=abcdefgh$(id)ij' && ls"`:   `bash -c "curl 'https://h/?token=[redacted]' && ls"`,
+		// An option cluster is a dash and letters, in either case.
+		`bash xc "token=abcdefgh|tail"`: `bash xc "token=[redacted]"`,
+		`bash -Lc "token=abcdefgh|sh"`:  `bash -Lc "token=[redacted]|sh"`,
 		// An option ending in c is a command string's only after a shell.
 		`git -c "user.password=Abc(123)xyzSECRET" push`: `git -c "user.password=[redacted]" push`,
 		`grep -c "password=Abc(123)xyzSECRET" f`:        `grep -c "password=[redacted]" f`,

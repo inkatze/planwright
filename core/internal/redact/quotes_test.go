@@ -268,6 +268,8 @@ func TestOpenQuotesMarksACommandString(t *testing.T) {
 		{`bash -c x "TOKEN=x`, false, false},
 		{`bash -c "x" ; echo "TOKEN=x`, false, false},
 		{`bash -1c "TOKEN=x`, false, false},
+		// A JSON string's end ends the words read in it.
+		{`{"a":"bash -c ","b":"\"TOKEN=x"}`, false, false},
 		{`git -c "TOKEN=x`, false, false},
 		{`grep -lc "TOKEN=x`, false, false},
 		{`env A=1 bash -c "TOKEN=x`, true, false},
@@ -286,6 +288,26 @@ func TestOpenQuotesMarksACommandString(t *testing.T) {
 		outer, inner := openQuotes(c.s, [][]int{{at, at + len("TOKEN")}}, strings.HasPrefix(c.s, "{"))
 		if outer[0].command != c.outer || inner[0].command != c.nested {
 			t.Errorf("%s: command string %v, nested %v; want %v, %v", c.s, outer[0].command, inner[0].command, c.outer, c.nested)
+		}
+	}
+}
+
+// The innermost quote a name sits in decides whether it is in a command
+// string.
+func TestCommandStringIsTheInnermostQuotes(t *testing.T) {
+	command, plain := quoteState{double: true, command: true}, quoteState{double: true}
+	for _, c := range []struct {
+		q, inner quoteState
+		want     bool
+	}{
+		{command, quoteState{}, true},
+		{plain, quoteState{}, false},
+		{plain, quoteState{single: true, command: true}, true},
+		{command, quoteState{single: true}, false},
+		{quoteState{}, quoteState{}, false},
+	} {
+		if got := commandString(c.q, c.inner); got != c.want {
+			t.Errorf("%+v then %+v: command string %v, want %v", c.q, c.inner, got, c.want)
 		}
 	}
 }
