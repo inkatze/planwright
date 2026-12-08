@@ -314,7 +314,7 @@ for status in Draft Ready Active Done Retired Superseded; do
   printf '# Requirements\n\n**Status:** %s\n' "$status" >"$clone/specs/demo/requirements.md"
   g -C "$clone" add specs/demo/requirements.md || fail "[amendment] could not stage the $status status"
   g -C "$clone" commit -q -m "mark demo $status" || fail "[amendment] could not commit the $status status"
-  (cd "$clone" && "$SCRIPT" demo) >/dev/null 2>&1 || fail "[amendment] the $status spec's amendment branch refused to push"
+  (cd "$clone" && PLANWRIGHT_WORKER_SCOPE=kickoff-demo-a3 "$SCRIPT" demo) >/dev/null 2>&1 || fail "[amendment] the $status spec's amendment branch refused to push"
   [ "$(g -C "$origin" rev-parse planwright/demo/amendment-3)" = "$(g -C "$clone" rev-parse HEAD)" ] || fail "[amendment] the $status spec's amendment push did not reach origin"
 done
 pass "[amendment] the push takes no account of spec status: a spec's amendment branch pushes whatever its status"
