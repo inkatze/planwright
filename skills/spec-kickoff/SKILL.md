@@ -137,12 +137,12 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    - **Otherwise (main checkout or another worktree):** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
-     native mechanism (never raw `git worktree`, D-37); if neither, create
-     both, then `git switch -c <branch>` inside it, off the current main view.
+     native mechanism (never raw `git worktree`, D-37); if neither and the main
+     view holds the bundle, create both, then `git switch -c <branch>` inside
+     it, off the main view.
    - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
      write the brief in place, skip every branch/commit/push/PR step, and surface
-     at the end what was skipped. **No remote configured:** proceed; the push/PR
-     step degrades when reached.
+     at the end what was skipped.
 3. **Verify the bundle and select the mode.** All four files must exist
    (`requirements.md`, `design.md`, `tasks.md`, `test-spec.md`). A missing file
    or unreadable status is a structural defect: surface it and point at
