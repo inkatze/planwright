@@ -419,7 +419,10 @@ cleared() {
 session_absent() {
   SABSENT=0
   [ -n "$1" ] || return 0
-  sa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null) || :
+  # Exit 1 is clearance not granted, still an answer; any other failure
+  # leaves the row held.
+  sa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null)
+  case $? in 0 | 1) ;; *) return 0 ;; esac
   if printf '%s\n' "$sa_out" | awk -F '\t' '$1 == "window" && $2 == "session" && $7 == "absent" { f = 1 } END { exit !f }'; then
     SABSENT=1
   fi
