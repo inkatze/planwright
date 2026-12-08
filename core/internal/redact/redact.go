@@ -164,17 +164,16 @@ var nameHints = []string{"password", "passwd", "secret", "token", "api", "access
 // backslash is no plain character; the shapes take it with the character it
 // escapes. plainWord is plain in a word joining quoted parts, which ends at a
 // backtick: joined leaves a word holding one to the bare shapes, which would
-// cut it short at its first quote. unquoted is a character of a value inside
-// a command string, which stops at the nested shell's syntax too. A bare
-// value never starts at `$` (a word joining quoted parts may), and a `$`
-// inside it is taken only with the character after it, never before a `(` or
-// a backtick: redacting half a substitution or pipeline would leave the floor
-// a command it cannot read.
+// cut it short at its first quote. A value inside a command string is
+// plainWord too, a backtick there being a substitution the nested reading
+// takes with its word. A bare value never starts at `$` (a word joining quoted
+// parts may), and a `$` inside it is taken only with the character after it,
+// never before a `(` or a backtick: redacting half a substitution would leave
+// the floor a command it cannot read.
 const (
 	plain     = "[^\\s\"'\\\\&;$]"
 	plainWord = "[^\\s\"'\\\\&;$`]"
-	unquoted  = "[^\\s\"'\\\\&;|()<>`$]"
-	dollar    = `\$(?:` + unquoted + `|\$)`
+	dollar    = `\$(?:` + "[^\\s\"'\\\\&;|()<>`$]" + `|\$)`
 )
 
 // jsonShellPair is a shell escape as JSON writes it (`\\`, `\"` or `\` before
@@ -267,7 +266,7 @@ func wordFor(inJSON bool) *regexp.Regexp {
 // again (re) and once with those of one inside a command string (nested);
 // the first is the whole shape.
 func compileShapes(of func(bareChar, wordChar string) []string) []shape {
-	top, nested := of(plain, plainWord), of(unquoted, unquoted)
+	top, nested := of(plain, plainWord), of(plainWord, plainWord)
 	out := make([]shape, len(top))
 	for i := range top {
 		out[i] = shape{re: regexp.MustCompile(top[i]), nested: regexp.MustCompile(nested[i]), whole: i == 0}
@@ -759,16 +758,19 @@ func unicodeEscape(hex string) byte {
 }
 
 // stops are the bytes that end an unquoted shell word, operators those
-// that start a command.
+// that start a command. A value's word ends only at valueEnds: a pipe, a
+// parenthesis or an angle bracket may be part of a password, as for a value
+// outside every quote.
 const (
 	operators = ";&|()<>"
 	stops     = " \t\n" + operators
+	valueEnds = " \t\n&;"
 )
 
 // quotedNames redacts the value of each name in s that sits inside a quoted
 // string, read as nestedValue reads it, and reports whether it redacted any.
 // In a command string, as `bash -c "..."` hands to a nested shell, it leaves
-// what follows the value's first space or shell operator outside the quotes
+// what follows the value's first space, `&` or `;` outside the quotes
 // opened within it; in any other quoted string the value runs to the
 // string's close. Either way it leaves text the shell glues on after the
 // close of a quote the name sits in.
@@ -846,10 +848,10 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 // inner being the nested shell's quote state at the name; the innermost of
 // the two decides how. A name the nested shell reads unquoted in the command
 // string q has its value read as that shell reads it, through the quotes
-// opened within it, to its first space or shell operator outside them, a
+// opened within it, to its first space, `&` or `;` outside them, a
 // backtick substitution in its word taken with it. One inside a command
 // string of the nested shell's own is read a level deeper still, as text that
-// quote hands on, to its first space or shell operator. One inside a quote no
+// quote hands on, to its first space, `&` or `;`. One inside a quote no
 // shell reads again, the shell's own (see quotedValue) or the nested
 // shell's, runs to that quote's close. The value never runs past a line break
 // or the close of a quote the name sits in. It returns where the value ends,
@@ -1035,7 +1037,7 @@ func (r *valueReader) step(b byte) (stop, leave bool) {
 		return false, true
 	}
 	quoted := r.word.open() != 0
-	if !r.word.escaped && !quoted && strings.IndexByte(stops, b) >= 0 {
+	if !r.word.escaped && !quoted && strings.IndexByte(valueEnds, b) >= 0 {
 		return true, false
 	}
 	// A shell operator inside a quote the value opens is a command to any

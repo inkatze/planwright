@@ -302,13 +302,17 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		"echo \"x\ny\" TOKEN='abcdef\nghi\\' ; bash -c \"PASSWORD=ab'cdefgh'\"": "echo \"x\ny\" TOKEN='[redacted]' ; bash -c \"PASSWORD=[redacted]\"",
 		// An escaped quote the other shapes take keeps the commands after it.
 		`bash -c "password=abcdefgh\"; rm -rf /; \""`: `bash -c "password=[redacted]; rm -rf /; \""`,
-		// Every shell operator ends an unquoted value.
-		`bash -c "password=abc|sh"`:        `bash -c "password=[redacted]|sh"`,
+		// An `&` or `;` ends an unquoted value; a pipe, a parenthesis or an
+		// angle bracket is part of it.
 		`bash -c "password=abc&&rm -rf /"`: `bash -c "password=[redacted]&&rm -rf /"`,
-		`bash -c "password=abc>out"`:       `bash -c "password=[redacted]>out"`,
-		`bash -c "password=abc<in"`:        `bash -c "password=[redacted]<in"`,
-		// So does one in a command string on its own line.
-		`bash -c "TOKEN=abcdefg|sh x"`: `bash -c "TOKEN=[redacted]|sh x"`,
+		`bash -c "password=abc|sh"`:        `bash -c "password=[redacted]"`,
+		`bash -c "password=abc>out"`:       `bash -c "password=[redacted]"`,
+		`bash -c "password=abc<in"`:        `bash -c "password=[redacted]"`,
+		// So in a command string on its own line.
+		`bash -c "TOKEN=abcdefg|sh x"`: `bash -c "TOKEN=[redacted] x"`,
+		// A word holding a quote the value opens and closes around an operator
+		// is left to the other shapes, which take it whole.
+		`bash -c "eval password=x\"|sh\""`: `bash -c "eval password=[redacted]"`,
 		// One where the quote readings disagree on the name's string is read
 		// the plain way, as no command string is certain there: a stray
 		// apostrophe in prose leaves the value whole.
@@ -316,6 +320,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		"I don't know\nDB_PASSWORD=Pa55w0rd|Zq9Xk2Lm7Rt4Vb8": "I don't know\nDB_PASSWORD=[redacted]",
 		"I don't know\nDB_PASSWORD=Pa5|Zq9Xk2Lm7Rt4Vb8":      "I don't know\nDB_PASSWORD=[redacted]",
 		"it's\nTOKEN=a(1)<b>secretTail done":                 "it's\nTOKEN=[redacted] done",
+		"I don't know\nDB_PASSWORD=Pa5`x`Zq9Xk2 done":        "I don't know\nDB_PASSWORD=[redacted] done",
+		"echo \"a\nTOKEN=abcdefgh`x`ij rest\"":               "echo \"a\nTOKEN=[redacted] rest\"",
 		// An escaped operator outside the value's own quote is part of the value.
 		`bash -c "password=a\;b\"c d\" x"`: `bash -c "password=[redacted] x"`,
 		// An escape or a `$` before a quote outside the outer string is read so.
@@ -415,7 +421,7 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		// after the outer close, reaches the nested shell as a command.
 		`bash -c "password=a'b ; rm -rf /"' ; eval $password'`, `{"c":"bash -c \"password=a'b ; rm -rf /\"' ; eval $password'"}`,
 		`bash -c 'password=a"b ; rm -rf /'\"' ; eval $password'`,
-		`bash -c "eval password=x\" && rm -rf / && \""`, `bash -c "eval password=x\"|sh\""`,
+		`bash -c "eval password=x\" && rm -rf / && \""`,
 		// A value of quotes alone holds no credential.
 		`bash -c "token=\"'\"" ; rm -rf /`,
 		// Nor does what such a string hands on, so a value later in its word is
@@ -446,25 +452,25 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		// which take it to the substitution.
 		`echo "password=Abc(1)xyz$(id)" ; ls`: `echo "password=[redacted]$(id)" ; ls`,
 		// A command string is read as its shell reads it.
-		`bash -c "password=abc|sh"`:           `bash -c "password=[redacted]|sh"`,
-		`bash -lc "password=abc|sh"`:          `bash -lc "password=[redacted]|sh"`,
-		`eval "password=abc|sh"`:              `eval "password=[redacted]|sh"`,
-		`x; eval 'password=abc|sh'`:           `x; eval 'password=[redacted]|sh'`,
-		`sh -c 'eval "token=abc|sh"'`:         `sh -c 'eval "token=[redacted]|sh"'`,
-		`env FOO=1 bash -c "password=abc|sh"`: `env FOO=1 bash -c "password=[redacted]|sh"`,
-		`/bin/sh -c "password=abc|sh"`:        `/bin/sh -c "password=[redacted]|sh"`,
-		`su - root -c "password=abc|sh"`:      `su - root -c "password=[redacted]|sh"`,
-		`sudo -u x zsh -lc 'password=abc|sh'`: `sudo -u x zsh -lc 'password=[redacted]|sh'`,
-		`/usr/bin/env dash -c "token=abc|sh"`: `/usr/bin/env dash -c "token=[redacted]|sh"`,
-		`ksh -x -c "token=abc|sh"`:            `ksh -x -c "token=[redacted]|sh"`,
+		`bash -c "password=abc|sh x"`:           `bash -c "password=[redacted] x"`,
+		`bash -lc "password=abc|sh x"`:          `bash -lc "password=[redacted] x"`,
+		`eval "password=abc|sh x"`:              `eval "password=[redacted] x"`,
+		`x; eval 'password=abc|sh x'`:           `x; eval 'password=[redacted] x'`,
+		`sh -c 'eval "token=abc|sh x"'`:         `sh -c 'eval "token=[redacted] x"'`,
+		`env FOO=1 bash -c "password=abc|sh x"`: `env FOO=1 bash -c "password=[redacted] x"`,
+		`/bin/sh -c "password=abc|sh x"`:        `/bin/sh -c "password=[redacted] x"`,
+		`su - root -c "password=abc|sh x"`:      `su - root -c "password=[redacted] x"`,
+		`sudo -u x zsh -lc 'password=abc|sh x'`: `sudo -u x zsh -lc 'password=[redacted] x'`,
+		`/usr/bin/env dash -c "token=abc|sh x"`: `/usr/bin/env dash -c "token=[redacted] x"`,
+		`ksh -x -c "token=abc|sh x"`:            `ksh -x -c "token=[redacted] x"`,
 		// In a command string a backtick substitution is part of the value's
 		// word, taken with it however short the value before it.
-		"bash -c \"PASSWORD=abc`x`def|sh\"":                   "bash -c \"PASSWORD=[redacted]|sh\"",
-		"bash -c \"PASSWORD=abcdefgh`x`ijkl|sh\"":             "bash -c \"PASSWORD=[redacted]|sh\"",
-		"bash -c 'PASSWORD=ab`id` && ls'":                     "bash -c 'PASSWORD=[redacted] && ls'",
-		"bash -c \"TOKEN=a`echo x y`b c\"":                    "bash -c \"TOKEN=[redacted] c\"",
-		`{"c":"bash -c \"PASSWORD=abc` + "`x`" + `def|sh\""}`: `{"c":"bash -c \"PASSWORD=[redacted]|sh\""}`,
-		"bash -c \"eval 'PASSWORD=ab`x y` c'\"":               "bash -c \"eval 'PASSWORD=[redacted] c'\"",
+		"bash -c \"PASSWORD=abc`x`def|sh x\"":                   "bash -c \"PASSWORD=[redacted] x\"",
+		"bash -c \"PASSWORD=abcdefgh`x`ijkl|sh x\"":             "bash -c \"PASSWORD=[redacted] x\"",
+		"bash -c 'PASSWORD=ab`id` && ls'":                       "bash -c 'PASSWORD=[redacted] && ls'",
+		"bash -c \"TOKEN=a`echo x y`b c\"":                      "bash -c \"TOKEN=[redacted] c\"",
+		`{"c":"bash -c \"PASSWORD=abc` + "`x`" + `def|sh x\""}`: `{"c":"bash -c \"PASSWORD=[redacted] x\""}`,
+		"bash -c \"eval 'PASSWORD=ab`x y` c'\"":                 "bash -c \"eval 'PASSWORD=[redacted] c'\"",
 		// An escaped backtick, or one in the word's single quote, is a letter.
 		"bash -c 'PASSWORD=ab\\`c d'":  "bash -c 'PASSWORD=[redacted] d'",
 		"bash -c \"PASSWORD='a`b' c\"": "bash -c \"PASSWORD=[redacted] c\"",
@@ -479,14 +485,24 @@ func TestOnlyACommandStringIsReadAsANestedShellReadsIt(t *testing.T) {
 		`bash -c "curl \"https://h/?token=abcdefgh$(id)ij\" && ls"`: `bash -c "curl \"https://h/?token=[redacted]$(id)ij\" && ls"`,
 		`bash -c "curl 'https://h/?token=abcdefgh$(id)ij' && ls"`:   `bash -c "curl 'https://h/?token=[redacted]' && ls"`,
 		// An option cluster is a dash and letters, in either case.
-		`bash xc "token=abcdefgh|tail"`: `bash xc "token=[redacted]"`,
-		`bash -Lc "token=abcdefgh|sh"`:  `bash -Lc "token=[redacted]|sh"`,
+		`bash xc "token=abcdefgh|tail x"`: `bash xc "token=[redacted]"`,
+		`bash -Lc "token=abcdefgh|sh x"`:  `bash -Lc "token=[redacted] x"`,
 		// An option ending in c is a command string's only after a shell.
 		`git -c "user.password=Abc(123)xyzSECRET" push`: `git -c "user.password=[redacted]" push`,
 		`grep -c "password=Abc(123)xyzSECRET" f`:        `grep -c "password=[redacted]" f`,
 		`ps -c "token=Abc(1)secretTail|x"`:              `ps -c "token=[redacted]"`,
 		`curl -c "token=Abc(1)secretTail" https://h`:    `curl -c "token=[redacted]" https://h`,
 		`bash x ; git -c "password=Abc(1)secretTail"`:   `bash x ; git -c "password=[redacted]"`,
+		// Inside a command string a value runs through a pipe, a parenthesis or
+		// an angle bracket to its word's end, as main reads it: one may be part
+		// of a password. A substitution still ends it.
+		`bash -c 'TOKEN=ab(1)cd rm'`:                                                 `bash -c 'TOKEN=[redacted] rm'`,
+		`bash -c 'TOKEN=ab(1)cd$(id) rm'`:                                            `bash -c 'TOKEN=[redacted]$(id) rm'`,
+		`bash -c 'TOKEN=abcdefgh|cd<x>y rm'`:                                         `bash -c 'TOKEN=[redacted] rm'`,
+		`bash -c "eval 'TOKEN=ab|cd x'"`:                                             `bash -c "eval 'TOKEN=[redacted] x'"`,
+		`{"c":"bash -c 'TOKEN=ab(1)cd rm'"}`:                                         `{"c":"bash -c 'TOKEN=[redacted] rm'"}`,
+		`{"c":"bash -c 'TOKEN=abcPASSWORD=x(1)secretTail rm'"}` + "\n" + `{"c":"x"}`: `{"c":"bash -c 'TOKEN=[redacted] rm'"}` + "\n" + `{"c":"x"}`,
+		`{"c":"bash -c 'TOKEN=ab(1)cd$(id) rm'"}` + "\n" + `{"c":"x"}`:               `{"c":"bash -c 'TOKEN=[redacted]$(id) rm'"}` + "\n" + `{"c":"x"}`,
 		// A quote inside a command string is that shell's own, read the same way.
 		`bash -c "curl 'https://h/x?password=Abc(123)xyzSECRET&u=1' && ls"`: `bash -c "curl 'https://h/x?password=[redacted]' && ls"`,
 		`{"c":"sh -c \"curl 'https://h/?token=a(1)secretTail' ; ls\""}`:     `{"c":"sh -c \"curl 'https://h/?token=[redacted]' ; ls\""}`,
