@@ -110,7 +110,7 @@ renamed (one naming five, 5h, hour or session for the five-hour window; seven,
 7d, week or day for the weekly, `seven_day_overage_included` among them) makes
 the window unknown instead, and it then needs a post-hold reading of its own
 below its threshold. A frame with no `unifiedWindows` object is no reading at
-all, never one with no limits. A five-hour reading
+all, never one with no limits. A reading of either window
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
 as 1, so 100%, with its reset. A threshold set the usage gate refuses as
 malformed clears nothing either.

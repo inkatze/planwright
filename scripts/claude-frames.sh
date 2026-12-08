@@ -17,7 +17,7 @@
 #   frame  received  session-util  session-reset  weekly-util  weekly-reset  end
 # The session window is the frame's five_hour window and the weekly its
 # seven_day; a utilization is the frame's fraction (0 to 1, at most 16 bytes),
-# a reset epoch seconds (at most 15 digits). A five-hour window over its limit
+# a reset epoch seconds (at most 15 digits). A window over its limit
 # reads above 1 and is stored as 1, the limit, with its reset. A window the
 # frame carries otherwise outside that grammar is `-` in both fields, and one
 # the frame leaves out is `absent` in both: an account with no five-hour
@@ -178,7 +178,7 @@ if [ "$verb" = persist ]; then
   stored=$(head -c "$LINE_MAX" | awk -v now="$now" "$GRAMMAR"'
     # The object a key opens inside obj, without its braces; the window
     # objects are flat, so the first closing brace ends one.
-    function window(obj, key, atlimit,   p, body, e, u, r) {
+    function window(obj, key,   p, body, e, u, r) {
       # Absent only when the key is missing: a window present in a shape this
       # parser does not read (null, spaced) is unknown, never "no limit".
       if (!index(obj, "\"" key "\"")) return "absent\tabsent"
@@ -192,7 +192,7 @@ if [ "$verb" = persist ]; then
       r = field(body, "resetsAt")
       # Over its limit the window is exhausted, not unreadable: stored at the
       # limit, it holds a clearance until its reset and then ages out.
-      if (atlimit && u ~ /^[0-9]+(\.[0-9]+)?$/ && length(u) <= 16 && u + 0 > 1 && reset_ok(r)) u = 1
+      if (u ~/^[0-9]+(\.[0-9]+)?$/ && length(u) <= 16 && u + 0 > 1 && reset_ok(r)) u = 1
       if (!util_ok(u) || !reset_ok(r)) return "-\t-"
       return u "\t" r
     }
@@ -250,8 +250,8 @@ if [ "$verb" = persist ]; then
       }
       if (depth) exit 1
       obj = substr(rest, 1, i - 2)
-      s = window(obj, "five_hour", 1)
-      w = window(obj, "seven_day", 0)
+      s = window(obj, "five_hour")
+      w = window(obj, "seven_day")
       # Left out reads as no limit for that window, whatever other windows the
       # frame carries, unless another key may be that window renamed.
       nk = split(topkeys(obj), ka, " ")

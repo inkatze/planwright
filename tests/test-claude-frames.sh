@@ -148,7 +148,7 @@ for bad in '{"type":"result","subtype":"success"}' \
   [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: an unusable line replaced the stored frame: $bad"
 done
 # One window in range and one out keeps the good one only.
-frame 0.2 $((NOW + HOUR)) 7 $((NOW + HOUR)) | cf persist --dir "$w" --now $((NOW + 180)) \
+frame 0.2 $((NOW + HOUR)) -0.5 $((NOW + HOUR)) | cf persist --dir "$w" --now $((NOW + 180)) \
   || fail "persist: a frame with one usable window was refused"
 [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 180))${TAB}0.2${TAB}$((NOW + HOUR))${TAB}-${TAB}-${TAB}end" ] \
   || fail "persist: the out-of-range window was not dropped: $(cat "$w/ratelimit")"
@@ -179,6 +179,10 @@ frame 1.17 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $(
   || fail "persist: a frame with a five-hour window over its limit was refused"
 [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}1${TAB}$((NOW + HOUR))${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
   || fail "persist: a five-hour window over its limit was not stored at the limit: $(cat "$w/ratelimit")"
+frame 0.3 $((NOW + HOUR)) 1.05 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 425)) \
+  || fail "persist: a frame with a weekly window over its limit was refused"
+[ "$(cut -f5,6 "$w/ratelimit")" = "1${TAB}$((NOW + 86400))" ] \
+  || fail "persist: a weekly window over its limit was not stored at the limit: $(cat "$w/ratelimit")"
 # A window the frame carries out of grammar otherwise is unknown (`-`).
 frame 1e3 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 430)) \
   || fail "persist: a frame with an unreadable five-hour utilization was refused"
@@ -281,7 +285,7 @@ for bad in '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}' 
   [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no unifiedWindows object replaced the stored frame: $bad"
 done
 rc=0
-frame 1e3 $((NOW + HOUR)) 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 610)) 2>/dev/null || rc=$?
+frame 1e3 $((NOW + HOUR)) 1e3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 610)) 2>/dev/null || rc=$?
 [ "$rc" = 1 ] || fail "persist: a frame with both windows unknown exited $rc, not 1"
 [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no reading replaced the stored frame"
 pass "a window the frame leaves out is absent unless a key may be it renamed, one out of grammar unknown, and a frame with neither known is refused"
@@ -522,6 +526,15 @@ win "$out" weekly | grep -q "${TAB}above$" || fail "clearance: the hot weekly re
 rc=0
 out=$(cf clearance --since "$SINCE" --now $((NOW + 2 * HOUR))) || rc=$?
 [ "$rc" = 0 ] || fail "clearance: a post-hold weekly reading over threshold held past its reset: $out"
+# A post-hold weekly reading over its limit is the exhausted window, held
+# until its reset beside a newer frame with no limits.
+put hot $((NOW - 120)) 0.10 $((NOW + HOUR)) 1.05 $((NOW + 2 * HOUR))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a post-hold weekly reading over its limit did not keep the hold beside no limits: $out"
+win "$out" weekly | grep -q "${TAB}absent$" && fail "clearance: a post-hold weekly reading over its limit let the window read absent: $out"
+[ "$(cut -f5,6 "$home/fleet/streamjson/hot/ratelimit")" = "1${TAB}$((NOW + 2 * HOUR))" ] \
+  || fail "persist: the over-limit weekly reading was not stored at the limit: $(cat "$home/fleet/streamjson/hot/ratelimit")"
 # A pre-hold frame with no limits is no evidence.
 new_home no-limits-prehold
 put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))

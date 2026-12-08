@@ -225,10 +225,10 @@ one from the account used before a switch, holds nothing, and neither does a
 hold on it set before the switch. A reading of the window a background
 session receives after the limit was hit, at or over the window's lowest
 restriction threshold, keeps it from reading absent until its own reset (the
-status line's figure does not), and a five-hour one over the limit counts as
-100%. A reading that carries a window whose name looks like the missing one
-(the five-hour one renamed, say) never counts as having none; that window
-then needs a reading of its own, as before.
+status line's figure does not), and one over the limit counts as 100%. A
+reading that carries a window whose name looks like the missing one (the
+five-hour one renamed, say) never counts as having none; that window then
+needs a reading of its own, as before.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
