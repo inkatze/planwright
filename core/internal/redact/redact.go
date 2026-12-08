@@ -162,8 +162,8 @@ var nameHints = []string{"password", "passwd", "secret", "token", "api", "access
 // config line does: a pipe, a parenthesis, an angle bracket or a backtick
 // may be part of a password. unquoted is one of a value inside a quoted
 // string a nested shell reads, which stops at that shell's syntax too. A
-// bare value never starts at `$`, and a `$` inside it is taken only with
-// the character after it, never before a `(` or a backtick: redacting half a
+// bare value never starts at `$` (a word joining quoted parts may), and a
+// `$` inside it is taken only with the character after it, never before a `(` or a backtick: redacting half a
 // substitution or pipeline would leave the floor a command it cannot read.
 const (
 	plain    = "[^\\s\"'\\\\&;$]"
@@ -210,7 +210,7 @@ type shape struct {
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
-	inJSON       = shapes(func(c string) []string {
+	jsonShapes   = compileShapes(func(c string) []string {
 		bare := c + `|` + jsonShellPair + `|` + nonASCII
 		return []string{
 			`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + bare + `)+)`,
@@ -219,7 +219,7 @@ var (
 			`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
 		}
 	})
-	inText = shapes(func(c string) []string {
+	textShapes = compileShapes(func(c string) []string {
 		return []string{
 			`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + c + `)+)`,
 			escapedQuote.String(),
@@ -231,16 +231,24 @@ var (
 	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
 )
 
-// shapes compiles each expression of, for a value's plain characters, once
-// with those outside every quote and once with those inside one; the first
-// is the whole shape.
-func shapes(of func(chars string) []string) []shape {
+// compileShapes compiles each expression of, for a value's plain
+// characters, once with those outside every quote and once with those inside
+// one; the first is the whole shape.
+func compileShapes(of func(chars string) []string) []shape {
 	top, nested := of(plain), of(unquoted)
 	out := make([]shape, len(top))
 	for i := range top {
 		out[i] = shape{re: regexp.MustCompile(top[i]), nested: regexp.MustCompile(nested[i]), whole: i == 0}
 	}
 	return out
+}
+
+// shapesFor is the value shapes for JSON text or for plain text.
+func shapesFor(isJSON bool) []shape {
+	if isJSON {
+		return jsonShapes
+	}
+	return textShapes
 }
 
 // in is the expression sh reads a value with where q is the quote state
@@ -286,7 +294,7 @@ func Text(s string) string {
 	if names == nil {
 		return s
 	}
-	shapes, isJSON := inText, json.Valid([]byte(s))
+	isJSON := json.Valid([]byte(s))
 	// A quoted name's value is read first, as the nested shell reads it; its
 	// placeholder carries a mark the shapes leave alone, so none runs past
 	// where that shell ends the value. Text holding every mark has none, and
@@ -298,16 +306,13 @@ func Text(s string) string {
 		}
 		return "[redacted]"
 	}
-	if isJSON {
-		shapes = inJSON
-	}
 	if t, changed := quotedNames(s, names, isJSON, mark); changed {
 		s, names = t, nameEnd.FindAllStringIndex(t, -1)
 	}
 	// Shape by shape, so a quoted value is taken before a bare one, which
 	// would otherwise run into the quoted value's name. The names are found
 	// again only when a shape changed the text.
-	for _, sh := range shapes {
+	for _, sh := range shapesFor(isJSON) {
 		if t, changed := assign(s, names, sh, isJSON, mark); changed {
 			s, names = t, nameEnd.FindAllStringIndex(t, -1)
 		}
@@ -510,9 +515,10 @@ func (q *quoteState) open() byte {
 }
 
 // openQuotes reports, for each of names in order, the shell quote it sits
-// inside, none when its open is 0. The text is read two ways at once, carrying a quote
-// across lines as the shell does and afresh at each line as prose with a
-// stray apostrophe needs, and a quote counts only where both agree. JSON is
+// inside, none when it sits outside every quote. The text is read two ways
+// at once, carrying a quote across lines as the shell does and afresh at
+// each line as prose with a stray apostrophe needs, and a quote counts only
+// where both agree. JSON is
 // read within each of its strings, through its escapes. One pass serves
 // every name. inner is, for a name inside a quote, the reading of the shell
 // the word holding that quoted string is handed to: quoted parts joined into
@@ -642,11 +648,8 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 
 // shapeReach is the furthest any shape reads a value starting at s[at].
 func shapeReach(s string, at int, isJSON bool) int {
-	shapes, end := inText, at
-	if isJSON {
-		shapes = inJSON
-	}
-	for _, sh := range shapes {
+	end := at
+	for _, sh := range shapesFor(isJSON) {
 		if g := sh.re.FindStringIndex(s[at:]); g != nil {
 			end = max(end, at+g[1])
 		}

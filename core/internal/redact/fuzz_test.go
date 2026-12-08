@@ -160,12 +160,10 @@ func isHex(s string) bool {
 	return true
 }
 
-// wholeShape is the joined-word shape, for JSON or for text.
+// wholeShape is the joined-word shape inside a quoted string, for JSON or
+// for text.
 func wholeShape(isJSON bool) *regexp.Regexp {
-	if isJSON {
-		return inJSON[0].re
-	}
-	return inText[0].re
+	return shapesFor(isJSON)[0].nested
 }
 
 // insideQuotedReach reports whether the name at in[at] lies inside the value
