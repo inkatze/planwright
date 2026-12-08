@@ -386,7 +386,10 @@ if [ -n "$primary" ]; then
     [ -z "$errf" ] || rm -f "$errf"
     stack=$(printf '%s' "$stack" | tr '\n' ';')
     case $stack in
-      *[[:cntrl:]]*) stack='' ;;
+      *[[:cntrl:]]*)
+        stack=''
+        printf '%s: the stack check commands hold a control character; the worker gets none\n' "$me" >&2
+        ;;
     esac
     raw=${raw:+$raw;}$stack
   fi

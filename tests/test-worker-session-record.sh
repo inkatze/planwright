@@ -1280,6 +1280,17 @@ case ";$cc;" in
   *) fail "stack: with catalog overlays, read '$cc' ($(cat "$T/err"))" ;;
 esac
 rm -rf "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
+# Stack output holding a control character adds none, aloud.
+mkdir -p "$MAIN/.claude/catalogs"
+printf 'guards:\n  - id: test-team-x\n    category: test-runner\n    tool: team-x\n    detect: "mix.exs"\n    core: true\n    worker_checks: "make\tteam"\n' \
+  >"$MAIN/.claude/catalogs/guard-catalog.yaml"
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'control character' "$T/err"; then
+  pass "stack: a control character in the stack output adds nothing and warns"
+else
+  fail "stack: control character read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+rm -rf "$MAIN/.claude/catalogs"
 # The knob is read typed: a value that is not true or false adds none, aloud.
 set_layer machine-local 'worker_stack_checks: yes'
 write "$WT"
