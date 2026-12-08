@@ -281,11 +281,11 @@ func shapesFor(inJSON bool) []shape {
 }
 
 // in is the expression sh reads a value with where q is the quote state
-// before its name and inner the nested shell's: nested where the innermost
-// quote the name sits in is a command string, or where the quote readings
-// disagree.
+// before its name and inner the nested shell's: nested only where the
+// innermost quote the name sits in is surely a command string. Where the
+// quote readings disagree, none is sure, as after a stray apostrophe in prose.
 func (sh shape) in(q, inner quoteState) *regexp.Regexp {
-	if q.unsure || commandString(q, inner) {
+	if !q.unsure && commandString(q, inner) {
 		return sh.nested
 	}
 	return sh.re

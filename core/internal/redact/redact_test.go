@@ -307,8 +307,15 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "password=abc&&rm -rf /"`: `bash -c "password=[redacted]&&rm -rf /"`,
 		`bash -c "password=abc>out"`:       `bash -c "password=[redacted]>out"`,
 		`bash -c "password=abc<in"`:        `bash -c "password=[redacted]<in"`,
-		// So does one where the quote readings disagree on the name's string.
-		"echo \"a\nTOKEN=abcdefg|sh x\"": "echo \"a\nTOKEN=[redacted]|sh x\"",
+		// So does one in a command string on its own line.
+		`bash -c "TOKEN=abcdefg|sh x"`: `bash -c "TOKEN=[redacted]|sh x"`,
+		// One where the quote readings disagree on the name's string is read
+		// the plain way, as no command string is certain there: a stray
+		// apostrophe in prose leaves the value whole.
+		"echo \"a\nTOKEN=abcdefg|sh x\"":                     "echo \"a\nTOKEN=[redacted] x\"",
+		"I don't know\nDB_PASSWORD=Pa55w0rd|Zq9Xk2Lm7Rt4Vb8": "I don't know\nDB_PASSWORD=[redacted]",
+		"I don't know\nDB_PASSWORD=Pa5|Zq9Xk2Lm7Rt4Vb8":      "I don't know\nDB_PASSWORD=[redacted]",
+		"it's\nTOKEN=a(1)<b>secretTail done":                 "it's\nTOKEN=[redacted] done",
 		// An escaped operator outside the value's own quote is part of the value.
 		`bash -c "password=a\;b\"c d\" x"`: `bash -c "password=[redacted] x"`,
 		// An escape or a `$` before a quote outside the outer string is read so.
