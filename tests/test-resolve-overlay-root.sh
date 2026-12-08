@@ -289,6 +289,28 @@ if command -v jq >/dev/null 2>&1; then
   assert_eq "two current installs, one overlay: that overlay is read" \
     "$pd/plugins/data/planwright-mkt-b/overlay" "$out"
 
+  # One marketplace current at project and user scope: both roots share its
+  # data directory, so that overlay is still unambiguous.
+  pd_proj="$tmp/pd-proj"
+  mkdir -p "$pd_proj" "$pd/plugins/cache/mkt-b/planwright/2.0.0/scripts"
+  pd_b2="{\"installPath\": \"$pd/plugins/cache/mkt-b/planwright/2.0.0\", \"scope\": \"project\", \"projectPath\": \"$pd_proj\"}"
+  pd_b1="{\"installPath\": \"$pd/plugins/cache/mkt-b/planwright/1.0.0\", \"scope\": \"user\"}"
+  pd_a1="{\"installPath\": \"$pd/plugins/cache/mkt-a/planwright/1.0.0\", \"scope\": \"user\"}"
+  printf '{"plugins": {"planwright@mkt-b": [%s, %s]}}\n' "$pd_b2" "$pd_b1" \
+    >"$pd/plugins/installed_plugins.json"
+  out="$(pd_env CLAUDE_PROJECT_DIR="$pd_proj" /bin/bash "$RESOLVER" adopter)"
+  assert_eq "one marketplace current twice: its overlay is read" \
+    "$pd/plugins/data/planwright-mkt-b/overlay" "$out"
+
+  # Roots listed b, a, b with both overlays: the pick is cancelled at a and
+  # the later b root must not restore it.
+  printf '{"plugins": {"planwright@mkt-a": [%s], "planwright@mkt-b": [%s, %s]}}\n' \
+    "$pd_a1" "$pd_b2" "$pd_b1" >"$pd/plugins/installed_plugins.json"
+  mkdir -p "$pd/plugins/data/planwright-mkt-a/overlay"
+  out="$(pd_env CLAUDE_PROJECT_DIR="$pd_proj" /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a root after an ambiguity does not restore the pick" "" "$out"
+  rm -rf "$pd/plugins/data/planwright-mkt-a/overlay"
+
   # A writer-mode copy (<claude-dir>/planwright) reads its own overlay, even
   # with one current install's data overlay on disk beside it.
   mkdir -p "$pd/planwright/scripts"
