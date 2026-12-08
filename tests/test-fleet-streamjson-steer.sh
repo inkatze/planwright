@@ -76,6 +76,8 @@ trap 'exit 143' TERM
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/claude" <<'SHIM'
 #!/bin/sh
+# A session with its planwright hooks on: the PreToolUse hook's heartbeat.
+[ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
 if [ -n "${SHIM_EVENTS:-}" ]; then
   cat "$SHIM_EVENTS"
 fi
@@ -375,7 +377,7 @@ want_lines=$(
   cat <<'LINES'
 rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
 mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
-"$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
+PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
 exec 3>"$sv_dir/in.fifo"
 cat "$sv_init" >&3 2>/dev/null &
 [ -p "$1/in.fifo" ] || return 3

@@ -546,6 +546,49 @@ run launch-backend extra >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "launch-backend with an argument: expected exit 2, got $rc"
 ok "one-shot, unknown, duplicated, symlinked and unit-without-backend records, print, --profile and usage"
 
+# REQ-B1.8 (core-rewrite D-20): neither rung launches a session in bare or
+# safe mode. A caller asking for either is refused before anything is
+# registered or spawned; the window's own environment (the tmux server's) is
+# pinned clear of both, on the plain path and the profile path alike.
+hl_bin="$tmp/hl-bin"
+mkdir -p "$hl_bin" || exit 1
+cat >"$hl_bin/tmux" <<EOF || exit 1
+#!/bin/sh
+printf '%s\n' "\$@" >>"$tmp/hl-tmux-argv"
+echo '@9'
+EOF
+chmod +x "$hl_bin/tmux" || exit 1
+for hl_case in tmux:CLAUDE_CODE_SIMPLE=1 tmux:CLAUDE_CODE_SAFE_MODE=yes print:CLAUDE_CODE_SIMPLE=true print:CLAUDE_CODE_SAFE_MODE=1; do
+  hl_backend=${hl_case%%:*}
+  hl_env=${hl_case#*:}
+  hl_home="$tmp/hl-home-$hl_backend-${hl_env%%=*}"
+  mkdir -p "$hl_home"
+  : >"$tmp/hl-tmux-argv"
+  rc=0
+  out=$(PATH="$hl_bin:$PATH" sandbox_env env PLANWRIGHT_FLEET_STATE_DIR="$hl_home" "$hl_env" \
+    /bin/sh "$script" dispatch "$hl_backend" "$promptfile" 2>"$tmp/hl-err") || rc=$?
+  [ "$rc" -eq 2 ] || fail "dispatch $hl_backend under $hl_env: expected exit 2, got $rc ($out)"
+  grep -q 'bare mode\|safe mode' "$tmp/hl-err" || fail "dispatch $hl_backend under $hl_env: the refusal does not say why ($(cat "$tmp/hl-err"))"
+  printf '%s\n' "$out" | grep -q '^launch' && fail "dispatch $hl_backend under $hl_env: a launch line was printed"
+  [ ! -s "$tmp/hl-tmux-argv" ] || fail "dispatch $hl_backend under $hl_env: tmux was called"
+  [ -z "$(ls -A "$hl_home")" ] || fail "dispatch $hl_backend under $hl_env: something was registered ($(ls -A "$hl_home"))"
+done
+for hl_path in plain profile; do
+  : >"$tmp/hl-tmux-argv"
+  if [ "$hl_path" = plain ]; then
+    set -- dispatch tmux "$promptfile"
+  else
+    set -- dispatch tmux "$promptfile" --profile worker --name hl-worker --scope hl
+  fi
+  out=$(PATH="$hl_bin:$PATH" sandbox_env env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE \
+    /bin/sh "$script" "$@" 2>"$tmp/hl-err") || fail "dispatch tmux ($hl_path) exited nonzero: $(cat "$tmp/hl-err")"
+  for v in CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE; do
+    grep -A1 -x -- '-u' "$tmp/hl-tmux-argv" | grep -qx "$v" \
+      || fail "dispatch tmux ($hl_path): the window does not drop a $v the tmux server may carry"
+  done
+done
+ok "dispatch refuses bare and safe mode on both rungs and pins the window clear of both"
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1

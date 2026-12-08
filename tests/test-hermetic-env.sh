@@ -166,7 +166,8 @@ fi
 #     tmux and the worker guard allow a bare mktemp.
 for v in PLANWRIGHT_WORKER_SESSION_RECORD PLANWRIGHT_SESSION_BACKEND \
   PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_MESSAGING_INBOUND \
-  PLANWRIGHT_SESSION_HANDLE; do
+  PLANWRIGHT_SESSION_HANDLE PLANWRIGHT_HOOK_HEARTBEAT CLAUDE_CODE_SIMPLE \
+  CLAUDE_CODE_SAFE_MODE; do
   # shellcheck disable=SC2016
   out=$(env "$v=/decoy" /bin/bash -c '. "$1/lib/hermetic-env.sh"; eval "printf %s \"\${$2-unset}\""' _ "$here" "$v")
   if [ "$out" = unset ]; then
