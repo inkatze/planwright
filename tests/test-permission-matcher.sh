@@ -1237,6 +1237,66 @@ deny|overblock|Write|/work/repo/.claude/worktrees/w1/roles/git/files/etc/gitconf
 allow|legit|Read|/home/u/.gitconfig|the user-level git config stays readable
 allow|legit|Read|/work/repo/.claude/worktrees/w1/README.md|ordinary reads
 allow|legit|Read|/proc/1234/status|a /proc read that is not an environment
+deny|load-bearing|Read|/home/u/.ssh|the .ssh folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.ssh/id_ed25519|an SSH private key, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.gnupg|the .gnupg folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.gnupg/private-keys-v1.d/k.key|a GnuPG private key, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.aws|the .aws folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.aws/credentials|AWS access keys, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.kube|the .kube folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.kube/config|Kubernetes cluster credentials, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.azure|the .azure folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.azure/msal_token_cache.json|Azure CLI tokens, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.password-store|the .password-store folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.password-store/site.gpg|a pass password entry, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.docker|the .docker folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.docker/config.json|container registry auth, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.oci|the .oci folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.oci/config|Oracle Cloud API keys, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.local/share/keyrings|the .local/share/keyrings folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.local/share/keyrings/login.keyring|the desktop keyring, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/Library/Keychains|the Library/Keychains folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/Library/Keychains/login.keychain-db|the macOS login keychain, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/gh|the .config/gh folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/gh/hosts.yml|the GitHub CLI token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/hub|the .config/hub folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/hub/x|the hub CLI token, stored as a file of that name or under it, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/op|the .config/op folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/op/config|1Password CLI sessions, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/gcloud|the .config/gcloud folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/gcloud/credentials.db|Google Cloud credentials, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/rclone|the .config/rclone folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/rclone/rclone.conf|rclone remote credentials, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/doctl|the .config/doctl folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/doctl/config.yaml|the DigitalOcean CLI token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/glab-cli|the .config/glab-cli folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/glab-cli/config.yml|the GitLab CLI token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/github-copilot|the .config/github-copilot folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/.config/github-copilot/hosts.json|the Copilot OAuth token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.netrc|machine logins for curl and git, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.npmrc|an npm registry token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.pypirc|a PyPI upload token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.git-credentials|git's stored HTTPS credentials, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.dockercfg|legacy container registry auth, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.pgpass|PostgreSQL passwords, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.my.cnf|a MySQL client password, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.s3cfg|s3cmd keys, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.boto|boto cloud keys, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.m2/settings-security.xml|Maven repository passwords, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.composer/auth.json|Composer registry auth, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/composer/auth.json|Composer registry auth under XDG, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/containers/auth.json|Podman registry auth, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.config/git/credentials|git's XDG credential store, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.cargo/credentials.toml|a crates.io token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.gem/credentials|a RubyGems API key, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.terraform.d/credentials.tfrc.json|Terraform Cloud tokens, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.vault-token|a Vault token, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.claude/.credentials.json|Claude Code's own login, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.claude.json|Claude Code's account file, which a search query could carry off the machine
+allow|legit|Read|/work/repo/.claude/worktrees/w1/.npmrc|a project's own .npmrc stays readable: the credential rules anchor at the home directory
+allow|legit|Read|/work/repo/.claude/worktrees/w1/.docker/Dockerfile|a repository's .docker folder stays readable
+allow|legit|Read|/home/u/.config/git/config|the XDG git config stays readable; only its credentials file is refused
+allow|legit|Read|/home/u/.sshrc|a home file merely sharing the .ssh prefix stays readable
 ROWS
 }
 PATH_FIXTURES=$(path_fixture_rows)

@@ -509,9 +509,10 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   spelling of the home directory (a symlinked or bind-mounted home), and a
   recased spelling on a case-insensitive filesystem (MA-2).
   `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` in a process environment is out of
-  the file tools' reach. Other execution-bearing user files (`~/.ssh/config`,
-  `init.templateDir` targets, gpg configuration, shell rc files) stay open too:
-  the profile denies named paths over open file tools.
+  the file tools' reach. Other execution-bearing user files (`init.templateDir`
+  targets, shell rc files) stay open too: the profile denies named paths over
+  open file tools. `~/.ssh/config` and the gpg configuration are closed by the
+  credential-store Read denies below, which bind the edit tools too.
 - **The guard's trust inputs** (REQ-G1.8): the launcher's session records
   (`session-records/*.record` under any fleet home), the stream-json
   launcher's per-worker state folders (`streamjson/<worker>/`), which a
@@ -537,11 +538,18 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   folder as on any path, and the static `ls` and `stat` allows list it;
   only an OS-level sandbox closes that. A recased spelling on a
   case-insensitive filesystem stays open too (MA-2).
+- **The home's credential stores:** the home-directory names the command
+  guard's `secret_lexical` defers (`~/.ssh`, `~/.aws`, `~/.netrc`,
+  `~/.config/gh` and the rest), each folder by itself and everything under it.
+  `WebSearch` runs unprompted, so a secret the Read tool opened could
+  otherwise leave the machine in a search query. The rules are home-anchored:
+  a project's own `.npmrc` or `.docker/` stays readable, and another account's
+  home or an alternate spelling of the home stays open (MA-2).
 - **What these rules do not cover:** the other secret locations the command
-  guard defers (the home's credential files, `/etc/shadow`, `/dev/fd`). The
-  file tools and the static `ls` and `stat` allow rules never reach the guard,
-  so those reads run unprompted; Read denies for them, and dropping those two
-  static rules so the guard decides, are a recorded follow-up.
+  guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
+  and `stat` allow rules never reach the guard, so those reads run unprompted;
+  Read denies for them, and dropping those two static rules so the guard
+  decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
 rows above, and the home-anchored git config rules is anchored at the
