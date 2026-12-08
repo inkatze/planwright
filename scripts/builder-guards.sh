@@ -170,7 +170,12 @@ tracked=""
 basenames=""
 rooted=""
 if [ "$worker_checks" -eq 1 ]; then
-  tracked=$(git -c core.fsmonitor=false -c core.quotepath=off -C "$target" ls-files 2>/dev/null) || {
+  # NUL-separated, since git C-quotes a name holding a quote or backslash; a
+  # newline inside a name becomes \001, so its parts never read as names.
+  tracked=$(
+    set -o pipefail
+    git -c core.fsmonitor=false -C "$target" ls-files -z 2>/dev/null | tr '\n\000' '\001\n'
+  ) || {
     echo "builder-guards: --worker-checks needs a git checkout: $target" >&2
     exit 1
   }

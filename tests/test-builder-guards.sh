@@ -740,6 +740,25 @@ if [ -z "$out" ]; then
 else
   fail "an empty tracked list matched: $out"
 fi
+# A tracked name git would C-quote (a quote or backslash in a directory)
+# still detects: the list is read NUL-separated.
+mkdir -p "$tmp_wc/quoted"
+git -C "$tmp_wc/quoted" init -q
+qblob=$(printf '' | git -C "$tmp_wc/quoted" hash-object -w --stdin)
+printf '100644 %s\t%s\n' "$qblob" 'we"ird/package.json' "$qblob" 'back\slash/mix.exs' \
+  | git -C "$tmp_wc/quoted" update-index --index-info
+out=$(wc_run "$tmp_wc/quoted")
+wc_has "a quoted directory's manifest detects its stack" "$out" "npm test"
+wc_has "a backslashed directory's manifest detects its stack" "$out" "mix test"
+mkdir -p "$tmp_wc/nlname"
+git -C "$tmp_wc/nlname" init -q
+nblob=$(printf '' | git -C "$tmp_wc/nlname" hash-object -w --stdin)
+printf '100644 %s\tx\npackage.json\000' "$nblob" | git -C "$tmp_wc/nlname" update-index -z --index-info
+if [ -z "$(wc_run "$tmp_wc/nlname")" ]; then
+  pass "a name's part after a newline never reads as a file name"
+else
+  fail "a newline inside a tracked name detected a stack"
+fi
 # A launcher that ignores SIGPIPE passes it on: a match found early in a
 # long tracked list must not leave a writer's "Broken pipe" on stderr, which
 # the session record reads as a failed detection.
