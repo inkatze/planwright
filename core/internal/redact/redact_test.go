@@ -577,7 +577,7 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		"-----BEGIN " + "RSA PRIVATE KEY-----\r\nsecretbody-\r\nsecrettail":                                 "",
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nsecretbody-":                                                 "",
 		// A key cut off before its END marker does not hide the next one.
-		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN RSA PRIVATE KEY-----\nMIIEsecret2\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
+		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret2\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
 		// A key in a JSON document that is itself a JSON string.
 		`{"content":"{\n  \"private_key\": \"-----BEGIN ` + `PRIVATE KEY-----\\nMIIEsecret1\\nab\\/secret2\\n-----END PRIVATE KEY-----\\n\"\n}"}`: `\\n\"\n}"}`,
 	} {

@@ -31,8 +31,8 @@ func FuzzText(f *testing.F) {
 		{"assigned ansi", "PASSWORD=$'" + long + "'", long},
 		{"url", "https://u:" + long + "@h", long},
 		{"url escaped", `https:\/\/u:` + long + "@h", long},
-		{"key", "-----BEGIN RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
-		{"key cr", "-----BEGIN RSA PRIVATE KEY-----\r" + long + "\r-----END RSA PRIVATE KEY-----", long},
+		{"key", "-----BEGIN " + "RSA PRIVATE KEY-----\\n" + long + "\\n-----END RSA PRIVATE KEY-----", long},
+		{"key cr", "-----BEGIN " + "RSA PRIVATE KEY-----\r" + long + "\r-----END RSA PRIVATE KEY-----", long},
 	}
 	kind := func(name string) byte {
 		for i, k := range kinds {
