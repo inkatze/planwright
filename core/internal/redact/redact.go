@@ -84,7 +84,7 @@ var rules = []rule{
 		value: 2,
 	},
 	{
-		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+((?:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
+		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
 		with:   "${1}${2} [redacted]",
 		hints:  []string{"bearer", "basic", "token"},
 		fold:   true,

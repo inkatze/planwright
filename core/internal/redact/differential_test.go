@@ -63,6 +63,8 @@ var mainProbes = []string{
 	`{"c":"echo\nghp_abcdefghijklPASSWORD=hunter2hunter2"}`,
 	"x%41sk-abcdefghijklmnopqrstPASSWORD=hunter2hunter2",
 	`{"c":"echo\ntoken password=abcdefghijklmnopqrst|tail"}`,
+	"Authorization: Bearer abcdefgh\u212aijklmnopqrstu",
+	"Authorization: Bearer abcdefgh\u017fijklmnopqrstu",
 }
 
 // placeholder is what either redaction puts in a credential's place, with
