@@ -795,7 +795,7 @@ awk -v b="$blob" 'BEGIN {
   printf "100644 %s\t0/package.json\n", b
   for (i = 0; i < 6000; i++) printf "100644 %s\ta/a-long-enough-file-name-to-fill-a-pipe-buffer-%06d.txt\n", b, i
 }' | git -C "$tmp_wc/big" update-index --index-info
-out=$(/bin/bash -c 'trap "" PIPE; exec /bin/bash "$0" --worker-checks "$1"' "$SCRIPT" "$tmp_wc/big" 2>"$tmp_wc/big.err")
+out=$(PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash -c 'trap "" PIPE; exec /bin/bash "$0" --worker-checks "$1"' "$SCRIPT" "$tmp_wc/big" 2>"$tmp_wc/big.err")
 if [ ! -s "$tmp_wc/big.err" ] && printf '%s\n' "$out" | grep -Fqx 'npm test'; then
   pass "an ignored SIGPIPE over a long tracked list leaves stderr empty"
 else
@@ -803,7 +803,7 @@ else
 fi
 mkdir -p "$tmp_wc/nogit"
 : >"$tmp_wc/nogit/mix.exs"
-out=$(/bin/bash "$SCRIPT" --worker-checks "$tmp_wc/nogit" 2>/dev/null)
+out=$(PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash "$SCRIPT" --worker-checks "$tmp_wc/nogit" 2>/dev/null)
 rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
   pass "--worker-checks outside a git checkout prints nothing and fails"
