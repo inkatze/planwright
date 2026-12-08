@@ -31,6 +31,8 @@ unset CDPATH
 
 core_only=0
 worker_checks=0
+wc_layered=0
+wc_ids=""
 catalog="${PLANWRIGHT_GUARD_CATALOG:-}"
 target="."
 target_set=0
@@ -130,6 +132,17 @@ if [ -z "$catalog" ]; then
     # real install the sibling root IS the install root, so this is a no-op there.
     if PLANWRIGHT_ROOT="$script_dir/.." /bin/bash "$resolver" guard-catalog >"$merged"; then
       catalog="$merged"
+      # worker_checks approve commands, so they come from the shipped seed and
+      # the team's tracked overlay alone: an adopter or machine-local file
+      # sits outside review, and a superseding entry there drops the seed's.
+      if [ "$worker_checks" -eq 1 ]; then
+        wc_ids=$(PLANWRIGHT_ROOT="$script_dir/.." /bin/bash "$resolver" guard-catalog --explain) || {
+          echo "builder-guards: guard-catalog layers could not be read" >&2
+          exit 1
+        }
+        wc_ids=$(printf '%s\n' "$wc_ids" | awk -F '\t' '$2 == "core" || $2 == "repo-tracked" { print $1 }')
+        wc_layered=1
+      fi
     else
       echo "builder-guards: guard-catalog overlay resolution failed; refusing to fall back to the unmerged seed" >&2
       exit 1
@@ -287,6 +300,16 @@ while IFS='|' read -r id cat tool detect core section wc; do
   fi
   if [ "$worker_checks" -eq 1 ]; then
     [ "$section" != "breadth" ] && [ -n "$wc" ] || continue
+    if [ "$wc_layered" -eq 1 ]; then
+      case "
+$wc_ids
+" in
+        *"
+$id
+"*) ;;
+        *) continue ;;
+      esac
+    fi
     tracked_match "$detect" || continue
     while [ -n "$wc" ]; do
       d=${wc%%;*}

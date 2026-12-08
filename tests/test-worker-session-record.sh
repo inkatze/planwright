@@ -1235,6 +1235,51 @@ case ";$cc;" in
   fi ;;
 esac
 rm -rf "$MAIN/.claude/catalogs.local"
+# Only the core and repo-tracked catalog layers supply worker_checks: a
+# machine-local or adopter overlay entry, new or superseding, adds none.
+mkdir -p "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
+cat >"$MAIN/.claude/catalogs.local/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-local-x
+    category: test-runner
+    tool: local-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "bash <path>..."
+  - id: test-elixir
+    supersede: true
+    category: test-runner
+    tool: mix-test
+    detect: "mix.exs"
+    core: true
+    worker_checks: "mix run <word>"
+EOC
+cat >"$T/adopter/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-adopter-x
+    category: test-runner
+    tool: adopter-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "sh <path>..."
+EOC
+cat >"$MAIN/.claude/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-team-x
+    category: test-runner
+    tool: team-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "make team-check"
+EOC
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *bash* | *";sh "* | *"mix run"*) fail "stack: a machine-local or adopter catalog layer declared: '$cc'" ;;
+  *";make team-check;"*) pass "stack: worker_checks come from the core and repo-tracked layers alone" ;;
+  *) fail "stack: with catalog overlays, read '$cc' ($(cat "$T/err"))" ;;
+esac
+rm -rf "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
 # The knob is read typed: a value that is not true or false adds none, aloud.
 set_layer machine-local 'worker_stack_checks: yes'
 write "$WT"

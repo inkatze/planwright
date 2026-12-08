@@ -36,7 +36,9 @@
 #             prints them for the detected guards; the worker's session
 #             record takes them at launch unless worker_stack_checks is
 #             false. Only test, lint and dependency verbs belong here: a
-#             declaration runs repository code unprompted.
+#             declaration runs repository code unprompted. Read from this
+#             seed and the repo-tracked overlay only; an adopter or
+#             machine-local overlay's worker_checks are ignored.
 #
 # The reader is a constrained awk parser, not full YAML: keep list items at
 # two-space and fields at four-space indentation, and values unquoted or
