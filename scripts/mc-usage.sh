@@ -819,16 +819,10 @@ drain() {
           continue
         }
         dr_resumed="$dr_resumed$w "
-        if [ -n "$RO_SHUT" ]; then
-          noted kept "$id" "$RO_SHUT"
-          continue
-        fi
         dr_stag=$(field "$e/entry" staggered)
         if [ "$dr_stag" = 1 ]; then
-          # A resume the stagger queued is moot once its session has run
-          # again, or is no longer the program's (retired while it waited);
-          # a status that cannot say so keeps it. An ended run may be this
-          # resume's own failed recovery, so it is tried and counted.
+          # A resume the stagger queued is moot once its session is no longer
+          # the program's (retired while it waited).
           if [ "$dr_listed" = 1 ]; then
             case $dr_ws in
               *" $w "*) ;;
@@ -838,6 +832,18 @@ drain() {
                 ;;
             esac
           fi
+          # Met at a later reset, it carries the earlier reset's handover and
+          # takes this one's, kept or not; a failed write leaves the old one.
+          [ "$DR_RESET" = 0 ] || handover_text "$dr_windows" | mc_write "$e/brief" || :
+        fi
+        if [ -n "$RO_SHUT" ]; then
+          noted kept "$id" "$RO_SHUT"
+          continue
+        fi
+        if [ "$dr_stag" = 1 ]; then
+          # Moot too once its session has run again; a status that cannot say
+          # so keeps it. An ended run may be this resume's own failed
+          # recovery, so it is tried and counted.
           case $(/bin/sh "$script_dir/fleet-streamjson.sh" status "$w" 2>/dev/null) in
             "status $w "running* | "status $w "awaiting-input* | "status $w "completed* | "status $w "parked*)
               rm -rf "$e"
@@ -846,9 +852,7 @@ drain() {
           esac
         fi
         dr_file=""
-        # A staggered entry met at a later reset carries the earlier reset's
-        # handover, so it gets this one's.
-        if [ -s "$e/brief" ] && { [ "$dr_stag" != 1 ] || [ "$DR_RESET" = 0 ]; }; then
+        if [ -s "$e/brief" ]; then
           dr_file="$e/brief"
         elif handover_text "$dr_windows" >"$e/handover"; then
           dr_file="$e/handover"

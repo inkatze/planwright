@@ -522,8 +522,21 @@ watch "$t0"
 expect_out "a hold before the staggered resumes" "event${tab}usage-held${tab}weekly${tab}"
 touch -t 202001010000 "$mirror"
 r0=$((t0 + 3601))
+# A staggered resume left from an earlier reset takes this reset's handover.
+# shellcheck disable=SC2086 # the staggered session names
+set -- $stagger
+qs="$fleet/mission-control/alpha/usage/queue/q$((t0 + 10)).abcd0009"
+mkdir -p "$qs"
+printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
+  "${qs##*/}" "$((t0 + 10))" "$fleet/mission-control/alpha/usage" "$1" >"$qs/entry"
+printf '%s\n' "an earlier reset's staggered handover" >"$qs/brief"
+rm -f "$tmp/shim/resumed-stdin"
 watch "$r0"
 expect_rc "the reset drain over three stopped sessions" 0
+poll_for "$tmp/shim/resumed-stdin" "usage window reset at" \
+  || fail "a staggered resume met at a later reset did not steer this reset's handover"
+! grep -q "an earlier reset's staggered handover" "$tmp/shim/resumed-stdin" \
+  || fail "a staggered resume met at a later reset steered the earlier reset's handover"
 resumed_n=$(printf '%s\n' "$OUT" | grep -c "^resumed${tab}")
 [ "$resumed_n" = 1 ] || fail "the reset drain resumed $resumed_n sessions at once, not 1: $OUT"
 kept_n=$(printf '%s\n' "$OUT" | grep -c "^kept${tab}q[0-9]*\.[0-9a-f]*${tab}.*resume gap")
