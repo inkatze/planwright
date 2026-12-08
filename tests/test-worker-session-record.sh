@@ -47,6 +47,13 @@ export PLANWRIGHT_FLEET_SCRATCH_BASE="$T/sb"
 SBASE=$T/sb
 mkdir -p "$HOME" "$T/adopter"
 mkdir -m 700 "$T/sb"
+# Stack detection runs on every write; only its own section below needs it.
+sed 's/^worker_stack_checks: true$/worker_stack_checks: false/' "$REPO_ROOT/config/defaults.yml" >"$T/defaults.yml"
+grep -q '^worker_stack_checks: false$' "$T/defaults.yml" || {
+  echo "FAIL: config/defaults.yml no longer sets worker_stack_checks: true" >&2
+  exit 1
+}
+export PLANWRIGHT_CONFIG_DEFAULTS="$T/defaults.yml"
 
 MAIN=$T/main
 WT=$MAIN/.claude/worktrees/demo-task-1
@@ -1096,6 +1103,7 @@ else
 fi
 
 echo "### the detected stack's routine test and dependency commands"
+unset PLANWRIGHT_CONFIG_DEFAULTS
 # A stack the primary checkout holds adds its routine commands to the check
 # commands with no worker_check_commands; a worktree's own files never do.
 : >"$MAIN/mix.exs"
@@ -1304,6 +1312,20 @@ case ";$cc;" in
   *";make team-check;"*) pass "stack: the tracked catalog is read as committed, not as edited" ;;
   *) fail "stack: with an edited tracked catalog, read '$cc' ($(cat "$T/err"))" ;;
 esac
+# A catalog HEAD still holds but the index no longer lists is absent.
+tgit -C "$MAIN" rm -q --cached .claude/catalogs/guard-catalog.yaml
+write "$WT"
+case ";$(field check_commands);" in
+  *team-check* | *planted-edit*) fail "stack: a catalog removed from the index reached the record" ;;
+  *";mix test;"*) pass "stack: a catalog removed from the index adds nothing" ;;
+  *) fail "stack: with the catalog removed from the index, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+if [ "$(guard_says 'make team-check' "$WT")" = defer ]; then
+  pass "stack: a catalog removed from the index approves nothing"
+else
+  fail "stack: a catalog removed from the index approved make team-check"
+fi
+tgit -C "$MAIN" reset -q -- .claude/catalogs/guard-catalog.yaml
 uncommit_catalog
 mkdir -p "$MAIN/.claude/catalogs"
 cat >"$MAIN/.claude/catalogs/guard-catalog.yaml" <<'EOC'
