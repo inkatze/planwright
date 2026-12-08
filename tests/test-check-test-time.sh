@@ -650,6 +650,12 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the core-race job's checkout keeps no token" "$core_race_block" "persist-credentials: false"
   assert_contains "the core job warms its Go cache from an older key" "$core_block" "restore-keys: core-go-"
   assert_contains "the core-race job warms its Go cache from an older key" "$core_race_block" "restore-keys: core-race-go-"
+  # An exact key hit never saves again, so each key names the Go sources too,
+  # or the build, fuzz and lint caches would stop refreshing.
+  assert_contains "the core job's cache key names the Go sources" "$core_block" \
+    "key: core-go-\${{ hashFiles('core/go.sum', 'mise.toml') }}-\${{ hashFiles('core/**/*.go', 'core/.golangci.yml') }}"
+  assert_contains "the core-race job's cache key names the Go sources" "$core_race_block" \
+    "key: core-race-go-\${{ hashFiles('core/go.sum', 'mise.toml') }}-\${{ hashFiles('core/**/*.go') }}"
   assert_contains "the core job keeps a failed fuzz run's inputs" "$core_block" "path: core/**/testdata/fuzz/**"
   assert_contains "the core job uploads them only when it failed" "$core_block" "if: failure()"
   assert_contains "the check job reads the core job's result" "$check_block" 'CORE_RESULT: ${{ needs.core.result }}'
