@@ -21,7 +21,10 @@
 # reads above 1 and is stored as 1, the limit, with its reset. A window the
 # frame carries otherwise outside that grammar is `-` in both fields, and one
 # the frame leaves out is `absent` in both: an account with no five-hour limit
-# reports no five_hour window at all. `received` is the
+# reports no five_hour window at all. Left out counts as absent only when the
+# frame's windows are exactly seven_day and seven_day_overage_included (the
+# overage one optional); beside any other key the window is unknown, since that
+# key may be five_hour renamed. `received` is the
 # supervisor's clock when the frame arrived.
 #
 # Usage:
@@ -189,6 +192,27 @@ if [ "$verb" = persist ]; then
       if (!util_ok(u) || !reset_ok(r)) return "-\t-"
       return u "\t" r
     }
+    # The top-level keys of obj, a string skipped whole so a brace or quote
+    # inside one is never structure, joined by spaces.
+    function topkeys(obj,   i, n, ch, d, k, j, out) {
+      n = length(obj); d = 0; out = ""
+      for (i = 1; i <= n; i++) {
+        ch = substr(obj, i, 1)
+        if (ch == "\"") {
+          k = ""
+          for (j = i + 1; j <= n; j++) {
+            ch = substr(obj, j, 1)
+            if (ch == "\\") { k = k substr(obj, j, 2); j++; continue }
+            if (ch == "\"") break
+            k = k ch
+          }
+          i = j
+          if (d == 0 && substr(obj, i + 1, 1) == ":") out = out " " k
+        } else if (ch == "{" || ch == "[") d++
+        else if (ch == "}" || ch == "]") d--
+      }
+      return out " "
+    }
     function field(body, key,   p, v, c) {
       p = index(body, "\"" key "\":")
       if (!p) return ""
@@ -214,6 +238,17 @@ if [ "$verb" = persist ]; then
       obj = substr(rest, 1, i - 2)
       s = window(obj, "five_hour", 1)
       w = window(obj, "seven_day", 0)
+      # Left out reads as no five-hour limit only beside exactly the windows
+      # such an account reports: any other key may be the window renamed.
+      if (s == "absent\tabsent") {
+        nk = split(topkeys(obj), ka, " ")
+        known = 0
+        for (q = 1; q <= nk; q++) {
+          if (ka[q] == "seven_day") known = 1
+          else if (ka[q] != "seven_day_overage_included") { known = 0; break }
+        }
+        if (!known) s = "-\t-"
+      }
       if (s !~ /^[0-9]/ && w !~ /^[0-9]/) exit 1
       printf "frame\t%s\t%s\t%s\tend\n", now, s, w
       exit 0

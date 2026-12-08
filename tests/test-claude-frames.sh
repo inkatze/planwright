@@ -192,6 +192,20 @@ for odd in '"five_hour":null,' "\"five_hour\": {\"utilization\":0.99,\"resetsAt\
   [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 450))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
     || fail "persist: an unreadable five-hour window was stored as other than unknown ($odd): $(cat "$w/ratelimit")"
 done
+# A frame leaves the five-hour window out as an account with no five-hour
+# limit does only when its windows are exactly the known ones: any other key
+# (a renamed five_hour) makes the window unknown, never absent.
+for odd in "\"five_hour_v2\":{\"utilization\":0.99,\"resetsAt\":$((NOW + HOUR))}," '"session_window":null,'; do
+  printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{%s"seven_day":{"utilization":0.3,"resetsAt":%s}}}}\n' "$odd" "$((NOW + 86400))" \
+    | cf persist --dir "$w" --now $((NOW + 460)) || fail "persist: a frame with an unknown window key was refused: $odd"
+  [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 460))${TAB}-${TAB}-${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
+    || fail "persist: a frame with an unknown window key stored the five-hour window as other than unknown ($odd): $(cat "$w/ratelimit")"
+done
+# A key inside a window's object, or a brace inside a string, is not a window.
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s,"status":"a}b","extra":{"x":1}}}}}\n' "$((NOW + 86400))" \
+  | cf persist --dir "$w" --now $((NOW + 470)) || fail "persist: a seven-day-only frame with nested keys was refused"
+[ "$(cut -f3,4 "$w/ratelimit")" = "absent${TAB}absent" ] \
+  || fail "persist: a nested key or a brace in a string made the five-hour window other than absent: $(cat "$w/ratelimit")"
 before=$(cat "$w/ratelimit")
 rc=0
 frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
@@ -344,6 +358,16 @@ win "$out" session | grep -q "${TAB}100${TAB}.*${TAB}above$" || fail "clearance:
 rc=0
 out=$(cf clearance --since "$SINCE" --now $((NOW + 2 * HOUR))) || rc=$?
 [ "$rc" = 0 ] || fail "clearance: a post-hold reading over the limit held past its reset: $out"
+# A renamed five-hour key keeps the hold: the window reads unknown, not absent.
+new_home renamed-five-hour
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+mkdir -p "$home/fleet/streamjson/renamed"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour_v2":{"utilization":0.1,"resetsAt":%s},"seven_day":{"utilization":0.1,"resetsAt":%s}}}}\n' "$((NOW + 2 * HOUR))" "$((NOW + 2 * 86400))" \
+  | cf persist --dir "$home/fleet/streamjson/renamed" --now $((NOW - 60)) || fail "persist: the renamed-key frame was refused"
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a frame with a renamed five-hour key cleared the hold: $out"
+win "$out" session | grep -q "${TAB}absent$" && fail "clearance: a renamed five-hour key read as absent: $out"
 # A frame from before the hold leaving the window out is no evidence.
 new_home no-five-hour-prehold
 put old $((NOW - 3600)) - - 0.10 $((NOW + 86400))

@@ -103,7 +103,11 @@ window is `off`. The session window is the one exception: on an account with
 no five-hour limit the newest frame received after the hold began leaves that
 window out, and then an older reading of it holds nothing, unless a reading
 received after the hold began is at or over its threshold and not yet reset. A
-threshold set the usage gate refuses as malformed clears nothing either.
+frame counts as leaving the window out only when its windows are exactly
+`seven_day` and, optionally, `seven_day_overage_included`; beside any other key
+(which may be the five-hour window renamed) the window is unknown and the hold
+stays. A five-hour reading over its limit (above 1) is stored as 1 with its
+reset. A threshold set the usage gate refuses as malformed clears nothing either.
 `scripts/claude-frames.sh clearance --since <epoch>` answers that for a hold
 that began at `<epoch>`. A stated reset time passing is not evidence. The usage
 gate's own signal is the status-line mirror or its `/usage` read; these
