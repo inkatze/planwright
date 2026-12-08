@@ -141,9 +141,16 @@ if [ -z "$catalog" ]; then
             exit 1
           }
         fi
+        # A link is followed only to a target under the primary's .claude, the
+        # containment the resolver itself applies; the resolved file is
+        # copied, so the link never dangles in the snapshot.
         local_cat=$repo_claude/catalogs.local/guard-catalog.yaml
         if [ -e "$local_cat" ] || [ -L "$local_cat" ]; then
-          cp -P "$local_cat" "$snap/.claude/catalogs.local/guard-catalog.yaml" || exit 1
+          local_canon=$(/bin/sh "$script_dir/resolve-overlay-root.sh" --contain "$repo_claude" catalogs.local/guard-catalog.yaml) || {
+            echo "builder-guards: machine-local guard catalog '$local_cat' is not confined under $repo_claude" >&2
+            exit 1
+          }
+          cp -L "$local_canon" "$snap/.claude/catalogs.local/guard-catalog.yaml" || exit 1
         fi
         snap=$(cd "$snap" && pwd -P) || exit 1
         PLANWRIGHT_REPO_ROOT=$snap

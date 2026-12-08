@@ -1327,6 +1327,33 @@ case ";$(field check_commands);" in
   *) fail "stack: with a planted untracked catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
 esac
 rm -rf "$MAIN/.claude/catalogs"
+# A machine-local catalog linked to a file inside the primary's .claude is
+# read through its link; one linked outside it stays refused, aloud.
+mkdir -p "$MAIN/.claude/catalogs.local" "$MAIN/.claude/local-cats"
+cat >"$MAIN/.claude/local-cats/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-local-linked
+    category: test-runner
+    tool: local-linked
+    detect: "nothing-matches.cfg"
+    core: true
+EOC
+ln -s ../local-cats/guard-catalog.yaml "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+write "$WT"
+case ";$(field check_commands);" in
+  *";mix test;"*) pass "stack: a machine-local catalog linked inside .claude is read" ;;
+  *) fail "stack: with a linked local catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+rm -f "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+cp "$MAIN/.claude/local-cats/guard-catalog.yaml" "$T/outside-catalog.yaml"
+ln -s "$T/outside-catalog.yaml" "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'stack' "$T/err"; then
+  pass "stack: a machine-local catalog linked outside .claude stays refused, aloud"
+else
+  fail "stack: with an outside-linked local catalog, read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+rm -rf "$MAIN/.claude/catalogs.local" "$MAIN/.claude/local-cats"
 # Stack output holding a control character adds none, aloud.
 mkdir -p "$MAIN/.claude/catalogs"
 printf 'guards:\n  - id: test-team-x\n    category: test-runner\n    tool: team-x\n    detect: "mix.exs"\n    core: true\n    worker_checks: "make\tteam"\n' \
