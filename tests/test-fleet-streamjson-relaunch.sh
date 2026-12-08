@@ -192,6 +192,16 @@ printf 'bogus\n' >"$wdir/profile"
 refused 'an unknown recorded profile' 7
 mv "$tmp/aside" "$wdir/profile"
 
+# Bare or safe mode asked for in the caller's environment: the resume would
+# be refused, so the relaunch is, with the worker still up.
+for bare_env in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=1; do
+  rf_err=$(export "${bare_env?}" && senv -- relaunch sjr1 2>&1 >/dev/null)
+  rf_rc=$?
+  [ "$rf_rc" -eq 2 ] || fail "r1: a relaunch under $bare_env must be refused (exit 2), got $rf_rc: $rf_err"
+  [ ! -e "$wdir/relaunch.lock" ] && [ ! -L "$wdir/relaunch.lock" ] \
+    || fail "r1: a relaunch refused under $bare_env left its election behind"
+done
+
 senv -- relaunch sjr1 --grace abc >/dev/null 2>&1
 [ $? -eq 2 ] || fail "r1: a bad grace must be refused (exit 2)"
 senv -- relaunch sjr1 --grace '' >/dev/null 2>&1

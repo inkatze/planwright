@@ -172,6 +172,8 @@ while [ "$i" -lt "$n" ]; do
   printf '%s\n' "$line" >>"$SHIM_RECORD_DIR/stdin"
   i=$((i + 1))
 done
+# A session with its planwright hooks on: the PreToolUse hook's heartbeat.
+[ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
 if [ -n "${SHIM_EVENTS:-}" ]; then
   cat "$SHIM_EVENTS"
 fi
