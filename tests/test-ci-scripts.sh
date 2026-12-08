@@ -59,9 +59,10 @@ sh "$gate" extra >"$scratch/out" 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "the gate with an argument exited $rc"
 echo "ok: the gate refuses an argument"
 
-# A stub mise records what ci-core.sh asks it to run.
+# A stub mise records what ci-core.sh asks it to run, and exits STUB_RC.
 mkdir "$scratch/bin"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >"%s/ran"\n' "$scratch" >"$scratch/bin/mise"
+# shellcheck disable=SC2016 # the stub expands STUB_RC when it runs
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >"%s/ran"\nexit "${STUB_RC:-0}"\n' "$scratch" >"$scratch/bin/mise"
 chmod +x "$scratch/bin/mise"
 for task in check:go check:go-race; do
   rm -f "$scratch/ran"
@@ -69,6 +70,11 @@ for task in check:go check:go-race; do
   [ "$(cat "$scratch/ran")" = "run $task" ] || fail "ci-core.sh $task ran: $(cat "$scratch/ran")"
 done
 echo "ok: ci-core.sh runs check:go and check:go-race"
+
+rc=0
+STUB_RC=7 PATH="$scratch/bin:$PATH" sh "$core" check:go >"$scratch/out" 2>&1 || rc=$?
+[ "$rc" = 7 ] || fail "ci-core.sh exited $rc when its task exited 7"
+echo "ok: ci-core.sh exits with its task's status"
 
 for arg in '' check:test-time check check:go-racex 'check:go check:go-race'; do
   rm -f "$scratch/ran"
