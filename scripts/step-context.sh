@@ -95,7 +95,7 @@ step_context_derive() {
 
 # step_context_show <value>: quoted, or a placeholder if it has a control byte.
 step_context_show() {
-  scs_t=$(printf '%sx' "$1" | tr -d '\000-\037\177')
+  scs_t=$(printf '%sx' "$1" | tr -d '\000-\037\177\200-\237')
   if [ "${scs_t%x}" = "$1" ]; then
     printf "'%s'" "$1"
   else

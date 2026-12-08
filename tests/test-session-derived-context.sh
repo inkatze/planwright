@@ -272,9 +272,15 @@ verdict $? "a preamble rendered outside a work tree leaves those fields empty" "
 esc=$(printf '\033')
 bare_ctx env PLANWRIGHT_STEP_BRANCH="bad${esc}[31mname" "$SR" --worktree "$wt" new-run >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 2 ] && ! grep -q "$esc" "$tmp/err" && ! grep -q 'bad' "$tmp/err" \
+[ "$rc" -eq 2 ] && ! grep -q "$esc" "$tmp/err" && ! grep -qF '[31mname' "$tmp/err" \
   && grep -q 'PLANWRIGHT_STEP_BRANCH is a value carrying a control byte' "$tmp/err"
 verdict $? "the disagreement message names a control-byte value by its field alone" "rc $rc err: $(cat "$tmp/err")"
+csi=$(printf '\233')
+bare_ctx env PLANWRIGHT_STEP_BRANCH="bad${csi}[31mname" "$SR" --worktree "$wt" new-run >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && ! grep -qF '[31mname' "$tmp/err" \
+  && grep -q 'PLANWRIGHT_STEP_BRANCH is a value carrying a control byte' "$tmp/err"
+verdict $? "a C1 control byte is named by its field alone too" "rc $rc err: $(cat "$tmp/err")"
 nl='
 '
 (cd "$wt" && bare_ctx env PLANWRIGHT_STEP_BRANCH="secretish${nl}x" "$RS" pre-pr --preamble >"$tmp/out" 2>"$tmp/err")
