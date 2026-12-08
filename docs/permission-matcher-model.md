@@ -697,8 +697,10 @@ What still runs code a worker wrote without a prompt:
   routine commands (the guard catalog's `worker_checks`, which
   `worker_stack_checks` adds by default) are check commands too, held to every rule
   above; with no file named in their words, they run whatever manifest, build
-  script, install hook and test file the worker wrote, and only
-  `worker_stack_checks: false` puts that behind a prompt.
+  script, install hook and test file the worker wrote. `worker_stack_checks:
+  false` puts them all behind a prompt, and an overlay entry superseding a
+  stack's catalog entry without its own `worker_checks` puts that stack's
+  behind one; nothing narrows a single command.
 - **What a trusted script reaches.** The guard checks the script it runs,
   not a path it is handed, a sibling it sources or calls, or a test file it
   globs, any of which a worker may have written or edited. A declared step
