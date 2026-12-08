@@ -699,9 +699,10 @@ What still runs code a worker wrote without a prompt:
   above; with no file named in their words, they run whatever manifest, build
   script, install hook and test file the worker wrote.
   `worker_stack_checks: false` puts them all behind a prompt. An adopter or
-  machine-local overlay entry superseding a stack's catalog entry drops that
-  stack's commands, as does a repo-tracked one without its own
-  `worker_checks`; a repo-tracked one with its own replaces the stack's list.
+  machine-local overlay entry superseding a catalog entry drops that entry's
+  commands, as does a repo-tracked one without its own `worker_checks`; a
+  repo-tracked one with its own replaces that entry's list. A stack spread
+  over several entries keeps the commands of each one left unsuperseded.
 - **What a trusted script reaches.** The guard checks the script it runs,
   not a path it is handed, a sibling it sources or calls, or a test file it
   globs, any of which a worker may have written or edited. A declared step
