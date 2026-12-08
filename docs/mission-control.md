@@ -189,9 +189,9 @@ started that stopped on the limit, telling it what happened and to pick up
 where it left off. It resumes them one at a time across the computer: a
 session idle for hours has lost its prompt cache, so its first turn re-reads
 its whole conversation, and several at once can spend the fresh window in a
-minute. Each next resume waits five minutes after the last
-(`mission_control_usage_resume_gap`) and, when a reading since then shows
-the five-hour window, for it to be under 60%
+minute. Each next resume waits a set gap after the last one, a probe
+included (`mission_control_usage_resume_gap`), and, when a reading since
+then shows the five-hour window, for it to be under a set ceiling
 (`mission_control_usage_resume_ceiling`); the sessions waiting their turn
 sit in the queue meanwhile.
 Mission control is then woken without you: a background session gets the
@@ -200,9 +200,10 @@ the panel only has the wake waiting in its input box). The first thing it
 tells you is only what landed, what needs your decision and what failed
 while the window was full, and which queued work is still waiting and
 why; routine starts and resumes stay quiet. Queued work that does not
-start is tried again later; only an attempt at a reset counts, and work
-refused at three resets is reported failed and dropped. Work the budget
-holds back is never dropped.
+start is tried again later; only an attempt at a reset counts (a session
+waiting its turn to resume counts each failed try), and work refused at
+three counted attempts is reported failed and dropped. Work the budget or
+the resume gap holds back is never dropped.
 
 A session that hit the limit holds every session on the computer, and the
 time the limit says it resets is not trusted on its own. When that time
@@ -213,9 +214,11 @@ releases the rest. If that session hits the limit again, everything stays
 held until the next stated reset. With no stopped session to try, the
 watcher tells you once, and the hold waits for a reading or for you to
 tell mission control to resume. An account with no five-hour window (only
-the weekly limit) needs the weekly reading alone: once a reading taken after
-the limit was hit leaves the five-hour window out, an older five-hour
-reading, such as one from the account used before a switch, holds nothing.
+the weekly limit) needs the weekly reading alone: while the newest reading
+taken after the limit was hit leaves the five-hour window out, an older
+five-hour reading, such as one from the account used before a switch, holds
+nothing. A five-hour reading over the line taken after the limit was hit
+still holds until its own reset.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the

@@ -906,7 +906,8 @@ case "$cmd" in
 
   mirror-path)
     # The status-line mirror's resolved location, for scripts/fleet-usage-mirror.sh
-    # to write to. Prints nothing when the source is disabled or unresolvable.
+    # to write to and scripts/mc-usage.sh to date. Prints nothing when the
+    # source is disabled or unresolvable.
     [ "$#" -eq 0 ] || {
       usage
       exit 2
