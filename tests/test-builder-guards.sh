@@ -667,6 +667,22 @@ g slash" ]; then
 else
   fail "signal globs under-matched: $out"
 fi
+# A launcher that ignores SIGPIPE passes it on: a match found early in a
+# long tracked list must not leave a writer's "Broken pipe" on stderr, which
+# the session record reads as a failed detection.
+mkdir -p "$tmp_wc/big"
+git -C "$tmp_wc/big" init -q
+blob=$(printf '' | git -C "$tmp_wc/big" hash-object -w --stdin)
+awk -v b="$blob" 'BEGIN {
+  printf "100644 %s\t0/package.json\n", b
+  for (i = 0; i < 6000; i++) printf "100644 %s\ta/a-long-enough-file-name-to-fill-a-pipe-buffer-%06d.txt\n", b, i
+}' | git -C "$tmp_wc/big" update-index --index-info
+out=$(/bin/bash -c 'trap "" PIPE; exec /bin/bash "$0" --worker-checks "$1"' "$SCRIPT" "$tmp_wc/big" 2>"$tmp_wc/big.err")
+if [ ! -s "$tmp_wc/big.err" ] && printf '%s\n' "$out" | grep -Fqx 'npm test'; then
+  pass "an ignored SIGPIPE over a long tracked list leaves stderr empty"
+else
+  fail "with SIGPIPE ignored: out=$out err=$(head -c 300 "$tmp_wc/big.err")"
+fi
 mkdir -p "$tmp_wc/nogit"
 : >"$tmp_wc/nogit/mix.exs"
 out=$(/bin/bash "$SCRIPT" --worker-checks "$tmp_wc/nogit" 2>/dev/null)

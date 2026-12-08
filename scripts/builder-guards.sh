@@ -155,6 +155,7 @@ fi
 # hook is pinned off, as the worker guard's own git reads pin it.
 tracked=""
 basenames=""
+rooted=""
 if [ "$worker_checks" -eq 1 ]; then
   tracked=$(git -c core.fsmonitor=false -c core.quotepath=off -C "$target" ls-files 2>/dev/null) || {
     echo "builder-guards: --worker-checks needs a git checkout: $target" >&2
@@ -163,11 +164,14 @@ if [ "$worker_checks" -eq 1 ]; then
   tracked=$(printf '%s\n' "$tracked" \
     | awk '!/(^|\/)(node_modules|\.venv|venv|vendor|deps|_build|target)\// && !/(^|\/)\.claude\/worktrees\//')
   basenames=$(printf '%s\n' "$tracked" | sed 's|.*/||')
+  rooted=$(printf '%s\n' "$tracked" | sed 's|^|/|')
 fi
 
 # tracked_match <detect-string>: detect_match over the tracked file list. A
 # glob's `*` and `?` stop at `/`; a signal holding a `/` matches the end of a
-# path, a bare one a file name.
+# path, a bare one a file name. The lists go to grep as here-strings, never a
+# pipe: grep -q stops at the first match, and a writer still filling the pipe
+# would leave "Broken pipe" on stderr under an inherited ignored SIGPIPE.
 tracked_match() {
   local sig ere
   local -a signals
@@ -180,8 +184,8 @@ tracked_match() {
     esac
     ere=$(printf '%s\n' "$sig" | sed 's/[].\\^$+(){}|[]/\\&/g; s/\*/[^\/]*/g; s/?/[^\/]/g')
     case "$sig" in
-      */*) printf '%s\n' "$tracked" | sed 's|^|/|' | grep -Eq -- "/$ere\$" && return 0 ;;
-      *) printf '%s\n' "$basenames" | grep -Eq -- "^$ere\$" && return 0 ;;
+      */*) grep -Eq -- "/$ere\$" <<<"$rooted" && return 0 ;;
+      *) grep -Eq -- "^$ere\$" <<<"$basenames" && return 0 ;;
     esac
   done
   return 1
