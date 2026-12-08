@@ -213,6 +213,10 @@ echo mission-control-settings.json valid
 description = "schema-deep plugin + marketplace manifest validation via `claude plugin validate` (the layer beneath lint:json's jq syntax check; degrades to a clean skip when the claude CLI is absent)"
 run = "/bin/bash scripts/check-plugin-schema.sh"
 
+[tasks."check:marketplace-ref"]
+description = "marketplace release-ref guard: fail when the marketplace entry for the repository's own plugin names no ref, a ref other than the release branch, or a commit pin, so a marketplace install delivers published releases only (scripts/check-marketplace-ref.sh)"
+run = "/bin/bash scripts/check-marketplace-ref.sh"
+
 [tasks."check:options"]
 description = "options-reference coverage drift check (D-43)"
 run = "/bin/bash scripts/check-options-reference.sh"
@@ -478,6 +482,7 @@ depends = [
   "lint:yaml",
   "lint:json",
   "lint:plugin-schema",
+  "check:marketplace-ref",
   "lint:commits",
   "check:links",
   "check:memory-links",
