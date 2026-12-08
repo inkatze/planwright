@@ -539,12 +539,15 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   only an OS-level sandbox closes that. A recased spelling on a
   case-insensitive filesystem stays open too (MA-2).
 - **The home's credential stores:** the home-directory names the command
-  guard's `secret_lexical` defers (`~/.ssh`, `~/.aws`, `~/.netrc`,
-  `~/.config/gh` and the rest), each folder by itself and everything under it.
+  guard's `secret_lexical` defers: each credential folder (`~/.ssh`, `~/.aws`,
+  `~/.config/gh` and the rest) by itself and with everything under it, and each
+  credential file (`~/.netrc`, `~/.npmrc` and the rest) by name.
   `WebSearch` runs unprompted, so a secret the Read tool opened could
   otherwise leave the machine in a search query. The rules are home-anchored:
   a project's own `.npmrc` or `.docker/` stays readable, and another account's
-  home or an alternate spelling of the home stays open (MA-2).
+  home or an alternate spelling of the home stays open. A recased spelling on a
+  case-insensitive filesystem stays open too (MA-2), though the command guard
+  matches these names in any case.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
   and `stat` allow rules never reach the guard, so those reads run unprompted;
@@ -552,8 +555,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
-rows above, and the home-anchored git config rules is anchored at the
-filesystem root (`//`), never at the settings file, whose directory is the
+rows above, and the home-anchored git config and credential-store rules is
+anchored at the filesystem root (`//`), never at the settings file, whose directory is the
 plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
 worktree under its primary checkout picks up the
@@ -563,7 +566,8 @@ exception, matched relative to the working directory on purpose: a worktree
 usually sits under its primary checkout's `.claude/worktrees/`, and a
 root-anchored `.claude` rule would refuse every file the worker edits. The two
 `~/` git config rules are home-anchored because the files they name sit at the
-home directory's top level. The root-anchored directory rules cost the same kind
+home directory's top level, and the credential-store rules so that a project's
+own file of the same name stays readable. The root-anchored directory rules cost the same kind
 of over-refusal: a worktree checked out beneath a directory named `.config`,
 `.mise`, `mise-tasks`, `.mise-tasks`, `mise/conf.d`, `mise/tasks`, one of
 mise's own directories below, or a lefthook directory (a dotfiles checkout
