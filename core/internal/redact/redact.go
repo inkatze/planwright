@@ -73,9 +73,10 @@ var rules = []rule{
 		value: 2,
 	},
 	{
-		re:    regexp.MustCompile(start + `(?:AKIA|ASIA)[0-9A-Z]{16}`),
+		re:    regexp.MustCompile(start + `((?:AKIA|ASIA)[0-9A-Z]{16})`),
 		with:  "${1}[redacted:aws-key-id]",
 		hints: []string{"AKIA", "ASIA"},
+		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `(AIza[A-Za-z0-9_-]{35})`),
@@ -83,18 +84,23 @@ var rules = []rule{
 		hints: []string{"AIza"},
 		value: 2,
 	},
+	// The scheme's separator is kept as written: a space written in place of
+	// an encoded or escaped one would end a value a credential name holds.
+	// The value class folds case even though it lists both, since folding
+	// also takes the Kelvin sign and the long s.
 	{
-		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))(?:\s|\\[nrt]|%20)+((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
-		with:   "${1}${2} [redacted]",
+		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))((?:\s|\\[nrt]|%20)+)((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
+		with:   "${1}${2}${3}[redacted]",
 		hints:  []string{"bearer", "basic", "token"},
 		fold:   true,
 		shaped: schemeShaped,
-		value:  3,
+		value:  4,
 	},
 	{
-		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)[^@\s/"']+@`),
-		with:  "$1[redacted]@",
+		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)([^@\s/"']+)(@)`),
+		with:  "$1[redacted]$3",
 		hints: []string{"://", `:\/\/`},
+		value: 2,
 	},
 }
 
@@ -392,27 +398,45 @@ func Text(s string) string {
 }
 
 // replace redacts r's matches in s, reporting whether it cut one short. A
-// credential's text that runs into a credential name's `=`, as a token glued
-// to an assignment does, ends before the name, so the name's reading takes
-// the value; Text then drops the name and its `=` from beside the placeholder
-// (gluedNames), as main's rules hid them with the token.
+// credential's text that runs into a credential name, as a token glued to an
+// assignment does, ends before the name, so the name's reading takes the
+// value; Text then drops the name and its `=` from beside the placeholder
+// (gluedNames), as a match taking the name whole would have hidden it. Where
+// the credential's text goes on past the name's `=`, that part is redacted in
+// place, so a value too short for the name's reading still does not show.
 func (r rule) replace(s string) (string, bool) {
 	if r.value == 0 {
 		return r.re.ReplaceAllString(s, r.with), false
 	}
+	ms := r.re.FindAllStringSubmatchIndex(s, -1)
+	if ms == nil {
+		return s, false
+	}
 	var b strings.Builder
 	done, cut := 0, false
-	for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
-		end := m[1]
-		if n := gluedName(s, m[2*r.value], end); n >= 0 {
-			end, cut = n, true
-		}
+	for _, m := range ms {
 		b.WriteString(s[done:m[0]])
-		b.Write(r.re.ExpandString(nil, r.with, s, m))
-		done = end
-	}
-	if done == 0 {
-		return s, false
+		from, end := m[2*r.value], m[2*r.value+1]
+		n, eq := gluedName(s, from, end)
+		if n < 0 {
+			b.Write(r.re.ExpandString(nil, r.with, s, m))
+			done = m[1]
+			continue
+		}
+		cut = true
+		// What follows the credential's own text in the match is left to
+		// the name's reading with the rest.
+		head := append([]int(nil), m...)
+		for i := 2*r.value + 2; i < len(head); i++ {
+			head[i] = -1
+		}
+		b.Write(r.re.ExpandString(nil, r.with, s, head))
+		done = n
+		if eq < end {
+			b.WriteString(s[n:eq])
+			b.WriteString("[redacted]")
+			done = end
+		}
 	}
 	b.WriteString(s[done:])
 	return b.String(), cut
@@ -422,18 +446,27 @@ func (r rule) replace(s string) (string, bool) {
 // placeholder.
 var gluedNames = regexp.MustCompile(`(?i)(\[redacted(?::[a-z-]+)?\])[a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*=`)
 
-// gluedName is where the first credential name in s[from:end] starts, its
-// `=` there or right after it, or -1 for none.
-func gluedName(s string, from, end int) int {
+// gluedName is where the first credential name starting in s[from:end]
+// starts and where its `=` ends, or -1 for none. The name may run on past
+// end, as a fixed-length match or one whose class stops at a folded letter
+// leaves it, through the characters a name holds.
+func gluedName(s string, from, end int) (name, eq int) {
 	lim := end
+	for lim < len(s) {
+		c, size := utf8.DecodeRuneInString(s[lim:])
+		if c != '_' && c != 'K' && c != 'ſ' && !('a' <= c|0x20 && c|0x20 <= 'z') && !('0' <= c && c <= '9') {
+			break
+		}
+		lim += size
+	}
 	if lim < len(s) && s[lim] == '=' {
 		lim++
 	}
 	n := nameEnd.FindStringIndex(s[from:lim])
-	if n == nil {
-		return -1
+	if len(n) < 2 || from+n[0] >= end {
+		return -1, -1
 	}
-	return from + n[0]
+	return from + n[0], from + n[1]
 }
 
 // freeMark is a noncharacter s does not hold, or "" when it holds them all.

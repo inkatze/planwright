@@ -655,6 +655,19 @@ func TestATokenGluedToANameTakesTheNamesValue(t *testing.T) {
 		`echo ghp_abcdefghijklDB_PASSWORD="hunter2 x" run`:       `echo [redacted:token]"[redacted]" run`,
 		"Authorization: Bearer PASSWORD=abcdefghijklmnopqrst":    "Authorization: Bearer [redacted][redacted]",
 		"echo ghp_abcdefghijklPASSWORD=ab":                       "echo [redacted:token]ab",
+		// The scheme's text past the name's `=` is hidden even where the
+		// name's reading takes too little of it.
+		"Authorization: Bearer aaaaaaaaaaaaaaaaaaaapassword=Xy9": "Authorization: Bearer [redacted][redacted]",
+		"Authorization: Bearer AAAAAAAAAAAAAAAAAAAAsecret=a|b":   "Authorization: Bearer [redacted][redacted]",
+		// A fixed-length match, or a class stopping at a folded letter,
+		// ends inside the name; the name is still read.
+		`{"c":"echo\nAKIAQQQQQQQQQQQQPASSWORD=hunter2xyz"}`:        `{"c":"echo\n[redacted:aws-key-id][redacted]"}`,
+		`{"c":"echo\nghp_a1B2a1B2a1B2to` + "K" + `en=hunter2xyz"}`: `{"c":"echo\n[redacted:token][redacted]"}`,
+		// A URL's password holding a name leaves its host to the name.
+		`{"u":"https:\/\/u:token=hunter2@hostpart"}`: `{"u":"https:\/\/u:[redacted][redacted]"}`,
+		"https://u:hunter2@host/x":                   "https://u:[redacted]@host/x",
+		// An encoded separator is kept, so a name's value runs on through it.
+		"TOKEN=Bearer%20a1B2a1B2a1B2a1B2a1B2a1B2|tailSecretPart": "TOKEN=[redacted]",
 		// A name whose `=` has no value after it stays part of the token.
 		"Authorization: Bearer abcdefghijklmnopqrstuvsecret=":   "Authorization: Bearer [redacted]",
 		"Authorization: Bearer abcdefghijklmnopqrstuvsecret=&x": "Authorization: Bearer [redacted]&x",

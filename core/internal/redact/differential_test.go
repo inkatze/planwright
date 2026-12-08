@@ -65,6 +65,21 @@ var mainProbes = []string{
 	`{"c":"echo\ntoken password=abcdefghijklmnopqrst|tail"}`,
 	"Authorization: Bearer abcdefgh\u212aijklmnopqrstu",
 	"Authorization: Bearer abcdefgh\u017fijklmnopqrstu",
+	"Authorization: Bearer aaaaaaaaaaaaaaaaaaaapassword=Xy9",
+	`{"h":"Bearer aaaaaaaaaaaaaaaaaaaapassword=Xy9"}`,
+	"Basic dXNlcjpwYXNzd29yZA==token=abc",
+	"Token aaaaaaaaaaaaaaaaaaaa/secret=ab/c",
+	"Bearer passwordaaaaaaaaaaaaaaaaaaaa=Xy9",
+	"Authorization: Bearer aaaaaaaaaaaaaaaaaaaapassword==",
+	"Authorization: Bearer AAAAAAAAAAAAAAAAAAAAsecret=a|b",
+	`{"c":"echo\nAKIAQQQQQQQQQQQQPASSWORD=hunter2xyz"}`,
+	"q=x%3DAKIAQQQQQQQQQQQQSECRET=hunter2xyz",
+	`{"c":"echo\nAIzaabcdefghijklmnopqrstuvwxyzABCDpasswordX=hunter2xyz"}`,
+	`{"c":"echo\nghp_a1B2a1B2a1B2to` + "\u212a" + `en=hunter2xyz"}`,
+	"%2Csk-abcdefghijklmnopqrstpa\u017f\u017fword=hunter2xyz",
+	"TOKEN=Bearer%20a1B2a1B2a1B2a1B2a1B2a1B2|tailSecretPart",
+	`{"u":"https:\/\/u:token=hunter2@hostpart"}`,
+	`{"u":"https:\/\/u:abcpassword=xy@hostpart"}`,
 }
 
 // placeholder is what either redaction puts in a credential's place, with
