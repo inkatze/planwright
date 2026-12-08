@@ -210,10 +210,10 @@ func TestAssignedCredentialsAreRedactedWhole(t *testing.T) {
 	}
 }
 
-// A value outside quotes runs to its next space or quote, as main's
-// redaction read it: a pipe, a parenthesis, an angle bracket or a backtick
-// inside it is part of a password in a URL, a JSON value or a config line,
-// so none of them leaves a tail in clear.
+// A value outside quotes runs to its next space or quote: a pipe, a
+// parenthesis, an angle bracket or a backtick inside it is part of a password
+// in a URL, a JSON value or a config line, so none of them leaves a tail in
+// clear.
 func TestAnUnquotedValueRunsPastShellPunctuation(t *testing.T) {
 	for in, want := range map[string]string{
 		"password=Pa55<w0rd>!":                       "password=[redacted]",
@@ -223,7 +223,9 @@ func TestAnUnquotedValueRunsPastShellPunctuation(t *testing.T) {
 		`{"c":"TOKEN=abc(12)3>xyz run"}`:             `{"c":"TOKEN=[redacted] run"}`,
 		// A word joining quoted parts stops at a backtick, so the joined value
 		// is taken whole rather than cut short at its first quote.
-		"PASSWORD=ab\"hunter2 x\"`": "PASSWORD=[redacted]",
+		"PASSWORD=ab\"hunter2 x\"`":                       "PASSWORD=[redacted]",
+		`{"c":"PASSWORD=ab\"hunter2 x\"` + "`" + ` run"}`: `{"c":"PASSWORD=[redacted] run"}`,
+		`{"c":"PASSWORD=ab'hunter2 x'` + "`" + ` run"}`:   `{"c":"PASSWORD=[redacted] run"}`,
 	} {
 		if out := Text(in); out != want {
 			t.Errorf("%s became %s, want %s", in, out, want)
@@ -298,6 +300,8 @@ func TestQuotedNamesAreReadAsTheNestedShellReadsThem(t *testing.T) {
 		`bash -c "password=abc&&rm -rf /"`: `bash -c "password=[redacted]&&rm -rf /"`,
 		`bash -c "password=abc>out"`:       `bash -c "password=[redacted]>out"`,
 		`bash -c "password=abc<in"`:        `bash -c "password=[redacted]<in"`,
+		// So does one where the quote readings disagree on the name's string.
+		"echo \"a\nTOKEN=abcdefg|sh x\"": "echo \"a\nTOKEN=[redacted]|sh x\"",
 		// An escaped operator outside the value's own quote is part of the value.
 		`bash -c "password=a\;b\"c d\" x"`: `bash -c "password=[redacted] x"`,
 		// An escape or a `$` before a quote outside the outer string is read so.
@@ -585,6 +589,9 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		if strings.Contains(out, "secret") || !strings.HasSuffix(out, keep) {
 			t.Errorf("%q became %q", in, out)
 		}
+	}
+	if out := Text("-----BEGIN " + "RSA PRIVATE KEY-----\nsecretbody-"); out != "[redacted:private-key]" {
+		t.Errorf("a dash ending the text was left after the key: %q", out)
 	}
 	if out := Text(`-----BEGIN ` + `PRIVATE KEY----- gh pr merge 5`); !strings.Contains(out, "gh pr merge 5") {
 		t.Errorf("words after a bare marker were taken for the key: %q", out)
