@@ -67,8 +67,9 @@ it runs, and uses it only when an `overlay/` already exists there; it then wins
 over writer mode. A writer-mode copy (under `<claude-dir>/planwright`) skips
 this step and reads its own overlay. Any other copy outside the plugin cache (a
 checkout) takes the data overlay of the installed record's current installs only
-when exactly one of them has one, and never a cached copy the record no longer
-names. In **writer mode** the
+when those overlays are a single directory (two installs of one marketplace
+share one; overlays of two marketplaces are ambiguous, so the step is skipped),
+and never a cached copy the record no longer names. In **writer mode** the
 `<name>` segment is read from the plugin manifest `name` field that
 `scripts/install.sh` copies into place. `<claude-dir>` is `$CLAUDE_DIR` if set, else
 `$HOME/.claude`. If the manifest is missing or unreadable, the adopter layer is
