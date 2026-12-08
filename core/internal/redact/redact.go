@@ -459,9 +459,12 @@ func (r rule) replace(s string) (string, bool) {
 	return b.String(), cut
 }
 
-// schemeOpens is a scheme's word opening a value, as the scheme rule reads
-// one after its start.
-var schemeOpens = regexp.MustCompile(`^(?i:bearer|basic|token)(?:\s|\\[nrt]|%20)+((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`)
+// schemeWord is a scheme's word, as the scheme rule reads one after its
+// start.
+var schemeWord = regexp.MustCompile(`^(?i:bearer|basic|token)`)
+
+// minSchemeValue is the fewest characters the scheme rule's value takes.
+const minSchemeValue = 20
 
 // startsBefore is start, ending where a credential begins, and maxStart the
 // most bytes it takes.
@@ -476,25 +479,101 @@ const maxSchemeWord = len("to\u212aen")
 // swallowed hides the value of a scheme's word inside a credential's text
 // s[from:end] where that value starts at or past t, the redaction's end:
 // the scheme rule never sees a word another match took, and the value would
-// show. It writes the separator after t and a placeholder, and returns where
-// the redaction now ends, t when there is no such word. The word ends at t
-// or past it, or before encoded spaces running up to t, since nothing else
-// that separates a value is part of a credential's text.
+// show. It writes what lies between t and the value, the rest of the word
+// and its separator, then a placeholder, and returns where the redaction now
+// ends, t when there is no such word. The word ends at t or past it, or
+// before encoded spaces running up to t, since nothing else that separates a
+// value is part of a credential's text.
 func swallowed(b *strings.Builder, s string, from, end, t int) int {
 	lo := t
 	for lo-3 >= from && s[lo-3:lo] == "%20" {
 		lo -= 3
 	}
 	for p := max(from, lo-maxSchemeWord); p < end; p++ {
-		m := schemeOpens.FindStringSubmatchIndex(s[p:])
-		if len(m) < 4 || p+m[2] < t || !startsBefore.MatchString(s[max(from, p-maxStart):p]) {
+		if !startsBefore.MatchString(s[max(from, p-maxStart):p]) {
 			continue
 		}
-		b.WriteString(s[t : p+m[2]])
-		b.WriteString("[redacted]")
-		return p + m[1]
+		w := schemeWord.FindStringIndex(s[p:min(len(s), p+maxSchemeWord)])
+		if w == nil {
+			continue
+		}
+		if v, e := schemeValue(s, p+w[1], t); v >= 0 {
+			b.WriteString(s[t:v])
+			b.WriteString("[redacted]")
+			return e
+		}
 	}
 	return t
+}
+
+// schemeValue is where the value a scheme's word ending at q opens starts
+// and ends, as the scheme rule reads it, or -1 when it has none starting at
+// or past t. Only a value it returns is read to its end, and the redaction
+// takes that, so no run is read twice. The rule prefers the most separators,
+// and an encoded space it gives back starts the value.
+func schemeValue(s string, q, t int) (value, end int) {
+	var seps []int
+	for n := sepUnit(s, q); n > 0; n = sepUnit(s, q) {
+		q += n
+		seps = append(seps, q)
+	}
+	for i := len(seps) - 1; i >= 0 && seps[i] >= t; i-- {
+		e, units := seps[i], 0
+		for n := valueUnit(s, e); n > 0; n = valueUnit(s, e) {
+			e += n
+			units++
+			if units == minSchemeValue {
+				for n := valueUnit(s, e); n > 0; n = valueUnit(s, e) {
+					e += n
+				}
+				return seps[i], e
+			}
+		}
+	}
+	return -1, -1
+}
+
+// sepUnit is how many bytes one unit of the scheme rule's separator takes
+// at i: a space, an escaped line break or tab, or an encoded space; 0 for
+// none.
+func sepUnit(s string, i int) int {
+	switch {
+	case i >= len(s):
+		return 0
+	case strings.IndexByte(" \t\n\f\r", s[i]) >= 0:
+		return 1
+	case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("nrt", s[i+1]) >= 0:
+		return 2
+	case strings.HasPrefix(s[i:], "%20"):
+		return 3
+	}
+	return 0
+}
+
+// valueUnit is how many bytes one character of the scheme rule's value
+// class takes at i, case folded as the rule reads it; 0 for none.
+func valueUnit(s string, i int) int {
+	if i >= len(s) {
+		return 0
+	}
+	c := s[i]
+	switch {
+	case '0' <= c && c <= '9', 'a' <= c|0x20 && c|0x20 <= 'z', strings.IndexByte("._~+/=-", c) >= 0:
+		return 1
+	case c == '\\' && i+1 < len(s) && s[i+1] == '/':
+		return 2
+	case c == '%' && i+2 < len(s) && hexDigit(s[i+1]) && hexDigit(s[i+2]):
+		return 3
+	case c >= utf8.RuneSelf:
+		if r, size := utf8.DecodeRuneInString(s[i:]); r == kelvin || r == longS {
+			return size
+		}
+	}
+	return 0
+}
+
+func hexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'f'
 }
 
 // gluedAs is the name replace writes in place of a glued credential name.

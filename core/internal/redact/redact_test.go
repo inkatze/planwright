@@ -551,6 +551,35 @@ func TestManyNamesInOneWordRead(t *testing.T) {
 	}
 }
 
+// A scheme's word ending each of many tokens, its value one long run, is read
+// once rather than once per token. The inputs are long enough that reading
+// the run again for each token outlasts the test binary's timeout, and
+// BenchmarkSchemeWordsEndingTokens times them on demand.
+func TestSchemeWordsEndingTokensReadOnce(t *testing.T) {
+	for in, want := range schemeWordsEndingTokens() {
+		if out := Text(in); out != want {
+			t.Errorf("a %d-byte input of tokens ending in a scheme's word became %d bytes, want %d", len(in), len(out), len(want))
+		}
+	}
+}
+
+func BenchmarkSchemeWordsEndingTokens(b *testing.B) {
+	ins := schemeWordsEndingTokens()
+	for b.Loop() {
+		for in := range ins {
+			Text(in)
+		}
+	}
+}
+
+func schemeWordsEndingTokens() map[string]string {
+	const n = 8192
+	return map[string]string{
+		strings.Repeat("/sk-aaaaaaaaaaaaaaaaaaaaxtoken%20", n): strings.Repeat("/[redacted:token]%20", n),
+		strings.Repeat("%2Cghp_aaaaaaaaaaxbearer%20", n):       strings.Repeat("%2C[redacted:token]%20", n),
+	}
+}
+
 func BenchmarkManyNamesInOneWord(b *testing.B) {
 	ins := manyNames()
 	for b.Loop() {
