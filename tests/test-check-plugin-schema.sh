@@ -68,6 +68,10 @@ out="$(PATH="$pass_bin:$PATH" /bin/bash "$SCRIPT" "$REPO_ROOT" 2>&1)"
 rc=$?
 assert_exit "valid manifests with claude present pass" 0 "$rc"
 assert_contains "success names the schema validation" "passed schema validation" "$out"
+# Without --strict the CLI only warns on a top-level bin/ and exits 0.
+assert_contains "the marketplace pass runs --strict" "plugin validate $REPO_ROOT --strict" "$out"
+assert_contains "the plugin-manifest pass runs --strict" \
+  "plugin validate $REPO_ROOT/.claude-plugin/plugin.json --strict" "$out"
 
 # 2. claude present + schema-broken (stub exits non-zero) → the gate fails and
 #    names the failure (exit 1, distinct from the skip and usage paths).

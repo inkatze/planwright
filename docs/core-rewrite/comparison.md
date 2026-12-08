@@ -32,7 +32,7 @@ core/compare/<slice>/
   slice whose `shell` and `core` name the same command with the same fixed
   arguments is refused.
 - `core`: the core version the same way, usually the shim
-  (`scripts/<name>.sh`) or `bin/planwright <verb>`.
+  (`scripts/<name>.sh`) or `libexec/planwright <verb>`.
 - `pass`: names of environment variables passed to both sides, separated by
   spaces (for example the variables the launcher reads to find the
   executable). Only `PLANWRIGHT_` and `CLAUDE_` names of uppercase letters,
@@ -133,7 +133,7 @@ slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
-A core side reached through `bin/planwright` does not start in the hermetic
+A core side reached through `libexec/planwright` does not start in the hermetic
 suite as things stand: the launcher fetches and verifies a released core on
 first use (see [delivery.md](delivery.md)), which the suite cannot. The first
 slice task sets that up, for example by staging a fixture release whose

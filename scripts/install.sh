@@ -10,7 +10,10 @@
 #   <claude-dir>/planwright/scripts/    helper scripts (incl. the resolver)
 #   <claude-dir>/planwright/config/     tracked default config
 #   <claude-dir>/planwright/templates/  shipped templates
-#   <claude-dir>/planwright/bin/        the core launcher (bin/planwright)
+#   <claude-dir>/planwright/libexec/    the core launcher (libexec/planwright)
+#   <claude-dir>/planwright/bin/planwright
+#                                       refreshed with the current launcher,
+#                                       only when an older install left one
 #   <claude-dir>/planwright/core/release.sha256
 #                                       the checksum pin the launcher
 #                                       verifies the core executable against
@@ -98,9 +101,14 @@ copy_tree "$src_root/scripts" "$dest/scripts"
 copy_tree "$src_root/config" "$dest/config"
 copy_tree "$src_root/templates" "$dest/templates"
 # The core's stable command name and the pin it verifies a fetched executable
-# against; a shim reaches the bin/ beside its own scripts/.
-if [ -d "$src_root/bin" ]; then
-  copy_tree "$src_root/bin" "$dest/bin"
+# against; a shim reaches the libexec/ beside its own scripts/.
+if [ -d "$src_root/libexec" ]; then
+  copy_tree "$src_root/libexec" "$dest/libexec"
+  # An install from before the launcher left bin/ keeps its bin/planwright, and
+  # anything calling it by that path gets the current launcher, not a stale one.
+  if [ -f "$dest/bin/planwright" ] && [ -f "$src_root/libexec/planwright" ]; then
+    cp -p "$src_root/libexec/planwright" "$dest/bin/planwright"
+  fi
 fi
 if [ -f "$src_root/core/release.sha256" ]; then
   mkdir -p -- "$dest/core"

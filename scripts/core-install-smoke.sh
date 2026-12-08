@@ -69,13 +69,13 @@ home=$scratch/claude/plugins/data/planwright-planwright/core
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME
 export PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
 
-out=$("$inst/bin/planwright" --version 2>"$scratch/err") \
+out=$("$inst/libexec/planwright" --version 2>"$scratch/err") \
   || die 1 "first use failed: $(cat "$scratch/err")"
 [ "$out" = "planwright $version" ] || die 1 "--version printed '$out', want 'planwright $version'"
 [ -x "$home/$version/$os-$arch/planwright" ] || die 1 "no executable in the derived data home $home"
 printf '%s\n' "$me: fetched, verified and ran $asset"
 
-"$inst/bin/planwright" fixtures --root "$inst" >"$scratch/fixtures.out" 2>"$scratch/err" \
+"$inst/libexec/planwright" fixtures --root "$inst" >"$scratch/fixtures.out" 2>"$scratch/err" \
   || die 1 "the fixtures verb failed: $(tail -n 5 "$scratch/err")"
 verdicts=$(wc -l <"$scratch/fixtures.out" | tr -d ' ')
 [ "$verdicts" -gt 0 ] || die 1 "the fixtures verb printed no verdicts"
@@ -86,7 +86,7 @@ serve "$scratch/tampered"
 printf 'tampered' >>"$scratch/tampered/$asset"
 rc=0
 PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/tampered" \
-  "$inst/bin/planwright" --version >"$scratch/out" 2>"$scratch/err" || rc=$?
+  "$inst/libexec/planwright" --version >"$scratch/out" 2>"$scratch/err" || rc=$?
 [ "$rc" = 69 ] || die 1 "a tampered asset exited $rc, want the reserved 69"
 grep -q 'does not match the checksum pinned' "$scratch/err" \
   || die 1 "a tampered asset was refused for another reason: $(cat "$scratch/err")"

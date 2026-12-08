@@ -27,8 +27,8 @@ indent_size = 2
 switch_case_indent = true
 binary_next_line = true
 
-# The extensionless bin/ commands are shell too, for the same reason.
-[bin/*]
+# The extensionless libexec/ commands are shell too, for the same reason.
+[libexec/*]
 indent_style = space
 indent_size = 2
 switch_case_indent = true

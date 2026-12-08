@@ -208,7 +208,7 @@ skip_warn() {
 }
 
 # core_only_root <dir>: succeed when <dir> holds only the installed core
-# (bin/planwright's data home): a core/ directory, or namespace directories
+# (libexec/planwright's data home): a core/ directory, or namespace directories
 # that each hold nothing but core/; a hidden entry never qualifies, directory
 # or not. Such a root has nothing for the chain to use and is no
 # misconfiguration, so it is skipped without a warning.
