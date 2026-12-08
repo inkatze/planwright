@@ -180,7 +180,8 @@ OU_EXP_NAMES=''
 OU_SEG=0
 # 1 once the own-branch or scratch arm or the spec-root zone approved a write
 # or a git act other than add and commit, a plain fetch was approved, or a
-# plugin script other than an installed step script ran (main reads it).
+# plugin script other than an installed step script or the step resolver ran
+# (main reads it).
 ARM_ACT=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -1743,8 +1744,9 @@ floor_act_words() {
 # backgrounds included, nor after `||`), with no redirect,
 # prefix or leading assignment, and no later re-assignment of a name an
 # approved export set:
-#   export PLANWRIGHT_STEP_<field>=<literal>...   the step context, its
-#       values held to strip_step_context's rules and its worktree, when
+#   export PLANWRIGHT_STEP_<field>=<value>...   the step context, its
+#       values (bare, or quoted whole) held to step_context_word_ok and its
+#       worktree, when
 #       given, canonically the recorded one, with any routine_env_ok name
 #       beside them;
 #   gh pr edit <n> --body-file <file>   <n> the open, same-repository pull
@@ -9404,7 +9406,8 @@ main() {
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
   # An own-unit act shares its command only with a cd into the worktree,
-  # read-only segments, a step-context export, an installed step script, and
+  # read-only segments, a step-context export, an installed step script or
+  # the step resolver, and
   # the partners verify_tokens places before it (git add or commit, a gate
   # task): never with a file write, another git act or a spec-root write.
   [ "$AUDIT_OU" = 0 ] || [ "$ARM_ACT" = 0 ] || return 0

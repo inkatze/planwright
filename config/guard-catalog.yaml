@@ -22,8 +22,9 @@
 #   detect    space-separated detection signals: a glob (matched by file name,
 #             or by relative path when it contains "/"), or the literal "git"
 #             (matches inside a git work tree). The guard fires if ANY signal
-#             matches. --worker-checks reads `*` and `?` only: a bracket class
-#             is matched literally, so it fails closed.
+#             matches. --worker-checks reads `*` and `?` only, neither
+#             crossing `/`: a bracket class is matched literally, so it fails
+#             closed.
 #   core      true for the universal core catalog (REQ-G1.2); false/absent for
 #             breadth dimensions that are catalogued and growable but advisory.
 #   disposition  optional: the finding category a raised finding takes, as a
@@ -38,7 +39,8 @@
 #             false. Only test, lint and dependency verbs belong here: a
 #             declaration runs repository code unprompted. Read from this
 #             seed and the repo-tracked overlay only; an adopter or
-#             machine-local overlay's worker_checks are ignored.
+#             machine-local overlay's worker_checks are ignored, and so is
+#             PLANWRIGHT_GUARD_CATALOG at launch.
 #
 # The reader is a constrained awk parser, not full YAML: keep list items at
 # two-space and fields at four-space indentation, and values unquoted or

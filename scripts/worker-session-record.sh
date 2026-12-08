@@ -367,11 +367,11 @@ if [ -n "$primary" ]; then
     printf '%s: worker_check_commands is far past %s bytes; the worker gets no check commands\n' "$me" "$MAX_CHECKS_LEN" >&2
   fi
   # The detected stack's routine commands follow the declared ones. Detection
-  # reads what the primary checkout tracks, so nothing a worker writes adds
-  # one. The catalog comes from the layers alone, never the launch
-  # environment, and a run that warns (an overlay that did not apply), fails
-  # or overruns the bound adds none: the seed's wider list would otherwise
-  # stand in for the narrowing an overlay meant.
+  # reads the primary checkout's git index, never the worker's worktree. The
+  # catalog comes from the layers alone, never the launch environment, and a
+  # run that warns (an overlay that did not apply), fails, overruns the bound
+  # or has no scratch file adds none, aloud: the seed's wider list would
+  # otherwise stand in for the narrowing an overlay meant.
   knob=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary /bin/sh "$script_dir/resolve-config-knob.sh" \
     --key worker_stack_checks --type enum --values 'true false' --fallback false --degrade false </dev/null) || knob=false
   if [ "$knob" = true ]; then
