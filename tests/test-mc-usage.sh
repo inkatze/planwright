@@ -464,6 +464,10 @@ watch "$((after + 1200))"
 expect_no_out "a frame from before the hold that leaves the window out ends nothing" "usage-reset"
 mc_run mc-usage.sh held --program alpha --now "$((after + 1200))"
 expect_rc "the earlier account's five-hour hold lasts past a pre-hold frame" 0
+# A pre-hold frame with a later reset is the session reading read picks, so
+# the over-threshold frame is no fresh reading and only clearance keeps it.
+mkdir -p "$fleet/streamjson/mc-alpha-pre-hold"
+printf 'frame\t%s\t0.2\t%s\t-\t-\tend\n' "$((after + 1090))" "$((after + 9000))" >"$fleet/streamjson/mc-alpha-pre-hold/ratelimit"
 printf 'frame\t%s\t0.95\t%s\t0.1\t%s\tend\n' "$((after + 1120))" "$((after + 4700))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
 printf 'frame\t%s\tabsent\tabsent\t0.1\t%s\tend\n' "$((after + 1150))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 pin_mtime "$mirror" "$((after + 1250))"
@@ -475,6 +479,34 @@ watch "$((after + 1300))"
 expect_out "no five-hour window releases the earlier account's five-hour usage hold" "event${tab}usage-reset${tab}session${tab}"
 mc_run mc-usage.sh held --program alpha --now "$((after + 1300))"
 expect_rc "launches are clear once the account reports no five-hour window" 1
+rm -rf "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-pre-hold"
+
+# With the weekly window held too and no reading of it since, the switch ends
+# only the five-hour row, though clearance is not granted; and a clearance
+# that cannot run ends nothing.
+printf '{"five_hour":{"used_percentage":95,"resets_at":%s},"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 4700))" "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1400))"
+watch "$((after + 1400))"
+expect_out "both windows enter the hold" "event${tab}usage-held${tab}session${tab}"
+printf '{}\n' >"$mirror"
+pin_mtime "$mirror" "$((after + 1480))"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account"
+printf 'frame\t%s\tabsent\tabsent\t-\t-\tend\n' "$((after + 1450))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+write_tracked "$(printf '%s\n' 'fleet_usage_session_downshift: 80' 'fleet_usage_session_reduce_concurrency: 70')"
+watch "$((after + 1480))"
+mc_run mc-usage.sh held --program alpha --now "$((after + 1480))"
+expect_out "a clearance that cannot run keeps the five-hour row" "held${tab}session${tab}"
+write_tracked
+pin_mtime "$mirror" "$((after + 1500))"
+watch "$((after + 1500))"
+expect_no_out "the weekly row outlasts the five-hour one" "usage-reset"
+mc_run mc-usage.sh held --program alpha --now "$((after + 1500))"
+expect_out "the weekly row stays held" "held${tab}weekly${tab}95${tab}"
+expect_no_out "no five-hour window ends the five-hour row beside a held weekly one" "held${tab}session${tab}"
+printf '{"seven_day":{"used_percentage":10,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1600))"
+watch "$((after + 1600))"
+expect_out "a weekly reading under the threshold ends the rest of the hold" "event${tab}usage-reset${tab}weekly${tab}"
 rm -rf "$fleet/streamjson/mc-alpha-new-account"
 touch -t 202001010000 "$mirror"
 
