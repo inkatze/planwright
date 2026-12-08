@@ -19,8 +19,8 @@
 # Output otherwise: one guard per line, `<id>\t<category>\t<tool>`, sorted by
 # id. Detection signals: the catalog header's `detect`; "manual" never fires.
 #
-# Exit: 0 on success, 1 on a missing/unreadable catalog or, under
-# --worker-checks, an unusable catalog layer or a target outside git; 2 on usage.
+# Exit: 0 on success, 2 on usage, 1 on a missing, unreadable or unresolvable
+# catalog or, under --worker-checks, an unusable snapshot or non-git target.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
