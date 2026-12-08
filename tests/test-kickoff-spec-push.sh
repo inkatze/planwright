@@ -332,12 +332,26 @@ pass "[doc] /spec-kickoff names the amendment branch and creates and commits on 
 # and asks otherwise; it is never told to re-open the worktree it is in (that
 # loops).
 # shellcheck disable=SC2016 # the backticks are literal text under test
-for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is on `<branch>` (local, else origin, else the main view), switch to it (created off the main view if neither), say so, and restart at step 2; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
+for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is on `<branch>` (local, else origin, else the main view), switch to it (created off the main view if neither) and say so; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
 done
 # shellcheck disable=SC2016 # the backticks are literal text under test
 case $flat in *'any worktree not on `<branch>`'*) fail "[doc] /spec-kickoff sends a kickoff inside the spec worktree to re-open it" ;; esac
 pass "[doc] /spec-kickoff switches a clean spec worktree to <branch> and asks otherwise, re-opening only from elsewhere"
+
+# The working location resolves before the bundle is read, so a bundle that
+# exists only on its spec branch is found there and no answer is asked twice.
+# shellcheck disable=SC2016 # the backticks are literal text under test
+case $flat in
+  *'1. **Parse `$ARGUMENTS`.**'*'2. **Resolve the working location**'*'3. **Verify the bundle and select the mode.**'*'4. **Run the validator.**'*'5. **Read the config.**'*'6. **Detect a partial brief**'*) ;;
+  *) fail "[doc] /spec-kickoff pre-flight does not resolve the working location right after parsing" ;;
+esac
+# shellcheck disable=SC2016 # the backticks are literal text under test
+for phrase in '`spec-format` (pre-flight step 3)' 'Doctrine: point-of-use spec-format (pre-flight step 3)' 'pre-flight step 3'"'"'s freshness comparison' 'never saw pre-flight step 4'; do
+  case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
+done
+case $flat in *'restart at step'*) fail "[doc] /spec-kickoff still restarts pre-flight after the switch" ;; esac
+pass "[doc] /spec-kickoff resolves the working location before reading the bundle, with its step references renumbered"
 
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale

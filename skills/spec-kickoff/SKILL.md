@@ -40,7 +40,7 @@ root); their definitions govern wherever this skill names a concept:
 **resolved literal absolute path**, never `$VAR/scripts/<name>.sh` —
 `doctrine/plugin-script-invocation.md`.
 
-`spec-format` (pre-flight step 2) — the meta-spec: bundle format, status
+`spec-format` (pre-flight step 3) — the meta-spec: bundle format, status
 lifecycle, amendment ritual, sign-off records, content anchors, and sanctioned
 anchor command forms. This skill is the writer its sign-off rules name; it
 follows them exactly. Three more, at Sign-off step 1:
@@ -75,7 +75,7 @@ Doctrine manifest (the reading model above in machine-parseable form, per
 
 Doctrine: run-start security-posture
 Doctrine: run-start interaction-style
-Doctrine: point-of-use spec-format (pre-flight step 2)
+Doctrine: point-of-use spec-format (pre-flight step 3)
 Doctrine: point-of-use discovery-rigor (the sign-off lens pass)
 Doctrine: point-of-use autopilot-reflex (the sign-off altitude check)
 Doctrine: point-of-use validation-rigor (lens-finding validation)
@@ -92,7 +92,7 @@ Modes, selected at pre-flight from status and brief state:
   Draft→Ready flip, push, draft PR, and — on clean completion — the terminal
   spec-PR ready-flip (sign-off step 8).
 - **Delta re-walkthrough** (Ready or Active, signed brief): entered when
-  pre-flight step 2's freshness comparison finds changed spec content (the remedy
+  pre-flight step 3's freshness comparison finds changed spec content (the remedy
   REQ-F1.9's gate names) or the human asks. Walk only the delta; the lens pass is
   delta-scoped; the outcome is an appended amendment-log entry with a fresh
   anchor.
@@ -124,7 +124,26 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    appears in any path, branch name, or command; a failing identifier is never
    interpolated. No argument: list the bundles under `<root>`
    (underscore-prefixed accumulators are not bundles) and ask.
-2. **Verify the bundle and select the mode.** All four files must exist
+2. **Resolve the working location** (D-44, graceful in every starting state).
+   The branch (`<branch>`) is `planwright/<spec>/spec`, or
+   `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its
+   launch scope); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
+     ask first; never auto-stash, auto-commit, or clean.
+   - **In the spec worktree, not on `<branch>`:** when the tree is clean and
+     every commit on HEAD is on `<branch>` (local, else origin, else the
+     main view), switch to it (created off the main view if neither) and say
+     so; otherwise (or on failure) stop and ask.
+   - **Otherwise (main checkout or another worktree):** if the spec worktree
+     exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
+     if only the branch exists (worktree pruned), recreate it via Claude Code's
+     native mechanism (never raw `git worktree`, D-37); if neither, create
+     both, then `git switch -c <branch>` inside it, off the current main view.
+   - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
+     write the brief in place, skip every branch/commit/push/PR step, and surface
+     at the end what was skipped. **No remote configured:** proceed; the push/PR
+     step degrades when reached.
+3. **Verify the bundle and select the mode.** All four files must exist
    (`requirements.md`, `design.md`, `tasks.md`, `test-spec.md`). A missing file
    or unreadable status is a structural defect: surface it and point at
    `/spec-draft`. Resolve and read `spec-format` here. Read the `**Status:**`
@@ -148,7 +167,7 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
      whole-bundle delta re-walkthrough (a missing brief gets the full
      first-activation structure minus the already-done flip).
    - **Done / Retired / Superseded** → per the Modes section.
-3. **Run the validator.** `scripts/spec-validate.sh <root>/<spec>` when present
+4. **Run the validator.** `scripts/spec-validate.sh <root>/<spec>` when present
    and executable. Draft findings are warnings: surface them, fix structural
    ones with the human before walking, and record the outcome for the brief
    header. Ready or Active findings are errors (status-aware — Ready blocks on
@@ -160,32 +179,13 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    unvalidated: ask the human whether to proceed anyway (naming the
    Draft→Ready flip only when this run flips) or to stop, install the
    validator, and re-run.
-4. **Read the config.** `commit_on_kickoff`, `mark_spec_pr_ready_on_kickoff`,
+5. **Read the config.** `commit_on_kickoff`, `mark_spec_pr_ready_on_kickoff`,
    and `kickoff_ready_ci_wait` (default `10m`) from `config/defaults.yml`
    overridden by `<repo>/.claude/planwright.local.yml` (local wins). The
    booleans default `true`; an absent, unreadable, or malformed value falls back
    to its default with a one-line warning.
    `mark_spec_pr_ready_on_kickoff` gates the terminal ready-flip and
    `kickoff_ready_ci_wait` bounds its CI wait (sign-off step 8).
-5. **Resolve the working location** (D-44, graceful in every starting state).
-   The branch (`<branch>`) is `planwright/<spec>/spec`, or
-   `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its
-   launch scope); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
-   - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
-     ask first; never auto-stash, auto-commit, or clean.
-   - **In the spec worktree, not on `<branch>`:** when the tree is clean and
-     every commit on HEAD is on `<branch>` (local, else origin, else the
-     main view), switch to it (created off the main view if neither), say so, and
-     restart at step 2; otherwise (or on failure) stop and ask.
-   - **Otherwise (main checkout or another worktree):** if the spec worktree
-     exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
-     if only the branch exists (worktree pruned), recreate it via Claude Code's
-     native mechanism (never raw `git worktree`, D-37); if neither, create
-     both, then `git switch -c <branch>` inside it, off the current main view.
-   - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
-     write the brief in place, skip every branch/commit/push/PR step, and surface
-     at the end what was skipped. **No remote configured:** proceed; the push/PR
-     step degrades when reached.
 6. **Detect a partial brief** (resumability). If `kickoff-brief.md` exists,
    classify it: per-section `Signed off:` lines present but no final sign-off
    record with an anchor → a killed session left a resumable partial brief.
@@ -340,7 +340,7 @@ most recent anchor entry never describes spec content that was not walked.
    does not sit Ready and erroring; on an already-signed spec there is no flip to
    revert, and the stale anchor keeps dispatch blocked). Never sign off over
    errors. Validator absent (the pre-flight consent path — re-ask on a
-   resumed session that never saw pre-flight step 3): record "signed off
+   resumed session that never saw pre-flight step 4): record "signed off
    unvalidated (validator absent, human-consented)" in the sign-off section,
    adding "including the Draft→Ready flip" only when this run flipped.
 5. **The sign-off record** (record format, sanctioned anchor command forms, and
