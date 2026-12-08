@@ -214,27 +214,44 @@ type shape struct {
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
 var (
 	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
-	jsonShapes   = compileShapes(func(c, w string) []string {
-		bare := c + `|` + jsonShellPair + `|` + nonASCII
-		word := w + `|` + jsonShellPair + `|` + nonASCII
-		return []string{
-			`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + word + `)+)`,
-			escapedQuote.String(),
-			`^(')((?:[^'"\\]|\\.){6,})`,
-			`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
-		}
-	})
-	textShapes = compileShapes(func(c, w string) []string {
-		return []string{
-			`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + w + `)+)`,
-			escapedQuote.String(),
-			`^(')([^']{6,})`,
-			`^(")((?:[^"\\]|\\.){6,})`,
-			`^()((?:` + c + `|\\.)(?:` + c + `|` + dollar + `|\\.){5,})`,
-		}
-	})
-	onePart = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
+	jsonShapes   = compileShapes(jsonExprs)
+	textShapes   = compileShapes(textExprs)
+	onePart      = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
+	// The whole shape with a backtick taken as a plain character, escaped
+	// in JSON too: a bare value beside one runs on through the quoted parts
+	// its word goes on with, which the bare shapes stop short of.
+	jsonWord = regexp.MustCompile(jsonExprs(plain, plain+`|\\u0060`)[0])
+	textWord = regexp.MustCompile(textExprs(plain, plain)[0])
 )
+
+func jsonExprs(c, w string) []string {
+	bare := c + `|` + jsonShellPair + `|` + nonASCII
+	word := w + `|` + jsonShellPair + `|` + nonASCII
+	return []string{
+		`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + word + `)+)`,
+		escapedQuote.String(),
+		`^(')((?:[^'"\\]|\\.){6,})`,
+		`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
+	}
+}
+
+func textExprs(c, w string) []string {
+	return []string{
+		`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + w + `)+)`,
+		escapedQuote.String(),
+		`^(')([^']{6,})`,
+		`^(")((?:[^"\\]|\\.){6,})`,
+		`^()((?:` + c + `|\\.)(?:` + c + `|` + dollar + `|\\.){5,})`,
+	}
+}
+
+// wordFor is the whole shape, taking backticks, for JSON text or plain text.
+func wordFor(isJSON bool) *regexp.Regexp {
+	if isJSON {
+		return jsonWord
+	}
+	return textWord
+}
 
 // compileShapes compiles each expression of, for a value's plain
 // characters (bare, and in a joined word), once with those outside every
@@ -377,7 +394,15 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if closesNamesQuote(s, at, outer[i], inner[i], inJSON) {
 			continue
 		}
-		end := cutAt(s, names[i+1:], outer[i+1:], at+g[1], sh, inJSON)
+		end := at + g[1]
+		// A bare value holding a backtick, which the whole shape leaves to the
+		// bare ones, runs on through the quoted parts its word goes on with.
+		if !sh.whole && quote == "" && sh.in(outer[i]) == sh.re && besideBacktick(s, value, at+g[1], inJSON) {
+			if w := wordFor(inJSON).FindStringIndex(s[at:limit]); w != nil {
+				end = max(end, at+w[1])
+			}
+		}
+		end = cutAt(s, names[i+1:], outer[i+1:], end, sh, inJSON)
 		if end <= at+len(quote) {
 			continue
 		}
@@ -423,6 +448,19 @@ func closesNamesQuote(s string, at int, q, inner quoteState, inJSON bool) bool {
 	}
 	next, _, _ := shellByte(s, at+n, inJSON)
 	return strings.IndexByte(stops, next) >= 0
+}
+
+// besideBacktick reports whether a value holds a backtick or stops at one,
+// as a JSON value stops at an escaped one.
+func besideBacktick(s, value string, end int, inJSON bool) bool {
+	if strings.Contains(value, "`") {
+		return true
+	}
+	if end >= len(s) {
+		return false
+	}
+	c, _, _ := shellByte(s, end, inJSON)
+	return c == '`'
 }
 
 // markAt is where each mark in s starts, then len(s).

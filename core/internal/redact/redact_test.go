@@ -226,6 +226,12 @@ func TestAnUnquotedValueRunsPastShellPunctuation(t *testing.T) {
 		"PASSWORD=ab\"hunter2 x\"`":                       "PASSWORD=[redacted]",
 		`{"c":"PASSWORD=ab\"hunter2 x\"` + "`" + ` run"}`: `{"c":"PASSWORD=[redacted] run"}`,
 		`{"c":"PASSWORD=ab'hunter2 x'` + "`" + ` run"}`:   `{"c":"PASSWORD=[redacted] run"}`,
+		// A quoted part after a backtick is part of the same word.
+		"PASSWORD=abcdef`x`\"hunter2 y\" run":                   "PASSWORD=[redacted] run",
+		"PASSWORD=abcdef`x`'hunter2 y'z run":                    "PASSWORD=[redacted] run",
+		`{"c":"PASSWORD=abcdef` + "`x`" + `\"hunter2 y\" run"}`: `{"c":"PASSWORD=[redacted] run"}`,
+		`{"c":"PASSWORD=abcdef` + "`x`" + `'hunter2 y' run"}`:   `{"c":"PASSWORD=[redacted] run"}`,
+		`{"c":"PASSWORD=abcdef\u0060x\u0060\"hunter2 y\" run"}`: `{"c":"PASSWORD=[redacted] run"}`,
 	} {
 		if out := Text(in); out != want {
 			t.Errorf("%s became %s, want %s", in, out, want)
@@ -581,7 +587,7 @@ func TestIndentedPrivateKeysAreRedactedWhole(t *testing.T) {
 		"-----BEGIN " + "RSA PRIVATE KEY-----\r\nsecretbody-\r\nsecrettail":                                 "",
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nsecretbody-":                                                 "",
 		// Or come before an escaped slash.
-		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIabc-\/secretbody\n-----END RSA PRIVATE KEY-----"}`: `"}`,
+		`{"k":"-----BEGIN ` + `RSA PRIVATE KEY-----\nMIIabc-\/secretbody\n-----END RSA PRIVATE KEY-----"}`:   `"}`,
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIabc--\\\\/secretbody\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
 		// A key cut off before its END marker does not hide the next one.
 		"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret1\n-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEsecret2\n-----END RSA PRIVATE KEY-----\nnext": "\nnext",
