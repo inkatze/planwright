@@ -119,6 +119,38 @@ if [ -z "$catalog" ]; then
       exit 1
     }
     trap 'rm -f "$merged"' EXIT
+    # --worker-checks reads the repo-side layers from a snapshot: the tracked
+    # overlay as HEAD commits it (absent when git does not list it), so a
+    # working-tree edit or a planted file approves nothing, and the
+    # machine-local file as it stands, whose narrowing and warnings still apply.
+    if [ "$worker_checks" -eq 1 ]; then
+      repo_claude=$(/bin/sh "$script_dir/resolve-overlay-root.sh" repo-tracked) || exit 1
+      if [ -n "$repo_claude" ]; then
+        snap=$(mktemp -d "${TMPDIR:-/tmp}/builder-guards-snap.XXXXXX") || {
+          echo "builder-guards: cannot create the catalog snapshot directory" >&2
+          exit 1
+        }
+        trap 'rm -f "$merged"; rm -rf "$snap"' EXIT
+        mkdir -p "$snap/.claude/catalogs" "$snap/.claude/catalogs.local" || exit 1
+        repo=${repo_claude%/.claude}
+        rel=.claude/catalogs/guard-catalog.yaml
+        if [ -n "$(git -c core.fsmonitor=false -C "$repo" ls-files -- "$rel" 2>/dev/null)" ] \
+          && git -C "$repo" cat-file -e "HEAD:$rel" 2>/dev/null; then
+          git -C "$repo" cat-file blob "HEAD:$rel" >"$snap/$rel" || {
+            echo "builder-guards: the tracked guard catalog could not be read from HEAD" >&2
+            exit 1
+          }
+        fi
+        local_cat=$repo_claude/catalogs.local/guard-catalog.yaml
+        if [ -e "$local_cat" ] || [ -L "$local_cat" ]; then
+          cp -P "$local_cat" "$snap/.claude/catalogs.local/guard-catalog.yaml" || exit 1
+        fi
+        snap=$(cd "$snap" && pwd -P) || exit 1
+        PLANWRIGHT_REPO_ROOT=$snap
+        PLANWRIGHT_REPO_ROOT_CHECKED=$snap
+        export PLANWRIGHT_REPO_ROOT PLANWRIGHT_REPO_ROOT_CHECKED
+      fi
+    fi
     # resolve-catalog prints the merged catalog on stdout and surfaces overlay
     # warnings on stderr (let them flow). A nonzero exit is a hard-fail — e.g. a
     # malformed repo-tracked overlay — and must NOT silently fall back to the

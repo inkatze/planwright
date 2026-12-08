@@ -38,7 +38,7 @@
 #             record takes them at launch unless worker_stack_checks is
 #             false. Only test, lint and dependency verbs belong here: a
 #             declaration runs repository code unprompted. Read from this
-#             seed and the repo-tracked overlay only; an adopter or
+#             seed and the repo-tracked overlay as committed only; an adopter or
 #             machine-local overlay's worker_checks are ignored, and so is
 #             PLANWRIGHT_GUARD_CATALOG at launch.
 #

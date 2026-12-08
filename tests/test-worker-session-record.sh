@@ -1235,6 +1235,17 @@ case ";$cc;" in
   fi ;;
 esac
 rm -rf "$MAIN/.claude/catalogs.local"
+# commit_catalog / uncommit_catalog: the primary's repo-tracked guard
+# catalog committed, then removed again in a commit and from disk.
+commit_catalog() {
+  tgit -C "$MAIN" add -f .claude/catalogs/guard-catalog.yaml
+  tgit -C "$MAIN" commit -q -m "chore: team catalog"
+}
+uncommit_catalog() {
+  tgit -C "$MAIN" rm -q -r --cached .claude/catalogs
+  tgit -C "$MAIN" commit -q -m "chore: drop team catalog"
+  rm -rf "$MAIN/.claude/catalogs"
+}
 # Only the core and repo-tracked catalog layers supply worker_checks: a
 # machine-local or adopter overlay entry, new or superseding, adds none.
 mkdir -p "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
@@ -1272,6 +1283,7 @@ guards:
     core: true
     worker_checks: "make team-check"
 EOC
+commit_catalog
 write "$WT"
 cc=$(field check_commands)
 case ";$cc;" in
@@ -1279,18 +1291,54 @@ case ";$cc;" in
   *";make team-check;"*) pass "stack: worker_checks come from the core and repo-tracked layers alone" ;;
   *) fail "stack: with catalog overlays, read '$cc' ($(cat "$T/err"))" ;;
 esac
-rm -rf "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
+rm -rf "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs"
+# The repo-tracked layer is read as committed: a working-tree edit of the
+# tracked file, or an untracked file planted where none is tracked, adds
+# nothing, and the guard keeps prompting on it as main does.
+sed 's/make team-check/make planted-edit/' "$MAIN/.claude/catalogs/guard-catalog.yaml" >"$T/edited.yaml"
+cp "$T/edited.yaml" "$MAIN/.claude/catalogs/guard-catalog.yaml"
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *planted-edit*) fail "stack: a working-tree edit of the tracked catalog declared: '$cc'" ;;
+  *";make team-check;"*) pass "stack: the tracked catalog is read as committed, not as edited" ;;
+  *) fail "stack: with an edited tracked catalog, read '$cc' ($(cat "$T/err"))" ;;
+esac
+uncommit_catalog
+mkdir -p "$MAIN/.claude/catalogs"
+cat >"$MAIN/.claude/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-planted-x
+    category: test-runner
+    tool: planted-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "make planted"
+EOC
+write "$WT"
+if [ "$(guard_says 'make planted' "$WT")" = defer ]; then
+  pass "stack: a planted untracked repo-tracked catalog approves nothing"
+else
+  fail "stack: a planted untracked catalog approved make planted ('$(field check_commands)')"
+fi
+case ";$(field check_commands);" in
+  *planted*) fail "stack: a planted untracked catalog reached the record" ;;
+  *";mix test;"*) pass "stack: with a planted untracked catalog, the seed's commands still come" ;;
+  *) fail "stack: with a planted untracked catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+rm -rf "$MAIN/.claude/catalogs"
 # Stack output holding a control character adds none, aloud.
 mkdir -p "$MAIN/.claude/catalogs"
 printf 'guards:\n  - id: test-team-x\n    category: test-runner\n    tool: team-x\n    detect: "mix.exs"\n    core: true\n    worker_checks: "make\tteam"\n' \
   >"$MAIN/.claude/catalogs/guard-catalog.yaml"
+commit_catalog
 write "$WT"
 if ! grep -q '^check_commands=' "$REC" && grep -q 'control character' "$T/err"; then
   pass "stack: a control character in the stack output adds nothing and warns"
 else
   fail "stack: control character read '$(field check_commands)', stderr: $(cat "$T/err")"
 fi
-rm -rf "$MAIN/.claude/catalogs"
+uncommit_catalog
 # The knob is read typed: a value that is not true or false adds none, aloud.
 set_layer machine-local 'worker_stack_checks: yes'
 write "$WT"
