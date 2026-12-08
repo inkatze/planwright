@@ -245,6 +245,75 @@ assert "no adopter arm derivable degrades (zero exit)" 0 $?
 assert_eq "no adopter arm yields empty root" "" "$out"
 
 # ---------------------------------------------------------------------------
+# adopter: the plugin-data arm for a shell never handed CLAUDE_PLUGIN_DATA
+# ---------------------------------------------------------------------------
+# The installed record is read through jq; without it the arm never fires and
+# these cases would pass while measuring nothing.
+if command -v jq >/dev/null 2>&1; then
+  pd="$tmp/pd-claude"
+  # install_record <marketplace>...: every named marketplace's cached copy is
+  # current at user scope, and each copy carries the resolver scripts.
+  install_record() {
+    ir_json='{"plugins": {'
+    ir_sep=''
+    for ir_m in "$@"; do
+      ir_root="$pd/plugins/cache/$ir_m/planwright/1.0.0"
+      mkdir -p "$ir_root/scripts"
+      cp "$REPO_ROOT/scripts/resolve-overlay-root.sh" "$REPO_ROOT/scripts/resolve-root.sh" \
+        "$REPO_ROOT/scripts/resolve-installed-roots.sh" "$ir_root/scripts/"
+      ir_json="$ir_json$ir_sep\"planwright@$ir_m\": [{\"installPath\": \"$ir_root\", \"scope\": \"user\"}]"
+      ir_sep=', '
+    done
+    printf '%s}}\n' "$ir_json" >"$pd/plugins/installed_plugins.json"
+  }
+  pd_env() { base env -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$pd" HOME="$tmp/pd-home" "$@"; }
+  mkdir -p "$pd/plugins" "$tmp/pd-home"
+
+  # One current install with an overlay: a checkout copy reads it.
+  install_record mkt-a
+  mkdir -p "$pd/plugins/data/planwright-mkt-a/overlay"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a checkout reads the one current install's data overlay" \
+    "$pd/plugins/data/planwright-mkt-a/overlay" "$out"
+
+  # Two current installs, both with overlays: neither is the session's, so
+  # the arm is not taken rather than picking whichever the record lists first.
+  install_record mkt-a mkt-b
+  mkdir -p "$pd/plugins/data/planwright-mkt-b/overlay"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "two current installs with overlays: the data arm is not taken" "" "$out"
+
+  # Two current installs, only one with an overlay: that one is unambiguous.
+  rm -rf "$pd/plugins/data/planwright-mkt-a/overlay"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "two current installs, one overlay: that overlay is read" \
+    "$pd/plugins/data/planwright-mkt-b/overlay" "$out"
+
+  # A writer-mode copy (<claude-dir>/planwright) reads its own overlay, even
+  # with one current install's data overlay on disk beside it.
+  mkdir -p "$pd/planwright/scripts"
+  cp "$REPO_ROOT/scripts/resolve-overlay-root.sh" "$REPO_ROOT/scripts/resolve-root.sh" \
+    "$REPO_ROOT/scripts/resolve-installed-roots.sh" "$pd/planwright/scripts/"
+  echo '{"name": "planwright"}' >"$pd/planwright/plugin.json"
+  out="$(pd_env /bin/bash "$pd/planwright/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a writer-mode copy reads its own overlay over a plugin-data one" \
+    "$pd/planwright/planwright/overlay" "$out"
+  rm -rf "$pd/planwright"
+
+  # A marketplace name outside the charset never becomes a data path: not from
+  # the cached copy's own location, and not from the installed record.
+  install_record 'mkt$bad'
+  rm -rf "$pd/plugins/data"
+  mkdir -p "$pd/plugins/data/planwright-mkt\$bad/overlay"
+  out="$(pd_env /bin/bash "$pd/plugins/cache/mkt\$bad/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy under a bad marketplace name reads no data overlay" "" "$out"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a current root under a bad marketplace name reads no data overlay" "" "$out"
+else
+  echo "skip: jq absent, the plugin-data arm's installed-record cases need it"
+fi
+
+# ---------------------------------------------------------------------------
 # repo-tracked & machine-local layers (both under <repo>/.claude, per D-4)
 # ---------------------------------------------------------------------------
 git_q() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@" >/dev/null 2>&1; }
