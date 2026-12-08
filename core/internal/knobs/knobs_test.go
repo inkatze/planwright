@@ -148,8 +148,8 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 	t.Setenv("PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "1")
 	for _, name := range []string{"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
 		for _, kept := range environment(repo) {
-			if strings.HasPrefix(kept, name+"=") {
-				t.Errorf("%s reaches the resolver", name)
+			if kept == name+"="+os.Getenv(name) {
+				t.Errorf("the caller's %s reaches the resolver", name)
 			}
 		}
 	}
@@ -178,6 +178,35 @@ func TestTheCallersClaudeDirCannotChooseSettings(t *testing.T) {
 	t.Setenv("PLANWRIGHT_REPO_ROOT_CHECKED", dir)
 	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
 		t.Errorf("CLAUDE_DIR chose %v, %v", d, err)
+	}
+}
+
+// A build that is not a plugin install reads no personal layer the caller's
+// HOME holds: not an installed plugin's data overlay, not a writer-mode one.
+func TestADevBuildReadsNoPersonalLayerUnderHome(t *testing.T) {
+	repo := shippedOnly(t)
+	installedAt(t, "/home/u/dev/planwright/core/planwright")
+	home := t.TempDir()
+	claude := filepath.Join(home, ".claude")
+	install := filepath.Join(claude, "plugins", "cache", "acme", "planwright", "1.0.0")
+	record := `{"plugins": {"planwright@acme": [{"installPath": "` + install + `", "scope": "user"}]}}`
+	for p, body := range map[string]string{
+		filepath.Join(install, "scripts", ".keep"):                                               "",
+		filepath.Join(claude, "plugins", "installed_plugins.json"):                               record,
+		filepath.Join(claude, "plugins", "data", "planwright-acme", "overlay", "planwright.yml"): "core_replay_window: 1s\n",
+		filepath.Join(claude, "planwright", "plugin.json"):                                       `{"name": "foo"}`,
+		filepath.Join(claude, "planwright", "foo", "overlay", "planwright.yml"):                  "core_replay_window: 2s\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	if d, err := Duration(repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+		t.Errorf("a dev build under HOME %s read %v, %v; want the shipped default, 7d", home, d, err)
 	}
 }
 

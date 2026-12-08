@@ -67,7 +67,10 @@ func environment(root string) []string {
 	noticed.Do(func() {
 		fmt.Fprintln(notice, "planwright: not running from a plugin install, so core settings read no personal layer: the defaults and the repository's layers only")
 	})
-	return env
+	// Left unset, the resolver would derive a personal layer from HOME (an
+	// installed plugin's data overlay, or writer mode's). A path under a
+	// regular file can never exist, so the layer stays absent.
+	return append(env, "PLANWRIGHT_ADOPTER_OVERLAY="+filepath.Join(root, "scripts", "resolve-config-knob.sh", "no-personal-layer"))
 }
 
 // Value returns override when it is given, else the setting as the resolver

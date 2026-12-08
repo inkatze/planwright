@@ -85,10 +85,10 @@ executable the launcher installed under
 `<claude-dir>/plugins/data/planwright-<marketplace>/overlay`, and
 `$PLANWRIGHT_ADOPTER_OVERLAY`, `$CLAUDE_PLUGIN_DATA`, `$CLAUDE_DIR` and the
 other variables that redirect the resolver are ignored. A build run from a
-checkout, or a core the launcher installed in writer mode, names no adopter
-layer and says so once on stderr; the resolver's
-writer-mode fallback above still applies to it, under the caller's `$HOME`,
-so there a caller who sets `HOME` can still choose the layer.
+checkout, or a core the launcher installed in writer mode, reads no adopter
+layer and says so once on stderr: it pins the resolver's adopter overlay to a
+path that cannot exist, so nothing under the caller's `$HOME` (a plugin's data
+overlay or writer mode's) chooses its settings.
 
 ### An adopter layer another tool renders
 
