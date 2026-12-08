@@ -560,6 +560,7 @@ mkdir -p "$tmp_wc/vend/node_modules/n" "$tmp_wc/vend/.venv/v" "$tmp_wc/vend/venv
 for d in ex go js rs py none nested x vend; do wc_git "$tmp_wc/$d"; done
 # A host's global ignore list must not make the excluded trees untracked.
 git -C "$tmp_wc/vend" add -f .
+git -C "$tmp_wc/nested" add -f .
 # An untracked dependency tree's manifest, the way `mix deps.get` leaves one.
 mkdir -p "$tmp_wc/ex/deps/dep"
 : >"$tmp_wc/ex/deps/dep/package.json"
@@ -588,6 +589,9 @@ wc_has "python: pytest" "$out" "pytest"
 wc_has "python: pytest on paths" "$out" "pytest <path>..."
 mkdir -p "$tmp_wc/nestedcore/.claude/worktrees/w"
 : >"$tmp_wc/nestedcore/.claude/worktrees/w/mix.exs"
+# The shipped catalog's path signal (`tests/*.sh`) takes the -path branch.
+mkdir -p "$tmp_wc/nestedcore/.claude/worktrees/w/tests"
+: >"$tmp_wc/nestedcore/.claude/worktrees/w/tests/a.sh"
 if [ -z "$(/bin/bash "$SCRIPT" --core "$tmp_wc/nestedcore" 2>/dev/null)" ]; then
   pass "a nested worktree's files detect nothing in --core mode either"
 else
@@ -652,6 +656,13 @@ mkdir -p "$tmp_wc/globno/conf/deep" "$tmp_wc/globno/a/conf/deep" "$tmp_wc/globye
 : >"$tmp_wc/globno/a/conf/deep/z.ini"
 : >"$tmp_wc/globyes/sub/conf/k.ini"
 : >"$tmp_wc/globyes/d/x.cfg"
+# Each anchors one end of a signal: a bare one's start and end, a slash one's
+# leading `/` and its end.
+mkdir -p "$tmp_wc/globno/myconf"
+: >"$tmp_wc/globno/ax.cfg"
+: >"$tmp_wc/globno/x.cfg.orig"
+: >"$tmp_wc/globno/myconf/z.ini"
+: >"$tmp_wc/globno/conf/z.ini.bak"
 wc_git "$tmp_wc/globno"
 wc_git "$tmp_wc/globyes"
 out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/globcat.yaml" "$tmp_wc/globno" 2>/dev/null)
@@ -666,6 +677,44 @@ g slash" ]; then
   pass "a bare signal matches a file name, a dir/glob signal a path's end"
 else
   fail "signal globs under-matched: $out"
+fi
+# `?` is one character that is not `/`; a bracket is literal, so a signal
+# holding one matches only its own name.
+cat >"$tmp_wc/qcat.yaml" <<'EOF'
+guards:
+  - id: g-q
+    category: test-runner
+    tool: g
+    detect: "q?.cfg"
+    core: true
+    worker_checks: "g q"
+  - id: g-br
+    category: test-runner
+    tool: g
+    detect: "[ab].cfg"
+    core: true
+    worker_checks: "g br"
+EOF
+mkdir -p "$tmp_wc/qno" "$tmp_wc/qyes"
+: >"$tmp_wc/qno/q.cfg"
+: >"$tmp_wc/qno/qab.cfg"
+: >"$tmp_wc/qno/a.cfg"
+: >"$tmp_wc/qyes/qa.cfg"
+: >"$tmp_wc/qyes/[ab].cfg"
+wc_git "$tmp_wc/qno"
+wc_git "$tmp_wc/qyes"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/qcat.yaml" "$tmp_wc/qno" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a signal's '?' is one character and a bracket never a class"
+else
+  fail "a '?' or bracket signal over-matched: $out"
+fi
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/qcat.yaml" "$tmp_wc/qyes" 2>/dev/null)
+if [ "$out" = "g q
+g br" ]; then
+  pass "a '?' signal matches one character, a bracket signal its literal name"
+else
+  fail "a '?' or bracket signal under-matched: $out"
 fi
 # A checkout that tracks nothing matches no signal, not even a bare `*`.
 cat >"$tmp_wc/starcat.yaml" <<'EOF'
@@ -726,7 +775,10 @@ if [ -z "$out" ]; then
 else
   fail "a file under .claude/worktrees detected a stack: $out"
 fi
-if printf '%s\n' "$(wc_run "$REPO_ROOT")" | grep -q "	"; then
+out=$(wc_run "$tmp_wc/ex")
+if [ -z "$out" ]; then
+  fail "--worker-checks printed nothing for a detected stack"
+elif printf '%s\n' "$out" | grep -q "	"; then
   fail "--worker-checks printed a guard row, not a declaration"
 else
   pass "--worker-checks prints declarations only"
