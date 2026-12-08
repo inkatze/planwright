@@ -58,7 +58,7 @@ for status in Draft Ready Active Done Retired Superseded; do
   gitq -C "$AMEND" add specs/demo/requirements.md || fail "[setup] could not stage the $status status"
   gitq -C "$AMEND" commit -m "mark demo $status" || fail "[setup] could not commit the $status status"
   PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND" "$AMEND"
-  expect defer "[worker, kickoff-demo] a $status spec's amendment-branch kickoff push defers"
+  expect defer "[worker, kickoff-demo] the $status spec's amendment-branch kickoff push defers"
 done
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND_OTHER" "$AMEND_OTHER"
 expect deny "[worker, kickoff-demo] another spec's amendment branch denies"
