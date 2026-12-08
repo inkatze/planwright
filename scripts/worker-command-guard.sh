@@ -1115,10 +1115,14 @@ step_call_ok() {
   j=$((i + 1))
   # Usage alone writes nothing but the script's own scratch. step-run.sh has
   # no help arm: it reads the session record and runs the resolver's env
-  # check before falling through to usage, still read-only.
+  # check before falling through to usage, still read-only, but from the
+  # session's directory, so it is held to the own worktree like any verb.
   if [ $((j + 1)) -eq "$cwn" ]; then
     case ${cw[j]} in
-      --help | -h) return 0 ;;
+      --help | -h)
+        step_own_cache_ok 0 ''
+        return
+        ;;
     esac
   fi
   if [ "${cw[j]-}" = --worktree ]; then
