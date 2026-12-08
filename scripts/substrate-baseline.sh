@@ -49,7 +49,8 @@
 # row each, read through `gh` (fewer runs than asked fails, and so does a run
 # missing the lint step or any test shard step, as every run from before the
 # suite was sharded is, since its single check step times a different thing;
-# the core steps count only where a run has them). The capture is the
+# a run with a core job must have that job's gate step, and a run without the
+# core jobs is timed without them). The capture is the
 # record of truth: committed, so the snapshot regenerates offline and
 # byte-identically, while a later capture for the same date may differ (runs
 # re-run or expire).
