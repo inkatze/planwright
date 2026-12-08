@@ -233,15 +233,57 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
 [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
   || fail "persist: an overlong over-limit reading was stored as other than unknown: $(cat "$w/ratelimit")"
 before=$(cat "$w/ratelimit")
+# A five-hour window left out is absent whatever other windows the frame
+# carries, a weekly one left out absent unless another seven-day key (the
+# overage one included) may be it renamed, and a frame with no limits at all
+# is stored, both windows absent.
+frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) \
+  || fail "persist: a frame with only the overage window was refused"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 480))${TAB}absent${TAB}absent${TAB}-${TAB}-${TAB}end" ] \
+  || fail "persist: a frame with only the overage window was not stored as five-hour absent, weekly unknown: $(cat "$w/ratelimit")"
+frame - - 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 540)) \
+  || fail "persist: a frame with the five-hour window absent and the weekly unknown was refused"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 540))${TAB}absent${TAB}absent${TAB}-${TAB}-${TAB}end" ] \
+  || fail "persist: an absent five-hour window beside an unknown weekly was not stored: $(cat "$w/ratelimit")"
+printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{}}}\n' \
+  | cf persist --dir "$w" --now $((NOW + 560)) || fail "persist: a frame with no limits at all was refused"
+[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 560))${TAB}absent${TAB}absent${TAB}absent${TAB}absent${TAB}end" ] \
+  || fail "persist: a frame with no limits at all was not stored with both windows absent: $(cat "$w/ratelimit")"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day_opus":{"utilization":0.2,"resetsAt":%s},"seven_day":{"utilization":0.3,"resetsAt":%s}}}}\n' "$((NOW + 86400))" "$((NOW + 86400))" \
+  | cf persist --dir "$w" --now $((NOW + 570)) || fail "persist: a frame with another weekly window was refused"
+[ "$(cut -f3-6 "$w/ratelimit")" = "absent${TAB}absent${TAB}0.3${TAB}$((NOW + 86400))" ] \
+  || fail "persist: another weekly window kept the five-hour window from reading absent: $(cat "$w/ratelimit")"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":%s}}}}\n' "$((NOW + HOUR))" \
+  | cf persist --dir "$w" --now $((NOW + 580)) || fail "persist: a frame with only the five-hour window was refused"
+[ "$(cut -f3-6 "$w/ratelimit")" = "0.2${TAB}$((NOW + HOUR))${TAB}absent${TAB}absent" ] \
+  || fail "persist: a frame with only the five-hour window did not store the weekly absent: $(cat "$w/ratelimit")"
+for odd in '"seven_day_v2":{"utilization":0.9,"resetsAt":1}' '"weekly":null' '"Seven-Day":null'; do
+  printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":%s},%s}}}\n' "$((NOW + HOUR))" "$odd" \
+    | cf persist --dir "$w" --now $((NOW + 590)) || fail "persist: a frame with a renamed weekly key was refused: $odd"
+  [ "$(cut -f5,6 "$w/ratelimit")" = "-${TAB}-" ] \
+    || fail "persist: a renamed weekly key read the weekly window as other than unknown ($odd): $(cat "$w/ratelimit")"
+done
+for odd in '"FiveHour":null' '"5h":null' '"hourly":null'; do
+  printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s},%s}}}\n' "$((NOW + 86400))" "$odd" \
+    | cf persist --dir "$w" --now $((NOW + 595)) || fail "persist: a frame with a renamed five-hour key was refused: $odd"
+  [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
+    || fail "persist: a renamed five-hour key read the five-hour window as other than unknown ($odd): $(cat "$w/ratelimit")"
+done
+# No unifiedWindows object at all is no reading: a renamed object must never
+# read as an account with no limits.
+before=$(cat "$w/ratelimit")
+for bad in '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}' \
+  '{"type":"rate_limit_event","rate_limit_info":{"unified_windows":{}}}'; do
+  rc=0
+  printf '%s\n' "$bad" | cf persist --dir "$w" --now $((NOW + 600)) || rc=$?
+  [ "$rc" = 1 ] || fail "persist: a frame with no unifiedWindows object exited $rc, not 1: $bad"
+  [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no unifiedWindows object replaced the stored frame: $bad"
+done
 rc=0
-frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
-[ "$rc" = 1 ] || fail "persist: a frame with neither window exited $rc, not 1"
-[ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with neither window replaced the stored frame"
-rc=0
-frame - - 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 540)) || rc=$?
-[ "$rc" = 1 ] || fail "persist: a frame with one window absent and the other unknown exited $rc, not 1"
+frame 1e3 $((NOW + HOUR)) 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 610)) 2>/dev/null || rc=$?
+[ "$rc" = 1 ] || fail "persist: a frame with both windows unknown exited $rc, not 1"
 [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no reading replaced the stored frame"
-pass "a window the frame leaves out is absent, one out of grammar unknown, and a frame with neither is refused"
+pass "a window the frame leaves out is absent unless a key may be it renamed, one out of grammar unknown, and a frame with neither known is refused"
 
 # The link's target is a real directory, so only the link check can refuse it.
 mkdir -p "$tmp/elsewhere"
@@ -449,6 +491,62 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$(verdict "$out")" = unmeasured ] || fail "clearance: a half-absent stored pair was read: $out"
 pass "an account with no five-hour window clears on its weekly window alone, shown by the newest post-hold frame"
+
+# stored <worker> <received> <s-util> <s-reset> <w-util> <w-reset>: a stored
+# frame written as persist leaves it, for a window shape the frame helper
+# cannot give (the overage window it always carries keeps a left-out weekly
+# window unknown).
+stored() {
+  mkdir -p "$home/fleet/streamjson/$1"
+  printf 'frame\t%s\t%s\t%s\t%s\t%s\tend\n' "$2" "$3" "$4" "$5" "$6" >"$home/fleet/streamjson/$1/ratelimit"
+}
+# An account with no limits at all leaves both windows out: once the newest
+# post-hold frame shows that, earlier readings of either hold nothing, unless
+# a post-hold reading of that window is at or over its threshold and not yet
+# reset.
+new_home no-limits
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
+stored new $((NOW - 60)) absent absent absent absent
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 0 ] || fail "clearance: an account with no limits at all stayed held (exit $rc): $out"
+win "$out" session | grep -q "${TAB}absent$" || fail "clearance: the session window with no limits is not reported absent: $out"
+win "$out" weekly | grep -q "${TAB}absent$" || fail "clearance: the weekly window with no limits is not reported absent: $out"
+[ "$(verdict "$out")" = cleared ] || fail "clearance: the verdict with no limits at all is not cleared: $out"
+put hot $((NOW - 120)) 0.10 $((NOW + HOUR)) 0.95 $((NOW + 2 * HOUR))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a post-hold weekly reading over threshold did not keep the hold beside no limits: $out"
+win "$out" weekly | grep -q "${TAB}above$" || fail "clearance: the hot weekly reading is not reported above: $out"
+rc=0
+out=$(cf clearance --since "$SINCE" --now $((NOW + 2 * HOUR))) || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a post-hold weekly reading over threshold held past its reset: $out"
+# A pre-hold frame with no limits is no evidence.
+new_home no-limits-prehold
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
+stored new $((NOW - 1800)) absent absent absent absent
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a pre-hold frame with no limits cleared: $out"
+# An account with no weekly window clears on its five-hour window alone.
+new_home no-weekly
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
+stored new $((NOW - 60)) 0.10 $((NOW + 3 * HOUR)) absent absent
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 0 ] || fail "clearance: an account with no weekly window stayed held (exit $rc): $out"
+win "$out" weekly | grep -q "${TAB}absent$" || fail "clearance: the weekly window is not reported absent: $out"
+# A weekly window unknown (a renamed key) beside an absent five-hour one holds.
+new_home no-five-hour-weekly-unknown
+put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
+stored new $((NOW - 60)) absent absent - -
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: an unknown weekly window cleared beside an absent five-hour one: $out"
+# The read verb shows the last reading it has and never reports absent.
+out=$(cf read --now "$NOW") || fail "read beside a frame with no limits exited non-zero"
+win "$out" weekly | grep -q "${TAB}absent$" && fail "read: reported a window absent: $out"
+pass "an account with no limits at all, or no weekly window, clears once the newest post-hold frame shows it"
 
 new_home one-window
 # Frames carrying only the session window leave the weekly with no reading.

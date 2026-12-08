@@ -509,6 +509,26 @@ pin_mtime "$mirror" "$((after + 1600))"
 watch "$((after + 1600))"
 expect_out "a weekly reading under the threshold ends the rest of the hold" "event${tab}usage-reset${tab}weekly${tab}"
 rm -rf "$fleet/streamjson/mc-alpha-new-account"
+
+# A switch to an account with no limits at all ends both windows' rows and a
+# claude quota hold, once the newest frame since shows neither window.
+printf '{"five_hour":{"used_percentage":95,"resets_at":%s},"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 6000))" "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1700))"
+watch "$((after + 1700))"
+expect_out "both windows enter the hold before the switch" "event${tab}usage-held${tab}session${tab}"
+mc_run quota-hold.sh hold --vendor claude --unit "alpha:no-limits-one" --step worker --reason "fixture limit" --now "$((after + 1710))"
+case $RC in 0 | 3) ok "a fixture quota hold before the switch to no limits" ;; *) fail "the no-limits fixture quota hold failed ($RC): $ERR" ;; esac
+printf '{}\n' >"$mirror"
+pin_mtime "$mirror" "$((after + 1800))"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account"
+printf 'frame\t%s\tabsent\tabsent\tabsent\tabsent\tend\n' "$((after + 1750))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+watch "$((after + 1800))"
+expect_rc "a watch once the account reports no limits at all" 0
+expect_out "no limits at all releases the quota hold" "released-quota${tab}claude"
+expect_out "no limits at all ends both windows' rows" "event${tab}usage-reset${tab}session.weekly${tab}"
+mc_run mc-usage.sh held --program alpha --now "$((after + 1800))"
+expect_rc "launches are clear once the account reports no limits at all" 1
+rm -rf "$fleet/streamjson/mc-alpha-new-account"
 touch -t 202001010000 "$mirror"
 
 # A drain outside a reset keeps a resume it could not make, uncounted.
