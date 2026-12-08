@@ -27,8 +27,8 @@
 # lowercased to letters and digits, a key holding five, 5h, hour or session
 # for the five-hour window; seven, 7d, week or day for the weekly, the
 # overage window among them): then it is unknown. A frame with no
-# unifiedWindows object, or with neither window absent nor read, is no
-# reading. `received` is the supervisor's clock when the frame arrived.
+# unifiedWindows object, or with neither window read unless both are absent,
+# is no reading. `received` is the supervisor's clock when the frame arrived.
 #
 # Usage:
 #   claude-frames.sh persist --dir <worker-state-dir> [--now <epoch>]
@@ -261,7 +261,10 @@ if [ "$verb" = persist ]; then
         if (s == "absent\tabsent" && k ~ /five|5h|hour|session/) s = "-\t-"
         if (w == "absent\tabsent" && k ~ /seven|7d|week|day/) w = "-\t-"
       }
-      if (s !~ /^[0-9a]/ && w !~ /^[0-9a]/) exit 1
+      # A left-out window beside an unreadable one is refused, not stored: it
+      # would replace the last reading of this worker and release the left-out
+      # window.
+      if (s !~ /^[0-9]/ && w !~ /^[0-9]/ && !(s == "absent\tabsent" && w == "absent\tabsent")) exit 1
       printf "frame\t%s\t%s\t%s\tend\n", now, s, w
       exit 0
     }

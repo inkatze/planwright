@@ -231,19 +231,21 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
   || fail "persist: a frame with an overlong over-limit reading was refused"
 [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
   || fail "persist: an overlong over-limit reading was stored as other than unknown: $(cat "$w/ratelimit")"
-before=$(cat "$w/ratelimit")
 # A five-hour window left out is absent whatever other windows the frame
 # carries, a weekly one left out absent unless another seven-day key (the
 # overage one included) may be it renamed, and a frame with no limits at all
-# is stored, both windows absent.
-frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) \
-  || fail "persist: a frame with only the overage window was refused"
-[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 480))${TAB}absent${TAB}absent${TAB}-${TAB}-${TAB}end" ] \
-  || fail "persist: a frame with only the overage window was not stored as five-hour absent, weekly unknown: $(cat "$w/ratelimit")"
-frame - - 1.17 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 540)) \
-  || fail "persist: a frame with the five-hour window absent and the weekly unknown was refused"
-[ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 540))${TAB}absent${TAB}absent${TAB}-${TAB}-${TAB}end" ] \
-  || fail "persist: an absent five-hour window beside an unknown weekly was not stored: $(cat "$w/ratelimit")"
+# is stored, both windows absent. A left-out window beside an unreadable one
+# is refused: stored, it would replace the worker's last reading and release
+# the left-out window on a frame that may be malformed.
+before=$(cat "$w/ratelimit")
+for half in "$(frame - - - -)" "$(frame - - 1e3 $((NOW + 86400)))" \
+  '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":null}}}' \
+  "$(printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":"x","resetsAt":%s}}}}' "$((NOW + 86400))")"; do
+  rc=0
+  printf '%s\n' "$half" | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
+  [ "$rc" = 1 ] || fail "persist: a left-out window beside an unreadable one exited $rc, not 1: $half"
+  [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a left-out window beside an unreadable one replaced the stored frame: $half"
+done
 printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{}}}\n' \
   | cf persist --dir "$w" --now $((NOW + 560)) || fail "persist: a frame with no limits at all was refused"
 [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 560))${TAB}absent${TAB}absent${TAB}absent${TAB}absent${TAB}end" ] \
