@@ -306,14 +306,14 @@ case $refusal in
   *) fail "[refusal] the wrong-branch text does not name the accepted form: $refusal" ;;
 esac
 pass "[refusal] the wrong-branch text names the accepted form"
-g -C "$clone" switch -q planwright/demo/amendment-3
+g -C "$clone" switch -q planwright/demo/amendment-3 || fail "[amendment] could not switch to amendment-3 before the status rows"
 g -C "$clone" fetch -q origin || fail "[amendment] could not fetch origin before the status rows"
 g -C "$clone" merge -q --ff-only origin/planwright/demo/amendment-3 || fail "[amendment] the clone's amendment-3 cannot fast-forward to origin's (diverged or missing); the status rows rely on the earlier rows' pushes"
 mkdir -p "$clone/specs/demo"
 for status in Draft Ready Active Done Retired Superseded; do
   printf '# Requirements\n\n**Status:** %s\n' "$status" >"$clone/specs/demo/requirements.md"
-  g -C "$clone" add specs/demo/requirements.md
-  g -C "$clone" commit -q -m "mark demo $status"
+  g -C "$clone" add specs/demo/requirements.md || fail "[amendment] could not stage the $status status"
+  g -C "$clone" commit -q -m "mark demo $status" || fail "[amendment] could not commit the $status status"
   (cd "$clone" && "$SCRIPT" demo) >/dev/null 2>&1 || fail "[amendment] the $status spec's amendment branch refused to push"
   [ "$(g -C "$origin" rev-parse planwright/demo/amendment-3)" = "$(g -C "$clone" rev-parse HEAD)" ] || fail "[amendment] the $status spec's amendment push did not reach origin"
 done
@@ -328,8 +328,9 @@ for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment (post-merge
 done
 pass "[doc] /spec-kickoff names the amendment branch and creates and commits on <branch>"
 
-# A kickoff already in the spec worktree off <branch> (detached HEAD included)
-# must switch there, not be told to re-open the worktree it is in (that loops).
+# A kickoff in the spec worktree but not on <branch> switches there when safe
+# and asks otherwise; it is never told to re-open the worktree it is in (that
+# loops).
 # shellcheck disable=SC2016 # the backticks are literal text under test
 for phrase in '**In the spec worktree, not on `<branch>`:** when the tree is clean and every commit on HEAD is already on `<branch>` (on the main view if absent, origin included), switch to `<branch>` (`git switch -c` off the main view if absent) and say so; otherwise (or on failure) stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
