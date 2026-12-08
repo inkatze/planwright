@@ -622,7 +622,7 @@ else
   fail "fixture catalog printed: $out"
 fi
 case $ex_out in
-  *npm*) fail "an untracked deps/ manifest detected another stack: $out" ;;
+  *npm*) fail "an untracked deps/ manifest detected another stack: $ex_out" ;;
   *) pass "an untracked dependency tree's manifest detects nothing" ;;
 esac
 out=$(wc_run "$tmp_wc/vend")
