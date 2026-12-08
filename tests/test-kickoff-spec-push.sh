@@ -327,6 +327,16 @@ for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment' 'then `git
 done
 pass "[doc] /spec-kickoff names the amendment branch and creates and commits on <branch>"
 
+# A kickoff already in the spec worktree on another branch must switch there,
+# not be told to re-open the worktree it is in (that loops).
+# shellcheck disable=SC2016 # the backticks are literal text under test
+for phrase in '**In the spec worktree on another branch:** when the tree is clean and every commit on the current branch is already on `<branch>`' 'switch to `<branch>`' 'and say so; otherwise stop and ask.' '**Otherwise (main checkout or another worktree):** if the spec worktree exists, print the re-open hand-launch'; do
+  case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
+done
+# shellcheck disable=SC2016 # the backticks are literal text under test
+case $flat in *'any worktree not on `<branch>`'*) fail "[doc] /spec-kickoff sends a kickoff inside the spec worktree to re-open it" ;; esac
+pass "[doc] /spec-kickoff switches a clean spec worktree to <branch> and asks otherwise, re-opening only from elsewhere"
+
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale
 # there broke UTF-8 file names (Elixir fell back to latin1).

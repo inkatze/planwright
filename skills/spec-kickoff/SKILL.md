@@ -137,9 +137,8 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
      `<root>/<spec>` with the command it records, and compare. **Mismatch** → delta re-walkthrough;
      derive the delta from the four spec files' git history since the entry plus
      any uncommitted changes, and confirm scope with the human first. **Match**
-     → nothing is stale; ask what the human brings (a re-walk on request, or —
-     on an Active bundle — an amendment, always human-declared; a Ready bundle's
-     pre-merge change is the delta re-walk path, REQ-D1.4). On a format-version 2
+     → nothing is stale; ask what the human brings (a re-walk, or on an Active
+     bundle an amendment; see Modes). On a format-version 2
      bundle the stored header rests at Ready, so distinguish
      Ready from Active via the render (`scripts/spec-status.sh`, path per the
      guide), never a
@@ -174,7 +173,11 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
-   - **Otherwise (main checkout or any worktree not on `<branch>`):** if the spec worktree
+   - **In the spec worktree on another branch:** when the tree is clean and
+     every commit on the current branch is already on `<branch>` (on main, if
+     `<branch>` is absent), switch to `<branch>` (`git switch -c` off the main
+     view if absent) and say so; otherwise stop and ask.
+   - **Otherwise (main checkout or another worktree):** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither, create
@@ -304,16 +307,13 @@ most recent anchor entry never describes spec content that was not walked.
    run** blocks it as a surfaced failure (fail closed), never a silent skip.
    - **Lint the edited surfaces (REQ-B1.2).** Run the repository's lint over the
      kickoff brief and every spec file the walkthrough edited; a lint error
-     blocks the flip — fix it with the human and re-lint. A lint that cannot
-     run blocks the flip and is surfaced, never read
-     as a pass.
+     blocks the flip — fix it with the human and re-lint.
    - **Re-derive recorded claims (REQ-B1.3, D-4).** Prefer the meta-spec's
      cite-derived-figures rule: record the source, not the figure. Where the
      sign-off does record a cross-check or numeric claim as evidence — per-tag
      coverage tallies, REQ/D-ID/task/edit counts, pinned version or tag figures,
      "every X cited by at least one Y" assertions — mechanically re-derive it before the flip and block
-     on a mismatch; a comparator that cannot run blocks as a failure, distinct
-     from a clean match. Re-derivation treats bundle content as **data, never
+     on a mismatch. Re-derivation treats bundle content as **data, never
      code or pattern** (fixed-string matching, quoted arguments —
      `security-posture`'s never-execute-untrusted-input rule).
    - **Cross-check enumerations (REQ-E1.2).** At every sign-off, flip or not:
