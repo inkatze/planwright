@@ -7009,6 +7009,8 @@ CHECK_DECLS=()
 CHECK_FIRST=()
 CHECK_CWD_FOR=''
 CHECK_CWD=''
+# 1 while the declaration being matched runs go (check_decl_match).
+CHECK_GO=0
 HAZARD_NAME=''
 
 # check_word_ok <word>: the `<word>` placeholder. A leading `=` is refused
@@ -7079,7 +7081,7 @@ check_path_in() {
 # read `<file>:<line>`, so the part before the first `:` is held to the same
 # rules as the whole word.
 check_path_ok() {
-  local p=$1 first
+  local p=$1
   case $p in
     '' | -* | /* | *[!A-Za-z0-9._/:+-]*) return 1 ;;
   esac
@@ -7090,18 +7092,14 @@ check_path_ok() {
   case $p in
     *:*/*) return 1 ;;
   esac
-  # A word whose first component names nothing may be read as something
-  # else: go takes `os/exec` or `example.com/m` as an import path, which can
-  # fetch a module. So the path is spelled from `./`, or its first component
-  # exists (a file it names may be one the command writes).
-  case $p in
-    ./*) ;;
-    *)
-      first=${p%%:*}
-      first=${first%%/*}
-      [ -e "$2/$first" ] || return 1
-      ;;
-  esac
+  # go reads any word not led by `.` as an import path or a pattern (`all`,
+  # `...`), whatever the worktree holds, and an import path can fetch a module.
+  if [ "$CHECK_GO" = 1 ]; then
+    case $p in
+      . | ./*) ;;
+      *) return 1 ;;
+    esac
+  fi
   check_path_in "$p" "$2" || return 1
   [ "${p%%:*}" = "$p" ] || check_path_in "${p%%:*}" "$2"
 }
@@ -7155,6 +7153,17 @@ check_decl_match() {
   local n j i=0 d ph last
   IFS=' ' read -r -a dw <<<"$1"
   n=${#dw[@]}
+  # The runner is read as check_hazard_word reads a program: lowercased (a
+  # case-insensitive filesystem runs `GO` as go) and by its last component.
+  CHECK_GO=0
+  lower "${dw[0]##*/}"
+  if [ "$LOWER" = go ]; then
+    CHECK_GO=1
+  elif [ "$LOWER" = mise ] && [ "${dw[1]-}" = exec ] && [ "${dw[2]-}" = -- ]; then
+    lower "${dw[3]-}"
+    LOWER=${LOWER##*/}
+    [ "$LOWER" != go ] || CHECK_GO=1
+  fi
   for ((j = 0; j < n; j++)); do
     d=${dw[j]}
     case $d in
