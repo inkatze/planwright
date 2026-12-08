@@ -524,6 +524,7 @@ fi
 [tasks."check:go-coverage"]
 description = "The core's statement coverage, every package's tests counted across the whole module, stays at or above the floor this task sets: raise it with coverage, never lower it to pass"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly", COVERAGE_FLOOR = "90.1" }
+wait_for = ["test"]
 dir = "{{ config_root }}/core"
 run = '''
 t=$(mktemp -d "${TMPDIR:-/tmp}/check-go-coverage.XXXXXX") || exit 1
@@ -544,6 +545,7 @@ echo "check:go-coverage: $total% (floor $COVERAGE_FLOOR%)"
 [tasks."check:go-race"]
 description = "The core's tests under the race detector. The detector needs cgo and a C compiler, so this runs apart from the cgo-free build. It skips the floor's PowerShell allocation bound, which the detector's own allocations break and which check:core holds; the floor's rewrite gives it a race-aware bound"
 env = { CGO_ENABLED = "1", GOFLAGS = "-mod=readonly" }
+wait_for = ["test"]
 dir = "{{ config_root }}/core"
 run = 'go test -race -count=1 -skip "^TestPowerShellEnvDriveAfterACommentOrInsideASubexpression$" ./...'
 

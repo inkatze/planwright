@@ -608,14 +608,17 @@ else
   echo "FAIL: the check:test-time task does not declare depends = [\"test\"]" >&2
   failures=$((failures + 1))
 fi
-# The fuzz targets saturate the machine, so under `mise run check` they wait
-# for the suite, whose timing tests a saturated machine would slow.
-if awk '/^\[tasks\."check:go-fuzz"\]/{f=1;next} /^\[/{f=0} f && /^wait_for = \[.*"test"/{found=1} END{exit !found}' "$REPO_ROOT/mise.toml"; then
-  echo "ok: check:go-fuzz waits for the test suite"
-else
-  echo "FAIL: the check:go-fuzz task's wait_for does not name test" >&2
-  failures=$((failures + 1))
-fi
+# The fuzz targets, the race run and the coverage run load the machine, so
+# under `mise run check` they wait for the suite, whose timing tests a loaded
+# machine would slow.
+for task in check:go-fuzz check:go-race check:go-coverage; do
+  if awk -v t="[tasks.\"$task\"]" '$0 == t {f=1;next} /^\[/{f=0} f && /^wait_for = \[.*"test"/{found=1} END{exit !found}' "$REPO_ROOT/mise.toml"; then
+    echo "ok: $task waits for the test suite"
+  else
+    echo "FAIL: the $task task's wait_for does not name test" >&2
+    failures=$((failures + 1))
+  fi
+done
 if grep -q '^tests/\.timing-report\.tsv$' "$REPO_ROOT/.gitignore"; then
   echo "ok: the timing report path is gitignored"
 else
