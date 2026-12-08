@@ -275,6 +275,21 @@ mc_run mc-event.sh emit --program alpha --now "$((now + 13))" -- pending-prompt 
 # ---------------------------------------------------------------------------
 after=$((week_at + 1))
 touch -t 202001010000 "$mirror"
+# The probe is a resume like any other: inside the gap after another
+# program's resume it waits, and the next watch probes.
+printf 'format\t1\nat\t%s\nprogram\tbeta\nsession\tmc-beta-x\n' "$((after - 10))" >"$fleet/mission-control/usage-resume.last"
+# A staggered entry left from an earlier reset carries that reset's
+# handover; the probe goes by the session itself, never that entry.
+stale_q="$fleet/mission-control/alpha/usage/queue/q$((now - 100)).abcd0003"
+mkdir -p "$stale_q"
+printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
+  "${stale_q##*/}" "$((now - 100))" "$fleet/mission-control/alpha/usage" "$limited" >"$stale_q/entry"
+printf '%s\n' "a stale staggered brief" >"$stale_q/brief"
+watch "$after"
+expect_rc "a watch at the reset inside another program's resume gap" 0
+expect_out "the stagger holds the probe" "kept${tab}probe${tab}waiting out the resume gap"
+expect_no_out "a held probe resumes nothing" "probe${tab}${limited}"
+rm -f "$fleet/mission-control/usage-resume.last"
 watch "$after"
 expect_rc "the watch at the reset" 0
 expect_out "the stated reset probes the stopped session alone" "probe${tab}${limited}"
@@ -282,6 +297,7 @@ expect_no_out "a stated reset passing does not release the claude quota hold" "r
 expect_no_out "the queue waits on the probe" "launched${tab}"
 expect_no_out "a probe is no reset" "usage-reset"
 poll_for "$tmp/shim/resumed-stdin" "stated reset passed" || fail "the probe session got no handover"
+! grep -q "a stale staggered brief" "$tmp/shim/resumed-stdin" || fail "the probe steered a staggered entry's stale handover"
 grep -q -- "--resume 0b6f0c1e-1111-4222-8333-444455556666" "$tmp/shim/argv" \
   || fail "the stopped session was not resumed from its own session"
 # The runner's watcher loop leads its own process group and stops with it,
@@ -557,9 +573,18 @@ mkdir -p "$qd"
 printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
   "${qd##*/}" "$((r0 + 900))" "$fleet/mission-control/alpha/usage" "$1" >"$qd/entry"
 printf '%s\n' "an earlier reset's handover" >"$qd/brief"
+# One whose session's status cannot be read is kept and tried, and a failed
+# try counts an attempt at any drain.
+qu="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0002"
+mkdir -p "$qu"
+sed -e "s/abcd0001/abcd0002/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-gone-1/" "$qd/entry" >"$qu/entry"
+cp "$qd/brief" "$qu/brief"
 mc_run mc-usage.sh drain --program alpha --now "$((r0 + 2000))"
 expect_no_out "a staggered resume whose session runs again is not resumed" "resumed${tab}"
 [ ! -d "$qd" ] || fail "a staggered resume whose session runs again stayed queued"
+expect_out "a staggered resume whose status cannot be read is kept" "kept${tab}${qu##*/}${tab}"
+grep -q "^attempts${tab}1$" "$qu/entry" || fail "a failed staggered resume outside a reset counted no attempt"
+mc_run mc-usage.sh drop --program alpha "${qu##*/}"
 for sname in $stagger; do
   mc_run fleet-streamjson.sh status "$sname"
   expect_no_out "staggered session $sname is no longer stopped" " limited "
@@ -604,6 +629,16 @@ write_tracked "mission_control_usage_hold: nope"
 watch "$now"
 expect_rc "an invalid repo-tracked threshold fails the watch" 1
 expect_err "the failure names the threshold knob" "mission_control_usage_hold"
+# An invalid stagger knob fails every watch, but only after the hold is set.
+write_tracked "mission_control_usage_resume_gap: soon"
+write_mirror 40 96
+watch "$now"
+expect_rc "an invalid resume gap fails the watch" 1
+expect_err "the watch's failure names the gap knob" "mission_control_usage_resume_gap"
+mc_run mc-usage.sh held --program alpha --now "$now"
+expect_rc "the hold is set before an invalid resume gap fails the watch" 0
+rm -f "$fleet/mission-control/alpha/usage/hold"
+write_tracked
 
 # ---------------------------------------------------------------------------
 # The duty ships live in the default set.
