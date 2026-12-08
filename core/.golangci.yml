@@ -186,7 +186,7 @@ linters:
         text: G304
         linters:
           - gosec
-      # The workflow-step rule's two walkers, each one pass over a step.
+      # The workflow-step rule's walkers, step and judge, each one pass over a step.
       # Splitting either changes what the rule passes, so it is made with
       # the rule's tests, never as a lint fix.
       - path: ^internal/wfstep/

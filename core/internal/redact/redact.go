@@ -158,13 +158,14 @@ var nameEnd = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|api_?key|a
 var nameHints = []string{"password", "passwd", "secret", "token", "api", "access"}
 
 // plain is a character of a value outside every quote, which runs to its next
-// space or quote, a `&`, `;` or `\`, as a value in a URL, a JSON string or a
-// config line does: a pipe, a parenthesis, an angle bracket or a backtick
-// may be part of a password. plainWord is plain in a word joining quoted
+// space or quote, `&` or `;`, as a value in a URL, a JSON string or a config
+// line does: a pipe, a parenthesis, an angle bracket or a backtick may be
+// part of a password. A backslash is no plain character; the shapes take it
+// with the character it escapes. plainWord is plain in a word joining quoted
 // parts, which ends at a backtick: joined leaves a word holding one to the
 // bare shapes, which would cut it short at its first quote. unquoted is a
-// character of a value inside a quoted string a nested shell reads, which
-// stops at that shell's syntax too. A bare value never starts at `$` (a word
+// character of a value inside a command string, which stops at the nested
+// shell's syntax too. A bare value never starts at `$` (a word
 // joining quoted parts may), and a `$` inside it is taken only with the
 // character after it, never before a `(` or a backtick: redacting half a
 // substitution or pipeline would leave the floor a command it cannot read.
@@ -201,8 +202,9 @@ const (
 
 // shape is how a value may follow a credential's `=`, capturing the opening
 // quote the redaction keeps and the value it replaces: re for a name outside
-// every quote, nested for one inside a quoted string. A whole shape is a word
-// joining quoted and unquoted parts, which is redacted whole.
+// every quote or in a string no shell reads again, nested for one inside a
+// command string. A whole shape is a word joining quoted and unquoted parts,
+// which is redacted whole.
 type shape struct {
 	re, nested *regexp.Regexp
 	whole      bool
@@ -212,11 +214,12 @@ type shape struct {
 // text is escaped, so a shell escape is a JSON pair (`\\ ` is an escaped
 // space) and a raw `"` only closes the string; every shape takes a JSON pair
 // whole, so JSON stays valid. Plain text is read as the shell reads it.
+const escapedQuote = `^(\\")(` + escapedBody + `{6,})`
+
 var (
-	escapedQuote = regexp.MustCompile(`^(\\")(` + escapedBody + `{6,})`)
-	jsonShapes   = compileShapes(jsonExprs)
-	textShapes   = compileShapes(textExprs)
-	onePart      = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
+	jsonShapes = compileShapes(jsonExprs)
+	textShapes = compileShapes(textExprs)
+	onePart    = regexp.MustCompile(`^(?:` + inSingle + `|` + inDouble + `|` + jsonSingle + `|` + jsonDouble + `)$`)
 	// The whole shape with a backtick taken as a plain character, escaped
 	// in JSON too: a bare value beside one runs on through the quoted parts
 	// its word goes on with, which the bare shapes stop short of.
@@ -224,39 +227,43 @@ var (
 	textWord = regexp.MustCompile(textExprs(plain, plain)[0])
 )
 
-func jsonExprs(c, w string) []string {
-	bare := c + `|` + jsonShellPair + `|` + nonASCII
-	word := w + `|` + jsonShellPair + `|` + nonASCII
+// jsonExprs is the value shapes' expressions for JSON text, bareChar being a
+// plain character of a bare value and wordChar one of a joined word.
+func jsonExprs(bareChar, wordChar string) []string {
+	bare := bareChar + `|` + jsonShellPair + `|` + nonASCII
+	word := wordChar + `|` + jsonShellPair + `|` + nonASCII
 	return []string{
 		`^()((?:` + ansiJSON + `|` + jsonDouble + `|` + jsonSingle + `|` + dollar + `|` + word + `)+)`,
-		escapedQuote.String(),
+		escapedQuote,
 		`^(')((?:[^'"\\]|\\.){6,})`,
 		`^()((?:` + bare + `)(?:` + bare + `|` + dollar + `){5,})`,
 	}
 }
 
-func textExprs(c, w string) []string {
+// textExprs is the value shapes' expressions for plain text, bareChar and
+// wordChar as for jsonExprs.
+func textExprs(bareChar, wordChar string) []string {
 	return []string{
-		`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + w + `)+)`,
-		escapedQuote.String(),
+		`^()((?:` + ansiText + `|` + lineDouble + `|` + lineSingle + `|` + dollar + `|\\.|` + wordChar + `)+)`,
+		escapedQuote,
 		`^(')([^']{6,})`,
 		`^(")((?:[^"\\]|\\.){6,})`,
-		`^()((?:` + c + `|\\.)(?:` + c + `|` + dollar + `|\\.){5,})`,
+		`^()((?:` + bareChar + `|\\.)(?:` + bareChar + `|` + dollar + `|\\.){5,})`,
 	}
 }
 
 // wordFor is the whole shape, taking backticks, for JSON text or plain text.
-func wordFor(isJSON bool) *regexp.Regexp {
-	if isJSON {
+func wordFor(inJSON bool) *regexp.Regexp {
+	if inJSON {
 		return jsonWord
 	}
 	return textWord
 }
 
-// compileShapes compiles each expression of, for a value's plain
-// characters (bare, and in a joined word), once with those outside every
-// quote and once with those inside one; the first is the whole shape.
-func compileShapes(of func(bare, word string) []string) []shape {
+// compileShapes compiles the expressions of gives, once with the plain
+// characters of a value outside every quote (re) and once with those of one
+// inside a command string (nested); the first is the whole shape.
+func compileShapes(of func(bareChar, wordChar string) []string) []shape {
 	top, nested := of(plain, plainWord), of(unquoted, unquoted)
 	out := make([]shape, len(top))
 	for i := range top {
@@ -266,8 +273,8 @@ func compileShapes(of func(bare, word string) []string) []shape {
 }
 
 // shapesFor is the value shapes for JSON text or for plain text.
-func shapesFor(isJSON bool) []shape {
-	if isJSON {
+func shapesFor(inJSON bool) []shape {
+	if inJSON {
 		return jsonShapes
 	}
 	return textShapes
@@ -573,13 +580,13 @@ func (q *quoteState) open() byte {
 // inside, none when it sits outside every quote. The text is read two ways
 // at once, carrying a quote across lines as the shell does and afresh at
 // each line as prose with a stray apostrophe needs, and a quote counts only
-// where both agree. JSON is
-// read within each of its strings, through its escapes. One pass serves
-// every name. inner is, for a name inside a quote, the reading of the shell
-// the word holding that quoted string is handed to: quoted parts joined into
-// one word reach it as one text. A `$'...'` part, whose escapes are not
-// decoded, leaves that reading unknown for the rest of its word, reported as
-// a `$'...'` quote, which nestedValue leaves.
+// where both agree. JSON is read within each of its strings, through its
+// escapes. One pass serves every name. inner is, for a name inside a quote,
+// the reading of the shell the word holding that quoted string is handed to:
+// quoted parts joined into one word reach it as one text. A `$'...'` part,
+// whose escapes are not decoded, leaves that reading unknown for the rest of
+// its word, reported as a `$'...'` quote, which nestedValue leaves. Either
+// reading marks an open quote that is a command string (see words).
 func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState) {
 	outer, inner = make([]quoteState, len(names)), make([]quoteState, len(names))
 	var carried, line, nested quoteState
@@ -762,9 +769,9 @@ func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, boo
 }
 
 // shapeReach is the furthest any shape reads a value starting at s[at].
-func shapeReach(s string, at int, isJSON bool) int {
+func shapeReach(s string, at int, inJSON bool) int {
 	end := at
-	for _, sh := range shapesFor(isJSON) {
+	for _, sh := range shapesFor(inJSON) {
 		if g := sh.re.FindStringIndex(s[at:]); g != nil {
 			end = max(end, at+g[1])
 		}
@@ -1004,8 +1011,8 @@ func (r *valueReader) step(b byte) (stop, leave bool) {
 	if r.word.open() == 0 && r.operator {
 		return false, true
 	}
-	// A `$(` counts however it is escaped, as the joined-word check counts
-	// it, even with a backslash between: a shell further out may expand it.
+	// A `$(` counts even with a backslash between, which the joined-word
+	// check does not count: a shell further out may expand it.
 	r.dollar = b == '$' || r.dollar && b == '\\'
 	r.value = append(r.value, b)
 	return false, false
