@@ -43,6 +43,7 @@ Doctrine: point-of-use engineering-decisions (the design phase)
 Doctrine: point-of-use customization-boundary (the design-phase capability-vs-style call)
 Doctrine: point-of-use autopilot-reflex (the altitude gate, Design step 3)
 Doctrine: point-of-use decision-domains (the design-phase catalog walk)
+Doctrine: point-of-use mechanical-enforcement
 
 ## Pre-flight
 
@@ -241,7 +242,7 @@ Operates on the existing bundle per the meta-spec's stable-ID discipline:
 ## Elicitation
 
 Six phases, each governed by the interaction-style rules: show the progress
-indicator (`[<phase> <n>/6]`), work in small bites, present decisions as
+indicator (`<phase> <n>/6`), work in small bites, present decisions as
 selectors with a recommendation, and end each phase with the running summary
 in delta-plus-open form: the decisions since the previous summary, their
 one-line rationale, and what remains open, never a restatement of everything
@@ -288,6 +289,8 @@ validator the first time.
    Research Rigor triggers (new dependency, unfamiliar domain,
    security-touching pattern, version-sensitive API, mature-project
    comparison): research before recommending, cite what was consulted.
+   **Code homes:** flag each pipeline-rule REQ only an instruction holds,
+   naming its code home or open gap (`mechanical-enforcement`).
    **Capability-vs-style call:** when a choice is whether a preference belongs
    in core or in an adopter/team overlay, resolve, read, and apply
    `customization-boundary` (its point-of-use read) — does
@@ -357,6 +360,9 @@ validator the first time.
    against the surface it enumerates or convert it to a decided rule, per
    `spec-format`'s *Decided rules over enumerated claims*. Drafting is where
    the count is born.
+
+   **Enforcement lens.** Run `scripts/enforcement-lens.sh <root>/<spec>`;
+   disposition each flag per `mechanical-enforcement` (exit 2: an erroring pass).
 
    Then present the read-through as a projection, never the assembled bundle
    (`interaction-style`, the arbitration): the bundle on disk is the artifact;

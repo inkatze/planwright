@@ -86,6 +86,21 @@ path has to do it by hand. Skip it and release-please aborts the **next** cycle'
 release PR with "untagged, merged release PRs outstanding" — the documented path
 works for cycle 1 and deadlocks on cycle 2.
 
+### A marketplace entry at `release` makes publish move that branch
+
+If your repository is also a Claude Code plugin marketplace and the entry for
+its own plugin names the `release` ref, planwright core's
+`scripts/release-publish.sh` fast-forwards `release` on `origin` to the tag's
+commit once the Release exists, so marketplace installs get published releases
+only. It never forces the branch, and creates it at the tag's commit when
+`origin` has none: the first publish of a release whose own commit carries
+that entry is what makes it. Until then a new marketplace install of your
+plugin fails, since there is no `release` to fetch; and if `origin` refuses
+the push, the run fails after the tag and Release are out, to be re-run once
+the cause is cleared. An entry with a relative source, or at any other ref,
+is left alone, and so is a branch named `release` in a repository whose entry
+does not follow it.
+
 ### The publish CI gate refuses a no-CI repo by default
 
 planwright core's `scripts/release-publish.sh` gates publishing on CI: it reads
@@ -103,6 +118,23 @@ the release commit, the publish step will not tag. Two ways forward:
 
 This obligation applies only if you publish with planwright core's script; a
 bring-your-own publish step gates however you wrote it.
+
+### Keep the release commit's CI run uncancellable
+
+A CI workflow whose release-commit run shares the common per-branch
+`concurrency` group lets the next merge cancel or drop that run:
+`cancel-in-progress: true` cancels it mid-flight, and any shared group drops
+it while it is still queued, whatever the cancel flag. Cancelled mid-flight,
+it leaves a failing check and publish refuses. Dropped while still queued, it
+leaves no check from that workflow: the verdict is `none` (which
+`require_ci: false` lets through) when nothing else reports on the commit, and
+green when another workflow's check passed, so publish can proceed without
+your tests having run. Give the release commit's push a group keyed by its own
+commit and its workflow (for example
+`${{ github.workflow }}-release-${{ github.sha }}`; groups are shared across
+every workflow in the repository) with cancellation off, as planwright's own
+`.github/workflows/ci.yml` does. That workflow spots the release commit by its
+subject, which is the release PR's title only under a squash merge.
 
 ### Do not make `ci` a required check on the release PR
 

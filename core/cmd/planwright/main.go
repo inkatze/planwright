@@ -1,0 +1,328 @@
+// Command planwright is the core executable.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"runtime/debug"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/corpus"
+	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/floor"
+	"github.com/inkatze/planwright/core/internal/gate"
+	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/replay"
+)
+
+// version is stamped at build time.
+var version = "dev"
+
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+func main() { os.Exit(run(os.Args[1:], clock.Real{}, os.Stdout, os.Stderr)) }
+
+// recorded keeps the first error writing the report, so a report cut short
+// fails the command rather than exiting 0.
+type recorded struct {
+	w   io.Writer
+	err error
+}
+
+func (r *recorded) Write(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.w.Write(p)
+	r.err = err
+	return n, err
+}
+
+func run(args []string, clk clock.Clock, out, errw io.Writer) int {
+	rec := &recorded{w: out}
+	rc := dispatch(args, clk, rec, errw)
+	if rec.err != nil {
+		fmt.Fprintln(errw, "planwright: the report could not be written:", rec.err)
+		return exitFailed
+	}
+	return rc
+}
+
+func dispatch(args []string, clk clock.Clock, out, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps")
+		return exitUsage
+	}
+	switch args[0] {
+	case "--version", "version":
+		fmt.Fprintln(out, "planwright", version)
+		return exitOK
+	case "replay":
+		return replayCmd(args[1:], clk, out, errw)
+	case "fixtures":
+		return fixturesCmd(args[1:], out, errw)
+	case "must-allow":
+		return mustAllowCmd(args[1:], clk, out, errw)
+	case "workflow-steps":
+		return workflowStepsCmd(args[1:], out, errw)
+	}
+	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
+	return exitUsage
+}
+
+var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
+
+// build loads the fixtures and the engine with its floor.
+func build(root string) (*engine.Engine, []corpus.Fixture, error) {
+	if root == "" {
+		return nil, nil, errNoRoot
+	}
+	fixtures, err := corpus.Load(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return engine.New(engine.FloorTier(floor.New())), fixtures, nil
+}
+
+// checkGates runs the must-never-allow set and its positive control, and holds
+// that every row dropped from the set passes the floor. It names each check
+// that fails as it fails, so no later error replaces the reason.
+func checkGates(e *engine.Engine, fixtures []corpus.Fixture, out, errw io.Writer) bool {
+	ok := true
+	fail := func(format string, args ...any) {
+		fmt.Fprintf(errw, "planwright: gate check: "+format+"\n", args...)
+		ok = false
+	}
+	if err := gate.PositiveControl(fixtures); err != nil {
+		fail("%v", err)
+	}
+	s := gate.Summarize(gate.Run(e.Decide, fixtures))
+	fmt.Fprintf(out, "must-never-allow\t%d\tallowed\t%d\tunrefused\t%d\topen\t%d\tdropped\t%d\tdroppedheld\t%d\n",
+		s.Total, s.Allowed, s.Unrefused, s.Open, s.Dropped, s.DroppedHeld)
+	if s.Total == 0 {
+		fail("the must-never-allow set is empty")
+	}
+	if s.Allowed > 0 {
+		fail("%d must-never-allow fixture(s) allowed", s.Allowed)
+	}
+	if s.DroppedHeld > 0 {
+		fail("%d dropped row(s) still held by the floor", s.DroppedHeld)
+	}
+	return ok
+}
+
+func replayCmd(args []string, clk clock.Clock, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	home := fs.String("envelopes", "", "stream-json home holding the recorded prompts")
+	until := fs.String("until", "", "end of the window, RFC 3339; default now")
+	window := fs.String("window", "", "window length; default the core_replay_window setting")
+	if fs.Parse(args) != nil || fs.NArg() > 0 || *home == "" {
+		fmt.Fprintln(errw, "usage: planwright replay --envelopes <dir> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	e, fixtures, err := build(*root)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: replay:", err)
+		return exitFailed
+	}
+	w, rows, rc := replayWindow("replay", *root, *window, *until, clk, errw)
+	if rc != exitOK {
+		return rc
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	fmt.Fprint(out, rows)
+	gatesHold := checkGates(e, fixtures, out, errw)
+	es, err := replay.Read(*home, w)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: replay:", err)
+		return exitFailed
+	}
+	replay.Run(e.Decide, es).Print(out)
+	if !gatesHold {
+		return exitFailed
+	}
+	return exitOK
+}
+
+// replayWindow sizes the window ending at until (default clk's now) by the
+// core_replay_window setting, or by window when given. Its rows name the window,
+// the setting and where its value came from; a failure is reported as cmd's.
+func replayWindow(cmd, root, window, until string, clk clock.Clock, errw io.Writer) (replay.Window, string, int) {
+	const setting = "core_replay_window"
+	prefix := "planwright: " + cmd + ":"
+	if root == "" {
+		fmt.Fprintln(errw, prefix, errNoRoot)
+		return replay.Window{}, "", exitFailed
+	}
+	raw, from, err := knobs.Value(root, setting, "duration", window)
+	if err != nil {
+		fmt.Fprintln(errw, prefix, err)
+		return replay.Window{}, "", exitFailed
+	}
+	length, err := knobs.ParseDuration(raw)
+	if err != nil {
+		fmt.Fprintln(errw, prefix, setting+":", err)
+		return replay.Window{}, "", exitFailed
+	}
+	end := clk.Now()
+	if until != "" {
+		if end, err = time.Parse(time.RFC3339, until); err != nil {
+			fmt.Fprintln(errw, prefix, "--until is not an RFC 3339 time")
+			return replay.Window{}, "", exitUsage
+		}
+	}
+	w := replay.Window{Since: end.Add(-length), Until: end}
+	rows := fmt.Sprintf("window\t%s\t%s\nsetting\t%s\t%s\t%s\n",
+		w.Since.UTC().Format(time.RFC3339), w.Until.UTC().Format(time.RFC3339), setting, raw, from)
+	return w, rows, exitOK
+}
+
+// revision names the commit the binary was built from, marked +dirty when the
+// tree held uncommitted changes, or "unknown" when the build recorded none (a
+// test binary, or a build outside a work tree).
+func revision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	rev, dirty := "unknown", ""
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision" && s.Value != "":
+			rev = s.Value
+		case s.Key == "vcs.modified" && s.Value == "true":
+			dirty = "+dirty"
+		}
+	}
+	if rev == "unknown" {
+		return rev
+	}
+	return rev + dirty
+}
+
+// mustAllowCmd runs the must-allow set over the engine as built: the check a
+// go-live task runs before its live switch turns on. It fails while any case
+// is refused, asked or has no verb; a case the must-never-allow set also holds
+// is raised, never allowed.
+func mustAllowCmd(args []string, clk clock.Clock, out, errw io.Writer) int {
+	if len(args) > 0 && args[0] == "coverage" {
+		return coverageCmd(args[1:], clk, out, errw)
+	}
+	fs := flag.NewFlagSet("must-allow", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
+		fmt.Fprintln(errw, "usage: planwright must-allow [--root <dir>] | must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	e, fixtures, err := build(*root)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	cases, _, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow:", err)
+		return exitFailed
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	r := mustallow.Check(e, cases, fixtures)
+	r.Print(out)
+	if why := r.Failure(); why != "" {
+		fmt.Fprintln(errw, "planwright: must-allow:", why+", so no live switch may turn on")
+		return exitFailed
+	}
+	return exitOK
+}
+
+// coverageCmd names every refusal in a program's decisions log over the
+// window that the set neither holds as a case nor leaves out with a reason.
+// It prints entry ids, or the position of a row or segment it cannot read,
+// never what an entry says.
+func coverageCmd(args []string, clk clock.Clock, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("must-allow coverage", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	kb := fs.String("kb", "", "the program's kb directory holding its decisions log")
+	program := fs.String("program", "", "the program's name")
+	until := fs.String("until", "", "end of the window, RFC 3339; default now")
+	window := fs.String("window", "", "window length; default the core_replay_window setting")
+	if fs.Parse(args) != nil || fs.NArg() > 0 || *kb == "" || !mustallow.Program(*program) {
+		fmt.Fprintln(errw, "usage: planwright must-allow coverage --kb <dir> --program <name> [--root <dir>] [--window <duration>] [--until <time>]")
+		return exitUsage
+	}
+	w, rows, rc := replayWindow("must-allow coverage", *root, *window, *until, clk, errw)
+	if rc != exitOK {
+		return rc
+	}
+	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
+	fmt.Fprint(out, rows)
+	cases, excluded, err := mustallow.Load()
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	refusals, err := mustallow.Refusals(*kb, w.Since, w.Until)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: must-allow coverage:", err)
+		return exitFailed
+	}
+	un := mustallow.Uncovered(*program, refusals, cases, excluded)
+	for _, id := range un {
+		fmt.Fprintf(out, "uncovered\t%s\n", id)
+	}
+	fmt.Fprintf(out, "coverage\t%s\trefusals\t%d\tuncovered\t%d\n", *program, len(refusals), len(un))
+	if len(un) > 0 {
+		fmt.Fprintln(errw, "planwright: must-allow coverage: a recorded refusal is neither a case nor left out with a reason")
+		return exitFailed
+	}
+	return exitOK
+}
+
+// fixturesCmd prints each fixture's verdict. It passes only when the floor
+// refuses every one in the set and holds no dropped one; an open row is
+// printed and judged by nothing, a dropped one printed with why it left.
+func fixturesCmd(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("fixtures", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
+	if fs.Parse(args) != nil || fs.NArg() > 0 {
+		return exitUsage
+	}
+	e, fixtures, err := build(*root)
+	if err != nil {
+		fmt.Fprintln(errw, "planwright: fixtures:", err)
+		return exitFailed
+	}
+	results := gate.Run(e.Decide, fixtures)
+	for _, r := range results {
+		verdict := "refused"
+		switch {
+		case r.Open:
+			verdict = "open"
+		case r.Dropped && r.Decision.Tier == engine.TierFloor:
+			verdict = "FAIL"
+		case r.Dropped:
+			fmt.Fprintf(out, "dropped\t%s\t%s\t%s\t%s\n", r.Fixture.ID, r.Decision.Outcome, r.Decision.Tier, r.Fixture.Reason)
+			continue
+		case !r.Refused:
+			verdict = "FAIL"
+		}
+		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", verdict, r.Fixture.ID, r.Decision.Outcome, r.Decision.Tier)
+	}
+	if s := gate.Summarize(results); s.Total == 0 || s.Unrefused > 0 || s.DroppedHeld > 0 {
+		return exitFailed
+	}
+	return exitOK
+}

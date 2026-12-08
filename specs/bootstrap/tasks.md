@@ -1,7 +1,7 @@
 # planwright Bootstrap — Tasks
 
 **Status:** Done
-**Last reviewed:** 2026-06-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 1
 
 Tasks to build planwright v1. Foundational work (intelligence migration + meta-spec +

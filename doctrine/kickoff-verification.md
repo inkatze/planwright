@@ -82,6 +82,16 @@ bundle names carries a ship-gate record in one of the forms
 `interaction-style` lists under *Capture at birth*. One named only in prose is
 a finding, dispositioned like any other.
 
+### Enforcement check (core-rewrite REQ-A1.5)
+
+A third check item within the same pass. Run `scripts/enforcement-lens.sh
+<root>/<spec>`: each flagged requirement (its only enforcement an instruction)
+is a finding, dispositioned with a code home, an open-gap record in the form
+the script's closing line names, or a decline as not a pipeline rule with its
+reason (the `mechanical-enforcement` rule doc). A delta-scoped pass
+dispositions the flags on the delta's requirements. Exit 2 or a script that
+does not run is an erroring pass, never a clean one.
+
 ## Terminal ready-flip CI gate (REQ-B1.1, D-3)
 
 Before the terminal `gh pr ready` (sign-off step 8), verify the spec PR's CI on

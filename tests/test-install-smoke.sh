@@ -121,20 +121,28 @@ expect "the writer mode runs scripts/step-record.sh under the allowlist" 0 "$rc"
 [ "$rc" -eq 0 ] || cat "$TMP/out" >&2
 
 # The marketplace mode against a stub CLI, which records each call and, on
-# `plugin install`, lays down the copy a real install would: the fixture tree
-# under the scratch plugin cache, at as many versions as STUB_VERSIONS names.
+# `plugin install`, lays down the copy a real install would: the marketplace
+# it was handed, under the scratch plugin cache, at as many versions as
+# STUB_VERSIONS names.
 stub="$TMP/stub-bin"
 mkdir -p "$stub"
 cat >"$stub/claude" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$STUB_LOG"
 case "$1 $2" in
-  "plugin marketplace") [ "${STUB_FAIL:-}" != add ] || exit 1 ;;
+  "plugin marketplace")
+    [ "${STUB_FAIL:-}" != add ] || exit 1
+    # What the CLI was handed: the manifest and the tree beside it.
+    cp "$4/.claude-plugin/marketplace.json" "$STUB_SEEN/marketplace.json"
+    ls -A "$4" >"$STUB_SEEN/listing"
+    printf '%s\n' "$4" >"$STUB_SEEN/added"
+    ;;
   "plugin install")
     [ "${STUB_FAIL:-}" != install ] || exit 1
+    added=$(cat "$STUB_SEEN/added")
     for v in $STUB_VERSIONS; do
       mkdir -p "$CLAUDE_CONFIG_DIR/plugins/cache/planwright/planwright/$v"
-      cp -Rp "$STUB_TREE/." "$CLAUDE_CONFIG_DIR/plugins/cache/planwright/planwright/$v/"
+      cp -Rp "$added/." "$CLAUDE_CONFIG_DIR/plugins/cache/planwright/planwright/$v/"
     done
     ;;
 esac
@@ -146,23 +154,111 @@ chmod 755 "$stub/claude"
 market() {
   m_entry=$1
   shift
-  env STUB_LOG="$TMP/stub.log" STUB_TREE="$src" PATH="$stub:$HOST_PATH" \
+  env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" \
     STUB_VERSIONS=1.0.0 STUB_FAIL= "$@" \
     sh "$SMOKE" --modes marketplace --source "$src" --entry "$m_entry" >"$TMP/out" 2>&1
 }
 
+# The source's own marketplace entry follows a ref on its remote, as the
+# shipped one does, and the tree is a checkout carrying dotfiles.
+mkdir -p "$src/.claude-plugin" "$src/.git" "$TMP/seen"
+: >"$src/.dotfile"
+: >"$src/..dotfile"
+cat >"$src/.claude-plugin/marketplace.json" <<'EOF'
+{ "name": "planwright", "plugins": [{ "name": "planwright", "source": { "source": "url", "url": "https://example.invalid/planwright.git", "ref": "release" } }] }
+EOF
+cp "$src/.claude-plugin/marketplace.json" "$TMP/shipped-marketplace.json"
+
 : >"$TMP/stub.log"
 market scripts/uses-posix.sh
 expect "the marketplace mode runs the installed copy's entry point" 0 $?
-if grep -qx "plugin marketplace add $src" "$TMP/stub.log" \
+if grep -q "^plugin marketplace add /" "$TMP/stub.log" \
   && grep -qx "plugin install planwright@planwright" "$TMP/stub.log"; then
-  ok "the marketplace mode adds the source and installs planwright@planwright"
+  ok "the marketplace mode adds a marketplace and installs planwright@planwright"
 else
-  bad "the marketplace mode adds the source and installs planwright@planwright"
+  bad "the marketplace mode adds a marketplace and installs planwright@planwright"
   cat "$TMP/stub.log" >&2
+fi
+# The marketplace added is a copy of the source that lists the copy itself, so
+# the install is the tree under test and never the remote ref.
+if grep -qx "plugin marketplace add $src" "$TMP/stub.log"; then
+  bad "the marketplace mode adds the source itself, whose entry follows a remote ref"
+else
+  ok "the marketplace mode does not add the source itself"
+fi
+if grep -q '"source": *"\./"' "$TMP/seen/marketplace.json" 2>/dev/null \
+  && ! grep -q 'example\.invalid' "$TMP/seen/marketplace.json"; then
+  ok "the marketplace added lists the plugin at the copy's own root"
+else
+  bad "the marketplace added lists the plugin at the copy's own root"
+fi
+if grep -qx scripts "$TMP/seen/listing" 2>/dev/null && grep -qx '\.dotfile' "$TMP/seen/listing" \
+  && grep -qx '\.\.dotfile' "$TMP/seen/listing"; then
+  ok "the marketplace added carries the source tree, dotfiles included"
+else
+  bad "the marketplace added carries the source tree, dotfiles included"
+fi
+if grep -qx '\.git' "$TMP/seen/listing" 2>/dev/null; then
+  bad "the marketplace added carries the source's .git"
+else
+  ok "the marketplace added leaves the source's .git behind"
+fi
+if cmp -s "$src/.claude-plugin/marketplace.json" "$TMP/shipped-marketplace.json"; then
+  ok "the source's own marketplace manifest is left as shipped"
+else
+  bad "the source's own marketplace manifest is left as shipped"
 fi
 market scripts/uses-node.sh
 expect "a marketplace entry point invoking node fails under the allowlist" 1 $?
+
+# A source whose manifest is a link, or is read-only in a read-only directory,
+# is replaced in the copy and never written through.
+# handed_scratch_manifest <label>: the CLI was handed the scratch manifest.
+handed_scratch_manifest() {
+  if grep -q '"source": *"\./"' "$TMP/seen/marketplace.json" 2>/dev/null; then ok "$1"; else bad "$1"; fi
+}
+link_src="$TMP/link-src"
+fixture_tree "$link_src"
+mkdir -p "$link_src/.claude-plugin"
+printf 'outside\n' >"$TMP/outside"
+ln -s "$TMP/outside" "$link_src/.claude-plugin/marketplace.json"
+rm -f "$TMP/seen/marketplace.json"
+env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" STUB_VERSIONS=1.0.0 STUB_FAIL= \
+  sh "$SMOKE" --modes marketplace --source "$link_src" --entry scripts/uses-posix.sh >"$TMP/out" 2>&1
+expect "a source whose marketplace manifest is a link still installs" 0 $?
+handed_scratch_manifest "the linked manifest is replaced by the scratch one"
+if [ "$(cat "$TMP/outside")" = outside ]; then
+  ok "the link's target is left as it was"
+else
+  bad "the scratch manifest was written through the source's link"
+fi
+rm "$link_src/.claude-plugin/marketplace.json"
+printf '{}\n' >"$link_src/.claude-plugin/marketplace.json"
+chmod 444 "$link_src/.claude-plugin/marketplace.json"
+chmod 555 "$link_src/.claude-plugin"
+rm -f "$TMP/seen/marketplace.json"
+if [ ! -w "$link_src/.claude-plugin/marketplace.json" ] && [ ! -w "$link_src/.claude-plugin" ]; then
+  env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" STUB_VERSIONS=1.0.0 STUB_FAIL= \
+    sh "$SMOKE" --modes marketplace --source "$link_src" --entry scripts/uses-posix.sh >"$TMP/out" 2>&1
+  expect "a source whose manifest and its directory are read-only still installs" 0 $?
+  handed_scratch_manifest "the read-only manifest is replaced by the scratch one"
+else
+  echo "skip: read-only manifest: the running user still writes under modes 444 and 555"
+fi
+chmod 755 "$link_src/.claude-plugin"
+dir_src="$TMP/dir-src"
+fixture_tree "$dir_src"
+mkdir -p "$TMP/outside-dir"
+ln -s "$TMP/outside-dir" "$dir_src/.claude-plugin"
+env STUB_LOG="$TMP/stub.log" STUB_SEEN="$TMP/seen" PATH="$stub:$HOST_PATH" STUB_VERSIONS=1.0.0 STUB_FAIL= \
+  sh "$SMOKE" --modes marketplace --source "$dir_src" --entry scripts/uses-posix.sh >"$TMP/out" 2>&1
+expect "a source whose manifest directory is a link fails the run" 1 $?
+says "the linked manifest directory is named" "is a symbolic link"
+if [ -e "$TMP/outside-dir/marketplace.json" ]; then
+  bad "the scratch manifest was written into the linked directory's target"
+else
+  ok "nothing is written into the linked directory's target"
+fi
 market scripts/uses-posix.sh STUB_FAIL=add
 expect "a failed marketplace add fails the run" 1 $?
 says "the add failure is named" "claude plugin marketplace add failed"

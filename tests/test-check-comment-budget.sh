@@ -158,15 +158,19 @@ for f in scripts/a.sh scripts/sub/b.sh tests/c.sh tests/lib/d.sh githooks/e.sh h
   mkscript "$r/$f" 25
 done
 mkscript "$r/githooks/pre-commit" 25
+mkdir -p "$r/libexec"
+mkscript "$r/libexec/planwright" 25
 mkdir -p "$r/.github/workflows" "$r/docs"
-for f in config/g.yml config/h.yaml lefthook.yml mise.toml .github/workflows/ci.yml .github/workflows/x.yaml; do
+for f in config/g.yml config/h.yaml lefthook.yml mise.toml .github/workflows/ci.yml .github/workflows/x.yaml \
+  .github/actions/a/action.yml; do
   mkdir -p "$(dirname "$r/$f")"
   {
     comments 25
     printf 'key: value\n'
   } >"$r/$f"
 done
-for f in docs/out.sh config/list.txt config/x.json scripts/notes.txt githooks/README lefthook.yaml specs/s.sh; do
+for f in docs/out.sh config/list.txt config/x.json scripts/notes.txt githooks/README lefthook.yaml specs/s.sh \
+  libexec/README libexec/x.md; do
   mkdir -p "$(dirname "$r/$f")"
   {
     comments 25
@@ -178,10 +182,12 @@ mkscript "$r/scripts/untracked.sh" 25
 run "$r"
 assert_exit "the surface errors" 1 $?
 for f in scripts/a.sh scripts/sub/b.sh tests/c.sh tests/lib/d.sh githooks/e.sh hooks/f.sh githooks/pre-commit \
-  config/g.yml config/h.yaml lefthook.yml mise.toml .github/workflows/ci.yml .github/workflows/x.yaml; do
+  libexec/planwright config/g.yml config/h.yaml lefthook.yml mise.toml .github/workflows/ci.yml .github/workflows/x.yaml \
+  .github/actions/a/action.yml; do
   assert_out "$f is measured" "ERROR: $f:"
 done
-for f in docs/out.sh config/list.txt config/x.json scripts/notes.txt githooks/README lefthook.yaml specs/s.sh scripts/untracked.sh; do
+for f in docs/out.sh config/list.txt config/x.json scripts/notes.txt githooks/README lefthook.yaml specs/s.sh scripts/untracked.sh \
+  libexec/README libexec/x.md; do
   refute_out "$f is outside the surface" "$f:"
 done
 
@@ -631,7 +637,7 @@ else
   fail "lefthook.yml has no comment-budget job over {staged_files}"
 fi
 for g in '"scripts/*.sh"' '"tests/*.sh"' '"githooks/*"' '"hooks/*.sh"' '"config/*.{yml,yaml}"' \
-  '"lefthook.yml"' '"mise.toml"' '".github/workflows/*.{yml,yaml}"'; do
+  '"lefthook.yml"' '"mise.toml"' '".github/workflows/*.{yml,yaml}"' '"libexec/*"' '".github/actions/*.{yml,yaml}"'; do
   if grep -qF -- "- $g" "$TMP/job"; then ok "the pre-commit job globs $g"; else fail "the pre-commit job does not glob $g"; fi
 done
 ci="$REPO_ROOT/.github/workflows/ci.yml"

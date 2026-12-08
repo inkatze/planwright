@@ -70,6 +70,82 @@ has "a queued re-run, its start the zero time gh reports, is the latest" "check$
 hasnt "and the run it supersedes is dropped" "check${tab}rerun${tab}SUCCESS"
 has "the body is read line by line" "bodyline${tab}Adds the thing."
 has "labels are read" "label${tab}ui"
+hasnt "a person's pull request from this repository, without the label, has no PR-Agent opt-out" "optout${tab}pr-agent"
+if grep 'pr view' "$tmp/gh.calls" | grep 'statusCheckRollup' | grep 'labels' | grep 'author' | grep -q 'isCrossRepository'; then
+  ok "the pull request read asks for the fields the opt-out is judged from"
+else
+  fail "the pull request read leaves out labels, author or isCrossRepository"
+fi
+# The opt-out is the pull request's own part of the PR-Agent job condition,
+# not the part that reads the event: the skip-pr-agent label (any case, as
+# Actions compares), a dependabot author in each spelling gh gives, or a head
+# from another repository.
+# One collect run proves the row reaches the evidence; the shared rule's cases
+# run straight through jq, a full collect each being slow.
+cp "$tmp/pr.json" "$tmp/pr.json.base"
+jq '.labels += [{"name": "skip-pr-agent"}]' "$tmp/pr.json.base" >"$tmp/pr.json"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-optout"
+if [ "$RC" = 0 ] && grep -q "^optout${tab}pr-agent$" "$tmp/collected-optout"; then
+  ok "a pull request with the opt-out carries the optout row"
+else
+  fail "the opt-out did not reach the evidence (exit $RC)"
+fi
+cp "$tmp/pr.json.base" "$tmp/pr.json"
+optout_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") pr_agent_optout"
+optout_case() { # optout_case <label> <jq edit of pr.json> <want: true|false>
+  got=$(jq "$2" "$tmp/pr.json.base" | jq "$optout_prog")
+  if [ "$got" = "$3" ]; then ok "opt-out: $1"; else fail "opt-out: $1: wanted $3, got $got"; fi
+}
+optout_case "the label in another case" '.labels += [{"name": "Skip-PR-Agent"}]' true
+optout_case "a dependabot author as gh pr view names it" '.author = {"login": "app/dependabot", "is_bot": true}' true
+optout_case "a dependabot author as REST names it" '.author = {"login": "dependabot[bot]", "is_bot": true}' true
+optout_case "a head from another repository" '.isCrossRepository = true' true
+optout_case "a person whose login reads dependabot" '.author = {"login": "dependabot", "is_bot": false}' false
+optout_case "another bot" '.author = {"login": "app/renovate", "is_bot": true}' false
+optout_case "another label" '.labels += [{"name": "documentation"}]' false
+optout_case "no author or repository fields at all" 'del(.author, .isCrossRepository)' false
+# Any other label leaves a skipped PR-Agent run, which never supersedes a
+# review of the head that succeeded; every other latest-run rule is unchanged.
+latest_prog="[] as \$base_state | $(cat "$repo_root/scripts/check-runs.jq") latest_check_runs"
+latest_case() { # latest_case <label> <want> <name> <conclusion>@<minute>... : the runs of one check, in rollup order
+  local label=$1 want=$2 name=$3 rows="" r got
+  shift 3
+  for r in "$@"; do
+    rows="$rows${rows:+,}{\"name\":\"$name\",\"workflowName\":\"${LATEST_WF-PR-Agent}\",\"status\":\"COMPLETED\",\"conclusion\":\"${r%@*}\",\"startedAt\":\"2026-11-30T21:${r#*@}:00Z\"}"
+  done
+  got=$(printf '[%s]' "$rows" | jq -r "$latest_prog | map(.conclusion) | join(\",\")")
+  if [ "$got" = "$want" ]; then ok "latest run: $label"; else fail "latest run: $label: wanted $want, got $got"; fi
+}
+latest_case "a successful review outlives a later skip" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05
+latest_case "and any number of later skips" SUCCESS PR-Agent SUCCESS@01 SKIPPED@05 SKIPPED@09
+latest_case "and a skip started in its own minute" SUCCESS PR-Agent SUCCESS@01 SKIPPED@01
+latest_case "a neutral review too" NEUTRAL PR-Agent NEUTRAL@01 SKIPPED@05
+latest_case "a later review still supersedes an earlier skip" SUCCESS PR-Agent SKIPPED@01 SUCCESS@05
+latest_case "a lone skip is kept, for the opt-out" SKIPPED PR-Agent SKIPPED@01 SKIPPED@05
+latest_case "a skip still supersedes a failed review, for the opt-out" SKIPPED PR-Agent FAILURE@01 SKIPPED@05
+latest_case "a skip still supersedes a cancelled review" SKIPPED PR-Agent CANCELLED@01 SKIPPED@05
+latest_case "an earlier success behind a failure brings nothing back" SKIPPED PR-Agent SUCCESS@01 FAILURE@03 SKIPPED@05
+latest_case "a failure after a success and a skip is the latest" FAILURE PR-Agent SUCCESS@01 SKIPPED@03 FAILURE@05
+latest_case "a cancelled review after a success is the latest" CANCELLED PR-Agent SUCCESS@01 CANCELLED@05
+latest_case "another check's skip supersedes its success as before" SKIPPED lint SUCCESS@01 SKIPPED@05
+latest_case "a name that only starts like PR-Agent is another check" SKIPPED PR-Agents SUCCESS@01 SKIPPED@05
+latest_case "a name that only contains PR-Agent is another check" SKIPPED "Other PR-Agent" SUCCESS@01 SKIPPED@05
+latest_case "a suffixed PR-Agent name is the review too" SUCCESS "PR-Agent x" SUCCESS@01 SKIPPED@05
+latest_case "a failure listed before an earlier success is still the latest review" SKIPPED PR-Agent FAILURE@03 SUCCESS@01 SKIPPED@05
+got=$(printf '%s' '[{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-30T21:01:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-30T21:02:00Z"},{"name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:05:00Z"}]' | jq -r "$latest_prog | map(.status) | join(\",\")")
+if [ "$got" = IN_PROGRESS ]; then ok "latest run: a review still running outranks a later skip"; else fail "latest run: a review still running outranks a later skip: got $got"; fi
+LATEST_WF='' latest_case "runs naming no workflow are each their own check" SUCCESS,SKIPPED PR-Agent SUCCESS@01 SKIPPED@05
+jq '.statusCheckRollup += [
+  {"__typename": "CheckRun", "name": "PR-Agent", "workflowName": "PR-Agent", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-11-30T21:00:00Z"},
+  {"__typename": "CheckRun", "name": "PR-Agent", "workflowName": "PR-Agent", "status": "COMPLETED", "conclusion": "SKIPPED", "startedAt": "2026-11-30T21:30:00Z"}]' "$tmp/pr.json.base" >"$tmp/pr.json"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-skip"
+got=$(grep "^check${tab}PR-Agent${tab}" "$tmp/collected-skip")
+if [ "$RC" = 0 ] && [ "$got" = "check${tab}PR-Agent${tab}SUCCESS" ]; then
+  ok "another label's skipped run after a successful review is collected as the review"
+else
+  fail "another label's skipped run after a successful review was collected as '$got' (exit $RC)"
+fi
+cp "$tmp/pr.json.base" "$tmp/pr.json"
 has "paths are read" "path${tab}src/app.c"
 has "a resolved bot thread is an answered finding" "finding${tab}cubic-dev-ai${tab}t1${tab}answered"
 has "a bot thread the author alone replied to is unanswered" "finding${tab}cubic-dev-ai${tab}t2${tab}unanswered"
@@ -113,13 +189,12 @@ else
   fail "the PR-Agent workflow's marker line changed: update collect's marker read and this fixture"
 fi
 if grep -q 'pr ready' "$tmp/gh.calls" 2>/dev/null; then fail "a flip was attempted"; else ok "nothing flips a pull request"; fi
-hasnt "a worktree whose CI has no macOS jobs states no macOS requirement" "require${tab}macos"
 mkdir -p "$repo/.github/workflows"
 printf 'jobs:\n  macos-suite:\n    needs: plan\n  macos-smoke:\n    needs: plan\n' >"$repo/.github/workflows/ci.yml"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-mac"
 expect_rc "collect over a worktree whose CI has the macOS jobs" 0
 c=$(cat "$tmp/collected-mac" 2>/dev/null)
-has "a worktree whose CI has the macOS jobs requires them green" "require${tab}macos"
+hasnt "a worktree whose CI has the macOS jobs states no macOS requirement (they run on main only)" "require${tab}macos"
 rm -f "$repo/.github/workflows/ci.yml"
 hasnt "a worktree whose CI has no PR-Agent workflow states no bot-review requirement" "require${tab}pr-agent"
 printf 'jobs:\n  review:\n    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$repo/.github/workflows/pr-agent.yml"
@@ -150,7 +225,187 @@ printf '# jobs:\n#   image: pragent/pr-agent@sha256:0\njobs: {}\n' >"$repo/.gith
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-pa"
 c=$(cat "$tmp/collected-pa" 2>/dev/null)
 hasnt "a workflow naming the PR-Agent image only in a comment states no bot-review requirement" "require${tab}pr-agent"
+
+# cubic's reviews: one of the head and one of another head count, a refusal in
+# the summary, a review with no summary and a person's review in cubic's shape
+# do not (scripts/cubic-review.jq). The run markers are kept out, so only
+# cubic's review can meet the bot-review condition.
+printf 'jobs:\n  review:\n    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n' >"$repo/.github/workflows/pr-agent.yml"
+mv "$tmp/comments.json" "$tmp/comments.json.keep"
+cs='<!-- cubic:review-summary:start -->'
+ce='<!-- cubic:review-summary:end -->'
+cat >"$tmp/reviews.json" <<EOF
+[{"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": "$cs\n**0 issues found across 2 files.**\n$ce\n\n<sub>You are at 91% of the monthly reviewed-line limit.</sub>"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$H", "body": "$cs\n**2 issues found across 3 files.**\n$ce"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": "$cs\n**cubic reached this workspace's review limit.**\n$ce"},
+ {"user": {"login": "cubic-dev-ai[bot]"}, "commit_id": "$head", "body": ""},
+ {"user": {"login": "alice"}, "commit_id": "$head", "body": "$cs\n**0 issues found.**\n$ce"}]
+EOF
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-cubic"
+expect_rc "collect over a pull request cubic reviewed" 0
+c=$(cat "$tmp/collected-cubic" 2>/dev/null)
+if grep -q 'repos/acme/web/pulls/7/reviews' "$tmp/gh.calls"; then ok "the pull request's reviews are read"; else fail "no review read: $(cat "$tmp/gh.calls")"; fi
+has "cubic's review of the head is collected" "cubicreview${tab}$head"
+has "and its review of another head, for the walk to judge" "cubicreview${tab}$H"
+n_cr=$(printf '%s\n' "$c" | grep -c "^cubicreview${tab}")
+if [ "$n_cr" -eq 2 ]; then ok "a refusal, a review with no summary and a person's review are not collected"; else fail "expected two cubicreview rows, got $n_cr"; fi
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-cubic" --conditions "$tmp/no-cond"
+expect_no_out "cubic's collected review of the head meets the bot-review condition" "fail${tab}bot-review"
+mv "$tmp/reviews.json" "$tmp/reviews.json.keep"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/collected-nocubic"
+expect_rc "collect when the reviews cannot be read" 0
+c=$(cat "$tmp/collected-nocubic" 2>/dev/null)
+hasnt "a failed review read leaves no cubic row" "cubicreview${tab}"
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-nocubic" --conditions "$tmp/no-cond"
+expect_out "and the walk asks for the PR-Agent run" "fail${tab}bot-review${tab}no PR-Agent run at"
+rm -f "$tmp/reviews.json.keep"
+mv "$tmp/comments.json.keep" "$tmp/comments.json"
 rm -f "$repo/.github/workflows/pr-agent.yml"
+
+# A superseded run: two ci runs on the head, the older one cancelled by the
+# newer, whose jobs start after it. The cancelled one's other jobs are
+# superseded by the live run's same-name checks, but its matrix jobs are
+# reported under their unexpanded names, which no shard name replaces. Once a
+# later run of the same workflow on the head passed one of its shards, that
+# cancellation is no flip condition; a cancelled run with no passing
+# successor still is, and nothing but such a cancellation is ever dropped.
+mv "$tmp/pr.json" "$tmp/pr.json.keep"
+superseded_pr() { # superseded_pr <rollup entries>: the pull request read with that rollup
+  printf '{"headRefOid": "%s", "labels": [], "files": [{"path": "src/app.c"}], "changedFiles": 1, "body": "", "isDraft": false, "statusCheckRollup": [%s]}\n' \
+    "$head" "$1" >"$tmp/pr.json"
+}
+# ci_check_run <run id> <name> <conclusion> [<started>] [<workflow>] [<status>]:
+# one check run of that workflow run, by default a finished ci one. Run 601 is
+# the cancelled run; any other run is its successor, whose jobs start later, as
+# on GitHub.
+ci_check_run() {
+  local started=${4:-2026-11-26T10:34:15Z}
+  [ -n "${4:-}" ] || [ "$1" != 601 ] || started=2026-11-26T10:34:05Z
+  printf '{"__typename": "CheckRun", "name": "%s", "workflowName": "%s", "status": "%s", "conclusion": "%s", "startedAt": "%s", "detailsUrl": "https://github.com/acme/web/actions/runs/%s/job/1"}' \
+    "$2" "${5:-ci}" "${6:-COMPLETED}" "$3" "$started" "$1"
+}
+collect_superseded() { # collect_superseded <label> <out name>: collect over the rollup superseded_pr wrote, loading it into c
+  PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --worktree "$repo" --out "$tmp/$2"
+  expect_rc "$1" 0
+  c=$(cat "$tmp/$2" 2>/dev/null)
+}
+# shellcheck disable=SC2016 # GitHub's unexpanded matrix name, verbatim
+placeholder='test (shard ${{ matrix.shard }}/${{ strategy.job-total }})'
+cancelled_run="$(ci_check_run 601 lint CANCELLED), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 601 check CANCELLED)"
+live_run="$(ci_check_run 780 lint SUCCESS), $(ci_check_run 780 'test (shard 1/2)' SUCCESS), $(ci_check_run 780 'test (shard 2/2)' SUCCESS), $(ci_check_run 780 check SUCCESS)"
+superseded_pr "$cancelled_run, $live_run"
+collect_superseded "collect over a head with a superseded ci run" collected-superseded
+hasnt "a run superseded by a passing one on the head leaves no cancelled check" "${tab}CANCELLED"
+has "and the passing run's check is what is judged" "check${tab}check${tab}SUCCESS"
+hasnt "the fixture's file list is whole" "truncated${tab}files"
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-superseded" --conditions "$tmp/no-cond"
+expect_out "and the walk runs over it" "${tab}$head"
+expect_no_out "and raises no failed check for it" "fail${tab}check${tab}"
+superseded_pr "$cancelled_run"
+collect_superseded "collect over a head with a lone cancelled run" collected-lone
+has "a cancelled run with no passing successor still counts" "check${tab}check${tab}CANCELLED"
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-lone" --conditions "$tmp/no-cond"
+expect_out "and the walk names its cancelled check" "fail${tab}check${tab}check is CANCELLED"
+superseded_pr "$(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' FAILURE), $(ci_check_run 780 check FAILURE)"
+collect_superseded "collect over a head whose successor failed the job" collected-redsucc
+has "a successor's failed job supersedes nothing" "check${tab}${placeholder}${tab}CANCELLED"
+# The bypass rows follow the latest-run rule too: a window-lock cancelled and
+# then passed by a later run is not named as a check the operator bypasses.
+superseded_pr "$(ci_check_run 780 window-lock SUCCESS '' release-window), $(ci_check_run 601 window-lock CANCELLED '' release-window), $live_run"
+collect_superseded "collect over a head with a window-lock passed after its cancellation" collected-lock
+hasnt "a window-lock passed after its cancellation is not named for bypass" "bypass${tab}window-lock"
+superseded_pr "$(ci_check_run 780 window-lock FAILURE '' release-window), $(ci_check_run 781 window-lock SUCCESS '' release-window), $live_run"
+collect_superseded "collect over a head with two window-lock runs started together" collected-locktie
+has "a tie in start names the window-lock run that did not pass for bypass" "bypass${tab}window-lock${tab}FAILURE"
+superseded_pr "$(ci_check_run 781 window-lock SUCCESS '' release-window), $(ci_check_run 780 window-lock FAILURE '' release-window), $live_run"
+collect_superseded "collect over the same tie listed the other way round" collected-locktie2
+has "and listing order does not change which one is named" "bypass${tab}window-lock${tab}FAILURE"
+# A rollup of 100 entries or more is whole only when the forge's count of the
+# head's entries matches it: gh pages the rollup past 100 on current releases
+# and stops at 100 on older ones. A whole one is judged like any other (its
+# superseded placeholder dropped); one the count does not match, or that has
+# no count, is marked truncated, which the walk refuses, and its rows are
+# still collected: the unfinished and not-red verdicts judge by rows
+# alone, and would read no rows as nothing wrong. Run 111 is one the
+# fixture's run list names, so its checks get born rows.
+rollup_total() { # rollup_total <count>|none: the forge's count for the next collect
+  if [ "$1" = none ]; then rm -f "$tmp/rollup-total"; else
+    printf '{"data": {"repository": {"object": {"statusCheckRollup": {"contexts": {"totalCount": %s}}}}}}\n' "$1" >"$tmp/rollup-total"
+  fi
+}
+one_short="$(ci_check_run 111 window-lock FAILURE '' release-window), $(ci_check_run 111 red FAILURE), $(ci_check_run 601 "$placeholder" CANCELLED), $(ci_check_run 780 'test (shard 1/2)' SUCCESS)"
+one_short="$one_short, $(ci_check_run 111 slow '' '' ci IN_PROGRESS)"
+for i in $(seq 1 94); do one_short="$one_short, $(ci_check_run 111 "c$i" SUCCESS)"; done
+at_cap="$one_short, $(ci_check_run 111 c95 SUCCESS)"
+for size in short capped over partial uncounted; do
+  case $size in
+    short) superseded_pr "$one_short" && rollup_total none ;;
+    capped) superseded_pr "$at_cap" && rollup_total 100 ;;
+    over) superseded_pr "$at_cap, $(ci_check_run 111 c96 SUCCESS)" && rollup_total 101 ;;
+    partial) superseded_pr "$at_cap" && rollup_total 150 ;;
+    uncounted) superseded_pr "$at_cap" && rollup_total none ;;
+  esac
+  collect_superseded "collect over a rollup at the 100-entry boundary ($size)" "collected-$size"
+  case $size in
+    short | capped | over)
+      hasnt "a rollup read whole is not truncated ($size)" "truncated${tab}checks"
+      hasnt "and its superseded placeholder is dropped ($size)" "check${tab}${placeholder}${tab}"
+      ;;
+    partial | uncounted)
+      has "a rollup not read whole is marked truncated ($size)" "truncated${tab}checks"
+      ;;
+  esac
+  has "its checks are collected ($size)" "check${tab}c1${tab}SUCCESS"
+  has "its base-state check is named for bypass ($size)" "bypass${tab}window-lock${tab}FAILURE"
+  has "its checks carry their run's creation time ($size)" "born${tab}c1${tab}"
+  mc_run mc-readiness.sh unfinished --evidence "$tmp/collected-$size"
+  expect_rc "a running check is unfinished ($size)" 4
+  expect_out "and named ($size)" "fail${tab}check${tab}slow is PENDING"
+  mc_run mc-readiness.sh not-red --evidence "$tmp/collected-$size"
+  expect_rc "a red check is red ($size)" 4
+  expect_out "and named as red ($size)" "fail${tab}check${tab}red is FAILURE"
+  mc_run mc-readiness.sh walk --evidence "$tmp/collected-$size" --conditions "$tmp/no-cond"
+  expect_out "the walk runs over it ($size)" "not-ready${tab}$head"
+  expect_no_out "and never says the head has no checks ($size)" "no individual check context"
+  case $size in
+    short | capped | over) expect_no_out "nor that the read was capped ($size)" "fail${tab}truncated${tab}the checks read" ;;
+    partial | uncounted) expect_out "and names the read not shown whole ($size)" "fail${tab}truncated${tab}the checks read could not be shown whole" ;;
+  esac
+done
+rollup_total none
+# A head re-run four times: 120 entries, every check's latest run last. Whole
+# by the forge's count, only the latest run of each check is judged, so the
+# earlier failures and cancellations leave no row; a latest run red past entry
+# 100 is still found.
+reruns() { # reruns <conclusion of c29's last run>
+  local r i out='' c
+  for r in 1 2 3 4; do
+    for i in $(seq 0 29); do
+      case $r in 1 | 3) c=FAILURE ;; 2) c=CANCELLED ;; *) c=SUCCESS ;; esac
+      [ "$r$i" != 429 ] || c=$1
+      out="$out${out:+, }$(ci_check_run "90$r" "c$i" "$c" "2026-12-06T0$r:00:00Z")"
+    done
+  done
+  printf '%s' "$out"
+}
+superseded_pr "$(reruns SUCCESS)" && rollup_total 120
+collect_superseded "collect over a head with 120 rollup entries" collected-reruns
+hasnt "120 entries counted whole are not truncated" "truncated${tab}checks"
+hasnt "and no superseded run is judged" "${tab}FAILURE"
+has "and each check's latest run is" "check${tab}c29${tab}SUCCESS"
+mc_run mc-readiness.sh not-red --evidence "$tmp/collected-reruns"
+expect_rc "and nothing reads red" 0
+superseded_pr "$(reruns FAILURE)" && rollup_total 120
+collect_superseded "collect over 120 entries whose last latest run failed" collected-reruns-red
+has "a latest run red past entry 100 is collected" "check${tab}c29${tab}FAILURE"
+mc_run mc-readiness.sh not-red --evidence "$tmp/collected-reruns-red"
+expect_rc "and reads red" 4
+rollup_total none
+superseded_pr ""
+collect_superseded "collect over a head with no checks" collected-empty
+mc_run mc-readiness.sh walk --evidence "$tmp/collected-empty" --conditions "$tmp/no-cond"
+expect_out "which the walk does say of a head with none (the control)" "no individual check context"
+mv "$tmp/pr.json.keep" "$tmp/pr.json"
 # The payload the ready-flip guard is asked about names the pull request and the
 # repository as two separate arguments of one format.
 if grep -qF "}}' \"\$3\" \"\$2\" >\"\$cl_tmp/payload\"" "$repo_root/scripts/mc-readiness.sh"; then ok "the guard payload takes the pull request and the repository as separate arguments"; else fail "the guard payload's printf arguments are malformed"; fi
@@ -212,7 +467,9 @@ walk_with "truncated" '-' "truncated${tab}files"
 expect_rc "a truncated read is refused" 4
 expect_out "named" "fail${tab}truncated${tab}the files read came back incomplete"
 walk_with "truncated checks" '-' "truncated${tab}checks"
-expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the checks read hit its cap"
+expect_out "a check list not shown whole is named as such, never as a cap" "fail${tab}truncated${tab}the checks read could not be shown whole"
+walk_with "truncated labels" '-' "truncated${tab}labels"
+expect_out "a capped list is named by its cap" "fail${tab}truncated${tab}the labels read hit its cap"
 
 # ---------------------------------------------------------------------------
 # watch: one readiness-due event per new head of a green draft, landed in the

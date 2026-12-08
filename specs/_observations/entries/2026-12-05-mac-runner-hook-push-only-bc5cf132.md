@@ -1,0 +1,1 @@
+- 2026-12-05 [dotfiles] The self-hosted macOS runner job-started hook the dotfiles repository provisions still admits a pull request from one of planwright own branches. Since universal-binary Task 4.3 the macOS jobs run on a push to main only and docs/ci-self-hosted-mac.md documents a push-only hook, so the deployed hook should be narrowed to refuse every event but push.

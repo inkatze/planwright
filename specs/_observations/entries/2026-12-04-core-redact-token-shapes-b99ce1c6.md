@@ -1,0 +1,1 @@
+- 2026-12-04 [planwright] core/internal/redact recognizes no npm_ token, no sk_live_/sk_test_ key (its sk- rule needs a hyphen), no AGE-SECRET-KEY-1 age identity, and no X-Api-Key header value (its key=value rule needs =). The must-allow redaction check (core-rewrite Task 1.2) inherits these gaps through redact.Text, as will the store redaction D-23 names.

@@ -570,12 +570,22 @@ step="$(cat "$tmp/parse-step")"
 assert_contains "the parse step runs unless the run was cancelled" "$step" 'if: ${{ !cancelled() }}'
 assert_contains "the parse step runs under bash, with pipefail" "$step" 'shell: bash'
 n_runs=$(grep -c . "$tmp/docker-runs")
-n_lint=$(grep -c "^lint${tab}.*\"\\\$BASH32_IMAGE\"" "$tmp/docker-runs")
-if [ "$n_runs" -ge 2 ] && [ "$n_lint" -eq "$n_runs" ]; then
-  pass "every docker run in CI is in the lint job and uses the pinned image"
+n_paired=$(grep -cE "^(lint${tab}.*\"\\\$BASH32_IMAGE\"|core-smoke${tab}.*\"\\\$(GLIBC|MUSL)_IMAGE\")" \
+  "$tmp/docker-runs")
+if [ "$n_runs" -ge 2 ] && [ "$n_paired" -eq "$n_runs" ]; then
+  pass "every docker run in CI is the lint job's on the bash image or core-smoke's on a smoke image"
 else
-  fail "every docker run in CI is in the lint job and uses the pinned image ($n_lint of $n_runs)"
+  fail "every docker run in CI is the lint job's on the bash image or core-smoke's on a smoke image ($n_paired of $n_runs)"
 fi
+for image in GLIBC_IMAGE MUSL_IMAGE; do
+  n_set=$(grep -c "^[[:blank:]]*$image:" "$WORKFLOW")
+  n_pinned=$(grep -cE "^[[:blank:]]*$image: [^ @]+@sha256:[0-9a-f]{64}[[:blank:]]*$" "$WORKFLOW")
+  if [ "$n_set" -eq 1 ] && [ "$n_pinned" -eq 1 ]; then
+    pass "$image is set once, digest-pinned"
+  else
+    fail "$image is set once, digest-pinned ($n_set assignments, $n_pinned pinned)"
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # 7. The repository's own file set (needs git; check:bash32 lints it).

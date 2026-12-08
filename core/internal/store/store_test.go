@@ -1,0 +1,720 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+)
+
+var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+func options(t *testing.T) Options {
+	t.Helper()
+	return Options{
+		Dir:         filepath.Join(t.TempDir(), "core"),
+		BusyTimeout: 100 * time.Millisecond,
+		Snapshots:   3,
+		Clock:       clock.NewFake(epoch),
+	}
+}
+
+// fake is the settable clock options gives a store.
+func fake(s *Store) *clock.Fake { return s.clock.(*clock.Fake) }
+
+func open(t *testing.T, o Options) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func (s *Store) one(t *testing.T, q string, args ...any) string {
+	t.Helper()
+	var v sql.NullString
+	if err := s.db.QueryRow(q, args...).Scan(&v); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return v.String
+}
+
+// REQ-B1.2: WAL, with no service running, and FTS5 in the build.
+func TestOpensInWALWithEveryTable(t *testing.T) {
+	s := open(t, options(t))
+	if m := s.one(t, "PRAGMA journal_mode"); m != "wal" {
+		t.Errorf("journal mode %q", m)
+	}
+	for _, table := range []string{"sessions", "leases", "events", "prompts", "inbox", "approvals",
+		"rules", "duties", "step_records", "decisions", "capabilities", "prunings"} {
+		if s.one(t, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table) != "1" {
+			t.Errorf("no table %s", table)
+		}
+	}
+	if s.one(t, "SELECT sqlite_compileoption_used('ENABLE_FTS5')") != "1" {
+		t.Error("the build has no FTS5")
+	}
+}
+
+// REQ-B1.9: store files are user-only and never inside a repository.
+func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
+	o := options(t)
+	open(t, o)
+	for p, want := range map[string]os.FileMode{o.Dir: 0o700, filepath.Join(o.Dir, dbName): 0o600} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s is %o, want %o", p, fi.Mode().Perm(), want)
+		}
+	}
+	for _, marker := range []string{"dir", "file"} {
+		repo := t.TempDir()
+		git := filepath.Join(repo, ".git")
+		if marker == "dir" {
+			os.Mkdir(git, 0o755)
+		} else {
+			os.WriteFile(git, []byte("gitdir: x"), 0o644)
+		}
+		o := options(t)
+		o.Dir = filepath.Join(repo, "a", "b")
+		if _, err := Open(context.Background(), o); !errors.Is(err, ErrInRepository) {
+			t.Errorf(".git %s: %v", marker, err)
+		}
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(repo, link); err != nil {
+			t.Fatal(err)
+		}
+		o.Dir = filepath.Join(link, "a")
+		if _, err := Open(context.Background(), o); !errors.Is(err, ErrInRepository) {
+			t.Errorf(".git %s through a link: %v", marker, err)
+		}
+	}
+	loose := options(t)
+	os.MkdirAll(loose.Dir, 0o755)
+	os.Chmod(loose.Dir, 0o755)
+	if _, err := Open(context.Background(), loose); !errors.Is(err, ErrPermissions) {
+		t.Errorf("a group-readable store directory opened: %v", err)
+	}
+}
+
+// REQ-B1.9: a snapshot precedes each migration, and an executable older than
+// the store refuses to write it, naming both versions.
+func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	if err := s.PutRule(context.Background(), "r-1", "kept"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+
+	next := append(append([]string{}, migrations...), "CREATE TABLE later (id TEXT)")
+	newer, err := openWith(context.Background(), o, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer.Close()
+	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	if len(snaps) != len(before)+1 {
+		t.Fatalf("want one snapshot more than %v, got %v", before, snaps)
+	}
+	sort.Strings(snaps)
+	db, err := sql.Open("sqlite", snaps[len(snaps)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var text string
+	var n int
+	if err := db.QueryRow("SELECT text FROM rules WHERE id='r-1'").Scan(&text); err != nil || text != "kept" {
+		t.Errorf("snapshot rule %q, %v", text, err)
+	}
+	db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='later'").Scan(&n)
+	if n != 0 {
+		t.Error("the snapshot was taken after the migration")
+	}
+
+	_, err = Open(context.Background(), o)
+	if !errors.Is(err, ErrNewerStore) {
+		t.Fatalf("an older executable opened a newer store: %v", err)
+	}
+	for _, v := range []string{fmt.Sprintf("schema %d", len(migrations)+1), fmt.Sprintf("supports %d", len(migrations))} {
+		if !strings.Contains(err.Error(), v) {
+			t.Errorf("%q does not name %q", err, v)
+		}
+	}
+}
+
+func TestAFailedMigrationLeavesTheStoreAsItWas(t *testing.T) {
+	o := options(t)
+	open(t, o).Close()
+	bad := append(append([]string{}, migrations...), "CREATE TABLE later (id TEXT); SELECT broken(")
+	if _, err := openWith(context.Background(), o, bad); err == nil {
+		t.Fatal("a broken migration opened")
+	}
+	s := open(t, o)
+	if s.one(t, "PRAGMA user_version") != fmt.Sprint(len(migrations)) || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
+		t.Error("a failed migration left a change behind")
+	}
+}
+
+// REQ-B1.9, REQ-A1.3: an unreadable store refuses.
+func TestACorruptStoreRefuses(t *testing.T) {
+	o := options(t)
+	os.MkdirAll(o.Dir, 0o700)
+	os.WriteFile(filepath.Join(o.Dir, dbName), []byte(strings.Repeat("not a database ", 100)), 0o600)
+	if _, err := Open(context.Background(), o); err == nil {
+		t.Fatal("a corrupt store opened")
+	}
+}
+
+// REQ-A1.8: a store given no clock refuses rather than reading the real one.
+func TestAStoreWithNoClockRefuses(t *testing.T) {
+	o := options(t)
+	o.Clock = nil
+	if _, err := Open(context.Background(), o); err == nil {
+		t.Fatal("a store with no clock opened")
+	}
+}
+
+// brokenClock panics when read.
+type brokenClock struct{ clock.Clock }
+
+func (brokenClock) Now() time.Time { panic("no reading") }
+
+// ownClock is a clock held by pointer, as the fake is.
+type ownClock struct {
+	clock.Clock
+	at time.Time
+}
+
+func (o *ownClock) Now() time.Time { return o.at }
+
+// A clock that cannot be read refuses the same way: a nil pointer of a clock
+// type is not a nil clock, and would panic at the first record.
+func TestAStoreWithABrokenClockRefuses(t *testing.T) {
+	for name, clk := range map[string]clock.Clock{
+		"a nil fake":             (*clock.Fake)(nil),
+		"a nil clock of its own": (*ownClock)(nil),
+		"a clock that panics":    brokenClock{},
+	} {
+		o := options(t)
+		o.Clock = clk
+		s, err := Open(context.Background(), o)
+		if err == nil {
+			s.Close()
+			t.Errorf("%s: the store opened", name)
+		}
+		if _, statErr := os.Stat(o.Dir); statErr == nil {
+			t.Errorf("%s: a refused store left its directory", name)
+		}
+	}
+}
+
+// REQ-B1.9: a direct-mode write past its busy timeout refuses.
+func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	holder := open(t, o)
+	conn, err := holder.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	// SQLite waits out the timeout on the real clock, out of the fake's
+	// reach, so the test reads back the timeout it was given instead of
+	// timing the wait.
+	if got, want := s.one(t, "PRAGMA busy_timeout"), fmt.Sprint(o.BusyTimeout.Milliseconds()); got != want {
+		t.Errorf("busy timeout %s ms, want %s", got, want)
+	}
+	err = s.PutRule(context.Background(), "r-2", "late")
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("want ErrBusy, got %v", err)
+	}
+	conn.ExecContext(context.Background(), "ROLLBACK")
+	if err := s.PutRule(context.Background(), "r-2", "on time"); err != nil {
+		t.Errorf("a free lock refused: %v", err)
+	}
+}
+
+// A session row keeps the policy values it was launched with.
+func TestSessionRowKeepsItsPolicy(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	policy := map[string]string{"merge_policy": "policy-class", "ready_flip_policy": "human"}
+	if err := s.PutSession(ctx, Session{ID: "w", Type: "headless-worker", Policy: policy}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSession(ctx, Session{ID: "none", Type: "tower"}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.SessionFor(ctx, []byte(`{"session_id":"w"}`))
+	if err != nil || row == nil || len(row.Policy) != 2 || row.Policy["merge_policy"] != "policy-class" || row.Policy["ready_flip_policy"] != "human" {
+		t.Errorf("row %+v, %v", row, err)
+	}
+	if row, err := s.SessionFor(ctx, []byte(`{"session_id":"none"}`)); err != nil || row == nil || len(row.Policy) != 0 {
+		t.Errorf("a row with no policy read back %+v, %v", row, err)
+	}
+	for name, p := range map[string]map[string]string{
+		"a key of another shape": {"Merge Policy": "human"},
+		"an empty value":         {"merge_policy": ""},
+		"a control byte":         {"merge_policy": "human\n"},
+	} {
+		if err := s.PutSession(ctx, Session{ID: "bad", Type: "tower", Policy: p}); err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}
+
+// A store made before policies existed reads its rows with none.
+func TestAnOlderStoreGainsPolicies(t *testing.T) {
+	o := options(t)
+	old, err := openWith(context.Background(), o, migrations[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.Exec(`INSERT INTO sessions (id,type,created,updated) VALUES ('w','headless-worker',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	s := open(t, o)
+	if row, err := s.SessionFor(context.Background(), []byte(`{"session_id":"w"}`)); err != nil || row == nil || len(row.Policy) != 0 {
+		t.Errorf("row %+v, %v", row, err)
+	}
+}
+
+// REQ-B1.9: a call naming another session's id is judged as the harness's.
+func TestCallerIdentityComesFromTheHarness(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	for _, id := range []string{"mine", "theirs"} {
+		if err := s.PutSession(ctx, Session{ID: id, Type: "headless-worker", Owner: "owner-of-" + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, err := s.SessionFor(ctx, []byte(`{"session_id":"mine","tool_name":"Bash","tool_input":{"session_id":"theirs","command":"PLANWRIGHT_SESSION=theirs x"}}`))
+	if err != nil || row == nil || row.Owner != "owner-of-mine" {
+		t.Errorf("row %+v, %v", row, err)
+	}
+	for name, hook := range map[string]string{
+		"an unknown session":   `{"session_id":"nobody","tool_input":{"session_id":"mine"}}`,
+		"no session":           `{"tool_input":{"session_id":"mine"}}`,
+		"a duplicated session": `{"session_id":"nobody","session_id":"mine"}`,
+		"not JSON":             `session_id=mine`,
+	} {
+		if row, err := s.SessionFor(ctx, []byte(hook)); row != nil {
+			t.Errorf("%s resolved to %+v (%v)", name, row, err)
+		}
+	}
+}
+
+// REQ-B1.9: credentials never reach the store or the decision log.
+func TestCredentialsAreRedactedBeforeStorage(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	if err := s.PutSession(ctx, Session{ID: "x", Type: "headless-worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutPrompt(ctx, "p-1", "x", `{"command":"curl -H 'Authorization: token `+secret+`'"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutRule(ctx, "r-1", "use "+secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddEvent(ctx, "x", "note", "token="+secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "ask", Tier: "ask", Reason: "saw " + secret, Digest: "sha256:0"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	err := filepath.WalkDir(o.Dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if strings.Contains(string(b), secret) {
+			t.Errorf("%s holds the credential", p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// REQ-B1.6: the decision log is an append-only file the store indexes.
+func TestDecisionLogIsAFileTheStoreIndexes(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	for _, d := range []string{"sha256:1", "sha256:2"} {
+		if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(o.Dir, logName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), "\n"); n != 2 {
+		t.Errorf("the log holds %d lines", n)
+	}
+	if n := s.one(t, "SELECT count(*) FROM decisions WHERE digest='sha256:2'"); n != "1" {
+		t.Errorf("index holds %s rows", n)
+	}
+}
+
+// REQ-B1.9: pruning past a configured age or size writes its own record.
+func TestPruningRecordsItself(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	fake(s).Set(epoch.Add(-48 * time.Hour))
+	for i := 0; i < 2; i++ {
+		s.AddEvent(ctx, "x", "old", "a")
+	}
+	fake(s).Set(epoch)
+	for i := 0; i < 5; i++ {
+		s.AddEvent(ctx, "x", "new", "b")
+	}
+	n, err := s.Prune(ctx, "events", Limit{MaxAge: 24 * time.Hour, MaxRows: 3})
+	if err != nil || n != 4 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if got := s.one(t, "SELECT count(*) FROM events"); got != "3" {
+		t.Errorf("%s events left", got)
+	}
+	if got := s.one(t, "SELECT rows FROM prunings WHERE subject='events'"); got != "4" {
+		t.Errorf("the pruning recorded %q rows", got)
+	}
+	if n, _ := s.Prune(ctx, "events", Limit{MaxAge: 24 * time.Hour, MaxRows: 3}); n != 0 {
+		t.Errorf("a second pruning removed %d", n)
+	}
+	if got := s.one(t, "SELECT count(*) FROM prunings"); got != "1" {
+		t.Errorf("an empty pruning was recorded (%s rows)", got)
+	}
+	for _, table := range []string{"rules", "approvals", "sqlite_master", "events; DROP TABLE rules"} {
+		if _, err := s.Prune(ctx, table, Limit{MaxRows: 1}); err == nil {
+			t.Errorf("pruned %q", table)
+		}
+	}
+	if _, err := s.Prune(ctx, "events", Limit{}); err == nil {
+		t.Error("a limit that limits nothing was accepted")
+	}
+}
+
+// A clock that reads the same twice still gives two snapshots, newest last.
+func TestSnapshotsAtOneClockReading(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 10
+	s := open(t, o)
+	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	for _, rule := range []string{"first", "second"} {
+		if err := s.PutRule(context.Background(), "r", rule); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Snapshot(context.Background()); err != nil {
+			t.Fatalf("snapshot after %s: %v", rule, err)
+		}
+	}
+	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	if len(snaps) != len(before)+2 {
+		t.Fatalf("%d snapshots, want %d", len(snaps), len(before)+2)
+	}
+	sort.Strings(snaps)
+	db, err := sql.Open("sqlite", snaps[len(snaps)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var text string
+	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "second" {
+		t.Errorf("the newest snapshot holds %q, %v", text, err)
+	}
+}
+
+// REQ-B1.9: interval snapshots keep the configured count.
+func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	c := fake(s)
+	// Opening migrated the store and snapshotted it first, so none is due yet.
+	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || took {
+		t.Fatalf("a snapshot was due right after the migration's: %v %v", took, err)
+	}
+	c.Advance(2 * time.Hour)
+	for i := 0; i < 5; i++ {
+		if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
+			t.Fatalf("snapshot %d: %v %v", i, took, err)
+		}
+		if took, _ := s.SnapshotIfDue(context.Background(), time.Hour); took {
+			t.Fatal("a snapshot was taken before its interval")
+		}
+		c.Advance(2 * time.Hour)
+	}
+	snaps, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
+	if len(snaps) != o.Snapshots {
+		t.Errorf("%d snapshots kept, want %d", len(snaps), o.Snapshots)
+	}
+	for _, p := range snaps {
+		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s is %o", p, fi.Mode().Perm())
+		}
+	}
+}
+
+// A clock that steps back must not make the snapshot just taken the oldest,
+// and so the one pruned: a migration would run with no copy of what it changed.
+func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 1
+	s := open(t, o)
+	ctx := context.Background()
+	if err := s.PutRule(ctx, "r", "after"); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Set(epoch.Add(-time.Hour))
+	if err := s.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.snapshots()
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept %v, %v", kept, err)
+	}
+	db, err := sql.Open("sqlite", kept[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var text string
+	if err := db.QueryRow("SELECT text FROM rules WHERE id='r'").Scan(&text); err != nil || text != "after" {
+		t.Errorf("the kept snapshot is the older one: %q, %v", text, err)
+	}
+}
+
+// Two processes pruning the same oldest snapshot: the one that finds it gone
+// has lost a harmless race, not failed its snapshot.
+func TestALostPruneRaceIsNoFailure(t *testing.T) {
+	o := options(t)
+	o.Snapshots = 1
+	s := open(t, o)
+	removeFile = func(string) error { return os.ErrNotExist }
+	t.Cleanup(func() { removeFile = os.Remove })
+	if err := s.Snapshot(context.Background()); err != nil {
+		t.Errorf("a snapshot already pruned by another process failed this one: %v", err)
+	}
+}
+
+// A snapshot file left empty, as a crash during its copy leaves it, is no
+// snapshot: it must not stand in for a fresh one.
+func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	empty := filepath.Join(o.Dir, "snapshots", fmt.Sprintf("%020d-000.db", epoch.Add(time.Hour).UnixNano()))
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Set(epoch.Add(90 * time.Minute))
+	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || !took {
+		t.Errorf("an empty snapshot file counted as fresh: took %v, %v", took, err)
+	}
+}
+
+// A decision whose index row cannot be written leaves the log as it was, so
+// the next line does not land after a line nothing indexes.
+func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	d := DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}
+	if err := s.LogDecision(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(o.Dir, logName)
+	before, _ := os.Stat(log)
+	if _, err := s.db.Exec("DROP TABLE decisions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogDecision(ctx, d); err == nil {
+		t.Fatal("a decision with no index was logged")
+	}
+	if after, _ := os.Stat(log); after.Size() != before.Size() {
+		t.Errorf("the log grew from %d to %d bytes with no index row", before.Size(), after.Size())
+	}
+}
+
+// Every field of a session row comes back as written, and writing the row
+// again replaces it.
+func TestSessionRowKeepsEveryField(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	want := Session{ID: "s", Type: "headless-worker", Program: "p", Owner: "mc", Unit: "u", Branch: "b",
+		PR: "7", Worktree: "/w", Protected: []string{"release/*"}, Policy: map[string]string{"worker_base_merge": "deny"}}
+	for _, branch := range []string{"b", "c"} {
+		want.Branch = branch
+		if err := s.PutSession(ctx, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.SessionFor(ctx, []byte(`{"session_id":"s"}`))
+		if err != nil || got == nil || !reflect.DeepEqual(*got, want) {
+			t.Errorf("wrote %+v, read %+v, %v", want, got, err)
+		}
+	}
+}
+
+// Pruning prompts keeps a pending one and one still in an inbox, whatever its
+// age or the row cap.
+func TestPruningKeepsPendingAndQueuedPrompts(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	fake(s).Set(epoch.Add(-48 * time.Hour))
+	for _, id := range []string{"pending", "queued", "done"} {
+		if err := s.PutPrompt(ctx, id, "s", "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake(s).Set(epoch)
+	if _, err := s.db.Exec(`UPDATE prompts SET state='answered', answer='allow' WHERE id IN ('queued','done')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO inbox (owner,prompt,at) VALUES ('mc','queued',0)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []Limit{{MaxAge: time.Hour}, {MaxRows: 1}} {
+		if _, err := s.Prune(ctx, "prompts", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.one(t, "SELECT group_concat(id) FROM (SELECT id FROM prompts ORDER BY id)"); got != "pending,queued" {
+		t.Errorf("prompts left: %q", got)
+	}
+}
+
+// Pruning decisions trims the index by age; the log keeps every line, and
+// each remaining row's offset points at its own whole line.
+func TestDecisionPruningAndOffsets(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	fake(s).Set(epoch.Add(-48 * time.Hour))
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:old"}); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Set(epoch)
+	for _, d := range []string{"sha256:a", "sha256:b"} {
+		if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "ask", Tier: "ask", Digest: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.Prune(ctx, "decisions", Limit{MaxAge: time.Hour}); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	b, err := os.ReadFile(filepath.Join(o.Dir, logName))
+	if err != nil || strings.Count(string(b), "\n") != 3 {
+		t.Fatalf("the log holds %q, %v", b, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(o.Dir, logName)); fi.Mode().Perm() != 0o600 {
+		t.Errorf("the log is %o", fi.Mode().Perm())
+	}
+	rows, err := s.db.Query("SELECT digest, log_offset FROM decisions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var digest string
+		var off int
+		if err := rows.Scan(&digest, &off); err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(string(b[off:]), "\n")
+		var e DecisionEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Digest != digest {
+			t.Errorf("offset %d of %s points at %q", off, digest, line)
+		}
+		seen++
+	}
+	if seen != 2 {
+		t.Errorf("%d index rows left, want 2", seen)
+	}
+}
+
+// A .git the store cannot look at may be a repository: refused, not read as
+// absent.
+func TestAnUnreadableGitEntryRefuses(t *testing.T) {
+	lstat = func(p string) (os.FileInfo, error) {
+		if filepath.Base(p) == ".git" {
+			return nil, &os.PathError{Op: "lstat", Path: p, Err: os.ErrPermission}
+		}
+		return os.Lstat(p)
+	}
+	t.Cleanup(func() { lstat = os.Lstat })
+	if s, err := Open(context.Background(), options(t)); err == nil {
+		s.Close()
+		t.Error("a store opened under a .git it could not look at")
+	}
+}
+
+// Hook input with anything after its object is two inputs, not one.
+func TestTrailingHookInputRefuses(t *testing.T) {
+	for _, in := range []string{`{"session_id":"a"}{"session_id":"b"}`, `{"session_id":"a"} x`, `{"session_id":"a"},`} {
+		if id, err := harnessSession([]byte(in)); err == nil {
+			t.Errorf("%s resolved to %q", in, id)
+		}
+	}
+	if id, err := harnessSession([]byte(`{"session_id":"a"}` + "\n")); err != nil || id != "a" {
+		t.Errorf("a trailing newline refused: %q, %v", id, err)
+	}
+}
+
+// A write whose callback panics releases the write lock.
+func TestAPanickingWriteReleasesTheLock(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	func() {
+		defer func() { recover() }()
+		s.write(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('p','x',0)"); err != nil {
+				return err
+			}
+			panic("callback")
+		})
+	}()
+	if err := s.PutRule(ctx, "r", "after"); err != nil {
+		t.Errorf("a write after a panicking one: %v", err)
+	}
+	if got := s.one(t, "SELECT count(*) FROM rules WHERE id='p'"); got != "0" {
+		t.Error("the panicking write was kept")
+	}
+}
+
+// A busy timeout under a millisecond would reach SQLite as none at all.
+func TestASubMillisecondBusyTimeoutRefuses(t *testing.T) {
+	o := options(t)
+	o.BusyTimeout = 500 * time.Microsecond
+	if s, err := Open(context.Background(), o); err == nil {
+		s.Close()
+		t.Error("a busy timeout under a millisecond was accepted")
+	}
+}

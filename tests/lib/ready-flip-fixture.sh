@@ -30,6 +30,26 @@ cat >"$STUBBIN/gh" <<'GHSTUB'
   for a in "$@"; do printf ' %s' "$a"; done
   printf '\n'
 } >>"$GHS/log"
+# reruns_roll <red|pending|other>: 30 checks run four times on the head, the
+# last run of each passing (or, for c29, the rollup's final entry, ending as
+# the argument says). A function rather than inline in roll=$( ): bash 3.2,
+# macOS's /bin/sh, reads a case pattern's ) there as the substitution's end.
+reruns_roll() {
+  printf '['
+  r=1
+  while [ $r -le 4 ]; do
+    i=0
+    while [ $i -lt 30 ]; do
+      case $r in 1 | 3) st=COMPLETED c=FAILURE ;; 2) st=COMPLETED c=CANCELLED ;; *) st=COMPLETED c=SUCCESS ;; esac
+      if [ $r = 4 ] && [ $i = 29 ]; then case $1 in red) c=FAILURE ;; pending) st=IN_PROGRESS c='' ;; esac; fi
+      [ "$r$i" = 10 ] || printf ','
+      printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"%s","conclusion":"%s","startedAt":"2026-12-06T0%s:00:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/90%s/job/1"}' "$i" "$st" "$c" "$r" "$r"
+      i=$((i + 1))
+    done
+    r=$((r + 1))
+  done
+  printf ']'
+}
 head=$(git --git-dir="$GHS_ORIGIN" rev-parse --verify -q "refs/heads/$GHS_BRANCH" 2>/dev/null)
 draft=true
 [ ! -f "$GHS/ready" ] || draft=false
@@ -62,26 +82,33 @@ case "$1 $2" in
           green) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"lint","state":"SUCCESS"}]' ;;
           failing) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           pending) roll='[{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":""}]' ;;
-          pending-macos) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"macos-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}]' ;;
+          pending-shard) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"alpine-suite (shard 2/4)","workflowName":"ci","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}]' ;;
           none) roll='[]' ;;
           own-status-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"planwright/pre-ready-flip","state":"FAILURE"},{"__typename":"StatusContext","context":"planwright/pre-spec-ready-flip","state":"PENDING"}]' ;;
           own-status-only) roll='[{"__typename":"StatusContext","context":"planwright/pre-ready-flip","state":"SUCCESS"}]' ;;
           superseded-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"}]' ;;
           tied-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:30:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
           superseded-red-first) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-05T19:00:00Z"},{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-05T19:30:00Z"}]' ;;
+          reruns-*) roll=$(reruns_roll "${ci#reruns-}") ;;
           capped) roll=$(i=0; printf '['; while [ $i -lt 100 ]; do [ $i = 0 ] || printf ','; printf '{"__typename":"CheckRun","name":"c%s","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"}' "$i"; i=$((i + 1)); done; printf ']') ;;
           window-lock-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"IN_PROGRESS","conclusion":""}]' ;;
           window-lock-and-red) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-foreign) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"window-lock","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           window-lock-only) roll='[{"__typename":"CheckRun","name":"window-lock","workflowName":"release-window","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
+          run-superseded) roll='[{"__typename":"CheckRun","name":"test (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},{"__typename":"CheckRun","name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/2"},{"__typename":"CheckRun","name":"test (shard 1/2)","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:15Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/780/job/3"},{"__typename":"CheckRun","name":"check","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:40:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/780/job/4"}]' ;;
+          run-cancelled-alone) roll='[{"__typename":"CheckRun","name":"test (shard ${{ matrix.shard }}/${{ strategy.job-total }})","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/1"},{"__typename":"CheckRun","name":"lint","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:34:03Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/601/job/2"}]' ;;
           pr-agent-green) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SUCCESS"}]' ;;
           pr-agent-skipped) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED"}]' ;;
+          pr-agent-skipped-after-*) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"'"${ci#pr-agent-skipped-after-}"'","startedAt":"2026-11-30T21:00:00Z"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"SKIPPED","startedAt":"2026-11-30T21:30:00Z"}]' ;;
           pr-agent-failed) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
           pr-agent-pending) roll='[{"__typename":"CheckRun","name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"IN_PROGRESS","conclusion":""}]' ;;
           own-name-checkrun-red) roll='[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"planwright/pre-ready-flip","status":"COMPLETED","conclusion":"FAILURE"}]' ;;
         esac
-        printf '{"headRefOid":"%s","statusCheckRollup":%s}\n' "$head" "$roll"
+        # pr_extra holds more top-level fields (labels, author), comma-led.
+        extra=''
+        [ ! -f "$GHS/pr_extra" ] || extra=$(cat "$GHS/pr_extra")
+        printf '{"headRefOid":"%s","url":"https://github.com/acme/widgets/pull/42","statusCheckRollup":%s%s}\n' "$head" "$roll" "$extra"
         ;;
       *'--jq .headRefOid'*)
         h=0
@@ -118,7 +145,46 @@ case "$1 $2" in
         ;;
     esac
     ;;
+  # The forge's count of the head's rollup entries: rollup_total, or a failed
+  # read when the fixture sets none; rollup_total_first stands in for the
+  # first count read alone.
+  'api graphql')
+    t=0
+    [ ! -f "$GHS/total_n" ] || t=$(cat "$GHS/total_n")
+    t=$((t + 1))
+    echo "$t" >"$GHS/total_n"
+    # rollup_total_stall makes the first count read hang that many seconds.
+    [ "$t" != 1 ] || [ ! -f "$GHS/rollup_total_stall" ] || sleep "$(cat "$GHS/rollup_total_stall")"
+    if [ "$t" = 1 ] && [ -f "$GHS/rollup_total_first" ]; then
+      cat "$GHS/rollup_total_first"
+      exit 0
+    fi
+    [ -f "$GHS/rollup_total" ] || exit 1
+    cat "$GHS/rollup_total"
+    ;;
   'api '*)
+    case "$*" in
+      # cubic's reviews: $GHS/reviews, its @HEAD@ standing for the PR head,
+      # run through the caller's --jq; none reads as an empty list, and
+      # $GHS/reviews_fail fails the read, and $GHS/reviews_stall makes every
+      # read hang that many seconds first.
+      *"/reviews"*)
+        [ ! -f "$GHS/reviews_fail" ] || exit 1
+        [ ! -f "$GHS/reviews_stall" ] || sleep "$(cat "$GHS/reviews_stall")"
+        filter=''
+        prev=''
+        for a in "$@"; do
+          [ "$prev" != --jq ] || filter=$a
+          prev=$a
+        done
+        if [ -f "$GHS/reviews" ]; then
+          sed "s/@HEAD@/$head/g" "$GHS/reviews" | jq -r "$filter"
+        else
+          printf '[]\n' | jq -r "$filter"
+        fi
+        exit
+        ;;
+    esac
     if [ -f "$GHS/behind" ]; then cat "$GHS/behind"; else echo 0; fi
     ;;
   'pr comment')
@@ -245,6 +311,7 @@ run_polled() {
     GHS_BRANCH="$BRANCH" PLANWRIGHT_REPO_ROOT="$F/wt" PLANWRIGHT_LOCAL_CONFIG= \
     PLANWRIGHT_ADOPTER_OVERLAY="$SANDBOX/noadopter" PLANWRIGHT_READY_FLIP_POLL_SECONDS="$poll" \
     PLANWRIGHT_READY_FLIP_MAX_POLLS="$max" PLANWRIGHT_READY_GUARD_RETRY_DELAY=0 \
+    PLANWRIGHT_READY_GUARD_GH_TIMEOUT="${RF_GH_TIMEOUT:-}" \
     /bin/bash "$HELPER" "$@" 2>&1)
   CODE=$?
 }

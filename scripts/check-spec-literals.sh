@@ -7,9 +7,10 @@
 # fails on every new occurrence instead of trusting review to spot it.
 #
 # SCANNED: every file under scripts/ (at any depth) with a .sh suffix or a
-# `#!` first line, every file under githooks/, the task `run` and
-# `run_windows` values in mise.toml (not their descriptions), lefthook.yml,
-# .gitignore, and the workflows under .github/workflows/. Skipped: full-line
+# `#!` first line, every file under githooks/, the `#!` files under libexec/,
+# the task `run` and `run_windows` values in mise.toml (not their
+# descriptions), lefthook.yml, .gitignore, and the YAML under .github/workflows/
+# and .github/actions/. Skipped: full-line
 # comments, and a trailing comment (the first `#` after whitespace outside
 # quotes) everywhere but .gitignore, where a ` #` is part of the pattern. In
 # scripts and hooks a heredoc body is text, not code, so nothing in it is
@@ -142,17 +143,27 @@ list_file() {
 # never follows a link.
 # A newline in a name would split it across two list lines, so such a name is
 # refused before the list is read; a tab is refused by list_file.
-bad_names=$(cd "$repo_root" && find scripts githooks .github/workflows -name "*$newline*" -print) \
+# libexec/ and .github/actions/ are scanned where they exist; an adopter tree may
+# have neither.
+scan_dirs='scripts githooks .github/workflows'
+for f in libexec .github/actions; do
+  [ ! -L "$repo_root/$f" ] || die "$f/ is a symlink; refusing to follow it out of the tree"
+  if [ -d "$repo_root/$f" ]; then scan_dirs="$scan_dirs $f"; fi
+done
+# shellcheck disable=SC2086 # scan_dirs is a fixed list of plain words
+bad_names=$(cd "$repo_root" && find $scan_dirs -name "*$newline*" -print) \
   || die "could not enumerate the scope directories"
 [ -z "$bad_names" ] || die "refusing a scanned filename containing a newline or tab"
-(cd "$repo_root" && find scripts githooks .github/workflows \( -type f -o -type l \) -print) >"$work/found.raw" \
+# shellcheck disable=SC2086 # scan_dirs is a fixed list of plain words
+(cd "$repo_root" && find $scan_dirs \( -type f -o -type l \) -print) >"$work/found.raw" \
   || die "could not enumerate the scope directories"
 sort "$work/found.raw" >"$work/found" || die "could not enumerate the scope directories"
 while IFS= read -r rel; do
   f=$repo_root/$rel
   case $rel in
     scripts/*.sh | githooks/* | .github/workflows/*.yml | .github/workflows/*.yaml) ;;
-    scripts/*)
+    .github/actions/*.yml | .github/actions/*.yaml) ;;
+    scripts/* | libexec/*)
       # An unreadable file cannot show its shebang, so it is refused here
       # rather than quietly classed as not a script.
       [ ! -L "$f" ] || die "$rel is a symlink; refusing to follow it out of the tree"
@@ -228,7 +239,7 @@ scan='
   function scan_plain(rel, path,   line, n, r, term, dash_term, body) {
     n = 0; term = ""
     strip_trailing = (rel != ".gitignore")
-    shell = (rel ~ /^(scripts|githooks)\//)
+    shell = (rel ~ /^(scripts|githooks|libexec)\//)
     while ((r = (getline line < path)) > 0) {
       n++
       if (term != "") {

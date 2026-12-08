@@ -299,9 +299,8 @@ if (cd "$clone" && "$SCRIPT" demo) >/dev/null 2>&1; then
 fi
 pass "[amendment] another spec's amendment branch refuses"
 refusal=$(cd "$clone" && "$SCRIPT" demo 2>&1) && fail "the wrong-branch run succeeded"
-# shellcheck disable=SC2016 # the unexpanded variable is the text under test
 case $refusal in
-  *'${CLAUDE_PLUGIN_ROOT}/scripts/kickoff-spec-push.sh <spec>'*) ;;
+  *'<installed root>/scripts/kickoff-spec-push.sh <spec>'*) ;;
   *) fail "[refusal] the wrong-branch text does not name the accepted form: $refusal" ;;
 esac
 pass "[refusal] the wrong-branch text names the accepted form"

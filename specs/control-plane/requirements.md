@@ -1,8 +1,9 @@
 # Control plane — Requirements
 
-**Status:** Ready
-**Last reviewed:** 2026-11-19
+**Status:** Superseded
+**Last reviewed:** 2026-12-02
 **Format-version:** 2
+**Superseded-by:** specs/core-rewrite/
 **Execution:** derived — see the status render
 
 ## Goal
@@ -812,6 +813,25 @@ a cross-session message.
   ship record-only until the operator's yes (REQ-J1.12, D-29), and dropped
   and counted an echo of a closed request; the review pass's fixes are listed
   there.
+- 2026-12-02 — Amendment 3 (meaning-class, supersession): the operator set
+  this bundle Superseded by specs/core-rewrite/ at its own walk. Task 1 (the
+  landed baseline) stands. Carried into the core: REQ-A1.1 (core REQ-A1.1),
+  REQ-A1.2 (core REQ-A1.6), REQ-A1.3 (core REQ-A1.3), REQ-A1.4 (core
+  REQ-A1.2), REQ-A1.5 (core REQ-H1.2, REQ-H1.5), REQ-B1.1, REQ-B1.3 and
+  REQ-B1.4 (core REQ-E1.1, REQ-D1.10), all of REQ-C (core REQ-D, REQ-E1.1,
+  REQ-E1.2, REQ-H1.1), REQ-D (core REQ-E1.7), REQ-E1.1 and REQ-E1.2 (core
+  REQ-G1.9), REQ-E1.3 (the customization-boundary doctrine the core cites),
+  REQ-I1.1, REQ-I1.2, REQ-I1.4 and REQ-I1.5 (core REQ-H1.4, REQ-H1.3, REQ-B1.9, REQ-B1.6) and REQ-J (core REQ-E1.8).
+  Dropped, by the operator's answer ("Per item (Recommended)"): REQ-B1.6 (the
+  per-verdict policy digest; the core logs a digest of each decision's inputs
+  instead) and REQ-I1.3 (language-neutral contracts; the core is one compiled
+  program). Deferred on the same answer: REQ-A1.6 (leaf skills keep their
+  behavior) and the layering and `explain` half of REQ-B1.2. Deferred, by
+  the operator's answer ("Keep defer"): REQ-B1.5, REQ-B1.7 and
+  REQ-F (the queue), REQ-G (the reconciler), REQ-H1.1 to REQ-H1.5 (the thin
+  hub; brief generation and tiers are covered by core REQ-C1.7 and REQ-G1.6),
+  and REQ-H1.6 to REQ-H1.9 (the panel). Tasks 2 to 5.4 are carried; Tasks 6 to
+  25 are deferred (see `tasks.md`). Walked in `kickoff-brief.md`.
 
 ## Sources
 

@@ -38,7 +38,7 @@ walked as scripts/mc-readiness.sh check walks it (collect, then walk), and
 is ready only when the walk passes at the snapshot's own head (a head that
 moved since is judged again once the snapshot catches up; a walk that does
 not pass is not ready, so a candidate waits on a finished PR-Agent run at
-its head and its findings) and the
+its head, unless cubic reviewed that head, and its findings) and the
 program's merge conditions (scripts/mc-gates.sh resolve, for the
 repository, labels and paths collected) recommend it: `recommend approved`
 waits for an APPROVED review decision. The verdict is kept in <runtime>/merge-ready.tsv against
@@ -132,8 +132,10 @@ Usage:
       or named no known state, printing `unknown<TAB><why>`. A bot is an
       account the forge types Bot or whose login ends in [bot]. PR-Agent
       posts comments, not a review, so a PR-Agent check run at the head
-      finished SUCCESS, NEUTRAL or SKIPPED (its opt-out, as
-      scripts/mc-readiness.sh reads it) is a bot review of it too.
+      finished SUCCESS or NEUTRAL is a bot review of it too, and so is one
+      SKIPPED by its opt-out (the skip-pr-agent label, a dependabot author or
+      a head from another repository, as scripts/mc-readiness.sh reads it);
+      any other skip ran no review.
 
 Exit codes: 0 done; 1 a failed read, check, store or event, or anything
 left unknown (watch: but a stale snapshot or none yet); 2 usage; 3 the
@@ -244,18 +246,20 @@ fresh_check() {
     printf 'unknown\tcannot create a temporary file\n'
     return 1
   }
-  # shellcheck disable=SC2016 # a GraphQL query and a jq program
-  fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
-    query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        state headRefOid
-        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { __typename login } commit { oid } } }
-        reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
-          comments(first: 1) { nodes { author { __typename login } } } } }
-        commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq '
+  fc_runs=$(cat -- "$script_dir/check-runs.jq") || {
+    rm -f "$fc_err"
+    printf 'unknown\tcheck-runs.jq is missing or unreadable (broken install)\n'
+    return 1
+  }
+  # gh --jq takes no variables; the shared module needs $base_state bound.
+  # shellcheck disable=SC2016 # a jq program
+  fc_jq="[] as \$base_state | $fc_runs"'
     def bot: ((.author.__typename // "") == "Bot") or ((.author.login // "") | endswith("[bot]"));
     .data.repository.pullRequest as $p
+    # The shared opt-out reads the shape gh pr view prints: GraphQL nests
+    # labels in nodes and types a bot author instead of flagging it.
+    | ($p // {} | {labels: [.labels.nodes[]?], isCrossRepository,
+        author: {login: .author.login, is_bot: ((.author.__typename // "") == "Bot")}} | pr_agent_optout) as $optout
     | if $p == null then empty else
       "state\t" + ($p.state // "-"), "head\t" + ($p.headRefOid // "-"),
       (if $p.reviewThreads.pageInfo.hasNextPage then "truncated\tthreads" else empty end),
@@ -265,10 +269,22 @@ fresh_check() {
         | (if $c.statusCheckRollup.contexts.pageInfo.hasNextPage then "truncated\tchecks" else empty end),
           ($c.statusCheckRollup.contexts.nodes[]?
             | select(.__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
-              and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED"))
+              and (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or (.conclusion == "SKIPPED" and $optout)))
             | "botreview\t" + ($c.oid // "-"))),
       ($p.reviewThreads.nodes[]? | select((.isResolved | not) and (.comments.nodes[0] // {} | bot)) | "botthread\topen")
-      end' 2>"$fc_err" </dev/null) || {
+      end'
+  # shellcheck disable=SC2016 # a GraphQL query
+  fc_out=$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" -f query='
+    query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        state headRefOid isCrossRepository
+        author { __typename login }
+        labels(first: 100) { nodes { name } }
+        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { __typename login } commit { oid } } }
+        reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved
+          comments(first: 1) { nodes { author { __typename login } } } } }
+        commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+          pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion } } } } } } } } } }' --jq "$fc_jq" 2>"$fc_err" </dev/null) || {
     fc_why=$(tail -n 1 "$fc_err" | mc_clean | tr '\t' ' ' | cut -c1-200)
     rm -f "$fc_err"
     printf 'unknown\tits state could not be read from the forge: %s\n' "${fc_why:-no error text}"

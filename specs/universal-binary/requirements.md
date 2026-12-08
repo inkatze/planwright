@@ -1,7 +1,7 @@
 # Universal Binary — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-04
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -49,6 +49,10 @@ discipline.
 - Per-tier constraint profiles, the hard no-adopter-toolchain constraint,
   and the CI platform matrix that turns the claimed portability floor into a
   tested one.
+- Where each platform's CI jobs run (pull requests or main), how a red
+  main is handled, and the marketplace release pin that keeps unreleased
+  main from reaching marketplace installs: a change to how existing
+  behaviour is delivered, not a new feature.
 - The candidate screen, the bake-off breadth rule, the measurement
   contract, and a shipped harness that reproduces every number a verdict
   cites.
@@ -164,6 +168,7 @@ discipline.
   selects, or the verdict SHALL state explicitly which mode does not
   support it and what that mode falls back to.
   *(Cites: D-9.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-B1.4** The CI platform matrix SHALL cover Linux with glibc, macOS
   with the system `bash` and BSD userland, and Linux with musl running
   `dash` as `/bin/sh` and busybox tools, the last as a stock Alpine
@@ -198,6 +203,54 @@ discipline.
   Linux with glibc only and be named in the workflow; the bake-off harness
   SHALL run on every platform in the matrix.
   *(Cites: D-13.)*
+  **Superseded-by: REQ-B1.7** (2026-12-04) — macOS leaves the pull-request
+  workflow and runs once per push to main.
+- **REQ-B1.7** (supersedes REQ-B1.6) The CI platform matrix SHALL cover
+  Linux with glibc, macOS with the system `bash` and BSD userland, and
+  Linux with musl running `dash` as `/bin/sh` and busybox tools, the last
+  as a stock Alpine container on the Linux runner. The Linux jobs (every
+  job on a Linux runner, the Alpine container jobs included) SHALL run on
+  every pull-request run, and a pull request's required status checks
+  SHALL be exactly two Linux-only checks: the ci workflow's `check` job,
+  which joins those jobs, and the `title` job of the pull-request title
+  workflow. Every macOS CI job planwright runs, this matrix's and any
+  other bundle's (specs/core-rewrite/ REQ-B1.13's first-run test
+  included), SHALL NOT run on any pull-request event, drafts, label
+  changes and ready flips included, and SHALL run once for every push to
+  main, in a workflow run of that push's own that no later push cancels
+  or replaces while it is pending; until an amendment narrows it, that run
+  SHALL carry the full shell suite, the bake-off harness, and the install
+  smoke check. The shell suite as it
+  stands at the head of the branch adding a platform's job SHALL pass on
+  that platform before the job joins its workflow; every step of every job
+  on every platform SHALL fail its run on failure, with no informational
+  mode and no promotion step, so a macOS failure fails main's ci run. The
+  Alpine jobs SHALL together run the shell suite, the bake-off harness
+  (which may run within the shell suite's step), and the install smoke
+  check, each in exactly one Alpine job, with every other Alpine step a
+  named setup step, and only the shell suite's job SHALL run more than once
+  per workflow run (its shards); a step needing a tool without a musl
+  build SHALL run on Linux with glibc only and be named in the workflow;
+  the bake-off harness SHALL run on every platform in the matrix.
+  *(Cites: D-20.)*
+- **REQ-B1.8** Main is **red** from the moment a ci run on main, its macOS
+  jobs included, concludes in failure or a timeout, until a later ci run on
+  main concludes in success. While main is red, the work that fixes it
+  SHALL be launched before any new pull-request work is launched (work
+  already running is not stopped), and a red main SHALL NOT block a pull
+  request whose required checks are green from merging. No release SHALL
+  publish while main is red, and a release SHALL publish only from a
+  commit whose own ci run on main, macOS jobs included, passed in full.
+  *(Cites: D-20.)*
+- **REQ-B1.9** An install or update of planwright through the plugin
+  marketplace SHALL deliver only a commit a published release tags, never
+  a later commit on main: the marketplace entry SHALL name a release ref
+  that only the release publish step moves, and only to the commit of a
+  release tag it has already pushed, so the ref never names a release that
+  has not published; a fix reaches marketplace installs only through a
+  release. Writer-mode installs, which copy from a checkout the operator
+  chooses, are outside this requirement.
+  *(Cites: D-20.)*
 - **REQ-B1.5** The hook tier's latency budget SHALL be stated as no
   regression against the shell implementation measured on the same runner
   in the same harness run, never as an absolute figure: the candidate's
@@ -287,11 +340,13 @@ discipline.
   meaning-class amendment ritual with a scoped re-sign-off; no verdict is
   minted by a skill on its own authority.
   *(Cites: D-8.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-D1.2** This bundle's altitude decision SHALL supersede the
   bootstrap runtime decision, and the supersession SHALL be recorded in the
   bootstrap bundle by the amendment ritual, never by editing that
   decision's body.
   *(Cites: D-1; bootstrap D-34.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-D1.3** The security-posture doctrine line that scripts are plain
   portable shell small enough to read, gated by the self-hosting quality
   guards, SHALL be restated as substrate-neutral auditability criteria —
@@ -302,6 +357,7 @@ discipline.
   original carried, a normative token being each modal verb together with
   the duty it attaches to.
   *(Cites: D-16.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 
 ## REQ-E — Migration gates
 
@@ -309,6 +365,7 @@ discipline.
   every migration task depends on the verdict amendment, and the parked
   tasks stay parked until a human unparks them against that verdict.
   *(Cites: D-18, D-8.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-E1.2** Every script entry point a skill body, a hook registration,
   or a tracked git hook names SHALL keep its path, its argument contract,
   its stdout bytes and stderr class as recorded by the entry-point fixture,
@@ -334,6 +391,7 @@ discipline.
   the differential suite's ongoing cost is a line in the tier's
   cost-benefit record.
   *(Cites: D-10.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-E1.4** Where a tier's verdict keeps it on shell, that tier's
   migration SHALL consist of the class fixes the pain matrix names that
   the REQ-E1.5 baselines did not already land — at drafting: shared
@@ -341,6 +399,7 @@ discipline.
   guarded sourcing of the sanitizer, an injectable clock for time-anchored
   tests — each cited to the observations that recorded it.
   *(Cites: D-11, D-12.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-E1.5** The lock primitive and the echo discipline SHALL be hardened
   in shell before any bake-off measures a shell candidate, so that no
   verdict is minted against a baseline the evidence already knows to be
@@ -356,6 +415,7 @@ discipline.
   MAY exec the artifact by an absolute data-directory path it derives; the
   plugin SHALL never carry a top-level `bin/` directory.
   *(Cites: D-9; research: Claude Code plugin docs (Sources).)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-F1.2** Compiled artifacts SHALL be built by CI on every release
   from the tagged source, signed where the platform requires a signature
   to execute, attached to the release with a provenance attestation and a
@@ -375,28 +435,33 @@ discipline.
   each in the options reference; the offline switch suppresses the fetch
   and selects the shell implementation.
   *(Cites: D-9.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-F1.3** A compiled artifact SHALL carry the plugin's version, and
   the shim SHALL verify it against the installed manifest at every
   invocation, refusing to run unless the two version strings are equal; a
   plugin version with no published asset for the running platform fails
   closed with the same message rather than fetching a mismatched asset.
   *(Cites: D-9.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-F1.4** Fetched artifacts and any runtime state SHALL live under the
   plugin data directory (`CLAUDE_PLUGIN_DATA` in plugin mode, the writer's
   per-plugin state home under the Claude directory in writer mode, per
   the storage-classes doctrine), never under the plugin root, which changes
   on every update.
   *(Cites: D-9.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-F1.5** The `~/.claude/` writer SHALL deliver the shim and the
   fetch path for any compiled artifact, or the verdict SHALL record writer
   mode as unsupported for that tier with the shell fallback named.
   *(Cites: D-9; REQ-B1.3.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-F1.6** The macOS matrix job SHALL exercise a fetched artifact's
   first execution on Apple silicon with the quarantine attribute set on
   the fetched file, so that the signature the platform requires and its
   first-run assessment of a downloaded executable are verified in CI
   rather than by hand, under a per-execution timeout the job names.
   *(Cites: D-13, D-9.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 
 ## REQ-G — Cost-benefit record
 
@@ -416,6 +481,7 @@ discipline.
   restructured-shell candidate also captured, and the same figures for the
   stay-in-shell option, presented at equal weight.
   *(Cites: D-15.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
 - **REQ-G1.3** Each bake-off SHALL log implementation time per full
   candidate and the review findings the convergence pass raised per full
   candidate, and
@@ -430,8 +496,85 @@ discipline.
   on a field of the cost baseline with the value at which it is met, or
   SHALL state explicitly that none exists for that tier.
   *(Cites: D-15.)*
+  **Superseded-by: REQ-H1.1** (2026-12-02) — the unbuilt work this requirement owned is retired or carried into specs/core-rewrite/, as REQ-H1.1 records.
+
+## REQ-H — Retirement of the unbuilt verdict and migration work
+
+- **REQ-H1.1** (supersedes REQ-D1.1, REQ-D1.2, REQ-D1.3, REQ-G1.2,
+  REQ-G1.4, REQ-B1.3, REQ-F1.1, REQ-F1.2, REQ-F1.3, REQ-F1.4, REQ-F1.5,
+  REQ-F1.6, REQ-E1.1, REQ-E1.3 and REQ-E1.4) The verdict, delivery and
+  migration work this bundle had not built (its Tasks 9 to 14) SHALL be
+  retired from this bundle and its requirements SHALL stand as the
+  `specs/core-rewrite/` bundle records them, which owns each from here, with
+  this bundle's landed Tasks 1 to 8 and its bake-off data standing as that
+  bundle's evidence and constraint. Each superseded requirement is named
+  with its fate:
+  - *Retired, replaced by core-rewrite's single Go decision (D-2):*
+    REQ-D1.1, REQ-G1.2 and REQ-G1.4 (a verdict, cost-benefit line and
+    break-even statement per tier), and REQ-E1.1 (no migration without a
+    per-tier verdict; the migration gate is core-rewrite's REQ-H1.5).
+  - *Carried into core-rewrite's delivery task (its Task 3), the Task 10
+    delivery design:* REQ-B1.3, REQ-F1.1, REQ-F1.2, REQ-F1.3, REQ-F1.4,
+    REQ-F1.5 and REQ-F1.6, with the release notice file and the release-name
+    trademark check, the quiet session-start pre-download, the macOS
+    quarantine first-run test, the placement guard, the mirror-address and
+    offline settings, and the committed fresh-machine install record; the
+    user-set shell selector is dropped, a failed fetch or verification
+    stopping with a reserved exit code and shell returning only through
+    core-rewrite's operator-approved kill switch (core-rewrite REQ-H1.3
+    and core-rewrite REQ-B1.7).
+  - *Carried into core-rewrite's migration slices:* REQ-E1.3 (the committed
+    side-by-side comparison against the shell original and the per-call
+    hook speed check; removal stays human-directed, as REQ-B1.5 there
+    states), and from REQ-E1.4 only the injectable clock for time-dependent
+    tests with a check failing on a test that reads the real clock; its
+    shared-helper consolidation is retired. The dev-check tier's workflow
+    rule (a workflow step's command block calls a script and holds no
+    `if`, `case`, `for` or `while`, with a check) is carried; its
+    migration or tidy is retired.
+  - *Carried as a task of its own in core-rewrite:* REQ-D1.2 (the
+    superseded-by note on the bootstrap runtime decision and the check that
+    fails when the note is missing or the decision's wording changes) and
+    REQ-D1.3 (the readable-shell doctrine line reworded as substrate-neutral
+    criteria, with its docs page), landing when the Go program lands.
+  REQ-A1.3, REQ-B1.5 and REQ-E1.2 stand here for their landed tasks.
+  *(Cites: D-19; specs/core-rewrite/ D-2, D-16, REQ-I1.2.)*
+  *(Amended at the macOS-on-main amendment 2026-12-04: the kill-switch
+  citations qualified as core-rewrite's, since this bundle now has its own
+  REQ-B1.7.)*
 
 ## Changelog
+
+- 2026-12-04 — Expression-only: in REQ-H1.1 the kill-switch citation
+  REQ-B1.7 is qualified as core-rewrite's too, as the meaning-class entry
+  below says it is (a review thread found the qualifier reached only
+  REQ-H1.3). Wording only; no requirement's meaning changes.
+
+- 2026-12-04 — Meaning-class: REQ-B1.7 supersedes REQ-B1.6, and REQ-B1.8,
+  REQ-B1.9 and D-20 are added (D-20 supersedes D-13). Hosted macOS runs only
+  a handful of jobs at once and every pull-request run asked for five, so
+  each ready flip queued behind macOS. macOS now runs once per push to main
+  with the full suite, never on a pull request; the required pull-request
+  checks are Linux-only; a red main gets its fix first while other merges
+  continue; no release publishes from a red main; and marketplace installs
+  follow a release ref the publish step moves, so unreleased main never
+  reaches users. Also: a Scope bullet added; REQ-B1.6 and D-13 carry
+  `Superseded-by` pointers; the test-spec marks the REQ-B1.6 entry
+  superseded and adds entries for REQ-B1.7, REQ-B1.8 and REQ-B1.9; REQ-H1.1's
+  kill-switch citations are qualified as core-rewrite's. Task 4.3 carries
+  the CI, tooling and red-main change, Task 4.4 the marketplace pin; the
+  shipped Tasks 4.1 and 4.2 keep their text as the record. Operator
+  decisions taken at the amendment walk, recorded in `kickoff-brief.md`.
+
+- 2026-12-02 — Meaning-class: REQ-H1.1 supersedes REQ-D1.1, REQ-D1.2,
+  REQ-D1.3, REQ-G1.2, REQ-G1.4, REQ-B1.3, REQ-F1.1, REQ-F1.2, REQ-F1.3,
+  REQ-F1.4, REQ-F1.5, REQ-F1.6, REQ-E1.1, REQ-E1.3 and REQ-E1.4, and D-19 is added. The core-rewrite bundle chose
+  one Go executable for the whole script layer, so the per-tier verdicts and
+  their cost-benefit records are retired, the Task 10 delivery design is
+  carried into core-rewrite's Task 3, and the migration, shell-class-fix and
+  dev-check tasks (Tasks 9, 11, 12, 13, 14) are retired by reference
+  bullets citing that bundle. Landed Tasks 1 to 8 are untouched. Each
+  carry-or-retire call was the operator's, taken at the amendment walk.
 
 - 2026-11-04 — Meaning-class: REQ-B1.6 supersedes REQ-B1.4. REQ-B1.4 held
   the Alpine scope to a single job carrying the shell suite, the bake-off

@@ -11,6 +11,8 @@
 #      pass hands awk the bundle's newline-separated defined-id list.
 #   2. fleet-attention.sh `queue --except` narrows by one and by two workers:
 #      the hand-over list is newline-separated even for a single worker.
+#   3. check-bootstrap-supersession.sh names the first changed line of a
+#      reworded D-34: the line finder compares against the multi-line pin.
 #
 # Skips when no one-true-awk that rejects a newline in -v is installed (the
 # Linux CI runners), since the failure mode cannot be reproduced there.
@@ -27,6 +29,7 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 validator="$here/../scripts/spec-validate.sh"
 FA="$here/../scripts/fleet-attention.sh"
+BS="$here/../scripts/check-bootstrap-supersession.sh"
 
 fail() {
   printf '%s\n' "FAIL: $1" >&2
@@ -35,6 +38,7 @@ fail() {
 
 [ -x "$validator" ] || fail "scripts/spec-validate.sh missing or not executable"
 [ -x "$FA" ] || fail "scripts/fleet-attention.sh missing or not executable"
+[ -x "$BS" ] || fail "scripts/check-bootstrap-supersession.sh missing or not executable"
 
 skip() {
   [ "${PLANWRIGHT_TEST_REQUIRE_BSD_AWK:-0}" != 1 ] || fail "setup: $1 (PLANWRIGHT_TEST_REQUIRE_BSD_AWK=1 forbids the skip)"
@@ -193,3 +197,19 @@ out=$(aenv queue --except "worker=a" --except "worker=b" 2>&1) || fail "2: queue
 case $out in *"Ship it?"* | *"Rebase?"*) fail "2: --except did not drop both workers (got: $out)" ;; esac
 case $out in *"Retry?"*) ;; *) fail "2: --except two workers lost the remaining decision (got: $out)" ;; esac
 echo "ok: fleet-attention.sh queue --except narrows by one and by two workers under one-true-awk"
+
+# ---------------------------------------------------------------------------
+# 3. The supersession check locates a reworded D-34's first changed line.
+# ---------------------------------------------------------------------------
+s="$tmp/supersession/specs"
+mkdir -p "$s/bootstrap" "$s/core-rewrite"
+cp "$here/../specs/core-rewrite/design.md" "$s/core-rewrite/design.md"
+sed 's/^\*\*Decision:\*\* The validator, hooks, and writer scripts are portable shell (bash, POSIX$/**Decision:** The validator, hooks, and writer scripts are portable shell (zsh, POSIX/' \
+  "$here/../specs/bootstrap/design.md" >"$s/bootstrap/design.md"
+grep -q 'portable shell (zsh, POSIX' "$s/bootstrap/design.md" || fail "3 setup: the reword did not apply"
+rc=0
+out=$("$BS" --spec-root "$s" 2>&1) || rc=$?
+case $out in *"newline in string"*) fail "3: awk rejected a multi-line -v value: $out" ;; esac
+[ "$rc" -eq 1 ] || fail "3: expected exit 1, got $rc: $out"
+case $out in *"first difference at line 3 "*) ;; *) fail "3: the changed line was not located (want line 3): $out" ;; esac
+echo "ok: check-bootstrap-supersession.sh locates a reworded line under one-true-awk"

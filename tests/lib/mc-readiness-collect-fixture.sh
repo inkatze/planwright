@@ -30,7 +30,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/pr.json" <<EOF
 {"headRefOid": "$head", "labels": [{"name": "ui"}], "files": [{"path": "src/app.c"}], "changedFiles": 1,
  "body": "## Summary\nAdds the thing.",
- "isDraft": false,
+ "isDraft": false, "author": {"login": "octo", "is_bot": false}, "isCrossRepository": false,
  "statusCheckRollup": [{"name": "build", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/acme/web/actions/runs/111/job/1"},
    {"__typename": "CheckRun", "name": "title", "workflowName": "pr-title", "conclusion": "FAILURE", "startedAt": "2026-11-05T19:34:09Z"},
    {"__typename": "CheckRun", "name": "title", "workflowName": "pr-title", "conclusion": "SUCCESS", "startedAt": "2026-11-05T19:51:51Z"},
@@ -96,6 +96,9 @@ case "\$1 \$2" in
     *headRefOid*) cat "$tmp/headnow"; exit 0 ;;
   esac ;;
   "api graphql") case "\$*" in
+    # The forge's count of the head's rollup entries, from rollup-total when
+    # the test writes one; a failed read otherwise.
+    *"contexts(first: 1)"*) [ -f "$tmp/rollup-total" ] && exec jq -r "\$jqp" "$tmp/rollup-total"; exit 1 ;;
     *"files(first"*)
       # One jq pass per page, as gh --paginate runs it, and only the first
       # page without the flag; a files-page-<n>.fail marker fails the walk at
@@ -118,6 +121,7 @@ case "\$1 \$2" in
   "api --paginate") case "\$3" in
     "repos/acme/web/pulls/7/files?"*) [ -f "$tmp/files.json" ] && exec jq -r "\$jqp" "$tmp/files.json" ;;
     "repos/acme/web/issues/7/comments?"*) [ -f "$tmp/comments.json" ] && exec jq -r "\$jqp" "$tmp/comments.json" ;;
+    "repos/acme/web/pulls/7/reviews?"*) [ -f "$tmp/reviews.json" ] && exec jq -r "\$jqp" "$tmp/reviews.json" ;;
   esac ;;
 esac
 exit 1

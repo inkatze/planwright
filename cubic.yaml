@@ -1,0 +1,24 @@
+---
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+# cubic reads this file from the default branch only.
+
+version: 1
+
+reviews:
+  incremental_commits: false
+  ignore:
+    files:
+      # Test data: sample repos, scripts and inputs the checks under test read.
+      # Test scripts (tests/test-*.sh), helpers (tests/lib) and the eval
+      # scripts, graders and fixture.conf files stay reviewed.
+      - tests/fixtures/**
+      - tests/behavioral-evals/**/*.persona
+      - tests/behavioral-evals/**/*.jsonl
+      - tests/prompt-evals/fixtures/*/prompt.txt
+      # Generated output.
+      - tests/prompt-evals/results/*.json
+      - config/test-durations.tsv
+      - docs/substrate/bakeoff-*/**/report.tsv
+      - docs/substrate/bakeoff-*/**/view.md
+      - CHANGELOG.md
+      - .release-please-manifest.json

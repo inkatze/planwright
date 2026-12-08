@@ -1,7 +1,7 @@
 # Universal Binary — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-11-04
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -285,6 +285,68 @@
 - **Citations:** D-13 · REQ-B1.6
 - **Estimated effort:** 2 hours
 
+### Task 4.3 — macOS once per merge on main, Linux-only pull-request checks
+
+- **Deliverables:** `.github/workflows/ci.yml` changed so the macOS jobs
+  never run on a `pull_request` event and run on every push to main with
+  the full shell suite, the bake-off harness and the install smoke, each
+  push in a workflow run and concurrency group of its own that no later
+  push cancels or replaces, and the `check` job joining the Linux jobs on a
+  pull-request run and the macOS jobs as well on a main run, so a macOS
+  failure fails main's ci run; the triggers, plan-job steps and comments
+  that existed only to start, skip or reuse macOS on a pull request removed
+  or reworded; the workflow-posture guard
+  (`scripts/check-workflow-posture.sh`) and its tests changed to the
+  REQ-B1.7 rule, its REQ-B1.6 citations relabelled to REQ-B1.7;
+  `scripts/mc-readiness.sh` and every other script that waits on a head's
+  macOS jobs or the `ci-macos` label, their tests, `docs/CONTRIBUTING.md`
+  and `docs/ci-self-hosted-mac.md` changed to stop doing so;
+  `scripts/release-publish.sh` refusing to publish while main is red
+  (REQ-B1.8), with cases in `tests/test-release-publish.sh`; a watcher
+  script under `scripts/` with its own test, registered as a
+  mission-control duty in `config/duties.yaml`, that reports a red main
+  with the run id and each failed job, so mission control launches the fix
+  before any new pull-request work.
+- **Done when:** the task's own pull-request ci run has no macOS job and
+  its `check` and `title` checks are green; the changed guard passes on the
+  workflow and fails on fixtures with a macOS job reachable from a
+  `pull_request` event, with main pushes sharing one concurrency group or
+  cancelling in progress, and with a `check` job that skips the macOS
+  result on a main run; `ci-macos` appears nowhere under `scripts/`,
+  `tests/`, `docs/` or `.github/`; the release-publish tests refuse a
+  fixture whose latest completed main run failed and pass one whose latest
+  run succeeded; the watcher's test prints the run id and each failed job
+  for a fixture failed main run and prints nothing for a green one; the
+  operator has set branch protection on main to require exactly `check` and
+  `title`, as `gh api` on the branch's protection shows.
+- **Dependencies:** 4.2
+- **Citations:** D-20 · REQ-B1.7, REQ-B1.8
+- **Estimated effort:** 1 day
+
+### Task 4.4 — Marketplace installs follow the release ref
+
+- **Deliverables:** the planwright entry in `.claude-plugin/marketplace.json`
+  changed from the relative source to this repository at the `release` ref,
+  in a source form the plugin marketplace format documents for a ref;
+  `scripts/release-publish.sh` fast-forwarding `release` to the commit of
+  the signed tag it has just pushed, refusing a move that is not a
+  fast-forward and never moving it before the tag is on the remote, with
+  cases in `tests/test-release-publish.sh`; a repository check, wired into
+  the check aggregate, failing when the entry carries no ref or a ref other
+  than `release`, with its tests; the install and contributor docs saying
+  marketplace installs track releases, that a marketplace added at a ref of
+  the adopter's own reads that ref's entry instead, and how to install main
+  deliberately.
+- **Done when:** the check passes on the repository and fails on fixtures
+  with no ref and with another ref; the release-publish tests move
+  `release` to the pushed tag's commit, and leave it unchanged when the tag
+  is absent from the remote or the move is not a fast-forward; `release`
+  exists on the remote at the latest release tag's commit before the entry
+  change merges, created by an operator-approved push.
+- **Dependencies:** none
+- **Citations:** D-20 · REQ-B1.9
+- **Estimated effort:** 1 day
+
 ### Task 5 — Bake-off harness
 
 - **Deliverables:** `scripts/substrate-bakeoff.sh` and a `substrate:bakeoff`
@@ -566,8 +628,9 @@ Task 4: no floor-forbidden failures.
 - **Task 4.1** — review findings on `.github/workflows/ci.yml` (a
   CI-configuration zone, so recorded rather than applied) and three spec
   readings await the operator's direction, listed in the Task 4.1 pull
-  request body; the operator also marks `macos-suite` and `alpine-suite`
-  required status checks.
+  request body. The per-job required-check marks it once asked for are
+  superseded by REQ-B1.7: branch protection requires exactly `check` and
+  `title` (Task 4.3).
 - **Task 5** — post-pr step `cubic-pr` halted (record
   `.claude/steps/000001/008-step-post-pr.rec`): the operator's secondary
   review stands in for cubic until its quota returns, then the ready flip.
@@ -595,59 +658,20 @@ Task 4: no floor-forbidden failures.
 - **Task 8** — post-pr step `cubic-pr` halted (record
   `.claude/steps/000001/008-done-post-pr.rec`): the operator's secondary
   review stands in for cubic until its quota returns, then the ready flip.
-- **Task 9** — mints no dev-check verdict until the operator answers the
-  case for a dev-check bake-off recorded by Task 8 under the dev-check
-  section of `docs/substrate-screen.md`: no admitted candidate is screened
-  out, and the tier differs from the library and skill-called pair on
-  audience and auditability, so neither inheritance nor screen settlement
-  applies (recommended: add the bake-off on the instruction guard's
-  manifest parse and charged closure through the amendment ritual).
+- **Task 10** — carried pieces await a home in core-rewrite: REQ-H1.1 and D-19 carry
+  pieces that specs/core-rewrite/ does not yet state; its own amendment
+  gives each a home, and the list is in this amendment's pull request.
 
 ## Deferred
 
-- **Task 10** parks until a verdict selects a compiled artifact for at
-  least one adopter tier; the pipeline is designed (D-9) but building it
-  for no artifact would be work with no consumer. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a compiled artifact for an adopter tier
-  (hook, skill-called, or library).
-  Citations: D-9, D-18 · REQ-E1.1.
-- **Task 11** parks until the library or skill-called tier's verdict
-  selects a non-shell substrate and Task 10 has delivered it. Confidence:
-  high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a non-shell substrate for the library
-  or the skill-called tier, and Task 10 has delivered the artifact for
-  that tier.
-  Citations: D-10, D-18 · REQ-E1.1.
-- **Task 12** parks until the hook tier's verdict selects a non-shell
-  substrate and Task 10 has delivered it. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a non-shell substrate for the hook
-  tier, and Task 10 has delivered the artifact for that tier.
-  Citations: D-10, D-18 · REQ-E1.1.
-- **Task 13** parks until a verdict keeps at least one adopter tier on
-  shell; its consolidation work is the migration for that tier and is
-  wasted on a tier that leaves shell. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) keeps an adopter tier (hook, skill-called, or
-  library) on shell.
-  Citations: D-11, D-12, D-18 · REQ-E1.4.
-- **Task 14** parks until the dev-check tier's verdict is recorded, whether
-  inherited, screen-settled, or measured. Confidence: high.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) covers the dev-check tier, whether minted for
-  it, inherited under REQ-C1.3, or settled by the screen.
-  Citations: D-5, D-18 · REQ-E1.1.
 - **Native Windows through Git Bash.** A compiled artifact would make the
   script layer runnable where the platform host already supports Windows,
   but no planwright document promises it and the operator did not select it
   for the matrix. Confidence: medium.
-  **Gate:** a signed verdict decision (Task 9's amendment, re-signed
-  through `/spec-kickoff`) selects a compiled artifact for an adopter
-  tier, and a Windows request is recorded by the operator under
-  `specs/_pending/`.
-  Citations: D-13, D-18.
+  **Gate:** the Go program's delivery (specs/core-rewrite/ Task 3) has
+  landed for the current platforms, and a Windows request is recorded by
+  the operator under `specs/_pending/`.
+  Citations: D-13, D-19.
 
 ## Out of scope
 
@@ -656,3 +680,32 @@ Task 4: no floor-forbidden failures.
   entry points are frozen (REQ-E1.2). Instruction-headroom relief that
   follows from procedure moving into scripts is a side effect, not a
   deliverable.
+
+- **Task 9 — retired by specs/core-rewrite/ (REQ-H1.1).** The per-tier
+  verdict amendment, doctrine restatement and cost-benefit record are
+  replaced by that bundle's single Go decision (its D-2); the bake-off data
+  stands as its evidence. The doctrine restatement and the bootstrap
+  supersession guard are carried there as a task of their own, and the
+  open dev-check bake-off question is moot.
+  Citations: D-19 · REQ-H1.1.
+- **Task 10 — carried into specs/core-rewrite/ Task 3 (REQ-H1.1).** The
+  delivery design (D-9) is carried whole, with the release notice file and
+  name check, the quiet pre-download, the macOS quarantine test, the
+  placement guard, the mirror and offline settings and the fresh-machine
+  record; the user-set shell selector is dropped.
+  Citations: D-9, D-19 · REQ-H1.1.
+- **Task 11 — retired by specs/core-rewrite/ (REQ-H1.1).** Shims stay as
+  that bundle's REQ-B1.5; the side-by-side comparison is carried to its
+  migration slices; the selector is dropped for its kill switch.
+  Citations: D-10, D-19 · REQ-H1.1.
+- **Task 12 — retired by specs/core-rewrite/ (REQ-H1.1).** The hook-tier
+  shims and per-call speed check are carried to its migration slices.
+  Citations: D-10, D-14, D-19 · REQ-H1.1.
+- **Task 13 — retired by specs/core-rewrite/ (REQ-H1.1).** The duplicate
+  helper consolidation is retired; the injectable clock for time-dependent
+  tests and its check are carried.
+  Citations: D-11, D-19 · REQ-H1.1.
+- **Task 14 — retired by specs/core-rewrite/ (REQ-H1.1).** The dev-check
+  migration or tidy is retired; the workflow rule (step command blocks call
+  a script and hold no if, case, for or while) and its check are carried.
+  Citations: D-5, D-19 · REQ-H1.1.

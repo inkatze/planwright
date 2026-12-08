@@ -13,7 +13,7 @@ SR_RULE=shell-config-pin
 SR_USAGE='check-shell-config-pin.sh — flag a config-get.sh read not pinned to a repository.
 
 Usage:
-  check-shell-config-pin.sh [<root>]   scan scripts/, githooks/, tests/lib/
+  check-shell-config-pin.sh [<root>]   scan scripts/, githooks/, tests/lib/, libexec/ (if present)
   check-shell-config-pin.sh --help
 
 Flagged: config-get.sh run as a command, by its path or through a variable

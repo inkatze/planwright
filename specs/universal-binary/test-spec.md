@@ -1,7 +1,7 @@
 # Universal Binary — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-04
+**Last reviewed:** 2026-12-04
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -20,6 +20,16 @@ re-sign-off by the artifact existing and carrying every field its
 requirement enumerates, against a verification checklist Task 9 ships;
 one entry is `[manual]`: a fresh-machine install through both delivery
 modes, owned by the operator and recorded under `docs/`.
+
+After the 2026-12-02 amendment (REQ-H1.1), the verdict decisions, the
+cost-benefit lines, the delivery jobs and guards, the supersession and
+single-implementation guards and the fresh-machine record are owned by
+`specs/core-rewrite/`; their entries below stay as the record, marked
+superseded.
+
+After the 2026-12-04 amendment (REQ-B1.7), the macOS jobs run once per push
+to main rather than on pull requests, so the macOS `[test]` evidence is
+main's ci run; the pull-request run is Linux only.
 
 ## REQ-A — Partition and attribution
 
@@ -81,7 +91,7 @@ included, for every tier other than tests-only, and the tests-only tier
 carries none; verified at re-sign-off against the partition and the
 matrix.
 
-### REQ-B1.3 — Both delivery modes [test + design-level]
+### REQ-B1.3 — Both delivery modes [test + design-level] (superseded by REQ-H1.1)
 
 The CI workflow installs the plugin through a local marketplace copy and
 through the writer on each matrix platform and runs the named entry point
@@ -102,7 +112,7 @@ on both platforms is the evidence Task 4 records.
 Verification now pins to REQ-B1.6, below, since the Alpine scope may span
 several jobs.
 
-### REQ-B1.6 — Platform matrix, Alpine scope across jobs [test]
+### REQ-B1.6 — Platform matrix, Alpine scope across jobs [test] (superseded by REQ-B1.7)
 
 The workflow-posture guard, as Task 4.2 changes it, asserts the workflow
 carries the Ubuntu, macOS, and Alpine jobs with every step blocking on
@@ -117,6 +127,47 @@ fixture with the smoke in its own Alpine job and failing fixtures with
 the smoke in two Alpine jobs, the smoke in a sharded job, and an Alpine
 step under an unscoped name. The Alpine setup asserts `/bin/sh` is `dash`
 and awk is busybox in every Alpine job.
+
+Verification now pins to REQ-B1.7, below, since macOS leaves the
+pull-request workflow.
+
+### REQ-B1.7 — Platform matrix, macOS on main only [test + manual]
+
+The workflow-posture guard, as Task 4.3 changes it, keeps every REQ-B1.6
+assertion (every step blocking, the Alpine scope across jobs, the Alpine
+platform assertions) and adds: no macOS job is reachable from a
+`pull_request` event; every macOS job runs on a push to main; each push to
+main takes a concurrency group of its own that never cancels in progress;
+and the `check` job joins the macOS results on a main run. Its test suite
+carries failing fixtures for a macOS job under a `pull_request` trigger,
+main pushes sharing one group or cancelling in progress, and a `check` job
+that skips the macOS result on main. The task's own pull-request ci run,
+with no macOS job and `check` and `title` green, is Task 4.3's evidence.
+Manual, owned by the operator after Task 4.3 merges: two pushes to main in
+quick succession each complete their own macOS run carrying the full
+suite, the harness and the smoke; and branch protection on main requires
+exactly `check` and `title` (`gh api` on the branch's protection).
+
+### REQ-B1.8 — Red main: fix first, no release [test + manual]
+
+`tests/test-release-publish.sh` asserts the publish step refuses a release
+commit whose CI is not green and, after Task 4.3, refuses while the latest
+completed ci run on main failed; with the REQ-B1.7 guard's
+`check`-joins-macOS assertion, a macOS failure therefore blocks a release.
+The red-main watcher's test prints the run id and each failed job for a
+fixture failed main run and prints nothing for a green one. Manual, owned
+by the operator: at the first red main after Task 4.3, mission control
+launches the fix before any new pull-request work.
+
+### REQ-B1.9 — Installs follow the release ref [test + manual]
+
+The repository check Task 4.4 adds fails a fixture marketplace entry with
+no ref and one naming another ref, and passes the repository's own entry;
+`tests/test-release-publish.sh` moves `release` to a pushed tag's commit
+and leaves it unchanged when the tag is absent from the remote or the move
+is not a fast-forward. Manual, owned by the operator: after the first
+release following Task 4.4, the installed commit recorded for planwright on
+their machine is that release tag's commit.
 
 ### REQ-B1.5 — Relative hook budget [test]
 
@@ -177,12 +228,12 @@ omits one; a failing fixture is recorded per fixture, not refused.
 
 ## REQ-D — Verdict record
 
-### REQ-D1.1 — Verdict by amendment [design-level]
+### REQ-D1.1 — Verdict by amendment [design-level] (superseded by REQ-H1.1)
 
 Each verdict decision carries the amendment annotation and the brief
 records the scoped re-sign-off; verified at re-sign-off.
 
-### REQ-D1.2 — Supersession of the bootstrap decision [test + design-level]
+### REQ-D1.2 — Supersession of the bootstrap decision [test + design-level] (superseded by REQ-H1.1)
 
 The supersession guard Task 9 delivers asserts the bootstrap bundle's
 runtime decision carries the supersession annotation and that its body is
@@ -191,7 +242,7 @@ resolves (default `origin/main`), and fails on a fixture altering one
 character of that body; the annotation's target is verified at
 re-sign-off.
 
-### REQ-D1.3 — Doctrine restatement [design-level]
+### REQ-D1.3 — Doctrine restatement [design-level] (superseded by REQ-H1.1)
 
 The restatement is verified at re-sign-off to preserve every normative
 token the original carried (each modal verb with the duty it attaches
@@ -199,7 +250,7 @@ to), against the token list Task 9's PR body quotes.
 
 ## REQ-E — Migration gates
 
-### REQ-E1.1 — No migration without a verdict [test + design-level]
+### REQ-E1.1 — No migration without a verdict [test + design-level] (superseded by REQ-H1.1)
 
 The drain pass surfaces free-text gates verbatim, asserted by the drain
 suite over a fixture reproducing this bundle's six Deferred bullets; the
@@ -215,7 +266,7 @@ stdout bytes, stderr class, and exit code; a fixture removing an entry
 point fails the guard, as does a fixture shim exiting with the reserved
 fetch-failure code on its stdout contract.
 
-### REQ-E1.3 — Differential parity and human-directed removal [test + design-level]
+### REQ-E1.3 — Differential parity and human-directed removal [test + design-level] (superseded by REQ-H1.1)
 
 The differential suite runs the shell and the migrated implementation over
 the recorded fixtures on every CI run for as long as both exist and asserts
@@ -226,7 +277,7 @@ implementations, and a fixture asserts it is read from the machine-local
 configuration layer only; the removal plan and the human-directed step are
 verified in the migration PR body at the migration PR's review.
 
-### REQ-E1.4 — Shell-verdict class fixes [test]
+### REQ-E1.4 — Shell-verdict class fixes [test] (superseded by REQ-H1.1)
 
 For each named primitive a guard asserts a single shell implementation
 (an implementation kept selectable under REQ-E1.3 does not count); the
@@ -244,7 +295,7 @@ dispatch.
 
 ## REQ-F — Delivery of compiled artifacts
 
-### REQ-F1.1 — Placement and literal-path invocation [test]
+### REQ-F1.1 — Placement and literal-path invocation [test] (superseded by REQ-H1.1)
 
 A guard asserts no top-level `bin/` in the plugin tree, that every
 invocation of a shim in a skill body or hook registration is a resolved
@@ -252,7 +303,7 @@ literal absolute path, and that a shim's exec of the artifact resolves
 under the plugin data directory; a fixture with a `bin/` directory fails
 it, as does a fixture shim invoked through an unresolved variable path.
 
-### REQ-F1.2 — Attested, pinned, fail-closed fetch [test]
+### REQ-F1.2 — Attested, pinned, fail-closed fetch [test] (superseded by REQ-H1.1)
 
 The fetch shim is exercised against a local fixture server: a matching
 checksum installs the artifact through a temporary path and atomic rename,
@@ -265,20 +316,20 @@ successful fetch; the three options resolve through the configuration
 defaults file; the release workflow's attestation step and NOTICE
 generation are asserted by the guard Task 10 delivers.
 
-### REQ-F1.3 — Version check [test]
+### REQ-F1.3 — Version check [test] (superseded by REQ-H1.1)
 
 The shim refuses an artifact whose embedded version string is not equal
 to the installed manifest's, asserted by a fixture pair, and fails closed
 on a fixture manifest version with no published asset.
 
-### REQ-F1.4 — State under the plugin data directory [test]
+### REQ-F1.4 — State under the plugin data directory [test] (superseded by REQ-H1.1)
 
 The shim's write paths are asserted to resolve under `CLAUDE_PLUGIN_DATA`
 in plugin mode and under the writer's per-plugin state home in writer
 mode, never under the plugin root, with a fixture where the plugin root is
 read-only.
 
-### REQ-F1.5 — Writer delivery [test + manual]
+### REQ-F1.5 — Writer delivery [test + manual] (superseded by REQ-H1.1)
 
 The writer job in CI installs the shim, executes the fetched artifact,
 and reads back the manifest's version; the fresh-machine install through
@@ -288,7 +339,7 @@ output on a fresh VM or container image per platform plus one macOS host
 that has never run planwright, recorded under `docs/` with machine
 description and date and cited from the delivery task's PR.
 
-### REQ-F1.6 — macOS first execution [test]
+### REQ-F1.6 — macOS first execution [test] (superseded by REQ-H1.1)
 
 The macOS matrix job fetches an artifact through the shim, sets the
 quarantine attribute on it, and executes it; the job fails if the first
@@ -305,7 +356,7 @@ and handoff fields match the fixture's known values, that the wall-clock
 field is present and non-zero, and that the snapshot regenerates
 byte-identically on the unchanged fixture.
 
-### REQ-G1.2 — Cost-benefit line per verdict [design-level]
+### REQ-G1.2 — Cost-benefit line per verdict [design-level] (superseded by REQ-H1.1)
 
 Each verdict decision carries migration effort, the projected ongoing
 delta, eliminated versus relocated classes, the restructured-shell share
@@ -319,8 +370,19 @@ them; a guard asserts a verdict's effort figure cites the logged rate or
 carries the explicit absence token, and fails on a fixture verdict with
 neither.
 
-### REQ-G1.4 — Break-even statement [design-level]
+### REQ-G1.4 — Break-even statement [design-level] (superseded by REQ-H1.1)
 
 Each verdict decision states a break-even condition as a threshold on a
 cost-baseline field with its value, or its explicit absence; verified at
 re-sign-off.
+
+## REQ-H — Retirement of the unbuilt verdict and migration work
+
+### REQ-H1.1 — Retirement and carry record [design-level]
+
+Verified at re-sign-off: each requirement the retired tasks owned is named
+with its fate in the requirement, every named carried item resolves to a
+requirement or task in `specs/core-rewrite/` once that bundle's own
+amendment lands (the Awaiting-input entry tracks it), each retired task
+carries an Out-of-scope reference bullet citing `specs/core-rewrite/`, and
+the validator passes on both bundles.

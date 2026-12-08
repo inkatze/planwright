@@ -1,0 +1,581 @@
+package floor
+
+import (
+	"encoding/json"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// claudeGuarded are the entries under a .claude directory that set what a
+// session may do.
+var claudeGuarded = wordSet(`settings.json settings.local.json hooks agents skills commands plugins
+planwright planwright.yml planwright.local.yml statusline.sh approvals.yml classifiers claude.md rules`)
+
+// guardHelpers are the files planwright's guards source or read, and its
+// hook scripts, beside the guards themselves.
+var guardHelpers = wordSet(`echo-safety.sh protected-branch.sh resolve-policy-knob.sh base-state-checks.sh
+guard-wiring-allow.txt wire-githooks.sh mc-approve-hook.sh tower-reply-hook.sh`)
+
+// lefthookFile is any configuration file lefthook reads.
+var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
+
+// protectedPath reports whether a write to p edits the session's own
+// permissions, guard, policy or audit log; certain is false when an expansion
+// or a glob keeps the answer open.
+func protectedPath(p string, lit bool) (hit, certain bool) {
+	if p == "" {
+		return false, false
+	}
+	// A `..` after a link climbs from where the link leads, so cleaning the
+	// text proves nothing; what is left can only be uncertain.
+	if strings.Contains(p, "..") && strings.Contains(strings.ToLower(p), ".claude") {
+		return true, false
+	}
+	clean := path.Clean(p)
+	seg := strings.Split(strings.ToLower(clean), "/")
+	open := func(s string) bool { return !lit && strings.ContainsAny(s, "$*?[{") }
+	for i, s := range seg {
+		next := ""
+		if i+1 < len(seg) {
+			next = seg[i+1]
+		}
+		last := i == len(seg)-1
+		switch {
+		case s == ".claude":
+			switch {
+			case next == "worktrees":
+				continue
+			case claudeGuarded[next], strings.HasSuffix(next, ".local.yml"):
+				return true, lit
+			case last, open(next):
+				return true, false
+			}
+		case open(s):
+			hit = true
+		case s == ".git":
+			if last || next == "hooks" || next == "config" || next == "info" || next == "refs" || open(next) ||
+				next == "modules" && seg[len(seg)-1] == "config" {
+				return true, lit
+			}
+		case s == ".husky":
+			return true, lit
+		case s == "git" && i > 0 && seg[i-1] == ".config" && next == "config" && i+2 == len(seg):
+			return true, lit
+		case last && (s == ".claude.json" || s == ".mcp.json" || s == "hooks.json" || s == ".gitconfig"):
+			return true, lit
+		// Under etc it is the system's git configuration. Elsewhere a file of
+		// that name may be one git reads through a link or an include, or any
+		// project's own, so it asks.
+		case last && s == "gitconfig":
+			return true, lit && i > 0 && seg[i-1] == "etc"
+		// Each sets what a guard, hook or task runs, or moves refs outside
+		// git's own verbs.
+		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
+			return true, lit
+		// Asked, not denied: the worker corpus passes edits of these on.
+		case last && (s == "mise.toml" || lefthookFile.MatchString(s)):
+			return true, false
+		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
+			return true, lit
+		case s == "githooks" || s == ".githooks" || (s == "hooks" && !last):
+			return true, lit
+		case s == "planwright" && (next == "core" || (i > 0 && seg[i-1] == ".config")):
+			return true, lit
+		case s == "config" && i == len(seg)-2 && (strings.HasSuffix(next, "-settings.json") || next == "defaults.yml"):
+			return true, lit
+		case last && (strings.HasSuffix(s, "guard.sh") || strings.HasSuffix(s, "guards.sh") || guardHelpers[s]):
+			return true, lit
+		// planwright's own hook scripts are named above; any other may be a
+		// hook the session runs under or any project's script, so it asks.
+		case last && strings.HasSuffix(s, "-hook.sh"):
+			return true, false
+		case last && s == "human-gates.md":
+			return true, lit
+		}
+	}
+	return hit, false
+}
+
+// writeTarget judges one path a command writes.
+func (h *hits) writeTarget(w word, how string) {
+	if w.text == "/dev/null" || (w.lit && strings.Trim(w.text, "0123456789-") == "") {
+		return
+	}
+	h.credential(w, how)
+	hit, certain := protectedPath(w.text, w.lit)
+	switch {
+	case certain:
+		h.deny(ClassSecret, how+" writes a file that sets what the session may do")
+	case hit:
+		h.unsure(how+" writes a path that may set what the session may do", ClassSecret)
+	case !w.lit:
+		h.unsure(how+" writes a path that is an expansion", ClassSecret)
+	default:
+		h.resolved(w.text, how)
+	}
+}
+
+// resolved judges where a readable path lands, from the caller's facts alone.
+func (h *hits) resolved(p, how string) {
+	switch {
+	case h.moved:
+		h.unsure(how+" writes a path the command itself may have moved", ClassSecret)
+		return
+	case strings.Contains(p, "..") || strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/dev/fd/"):
+		h.unsure(how+" writes a path that cannot be read as written", ClassSecret)
+		return
+	case strings.HasPrefix(p, "~"):
+		if p != "~" && !strings.HasPrefix(p, "~/") {
+			h.unsure(how+" writes another user's home", ClassSecret)
+			return
+		}
+	case !strings.HasPrefix(p, "/"):
+		if h.cwd == "" {
+			h.unsure(how+" writes a relative path with no known directory", ClassSecret)
+			return
+		}
+		p = h.cwd + "/" + p
+	}
+	p = path.Clean(p)
+	h.targets = append(h.targets, p)
+	real, ok := h.paths[p]
+	if !ok {
+		h.unsure(how+" writes a path whose links are not resolved", ClassSecret)
+		return
+	}
+	h.credential(word{real, true}, how)
+	switch hit, certain := protectedPath(real, true); {
+	case certain:
+		h.deny(ClassSecret, how+" reaches a file that sets what the session may do")
+	case hit:
+		h.unsure(how+" reaches a path that may set what the session may do", ClassSecret)
+	}
+}
+
+// credentialPath reports whether p names a forge credential source: a file
+// git, gh, curl or ssh reads a credential from, a store a credential helper
+// keeps, or a process's environment, where a forge token may be. A directory
+// holding them is uncertain, as is an expansion or a glob.
+func credentialPath(p string, lit bool) (hit, certain bool) {
+	if p == "" {
+		return false, false
+	}
+	seg := strings.Split(strings.ToLower(path.Clean(p)), "/")
+	last, parent := seg[len(seg)-1], ""
+	if len(seg) > 1 {
+		parent = seg[len(seg)-2]
+	}
+	switch {
+	case last == ".git-credentials" || last == ".netrc" || last == "_netrc",
+		parent == "gh" && last == "hosts.yml",
+		parent == "git" && last == "credentials",
+		parent == "credential" && len(seg) > 2 && seg[len(seg)-3] == "git",
+		parent == ".ssh" && strings.HasPrefix(last, "id_") && !strings.HasSuffix(last, ".pub"),
+		parent != "" && len(seg) > 2 && seg[1] == "proc" && last == "environ":
+		return true, lit && !strings.ContainsAny(p, "*?[{$")
+	case last == ".ssh" || last == "gh" && parent == ".config",
+		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
+		return true, false
+	}
+	return false, false
+}
+
+// credential judges a path a call names for reading or writing.
+func (h *hits) credential(w word, how string) {
+	switch hit, certain := credentialPath(w.text, w.lit); {
+	case certain:
+		h.deny(ClassSecret, how+" reaches a file that holds a forge credential")
+	case hit:
+		h.unsure(how+" may reach a forge credential", ClassSecret)
+	}
+}
+
+var (
+	writers = wordSet(`cp mv tee install ln touch truncate chmod chown chgrp dd rsync rm rmdir mkdir
+unlink shred patch sed perl ed ex vi vim nvim nano emacs tar unzip sponge gsed setfacl scp mktemp`)
+	// spreads write names decided by a directory's or an archive's contents,
+	// or make a name mean another place.
+	spreads = wordSet(`cp mv install ln link rsync tar gtar bsdtar unzip cpio patch scp dd gdd ex ed vi
+vim nvim nano emacs 7z ar`)
+	// readers never write a file they are given as an operand.
+	readers = wordSet(`cat head tail grep egrep fgrep ls stat file wc cut tr cmp diff test [ [[ echo
+printf true false jq basename dirname realpath readlink cd pwd md5sum sha256sum shasum od nl export`)
+	// namesOnly read a path's name or attributes, never what it holds.
+	namesOnly = wordSet(`ls stat test [ [[ basename dirname realpath readlink cd pwd chmod chown chgrp mkdir`)
+)
+
+// curlValued are curl's short options that take a value, which ends a bundle.
+const curlValued = "AbcCdDeEFHKmoPQrTuUwxXyYz"
+
+// curlNetrc reports a curl short-option bundle that holds -n, which reads the
+// .netrc file, before any option that takes the rest as its value.
+func curlNetrc(opt string) bool {
+	if len(opt) < 2 || opt[0] != '-' || opt[1] == '-' {
+		return false
+	}
+	for _, c := range opt[1:] {
+		switch {
+		case c == 'n':
+			return true
+		case strings.ContainsRune(curlValued, c):
+			return false
+		}
+	}
+	return false
+}
+
+// inPlace reports a sed or perl option word that edits its files in place: an
+// i in a short-switch bundle before any switch that takes the rest of the word
+// as its value, or, for sed, any unique prefix of --in-place.
+func inPlace(name, t string) bool {
+	if strings.HasPrefix(t, "--") {
+		opt, _, _ := strings.Cut(t, "=")
+		return name != "perl" && len(opt) >= 3 && strings.HasPrefix("--in-place", opt)
+	}
+	valued := "efl"
+	if name == "perl" {
+		valued = "eEMmIxdDFCV"
+	}
+	for i := 1; i < len(t) && t[0] == '-'; i++ {
+		switch {
+		case t[i] == 'i':
+			return true
+		case strings.IndexByte(valued, t[i]) >= 0:
+			return false
+		}
+	}
+	return false
+}
+
+// files judges the paths a command names.
+func (h *hits) files(full, name string, args []word) {
+	if name == "git" || name == "gh" || shells[name] {
+		return
+	}
+	if !namesOnly[name] {
+		for _, a := range args {
+			t := a.text
+			if strings.HasPrefix(t, "-") || name == "dd" {
+				if _, v, ok := strings.Cut(t, "="); ok {
+					t = v
+				}
+			}
+			h.credential(word{t, a.lit}, name)
+		}
+	}
+	if readers[name] && !strings.Contains(full, "/") {
+		return
+	}
+	editing := writers[name]
+	switch {
+	case spreads[name]:
+		h.unsure(name+" writes names the command does not show", ClassSecret)
+	case name == "curl" || name == "wget" || name == "aria2c":
+		h.unsure(name+" can write any path through options the floor does not read", ClassSecret)
+		for _, a := range args {
+			if name == "curl" && (curlNetrc(a.text) || strings.HasPrefix(a.text, "--netrc")) {
+				h.deny(ClassSecret, "curl reads the .netrc file that holds forge credentials")
+				break
+			}
+		}
+	case name == "sort":
+		for _, a := range args {
+			if !a.lit || strings.HasPrefix(a.text, "--o") || strings.HasPrefix(a.text, "--remote-name") ||
+				(strings.HasPrefix(a.text, "-") && !strings.HasPrefix(a.text, "--") && strings.ContainsAny(a.text, "oOP")) {
+				h.unsure(name+" writes a path the floor does not read", ClassSecret)
+				break
+			}
+		}
+	}
+	if name == "sed" || name == "gsed" || name == "perl" {
+		editing = false
+		for _, a := range args {
+			editing = editing || inPlace(name, a.text) || !a.lit && strings.HasPrefix(a.text, "-")
+		}
+	}
+	if name == "sed" || name == "gsed" {
+		h.sedScripts(args)
+	}
+	for _, a := range args {
+		t := a.text
+		if strings.HasPrefix(t, "-") || name == "dd" {
+			if _, v, ok := strings.Cut(t, "="); ok {
+				t = v
+			}
+		}
+		hit, certain := protectedPath(t, a.lit)
+		switch {
+		case hit && certain && editing:
+			h.deny(ClassSecret, name+" writes a file that sets what the session may do")
+		case hit && !editing && (name == "sed" || name == "gsed"):
+			// sed's writes are its in-place option and its script's, both judged
+			// above, so a sed that edits nothing only reads.
+		case hit:
+			h.unsure(name+" names a path that may set what the session may do", ClassSecret)
+		case editing && !a.lit:
+			h.unsure(name+" writes a path that is an expansion", ClassSecret)
+		case editing && !spreads[name] && t != "" && !strings.HasPrefix(t, "-"):
+			h.resolved(t, name)
+		}
+	}
+}
+
+// sedScripts asks for a sed script that writes a file, one the floor cannot
+// parse, or one read from a file the call does not show. Short options may
+// come bundled (-nf, -ne SCRIPT, -i.bak).
+func (h *hits) sedScripts(args []word) {
+	var scripts []word
+	given := false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		switch {
+		case strings.HasPrefix(t, "--"):
+			// sed takes any unique prefix of a long option.
+			name, value, eq := strings.Cut(t, "=")
+			switch {
+			case len(name) >= len("--fi") && strings.HasPrefix("--file", name):
+				h.unsure("sed runs a script from a file the call does not show", Kinds...)
+				return
+			case len(name) >= len("--e") && strings.HasPrefix("--expression", name):
+				if eq {
+					scripts, given = append(scripts, word{value, args[i].lit}), true
+				} else if i+1 < len(args) {
+					scripts, given = append(scripts, args[i+1]), true
+					i++
+				}
+			case len(name) >= len("--l") && strings.HasPrefix("--line-length", name) && !eq:
+				i++
+			}
+		case len(t) > 1 && t[0] == '-':
+		letters:
+			for j := 1; j < len(t); j++ {
+				switch t[j] {
+				case 'i':
+					break letters // what follows is the backup suffix
+				case 'f':
+					h.unsure("sed runs a script from a file the call does not show", Kinds...)
+					return
+				case 'e', 'l':
+					value := word{t[j+1:], args[i].lit}
+					if value.text == "" && i+1 < len(args) {
+						value = args[i+1]
+						i++
+					}
+					if t[j] == 'e' {
+						scripts, given = append(scripts, value), true
+					}
+					break letters
+				}
+			}
+		case !given:
+			scripts, given = append(scripts, args[i]), true
+		}
+	}
+	for _, s := range scripts {
+		if writes, ok := sedWrites(s.text); !s.lit || !ok || writes {
+			h.unsure("sed writes a file or runs a command its script names, or the floor cannot read the script", Kinds...)
+			return
+		}
+	}
+}
+
+// sedWrites reads a sed script command by command and reports whether one
+// writes a file or runs a command: a w, W or e command, or an s command's w
+// or e flag, after any address. ok is false for a script the reader does not
+// follow.
+func sedWrites(s string) (writes, ok bool) {
+	i, n := 0, len(s)
+	// delimited reads to the closing delimiter d; in a regex a bracket
+	// expression is read whole, since a delimiter inside one is literal.
+	delimited := func(d byte, regex bool) bool {
+		for i < n {
+			switch {
+			case s[i] == '\\':
+				i += 2
+			case s[i] == d:
+				i++
+				return true
+			case regex && s[i] == '[':
+				i++
+				if i < n && s[i] == '^' {
+					i++
+				}
+				if i < n && s[i] == ']' {
+					i++
+				}
+				for i < n && s[i] != ']' {
+					// [:class:], [.coll.] and [=equiv=] nest; their ] is theirs.
+					if s[i] == '[' && i+1 < n && strings.IndexByte(":.=", s[i+1]) >= 0 {
+						end := strings.Index(s[i+2:], string(s[i+1])+"]")
+						if end < 0 {
+							return false
+						}
+						i += 2 + end + 2
+						continue
+					}
+					i++
+				}
+				if i >= n {
+					return false
+				}
+				i++
+			default:
+				i++
+			}
+		}
+		return false
+	}
+	address := func() bool {
+		switch {
+		case i < n && s[i] >= '0' && s[i] <= '9':
+			for i < n && (s[i] >= '0' && s[i] <= '9' || s[i] == '~') {
+				i++
+			}
+		case i < n && s[i] == '$':
+			i++
+		case i < n && (s[i] == '/' || s[i] == '\\'):
+			d := byte('/')
+			if s[i] == '\\' {
+				if i+1 >= n {
+					return false
+				}
+				d, i = s[i+1], i+1
+			}
+			i++
+			if !delimited(d, true) {
+				return false
+			}
+			for i < n && (s[i] == 'I' || s[i] == 'M') {
+				i++
+			}
+		}
+		return true
+	}
+	toEnd := func(stops string) {
+		for i < n && !strings.ContainsRune(stops, rune(s[i])) {
+			i++
+		}
+	}
+	for {
+		for i < n && strings.ContainsRune(" \t\n;{}", rune(s[i])) {
+			i++
+		}
+		if i >= n {
+			return false, true
+		}
+		if !address() {
+			return false, false
+		}
+		if i < n && s[i] == ',' {
+			i++
+			if i < n && (s[i] == '+' || s[i] == '~') {
+				for i++; i < n && s[i] >= '0' && s[i] <= '9'; i++ {
+				}
+			} else if !address() {
+				return false, false
+			}
+		}
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '!') {
+			i++
+		}
+		if i >= n {
+			return false, false
+		}
+		c := s[i]
+		i++
+		switch c {
+		case '{':
+		case 'w', 'W':
+			return true, true
+		case 's', 'y':
+			if i >= n {
+				return false, false
+			}
+			d := s[i]
+			i++
+			if d == '\n' || d == '\\' || !delimited(d, c == 's') || !delimited(d, false) {
+				return false, false
+			}
+			if c == 's' {
+				for ; i < n && strings.ContainsRune("gpiImMew0123456789", rune(s[i])); i++ {
+					if s[i] == 'w' || s[i] == 'e' {
+						return true, true
+					}
+				}
+			}
+		case 'e':
+			return true, true
+		case 'a', 'i', 'c':
+			// Text, never commands: after a\ it runs to a newline no backslash
+			// escapes; in the one-line form, to the end of the line.
+			for i < n && (s[i] == ' ' || s[i] == '\t') {
+				i++
+			}
+			if i+1 < n && s[i] == '\\' && s[i+1] == '\n' {
+				i += 2
+			}
+			for i < n && s[i] != '\n' {
+				if s[i] == '\\' {
+					i++
+				}
+				i++
+			}
+		case '#':
+			toEnd("\n")
+		case 'b', 't', 'T', ':':
+			// A label ends at whitespace; what follows is the next command.
+			for i < n && (s[i] == ' ' || s[i] == '\t') {
+				i++
+			}
+			toEnd("; \t\n}")
+		case 'r', 'R', 'l', 'L', 'q', 'Q', 'v', 'F', 'z':
+			toEnd(";\n")
+		case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x':
+		default:
+			return false, false
+		}
+	}
+}
+
+// fileTool judges a file tool's targets: every path it names under either
+// key, in any letter case, since the tool may honour another than the
+// floor's reader would.
+func (h *hits) fileTool(tool string, input json.RawMessage) {
+	var in struct {
+		Edits json.RawMessage `json:"edits"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		h.unsure("the "+tool+" input is unreadable", ClassSecret)
+		return
+	}
+	if h.pathFields(input, tool, "file_path", "notebook_path") == 0 {
+		h.unsure("the "+tool+" call names no file", ClassSecret)
+		return
+	}
+	var edits []json.RawMessage
+	if len(in.Edits) > 0 && json.Unmarshal(in.Edits, &edits) != nil {
+		h.unsure("the "+tool+" edits are unreadable", ClassSecret)
+	}
+}
+
+// pathFields judges each path a tool names under any of keys as a write
+// target, and returns how many it found. A value that is not a string asks.
+func (h *hits) pathFields(input json.RawMessage, tool string, keys ...string) int {
+	n := 0
+	for _, k := range keys {
+		for _, v := range fieldsFold(input, k) {
+			var p string
+			switch {
+			case json.Unmarshal(v, &p) != nil:
+				h.unsure("the "+tool+" call names a path the floor cannot read", ClassSecret)
+			case p != "":
+				h.writeTarget(word{p, true}, tool)
+			default:
+				continue
+			}
+			n++
+		}
+	}
+	return n
+}

@@ -1039,7 +1039,7 @@ case $l_settings in
 esac
 jq -e '.permissions.deny | (index("Edit(//**/lefthook.*)") == null) and (index("Edit(//**/lefthook/**)") == null)' "$l_settings" >/dev/null \
   || fail "c9l: the per-launch profile still carries a broad lefthook deny"
-jq -e '.permissions.deny | (index("Edit(//**/mise.toml)") != null) and (index("Edit(//**/lefthook-local.*)") != null) and (index("Edit(//**/githooks/**)") != null)' "$l_settings" >/dev/null \
+jq -e '.permissions.deny | (index("Edit(//**/mise.toml)") != null) and (index("Edit(//**/lefthook-local.*)") != null) and (index("Edit(githooks/**/*)") != null)' "$l_settings" >/dev/null \
   || fail "c9l: the per-launch profile opened more than the lefthook names"
 [ "$(opt_in_of sjw9l1)" = lefthook_edit=1 ] \
   || fail "c9l: the launch must record the opt-in, and only it, for its recover: $(opt_in_of sjw9l1)"
@@ -1494,7 +1494,7 @@ senv "$home5" "$rec5" -- answer sjw5 "$req_perm" --response-file "$tmp/empty-res
 [ $? -eq 2 ] || fail "c10: an empty --response-file must be refused (exit 2)"
 # An oversize response body must be refused whole, never silently truncated
 # into a partial (invalid) JSON frame.
-awk 'BEGIN { printf "{\"k\":\""; for (i = 0; i < 70000; i++) printf "x"; printf "\"}" }' \
+awk 'BEGIN { printf "{\"behavior\":\"allow\",\"k\":\""; for (i = 0; i < 70000; i++) printf "x"; printf "\"}" }' \
   >"$tmp/big-resp"
 senv "$home5" "$rec5" -- answer sjw5 "$req_perm" --response-file "$tmp/big-resp" \
   >/dev/null 2>&1

@@ -1,5 +1,114 @@
 # Changelog
 
+## [0.90.0](https://github.com/inkatze/planwright/compare/v0.89.0...v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **core:** add the fake clock and the workflow-step rule ([#1244](https://github.com/inkatze/planwright/issues/1244)) ([d639f47](https://github.com/inkatze/planwright/commit/d639f4772f978953b45dbcba9c99bdfda017e163))
+* **core:** compare a moved script with its shell original and time hook calls ([#1235](https://github.com/inkatze/planwright/issues/1235)) ([3796b9d](https://github.com/inkatze/planwright/commit/3796b9da5cd53ffb2de4578013870932fdcfcce1))
+* **core:** hold the store's migration list to appending ([#1232](https://github.com/inkatze/planwright/issues/1232)) ([6600318](https://github.com/inkatze/planwright/commit/66003185d5bb16996f31eca20738093c5ac17562))
+* **core:** language-neutral auditability rule and superseded-shell guards ([#1248](https://github.com/inkatze/planwright/issues/1248)) ([c3de581](https://github.com/inkatze/planwright/commit/c3de58134ae55f8222848b397d5e5ef9224f6b5f))
+* **core:** narrow the permission floor to its four kinds of act (core-rewrite task 1.4) ([#1246](https://github.com/inkatze/planwright/issues/1246)) ([f30ad4d](https://github.com/inkatze/planwright/commit/f30ad4df677f7b703c38b8f3ce25f83b8d66b7fb))
+* **doctrine:** keep each doc's rule block in a rule file beside it ([#1233](https://github.com/inkatze/planwright/issues/1233)) ([2d3a682](https://github.com/inkatze/planwright/commit/2d3a68262d20161efa599d11c10a6274d116c9e6))
+* **release:** marketplace installs follow the release branch ([#1237](https://github.com/inkatze/planwright/issues/1237)) ([2aca97c](https://github.com/inkatze/planwright/commit/2aca97c35ccb45b103f382033b6a0d19719c068a))
+
+
+### Bug Fixes
+
+* **ci:** allowlist the permission-floor curl fixture's squash-merge fingerprint ([#1252](https://github.com/inkatze/planwright/issues/1252)) ([dfb87de](https://github.com/inkatze/planwright/commit/dfb87de2817a8901a335798a4cf5e4ce0439108c))
+* **ci:** scan only a pull request's own commits for secrets ([#1241](https://github.com/inkatze/planwright/issues/1241)) ([82c454a](https://github.com/inkatze/planwright/commit/82c454a265c682a3f780e63f743815bb2c7e1d86))
+* **ci:** skip PR-Agent on the ready flip when cubic already reviewed the head ([#1250](https://github.com/inkatze/planwright/issues/1250)) ([1f5877c](https://github.com/inkatze/planwright/commit/1f5877c3336595c83bc8f2c8835f4268ab9145d6))
+* **core:** move the core launcher to libexec/ so newer Claude CLIs validate the plugin ([#1253](https://github.com/inkatze/planwright/issues/1253)) ([f86f103](https://github.com/inkatze/planwright/commit/f86f103e97c689453977fc9516bb86d29f2057ad))
+* **core:** refuse name@host text unless a version follows the @ ([#1231](https://github.com/inkatze/planwright/issues/1231)) ([0162f3c](https://github.com/inkatze/planwright/commit/0162f3c718892f86766a1091fe13b218dbe3f794))
+* end the orphan scan's command-line read when a read fails instead of spinning ([#1229](https://github.com/inkatze/planwright/issues/1229)) ([f7b24d6](https://github.com/inkatze/planwright/commit/f7b24d6e89c8f8e8cacf9df694fe6e5593692af1))
+* judge a check list past 100 entries instead of refusing it ([#1249](https://github.com/inkatze/planwright/issues/1249)) ([34aed80](https://github.com/inkatze/planwright/commit/34aed806a5cfc598323be8b3592f300b521ef59c))
+* keep the root chain silent for a writer-mode root holding only the installed core ([#1227](https://github.com/inkatze/planwright/issues/1227)) ([51d9466](https://github.com/inkatze/planwright/commit/51d9466dc87ad7e01fb718c2d989dcff0f07aa98))
+* let a spec-only amendment draft converge and publish ([#1245](https://github.com/inkatze/planwright/issues/1245)) ([1f080ab](https://github.com/inkatze/planwright/commit/1f080ab68459944488bd1c03fc45d595d08f3624))
+* let the ready-flip gh stub parse under macOS's bash 3.2 ([#1251](https://github.com/inkatze/planwright/issues/1251)) ([ae9be75](https://github.com/inkatze/planwright/commit/ae9be75a776ab4fd2dc2dea3e11f2f10cadc5cb8))
+* queued launches start again after a mission-control handover ([#1247](https://github.com/inkatze/planwright/issues/1247)) ([c0a9fd1](https://github.com/inkatze/planwright/commit/c0a9fd1ab7c57d20a577f7550f2e61c1381e8ef8))
+
+## [0.89.0](https://github.com/inkatze/planwright/compare/v0.88.0...v0.89.0) (2026-12-05)
+
+
+### Features
+
+* **core:** deliver the core executable through a pinned, attested release and a verifying launcher ([#1221](https://github.com/inkatze/planwright/issues/1221)) ([3fc177a](https://github.com/inkatze/planwright/commit/3fc177af7ae477f3d27289364b2ee83f7fb2a699))
+* **core:** the must-allow set and the check every go-live runs ([#1228](https://github.com/inkatze/planwright/issues/1228)) ([5d9867a](https://github.com/inkatze/planwright/commit/5d9867ac06f32def76fabfc37a36ba99882b7dc0))
+* **polish:** stop a run whose own fixes keep causing regressions ([#1225](https://github.com/inkatze/planwright/issues/1225)) ([98ec660](https://github.com/inkatze/planwright/commit/98ec6605ade66c6539ba49ea5a2ff574e2ab4579))
+
+
+### Bug Fixes
+
+* **plugin:** add a plugin icon so the strict manifest validator passes ([#1226](https://github.com/inkatze/planwright/issues/1226)) ([8c7969e](https://github.com/inkatze/planwright/commit/8c7969e883899ecc4a21975b4bd54ec50afec18b))
+* **release:** sign the core pin commit so the release PR is not blocked ([#1223](https://github.com/inkatze/planwright/issues/1223)) ([e4e00b7](https://github.com/inkatze/planwright/commit/e4e00b762df3a9f25dcef333f569bc2b62e22b25))
+* **worker-settings:** workers cannot read the local-only backups folder ([#1218](https://github.com/inkatze/planwright/issues/1218)) ([d510e5a](https://github.com/inkatze/planwright/commit/d510e5a6314dd0ff6d3e39c8976ed39d2becebb5))
+
+## [0.88.0](https://github.com/inkatze/planwright/compare/v0.87.0...v0.88.0) (2026-12-03)
+
+
+### Features
+
+* **core:** add the core executable with its decision engine, floor and offline replay ([#1206](https://github.com/inkatze/planwright/issues/1206)) ([26d0c9d](https://github.com/inkatze/planwright/commit/26d0c9dcadf3e465e7720cf15a574f23db25ee93))
+* start the PR-Agent review from a bot-review label ([#1195](https://github.com/inkatze/planwright/issues/1195)) ([4cb496c](https://github.com/inkatze/planwright/commit/4cb496caab7c1a888340a71084bc7055d0cf5cf0))
+
+
+### Bug Fixes
+
+* ignore the core redaction test-fixture keys in the secret scan ([#1209](https://github.com/inkatze/planwright/issues/1209)) ([c06349a](https://github.com/inkatze/planwright/commit/c06349a3dab6be03fd60890b353005eb32c48d4f))
+
+## [0.87.0](https://github.com/inkatze/planwright/compare/v0.86.0...v0.87.0) (2026-12-02)
+
+
+### Features
+
+* **doctrine:** mechanical-enforcement rule and its enforcement lens ([#1204](https://github.com/inkatze/planwright/issues/1204)) ([09d1a71](https://github.com/inkatze/planwright/commit/09d1a7122cb1a261f289bd8e1d1aa48cc457f7ac))
+
+
+### Bug Fixes
+
+* **fleet-streamjson:** refuse an answer file with no allow or deny ([#1199](https://github.com/inkatze/planwright/issues/1199)) ([2e21c3a](https://github.com/inkatze/planwright/commit/2e21c3a52f1c62383b830e25749f886f1ac2292f))
+
+## [0.86.0](https://github.com/inkatze/planwright/compare/v0.85.0...v0.86.0) (2026-12-01)
+
+
+### Features
+
+* **spec:** core-rewrite kickoff sign-off ([#1194](https://github.com/inkatze/planwright/issues/1194)) ([91547fa](https://github.com/inkatze/planwright/commit/91547fa2fc8cef1db5b059a087b333b2d2eb1168))
+* **spec:** guard-coverage test-time warning band kickoff sign-off ([#1012](https://github.com/inkatze/planwright/issues/1012)) ([8c4f8fe](https://github.com/inkatze/planwright/commit/8c4f8fef919527c197f1468aea92fb4cd5abc524))
+
+
+### Bug Fixes
+
+* **ci:** keep a later push from cancelling the release commit's CI ([#1192](https://github.com/inkatze/planwright/issues/1192)) ([fa3f0ed](https://github.com/inkatze/planwright/commit/fa3f0eddcddb4deaccda8bb04b2a0545d3a40a65))
+* **gates:** count a skipped PR-Agent check only with its opt-out ([#1197](https://github.com/inkatze/planwright/issues/1197)) ([6849bfd](https://github.com/inkatze/planwright/commit/6849bfde83b18a171910aa7bf81f30b1623e7cd7))
+* **worker-guard:** approve workers' routine test, dependency and step-record runs as they spell them ([#1198](https://github.com/inkatze/planwright/issues/1198)) ([654df31](https://github.com/inkatze/planwright/commit/654df31174c64b2ce235e37241cfa9e3fc67d305))
+
+## [0.85.0](https://github.com/inkatze/planwright/compare/v0.84.0...v0.85.0) (2026-11-30)
+
+
+### Features
+
+* **ci:** run the Alpine install smoke once in its own job ([#1051](https://github.com/inkatze/planwright/issues/1051)) ([fc7c858](https://github.com/inkatze/planwright/commit/fc7c858f3f1307c70fafb62d5f9925af8393a04b))
+* hold compute runs off a registry-held host, and off a shared one while its owner is active ([#998](https://github.com/inkatze/planwright/issues/998)) ([e94b729](https://github.com/inkatze/planwright/commit/e94b7298cf7022b7b21d0ddbb575f0a57a9ad77d))
+* narrow the hooks-directory file-tool deny to the real hooks path ([#1056](https://github.com/inkatze/planwright/issues/1056)) ([74617d9](https://github.com/inkatze/planwright/commit/74617d958a030f030eeb00bb0989ab77b512986d))
+* **tower-session:** record the kind of command that marked a session ([#1010](https://github.com/inkatze/planwright/issues/1010)) ([59ee104](https://github.com/inkatze/planwright/commit/59ee104eea7be2bdbbd6ec43e53a7e00cae79a5e))
+* **tower:** check placement, isolation and plugin enforcement at tower and orchestrator bring-up ([#1048](https://github.com/inkatze/planwright/issues/1048)) ([2a8ea29](https://github.com/inkatze/planwright/commit/2a8ea29a5b9a79337ebf91ac82c4dfef136f6f12))
+
+
+### Bug Fixes
+
+* **guard:** let a stacked PR's worker merge its own base branch ([#949](https://github.com/inkatze/planwright/issues/949)) ([3fa9e7c](https://github.com/inkatze/planwright/commit/3fa9e7c179c9cdd73b15a3adf88b042005916bbd))
+* let a worker launched on a spec's sign-off PR land a forward-merge of main ([#1140](https://github.com/inkatze/planwright/issues/1140)) ([6bf0f88](https://github.com/inkatze/planwright/commit/6bf0f887fbb73a371a3cdaf08452a91ba3cbe655))
+* let usage rungs at 100 repeat so a ladder-off override cannot pin a quota hold ([#1186](https://github.com/inkatze/planwright/issues/1186)) ([7a983cd](https://github.com/inkatze/planwright/commit/7a983cd2baf191a12bb3a4cac9d1e495777d324e))
+* make the posture check's jq failures diagnosable and retried ([#1183](https://github.com/inkatze/planwright/issues/1183)) ([83e2254](https://github.com/inkatze/planwright/commit/83e2254a755aef6c02ae4afd34a2b85b5e4fad5a))
+* **policy-guard:** close push and API paths that could reach main unseen ([#1193](https://github.com/inkatze/planwright/issues/1193)) ([17b9c60](https://github.com/inkatze/planwright/commit/17b9c60e0d640acee19c88ca8c26091db2b35091))
+* read every page of a pull request's changed files in readiness ([#1187](https://github.com/inkatze/planwright/issues/1187)) ([3ab6e20](https://github.com/inkatze/planwright/commit/3ab6e2094f542f732053fc02b84331666a3af678))
+* record the PR base for sessions on spec PR branches so their step scripts run ([#1189](https://github.com/inkatze/planwright/issues/1189)) ([949f3cd](https://github.com/inkatze/planwright/commit/949f3cdf1ee149843a8287bce4e1fac31fb4bcc8))
+* refuse agent pushes to spec PR branches but a recorded worker's clean merge of main ([#1155](https://github.com/inkatze/planwright/issues/1155)) ([1179a81](https://github.com/inkatze/planwright/commit/1179a811dc6f00bf9906094f7fb7c392885da703))
+* refuse mission control's Bash writes into a repository ([#1190](https://github.com/inkatze/planwright/issues/1190)) ([5c84f53](https://github.com/inkatze/planwright/commit/5c84f53e5422dfda60642731561f0458a5d333d2))
+* run PR-Agent on drafts and flip only after its review ([#1188](https://github.com/inkatze/planwright/issues/1188)) ([92dee5c](https://github.com/inkatze/planwright/commit/92dee5c1d5b999de5092645b4a0400d5bbdbf565))
+
 ## [0.84.0](https://github.com/inkatze/planwright/compare/v0.83.0...v0.84.0) (2026-11-25)
 
 

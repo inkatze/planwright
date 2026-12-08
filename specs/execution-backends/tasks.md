@@ -1,7 +1,7 @@
 # Execution Backends — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-07-22
+**Last reviewed:** 2026-12-03
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -79,11 +79,12 @@ critical path is 2 → 4 → 7 → 8 (derived from the `Dependencies:` lines; re
 - **Done when:** fixtures demonstrate a `can_use_tool` receipt producing a queue item and the
   alarm firing past the pending threshold; an AskUserQuestion control_request maps to exactly one
   queue item; a killed-supervisor fixture recovers the session via `--resume`; no code path
-  auto-answers a permission control_request; the documented manual resume probe is recorded in
+  auto-answers a permission control_request while the core's engine is not live for the session
+  type (once it is live the supervisor only forwards and delivers the engine's answer, D-14, REQ-E1.6); the documented manual resume probe is recorded in
   the task's PR; the full check suite is green.
 - **Dependencies:** 2
-- **Citations:** D-4, D-5 · REQ-A1.3, REQ-A1.9, REQ-E1.1, REQ-E1.2, REQ-E1.3, REQ-E1.4,
-  REQ-E1.5
+- **Citations:** D-4, D-5, D-14 · REQ-A1.3, REQ-A1.9, REQ-E1.1, REQ-E1.2, REQ-E1.3, REQ-E1.4,
+  REQ-E1.5, REQ-E1.6
 - **Estimated effort:** 3 days
 
 ### Task 5 — full-session knob and default flip

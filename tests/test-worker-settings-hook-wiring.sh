@@ -127,6 +127,22 @@ for pg_wire in 'Bash|worker bash' 'mcp__github__update_pull_request|worker mcp';
     fail "worker-settings does not wire \"\$CLAUDE_PLUGIN_ROOT\"/scripts/policy-guard.sh $pg_args on $pg_matcher (human-gates REQ-G1.5)"
   fi
 done
+# --- worker-permission-ergonomics REQ-F1.7: the hooks-directory file-tool hook
+if jq -e '
+  (.hooks.PreToolUse // [])
+  | map(select(.matcher == "Edit|Write|MultiEdit|NotebookEdit"))
+  | map(.hooks[]? | select(.type == "command") | .command)
+  | any(. == "\"$CLAUDE_PLUGIN_ROOT\"/scripts/worker-hooks-edit-guard.sh")
+' "$worker_settings" >/dev/null 2>&1; then
+  ok "worker-settings wires worker-hooks-edit-guard.sh on the file-tool matcher (REQ-F1.7)"
+else
+  fail "worker-settings does not wire \"\$CLAUDE_PLUGIN_ROOT\"/scripts/worker-hooks-edit-guard.sh on Edit|Write|MultiEdit|NotebookEdit (REQ-F1.7)"
+fi
+if [ -x "$REPO_ROOT/scripts/worker-hooks-edit-guard.sh" ]; then
+  ok "the wired hooks-directory guard exists and is executable"
+else
+  fail "the wired scripts/worker-hooks-edit-guard.sh is missing or not executable"
+fi
 if [ -x "$REPO_ROOT/scripts/policy-guard.sh" ]; then
   ok "the wired policy guard exists and is executable"
 else
@@ -158,9 +174,9 @@ fi
 expected_deny='["Bash(gh pr merge:*)","Bash(gh pr ready --undo:*)","Bash(gh pr ready * --undo*)","Bash(git reset --hard:*)","Bash(git filter-branch:*)","Bash(git filter-repo:*)","Bash(git push --force:*)","Bash(git push --force*)","Bash(git push --force-with-lease:*)","Bash(git push -f:*)","Bash(git push * --force*)","Bash(git push * -f*)","Bash(git push * +*)","Bash(git push *:main)","Bash(git push *:main *)","Bash(git push * main)","Bash(git push * main *)","Bash(git push *refs/heads/main)","Bash(git push *refs/heads/main *)","Bash(git push *heads/main)","Bash(git push *heads/main *)","Bash(git push *:master)","Bash(git push *:master *)","Bash(git push * master)","Bash(git push * master *)","Bash(git push *heads/master)","Bash(git push *heads/master *)","Bash(git push *:planwright/*/spec)","Bash(git push *:planwright/*/spec *)","Bash(git push * planwright/*/spec)","Bash(git push * planwright/*/spec *)","Bash(git push *heads/planwright/*/spec)","Bash(git push *heads/planwright/*/spec *)","Bash(git push --mirror:*)","Bash(git push * --mirror*)","Bash(git push --all:*)","Bash(git push * --all*)","Bash(git push --mi*)","Bash(git push * --mi*)","Bash(git push --al*)","Bash(git push * --al*)","Bash(git push --b*)","Bash(git push * --b*)","Bash(git push * : *)","Bash(git * --no-verify*)","Bash(git * --no-veri*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git -c core.hooksPath*)","Bash(git -c core.hookspath*)","Bash(git * -c core.hooksPath*)","Bash(git * -c core.hookspath*)","Bash(git config core.hooksPath*)","Bash(git config core.hookspath*)","Bash(git config * core.hooksPath*)","Bash(git config * core.hookspath*)","Bash(git --config-env*)","Bash(git * --config-env*)","Bash(git * --hooks-path*)","Bash(git -* push*)","Bash(git -* commit*)","Bash(git -* reset*)","Bash(git -* filter-branch*)","Bash(git -* filter-repo*)","mcp__github__merge_pull_request","mcp__github__push_files","mcp__github__create_or_update_file","mcp__github__delete_file"]'
 # The only entries the deny block gained since that baseline are the Read and
 # Edit path rules for execution-bearing paths, the guard's session record and
-# overlays, other processes' environments (REQ-F1.6, REQ-G1.8, REQ-E1.6), and
-# the user-level and system git config.
-expected_path_deny='["Edit(//**/.git)","Edit(//**/.git/**)","Edit(//**/githooks/**)","Edit(//**/.githooks/**)","Edit(.claude/**)","Edit(//**/.envrc)","Edit(//**/.tool-versions)","Edit(//**/.config/**)","Edit(//**/.mise/**)","Edit(//**/mise/config*.toml)","Edit(//**/mise/miserc*.toml)","Edit(//**/mise/conf.d/**)","Edit(//**/mise/tasks/**)","Edit(//**/mise.toml)","Edit(//**/.mise.toml)","Edit(//**/mise.*.toml)","Edit(//**/.mise.*.toml)","Edit(//**/.miserc*.toml)","Edit(//**/mise-tasks/**)","Edit(//**/.mise-tasks/**)","Edit(//**/mise*.lock)","Edit(//**/.local/share/mise/**)","Edit(//**/.local/state/mise/**)","Edit(//**/.cache/mise/**)","Edit(//**/Library/Caches/mise/**)","Edit(//usr/local/share/mise/**)","Edit(//tmp/**/mise/**)","Edit(//var/folders/**/mise/**)","Edit(//private/tmp/**/mise/**)","Edit(//private/var/folders/**/mise/**)","Edit(//**/lefthook/**)","Edit(//**/lefthook.*)","Edit(//**/lefthook-local.*)","Edit(//**/.lefthook/**)","Edit(//**/.lefthook.*)","Edit(//**/.lefthook-local/**)","Edit(//**/.lefthook-local.*)","Edit(//**/session-records/*.record)","Edit(//**/planwright-opt-in.*)","Edit(//**/streamjson/**)","Edit(//**/planwright.yml)","Edit(//**/planwright.local.yml)","Edit(~/.gitconfig*)","Edit(~/.gitconfig*/**)","Edit(//**/etc/gitconfig)","Read(//proc/*/environ)","Read(//proc/*/task/*/environ)"]'
+# overlays, other processes' environments (REQ-F1.6, REQ-G1.8, REQ-E1.6), the
+# user-level and system git config, and the local-only backups folder.
+expected_path_deny='["Edit(//**/.git)","Edit(//**/.git/**)","Edit(githooks/**/*)","Edit(.githooks/**/*)","Edit(.claude/**)","Edit(//**/.envrc)","Edit(//**/.tool-versions)","Edit(//**/.config/**)","Edit(//**/.mise/**)","Edit(//**/mise/config*.toml)","Edit(//**/mise/miserc*.toml)","Edit(//**/mise/conf.d/**)","Edit(//**/mise/tasks/**)","Edit(//**/mise.toml)","Edit(//**/.mise.toml)","Edit(//**/mise.*.toml)","Edit(//**/.mise.*.toml)","Edit(//**/.miserc*.toml)","Edit(//**/mise-tasks/**)","Edit(//**/.mise-tasks/**)","Edit(//**/mise*.lock)","Edit(//**/.local/share/mise/**)","Edit(//**/.local/state/mise/**)","Edit(//**/.cache/mise/**)","Edit(//**/Library/Caches/mise/**)","Edit(//usr/local/share/mise/**)","Edit(//tmp/**/mise/**)","Edit(//var/folders/**/mise/**)","Edit(//private/tmp/**/mise/**)","Edit(//private/var/folders/**/mise/**)","Edit(//**/lefthook/**)","Edit(//**/lefthook.*)","Edit(//**/lefthook-local.*)","Edit(//**/.lefthook/**)","Edit(//**/.lefthook.*)","Edit(//**/.lefthook-local/**)","Edit(//**/.lefthook-local.*)","Edit(//**/session-records/*.record)","Edit(//**/planwright-opt-in.*)","Edit(//**/streamjson/**)","Edit(//**/planwright.yml)","Edit(//**/planwright.local.yml)","Edit(~/.gitconfig*)","Edit(~/.gitconfig*/**)","Edit(//**/etc/gitconfig)","Read(//proc/*/environ)","Read(//proc/*/task/*/environ)","Read(//**/.claude/backups.local)","Read(//**/.claude/backups.local/**)"]'
 path_rule_re='^(Read|Edit|Write|NotebookEdit)\('
 actual_deny="$(jq -cS --arg re "$path_rule_re" '[.permissions.deny[] | select(test($re) | not)]' "$worker_settings")"
 if [ "$actual_deny" = "$(printf '%s' "$expected_deny" | jq -cS .)" ]; then
@@ -178,6 +194,16 @@ else
   echo "  expected: $(printf '%s' "$expected_path_deny" | jq -cS .)" >&2
   echo "  actual:   $actual_path_deny" >&2
 fi
+# Mission control reads the backups folder for company-free research, so the
+# deny stays in the worker profile alone.
+for other in tower mission-control; do
+  if jq -e '[.permissions.deny[]? | select(contains("backups.local"))] | length == 0' \
+    "$REPO_ROOT/config/$other-settings.json" >/dev/null; then
+    ok "the $other profile carries no backups.local deny"
+  else
+    fail "the $other profile denies the backups folder, which mission control reads"
+  fi
+done
 
 # --- human-gates REQ-G1.2, REQ-G1.3: the floor stays, the grantable acts go --
 # By meaning rather than by the pinned list above: every floor entry a profile
