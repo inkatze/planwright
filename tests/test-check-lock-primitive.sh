@@ -468,12 +468,12 @@ assert_contains "the nested test library is named" "$out" "tests/lib/support.sh:
 assert_not_contains "a non-shell file is not scanned" "$out" "notes.txt"
 
 make_root "$tmp/binreach"
-write_file "$tmp/binreach/bin/launcher" \
+write_file "$tmp/binreach/libexec/launcher" \
   '#!/bin/sh' \
   'if mkdir "$lock"; then exit 0; fi'
 out="$(/bin/bash "$CHECKER" "$tmp/binreach" 2>&1)"
-assert "bin/ is reached where it exists" 1 $?
-assert_contains "the bin/ file is named" "$out" "bin/launcher:2:"
+assert "libexec/ is reached where it exists" 1 $?
+assert_contains "the libexec/ file is named" "$out" "libexec/launcher:2:"
 
 # ---------------------------------------------------------------------------
 # 8. Every offender is reported, not just the first, and the paths are

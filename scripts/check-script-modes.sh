@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-script-modes.sh — every shipped scripts/*.sh and bin/ file
+# check-script-modes.sh — every shipped scripts/*.sh and libexec/ file
 # carries the file mode its first line declares.
 #
 # A script committed at 100644 runs through `bash <path>` and nowhere else:
@@ -20,7 +20,7 @@
 # that never reached it fixes nothing.
 #
 # Scope is scripts/*.sh at the top level, the set lint:shell reads, and the
-# files directly under bin/ (the launcher every shim execs by path).
+# files directly under libexec/ (the launcher every shim execs by path).
 #
 # Usage:
 #   check-script-modes.sh [--repo-root <dir>]   default: this script's parent
@@ -62,7 +62,7 @@ fail_closed() {
 
 usage() {
   cat <<'EOF'
-check-script-modes.sh — every scripts/*.sh and bin/ file in the git index
+check-script-modes.sh — every scripts/*.sh and libexec/ file in the git index
 carries the mode its first line declares.
 
 Usage:
@@ -115,7 +115,7 @@ top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" \
 listing="$(mktemp "${TMPDIR:-/tmp}/check-script-modes.XXXXXX")" \
   || fail_closed "cannot create a temporary file"
 trap 'rm -f "$listing"' EXIT
-git -C "$top" ls-files -s -z -- ':(glob)scripts/*.sh' ':(glob)bin/*' >"$listing" \
+git -C "$top" ls-files -s -z -- ':(glob)scripts/*.sh' ':(glob)libexec/*' >"$listing" \
   || fail_closed "cannot read the git index"
 
 count=0

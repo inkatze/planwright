@@ -58,6 +58,16 @@ is what the customization-overlay seam is for (see
 [getting-started.md §4](getting-started.md)); baking local preferences into core
 makes it less general for everyone and pollutes the upstream observation stream.
 
+## What reaches a marketplace install
+
+A merge to `main` does not: marketplace installs
+[track releases](getting-started.md#option-a--claude-code-plugin-primary).
+The marketplace entry follows the `release` branch, and
+`scripts/release-publish.sh` is the only thing that moves it, to a release tag
+it has just pushed, creating it on the first such publish. Nothing
+else pushes `release`, and the entry names no other ref; to run `main` or a
+branch, load it from a checkout as the next section does.
+
 ## Trying a branch in a fresh session
 
 To see what a newcomer sees with a branch's planwright (first-run setup
@@ -166,7 +176,7 @@ mise run check      # the full local equivalent of the CI gate
   keeps an expansion only on a line ending `# trusted: <reason>`, and never
   for sanitized output), a readability
   test before every source of `scripts/echo-safety.sh`, and every
-  `scripts/*.sh` and `bin/` file committed at the mode its first line declares (100755 with a
+  `scripts/*.sh` and `libexec/` file committed at the mode its first line declares (100755 with a
   shebang, 100644 for a shebang-less sourced library), read from the git index;
 - the core gates, one entry each:
   - `check:core`, whose suite fails any core test that reads the real clock
@@ -184,6 +194,10 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the marketplace gate: `check:marketplace-ref` (the entry for planwright in
+  `.claude-plugin/marketplace.json` follows the `release` branch and pins no
+  commit, so a marketplace install delivers published releases only, and the
+  marketplace is named `planwright`, as `planwright@planwright` needs);
 - the side-by-side comparison and hook speed check every slice moving a
   script or hook into the core passes (`scripts/core-compare.sh`, run by the
   shell suite wherever CI runs it), described in
@@ -194,7 +208,7 @@ mise run check      # the full local equivalent of the CI gate
   decision keeps its signed body), described in
   [core-rewrite/auditability.md](core-rewrite/auditability.md);
 - the scripted shell rules (`scripts/check-shell-*.sh`, one `check:shell-*`
-  task each) over `scripts/`, `githooks/`, `tests/lib/` and `bin/` where it
+  task each) over `scripts/`, `githooks/`, `tests/lib/` and `libexec/` where it
   exists: each rule's
   `--help` states what it flags, and a site it should pass is exempted with
   `# <rule-id>: <reason>` trailing the line or directly above it (the

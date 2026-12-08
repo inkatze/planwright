@@ -56,5 +56,5 @@ pre-commit:
         - "mise.toml"
         - ".github/workflows/*.{yml,yaml}"
         - ".github/actions/*.{yml,yaml}"
-        - "bin/*"
+        - "libexec/*"
       run: /bin/sh scripts/check-comment-budget.sh {staged_files}

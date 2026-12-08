@@ -134,13 +134,13 @@ out="$(/bin/bash "$CHECKER" "$tmp/hook" 2>&1)"
 assert "an offending extensionless hook fails" 1 $?
 assert_contains "the failure names the hook" "$out" "githooks/pre-commit"
 
-# 3b. bin/ is scanned where it exists (the launcher lives there).
+# 3b. libexec/ is scanned where it exists (the launcher lives there).
 make_root "$tmp/bin"
-write_script "$tmp/bin/bin/launcher" bare \
+write_script "$tmp/bin/libexec/launcher" bare \
   'repo="$(cd "$(dirname "$0")/.." && pwd)"'
 out="$(/bin/bash "$CHECKER" "$tmp/bin" 2>&1)"
-assert "an offending bin/ file fails" 1 $?
-assert_contains "the failure names the bin/ file" "$out" "bin/launcher"
+assert "an offending libexec/ file fails" 1 $?
+assert_contains "the failure names the libexec/ file" "$out" "libexec/launcher"
 
 # ---------------------------------------------------------------------------
 # 4. A shebang-less .sh library is reached — the mirror gap. The repo's own

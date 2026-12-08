@@ -75,7 +75,7 @@ description = "The committed core checksum pin (core/release.sha256) is well for
 run = "/bin/sh scripts/check-core-pin.sh"
 
 [tasks."check:core-shims"]
-description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own bin/, and nothing else (scripts/check-core-shims.sh)"
+description = "Every scripts/<name>.sh shim whose body moved into the core execs the stable planwright command through its own libexec/, and nothing else (scripts/check-core-shims.sh)"
 run = "/bin/sh scripts/check-core-shims.sh"
 
 [tasks."check:core-migrations"]
@@ -138,12 +138,12 @@ description = "Run the substrate bake-off harness: `run --bakeoff <dir> --out-di
 run = "/bin/sh scripts/substrate-bakeoff.sh"
 
 [tasks."lint:shell"]
-description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang), and bin/ (the core launcher; whole-directory glob too)"
-run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/*"
+description = "shellcheck on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob: everything in githooks/ must be shell; the tools read the shebang), and libexec/ (the core launcher; whole-directory glob too)"
+run = "shellcheck scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* libexec/*"
 
 [tasks."lint:fmt"]
-description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob), and bin/ (the core launcher; whole-directory glob too) (style comes from .editorconfig; shfmt -w to fix)"
-run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* bin/*"
+description = "shfmt diff check on scripts, tests, sourced test libraries under tests/lib/, the extensionless githooks/ hooks (whole-directory glob), and libexec/ (the core launcher; whole-directory glob too) (style comes from .editorconfig; shfmt -w to fix)"
+run = "shfmt -d scripts/*.sh tests/*.sh tests/lib/*.sh githooks/* libexec/*"
 
 [tasks."lint:md"]
 description = "markdownlint on prose, the dated substrate snapshots under docs/substrate/ included (the spec root, from scripts/resolve-root.sh, gets the scoped relaxation from a .markdownlint.jsonc it carries, specs/.markdownlint.jsonc by default; the _observations accumulator is data, excluded)"
@@ -213,6 +213,10 @@ echo mission-control-settings.json valid
 description = "schema-deep plugin + marketplace manifest validation via `claude plugin validate` (the layer beneath lint:json's jq syntax check; degrades to a clean skip when the claude CLI is absent)"
 run = "/bin/bash scripts/check-plugin-schema.sh"
 
+[tasks."check:marketplace-ref"]
+description = "marketplace release-ref guard: fail when the marketplace entry for the repository's own plugin names no ref, a ref other than the release branch, or a commit pin, so a marketplace install delivers published releases only (scripts/check-marketplace-ref.sh)"
+run = "/bin/bash scripts/check-marketplace-ref.sh"
+
 [tasks."check:options"]
 description = "options-reference coverage drift check (D-43)"
 run = "/bin/bash scripts/check-options-reference.sh"
@@ -246,7 +250,7 @@ description = "instruction-hygiene size guard: per-file / start-load / closure w
 run = "/bin/bash scripts/check-instructions.sh --closeout"
 
 [tasks."check:comment-budget"]
-description = "comment-block budget guard: the largest contiguous comment block per file of the shell (bin/ included), config YAML, root tool config, workflow and local action surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
+description = "comment-block budget guard: the largest contiguous comment block per file of the shell (libexec/ included), config YAML, root tool config, workflow and local action surface, against comment_block_warn and comment_block_error, with config/comment-budget-exemptions.txt as the suppression list (doctrine/comment-hygiene.md)"
 run = "/bin/sh scripts/check-comment-budget.sh"
 
 [tasks."check:no-ci-evals"]
@@ -306,7 +310,7 @@ description = "backend capability-contract drift check: the prose contract, caps
 run = "/bin/bash scripts/check-backend-capability-drift.sh"
 
 [tasks."check:cdpath"]
-description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, githooks/, or bin/ (where it exists) that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
+description = "CDPATH house-pattern guard: fail on any shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) that resolves paths through a cd command substitution without a top-level 'unset CDPATH'; enumerates by shebang or .sh suffix so both the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (guard-coverage Task 10, REQ-G1.2, REQ-H1.3, D-12)"
 run = "/bin/bash scripts/check-cdpath.sh"
 
 [tasks."check:test-hermeticity"]
@@ -314,7 +318,7 @@ description = "test-hermeticity guard: fail a test under tests/ (fixtures exclud
 run = "/bin/bash scripts/check-test-hermeticity.sh"
 
 [tasks."check:echo-discipline"]
-description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, githooks/, or bin/ (where it exists) whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
+description = "printf-not-echo guard: fail on a shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) whose `echo` carries any expansion (a variable, a positional, a command substitution) without a `# trusted: <reason>` annotation on that line, or that puts `sanitize_printable` output into the printf FORMAT operand or a printf `%b` (dash re-expands backslash escape TEXT into live control bytes); and fail on any shell file, bash included, that sources scripts/echo-safety.sh without first testing it readable; enumerates by shebang or .sh suffix, exempts bash-shebang files from the echo rule only, and fails closed on anything that would narrow the scan"
 run = "/bin/bash scripts/check-echo-discipline.sh"
 
 [tasks."check:shell-pipe-status"]
@@ -353,7 +357,7 @@ description = "test-vacuity guard over tests/: fails a test file asserting only 
 run = "/bin/bash scripts/check-test-vacuity.sh"
 
 [tasks."check:script-modes"]
-description = "executable-bit guard: every scripts/*.sh and bin/ file in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
+description = "executable-bit guard: every scripts/*.sh and libexec/ file in the git index carries the mode its first line declares, a shebang file 100755 (called by path it otherwise fails with Permission denied) and a shebang-less sourced library 100644; reads modes and first lines from the index, not the working tree, and fails closed on no repository, an unreadable index or blob, or zero scripts"
 run = "/bin/bash scripts/check-script-modes.sh"
 
 [tasks."check:spec-literals"]
@@ -409,7 +413,7 @@ trap 'exit 143' TERM
 '''
 
 [tasks."check:lock-primitive"]
-description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, githooks/, or bin/ (where it exists) that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
+description = "retired-mkdir guard over advisory locking: fail on any shell file under scripts/, tests/, githooks/, or libexec/ (where it exists) that reads a `mkdir`'s exit status as a lock-acquisition signal, the primitive that was measured losing mutual exclusion in the ordinary acquire/read-modify-write/release cycle; scripts/lock-lib.sh is the one acquisition primitive now, and a site that consumes mkdir's status for something else (a mode-pinned bootstrap where EEXIST is success, a best-effort creation, a deliberate atomicity probe) says so with a `# not-a-lock: <reason>` annotation; enumerates by shebang or .sh suffix so the extensionless hooks and the sourced libraries are covered, and fails closed on anything that would narrow the scan (universal-binary Task 1, D-11, REQ-E1.5)"
 run = "/bin/bash scripts/check-lock-primitive.sh"
 
 [tasks."check:script-invocation"]
@@ -478,6 +482,7 @@ depends = [
   "lint:yaml",
   "lint:json",
   "lint:plugin-schema",
+  "check:marketplace-ref",
   "lint:commits",
   "check:links",
   "check:memory-links",
