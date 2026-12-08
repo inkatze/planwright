@@ -564,8 +564,9 @@ git -C "$tmp_wc/nested" add -f .
 # An untracked dependency tree's manifest, the way `mix deps.get` leaves one.
 mkdir -p "$tmp_wc/ex/deps/dep"
 : >"$tmp_wc/ex/deps/dep/package.json"
-out=$(wc_run "$tmp_wc/ex")
+ex_out=$(wc_run "$tmp_wc/ex")
 assert_exit "--worker-checks exits clean" 0 $?
+out=$ex_out
 wc_has "elixir: mix test" "$out" "mix test"
 wc_has "elixir: mix test on paths" "$out" "mix test <path>..."
 wc_has "elixir: mix deps.get" "$out" "mix deps.get"
@@ -620,8 +621,7 @@ x fetch" ]; then
 else
   fail "fixture catalog printed: $out"
 fi
-out=$(wc_run "$tmp_wc/ex")
-case $out in
+case $ex_out in
   *npm*) fail "an untracked deps/ manifest detected another stack: $out" ;;
   *) pass "an untracked dependency tree's manifest detects nothing" ;;
 esac
@@ -740,6 +740,32 @@ if [ -z "$out" ]; then
 else
   fail "an empty tracked list matched: $out"
 fi
+# A `git` signal fires on any checkout; a `manual` one never does, even
+# beside a tracked file of that name.
+cat >"$tmp_wc/signalcat.yaml" <<'EOF'
+guards:
+  - id: g-git
+    category: test-runner
+    tool: g
+    detect: "git"
+    core: true
+    worker_checks: "g git"
+  - id: g-manual
+    category: test-runner
+    tool: g
+    detect: "manual"
+    core: true
+    worker_checks: "g manual"
+EOF
+mkdir -p "$tmp_wc/signals"
+: >"$tmp_wc/signals/manual"
+wc_git "$tmp_wc/signals"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/signalcat.yaml" "$tmp_wc/signals" 2>/dev/null)
+if [ "$out" = "g git" ]; then
+  pass "a git signal always fires and a manual one never does"
+else
+  fail "git/manual signals printed: $out"
+fi
 # A tracked name git would C-quote (a quote or backslash in a directory)
 # still detects: the list is read NUL-separated.
 mkdir -p "$tmp_wc/quoted"
@@ -794,7 +820,7 @@ if [ -z "$out" ]; then
 else
   fail "a file under .claude/worktrees detected a stack: $out"
 fi
-out=$(wc_run "$tmp_wc/ex")
+out=$ex_out
 if [ -z "$out" ]; then
   fail "--worker-checks printed nothing for a detected stack"
 elif printf '%s\n' "$out" | grep -q "	"; then

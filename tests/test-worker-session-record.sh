@@ -1300,6 +1300,15 @@ else
   fail "stack: worker_stack_checks yes read '$(field check_commands)', stderr: $(cat "$T/err")"
 fi
 set_layer machine-local ''
+# A team value the resolver refuses outright adds none too, never the default.
+set_layer repo-tracked 'worker_stack_checks: yes'
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'worker_stack_checks' "$T/err"; then
+  pass "stack: a refused repo-tracked worker_stack_checks adds nothing and warns"
+else
+  fail "stack: repo-tracked worker_stack_checks yes read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+set_layer repo-tracked 'worker_self_approval: own-branch'
 # Detection runs under a bound: a stalled read never holds the launch.
 mkdir -p "$T/slowbin"
 realgit=$(command -v git)
