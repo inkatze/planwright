@@ -663,6 +663,9 @@ func TestATokenGluedToANameTakesTheNamesValue(t *testing.T) {
 		// ends inside the name; the name is still read.
 		`{"c":"echo\nAKIAQQQQQQQQQQQQPASSWORD=hunter2xyz"}`:        `{"c":"echo\n[redacted:aws-key-id][redacted]"}`,
 		`{"c":"echo\nghp_a1B2a1B2a1B2to` + "K" + `en=hunter2xyz"}`: `{"c":"echo\n[redacted:token][redacted]"}`,
+		// A match starting inside a name that runs on past a token does not
+		// break the name, whose text never shows.
+		"x ghp_abcdefghijpasswordSECRETTAIL\u017fghp_zzzzzzzzzzzz=hunter2xyz": "x [redacted:token][redacted]",
 		// A URL's password holding a name leaves its host to the name.
 		`{"u":"https:\/\/u:token=hunter2@hostpart"}`: `{"u":"https:\/\/u:[redacted][redacted]"}`,
 		"https://u:hunter2@host/x":                   "https://u:[redacted]@host/x",

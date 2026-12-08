@@ -399,11 +399,13 @@ func Text(s string) string {
 
 // replace redacts r's matches in s, reporting whether it cut one short. A
 // credential's text that runs into a credential name, as a token glued to an
-// assignment does, ends before the name, so the name's reading takes the
-// value; Text then drops the name and its `=` from beside the placeholder
-// (gluedNames), as a match taking the name whole would have hidden it. Where
-// the credential's text goes on past the name's `=`, that part is redacted in
-// place, so a value too short for the name's reading still does not show.
+// assignment does, ends before the name, which gluedAs stands in for, so the
+// name's reading takes the value; Text then drops the stand-in and its `=`
+// from beside the placeholder (gluedNames). The name's own text never shows,
+// even where another match starts inside a name running on past this one.
+// Where the credential's text goes on past the name's `=`, that part is
+// redacted in place, so a value too short for the name's reading still does
+// not show.
 func (r rule) replace(s string) (string, bool) {
 	if r.value == 0 {
 		return r.re.ReplaceAllString(s, r.with), false
@@ -415,6 +417,11 @@ func (r rule) replace(s string) (string, bool) {
 	var b strings.Builder
 	done, cut := 0, false
 	for _, m := range ms {
+		// A match inside a name an earlier one ran into ends before the
+		// name's `=`, a character none of the rules' classes takes there.
+		if m[0] < done {
+			continue
+		}
 		b.WriteString(s[done:m[0]])
 		from, end := m[2*r.value], m[2*r.value+1]
 		n, eq := gluedName(s, from, end)
@@ -431,16 +438,26 @@ func (r rule) replace(s string) (string, bool) {
 			head[i] = -1
 		}
 		b.Write(r.re.ExpandString(nil, r.with, s, head))
-		done = n
+		b.WriteString(gluedAs)
+		done = eq - 1
 		if eq < end {
-			b.WriteString(s[n:eq])
-			b.WriteString("[redacted]")
+			b.WriteString("=[redacted]")
 			done = end
 		}
 	}
 	b.WriteString(s[done:])
 	return b.String(), cut
 }
+
+// gluedAs is the name replace writes in place of a glued credential name.
+const gluedAs = "password"
+
+// kelvin and longS are the letters beyond ASCII that a name's case-folded
+// class takes, as k and s.
+const (
+	kelvin = 0x212A
+	longS  = 0x017F
+)
 
 // gluedNames is a credential name and its `=` right after a rule's
 // placeholder.
@@ -454,7 +471,7 @@ func gluedName(s string, from, end int) (name, eq int) {
 	lim := end
 	for lim < len(s) {
 		c, size := utf8.DecodeRuneInString(s[lim:])
-		if c != '_' && c != 'K' && c != 'ſ' && !('a' <= c|0x20 && c|0x20 <= 'z') && !('0' <= c && c <= '9') {
+		if c != '_' && c != kelvin && c != longS && !('a' <= c|0x20 && c|0x20 <= 'z') && !('0' <= c && c <= '9') {
 			break
 		}
 		lim += size

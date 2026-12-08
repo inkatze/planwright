@@ -80,6 +80,8 @@ var mainProbes = []string{
 	"TOKEN=Bearer%20a1B2a1B2a1B2a1B2a1B2a1B2|tailSecretPart",
 	`{"u":"https:\/\/u:token=hunter2@hostpart"}`,
 	`{"u":"https:\/\/u:abcpassword=xy@hostpart"}`,
+	"x ghp_abcdefghijpasswordSECRETTAIL\u017fghp_zzzzzzzzzzzz=hunter2xyz",
+	"sk-aaaaaaaaaaaaaaaaaaaatokenSECRETTAIL\u212aAKIAQQQQQQQQQQQQQQQQ=v",
 }
 
 // placeholder is what either redaction puts in a credential's place, with
