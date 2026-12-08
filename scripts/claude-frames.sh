@@ -207,7 +207,8 @@ if [ "$verb" = persist ]; then
             k = k ch
           }
           i = j
-          if (d == 0 && substr(obj, i + 1, 1) == ":") out = out " " k
+          for (j = i + 1; j <= n && substr(obj, j, 1) ~ /[ \t]/; j++) ;
+          if (d == 0 && substr(obj, j, 1) == ":") out = out " " k
         } else if (ch == "{" || ch == "[") d++
         else if (ch == "}" || ch == "]") d--
       }
@@ -226,12 +227,21 @@ if [ "$verb" = persist ]; then
       p = index($0, "\"unifiedWindows\":{")
       if (!p) exit 1
       # Bound the search to the unifiedWindows object, so a window key
-      # elsewhere in the line is never read as one.
+      # elsewhere in the line is never read as one. A string is skipped whole:
+      # a brace inside one cut short would hide the keys after it, and a
+      # hidden five_hour would read as absent.
       rest = substr($0, p + 18)
       depth = 1
-      for (i = 1; i <= length(rest) && depth > 0; i++) {
+      n = length(rest)
+      for (i = 1; i <= n && depth > 0; i++) {
         ch = substr(rest, i, 1)
-        if (ch == "{") depth++
+        if (ch == "\"") {
+          for (i++; i <= n; i++) {
+            ch = substr(rest, i, 1)
+            if (ch == "\\") i++
+            else if (ch == "\"") break
+          }
+        } else if (ch == "{") depth++
         else if (ch == "}") depth--
       }
       if (depth) exit 1

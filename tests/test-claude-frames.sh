@@ -206,6 +206,28 @@ printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_d
   | cf persist --dir "$w" --now $((NOW + 470)) || fail "persist: a seven-day-only frame with nested keys was refused"
 [ "$(cut -f3,4 "$w/ratelimit")" = "absent${TAB}absent" ] \
   || fail "persist: a nested key or a brace in a string made the five-hour window other than absent: $(cat "$w/ratelimit")"
+# A brace or an escaped quote inside a string never hides a window after it,
+# and a key spaced from its colon is still a key: each would otherwise read a
+# carried window as left out.
+for odd in '"status":"}}"' '"note":"x\"y}"'; do
+  printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s,%s},"five_hour_v2":{"utilization":0.99,"resetsAt":%s}}}}\n' "$((NOW + 86400))" "$odd" "$((NOW + HOUR))" \
+    | cf persist --dir "$w" --now $((NOW + 472)) || fail "persist: a frame with a string holding a brace was refused: $odd"
+  [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
+    || fail "persist: a string holding a brace hid a renamed five-hour window ($odd): $(cat "$w/ratelimit")"
+done
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s,"note":"}"},"five_hour":{"utilization":0.99,"resetsAt":%s}}}}\n' "$((NOW + 86400))" "$((NOW + HOUR))" \
+  | cf persist --dir "$w" --now $((NOW + 474)) || fail "persist: a frame with a brace in a string before five_hour was refused"
+[ "$(cut -f3,4 "$w/ratelimit")" = "0.99${TAB}$((NOW + HOUR))" ] \
+  || fail "persist: a brace in a string hid the five-hour window: $(cat "$w/ratelimit")"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour_v2" :{"utilization":0.99,"resetsAt":%s},"seven_day":{"utilization":0.3,"resetsAt":%s}}}}\n' "$((NOW + HOUR))" "$((NOW + 86400))" \
+  | cf persist --dir "$w" --now $((NOW + 476)) || fail "persist: a frame with a spaced window key was refused"
+[ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
+  || fail "persist: a window key spaced from its colon read the five-hour window as other than unknown: $(cat "$w/ratelimit")"
+# An over-limit reading longer than the stored grammar is unknown, not the limit.
+frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 478)) \
+  || fail "persist: a frame with an overlong over-limit reading was refused"
+[ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
+  || fail "persist: an overlong over-limit reading was stored as other than unknown: $(cat "$w/ratelimit")"
 before=$(cat "$w/ratelimit")
 rc=0
 frame - - - - | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
