@@ -291,7 +291,8 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
   function pair_ok(u, r) { return (u == r && (u == "-" || u == "absent")) || (util_ok(u) && reset_ok(r)) }
   function state(k, thr) {
     # Workers on two accounts disagree on the window; one reading at or over
-    # the threshold since the hold began keeps it held until that reading resets.
+    # the threshold since the hold began keeps it from reading absent until
+    # that reading resets.
     if (k == "s" && post_recv != "" && post_absent && !post_hot) return "absent"
     if (!(k in reset)) return "unmeasured"
     # Against the threshold as a fraction: util * 100 rounds 0.57 to just

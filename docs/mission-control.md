@@ -203,7 +203,8 @@ why; routine starts and resumes stay quiet. Queued work that does not
 start is tried again later; only an attempt at a reset counts (a session
 waiting its turn to resume counts each failed try), and work refused at
 three counted attempts is reported failed and dropped. Work the budget or
-the resume gap holds back is never dropped.
+the resume stagger (its gap, its ceiling or another program's resume) holds
+back is never dropped.
 
 A session that hit the limit holds every session on the computer, and the
 time the limit says it resets is not trusted on its own. When that time
@@ -218,7 +219,7 @@ the weekly limit) needs the weekly reading alone: while the newest reading
 taken after the limit was hit leaves the five-hour window out, an older
 five-hour reading, such as one from the account used before a switch, holds
 nothing. A five-hour reading over the line taken after the limit was hit
-still holds until its own reset.
+keeps the window from reading absent until its own reset.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
