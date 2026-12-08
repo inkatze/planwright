@@ -172,9 +172,9 @@ frame - - 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 360)) \
   || fail "persist: a window the frame left out was not stored as absent: $(cat "$w/ratelimit")"
 pass "persist stores whole-number readings and reads windows by exact name inside unifiedWindows"
 
-# A five-hour window over its limit reads above 1: it is stored at the limit,
-# 1 with its reset, so it reads as the exhausted window it is and ages out
-# with its reset, never as no reading.
+# A window over its limit, five-hour or weekly, reads above 1: it is stored at
+# the limit, 1 with its reset, so it reads as the exhausted window it is and
+# ages out with its reset, never as no reading.
 frame 1.17 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 420)) \
   || fail "persist: a frame with a five-hour window over its limit was refused"
 [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 420))${TAB}1${TAB}$((NOW + HOUR))${TAB}0.3${TAB}$((NOW + 86400))${TAB}end" ] \
