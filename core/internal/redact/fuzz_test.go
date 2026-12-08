@@ -87,9 +87,12 @@ func FuzzText(f *testing.F) {
 		// An assigned credential is checked where the text around it leaves its
 		// value one reading, by plainAround's model rather than the readers it
 		// would check; the redaction's own tests cover quoted and nested text.
-		left := strings.HasPrefix(k.name, "assigned") && !(plainAround(before) && plainAround(after))
+		assigned := strings.HasPrefix(k.name, "assigned")
+		unmodelled := assigned && !(plainAround(before) && plainAround(after))
+		// The name, URL and key rules need no boundary before their token.
+		bounded := !assigned && !strings.HasPrefix(k.name, "url") && !strings.HasPrefix(k.name, "key")
 		isJSON := json.Valid([]byte(in))
-		if mayStart(before) && !glued && !again && !left && strings.Contains(out, k.secret) {
+		if (!bounded || mayStart(before)) && !glued && !again && !unmodelled && strings.Contains(out, k.secret) {
 			t.Fatalf("%q kept the credential: %q", in, out)
 		}
 		if isJSON && !json.Valid([]byte(out)) {
@@ -138,8 +141,9 @@ func isHex(s string) bool {
 // plainAround reports whether text beside an assigned credential leaves
 // the credential's value one reading in any shell or format: no quote,
 // backtick, `$` or backslash, which open, join or escape a word, no line
-// break, and no word any credential name is spelled with, so no other name's
-// value can take it. It shares nothing with the code it checks.
+// break, no ſ, which a case-blind match reads as s, and no word any
+// credential name is spelled with, so no other name's value can take it. It
+// shares nothing with the code it checks.
 func plainAround(s string) bool {
 	if strings.ContainsAny(s, "\"'`$\\\r\n\u017f") {
 		return false
@@ -153,9 +157,9 @@ func plainAround(s string) bool {
 	return true
 }
 
-// A credential beside an earlier name's quoted value is still redacted,
-// whether or not that earlier name is in a quoted string the shapes read.
-func TestACredentialBesideAnEarlierQuotedNameIsRedacted(t *testing.T) {
+// A quoted credential after an earlier name, its value quoted or not, is
+// still redacted.
+func TestACredentialAfterAnEarlierNameIsRedacted(t *testing.T) {
 	const secret = "a1B2a1B2a1B2a1B2a1B2"
 	for _, before := range []string{
 		`PASSWD=x"'`, `PASSWD=ab"c'`, `echo PASSWD="'`, `bash -c "PASSWD=ab" `,
