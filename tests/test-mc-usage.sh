@@ -494,6 +494,7 @@ mkdir -p "$fleet/streamjson/mc-alpha-new-account"
 printf 'frame\t%s\tabsent\tabsent\t-\t-\tend\n' "$((after + 1450))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 write_tracked "$(printf '%s\n' 'fleet_usage_session_downshift: 80' 'fleet_usage_session_reduce_concurrency: 70')"
 watch "$((after + 1480))"
+expect_rc "a watch whose clearance cannot run" 0
 mc_run mc-usage.sh held --program alpha --now "$((after + 1480))"
 expect_out "a clearance that cannot run keeps the five-hour row" "held${tab}session${tab}"
 write_tracked
