@@ -21,10 +21,11 @@
 # reads above 1 and is stored as 1, the limit, with its reset. A window the
 # frame carries otherwise outside that grammar is `-` in both fields, and one
 # the frame leaves out is `absent` in both: an account with no five-hour limit
-# reports no five_hour window at all. Left out counts as absent only when the
-# frame's windows are exactly seven_day and seven_day_overage_included (the
-# overage one optional); beside any other key the window is unknown, since that
-# key may be five_hour renamed. `received` is the
+# reports no five_hour window at all. A left-out five-hour window is absent
+# only when the frame's windows are exactly seven_day and
+# seven_day_overage_included (the overage one optional); beside any other key
+# it is unknown, since that key may be five_hour renamed. A left-out weekly
+# window is stored absent too but read as no reading. `received` is the
 # supervisor's clock when the frame arrived.
 #
 # Usage:

@@ -105,12 +105,15 @@ session at once spends the fresh window in a minute. Resumes therefore go
 one at a time host-wide, under <fleet-home>/mission-control/usage-resume.lock,
 each recorded in <fleet-home>/mission-control/usage-resume.last: the next
 waits mission_control_usage_resume_gap seconds after the last and, where a
-frame received or a mirror written since then shows the session window, for
+mirror written since then, or the session reading claude-frames.sh read
+takes (the furthest reset) when received since then, shows the window, for
 it to be under mission_control_usage_resume_ceiling percent; a run resumes
 at most one session while the gap is on. A probe is a resume too, held back
 and recorded alike. A stopped session that has to wait is queued as a resume
 entry carrying its handover (a staggered one, dropped unresumed once its
-session reads running, awaiting input, completed or parked), and a queued
+session reads running, awaiting input, completed or parked, or the launcher
+no longer lists it for the program, and given a later reset's handover at
+that reset), and a queued
 resume that has to wait stays queued; waiting counts no attempt, but a
 staggered resume that fails counts one at every drain. A lock that cannot
 be taken at all is gone on without, still after the gap, and a session
@@ -171,7 +174,8 @@ Usage:
 
 Exit codes: 0 done (held: held); 1 clear (held), a store that cannot be
 read or written, an invalid knob (the hold threshold, the resume gap or
-ceiling; a watch fails on one only after updating the hold), a drain
+ceiling; a watch fails on one after setting or keeping the hold, but
+before releasing one, so launches stay held past the reset), a drain
 refused under a hold, or a
 blocked daemon gate (watch, drain); 2 usage, or a broken install; 3 the
 program is not configured, or no such entry (drop). Exit 1 is both clear
@@ -615,9 +619,9 @@ resume_knobs() {
   CEIL=$(mc_knob mission_control_usage_resume_ceiling parse_hold) || return 1
 }
 
-# fresh_session <since>: FS_PCT, the highest session-window percent read
-# after <since> (a frame received then, the mirror written then), or empty
-# with none.
+# fresh_session <since>: FS_PCT, the higher session-window percent of the
+# mirror, when written after <since>, and the reading claude-frames.sh read
+# takes (the furthest reset), when received after <since>; empty with none.
 fresh_session() {
   fs_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$RO_NOW" 2>/dev/null) || fs_frames=""
   fs_mirror=""
@@ -974,8 +978,9 @@ watch() {
   mc_gate_or_exit mc-usage
   take_lock
   thr=$(mc_knob mission_control_usage_hold parse_hold) || exit 1
-  # An invalid stagger knob fails the watch only once the hold is up to date,
-  # so a setting that matters after a reset never keeps launches unheld.
+  # An invalid stagger knob fails the watch only once a hold is set or kept,
+  # so a setting that matters after a reset never keeps launches unheld; it
+  # fails before a release, whose drain needs the knobs, so the hold stays.
   knobs_bad=""
   resume_knobs || knobs_bad=1
   PREV=$(held_rows) || mc_fail "cannot read the usage hold"

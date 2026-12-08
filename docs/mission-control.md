@@ -193,7 +193,8 @@ minute. Each next resume waits a set gap after the last one, a probe
 included (`mission_control_usage_resume_gap`), and, when a reading since
 then shows the five-hour window, for it to be under a set ceiling
 (`mission_control_usage_resume_ceiling`); the sessions waiting their turn
-sit in the queue meanwhile.
+sit in the queue meanwhile, and one you retire while it waits is not
+resumed.
 Mission control is then woken without you: a background session gets the
 wake as a turn, and an attended one through its panel (one running without
 the panel only has the wake waiting in its input box). The first thing it
@@ -220,9 +221,10 @@ taken after the limit was hit leaves the five-hour window out, an older
 five-hour reading, such as one from the account used before a switch, holds
 nothing. A five-hour reading over the line taken after the limit was hit
 keeps the window from reading absent until its own reset, and one over the
-limit counts as 100%. A reading that carries any window besides the weekly
-ones (the five-hour one renamed, say) never counts as having none, so the
-hold stays.
+limit counts as 100%. A reading that carries any window other than
+`seven_day` and `seven_day_overage_included` (the five-hour one renamed,
+say) never counts as having none; the five-hour window then needs a reading
+of its own, as before.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
