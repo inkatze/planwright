@@ -274,12 +274,23 @@ func shapesFor(isJSON bool) []shape {
 }
 
 // in is the expression sh reads a value with where q is the quote state
-// before its name.
-func (sh shape) in(q quoteState) *regexp.Regexp {
-	if q.open() != 0 || q.unsure {
+// before its name and inner the nested shell's: nested where the innermost
+// quote the name sits in is a command string, or where the quote readings
+// disagree.
+func (sh shape) in(q, inner quoteState) *regexp.Regexp {
+	if q.unsure || commandString(q, inner) {
 		return sh.nested
 	}
 	return sh.re
+}
+
+// commandString reports whether the innermost quote a name sits in, the
+// shell's own (q) or the nested shell's (inner), is a command string.
+func commandString(q, inner quoteState) bool {
+	if inner.open() != 0 {
+		return inner.command
+	}
+	return q.open() != 0 && q.command
 }
 
 // variable is a value that names a shell variable rather than holding one,
@@ -372,7 +383,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 			marks = marks[1:]
 		}
 		limit := max(marks[0], at)
-		g := sh.in(outer[i]).FindStringSubmatchIndex(s[at:limit])
+		g := sh.in(outer[i], inner[i]).FindStringSubmatchIndex(s[at:limit])
 		if g == nil {
 			continue
 		}
@@ -397,7 +408,7 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		end := at + g[1]
 		// A bare value holding a backtick, which the whole shape leaves to the
 		// bare ones, runs on through the quoted parts its word goes on with.
-		if !sh.whole && quote == "" && sh.in(outer[i]) == sh.re && besideBacktick(s, value, at+g[1], inJSON) {
+		if !sh.whole && quote == "" && sh.in(outer[i], inner[i]) == sh.re && besideBacktick(s, value, at+g[1], inJSON) {
 			if w := wordFor(inJSON).FindStringIndex(s[at:limit]); w != nil {
 				end = max(end, at+w[1])
 			}
@@ -507,8 +518,9 @@ func escapes(s string, i int, inJSON bool) bool {
 // quoteState is the shell's reading of the quotes it has seen. A `$'...'`
 // string is single-quoted but reads a backslash as an escape; `$$` is a
 // parameter, so a quote after it opens a plain string.
-// unsure marks a name openQuotes's two readings place differently.
-type quoteState struct{ single, double, escaped, ansi, dollar, unsure bool }
+// unsure marks a name openQuotes's two readings place differently, and
+// command an open quote that is a command string.
+type quoteState struct{ single, double, escaped, ansi, dollar, unsure, command bool }
 
 func (q *quoteState) read(c byte) {
 	dollar := q.dollar
@@ -571,16 +583,19 @@ func (q *quoteState) open() byte {
 func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState) {
 	outer, inner = make([]quoteState, len(names)), make([]quoteState, len(names))
 	var carried, line, nested quoteState
+	top, deep := idleWords(), idleWords()
 	inString, blind := false, false
 	i := 0
 	for k, m := range names {
 		for i < m[0] && i < len(s) {
 			c, n, edge := shellByte(s, i, inJSON)
+			from := i
 			i += n
 			switch {
 			case edge:
 				inString = !inString
 				carried, line, nested = quoteState{}, quoteState{}, quoteState{}
+				top, deep = idleWords(), idleWords()
 				blind = false
 				continue
 			case inJSON && !inString:
@@ -588,20 +603,22 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 			}
 			if carried.open() == 0 {
 				escaped := carried.escaped
+				top.see(s, from, c, escaped)
 				carried.read(c)
+				carried.command = carried.open() != 0 && top.command
 				switch {
 				case carried.open() != 0 || carried.escaped || carried.dollar:
 				case !escaped && strings.IndexByte(stops, c) >= 0:
-					nested, blind = quoteState{}, false
+					nested, blind, deep = quoteState{}, false, idleWords()
 				default:
-					nested.read(c)
+					deep.read(&nested, s, from, c)
 				}
 			} else if carried.ansi {
 				blind = true
 				carried.read(c)
 			} else if got, closed := carried.pass(c); !closed {
 				for j := range len(got) {
-					nested.read(got[j])
+					deep.read(&nested, s, from, got[j])
 				}
 			}
 			if c == '\n' {
@@ -613,16 +630,71 @@ func openQuotes(s string, names [][]int, inJSON bool) (outer, inner []quoteState
 		if carried.open() != line.open() {
 			outer[k].unsure = true
 		} else {
-			outer[k] = quoteState{single: carried.single, double: carried.double, ansi: carried.ansi}
+			outer[k] = quoteState{single: carried.single, double: carried.double, ansi: carried.ansi, command: carried.command}
 			switch {
 			case carried.open() != 0 && blind:
 				inner[k] = quoteState{single: true, ansi: true}
 			case carried.open() != 0:
-				inner[k] = quoteState{single: nested.single, double: nested.double, ansi: nested.ansi}
+				inner[k] = quoteState{single: nested.single, double: nested.double, ansi: nested.ansi, command: nested.command}
 			}
 		}
 	}
 	return outer, inner
+}
+
+// words follows the shell words a reading meets outside its quotes, to tell
+// whether a quote opens a command string, one a shell reads again: an `eval`
+// argument, or the argument of an option cluster ending in c, as `bash -lc`.
+// A word is the text of s it was read from, from start, and the word before
+// it ends at the stop after it.
+type words struct {
+	start, prevStart, prevEnd int
+	command                   bool
+}
+
+// idleWords is a reading between words, with none before.
+func idleWords() words { return words{start: -1} }
+
+// see reads c, read from s[from] on, outside every quote of the reading,
+// escaped when a backslash came before it. The command flag holds for the
+// word c is part of.
+func (w *words) see(s string, from int, c byte, escaped bool) {
+	if !escaped && strings.IndexByte(stops, c) >= 0 {
+		if w.start >= 0 {
+			w.prevStart, w.prevEnd, w.start = w.start, from, -1
+		}
+		return
+	}
+	if w.start < 0 {
+		w.start = from
+		w.command = commandWord(s[w.prevStart:w.prevEnd])
+	}
+}
+
+// read reads c, read from s[from] on, as q does, following q's words.
+func (w *words) read(q *quoteState, s string, from int, c byte) {
+	if q.open() == 0 {
+		w.see(s, from, c, q.escaped)
+	}
+	q.read(c)
+	q.command = q.open() != 0 && w.command
+}
+
+// commandWord reports whether word is one whose next argument a shell reads
+// as commands.
+func commandWord(word string) bool {
+	if word == "eval" {
+		return true
+	}
+	if len(word) < 2 || word[0] != '-' || word[len(word)-1] != 'c' {
+		return false
+	}
+	for i := 1; i < len(word)-1; i++ {
+		if c := word[i] | 0x20; c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // shellByte is the shell's byte at s[i] and how many bytes of s it spans:
@@ -720,8 +792,12 @@ func quotedValues(s string, names [][]int, inJSON bool) []int {
 		end, ok := nestedValue(s, m[1], outer[i], inner[i], inJSON)
 		// A value holding another name, or whose word runs straight on into
 		// one, may be part of that name's word, so both are left to the other
-		// shapes; oneWord holds for a name starting inside the value.
-		if i+1 < len(names) && oneWord(s, end, names[i+1][0], inJSON) {
+		// shapes; oneWord holds for a name starting inside the value. A value
+		// no shell reads again takes the names inside it, unless its word goes
+		// on past the close, where it may hold the rest of a later name's value.
+		next := i+1 < len(names)
+		takesNext := next && names[i+1][0] < end && !commandString(outer[i], inner[i]) && !gluedAfterClose(s, end, inJSON)
+		if next && !takesNext && oneWord(s, end, names[i+1][0], inJSON) {
 			ok, end = false, max(end, names[i+1][1])
 		}
 		switch {
@@ -756,6 +832,12 @@ func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool)
 	r := valueReader{inner: inner, enclosed: inner.open() != 0}
 	if q.ansi || r.enclosed && inner.ansi {
 		return at, false
+	}
+	switch {
+	case r.enclosed:
+		r.literal = !inner.command
+	case !q.command:
+		return quotedValue(s, at, q, inJSON)
 	}
 	// from is where the byte being read began, with any escape handing it
 	// on, which is where the value ends when that byte stops it.
@@ -797,6 +879,36 @@ func nestedValue(s string, at int, q, inner quoteState, inJSON bool) (int, bool)
 	return end, r.taken()
 }
 
+// quotedValue reads the value at s[at] of a name inside the quoted string
+// q, which no shell reads again: to that string's close, never past a line
+// break or the end of a JSON string. It returns where the value ends, and
+// false for a value it leaves to the other shapes: an empty one, one naming
+// only variables, one holding a substitution the string expands, and one
+// whose string does not close before a line break or the end of the text,
+// where the quote may be a stray apostrophe.
+func quotedValue(s string, at int, q quoteState, inJSON bool) (int, bool) {
+	var value []byte
+	double := q.double
+	end := at
+	for end < len(s) {
+		c, n, edge := shellByte(s, end, inJSON)
+		if edge || c == '\n' {
+			return end, false
+		}
+		got, closed := q.pass(c)
+		if closed {
+			break
+		}
+		value = append(value, got...)
+		end += n
+	}
+	v := string(value)
+	if end >= len(s) || double && (strings.Contains(v, "$(") || strings.Contains(v, "`")) {
+		return end, false
+	}
+	return end, strings.Trim(v, `'"`) != "" && !onlyVariables(v)
+}
+
 // oneWord reports whether no shell word stop lies from s[from] to s[to].
 func oneWord(s string, from, to int, inJSON bool) bool {
 	for i := from; i < to; {
@@ -807,6 +919,16 @@ func oneWord(s string, from, to int, inJSON bool) bool {
 		i += n
 	}
 	return true
+}
+
+// gluedAfterClose reports whether the shell word goes on after the quote at
+// s[at], which closes a value.
+func gluedAfterClose(s string, at int, inJSON bool) bool {
+	if at >= len(s) {
+		return false
+	}
+	_, n, edge := shellByte(s, at, inJSON)
+	return !edge && glued(s, at+n, inJSON)
 }
 
 // glued reports whether the shell word goes on at s[i].
@@ -824,6 +946,7 @@ func glued(s string, i int, inJSON bool) bool {
 type valueReader struct {
 	inner    quoteState
 	enclosed bool
+	literal  bool
 	word     quoteState
 	value    []byte
 	dollar   bool
@@ -853,6 +976,16 @@ func (r *valueReader) feed(got string) (stop, leave bool) {
 // step reads a byte of the value's own shell word, reporting whether it ends
 // the value or makes it one to leave.
 func (r *valueReader) step(b byte) (stop, leave bool) {
+	// A quote of the nested shell's own that no shell reads again is read to
+	// its close, which feed finds; only a substitution it expands is left.
+	if r.literal {
+		if r.inner.double && (b == '`' || b == '(' && r.dollar) {
+			return false, true
+		}
+		r.dollar = b == '$'
+		r.value = append(r.value, b)
+		return false, false
+	}
 	// Inside a quote of the nested shell's own, a quote may be a deeper
 	// shell's, whose state at the name is not read, so neither where the
 	// value ends nor what follows it is known.

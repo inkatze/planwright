@@ -93,10 +93,11 @@ func TestClosesReadsTheWordAsTheShellDoes(t *testing.T) {
 	}
 }
 
-// A quoted name's value is read as the shell handed the string reads it.
-// want is the value's text, - for one it leaves to the other shapes.
+// A quoted name's value in a command string is read as the shell handed the
+// string reads it. want is the value's text, - for one it leaves to the other
+// shapes.
 func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
-	single, double := quoteState{single: true}, quoteState{double: true}
+	single, double := quoteState{single: true, command: true}, quoteState{double: true, command: true}
 	for _, c := range []struct {
 		s      string
 		q      quoteState
@@ -148,6 +149,40 @@ func TestNestedValueReadsAsTheNestedShellDoes(t *testing.T) {
 		{`ab\' cd' x`, double, quoteState{single: true, ansi: true}, false, `-`},
 		{`ab`, double, single, false, `ab`},
 		{`ab\`, double, single, false, `ab`},
+	} {
+		if got := readNested(c.s, c.q, c.inner, c.inJSON); got != c.want {
+			t.Errorf("%s inside %+v, then %+v, reads %s, want %s", c.s, c.q, c.inner, got, c.want)
+		}
+	}
+}
+
+// A value in a quote no shell reads again, the innermost quote its name sits
+// in, is read to that quote's close.
+func TestAValueNoShellReadsAgainRunsToItsClose(t *testing.T) {
+	single, double := quoteState{single: true}, quoteState{double: true}
+	command := quoteState{double: true, command: true}
+	for _, c := range []struct {
+		s        string
+		q, inner quoteState
+		inJSON   bool
+		want     string
+	}{
+		{`ab(1)c|d e&f" x`, double, quoteState{}, false, `ab(1)c|d e&f`},
+		{`ab"c d' x`, single, quoteState{}, false, `ab"c d`},
+		{`ab\"c d" x`, double, quoteState{}, false, `ab\"c d`},
+		{`ab(1) c\" x`, double, quoteState{}, true, `ab(1) c`},
+		{`ab(1) c' && rm x" y`, command, single, false, `ab(1) c`},
+		{`ab(1) c' && rm x" y`, double, single, false, `ab(1) c`},
+		// Left: a substitution the string expands, a string with no close
+		// before a line break or the end, variables alone, nothing.
+		{`ab$(id)c" x`, double, quoteState{}, false, `-`},
+		{"ab`id`c\" x", double, quoteState{}, false, `-`},
+		{"ab c\nd\" x", double, quoteState{}, false, `-`},
+		{`ab c`, double, quoteState{}, false, `-`},
+		{`$GH_TOKEN" x`, double, quoteState{}, false, `-`},
+		{`" x`, double, quoteState{}, false, `-`},
+		// A single quote expands nothing.
+		{`ab$(id)c' x`, single, quoteState{}, false, `ab$(id)c`},
 	} {
 		if got := readNested(c.s, c.q, c.inner, c.inJSON); got != c.want {
 			t.Errorf("%s inside %+v, then %+v, reads %s, want %s", c.s, c.q, c.inner, got, c.want)
@@ -214,6 +249,37 @@ func readNested(s string, q, inner quoteState, inJSON bool) string {
 		return "-"
 	}
 	return s[:end]
+}
+
+// A quote is a command string when it is an `eval` argument, or the argument
+// of an option cluster ending in c, read at the shell's level and the nested
+// shell's alike.
+func TestOpenQuotesMarksACommandString(t *testing.T) {
+	for _, c := range []struct {
+		s             string
+		outer, nested bool
+	}{
+		{`bash -c "TOKEN=x`, true, false},
+		{`bash -lc 'TOKEN=x`, true, false},
+		{`x;eval "TOKEN=x`, true, false},
+		{`eval "a"'TOKEN=x`, true, false},
+		{`echo "TOKEN=x`, false, false},
+		{`curl "https://h/?TOKEN=x`, false, false},
+		{`bash -c x "TOKEN=x`, false, false},
+		{`bash -c "x" ; echo "TOKEN=x`, false, false},
+		{`bash -1c "TOKEN=x`, false, false},
+		{`bash -c "eval 'TOKEN=x`, true, true},
+		{`bash -c "echo 'TOKEN=x`, true, false},
+		{`echo "bash -c 'TOKEN=x`, false, true},
+		{`{"c":"bash -c \"TOKEN=x"}`, true, false},
+		{`{"c":"sh -c \"eval 'TOKEN=x"}`, true, true},
+	} {
+		at := strings.Index(c.s, "TOKEN")
+		outer, inner := openQuotes(c.s, [][]int{{at, at + len("TOKEN")}}, strings.HasPrefix(c.s, "{"))
+		if outer[0].command != c.outer || inner[0].command != c.nested {
+			t.Errorf("%s: command string %v, nested %v; want %v, %v", c.s, outer[0].command, inner[0].command, c.outer, c.nested)
+		}
+	}
 }
 
 // The nested shell's quote state at a name is read through the outer quote.
