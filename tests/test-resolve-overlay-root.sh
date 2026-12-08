@@ -320,7 +320,30 @@ if command -v jq >/dev/null 2>&1; then
   out="$(pd_env /bin/bash "$pd/planwright/scripts/resolve-overlay-root.sh" adopter)"
   assert_eq "a writer-mode copy reads its own overlay over a plugin-data one" \
     "$pd/planwright/planwright/overlay" "$out"
-  rm -rf "$pd/planwright"
+
+  # Another spelling of the claude dir (a symlink to it, as when ~/.claude is
+  # one) never turns a writer-mode or cached copy into a checkout.
+  ln -s "$pd" "$tmp/pd-alias"
+  out="$(pd_env /bin/bash "$tmp/pd-alias/planwright/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a writer-mode copy run through a claude-dir alias reads its own overlay" \
+    "$pd/planwright/planwright/overlay" "$out"
+  out="$(pd_env CLAUDE_DIR="$tmp/pd-alias" /bin/bash "$pd/planwright/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a writer-mode copy under an aliased CLAUDE_DIR reads its own overlay" \
+    "$tmp/pd-alias/planwright/planwright/overlay" "$out"
+  # A writer-mode directory that is itself a symlink (a linked checkout) is
+  # still writer mode when run through <claude-dir>/planwright.
+  mv "$pd/planwright" "$tmp/pd-writer-real"
+  ln -s "$tmp/pd-writer-real" "$pd/planwright"
+  out="$(pd_env /bin/bash "$pd/planwright/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a symlinked writer-mode directory reads its own overlay" \
+    "$pd/planwright/planwright/overlay" "$out"
+  rm -rf "$pd/planwright" "$tmp/pd-writer-real"
+  out="$(pd_env /bin/bash "$tmp/pd-alias/plugins/cache/mkt-a/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy run through a claude-dir alias never reads another install's overlay" "" "$out"
+  out="$(pd_env CLAUDE_DIR="$tmp/pd-alias" /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a checkout under an aliased CLAUDE_DIR still reads the one current overlay" \
+    "$tmp/pd-alias/plugins/data/planwright-mkt-b/overlay" "$out"
+  rm -f "$tmp/pd-alias"
 
   # A marketplace name outside the charset never becomes a data path: not from
   # the cached copy's own location, and not from the installed record.

@@ -48,7 +48,8 @@
 #                  plugin-data id IS the namespace, update-stable) → the
 #                  data overlay of this copy's own marketplace, or for a copy
 #                  outside both the plugin cache and <claude-dir>/planwright
-#                  the installed record's current one when exactly one exists
+#                  (judged on physical paths) the installed record's current
+#                  roots' one, when their overlays are one directory
 #                  (<claude-dir>/plugins/data/planwright-<marketplace>/overlay,
 #                  for a session whose shell was never handed
 #                  CLAUDE_PLUGIN_DATA; used only when it exists) →
@@ -264,33 +265,52 @@ case $layer in
     # cache takes its own marketplace's and no other, so two installs never
     # read each other's. A writer-mode copy (<claude-dir>/planwright) skips
     # this arm and reads its own. Any other copy (a checkout) takes the
-    # installed record's current roots' overlay only when exactly one exists:
-    # with two marketplaces' overlays on disk neither is provably this
-    # session's, and a cached copy the record no longer names is never read.
+    # installed record's current roots' overlay only when those overlays are
+    # one directory: with two on disk neither is provably this session's, and
+    # a cached copy the record no longer names is never read. Which kind of
+    # copy this is gets decided on physical paths, so a symlinked claude dir
+    # or writer-mode directory cannot pass a cached or writer-mode copy off as
+    # a checkout.
+    pd_cdir=''
     if [ -n "$claude_dir" ]; then
-      # pd_overlay_of <root>: set pd_ov to the data overlay of <root>'s
-      # marketplace, failing when <root> is no cached copy or its overlay does
-      # not exist.
+      pd_cdir=$(cd -- "$claude_dir" 2>/dev/null && pwd -P) || pd_cdir=''
+    fi
+    if [ -n "$pd_cdir" ]; then
+      # pd_overlay_of <physical root>: set pd_ov to the data overlay of
+      # <root>'s marketplace, spelled under <claude-dir> as given. Fails, with
+      # pd_ov then meaningless, when <root> is no cached copy, its marketplace
+      # name fails the charset, or its overlay does not exist.
       pd_overlay_of() {
         case $1 in
-          "$claude_dir"/plugins/cache/*/planwright/*) ;;
+          "$pd_cdir"/plugins/cache/*/planwright/*) ;;
           *) return 1 ;;
         esac
-        pd_rest=${1#"$claude_dir"/plugins/cache/}
+        pd_rest=${1#"$pd_cdir"/plugins/cache/}
         pd_mkt=${pd_rest%%/*}
         case $pd_mkt in "" | *[!A-Za-z0-9._-]*) return 1 ;; esac
         pd_ov="$claude_dir/plugins/data/planwright-$pd_mkt/overlay"
         [ -d "$pd_ov" ]
       }
-      pd_self=${script_dir%/scripts}
+      pd_self=$(cd -- "${script_dir%/scripts}" && pwd -P) || pd_self=''
+      pd_writer=$(cd -- "$claude_dir/planwright" 2>/dev/null && pwd -P) || pd_writer=''
+      pd_kind=checkout
       case $pd_self in
-        "$claude_dir"/plugins/cache/*)
+        "$pd_cdir"/plugins/cache/*) pd_kind=cached ;;
+        "$pd_cdir"/planwright | "$pd_cdir"/planwright/*) pd_kind=writer ;;
+      esac
+      if [ -n "$pd_writer" ]; then
+        case $pd_self in
+          "$pd_writer" | "$pd_writer"/*) pd_kind=writer ;;
+        esac
+      fi
+      case $pd_kind in
+        cached)
           if pd_overlay_of "$pd_self"; then
             printf '%s\n' "$pd_ov"
             exit 0
           fi
           ;;
-        "$claude_dir"/planwright | "$claude_dir"/planwright/*) ;;
+        writer) ;;
         *)
           pd_any=0
           for pd_dir in "$claude_dir"/plugins/data/planwright-*/overlay; do
@@ -304,6 +324,7 @@ case $layer in
             pd_pick=''
             while IFS= read -r pd_root; do
               [ -n "$pd_root" ] || continue
+              pd_root=$(cd -- "$pd_root" 2>/dev/null && pwd -P) || continue
               pd_overlay_of "$pd_root" || continue
               # Two roots of one marketplace share its data directory.
               if [ -z "$pd_pick" ]; then
