@@ -38,7 +38,10 @@ const start = `(^|[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})`
 // Where a rule's matches take ordinary text too, which redaction may, shaped
 // is the stricter test Shaped runs in its place, since Shaped refuses calls.
 // value, where set, is the submatch holding the credential's own text, which
-// a credential name glued on after it may run into (see replace).
+// a credential name glued on after it may run into (see replace). again is
+// set where a match can end on the character its start takes before the
+// next credential, a dash closing a fixed-length one, so the rule runs again
+// over its own output to find the credential that dash began.
 type rule struct {
 	re     *regexp.Regexp
 	with   string
@@ -46,6 +49,7 @@ type rule struct {
 	fold   bool
 	shaped func(string) bool
 	value  int
+	again  bool
 }
 
 var rules = []rule{
@@ -86,6 +90,7 @@ var rules = []rule{
 		with:  "${1}[redacted:token]",
 		hints: []string{"AIza"},
 		value: 2,
+		again: true,
 	},
 	// The scheme's separator is kept as written: a space written in place of
 	// an encoded or escaped one would end a value a credential name holds.
@@ -357,10 +362,11 @@ const (
 func Text(s string) string {
 	cut := false
 	for _, r := range rules {
-		if mayHold(s, r.hints, r.fold) {
-			var c bool
-			s, c = r.replace(s)
+		for more := mayHold(s, r.hints, r.fold); more; {
+			t, c := r.replace(s)
 			cut = cut || c
+			more = r.again && t != s
+			s = t
 		}
 	}
 	if !strings.Contains(s, "=") || !mayHold(s, nameHints, true) {

@@ -92,6 +92,8 @@ var mainProbes = []string{
 	"%2Csk-fghijklmn--oauth2-to\u212aen a1B2a1B2a1B2a1B2a1B2a1B2",
 	"%2Csk-fghijklmn--oauth2-ba\u017fic a1B2a1B2a1B2a1B2a1B2a1B2",
 	`\tsk-fghij--oauth2-bearer abcdefghijpassword=a1B2a1B2a1B2a1B2`,
+	"AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 35),
+	"x AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 34) + "-AIza" + strings.Repeat("d", 35),
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/ghp_aaaaaaaaaa",
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/sk-ant-api_keyapi_key",
 	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/passwd=abcdefghij.~",
