@@ -223,6 +223,10 @@ printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_ho
   | cf persist --dir "$w" --now $((NOW + 476)) || fail "persist: a frame with a spaced window key was refused"
 [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
   || fail "persist: a window key spaced from its colon read the five-hour window as other than unknown: $(cat "$w/ratelimit")"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s},"five_hour_v2"\r:{"utilization":0.99,"resetsAt":%s}}}}\n' "$((NOW + 86400))" "$((NOW + HOUR))" \
+  | cf persist --dir "$w" --now $((NOW + 477)) || fail "persist: a frame with a window key before a carriage return was refused"
+[ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
+  || fail "persist: a carriage return before a window key's colon read the five-hour window as other than unknown: $(cat "$w/ratelimit")"
 # An over-limit reading longer than the stored grammar is unknown, not the limit.
 frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 478)) \
   || fail "persist: a frame with an overlong over-limit reading was refused"

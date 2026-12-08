@@ -208,7 +208,7 @@ if [ "$verb" = persist ]; then
             k = k ch
           }
           i = j
-          for (j = i + 1; j <= n && substr(obj, j, 1) ~ /[ \t]/; j++) ;
+          for (j = i + 1; j <= n && substr(obj, j, 1) ~ /[ \t\r]/; j++) ;
           if (d == 0 && substr(obj, j, 1) == ":") out = out " " k
         } else if (ch == "{" || ch == "[") d++
         else if (ch == "}" || ch == "]") d--
