@@ -316,20 +316,23 @@ grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' "$(field brief)" \
   || fail "the --cwd brief on a plain branch names no flight kind: $(cat "$(field brief)" 2>/dev/null)"
 wait_done "$(field name)"
 
-# A specless --cwd session on a spec branch is never told to export a kind
-# step-context.sh would refuse there.
-gitc worktree add -q -b planwright/demo/spec "$tmp/specwt" main
-rec="$tmp/rec-specwt"
-mkdir -p "$rec"
-SHIM_RECORD_DIR=$rec ml launch --program alpha --kind ad-hoc --scope specwt --cwd "$tmp/specwt" --brief "$tmp/brief.md"
-if [ "$RC" = 0 ]; then
-  grep -qx '## Verification cadence' "$(field brief)" && ! grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' "$(field brief)" \
-    && ok "a specless --cwd session on a spec branch is not told to export the flight kind" \
-    || fail "the spec-branch --cwd brief: $(cat "$(field brief)" 2>/dev/null)"
-  wait_done "$(field name)"
-else
-  fail "the spec-branch --cwd launch exited $RC: $ERR"
-fi
+# A specless --cwd session on a spec or task branch is never told to export a
+# kind step-context.sh would refuse there, and is told to export the ids.
+for cw in spec task-2; do
+  gitc worktree add -q -b "planwright/cwdspec/$cw" "$tmp/cwd-$cw" main
+  rec="$tmp/rec-cwd-$cw"
+  mkdir -p "$rec"
+  SHIM_RECORD_DIR=$rec ml launch --program alpha --kind ad-hoc --scope "cwd-$cw" --cwd "$tmp/cwd-$cw" --brief "$tmp/brief.md"
+  if [ "$RC" = 0 ]; then
+    grep -qx '## Verification cadence' "$(field brief)" && ! grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' "$(field brief)" \
+      && grep -qF "the spec id and any task ids the worktree's branch names" "$(field brief)" \
+      && ok "a specless --cwd session on a $cw branch exports its ids and no flight kind" \
+      || fail "the $cw-branch --cwd brief: $(cat "$(field brief)" 2>/dev/null)"
+    wait_done "$(field name)"
+  else
+    fail "the $cw-branch --cwd launch exited $RC: $ERR"
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # REQ-D1.11: a repository-changing brief carries the cadence; a skill command
