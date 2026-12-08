@@ -169,11 +169,11 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    `mark_spec_pr_ready_on_kickoff` gates the terminal ready-flip and
    `kickoff_ready_ci_wait` bounds its CI wait (sign-off step 8).
 5. **Resolve the working location** (D-44, graceful in every starting state).
-   The spec branch is `planwright/<spec>/spec` (the namespace `tasks-pr-sync`
+   The branch (`<branch>`) is `planwright/<spec>/spec` (the namespace `tasks-pr-sync`
    no-ops on), or `planwright/<spec>/amendment-<n>` for an amendment
    (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
-   - **Already in the spec or amendment worktree:** proceed; on dirty/diverged state,
-     surface it and ask first; never auto-stash, auto-commit, or clean.
+   - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
+     ask first; never auto-stash, auto-commit, or clean.
    - **In the main checkout or an unrelated worktree:** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
