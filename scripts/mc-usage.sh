@@ -414,9 +414,9 @@ cleared() {
 
 # windows_absent <since>: ABSENT, the windows (session, weekly) the newest
 # frame received after <since> leaves out with no frame since at or over its
-# threshold and not yet reset (scripts/claude-frames.sh clearance), each
-# followed by a space: the account has no such window, and a row an earlier
-# account left for it holds nothing.
+# threshold and not yet reset (scripts/claude-frames.sh clearance), with a
+# space before and after each, as hold_now matches " <window> ": the account
+# has no such window, and a row an earlier account left for it holds nothing.
 windows_absent() {
   ABSENT=" "
   [ -n "$1" ] || return 0

@@ -106,9 +106,9 @@ at or over its threshold and not yet reset. An account with no limits at all
 leaves both out and clears on that frame alone. A frame leaves the five-hour
 window out when it has no `five_hour` key, whatever other windows it carries,
 and the weekly when it has no `seven_day` key; a key that may be that window
-renamed (one naming five, 5h, hour or session for the five-hour window; seven,
-7d, week or day for the weekly, `seven_day_overage_included` among them) makes
-the window unknown instead, and it then needs a post-hold reading of its own
+renamed (the header of `scripts/claude-frames.sh` lists the patterns, matched
+anywhere in the key with case and punctuation ignored) makes the window
+unknown instead, and it then needs a post-hold reading of its own
 below its threshold. A frame with no `unifiedWindows` object is no reading at
 all, never one with no limits. A reading of either window
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
