@@ -600,12 +600,25 @@ mkdir -p "$qu"
 sed -e "s/abcd0001/abcd0002/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-gone-1/" "$qd/entry" >"$qu/entry"
 cp "$qd/brief" "$qu/brief"
 cp "$fleet/mission-control/sessions/$1" "$fleet/mission-control/sessions/mc-alpha-gone-1"
-# One whose session the program no longer lists (retired while it waited) is
-# dropped, never brought back.
-qr="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0000"
+# One whose session was retired while it waited, or moved to another
+# program, is dropped, never brought back, even behind a shut gate (both sort
+# after the kept one, which shuts it).
+qr="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0003"
 mkdir -p "$qr"
-sed -e "s/abcd0001/abcd0000/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-retired-1/" "$qd/entry" >"$qr/entry"
+sed -e "s/abcd0001/abcd0003/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-retired-1/" "$qd/entry" >"$qr/entry"
 cp "$qd/brief" "$qr/brief"
+qm="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0004"
+mkdir -p "$qm"
+sed -e "s/abcd0001/abcd0004/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-moved-1/" "$qd/entry" >"$qm/entry"
+cp "$qd/brief" "$qm/brief"
+sed "s/^program${tab}.*/program${tab}beta/" "$fleet/mission-control/sessions/$1" >"$fleet/mission-control/sessions/mc-alpha-moved-1"
+# One whose registry row the launcher cannot read (and so leaves out of its
+# list) is kept, not taken for retired.
+qf="$fleet/mission-control/alpha/usage/queue/q$((r0 + 900)).abcd0005"
+mkdir -p "$qf"
+sed -e "s/abcd0001/abcd0005/" -e "s/^worker${tab}.*/worker${tab}mc-alpha-oddrow-1/" "$qd/entry" >"$qf/entry"
+cp "$qd/brief" "$qf/brief"
+sed "s/^format${tab}.*/format${tab}99/" "$fleet/mission-control/sessions/$1" >"$fleet/mission-control/sessions/mc-alpha-oddrow-1"
 # Another program holding the host's resume gate keeps the rest, counting
 # nothing.
 rlock="$fleet/mission-control/usage-resume.lock"
@@ -617,6 +630,11 @@ expect_out "a held resume gate keeps the waiting resume" "kept${tab}${qu##*/}${t
 grep -q "^attempts${tab}0$" "$qu/entry" || fail "a resume kept by a held resume gate counted an attempt"
 [ ! -d "$qr" ] || fail "a staggered resume whose session was retired stayed queued"
 printf '%s\n' "$OUT" | grep -q -e mc-alpha-retired-1 -e "${qr##*/}" && fail "a retired session's staggered resume was tried: $OUT"
+[ ! -d "$qm" ] || fail "a staggered resume whose session moved to another program stayed queued"
+[ -d "$qf" ] || fail "a staggered resume whose registry row the launcher cannot read was dropped"
+expect_out "a staggered resume whose registry row cannot be read is kept" "kept${tab}${qf##*/}${tab}"
+mc_run mc-usage.sh drop --program alpha "${qf##*/}"
+rm -f "$fleet/mission-control/sessions/mc-alpha-moved-1" "$fleet/mission-control/sessions/mc-alpha-oddrow-1"
 /bin/sh -c '. "$1" && pw_lock_break_force "$2"' sh "$here/../scripts/lock-lib.sh" "$rlock" \
   || fail "the fixture could not clear the host's resume lock"
 mc_run mc-usage.sh drain --program alpha --now "$((r0 + 2000))"

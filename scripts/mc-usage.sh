@@ -111,8 +111,8 @@ it to be under mission_control_usage_resume_ceiling percent; a run resumes
 at most one session while the gap is on. A probe is a resume too, held back
 and recorded alike. A stopped session that has to wait is queued as a resume
 entry carrying its handover (a staggered one, dropped unresumed once its
-session reads running, awaiting input, completed or parked, or the launcher
-no longer lists it for the program, and given a later reset's handover at
+session reads running, awaiting input, completed or parked, or its launcher
+row is gone or names another program, and given a later reset's handover at
 that reset), and a queued
 resume that has to wait stays queued; waiting counts no attempt, but a
 staggered resume that fails counts one at every drain. A lock that cannot
@@ -823,13 +823,18 @@ drain() {
         dr_stag=$(field "$e/entry" staggered)
         if [ "$dr_stag" = 1 ]; then
           # A resume the stagger queued is moot once its session is no longer
-          # the program's (retired while it waited).
+          # the program's (retired while it waited, or moved to another). The
+          # list also leaves out a row it cannot read, so a session it misses
+          # is dropped only once its row is gone or names another program.
           if [ "$dr_listed" = 1 ]; then
             case $dr_ws in
               *" $w "*) ;;
               *)
-                rm -rf "$e"
-                continue
+                dr_row="$FH/mission-control/sessions/$w"
+                if [ ! -e "$dr_row" ] || { dr_rp=$(field "$dr_row" program 2>/dev/null) && [ -n "$dr_rp" ] && [ "$dr_rp" != "$program" ]; }; then
+                  rm -rf "$e"
+                  continue
+                fi
                 ;;
             esac
           fi
