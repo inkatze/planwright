@@ -530,6 +530,11 @@ mkdir -p "$qs"
 printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\tresume\nqueued\t%s\norigin\t%s\nkind\t-\nscope\t-\nbackend\t-\ncwd\t-\nrepo\t-\nrules\t-\nworker\t%s\nattempts\t0\nstaggered\t1\n' \
   "${qs##*/}" "$((t0 + 10))" "$fleet/mission-control/alpha/usage" "$1" >"$qs/entry"
 printf '%s\n' "an earlier reset's staggered handover" >"$qs/brief"
+# One the gate then keeps takes it too.
+qk="$fleet/mission-control/alpha/usage/queue/q$((t0 + 11)).abcd0008"
+mkdir -p "$qk"
+sed -e "s/abcd0009/abcd0008/" -e "s/^worker${tab}.*/worker${tab}$2/" -e "s/^queued${tab}.*/queued${tab}$((t0 + 11))/" "$qs/entry" >"$qk/entry"
+cp "$qs/brief" "$qk/brief"
 rm -f "$tmp/shim/resumed-stdin"
 watch "$r0"
 expect_rc "the reset drain over three stopped sessions" 0
@@ -537,6 +542,8 @@ poll_for "$tmp/shim/resumed-stdin" "usage window reset at" \
   || fail "a staggered resume met at a later reset did not steer this reset's handover"
 ! grep -q "an earlier reset's staggered handover" "$tmp/shim/resumed-stdin" \
   || fail "a staggered resume met at a later reset steered the earlier reset's handover"
+grep -q "usage window reset at" "$qk/brief" \
+  || fail "a staggered resume kept behind the gate at a later reset kept the earlier reset's handover"
 resumed_n=$(printf '%s\n' "$OUT" | grep -c "^resumed${tab}")
 [ "$resumed_n" = 1 ] || fail "the reset drain resumed $resumed_n sessions at once, not 1: $OUT"
 kept_n=$(printf '%s\n' "$OUT" | grep -c "^kept${tab}q[0-9]*\.[0-9a-f]*${tab}.*resume gap")
