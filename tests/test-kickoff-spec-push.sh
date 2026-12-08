@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests for scripts/kickoff-spec-push.sh, the sanctioned route a kickoff
 # session pushes its own spec branch by: a plain push of
-# planwright/<spec>/spec from that branch, never forced, nothing else. The
+# planwright/<spec>/spec or planwright/<spec>/amendment-<n> from that branch,
+# never forced, nothing else. The
 # policy guard decides which session may run it (tests/test-policy-guard.sh);
 # these cases pin what the script itself will and will not push.
 #
@@ -308,20 +309,23 @@ g -C "$clone" switch -q planwright/demo/amendment-3
 g -C "$clone" fetch -q origin
 g -C "$clone" merge -q --ff-only origin/planwright/demo/amendment-3
 mkdir -p "$clone/specs/demo"
-for status in Draft Ready Active Done; do
+for status in Draft Ready Active Done Retired Superseded; do
   printf '# Requirements\n\n**Status:** %s\n' "$status" >"$clone/specs/demo/requirements.md"
   g -C "$clone" add specs/demo/requirements.md
   g -C "$clone" commit -q -m "mark demo $status"
   (cd "$clone" && "$SCRIPT" demo) >/dev/null 2>&1 || fail "[amendment] a $status spec's amendment branch refused to push"
   [ "$(g -C "$origin" rev-parse planwright/demo/amendment-3)" = "$(g -C "$clone" rev-parse HEAD)" ] || fail "[amendment] the $status spec's amendment push did not reach origin"
 done
-pass "[amendment] the push takes no account of spec status: a Draft, Ready, Active or Done spec's amendment branch pushes"
+pass "[amendment] the push takes no account of spec status: a spec's amendment branch pushes whatever its status"
 g -C "$clone" switch -q planwright/demo/spec
 
 skill="$here/../skills/spec-kickoff/SKILL.md"
+flat=$(tr -s '[:space:]' ' ' <"$skill")
 # shellcheck disable=SC2016 # the backticks are literal text under test
-grep -qF 'or `planwright/<spec>/amendment-<n>` for an amendment' "$skill" || fail "[doc] /spec-kickoff does not name the amendment branch"
-pass "[doc] /spec-kickoff names the amendment branch"
+for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment' 'then `git switch -c <branch>` inside it' 'one commit on `<branch>`'; do
+  case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
+done
+pass "[doc] /spec-kickoff names the amendment branch and creates and commits on <branch>"
 
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale
