@@ -18,14 +18,14 @@
 #   * The floor first: before any approval is weighed,
 #     a simple command that a `Bash(…)` rule of the worker profile's deny
 #     block matches, or that is a reserved act (a push, rebase, reset, amend,
-#     hook skip, squash, or `gh` write), defers, declared check commands and
+#     hook skip, squash, or `gh` write), defers, the check commands and
 #     steps' lines included, save the own-unit acts (see own_unit_act): a push of
 #     the recorded unit branch to origin, a body edit of its own open pull
 #     request, and a reply to or resolve of a bot-only review thread on it.
 #     The guard reads the deny block itself rather than trusting
 #     Claude Code's evaluation order, and approves nothing when it cannot.
 #   * The self-approval policy: the read-only arm (read-only
-#     shapes, trusted repo code, declared check commands and steps, the
+#     shapes, trusted repo code, check commands and declared steps, the
 #     spec-root write zone) is
 #     always in force; the own-branch arm, which approves writes confined to
 #     the unit branch and its worktree, and the scratch arm, which approves
@@ -95,7 +95,8 @@
 # per-machine, version-pinned allow entry). `fish -c "<inner>"` recurses the same
 # analysis on the inner string within a bounded depth.
 # A segment none of these shapes approve is still approved when it matches a
-# check command the repository declares (see check_command_ok), or is exactly
+# check command the repository declares or its tracked stack carries (see
+# check_command_ok), or is exactly
 # a command step an operator declared (see declared_line_ok).
 #
 # Portable bash (3.2 floor / BSD compatible), no dependency on python, fish,
@@ -1393,8 +1394,9 @@ REC_AUDIT_LOG=''
 # letters ob_excluded_name and ob_tree_clean read: m (the record's mise_task_edit=1, the mise
 # task files), l (lefthook_edit=1, the lefthook config).
 REC_OPEN=''
-# The repository's declared check commands, `;` separated, as the launcher
-# resolved worker_check_commands; see check_command_ok. The length bound is
+# The repository's check commands, `;` separated, as the launcher resolved
+# them: worker_check_commands, then the tracked stack's own unless
+# worker_stack_checks is false; see check_command_ok. The length bound is
 # scripts/worker-session-record.sh's (they change together), which keeps the
 # record under the size every record reader accepts.
 REC_CHECKS=''
@@ -1849,7 +1851,7 @@ own_unit_same_repo() {
 }
 
 own_step_export_ok() {
-  local i w f v
+  local i w f
   own_unit_words_bare 0 1 || return 1
   # A step name the command assigned earlier, exported or not, could reach
   # the step call around the checks below.
@@ -2131,8 +2133,9 @@ review_state_call_ok() {
 # branch could shadow) must name only inert paths (mix_path_inert), the
 # untracked and ignored files likewise, and no tracked file may be hidden from
 # the diff by an assume-unchanged or skip-worktree flag. Code the PR adds or
-# changes therefore keeps prompting, which is what stops a worker committing
-# a test and running it unprompted. Words are held to a short flag list, and
+# changes therefore keeps this arm prompting; a check command
+# (check_command_ok), declared or detected from the stack, is the one route
+# that runs it unprompted. Words are held to a short flag list, and
 # the paths to relative ones inside the worktree.
 
 # mix_path_inert <path>: the path names a file mix does not execute: an image
@@ -6976,9 +6979,10 @@ classify_verb() {
 }
 
 # --------------------------------------------------------------------------
-# Declared check commands (worker_check_commands). A segment no rule above
-# approved is still approved when its words match a check command the
-# repository declares, so its own test and check runners need no mise task.
+# Check commands (worker_check_commands, then the tracked stack's own under
+# worker_stack_checks). A segment no rule above approved is still approved
+# when its words match one, so the project's test and check runners need no
+# mise task.
 # A declaration is a word sequence: literal words, matched exactly (a flag is
 # admitted only where it is spelled out), and the placeholders `<word>` (a
 # token with no `/`), `<int>` and `<path>` (worktree-relative, resolved from
@@ -6989,8 +6993,8 @@ classify_verb() {
 # expansion, and the working directory is held to the `<path>` rules. A runner prefix (`mise exec --`) is literal words like any other,
 # so it admits its own sequence and never the runner in general. A
 # declaration holding anything else is malformed and dropped alone. The
-# declarations come from the session record, read by the launcher at the
-# primary checkout, never from a file the worker can write; the floor is read
+# declarations come from the session record, read or detected by the launcher
+# at the primary checkout, never from a file the worker can write; the floor is read
 # before them (verify_simple). Running one runs repository code: a script its
 # literal words name is held to its trusted commit as the repository's
 # scripts/ are (check_literals_committed), and whatever a `<path>` names runs
@@ -7197,7 +7201,7 @@ check_decl_match() {
 
 # check_command_ok: 0 when the current simple command (`sw` / `swn`, the
 # redirect arrays `ro` / `rt` / `rtx` / `rn`, via dynamic scope) matches a
-# declared check command, run from inside the recorded worktree with no
+# check command, run from inside the recorded worktree with no
 # redirect but a read, an fd duplication, one to /dev/null, or, under the
 # scratch arm, a write into the scratch root (a literal path, or one spelled
 # `$TMPDIR/...` while the hook's TMPDIR names that root), where nothing runs.
@@ -7887,14 +7891,14 @@ verify_simple() {
   verify_known_simple && return 0
   # A step-script call step_call_ok refused is never a declared line's.
   [ "$own_cand" = 0 ] && [ "$STEP_CALL" = 0 ] || return 1
-  # A declared check command or step is an operator's line, never one around
+  # A check command or declared step is a trusted line, never one around
   # a substitution, and is not read-only inside one. Nor is one judged in the
   # scoped read mode, whose directory is one of two.
   [ "$IN_SUBST" = 0 ] && [ "$SCOPED_RD" = 0 ] || return 1
   for ((i = 0; i < cwn; i++)); do
     [ -z "${csub[i]-}" ] || return 1
   done
-  # A declared check command or command step is a trusted repository task:
+  # A check command or declared command step is a trusted repository task:
   # a chain partner before an own-unit act. A check command check_may_partner
   # refuses, unless a step declares the same line, is approved alone but keeps
   # every own-unit act in its command from being approved.

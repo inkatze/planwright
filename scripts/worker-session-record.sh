@@ -105,7 +105,9 @@
 #                      LEFTHOOK_EXCLUDE (scripts/fleet-dispatch-env.sh)
 #   check_commands     worker_check_commands, last value wins, read at the
 #                      primary checkout like the policy, a malformed overlay
-#                      layer or a failed read dropping it; its `;`-separated
+#                      layer or a failed read dropping it, then the stack
+#                      commands builder-guards.sh --worker-checks detects there
+#                      unless worker_stack_checks is false; its `;`-separated
 #                      declarations trimmed, empty ones skipped, and those past
 #                      2048 bytes dropped with a warning. The guard parses each
 #                      declaration and drops a malformed one. Omitted when empty

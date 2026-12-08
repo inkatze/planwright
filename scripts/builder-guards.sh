@@ -10,17 +10,17 @@
 # Usage: builder-guards.sh [--core | --worker-checks] [--catalog <path>] [<target-dir>]
 #   --core            emit only the universal core guards (no breadth)
 #   --worker-checks   emit the detected guards' `worker_checks`, one per line,
-#                     detecting from git-tracked files outside dependency trees
+#                     detecting from git-tracked files outside dependency and
+#                     build trees and nested worktrees
 #   --catalog <path>  use this catalog instead of planwright's own; also
 #                     settable via PLANWRIGHT_GUARD_CATALOG (flag wins)
 #   <target-dir>      project to inspect (default: current directory)
 #
 # Output otherwise: one guard per line, `<id>\t<category>\t<tool>`, sorted by
-# id. Detection signals (catalog `detect` field, space-separated):
-# a glob matched by file name, a "dir/glob" matched by relative path, or the
-# literal "git" (matches inside a git work tree). "manual" never auto-fires.
+# id. Detection signals: the catalog header's `detect`; "manual" never fires.
 #
-# Exit: 0 on success, 1 on a missing/unreadable catalog, 2 on usage error.
+# Exit: 0 on success, 1 on a missing/unreadable catalog or a --worker-checks
+# target outside a git checkout, 2 on usage error.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
