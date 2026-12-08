@@ -174,7 +174,7 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    (post-merge); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
-   - **In the main checkout or an unrelated worktree:** if the spec worktree
+   - **Otherwise (main checkout or any worktree not on `<branch>`):** if the spec worktree
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither, create
