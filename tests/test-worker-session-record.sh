@@ -1259,6 +1259,13 @@ if [ $((t1 - t0)) -lt 45 ] && grep -q 'could not be detected' "$T/err" && ! grep
 else
   fail "stack: stalled detection took $((t1 - t0))s, stderr: $(cat "$T/err")"
 fi
+# No scratch for detection's errors adds none, aloud like any other failure.
+REC=$(TMPDIR=$T/no-such-dir /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+if grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
+  pass "stack: no scratch for detection adds nothing and warns"
+else
+  fail "stack: with no scratch, read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
 set_layer repo-tracked 'worker_check_commands: make check'
 write "$WT"
 cc=$(field check_commands)

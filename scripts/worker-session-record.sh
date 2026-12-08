@@ -373,17 +373,15 @@ if [ -n "$primary" ]; then
   knob=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary /bin/sh "$script_dir/resolve-config-knob.sh" \
     --key worker_stack_checks --type enum --values 'true false' --fallback false --degrade false </dev/null) || knob=false
   if [ "$knob" = true ]; then
-    errf=$(mktemp "${TMPDIR:-/tmp}/worker-session-record.XXXXXX") || errf=''
+    errf=$(mktemp "${TMPDIR:-/tmp}/worker-session-record.XXXXXX" 2>/dev/null) || errf=''
     stack=''
-    if [ -n "$errf" ]; then
-      if ! stack=$(unset PLANWRIGHT_GUARD_CATALOG && cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
-        /bin/sh "$script_dir/bounded-run.sh" -k 2 "$STACK_DETECT_SECONDS" \
-        /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>"$errf" </dev/null) || [ -s "$errf" ]; then
-        stack=''
-        printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
-      fi
-      rm -f "$errf"
+    if [ -z "$errf" ] || ! stack=$(unset PLANWRIGHT_GUARD_CATALOG && cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
+      /bin/sh "$script_dir/bounded-run.sh" -k 2 "$STACK_DETECT_SECONDS" \
+      /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>"$errf" </dev/null) || [ -s "$errf" ]; then
+      stack=''
+      printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
     fi
+    [ -z "$errf" ] || rm -f "$errf"
     stack=$(printf '%s' "$stack" | tr '\n' ';')
     case $stack in
       *[[:cntrl:]]*) stack='' ;;
