@@ -14,9 +14,14 @@ import (
 // with any indentation or trailing spaces around them. Spaces count only
 // beside a newline, so a key with no END marker ends where these stop and a
 // quote or a shell word on its marker's line survives. A dash run counts only
-// short of five, so a key cut off before its END marker stops at the next
+// short of five, and only before a body character, a line break or the end
+// of the text, so a key cut off before its END marker stops at the next
 // key's marker rather than hiding it.
-const keyBody = `(?:[A-Za-z0-9+/=:,.]|-{1,4}[A-Za-z0-9+/=:,.]|\\+/|(?:(?:[ \t]|\\+t)*(?:\r\n?|\n|(?:\\+r)?\\+n|\\+r|(?:\\+u000[dD])?\\+u000[aA]|\\+u000[dD]))+(?:[ \t]|\\+t)*|: )`
+const keyBody = `(?:[A-Za-z0-9+/=:,.]|-{1,4}(?:[A-Za-z0-9+/=:,.]|` + keyBreak + `|$)|\\+/|` + keyBreak + `|: )`
+
+// keyBreak is one or more line breaks in a key, raw or JSON-escaped at any
+// depth, with the spaces or tabs around them.
+const keyBreak = `(?:(?:[ \t]|\\+t)*(?:\r\n?|\n|(?:\\+r)?\\+n|\\+r|(?:\\+u000[dD])?\\+u000[aA]|\\+u000[dD]))+(?:[ \t]|\\+t)*`
 
 // start is where a credential may begin: the start of the text, a character
 // that is not part of a word, a JSON string escape, or a URL-encoded byte. A
