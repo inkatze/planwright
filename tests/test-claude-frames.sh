@@ -262,13 +262,13 @@ printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_ho
   | cf persist --dir "$w" --now $((NOW + 580)) || fail "persist: a frame with only the five-hour window was refused"
 [ "$(cut -f3-6 "$w/ratelimit")" = "0.2${TAB}$((NOW + HOUR))${TAB}absent${TAB}absent" ] \
   || fail "persist: a frame with only the five-hour window did not store the weekly absent: $(cat "$w/ratelimit")"
-for odd in '"seven_day_v2":{"utilization":0.9,"resetsAt":1}' '"weekly":null' '"Seven-Day":null'; do
+for odd in '"seven_day_v2":{"utilization":0.9,"resetsAt":1}' '"weekly":null' '"Seven-Day":null' '"7d":null' '"day":null'; do
   printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":%s},%s}}}\n' "$((NOW + HOUR))" "$odd" \
     | cf persist --dir "$w" --now $((NOW + 590)) || fail "persist: a frame with a renamed weekly key was refused: $odd"
   [ "$(cut -f5,6 "$w/ratelimit")" = "-${TAB}-" ] \
     || fail "persist: a renamed weekly key read the weekly window as other than unknown ($odd): $(cat "$w/ratelimit")"
 done
-for odd in '"FiveHour":null' '"5h":null' '"hourly":null'; do
+for odd in '"FiveHour":null' '"5h":null' '"hourly":null' '"five_h":null'; do
   printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":%s},%s}}}\n' "$((NOW + 86400))" "$odd" \
     | cf persist --dir "$w" --now $((NOW + 595)) || fail "persist: a frame with a renamed five-hour key was refused: $odd"
   [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
@@ -572,9 +572,15 @@ stored new $((NOW - 60)) absent absent - -
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: an unknown weekly window cleared beside an absent five-hour one: $out"
-# The read verb shows the last reading it has and never reports absent.
+# The read verb shows the last reading it has and never reports absent, even
+# when the newest frame leaves both windows out.
+new_home read-no-limits
+put old $((NOW - 3600)) 0.10 $((NOW + 2 * HOUR)) 0.10 $((NOW + 86400))
+stored new $((NOW - 60)) absent absent absent absent
 out=$(cf read --now "$NOW") || fail "read beside a frame with no limits exited non-zero"
-win "$out" weekly | grep -q "${TAB}absent$" && fail "read: reported a window absent: $out"
+win "$out" session | grep -q "${TAB}absent$" && fail "read: reported the session window absent: $out"
+win "$out" weekly | grep -q "${TAB}absent$" && fail "read: reported the weekly window absent: $out"
+win "$out" weekly | grep -q "^window${TAB}weekly${TAB}10${TAB}" || fail "read: the older weekly reading was not shown: $out"
 pass "an account with no limits at all, or no weekly window, clears once the newest post-hold frame shows it"
 
 new_home one-window

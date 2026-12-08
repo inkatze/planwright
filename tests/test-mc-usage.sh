@@ -529,6 +529,27 @@ expect_out "no limits at all ends both windows' rows" "event${tab}usage-reset${t
 mc_run mc-usage.sh held --program alpha --now "$((after + 1800))"
 expect_rc "launches are clear once the account reports no limits at all" 1
 rm -rf "$fleet/streamjson/mc-alpha-new-account"
+
+# A weekly row held alone ends the same way once the newest frame since leaves
+# the weekly window out, unless a frame since reads it over the threshold.
+printf '{"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 1900))"
+watch "$((after + 1900))"
+expect_out "the weekly window alone enters the hold" "event${tab}usage-held${tab}weekly${tab}"
+printf '{}\n' >"$mirror"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account"
+printf 'frame\t%s\t-\t-\t0.95\t%s\tend\n' "$((after + 1920))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
+printf 'frame\t%s\t-\t-\tabsent\tabsent\tend\n' "$((after + 1950))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+pin_mtime "$mirror" "$((after + 2000))"
+watch "$((after + 2000))"
+expect_no_out "a weekly frame over the threshold since the hold keeps the weekly row" "usage-reset"
+rm -rf "$fleet/streamjson/mc-alpha-old-account"
+pin_mtime "$mirror" "$((after + 2050))"
+watch "$((after + 2050))"
+expect_out "no weekly window ends a weekly row held alone" "event${tab}usage-reset${tab}weekly${tab}"
+mc_run mc-usage.sh held --program alpha --now "$((after + 2050))"
+expect_rc "launches are clear once the account reports no weekly window" 1
+rm -rf "$fleet/streamjson/mc-alpha-new-account"
 touch -t 202001010000 "$mirror"
 
 # A drain outside a reset keeps a resume it could not make, uncounted.
