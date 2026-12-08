@@ -306,8 +306,8 @@ case $refusal in
 esac
 pass "[refusal] the wrong-branch text names the accepted form"
 g -C "$clone" switch -q planwright/demo/amendment-3
-g -C "$clone" fetch -q origin
-g -C "$clone" merge -q --ff-only origin/planwright/demo/amendment-3
+g -C "$clone" fetch -q origin || fail "[amendment] could not fetch origin before the status rows"
+g -C "$clone" merge -q --ff-only origin/planwright/demo/amendment-3 || fail "[amendment] the clone's amendment-3 is not behind origin's; the status rows rely on the earlier rows' pushes"
 mkdir -p "$clone/specs/demo"
 for status in Draft Ready Active Done Retired Superseded; do
   printf '# Requirements\n\n**Status:** %s\n' "$status" >"$clone/specs/demo/requirements.md"
