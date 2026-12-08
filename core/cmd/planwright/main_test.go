@@ -205,6 +205,7 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	}{
 		{"an interrupt to the process", func(pid int) int { return pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
 		{"an interrupt to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
+		{"a terminate to the process", func(pid int) int { return pid }, []syscall.Signal{syscall.SIGTERM}, false, exitInterrupted, "interrupted"},
 		{"a hangup to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP}, false, exitHangup, "hung up"},
 		{"an ignored hangup, then an interrupt", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP, syscall.SIGINT}, true, exitInterrupted, "interrupted"},
 	}
