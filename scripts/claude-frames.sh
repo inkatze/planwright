@@ -328,9 +328,14 @@ fi
 
 printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
   -v since="$since" -v verb="$verb" -v sthr="$s_thr" -v wthr="$w_thr" -v label="$LABEL" "$GRAMMAR"'
+  # A reset still ahead and within the hold ceiling.
+  function live(r) { return r + 0 > now + 0 && r + 0 <= now + ceiling }
+  # Against the threshold as a fraction: util * 100 rounds 0.57 to just
+  # under 57, which would clear a reading sitting exactly at it.
+  function hot(u, thr) { return u + 0 >= thr / 100 }
   function take(k, u, r, t) {
     if (u == "-" || u == "absent") return
-    if (r + 0 <= now + 0 || r + 0 > now + ceiling) return
+    if (!live(r)) return
     # A full tie (two workers, one second) takes the higher reading, so the
     # order find lists the files in can never grant clearance.
     if (!(k in reset) || r + 0 > reset[k] + 0 || (r + 0 == reset[k] + 0 && (t + 0 > recv[k] + 0 || (t + 0 == recv[k] + 0 && u + 0 > util[k] + 0)))) {
@@ -345,9 +350,7 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     # that reading resets.
     if (k == "s" && post_recv != "" && post_absent && !post_hot) return "absent"
     if (!(k in reset)) return "unmeasured"
-    # Against the threshold as a fraction: util * 100 rounds 0.57 to just
-    # under 57, which would clear a reading sitting exactly at it.
-    if (util[k] + 0 >= thr / 100) return "above"
+    if (hot(util[k], thr)) return "above"
     if (verb == "clearance" && recv[k] + 0 <= since + 0) return "pre-hold"
     return "below"
   }
@@ -365,7 +368,7 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     if (verb == "clearance" && $2 + 0 > since + 0) {
       if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent = ($3 == "absent") }
       else if ($2 + 0 == post_recv + 0 && $3 != "absent") post_absent = 0
-      if (util_ok($3) && $4 + 0 > now + 0 && $4 + 0 <= now + ceiling && $3 + 0 >= sthr / 100) post_hot = 1
+      if (util_ok($3) && live($4) && hot($3, sthr)) post_hot = 1
     }
     take("s", $3, $4, $2)
     take("w", $5, $6, $2)
