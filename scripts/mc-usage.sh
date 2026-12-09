@@ -1030,12 +1030,12 @@ watch() {
   # hold, a frame from before the last release is no fresh reading either: a
   # stopped worker's from an account switched away from would hold again at
   # every watch until its reset.
-  wa_floor=$(field "$lastf" reset 2>/dev/null) || wa_floor=""
-  mc_valid_uint "$wa_floor" || wa_floor=""
+  release_floor=$(field "$lastf" reset 2>/dev/null) || release_floor=""
+  mc_valid_uint "$release_floor" || release_floor=""
   # A release dated ahead of the clock (a clock stepped back) would floor out
   # every reading until the clock caught up, launching unheld meanwhile.
-  [ -z "$wa_floor" ] || [ "$wa_floor" -le "$NOW" ] || wa_floor=""
-  windows "${since:-${QUOTA_SINCE:-$wa_floor}}"
+  [ -z "$release_floor" ] || [ "$release_floor" -le "$NOW" ] || release_floor=""
+  windows "${since:-${QUOTA_SINCE:-$release_floor}}"
   ABSENT=" "
   if printf '%s\n' "$PREV" | awk '$1 == "session" || $1 == "weekly" { f = 1 } END { exit !f }'; then
     windows_absent "$since"

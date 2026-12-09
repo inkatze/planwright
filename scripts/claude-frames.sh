@@ -197,7 +197,7 @@ if [ "$verb" = persist ]; then
       r = field(body, "resetsAt")
       # Over its limit the window is exhausted, not unreadable: stored at the
       # limit, it holds a clearance until its reset and then ages out.
-      if (u ~/^[0-9]+(\.[0-9]+)?$/ && length(u) <= 16 && u + 0 > 1 && reset_ok(r)) u = 1
+      if (u ~ /^[0-9]+(\.[0-9]+)?$/ && length(u) <= 16 && u + 0 > 1 && reset_ok(r)) u = 1
       if (!util_ok(u) || !reset_ok(r)) return "-\t-"
       return u "\t" r
     }
@@ -257,21 +257,23 @@ if [ "$verb" = persist ]; then
       obj = substr(rest, 1, i - 2)
       s = window(obj, "five_hour")
       w = window(obj, "seven_day")
-      left = s == "absent\tabsent" || w == "absent\tabsent"
+      left_out = s == "absent\tabsent" || w == "absent\tabsent"
       # Left out reads as no limit for that window, whatever other windows the
       # frame carries, unless another key may be that window renamed.
-      nk = split(topkeys(obj), ka, " ")
-      for (q = 1; q <= nk; q++) {
-        k = tolower(ka[q])
-        gsub(/[^a-z0-9]/, "", k)
-        if (s == "absent\tabsent" && k ~ /five|5h|hour|session/) s = "-\t-"
-        if (w == "absent\tabsent" && k ~ /seven|7d|week|day/) w = "-\t-"
+      if (left_out) {
+        nk = split(topkeys(obj), ka, " ")
+        for (q = 1; q <= nk; q++) {
+          k = tolower(ka[q])
+          gsub(/[^a-z0-9]/, "", k)
+          if (s == "absent\tabsent" && k ~ /five|5h|hour|session/) s = "-\t-"
+          if (w == "absent\tabsent" && k ~ /seven|7d|week|day/) w = "-\t-"
+        }
       }
       # A frame leaving a window out with no reading, and not both left out,
       # is stored all unknown rather than refused: refused, an older frame of
       # this worker showing no limits would stay the newest and release.
       if (s !~ /^[0-9]/ && w !~ /^[0-9]/ && !(s == "absent\tabsent" && w == "absent\tabsent")) {
-        if (!left) exit 1
+        if (!left_out) exit 1
         s = w = "-\t-"
       }
       printf "frame\t%s\t%s\t%s\tend\n", now, s, w
@@ -382,12 +384,12 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     # The newest frame received after the hold began says whether the account
     # has each window; on a tie in receipt, one that carries it wins.
     if (verb == "clearance" && $2 + 0 > since + 0) {
-      blank = $3 == "-" && $5 == "-"
-      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent["s"] = ($3 == "absent"); post_absent["w"] = ($5 == "absent"); post_blank = blank }
+      unknown = $3 == "-" && $5 == "-"
+      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent["s"] = ($3 == "absent"); post_absent["w"] = ($5 == "absent"); post_unknown = unknown }
       else if ($2 + 0 == post_recv + 0) {
         if ($3 != "absent") post_absent["s"] = 0
         if ($5 != "absent") post_absent["w"] = 0
-        if (blank) post_blank = 1
+        if (unknown) post_unknown = 1
       }
       if (util_ok($3) && live($4) && hot($3, sthr)) post_hot["s"] = 1
       if (util_ok($5) && live($6) && hot($5, wthr)) post_hot["w"] = 1
@@ -403,7 +405,7 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     else if (verb == "read") v = "measured"
     # A newest post-hold frame with no reading may be a malformed one that
     # replaced the reading of its worker over the threshold: it clears nothing.
-    else if (!post_blank && (s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
+    else if (!post_unknown && (s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
     else v = "held"
     printf "verdict\t%s\n", v
     if (verb == "clearance" && v != "cleared") exit 1
