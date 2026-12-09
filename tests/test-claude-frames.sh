@@ -555,19 +555,19 @@ out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 0 ] || fail "clearance: an account with no weekly window stayed held (exit $rc): $out"
 win "$out" weekly | grep -q "${TAB}absent$" || fail "clearance: the weekly window is not reported absent: $out"
 # A same-second tie in receipt goes to the frame carrying the weekly window,
-# in either listing order.
-for first in absent carrying; do
-  new_home "no-weekly-tie-$first"
-  for w in "$first" absent carrying; do
-    [ -d "$home/fleet/streamjson/$w" ] && continue
-    if [ "$w" = absent ]; then
-      stored absent $((NOW - 60)) 0.10 $((NOW + HOUR)) absent absent
+# whichever of two fixed names holds the one without it, so either listing
+# order is met.
+for absent_at in t1 t2; do
+  new_home "no-weekly-tie-$absent_at"
+  for nm in t1 t2; do
+    if [ "$nm" = "$absent_at" ]; then
+      stored "$nm" $((NOW - 60)) 0.10 $((NOW + HOUR)) absent absent
     else
-      stored carrying $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+      stored "$nm" $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
     fi
   done
   out=$(cf clearance --since "$SINCE" --now "$NOW") || :
-  win "$out" weekly | grep -q "${TAB}below$" || fail "clearance: a same-second frame without the weekly window won the tie ($first made first): $out"
+  win "$out" weekly | grep -q "${TAB}below$" || fail "clearance: a same-second frame without the weekly window won the tie (held by $absent_at): $out"
 done
 # A frame with a renamed key, newer than one showing no limits, holds: it is
 # stored all unknown, so neither window reads absent.

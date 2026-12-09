@@ -113,10 +113,9 @@ waits mission_control_usage_resume_gap seconds after the last and, where a
 mirror written since then or the session reading claude-frames.sh read
 takes (the furthest reset) of the frames received since then shows the
 window, for the higher of them to be under
-mission_control_usage_resume_ceiling percent;
-a run resumes
-at most one session while the gap is on. A probe is a resume too, held back
-and recorded alike. A stopped session that has to wait is queued as a resume
+mission_control_usage_resume_ceiling percent; a run resumes at most one
+session while the gap is on. A probe is a resume too, held back and
+recorded alike. A stopped session that has to wait is queued as a resume
 entry carrying its handover (a staggered one, dropped unresumed once its
 session reads running, awaiting input, completed or parked, or its launcher
 row is gone or names another program, and given a later reset's handover at
@@ -659,10 +658,10 @@ fresh_session() {
       fs_mirror=$(/bin/sh "$script_dir/fleet-usage-gate.sh" windows --now "$RO_NOW" 2>/dev/null) || fs_mirror=""
     fi
   fi
-  FS_PCT=$(printf '%s\n%s\n' "$fs_mirror" "$fs_frames" | S=$1 awk -F '\t' '
+  FS_PCT=$(printf '%s\n%s\n' "$fs_mirror" "$fs_frames" | awk -F '\t' '
     function num(v) { return v ~ /^[0-9]+([.][0-9]+)?$/ }
     $1 == "session" && num($2) { p = int($2); if (m == "" || p > m) m = p }
-    $1 == "window" && $2 == "session" && num($3) && $5 ~ /^[0-9]+$/ && $5 + 0 > ENVIRON["S"] + 0 { p = int($3); if (m == "" || p > m) m = p }
+    $1 == "window" && $2 == "session" && num($3) { p = int($3); if (m == "" || p > m) m = p }
     END { print m }')
 }
 
