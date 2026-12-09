@@ -305,14 +305,14 @@ test('an old reviews snapshot says how old it is', async ($, on) => {
   await ui.unmount()
 })
 
-const IDLE = digestText({ finished: 3 }).replace(/^flight\t.*\n/gm, '').replace(/^waiting\t.*$/m, 'waiting\t0')
+const idle = (mascot: 1 | 2) => digestText({ finished: 3, mascot }).replace(/^flight\t.*\n/gm, '').replace(/^waiting\t.*$/m, 'waiting\t0')
 
 test('a landing plays from its first frame whatever came before, then stops blitting', async ($, on) => {
-  const w = world(on, { digest: digestText().replace(/^waiting\t.*$/m, 'waiting\t0') })
+  const w = world(on, { digest: digestText({ mascot: 2 }).replace(/^waiting\t.*$/m, 'waiting\t0') })
   await boot($, w)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await w.clock.advance(5_000)
-  w.set({ digest: IDLE })
+  w.set({ digest: idle(2) })
   await w.clock.advance(10_000)
   const landing = w.blits.map(b => b.cells)
   expect(landing).toContain(spriteCells('landing', 1).cells)
@@ -323,7 +323,7 @@ test('a landing plays from its first frame whatever came before, then stops blit
 })
 
 test('a still landing is drawn in its settled pose', async ($, on) => {
-  const w = world(on, { digest: IDLE.replace(/^holder\t.*$/m, 'holder\tattended') + '\nknob\tmascot\t1' })
+  const w = world(on, { digest: idle(1).replace(/^holder\t.*$/m, 'holder\tattended') })
   await boot($, w)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const cells = (await ui.findAll({ type: 'Raster' })).map(n => n.props?.cells)
