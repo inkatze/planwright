@@ -600,9 +600,9 @@ cp "$tmp/reference-extra.md" "$tmp/ref$esc.md"
 out="$(/bin/bash "$CHECKER" "$tmp/bad$esc.yml" "$tmp/ref$esc.md" 2>&1)"
 case "$out" in
   *bogus_option*ghost_option* | *ghost_option*bogus_option*)
-    if paths_stripped "$out" &&
-      paths_stripped "$(printf '%s\n' "$out" | grep bogus_option)" "bad$esc.yml" "ref$esc.md" &&
-      paths_stripped "$(printf '%s\n' "$out" | grep ghost_option)" "bad$esc.yml" "ref$esc.md"; then
+    if paths_stripped "$out" \
+      && paths_stripped "$(printf '%s\n' "$out" | grep bogus_option)" "bad$esc.yml" "ref$esc.md" \
+      && paths_stripped "$(printf '%s\n' "$out" | grep ghost_option)" "bad$esc.yml" "ref$esc.md"; then
       echo "ok: the coverage diagnostics name both paths stripped of control/escape bytes"
     else
       echo "FAIL: a coverage diagnostic leaked control/escape bytes (terminal injection) or dropped a path: $(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" >&2
