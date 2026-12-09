@@ -1121,6 +1121,20 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
+- **Task 1.5** — point `convergence`, step `polish`, outcome `halted`, record
+  `.claude/steps/000001/004-step-convergence.rec`; the review stopped at the
+  hard-disqualifier zone (approval matching, SQL and a schema migration in
+  `core/internal/liveswitch` and `core/internal/store`) with nothing applied.
+  Held, each with its recommended fix: `Evaluate` stops at the first slice
+  that errors (carry on and join the errors); a repeated switch-off, or a
+  trial replayed on a reusable record, logs a flip that changed nothing
+  (refuse both); the session-type list is kept twice (one list in
+  `core/internal/call`); a garbled comment on `UpdateSwitch`; six missing
+  test cases. Question: apply these five? One fork beside them: a switch can
+  stay off with nothing raised (a window that closed unclean, a must-allow
+  check that keeps failing, a first step with no report recorded); keep
+  REQ-H1.5 as written, or raise any switch still off at twice its window's
+  length?
 
 ## Deferred
 
