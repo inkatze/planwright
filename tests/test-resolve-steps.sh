@@ -1364,15 +1364,25 @@ got=$(eval "$OUT sh -c 'printf %s \"\$PLANWRIGHT_STEP_PREV_RECORD\"'")
 verdict "the rendered prefix round-trips through a POSIX shell" "prefix round-trip: got '$got'"
 # An absent field renders empty, never unset: with nothing exported every
 # value but the point is the empty string. Outside a work tree, since inside
-# one the worktree, branch, base and kind are filled from git.
+# one the worktree, branch and kind are filled from git and the base defaults.
 mkdir -p "$tmp/nogit"
 OUT=$(cd "$tmp/nogit" && run pre-spec-ready-flip --preamble 2>/dev/null)
-printf '%s\n' "$OUT" | grep -qx 'PLANWRIGHT_STEP_PR_NUMBER=' \
-  && printf '%s\n' "$OUT" | grep -qx 'PLANWRIGHT_STEP_TASK_IDS=' \
-  && printf '%s\n' "$OUT" | grep -qx 'PLANWRIGHT_STEP_POINT=pre-spec-ready-flip' \
-  && printf '%s\n' "$OUT" | grep -qx 'PLANWRIGHT_STEP_PREV_HEAD=' \
-  && printf '%s\n' "$OUT" | grep -qx 'PLANWRIGHT_STEP_NEW_HEAD=' \
-  && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 14 ]
+expected=$(printf '%s\n' \
+  'planwright-step-context-begin' \
+  'PLANWRIGHT_STEP_SPEC=' \
+  'PLANWRIGHT_STEP_TASK_IDS=' \
+  'PLANWRIGHT_STEP_UNIT_KIND=' \
+  'PLANWRIGHT_STEP_BRANCH=' \
+  'PLANWRIGHT_STEP_BASE_BRANCH=' \
+  'PLANWRIGHT_STEP_WORKTREE=' \
+  'PLANWRIGHT_STEP_PR_NUMBER=' \
+  'PLANWRIGHT_STEP_POINT=pre-spec-ready-flip' \
+  'PLANWRIGHT_STEP_ID=' \
+  'PLANWRIGHT_STEP_PREV_RECORD=' \
+  'PLANWRIGHT_STEP_PREV_HEAD=' \
+  'PLANWRIGHT_STEP_NEW_HEAD=' \
+  'planwright-step-context-end')
+[ "$OUT" = "$expected" ]
 verdict "REQ-A1.6: an absent context value renders as the empty string" "absent context value: $OUT"
 # The head fields carry a full commit id or nothing: 40 or 64 lowercase hex.
 for bad in "${head40%?}" "${head40}0" "$(printf '%s' "$head40" | tr a-f A-F)" \
