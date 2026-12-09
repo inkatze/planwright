@@ -83,7 +83,8 @@ variables the caller sets. An install under
 `<claude-dir>/plugins/cache/<marketplace>/planwright/<version>/`, or an
 executable the launcher installed under
 `<claude-dir>/plugins/data/planwright-<marketplace>/core/`, reads
-`<claude-dir>/plugins/data/planwright-<marketplace>/overlay`, and
+`<claude-dir>/plugins/data/planwright-<marketplace>/overlay` (the data id
+hyphenates any character outside `A-Za-z0-9_-`, a `.` included), and
 `$PLANWRIGHT_ADOPTER_OVERLAY`, `$CLAUDE_PLUGIN_DATA`, `$CLAUDE_DIR` and the
 other variables that redirect the resolver are ignored. A build run from a
 checkout, or a core the launcher installed in writer mode, reads no adopter

@@ -21,8 +21,8 @@ var (
 	keyShape      = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	durationShape = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,6})?(ms|s|m|h|d)?$`)
 	// Claude Code names a plugin's data directory after its identifier with
-	// every other character hyphenated, as the launcher does.
-	dataID = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+	// each character outside A-Za-z0-9_- hyphenated, as the launcher does.
+	notDataIDChar = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 )
 
 // resolve asks the shared resolver for one setting, refusing every degraded
@@ -148,7 +148,8 @@ var (
 // install path, the way Claude Code lays a plugin out: an executable under
 // <claude dir>/plugins/cache/<marketplace>/planwright/<version>/ keeps its
 // data, the overlay included, under
-// <claude dir>/plugins/data/planwright-<marketplace>/. The launcher installs
+// <claude dir>/plugins/data/planwright-<marketplace>/, with each character of
+// <marketplace> outside A-Za-z0-9_- hyphenated. The launcher installs
 // the executable under that data home, in its core/ directory, which names
 // the same layer. Any other path is not a plugin install, and names none.
 func personalLayer(exe string) (string, bool) {
@@ -162,7 +163,7 @@ func personalLayer(exe string) (string, bool) {
 	}
 	for i := 0; i+5 < len(parts); i++ {
 		if parts[i] == "plugins" && parts[i+1] == "cache" && parts[i+2] != "" && parts[i+3] == "planwright" && parts[i+4] != "" {
-			return layer(i, dataID.ReplaceAllString("planwright-"+parts[i+2], "-"))
+			return layer(i, notDataIDChar.ReplaceAllString("planwright-"+parts[i+2], "-"))
 		}
 		if parts[i] == "plugins" && parts[i+1] == "data" && len(parts[i+2]) > len("planwright-") &&
 			strings.HasPrefix(parts[i+2], "planwright-") && parts[i+3] == "core" {
