@@ -19,9 +19,9 @@ REQ-H1.5).
   `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
   new window opening at the slice's next input). An act that would turn
   nothing is refused and leaves its record unused: an early go-live of a slice
-  already live, a switch off of one the operator already turned off, and a
-  return to the trial of one already off and not held whose window, if one is
-  open, is clean.
+  already live everywhere, a switch off of one the operator already turned
+  off, and a return to the trial of one already off and not held that has no
+  unclean window, open or closed.
 - **No session.** There is no call that sets a switch without one of the two
   above, and no command of the executable reaches one.
 
