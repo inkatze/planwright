@@ -324,8 +324,9 @@ screen_file() {
     unreadable=1
     return
   fi
-  # The same test as the directory walk's filter below.
-  if [ "$gl_passed" -eq 1 ] && [ "$(tr -dc '\000' <"$1" | wc -c)" -eq 0 ]; then
+  # The same test as the directory walk's filter below. A read tr fails counts
+  # as a NUL byte, so the file goes on to grep rather than past it.
+  if [ "$gl_passed" -eq 1 ] && [ "$({ tr -dc '\000' <"$1" || printf x; } | wc -c)" -eq 0 ]; then
     return
   fi
   oIFS2=$IFS
@@ -435,7 +436,7 @@ else
             f=$1
             shift
             n=$((n - 1))
-            if [ ! -r "$f" ] || [ "$(tr -dc "\000" <"$f" | wc -c)" -ne 0 ]; then
+            if [ ! -r "$f" ] || [ "$({ tr -dc "\000" <"$f" || printf x; } | wc -c)" -ne 0 ]; then
               set -- "$@" "$f"
             fi
           done

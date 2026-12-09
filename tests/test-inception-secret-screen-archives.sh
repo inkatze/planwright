@@ -222,6 +222,26 @@ run_cases() {
 }
 
 run_cases "stub gitleaks" "$stub:$PATH"
+
+# The NUL-byte test reads the file with tr. A read that fails there (the file
+# vanished or the disk errored after the readability check) must send the file
+# on to the built-in rules, never past them as text gitleaks already judged.
+real_tr="$(command -v tr)"
+trfail="$tmp/trfail"
+mkdir -p "$trfail"
+cat >"$trfail/tr" <<TRSHIM
+#!/bin/sh
+if [ "\$1" = -dc ] && [ "\$2" = '\\000' ]; then
+  echo "tr: read error" >&2
+  exit 1
+fi
+exec "$real_tr" "\$@"
+TRSHIM
+chmod 755 "$trfail/tr"
+out="$(PATH="$trfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$leaky/notes.txt" 2>&1)"
+assert_eq "a failed NUL-byte read on a file is not taken as clean" "1" "$?"
+out="$(PATH="$trfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$leaky" 2>&1)"
+assert_eq "a failed NUL-byte read in a directory walk is not taken as clean" "1" "$?"
 if command -v gitleaks >/dev/null 2>&1; then
   run_cases "real gitleaks" "$PATH"
 else
