@@ -357,8 +357,8 @@ pass "[doc] /spec-kickoff resolves the working location before reading the bundl
 # neither leave a fresh worktree and branch behind nor walk in place on
 # whatever branch the session is on.
 # shellcheck disable=SC2016 # the backticks are literal text under test
-case $flat in *'if neither and the main view holds the bundle, create both, then `git switch -c <branch>` inside it, off the main view; else stop (no bundle).'*) ;; *) fail "[doc] /spec-kickoff creates the spec worktree and branch without a bundle, or walks in place when it has none" ;; esac
-pass "[doc] /spec-kickoff creates the spec worktree and branch only for a bundle the main view holds, and stops otherwise"
+case $flat in *'if neither and the main view'"'"'s bundle passes step 3'"'"'s file and status checks, create both, then `git switch -c <branch>` inside it, off the main view; else stop with step 3'"'"'s finding.'*) ;; *) fail "[doc] /spec-kickoff creates the spec worktree and branch for a bundle step 3 refuses, or walks in place when it has none" ;; esac
+pass "[doc] /spec-kickoff creates the spec worktree and branch only for a bundle step 3 accepts, and stops otherwise"
 
 # Step 2 picks the branch before step 3 asks what the human brings, so an
 # amendment declared then cannot move the kickoff onto its amendment branch.

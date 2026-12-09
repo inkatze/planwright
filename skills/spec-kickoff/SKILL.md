@@ -138,8 +138,9 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
      exists, print the re-open hand-launch (`claude --worktree <spec>-spec`) and stop;
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither and the main
-     view holds the bundle, create both, then `git switch -c <branch>` inside
-     it, off the main view; else stop (no bundle).
+     view's bundle passes step 3's file and status checks, create both, then
+     `git switch -c <branch>` inside it, off the main view; else stop with step
+     3's finding.
    - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
      write the brief in place, skip every branch/commit/push/PR step, and surface
      at the end what was skipped.
