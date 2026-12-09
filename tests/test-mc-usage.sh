@@ -491,7 +491,7 @@ expect_out "both windows enter the hold" "event${tab}usage-held${tab}session${ta
 printf '{}\n' >"$mirror"
 pin_mtime "$mirror" "$((after + 1480))"
 mkdir -p "$fleet/streamjson/mc-alpha-new-account"
-printf 'frame\t%s\tabsent\tabsent\t-\t-\tend\n' "$((after + 1450))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+printf 'frame\t%s\tabsent\tabsent\t0.1\t%s\tend\n' "$((after + 1450))" "$((after + 1000))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 write_tracked "$(printf '%s\n' 'fleet_usage_session_downshift: 80' 'fleet_usage_session_reduce_concurrency: 70')"
 watch "$((after + 1480))"
 expect_rc "a watch whose clearance cannot run" 0
@@ -520,7 +520,8 @@ mc_run quota-hold.sh hold --vendor claude --unit "alpha:no-limits-one" --step wo
 case $RC in 0 | 3) ok "a fixture quota hold before the switch to no limits" ;; *) fail "the no-limits fixture quota hold failed ($RC): $ERR" ;; esac
 printf '{}\n' >"$mirror"
 pin_mtime "$mirror" "$((after + 1800))"
-mkdir -p "$fleet/streamjson/mc-alpha-new-account"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account"
+printf 'frame\t%s\t0.95\t%s\t0.95\t%s\tend\n' "$((after + 1690))" "$((after + 6000))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
 printf 'frame\t%s\tabsent\tabsent\tabsent\tabsent\tend\n' "$((after + 1750))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 watch "$((after + 1800))"
 expect_rc "a watch once the account reports no limits at all" 0
@@ -528,7 +529,14 @@ expect_out "no limits at all releases the quota hold" "released-quota${tab}claud
 expect_out "no limits at all ends both windows' rows" "event${tab}usage-reset${tab}session.weekly${tab}"
 mc_run mc-usage.sh held --program alpha --now "$((after + 1800))"
 expect_rc "launches are clear once the account reports no limits at all" 1
-rm -rf "$fleet/streamjson/mc-alpha-new-account"
+# The next watch has no hold to date its readings from: one received before
+# the release (the earlier account's, its reset days out) starts no new hold.
+pin_mtime "$mirror" "$((after + 1850))"
+watch "$((after + 1850))"
+expect_no_out "a reading from before the release does not hold again" "usage-held"
+mc_run mc-usage.sh held --program alpha --now "$((after + 1850))"
+expect_rc "launches stay clear on the watch after the release" 1
+rm -rf "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account"
 
 # A weekly row held alone ends the same way once the newest frame since leaves
 # the weekly window out, unless a frame since reads it over the threshold.
@@ -537,13 +545,16 @@ pin_mtime "$mirror" "$((after + 1900))"
 watch "$((after + 1900))"
 expect_out "the weekly window alone enters the hold" "event${tab}usage-held${tab}weekly${tab}"
 printf '{}\n' >"$mirror"
-mkdir -p "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account"
+mkdir -p "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account" "$fleet/streamjson/mc-alpha-pre-hold"
+# The pre-hold frame's later reset makes it the weekly reading read takes, so
+# only clearance's rule on a hot frame since the hold keeps the row.
+printf 'frame\t%s\t-\t-\t0.2\t%s\tend\n' "$((after + 1890))" "$((after + 90000))" >"$fleet/streamjson/mc-alpha-pre-hold/ratelimit"
 printf 'frame\t%s\t-\t-\t0.95\t%s\tend\n' "$((after + 1920))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
-printf 'frame\t%s\t-\t-\tabsent\tabsent\tend\n' "$((after + 1950))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+printf 'frame\t%s\t0.1\t%s\tabsent\tabsent\tend\n' "$((after + 1950))" "$((after + 5000))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 pin_mtime "$mirror" "$((after + 2000))"
 watch "$((after + 2000))"
 expect_no_out "a weekly frame over the threshold since the hold keeps the weekly row" "usage-reset"
-rm -rf "$fleet/streamjson/mc-alpha-old-account"
+rm -rf "$fleet/streamjson/mc-alpha-old-account" "$fleet/streamjson/mc-alpha-pre-hold"
 pin_mtime "$mirror" "$((after + 2050))"
 watch "$((after + 2050))"
 expect_out "no weekly window ends a weekly row held alone" "event${tab}usage-reset${tab}weekly${tab}"

@@ -48,7 +48,8 @@ each resets at: the status-line mirror (scripts/fleet-usage-gate.sh
 windows), and for a window the mirror lacks, the reading the stream-json
 workers' frames give (scripts/claude-frames.sh read), so a host running
 only headless sessions still reads them; while a hold lasts, only a frame
-received after it began counts. A held claude quota (scripts/quota-hold.sh,
+received after it began counts, and with none, only one received after the
+last release (the reset record's reset). A held claude quota (scripts/quota-hold.sh,
 a session that died on a limit) is a window too, named `quota`, resetting at
 the time its refusal stated.
 
@@ -1021,8 +1022,13 @@ watch() {
   [ -z "$PREV" ] || since=$(field "$holdf" since)
   quota || mc_fail "cannot read the claude quota hold"
   cleared
-  # A held quota with no usage hold recorded began at its own since.
-  windows "${since:-$QUOTA_SINCE}"
+  # A held quota with no usage hold recorded began at its own since. With no
+  # hold, a frame from before the last release is no fresh reading either: a
+  # stopped worker's from an account switched away from would hold again at
+  # every watch until its reset.
+  wa_floor=$(field "$lastf" reset 2>/dev/null) || wa_floor=""
+  mc_valid_uint "$wa_floor" || wa_floor=""
+  windows "${since:-${QUOTA_SINCE:-$wa_floor}}"
   ABSENT=" "
   if printf '%s\n' "$PREV" | awk '$1 == "session" || $1 == "weekly" { f = 1 } END { exit !f }'; then
     windows_absent "$since"
