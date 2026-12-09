@@ -28,7 +28,8 @@ done
 
 # A queued launch the launcher refuses for a reason that may pass (a held
 # name, the admission gate), or a queued resume that fails, is tried at this
-# many reset drains before it is reported failed.
+# many counted drains (reset drains, and every drain for a staggered resume)
+# before it is reported failed.
 MAX_ATTEMPTS=3
 
 usage() {
@@ -47,7 +48,9 @@ each resets at: the status-line mirror (scripts/fleet-usage-gate.sh
 windows), and for a window the mirror lacks, the reading the stream-json
 workers' frames give (scripts/claude-frames.sh read), so a host running
 only headless sessions still reads them; while a hold lasts, only a frame
-received after it began counts. A held claude quota (scripts/quota-hold.sh,
+received after it began counts, and with none, only one received after the
+last release (the time the reset record says the watch released, ignored
+when it lies ahead of the clock). A held claude quota (scripts/quota-hold.sh,
 a session that died on a limit) is a window too, named `quota`, resetting at
 the time its refusal stated.
 
@@ -55,11 +58,19 @@ THE HOLD starts when a window reaches mission_control_usage_hold percent
 (`off` holds on the quota alone) and lasts until every held window's reset
 epoch has passed, or a fresh reading of it is under the threshold, so a
 mirror gone stale while the account is held does not hold it past the
-reset. The quota is the exception: a stated reset passing is no evidence
+reset. A held session or weekly window with no fresh reading also ends
+once the frames since the hold began leave it out, as clearance reads them
+below (an account switched to without that window, or with no limits at
+all). While the newest frame since the hold began reads neither window,
+neither a lower reading nor a window left out ends a row (that frame may
+have replaced a reading over the threshold), so the row lasts to its reset
+unless the hold is `off` and the window has a fresh reading. The quota is
+the exception: a stated reset passing is no evidence
 its limit cleared, so it lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
-began, under that window's lowest restriction threshold) or the operator
-resumes it (quota-hold.sh resume). Once its stated reset has passed with
+began, under that window's lowest restriction threshold, a window excepted
+on an account whose frames since leave it out) or the operator resumes it
+(quota-hold.sh resume). Once its stated reset has passed with
 nothing else held, the watch probes: it resumes one stopped session alone,
 the longest held, so its reading can show whether the limit cleared, and
 the rest wait for that reading. Each stated reset is probed once; with no
@@ -89,12 +100,35 @@ and when its channel is dead, recovered first (fleet-streamjson.sh recover
 --cwd <its launch directory>). An entry that does not start is kept and
 tried again at each later drain: a launch the budget does not admit, a
 launch the launcher refuses with exit 3 or 4, and a resume that fails.
-Only a reset drain counts an attempt, and the launcher's refusal or the
-failed resume counted at three reset drains is reported failed and
-dropped; a budget refusal is never counted. A reset drain's kept and
+Only a reset drain counts an attempt (a staggered resume, THE STAGGER,
+counts one at every drain), and the launcher's refusal or the failed resume
+counted three times is reported failed and dropped; a budget refusal is
+never counted. A reset drain's kept and
 failed entries go in its reset record, so the report names them; a later
 drain records only what it launched, resumed or dropped as failed, and
 only prints what it keeps.
+
+THE STAGGER. A session stopped for hours has lost its prompt cache, so its
+first resumed turn re-reads its whole context, and resuming every stopped
+session at once spends the fresh window in a minute. Resumes therefore go
+one at a time host-wide, under <fleet-home>/mission-control/usage-resume.lock,
+each recorded in <fleet-home>/mission-control/usage-resume.last: the next
+waits mission_control_usage_resume_gap seconds after the last and, where a
+mirror written since then or the session reading claude-frames.sh read
+takes (the furthest reset) of the frames received since then shows the
+window, for the higher of them to be under
+mission_control_usage_resume_ceiling percent; a run resumes at most one
+session while the gap is on. A probe is a resume too, held back and
+recorded alike. A stopped session that has to wait is queued as a resume
+entry carrying its handover (a staggered one, dropped unresumed once its
+session reads running, awaiting input, completed or parked, or its launcher
+row is gone or names another program, and given a later reset's handover at
+that reset), and a queued
+resume that has to wait stays queued; waiting counts no attempt, but a
+staggered resume that fails counts one at every drain. A lock that cannot
+be taken at all is gone on without, still after the gap, and a session
+whose staggered entry cannot be written resumes at once when the run has
+resumed none yet, else is reported failed.
 
 Usage:
   mc-usage.sh [watch] [--program <p>] [--now <epoch>]
@@ -104,6 +138,7 @@ Usage:
       write the reset record; one line per act:
         held<TAB><window><TAB><percent|-><TAB><reset epoch|->
         probe<TAB><session>                               resumed alone
+        kept<TAB>probe<TAB><why>                          held by the stagger
         released-quota<TAB>claude
         launched<TAB><id><TAB><session>
         resumed<TAB><session>
@@ -132,10 +167,11 @@ Usage:
   mc-usage.sh drop --program <p> <id>
       prints dropped<TAB><id>
   mc-usage.sh drain --program <p> [--now <epoch>]
-      launch the queue and resume the sessions a limit stopped now, printing
-      the watch's launched, resumed, kept and failed lines; it releases no
-      quota and writes no reset record (refused while a hold lasts, a window
-      whose reset has passed aside, the quota only once its store is clear)
+      launch the queue and resume the sessions a limit stopped now, as the
+      stagger lets them, printing the watch's launched, resumed, kept and
+      failed lines; it releases no quota and writes no reset record
+      (refused while a hold lasts, a window whose reset has passed aside,
+      the quota only once its store is clear)
   mc-usage.sh report --program <p>
       what the first wake after the latest reset tells the operator, and
       nothing else: since the hold began, each landing (session-landed),
@@ -147,7 +183,11 @@ Usage:
         landed|decision|failed|bypass|kept<TAB><subject><TAB><text>
 
 Exit codes: 0 done (held: held); 1 clear (held), a store that cannot be
-read or written, an invalid threshold, a drain refused under a hold, or a
+read or written, an invalid knob (the hold threshold, the resume gap or
+ceiling; a watch fails on one after setting or keeping the hold, but
+before releasing one, so launches stay held past the reset, and with no
+hold before it drains), a drain
+refused under a hold, or a
 blocked daemon gate (watch, drain); 2 usage, or a broken install; 3 the
 program is not configured, or no such entry (drop). Exit 1 is both clear
 and a failure, so a caller reads clear only from the printed `clear`.
@@ -219,6 +259,12 @@ parse_hold() {
   esac
 }
 
+# parse_gap: the resume gap, whole seconds up to a day; 0 turns it off.
+parse_gap() {
+  mc_valid_uint "$1" && [ "$1" -le 86400 ] || return 1
+  printf '%s\n' "$1"
+}
+
 valid_scope() {
   [ "${#1}" -le 128 ] || return 1
   case $1 in
@@ -247,6 +293,38 @@ abs_dir() { # abs_dir <flag> <dir>
   (cd -- "$2" && pwd -P)
 }
 
+# new_entry <action> <brief file|""> <kind> <scope> <backend> <cwd> <repo>
+# <rules> <worker> <origin> [<extra record lines>]: stage one queue entry and
+# commit it whole, printing its id; fails with nothing left behind, saying
+# why on stderr.
+new_entry() {
+  ne_hex=$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+  case $ne_hex in "" | *[!0-9a-f]*)
+    printf '%s\n' "$prog: cannot draw an entry id" >&2
+    return 1
+    ;;
+  esac
+  ne_id="q$NOW.$ne_hex"
+  ne_stage=$(mktemp -d "$queue/.new.XXXXXX") || {
+    printf '%s\n' "$prog: cannot stage the entry" >&2
+    return 1
+  }
+  if {
+    [ -z "$2" ] || cp -- "$2" "$ne_stage/brief"
+  } && {
+    printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\t%s\nqueued\t%s\norigin\t%s\n' "$ne_id" "$1" "$NOW" "${10}"
+    printf 'kind\t%s\nscope\t%s\nbackend\t%s\ncwd\t%s\nrepo\t%s\n' "${3:--}" "${4:--}" "${5:--}" "${6:--}" "${7:--}"
+    printf 'rules\t%s\nworker\t%s\nattempts\t0\n' "${8:--}" "${9:--}"
+    [ -z "${11:-}" ] || printf '%s\n' "${11}"
+  } >"$ne_stage/entry" && mv "$ne_stage" "$queue/$ne_id"; then
+    printf '%s\n' "$ne_id"
+    return 0
+  fi
+  rm -rf "$ne_stage"
+  printf '%s\n' "$prog: cannot write the entry" >&2
+  return 1
+}
+
 # queue_ids: the ids of the queued entries, sorted.
 queue_ids() {
   (cd "$queue" && set +f && for d in q*; do [ -f "$d/entry" ] && printf '%s\n' "$d"; done) | sort
@@ -256,17 +334,17 @@ queue_ids() {
 field() { mc_kv "$1" "$2"; }
 
 # windows [since]: WIN, `<window> <percent> <reset>` lines, a window no source
-# reads left out. With a hold since <since>, a frame received no later is no
-# fresh reading: frames carry no age limit, so an older, lower one would end
-# the hold while the account is still near the limit.
+# reads left out. Given <since> (a hold's start or the last release), frames
+# received no later are no fresh reading, dropped by read before it picks:
+# frames carry no age limit, so an older, lower one would end the hold while
+# the account is still near the limit.
 windows() {
   wi_mirror=$(/bin/sh "$script_dir/fleet-usage-gate.sh" windows --now "$NOW" 2>/dev/null) || wi_mirror=""
-  wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$NOW" 2>/dev/null) || wi_frames=""
-  WIN=$(printf '%s\n%s\n' "$wi_mirror" "$wi_frames" | S=${1:-} awk -F '\t' '
+  wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read ${1:+--since "$1"} --now "$NOW" 2>/dev/null) || wi_frames=""
+  WIN=$(printf '%s\n%s\n' "$wi_mirror" "$wi_frames" | awk -F '\t' '
     function ok(p, r) { return p ~ /^[0-9]+([.][0-9]+)?$/ && p + 0 <= 100 && r ~ /^[0-9]+$/ }
-    function fresh(t) { return ENVIRON["S"] == "" || (t ~ /^[0-9]+$/ && t + 0 > ENVIRON["S"] + 0) }
     ($1 == "session" || $1 == "weekly") && ok($2, $3) && !($1 in w) { w[$1] = int($2) " " $3 }
-    $1 == "window" && ($2 == "session" || $2 == "weekly") && ok($3, $4) && fresh($5) && !($2 in w) { w[$2] = int($3) " " $4 }
+    $1 == "window" && ($2 == "session" || $2 == "weekly") && ok($3, $4) && !($2 in w) { w[$2] = int($3) " " $4 }
     END { if ("session" in w) print "session " w["session"]; if ("weekly" in w) print "weekly " w["weekly"] }')
 }
 
@@ -327,8 +405,9 @@ live_rows() {
 
 # cleared: QCLEAR 1 on the only evidence that a claude limit cleared, a
 # reading of each window received after the quota hold began and under that
-# window's lowest restriction threshold (scripts/claude-frames.sh
-# clearance). A stated reset passing is no evidence.
+# window's lowest restriction threshold, or frames since that leave the
+# window out (scripts/claude-frames.sh clearance). A stated
+# reset passing is no evidence.
 cleared() {
   QCLEAR=0
   [ "$QUOTA" = held ] && [ -n "$QUOTA_SINCE" ] || return 0
@@ -338,11 +417,35 @@ cleared() {
   return 0
 }
 
+# windows_absent <since>: ABSENT, the windows (session, weekly) the newest
+# frame received after <since> leaves out with no frame since at or over its
+# threshold and not yet reset (scripts/claude-frames.sh clearance), with a
+# space before and after each, as hold_now matches " <window> ": the account
+# has no such window, and a row an earlier account left for it holds nothing.
+# FRAME_UNKNOWN 1 when that newest frame reads neither window: it may have
+# replaced its worker's reading over the threshold, so no lower reading ends
+# a row while it stands (a hold turned off still ends one with a reading).
+windows_absent() {
+  ABSENT=" "
+  FRAME_UNKNOWN=0
+  [ -n "$1" ] || return 0
+  # Exit 1 is clearance not granted, still an answer. Any other failure reads
+  # no window absent and no newest frame unknown, so a row still ends at its
+  # reset or on a fresh reading under the threshold.
+  wa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null)
+  case $? in 0 | 1) ;; *) return 0 ;; esac
+  ABSENT=" $(printf '%s\n' "$wa_out" | awk -F '\t' '$1 == "window" && ($2 == "session" || $2 == "weekly") && $7 == "absent" { printf "%s ", $2 }')"
+  if printf '%s\n' "$wa_out" | awk -F '\t' '$1 == "newest" && $2 == "unknown" { f = 1 } END { exit !f }'; then
+    FRAME_UNKNOWN=1
+  fi
+  return 0
+}
+
 # hold_now <threshold>: CUR, the windows held at NOW, from the readings, the
 # hold so far, the quota and its clearance.
 hold_now() {
-  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW awk '
-    BEGIN { part = 1; now = ENVIRON["N"] + 0 }
+  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW A="${ABSENT:- }" U=${FRAME_UNKNOWN:-0} awk '
+    BEGIN { part = 1; now = ENVIRON["N"] + 0; absent = ENVIRON["A"]; unknown = ENVIRON["U"] == 1 }
     $0 == "--" { part++; next }
     NF == 0 { next }
     part == 1 { pct[$1] = $2; rst[$1] = $3; seen[$1] = 1; next }
@@ -354,7 +457,8 @@ hold_now() {
         w = order[i]
         if (w == "quota" || (w in cur)) continue
         if (prst[w] != "-" && now >= prst[w] + 0) continue
-        if ((w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
+        if ((w in seen) && (thr == "off" || (!unknown && pct[w] < thr + 0))) continue
+        if (!unknown && index(absent, " " w " ")) continue
         cur[w] = ppct[w] " " prst[w]
       }
       if (qstate == "held" && qclear != 1) cur["quota"] = "- " qreset
@@ -482,15 +586,16 @@ noted() {
 }
 
 # retry <entry dir> <id> <why>: a queued entry that may succeed later is
-# kept. Only a reset drain counts the attempt, and the MAX_ATTEMPTS-th it
-# counts reports the entry failed and drops it.
+# kept. Only a reset drain counts the attempt, but a staggered resume counts
+# one at every drain, since only drains after its reset ever try it; the
+# MAX_ATTEMPTS-th counted reports the entry failed and drops it.
 retry() {
-  if [ "$DR_RESET" = 1 ]; then
+  if [ "$DR_RESET" = 1 ] || [ "$(field "$1/entry" staggered)" = 1 ]; then
     rt_n=$(field "$1/entry" attempts)
     mc_valid_uint "$rt_n" || rt_n=0
     rt_n=$((rt_n + 1))
     if [ "$rt_n" -ge "$MAX_ATTEMPTS" ]; then
-      outcome failed "$2" "refused at $rt_n reset drains: $3"
+      outcome failed "$2" "refused at $rt_n counted drains: $3"
       rm -rf -- "$1"
       return 0
     fi
@@ -519,6 +624,9 @@ stopped() {
   for st_id in $(queue_ids); do
     valid_id "$st_id" || continue
     [ "$(field "$queue/$st_id/entry" action)" = resume ] || continue
+    # A staggered entry carries an earlier reset's handover; its session,
+    # if still stopped, is listed below with the time it stopped.
+    [ "$(field "$queue/$st_id/entry" staggered)" != 1 ] || continue
     st_w=$(field "$queue/$st_id/entry" worker)
     st_t=$(field "$queue/$st_id/entry" queued)
     { mc_valid_handle "$st_w" && mc_valid_uint "$st_t"; } || continue
@@ -540,6 +648,121 @@ stopped() {
   printf '%s' "$st_q" | awk 'NF == 3 && !seen[$2]++' | sort -n -k1,1 -k2,2
 }
 
+# resume_knobs: GAP and CEIL, the stagger's knobs; fails naming the invalid
+# one. Read on every watch, not only at a reset, so a bad one shows at once.
+resume_knobs() {
+  GAP=$(mc_knob mission_control_usage_resume_gap parse_gap) || return 1
+  CEIL=$(mc_knob mission_control_usage_resume_ceiling parse_hold) || return 1
+}
+
+# fresh_session <since>: FS_PCT, the higher session-window percent of the
+# mirror, when written after <since>, and the reading claude-frames.sh read
+# takes (the furthest reset) of the frames received after <since>; empty with
+# none.
+fresh_session() {
+  fs_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --since "$1" --now "$RO_NOW" 2>/dev/null) || fs_frames=""
+  fs_mirror=""
+  fs_path=$(/bin/sh "$script_dir/fleet-usage-gate.sh" mirror-path 2>/dev/null) || fs_path=""
+  if [ -n "$fs_path" ] && [ -f "$fs_path" ]; then
+    # shell-gnu-only-flag: BSD stat -f is the fallback when GNU stat -c fails
+    fs_t=$(stat -L -c %Y "$fs_path" 2>/dev/null || stat -L -f %m "$fs_path" 2>/dev/null)
+    if mc_valid_uint "$fs_t" && [ "$fs_t" -gt "$1" ]; then
+      fs_mirror=$(/bin/sh "$script_dir/fleet-usage-gate.sh" windows --now "$RO_NOW" 2>/dev/null) || fs_mirror=""
+    fi
+  fi
+  FS_PCT=$(printf '%s\n%s\n' "$fs_mirror" "$fs_frames" | awk -F '\t' '
+    function num(v) { return v ~ /^[0-9]+([.][0-9]+)?$/ }
+    $1 == "session" && num($2) { p = int($2); if (m == "" || p > m) m = p }
+    $1 == "window" && $2 == "session" && num($3) { p = int($3); if (m == "" || p > m) m = p }
+    END { print m }')
+}
+
+# resume_gate: the stagger's state for one run, set once the fleet home is.
+resume_gate() {
+  # The record's name holds a dot, so no program's runtime directory takes it.
+  RO_REC="$FH/mission-control/usage-resume.last"
+  RO_LOCK="$FH/mission-control/usage-resume.lock"
+  RO_SHUT=""
+  RO_DONE=0
+  RO_NOW=$NOW
+}
+
+# resume_open: 0 when the stagger lets a stopped session resume now, with the
+# host's resume lock held (release it with resume_close); 1 with RO_WHY and
+# no lock. A lock that cannot be taken at all is gone on without, still after
+# the gap: the stagger must never strand a session. A refusal, and a resume
+# made, shut the gate for the rest of the run (RO_SHUT).
+resume_open() {
+  RO_WHY=""
+  if [ -n "$RO_SHUT" ]; then
+    RO_WHY=$RO_SHUT
+    return 1
+  fi
+  pw_lock_try "$RO_LOCK"
+  case $? in
+    0) ;;
+    1)
+      RO_WHY="another program holds the host's resume gate; this one waits"
+      RO_SHUT=$RO_WHY
+      return 1
+      ;;
+    *) printf '%s\n' "$prog: cannot take the host's resume lock; going on without it" >&2 ;;
+  esac
+  # A run can reach its resume long after it read NOW, so the gap is measured
+  # on a fresh clock unless the caller pinned one.
+  RO_NOW=$NOW
+  if [ -z "$now" ]; then
+    RO_NOW=$(mc_now)
+    mc_valid_uint "$RO_NOW" || RO_NOW=$NOW
+  fi
+  ro_last=$(field "$RO_REC" at 2>/dev/null)
+  # A last resume more than a gap ahead is a clock stepped back, no gap to
+  # wait; one less ahead is another program's, whose run read the clock later.
+  if mc_valid_uint "$ro_last" && [ "$ro_last" -le $((RO_NOW + GAP)) ]; then
+    if [ "$RO_NOW" -lt $((ro_last + GAP)) ]; then
+      RO_WHY=$(gap_why "$ro_last")
+    elif [ "$CEIL" != off ]; then
+      fresh_session "$ro_last"
+      if [ -n "$FS_PCT" ] && [ "$FS_PCT" -ge "$CEIL" ]; then
+        RO_WHY="the session window read $FS_PCT% after the last resume, at or over the $CEIL% resume ceiling"
+      fi
+    fi
+  fi
+  [ -n "$RO_WHY" ] || return 0
+  RO_SHUT=$RO_WHY
+  resume_close
+  return 1
+}
+
+# gap_why <at>: why a resume waits out the gap after the one at <at>.
+gap_why() {
+  printf 'waiting out the resume gap: the last resume was at %s, the next goes from %s' "$(mc_iso "$1")" "$(mc_iso $(($1 + GAP)))"
+}
+
+# record_resume <session>: record a resume as the host's latest, which the
+# next resume_open measures its gap from, and shut the gate for the run even
+# when the record cannot be written. The clock and the record are read again
+# here, since a resume made without the lock may follow another program's,
+# and the record never moves back within a gap (a writer that read the clock
+# earlier).
+record_resume() {
+  rr_at=$RO_NOW
+  if [ -z "$now" ]; then
+    rr_t=$(mc_now)
+    ! mc_valid_uint "$rr_t" || [ "$rr_t" -le "$rr_at" ] || rr_at=$rr_t
+  fi
+  rr_last=$(field "$RO_REC" at 2>/dev/null)
+  if mc_valid_uint "$rr_last" && [ "$rr_last" -gt "$rr_at" ] && [ "$rr_last" -le $((rr_at + GAP)) ]; then
+    rr_at=$rr_last
+  fi
+  printf 'format\t1\nat\t%s\nprogram\t%s\nsession\t%s\n' "$rr_at" "$program" "$1" | mc_write "$RO_REC" \
+    || printf '%s\n' "$prog: cannot record the resume of $1; another program may resume before its gap" >&2
+  RO_DONE=1
+  [ "$GAP" -eq 0 ] || RO_SHUT=$(gap_why "$rr_at")
+}
+
+resume_close() { pw_lock_release "$RO_LOCK" || :; }
+
 # probe: a claude quota hold's stated reset has passed with nothing else
 # held, and a stated reset is no evidence, so one stopped session, the
 # longest held, is resumed alone to bring the reading that is; the rest wait
@@ -550,17 +773,29 @@ stopped() {
 probe() {
   [ "$(field "$probef" reset 2>/dev/null)" != "$QUOTA_RESET" ] || return 0
   FH=$(mc_fleet_home) || mc_fail "cannot resolve the fleet home"
+  OUTCOMES=""
+  resume_gate
+  # Every program on the account may reach its probe in the same tick; the
+  # stagger lets one through, and the rest try again at the next watch.
+  if ! resume_open; then
+    printf 'kept\tprobe\t%s\n' "$RO_WHY"
+    return 0
+  fi
   pb_list=$(stopped)
   if [ -z "$pb_list" ]; then
+    resume_close
     printf 'format\t1\nreset\t%s\nat\t%s\nsession\t-\n' "$QUOTA_RESET" "$NOW" | mc_write "$probef" \
       || mc_fail "cannot record the probe"
     printf 'event\tusage-probe\tquota\t%s\n' "the claude limit's stated reset passed with no stopped session to probe; launches stay held until a session's reading shows it cleared, or the operator runs quota-hold.sh resume --vendor claude"
     return 0
   fi
-  OUTCOMES=""
-  pb_msg=$(mktemp "$udir/.handover.XXXXXX") || mc_fail "cannot write the probe's handover"
+  pb_msg=$(mktemp "$udir/.handover.XXXXXX") || {
+    resume_close
+    mc_fail "cannot write the probe's handover"
+  }
   handover_text quota >"$pb_msg" || {
     rm -f "$pb_msg"
+    resume_close
     mc_fail "cannot write the probe's handover"
   }
   pb_rest=$pb_list
@@ -579,12 +814,15 @@ probe() {
     else
       [ "$3" = - ] || rm -rf "${queue:?}/$3"
       rm -f "$pb_msg"
+      record_resume "$2"
+      resume_close
       printf 'format\t1\nreset\t%s\nat\t%s\nsession\t%s\n' "$QUOTA_RESET" "$NOW" "$2" | mc_write "$probef" \
         || printf '%s\n' "$prog: cannot record the probe of $2; the next watch may probe again" >&2
       printf 'probe\t%s\n' "$2"
       return 0
     fi
   done
+  resume_close
   rm -f "$pb_msg"
 }
 
@@ -596,7 +834,15 @@ drain() {
   [ -z "$1" ] || DR_RESET=1
   OUTCOMES=""
   FH=$(mc_fleet_home) || mc_fail "cannot resolve the fleet home"
+  resume_gate
   dr_resumed=" "
+  dr_listed=1
+  dr_list=$(/bin/bash "$script_dir/mission-control-launch.sh" list 2>/dev/null) || {
+    noted failed sessions "cannot list the sessions a limit stopped"
+    dr_listed=0
+    dr_list=""
+  }
+  dr_ws=" $(printf '%s\n' "$dr_list" | P=$program awk -F '\t' '$2 == ENVIRON["P"] && $5 == "stream-json" { printf "%s ", $1 }')"
   dr_ids=$(queue_ids)
   for id in $dr_ids; do
     valid_id "$id" || continue
@@ -609,6 +855,44 @@ drain() {
           rm -rf "$e"
           continue
         }
+        dr_resumed="$dr_resumed$w "
+        dr_stag=$(field "$e/entry" staggered)
+        if [ "$dr_stag" = 1 ]; then
+          # A resume the stagger queued is moot once its session is no longer
+          # the program's (retired while it waited, or moved to another). The
+          # list also leaves out a row it cannot read, so a session it misses
+          # is dropped only once its row is gone or names another program.
+          if [ "$dr_listed" = 1 ]; then
+            case $dr_ws in
+              *" $w "*) ;;
+              *)
+                dr_row="$FH/mission-control/sessions/$w"
+                if [ ! -e "$dr_row" ] || { dr_rp=$(field "$dr_row" program 2>/dev/null) && [ -n "$dr_rp" ] && [ "$dr_rp" != "$program" ]; }; then
+                  rm -rf "$e"
+                  continue
+                fi
+                ;;
+            esac
+          fi
+          # Met at a later reset, it carries the earlier reset's handover and
+          # takes this one's, kept or not; a failed write leaves the old one.
+          [ "$DR_RESET" = 0 ] || handover_text "$dr_windows" | mc_write "$e/brief" || :
+        fi
+        if [ -n "$RO_SHUT" ]; then
+          noted kept "$id" "$RO_SHUT"
+          continue
+        fi
+        if [ "$dr_stag" = 1 ]; then
+          # Moot too once its session has run again; a status that cannot say
+          # so keeps it. An ended run may be this resume's own failed
+          # recovery, so it is tried and counted.
+          case $(/bin/sh "$script_dir/fleet-streamjson.sh" status "$w" 2>/dev/null) in
+            "status $w "running* | "status $w "awaiting-input* | "status $w "completed* | "status $w "parked*)
+              rm -rf "$e"
+              continue
+              ;;
+          esac
+        fi
         dr_file=""
         if [ -s "$e/brief" ]; then
           dr_file="$e/brief"
@@ -617,13 +901,23 @@ drain() {
         else
           RS_WHY="cannot write the handover for $w"
         fi
-        if [ -n "$dr_file" ] && resume_session "$w" "$dr_file"; then
+        if [ -z "$dr_file" ]; then
+          retry "$e" "$id" "$RS_WHY"
+          continue
+        fi
+        if ! resume_open; then
+          noted kept "$id" "$RO_WHY"
+          continue
+        fi
+        if resume_session "$w" "$dr_file"; then
+          record_resume "$w"
+          resume_close
           outcome resumed "$w"
           rm -rf "$e"
         else
+          resume_close
           retry "$e" "$id" "$RS_WHY"
         fi
-        dr_resumed="$dr_resumed$w "
         ;;
       launch)
         if ! dr_adm=$(/bin/bash "$script_dir/mc-budget.sh" admit --program "$program" session --now "$NOW" 2>&1); then
@@ -663,11 +957,7 @@ drain() {
       *) printf '%s\n' "$prog: skipping queue entry $id: no action it knows" >&2 ;;
     esac
   done
-  dr_list=$(/bin/bash "$script_dir/mission-control-launch.sh" list 2>/dev/null) || {
-    noted failed sessions "cannot list the sessions a limit stopped"
-    dr_list=""
-  }
-  for w in $(printf '%s\n' "$dr_list" | P=$program awk -F '\t' '$2 == ENVIRON["P"] && $5 == "stream-json" { print $1 }'); do
+  for w in $dr_ws; do
     mc_valid_handle "$w" || continue
     case $dr_resumed in *" $w "*) continue ;; esac
     case $(/bin/sh "$script_dir/fleet-streamjson.sh" status "$w" 2>/dev/null) in
@@ -683,10 +973,30 @@ drain() {
       rm -f "$dr_msg"
       continue
     fi
-    if resume_session "$w" "$dr_msg"; then
-      outcome resumed "$w"
-    else
-      noted failed "$w" "$RS_WHY"
+    # Queued with its handover when it must wait, so a later drain resumes it
+    # in its turn. One that cannot be queued resumes now, since no later drain
+    # would find it, but only while this run has resumed none: a queue that
+    # cannot be written (a full disk) must not turn into the burst.
+    dr_go=1
+    if ! resume_open; then
+      if dr_id=$(new_entry resume "$dr_msg" "" "" "" "" "" "" "$w" "$udir" "staggered${TAB}1"); then
+        noted kept "$dr_id" "$RO_WHY"
+        dr_go=0
+      elif [ "$RO_DONE" = 1 ]; then
+        noted failed "$w" "cannot queue its staggered resume"
+        dr_go=0
+      else
+        printf '%s\n' "$prog: cannot queue the staggered resume of $w; resuming it now" >&2
+      fi
+    fi
+    if [ "$dr_go" = 1 ]; then
+      if resume_session "$w" "$dr_msg"; then
+        record_resume "$w"
+        outcome resumed "$w"
+      else
+        noted failed "$w" "$RS_WHY"
+      fi
+      resume_close
     fi
     rm -f "$dr_msg"
   done
@@ -714,19 +1024,39 @@ watch() {
   mc_gate_or_exit mc-usage
   take_lock
   thr=$(mc_knob mission_control_usage_hold parse_hold) || exit 1
+  # An invalid stagger knob fails the watch only once the hold is up to date
+  # (set or kept), so a setting that matters after a reset never keeps
+  # launches unheld; it fails before a release, whose drain needs the knobs,
+  # so the hold stays, and with no hold, before draining.
+  knobs_bad=""
+  resume_knobs || knobs_bad=1
   PREV=$(held_rows) || mc_fail "cannot read the usage hold"
   since=""
   [ -z "$PREV" ] || since=$(field "$holdf" since)
   quota || mc_fail "cannot read the claude quota hold"
   cleared
-  # A held quota with no usage hold recorded began at its own since.
-  windows "${since:-$QUOTA_SINCE}"
+  # A held quota with no usage hold recorded began at its own since. With no
+  # hold, a frame from before the last release is no fresh reading either: a
+  # stopped worker's from an account switched away from would hold again at
+  # every watch until its reset.
+  release_floor=$(field "$lastf" reset 2>/dev/null) || release_floor=""
+  mc_valid_uint "$release_floor" || release_floor=""
+  # A release dated ahead of the clock (a clock stepped back) would floor out
+  # every reading until the clock caught up, launching unheld meanwhile.
+  [ -z "$release_floor" ] || [ "$release_floor" -le "$NOW" ] || release_floor=""
+  windows "${since:-${QUOTA_SINCE:-$release_floor}}"
+  ABSENT=" "
+  FRAME_UNKNOWN=0
+  if printf '%s\n' "$PREV" | awk '$1 == "session" || $1 == "weekly" { f = 1 } END { exit !f }'; then
+    windows_absent "$since"
+  fi
   hold_now "$thr"
   printf '%s\n' "$CUR" | awk 'NF == 3 { print "held\t" $1 "\t" $2 "\t" $3 }'
   # A held quota that has cleared is a reset even with no hold recorded: its
   # clearing reading can arrive before any watch sees it held (a paused
   # fleet, the doubled cadence), and nothing else releases it.
   if [ -z "$CUR" ] && { [ -n "$PREV" ] || [ "$QUOTA" = held ]; }; then
+    [ -z "$knobs_bad" ] || exit 1
     gone=$(printf '%s\n' "$PREV" | awk 'NF { printf "%s%s", s, $1; s = "." }')
     [ -n "$gone" ] || gone=quota
     [ -n "$since" ] || since=$QUOTA_SINCE
@@ -761,6 +1091,7 @@ watch() {
     else
       write_hold "$since" || mc_fail "cannot write the usage hold"
     fi
+    [ -z "$knobs_bad" ] || exit 1
     if [ "$CUR" = "quota - $QUOTA_RESET" ] && mc_valid_uint "$QUOTA_RESET" && [ "$NOW" -ge "$QUOTA_RESET" ]; then
       probe
     fi
@@ -768,6 +1099,7 @@ watch() {
   fi
   # No hold: an entry still queued (a launch the budget did not admit at the
   # reset, one queued since) drains now.
+  [ -z "$knobs_bad" ] || exit 1
   if [ -n "$(queue_ids)" ]; then
     drain ""
     if [ -n "$OUTCOMES" ]; then
@@ -870,23 +1202,8 @@ case $verb in
     fi
     origin=$(pwd -P) || mc_fail "cannot resolve the current directory"
     case $origin in *[[:cntrl:]]*) mc_usage_fail "the current directory holds a control character" ;; esac
-    hex=$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
-    case $hex in "" | *[!0-9a-f]*) mc_fail "cannot draw an entry id" ;; esac
-    id="q$NOW.$hex"
-    stage=$(mktemp -d "$queue/.new.XXXXXX") || mc_fail "cannot stage the entry"
-    if {
-      [ -z "$brief" ] || cp -- "$brief" "$stage/brief"
-    } && {
-      printf 'format\t1\nid\t%s\ntrigger\tusage-reset\naction\t%s\nqueued\t%s\norigin\t%s\n' "$id" "$action" "$NOW" "$origin"
-      printf 'kind\t%s\nscope\t%s\nbackend\t%s\ncwd\t%s\nrepo\t%s\n' "${kind:--}" "${scope:--}" "${backend:--}" "${cwd:--}" "${repo:--}"
-      rules=${rules# }
-      printf 'rules\t%s\nworker\t%s\nattempts\t0\n' "${rules:--}" "${resume:--}"
-    } >"$stage/entry" && mv "$stage" "$queue/$id"; then
-      printf 'queued\t%s\n' "$id"
-    else
-      rm -rf "$stage"
-      mc_fail "cannot write the entry"
-    fi
+    id=$(new_entry "$action" "$brief" "$kind" "$scope" "$backend" "$cwd" "$repo" "${rules# }" "$resume" "$origin") || exit 1
+    printf 'queued\t%s\n' "$id"
     ;;
   list)
     [ "${#args[@]}" -eq 0 ] || usage
@@ -915,6 +1232,7 @@ case $verb in
     take_lock
     rows=$(live_rows) || mc_fail "cannot read the usage hold"
     [ -z "$rows" ] || mc_fail "launches are held until the usage window resets; the watch drains the queue then"
+    resume_knobs || exit 1
     drain ""
     ;;
   report)

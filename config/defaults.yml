@@ -1266,6 +1266,15 @@ mission_control_budget_ladder: {throttle: 70, pause_watchers: 85, hold_dispatch:
 # queueing the next units for the reset (scripts/mc-usage.sh); `off` holds
 # only on a claude quota hold.
 mission_control_usage_hold: 90
+# After a usage hold, the sessions a limit stopped are resumed one at a time,
+# host-wide, since each re-reads its whole context uncached: the next waits
+# this many seconds after the last (0 turns the wait off)
+# (scripts/mc-usage.sh).
+mission_control_usage_resume_gap: 300
+# ... and, where a reading taken since the last resume shows the session
+# (five-hour) window, waits for it to be under this percent; `off` waits on
+# the gap alone.
+mission_control_usage_resume_ceiling: 60
 # How many operator confirmations of a decision class's decisions, since the
 # latest revoke of one of them, restore the class from ask-first
 # (scripts/mc-decide.sh).
