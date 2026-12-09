@@ -61,7 +61,9 @@ mirror gone stale while the account is held does not hold it past the
 reset. A held session or weekly window with no fresh reading also ends
 once the frames since the hold began leave it out, as clearance reads them
 below (an account switched to without that window, or with no limits at
-all). The quota is the exception: a stated reset passing is no evidence
+all). While the newest frame since the hold began reads neither window,
+neither of those ends a row (it may have replaced a reading over the
+threshold): the row lasts to its reset, unless the hold is `off`. The quota is the exception: a stated reset passing is no evidence
 its limit cleared, so it lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
 began, under that window's lowest restriction threshold, a window excepted
