@@ -657,6 +657,161 @@ func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
 	})
 }
 
+// REQ-H1.5: what holds a slice from going live never holds it on: a switch
+// back goes through with the early go-live off and the must-allow check
+// failing.
+func TestSwitchBackNeedsNoGoLiveCheck(t *testing.T) {
+	for _, act := range []string{ActOff, ActTrial} {
+		t.Run(act, func(t *testing.T) {
+			f := build(t, engine)
+			f.see(engine, "", sessionTypes...)
+			f.clk.Advance(3 * day)
+			f.eval()
+			f.early, f.mustAllow = EarlyOff, errors.New("a case is refused")
+			f.approve("a-1", act, engine.Name)
+			if flip, err := f.act(act, engine, "a-1"); err != nil || flip.To != "off" || f.live(engine, "any") {
+				t.Errorf("switch back: %+v, %v", flip, err)
+			}
+		})
+	}
+}
+
+// REQ-H1.5: an early go-live of a slice already live is refused, logs
+// nothing and leaves its record unused.
+func TestEarlyGoLiveOfALiveSliceIsRefused(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	f.approve("a-1", ActOn, engine.Name)
+	if _, err := f.act(ActOn, engine, "a-1"); !errors.Is(err, ErrRefused) || !f.live(engine, "any") {
+		t.Errorf("an early go-live of a live slice: %v", err)
+	}
+	if f.one("SELECT used IS NULL FROM approvals WHERE id='a-1'") != "1" {
+		t.Error("the refused act used the record")
+	}
+	if n := len(f.logged()); n != 1 {
+		t.Errorf("%d flips logged, want the one turn on", n)
+	}
+}
+
+// REQ-H1.5: a record with a scope is not used up by an act: it carries the
+// same act again until it expires.
+func TestReusableRecordIsNotUsedUp(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", call.Tower)
+	for id, act := range map[string]string{"a-on": ActOn, "a-trial": ActTrial} {
+		f.approve(id, act, engine.Name)
+		f.reusable(id)
+	}
+	for round := 1; round <= 2; round++ {
+		if _, err := f.act(ActOn, engine, "a-on"); err != nil || !f.live(engine, "any") {
+			t.Fatalf("early go-live, round %d: %v", round, err)
+		}
+		if _, err := f.act(ActTrial, engine, "a-trial"); err != nil || f.live(engine, "any") {
+			t.Fatalf("return to the trial, round %d: %v", round, err)
+		}
+	}
+	if f.one("SELECT count(*) FROM approvals WHERE used IS NOT NULL") != "0" {
+		t.Error("a record with a scope was used up")
+	}
+	if n := len(f.logged()); n != 4 {
+		t.Errorf("%d flips logged, want 4", n)
+	}
+	f.clk.Advance(366 * day)
+	if _, err := f.act(ActOn, engine, "a-on"); !errors.Is(err, ErrRefused) || f.live(engine, "any") {
+		t.Errorf("an expired record with a scope: %v", err)
+	}
+}
+
+// REQ-H1.5: a two-step slice switched back starts over: its first step's
+// report is gone, so its second step waits for a new one.
+func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
+	f := build(t, profile)
+	ctx := context.Background()
+	f.see(profile, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	if err := f.RecordReport(ctx, profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	f.approve("a-1", ActTrial, profile.Name)
+	if _, err := f.act(ActTrial, profile, "a-1"); err != nil || f.live(profile, "planwright") {
+		t.Fatalf("return to the trial: %v", err)
+	}
+	f.see(profile, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	if out := f.eval(); len(out.Flips) != 1 || out.Flips[0].Program != "planwright" {
+		t.Fatalf("first step of the new trial: %+v", out.Flips)
+	}
+	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
+		t.Fatalf("the second step ran on the report of the trial before: %+v", out.Flips)
+	}
+	if err := f.RecordReport(ctx, profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.eval(); len(out.Flips) != 1 || !f.live(profile, "dotfiles") {
+		t.Errorf("second step: %+v", out.Flips)
+	}
+}
+
+// REQ-H1.5: a slice report is recorded only while a first step is on: a
+// slice on everywhere has none to report, with two steps or one.
+func TestReportNeedsAFirstStepOn(t *testing.T) {
+	f := build(t, profile, engine)
+	ctx := context.Background()
+	f.see(profile, "", sessionTypes...)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	if err := f.RecordReport(ctx, profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	f.eval()
+	for _, s := range []Slice{profile, engine} {
+		if !f.live(s, "any") {
+			t.Fatalf("%s is not on everywhere", s.Name)
+		}
+		if err := f.RecordReport(ctx, s.Name); err == nil {
+			t.Errorf("%s took a report while on everywhere", s.Name)
+		}
+		if !f.live(s, "any") {
+			t.Errorf("the refused report moved %s", s.Name)
+		}
+	}
+	if f.one("SELECT reported FROM live_switches WHERE slice='engine'") != "0" {
+		t.Error("a one-step slice holds a report")
+	}
+}
+
+// REQ-H1.5: each slice's window runs to the length of its own setting,
+// whatever the slices evaluated beside it read.
+func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
+	f := build(t, engine, sessions, question)
+	f.see(engine, "", sessionTypes...)
+	f.see(sessions, "")
+	f.see(question, "")
+	turned := func(out Outcome) string {
+		var names []string
+		for _, flip := range out.Flips {
+			names = append(names, flip.Slice)
+		}
+		return strings.Join(names, " ")
+	}
+	f.clk.Advance(day)
+	if got := turned(f.eval()); got != sessions.Name {
+		t.Fatalf("at the shortest window's length: %q", got)
+	}
+	f.clk.Advance(2*day - time.Second)
+	if got := turned(f.eval()); got != "" {
+		t.Fatalf("before the longer windows' length: %q", got)
+	}
+	f.clk.Advance(time.Second)
+	if got := turned(f.eval()); got != engine.Name+" "+question.Name {
+		t.Errorf("at the longer windows' length: %q", got)
+	}
+}
+
 // REQ-H1.5: a slice whose switch cannot be written holds only itself; the
 // slices after it are still evaluated, and the failure is returned.
 func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
