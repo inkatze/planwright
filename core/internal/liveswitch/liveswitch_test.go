@@ -130,7 +130,7 @@ func (f *fixture) hold() func() {
 // approve writes a fixture approval record naming an act and a slice.
 func (f *fixture) approve(id, act, target string) {
 	f.t.Helper()
-	if _, err := f.db().Exec(`INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
+	if _, err := f.db().ExecContext(context.Background(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
 		id, act, target, commit, "yes", "selector", f.clk.Now().Unix()); err != nil {
 		f.t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func (f *fixture) approve(id, act, target string) {
 // unused.
 func (f *fixture) reusable(id string) {
 	f.t.Helper()
-	if _, err := f.db().Exec("UPDATE approvals SET scope='fixture', expires=? WHERE id=?",
+	if _, err := f.db().ExecContext(context.Background(), "UPDATE approvals SET scope='fixture', expires=? WHERE id=?",
 		f.clk.Now().Add(365*day).Unix(), id); err != nil {
 		f.t.Fatal(err)
 	}
@@ -150,10 +150,10 @@ func (f *fixture) act(act string, s Slice, approval string) (Flip, error) {
 	return f.Act(context.Background(), Request{Act: act, Slice: s.Name, Approval: approval, Commit: commit})
 }
 
-func (f *fixture) one(q string, args ...any) string {
+func (f *fixture) one(q string) string {
 	f.t.Helper()
 	var v sql.NullString
-	if err := f.db().QueryRow(q, args...).Scan(&v); err != nil {
+	if err := f.db().QueryRowContext(context.Background(), q).Scan(&v); err != nil {
 		f.t.Fatalf("%s: %v", q, err)
 	}
 	return v.String
@@ -186,7 +186,7 @@ func (f *fixture) logged() []store.DecisionEntry {
 // reports reads what was reported to the operator, oldest first.
 func (f *fixture) reports() []string {
 	f.t.Helper()
-	rows, err := f.db().Query("SELECT body FROM events WHERE kind='operator-report' ORDER BY id")
+	rows, err := f.db().QueryContext(context.Background(), "SELECT body FROM events WHERE kind='operator-report' ORDER BY id")
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -198,6 +198,9 @@ func (f *fixture) reports() []string {
 			f.t.Fatal(err)
 		}
 		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		f.t.Fatal(err)
 	}
 	return out
 }
@@ -500,7 +503,7 @@ func TestEarlyGoLiveRefused(t *testing.T) {
 		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: "fedcba9"}},
 		{"an expired record", func(f *fixture) {
 			f.approve("a-1", ActOn, engine.Name)
-			if _, err := f.db().Exec("UPDATE approvals SET scope='engine', expires=? WHERE id='a-1'", epoch.Unix()); err != nil {
+			if _, err := f.db().ExecContext(context.Background(), "UPDATE approvals SET scope='engine', expires=? WHERE id='a-1'", epoch.Unix()); err != nil {
 				f.t.Fatal(err)
 			}
 		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
@@ -559,6 +562,7 @@ func TestEarlyGoLiveTakesOneStep(t *testing.T) {
 // restarts its trial on a new window.
 func TestSwitchBack(t *testing.T) {
 	on := func(t *testing.T) *fixture {
+		t.Helper()
 		f := build(t, engine)
 		f.see(engine, "", sessionTypes...)
 		f.clk.Advance(3 * day)
@@ -624,6 +628,7 @@ func TestSwitchBack(t *testing.T) {
 // no window.
 func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
 	on := func(t *testing.T, act string) *fixture {
+		t.Helper()
 		f := build(t, engine)
 		f.see(engine, "", sessionTypes...)
 		f.clk.Advance(3 * day)
@@ -918,7 +923,7 @@ func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
 	f.see(question, "")
 	f.see(sessions, "")
 	f.clk.Advance(3 * day)
-	if _, err := f.db().Exec(`CREATE TRIGGER unwritable BEFORE INSERT ON live_switches
+	if _, err := f.db().ExecContext(context.Background(), `CREATE TRIGGER unwritable BEFORE INSERT ON live_switches
 		WHEN NEW.slice IN ('engine', 'session-path') BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -1029,7 +1034,7 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 		"no early go-live reader": with(func(o *Options) { o.EarlyGoLive = nil }),
 		"no must-allow check":     with(func(o *Options) { o.MustAllow = nil }),
 	} {
-		if _, err := New(f.Mechanism.st, o); err == nil {
+		if _, err := New(f.st, o); err == nil {
 			t.Errorf("%s: registered", name)
 		}
 	}
