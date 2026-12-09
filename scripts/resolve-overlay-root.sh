@@ -51,8 +51,9 @@
 #                  (judged on physical paths) the installed record's current
 #                  roots' one, when their overlays are one directory
 #                  (<claude-dir>/plugins/data/planwright-<marketplace>/overlay,
-#                  a `.` in <marketplace> hyphenated, for a session whose shell was never handed
-#                  CLAUDE_PLUGIN_DATA; used only when it exists) →
+#                  a `.` in <marketplace> hyphenated, for a session whose
+#                  shell was never handed CLAUDE_PLUGIN_DATA; used only when
+#                  it exists) →
 #                  <claude-dir>/planwright/<name>/overlay (writer mode, where
 #                  <name> is the plugin manifest `name`, charset-validated).
 #   repo-tracked   <repo>/.claude (the tracked team overlay root).
@@ -261,8 +262,8 @@ case $layer in
     # worker's or mission control's plain bash) derives it from the plugin: a
     # root at <claude-dir>/plugins/cache/<marketplace>/planwright/<version>
     # owns the data directory <claude-dir>/plugins/data/planwright-<marketplace>
-    # (a `.` in <marketplace> hyphenated, as Claude Code names it), used only when it already holds an overlay. A copy running from the
-    # cache takes its own marketplace's and no other, so two installs never
+    # (a `.` in <marketplace> hyphenated, as Claude Code names it), used only
+    # when it already holds an overlay. A copy running from the cache takes its own marketplace's and no other, so two installs never
     # read each other's. A writer-mode copy (<claude-dir>/planwright) skips
     # this arm and reads its own. Any other copy (a checkout) takes the
     # installed record's current roots' overlay only when those overlays are
