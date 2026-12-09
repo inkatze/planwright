@@ -11,7 +11,9 @@
 # real coverage installs gitleaks and gets it automatically; the built-in
 # screen is the floor, not the ceiling. gitleaks always runs with this
 # install's config/inception-gitleaks.toml, never a repository's own config or
-# GITLEAKS_CONFIG; with that file missing the screen exits 2.
+# GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips
+# what it takes for binary, so after it passes, the built-in screen still reads
+# every file holding a NUL byte (an uncompressed archive, say).
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -123,6 +125,10 @@ esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/inception-secret-screen.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
 
+# Set only by a clean gitleaks pass below, which then leaves the built-in rules
+# the files gitleaks would not have read. Never taken from the environment.
+gl_passed=0
+
 # --- gitleaks, when it is available and not opted out ----------------------
 #
 # gitleaks 8.19 renamed `detect`/`protect` to `git`/`dir`; both spellings ship
@@ -228,7 +234,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
     gitleaks_run $gl_git --staged --no-banner --redact || srrc=$?
     case $srrc in
-      0) exit 0 ;;
+      0) ;;
       1)
         echo "inception-secret-screen: gitleaks flagged staged content (output redacted above)" >&2
         exit 1
@@ -274,7 +280,12 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     [ "$prc" -eq 0 ] || rc=1
   done
-  exit "$rc"
+  [ "$rc" -eq 0 ] || exit "$rc"
+  # A clean pass is not the verdict yet. gitleaks takes a file for binary from
+  # its leading bytes (an archive, whatever it is called), skips it whole and
+  # still reports no leaks. The built-in rules below read raw bytes, so they
+  # take every file holding a NUL byte; text stays gitleaks' alone to judge.
+  gl_passed=1
 fi
 
 # --- built-in screen -------------------------------------------------------
@@ -311,6 +322,10 @@ screen_file() {
   if [ ! -r "$1" ]; then
     printf '%s\n' "inception-secret-screen: cannot read $(sanitize_printable "$2" '(unprintable path)'); refusing to pass it unscreened" >&2
     unreadable=1
+    return
+  fi
+  # The same test as the directory walk's filter below.
+  if [ "$gl_passed" -eq 1 ] && [ "$(tr -dc '\000' <"$1" | wc -c)" -eq 0 ]; then
     return
   fi
   oIFS2=$IFS
@@ -408,10 +423,30 @@ else
       # has copied the tree around — and losing it would break directory
       # screening entirely rather than degrading it.
       wrc=0
+      # After a clean gitleaks pass each batch is cut down to the files holding
+      # a NUL byte, plus any that cannot be read (the child refuses those), and
+      # the child screens them with the built-in rules alone.
+      walk_filter=''
+      if [ "$gl_passed" -eq 1 ]; then
+        # shellcheck disable=SC2016 # the child shell expands these, not this one
+        walk_filter='n=$#
+          while [ "$n" -gt 0 ]; do
+            f=$1
+            shift
+            n=$((n - 1))
+            if [ ! -r "$f" ] || [ "$(tr -dc "\000" <"$f" | wc -c)" -ne 0 ]; then
+              set -- "$@" "$f"
+            fi
+          done
+          [ "$#" -gt 0 ] || exit 0
+          PLANWRIGHT_SECRET_SCREEN_TOOL=none
+          export PLANWRIGHT_SECRET_SCREEN_TOOL
+          '
+      fi
       # shellcheck disable=SC2016 # the child shell expands these, not this one
       PLANWRIGHT_SECRET_SCREEN_STATUS="$work/walk.rc" \
         find "$p" -name .git -prune -o -type f -exec /bin/sh -c \
-        '/bin/sh "$0" -- "$@" || printf "%s\n" "$?" >>"$PLANWRIGHT_SECRET_SCREEN_STATUS"' \
+        "$walk_filter"'/bin/sh "$0" -- "$@" || printf "%s\n" "$?" >>"$PLANWRIGHT_SECRET_SCREEN_STATUS"' \
         "$self" {} + || wrc=$?
       # find's own status, which is about the WALK rather than the findings. A
       # subdirectory it cannot descend into is skipped silently as far as the

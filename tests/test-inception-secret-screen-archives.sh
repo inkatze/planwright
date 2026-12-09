@@ -1,0 +1,194 @@
+#!/bin/bash
+# Tests for the venture secret screen's gitleaks arm on files gitleaks does not
+# read. It takes a file for binary from its leading bytes (an archive, whatever
+# the file is called), skips it whole and reports no leaks, so a credential
+# inside an uncompressed archive has to be found by the screen itself.
+#
+# Every case runs against a stub that flags the screen's self-check canary and
+# passes everything else, so a verdict other than clean can only be the
+# screen's own, and again against the real gitleaks where the host has one.
+#
+# Plain bash 3.2, inline asserts (sibling convention).
+set -u
+unset CDPATH
+LC_ALL=C
+export LC_ALL
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCREEN="$REPO_ROOT/scripts/inception-secret-screen.sh"
+
+failures=0
+assert_eq() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (expected '$2', got '$3')" >&2
+    failures=$((failures + 1))
+  fi
+}
+assert_contains() {
+  case "$3" in
+    *"$2"*) echo "ok: $1" ;;
+    *)
+      echo "FAIL: $1 (expected to find '$2' in output)" >&2
+      printf '%s\n' "$3" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+}
+assert_not_contains() {
+  case "$3" in
+    *"$2"*)
+      echo "FAIL: $1 (did not expect '$2' in output)" >&2
+      failures=$((failures + 1))
+      ;;
+    *) echo "ok: $1" ;;
+  esac
+}
+
+# A finding inside an archive is reported at a raw-byte line, which says
+# nothing useful, so only the file and the rule are pinned.
+assert_finding() {
+  if printf '%s\n' "$3" | grep -q -E "(^|/)$2:[0-9]+: private-key-block "; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (expected a private-key-block finding in $2)" >&2
+    printf '%s\n' "$3" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+tmp="$(cd "$(mktemp -d)" && pwd -P)" || exit 1
+trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+
+stub="$tmp/stub"
+mkdir -p "$stub"
+cat >"$stub/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+done
+case "$*" in *planwright-canary*) exit 7 ;; esac
+exit 0
+STUB
+chmod 755 "$stub/gitleaks"
+
+# Split literals, and pk_body rather than a key-shaped name, so no scanner
+# reading this file sees a complete credential (see the sibling test).
+pk_begin="-----BEGIN RSA PRIVATE KEY""-----"
+pk_end="-----END RSA PRIVATE KEY""-----"
+pk_body="MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq"
+src="$tmp/src"
+mkdir -p "$src"
+printf -- '%s\n%s\n%s\n' "$pk_begin" "$pk_body" "$pk_end" >"$src/key.pem"
+printf 'The integration token lives in the operator keychain.\n' >"$src/clean.md"
+
+# Archives holding the key, under a plain name and under their own.
+leaky="$tmp/leaky"
+mkdir -p "$leaky"
+tar -cf "$leaky/k.tar" -C "$src" key.pem || exit 1
+cp "$leaky/k.tar" "$leaky/notes.txt"
+leaky_names="k.tar notes.txt"
+if command -v zip >/dev/null 2>&1; then
+  (cd "$src" && zip -q -0 "$leaky/k.zip" key.pem) || exit 1
+  cp "$leaky/k.zip" "$leaky/pack.txt"
+  leaky_names="$leaky_names k.zip pack.txt"
+else
+  echo "ok: zip absent, stored-zip fixtures skipped (the tar ones still run)"
+fi
+
+# Controls: an archive with nothing in it to find, and a text file the built-in
+# rules flag (a bare key header) but gitleaks passes (it wants the whole
+# block). The screen sends only what gitleaks would not read to the built-in
+# rules, so both stay clean under gitleaks.
+tidy="$tmp/tidy"
+mkdir -p "$tidy"
+tar -cf "$tidy/docs.tar" -C "$src" clean.md || exit 1
+printf '%s\n' "$pk_begin" >"$tidy/header.md"
+PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$tidy/header.md" >/dev/null 2>&1
+assert_eq "fixture: the built-in rules alone flag the bare key header" "1" "$?"
+
+staged_leak="$tmp/staged-leak"
+git init -q "$staged_leak"
+cp "$leaky/notes.txt" "$staged_leak/notes.txt"
+(cd "$staged_leak" && git add notes.txt) || exit 1
+
+staged_tidy="$tmp/staged-tidy"
+git init -q "$staged_tidy"
+cp "$tidy/docs.tar" "$tidy/header.md" "$staged_tidy/"
+(cd "$staged_tidy" && git add docs.tar header.md) || exit 1
+
+# The staged names reach the built-in reader as text, so a name it cannot read
+# unambiguously is refused under gitleaks as it is without.
+staged_nl="$tmp/staged-nl"
+git init -q "$staged_nl"
+nl_name="$(printf 'two\nlines.md')"
+cp "$src/clean.md" "$staged_nl/$nl_name"
+(cd "$staged_nl" && git add -- "$nl_name") || exit 1
+
+locked="$tmp/locked"
+mkdir -p "$locked"
+cp "$leaky/k.tar" "$locked/blob.bin"
+printf 'nothing to see here\n' >"$locked/a.md"
+
+run_cases() {
+  # run_cases <label> <PATH for the run>
+  label=$1
+  gl_path=$2
+  screen() { PATH="$gl_path" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@"; }
+
+  out="$(screen "$leaky/notes.txt" 2>&1)"
+  rc=$?
+  assert_eq "$label: a key in an archive named .txt exits 1" "1" "$rc"
+  assert_finding "$label: the finding names the file and the rule" "notes.txt" "$out"
+  assert_not_contains "$label: the matched value is redacted" "$pk_body" "$out"
+
+  out="$(screen "$leaky" 2>&1)"
+  rc=$?
+  assert_eq "$label: a directory holding such archives exits 1" "1" "$rc"
+  for name in $leaky_names; do
+    assert_finding "$label: the directory walk names $name" "$name" "$out"
+  done
+  assert_not_contains "$label: the directory walk redacts the value" "$pk_body" "$out"
+
+  out="$(cd "$staged_leak" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a staged archive holding a key exits 1" "1" "$rc"
+  assert_finding "$label: the staged finding names the path" "notes.txt" "$out"
+  assert_not_contains "$label: the staged value is redacted" "$pk_body" "$out"
+
+  out="$(screen "$tidy" 2>&1)"
+  rc=$?
+  assert_eq "$label: a clean archive and gitleaks-clean text exit 0" "0" "$rc"
+  out="$(cd "$staged_tidy" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: the same pair staged exits 0" "0" "$rc"
+
+  out="$(cd "$staged_nl" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a staged name with a newline refuses (exit 2)" "2" "$rc"
+  assert_contains "$label: the refusal names the newline" "contains a newline" "$out"
+
+  chmod 000 "$locked/blob.bin"
+  if [ -r "$locked/blob.bin" ]; then
+    echo "ok: $label: unreadable-file case skipped (the mode did not take effect here)"
+  else
+    out="$(screen "$locked" 2>&1)"
+    rc=$?
+    assert_eq "$label: an unreadable file in a directory refuses (exit 2)" "2" "$rc"
+  fi
+  chmod 644 "$locked/blob.bin"
+}
+
+run_cases "stub gitleaks" "$stub:$PATH"
+if command -v gitleaks >/dev/null 2>&1; then
+  run_cases "real gitleaks" "$PATH"
+else
+  echo "ok: gitleaks absent, real-gitleaks cases skipped (the stub ones ran)"
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "test-inception-secret-screen-archives: $failures assertion(s) failed" >&2
+  exit 1
+fi
+echo "test-inception-secret-screen-archives: all assertions passed"
