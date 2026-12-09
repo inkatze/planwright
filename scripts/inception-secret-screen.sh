@@ -307,6 +307,13 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # clean path after the first hit re-print the previous path's output, so one
     # leak across several arguments would read as several.
     prc=0
+    # gitleaks skips a path that is not there (or is neither a file nor a
+    # directory) and reports no leaks, which would read as clean. The built-in
+    # screen below refuses the same path, in the same words.
+    if [ ! -f "$p" ] && [ ! -d "$p" ]; then
+      printf '%s\n' "inception-secret-screen: no such file or directory: $(sanitize_printable "$p" '(unprintable path)')" >&2
+      exit 2
+    fi
     # gitleaks takes a file whose extension merely starts like an archive's
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy

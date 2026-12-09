@@ -694,6 +694,13 @@ assert_eq "folded run: a clean file beside a clean directory exits 0" "0" "$rc"
 fast_run normal "$tmp/fast-leak.md" "$tmp/tidy"
 assert_eq "folded run: a leaking file beside a clean directory exits 1" "1" "$rc"
 
+fast_run normal "$tmp/missing-entirely.md"
+assert_eq "folded run: a path that does not exist is not reported clean" "2" "$rc"
+assert_contains "folded run: the refusal names the missing path" "no such file or directory" "$out"
+fast_run normal "$tmp/fast-leak.md" "$tmp/missing-entirely.md"
+assert_eq "folded run: a missing path after a leak still refuses" "2" "$rc"
+assert_contains "folded run: the leak before the missing path is still reported" "leaks found: 1" "$out"
+
 (cd "$repo" && git rm -q --cached key.pem) >/dev/null 2>&1
 : >"$FASTGL_LOG"
 (cd "$repo" && PATH="$fastgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
@@ -786,6 +793,7 @@ EOF
   both_expect "a rule keyed on name and content is found" 1 "$tmp/k8s-secret.yaml"
   assert_eq "separate runs: the refused fold fell back to the probes" "3" \
     "$(grep -c -e '^git --help' "$tmp/slowgl.log")"
+  both_expect "a missing path refuses" 2 "$tmp/clean.md" "$tmp/missing-entirely.md"
   fold_expect "a key then a clean file is found" 1 "$tmp/key.pem" "$tmp/clean.md"
   fold_expect "a clean file then a name-only hit is found" 1 "$tmp/clean.md" "$tmp/bundle.p12"
   fold_expect "a clean file beside a leaking directory is found" 1 "$tmp/clean.md" "$tmp/leaky"
