@@ -710,6 +710,7 @@ assert_eq "folded run: a leak behind an archive-like name beside a clean file ex
 
 fast_run normal "$tmp/fast-clean.md" "$tmp/fast-tidy"
 assert_eq "folded run: a clean file beside a clean directory exits 0" "0" "$rc"
+assert_eq "folded run: a directory argument leaves the fold vouching for the file beside it" "3" "$starts"
 fast_run normal "$tmp/fast-leak.md" "$tmp/fast-tidy"
 assert_eq "folded run: a leaking file beside a clean directory exits 1" "1" "$rc"
 
