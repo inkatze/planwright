@@ -248,7 +248,8 @@ assert_eq "no adopter arm yields empty root" "" "$out"
 # adopter: the plugin-data arm for a shell never handed CLAUDE_PLUGIN_DATA
 # ---------------------------------------------------------------------------
 # A checkout reads the installed record through jq; without it the checkout
-# cases would fail for want of the tool rather than for a defect.
+# cases would fail for want of the tool rather than for a defect, so the whole
+# block is skipped.
 if command -v jq >/dev/null 2>&1; then
   pd="$tmp/pd-claude"
   # install_record <marketplace>...: every named marketplace's cached copy is
@@ -391,6 +392,10 @@ if command -v jq >/dev/null 2>&1; then
   mkdir -p "$pd/plugins/data/planwright-acme-io/overlay"
   out="$(pd_env /bin/bash "$pd/plugins/cache/acme.io/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
   assert_eq "a cached copy of a dotted marketplace reads its hyphenated data overlay" \
+    "$pd/plugins/data/planwright-acme-io/overlay" "$out"
+  # resolve-catalog.sh and resolve-card.sh run the resolver under /bin/sh.
+  out="$(pd_env /bin/sh "$pd/plugins/cache/acme.io/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy run under /bin/sh reads its hyphenated data overlay" \
     "$pd/plugins/data/planwright-acme-io/overlay" "$out"
   out="$(pd_env /bin/bash "$RESOLVER" adopter)"
   assert_eq "a checkout reads a dotted marketplace's hyphenated data overlay" \

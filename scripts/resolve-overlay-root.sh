@@ -51,7 +51,7 @@
 #                  (judged on physical paths) the installed record's current
 #                  roots' one, when their overlays are one directory
 #                  (<claude-dir>/plugins/data/planwright-<marketplace>/overlay,
-#                  for a session whose shell was never handed
+#                  a `.` in <marketplace> hyphenated, for a session whose shell was never handed
 #                  CLAUDE_PLUGIN_DATA; used only when it exists) →
 #                  <claude-dir>/planwright/<name>/overlay (writer mode, where
 #                  <name> is the plugin manifest `name`, charset-validated).
@@ -260,8 +260,8 @@ case $layer in
     # 3. A session whose shell was never handed CLAUDE_PLUGIN_DATA (a launched
     # worker's or mission control's plain bash) derives it from the plugin: a
     # root at <claude-dir>/plugins/cache/<marketplace>/planwright/<version>
-    # owns the data directory <claude-dir>/plugins/data/planwright-<marketplace>,
-    # used only when it already holds an overlay. A copy running from the
+    # owns the data directory <claude-dir>/plugins/data/planwright-<marketplace>
+    # (a `.` in <marketplace> hyphenated, as Claude Code names it), used only when it already holds an overlay. A copy running from the
     # cache takes its own marketplace's and no other, so two installs never
     # read each other's. A writer-mode copy (<claude-dir>/planwright) skips
     # this arm and reads its own. Any other copy (a checkout) takes the
@@ -290,8 +290,22 @@ case $layer in
         pd_mkt=${pd_rest%%/*}
         case $pd_mkt in "" | *[!A-Za-z0-9._-]*) return 1 ;; esac
         case ${pd_rest#"$pd_mkt"/planwright/} in "" | */*) return 1 ;; esac
-        # Claude Code's data id hyphenates the `.` a marketplace name may hold.
-        pd_ov="$claude_dir/plugins/data/planwright-${pd_mkt//./-}/overlay"
+        # No bash substitution: callers run this script under /bin/sh too.
+        pd_id=''
+        pd_left=$pd_mkt
+        while :; do
+          case $pd_left in
+            *.*)
+              pd_id=$pd_id${pd_left%%.*}-
+              pd_left=${pd_left#*.}
+              ;;
+            *)
+              pd_id=$pd_id$pd_left
+              break
+              ;;
+          esac
+        done
+        pd_ov="$claude_dir/plugins/data/planwright-$pd_id/overlay"
         [ -d "$pd_ov" ]
       }
       pd_self=$(cd -- "${script_dir%/scripts}" && pwd -P) || pd_self=''
