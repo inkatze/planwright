@@ -165,6 +165,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # in a copy keeps what the canary proved and re-runs only the per-file scans.
   fold="$work/planwright-canary-scan"
   folded=0
+  # not-a-lock: a scratch directory inside this run's own mktemp directory
   if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
     echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
     exit 2
@@ -179,6 +180,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       # gives. A copy that fails drops the fold's claim on every copy. The
       # per-path loop then makes its own copy of each file and scans it,
       # refusing one it cannot copy, after the paths before it.
+      # not-a-lock: a scratch directory inside this run's own mktemp directory
       if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
         folded=0
         break
