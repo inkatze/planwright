@@ -22,8 +22,8 @@ bundle fold-detection finds owns fetch-before-gate, item 7 is a wording fix
 to the `spec-format` and `orchestration-concurrency` doctrine, items 4 and 5
 are skill-text drifts in `/spec-kickoff` and
 `/execute-task` and probably go to their owning bundles as expression-only
-amendments, item 6 is closed, and item 8 looks closed. Splitting this note by owner is a fine
-outcome.
+amendments, item 6 is mostly closed, and item 8 looks closed. Splitting
+this note by owner is a fine outcome.
 
 ## The items
 
@@ -127,9 +127,9 @@ writes a validator error after the content is already committed.
   one-bullet limit. The fix is one clause: a task that already has a bullet
   gets that bullet extended, not a second one.
 
-### 6. `/spec-kickoff` pre-flight order (closed)
+### 6. `/spec-kickoff` pre-flight order (mostly closed)
 
-**Closed:** `/spec-kickoff` pre-flight now resolves the working location at
+**Mostly closed, two cases left to confirm:** `/spec-kickoff` pre-flight now resolves the working location at
 step 2, right after parsing the argument, so the bundle check, validator and
 config read run once, on the spec branch. A bundle that exists only on its
 spec branch is no longer a false structural halt, except after the
