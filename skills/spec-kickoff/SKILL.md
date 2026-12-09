@@ -17,8 +17,7 @@ The comprehension layer of the planwright pipeline (REQ-B2.4, REQ-B2.2):
 a section-by-section walkthrough of a spec bundle until human and agent
 hold the same understanding, recorded as `<root>/<spec>/kickoff-brief.md` —
 the durable contract (two-brief model, D-3). Downstream skills
-(`/execute-task`, `/orchestrate`) operate from the brief, not the spec; what
-this walkthrough gets wrong, execution gets wrong.
+(`/execute-task`, `/orchestrate`) operate from the brief, not the spec.
 
 Sign-off is the first key of a two-key launch (D-44): it flips the spec
 Draft→Ready and, on a clean completion, marks the spec PR ready (D-6, D-7; the
@@ -124,10 +123,10 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
    appears in any path, branch name, or command; a failing identifier is never
    interpolated. No argument: list the bundles under `<root>`
    (underscore-prefixed accumulators are not bundles) and ask.
-2. **Resolve the working location** (D-44, graceful in every starting state).
+2. **Resolve the working location** (D-44).
    The branch (`<branch>`) is `planwright/<spec>/spec`, or
-   `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its
-   launch scope); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   `planwright/<spec>/amendment-<n>` for an amendment (post-merge, declared only by
+   its launch scope, which gives `<n>`); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
    - **In the spec worktree, not on `<branch>`:** when the tree is clean and
@@ -157,7 +156,9 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
      derive the delta from the four spec files' git history since the entry plus
      any uncommitted changes, and confirm scope with the human first. **Match**
      → nothing is stale; ask what the human brings (a re-walk, or on an Active
-     bundle an amendment; see Modes). On a format-version 2
+     bundle an amendment; see Modes). An amendment declared here on
+     `planwright/<spec>/spec` stops and asks for a relaunch under its amendment
+     scope. On a format-version 2
      bundle the stored header rests at Ready, so distinguish
      Ready from Active via the render (`scripts/spec-status.sh`, path per the
      guide), never a
@@ -170,8 +171,7 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
 4. **Run the validator.** `scripts/spec-validate.sh <root>/<spec>` when present
    and executable. Draft findings are warnings: surface them, fix structural
    ones with the human before walking, and record the outcome for the brief
-   header. Ready or Active findings are errors (status-aware — Ready blocks on
-   errors exactly as Active does): surface them and carry each
+   header. Ready or Active findings are errors: surface them and carry each
    into the walk as a must-fix item; the delta walk fixes them, and sign-off
    step 4's re-validation refuses to record while any remain. Validator absent
    or not executable: degrade rather than halt (REQ-K1.7), but a merged

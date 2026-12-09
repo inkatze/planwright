@@ -323,7 +323,7 @@ g -C "$clone" switch -q planwright/demo/spec
 skill="$here/../skills/spec-kickoff/SKILL.md"
 flat=$(tr -s '[:space:]' ' ' <"$skill")
 # shellcheck disable=SC2016 # the backticks are literal text under test
-for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment (post-merge, `<n>` per its launch scope)' 'then `git switch -c <branch>` inside it' 'one commit on `<branch>`'; do
+for phrase in 'or `planwright/<spec>/amendment-<n>` for an amendment (post-merge, declared only by its launch scope, which gives `<n>`)' 'then `git switch -c <branch>` inside it' 'one commit on `<branch>`'; do
   case $flat in *"$phrase"*) ;; *) fail "[doc] /spec-kickoff lost: $phrase" ;; esac
 done
 pass "[doc] /spec-kickoff names the amendment branch and creates and commits on <branch>"
@@ -359,6 +359,12 @@ pass "[doc] /spec-kickoff resolves the working location before reading the bundl
 # shellcheck disable=SC2016 # the backticks are literal text under test
 case $flat in *'if neither and the main view holds the bundle, create both, then `git switch -c <branch>` inside it, off the main view; else stop (no bundle).'*) ;; *) fail "[doc] /spec-kickoff creates the spec worktree and branch without a bundle, or walks in place when it has none" ;; esac
 pass "[doc] /spec-kickoff creates the spec worktree and branch only for a bundle the main view holds, and stops otherwise"
+
+# Step 2 picks the branch before step 3 asks what the human brings, so an
+# amendment declared then cannot move the kickoff onto its amendment branch.
+# shellcheck disable=SC2016 # the backticks are literal text under test
+case $flat in *'An amendment declared here on `planwright/<spec>/spec` stops and asks for a relaunch under its amendment scope.'*) ;; *) fail "[doc] /spec-kickoff lets an amendment declared at step 3 carry on on the spec branch" ;; esac
+pass "[doc] /spec-kickoff takes an amendment only from its launch scope and stops for a relaunch when one is declared on the spec branch"
 
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale
