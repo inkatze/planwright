@@ -3,8 +3,8 @@
 #
 # The screen is what the scaffolded pre-commit hook calls, so it has to work on
 # a machine with no gitleaks: `PLANWRIGHT_SECRET_SCREEN_TOOL=none` pins the
-# built-in pattern path, which is the one every assertion here exercises. The
-# gitleaks path is a preference, not a dependency.
+# built-in pattern path by default, and the gitleaks arm runs against stubs or
+# the real binary where installed. gitleaks is a preference, not a dependency.
 #
 # The load-bearing property beyond "it finds things" is that it never prints
 # what it found: a hook that echoes the secret it caught has moved the secret
@@ -780,10 +780,9 @@ EOF
   assert_not_contains "real gitleaks: the folded value is redacted" "$pk_body" "$out"
 
   # One fixture per class of verdict the gitleaks arm gives: clean, a content
-  # hit, a content hit behind an archive-like name, a name-only hit, a rule
-  # that needs both the name and the content (the Kubernetes secret rule keyed
-  # on .yaml, which the plain-name copy alone reads clean), a directory, and
-  # mixes of those.
+  # hit, a name-only hit, a rule that needs both the name and the content (the
+  # Kubernetes secret rule keyed on .yaml, which the plain-name copy alone
+  # reads clean), a directory, and mixes of those.
   printf 'apiVersion: v1\nkind: Secret\ndata:\n  blob: %s\n' "UGxhbndyaWdodEZpeHR1cmU5""OTg3NjU0MzIxMDEyMzQ1" >"$tmp/k8s-secret.yaml"
   printf 'kind: Secret notes, nothing else\n' >"$tmp/plain.yaml"
   : >"$tmp/empty.md"
