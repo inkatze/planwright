@@ -452,7 +452,7 @@ hold_now() {
         w = order[i]
         if (w == "quota" || (w in cur)) continue
         if (prst[w] != "-" && now >= prst[w] + 0) continue
-        if (!unknown && (w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
+        if ((w in seen) && (thr == "off" || (!unknown && pct[w] < thr + 0))) continue
         if (!unknown && index(absent, " " w " ")) continue
         cur[w] = ppct[w] " " prst[w]
       }

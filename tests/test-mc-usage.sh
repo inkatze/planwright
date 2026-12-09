@@ -620,6 +620,17 @@ expect_no_out "a newest frame reading neither window keeps the row before its re
 pin_mtime "$mirror" "$((after + 2600))"
 watch "$((after + 2600))"
 expect_out "the row ends at its stated reset beside a newest frame reading neither window" "event${tab}usage-reset${tab}weekly${tab}"
+# The hold turned off ends a row with a reading, newest frame or not.
+printf '{"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 2700))"
+watch "$((after + 2700))"
+expect_out "the weekly window enters the hold before it is turned off" "event${tab}usage-held${tab}weekly${tab}"
+printf 'frame\t%s\t-\t-\t-\t-\tend\n' "$((after + 2750))" >"$fleet/streamjson/mc-alpha-hot/ratelimit"
+write_tracked "mission_control_usage_hold: off"
+pin_mtime "$mirror" "$((after + 2800))"
+watch "$((after + 2800))"
+expect_out "a hold turned off ends a row beside a newest frame reading neither window" "event${tab}usage-reset${tab}weekly${tab}"
+write_tracked
 rm -rf "$fleet/streamjson/mc-alpha-hot" "$fleet/streamjson/mc-alpha-low"
 touch -t 202001010000 "$mirror"
 
