@@ -125,8 +125,8 @@ esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/inception-secret-screen.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
 
-# Set only by a clean gitleaks pass below, which then leaves the built-in rules
-# the files gitleaks would not have read. Never taken from the environment.
+# Set only by a clean gitleaks pass below, after which the built-in rules
+# screen only the files holding a NUL byte. Never taken from the environment.
 gl_passed=0
 
 # --- gitleaks, when it is available and not opted out ----------------------
