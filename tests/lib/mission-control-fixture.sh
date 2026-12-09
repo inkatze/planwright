@@ -33,6 +33,11 @@ fleet="$tmp/fleet"
 tracked="$repo/.claude/planwright.yml"
 mkdir -p "$core/config" "$core/doctrine" "$repo/.claude/catalogs" "$adopter/catalogs" "$fixhome" "$tmp/claude"
 git -C "$repo" init -q
+# Git's automatic maintenance packs loose objects once a sampled count of
+# them, which varies with each run's commit ids, crosses a threshold; a case
+# that hides an object by moving its loose file needs them left loose.
+git -C "$repo" config maintenance.auto false
+git -C "$repo" config gc.auto 0
 
 # write_core_defaults: the mission-control knobs as the shipped defaults set
 # them, with the daemon gate and quota knobs the runtime scripts read, plus
