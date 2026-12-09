@@ -148,7 +148,7 @@ Every step receives exactly these twelve fields:
 
 `step-run.sh` (every verb but `audit`), `step-record.sh` (`new-run`,
 `write`, `supersede`, `regenerate`, `status`), and `resolve-steps.sh
---preamble` with no worktree exported fill what git knows when it is unset
+--preamble` (only when no worktree is exported) fill what git knows when it is unset
 or empty: `PLANWRIGHT_STEP_WORKTREE` (the literal worktree path, never
 `$PWD`), `PLANWRIGHT_STEP_BRANCH` (the branch HEAD names, in a worktree that
 is its own top), `PLANWRIGHT_STEP_UNIT_KIND` from the unit-branch grammar
