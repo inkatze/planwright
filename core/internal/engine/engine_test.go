@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -333,6 +334,50 @@ func TestACancelledDecisionAsks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A decision reached as the caller cancels never allows: the select that
+// reads it can find the decision and the cancellation ready together and
+// take either. A deny it reached stands.
+func TestADecisionReachedAsItIsCancelledNeverAllows(t *testing.T) {
+	for _, o := range []Outcome{Allow, Deny} {
+		var gone atomic.Bool
+		ctx := unnoticed{t.Context(), &gone}
+		d := New(cancelling{&gone, o}).DecideWithin(ctx, clock.NewFake(time.Time{}), 5*time.Second, row, ls)
+		if o == Allow && (d.Outcome != Ask || d.Class != "cancelled") {
+			t.Errorf("an allow reached as the call was cancelled: %+v", d)
+		}
+		if o == Deny && d.Outcome != Deny {
+			t.Errorf("a deny reached as the call was cancelled: %+v", d)
+		}
+	}
+}
+
+// unnoticed is cancelled once gone is set, but its Done never fires, so a
+// select reading it always takes the decision: the tie, every time.
+type unnoticed struct {
+	context.Context
+	gone *atomic.Bool
+}
+
+func (unnoticed) Done() <-chan struct{} { return nil }
+func (u unnoticed) Err() error {
+	if u.gone.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
+// cancelling cancels its caller's decision as it judges, then says o.
+type cancelling struct {
+	gone *atomic.Bool
+	o    Outcome
+}
+
+func (cancelling) Name() TierName { return TierParser }
+func (c cancelling) Judge(*call.Session, call.Call) *Verdict {
+	c.gone.Store(true)
+	return &Verdict{Outcome: c.o, Reason: "cancelling"}
 }
 
 // heldTier judges only once it is released, saying when it has started.

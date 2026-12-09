@@ -41,6 +41,11 @@ func (e *Engine) DecideWithin(ctx context.Context, clk clock.Clock, limit time.D
 	go func() { full <- e.Decide(row, c) }()
 	select {
 	case d := <-full:
+		// With ctx done as well, the select may have taken either; only a
+		// deny, the stricter answer, may stand.
+		if d.Outcome != Deny && ctx.Err() != nil {
+			return stopped()
+		}
 		return d
 	case <-ctx.Done():
 		return stopped()
