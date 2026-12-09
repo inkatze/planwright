@@ -331,21 +331,17 @@ queue_ids() {
 field() { mc_kv "$1" "$2"; }
 
 # windows [since]: WIN, `<window> <percent> <reset>` lines, a window no source
-# reads left out. With a hold since <since>, a frame received no later is no
-# fresh reading: frames carry no age limit, so an older, lower one would end
-# the hold while the account is still near the limit.
+# reads left out. Given <since> (a hold's start or the last release), frames
+# received no later are no fresh reading, dropped by read before it picks:
+# frames carry no age limit, so an older, lower one would end the hold while
+# the account is still near the limit.
 windows() {
   wi_mirror=$(/bin/sh "$script_dir/fleet-usage-gate.sh" windows --now "$NOW" 2>/dev/null) || wi_mirror=""
-  if [ -n "${1:-}" ]; then
-    wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --since "$1" --now "$NOW" 2>/dev/null) || wi_frames=""
-  else
-    wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$NOW" 2>/dev/null) || wi_frames=""
-  fi
-  WIN=$(printf '%s\n%s\n' "$wi_mirror" "$wi_frames" | S=${1:-} awk -F '\t' '
+  wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read ${1:+--since "$1"} --now "$NOW" 2>/dev/null) || wi_frames=""
+  WIN=$(printf '%s\n%s\n' "$wi_mirror" "$wi_frames" | awk -F '\t' '
     function ok(p, r) { return p ~ /^[0-9]+([.][0-9]+)?$/ && p + 0 <= 100 && r ~ /^[0-9]+$/ }
-    function fresh(t) { return ENVIRON["S"] == "" || (t ~ /^[0-9]+$/ && t + 0 > ENVIRON["S"] + 0) }
     ($1 == "session" || $1 == "weekly") && ok($2, $3) && !($1 in w) { w[$1] = int($2) " " $3 }
-    $1 == "window" && ($2 == "session" || $2 == "weekly") && ok($3, $4) && fresh($5) && !($2 in w) { w[$2] = int($3) " " $4 }
+    $1 == "window" && ($2 == "session" || $2 == "weekly") && ok($3, $4) && !($2 in w) { w[$2] = int($3) " " $4 }
     END { if ("session" in w) print "session " w["session"]; if ("weekly" in w) print "weekly " w["weekly"] }')
 }
 
