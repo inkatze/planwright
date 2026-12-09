@@ -670,12 +670,12 @@ worker_program_name() {
 # this program also has its one-time stream-json-worker-unregistered event
 # raised here, unless <no raise> is non-empty (an arrival, which raises
 # nothing but its worker's requests). With the launcher's list or
-# owner_inputs' reads failed, no one-time event is raised. With the list unreadable a row cannot be told
-# from its absence, so a worker nothing else owns is this program's (heard
-# twice beats never); with only owner_inputs failed it stays unowned, raised
-# once per request, and owner_of fails, so the sweep says so. A registry file
-# the list skipped (another format's row) still counts as a row for that
-# event.
+# owner_inputs' reads failed, no one-time event is raised. With the list
+# unreadable a row cannot be told from its absence, so a worker nothing else
+# owns is this program's (heard twice beats never); with only owner_inputs
+# failed it stays unowned, raised once per request, and owner_of fails, so
+# the sweep says so. A registry file the list skipped (another format's row)
+# still counts as a row for that event.
 owner_of() {
   owner_inputs
   OW_LABEL=""
