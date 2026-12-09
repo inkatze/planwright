@@ -131,6 +131,22 @@ else
   assert_contains "gitleaks arm: the refusal says the walk was incomplete" "could not walk all of $locked" "$out"
 fi
 chmod 755 "$locked/nope"
+screen gitleaks "$locked"
+assert_eq "gitleaks arm: the same directory walkable is scanned, as a control" "0" "$rc"
+
+# gitleaks skips .git itself, so the readability walk does too: an unreadable
+# object there must not refuse every screen of a repository root.
+gitroot="$tmp/gitroot"
+mkdir -p "$gitroot/.git/objects"
+printf 'nothing to see here\n' >"$gitroot/ok.md"
+printf 'blob\n' >"$gitroot/.git/objects/pack"
+chmod 000 "$gitroot/.git/objects/pack"
+if [ -r "$gitroot/.git/objects/pack" ]; then
+  echo "ok: gitleaks unreadable-under-.git case skipped (the mode did not take effect here)"
+else
+  screen gitleaks "$gitroot"
+  assert_eq "gitleaks arm: something unreadable under .git does not refuse the screen" "0" "$rc"
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "test-inception-secret-screen-refusals: $failures assertion(s) failed" >&2
