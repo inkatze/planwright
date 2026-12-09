@@ -247,29 +247,41 @@ assert_eq "no adopter arm yields empty root" "" "$out"
 # ---------------------------------------------------------------------------
 # adopter: the plugin-data arm for a shell never handed CLAUDE_PLUGIN_DATA
 # ---------------------------------------------------------------------------
-# A checkout reads the installed record through jq; without it the checkout
-# cases would fail for want of the tool rather than for a defect, so the whole
-# block is skipped.
-if command -v jq >/dev/null 2>&1; then
-  pd="$tmp/pd-claude"
-  # install_record <marketplace>...: every named marketplace's cached copy is
-  # current at user scope, and each copy carries the resolver scripts.
-  install_record() {
-    ir_json='{"plugins": {'
-    ir_sep=''
-    for ir_m in "$@"; do
-      ir_root="$pd/plugins/cache/$ir_m/planwright/1.0.0"
-      mkdir -p "$ir_root/scripts"
-      cp "$REPO_ROOT/scripts/resolve-overlay-root.sh" "$REPO_ROOT/scripts/resolve-root.sh" \
-        "$REPO_ROOT/scripts/resolve-installed-roots.sh" "$ir_root/scripts/"
-      ir_json="$ir_json$ir_sep\"planwright@$ir_m\": [{\"installPath\": \"$ir_root\", \"scope\": \"user\"}]"
-      ir_sep=', '
-    done
-    printf '%s}}\n' "$ir_json" >"$pd/plugins/installed_plugins.json"
-  }
-  pd_env() { base env -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$pd" HOME="$tmp/pd-home" "$@"; }
-  mkdir -p "$pd/plugins" "$tmp/pd-home"
+pd="$tmp/pd-claude"
+# install_record <marketplace>...: every named marketplace's cached copy is
+# current at user scope, and each copy carries the resolver scripts.
+install_record() {
+  ir_json='{"plugins": {'
+  ir_sep=''
+  for ir_m in "$@"; do
+    ir_root="$pd/plugins/cache/$ir_m/planwright/1.0.0"
+    mkdir -p "$ir_root/scripts"
+    cp "$REPO_ROOT/scripts/resolve-overlay-root.sh" "$REPO_ROOT/scripts/resolve-root.sh" \
+      "$REPO_ROOT/scripts/resolve-installed-roots.sh" "$ir_root/scripts/"
+    ir_json="$ir_json$ir_sep\"planwright@$ir_m\": [{\"installPath\": \"$ir_root\", \"scope\": \"user\"}]"
+    ir_sep=', '
+  done
+  printf '%s}}\n' "$ir_json" >"$pd/plugins/installed_plugins.json"
+}
+pd_env() { base env -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$pd" HOME="$tmp/pd-home" "$@"; }
+mkdir -p "$pd/plugins" "$tmp/pd-home"
 
+# A cached copy never reads the installed record, so these run without jq.
+# Every dot is hyphenated, under bash and under the /bin/sh that
+# resolve-catalog.sh and resolve-card.sh run the resolver with.
+install_record acme.dev.io
+mkdir -p "$pd/plugins/data/planwright-acme-dev-io/overlay"
+for pd_sh in /bin/bash /bin/sh; do
+  out="$(pd_env "$pd_sh" "$pd/plugins/cache/acme.dev.io/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy run under $pd_sh hyphenates every dot of its marketplace" \
+    "$pd/plugins/data/planwright-acme-dev-io/overlay" "$out"
+done
+rm -rf "$pd/plugins/data" "$pd/plugins/cache/acme.dev.io"
+
+# A checkout reads the installed record through jq; without it the checkout
+# cases would fail for want of the tool rather than for a defect, so the rest
+# is skipped.
+if command -v jq >/dev/null 2>&1; then
   # One current install with an overlay: a checkout copy reads it.
   install_record mkt-a
   mkdir -p "$pd/plugins/data/planwright-mkt-a/overlay"
