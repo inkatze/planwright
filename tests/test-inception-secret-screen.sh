@@ -686,6 +686,8 @@ fast_run normal "$tmp/fast-leak.md"
 assert_eq "folded run: a leak exits 1" "1" "$rc"
 assert_eq "folded run: a leak is reported once, without the canary's own hit" "leaks found: 1" \
   "$(printf '%s\n' "$out" | grep 'leaks found')"
+assert_not_contains "folded run: the fold's leak code turns --exit-code on for the scans after it" \
+  "no --exit-code" "$out"
 
 fast_run normal "$tmp/fast-bundle.p12"
 assert_eq "folded run: a name-only rule still flags the file under its own name" "1" "$rc"
