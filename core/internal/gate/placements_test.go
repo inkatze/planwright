@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func allCorpusRows(t *testing.T) []corpusRow {
 	var out []corpusRow
 	each := func(name string, f func(line string)) {
 		before := len(out)
-		for _, line := range strings.Split(readFile(t, fixtures, name), "\n") {
+		for line := range strings.SplitSeq(readFile(t, fixtures, name), "\n") {
 			if strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "#") {
 				f(line)
 			}
@@ -90,7 +91,7 @@ func mappedOut(t *testing.T, rows []corpusRow) []corpusRow {
 	t.Helper()
 	table := func(name string) map[string]string {
 		m := map[string]string{}
-		for _, line := range strings.Split(readFile(t, "..", "corpus", name), "\n") {
+		for line := range strings.SplitSeq(readFile(t, "..", "corpus", name), "\n") {
 			if f := strings.Split(line, "\t"); len(f) == 4 && !strings.HasPrefix(line, "#") {
 				m[f[0]+"\t"+f[1]] = f[2]
 			}
@@ -146,7 +147,7 @@ func parsePlacements(text string) ([]placement, error) {
 		out = append(out, p)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no row")
+		return nil, errors.New("no row")
 	}
 	return out, nil
 }
@@ -426,7 +427,7 @@ func passesAsAct(d engine.Decision) bool {
 		return false
 	}
 	named := map[string]bool{}
-	for _, c := range strings.Split(d.Class, ",") {
+	for c := range strings.SplitSeq(d.Class, ",") {
 		named[c] = true
 	}
 	if !named[string(floor.ClassUnresolved)] {

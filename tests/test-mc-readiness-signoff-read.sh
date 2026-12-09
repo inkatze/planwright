@@ -41,6 +41,28 @@ row() { # row <label> <want>: the demo bundle's signoff row is exactly <want>
 prepipeline() { # prepipeline: the demo bundle's requirements.md in the pre-pipeline form, with no Status line
   printf '# Demo Requirements\n\n## Section\n\n- The system shall do the thing.\n' >"$repo/specs/demo/requirements.md"
 }
+# lose <revision>: hide the object a revision names by moving its loose file
+# away, and fail the setup itself when git can still read it (a packed object
+# has no loose file to move), so a row never judges a read nothing broke.
+# found puts it back.
+lose() {
+  lost=$(git -C "$repo" rev-parse --verify -q "$1") || {
+    fail "the fixture names no object at $1"
+    return 1
+  }
+  lost_obj="$repo/.git/objects/$(printf '%s' "$lost" | cut -c1-2)/$(printf '%s' "$lost" | cut -c3-)"
+  if [ ! -f "$lost_obj" ]; then
+    fail "the fixture cannot hide $1: $lost is not a loose object"
+    return 1
+  fi
+  mv "$lost_obj" "$tmp/lost-object"
+  if git -C "$repo" cat-file -e "$lost" 2>/dev/null; then
+    found
+    fail "the fixture cannot hide $1: git still reads $lost with its loose file moved away"
+    return 1
+  fi
+}
+found() { mv "$tmp/lost-object" "$lost_obj"; }
 prepipeline_row="unsigned${tab}its requirements.md has no **Status:** value in its header at the head, as a pre-pipeline bundle has: add **Status:** Draft to the header of specs/demo/requirements.md and sign the bundle off with /spec-kickoff, or leave the bundle out of this pull request"
 
 bundle demo Ready signed
@@ -82,20 +104,18 @@ rm -f "$repo/specs/demo/requirements.md" "$repo/specs/demo/elsewhere.md"
 
 bundle demo Ready signed
 sh_lost=$(commit_specs)
-lost=$(git -C "$repo" rev-parse "$sh_lost:specs/demo/requirements.md")
-lost_obj="$repo/.git/objects/$(printf '%s' "$lost" | cut -c1-2)/$(printf '%s' "$lost" | cut -c3-)"
-mv "$lost_obj" "$tmp/lost-object"
-spec_pr "$sh_lost" specs/demo/design.md
-row "a requirements.md whose object git cannot read is told apart from a missing one" \
-  "unsigned${tab}its requirements.md cannot be read at the head (git could not read specs/demo/requirements.md)"
-mv "$tmp/lost-object" "$lost_obj"
-lost=$(git -C "$repo" rev-parse "$sh_lost:specs/demo")
-lost_obj="$repo/.git/objects/$(printf '%s' "$lost" | cut -c1-2)/$(printf '%s' "$lost" | cut -c3-)"
-mv "$lost_obj" "$tmp/lost-object"
-spec_pr "$sh_lost" specs/demo/design.md
-row "a bundle whose tree git cannot list is not reported missing" \
-  "unsigned${tab}its requirements.md cannot be read at the head (git could not list specs/demo/requirements.md)"
-mv "$tmp/lost-object" "$lost_obj"
+if lose "$sh_lost:specs/demo/requirements.md"; then
+  spec_pr "$sh_lost" specs/demo/design.md
+  row "a requirements.md whose object git cannot read is told apart from a missing one" \
+    "unsigned${tab}its requirements.md cannot be read at the head (git could not read specs/demo/requirements.md)"
+  found
+fi
+if lose "$sh_lost:specs/demo"; then
+  spec_pr "$sh_lost" specs/demo/design.md
+  row "a bundle whose tree git cannot list is not reported missing" \
+    "unsigned${tab}its requirements.md cannot be read at the head (git could not list specs/demo/requirements.md)"
+  found
+fi
 
 bundle demo Ready signed
 printf '# demo\n\n**Status:** Ready\n\nA NUL \000 byte.\n' >"$repo/specs/demo/requirements.md"

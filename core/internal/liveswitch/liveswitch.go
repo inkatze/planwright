@@ -6,6 +6,7 @@
 package liveswitch
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -75,9 +76,9 @@ type Slice struct {
 type Options struct {
 	Slices []Slice
 	// Window reads a window-length setting.
-	Window func(key string) (time.Duration, error)
+	Window func(ctx context.Context, key string) (time.Duration, error)
 	// EarlyGoLive reads the early go-live setting.
-	EarlyGoLive func() (string, error)
+	EarlyGoLive func(ctx context.Context) (string, error)
 	// MustAllow runs the must-allow check over the engine as built, and
 	// returns nil only when it passes.
 	MustAllow func() error

@@ -60,11 +60,12 @@ test('a subagent turn does not hold the wake', async ($, on) => {
   expect(w.submitted).toHaveLength(1)
 })
 
+// Prop pal animates here so the held line's stillness is the band's own.
 test('a held wake is said, without motion, and clears once the wake is in', async ($, on) => {
-  const w = world(on)
+  const w = world(on, { digest: digestText({ mascot: 2 }) })
   await boot($, w)
   await $.turn.start(turn('t1'))
-  w.set({ digest: digestText({ pending: 1 }), wake: WAKE })
+  w.set({ digest: digestText({ pending: 1, mascot: 2 }), wake: WAKE })
   await w.clock.advance(10_000)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking: true } })
   const first = await heldOf(ui)

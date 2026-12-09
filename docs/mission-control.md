@@ -186,7 +186,16 @@ recorded, and named in the report after the reset.
 When the window resets, nobody has to be there: the watcher sees the reset
 time pass, starts the queued work, and resumes each background session it
 started that stopped on the limit, telling it what happened and to pick up
-where it left off.
+where it left off. It resumes them one at a time across the computer: a
+session idle for hours has lost its prompt cache, so its first turn re-reads
+its whole conversation, and several at once can spend the fresh window in a
+minute. Each next resume waits a set gap after the last one, a probe
+included (five minutes unless you set another). When a reading taken since
+that last resume shows the five-hour window (the status line's figure, or
+the session reading with the latest reset), the next resume also waits for
+the higher of the two to be under a set ceiling (60% unless you set
+another). The sessions waiting their turn sit in the queue meanwhile, and
+one you retire while it waits is not resumed.
 Mission control is then woken without you: a background session gets the
 wake as a turn, and an attended one through its panel (one running without
 the panel only has the wake waiting in its input box). The first thing it
@@ -194,7 +203,10 @@ tells you is only what landed, what needs your decision and what failed
 while the window was full, and which queued work is still waiting and
 why; routine starts and resumes stay quiet. Queued work that does not
 start is tried again later; only an attempt at a reset counts, and work
-refused at three resets is reported failed and dropped. Work the budget
+refused at three counted attempts is reported failed and dropped. A session
+waiting its turn to resume counts each resume that fails once its turn
+comes, at a reset or not; the waiting itself never counts. Work the budget
+or the resume stagger (its gap, its ceiling or another program's resume)
 holds back is never dropped.
 
 A session that hit the limit holds every session on the computer, and the
@@ -205,7 +217,22 @@ after the limit was hit, under each window's lowest restriction threshold,
 releases the rest. If that session hits the limit again, everything stays
 held until the next stated reset. With no stopped session to try, the
 watcher tells you once, and the hold waits for a reading or for you to
-tell mission control to resume.
+tell mission control to resume. An account without one of the windows (no
+five-hour limit, no weekly limit, or no limits at all) needs a reading of the
+windows it has and nothing more: while the newest reading taken after the
+limit was hit leaves a window out, an older reading of that window, such as
+one from the account used before a switch, holds nothing, and neither does a
+hold on it set before the switch. A reading of the window a background
+session receives after the limit was hit, at or over the window's lowest
+restriction threshold, keeps it from reading absent until its own reset (the
+status line's figure does not), and one over the limit counts as 100%. A
+reading that carries a window whose name looks like the missing one (the
+five-hour one renamed, say) never counts as having none; that window then
+needs a reading of its own, as before, and while the newest reading leaves a
+window out and reads neither (one plainly showing no limits at all aside),
+nothing is released. Once released, a reading taken before the release, such
+as the earlier account's, does not start a new hold, unless the computer's
+clock has since been set back past the release.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the

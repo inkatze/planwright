@@ -58,8 +58,8 @@ func build(t *testing.T, slices ...Slice) *fixture {
 	t.Cleanup(func() { st.Close() })
 	f.Mechanism, err = New(st, Options{
 		Slices:      slices,
-		Window:      func(key string) (time.Duration, error) { return windows[key], nil },
-		EarlyGoLive: func() (string, error) { return f.early, nil },
+		Window:      func(_ context.Context, key string) (time.Duration, error) { return windows[key], nil },
+		EarlyGoLive: func(context.Context) (string, error) { return f.early, nil },
 		MustAllow:   func() error { return f.mustAllow },
 	})
 	if err != nil {
@@ -442,11 +442,11 @@ func TestShippedSettingsAreTheDefaults(t *testing.T) {
 		slice Slice
 		want  time.Duration
 	}{{profile, 3 * day}, {engine, 3 * day}, {sessions, day}, {question, 3 * day}, {Slice{Name: "added-later"}, 3 * day}} {
-		if d, err := window(c.slice.windowKey()); err != nil || d != c.want {
+		if d, err := window(t.Context(), c.slice.windowKey()); err != nil || d != c.want {
 			t.Errorf("%s: window %v, %v; want %v", c.slice.Name, d, err, c.want)
 		}
 	}
-	if v, err := ConfigEarlyGoLive(repo)(); err != nil || v != EarlyByRecord {
+	if v, err := ConfigEarlyGoLive(repo)(t.Context()); err != nil || v != EarlyByRecord {
 		t.Errorf("early go-live reads %q, %v", v, err)
 	}
 }
@@ -999,8 +999,8 @@ func TestObserveRefusesWhatTheSliceDoesNotName(t *testing.T) {
 func TestRegistrationRefusesMalformed(t *testing.T) {
 	f := build(t)
 	ok := Options{
-		Window:      func(string) (time.Duration, error) { return day, nil },
-		EarlyGoLive: func() (string, error) { return EarlyOff, nil },
+		Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
+		EarlyGoLive: func(context.Context) (string, error) { return EarlyOff, nil },
 		MustAllow:   func() error { return nil },
 	}
 	with := func(edit func(o *Options)) Options {
@@ -1044,7 +1044,7 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f.see(engine, "", sessionTypes...)
 	f.clk.Advance(30 * day)
 	windows := f.opts.Window
-	f.opts.Window = func(string) (time.Duration, error) { return 0, errors.New("malformed") }
+	f.opts.Window = func(context.Context, string) (time.Duration, error) { return 0, errors.New("malformed") }
 	if _, err := f.Evaluate(context.Background()); err == nil || f.live(engine, "any") {
 		t.Errorf("evaluated with no window length: %v", err)
 	}
@@ -1061,7 +1061,7 @@ func TestWindowLengthMustBePositive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := build(t, engine)
 			f.see(engine, "", sessionTypes...)
-			f.opts.Window = func(string) (time.Duration, error) { return length, nil }
+			f.opts.Window = func(context.Context, string) (time.Duration, error) { return length, nil }
 			out, err := f.Evaluate(context.Background())
 			if err == nil || !strings.Contains(err.Error(), WindowEngine) || len(out.Flips) != 0 || f.live(engine, "any") {
 				t.Errorf("evaluated on a window length of %v: %+v, %v", length, out.Flips, err)
@@ -1078,11 +1078,11 @@ func TestOneUnreadableWindowSettingHoldsEverySwitch(t *testing.T) {
 	f.see(sessions, "")
 	f.clk.Advance(30 * day)
 	read := f.opts.Window
-	f.opts.Window = func(key string) (time.Duration, error) {
+	f.opts.Window = func(ctx context.Context, key string) (time.Duration, error) {
 		if key == WindowAfterEngine {
 			return 0, errors.New("malformed")
 		}
-		return read(key)
+		return read(ctx, key)
 	}
 	out, err := f.Evaluate(context.Background())
 	if err == nil || !strings.Contains(err.Error(), WindowAfterEngine) || len(out.Flips) != 0 {

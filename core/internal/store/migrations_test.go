@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,7 +30,7 @@ func appended(name string) []string {
 // REQ-B1.10: the store records a digest of every migration it applied.
 func TestEachAppliedMigrationRecordsItsDigest(t *testing.T) {
 	s := open(t, options(t))
-	rows, err := s.db.Query("SELECT position, digest FROM applied_migrations ORDER BY position")
+	rows, err := s.db.QueryContext(t.Context(), "SELECT position, digest FROM applied_migrations ORDER BY position")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +43,9 @@ func TestEachAppliedMigrationRecordsItsDigest(t *testing.T) {
 			t.Fatal(err)
 		}
 		got = append(got, fmt.Sprintf("%d %s", p, d))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	var want []string
 	for i, m := range migrations {
@@ -108,18 +112,22 @@ func TestAnAppendedEntryMigrates(t *testing.T) {
 func TestAStoreWithoutDigestsRefuses(t *testing.T) {
 	for n := 1; n <= len(migrations); n++ {
 		o := options(t)
-		os.MkdirAll(o.Dir, 0o700)
+		if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		db, err := sql.Open("sqlite", filepath.Join(o.Dir, dbName))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range append(migrations[:n:n], fmt.Sprintf("PRAGMA user_version = %d", n)) {
-			if _, err := db.Exec(m); err != nil {
+			if _, err := db.ExecContext(t.Context(), m); err != nil {
 				t.Fatal(err)
 			}
 		}
 		db.Close()
-		os.Chmod(filepath.Join(o.Dir, dbName), 0o600)
+		if err := os.Chmod(filepath.Join(o.Dir, dbName), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := Open(context.Background(), o); !errors.Is(err, ErrMigrationDiffers) {
 			t.Errorf("a store at schema %d with no recorded digests opened: %v", n, err)
 		}
@@ -142,7 +150,7 @@ func TestAnIncompleteDigestRecordRefuses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.db.Exec(c.drop); err != nil {
+		if _, err := s.db.ExecContext(t.Context(), c.drop); err != nil {
 			t.Fatal(err)
 		}
 		s.Close()
@@ -287,13 +295,13 @@ func TestTheReleaseRecipeStampsTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := regexp.QuoteMeta(reflect.TypeOf(Options{}).PkgPath())
+	pkg := regexp.QuoteMeta(reflect.TypeFor[Options]().PkgPath())
 	flags := regexp.MustCompile(`-X `+pkg+`\.[^ "]+`).FindAllString(string(b), -1)
 	if len(flags) == 0 {
 		t.Fatal("scripts/core-dist.sh stamps nothing in this package")
 	}
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestTheReleaseRecipeStampsTheStore$", "-ldflags", strings.Join(flags, " "), ".")
-	cmd.Env = append(hostEnv, stampProbe+"=1")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run", "^TestTheReleaseRecipeStampsTheStore$", "-ldflags", strings.Join(flags, " "), ".")
+	cmd.Env = append(slices.Clip(hostEnv), stampProbe+"=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("a build linked with %q is not a release build: %v\n%s", flags, err, out)
 	}

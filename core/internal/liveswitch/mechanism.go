@@ -170,7 +170,7 @@ func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 		if _, read := lengths[key]; read {
 			continue
 		}
-		d, err := m.opts.Window(key)
+		d, err := m.opts.Window(ctx, key)
 		if err == nil && d <= 0 {
 			err = errors.New("not a positive length")
 		}
@@ -304,7 +304,7 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	switch r.Act {
 	case ActOff, ActTrial:
 	case ActOn:
-		early, err := m.opts.EarlyGoLive()
+		early, err := m.opts.EarlyGoLive(ctx)
 		if err != nil {
 			return Flip{}, refused("setting %s: %v", EarlyGoLiveKey, err)
 		}
@@ -371,11 +371,15 @@ func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip
 }
 
 // ConfigWindow reads window lengths from planwright's settings under root.
-func ConfigWindow(root string) func(key string) (time.Duration, error) {
-	return func(key string) (time.Duration, error) { return knobs.Duration(root, key, "") }
+func ConfigWindow(root string) func(ctx context.Context, key string) (time.Duration, error) {
+	return func(ctx context.Context, key string) (time.Duration, error) {
+		return knobs.Duration(ctx, root, key, "")
+	}
 }
 
 // ConfigEarlyGoLive reads the early go-live setting under root.
-func ConfigEarlyGoLive(root string) func() (string, error) {
-	return func() (string, error) { return knobs.Choice(root, EarlyGoLiveKey, EarlyByRecord, EarlyOff) }
+func ConfigEarlyGoLive(root string) func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		return knobs.Choice(ctx, root, EarlyGoLiveKey, EarlyByRecord, EarlyOff)
+	}
 }

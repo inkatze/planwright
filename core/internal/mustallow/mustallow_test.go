@@ -316,7 +316,7 @@ func TestEveryCaseCarriesItsRefusalSourceAndGiver(t *testing.T) {
 	}
 	var b bytes.Buffer
 	Check(fixtureEngine{}, cs, nil).Print(&b)
-	for _, l := range strings.Split(b.String(), "\n") {
+	for l := range strings.SplitSeq(b.String(), "\n") {
 		marked := strings.HasSuffix(l, "\tplanwright-asserted")
 		switch {
 		case strings.HasPrefix(l, "case\ta\t") && marked:

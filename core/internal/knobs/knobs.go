@@ -4,6 +4,7 @@ package knobs
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -25,13 +27,22 @@ var (
 
 // resolve asks the shared resolver for one setting, refusing every degraded
 // or missing value.
-func resolve(root, key, kind string, typeArgs ...string) (string, error) {
+func resolve(ctx context.Context, root, key, kind string, typeArgs ...string) (string, error) {
 	if !keyShape.MatchString(key) {
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
 	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
-	cmd := exec.Command("/bin/sh", append(args, "--no-degrade")...)
+	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
+	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
 	cmd.Env = environment(root)
+	// The resolver runs in its own process group, which a cancel kills whole,
+	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
+	// reaches only this process, which decides what an interrupt means. A
+	// child that left the group can still hold the output pipes open, and Run
+	// would wait on it without the bound.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
 	if err := cmd.Run(); err != nil {
@@ -74,17 +85,17 @@ func environment(root string) []string {
 
 // Value returns override when it is given, else the setting as the resolver
 // reads it, and says which of the two it is: "flag" or "config".
-func Value(root, key, kind, override string) (value, from string, err error) {
+func Value(ctx context.Context, root, key, kind, override string) (value, from string, err error) {
 	if override != "" {
 		return override, "flag", nil
 	}
-	v, err := resolve(root, key, kind)
+	v, err := resolve(ctx, root, key, kind)
 	return v, "config", err
 }
 
 // Duration reads a duration setting, or parses override when it is given.
-func Duration(root, key, override string) (time.Duration, error) {
-	v, _, err := Value(root, key, "duration", override)
+func Duration(ctx context.Context, root, key, override string) (time.Duration, error) {
+	v, _, err := Value(ctx, root, key, "duration", override)
 	if err != nil {
 		return 0, err
 	}
@@ -112,8 +123,8 @@ func ParseDuration(v string) (time.Duration, error) {
 }
 
 // Count reads a positive integer setting.
-func Count(root, key string) (int, error) {
-	v, err := resolve(root, key, "posint")
+func Count(ctx context.Context, root, key string) (int, error) {
+	v, err := resolve(ctx, root, key, "posint")
 	if err != nil {
 		return 0, err
 	}
@@ -125,13 +136,13 @@ func Count(root, key string) (int, error) {
 }
 
 // Choice reads a setting that takes one of values.
-func Choice(root, key string, values ...string) (string, error) {
+func Choice(ctx context.Context, root, key string, values ...string) (string, error) {
 	for _, v := range values {
 		if !choiceShape.MatchString(v) {
 			return "", fmt.Errorf("setting %s: %q cannot be a value", key, v)
 		}
 	}
-	return resolve(root, key, "enum", "--values", strings.Join(values, " "))
+	return resolve(ctx, root, key, "enum", "--values", strings.Join(values, " "))
 }
 
 // installedExecutable is the running executable's path, links resolved.
@@ -161,7 +172,7 @@ func personalLayer(exe string) (string, bool) {
 	parts := strings.Split(filepath.Clean(exe), string(filepath.Separator))
 	layer := func(i int, id string) (string, bool) {
 		prefix := strings.Join(parts[:i], string(filepath.Separator))
-		if prefix == "" {
+		if i > 0 && prefix == "" {
 			prefix = string(filepath.Separator)
 		}
 		return filepath.Join(prefix, "plugins", "data", id, "overlay"), true

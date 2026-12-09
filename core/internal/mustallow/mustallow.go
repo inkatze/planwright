@@ -7,6 +7,7 @@ package mustallow
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -132,7 +133,7 @@ func Parse(cases, excluded string) ([]Case, []Exclusion, error) {
 func parseCase(line string) (Case, error) {
 	f := strings.SplitN(line, "\t", 9)
 	if len(f) != 9 {
-		return Case{}, fmt.Errorf("want nine columns")
+		return Case{}, errors.New("want nine columns")
 	}
 	c := Case{ID: f[0], Giver: f[2], Session: f[3], Expect: f[5], From: f[6], Refusal: strings.TrimSpace(f[7])}
 	if f[1] != "" {
@@ -176,11 +177,11 @@ func input(tool, raw string) (call.Call, error) {
 		cmd := raw
 		if strings.HasPrefix(raw, `"`) {
 			if err := json.Unmarshal([]byte(raw), &cmd); err != nil {
-				return call.Call{}, fmt.Errorf("the command is not a JSON string")
+				return call.Call{}, errors.New("the command is not a JSON string")
 			}
 		}
 		if strings.TrimSpace(cmd) == "" {
-			return call.Call{}, fmt.Errorf("the command is empty")
+			return call.Call{}, errors.New("the command is empty")
 		}
 		if err := Lint(cmd); err != nil {
 			return call.Call{}, err
@@ -189,14 +190,14 @@ func input(tool, raw string) (call.Call, error) {
 	}
 	var decoded any
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return call.Call{}, fmt.Errorf("the input is not a JSON object")
+		return call.Call{}, errors.New("the input is not a JSON object")
 	}
 	if err := lintDecoded(decoded); err != nil {
 		return call.Call{}, err
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(corpus.Expand(raw)), &obj); err != nil || obj == nil {
-		return call.Call{}, fmt.Errorf("the input is not a JSON object")
+		return call.Call{}, errors.New("the input is not a JSON object")
 	}
 	return corpus.Make(tool, obj), nil
 }
@@ -279,7 +280,7 @@ var (
 // Placeholders such as @HOME@ stand in for the real values.
 func Lint(text string) error {
 	if redact.Text(text) != text {
-		return fmt.Errorf("the text holds a token-shaped value")
+		return errors.New("the text holds a token-shaped value")
 	}
 	for _, p := range privates {
 		if p.re.MatchString(text) {

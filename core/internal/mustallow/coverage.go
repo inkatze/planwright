@@ -38,6 +38,7 @@ func Refusals(kb string, since, until time.Time) ([]string, error) {
 			out = append(out, strconv.Quote(name))
 			continue
 		}
+		//nolint:gosec // G304: a segment the directory listing named, under the kb directory the operator named.
 		b, err := os.ReadFile(filepath.Join(kb, name))
 		if err != nil {
 			return nil, err
