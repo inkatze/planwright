@@ -247,8 +247,8 @@ assert_eq "no adopter arm yields empty root" "" "$out"
 # ---------------------------------------------------------------------------
 # adopter: the plugin-data arm for a shell never handed CLAUDE_PLUGIN_DATA
 # ---------------------------------------------------------------------------
-# The installed record is read through jq; without it the arm never fires and
-# these cases would pass while measuring nothing.
+# A checkout reads the installed record through jq; without it the checkout
+# cases would fail for want of the tool rather than for a defect.
 if command -v jq >/dev/null 2>&1; then
   pd="$tmp/pd-claude"
   # install_record <marketplace>...: every named marketplace's cached copy is
@@ -323,7 +323,13 @@ if command -v jq >/dev/null 2>&1; then
 
   # Another spelling of the claude dir (a symlink to it, as when ~/.claude is
   # one) never turns a writer-mode or cached copy into a checkout.
+  # The record spells its roots through the alias too, as Claude Code does
+  # when ~/.claude is a symlink.
   ln -s "$pd" "$tmp/pd-alias"
+  printf '{"plugins": {"planwright@mkt-a": [%s], "planwright@mkt-b": [%s]}}\n' \
+    "{\"installPath\": \"$tmp/pd-alias/plugins/cache/mkt-a/planwright/1.0.0\", \"scope\": \"user\"}" \
+    "{\"installPath\": \"$tmp/pd-alias/plugins/cache/mkt-b/planwright/1.0.0\", \"scope\": \"user\"}" \
+    >"$pd/plugins/installed_plugins.json"
   out="$(pd_env /bin/bash "$tmp/pd-alias/planwright/scripts/resolve-overlay-root.sh" adopter)"
   assert_eq "a writer-mode copy run through a claude-dir alias reads its own overlay" \
     "$pd/planwright/planwright/overlay" "$out"
@@ -343,7 +349,30 @@ if command -v jq >/dev/null 2>&1; then
   out="$(pd_env CLAUDE_DIR="$tmp/pd-alias" /bin/bash "$RESOLVER" adopter)"
   assert_eq "a checkout under an aliased CLAUDE_DIR still reads the one current overlay" \
     "$tmp/pd-alias/plugins/data/planwright-mkt-b/overlay" "$out"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a checkout reads the one current overlay when the record names it through an alias" \
+    "$pd/plugins/data/planwright-mkt-b/overlay" "$out"
   rm -f "$tmp/pd-alias"
+
+  # A plugin cache that is itself a symlink still holds cached copies, each
+  # reading its own marketplace's overlay.
+  mv "$pd/plugins/cache" "$tmp/pd-cache-real"
+  ln -s "$tmp/pd-cache-real" "$pd/plugins/cache"
+  out="$(pd_env /bin/bash "$pd/plugins/cache/mkt-b/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy under a symlinked plugin cache reads its own overlay" \
+    "$pd/plugins/data/planwright-mkt-b/overlay" "$out"
+  rm -f "$pd/plugins/cache"
+  mv "$tmp/pd-cache-real" "$pd/plugins/cache"
+
+  # A planwright copy nested deeper inside a marketplace's cache is not that
+  # marketplace's planwright install.
+  pd_nest="$pd/plugins/cache/mkt-b/other/2.0.0/vendor/planwright/1.0.0"
+  mkdir -p "$pd_nest/scripts"
+  cp "$REPO_ROOT/scripts/resolve-overlay-root.sh" "$REPO_ROOT/scripts/resolve-root.sh" \
+    "$REPO_ROOT/scripts/resolve-installed-roots.sh" "$pd_nest/scripts/"
+  out="$(pd_env /bin/bash "$pd_nest/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a copy nested inside another plugin's cache reads no data overlay" "" "$out"
+  rm -rf "$pd/plugins/cache/mkt-b/other"
 
   # A marketplace name outside the charset never becomes a data path: not from
   # the cached copy's own location, and not from the installed record.

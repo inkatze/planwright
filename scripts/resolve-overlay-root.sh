@@ -268,26 +268,28 @@ case $layer in
     # installed record's current roots' overlay only when those overlays are
     # one directory: with two on disk neither is provably this session's, and
     # a cached copy the record no longer names is never read. Which kind of
-    # copy this is gets decided on physical paths, so a symlinked claude dir
-    # or writer-mode directory cannot pass a cached or writer-mode copy off as
-    # a checkout.
-    pd_cdir=''
+    # copy this is gets decided on physical paths, so a symlinked claude dir,
+    # plugin cache or writer-mode directory cannot pass a cached or
+    # writer-mode copy off as a checkout.
+    pd_cache=''
     if [ -n "$claude_dir" ]; then
-      pd_cdir=$(cd -- "$claude_dir" 2>/dev/null && pwd -P) || pd_cdir=''
+      pd_cache=$(cd -- "$claude_dir/plugins/cache" 2>/dev/null && pwd -P) || pd_cache=''
     fi
-    if [ -n "$pd_cdir" ]; then
+    if [ -n "$pd_cache" ]; then
       # pd_overlay_of <physical root>: set pd_ov to the data overlay of
       # <root>'s marketplace, spelled under <claude-dir> as given. Fails, with
-      # pd_ov then meaningless, when <root> is no cached copy, its marketplace
-      # name fails the charset, or its overlay does not exist.
+      # pd_ov then meaningless, when <root> is no
+      # <marketplace>/planwright/<version> directory of the cache, its
+      # marketplace name fails the charset, or its overlay does not exist.
       pd_overlay_of() {
         case $1 in
-          "$pd_cdir"/plugins/cache/*/planwright/*) ;;
+          "$pd_cache"/*/planwright/?*) ;;
           *) return 1 ;;
         esac
-        pd_rest=${1#"$pd_cdir"/plugins/cache/}
+        pd_rest=${1#"$pd_cache"/}
         pd_mkt=${pd_rest%%/*}
         case $pd_mkt in "" | *[!A-Za-z0-9._-]*) return 1 ;; esac
+        case ${pd_rest#"$pd_mkt"/planwright/} in "" | */*) return 1 ;; esac
         pd_ov="$claude_dir/plugins/data/planwright-$pd_mkt/overlay"
         [ -d "$pd_ov" ]
       }
@@ -295,8 +297,7 @@ case $layer in
       pd_writer=$(cd -- "$claude_dir/planwright" 2>/dev/null && pwd -P) || pd_writer=''
       pd_kind=checkout
       case $pd_self in
-        "$pd_cdir"/plugins/cache/*) pd_kind=cached ;;
-        "$pd_cdir"/planwright | "$pd_cdir"/planwright/*) pd_kind=writer ;;
+        "$pd_cache"/*) pd_kind=cached ;;
       esac
       if [ -n "$pd_writer" ]; then
         case $pd_self in
