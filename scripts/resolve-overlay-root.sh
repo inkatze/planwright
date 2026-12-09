@@ -263,9 +263,10 @@ case $layer in
     # root at <claude-dir>/plugins/cache/<marketplace>/planwright/<version>
     # owns the data directory <claude-dir>/plugins/data/planwright-<marketplace>
     # (a `.` in <marketplace> hyphenated, as Claude Code names it), used only
-    # when it already holds an overlay. A copy running from the cache takes its own marketplace's and no other, so two installs never
-    # read each other's. A writer-mode copy (<claude-dir>/planwright) skips
-    # this arm and reads its own. Any other copy (a checkout) takes the
+    # when it already holds an overlay. A copy running from the cache takes
+    # its own marketplace's and no other, so two installs never read each
+    # other's. A writer-mode copy (<claude-dir>/planwright) skips this arm
+    # and reads its own. Any other copy (a checkout) takes the
     # installed record's current roots' overlay only when those overlays are
     # one directory: with two on disk neither is provably this session's, and
     # a cached copy the record no longer names is never read. Which kind of
