@@ -546,6 +546,16 @@ rm -rf "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-
 pin_mtime "$mirror" "$((after + 1890))"
 watch "$((after + 1890))"
 expect_out "the session row ends at its reset" "event${tab}usage-reset${tab}session${tab}"
+# A release recorded ahead of the clock floors out nothing.
+mkdir -p "$fleet/streamjson/mc-alpha-new-account"
+printf 'frame\t%s\t0.97\t%s\tabsent\tabsent\tend\n' "$((after + 1884))" "$((after + 1895))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+pin_mtime "$mirror" "$((after + 1885))"
+watch "$((after + 1885))"
+expect_out "a reading holds though the last release is dated ahead of the clock" "event${tab}usage-held${tab}session${tab}"
+rm -rf "$fleet/streamjson/mc-alpha-new-account"
+pin_mtime "$mirror" "$((after + 1897))"
+watch "$((after + 1897))"
+expect_out "the clock-step session row ends at its reset" "event${tab}usage-reset${tab}session${tab}"
 
 # A weekly row held alone ends the same way once the newest frame since leaves
 # the weekly window out, unless a frame since reads it over the threshold.

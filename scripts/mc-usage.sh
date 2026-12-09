@@ -1032,6 +1032,9 @@ watch() {
   # every watch until its reset.
   wa_floor=$(field "$lastf" reset 2>/dev/null) || wa_floor=""
   mc_valid_uint "$wa_floor" || wa_floor=""
+  # A release dated ahead of the clock (a clock stepped back) would floor out
+  # every reading until the clock caught up, launching unheld meanwhile.
+  [ -z "$wa_floor" ] || [ "$wa_floor" -le "$NOW" ] || wa_floor=""
   windows "${since:-${QUOTA_SINCE:-$wa_floor}}"
   ABSENT=" "
   if printf '%s\n' "$PREV" | awk '$1 == "session" || $1 == "weekly" { f = 1 } END { exit !f }'; then
