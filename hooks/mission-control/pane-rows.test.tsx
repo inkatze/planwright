@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { bandOf, BAND, boot, digestText, PANE, world } from './fixture'
+import type { MascotMode } from './panel'
 import { spriteCells } from './panel-art'
 
 const tab = (...f: (string | number)[]) => f.join('\t')
@@ -305,7 +306,7 @@ test('an old reviews snapshot says how old it is', async ($, on) => {
   await ui.unmount()
 })
 
-const idle = (mascot: 1 | 2) => digestText({ finished: 3, mascot }).replace(/^flight\t.*\n/gm, '').replace(/^waiting\t.*$/m, 'waiting\t0')
+const idle = (mascot: MascotMode) => digestText({ finished: 3, mascot }).replace(/^flight\t.*\n/gm, '').replace(/^waiting\t.*$/m, 'waiting\t0')
 
 test('a landing plays from its first frame whatever came before, then stops blitting', async ($, on) => {
   const w = world(on, { digest: digestText({ mascot: 2 }).replace(/^waiting\t.*$/m, 'waiting\t0') })

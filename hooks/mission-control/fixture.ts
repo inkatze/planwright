@@ -2,6 +2,8 @@ import { mock } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import type { MascotMode } from './panel'
+
 // The world beneath the mod in the plugin tests: every call it makes on `$`
 // answered from fixture stores, every script run recorded.
 
@@ -18,7 +20,7 @@ export function digestText(
     refresh?: number
     tick?: number
     reviewsTtl?: number
-    mascot?: 0 | 1 | 2
+    mascot?: MascotMode
     holder?: 'registry' | 'attended' | '-'
     finished?: number
   } = {},

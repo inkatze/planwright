@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cellsOf, wrapRows } from './panel'
+import type { MascotMode } from './panel'
 import { BAND, bandOf, boot, digestText, PANE, ran, world } from './fixture'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -508,7 +509,7 @@ for (const [name, given, line] of CASES) {
 }
 
 const mascot = async (ui: Parameters<typeof rows>[0]) => (await rows(ui)).filter(t => t.includes('Prop pal') || /\[__\]/.test(t) || /\(.* .*\)/.test(t))
-const withKnob = (mascot: 0 | 1 | 2) => digestText({ mascot })
+const withKnob = (mode: MascotMode) => digestText({ mascot: mode })
 
 test('Prop pal circles while something waits on the operator', async ($, on) => {
   const w = world(on)
