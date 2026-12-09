@@ -600,6 +600,220 @@ PATH="$oldgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/old-l
 rc=$?
 assert_eq "gitleaks before 8.19: a leak is found, not missed" "1" "$rc"
 
+# Every gitleaks start pays a fixed startup cost whatever it scans, so the
+# screen folds its self-check canary and the plain-name copies into one run and
+# reads the verdicts apart from that run's report. The stub models a current
+# gitleaks: it flags the canary, a .p12 name, and any file holding the words
+# `pretend leak`, and writes the report the screen reads. FASTGL_MODE bends the
+# report to prove the fold is only ever trusted when the canary is in it.
+fastgl="$tmp/fastgl"
+mkdir -p "$fastgl"
+cat >"$fastgl/gitleaks" <<'FASTGL'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FASTGL_LOG"
+case "$*" in *--help*) echo "  --exit-code int  exit code when leaks have been encountered"; exit 0 ;; esac
+report=
+prev=
+for a in "$@"; do
+  [ "$prev" = --report-path ] && report=$a
+  prev=$a
+done
+case $1 in
+  git) exit 0 ;;
+  dir) src=$2 ;;
+  *) exit 1 ;;
+esac
+mode=${FASTGL_MODE:-normal}
+[ "$mode" = noreport ] && report=
+sep='
+'
+[ "$mode" = compact ] && sep=' '
+hits=0
+body=
+for f in $(if [ -d "$src" ]; then find "$src" -type f; else printf '%s\n' "$src"; fi); do
+  case $f in
+    *planwright-canary.pem)
+      [ "$mode" = nocanary ] && continue
+      ;;
+    *.p12) ;;
+    *) grep -q 'pretend leak' "$f" || continue ;;
+  esac
+  hits=$((hits + 1))
+  body="$body {$sep  \"RuleID\": \"stub\",$sep  \"File\": \"$f\",$sep  \"SymlinkFile\": \"\"$sep },$sep"
+done
+[ -z "$report" ] || printf '[%s%s]\n' "$sep" "$body" >"$report"
+[ "$hits" -eq 0 ] && exit 0
+echo "leaks found: $hits"
+exit 7
+FASTGL
+chmod 755 "$fastgl/gitleaks"
+export FASTGL_LOG="$tmp/fastgl.log"
+# fast_run <mode> <args...> — run the screen against the stub; sets out, rc, starts.
+fast_run() {
+  fr_mode=$1
+  shift
+  : >"$FASTGL_LOG"
+  out="$(PATH="$fastgl:$PATH" FASTGL_MODE=$fr_mode PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@" 2>&1)"
+  rc=$?
+  starts=$(wc -l <"$FASTGL_LOG" | tr -d ' ')
+}
+printf 'nothing to see here\n' >"$tmp/fast-clean.md"
+printf 'nothing here either\n' >"$tmp/fast-clean2.md"
+printf 'pretend leak\n' >"$tmp/fast-leak.md"
+printf 'nothing secret in the text\n' >"$tmp/fast-bundle.p12"
+
+fast_run normal "$tmp/fast-clean.md"
+assert_eq "folded run: a clean file exits 0" "0" "$rc"
+assert_eq "folded run: a clean file costs two gitleaks starts" "2" "$starts"
+assert_eq "folded run: every start names planwright's config" "$starts" \
+  "$(grep -c -F -e "--config $REPO_ROOT/config/inception-gitleaks.toml" "$FASTGL_LOG")"
+assert_eq "folded run: the file is still scanned under its own name" "1" \
+  "$(grep -c -F -e "dir $tmp/fast-clean.md " "$FASTGL_LOG")"
+
+fast_run normal "$tmp/fast-leak.md"
+assert_eq "folded run: a leak exits 1" "1" "$rc"
+assert_eq "folded run: a leak is reported once, without the canary's own hit" "leaks found: 1" \
+  "$(printf '%s\n' "$out" | grep 'leaks found')"
+
+fast_run normal "$tmp/fast-bundle.p12"
+assert_eq "folded run: a name-only rule still flags the file under its own name" "1" "$rc"
+
+fast_run normal "$tmp/fast-clean.md" "$tmp/fast-clean2.md"
+assert_eq "folded run: two clean files exit 0" "0" "$rc"
+assert_eq "folded run: two clean files cost one fold and one start each" "3" "$starts"
+
+fast_run normal "$tmp/fast-clean.md" "$tmp/fast-leak.md"
+assert_eq "folded run: a leak in the second of two files exits 1" "1" "$rc"
+fast_run normal "$tmp/fast-leak.md" "$tmp/fast-clean.md"
+assert_eq "folded run: a leak in the first of two files exits 1" "1" "$rc"
+assert_eq "folded run: one leak across two files reads as one" "1" \
+  "$(printf '%s\n' "$out" | grep -c 'leaks found')"
+
+fast_run normal "$tmp/fast-clean.md" "$tmp/tidy"
+assert_eq "folded run: a clean file beside a clean directory exits 0" "0" "$rc"
+fast_run normal "$tmp/fast-leak.md" "$tmp/tidy"
+assert_eq "folded run: a leaking file beside a clean directory exits 1" "1" "$rc"
+
+(cd "$repo" && git rm -q --cached key.pem) >/dev/null 2>&1
+: >"$FASTGL_LOG"
+(cd "$repo" && PATH="$fastgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
+rc=$?
+assert_eq "folded run: a clean staged scan exits 0" "0" "$rc"
+assert_eq "folded run: a staged scan costs two gitleaks starts" "2" \
+  "$(wc -l <"$FASTGL_LOG" | tr -d ' ')"
+
+# The fold is trusted only when its report names the canary. Anything else
+# falls back to the separate self-check, which then decides as it always did.
+fast_run nocanary "$tmp/fast-clean.md"
+assert_eq "fold without the canary: a clean file is refused, not passed" "2" "$rc"
+assert_contains "fold without the canary: says it is screening with no rules" "no rules" "$out"
+fast_run nocanary "$tmp/fast-leak.md"
+assert_eq "fold without the canary: a leak is refused, not reported on" "2" "$rc"
+
+for fr_m in compact noreport; do
+  fast_run "$fr_m" "$tmp/fast-clean.md"
+  assert_eq "fold with an unreadable report ($fr_m): a clean file still exits 0" "0" "$rc"
+  assert_eq "fold with an unreadable report ($fr_m): the separate self-check ran" "1" \
+    "$(grep -c -e 'planwright-canary\.pem ' "$FASTGL_LOG")"
+  fast_run "$fr_m" "$tmp/fast-leak.md"
+  assert_eq "fold with an unreadable report ($fr_m): a leak still exits 1" "1" "$rc"
+  fast_run "$fr_m" "$tmp/fast-bundle.p12"
+  assert_eq "fold with an unreadable report ($fr_m): a name-only hit still exits 1" "1" "$rc"
+done
+
+if command -v gitleaks >/dev/null 2>&1; then
+  # The real binary behind two wrappers: one only counts starts, the other also
+  # refuses any run that asks for a report, which is what a gitleaks the fold
+  # cannot use looks like. Every fixture must read the same through both, so the
+  # fold can be shown to change the cost and nothing about the verdict.
+  real_gl="$(command -v gitleaks)"
+  wrapgl="$tmp/wrapgl"
+  slowgl="$tmp/slowgl"
+  mkdir -p "$wrapgl" "$slowgl"
+  cat >"$wrapgl/gitleaks" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$tmp/wrapgl.log"
+exec "$real_gl" "\$@"
+EOF
+  cat >"$slowgl/gitleaks" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$tmp/slowgl.log"
+case " \$* " in *" --report-path "*) exit 1 ;; esac
+exec "$real_gl" "\$@"
+EOF
+  chmod 755 "$wrapgl/gitleaks" "$slowgl/gitleaks"
+
+  : >"$tmp/wrapgl.log"
+  PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/clean.md" >/dev/null 2>&1
+  assert_eq "real gitleaks: a clean file exits 0 through the fold" "0" "$?"
+  assert_eq "real gitleaks: a clean file costs two starts, so the fold read its report" "2" \
+    "$(wc -l <"$tmp/wrapgl.log" | tr -d ' ')"
+
+  out="$(PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/clean.md" "$tmp/key.pem" 2>&1)"
+  assert_eq "real gitleaks: a leak in the second of two files exits 1" "1" "$?"
+  assert_eq "real gitleaks: the leak is counted without the canary's own hit" "1" \
+    "$(printf '%s\n' "$out" | grep -c 'leaks found: 1')"
+  assert_not_contains "real gitleaks: the folded value is redacted" "$pk_body" "$out"
+
+  # One fixture per class of verdict the gitleaks arm gives: clean, a content
+  # hit, a content hit behind an archive-like name, a name-only hit, a rule
+  # that needs both the name and the content (the Kubernetes secret rule keyed
+  # on .yaml, which the plain-name copy alone reads clean), a directory, and
+  # mixes of those.
+  printf 'apiVersion: v1\nkind: Secret\ndata:\n  blob: %s\n' "UGxhbndyaWdodEZpeHR1cmU5""OTg3NjU0MzIxMDEyMzQ1" >"$tmp/k8s-secret.yaml"
+  printf 'kind: Secret notes, nothing else\n' >"$tmp/plain.yaml"
+  : >"$tmp/empty.md"
+  # fold_expect <name> <want> <paths...>: the verdict through the fold.
+  # both_expect: the same, and through the separate runs as well.
+  fold_expect() {
+    fe_name=$1
+    fe_want=$2
+    shift 2
+    PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@" >/dev/null 2>&1
+    assert_eq "fold: $fe_name" "$fe_want" "$?"
+  }
+  both_expect() {
+    fold_expect "$@"
+    be_name=$1
+    be_want=$2
+    shift 2
+    PATH="$slowgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@" >/dev/null 2>&1
+    assert_eq "separate runs: $be_name" "$be_want" "$?"
+  }
+  : >"$tmp/slowgl.log"
+  both_expect "clean files and a clean directory pass" 0 "$tmp/clean.md" "$tmp/empty.md" "$tmp/plain.yaml" "$tmp/tidy"
+  both_expect "a key block is found" 1 "$tmp/key.pem"
+  both_expect "a rule keyed on name and content is found" 1 "$tmp/k8s-secret.yaml"
+  assert_eq "separate runs: the refused fold fell back to the probes" "3" \
+    "$(grep -c -e '^git --help' "$tmp/slowgl.log")"
+  fold_expect "a key then a clean file is found" 1 "$tmp/key.pem" "$tmp/clean.md"
+  fold_expect "a clean file then a name-only hit is found" 1 "$tmp/clean.md" "$tmp/bundle.p12"
+  fold_expect "a clean file beside a leaking directory is found" 1 "$tmp/clean.md" "$tmp/leaky"
+  chmod 000 "$tmp/unreadable-key.pem"
+  if [ -r "$tmp/unreadable-key.pem" ]; then
+    echo "ok: fold unreadable-file case skipped (the mode did not take effect here)"
+  else
+    fold_expect "an unreadable file after a clean one refuses" 2 "$tmp/clean.md" "$tmp/unreadable-key.pem"
+  fi
+  chmod 644 "$tmp/unreadable-key.pem"
+
+  # A file holding the canary's own text is still that file's leak.
+  cp "$tmp/key.pem" "$tmp/planwright-canary.pem"
+  fold_expect "a file named like the canary is still found" 1 "$tmp/planwright-canary.pem"
+
+  (cd "$repo" && cp "$tmp/key.pem" key.pem && git add key.pem) >/dev/null 2>&1
+  (cd "$repo" && PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
+  assert_eq "real gitleaks: a staged leak still exits 1 after the folded self-check" "1" "$?"
+  (cd "$repo" && git rm -q --cached key.pem) >/dev/null 2>&1
+  : >"$tmp/wrapgl.log"
+  (cd "$repo" && PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
+  assert_eq "real gitleaks: a clean staged scan exits 0" "0" "$?"
+  assert_eq "real gitleaks: a staged scan costs two starts" "2" \
+    "$(wc -l <"$tmp/wrapgl.log" | tr -d ' ')"
+else
+  echo "ok: fold against real gitleaks skipped (gitleaks absent)"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "test-inception-secret-screen: $failures assertion(s) failed" >&2
   exit 1
