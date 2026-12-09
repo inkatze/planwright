@@ -30,7 +30,9 @@
 #
 # Exit: 0 nothing found · 1 a candidate secret was found · 2 usage or
 #   environment error, which includes a path it cannot vouch for: content it
-#   cannot read, or a symbolic link to a directory (name the directory).
+#   cannot read, or a path argument that is itself a symbolic link to a
+#   directory (name the directory). A link met inside a walked directory is
+#   neither followed nor refused: what it points at is not screened.
 #
 # Environment:
 #   PLANWRIGHT_SECRET_SCREEN_TOOL   auto (default) | gitleaks | none
@@ -114,9 +116,11 @@ else
   [ "$npaths" -gt 0 ] || usage
 fi
 
-# A symbolic link to a directory is refused, never followed and never skipped:
+# A path argument that is itself a symbolic link to a directory is refused:
 # neither find nor gitleaks descends through one named as its starting point,
-# so both would report clean without opening a file under it.
+# so both would report clean without opening a file under it. Only the named
+# path is checked. A link met inside a walked directory is left unfollowed,
+# since git commits the link itself and not what it points at.
 for p in "$@"; do
   if [ -L "$p" ] && [ -d "$p" ]; then
     printf '%s\n' "inception-secret-screen: $(sanitize_printable "$p" '(unprintable path)') is a symbolic link to a directory, which this screen does not follow; refusing to report on it (name the directory itself)" >&2
