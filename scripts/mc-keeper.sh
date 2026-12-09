@@ -187,20 +187,20 @@ Usage:
       settles a dead worker's requests before naming what waits, and what
       it raises as unowned or unregistered, and its pruning of what was
       announced, stay the watch's too. The sweep is held under one lock per
-      program, here and in the watch, and a request already announced is
-      never announced again, so the two never race to raise one request
-      twice. A request can still be raised again after a pass that stores
-      its event and stops or fails before recording it announced, or after
-      a watch pass that cannot read the program list, the launcher list or
-      the launcher session kinds (docs/fleet.md names each case). The
-      arrival prints nothing more and exits 0, leaving the watch's pass to
-      raise what is left, unowned requests included, as it does without
-      this verb, for: a worker no program owns or whose program is not
-      configured; one with nothing waiting, or whose journal is missing,
-      unreadable or a link; a fleet state home, launcher list, launcher
-      session kinds or program list that cannot be read; and a paused fleet
-      daemon gate, which prints `paused`. A broken gate prints
-      `blocked<TAB><exit>` and exits 1.
+      program, here and in the watch, and both read one record of what was
+      announced, so the two never race to raise one request twice. A
+      request can still be raised again after a pass that stores its event
+      and stops or fails before recording it announced, or after a watch
+      pass that drops it from that record or cannot read the launcher list
+      (docs/fleet.md names the cases). The arrival prints nothing more and
+      exits 0, leaving the watch's pass to raise what is left, unowned
+      requests included, as it does without this verb, for: a worker no
+      program owns or whose program is not configured; one with nothing
+      waiting, every waiting request already announced or past the pending
+      age, or whose journal is missing, unreadable or a link; a fleet state
+      home, launcher list, launcher session kinds or program list that
+      cannot be read; and a paused fleet daemon gate, which prints
+      `paused`. A broken gate prints `blocked<TAB><exit>` and exits 1.
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
