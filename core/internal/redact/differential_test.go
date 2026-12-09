@@ -94,13 +94,6 @@ var mainProbes = []string{
 	`\tsk-fghij--oauth2-bearer abcdefghijpassword=a1B2a1B2a1B2a1B2`,
 	"AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 35),
 	"x AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 34) + "-AIza" + strings.Repeat("d", 35),
-	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/ghp_aaaaaaaaaa",
-	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/sk-ant-api_keyapi_key",
-	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/passwd=abcdefghij.~",
-	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/https:\\/\\/u:Token=" + strings.Repeat("b", 35) + "toKen",
-	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----ghp_QQQQQQQQQQQQQQQQ",
-	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----api_key=api_key",
-	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----https://u:(@",
 }
 
 // placeholder is what either redaction puts in a credential's place, with

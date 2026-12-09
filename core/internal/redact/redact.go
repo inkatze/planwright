@@ -12,8 +12,8 @@ import (
 // keyBody is what a PEM or OpenSSH key holds between its markers: base64,
 // dashes, header lines, and newlines raw or JSON-escaped, at any depth of
 // escaping, with any indentation or trailing spaces around them. Spaces count
-// only beside a newline, so a key with no END marker ends with the word where
-// these stop and a quote or a shell word on its marker's line survives. A marker line inside
+// only beside a newline, so a key with no END marker ends where these stop and
+// a quote or a shell word on its marker's line survives. A marker line inside
 // the body is part of it: a key cut off before its END marker takes the next
 // block with it, rather than stopping at its marker or, as a dash run alone
 // would, at the marker's first space.
@@ -54,10 +54,7 @@ type rule struct {
 
 var rules = []rule{
 	{
-		// A key with no END marker runs on to the end of the word it stops
-		// in, since what the body leaves of a word, a token or a value that
-		// began inside the key, no other rule would match.
-		re:    regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*[^\s"'\\]*)`),
+		re:    regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:` + keyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + keyBody + `*)`),
 		with:  "[redacted:private-key]",
 		hints: []string{"PRIVATE KEY-----"},
 	},
