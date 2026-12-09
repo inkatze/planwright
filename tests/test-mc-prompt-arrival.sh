@@ -5,10 +5,9 @@
 # raises the pending-prompt event and relays the wake, with the keeper's sweep
 # as the backstop and never a second event for the same request.
 #
-# The end-to-end case runs two real supervised sessions over shim CLIs, a
-# worker that asks for a permission and a mission control that records its
-# stdin, with no keeper pass and no runner, and prints the measured
-# prompt-to-event time.
+# The end-to-end case runs two real supervised sessions over shim CLIs (a
+# worker asking for a permission, a mission control recording its stdin) with
+# no keeper pass and no runner, and prints the prompt-to-event time.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-mc-prompt-arrival.sh
@@ -277,6 +276,33 @@ else
 fi
 watch_as alpha 7410
 expect_out "the sweep raises it as unowned, as before" "announced${tab}stream-json-worker-unowned${tab}cp-arr-nobody"
+
+# An arrival announces its own worker's requests and no other's: a request
+# waiting on another worker, a dead one's included (only the sweep settles
+# those), is neither raised nor named by it, and what an earlier arrival
+# recorded as announced stays recorded.
+pp_fresh cp-nb-dead 1 7600
+printf '999999999\n' >"$fleet/streamjson/cp-nb-dead/supervisor.pid"
+printf '999999999\n' >"$fleet/streamjson/cp-nb-dead/worker.pid"
+pp_fresh cp-nb-live 2 7600
+pp_fresh cp-nb-me 3 7600
+arrival cp-nb-me 7605
+expect_out "an arrival beside other workers' waiting requests announces its own" "announced${tab}pending-prompt${tab}cp-nb-me"
+nb_event=$(prompt_events alpha cp-nb-me)
+case $nb_event in
+  *"${tab}1 request waiting on a decision: cp-nb-me bbbb2222-bbbb-cccc-dddd-eeee00000003; "*) ok "its event names its own request alone" ;;
+  *) fail "the arrival's event does not name its own request alone: $nb_event" ;;
+esac
+expect_prompts "a dead worker's request is not raised by it" 0 alpha cp-nb-dead
+expect_prompts "nor another live worker's" 0 alpha cp-nb-live
+arrival cp-nb-live 7606
+expect_out "which that worker's own arrival raises" "announced${tab}pending-prompt${tab}cp-nb-live"
+watch_as alpha 7610
+expect_out "the sweep settles the dead worker" "announced${tab}stream-json-worker-dead${tab}cp-nb-dead"
+expect_no_out "and raises no request an arrival already raised" "announced${tab}pending-prompt${tab}"
+expect_prompts "the first arrival's request keeps its one event" 1 alpha cp-nb-me
+expect_prompts "and the second's" 1 alpha cp-nb-live
+expect_prompts "and the dead worker's request is never announced as waiting" 0 alpha cp-nb-dead
 
 arrival 'bad name'
 expect_rc "a worker name outside the grammar is refused" 2

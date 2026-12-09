@@ -179,10 +179,14 @@ Usage:
       runs when it records a request, so the request is raised now rather
       than at the watcher's next pass: the worker's program is read as the
       watch reads it (launcher row, dispatch record, parent, name), the
-      arrival sweep of the watch runs once as that program, and when it
-      announced a pending-prompt the program's wake is relayed
-      (scripts/mc-wake.sh relay), printing the sweep's announced lines and
-      the relay's own prefixed `wake`. The sweep is held under one lock per
+      watch's arrival sweep runs once as that program over that worker's
+      requests alone, and when it announced a pending-prompt the program's
+      wake is relayed (scripts/mc-wake.sh relay), printing the sweep's
+      announced line and the relay's own prefixed `wake`. Its event names
+      the worker's waiting requests and no other worker's: only the watch
+      settles a dead worker's requests before naming what waits, and what
+      it raises as unowned or unregistered, and its pruning of what was
+      announced, stay the watch's too. The sweep is held under one lock per
       program, here and in the watch, and a request already announced is
       never announced again, so the two raise each request once. A worker
       no program owns or whose program is not configured, one with nothing
@@ -658,14 +662,15 @@ worker_program_name() {
   return 0
 }
 
-# owner_of <worker> <launcher list> <list read> <fleet home>, <list read>
-# non-empty when the launcher's list was read: sets OW_PROGRAM,
+# owner_of <worker> <launcher list> <list read> <fleet home> [<no raise>],
+# <list read> non-empty when the launcher's list was read: sets OW_PROGRAM,
 # the program that hears the worker's prompts (empty: none, so each request
 # is raised as unowned), and OW_LABEL, the label its prompt events carry after
 # its name. A live worker no row names whose record, parent or name gives
 # this program also has its one-time stream-json-worker-unregistered event
-# raised here. With the launcher's list or owner_inputs' reads failed, no
-# one-time event is raised. With the list unreadable a row cannot be told
+# raised here, unless <no raise> is non-empty (an arrival, which raises
+# nothing but its worker's requests). With the launcher's list or
+# owner_inputs' reads failed, no one-time event is raised. With the list unreadable a row cannot be told
 # from its absence, so a worker nothing else owns is this program's (heard
 # twice beats never); with only owner_inputs failed it stays unowned, raised
 # once per request, and owner_of fails, so the sweep says so. A registry file
@@ -690,7 +695,7 @@ owner_of() {
   # A record or a parent is the launcher's own write; a name is the worker's
   # say-so, so only its prompts are marked.
   [ "$ow_src" != name ] || [ -z "$ow_once" ] || OW_LABEL=" (no launcher row)"
-  [ "$OW_PROGRAM" = "$program" ] && [ -n "$ow_once" ] || return 0
+  [ "$OW_PROGRAM" = "$program" ] && [ -n "$ow_once" ] && [ -z "${5:-}" ] || return 0
   case $ow_src in
     record) ow_by="its dispatch record" ;;
     parent) ow_by="its parent's row or record" ;;
@@ -1350,7 +1355,14 @@ pending_arrivals() {
   return "$pa_rc"
 }
 
+# pending_arrivals_pass [<worker>]: the pass, under the arrivals lock. Given a
+# worker (an arrival), only that worker's journal is read: its requests alone
+# are raised and named, since only the watch has settled the dead workers
+# whose requests a wider read would name as waiting; nothing is raised as
+# unowned or unregistered; and no set is pruned, since a prune from one
+# journal would drop every other worker's key. All of that stays the watch's.
 pending_arrivals_pass() {
+  pa_only=${1:-}
   pa_now=${now:-$(date +%s)}
   pa_thr=${PLANWRIGHT_STREAMJSON_PENDING_AGE:-900}
   mc_valid_uint "$pa_now" && mc_valid_uint "$pa_thr" || return 1
@@ -1369,17 +1381,23 @@ pending_arrivals_pass() {
   pa_rc=0
   pa_live=""
   pa_pend=""
-  # The glob needs pathname expansion, which this script turns off (set -f).
-  set +f
-  for pa_j in "$pa_root"/streamjson/*/journal; do
+  if [ -n "$pa_only" ]; then
+    set -- "$pa_root/streamjson/$pa_only/journal"
+  else
+    # The glob needs pathname expansion, which this script turns off (set -f).
+    set +f
+    set -- "$pa_root"/streamjson/*/journal
+    set -f
+  fi
+  for pa_j in "$@"; do
     [ -f "$pa_j" ] && [ -r "$pa_j" ] || continue
     pa_w=${pa_j%/journal}
     pa_w=${pa_w##*/}
     mc_valid_handle "$pa_w" || continue
     pa_rows=$(awk -F '\t' '$4 == "pending" { print $1 "\t" $3 }' "$pa_j") || continue
-    unowned_claims_prune "${pa_j%/journal}" "$(printf '%s\n' "$pa_rows" | awk -F '\t' 'NF { print $1 }')"
+    [ -n "$pa_only" ] || unowned_claims_prune "${pa_j%/journal}" "$(printf '%s\n' "$pa_rows" | awk -F '\t' 'NF { print $1 }')"
     [ -n "$pa_rows" ] || continue
-    owner_of "$pa_w" "$pa_list" "$pa_listed" "$pa_root" || pa_rc=1
+    owner_of "$pa_w" "$pa_list" "$pa_listed" "$pa_root" "$pa_only" || pa_rc=1
     [ "$OW_PROGRAM" != "$program" ] || [ -z "$OW_LABEL" ] || pa_labels="$pa_labels$pa_w	$OW_LABEL$NL"
     while IFS='	' read -r pa_id pa_recv; do
       [ -n "$pa_id" ] || continue
@@ -1388,11 +1406,11 @@ pending_arrivals_pass() {
       # An unowned worker's overdue request is pending_prompts' to raise,
       # since only its scan knows whether the worker is still alive.
       if [ -z "$OW_PROGRAM" ]; then
-        [ $((pa_now - pa_recv)) -gt "$pa_thr" ] || announce_unowned "$pa_w" "$pa_root" "$pa_id" || pa_rc=1
+        [ -n "$pa_only" ] || [ $((pa_now - pa_recv)) -gt "$pa_thr" ] || announce_unowned "$pa_w" "$pa_root" "$pa_id" || pa_rc=1
         continue
       fi
       # Overdue ones are pending_prompts' to raise, as above.
-      if [ -n "$pa_listed" ] && [ $((pa_now - pa_recv)) -le "$pa_thr" ] && ! owner_reachable "$OW_PROGRAM" "$pa_list"; then
+      if [ -z "$pa_only" ] && [ -n "$pa_listed" ] && [ $((pa_now - pa_recv)) -le "$pa_thr" ] && ! owner_reachable "$OW_PROGRAM" "$pa_list"; then
         announce_unowned "$pa_w" "$pa_root" "$pa_id" "$OW_PROGRAM" || pa_rc=1
       fi
       [ "$OW_PROGRAM" = "$program" ] || continue
@@ -1406,7 +1424,6 @@ pending_arrivals_pass() {
 $pa_rows
 EOF
   done
-  set -f
   # Fresh requests lead, then every other request still waiting, cut into
   # events whose names fit the event text. Each chunk holding a fresh request
   # is one event naming all of its requests, so a repeat ask is never left to
@@ -1453,6 +1470,7 @@ EOF
       pa_rc=1
     fi
   done
+  [ -z "$pa_only" ] || return "$pa_rc"
   mc_announce_prune "$pa_seen" "$pa_live" || pa_rc=1
   # Any keeper may raise into this program's unowned set, so it keeps every
   # request still pending fleet-wide; a request's claim, not this set, is what
@@ -1613,9 +1631,10 @@ case $verb in
     program=${ar_got%%	*}
     mc_valid_program "$program" && listed "$program" "$oi_programs" || exit 0
     keeper_paths
-    # Every request of the worker's already announced: a burst's later
-    # arrivals, which the first one's event named, stop here. Checked again
-    # under the lock, so arrivals queued behind the first pass stop there too.
+    # Every request of the worker's already announced, by an earlier arrival
+    # of its own or by the watch: nothing to raise. Checked again under the
+    # lock, so an arrival queued behind the pass that announced them stops
+    # there too.
     ar_unannounced() {
       for ar_id in $ar_pending; do
         has_key "$runtime/keeper-arrivals" "$worker	$ar_id" || return 0
@@ -1636,7 +1655,7 @@ case $verb in
     pw_lock_acquire "$runtime/keeper-arrivals.lock" || mc_fail "cannot take the arrivals lock"
     ar_unannounced || exit 0
     rc=0
-    ar_out=$(pending_arrivals_pass) || rc=1
+    ar_out=$(pending_arrivals_pass "$worker") || rc=1
     pw_lock_release "$runtime/keeper-arrivals.lock" >/dev/null 2>&1 || rc=1
     [ -z "$ar_out" ] || printf '%s\n' "$ar_out"
     case "

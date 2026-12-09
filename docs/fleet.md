@@ -970,11 +970,14 @@ few). The event names every request still waiting, worker and request id,
 and a request that arrives later is always a new event, never folded into
 one already read. The supervisor does not wait for the watcher's cadence:
 as it records a request it runs that one sweep itself for the worker's
-program (`scripts/mc-keeper.sh arrival`) and relays the program's wake
-(`scripts/mc-wake.sh relay`), so the event and the wake follow the request
-within seconds. The watcher's pass stays the backstop, the two share one lock
-per program and one record of what was announced, so a request is raised
-once, and a worker no program owns is left to the watcher's pass as before.
+program, over that worker's requests alone (`scripts/mc-keeper.sh arrival`),
+and relays the program's wake (`scripts/mc-wake.sh relay`), so the event and
+the wake follow the request within seconds. That event names the worker's own
+waiting requests and no other worker's, since only the watcher's pass has
+settled the dead workers first. The watcher's pass stays the backstop, the
+two share one lock per program and one record of what was announced, so a
+request is raised once, and a worker no program owns is left to the watcher's
+pass as before.
 Each goes to the worker's own program: its launcher row's, else the owner its
 dispatch record keeps, else its parent's row or record (the session it was
 launched from inside), else the configured program its name carries under the
