@@ -234,6 +234,8 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
     gitleaks_run $gl_git --staged --no-banner --redact || srrc=$?
     case $srrc in
+      # Falls through: --staged takes no paths, so the loop below only sets
+      # gl_passed before the built-in staged reader runs.
       0) ;;
       1)
         echo "inception-secret-screen: gitleaks flagged staged content (output redacted above)" >&2
