@@ -28,8 +28,9 @@
 #
 # Format constraints this parser relies on: the config must be flat
 # "key: value" lines (nested YAML keys are invisible to it and fail the
-# zero-key guard); every reference row, in any table of the file, whose first
-# cell is a lowercase backticked identifier is read as an option row, so that
+# zero-key guard); every reference row, in any table or code block of the
+# file (fences are not tracked), whose first cell is a lowercase backticked
+# identifier is read as an option row, so that
 # cell must contain only the backticked option name, and its second is the
 # Default cell the unset mark is
 # read from (a backticked `unset` is a literal value, not the mark); and each

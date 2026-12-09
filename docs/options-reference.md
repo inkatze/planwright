@@ -45,10 +45,11 @@ the core and adopter layers only, so no repo-tracked or machine-local value
 governs it, merged or not.
 
 Format constraints the checker relies on: it reads as an option row every
-row in this file, in any table, whose first cell is a lowercase backticked
-identifier, so that cell must contain only the backticked option name
-(annotations go in the Effect column) and a table of anything other than
-options keeps such names out of its first cell; the Default cell is the
+row in this file, in any table or code block (an example included), whose
+first cell is a lowercase backticked identifier, so that cell must contain
+only the backticked option name (annotations go in the Effect column) and a
+table or example of anything other than the options keeps such names out of
+its first cell; the Default cell is the
 second (the unset mark is unset followed by nothing, a space, a tab, or `(`, so
 `unset,` is not the mark, and a backticked `` `unset` `` is a literal value
 the config ships), and

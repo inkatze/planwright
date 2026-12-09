@@ -529,7 +529,7 @@ assert "missing fleet doc is an error" 2 $?
 
 # 11. Echo discipline on the paths this check takes from argv
 #     (doctrine/security-posture.md). The fleet arm already sanitizes every
-#     value it lifts out of the table; the two diagnostics that name a path
+#     value it lifts out of the table; the diagnostics that name a path
 #     must not be the hole in that, or a path carrying an escape sequence
 #     drives the terminal of whoever runs the gate.
 esc=$(printf 'x\033]0;INJECT\007y') # ESC + OSC + BEL embedded
