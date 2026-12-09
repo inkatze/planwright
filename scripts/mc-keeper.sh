@@ -1617,6 +1617,12 @@ case $verb in
       return 1
     }
     ar_unannounced || exit 0
+    # The supervisor's environment, not the watch's: a bad value takes the
+    # shipped default here, and the watch's pass names it.
+    ar_age=${PLANWRIGHT_STREAMJSON_PENDING_AGE:-900}
+    if ! mc_valid_uint "$ar_age" || [ "$ar_age" -eq 0 ]; then
+      PLANWRIGHT_STREAMJSON_PENDING_AGE=900
+    fi
     trap pw_lock_release_all EXIT
     # Held here, not inside the pass's command substitution: lock-lib names
     # the owner by $$, which there is this shell's pid while the hold is

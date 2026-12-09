@@ -232,6 +232,13 @@ else
   ok "and leaves the lock free"
 fi
 
+# A pending age the supervisor's environment carries but cannot be read
+# still lets the arrival raise the request, on the shipped default.
+pp_fresh cp-arr-f 8 7270
+OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_STREAMJSON_PENDING_AGE=15m \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-f --now 7275 2>/dev/null)
+expect_out "an unreadable pending age falls back to the default" "announced${tab}pending-prompt${tab}cp-arr-f"
+
 # Another program's worker is raised under its own program.
 mkdir -p "$fleet/streamjson/cp-arr-beta"
 printf 'bbbb2222-bbbb-cccc-dddd-eeee00000004\tpermission\t7300\tpending\n' >"$fleet/streamjson/cp-arr-beta/journal"
