@@ -557,6 +557,21 @@ else
   failures=$((failures + 1))
 fi
 
+# paths_stripped <output> <file name>...: the output holds no control byte and
+# still names each file, so a diagnostic that stopped printing its paths
+# cannot pass as a sanitized one.
+paths_stripped() {
+  ps_out=$1
+  shift
+  [ "$(printf '%s' "$ps_out" | tr -d '\000-\011\013-\037\177')" = "$ps_out" ] || return 1
+  for ps_name in "$@"; do
+    case "$ps_out" in
+      *"$(printf '%s' "$ps_name" | tr -d '\000-\037\177')"*) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # 11c. The coverage diagnostics, which name both paths, on an undocumented
 #      option and on a stale row.
 cp "$tmp/config-bad.yml" "$tmp/bad$esc.yml"
@@ -564,10 +579,10 @@ cp "$tmp/reference-extra.md" "$tmp/ref$esc.md"
 out="$(/bin/bash "$CHECKER" "$tmp/bad$esc.yml" "$tmp/ref$esc.md" 2>&1)"
 case "$out" in
   *bogus_option*ghost_option* | *ghost_option*bogus_option*)
-    if [ "$(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" = "$out" ]; then
-      echo "ok: the coverage diagnostics are stripped of control/escape bytes"
+    if paths_stripped "$out" "bad$esc.yml" "ref$esc.md"; then
+      echo "ok: the coverage diagnostics name both paths stripped of control/escape bytes"
     else
-      echo "FAIL: a coverage diagnostic leaked control/escape bytes (terminal injection)" >&2
+      echo "FAIL: a coverage diagnostic leaked control/escape bytes (terminal injection) or dropped a path: $(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" >&2
       failures=$((failures + 1))
     fi
     ;;
@@ -583,10 +598,10 @@ cp "$tmp/reference-unset.md" "$tmp/unset$esc.md"
 out="$(/bin/bash "$CHECKER" "$tmp/dark$esc.yml" "$tmp/unset$esc.md" 2>&1)"
 case "$out" in
   *"is marked unset"*)
-    if [ "$(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" = "$out" ]; then
-      echo "ok: the marked-unset diagnostic is stripped of control/escape bytes"
+    if paths_stripped "$out" "dark$esc.yml" "unset$esc.md"; then
+      echo "ok: the marked-unset diagnostic names both paths stripped of control/escape bytes"
     else
-      echo "FAIL: the marked-unset diagnostic leaked control/escape bytes (terminal injection)" >&2
+      echo "FAIL: the marked-unset diagnostic leaked control/escape bytes (terminal injection) or dropped a path: $(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" >&2
       failures=$((failures + 1))
     fi
     ;;
