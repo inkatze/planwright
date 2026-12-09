@@ -62,8 +62,10 @@ reset. A held session or weekly window with no fresh reading also ends
 once the frames since the hold began leave it out, as clearance reads them
 below (an account switched to without that window, or with no limits at
 all). While the newest frame since the hold began reads neither window,
-neither of those ends a row (it may have replaced a reading over the
-threshold): the row lasts to its reset, unless the hold is `off`. The quota is the exception: a stated reset passing is no evidence
+neither a lower reading nor a window left out ends a row (that frame may
+have replaced a reading over the threshold), so the row lasts to its reset
+unless the hold is `off` and the window has a fresh reading. The quota is
+the exception: a stated reset passing is no evidence
 its limit cleared, so it lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
 began, under that window's lowest restriction threshold, a window excepted
@@ -422,7 +424,7 @@ cleared() {
 # has no such window, and a row an earlier account left for it holds nothing.
 # FRAME_UNKNOWN 1 when that newest frame reads neither window: it may have
 # replaced its worker's reading over the threshold, so no lower reading ends
-# a row while it stands.
+# a row while it stands (a hold turned off still ends one with a reading).
 windows_absent() {
   ABSENT=" "
   FRAME_UNKNOWN=0
