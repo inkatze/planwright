@@ -9,6 +9,9 @@
 # real host.
 # shellcheck disable=SC2119 # fixture takes optional arguments of its own, never the script's
 unset CDPATH
+# A step context the caller inherited can disagree with the fixture repo, and
+# step-record refuses a disagreeing one.
+unset PLANWRIGHT_STEP_WORKTREE PLANWRIGHT_STEP_BRANCH PLANWRIGHT_STEP_BASE_BRANCH PLANWRIGHT_STEP_UNIT_KIND
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HELPER="$REPO_ROOT/scripts/ready-flip.sh"
 STEP_RECORD="$REPO_ROOT/scripts/step-record.sh"
