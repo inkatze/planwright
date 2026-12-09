@@ -1402,8 +1402,11 @@ receipt_record() {
 # none of the caller's streams, since one holding the worker's stdin (fd 3)
 # open would keep back the EOF that ends a finished worker, and it runs as no
 # worker: the identity the launch exported names the session, not this
-# supervisor, and the scripts that refuse a worker would refuse it.
-ARRIVAL_BOUND=120
+# supervisor, and the scripts that refuse a worker would refuse it. The bound
+# outlasts the two lock waits the arrival may make in turn (the arrivals lock,
+# then the relay's wake lock, each lock-lib's full budget), so contention alone
+# never cuts it off between storing an event and recording it announced.
+ARRIVAL_BOUND=300
 prompt_arrival() {
   [ -f "$script_dir/mc-keeper.sh" ] || return 0
   env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
