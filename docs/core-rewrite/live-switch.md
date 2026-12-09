@@ -17,7 +17,11 @@ REQ-H1.5).
   and the commit, is unused and has not expired: `live-switch-on` (an early
   go-live, before the window closes, the must-allow check still passing),
   `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
-  new window opening at the slice's next input).
+  new window opening at the slice's next input). An act that would turn
+  nothing is refused and leaves its record unused: an early go-live of a slice
+  already live, a switch off of one the operator already turned off, and a
+  return to the trial of one already off and not held whose window, if one is
+  open, is clean.
 - **No session.** There is no call that sets a switch without one of the two
   above, and no command of the executable reaches one.
 

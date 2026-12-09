@@ -112,6 +112,16 @@ func (f *fixture) approve(id, act, target string) {
 	}
 }
 
+// reusable gives a fixture approval record a scope, so one use leaves it
+// unused.
+func (f *fixture) reusable(id string) {
+	f.t.Helper()
+	if _, err := f.db().Exec("UPDATE approvals SET scope='fixture', expires=? WHERE id=?",
+		f.clk.Now().Add(365*day).Unix(), id); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func (f *fixture) act(act string, s Slice, approval string) (Flip, error) {
 	return f.Act(context.Background(), Request{Act: act, Slice: s.Name, Approval: approval, Commit: commit})
 }
@@ -581,6 +591,66 @@ func TestSwitchBack(t *testing.T) {
 		f.clk.Advance(3 * day)
 		if out := f.eval(); len(out.Flips) != 1 {
 			t.Errorf("flips %+v", out.Flips)
+		}
+	})
+}
+
+// REQ-H1.5: every turn off is logged and reported, so an act that would turn
+// nothing is refused: a reusable record replayed logs no second flip and ends
+// no window.
+func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
+	on := func(t *testing.T, act string) *fixture {
+		f := build(t, engine)
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(3 * day)
+		f.eval()
+		f.approve("a-1", act, engine.Name)
+		f.reusable("a-1")
+		if _, err := f.act(act, engine, "a-1"); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	unchanged := func(t *testing.T, f *fixture) {
+		t.Helper()
+		if n := len(f.logged()); n != 2 {
+			t.Errorf("%d flips logged, want the turn on and the one turn off", n)
+		}
+		if n := len(f.reports()); n != 2 {
+			t.Errorf("%d reports, want 2", n)
+		}
+	}
+	t.Run("a switch the operator already turned off", func(t *testing.T) {
+		f := on(t, ActOff)
+		if _, err := f.act(ActOff, engine, "a-1"); !errors.Is(err, ErrRefused) {
+			t.Errorf("a second switch off: %v", err)
+		}
+		unchanged(t, f)
+	})
+	t.Run("a trial already running", func(t *testing.T) {
+		f := on(t, ActTrial)
+		if _, err := f.act(ActTrial, engine, "a-1"); !errors.Is(err, ErrRefused) {
+			t.Errorf("a second return to the trial with no window open: %v", err)
+		}
+		f.see(engine, "", call.Tower)
+		if _, err := f.act(ActTrial, engine, "a-1"); !errors.Is(err, ErrRefused) {
+			t.Errorf("a second return to the trial over its new window: %v", err)
+		}
+		if f.one("SELECT count(*) FROM shadow_windows WHERE slice='engine' AND ended IS NULL") != "1" {
+			t.Error("the replayed trial ended the window that had just opened")
+		}
+		unchanged(t, f)
+	})
+	t.Run("a trial whose window turned unclean restarts", func(t *testing.T) {
+		f := on(t, ActTrial)
+		f.see(engine, FloorDisagreement, call.Tower)
+		if _, err := f.act(ActTrial, engine, "a-1"); err != nil {
+			t.Fatalf("the return to the trial over an unclean window: %v", err)
+		}
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(3 * day)
+		if out := f.eval(); len(out.Flips) != 1 {
+			t.Errorf("the new trial did not turn the switch on: %+v", out.Flips)
 		}
 	})
 }

@@ -290,7 +290,8 @@ func refused(format string, args ...any) error {
 // Act performs an operator act, and only on an approval record naming that
 // act, the slice and the commit: an early go-live (while its setting allows
 // one and the must-allow check passes), a switch off, or a return to the
-// trial. Anything else is refused and changes nothing.
+// trial. Anything else is refused and changes nothing, an act that would turn
+// nothing included.
 func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	s, err := m.slice(r.Slice)
 	if err != nil {
@@ -347,10 +348,17 @@ func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip
 		}
 		return w, f, nil
 	case ActOff:
+		if sw.State == store.SwitchOff && sw.Held {
+			return nil, nil, refused("slice %s is already off, where the operator left it", s.Name)
+		}
 		w, f := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
 			Cause: "the operator's switch back on approval record " + r.Approval})
 		w.Held, w.EndWindow = true, true
 		return w, f, nil
+	}
+	// An unclean window is the one thing a trial already running has to clear.
+	if sw.State == store.SwitchOff && !sw.Held && (sw.Window == nil || clean(sw.Window)) {
+		return nil, nil, refused("slice %s is already in its trial, with no unclean window to clear", s.Name)
 	}
 	w, f := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
 		Cause: "the operator's return to its trial on approval record " + r.Approval + ", a new shadow window opening with its next input"})
