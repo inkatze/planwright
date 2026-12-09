@@ -179,6 +179,18 @@ for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)'; do
   assert "a Default cell of '$cell' is not the unset mark" 1 $?
 done
 
+# 4c-cr. A carriage return is cell padding, as it was for the sed reader this
+#     parser replaced: a CRLF row ending in its Default cell keeps the mark,
+#     and a CR before a cell's closing pipe keeps the row.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+printf '%s\r\n' '| Option | Default |' '| --- | --- |' '| `documented_option` | `true` |' '| `dark_option` | unset' >"$tmp/reference-crlf.md"
+/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-crlf.md" >/dev/null 2>&1
+assert "a CRLF row ending in its unset Default cell keeps the mark" 0 $?
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+printf '| `documented_option`\r| `true` | Does a thing. |\n' >"$tmp/reference-crname.md"
+/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-crname.md" >/dev/null 2>&1
+assert "a CR before the name cell's closing pipe keeps the row" 0 $?
+
 # 4d. The shipped tree is clean in both directions: the CI form prints nothing
 #     on stderr, so a new diagnostic cannot hide among standing ones.
 err="$(/bin/bash "$CHECKER" 2>&1 >/dev/null)"

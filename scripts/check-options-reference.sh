@@ -129,7 +129,7 @@ fi
 # whitespace style.
 documented_rows="$(awk '
   function strip(s) {
-    gsub(/^[ \t]+/, "", s); gsub(/[ \t]+$/, "", s)
+    gsub(/^[ \t\r]+/, "", s); gsub(/[ \t\r]+$/, "", s)
     return s
   }
   {
