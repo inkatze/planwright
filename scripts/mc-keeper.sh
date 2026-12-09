@@ -188,16 +188,19 @@ Usage:
       it raises as unowned or unregistered, and its pruning of what was
       announced, stay the watch's too. The sweep is held under one lock per
       program, here and in the watch, and a request already announced is
-      never announced again, so the two raise each request once, unless a
-      pass stores a request's event and stops or fails before recording
-      it announced, when the next pass raises it again. A worker no program
-      owns or whose program is not configured, one with nothing waiting or
-      whose journal is missing or a link, a fleet state home, launcher
-      list, launcher session kinds or program list that cannot be read,
-      and a paused fleet daemon gate (`paused`) print nothing more and exit
-      0: the watch's pass raises what is left, unowned requests included,
-      as it does without this verb. A broken gate prints `blocked<TAB><exit>`
-      and exits 1.
+      never announced again, so the two never race to raise one request
+      twice. A request can still be raised again after a pass that stores
+      its event and stops or fails before recording it announced, or after
+      a watch pass that cannot read the program list, the launcher list or
+      the launcher session kinds (docs/fleet.md names each case). The
+      arrival prints nothing more and exits 0, leaving the watch's pass to
+      raise what is left, unowned requests included, as it does without
+      this verb, for: a worker no program owns or whose program is not
+      configured; one with nothing waiting, or whose journal is missing,
+      unreadable or a link; a fleet state home, launcher list, launcher
+      session kinds or program list that cannot be read; and a paused fleet
+      daemon gate, which prints `paused`. A broken gate prints
+      `blocked<TAB><exit>` and exits 1.
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet

@@ -978,17 +978,23 @@ pass has settled the dead workers first. The arrival is best-effort. It
 raises nothing while the fleet daemon gate is paused or broken; when the
 fleet state home, the worker's request journal, the launcher list or its
 session kinds, or the program list cannot be read; when the journal is a
-link, which it never follows; or when it does not find the worker's program
-in the program list the worker's checkout resolves. One that fails or is cut
-short partway may have raised the event without relaying its wake, which the
-watcher's relay or tick then sends (or, for a session running the panel mod,
-the mod). The watcher's pass stays the backstop and raises, at its own
-cadence, any request an arrival left unannounced, and a worker no program
-owns is left to it as before. The two share one lock per program and one
-record of what was announced, so a request is raised once. The exception is
-a pass, an arrival's or the watcher's, that stores a request's event but
-stops or fails before recording the request as announced: the next pass for
-that worker raises it again.
+link; or when it does not find the worker's program in the program list the
+worker's checkout resolves. One that fails or is cut short partway may have
+raised the event without relaying its wake, which the watcher's relay or tick
+then sends (or, for a session running the panel mod, the mod). The watcher's
+pass stays the backstop and raises, at its own cadence, any request an
+arrival left unannounced, and a worker no program owns is left to it as
+before. The two share one lock per program and one record of what was
+announced, so they never race to raise one request twice. A request can
+still be raised again, in three ways. A pass, an arrival's or the watcher's,
+that stores a request's event but stops or fails before recording the
+request as announced leaves the next pass for that worker to raise it again.
+A watcher's pass that cannot read the program list or the launcher session
+kinds may treat a worker no launcher row owns as unowned, raising its
+requests as unowned and dropping the record that they were announced, so the
+next healthy pass raises them again. And a watcher's pass that cannot read
+the launcher list takes a worker nothing else owns as its own program's,
+which may raise a request another program already raised.
 Each goes to the worker's own program: its launcher row's, else the owner its
 dispatch record keeps, else its parent's row or record (the session it was
 launched from inside), else the configured program its name carries under the
