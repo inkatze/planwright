@@ -577,6 +577,25 @@ case "$out" in
     ;;
 esac
 
+# 11d. The marked-unset diagnostic, which names both paths too.
+cp "$tmp/config-dark-set.yml" "$tmp/dark$esc.yml"
+cp "$tmp/reference-unset.md" "$tmp/unset$esc.md"
+out="$(/bin/bash "$CHECKER" "$tmp/dark$esc.yml" "$tmp/unset$esc.md" 2>&1)"
+case "$out" in
+  *"is marked unset"*)
+    if [ "$(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" = "$out" ]; then
+      echo "ok: the marked-unset diagnostic is stripped of control/escape bytes"
+    else
+      echo "FAIL: the marked-unset diagnostic leaked control/escape bytes (terminal injection)" >&2
+      failures=$((failures + 1))
+    fi
+    ;;
+  *)
+    echo "FAIL: the marked-unset diagnostic did not fire: $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1
