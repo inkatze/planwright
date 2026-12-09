@@ -630,7 +630,8 @@ sep='
 [ "$mode" = compact ] && sep=' '
 hits=0
 body=
-for f in $(if [ -d "$src" ]; then find "$src" -type f; else printf '%s\n' "$src"; fi); do
+if [ -d "$src" ]; then find "$src" -type f; else printf '%s\n' "$src"; fi >"$FASTGL_LOG.files"
+while IFS= read -r f; do
   case $f in
     *planwright-canary.pem)
       [ "$mode" = nocanary ] && continue
@@ -640,7 +641,7 @@ for f in $(if [ -d "$src" ]; then find "$src" -type f; else printf '%s\n' "$src"
   esac
   hits=$((hits + 1))
   body="$body {$sep  \"RuleID\": \"stub\",$sep  \"File\": \"$f\",$sep  \"SymlinkFile\": \"\"$sep },$sep"
-done
+done <"$FASTGL_LOG.files"
 [ -z "$report" ] || printf '[%s%s]\n' "$sep" "$body" >"$report"
 [ "$hits" -eq 0 ] && exit 0
 echo "leaks found: $hits"
