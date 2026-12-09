@@ -335,7 +335,11 @@ field() { mc_kv "$1" "$2"; }
 # the hold while the account is still near the limit.
 windows() {
   wi_mirror=$(/bin/sh "$script_dir/fleet-usage-gate.sh" windows --now "$NOW" 2>/dev/null) || wi_mirror=""
-  wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$NOW" 2>/dev/null) || wi_frames=""
+  if [ -n "${1:-}" ]; then
+    wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --since "$1" --now "$NOW" 2>/dev/null) || wi_frames=""
+  else
+    wi_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$NOW" 2>/dev/null) || wi_frames=""
+  fi
   WIN=$(printf '%s\n%s\n' "$wi_mirror" "$wi_frames" | S=${1:-} awk -F '\t' '
     function ok(p, r) { return p ~ /^[0-9]+([.][0-9]+)?$/ && p + 0 <= 100 && r ~ /^[0-9]+$/ }
     function fresh(t) { return ENVIRON["S"] == "" || (t ~ /^[0-9]+$/ && t + 0 > ENVIRON["S"] + 0) }

@@ -536,7 +536,16 @@ watch "$((after + 1850))"
 expect_no_out "a reading from before the release does not hold again" "usage-held"
 mc_run mc-usage.sh held --program alpha --now "$((after + 1850))"
 expect_rc "launches stay clear on the watch after the release" 1
+# The earlier account's reading, its reset later, never hides one received
+# after the release.
+printf 'frame\t%s\t0.97\t%s\tabsent\tabsent\tend\n' "$((after + 1860))" "$((after + 1880))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
+pin_mtime "$mirror" "$((after + 1870))"
+watch "$((after + 1870))"
+expect_out "a reading after the release holds beside an older one resetting later" "event${tab}usage-held${tab}session${tab}"
 rm -rf "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account"
+pin_mtime "$mirror" "$((after + 1890))"
+watch "$((after + 1890))"
+expect_out "the session row ends at its reset" "event${tab}usage-reset${tab}session${tab}"
 
 # A weekly row held alone ends the same way once the newest frame since leaves
 # the weekly window out, unless a frame since reads it over the threshold.
@@ -546,8 +555,8 @@ watch "$((after + 1900))"
 expect_out "the weekly window alone enters the hold" "event${tab}usage-held${tab}weekly${tab}"
 printf '{}\n' >"$mirror"
 mkdir -p "$fleet/streamjson/mc-alpha-new-account" "$fleet/streamjson/mc-alpha-old-account" "$fleet/streamjson/mc-alpha-pre-hold"
-# The pre-hold frame's later reset makes it the weekly reading read takes, so
-# only clearance's rule on a hot frame since the hold keeps the row.
+# The pre-hold frame, its reset later, is no reading once the hold began, so
+# the frame since over the threshold keeps the row.
 printf 'frame\t%s\t-\t-\t0.2\t%s\tend\n' "$((after + 1890))" "$((after + 90000))" >"$fleet/streamjson/mc-alpha-pre-hold/ratelimit"
 printf 'frame\t%s\t-\t-\t0.95\t%s\tend\n' "$((after + 1920))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
 printf 'frame\t%s\t0.1\t%s\tabsent\tabsent\tend\n' "$((after + 1950))" "$((after + 5000))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"

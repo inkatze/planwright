@@ -37,7 +37,7 @@
 #     Read one frame line on stdin and store its readings. The directory and
 #     an existing frame file must be a real directory and a regular file,
 #     never a link.
-#   claude-frames.sh read [--now <epoch>]
+#   claude-frames.sh read [--since <epoch>] [--now <epoch>]
 #   claude-frames.sh clearance --since <epoch> [--now <epoch>]
 #     Read every stored frame under <fleet-home>/streamjson/*/ratelimit and
 #     print:
@@ -49,7 +49,8 @@
 #     and of the rest the one with the furthest-future reset is taken (the
 #     later receipt on a tie, then the higher reading), whichever worker sent
 #     it, a dead one's included. A frame line out of grammar, or received
-#     after --now, is skipped. The threshold is the window's lowest-rung
+#     after --now, is skipped, and for read one received no later than
+#     --since, before any reading is taken. The threshold is the window's lowest-rung
 #     descend threshold: its usage-gate downshift knob
 #     (`fleet_usage_session_downshift`, `fleet_usage_weekly_downshift`), the
 #     next enabled rung up when that one is `off`, or 100 (the wall) when every
@@ -111,7 +112,7 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 usage() {
-  printf '%s\n' "usage: claude-frames.sh persist --dir <dir> [--now <epoch>] | read [--now <epoch>] | clearance --since <epoch> [--now <epoch>] | label" >&2
+  printf '%s\n' "usage: claude-frames.sh persist --dir <dir> [--now <epoch>] | read [--since <epoch>] [--now <epoch>] | clearance --since <epoch> [--now <epoch>] | label" >&2
   exit 2
 }
 die() {
@@ -130,7 +131,7 @@ verb=$1
 shift
 case $verb in
   persist) allowed="dir now" ;;
-  read) allowed="now" ;;
+  read) allowed="since now" ;;
   clearance) allowed="since now" ;;
   label) allowed="" ;;
   *) usage ;;
@@ -375,6 +376,9 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
   }
   NF == 7 && $1 == "frame" && $7 == "end" && $2 ~ /^[0-9]+$/ && length($2) <= 15 && $2 + 0 <= now + 0 {
     if (!pair_ok($3, $4) || !pair_ok($5, $6)) next
+    # Dropped before take: an older frame with a later reset would otherwise
+    # be the one taken and hide a newer reading behind it.
+    if (verb == "read" && since != "" && $2 + 0 <= since + 0) next
     # The newest frame received after the hold began says whether the account
     # has each window; on a tie in receipt, one that carries it wins.
     if (verb == "clearance" && $2 + 0 > since + 0) {
