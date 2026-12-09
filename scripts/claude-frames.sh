@@ -28,7 +28,7 @@
 # for the five-hour window; seven, 7d, week or day for the weekly, the
 # overage window among them): then it is unknown. A frame that leaves a window
 # out and reads neither, unless both are absent, is stored with both unknown;
-# one carrying both windows unread, or with no unifiedWindows object, is no
+# one carrying both windows unreadable, or with no unifiedWindows object, is no
 # reading and stores nothing. `received` is the supervisor's clock when the
 # frame arrived.
 #
@@ -62,16 +62,15 @@
 #     winning a tie in receipt, so the account has none and
 #     an older reading of it holds nothing, unless one received after --since
 #     is at or over the threshold and not yet reset; its received field is that
-#     newest frame's), or `below`. The read verdict is
-#     `measured` or `unmeasured`; the clearance verdict is `cleared` only when
-#     each window is `below` or `absent` (so an account with no limits at all
-#     clears on a post-hold frame alone) and the newest frame received after
-#     --since (a tie in receipt going to it) is not stored with both windows
-#     unknown, `unmeasured` when neither window has a reading (an `absent`
-#     window counts as one), and `held` otherwise. The
-#     read verb never reports `absent`. A
-#     backend that emits no frames leaves no file, so a fleet running only
-#     such workers reads unmeasured, never as headroom.
+#     newest frame's), or `below`. The read verdict is `measured` or
+#     `unmeasured`, and the read verb never reports `absent`. The clearance
+#     verdict is `unmeasured` when neither window has a reading (an `absent`
+#     window counts as one), and `cleared` only when each window is `below` or
+#     `absent` (so an account with no limits at all clears on a post-hold frame
+#     alone) and no frame received at the newest post-hold second is stored
+#     with both windows unknown; otherwise it is `held`. A backend that emits
+#     no frames leaves no file, so a fleet running only such workers reads
+#     unmeasured, never as headroom.
 #   claude-frames.sh label
 #     Print the account-wide label, for a rendering outside this script.
 #

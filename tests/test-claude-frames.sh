@@ -10,8 +10,10 @@
 #     and each window independently takes the furthest-future reset;
 #   - clearance is granted only when every governed window has a reading
 #     received after the hold began and below its lowest-rung descend
-#     threshold, and refused when either window is above it or lacks a
-#     post-hold reading, or when only a stated reset time has passed;
+#     threshold, or is left out by the newest post-hold frame (an account
+#     without it, or with no limits at all), and refused when either window is
+#     above it or lacks a post-hold reading, when the newest post-hold frame
+#     reads neither window, or when only a stated reset time has passed;
 #   - a fleet with no frame (a subagent-only or headless fleet) and frames
 #     whose readings are all stale report unmeasured, never cleared;
 #   - forged frame files (a future receipt, a torn line, a link) are skipped;
@@ -235,10 +237,9 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
   || fail "persist: a frame with an overlong over-limit reading was refused"
 [ "$(cut -f3,4 "$w/ratelimit")" = "-${TAB}-" ] \
   || fail "persist: an overlong over-limit reading was stored as other than unknown: $(cat "$w/ratelimit")"
-# A five-hour window left out is absent whatever other windows the frame
-# carries, a weekly one left out absent unless another seven-day key (the
-# overage one included) may be it renamed, and a frame with no limits at all
-# is stored, both windows absent. A frame leaving a window out with no reading
+# A window left out is absent whatever other windows the frame carries, unless
+# another key may be it renamed (for the weekly, the overage one included),
+# and a frame with no limits at all is stored, both windows absent. A frame leaving a window out with no reading
 # (beside an unreadable or renamed one) is stored all unknown: it is the
 # worker's newest frame, and an older one showing no limits must not stand in
 # for it.

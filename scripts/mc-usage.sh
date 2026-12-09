@@ -49,7 +49,8 @@ windows), and for a window the mirror lacks, the reading the stream-json
 workers' frames give (scripts/claude-frames.sh read), so a host running
 only headless sessions still reads them; while a hold lasts, only a frame
 received after it began counts, and with none, only one received after the
-last release (the reset record's reset). A held claude quota (scripts/quota-hold.sh,
+last release (the time the reset record says the watch released, ignored
+when it lies ahead of the clock). A held claude quota (scripts/quota-hold.sh,
 a session that died on a limit) is a window too, named `quota`, resetting at
 the time its refusal stated.
 
@@ -60,8 +61,7 @@ mirror gone stale while the account is held does not hold it past the
 reset. A held session or weekly window with no fresh reading also ends
 once the frames since the hold began leave it out, as clearance reads them
 below (an account switched to without that window, or with no limits at
-all). The quota is the
-exception: a stated reset passing is no evidence its limit cleared, so it
+all). The quota is the exception: a stated reset passing is no evidence its limit cleared, so it
 lasts until scripts/claude-frames.sh clearance
 reads cleared (a reading of each window received after the quota hold
 began, under that window's lowest restriction threshold, a window excepted
