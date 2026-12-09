@@ -32,6 +32,9 @@ cleanup() {
   done
   # shellcheck disable=SC2086 # one pid per word
   [ -z "$sj_pids" ] || kill $sj_pids 2>/dev/null
+  # A run stopped inside the unreadable launcher list case leaves a mode-000
+  # directory rm cannot empty.
+  chmod -R u+rwx "$tmp" 2>/dev/null
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -332,7 +335,7 @@ fi
 # A journal that is a link is not read.
 pp_fresh cp-arr-link 5 7800
 mv "$fleet/streamjson/cp-arr-link/journal" "$fleet/streamjson/cp-arr-link/journal.real"
-ln -s journal.real "$fleet/streamjson/cp-arr-link/journal"
+ln -s journal.real "$fleet/streamjson/cp-arr-link/journal" || fail "the linked journal could not be made"
 arrival cp-arr-link 7805
 expect_rc "a worker whose journal is a link" 0
 expect_no_out "raises nothing at arrival" "announced"
@@ -358,7 +361,7 @@ if hermetic_access_denied r "$fleet/mission-control/sessions"; then
   arrival cp-arr-nolist 8005
   chmod 755 "$fleet/mission-control/sessions"
   expect_rc "an arrival with an unreadable launcher list" 0
-  expect_no_out "raises nothing" "announced"
+  expect_eq "prints nothing, so a gate left paused cannot pass it" ""
   expect_prompts "and stores no event" 0 alpha cp-arr-nolist
 else
   chmod 755 "$fleet/mission-control/sessions"
