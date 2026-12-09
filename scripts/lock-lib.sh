@@ -103,7 +103,9 @@
 #                          keeper shares, so two passes never raise one orphan
 #                          twice
 #   scripts/mc-usage.sh    a mission-control program's usage hold and queue,
-#                          so a watch and a drain never launch one entry twice
+#                          so a watch and a drain never launch one entry
+#                          twice, and the host's resume lock, so programs
+#                          resume their stopped sessions one at a time
 #   scripts/mc-wake.sh     a mission-control program's wake relay and tick, so
 #                          two relays never send a target one event twice
 #   scripts/work-repo-registry.sh   the work-repository registry, so

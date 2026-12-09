@@ -12,7 +12,10 @@ import (
 )
 
 func bash(s string) call.Call {
-	b, _ := json.Marshal(map[string]string{"command": s})
+	b, err := json.Marshal(map[string]string{"command": s})
+	if err != nil {
+		panic(err)
+	}
 	return call.Call{Tool: "Bash", Input: b, Cwd: "/w/unit"}
 }
 

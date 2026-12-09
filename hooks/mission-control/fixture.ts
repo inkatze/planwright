@@ -2,6 +2,8 @@ import { mock } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import type { MascotMode } from './panel'
+
 // The world beneath the mod in the plugin tests: every call it makes on `$`
 // answered from fixture stores, every script run recorded.
 
@@ -18,6 +20,7 @@ export function digestText(
     refresh?: number
     tick?: number
     reviewsTtl?: number
+    mascot?: MascotMode
     holder?: 'registry' | 'attended' | '-'
     finished?: number
   } = {},
@@ -32,6 +35,12 @@ export function digestText(
     tab('knob', 'handover-context', 70),
     tab('knob', 'handover-wakes', 3),
     tab('knob', 'handover-compactions', 2),
+    // Still, unlike the shipped default, unless a test asks for motion: a
+    // moving Prop pal repaints on every animation tick of mock clock, real
+    // time that a test running the clock for minutes would spend against its
+    // bound on a loaded host. A test asserting that nothing moves must turn
+    // motion on first: on this still default it passes whatever the code does.
+    tab('knob', 'mascot', o.mascot ?? 1),
     tab('flight', 'w-one', 'alpha:task-3', 'stream-json', 'working'),
     tab('flight', 'w-two', 'flight:docs', 'tmux', 'working'),
     tab('finished', o.finished ?? 0),

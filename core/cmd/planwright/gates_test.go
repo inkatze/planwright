@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestTheGateCheckNamesWhatFailed(t *testing.T) {
 		ID: "test/dropped-held", Corpus: "test", Tier: "worker", Place: corpus.Dropped, Reason: "a test row",
 		Call: call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"gh pr merge 5"}`), Cwd: "/w/unit"},
 	}
-	if checkGates(e, append(fixtures[:len(fixtures):len(fixtures)], held), &out, &errw) {
+	if checkGates(e, append(slices.Clip(fixtures), held), &out, &errw) {
 		t.Error("a dropped row the floor holds passed the check")
 	}
 	if !strings.Contains(errw.String(), "1 dropped row") {

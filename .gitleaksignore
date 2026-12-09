@@ -26,6 +26,9 @@ b842509050eed13eba404878e2e5a6291ab2f418:core/internal/redact/redact_test.go:pri
 eac526e7a189998e1b393dab8cd1896d7b8f28b7:core/internal/redact/redact_test.go:private-key:77
 6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:96
 6397166d86f310624ced9b34aa7f78587fb683b6:core/internal/redact/redact_test.go:private-key:98
+c1f936fc5401df7d33e05fc370c79237c2f07dbd:core/internal/redact/fuzz_test.go:private-key:34
+c1f936fc5401df7d33e05fc370c79237c2f07dbd:core/internal/redact/redact_test.go:private-key:554
+# The same fixtures where an earlier branch, still pushed, first carried them.
 3a0f958636efbd32ce1f3d8dccc5c1d047c05a48:core/internal/redact/fuzz_test.go:private-key:33
 3a0f958636efbd32ce1f3d8dccc5c1d047c05a48:core/internal/redact/redact_test.go:private-key:243
 # Permission-floor curl fixture (an environment variable reference in the

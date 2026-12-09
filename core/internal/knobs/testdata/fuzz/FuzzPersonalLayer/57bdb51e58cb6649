@@ -1,0 +1,2 @@
+go test fuzz v1
+string("plugins/cache/0/planwright/0/0")

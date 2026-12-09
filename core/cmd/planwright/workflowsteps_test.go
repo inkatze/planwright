@@ -20,9 +20,9 @@ func workflowFile(steps ...string) string {
 
 // change is a repository whose first commit holds ci.yml with an untouched
 // logic step; it returns the repository and that commit.
-func change(t *testing.T) (string, string) {
+func change(t *testing.T) (dir, base string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir = t.TempDir()
 	gitT(t, dir, "init", "-q")
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
 	gitT(t, dir, "add", ".")
@@ -32,7 +32,7 @@ func change(t *testing.T) (string, string) {
 
 func gitT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+filepath.Join(dir, ".no-global-config"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -52,11 +52,11 @@ func write(t *testing.T, dir, rel, body string) {
 	}
 }
 
-func steps(t *testing.T, dir, base string) (int, string, string) {
+func steps(t *testing.T, dir, base string) (rc int, out, errw string) {
 	t.Helper()
-	var out, errw bytes.Buffer
-	rc := run([]string{"workflow-steps", "--root", dir, "--base", base}, fixed, &out, &errw)
-	return rc, out.String(), errw.String()
+	var o, e bytes.Buffer
+	rc = run(t.Context(), []string{"workflow-steps", "--root", dir, "--base", base}, fixed, &o, &e)
+	return rc, o.String(), e.String()
 }
 
 // REQ-A1.9: a change adding a step that calls a script passes over an
@@ -129,7 +129,7 @@ func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
 		}
 	}
 	dir, base = change(t)
-	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github/workflows/linked.yml")); err != nil {
+	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github", "workflows", "linked.yml")); err != nil {
 		t.Fatal(err)
 	}
 	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "unread\t.github/workflows/linked.yml\tnot a regular file") {
@@ -161,7 +161,7 @@ func TestWorkflowStepsSymlinks(t *testing.T) {
 		}
 	}
 	dir, _ := change(t)
-	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github/workflows/linked.yml")); err != nil {
+	if err := os.Symlink("ci.yml", filepath.Join(dir, ".github", "workflows", "linked.yml")); err != nil {
 		t.Fatal(err)
 	}
 	gitT(t, dir, "add", ".")
