@@ -5,7 +5,6 @@ package engine
 import (
 	"encoding/json"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -15,7 +14,8 @@ import (
 
 // FuzzDecideNeverAllows judges arbitrary calls from arbitrary sessions, a
 // call with no session row among them, with the floor as the only tier:
-// nothing is allowed, every refusal names the tier that made it, and the same
+// nothing is allowed, every refusal names the floor or the ask fallback, the
+// only tiers there are to make it, and the same
 // inputs get the same decision. The session's policy and the call's resolved
 // paths are JSON objects; one that does not parse is none.
 func FuzzDecideNeverAllows(f *testing.F) {
@@ -57,7 +57,7 @@ func FuzzDecideNeverAllows(f *testing.F) {
 		if d.Outcome == Allow || (d.Outcome != Deny && d.Outcome != Ask) {
 			t.Fatalf("%s %q from %+v: %+v", tool, input, row, d)
 		}
-		if !slices.Contains(TierOrder, d.Tier) || d.Reason == "" || d.Digest != Digest(row, c) {
+		if (d.Tier != TierFloor && d.Tier != TierAsk) || d.Reason == ""|| d.Digest != Digest(row, c) {
 			t.Fatalf("%s %q from %+v: %+v", tool, input, row, d)
 		}
 		if again := e.Decide(row, c); again != d {
