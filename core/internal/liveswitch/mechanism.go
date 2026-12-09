@@ -306,6 +306,11 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	case ActOn:
 		early, err := m.opts.EarlyGoLive(ctx)
 		if err != nil {
+			// A read cut short by the turn ending need not carry the turn's
+			// error, and is no refusal.
+			if ctx.Err() != nil {
+				return Flip{}, fmt.Errorf("liveswitch: setting %s: %w", EarlyGoLiveKey, ctx.Err())
+			}
 			return Flip{}, refused("setting %s: %v", EarlyGoLiveKey, err)
 		}
 		if early != EarlyByRecord {

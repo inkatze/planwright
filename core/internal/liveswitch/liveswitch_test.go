@@ -536,6 +536,51 @@ func TestEarlyGoLiveRefused(t *testing.T) {
 	}
 }
 
+// An early go-live whose turn ends while its setting is read comes back as
+// the turn's own error, whatever the reader returned; a setting that cannot
+// be read on a live turn is a refusal. Neither uses the record.
+func TestEarlyGoLiveOnAnEndedTurnIsNotARefusal(t *testing.T) {
+	for name, c := range map[string]struct {
+		turn        func() (context.Context, context.CancelFunc)
+		want, never error
+	}{
+		"a turn cancelled during the read": {func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.Background())
+		}, context.Canceled, ErrRefused},
+		"a turn past its deadline": {func() (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.Background(), epoch)
+		}, context.DeadlineExceeded, ErrRefused},
+		"a live turn": {func() (context.Context, context.CancelFunc) {
+			return context.Background(), func() {}
+		}, ErrRefused, context.Canceled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := build(t, engine)
+			f.see(engine, "", call.Tower)
+			f.approve("a-1", ActOn, engine.Name)
+			ctx, end := c.turn()
+			defer end()
+			f.opts.EarlyGoLive = func(context.Context) (string, error) {
+				end()
+				return "", errors.New("signal: killed")
+			}
+			_, err := f.Act(ctx, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit})
+			if !errors.Is(err, c.want) || errors.Is(err, c.never) {
+				t.Errorf("the act came back as %v", err)
+			}
+			if f.live(engine, "any") {
+				t.Error("the switch is on")
+			}
+			if f.one("SELECT used IS NULL FROM approvals WHERE id='a-1'") != "1" {
+				t.Error("an act that was not performed used the record")
+			}
+			if n := len(f.logged()); n != 0 {
+				t.Errorf("%d flips logged", n)
+			}
+		})
+	}
+}
+
 // REQ-H1.5: an early go-live of a two-step switch takes the next step, and
 // the second still waits for the first step's report.
 func TestEarlyGoLiveTakesOneStep(t *testing.T) {
