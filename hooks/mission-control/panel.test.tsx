@@ -635,15 +635,9 @@ test('a still mascot blits nothing', async ($, on) => {
   await ui.unmount()
 })
 
-// A moving Prop pal repaints every half second of mock clock, real time that a
-// test running the clock for minutes spends against its bound on a loaded host.
-test('the fixture digest holds Prop pal still, so minutes of mock clock repaint nothing', async ($, on) => {
-  const w = world(on)
-  await boot($, w)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await w.clock.advance(60_000)
-  expect(w.blits.length).toBe(0)
-  await ui.unmount()
+test('the fixture digest holds Prop pal still unless a test asks for motion', () => {
+  expect(digestText()).toMatch(/^knob\tmascot\t1$/m)
+  expect(digestText({ mascot: 2 })).toMatch(/^knob\tmascot\t2$/m)
 })
 
 test('a pane that is not the terminal blits nothing, its text mascot moving by redraw', async ($, on) => {
