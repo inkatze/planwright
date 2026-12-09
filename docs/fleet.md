@@ -974,13 +974,18 @@ program, over that worker's requests alone (`scripts/mc-keeper.sh arrival`),
 and relays the program's wake (`scripts/mc-wake.sh relay`), so the event and
 the wake normally follow the request within seconds. That event names the
 worker's own waiting requests and no other worker's, since only the watcher's
-pass has settled the dead workers first. The arrival is best-effort: one that
-cannot read the fleet gate or the worker's record, that does not find the
-worker's program in the program list the worker's checkout resolves, or that
-is cut short, raises nothing, and the watcher's pass, which stays the
-backstop, raises the request at its own cadence. The two share one lock per
-program and one record of what was announced, so a request is raised once,
-and a worker no program owns is left to the watcher's pass as before.
+pass has settled the dead workers first. The arrival is best-effort. It
+raises nothing while the fleet daemon gate is paused or broken, when the
+worker's request journal, the launcher list or the program list cannot be
+read, or when it does not find the worker's program in the program list the
+worker's checkout resolves. One that fails or is cut short partway may have
+raised the event without relaying its wake, which the watcher's relay or the
+tick then sends. The watcher's pass stays the backstop and raises, at its own
+cadence, any request an arrival left unannounced. The two share one lock per
+program and one record of what was announced, so a request is raised once
+(unless an arrival is cut short between storing its event and recording it,
+when the watcher's pass raises it again), and a worker no program owns is left
+to the watcher's pass as before.
 Each goes to the worker's own program: its launcher row's, else the owner its
 dispatch record keeps, else its parent's row or record (the session it was
 launched from inside), else the configured program its name carries under the
