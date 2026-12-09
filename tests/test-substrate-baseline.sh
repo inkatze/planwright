@@ -397,6 +397,10 @@ sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$core$other|" "$tmp/gh.keep" >"$stu
 out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>"$tmp/err")
 check_eq "a core job with no timed gate step fails closed" 5 "$?"
 check_has "the refusal names the core job's gate step" "$(cat "$tmp/err")" "or a core job's gate step"
+twice=$(printf '%s' "$core" | sed 's|"steps":\[{|"steps":[{"name":"Run /bin/sh scripts/ci-core.sh check:go","startedAt":"2026-10-30T01:00:00Z","completedAt":"2026-10-30T01:01:00Z"},{|')
+sed "s|{\"name\":\"other\",\"steps\":\[\]},|&$twice|" "$tmp/gh.keep" >"$stub/gh"
+out=$(PATH="$stub:$PATH" "$SB" --capture-wallclock --as-of 2026-10-31 --runs 2 2>/dev/null)
+check_eq "a core job with two gate steps fails closed" 5 "$?"
 cp "$tmp/gh.keep" "$stub/gh"
 
 sed 's/^    jq -r .*/    exit 1/' "$stub/gh" >"$stub/gh.new" && mv "$stub/gh.new" "$stub/gh" && chmod +x "$stub/gh"
