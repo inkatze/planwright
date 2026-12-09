@@ -440,8 +440,30 @@ expect_no_out "is not raised under its parent's program" "announced"
 expect_prompts "which stores no event" 0 alpha "$dpar_w"
 watch_as delta 8310
 expect_out "the record's program's sweep raises it" "announced${tab}pending-prompt${tab}$dpar_w"
-rm -f "$fleet/mission-control/sessions/$dpar_p"
+rm -rf "$fleet/mission-control/sessions/$dpar_p" "$fleet/streamjson/$dpar_w" "$fleet/dispatch-markers/$dpar_w" \
+  "$fleet/streamjson/$delta_w"
 : >"$tracked"
+
+# A record naming a program removed everywhere stops an arrival too; the sweep
+# of the program the parent gives raises the request, the arrival's setting
+# never reaching it through the environment.
+gone_w=cp-arr-gonep
+gone_p=mc-alpha-worker-00000000ab
+pp_fresh "$gone_w" 9 8400 none
+own_worker "$gone_w" mission-control:zeta
+row "$gone_p" alpha worker
+printf '%s\n' "$gone_p" >"$fleet/streamjson/$gone_w/parent"
+arrival "$gone_w" 8405
+expect_rc "a worker whose record names a removed program" 0
+expect_no_out "is not raised at arrival" "announced"
+OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" wp_keep_unlisted=1 PLANWRIGHT_MC_PROGRAM=alpha PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" watch --now 8410 2>/dev/null)
+if grep -q "^$gone_w${tab}" "$fleet/mission-control/alpha/keeper-arrivals"; then
+  ok "the parent's program's sweep raises it"
+else
+  fail "the parent's program's sweep did not record $gone_w as announced"
+fi
+rm -rf "$fleet/mission-control/sessions/$gone_p" "$fleet/streamjson/$gone_w" "$fleet/dispatch-markers/$gone_w"
 
 # A launcher list that cannot be read raises nothing at arrival.
 pp_fresh cp-arr-nolist 7 8000

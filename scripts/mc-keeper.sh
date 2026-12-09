@@ -242,6 +242,9 @@ worktree="-"
 spec=""
 now=""
 worker=""
+# Read by worker_program_own, set by an arrival alone, never taken from the
+# environment.
+wp_keep_unlisted=""
 while [ $# -gt 0 ]; do
   case $1 in
     --program | --session | --repo | --pr | --worktree | --spec | --now | --worker)
@@ -617,12 +620,9 @@ owner_inputs() {
 # the grammar mission-control-launch.sh's session_name builds,
 # mc-<program>-<kind>-<10 hex>, a sub-session (a polish pass) adding a
 # -<suffix>. A record or name must give a program still configured: a removed
-# one would send the prompt to a keeper that no longer runs. With wp_any set
-# (an arrival) a record's program counts even when not configured, so the
-# caller stops on it rather than passing the worker to its parent's or its
-# name's program.
-# A name two programs could parse gives none. Prints nothing when none names
-# one. Needs owner_inputs.
+# one would send the prompt to a keeper that no longer runs. A name two
+# programs could parse gives none. Prints nothing when none names one. Needs
+# owner_inputs.
 worker_program() {
   wp_own=$(worker_program_own "$1" "$2" "$3")
   if [ -z "$wp_own" ]; then
@@ -641,7 +641,10 @@ worker_program() {
 }
 
 # worker_program_own <worker> <launcher list> <fleet home>: worker_program's
-# row and record reads for the worker itself.
+# row and record reads for the worker itself. With wp_keep_unlisted set (an
+# arrival) a record's program counts even when not configured, the worker's
+# or its parent's, so the caller stops on it rather than passing the worker
+# on to its parent's or its name's program.
 worker_program_own() {
   wp_p=$(printf '%s\n' "$2" | W=$1 awk -F '\t' 'NF && $1 == ENVIRON["W"] { print $2; exit }')
   wp_src=row
@@ -651,7 +654,7 @@ worker_program_own() {
     if [ -f "$wp_m" ] && [ ! -L "$wp_m" ]; then
       wp_p=$(awk -F '\t' 'NR == 1 && index($3, "mission-control:") == 1 { print substr($3, 17) }' "$wp_m")
     fi
-    [ -n "${wp_any:-}" ] || listed "$wp_p" "$oi_programs" || wp_p=""
+    [ -n "$wp_keep_unlisted" ] || listed "$wp_p" "$oi_programs" || wp_p=""
   fi
   mc_valid_program "$wp_p" && printf '%s\t%s\n' "$wp_p" "$wp_src"
   return 0
@@ -1648,9 +1651,10 @@ case $verb in
     ar_list=$(launcher list 2>/dev/null) || exit 0
     owner_inputs
     [ -n "$OI_OK" ] || exit 0
-    # A record naming a program these layers lack is left to that program's
-    # watch, which runs where the program is configured.
-    wp_any=1
+    # A record naming a program these layers lack is left to the watches: that
+    # program's where a repository configures it; for one removed everywhere,
+    # the program a watch reaches through the parent or the name, if any.
+    wp_keep_unlisted=1
     ar_got=$(worker_program "$worker" "$ar_list" "$ar_home")
     program=${ar_got%%	*}
     mc_valid_program "$program" && listed "$program" "$oi_programs" || exit 0
