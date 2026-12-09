@@ -99,8 +99,8 @@ fi
 
 # Controls: an archive with nothing in it to find, and a text file the built-in
 # rules flag (a bare key header) but gitleaks passes (it wants the whole
-# block). The screen sends only what gitleaks would not read to the built-in
-# rules, so both stay clean under gitleaks.
+# block). The screen sends only files holding a NUL byte to the built-in rules,
+# so both stay clean under gitleaks.
 tidy="$tmp/tidy"
 mkdir -p "$tidy"
 tar -cf "$tidy/docs.tar" -C "$src" clean.md || exit 1
