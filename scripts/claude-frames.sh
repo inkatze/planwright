@@ -43,6 +43,7 @@
 #     print:
 #       scope<TAB>account-wide<TAB><label>
 #       window<TAB>session|weekly<TAB><percent|-><TAB><reset|-><TAB><received|-><TAB><threshold><TAB><state>
+#       newest<TAB>unknown<TAB><received>       (clearance, see below)
 #       verdict<TAB><verdict>
 #     Per window, a reading whose reset has passed, or lies further out than
 #     the throttle's hold ceiling (`fleet-throttle.sh ceiling`), is ignored,
@@ -68,7 +69,9 @@
 #     window counts as one), and `cleared` only when each window is `below` or
 #     `absent` (so an account with no limits at all clears on a post-hold frame
 #     alone) and no frame received at the newest post-hold second is stored
-#     with both windows unknown; otherwise it is `held`. A backend that emits
+#     with both windows unknown; otherwise it is `held`. Such a frame is also
+#     flagged on the `newest` line, with its receipt, so a caller keeps what
+#     a lower reading would end while it stands. A backend that emits
 #     no frames leaves no file, so a fleet running only such workers reads
 #     unmeasured, never as headroom.
 #   claude-frames.sh label
@@ -406,6 +409,7 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     # replaced the reading of its worker over the threshold: it clears nothing.
     else if (!post_unknown && (s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
     else v = "held"
+    if (verb == "clearance" && post_unknown) printf "newest\tunknown\t%s\n", post_recv
     printf "verdict\t%s\n", v
     if (verb == "clearance" && v != "cleared") exit 1
   }'

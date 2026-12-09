@@ -592,6 +592,8 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a newest post-hold frame with no reading cleared: $out"
 [ "$(verdict "$out")" = held ] || fail "clearance: a newest post-hold frame with no reading is not held: $out"
+printf '%s\n' "$out" | grep -q "^newest${TAB}unknown${TAB}$((NOW - 60))$" \
+  || fail "clearance: a newest post-hold frame with no reading is not flagged: $out"
 # A same-second tie in receipt goes to the frame with no reading, whichever of
 # two fixed names holds it, so either listing order is met.
 for unknown_at in t1 t2; do
@@ -620,6 +622,7 @@ stored a $((NOW - 60)) 0.10 $((NOW + HOUR)) - -
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 0 ] || fail "clearance: a newest frame with one window readable and one unknown held: $out"
+printf '%s\n' "$out" | grep -q "^newest${TAB}" && fail "clearance: a newest frame with a reading was flagged unknown: $out"
 # The read verb shows the last reading it has and never reports absent, even
 # when the newest frame leaves both windows out.
 new_home read-no-limits

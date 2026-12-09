@@ -418,22 +418,29 @@ cleared() {
 # threshold and not yet reset (scripts/claude-frames.sh clearance), with a
 # space before and after each, as hold_now matches " <window> ": the account
 # has no such window, and a row an earlier account left for it holds nothing.
+# FRAME_UNKNOWN 1 when that newest frame reads neither window: it may have
+# replaced its worker's reading over the threshold, so no lower reading ends
+# a row while it stands.
 windows_absent() {
   ABSENT=" "
+  FRAME_UNKNOWN=0
   [ -n "$1" ] || return 0
   # Exit 1 is clearance not granted, still an answer; any other failure
   # leaves the rows held.
   wa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null)
   case $? in 0 | 1) ;; *) return 0 ;; esac
   ABSENT=" $(printf '%s\n' "$wa_out" | awk -F '\t' '$1 == "window" && ($2 == "session" || $2 == "weekly") && $7 == "absent" { printf "%s ", $2 }')"
+  if printf '%s\n' "$wa_out" | awk -F '\t' '$1 == "newest" && $2 == "unknown" { f = 1 } END { exit !f }'; then
+    FRAME_UNKNOWN=1
+  fi
   return 0
 }
 
 # hold_now <threshold>: CUR, the windows held at NOW, from the readings, the
 # hold so far, the quota and its clearance.
 hold_now() {
-  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW A="${ABSENT:- }" awk '
-    BEGIN { part = 1; now = ENVIRON["N"] + 0; absent = ENVIRON["A"] }
+  CUR=$(printf '%s\n--\n%s\n--\n%s %s %s %s\n' "$WIN" "$PREV" "$QUOTA" "$QUOTA_RESET" "$1" "$QCLEAR" | N=$NOW A="${ABSENT:- }" U=${FRAME_UNKNOWN:-0} awk '
+    BEGIN { part = 1; now = ENVIRON["N"] + 0; absent = ENVIRON["A"]; unknown = ENVIRON["U"] == 1 }
     $0 == "--" { part++; next }
     NF == 0 { next }
     part == 1 { pct[$1] = $2; rst[$1] = $3; seen[$1] = 1; next }
@@ -445,8 +452,8 @@ hold_now() {
         w = order[i]
         if (w == "quota" || (w in cur)) continue
         if (prst[w] != "-" && now >= prst[w] + 0) continue
-        if ((w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
-        if (index(absent, " " w " ")) continue
+        if (!unknown && (w in seen) && (thr == "off" || pct[w] < thr + 0)) continue
+        if (!unknown && index(absent, " " w " ")) continue
         cur[w] = ppct[w] " " prst[w]
       }
       if (qstate == "held" && qclear != 1) cur["quota"] = "- " qreset
@@ -1034,6 +1041,7 @@ watch() {
   [ -z "$release_floor" ] || [ "$release_floor" -le "$NOW" ] || release_floor=""
   windows "${since:-${QUOTA_SINCE:-$release_floor}}"
   ABSENT=" "
+  FRAME_UNKNOWN=0
   if printf '%s\n' "$PREV" | awk '$1 == "session" || $1 == "weekly" { f = 1 } END { exit !f }'; then
     windows_absent "$since"
   fi

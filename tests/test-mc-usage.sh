@@ -582,6 +582,32 @@ expect_out "no weekly window ends a weekly row held alone" "event${tab}usage-res
 mc_run mc-usage.sh held --program alpha --now "$((after + 2050))"
 expect_rc "launches are clear once the account reports no weekly window" 1
 rm -rf "$fleet/streamjson/mc-alpha-new-account"
+
+# A held row stays while the newest frame since the hold reads neither window:
+# it may be a malformed frame that replaced its worker's reading over the
+# threshold, and another worker's lower reading must not end the row early.
+printf '{"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+pin_mtime "$mirror" "$((after + 2100))"
+watch "$((after + 2100))"
+expect_out "the weekly window enters the hold again" "event${tab}usage-held${tab}weekly${tab}"
+printf '{}\n' >"$mirror"
+mkdir -p "$fleet/streamjson/mc-alpha-hot" "$fleet/streamjson/mc-alpha-low"
+printf 'frame\t%s\t-\t-\t0.1\t%s\tend\n' "$((after + 2120))" "$((after + 80000))" >"$fleet/streamjson/mc-alpha-low/ratelimit"
+printf 'frame\t%s\t-\t-\t0.95\t%s\tend\n' "$((after + 2150))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-hot/ratelimit"
+pin_mtime "$mirror" "$((after + 2200))"
+watch "$((after + 2200))"
+expect_no_out "a reading over the threshold since the hold keeps the row" "usage-reset"
+printf 'frame\t%s\t-\t-\t-\t-\tend\n' "$((after + 2250))" >"$fleet/streamjson/mc-alpha-hot/ratelimit"
+pin_mtime "$mirror" "$((after + 2300))"
+watch "$((after + 2300))"
+expect_no_out "a newest frame reading neither window does not let a lower reading end the row" "usage-reset"
+mc_run mc-usage.sh held --program alpha --now "$((after + 2300))"
+expect_out "the weekly row stays held beside a newest frame reading neither window" "held${tab}weekly${tab}95${tab}"
+printf 'frame\t%s\t-\t-\t0.1\t%s\tend\n' "$((after + 2350))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-hot/ratelimit"
+pin_mtime "$mirror" "$((after + 2400))"
+watch "$((after + 2400))"
+expect_out "the worker's next readable frame under the threshold ends the row" "event${tab}usage-reset${tab}weekly${tab}"
+rm -rf "$fleet/streamjson/mc-alpha-hot" "$fleet/streamjson/mc-alpha-low"
 touch -t 202001010000 "$mirror"
 
 # A drain outside a reset keeps a resume it could not make, uncounted.

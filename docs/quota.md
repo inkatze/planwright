@@ -111,8 +111,10 @@ anywhere in the key with case and punctuation ignored) makes the window
 unknown instead, and it then needs a post-hold reading of its own
 below its threshold. A frame that leaves a window out and reads neither (the
 other one unreadable or renamed) is stored with both windows unknown, and
-while it is the newest frame received after the hold began, nothing clears:
-it may be a malformed frame that replaced a reading over the threshold. A
+while it is the newest frame received after the hold began, nothing clears,
+and mission control's usage hold keeps its window rows until their stated
+reset: it may be a malformed frame that replaced a reading over the
+threshold. A
 frame with no `unifiedWindows` object is no reading at all, never one with no
 limits. A reading of either window
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
