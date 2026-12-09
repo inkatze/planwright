@@ -33,9 +33,8 @@ var (
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
 	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
 
-	// The default differs from the engine's so a mix-up between the two keys
-	// shows.
-	windows = map[string]time.Duration{WindowDefault: 2 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
+	// No two settings share a length, so a mix-up between two keys shows.
+	windows = map[string]time.Duration{WindowDefault: 2 * day, WindowSandboxProfile: 4 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
 )
 
 // fixture is a mechanism over a store on a fake clock, with the settings and
@@ -301,7 +300,7 @@ func TestTwoStepSwitch(t *testing.T) {
 		t.Error("a report was recorded before the first step")
 	}
 	f.see(profile, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	out := f.eval()
 	if len(out.Flips) != 1 || out.Flips[0].Program != "planwright" || out.Flips[0].To != "on" {
 		t.Fatalf("first step: %+v", out.Flips)
@@ -327,7 +326,7 @@ func TestTwoStepSwitch(t *testing.T) {
 func TestSecondStepNeedsTheWindowStillClean(t *testing.T) {
 	f := build(t, profile)
 	f.see(profile, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	f.eval()
 	f.see(profile, FloorDisagreement, call.Subagent)
 	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
@@ -705,7 +704,7 @@ func TestTrialRestartsOverAnUncleanWindow(t *testing.T) {
 func TestSwitchOffForgetsTheFirstStepsReport(t *testing.T) {
 	f := build(t, profile)
 	f.see(profile, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	f.eval()
 	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
 		t.Fatal(err)
@@ -721,7 +720,13 @@ func TestSwitchOffForgetsTheFirstStepsReport(t *testing.T) {
 		t.Fatalf("the early go-live did not take the first step again: %+v, %v", flip, err)
 	}
 	if _, err := f.act(ActOn, profile, "a-on-2"); !errors.Is(err, ErrRefused) || f.live(profile, "dotfiles") {
-		t.Errorf("the second step ran on the report from before the switch off: %v", err)
+		t.Fatalf("the second step ran on the report from before the switch off: %v", err)
+	}
+	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	if flip, err := f.act(ActOn, profile, "a-on-2"); err != nil || flip.Program != "" || !f.live(profile, "dotfiles") {
+		t.Errorf("the second step did not run on the new report: %+v, %v", flip, err)
 	}
 }
 
@@ -819,7 +824,7 @@ func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
 	f := build(t, profile)
 	ctx := context.Background()
 	f.see(profile, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	f.eval()
 	if err := f.RecordReport(ctx, profile.Name); err != nil {
 		t.Fatal(err)
@@ -829,7 +834,7 @@ func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
 		t.Fatalf("return to the trial: %v", err)
 	}
 	f.see(profile, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	if out := f.eval(); len(out.Flips) != 1 || out.Flips[0].Program != "planwright" {
 		t.Fatalf("first step of the new trial: %+v", out.Flips)
 	}
@@ -851,7 +856,7 @@ func TestReportNeedsAFirstStepOn(t *testing.T) {
 	ctx := context.Background()
 	f.see(profile, "", sessionTypes...)
 	f.see(engine, "", sessionTypes...)
-	f.clk.Advance(3 * day)
+	f.clk.Advance(4 * day)
 	f.eval()
 	if err := f.RecordReport(ctx, profile.Name); err != nil {
 		t.Fatal(err)
@@ -876,8 +881,9 @@ func TestReportNeedsAFirstStepOn(t *testing.T) {
 // REQ-H1.5: each slice's window runs to the length of its own setting,
 // whatever the slices evaluated beside it read.
 func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
-	f := build(t, engine, sessions, question)
+	f := build(t, engine, sessions, question, profile)
 	f.see(engine, "", sessionTypes...)
+	f.see(profile, "", sessionTypes...)
 	f.see(sessions, "")
 	f.see(question, "")
 	turned := func(out Outcome) string {
@@ -891,7 +897,7 @@ func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
 	if got := turned(f.eval()); got != sessions.Name {
 		t.Fatalf("at the shortest window's length: %q", got)
 	}
-	for _, next := range []Slice{question, engine} {
+	for _, next := range []Slice{question, engine, profile} {
 		f.clk.Advance(day - time.Second)
 		if got := turned(f.eval()); got != "" {
 			t.Fatalf("before %s's window length: %q", next.Name, got)
@@ -1032,7 +1038,7 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 	}
 }
 
-// A setting that cannot be read holds every switch: nothing turns on.
+// A window setting that cannot be read holds the switch until it reads again.
 func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
@@ -1045,6 +1051,22 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f.opts.Window = windows
 	if out := f.eval(); len(out.Flips) != 1 {
 		t.Errorf("flips %+v", out.Flips)
+	}
+}
+
+// A window length of zero or less is no length: read with no error, it holds
+// the switch as an unreadable one does.
+func TestWindowLengthMustBePositive(t *testing.T) {
+	for name, length := range map[string]time.Duration{"zero": 0, "negative": -time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			f := build(t, engine)
+			f.see(engine, "", sessionTypes...)
+			f.opts.Window = func(string) (time.Duration, error) { return length, nil }
+			out, err := f.Evaluate(context.Background())
+			if err == nil || !strings.Contains(err.Error(), WindowEngine) || len(out.Flips) != 0 || f.live(engine, "any") {
+				t.Errorf("evaluated on a window length of %v: %+v, %v", length, out.Flips, err)
+			}
+		})
 	}
 }
 
