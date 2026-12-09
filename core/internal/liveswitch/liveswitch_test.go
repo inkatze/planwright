@@ -536,6 +536,15 @@ func TestEarlyGoLiveRefused(t *testing.T) {
 	}
 }
 
+// expired is a turn past its deadline. context.WithDeadline would read the
+// real clock, which the core's code, tests included, may not.
+type expired struct{ context.Context }
+
+var over = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
+
+func (expired) Done() <-chan struct{} { return over }
+func (expired) Err() error            { return context.DeadlineExceeded }
+
 // An early go-live whose turn ends while its setting is read comes back as
 // the turn's own error, whatever the reader returned; a setting that cannot
 // be read on a live turn is a refusal. Neither uses the record.
@@ -548,7 +557,7 @@ func TestEarlyGoLiveOnAnEndedTurnIsNotARefusal(t *testing.T) {
 			return context.WithCancel(context.Background())
 		}, context.Canceled, ErrRefused},
 		"a turn past its deadline": {func() (context.Context, context.CancelFunc) {
-			return context.WithDeadline(context.Background(), epoch)
+			return expired{context.Background()}, func() {}
 		}, context.DeadlineExceeded, ErrRefused},
 		"a live turn": {func() (context.Context, context.CancelFunc) {
 			return context.Background(), func() {}
