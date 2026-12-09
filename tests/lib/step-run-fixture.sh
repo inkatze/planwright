@@ -15,9 +15,11 @@ unset CDPATH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRE
 # fixtures' locations to; a row that needs a record names one.
 unset PLANWRIGHT_WORKER_SESSION_RECORD
 # A step context the caller inherited (a command step's, or a worker's
-# exported flight kind) disagrees with the fixture repo, and step-record
-# refuses it.
-unset PLANWRIGHT_STEP_WORKTREE PLANWRIGHT_STEP_BRANCH PLANWRIGHT_STEP_BASE_BRANCH PLANWRIGHT_STEP_UNIT_KIND
+# exported flight kind) can disagree with the fixture repo, and step-record
+# refuses a disagreeing one; a pooled caller's hold mark would show up in the
+# context the fixture steps log.
+unset PLANWRIGHT_STEP_WORKTREE PLANWRIGHT_STEP_BRANCH PLANWRIGHT_STEP_BASE_BRANCH PLANWRIGHT_STEP_UNIT_KIND \
+  PLANWRIGHT_STEP_POOL_HOLD
 failures=0
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
