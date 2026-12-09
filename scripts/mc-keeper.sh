@@ -1340,7 +1340,10 @@ EOF
 # both would find one request unannounced, or one would prune the key the
 # other had just recorded and the next pass would raise the request again.
 pending_arrivals() {
-  pw_lock_acquire "$runtime/keeper-arrivals.lock" || return 1
+  pw_lock_acquire "$runtime/keeper-arrivals.lock" || {
+    printf '%s\n' "$prog: cannot take the arrivals lock" >&2
+    return 1
+  }
   pending_arrivals_pass
   pa_rc=$?
   pw_lock_release "$runtime/keeper-arrivals.lock" >/dev/null 2>&1 || pa_rc=1
