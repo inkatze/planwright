@@ -607,12 +607,14 @@ printf 'frame\t%s\t-\t-\t0.1\t%s\tend\n' "$((after + 2350))" "$((after + 86400))
 pin_mtime "$mirror" "$((after + 2400))"
 watch "$((after + 2400))"
 expect_out "the worker's next readable frame under the threshold ends the row" "event${tab}usage-reset${tab}weekly${tab}"
-# A newest frame reading neither window keeps a row only to its stated reset.
+# A newest frame reading neither window keeps a row only to its stated reset,
+# beside another worker's lower reading that would otherwise end it.
 printf '{"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 2600))" >"$mirror"
 pin_mtime "$mirror" "$((after + 2450))"
 watch "$((after + 2450))"
 expect_out "the weekly window enters the hold to a near reset" "event${tab}usage-held${tab}weekly${tab}"
 printf '{}\n' >"$mirror"
+printf 'frame\t%s\t-\t-\t0.1\t%s\tend\n' "$((after + 2460))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-low/ratelimit"
 printf 'frame\t%s\t-\t-\t-\t-\tend\n' "$((after + 2480))" >"$fleet/streamjson/mc-alpha-hot/ratelimit"
 pin_mtime "$mirror" "$((after + 2500))"
 watch "$((after + 2500))"

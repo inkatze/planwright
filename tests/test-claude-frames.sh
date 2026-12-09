@@ -9,19 +9,18 @@
 #   - a window reading whose reset has passed is ignored (a dead worker's),
 #     and each window independently takes the furthest-future reset, of the
 #     frames received after --since when read is given one;
-#   - clearance is granted only when every governed window has a reading
-#     received after the hold began and below its lowest-rung descend
-#     threshold, or is left out by the newest post-hold frame (an account
-#     without it, or with no limits at all), and refused when either window is
-#     above it or lacks a post-hold reading, when the newest post-hold frame
-#     reads neither window, or when only a stated reset time has passed;
-#   - a fleet with no frame (a subagent-only or headless fleet) and frames
-#     whose readings are all stale report unmeasured, never cleared;
+#   - clearance is granted only when every governed window has a post-hold
+#     reading below its lowest-rung descend threshold, or is left out by the
+#     newest post-hold frame (an account without it, or with no limits at
+#     all); it is refused when either window is above it or lacks a post-hold
+#     reading, when the newest post-hold frame reads neither window, or when
+#     only a stated reset time has passed;
+#   - a fleet with no frame (subagent-only or headless) and frames whose
+#     readings are all stale report unmeasured, never cleared;
 #   - forged frame files (a future receipt, a torn line, a link) are skipped;
 #   - the usage gate's cached signal is unchanged by any frame;
 #   - the read, fleet-stats.sh render, and a claude hold's push each carry the
 #     account-wide label.
-#
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-claude-frames.sh
 set -eu
