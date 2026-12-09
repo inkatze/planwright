@@ -92,7 +92,7 @@ cat >"$tmp/bin/claude-worker" <<'SHIM'
 IFS= read -r line
 [ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
 cat "$SHIM_EVENTS"
-exec sleep 600 >"$SHIM_RECORD_DIR/hold.out"
+exec cat >"$SHIM_RECORD_DIR/hold.out"
 SHIM
 chmod +x "$tmp/bin/claude-mc" "$tmp/bin/claude-worker"
 printf '%s\n%s\n' \
@@ -167,6 +167,7 @@ pp_fresh cp-arr-a 1 7000
 arrival cp-arr-a 7005
 expect_rc "an owned worker's arrival" 0
 expect_out "is announced at once" "announced${tab}pending-prompt${tab}cp-arr-a"
+expect_out "and the program's wake is relayed" "wake${tab}"
 arrival cp-arr-a 7006
 expect_no_out "a second arrival of the same request raises nothing" "announced"
 watch_as alpha 7010
@@ -188,9 +189,16 @@ for race_n in 1 2 3 4 5 6; do
     /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-c --now 7205 >"$tmp/race.$race_n" 2>&1) &
   race_pids="$race_pids $!"
 done
-# shellcheck disable=SC2086 # one pid per word
-wait $race_pids
+race_failed=""
+for race_pid in $race_pids; do
+  wait "$race_pid" || race_failed=1
+done
 expect_prompts "racing arrivals raise one event" 1 alpha cp-arr-c
+if [ -z "$race_failed" ]; then
+  ok "and every racing arrival exits 0"
+else
+  fail "a racing arrival failed: $(cat "$tmp"/race.*)"
+fi
 
 # The sweep waits for an arrival in flight, by the program's arrivals lock
 # (this shell's here, in the shape scripts/lock-lib.sh writes), so the two
@@ -203,6 +211,11 @@ held_pid=$!
 # Not a wait for an event: the window a sweep that ignored the lock raises in.
 sleep 3
 expect_prompts "the sweep raises nothing while an arrival holds the lock" 0 alpha cp-arr-d
+if kill -0 "$held_pid" 2>/dev/null; then
+  ok "and is still waiting for it"
+else
+  fail "the sweep ended while the arrivals lock was held: $(cat "$tmp/held.out")"
+fi
 rm -f "$fleet/mission-control/alpha/keeper-arrivals.lock"
 wait "$held_pid"
 expect_prompts "and raises it once the lock is free" 1 alpha cp-arr-d

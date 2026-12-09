@@ -251,6 +251,11 @@ if poll_until --what "the worker's first turn" -- grep -q '"type":"user"' "$tmp/
   else
     ok "a relay sends nothing while another holds the wake lock"
   fi
+  if kill -0 "$held_pid" 2>/dev/null; then
+    ok "and is still waiting for it"
+  else
+    fail "the relay ended while the wake lock was held: $(cat "$tmp/held.out")"
+  fi
   rm -f "$fleet/mission-control/alpha/wake.lock"
   wait "$held_pid"
   if grep -q "submitted${tab}sjw${tab}1" "$tmp/held.out"; then
