@@ -661,6 +661,8 @@ printf 'nothing to see here\n' >"$tmp/fast-clean.md"
 printf 'nothing here either\n' >"$tmp/fast-clean2.md"
 printf 'pretend leak\n' >"$tmp/fast-leak.md"
 printf 'nothing secret in the text\n' >"$tmp/fast-bundle.p12"
+mkdir -p "$tmp/fast-tidy"
+printf 'nothing to see here\n' >"$tmp/fast-tidy/ok.md"
 
 fast_run normal "$tmp/fast-clean.md"
 assert_eq "folded run: a clean file exits 0" "0" "$rc"
@@ -689,9 +691,9 @@ assert_eq "folded run: a leak in the first of two files exits 1" "1" "$rc"
 assert_eq "folded run: one leak across two files reads as one" "1" \
   "$(printf '%s\n' "$out" | grep -c 'leaks found')"
 
-fast_run normal "$tmp/fast-clean.md" "$tmp/tidy"
+fast_run normal "$tmp/fast-clean.md" "$tmp/fast-tidy"
 assert_eq "folded run: a clean file beside a clean directory exits 0" "0" "$rc"
-fast_run normal "$tmp/fast-leak.md" "$tmp/tidy"
+fast_run normal "$tmp/fast-leak.md" "$tmp/fast-tidy"
 assert_eq "folded run: a leaking file beside a clean directory exits 1" "1" "$rc"
 
 fast_run normal "$tmp/missing-entirely.md"
