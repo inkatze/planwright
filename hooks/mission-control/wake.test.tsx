@@ -60,6 +60,7 @@ test('a subagent turn does not hold the wake', async ($, on) => {
   expect(w.submitted).toHaveLength(1)
 })
 
+// Prop pal animates here so the held line's stillness is the band's own.
 test('a held wake is said, without motion, and clears once the wake is in', async ($, on) => {
   const w = world(on, { digest: digestText({ mascot: 2 }) })
   await boot($, w)

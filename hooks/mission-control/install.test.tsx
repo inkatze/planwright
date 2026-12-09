@@ -50,8 +50,8 @@ test('the same copy, or a first record, toasts nothing', async ($, on) => {
   expect(toasted(same.toasts)).toEqual([])
 })
 
-// One test per malformed answer: each boots the panel, and nine boots in one
-// test spent most of its real-time bound on a loaded host.
+// One test per malformed answer: each boots the panel, and the boots would
+// otherwise share one test's real-time bound.
 const MALFORMED: [string, string][] = [
   ['another record name', tab('installed', 'same', '0.66.0', ROOT_66)],
   ['a change that names no earlier version', tab('install', 'changed', '0.66.0', ROOT_66)],

@@ -35,9 +35,11 @@ export function digestText(
     tab('knob', 'handover-context', 70),
     tab('knob', 'handover-wakes', 3),
     tab('knob', 'handover-compactions', 2),
-    // Still unless a test asks for motion: a moving Prop pal repaints every
-    // half second of mock clock, real time that a test running the clock for
-    // minutes would spend against its bound on a loaded host.
+    // Still, unlike the shipped default, unless a test asks for motion: a
+    // moving Prop pal repaints on every animation tick of mock clock, real
+    // time that a test running the clock for minutes would spend against its
+    // bound on a loaded host. A test asserting no motion must ask for motion,
+    // or it cannot fail.
     tab('knob', 'mascot', o.mascot ?? 1),
     tab('flight', 'w-one', 'alpha:task-3', 'stream-json', 'working'),
     tab('flight', 'w-two', 'flight:docs', 'tmux', 'working'),
