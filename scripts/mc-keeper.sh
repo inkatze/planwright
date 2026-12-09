@@ -1637,7 +1637,7 @@ case $verb in
 $ar_out" in
       *"
 announced	pending-prompt	"*)
-        ar_wake=$(/bin/bash "$script_dir/mc-wake.sh" relay --program "$program" ${now:+--now "$now"}) || rc=1
+        ar_wake=$(/bin/bash "$script_dir/mc-wake.sh" relay --program "$program") || rc=1
         [ -z "$ar_wake" ] || printf '%s\n' "$ar_wake" | awk '{ print "wake\t" $0 }'
         ;;
     esac
