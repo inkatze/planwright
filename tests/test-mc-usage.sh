@@ -623,8 +623,9 @@ expect_out "the weekly row stays held to its near reset" "held${tab}weekly${tab}
 pin_mtime "$mirror" "$((after + 2600))"
 watch "$((after + 2600))"
 expect_out "the row ends at its stated reset beside a newest frame reading neither window" "event${tab}usage-reset${tab}weekly${tab}"
-# The hold turned off ends a row with a reading, newest frame or not.
-printf '{"seven_day":{"used_percentage":95,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
+# The hold turned off ends a row with a reading, even one at the limit,
+# newest frame or not.
+printf '{"seven_day":{"used_percentage":100,"resets_at":%s}}\n' "$((after + 86400))" >"$mirror"
 pin_mtime "$mirror" "$((after + 2700))"
 watch "$((after + 2700))"
 expect_out "the weekly window enters the hold before it is turned off" "event${tab}usage-held${tab}weekly${tab}"
