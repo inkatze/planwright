@@ -164,6 +164,7 @@ EOF
 out="$(/bin/bash "$CHECKER" "$tmp/config-dark-set.yml" "$tmp/reference-unset.md" 2>&1)"
 assert "a row marked unset for a key the config carries fails" 1 $?
 assert_contains "the stale-mark failure names the key" "$out" "dark_option"
+assert_contains "the stale-mark failure is the marked-unset diagnostic" "$out" "is marked unset"
 
 # 4c. Only the bare word is the mark. A backticked `unset` is a literal value
 #     the config ships (the allocation sentinels), and a longer or differently
