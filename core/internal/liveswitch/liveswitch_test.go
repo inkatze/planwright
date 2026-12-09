@@ -105,6 +105,27 @@ func (f *fixture) db() *sql.DB {
 	return db
 }
 
+// hold takes the store's write lock from beside the mechanism, and returns
+// what frees it.
+func (f *fixture) hold() func() {
+	f.t.Helper()
+	ctx := context.Background()
+	conn, err := f.db().Conn(ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		f.t.Fatal(err)
+	}
+	return func() {
+		f.t.Helper()
+		if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+			f.t.Fatal(err)
+		}
+		conn.Close()
+	}
+}
+
 // approve writes a fixture approval record naming an act and a slice.
 func (f *fixture) approve(id, act, target string) {
 	f.t.Helper()
@@ -832,6 +853,35 @@ func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
 	}
 	if f.live(engine, "any") {
 		t.Error("the failing slice is on")
+	}
+}
+
+// REQ-H1.5: a store no slice can write ends the core's turn at the first
+// slice: it does not wait out the write lock once per slice, nor go on once
+// its turn is cancelled.
+func TestEvaluateStopsWhenNoSliceCanBeWritten(t *testing.T) {
+	f := build(t, engine, sessions)
+	f.see(engine, "", sessionTypes...)
+	f.see(sessions, "")
+	f.clk.Advance(3 * day)
+	tried := func(err error) int { return strings.Count(err.Error(), "liveswitch: slice ") }
+
+	free := f.hold()
+	out, err := f.Evaluate(context.Background())
+	if !errors.Is(err, store.ErrBusy) || tried(err) != 1 || len(out.Flips) != 0 {
+		t.Errorf("with the write lock held: flips %+v, %v", out.Flips, err)
+	}
+	free()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err = f.Evaluate(ctx)
+	if !errors.Is(err, context.Canceled) || tried(err) != 1 || len(out.Flips) != 0 {
+		t.Errorf("with its turn cancelled: flips %+v, %v", out.Flips, err)
+	}
+
+	if out := f.eval(); len(out.Flips) != 2 {
+		t.Errorf("the next turn did not turn both on: %+v", out.Flips)
 	}
 }
 

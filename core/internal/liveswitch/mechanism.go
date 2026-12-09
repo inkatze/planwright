@@ -159,7 +159,8 @@ func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {
 // closed clean with the must-allow check passing, and raises every window
 // still open at twice its length. A setting it cannot read holds them all. A
 // switch it cannot write holds that slice alone: the rest are still judged,
-// and the outcome comes back with every such failure joined.
+// and the outcome comes back with every such failure joined. A busy store or
+// a cancelled turn ends the turn there, with what it did so far.
 func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 	names := make([]string, 0, len(m.slices))
 	lengths := map[string]time.Duration{}
@@ -193,6 +194,11 @@ func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 		})
 		if err != nil {
 			failed = append(failed, fmt.Errorf("liveswitch: slice %s: %w", name, err))
+			// Neither is this slice's own failure: the next would wait out
+			// the same lock, or fail on the same cancelled turn.
+			if ctx.Err() != nil || errors.Is(err, store.ErrBusy) {
+				break
+			}
 			continue
 		}
 		if flip != nil {
