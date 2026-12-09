@@ -169,7 +169,7 @@ assert_contains "the stale-mark failure names the key" "$out" "dark_option"
 #     the config ships (the allocation sentinels), and a longer or differently
 #     cased word, or the word later in the cell, is prose.
 # shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
-for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)'; do
+for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)' 'unset, derived'; do
   {
     printf '%s\n' '| Option | Default | Effect | Consumed by |' '| --- | --- | --- | --- |'
     printf '%s\n' '| `documented_option` | `true` | Does a thing. | `/example` |'
@@ -177,6 +177,19 @@ for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)'; do
   } >"$tmp/reference-notmark.md"
   out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-notmark.md" 2>&1)"
   assert "a Default cell of '$cell' is not the unset mark" 1 $?
+done
+
+# 4c-ok. The documented forms of the mark: unset followed by nothing, a space,
+#     a tab, or an opening parenthesis.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+for cell in 'unset' 'unset (derived)' 'unset(derived)' "$(printf 'unset\tderived')"; do
+  {
+    printf '%s\n' '| Option | Default | Effect | Consumed by |' '| --- | --- | --- | --- |'
+    printf '%s\n' '| `documented_option` | `true` | Does a thing. | `/example` |'
+    printf '| `dark_option` | %s | Ships with no default. | `/example` |\n' "$cell"
+  } >"$tmp/reference-mark.md"
+  /bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-mark.md" >/dev/null 2>&1
+  assert "a Default cell of '$cell' is the unset mark" 0 $?
 done
 
 # 4c-cr. A carriage return is cell padding, as it was for the sed reader this
@@ -542,6 +555,26 @@ else
   echo "FAIL: tethered-success summary leaked control/escape bytes (terminal injection)" >&2
   failures=$((failures + 1))
 fi
+
+# 11c. The coverage diagnostics, which name both paths, on an undocumented
+#      option and on a stale row.
+cp "$tmp/config-bad.yml" "$tmp/bad$esc.yml"
+cp "$tmp/reference-extra.md" "$tmp/ref$esc.md"
+out="$(/bin/bash "$CHECKER" "$tmp/bad$esc.yml" "$tmp/ref$esc.md" 2>&1)"
+case "$out" in
+  *bogus_option*ghost_option* | *ghost_option*bogus_option*)
+    if [ "$(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" = "$out" ]; then
+      echo "ok: the coverage diagnostics are stripped of control/escape bytes"
+    else
+      echo "FAIL: a coverage diagnostic leaked control/escape bytes (terminal injection)" >&2
+      failures=$((failures + 1))
+    fi
+    ;;
+  *)
+    echo "FAIL: the coverage diagnostics did not both fire: $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
