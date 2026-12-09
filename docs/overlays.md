@@ -195,6 +195,11 @@ order is the same for all three; only the *merge rule* differs.
   lower entry is an error handled by the by-layer policy in §4 (a repo-tracked
   overlay hard-fails; an adopter or machine-local overlay warns and skips that
   entry). Resolution is order-independent of filesystem enumeration (REQ-B1.5).
+  One field is read from fewer layers: a guard entry's `worker_checks` comes
+  only from the core seed and the repo-tracked overlay as committed. An adopter
+  or machine-local entry adds none, and an entry superseding a seed entry drops
+  that seed entry's `worker_checks`. The `worker_stack_checks` knob that gates
+  them is in the [options reference](options-reference.md).
 
 ## 4. When an overlay is malformed
 

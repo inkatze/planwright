@@ -112,9 +112,9 @@ got=$(jq -c '
   && ok "the file-tool entry carries both the hooks-directory guard and the worktree mise guard" \
   || fail "the file-tool entry must carry the hooks-directory guard and the worktree mise guard"
 [ "$want" = "$got" ] && ok "allow list, hooks and every other key are the shipped ones" || fail "a non-deny key differs from the shipped profile"
-jq -e '.permissions.allow | (index("WebSearch") == null) and (index("WebFetch") == null)' "$OUT" >/dev/null \
-  && ok "the generated profile leaves WebSearch and WebFetch to the prompt" \
-  || fail "the generated profile must allow neither WebSearch nor WebFetch"
+jq -e '.permissions.allow | (index("WebSearch") != null) and (index("WebFetch") == null)' "$OUT" >/dev/null \
+  && ok "the generated profile allows WebSearch and leaves WebFetch to the prompt" \
+  || fail "the generated profile must allow WebSearch and not WebFetch"
 rest=$(jq -c '[.permissions.deny[] | select(
   . != "Edit(//**/mise.toml)" and . != "Edit(//**/.mise.toml)"
   and . != "Edit(//**/mise-tasks/**)" and . != "Edit(//**/.mise-tasks/**)")]' "$PROFILE")

@@ -93,7 +93,12 @@ assert_defer "a misspelled step name" "export PLANWRIGHT_STEP_BRANC=x && $SREC w
 assert_defer "an invalid unit kind" "export PLANWRIGHT_STEP_UNIT_KIND=evil && $SREC write --completion --run 1" Bash "$WT"
 assert_defer "a variable in a value" "export PLANWRIGHT_STEP_BRANCH=\$B && $SREC write --completion --run 1" Bash "$WT"
 assert_defer "a substitution in a value" "export PLANWRIGHT_STEP_BRANCH=\$(id) && $SREC write --completion --run 1" Bash "$WT"
-assert_defer "a quoted value" "export PLANWRIGHT_STEP_BRANCH='$B' && $SREC write --completion --run 1" Bash "$WT"
+assert_allow "a value quoted whole, a plain literal" "export PLANWRIGHT_STEP_BRANCH='$B' && $SREC write --completion --run 1" Bash "$WT"
+assert_defer "a quoted value spliced with a bare part" "export PLANWRIGHT_STEP_BRANCH='$B'x && $SREC write --completion --run 1" Bash "$WT"
+assert_defer "a double-quoted value holding an expansion" "export PLANWRIGHT_STEP_BRANCH=\"\$B\" && $SREC write --completion --run 1" Bash "$WT"
+assert_defer "a quoted equals sign" "export PLANWRIGHT_STEP_BRANCH'='$B && $SREC write --completion --run 1" Bash "$WT"
+assert_defer "a backslash-escaped value" "export PLANWRIGHT_STEP_BRANCH=ma\\in && $SREC write --completion --run 1" Bash "$WT"
+assert_defer "ANSI-C quoting" "export PLANWRIGHT_STEP_BRANCH=\$'main' && $SREC write --completion --run 1" Bash "$WT"
 assert_defer "a glob in a value" "export PLANWRIGHT_STEP_BRANCH=* && $SREC write --completion --run 1" Bash "$WT"
 assert_defer "export -n" "export -n PLANWRIGHT_STEP_BRANCH && $SREC write --completion --run 1" Bash "$WT"
 assert_defer "export -f" "export -f PLANWRIGHT_STEP_BRANCH && $SREC write --completion --run 1" Bash "$WT"
@@ -382,6 +387,11 @@ assert_defer "a gate joined to the push by &" "mise run check && git status & gi
 assert_defer "a plugin script other than a step script before the push" "$PLUGIN_ROOT/scripts/plug.sh && git push origin $B" Bash "$WT"
 assert_defer "bash running a plugin script before the push" "bash $PLUGIN_ROOT/scripts/plug.sh && git push origin $B" Bash "$WT"
 assert_defer "a plugin script after the push" "git push origin $B && $PLUGIN_ROOT/scripts/plug.sh" Bash "$WT"
+: >"$PLUGIN_ROOT/scripts/resolve-steps.sh"
+assert_allow "the step resolver beside the push" \
+  "export $CTX; $PLUGIN_ROOT/scripts/resolve-steps.sh pre-ci --explain; git push origin $B" Bash "$WT"
+assert_defer "another plugin script in the resolver's place" \
+  "export $CTX; $PLUGIN_ROOT/scripts/plug.sh pre-ci --explain; git push origin $B" Bash "$WT"
 # The compute router is a plugin script too: a routed gate stays a call of its own.
 : >"$PLUGIN_ROOT/scripts/compute-route.sh"
 CR=$PLUGIN_ROOT/scripts/compute-route.sh

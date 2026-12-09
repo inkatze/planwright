@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.91.0](https://github.com/inkatze/planwright/compare/v0.90.0...v0.91.0) (2026-12-08)
+
+
+### Features
+
+* **fleet:** refuse bare mode on every launch and stop a worker running without planwright ([#1240](https://github.com/inkatze/planwright/issues/1240)) ([a970bdb](https://github.com/inkatze/planwright/commit/a970bdbaa3caef0300b3f71cfe424596a50c68b3))
+
+
+### Bug Fixes
+
+* refuse a step record that names a pipeline entry skill ([#1239](https://github.com/inkatze/planwright/issues/1239)) ([7d0d1d1](https://github.com/inkatze/planwright/commit/7d0d1d16764519f1a0b601397eaa905cc98e075a))
+
 ## [0.90.0](https://github.com/inkatze/planwright/compare/v0.89.0...v0.90.0) (2026-12-08)
 
 

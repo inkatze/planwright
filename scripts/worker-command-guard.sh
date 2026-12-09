@@ -18,14 +18,14 @@
 #   * The floor first: before any approval is weighed,
 #     a simple command that a `Bash(…)` rule of the worker profile's deny
 #     block matches, or that is a reserved act (a push, rebase, reset, amend,
-#     hook skip, squash, or `gh` write), defers, declared check commands and
-#     steps' lines included, save the own-unit acts (see own_unit_act): a push of
+#     hook skip, squash, or `gh` write), defers, the check commands and
+#     declared steps' lines included, save the own-unit acts (see own_unit_act): a push of
 #     the recorded unit branch to origin, a body edit of its own open pull
 #     request, and a reply to or resolve of a bot-only review thread on it.
 #     The guard reads the deny block itself rather than trusting
 #     Claude Code's evaluation order, and approves nothing when it cannot.
 #   * The self-approval policy: the read-only arm (read-only
-#     shapes, trusted repo code, declared check commands and steps, the
+#     shapes, trusted repo code, check commands and declared steps, the
 #     spec-root write zone) is
 #     always in force; the own-branch arm, which approves writes confined to
 #     the unit branch and its worktree, and the scratch arm, which approves
@@ -95,8 +95,9 @@
 # per-machine, version-pinned allow entry). `fish -c "<inner>"` recurses the same
 # analysis on the inner string within a bounded depth.
 # A segment none of these shapes approve is still approved when it matches a
-# check command the repository declares (see check_command_ok), or is exactly
-# a command step an operator declared (see declared_line_ok).
+# check command the repository declares or its tracked stack carries (see
+# check_command_ok), or is exactly a command step an operator declared (see
+# declared_line_ok).
 #
 # Portable bash (3.2 floor / BSD compatible), no dependency on python, fish,
 # mise, tmux, or Ansible; the security-critical analysis is pure shell. jq is
@@ -179,7 +180,8 @@ OU_EXP_NAMES=''
 OU_SEG=0
 # 1 once the own-branch or scratch arm or the spec-root zone approved a write
 # or a git act other than add and commit, a plain fetch was approved, or a
-# plugin script other than an installed step script ran (main reads it).
+# plugin script other than an installed step script or the step resolver ran
+# (main reads it).
 ARM_ACT=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -1113,6 +1115,18 @@ step_call_ok() {
     word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
   done
   j=$((i + 1))
+  # Usage alone writes nothing but the script's own scratch. step-run.sh has
+  # no help arm: it reads the session record and runs the resolver's env
+  # check before falling through to usage, still read-only, but from the
+  # session's directory, so it is held to the own worktree like any verb.
+  if [ $((j + 1)) -eq "$cwn" ]; then
+    case ${cw[j]} in
+      --help | -h)
+        step_own_cache_ok 0 ''
+        return
+        ;;
+    esac
+  fi
   if [ "${cw[j]-}" = --worktree ]; then
     [ $((j + 1)) -lt "$cwn" ] || return 1
     wt=${cw[j + 1]}
@@ -1381,8 +1395,9 @@ REC_AUDIT_LOG=''
 # letters ob_excluded_name and ob_tree_clean read: m (the record's mise_task_edit=1, the mise
 # task files), l (lefthook_edit=1, the lefthook config).
 REC_OPEN=''
-# The repository's declared check commands, `;` separated, as the launcher
-# resolved worker_check_commands; see check_command_ok. The length bound is
+# The repository's check commands, `;` separated, as the launcher resolved
+# them: worker_check_commands, then the tracked stack's own unless
+# worker_stack_checks is false; see check_command_ok. The length bound is
 # scripts/worker-session-record.sh's (they change together), which keeps the
 # record under the size every record reader accepts.
 REC_CHECKS=''
@@ -1729,8 +1744,9 @@ floor_act_words() {
 # backgrounds included, nor after `||`), with no redirect,
 # prefix or leading assignment, and no later re-assignment of a name an
 # approved export set:
-#   export PLANWRIGHT_STEP_<field>=<literal>...   the step context, its
-#       values held to strip_step_context's rules and its worktree, when
+#   export PLANWRIGHT_STEP_<field>=<value>...   the step context, its
+#       values (bare, or quoted whole) held to step_context_word_ok and its
+#       worktree, when
 #       given, canonically the recorded one, with any routine_env_ok name
 #       beside them;
 #   gh pr edit <n> --body-file <file>   <n> the open, same-repository pull
@@ -1837,7 +1853,7 @@ own_unit_same_repo() {
 }
 
 own_step_export_ok() {
-  local i w f v
+  local i w f
   own_unit_words_bare 0 1 || return 1
   # A step name the command assigned earlier, exported or not, could reach
   # the step call around the checks below.
@@ -1858,7 +1874,6 @@ own_step_export_ok() {
     if [ "${cw[i]}" = "${sw[i]}" ] && routine_env_word "$i"; then
       continue
     fi
-    own_unit_words_bare "$i" $((i + 1)) || return 1
     case $w in
       PLANWRIGHT_STEP_?*=*) ;;
       *) return 1 ;;
@@ -1868,11 +1883,7 @@ own_step_export_ok() {
       *" $f "*) ;;
       *) return 1 ;;
     esac
-    v=${w#*=}
-    case $v in
-      *[!A-Za-z0-9._/:@%,+-]*) return 1 ;;
-    esac
-    step_context_value_ok "$f" "$v" || return 1
+    step_context_word_ok "$i" "$f" || return 1
   done
   return 0
 }
@@ -2124,8 +2135,9 @@ review_state_call_ok() {
 # branch could shadow) must name only inert paths (mix_path_inert), the
 # untracked and ignored files likewise, and no tracked file may be hidden from
 # the diff by an assume-unchanged or skip-worktree flag. Code the PR adds or
-# changes therefore keeps prompting, which is what stops a worker committing
-# a test and running it unprompted. Words are held to a short flag list, and
+# changes therefore keeps this arm prompting; a check command
+# (check_command_ok), declared or detected from the stack, still runs it
+# unprompted, as a repository task does. Words are held to a short flag list, and
 # the paths to relative ones inside the worktree.
 
 # mix_path_inert <path>: the path names a file mix does not execute: an image
@@ -6969,9 +6981,10 @@ classify_verb() {
 }
 
 # --------------------------------------------------------------------------
-# Declared check commands (worker_check_commands). A segment no rule above
-# approved is still approved when its words match a check command the
-# repository declares, so its own test and check runners need no mise task.
+# Check commands (worker_check_commands, then the tracked stack's own under
+# worker_stack_checks). A segment no rule above approved is still approved
+# when its words match one, so the project's test and check runners need no
+# mise task.
 # A declaration is a word sequence: literal words, matched exactly (a flag is
 # admitted only where it is spelled out), and the placeholders `<word>` (a
 # token with no `/`), `<int>` and `<path>` (worktree-relative, resolved from
@@ -6982,8 +6995,8 @@ classify_verb() {
 # expansion, and the working directory is held to the `<path>` rules. A runner prefix (`mise exec --`) is literal words like any other,
 # so it admits its own sequence and never the runner in general. A
 # declaration holding anything else is malformed and dropped alone. The
-# declarations come from the session record, read by the launcher at the
-# primary checkout, never from a file the worker can write; the floor is read
+# declarations come from the session record, read or detected by the launcher
+# at the primary checkout, never from a file the worker can write; the floor is read
 # before them (verify_simple). Running one runs repository code: a script its
 # literal words name is held to its trusted commit as the repository's
 # scripts/ are (check_literals_committed), and whatever a `<path>` names runs
@@ -7006,6 +7019,8 @@ CHECK_DECLS=()
 CHECK_FIRST=()
 CHECK_CWD_FOR=''
 CHECK_CWD=''
+# 1 while the declaration being matched runs go (check_decl_match).
+CHECK_GO=0
 HAZARD_NAME=''
 
 # check_word_ok <word>: the `<word>` placeholder. A leading `=` is refused
@@ -7087,6 +7102,14 @@ check_path_ok() {
   case $p in
     *:*/*) return 1 ;;
   esac
+  # go reads any word not led by `.` as an import path or a pattern (`all`,
+  # `...`), whatever the worktree holds, and an import path can fetch a module.
+  if [ "$CHECK_GO" = 1 ]; then
+    case $p in
+      . | ./*) ;;
+      *) return 1 ;;
+    esac
+  fi
   check_path_in "$p" "$2" || return 1
   [ "${p%%:*}" = "$p" ] || check_path_in "${p%%:*}" "$2"
 }
@@ -7140,6 +7163,20 @@ check_decl_match() {
   local n j i=0 d ph last
   IFS=' ' read -r -a dw <<<"$1"
   n=${#dw[@]}
+  # A declaration runs go when any literal word names it as check_hazard_word
+  # reads a program: lowercased (a case-insensitive filesystem runs `GO` as
+  # go) and by its last component, a versioned binary (`go1.22.3`) included,
+  # wherever a runner prefix puts it. Over-reading one only adds prompts.
+  CHECK_GO=0
+  for d in "${dw[@]}"; do
+    lower "${d##*/}"
+    case $LOWER in
+      go | go[0-9]*)
+        CHECK_GO=1
+        break
+        ;;
+    esac
+  done
   for ((j = 0; j < n; j++)); do
     d=${dw[j]}
     case $d in
@@ -7151,7 +7188,9 @@ check_decl_match() {
         while [ "$i" -le "$last" ]; do
           [ "$i" -lt "$swn" ] || return 1
           case $ph in
-            '<word>') check_word_ok "${sw[i]}" || return 1 ;;
+            # A `<word>` holds no `/` and is never `.`, so under go's
+            # `./` rule it matches nothing.
+            '<word>') [ "$CHECK_GO" = 0 ] && check_word_ok "${sw[i]}" || return 1 ;;
             '<int>') check_int_ok "${sw[i]}" || return 1 ;;
             '<path>') check_path_ok "${sw[i]}" "$2" || return 1 ;;
           esac
@@ -7169,13 +7208,15 @@ check_decl_match() {
 
 # check_command_ok: 0 when the current simple command (`sw` / `swn`, the
 # redirect arrays `ro` / `rt` / `rtx` / `rn`, via dynamic scope) matches a
-# declared check command, run from inside the recorded worktree with no
+# check command, run from inside the recorded worktree with no
 # redirect but a read, an fd duplication, one to /dev/null, or, under the
 # scratch arm, a write into the scratch root (a literal path, or one spelled
 # `$TMPDIR/...` while the hook's TMPDIR names that root), where nothing runs.
 check_command_ok() {
   local i k c t
   [ -n "$REC_CHECKS" ] && [ -n "$REC_WT" ] && [ "$swn" -gt 0 ] || return 1
+  # After a `cd` out of the worktree the command runs there, not in HOOK_CWD.
+  [ "$OUTSIDE_CD" = 0 ] || return 1
   [ "$swn" -le $((MAX_CHECK_WORDS + MAX_CHECK_PATHS)) ] || return 1
   for ((i = 0; i < rn; i++)); do
     t=${rt[i]}
@@ -7475,6 +7516,32 @@ step_context_value_ok() {
       ;;
   esac
   return 0
+}
+
+# step_context_word_ok <index> <field>: word <index> of `cw` (and of `sw`,
+# unchanged by any expansion) is `PLANWRIGHT_STEP_<field>=<value>`, the name
+# and `=` bare, the value bare or quoted from its first character with no
+# expansion, in the charset of a branch, path or number, and one
+# step_context_value_ok takes. Only quoted task ids may hold a space (the ids
+# of a bundle). The charset leaves out `=`: zsh expands `=cmd` and `:=` forms
+# in an assignment (assign_value_literal refuses the same).
+step_context_word_ok() {
+  local i=$1 w name value vq=-1
+  w=${cw[i]}
+  [ "$w" = "${sw[i]-}" ] && [ -z "${csub[i]-}" ] || return 1
+  word_unresolved "$w" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" && return 1
+  name=${w%%=*}
+  value=${w#*=}
+  if [ "${cqp[i]}" -ge 0 ]; then
+    [ "${cqp[i]}" -gt "${#name}" ] || return 1
+    vq=$((cqp[i] - ${#name} - 1))
+  fi
+  assign_value_literal "$value" "$vq" "${cqm[i]}" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" || return 1
+  case $value in
+    *[!A-Za-z0-9._/:@%,+\ -]*) return 1 ;;
+    *' '*) [ "$2" = TASK_IDS ] && [ "$vq" = 0 ] || return 1 ;;
+  esac
+  step_context_value_ok "$2" "$value"
 }
 
 # step_pool_hold_ok <value>: the resolver's hold mark, `<pool>:<pid>`, the pool
@@ -7833,14 +7900,14 @@ verify_simple() {
   verify_known_simple && return 0
   # A step-script call step_call_ok refused is never a declared line's.
   [ "$own_cand" = 0 ] && [ "$STEP_CALL" = 0 ] || return 1
-  # A declared check command or step is an operator's line, never one around
+  # A check command or declared step is a trusted line, never one around
   # a substitution, and is not read-only inside one. Nor is one judged in the
   # scoped read mode, whose directory is one of two.
   [ "$IN_SUBST" = 0 ] && [ "$SCOPED_RD" = 0 ] || return 1
   for ((i = 0; i < cwn; i++)); do
     [ -z "${csub[i]-}" ] || return 1
   done
-  # A declared check command or command step is a trusted repository task:
+  # A check command or declared command step is a trusted repository task:
   # a chain partner before an own-unit act. A check command check_may_partner
   # refuses, unless a step declares the same line, is approved alone but keeps
   # every own-unit act in its command from being approved.
@@ -7892,9 +7959,8 @@ is_duration() {
 # simple command, so the installed step script it feeds is verified as the bare
 # call is. The prefix is an optional bare `env` followed only by, or plain
 # leading, `PLANWRIGHT_STEP_<field>=<literal>` words, every field one of
-# STEP_CONTEXT_FIELDS, every value bare (no quote, expansion, glob or
-# substitution), inside the charset of a branch, path or number, and valid for
-# its field. The word after them must be step-run.sh or step-record.sh under an
+# STEP_CONTEXT_FIELDS, every value held to step_context_word_ok. The word
+# after them must be step-run.sh, step-record.sh or resolve-steps.sh under an
 # installed planwright root; anything else leaves the words untouched, and the
 # `env` operands or the assignment prefix then defer as before. The pool hold
 # mark stays with declared_line_ok: it claims a pool a declaration must back.
@@ -7919,21 +7985,14 @@ strip_step_context() {
       *" $f "*) ;;
       *) return 0 ;;
     esac
-    [ "${swq[i]}" -lt 0 ] && [ "${cw[i]}" = "$w" ] && [ -z "${csub[i]-}" ] || return 0
-    word_unresolved "$w" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" && return 0
-    # The charset leaves out `=`: zsh expands `=cmd` and `:=` forms in an
-    # assignment (assign_value_literal refuses the same).
-    case ${w#*=} in
-      *[!A-Za-z0-9._/:@%,+-]*) return 0 ;;
-    esac
-    step_context_value_ok "$f" "${w#*=}" || return 0
+    step_context_word_ok "$i" "$f" || return 0
     i=$((i + 1))
   done
   [ "$i" -gt "$first" ] && [ "$i" -lt "$swn" ] || return 0
   [ "${swq[i]}" -lt 0 ] && [ "${cw[i]}" = "${sw[i]}" ] || return 0
   word_unresolved "${cw[i]}" "${cdyn[i]}" "${cglob[i]}" "${cx[i]}" && return 0
   case ${cw[i]} in
-    */step-run.sh | */step-record.sh) ;;
+    */step-run.sh | */step-record.sh | */resolve-steps.sh) ;;
     *) return 0 ;;
   esac
   is_planwright_script "${cw[i]}" "$HOOK_CWD" || return 0
@@ -8747,8 +8806,9 @@ verify_known_simple() {
 
 # ou_script_kind <trusted script>: what the script is to an own-unit act in
 # the same command. A repository script is a chain partner (a gate task); an
-# installed step script is neither; any other plugin script keeps the act
-# from being approved, since it may write.
+# installed step script, or the step resolver (it writes only its own mktemp
+# scratch), is neither; any other plugin script keeps the act from being
+# approved, since it may write.
 ou_script_kind() {
   if is_repo_script "$1" "$HOOK_CWD"; then
     OU_PARTNER=1
@@ -8756,7 +8816,7 @@ ou_script_kind() {
     return 0
   fi
   case $1 in
-    */step-run.sh | */step-record.sh) return 0 ;;
+    */step-run.sh | */step-record.sh | */resolve-steps.sh) return 0 ;;
   esac
   ARM_ACT=1
 }
@@ -9346,9 +9406,10 @@ main() {
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
   # An own-unit act shares its command only with a cd into the worktree,
-  # read-only segments, a step-context export, an installed step script, and
-  # the partners verify_tokens places before it (git add or commit, a gate
-  # task): never with a file write, another git act or a spec-root write.
+  # read-only segments, a step-context export, an installed step script or
+  # the step resolver, and the partners verify_tokens places before it (git
+  # add or commit, a gate task): never with a file write, another git act or
+  # a spec-root write.
   [ "$AUDIT_OU" = 0 ] || [ "$ARM_ACT" = 0 ] || return 0
   audit_append "$cmd" "$sid"
   emit_allow

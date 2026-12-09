@@ -7,19 +7,20 @@
 # detect-and-map step lives here so it is reproducible and CI-testable — the
 # dogfood loop runs this against planwright itself.
 #
-# Usage: builder-guards.sh [--core] [--catalog <path>] [<target-dir>]
-#   --core            emit only the universal core guards (skip advisory
-#                     breadth dimensions)
+# Usage: builder-guards.sh [--core | --worker-checks] [--catalog <path>] [<target-dir>]
+#   --core            emit only the universal core guards (no breadth)
+#   --worker-checks   emit the detected guards' `worker_checks`, one per line,
+#                     detecting from git-tracked files outside dependency and
+#                     build trees and nested worktrees
 #   --catalog <path>  use this catalog instead of planwright's own; also
 #                     settable via PLANWRIGHT_GUARD_CATALOG (flag wins)
 #   <target-dir>      project to inspect (default: current directory)
 #
-# Output: one guard per line, tab-separated `<id>\t<category>\t<tool>`,
-# sorted by id. Detection signals (catalog `detect` field, space-separated):
-# a glob matched by file name, a "dir/glob" matched by relative path, or the
-# literal "git" (matches inside a git work tree). "manual" never auto-fires.
+# Output otherwise: one guard per line, `<id>\t<category>\t<tool>`, sorted by
+# id. Detection signals: the catalog header's `detect`; "manual" never fires.
 #
-# Exit: 0 on success, 1 on a missing/unreadable catalog, 2 on usage error.
+# Exit: 0 on success, 2 on usage, 1 on a missing, unreadable or unresolvable
+# catalog or, under --worker-checks, an unusable snapshot or non-git target.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
@@ -29,6 +30,9 @@ export LC_ALL
 unset CDPATH
 
 core_only=0
+worker_checks=0
+wc_layered=0
+wc_ids=""
 catalog="${PLANWRIGHT_GUARD_CATALOG:-}"
 target="."
 target_set=0
@@ -36,6 +40,7 @@ target_set=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --core) core_only=1 ;;
+    --worker-checks) worker_checks=1 ;;
     --catalog)
       shift
       # A non-empty path is required: an empty value (e.g. --catalog "$VAR"
@@ -78,6 +83,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$core_only" -eq 1 ] && [ "$worker_checks" -eq 1 ]; then
+  echo "builder-guards: --core and --worker-checks are exclusive" >&2
+  exit 2
+fi
+
 # Default catalog: planwright's own, read THROUGH the overlay merge path
 # (Task 5, scripts/resolve-catalog.sh) so adopter / repo-tracked / machine-local
 # overlay catalogs apply automatically — the guard catalog is one of the two
@@ -109,6 +119,45 @@ if [ -z "$catalog" ]; then
       exit 1
     }
     trap 'rm -f "$merged"' EXIT
+    # --worker-checks reads the repo-side layers from a snapshot: the tracked
+    # overlay as HEAD commits it (absent when git does not list it), so a
+    # working-tree edit or a planted file approves nothing, and the
+    # machine-local file as it stands, whose narrowing and warnings still apply.
+    if [ "$worker_checks" -eq 1 ]; then
+      repo_claude=$(/bin/sh "$script_dir/resolve-overlay-root.sh" repo-tracked) || exit 1
+      if [ -n "$repo_claude" ]; then
+        snap=$(mktemp -d "${TMPDIR:-/tmp}/builder-guards-snap.XXXXXX") || {
+          echo "builder-guards: cannot create the catalog snapshot directory" >&2
+          exit 1
+        }
+        trap 'rm -f "$merged"; rm -rf "$snap"' EXIT
+        mkdir -p "$snap/.claude/catalogs" "$snap/.claude/catalogs.local" || exit 1
+        repo=${repo_claude%/.claude}
+        rel=.claude/catalogs/guard-catalog.yaml
+        if [ -n "$(git -c core.fsmonitor=false -C "$repo" ls-files -- "$rel" 2>/dev/null)" ] \
+          && git -C "$repo" cat-file -e "HEAD:$rel" 2>/dev/null; then
+          git -C "$repo" cat-file blob "HEAD:$rel" >"$snap/$rel" || {
+            echo "builder-guards: the tracked guard catalog could not be read from HEAD" >&2
+            exit 1
+          }
+        fi
+        # A link is followed only to a target under the primary's .claude, the
+        # containment the resolver itself applies; the resolved file is
+        # copied, so the link never dangles in the snapshot.
+        local_cat=$repo_claude/catalogs.local/guard-catalog.yaml
+        if [ -e "$local_cat" ] || [ -L "$local_cat" ]; then
+          local_canon=$(/bin/sh "$script_dir/resolve-overlay-root.sh" --contain "$repo_claude" catalogs.local/guard-catalog.yaml) || {
+            echo "builder-guards: machine-local guard catalog '$local_cat' is not confined under $repo_claude" >&2
+            exit 1
+          }
+          cp -L "$local_canon" "$snap/.claude/catalogs.local/guard-catalog.yaml" || exit 1
+        fi
+        snap=$(cd "$snap" && pwd -P) || exit 1
+        PLANWRIGHT_REPO_ROOT=$snap
+        PLANWRIGHT_REPO_ROOT_CHECKED=$snap
+        export PLANWRIGHT_REPO_ROOT PLANWRIGHT_REPO_ROOT_CHECKED
+      fi
+    fi
     # resolve-catalog prints the merged catalog on stdout and surfaces overlay
     # warnings on stderr (let them flow). A nonzero exit is a hard-fail — e.g. a
     # malformed repo-tracked overlay — and must NOT silently fall back to the
@@ -122,6 +171,17 @@ if [ -z "$catalog" ]; then
     # real install the sibling root IS the install root, so this is a no-op there.
     if PLANWRIGHT_ROOT="$script_dir/.." /bin/bash "$resolver" guard-catalog >"$merged"; then
       catalog="$merged"
+      # worker_checks approve commands, so they come from the shipped seed and
+      # the team's tracked overlay alone: an adopter or machine-local file
+      # sits outside review, and a superseding entry there drops the seed's.
+      if [ "$worker_checks" -eq 1 ]; then
+        wc_ids=$(PLANWRIGHT_ROOT="$script_dir/.." /bin/bash "$resolver" guard-catalog --explain) || {
+          echo "builder-guards: guard-catalog layers could not be read" >&2
+          exit 1
+        }
+        wc_ids=$(printf '%s\n' "$wc_ids" | awk -F '\t' '$2 == "core" || $2 == "repo-tracked" { print $1 }')
+        wc_layered=1
+      fi
     else
       echo "builder-guards: guard-catalog overlay resolution failed; refusing to fall back to the unmerged seed" >&2
       exit 1
@@ -141,7 +201,57 @@ if [ ! -d "$target" ]; then
   exit 2
 fi
 
-# detect_match <target> <detect-string> — true if any signal matches.
+# --worker-checks reads the files git tracks, never the working tree: what a
+# dependency fetch or a build leaves there, or a vendored or build tree
+# committed beside the project, is another project's manifest. The fsmonitor
+# hook is pinned off, as the worker guard's own git reads pin it.
+tracked=""
+basenames=""
+rooted=""
+if [ "$worker_checks" -eq 1 ]; then
+  # NUL-separated, since git C-quotes a name holding a quote or backslash; a
+  # newline inside a name becomes \001, so its parts never read as names.
+  tracked=$(
+    set -o pipefail
+    git -c core.fsmonitor=false -C "$target" ls-files -z 2>/dev/null | tr '\n\000' '\001\n'
+  ) || {
+    echo "builder-guards: --worker-checks needs a git checkout: $target" >&2
+    exit 1
+  }
+  tracked=$(printf '%s\n' "$tracked" \
+    | awk '!/(^|\/)(node_modules|\.venv|venv|vendor|deps|_build|target)\// && !/(^|\/)\.claude\/worktrees\//')
+  basenames=$(printf '%s\n' "$tracked" | sed 's|.*/||')
+  rooted=$(printf '%s\n' "$tracked" | sed 's|^|/|')
+fi
+
+# tracked_match <detect-string>: detect_match over the tracked file list. A
+# glob's `*` and `?` stop at `/`; a signal holding a `/` matches the end of a
+# path, a bare one a file name. The lists go to grep as here-strings, never a
+# pipe: grep -q stops at the first match, and a writer still filling the pipe
+# would leave "Broken pipe" on stderr under an inherited ignored SIGPIPE.
+tracked_match() {
+  local sig ere
+  local -a signals
+  read -ra signals <<<"$1"
+  [ "${#signals[@]}" -gt 0 ] || return 1
+  for sig in "${signals[@]}"; do
+    case "$sig" in
+      git) return 0 ;;
+      manual) continue ;;
+    esac
+    # An empty list is still one empty line, which a bare `*` matches.
+    [ -n "$tracked" ] || continue
+    ere=$(printf '%s\n' "$sig" | sed 's/[].\\^$+(){}|[]/\\&/g; s/\*/[^\/]*/g; s/?/[^\/]/g')
+    case "$sig" in
+      */*) grep -Eq -- "/$ere\$" <<<"$rooted" && return 0 ;;
+      *) grep -Eq -- "^$ere\$" <<<"$basenames" && return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# detect_match <target> <detect-string> — true if any signal matches. Nothing
+# under a nested .claude/worktrees/ matches: those are other checkouts.
 detect_match() {
   local t="$1" detect="$2" sig
   local -a signals
@@ -158,12 +268,14 @@ detect_match() {
       manual) : ;; # advisory only; never auto-fires
       */*)
         find "$t" \( -name .git -o -name node_modules -o -name .venv \
-          -o -name vendor \) -prune -o -path "*/$sig" -print 2>/dev/null \
+          -o -name vendor -o -path "*/.claude/worktrees" \) -prune \
+          -o -path "*/$sig" -print 2>/dev/null \
           | grep -q . && return 0
         ;;
       *)
         find "$t" \( -name .git -o -name node_modules -o -name .venv \
-          -o -name vendor \) -prune -o -name "$sig" -print 2>/dev/null \
+          -o -name vendor -o -path "*/.claude/worktrees" \) -prune \
+          -o -name "$sig" -print 2>/dev/null \
           | grep -q . && return 0
         ;;
     esac
@@ -172,9 +284,11 @@ detect_match() {
 }
 
 # Parse the catalog's guards: / breadth: sequences into pipe-delimited records
-# (id|category|tool|detect|core|section), read back below with IFS='|'. (The
-# script's final stdout is the tab-separated `<id><TAB><category><TAB><tool>`
-# contract; this intermediate record format is separate.)
+# (id|category|tool|detect|core|section|worker_checks), read back below with
+# IFS='|', worker_checks last so a stray `|` in it stays in it. (Outside
+# --worker-checks the script's final stdout is the tab-separated
+# `<id><TAB><category><TAB><tool>` contract; this intermediate record format
+# is separate.)
 parse_catalog() {
   awk '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
@@ -185,7 +299,7 @@ parse_catalog() {
       return line
     }
     function flush() {
-      if (have) printf "%s|%s|%s|%s|%s|%s\n", id, cat, tool, detect, core, section
+      if (have) printf "%s|%s|%s|%s|%s|%s|%s\n", id, cat, tool, detect, core, section, wc
       have = 0
     }
     /^guards:[ \t]*$/   { flush(); section = "guards";  next }
@@ -193,18 +307,20 @@ parse_catalog() {
     /^[A-Za-z]/         { flush(); section = "" }
     section == ""       { next }
     /^[ \t]*#/          { next }
-    /^  -[ \t]+id:/     { flush(); id = val($0); cat = tool = detect = core = ""; have = 1; next }
+    /^  -[ \t]+id:/     { flush(); id = val($0); cat = tool = detect = core = wc = ""; have = 1; next }
     have && /^    category:/ { cat = val($0); next }
     have && /^    tool:/     { tool = val($0); next }
     have && /^    detect:/   { detect = val($0); next }
     have && /^    core:/     { core = val($0); next }
+    have && /^    worker_checks:/ { wc = val($0); next }
     END { flush() }
   ' "$catalog"
 }
 
 emit=""
 parsed=0
-while IFS='|' read -r id cat tool detect core section; do
+decls=""
+while IFS='|' read -r id cat tool detect core section wc; do
   [ -n "$id" ] || continue
   parsed=$((parsed + 1))
   # A guard missing any required field is a malformed catalog entry — most
@@ -227,7 +343,37 @@ while IFS='|' read -r id cat tool detect core section; do
     echo "builder-guards: catalog entry '$id' missing $missing; skipping" >&2
     continue
   fi
-  if [ "$core_only" -eq 1 ]; then
+  if [ "$worker_checks" -eq 1 ]; then
+    [ "$section" != "breadth" ] && [ -n "$wc" ] || continue
+    if [ "$wc_layered" -eq 1 ]; then
+      case "
+$wc_ids
+" in
+        *"
+$id
+"*) ;;
+        *) continue ;;
+      esac
+    fi
+    tracked_match "$detect" || continue
+    while [ -n "$wc" ]; do
+      d=${wc%%;*}
+      case $wc in
+        *';'*) wc=${wc#*;} ;;
+        *) wc='' ;;
+      esac
+      d=$(printf '%s' "$d" | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//')
+      [ -n "$d" ] || continue
+      case "
+$decls" in
+        *"
+$d
+"*) ;;
+        *) decls="$decls$d
+" ;;
+      esac
+    done
+  elif [ "$core_only" -eq 1 ]; then
     [ "$core" = "true" ] || continue
     if detect_match "$target" "$detect"; then
       emit="$emit$id	$cat	$tool
@@ -261,5 +407,9 @@ if [ "$parsed" -eq 0 ] && grep -Eq '^[[:blank:]]*(guards|breadth):' "$catalog"; 
   echo "builder-guards: catalog '$catalog' declares a guards:/breadth: section but no entries parsed — check 2-space list / 4-space field indentation and that scalars are unquoted or double-quoted (single quotes and inline # comments are not supported). See doctrine/guard-catalog.md." >&2
 fi
 
+if [ "$worker_checks" -eq 1 ]; then
+  printf '%s' "$decls"
+  exit 0
+fi
 [ -n "$emit" ] || exit 0
 printf '%s' "$emit" | sort

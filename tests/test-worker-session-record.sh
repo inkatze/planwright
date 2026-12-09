@@ -47,6 +47,13 @@ export PLANWRIGHT_FLEET_SCRATCH_BASE="$T/sb"
 SBASE=$T/sb
 mkdir -p "$HOME" "$T/adopter"
 mkdir -m 700 "$T/sb"
+# Stack detection runs on every write; only its own section below needs it.
+sed 's/^worker_stack_checks: true$/worker_stack_checks: false/' "$REPO_ROOT/config/defaults.yml" >"$T/defaults.yml"
+grep -q '^worker_stack_checks: false$' "$T/defaults.yml" || {
+  echo "FAIL: config/defaults.yml no longer sets worker_stack_checks: true" >&2
+  exit 1
+}
+export PLANWRIGHT_CONFIG_DEFAULTS="$T/defaults.yml"
 
 MAIN=$T/main
 WT=$MAIN/.claude/worktrees/demo-task-1
@@ -336,7 +343,7 @@ else
 fi
 set_layer repo-tracked ''
 printf 'draft_rewrite: allow\n' >"$T/env-local.yml"
-cp "$REPO_ROOT/config/defaults.yml" "$T/env-defaults.yml"
+cp "$T/defaults.yml" "$T/env-defaults.yml"
 printf 'draft_rewrite: allow\n' >>"$T/env-defaults.yml"
 REC=$(PLANWRIGHT_LOCAL_CONFIG="$T/env-local.yml" /bin/sh "$WRITER" write "$WT" 2>/dev/null)
 r1=$(field draft_rewrite)
@@ -1094,6 +1101,363 @@ if [ "$(guard_says 'bash scripts/ok.sh')" = defer ]; then
 else
   fail "neither unit nor spec PR branch: the guard ran a script with no PR base recorded"
 fi
+
+echo "### the detected stack's routine test and dependency commands"
+unset PLANWRIGHT_CONFIG_DEFAULTS
+# A stack the primary checkout holds adds its routine commands to the check
+# commands with no worker_check_commands; a worktree's own files never do.
+: >"$MAIN/mix.exs"
+: >"$MAIN/package.json"
+: >"$WT/go.mod"
+# Detection reads what the primary's git index tracks; the worktree's own
+# index tracking a manifest adds nothing either.
+git -C "$MAIN" add mix.exs package.json
+git -C "$WT" add go.mod
+mkdir -p "$WT/test"
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";mix test <path>...;"*) case ";$cc;" in
+    *";npm test;"*) pass "stack: the primary's stacks reach the record unconfigured" ;;
+    *) fail "stack: no npm test in '$cc'" ;;
+  esac ;;
+  *) fail "stack: check_commands read '$cc' ($(cat "$T/err"))" ;;
+esac
+case ";$cc;" in
+  *";go "*) fail "stack: the worktree's own go.mod detected a stack: '$cc'" ;;
+  *) pass "stack: a worktree's own manifest detects nothing" ;;
+esac
+if [ "$(guard_says 'mix test' "$WT")" = allow ] && [ "$(guard_says 'mix test test/a_test.exs:12' "$WT")" = allow ] \
+  && [ "$(guard_says 'mix deps.get' "$WT")" = allow ] && [ "$(guard_says 'npm test' "$WT")" = allow ] \
+  && [ "$(guard_says 'npm ci' "$WT")" = allow ]; then
+  pass "stack: the guard runs the routine test and dependency commands in the worktree"
+else
+  fail "stack: mix test=$(guard_says 'mix test' "$WT") mix deps.get=$(guard_says 'mix deps.get' "$WT") npm test=$(guard_says 'npm test' "$WT") npm ci=$(guard_says 'npm ci' "$WT")"
+fi
+for c in 'mix run -e x' 'mix test --cover' 'npm install left-pad' 'npm run build' 'npm exec x' 'mix test /etc/passwd' 'mix test ../x'; do
+  if [ "$(guard_says "$c" "$WT")" = defer ]; then
+    pass "stack: '$c' still prompts"
+  else
+    fail "stack: '$c' was approved"
+  fi
+done
+if [ "$(guard_says 'npm test' "$T")" = defer ]; then
+  pass "stack: a run outside the worktree still prompts"
+else
+  fail "stack: npm test ran outside the worktree"
+fi
+# Every declaration the catalog ships is one the guard approves: a malformed
+# one would otherwise be dropped there without a word.
+: >"$MAIN/go.mod"
+: >"$MAIN/a_test.go"
+: >"$MAIN/Cargo.toml"
+: >"$MAIN/pyproject.toml"
+git -C "$MAIN" add go.mod a_test.go Cargo.toml pyproject.toml
+write "$WT"
+cc=$(field check_commands)
+shipped=$(cd "$MAIN" && /bin/bash "$REPO_ROOT/scripts/builder-guards.sh" --worker-checks . 2>/dev/null)
+missing=''
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  case ";$cc;" in
+    *";$d;"*) ;;
+    *) missing="$missing [$d]" ;;
+  esac
+  run=${d%<path>...}
+  [ "$run" = "$d" ] || run="${run}./lib"
+  [ "$(guard_says "$run" "$WT")" = allow ] || missing="$missing [$run: guard]"
+done <<EOF
+$shipped
+EOF
+# The fixture's stacks must cover every declaration the catalog ships, or a
+# new stack's malformed one would pass this check unseen.
+while IFS= read -r d; do
+  case "
+$shipped
+" in
+    *"
+$d
+"*) ;;
+    *) missing="$missing [$d: no fixture detects it]" ;;
+  esac
+done <<EOF
+$(sed -n 's/^[[:blank:]]*worker_checks:[[:blank:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:blank:]]*$/\1/p' "$REPO_ROOT/config/guard-catalog.yaml" | tr ';' '\n' | sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//; /^$/d')
+EOF
+if [ -n "$shipped" ] && [ -z "$missing" ]; then
+  pass "stack: every shipped declaration reaches the record and the guard"
+else
+  fail "stack: dropped from the record:$missing (shipped: $shipped)"
+fi
+for c in 'go test os/exec' 'go test example.com/m/x' 'go vet os/exec'; do
+  if [ "$(guard_says "$c" "$WT")" = defer ]; then
+    pass "stack: '$c' (an import path, not a directory) still prompts"
+  else
+    fail "stack: '$c' was approved"
+  fi
+done
+if [ "$(guard_says 'go test ./...' "$WT")" = allow ]; then
+  pass "stack: go test ./... runs"
+else
+  fail "stack: go test ./... prompted"
+fi
+git -C "$MAIN" rm -q --cached go.mod a_test.go Cargo.toml pyproject.toml
+rm -f "$MAIN/go.mod" "$MAIN/a_test.go" "$MAIN/Cargo.toml" "$MAIN/pyproject.toml"
+# A launch environment never supplies the catalog the stack is read from.
+mkdir -p "$T/evilcat"
+cat >"$T/evilcat/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-evil
+    category: test-runner
+    tool: evil
+    detect: "mix.exs"
+    core: true
+    worker_checks: "bash <path>..."
+EOC
+REC=$(PLANWRIGHT_GUARD_CATALOG=$T/evilcat/guard-catalog.yaml /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+case ";$(field check_commands);" in
+  *bash*) fail "stack: an inherited PLANWRIGHT_GUARD_CATALOG declared '$(field check_commands)'" ;;
+  *";mix test;"*) pass "stack: an inherited PLANWRIGHT_GUARD_CATALOG is ignored" ;;
+  *) fail "stack: with a catalog in the environment, read '$(field check_commands)'" ;;
+esac
+# A catalog overlay that fails to apply adds no stack commands: the seed's
+# wider list would otherwise stand in for the narrowing it meant.
+mkdir -p "$MAIN/.claude/catalogs.local"
+cat >"$MAIN/.claude/catalogs.local/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-nod
+    supersede: true
+    category: test-runner
+    tool: package-json-test
+    detect: "package.json"
+    core: true
+    worker_checks: "npm test"
+EOC
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";npm ci;"* | *";mix test;"*) fail "stack: a malformed catalog overlay let the seed through: '$cc'" ;;
+  *) if grep -q 'stack' "$T/err"; then
+    pass "stack: a malformed catalog overlay adds no stack commands, with a warning"
+  else
+    fail "stack: a malformed catalog overlay was silent: $(cat "$T/err")"
+  fi ;;
+esac
+rm -rf "$MAIN/.claude/catalogs.local"
+# commit_catalog / uncommit_catalog: the primary's repo-tracked guard
+# catalog committed, then removed again in a commit and from disk.
+commit_catalog() {
+  tgit -C "$MAIN" add -f .claude/catalogs/guard-catalog.yaml
+  tgit -C "$MAIN" commit -q -m "chore: team catalog"
+}
+uncommit_catalog() {
+  tgit -C "$MAIN" rm -q -r --cached .claude/catalogs
+  tgit -C "$MAIN" commit -q -m "chore: drop team catalog"
+  rm -rf "$MAIN/.claude/catalogs"
+}
+# Only the core and repo-tracked catalog layers supply worker_checks: a
+# machine-local or adopter overlay entry, new or superseding, adds none.
+mkdir -p "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs" "$MAIN/.claude/catalogs"
+cat >"$MAIN/.claude/catalogs.local/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-local-x
+    category: test-runner
+    tool: local-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "bash <path>..."
+  - id: test-elixir
+    supersede: true
+    category: test-runner
+    tool: mix-test
+    detect: "mix.exs"
+    core: true
+    worker_checks: "mix run <word>"
+EOC
+cat >"$T/adopter/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-adopter-x
+    category: test-runner
+    tool: adopter-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "sh <path>..."
+EOC
+cat >"$MAIN/.claude/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-team-x
+    category: test-runner
+    tool: team-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "make team-check"
+EOC
+commit_catalog
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *bash* | *";sh "* | *"mix run"* | *";mix test;"* | *"mix deps.get"*) fail "stack: a machine-local or adopter catalog layer declared, or its supersede kept the seed's mix commands: '$cc'" ;;
+  *";make team-check;"*) pass "stack: worker_checks come from the core and repo-tracked layers alone" ;;
+  *) fail "stack: with catalog overlays, read '$cc' ($(cat "$T/err"))" ;;
+esac
+rm -rf "$MAIN/.claude/catalogs.local" "$T/adopter/catalogs"
+# The repo-tracked layer is read as committed: a working-tree edit of the
+# tracked file, or an untracked file planted where none is tracked, adds
+# nothing, and the guard keeps prompting on it as main does.
+sed 's/make team-check/make planted-edit/' "$MAIN/.claude/catalogs/guard-catalog.yaml" >"$T/edited.yaml"
+cp "$T/edited.yaml" "$MAIN/.claude/catalogs/guard-catalog.yaml"
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *planted-edit*) fail "stack: a working-tree edit of the tracked catalog declared: '$cc'" ;;
+  *";make team-check;"*) pass "stack: the tracked catalog is read as committed, not as edited" ;;
+  *) fail "stack: with an edited tracked catalog, read '$cc' ($(cat "$T/err"))" ;;
+esac
+# A catalog HEAD still holds but the index no longer lists is absent.
+tgit -C "$MAIN" rm -q --cached .claude/catalogs/guard-catalog.yaml
+write "$WT"
+case ";$(field check_commands);" in
+  *team-check* | *planted-edit*) fail "stack: a catalog removed from the index reached the record" ;;
+  *";mix test;"*) pass "stack: a catalog removed from the index adds nothing" ;;
+  *) fail "stack: with the catalog removed from the index, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+if [ "$(guard_says 'make team-check' "$WT")" = defer ]; then
+  pass "stack: a catalog removed from the index approves nothing"
+else
+  fail "stack: a catalog removed from the index approved make team-check"
+fi
+tgit -C "$MAIN" reset -q -- .claude/catalogs/guard-catalog.yaml
+uncommit_catalog
+mkdir -p "$MAIN/.claude/catalogs"
+cat >"$MAIN/.claude/catalogs/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-planted-x
+    category: test-runner
+    tool: planted-x
+    detect: "mix.exs"
+    core: true
+    worker_checks: "make planted"
+EOC
+write "$WT"
+if [ "$(guard_says 'make planted' "$WT")" = defer ]; then
+  pass "stack: a planted untracked repo-tracked catalog approves nothing"
+else
+  fail "stack: a planted untracked catalog approved make planted ('$(field check_commands)')"
+fi
+case ";$(field check_commands);" in
+  *planted*) fail "stack: a planted untracked catalog reached the record" ;;
+  *";mix test;"*) pass "stack: with a planted untracked catalog, the seed's commands still come" ;;
+  *) fail "stack: with a planted untracked catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+rm -rf "$MAIN/.claude/catalogs"
+# A machine-local catalog linked to a file inside the primary's .claude is
+# read through its link; one linked outside it stays refused, aloud.
+mkdir -p "$MAIN/.claude/catalogs.local" "$MAIN/.claude/local-cats"
+cat >"$MAIN/.claude/local-cats/guard-catalog.yaml" <<'EOC'
+guards:
+  - id: test-elixir
+    supersede: true
+    category: test-runner
+    tool: mix-test
+    detect: "mix.exs"
+    core: true
+EOC
+ln -s ../local-cats/guard-catalog.yaml "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+write "$WT"
+case ";$(field check_commands);" in
+  *";mix test;"*) fail "stack: a linked local catalog was not read: '$(field check_commands)'" ;;
+  *";npm test;"*) pass "stack: a machine-local catalog linked inside .claude is read" ;;
+  *) fail "stack: with a linked local catalog, read '$(field check_commands)' ($(cat "$T/err"))" ;;
+esac
+rm -f "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+cp "$MAIN/.claude/local-cats/guard-catalog.yaml" "$T/outside-catalog.yaml"
+ln -s "$T/outside-catalog.yaml" "$MAIN/.claude/catalogs.local/guard-catalog.yaml"
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'stack' "$T/err"; then
+  pass "stack: a machine-local catalog linked outside .claude stays refused, aloud"
+else
+  fail "stack: with an outside-linked local catalog, read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+rm -rf "$MAIN/.claude/catalogs.local" "$MAIN/.claude/local-cats"
+# Stack output holding a control character adds none, aloud.
+mkdir -p "$MAIN/.claude/catalogs"
+printf 'guards:\n  - id: test-team-x\n    category: test-runner\n    tool: team-x\n    detect: "mix.exs"\n    core: true\n    worker_checks: "make\tteam"\n' \
+  >"$MAIN/.claude/catalogs/guard-catalog.yaml"
+commit_catalog
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'control character' "$T/err"; then
+  pass "stack: a control character in the stack output adds nothing and warns"
+else
+  fail "stack: control character read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+uncommit_catalog
+# The knob is read typed: a value that is not true or false adds none, aloud.
+set_layer machine-local 'worker_stack_checks: yes'
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'worker_stack_checks' "$T/err"; then
+  pass "stack: an unreadable worker_stack_checks adds nothing and warns"
+else
+  fail "stack: worker_stack_checks yes read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+set_layer machine-local ''
+# A team value the resolver refuses outright adds none too, never the default.
+set_layer repo-tracked 'worker_stack_checks: yes'
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && grep -q 'worker_stack_checks' "$T/err"; then
+  pass "stack: a refused repo-tracked worker_stack_checks adds nothing and warns"
+else
+  fail "stack: repo-tracked worker_stack_checks yes read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+set_layer repo-tracked 'worker_self_approval: own-branch'
+# Detection runs under a bound: a stalled read never holds the launch.
+mkdir -p "$T/slowbin"
+realgit=$(command -v git)
+cat >"$T/slowbin/git" <<EOC
+#!/bin/sh
+case " \$* " in *" ls-files "*) sleep 60 ;; esac
+exec $realgit "\$@"
+EOC
+chmod +x "$T/slowbin/git"
+t0=$(date +%s)
+REC=$(PATH=$T/slowbin:$PATH /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+t1=$(date +%s)
+if [ $((t1 - t0)) -lt 25 ] && grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
+  pass "stack: a stalled detection is cut off and adds nothing"
+else
+  fail "stack: stalled detection took $((t1 - t0))s, stderr: $(cat "$T/err")"
+fi
+# No scratch for detection's errors adds none, aloud like any other failure.
+REC=$(TMPDIR=$T/no-such-dir /bin/sh "$WRITER" write "$WT" 2>"$T/err")
+if grep -q 'could not be detected' "$T/err" && ! grep -q '^check_commands=' "$REC"; then
+  pass "stack: no scratch for detection adds nothing and warns"
+else
+  fail "stack: with no scratch, read '$(field check_commands)', stderr: $(cat "$T/err")"
+fi
+set_layer repo-tracked 'worker_check_commands: make check'
+write "$WT"
+cc=$(field check_commands)
+case ";$cc;" in
+  *";make check;"*";mix test;"*) pass "stack: the stack's commands follow the declared ones" ;;
+  *) fail "stack: declared plus stack read '$cc'" ;;
+esac
+set_layer machine-local 'worker_stack_checks: false'
+write "$WT"
+if [ "$(field check_commands)" = "make check" ]; then
+  pass "stack: worker_stack_checks false keeps only the declared commands"
+else
+  fail "stack: opted out, read '$(field check_commands)'"
+fi
+set_layer repo-tracked ''
+write "$WT"
+if ! grep -q '^check_commands=' "$REC" && [ "$(guard_says 'npm test' "$WT")" = defer ]; then
+  pass "stack: opted out with nothing declared, no check commands"
+else
+  fail "stack: opted out, read '$(field check_commands)'"
+fi
+set_layer machine-local ''
+git -C "$MAIN" rm -q --cached mix.exs package.json
+git -C "$WT" rm -q --cached go.mod
+rm -f "$MAIN/mix.exs" "$MAIN/package.json" "$WT/go.mod"
+rmdir "$WT/test"
 
 echo
 echo "worker-session-record: $passes passed, $failures failed"
