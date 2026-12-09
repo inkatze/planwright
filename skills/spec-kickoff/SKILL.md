@@ -126,7 +126,8 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
 2. **Resolve the working location** (D-44).
    The branch (`<branch>`) is `planwright/<spec>/spec`, or
    `planwright/<spec>/amendment-<n>` for an amendment (post-merge, declared only by
-   its launch scope, which gives `<n>`); the spec worktree is `<repo>/.claude/worktrees/<spec>-spec` (D-37).
+   its launch scope, which gives `<n>`); the spec worktree is
+   `<repo>/.claude/worktrees/<spec>-spec` (D-37).
    - **Already on `<branch>`:** proceed; on dirty/diverged state, surface it and
      ask first; never auto-stash, auto-commit, or clean.
    - **In the spec worktree, not on `<branch>`:** when the tree is clean and
