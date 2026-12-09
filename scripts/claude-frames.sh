@@ -49,9 +49,9 @@
 #     and of the rest the one with the furthest-future reset is taken (the
 #     later receipt on a tie, then the higher reading), whichever worker sent
 #     it, a dead one's included. A frame line out of grammar, or received
-#     after --now, is skipped, and for read one received no later than
-#     --since, before any reading is taken. The threshold is the window's lowest-rung
-#     descend threshold: its usage-gate downshift knob
+#     after --now, is skipped; so, for read, is one received no later than
+#     --since, before any reading is taken. The threshold is the window's
+#     lowest-rung descend threshold: its usage-gate downshift knob
 #     (`fleet_usage_session_downshift`, `fleet_usage_weekly_downshift`), the
 #     next enabled rung up when that one is `off`, or 100 (the wall) when every
 #     rung of the window is off. A reading is below it when its percentage is

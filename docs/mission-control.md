@@ -228,9 +228,11 @@ restriction threshold, keeps it from reading absent until its own reset (the
 status line's figure does not), and one over the limit counts as 100%. A
 reading that carries a window whose name looks like the missing one (the
 five-hour one renamed, say) never counts as having none; that window then
-needs a reading of its own, as before, and while the newest reading reads
-neither window, nothing is released. Once released, a reading taken before the
-release, such as the earlier account's, does not start a new hold.
+needs a reading of its own, as before, and while the newest reading leaves a
+window out and reads neither (one plainly showing no limits at all aside),
+nothing is released. Once released, a reading taken before the release, such
+as the earlier account's, does not start a new hold, unless the computer's
+clock has since been set back past the release.
 
 The usage figures come from your status line's copy of Claude Code's own
 rate limits, and on a computer running only background sessions from the
