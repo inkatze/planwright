@@ -1,0 +1,676 @@
+package liveswitch
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const (
+	day    = 24 * time.Hour
+	commit = "0123abc"
+)
+
+var (
+	epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine}
+	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine}
+	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
+	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
+
+	sessionTypes = []string{call.HeadlessWorker, call.TmuxSession, call.Tower, call.MissionControl, call.Subagent}
+	windows      = map[string]time.Duration{WindowDefault: 3 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
+)
+
+// fixture is a mechanism over a store on a fake clock, with the settings and
+// the must-allow check a test sets.
+type fixture struct {
+	t *testing.T
+	*Mechanism
+	clk       *clock.Fake
+	dir       string
+	mustAllow error
+	early     string
+}
+
+func build(t *testing.T, slices ...Slice) *fixture {
+	t.Helper()
+	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord}
+	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: time.Second, Snapshots: 1, Clock: f.clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	f.Mechanism, err = New(st, Options{
+		Slices:      slices,
+		Window:      func(key string) (time.Duration, error) { return windows[key], nil },
+		EarlyGoLive: func() (string, error) { return f.early, nil },
+		MustAllow:   func() error { return f.mustAllow },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// see records one observation per session type given, or one with no type.
+func (f *fixture) see(s Slice, differs string, types ...string) {
+	f.t.Helper()
+	if len(types) == 0 {
+		types = []string{""}
+	}
+	for _, typ := range types {
+		if err := f.Observe(context.Background(), s.Name, Observation{SessionType: typ, Differs: differs}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func (f *fixture) eval() Outcome {
+	f.t.Helper()
+	out, err := f.Evaluate(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return out
+}
+
+func (f *fixture) live(s Slice, program string) bool {
+	return f.Live(context.Background(), s.Name, program)
+}
+
+// db opens the store's file beside the mechanism, as no session's call can.
+func (f *fixture) db() *sql.DB {
+	f.t.Helper()
+	u := url.URL{Scheme: "file", Path: filepath.Join(f.dir, "core.db"), RawQuery: "_pragma=busy_timeout(1000)"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// approve writes a fixture approval record naming an act and a slice.
+func (f *fixture) approve(id, act, target string) {
+	f.t.Helper()
+	if _, err := f.db().Exec(`INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
+		id, act, target, commit, "yes", "selector", f.clk.Now().Unix()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) act(act string, s Slice, approval string) (Flip, error) {
+	return f.Act(context.Background(), Request{Act: act, Slice: s.Name, Approval: approval, Commit: commit})
+}
+
+func (f *fixture) one(q string, args ...any) string {
+	f.t.Helper()
+	var v sql.NullString
+	if err := f.db().QueryRow(q, args...).Scan(&v); err != nil {
+		f.t.Fatalf("%s: %v", q, err)
+	}
+	return v.String
+}
+
+// logged reads the live switch's lines of the decision log.
+func (f *fixture) logged() []store.DecisionEntry {
+	f.t.Helper()
+	file, err := os.Open(filepath.Join(f.dir, "decisions.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer file.Close()
+	var out []store.DecisionEntry
+	for sc := bufio.NewScanner(file); sc.Scan(); {
+		var d store.DecisionEntry
+		if err := json.Unmarshal(sc.Bytes(), &d); err != nil {
+			f.t.Fatal(err)
+		}
+		if d.Tier == "live-switch" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// reports reads what was reported to the operator, oldest first.
+func (f *fixture) reports() []string {
+	f.t.Helper()
+	rows, err := f.db().Query("SELECT body FROM events WHERE kind='operator-report' ORDER BY id")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// REQ-H1.5: the core turns a switch on itself only once the window closed
+// clean and the must-allow set passed.
+func TestSwitchStaysOffUntilEveryCheckHolds(t *testing.T) {
+	failing := errors.New("a case is refused")
+	for _, c := range []struct {
+		name    string
+		slice   Slice
+		prepare func(f *fixture)
+		on      bool
+	}{
+		{"no window", engine, func(f *fixture) { f.clk.Advance(10 * day) }, false},
+		{"a window still open", engine, func(f *fixture) {
+			f.see(engine, "", sessionTypes...)
+			f.clk.Advance(3*day - time.Second)
+		}, false},
+		{"a session type the window never saw", engine, func(f *fixture) {
+			f.see(engine, "", sessionTypes[1:]...)
+			f.clk.Advance(3 * day)
+		}, false},
+		{"a floor disagreement in the window", engine, func(f *fixture) {
+			f.see(engine, "", sessionTypes...)
+			f.see(engine, FloorDisagreement, call.Tower)
+			f.clk.Advance(3 * day)
+		}, false},
+		{"a differing result on a named field", sessions, func(f *fixture) {
+			f.see(sessions, "")
+			f.see(sessions, "owner")
+			f.clk.Advance(day)
+		}, false},
+		{"a refusal the must-allow set holds", question, func(f *fixture) {
+			f.see(question, "")
+			f.see(question, MustAllowRefusal)
+			f.clk.Advance(3 * day)
+		}, false},
+		{"the must-allow check failing", engine, func(f *fixture) {
+			f.see(engine, "", sessionTypes...)
+			f.clk.Advance(3 * day)
+			f.mustAllow = failing
+		}, false},
+		{"a permission slice with all holding", engine, func(f *fixture) {
+			f.see(engine, "", sessionTypes...)
+			f.clk.Advance(3 * day)
+		}, true},
+		{"a path-replacing slice with all holding", sessions, func(f *fixture) {
+			f.see(sessions, "")
+			f.clk.Advance(day)
+		}, true},
+		{"a slice replacing no path with all holding", question, func(f *fixture) {
+			f.see(question, "")
+			f.clk.Advance(3 * day)
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := build(t, c.slice)
+			if f.live(c.slice, "any") {
+				t.Fatal("the switch is on as merged")
+			}
+			c.prepare(f)
+			out := f.eval()
+			if got := f.live(c.slice, "any"); got != c.on {
+				t.Errorf("live is %v, want %v", got, c.on)
+			}
+			if c.on != (len(out.Flips) == 1) {
+				t.Errorf("flips %+v", out.Flips)
+			}
+			if c.on && len(out.Flips) == 1 && (out.Flips[0].Slice != c.slice.Name || out.Flips[0].To != "on" || out.Flips[0].Program != "") {
+				t.Errorf("flip %+v", out.Flips[0])
+			}
+		})
+	}
+}
+
+// REQ-H1.5: the must-allow check failing holds the switch only while it
+// fails.
+func TestSwitchTurnsOnOnceTheMustAllowCheckPasses(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.mustAllow = errors.New("a case is asked")
+	f.eval()
+	f.mustAllow = nil
+	if out := f.eval(); len(out.Flips) != 1 || !f.live(engine, "any") {
+		t.Errorf("flips %+v", out.Flips)
+	}
+	if out := f.eval(); len(out.Flips) != 0 {
+		t.Errorf("a switch already on flipped again: %+v", out.Flips)
+	}
+}
+
+// REQ-H1.5: a two-step switch is on for its one program only until the first
+// step's slice report is recorded.
+func TestTwoStepSwitch(t *testing.T) {
+	f := build(t, profile)
+	ctx := context.Background()
+	if err := f.RecordReport(ctx, profile.Name); err == nil {
+		t.Error("a report was recorded before the first step")
+	}
+	f.see(profile, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	out := f.eval()
+	if len(out.Flips) != 1 || out.Flips[0].Program != "planwright" || out.Flips[0].To != "on" {
+		t.Fatalf("first step: %+v", out.Flips)
+	}
+	if !f.live(profile, "planwright") || f.live(profile, "dotfiles") || f.live(profile, "") {
+		t.Fatal("the first step is not on for its one program only")
+	}
+	f.clk.Advance(30 * day)
+	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
+		t.Fatalf("the second step ran with no report: %+v", out.Flips)
+	}
+	if err := f.RecordReport(ctx, profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	out = f.eval()
+	if len(out.Flips) != 1 || out.Flips[0].Program != "" || !f.live(profile, "dotfiles") || !f.live(profile, "planwright") {
+		t.Errorf("second step: %+v", out.Flips)
+	}
+}
+
+// REQ-H1.5: a disagreement after the first step holds the second, which goes
+// on the same clean window.
+func TestSecondStepNeedsTheWindowStillClean(t *testing.T) {
+	f := build(t, profile)
+	f.see(profile, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	f.see(profile, FloorDisagreement, call.Subagent)
+	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
+		t.Errorf("the second step ran over a floor disagreement: %+v", out.Flips)
+	}
+}
+
+// REQ-H1.5: no session can set a switch. Without an approval record every act
+// is refused and nothing changes.
+func TestNoSessionSetsASwitch(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	for _, act := range []string{ActOn, ActOff, ActTrial, "on", ""} {
+		for _, approval := range []string{"", "a-none"} {
+			if _, err := f.act(act, engine, approval); !errors.Is(err, ErrRefused) {
+				t.Errorf("act %q on record %q: %v", act, approval, err)
+			}
+		}
+	}
+	if f.live(engine, "any") {
+		t.Error("the switch is on")
+	}
+	if n := len(f.logged()); n != 0 {
+		t.Errorf("%d flips logged", n)
+	}
+	f.clk.Advance(3 * day)
+	f.eval()
+	for _, act := range []string{ActOff, ActTrial} {
+		if _, err := f.act(act, engine, ""); !errors.Is(err, ErrRefused) || !f.live(engine, "any") {
+			t.Errorf("%s with no record: %v", act, err)
+		}
+	}
+}
+
+// REQ-H1.5: every turn on or off is logged in the decision log and reported
+// to the operator.
+func TestEveryFlipIsLoggedAndReported(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	f.approve("a-1", ActOff, engine.Name)
+	if _, err := f.act(ActOff, engine, "a-1"); err != nil {
+		t.Fatal(err)
+	}
+	log := f.logged()
+	if len(log) != 2 {
+		t.Fatalf("logged %+v", log)
+	}
+	for i, want := range []string{"on", "off"} {
+		if log[i].Outcome != want || log[i].Class != engine.Name || log[i].Reason == "" || log[i].Digest == "" {
+			t.Errorf("log line %d: %+v", i, log[i])
+		}
+	}
+	if !strings.Contains(log[1].Reason, "a-1") {
+		t.Errorf("the turn off does not name its record: %q", log[1].Reason)
+	}
+	reports := f.reports()
+	if len(reports) != 2 {
+		t.Fatalf("reported %q", reports)
+	}
+	for i, want := range []string{"on", "off"} {
+		if !strings.Contains(reports[i], engine.Name) || !strings.Contains(reports[i], want) {
+			t.Errorf("report %d: %q", i, reports[i])
+		}
+	}
+}
+
+// REQ-H1.5: a window still open at twice its configured length is raised as
+// an Awaiting-input entry on the slice's go-live task, once.
+func TestWindowOpenAtTwiceItsLengthIsRaised(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes[1:]...)
+	f.clk.Advance(6*day - time.Second)
+	if out := f.eval(); len(out.Raised) != 0 {
+		t.Fatalf("raised early: %+v", out.Raised)
+	}
+	f.clk.Advance(time.Second)
+	out := f.eval()
+	if len(out.Raised) != 1 || out.Raised[0].Task != "8.1" {
+		t.Fatalf("raised %+v", out.Raised)
+	}
+	for _, want := range []string{engine.Name, sessionTypes[0]} {
+		if !strings.Contains(out.Raised[0].Text, want) {
+			t.Errorf("the entry %q does not name %s", out.Raised[0].Text, want)
+		}
+	}
+	if r := f.reports(); len(r) != 1 || !strings.Contains(r[0], "Task 8.1") {
+		t.Errorf("reported %q", r)
+	}
+	f.clk.Advance(day)
+	if out := f.eval(); len(out.Raised) != 0 || f.live(engine, "any") {
+		t.Errorf("raised again, or on: %+v", out)
+	}
+	f.see(engine, "", sessionTypes[0])
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("the raised window did not close once it saw every type: %+v", out)
+	}
+}
+
+// REQ-H1.5: with no override each slice's window reads its default, the
+// question check's included, and the early go-live is on a record.
+func TestShippedSettingsAreTheDefaults(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := ConfigWindow(repo)
+	for _, c := range []struct {
+		slice Slice
+		want  time.Duration
+	}{{profile, 3 * day}, {engine, 3 * day}, {sessions, day}, {question, 3 * day}, {Slice{Name: "added-later"}, 3 * day}} {
+		if d, err := window(c.slice.windowKey()); err != nil || d != c.want {
+			t.Errorf("%s: window %v, %v; want %v", c.slice.Name, d, err, c.want)
+		}
+	}
+	if v, err := ConfigEarlyGoLive(repo)(); err != nil || v != EarlyByRecord {
+		t.Errorf("early go-live reads %q, %v", v, err)
+	}
+}
+
+// REQ-H1.5: an approval record naming the slice turns it on before its window
+// closes when the must-allow check passes, once.
+func TestEarlyGoLiveOnARecord(t *testing.T) {
+	f := build(t, engine, sessions)
+	f.see(engine, "", call.Tower)
+	f.approve("a-1", ActOn, engine.Name)
+	flip, err := f.act(ActOn, engine, "a-1")
+	if err != nil || flip.To != "on" || flip.Slice != engine.Name || !f.live(engine, "any") {
+		t.Fatalf("early go-live: %+v, %v", flip, err)
+	}
+	if f.live(sessions, "any") {
+		t.Error("another slice went live on the record")
+	}
+	if f.one("SELECT used IS NOT NULL FROM approvals WHERE id='a-1'") != "1" {
+		t.Error("the record is not marked used")
+	}
+	f.approve("a-2", ActTrial, engine.Name)
+	if _, err := f.act(ActTrial, engine, "a-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.act(ActOn, engine, "a-1"); !errors.Is(err, ErrRefused) || f.live(engine, "any") {
+		t.Errorf("a used record turned the switch on again: %v", err)
+	}
+}
+
+// REQ-H1.5: an early go-live is refused when the must-allow check fails, when
+// the record names another slice, act or commit, or has expired, and while
+// the early go-live setting is off.
+func TestEarlyGoLiveRefused(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(f *fixture)
+		request Request
+	}{
+		{"the must-allow check failing", func(f *fixture) {
+			f.approve("a-1", ActOn, engine.Name)
+			f.mustAllow = errors.New("a case has no verb")
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+		{"a record naming another slice", func(f *fixture) {
+			f.approve("a-1", ActOn, sessions.Name)
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+		{"a record naming another act", func(f *fixture) {
+			f.approve("a-1", ActOff, engine.Name)
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+		{"a record naming another commit", func(f *fixture) {
+			f.approve("a-1", ActOn, engine.Name)
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: "fedcba9"}},
+		{"an expired record", func(f *fixture) {
+			f.approve("a-1", ActOn, engine.Name)
+			if _, err := f.db().Exec("UPDATE approvals SET scope='engine', expires=? WHERE id='a-1'", epoch.Unix()); err != nil {
+				f.t.Fatal(err)
+			}
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+		{"the early go-live setting off", func(f *fixture) {
+			f.approve("a-1", ActOn, engine.Name)
+			f.early = EarlyOff
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+		{"an early go-live setting the mechanism does not know", func(f *fixture) {
+			f.approve("a-1", ActOn, engine.Name)
+			f.early = "two-person"
+		}, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := build(t, engine, sessions)
+			f.see(engine, "", call.Tower)
+			c.prepare(f)
+			if _, err := f.Act(context.Background(), c.request); !errors.Is(err, ErrRefused) {
+				t.Errorf("not refused: %v", err)
+			}
+			if f.live(engine, "any") || f.live(sessions, "any") {
+				t.Error("a switch is on")
+			}
+			if f.one("SELECT used IS NULL FROM approvals WHERE id='a-1'") != "1" {
+				t.Error("a refused act used the record")
+			}
+			if n := len(f.logged()); n != 0 {
+				t.Errorf("%d flips logged", n)
+			}
+		})
+	}
+}
+
+// REQ-H1.5: an early go-live of a two-step switch takes the next step, and
+// the second still waits for the first step's report.
+func TestEarlyGoLiveTakesOneStep(t *testing.T) {
+	f := build(t, profile)
+	f.see(profile, "", call.Tower)
+	f.approve("a-1", ActOn, profile.Name)
+	flip, err := f.act(ActOn, profile, "a-1")
+	if err != nil || flip.Program != "planwright" || f.live(profile, "dotfiles") || !f.live(profile, "planwright") {
+		t.Fatalf("first step: %+v, %v", flip, err)
+	}
+	f.approve("a-2", ActOn, profile.Name)
+	if _, err := f.act(ActOn, profile, "a-2"); !errors.Is(err, ErrRefused) {
+		t.Fatalf("the second step ran with no report: %v", err)
+	}
+	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	if flip, err := f.act(ActOn, profile, "a-2"); err != nil || flip.Program != "" || !f.live(profile, "dotfiles") {
+		t.Errorf("second step: %+v, %v", flip, err)
+	}
+}
+
+// REQ-H1.5: a switch-back record turns a switch off, where it stays, or
+// restarts its trial on a new window.
+func TestSwitchBack(t *testing.T) {
+	on := func(t *testing.T) *fixture {
+		f := build(t, engine)
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(3 * day)
+		f.eval()
+		if !f.live(engine, "any") {
+			t.Fatal("the switch did not turn on")
+		}
+		return f
+	}
+	t.Run("off stays off", func(t *testing.T) {
+		f := on(t)
+		f.approve("a-1", ActOff, engine.Name)
+		flip, err := f.act(ActOff, engine, "a-1")
+		if err != nil || flip.To != "off" || f.live(engine, "any") {
+			t.Fatalf("off: %+v, %v", flip, err)
+		}
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(30 * day)
+		if out := f.eval(); len(out.Flips) != 0 || len(out.Raised) != 0 || f.live(engine, "any") {
+			t.Errorf("a switch the operator turned off moved: %+v", out)
+		}
+	})
+	t.Run("trial restarts on a new window", func(t *testing.T) {
+		f := on(t)
+		f.approve("a-1", ActTrial, engine.Name)
+		flip, err := f.act(ActTrial, engine, "a-1")
+		if err != nil || flip.To != "off" || f.live(engine, "any") {
+			t.Fatalf("trial: %+v, %v", flip, err)
+		}
+		if out := f.eval(); len(out.Flips) != 0 {
+			t.Fatalf("the old window turned the switch on: %+v", out.Flips)
+		}
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(3*day - time.Second)
+		if out := f.eval(); len(out.Flips) != 0 {
+			t.Fatalf("the new window closed early: %+v", out.Flips)
+		}
+		f.clk.Advance(time.Second)
+		if out := f.eval(); len(out.Flips) != 1 || !f.live(engine, "any") {
+			t.Errorf("the new trial did not turn the switch on: %+v", out.Flips)
+		}
+	})
+	t.Run("trial clears an unclean window and an operator's off", func(t *testing.T) {
+		f := build(t, engine)
+		f.see(engine, FloorDisagreement, sessionTypes...)
+		f.approve("a-1", ActOff, engine.Name)
+		f.approve("a-2", ActTrial, engine.Name)
+		for _, r := range [][2]string{{ActOff, "a-1"}, {ActTrial, "a-2"}} {
+			if _, err := f.act(r[0], engine, r[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.see(engine, "", sessionTypes...)
+		f.clk.Advance(3 * day)
+		if out := f.eval(); len(out.Flips) != 1 {
+			t.Errorf("flips %+v", out.Flips)
+		}
+	})
+}
+
+// A shadow record takes only what its slice can be judged on.
+func TestObserveRefusesWhatTheSliceDoesNotName(t *testing.T) {
+	f := build(t, engine, sessions, question)
+	ctx := context.Background()
+	for _, c := range []struct {
+		slice string
+		o     Observation
+	}{
+		{engine.Name, Observation{SessionType: "robot"}},
+		{engine.Name, Observation{}},
+		{engine.Name, Observation{SessionType: call.Tower, Differs: "owner"}},
+		{sessions.Name, Observation{Differs: "branch"}},
+		{sessions.Name, Observation{Differs: FloorDisagreement}},
+		{question.Name, Observation{Differs: FloorDisagreement}},
+	} {
+		if err := f.Observe(ctx, c.slice, c.o); err == nil {
+			t.Errorf("%s took %+v", c.slice, c.o)
+		}
+	}
+	if err := f.Observe(ctx, "unregistered", Observation{}); !errors.Is(err, ErrUnknownSlice) {
+		t.Errorf("an unregistered slice: %v", err)
+	}
+	if f.live(Slice{Name: "unregistered"}, "any") {
+		t.Error("an unregistered slice is live")
+	}
+	if _, err := f.act(ActOn, Slice{Name: "unregistered"}, "a-1"); !errors.Is(err, ErrUnknownSlice) {
+		t.Errorf("an act on an unregistered slice: %v", err)
+	}
+}
+
+// A registration the mechanism cannot judge is refused whole.
+func TestRegistrationRefusesMalformed(t *testing.T) {
+	f := build(t)
+	ok := Options{
+		Window:      func(string) (time.Duration, error) { return day, nil },
+		EarlyGoLive: func() (string, error) { return EarlyOff, nil },
+		MustAllow:   func() error { return nil },
+	}
+	with := func(edit func(o *Options)) Options {
+		o := ok
+		o.Slices = []Slice{engine}
+		edit(&o)
+		return o
+	}
+	for name, o := range map[string]Options{
+		"a name used twice":           with(func(o *Options) { o.Slices = []Slice{engine, engine} }),
+		"a malformed name":            with(func(o *Options) { o.Slices = []Slice{{Name: "Engine!", GoLive: "8.1", Kind: Permission}} }),
+		"no go-live task":             with(func(o *Options) { o.Slices = []Slice{{Name: "engine", Kind: Permission}} }),
+		"a malformed go-live task":    with(func(o *Options) { o.Slices = []Slice{{Name: "engine", GoLive: "eight", Kind: Permission}} }),
+		"an unknown kind":             with(func(o *Options) { o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: "other"}} }),
+		"a replacing slice no fields": with(func(o *Options) { o.Slices = []Slice{{Name: "s", GoLive: "10.1", Kind: Replaces}} }),
+		"a field named like a ground": with(func(o *Options) {
+			o.Slices = []Slice{{Name: "s", GoLive: "10.1", Kind: Replaces, Fields: []string{""}}}
+		}),
+		"a malformed program": with(func(o *Options) {
+			o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: Permission, Program: "a b"}}
+		}),
+		"a malformed window setting": with(func(o *Options) {
+			o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: "Window"}}
+		}),
+		"no window reader":        with(func(o *Options) { o.Window = nil }),
+		"no early go-live reader": with(func(o *Options) { o.EarlyGoLive = nil }),
+		"no must-allow check":     with(func(o *Options) { o.MustAllow = nil }),
+	} {
+		if _, err := New(f.Mechanism.st, o); err == nil {
+			t.Errorf("%s: registered", name)
+		}
+	}
+	if _, err := New(nil, with(func(*Options) {})); err == nil {
+		t.Error("registered with no store")
+	}
+}
+
+// A setting that cannot be read holds every switch: nothing turns on.
+func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(30 * day)
+	windows := f.opts.Window
+	f.opts.Window = func(string) (time.Duration, error) { return 0, errors.New("malformed") }
+	if _, err := f.Evaluate(context.Background()); err == nil || f.live(engine, "any") {
+		t.Errorf("evaluated with no window length: %v", err)
+	}
+	f.opts.Window = windows
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("flips %+v", out.Flips)
+	}
+}
