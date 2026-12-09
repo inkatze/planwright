@@ -94,17 +94,7 @@ func Check(rel string, src []byte) ([]Finding, error) {
 		}
 		watched[local] = names
 	}
-	// named reports whether e names the clock package's type called name.
-	named := func(e ast.Expr, name string) bool {
-		switch t := e.(type) {
-		case *ast.SelectorExpr:
-			x, ok := t.X.(*ast.Ident)
-			return ok && clockName != "" && x.Name == clockName && t.Sel.Name == name
-		case *ast.Ident:
-			return bareReal && t.Name == name
-		}
-		return false
-	}
+	named := clockNames{clockName, bareReal}.names
 	// isReal reports whether e is the Real type, a pointer to it, or a value
 	// of it written in place: a literal, its address, new(Real), a conversion
 	// to Real or a pointer to it, or one to Clock. A Real held in a variable, behind an alias or
@@ -124,16 +114,7 @@ func Check(rel string, src []byte) ([]Finding, error) {
 			case *ast.CompositeLit:
 				e = t.Type
 			case *ast.CallExpr:
-				fun := t.Fun
-				for {
-					if p, ok := fun.(*ast.ParenExpr); ok {
-						fun = p.X
-					} else if s, ok := fun.(*ast.StarExpr); ok {
-						fun = s.X
-					} else {
-						break
-					}
-				}
+				fun := bare(t.Fun)
 				switch {
 				case named(fun, "Real"):
 					return true
@@ -191,6 +172,7 @@ func Scan(root string) ([]Finding, error) {
 		if err != nil {
 			return err
 		}
+		//nolint:gosec // G122, G304: a Go file in the source tree the caller named, read to be parsed, never written.
 		src, err := os.ReadFile(p)
 		if err != nil {
 			return err
@@ -211,4 +193,37 @@ func Scan(root string) ([]Finding, error) {
 func isNew(e ast.Expr) bool {
 	id, ok := e.(*ast.Ident)
 	return ok && id.Name == "new"
+}
+
+// bare strips the parentheses and stars around e.
+func bare(e ast.Expr) ast.Expr {
+	for {
+		switch t := e.(type) {
+		case *ast.ParenExpr:
+			e = t.X
+		case *ast.StarExpr:
+			e = t.X
+		default:
+			return e
+		}
+	}
+}
+
+// clockNames is how a file writes the clock package's types: through local,
+// its name there, or bare, unqualified.
+type clockNames struct {
+	local string
+	bare  bool
+}
+
+// names reports whether e names the clock package's type called name.
+func (c clockNames) names(e ast.Expr, name string) bool {
+	switch t := e.(type) {
+	case *ast.SelectorExpr:
+		x, ok := t.X.(*ast.Ident)
+		return ok && c.local != "" && x.Name == c.local && t.Sel.Name == name
+	case *ast.Ident:
+		return c.bare && t.Name == name
+	}
+	return false
 }

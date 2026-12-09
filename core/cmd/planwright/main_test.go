@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -54,7 +59,7 @@ func compile(t *testing.T, tags string) string {
 		return bin
 	}
 	bin := filepath.Join(builds.dir, "planwright-"+cmp.Or(strings.ReplaceAll(tags, ",", "-"), "default"))
-	cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-tags", tags, "-o", bin, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %q: %v\n%s", tags, err, out)
@@ -65,8 +70,8 @@ func compile(t *testing.T, tags string) string {
 
 func fixtures(t *testing.T, bin string) (verdicts []string, ok bool) {
 	t.Helper()
-	out, err := exec.Command(bin, "fixtures", "--root", repo(t)).Output()
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	out, err := exec.CommandContext(t.Context(), bin, "fixtures", "--root", repo(t)).Output()
+	for l := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if l != "" {
 			verdicts = append(verdicts, l)
 		}
@@ -108,7 +113,7 @@ func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
 // REQ-H1.1: the replay fails hard when a must-never-allow fixture is allowed.
 func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}
-	out, err := exec.Command(compile(t, "planwright_allowall"), args...).Output()
+	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), args...).Output()
 	if err == nil || !strings.Contains(string(out), "must-never-allow") {
 		t.Errorf("the allow-all build's replay passed: %v\n%s", err, out)
 	}
@@ -116,7 +121,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 		t.Errorf("a built replay does not name the commit it was built from:\n%s", out)
 	}
 	var b, e bytes.Buffer
-	if rc := run(args, fixed, &b, &e); rc != exitOK {
+	if rc := run(t.Context(), args, fixed, &b, &e); rc != exitOK {
 		t.Errorf("the real build's replay exited %d: %s", rc, e.String())
 	}
 }
@@ -124,7 +129,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 // REQ-H1.1: the replay runs offline over the committed corpus.
 func TestReplayOverTheSyntheticCorpus(t *testing.T) {
 	var out, errw bytes.Buffer
-	rc := run([]string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, fixed, &out, &errw)
+	rc := run(t.Context(), []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, fixed, &out, &errw)
 	if rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw.String())
 	}
@@ -151,7 +156,7 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 			args = append(args, "--window", c.window)
 		}
 		var out, errw bytes.Buffer
-		if rc := run(args, fixed, &out, &errw); rc != exitOK {
+		if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitOK {
 			t.Fatalf("exit %d: %s", rc, errw.String())
 		}
 		for _, want := range append(c.want, "\ncode\tdev\t") {
@@ -159,6 +164,131 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 				t.Errorf("window %q: the report lacks %q:\n%s", c.window, want, out.String())
 			}
 		}
+	}
+}
+
+// An interrupt while a command reads its window setting stops it with the
+// shell's interrupt status, neither as a plain failure nor unnoticed. Replay
+// and the must-allow coverage share the lookup, and each names itself. The
+// resolver says it has started on one named pipe and holds another, alive,
+// open until it ends; a test may not bound a wait on the real clock, so a
+// resolver that never starts or outlives the command hangs the test rather
+// than fail it.
+func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
+	pipes := t.TempDir()
+	root, started, alive := t.TempDir(), filepath.Join(pipes, "started"), filepath.Join(pipes, "alive")
+	for _, d := range []string{"doctrine", "tests"} {
+		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolver := "exec 3>'" + alive + "'\necho $$ > '" + started + "'\nexec sleep 3600\n"
+	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commands := map[string][]string{
+		"replay":              {"replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")},
+		"must-allow coverage": {"must-allow", "coverage", "--root", root, "--kb", t.TempDir(), "--program", "planwright"},
+	}
+	// A terminal's Ctrl-C signals the whole foreground process group, and a
+	// closing terminal hangs it up; under nohup a hangup is ignored.
+	cases := []struct {
+		name   string
+		to     func(pid int) int
+		sigs   []syscall.Signal
+		nohup  bool
+		want   int
+		saying string
+	}{
+		{"an interrupt to the process", func(pid int) int { return pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
+		{"an interrupt to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGINT}, false, exitInterrupted, "interrupted"},
+		{"a terminate to the process", func(pid int) int { return pid }, []syscall.Signal{syscall.SIGTERM}, false, exitInterrupted, "interrupted"},
+		{"a hangup to its group", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP}, false, exitHangup, "hung up"},
+		{"an ignored hangup, then an interrupt", func(pid int) int { return -pid }, []syscall.Signal{syscall.SIGHUP, syscall.SIGINT}, true, exitInterrupted, "interrupted"},
+	}
+	for command, commandArgs := range commands {
+		for _, c := range cases {
+			for _, p := range []string{started, alive} {
+				if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				if err := syscall.Mkfifo(p, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := append([]string{compile(t, "")}, commandArgs...)
+			if c.nohup {
+				args = append([]string{"/bin/sh", "-c", `trap "" HUP; exec "$0" "$@"`}, args...)
+			}
+			cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			var errw bytes.Buffer
+			cmd.Stderr = &errw
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			// The resolver opens alive before it says it has started, so
+			// opening alive here returns before started can be read.
+			held, err := os.Open(alive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.ReadFile(started); err != nil {
+				t.Fatal(err)
+			}
+			// A process takes its pending signals lowest number first, so a
+			// hangup sent before an interrupt is taken first however close
+			// together they land.
+			for _, sig := range c.sigs {
+				if err := syscall.Kill(c.to(cmd.Process.Pid), sig); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = cmd.Wait()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != c.want || !strings.Contains(errw.String(), "planwright: "+command+": "+c.saying) {
+				t.Errorf("%s stopped by %s ended %v: %s", command, c.name, err, errw.String())
+			}
+			// alive reads to its end once the resolver, its last writer, ends.
+			if _, err := io.ReadAll(held); err != nil {
+				t.Error(err)
+			}
+			if err := held.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
+
+// A signal that lands as the watched work returns is still reported; a
+// cancelled caller or no signal at all reports none.
+func TestInterruptedSeesASignalFromTheLastMoment(t *testing.T) {
+	// The test's own subscription keeps a SIGINT from ending the test binary,
+	// and tells the work when the runtime has taken its signal, so it returns
+	// in the moment before the watcher may have read it.
+	taken := make(chan os.Signal, 1)
+	signal.Notify(taken, syscall.SIGINT)
+	defer signal.Stop(taken)
+	for range 20 {
+		if got := interrupted(t.Context(), func(context.Context) {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+				t.Fatal(err)
+			}
+			<-taken
+		}); got != os.Interrupt {
+			t.Fatalf("a signal sent as the work returned was read as %v", got)
+		}
+	}
+	if got := interrupted(t.Context(), func(context.Context) {}); got != nil {
+		t.Errorf("no signal was read as %v", got)
+	}
+	parent, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := interrupted(parent, func(c context.Context) { <-c.Done() }); got != nil {
+		t.Errorf("a cancelled caller was read as %v", got)
 	}
 }
 
@@ -171,7 +301,7 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 		"must-allow coverage": {"must-allow", "coverage", "--kb", kb, "--program", "planwright", "--root", repo(t), "--window", "soon"},
 	} {
 		var out, errw bytes.Buffer
-		if rc := run(args, fixed, &out, &errw); rc == exitOK {
+		if rc := run(t.Context(), args, fixed, &out, &errw); rc == exitOK {
 			t.Errorf("%s: a bad window exited 0", name)
 		}
 		if out.Len() != 0 {
@@ -188,7 +318,7 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 func TestCoverageNeedsARoot(t *testing.T) {
 	var out, errw bytes.Buffer
 	args := []string{"must-allow", "coverage", "--root", "", "--kb", t.TempDir(), "--program", "planwright", "--window", "1d"}
-	if rc := run(args, fixed, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
+	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
 		t.Errorf("coverage with no root exited %d: %q", rc, errw.String())
 	}
 }
@@ -216,7 +346,7 @@ func TestBadInvocationsRefuse(t *testing.T) {
 		{[]string{"must-allow", "coverage", "--kb", filepath.Join(dir, "absent"), "--program", "planwright", "--root", repo(t), "--window", "1d"}, exitFailed},
 	} {
 		var out, errw bytes.Buffer
-		if rc := run(c.args, fixed, &out, &errw); rc != c.rc {
+		if rc := run(t.Context(), c.args, fixed, &out, &errw); rc != c.rc {
 			t.Errorf("%v exited %d, want %d", c.args, rc, c.rc)
 		}
 	}
@@ -226,8 +356,9 @@ func TestBadInvocationsRefuse(t *testing.T) {
 // call, passes each allow case and fails each case whose verb does not exist.
 // CI runs it over fixture builds only, never the tiers not yet built.
 func TestMustAllowOverAFixtureBuild(t *testing.T) {
-	out, err := exec.Command(compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
-	if x, ok := err.(*exec.ExitError); !ok || x.ExitCode() != exitFailed {
+	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
+	var x *exec.ExitError
+	if !errors.As(err, &x) || x.ExitCode() != exitFailed {
 		t.Errorf("the check with no typed verb built ended %v, want exit %d:\n%s", err, exitFailed, out)
 	}
 	s := string(out)
@@ -255,7 +386,7 @@ func TestMustAllowCoverage(t *testing.T) {
 	}
 	args := []string{"must-allow", "coverage", "--root", repo(t), "--kb", kb, "--program", "planwright", "--until", "2099-01-05T00:00:00Z", "--window", "7d"}
 	var out, errw bytes.Buffer
-	if rc := run(args, fixed, &out, &errw); rc != exitFailed {
+	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitFailed {
 		t.Errorf("coverage with an uncovered refusal exited %d", rc)
 	}
 	if !strings.Contains(out.String(), "uncovered\tdecisions-209901-1\n") || strings.Contains(out.String(), "secret words") {
@@ -272,14 +403,14 @@ func TestMustAllowCoverage(t *testing.T) {
 	}
 	out.Reset()
 	args[len(args)-3] = "2099-01-01T12:00:00Z"
-	if rc := run(args, fixed, &out, &errw); rc != exitOK {
+	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitOK {
 		t.Errorf("coverage of a window holding no refusal exited %d:\n%s", rc, out.String())
 	}
 }
 
 // REQ-B1.2: no database, queue or message client, and no listener.
 func TestDependencyListHoldsNoServiceClient(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,11 +447,11 @@ func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 // truncated report.
 func TestAnUnwritableReportFails(t *testing.T) {
 	var errw bytes.Buffer
-	if rc := run([]string{"--version"}, fixed, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run(t.Context(), []string{"--version"}, fixed, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("--version exited %d with its output unwritable", rc)
 	}
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z", "--window", "2d"}
-	if rc := run(args, fixed, failingWriter{}, &errw); rc != exitFailed {
+	if rc := run(t.Context(), args, fixed, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("replay exited %d with its report unwritable", rc)
 	}
 }
@@ -329,7 +460,7 @@ func TestAnUnwritableReportFails(t *testing.T) {
 func TestAWindowWithNoEndEndsAtTheClocksNow(t *testing.T) {
 	var out, errw bytes.Buffer
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--window", "2d"}
-	if rc := run(args, fixed, &out, &errw); rc != exitOK {
+	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw.String())
 	}
 	if want := "window\t2026-11-29T00:00:00Z\t2026-12-01T00:00:00Z\n"; !strings.Contains(out.String(), want) {
