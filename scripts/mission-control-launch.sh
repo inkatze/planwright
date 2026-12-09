@@ -864,10 +864,10 @@ mappings for $cs_unit:
 
 - Resolve every point \`--unattended\`, under \`$cs_root/scripts/\`.
 - Export $cs_ctx (and a PR number once one exists). step-run.sh and
-  step-record.sh derive the worktree, the branch, the base branch (\`main\`)
-  and, from a planwright branch name, the unit kind, and refuse an exported
-  value that disagrees with git; an isolated step's launch tier takes the
-  unit \`mission-control:$1\`.
+  step-record.sh derive the worktree, the branch and, from a planwright
+  branch name, the unit kind, refuse an exported value that disagrees with
+  git, and take base branch \`main\` unless one is exported; an isolated
+  step's launch tier takes the unit \`mission-control:$1\`.
 - Wherever the procedure parks or stops the unit, stop and report the point,
   the step and what it printed to mission control instead; write nothing to
   any \`tasks.md\` or other spec state.
