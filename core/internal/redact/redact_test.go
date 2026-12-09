@@ -742,6 +742,36 @@ func TestAMatchTakingASchemeWordHidesItsValue(t *testing.T) {
 	}
 }
 
+// The floor reads an output as its input with placeholders standing for
+// runs of it, and refuses an output that does not read so, which Text then
+// treats as hiding too little.
+func TestHiddenByReadsOutputsAsTheirInput(t *testing.T) {
+	for _, c := range []struct {
+		in, out, hidden string
+		ok              bool
+	}{
+		{"abc", "abc", "...", true},
+		{"abc", "abd", "", false},
+		{"a secret b", "a [redacted] b", ".xxxxxxx..", true},
+		{"a secret b", "a[redacted] b", ".xxxxxxx..", true},
+		{"a secret b", "x [redacted] b", "", false},
+		{"a secret b", "a [redacted] c", "", false},
+		{"ab", "a[redacted]b[redacted]", "..", true},
+		{"ab", "a[redacted]c[redacted]b", "", false},
+		{"a b c", "a[redacted]b[redacted]c", ".x.x.", true},
+		{"x://u:tokenAIza@h", "x://u:[redacted:[redacted]@h", "......xxxxxxxxx..", true},
+	} {
+		hidden, ok := hiddenBy(c.in, c.out)
+		var b strings.Builder
+		for _, h := range hidden {
+			b.WriteByte(map[bool]byte{false: '.', true: 'x'}[h])
+		}
+		if ok != c.ok || ok && b.String() != c.hidden {
+			t.Errorf("%q read as %q: %s %v, want %s %v", c.in, c.out, b.String(), ok, c.hidden, c.ok)
+		}
+	}
+}
+
 // A redaction that broke the JSON around it would make a record unreadable.
 func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`

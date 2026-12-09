@@ -353,10 +353,21 @@ const (
 	maxNamedWork = 2_000_000
 )
 
-// Text returns s with every credential it recognises replaced. Text holding a
-// name is redacted whole when it is past a bound on the reading's cost, or
-// holds every placeholder mark.
+// Text returns s with every credential it recognises replaced. Where its
+// own reading leaves in view a byte main's rule table hides, it reads main's
+// output instead, so it never hides less than main did.
 func Text(s string) string {
+	out := text(s)
+	floor := floorText(s)
+	if floor == s || covers(s, floor, out) {
+		return out
+	}
+	return text(floor)
+}
+
+// text is Text's own reading. Text holding a name is redacted whole when it
+// is past a bound on the reading's cost, or holds every placeholder mark.
+func text(s string) string {
 	cut := false
 	for _, r := range rules {
 		for more := mayHold(s, r.hints, r.fold); more; {
@@ -401,6 +412,84 @@ func Text(s string) string {
 		s = gluedNames.ReplaceAllString(s, "$1")
 	}
 	return s
+}
+
+// floorKeyBody and floorRules are main's rule table as it stood when this
+// redaction replaced it. Text never hides less than they do, so a reading of
+// its own that misses what one of them took still leaves nothing in view.
+const floorKeyBody = `(?:[A-Za-z0-9+/=:,.-]|(?:(?:[ \t]|\\t)*(?:\r?\n|(?:\\r)?\\n|\\r))+(?:[ \t]|\\t)*|: )`
+
+var floorRules = []rule{
+	{re: regexp.MustCompile(`-----BEGIN [A-Z ]*` + `PRIVATE KEY-----(?:` + floorKeyBody + `*?-----END [A-Z ]*PRIVATE KEY-----|` + floorKeyBody + `*)`), with: "[redacted:private-key]", hints: []string{"PRIVATE" + " KEY-----"}, fold: false},
+	{re: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`), with: "[redacted:jwt]", hints: []string{"eyJ"}, fold: false},
+	{re: regexp.MustCompile(`\b(?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,}`), with: "[redacted:token]", hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-ant-", "xox", "xapp-", "ops_"}, fold: false},
+	{re: regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), with: "[redacted:token]", hints: []string{"sk-"}, fold: false},
+	{re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}`), with: "[redacted:aws-key-id]", hints: []string{"AKIA", "ASIA"}, fold: false},
+	{re: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`), with: "[redacted:token]", hints: []string{"AIza"}, fold: false},
+	{re: regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), with: "$1 [redacted]", hints: []string{"bearer", "basic", "token"}, fold: true},
+	{re: regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), with: "$1[redacted]@", hints: []string{"://"}, fold: false},
+	{re: regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), with: "$1=[redacted]", hints: nameHints, fold: true},
+}
+
+// floorText is s with floorRules applied in turn, as main applied them.
+func floorText(s string) string {
+	for _, r := range floorRules {
+		if mayHold(s, r.hints, r.fold) {
+			s = r.re.ReplaceAllString(s, r.with)
+		}
+	}
+	return s
+}
+
+// placeholders is what a rule puts in a credential's place, with the space
+// main's scheme rule writes before it, which need not be the input's, or what
+// is left of one a later rule took the rest of, as main's URL rule can.
+var placeholders = regexp.MustCompile(` ?\[redacted(?::[a-z-]+\]|:|\])`)
+
+// hiddenBy marks the bytes of in that out replaced, reading out as in's text
+// with placeholders standing for runs of it, each run as short as the text
+// after it allows; false when out does not read so.
+func hiddenBy(in, out string) ([]bool, bool) {
+	kept := placeholders.Split(out, -1)
+	last := kept[len(kept)-1]
+	if len(kept) == 1 {
+		return make([]bool, len(in)), in == out
+	}
+	if !strings.HasPrefix(in, kept[0]) || len(in)-len(last) < len(kept[0]) || !strings.HasSuffix(in, last) {
+		return nil, false
+	}
+	hidden := make([]bool, len(in))
+	at, end := len(kept[0]), len(in)-len(last)
+	for _, k := range kept[1 : len(kept)-1] {
+		i := strings.Index(in[at:end], k)
+		if i < 0 {
+			return nil, false
+		}
+		for j := at; j < at+i; j++ {
+			hidden[j] = true
+		}
+		at += i + len(k)
+	}
+	for j := at; j < end; j++ {
+		hidden[j] = true
+	}
+	return hidden, true
+}
+
+// covers reports that out hides every byte of in that floor hides, white
+// space aside, which main's scheme rule rewrites rather than hides.
+func covers(in, floor, out string) bool {
+	need, ok := hiddenBy(in, floor)
+	got, ok2 := hiddenBy(in, out)
+	if !ok || !ok2 {
+		return false
+	}
+	for i, h := range need {
+		if h && !got[i] && !strings.ContainsRune(" \t\r\n", rune(in[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // replace redacts r's matches in s, reporting whether it cut one short. A

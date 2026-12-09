@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,19 +25,82 @@ func TestNothingMainRedactedShows(t *testing.T) {
 	corpus = append(corpus, fuzzCorpus(t)...)
 	corpus = append(corpus, mainProbes...)
 	for _, in := range corpus {
-		hidden, ok := redactedBytes(in, mainText(in))
-		shown, ok2 := redactedBytes(in, Text(in))
-		if !ok || !ok2 {
-			t.Errorf("%s: an output does not align with its input", printable(in))
-			continue
+		if msg := belowMain(in); msg != "" {
+			t.Error(msg)
 		}
-		for i := range hidden {
-			if hidden[i] && !shown[i] && !strings.ContainsRune(" \t\r\n", rune(in[i])) {
-				t.Errorf("%s shows byte %d, which main redacts", printable(in), i)
-				break
+	}
+}
+
+// belowMain describes where Text's output of in shows a byte main's
+// redaction hides, or is "" where it shows none.
+func belowMain(in string) string {
+	hidden, ok := redactedBytes(in, mainText(in))
+	shown, ok2 := redactedBytes(in, Text(in))
+	if !ok || !ok2 {
+		return printable(in) + ": an output does not align with its input"
+	}
+	for i := range hidden {
+		if hidden[i] && !shown[i] && !strings.ContainsRune(" \t\r\n", rune(in[i])) {
+			return printable(in) + " shows byte " + strconv.Itoa(i) + ", which main redacts"
+		}
+	}
+	return ""
+}
+
+// Inputs built at random from the pieces credentials, their separators and
+// the text around them are made of meet in ways no list of probes covers.
+func TestNothingMainRedactedShowsOnRandomInputs(t *testing.T) {
+	n := 5000
+	if raceEnabled {
+		n = 500
+	}
+	rng := rand.New(rand.NewPCG(1236, 2026))
+	failed := 0
+	for range n {
+		in := randomInput(rng)
+		if msg := belowMain(in); msg != "" {
+			failed++
+			if failed <= 5 {
+				t.Error(msg)
 			}
 		}
 	}
+	if failed > 5 {
+		t.Errorf("%d of %d random inputs show a byte main redacts", failed, n)
+	}
+}
+
+// bs is a backslash, for the escapes JSON and the shell write.
+const bs = "\\"
+
+// pieces are what randomInput joins: credentials' openings, schemes, names,
+// separators raw, escaped and encoded, URL parts, key markers and shell
+// punctuation.
+var pieces = []string{
+	"ghp_", "sk-", "sk-ant-", "AKIA", "AIza", "eyJ", ".eyJ", "xoxb-", "glpat-",
+	"Bearer", "bearer", "Basic", "token", "Token", "to" + string(rune(kelvin)) + "en", "ba" + string(rune(longS)) + "ic",
+	"password=", "PASSWORD=", "api_key=", "secret=", "DB_PASSWORD=", "token=",
+	" ", "\t", "\n", bs + "t", bs + "n", "%20", "%2C", "%41", bs + "/", bs + "u0041", bs + `"`,
+	"https://u:", "://", ":" + bs + "/" + bs + "/u:", "@", "@host",
+	"-----BEGIN " + "RSA PRIVATE KEY-----", "-----END " + "RSA PRIVATE KEY-----", "-----", "MIIE",
+	";", "|", "$(", ")", "`", `"`, "'", "&", "-", ".", "=", ":", "(", ",", "/", "_",
+}
+
+// randomInput joins a few pieces and runs of letters and digits, long and
+// short, as a credential's text and the words around it are.
+func randomInput(rng *rand.Rand) string {
+	const alnum = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	var b strings.Builder
+	for range 2 + rng.IntN(12) {
+		if rng.IntN(5) < 2 {
+			for range 1 + rng.IntN(40) {
+				b.WriteByte(alnum[rng.IntN(len(alnum))])
+			}
+			continue
+		}
+		b.WriteString(pieces[rng.IntN(len(pieces))])
+	}
+	return b.String()
 }
 
 // mainProbes are inputs where the two redactions read a value differently.
@@ -94,11 +158,19 @@ var mainProbes = []string{
 	`\tsk-fghij--oauth2-bearer abcdefghijpassword=a1B2a1B2a1B2a1B2`,
 	"AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 35),
 	"x AIza" + strings.Repeat("b", 34) + "-AIza" + strings.Repeat("c", 34) + "-AIza" + strings.Repeat("d", 35),
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/ghp_aaaaaaaaaa",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/sk-ant-api_keyapi_key",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/passwd=abcdefghij.~",
+	"-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE\\/https:\\/\\/u:Token=" + strings.Repeat("b", 35) + "to\u212aen",
+	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----ghp_QQQQQQQQQQQQQQQQ",
+	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----api_key=api_key",
+	"-----BEGIN " + "RSA PRIVATE KEY----------BEGIN " + "RSA PRIVATE KEY-----https://u:(@",
 }
 
 // placeholder is what either redaction puts in a credential's place, with
-// the space a scheme's rule writes before it, which need not be the input's.
-var placeholder = regexp.MustCompile(` ?\[redacted(?::[a-z-]+)?\]`)
+// the space a scheme's rule writes before it, which need not be the input's,
+// or what is left of one a later rule took the rest of.
+var placeholder = regexp.MustCompile(` ?\[redacted(?::[a-z-]+\]|:|\])`)
 
 // redactedBytes marks the bytes of in that out replaced, reading out as in's
 // text with placeholders standing for runs of it; false when out does not
