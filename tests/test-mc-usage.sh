@@ -464,8 +464,8 @@ watch "$((after + 1200))"
 expect_no_out "a frame from before the hold that leaves the window out ends nothing" "usage-reset"
 mc_run mc-usage.sh held --program alpha --now "$((after + 1200))"
 expect_rc "the earlier account's five-hour hold lasts past a pre-hold frame" 0
-# A pre-hold frame with a later reset is the session reading read picks, so
-# the over-threshold frame is no fresh reading and only clearance keeps it.
+# A pre-hold frame with a later reset is no reading once the hold began, so
+# the over-threshold frame since the hold is the session reading and keeps it.
 mkdir -p "$fleet/streamjson/mc-alpha-pre-hold"
 printf 'frame\t%s\t0.2\t%s\t-\t-\tend\n' "$((after + 1090))" "$((after + 9000))" >"$fleet/streamjson/mc-alpha-pre-hold/ratelimit"
 printf 'frame\t%s\t0.95\t%s\t0.1\t%s\tend\n' "$((after + 1120))" "$((after + 4700))" "$((after + 86400))" >"$fleet/streamjson/mc-alpha-old-account/ratelimit"
@@ -547,6 +547,8 @@ pin_mtime "$mirror" "$((after + 1890))"
 watch "$((after + 1890))"
 expect_out "the session row ends at its reset" "event${tab}usage-reset${tab}session${tab}"
 # A release recorded ahead of the clock floors out nothing.
+[ "$(awk -F '\t' '$1 == "reset" { print $2 }' "$fleet/mission-control/alpha/usage/last-reset")" = "$((after + 1890))" ] \
+  || fail "the reset record is not dated ahead of the next watch"
 mkdir -p "$fleet/streamjson/mc-alpha-new-account"
 printf 'frame\t%s\t0.97\t%s\tabsent\tabsent\tend\n' "$((after + 1884))" "$((after + 1895))" >"$fleet/streamjson/mc-alpha-new-account/ratelimit"
 pin_mtime "$mirror" "$((after + 1885))"

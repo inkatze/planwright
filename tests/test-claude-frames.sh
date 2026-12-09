@@ -7,7 +7,8 @@
 #   - persist keeps a worker's newest rate-limit frame, per window, and refuses
 #     a line that is not one, a window out of range, and a planted symlink;
 #   - a window reading whose reset has passed is ignored (a dead worker's),
-#     and each window independently takes the furthest-future reset;
+#     and each window independently takes the furthest-future reset, of the
+#     frames received after --since when read is given one;
 #   - clearance is granted only when every governed window has a reading
 #     received after the hold began and below its lowest-rung descend
 #     threshold, or is left out by the newest post-hold frame (an account
@@ -239,10 +240,10 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
   || fail "persist: an overlong over-limit reading was stored as other than unknown: $(cat "$w/ratelimit")"
 # A window left out is absent whatever other windows the frame carries, unless
 # another key may be it renamed (for the weekly, the overage one included),
-# and a frame with no limits at all is stored, both windows absent. A frame leaving a window out with no reading
-# (beside an unreadable or renamed one) is stored all unknown: it is the
-# worker's newest frame, and an older one showing no limits must not stand in
-# for it.
+# and a frame with no limits at all is stored, both windows absent. A frame
+# leaving a window out with no reading (beside an unreadable or renamed one)
+# is stored all unknown: it is the worker's newest frame, and an older one
+# showing no limits must not stand in for it.
 for half in "$(frame - - - -)" "$(frame - - 1e3 $((NOW + 86400)))" \
   '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":null}}}' \
   '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"session_window":null,"weekly":null}}}' \
@@ -591,24 +592,23 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a newest post-hold frame with no reading cleared: $out"
 [ "$(verdict "$out")" = held ] || fail "clearance: a newest post-hold frame with no reading is not held: $out"
-# A same-second tie in receipt goes to the frame with no reading, in either
-# listing order.
-for first in blank readable; do
-  new_home "unknown-tie-$first"
+# A same-second tie in receipt goes to the frame with no reading, whichever of
+# two fixed names holds it, so either listing order is met.
+for unknown_at in t1 t2; do
+  new_home "unknown-tie-$unknown_at"
   put b $((NOW - 300)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
-  for nm in "$first" blank readable; do
-    [ -d "$home/fleet/streamjson/$nm" ] && continue
-    if [ "$nm" = blank ]; then
-      stored blank $((NOW - 60)) - - - -
+  for nm in t1 t2; do
+    if [ "$nm" = "$unknown_at" ]; then
+      stored "$nm" $((NOW - 60)) - - - -
     else
-      put readable $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+      put "$nm" $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
     fi
   done
   rc=0
   out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
-  [ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading ($first made first): $out"
+  [ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading (held by $unknown_at): $out"
 done
-put readable $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+put t1 $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 0 ] || fail "clearance: a newer readable frame did not govern over an older one with no reading: $out"
@@ -630,6 +630,30 @@ win "$out" session | grep -q "${TAB}absent$" && fail "read: reported the session
 win "$out" weekly | grep -q "${TAB}absent$" && fail "read: reported the weekly window absent: $out"
 win "$out" weekly | grep -q "^window${TAB}weekly${TAB}10${TAB}" || fail "read: the older weekly reading was not shown: $out"
 pass "an account with no limits at all, or no weekly window, clears once the newest post-hold frame shows it"
+
+# read --since drops a frame received no later before taking a reading, so an
+# older frame resetting later never hides a newer one.
+new_home read-since
+put old $((NOW - 300)) 0.20 $((NOW + 2 * HOUR)) 0.20 $((NOW + 2 * 86400))
+put new $((NOW - 30)) 0.90 $((NOW + HOUR)) 0.90 $((NOW + 86400))
+out=$(cf read --now "$NOW") || fail "read without --since exited non-zero"
+win "$out" session | grep -q "^window${TAB}session${TAB}20${TAB}" || fail "read: without --since the later reset was not taken: $out"
+out=$(cf read --since $((NOW - 100)) --now "$NOW") || fail "read --since exited non-zero"
+win "$out" session | grep -q "^window${TAB}session${TAB}90${TAB}" || fail "read --since: an older frame resetting later hid the newer one: $out"
+win "$out" weekly | grep -q "^window${TAB}weekly${TAB}90${TAB}" || fail "read --since: the weekly window took a frame before --since: $out"
+out=$(cf read --since $((NOW - 30)) --now "$NOW") || fail "read --since at the newest receipt exited non-zero"
+[ "$(verdict "$out")" = unmeasured ] || fail "read --since: a frame received at --since was taken: $out"
+out=$(cf read --since $((NOW - 31)) --now "$NOW") || fail "read --since a second before the newest receipt exited non-zero"
+win "$out" session | grep -q "^window${TAB}session${TAB}90${TAB}" || fail "read --since: a frame received after --since was dropped: $out"
+for bad in x 1234567890123456; do
+  rc=0
+  cf read --since "$bad" --now "$NOW" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || fail "read --since $bad exited $rc, not 2"
+done
+rc=0
+printf '%s\n' "$(frame 0.1 $((NOW + HOUR)) 0.1 $((NOW + 86400)))" | cf persist --dir "$home/fleet/streamjson/new" --since "$NOW" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "persist accepted --since (exit $rc)"
+pass "read --since takes a reading only from frames received after it"
 
 new_home one-window
 # Frames carrying only the session window leave the weekly with no reading.
