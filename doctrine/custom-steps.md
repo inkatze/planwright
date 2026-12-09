@@ -148,8 +148,8 @@ Every step receives exactly these twelve fields:
 
 `step-run.sh` (every verb but `audit`), `step-record.sh` (`new-run`,
 `write`, `supersede`, `regenerate`, `status`), and `resolve-steps.sh
---preamble` (only when no worktree is exported) fill what git knows when it is unset
-or empty: `PLANWRIGHT_STEP_WORKTREE` (the literal worktree path, never
+--preamble` (only when no worktree is exported) fill each field git knows
+when that field is unset or empty: `PLANWRIGHT_STEP_WORKTREE` (the literal worktree path, never
 `$PWD`), `PLANWRIGHT_STEP_BRANCH` (the branch HEAD names, in a worktree that
 is its own top), `PLANWRIGHT_STEP_UNIT_KIND` from the unit-branch grammar
 (`planwright/flight/<id>` a flight, `planwright/<spec>/spec` a spec,
@@ -158,7 +158,8 @@ is its own top), `PLANWRIGHT_STEP_UNIT_KIND` from the unit-branch grammar
 which a repository on another base exports; `step-run.sh` first fills a
 flight worker's unset fields from its launch record. An exported value that disagrees
 with git (a launch record's included) is refused naming both, with exit 2
-(the preamble's exit 6); `step-run.sh end`, run after its step, takes the
+(the preamble's exit 6, under the same no-worktree condition);
+`step-run.sh end`, run after its step, takes the
 branch and kind afresh instead. The spec, task ids, and PR number are never derived.
 
 A step record's `--head` defaults to the begin record's head, else HEAD for
