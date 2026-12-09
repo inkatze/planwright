@@ -26,8 +26,6 @@ var (
 	keyShape   = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
-var sessionTypes = []string{call.HeadlessWorker, call.TmuxSession, call.Tower, call.MissionControl, call.Subagent}
-
 // Mechanism holds the registered slices and the store their switches are in.
 type Mechanism struct {
 	st     *store.Store
@@ -243,7 +241,7 @@ func unseenTypes(s Slice, w *store.Window) []string {
 		return nil
 	}
 	var unseen []string
-	for _, typ := range sessionTypes {
+	for _, typ := range call.Types() {
 		if !slices.ContainsFunc(w.Tallies, func(t store.Tally) bool { return t.SessionType == typ && t.Seen > 0 }) {
 			unseen = append(unseen, typ)
 		}

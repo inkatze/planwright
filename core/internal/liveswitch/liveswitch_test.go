@@ -26,6 +26,8 @@ const (
 var (
 	epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
+	sessionTypes = call.Types()
+
 	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine}
 	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine}
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
