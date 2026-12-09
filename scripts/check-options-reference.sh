@@ -3,8 +3,9 @@
 #
 # Every option in the tracked default config must have a row in the canonical
 # options reference, and every row must name a key the config carries, unless
-# its Default cell starts with the bare word unset: the mark of a key that
-# ships with no default. An undocumented option, an unmarked row for an absent
+# its Default cell carries the unset mark (the word unset leading the cell,
+# followed by nothing, a space, or `(`): the mark of a key that ships with no
+# default. An undocumented option, an unmarked row for an absent
 # key, and a marked row for a key the config carries are each an error (exit
 # 1). Task 2 wires this into planwright's CI.
 #
@@ -27,8 +28,10 @@
 #
 # Format constraints this parser relies on: the config must be flat
 # "key: value" lines (nested YAML keys are invisible to it and fail the
-# zero-key guard); each reference row's first table cell must contain only the
-# backticked option name, and its second is the Default cell the unset mark is
+# zero-key guard); every reference row, in any table of the file, whose first
+# cell is a lowercase backticked identifier is read as an option row, so that
+# cell must contain only the backticked option name, and its second is the
+# Default cell the unset mark is
 # read from (a backticked `unset` is a literal value, not the mark); and each
 # knobs row names its knobs as backticked
 # identifiers in the first cell, with the matching defaults as the LEADING

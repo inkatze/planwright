@@ -12,10 +12,11 @@ analogy: visual rules when conditions are clear enough to fly by what you can
 see, instrument rules when you file a plan and trust the gauges.
 
 Every option present in the default config must have a row here, and every
-row names a key the default config carries, with one exception: a key that
-ships with no default (a per-machine path, a value derived at run time) stays
-out of `config/defaults.yml`, and its Default cell starts with the bare word
-unset, optionally followed by what applies instead in parentheses.
+option row names a key the default config carries, with one exception: a key
+that ships with no default (a per-machine path, a value derived at run time)
+stays out of `config/defaults.yml`, and its Default cell carries the unset
+mark: the word unset leading the cell, alone or followed by a space or an
+opening parenthesis, usually with what applies instead in parentheses.
 `scripts/check-options-reference.sh` enforces both directions; planwright's CI
 runs it (wired in by the self-hosting CI task) and fails on an undocumented
 option, on a row for an absent key that lacks the mark, and on a marked row
@@ -43,10 +44,14 @@ exception to that read: the ready-guard, not the policy guard, reads it, from
 the core and adopter layers only, so no repo-tracked or machine-local value
 governs it, merged or not.
 
-Format constraints the checker relies on: each row's first table cell must
-contain only the backticked option name (annotations go in the Effect
-column), the Default cell is the second (only a bare leading unset is the
-mark; a backticked `` `unset` `` is a literal value the config ships), and
+Format constraints the checker relies on: it reads as an option row every
+row in this file, in any table, whose first cell is a lowercase backticked
+identifier, so that cell must contain only the backticked option name
+(annotations go in the Effect column) and a table of anything other than
+options keeps such names out of its first cell; the Default cell is the
+second (the unset mark is unset followed by nothing, a space, or `(`, so
+`unset,` is not the mark, and a backticked `` `unset` `` is a literal value
+the config ships), and
 `config/defaults.yml` must stay flat `key: value` lines (nested
 YAML keys would be invisible to the parser, which fails closed when it
 parses zero keys).
