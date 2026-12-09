@@ -687,8 +687,9 @@ const (
 )
 
 // gluedNames is a credential name and its `=` right after a rule's
-// placeholder.
-var gluedNames = regexp.MustCompile(`(?i)(\[redacted(?::[a-z-]+)?\])[a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*=`)
+// placeholder. Only the name folds case: a placeholder written in another
+// case is the input's own text, which the floor must find unchanged.
+var gluedNames = regexp.MustCompile(`(\[redacted(?::[a-z-]+)?\])(?i:[a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=`)
 
 // gluedName is where the first credential name starting in s[from:end]
 // starts and where its `=` ends, or -1 for none. The name may run on past

@@ -786,6 +786,21 @@ func TestFloorRefusesAnOutputItCanPlaceTwice(t *testing.T) {
 	}
 }
 
+// Text an input writes like a placeholder in another case is the input's,
+// not a rule's: a name after it stays, and the floor, which reads only a
+// rule's placeholders, still sees the input it was given.
+func TestAPlaceholderInAnotherCaseIsText(t *testing.T) {
+	if out := text("[REDACTED]password=$X ghp_ccccccccccccTOKEN=abcdefgh"); !strings.HasPrefix(out, "[REDACTED]password=$X ") {
+		t.Errorf("the input's own text changed: %q", out)
+	}
+	in := `password="x\" _aaaaaaaaaa [REDACTED]$X q" ` + "-----BEGIN " + "RSA PRIVATE KEY-----" + "\nMIIE\\/ghp_aaaaaaaaaa [REDACTED]password=$X ghp_ccccccccccccTOKEN=abcdefgh"
+	out := Text(in)
+	at := strings.Index(out, "[redacted:private-key]")
+	if at < 0 || strings.Contains(out[at:], "aaaa") {
+		t.Errorf("the token after the key shows: %q", out[max(at, 0):])
+	}
+}
+
 // A redaction that broke the JSON around it would make a record unreadable.
 func TestTextKeepsJSONDelimiters(t *testing.T) {
 	in := `{"command":"TOKEN=abcdefghijkl run","n":1}`
