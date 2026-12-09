@@ -50,25 +50,27 @@ test('the same copy, or a first record, toasts nothing', async ($, on) => {
   expect(toasted(same.toasts)).toEqual([])
 })
 
-test('a malformed answer is a fault, never a reading', async ($, on) => {
-  const w = world(on)
-  for (const bad of [
-    tab('installed', 'same', '0.66.0', ROOT_66),
-    tab('install', 'changed', '0.66.0', ROOT_66),
-    tab('install', 'same', '0.66.0', 'relative/root'),
-    tab('install', 'same', '0.66', ROOT_66),
-    tab('install', 'changed', '0.66.0', ROOT_66, 'x'),
-    tab('install', 'odd', '0.66.0', ROOT_66),
-    tab('install', 'same', '0.66.0', `${ROOT_66}\u001b[2J`),
-    tab('install', 'same', '0.66.0', ROOT_66, '0.65.0'),
-    tab('install', 'changed', '0.66.0', ROOT_66, '0.65.0', 'extra'),
-  ]) {
-    w.set({ install: bad })
+// One test per malformed answer: each boots the panel, and nine boots in one
+// test spent most of its real-time bound on a loaded host.
+const MALFORMED: [string, string][] = [
+  ['another record name', tab('installed', 'same', '0.66.0', ROOT_66)],
+  ['a change that names no earlier version', tab('install', 'changed', '0.66.0', ROOT_66)],
+  ['a relative root', tab('install', 'same', '0.66.0', 'relative/root')],
+  ['a version of two numbers', tab('install', 'same', '0.66', ROOT_66)],
+  ['an earlier version that is no version', tab('install', 'changed', '0.66.0', ROOT_66, 'x')],
+  ['an unknown state', tab('install', 'odd', '0.66.0', ROOT_66)],
+  ['a control byte in the root', tab('install', 'same', '0.66.0', `${ROOT_66}\u001b[2J`)],
+  ['an earlier version on an unchanged copy', tab('install', 'same', '0.66.0', ROOT_66, '0.65.0')],
+  ['a field too many on a change', tab('install', 'changed', '0.66.0', ROOT_66, '0.65.0', 'extra')],
+]
+for (const [name, bad] of MALFORMED) {
+  test(`a malformed answer is a fault, never a reading: ${name}`, async ($, on) => {
+    const w = world(on, { install: bad })
     await boot($, w)
     expect(await faultOf($)).toMatch(/planwright version could not be checked: unreadable answer/)
     expect(toasted(w.toasts)).toEqual([])
-  }
-})
+  })
+}
 
 test('a failed check names the fault and is tried again a minute later, until it lands', async ($, on) => {
   const w = world(on, { installExit: 1 })
