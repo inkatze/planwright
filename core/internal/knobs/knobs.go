@@ -20,6 +20,9 @@ import (
 var (
 	keyShape      = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	durationShape = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,6})?(ms|s|m|h|d)?$`)
+	// Claude Code names a plugin's data directory after its identifier with
+	// every other character hyphenated, as the launcher does.
+	dataID = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 )
 
 // resolve asks the shared resolver for one setting, refusing every degraded
@@ -159,7 +162,7 @@ func personalLayer(exe string) (string, bool) {
 	}
 	for i := 0; i+5 < len(parts); i++ {
 		if parts[i] == "plugins" && parts[i+1] == "cache" && parts[i+2] != "" && parts[i+3] == "planwright" && parts[i+4] != "" {
-			return layer(i, "planwright-"+parts[i+2])
+			return layer(i, dataID.ReplaceAllString("planwright-"+parts[i+2], "-"))
 		}
 		if parts[i] == "plugins" && parts[i+1] == "data" && len(parts[i+2]) > len("planwright-") &&
 			strings.HasPrefix(parts[i+2], "planwright-") && parts[i+3] == "core" {

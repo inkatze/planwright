@@ -63,7 +63,8 @@ namespace, so a public install and a work fork resolve to *distinct* adopter
 overlays automatically — they never collide (REQ-A1.5). A shell the plugin
 never handed `$CLAUDE_PLUGIN_DATA` (a launched worker's or mission control's
 plain bash) finds the same directory from the marketplace of the plugin copy
-it runs, and uses it only when an `overlay/` already exists there; it then wins
+it runs (a `.` in the marketplace name becomes `-`, as in Claude Code's data
+id), and uses it only when an `overlay/` already exists there; it then wins
 over writer mode. A writer-mode copy (under `<claude-dir>/planwright`) skips
 this step and reads its own overlay. Any other copy outside the plugin cache (a
 checkout) takes the data overlay of the installed record's current installs only

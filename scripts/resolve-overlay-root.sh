@@ -290,7 +290,8 @@ case $layer in
         pd_mkt=${pd_rest%%/*}
         case $pd_mkt in "" | *[!A-Za-z0-9._-]*) return 1 ;; esac
         case ${pd_rest#"$pd_mkt"/planwright/} in "" | */*) return 1 ;; esac
-        pd_ov="$claude_dir/plugins/data/planwright-$pd_mkt/overlay"
+        # Claude Code's data id hyphenates the `.` a marketplace name may hold.
+        pd_ov="$claude_dir/plugins/data/planwright-${pd_mkt//./-}/overlay"
         [ -d "$pd_ov" ]
       }
       pd_self=$(cd -- "${script_dir%/scripts}" && pwd -P) || pd_self=''

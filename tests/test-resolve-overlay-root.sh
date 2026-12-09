@@ -383,6 +383,18 @@ if command -v jq >/dev/null 2>&1; then
   assert_eq "a cached copy under a bad marketplace name reads no data overlay" "" "$out"
   out="$(pd_env /bin/bash "$RESOLVER" adopter)"
   assert_eq "a current root under a bad marketplace name reads no data overlay" "" "$out"
+
+  # A dotted marketplace's data directory hyphenates the dot, as Claude Code
+  # names it.
+  install_record acme.io
+  rm -rf "$pd/plugins/data"
+  mkdir -p "$pd/plugins/data/planwright-acme-io/overlay"
+  out="$(pd_env /bin/bash "$pd/plugins/cache/acme.io/planwright/1.0.0/scripts/resolve-overlay-root.sh" adopter)"
+  assert_eq "a cached copy of a dotted marketplace reads its hyphenated data overlay" \
+    "$pd/plugins/data/planwright-acme-io/overlay" "$out"
+  out="$(pd_env /bin/bash "$RESOLVER" adopter)"
+  assert_eq "a checkout reads a dotted marketplace's hyphenated data overlay" \
+    "$pd/plugins/data/planwright-acme-io/overlay" "$out"
 else
   echo "skip: jq absent, the plugin-data arm's installed-record cases need it"
 fi
