@@ -275,7 +275,7 @@ verdict "a skill whose name only begins like a pipeline entry skill is stored" "
 # judges nothing by this rule.
 mkdir -p "$tmp/copy/scripts"
 cp "$repo_root/scripts/step-record.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" \
-  "$repo_root/scripts/inception-secret-screen.sh" "$tmp/copy/scripts/"
+  "$repo_root/scripts/inception-secret-screen.sh" "$repo_root/scripts/step-context.sh" "$tmp/copy/scripts/"
 "$tmp/copy/scripts/step-record.sh" --worktree "$wt" write --run "$run" --point pre-ci --step entry-no-doc --kind skill \
   --target execute-task --hosting in-session --backend in-session --head "$H1" --end-head "$H1" \
   --start "$START" --end "$END" --outcome passed >/dev/null
