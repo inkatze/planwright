@@ -19,11 +19,11 @@ bundle: items 1 and 2 belong to `merge-currency-guard` (which already has a
 pending amendment, `merge-currency-guard-amendment.md`, touching the same
 hook), item 3 is a script fix to `scripts/dispatch-fetch.sh` for whichever
 bundle fold-detection finds owns fetch-before-gate, item 7 is a wording fix
-to the `spec-format` and `orchestration-concurrency` doctrine, items 4 to 6
+to the `spec-format` and `orchestration-concurrency` doctrine, items 4 and 5
 are skill-text drifts in `/spec-kickoff` and
 `/execute-task` and probably go to their owning bundles as expression-only
-amendments, and item 8 looks closed. Splitting this note by owner is a fine
-outcome.
+amendments, item 6 is mostly closed, and item 8 looks closed. Splitting
+this note by owner is a fine outcome.
 
 ## The items
 
@@ -127,20 +127,17 @@ writes a validator error after the content is already committed.
   one-bullet limit. The fix is one clause: a task that already has a bullet
   gets that bullet extended, not a second one.
 
-### 6. `/spec-kickoff` pre-flight order
+### 6. `/spec-kickoff` pre-flight order (mostly closed)
 
-**Why:** working-location resolution runs after the bundle check and the
-validator, which causes two separate problems. From the main checkout, a
-bundle that lives only on its spec branch is reported at step 2 as a
-structural defect pointing at `/spec-draft`, a false halt. When the bundle
-is visible, steps 1 to 4 run, step 5 then switches to the spec worktree,
-and that work is repeated there.
-
-- **Evidence:** dotfiles observation `5d46a147` (2026-08-05), seen on a
-  four-file Draft bundle that sat unmerged on its spec branch.
-- **Now (0.51.0):** pre-flight still runs bundle verification (step 2), the
-  validator (step 3) and config (step 4) before resolving the working
-  location (step 5). Resolving the location first would make the stop free.
+**Mostly closed, two cases left to confirm:** `/spec-kickoff` pre-flight now resolves the working location at
+step 2, right after parsing the argument, so the bundle check, validator and
+config read run once, on the spec branch. A bundle that exists only on its
+spec branch is no longer a false structural halt, except after the
+pruned-worktree recreate arm, which names no switch to the spec branch (the
+2026-12-08 recreated-worktree observation), and when the spec branch exists
+only on origin, since the step's "only the branch exists" arm does not say
+whether an origin-only branch counts. Evidence was dotfiles
+observation `5d46a147` (2026-08-05).
 
 ### 7. Doctrine that lags the scripts on where the freshness gate reads from
 

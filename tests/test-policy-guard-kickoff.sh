@@ -52,6 +52,15 @@ gitq clone "$ORIGIN" "$AMEND_BAD"
 gitq -C "$AMEND_BAD" switch -c planwright/demo/amendment-2b
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND" "$AMEND"
 expect defer "[worker, kickoff-demo] the kickoff push on its own spec's amendment branch defers to the script"
+mkdir -p "$AMEND/specs/demo"
+for status in Draft Ready Active Done Retired Superseded; do
+  printf '# Requirements\n\n**Status:** %s\n' "$status" >"$AMEND/specs/demo/requirements.md"
+  gitq -C "$AMEND" add specs/demo/requirements.md || fail "[setup] could not stage the $status status"
+  gitq -C "$AMEND" commit -m "mark demo $status" || fail "[setup] could not commit the $status status"
+  # the amendment scope, not the plain one: only it reads the spec root
+  PLANWRIGHT_WORKER_SCOPE=kickoff-demo-a2 pg worker "$KICKOFF_PUSH" "$AMEND" "$AMEND"
+  expect defer "[worker, kickoff-demo-a2] the $status spec's amendment-branch kickoff push defers"
+done
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND_OTHER" "$AMEND_OTHER"
 expect deny "[worker, kickoff-demo] another spec's amendment branch denies"
 PLANWRIGHT_WORKER_SCOPE=kickoff-demo pg worker "$KICKOFF_PUSH" "$AMEND_BAD" "$AMEND_BAD"

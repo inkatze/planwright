@@ -117,7 +117,7 @@ step 7) has already fired.
   rollup is not success.
 - **Bounded wait, bounded cadence.** CI rarely reports within seconds of the
   push, so poll within a bounded wait (`kickoff_ready_ci_wait`, default `10m`,
-  read at pre-flight step 4; a malformed value falls back to the default with a
+  read at pre-flight step 5; a malformed value falls back to the default with a
   warning) at a bounded cadence — tens of queries per wait, not hundreds.
 - **Head re-pin (the R3 mid-wait head-movement rule).** Re-confirm head
   identity immediately before `gh pr ready`: a `headRefOid` that moved during

@@ -1,0 +1,1 @@
+- 2026-12-08 [planwright] /spec-kickoff names planwright/<spec>/amendment-<n> only for the same-repo posture (docs/spec-location.md authoring table); in separate-repo the holder path (scripts/spec-store-worktree.sh <spec>) opens only the spec branch, so a separate-repo amendment kickoff has no amendment branch. Needs holder support or an explicit refusal in that posture.
