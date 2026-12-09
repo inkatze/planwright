@@ -618,7 +618,7 @@ func TestSwitchBack(t *testing.T) {
 	})
 }
 
-// REQ-H1.5: every turn off is logged and reported, so an act that would turn
+// REQ-H1.5: every turn off is logged and reported, so an act that would change
 // nothing is refused: a reusable record replayed logs no second flip and ends
 // no window.
 func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {

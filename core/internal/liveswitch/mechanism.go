@@ -294,8 +294,8 @@ func refused(format string, args ...any) error {
 // Act performs an operator act, and only on an approval record naming that
 // act, the slice and the commit: an early go-live (while its setting allows
 // one and the must-allow check passes), a switch off, or a return to the
-// trial. Anything else is refused and changes nothing, an act that would turn
-// nothing included.
+// trial. Anything else is refused and changes nothing; so is an act that
+// would change nothing.
 func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	s, err := m.slice(r.Slice)
 	if err != nil {
