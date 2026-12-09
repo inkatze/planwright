@@ -1,0 +1,246 @@
+#!/bin/bash
+# Tests for the prompt arrival path: a stream-json worker's supervisor
+# (scripts/fleet-streamjson.sh) tells the worker's mission-control program of a
+# request the moment it records one (scripts/mc-keeper.sh arrival), which
+# raises the pending-prompt event and relays the wake, with the keeper's sweep
+# as the backstop and never a second event for the same request.
+#
+# The end-to-end case runs two real supervised sessions over shim CLIs, a
+# worker that asks for a permission and a mission control that records its
+# stdin, with no keeper pass and no runner, and prints the measured
+# prompt-to-event time.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-mc-prompt-arrival.sh
+set -u
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$here/.." && pwd)
+# shellcheck source=tests/lib/mc-keeper-fixture.sh
+. "$here/lib/mc-keeper-fixture.sh" || exit 1
+# shellcheck source=tests/lib/poll-until.sh
+. "$here/lib/poll-until.sh"
+
+sj() { # the supervisor's verbs against the fixture, the programs resolvable
+  (mc_env env PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude-$SJ_SHIM" SHIM_RECORD_DIR="$tmp/rec-$SJ_SHIM" \
+    /bin/sh "$repo_root/scripts/fleet-streamjson.sh" "$@")
+}
+sj_pids=""
+cleanup() {
+  for cl_w in $mc_name $w_name; do
+    SJ_SHIM=worker sj stop "$cl_w" --grace 2 >/dev/null 2>&1
+  done
+  # shellcheck disable=SC2086 # one pid per word
+  [ -z "$sj_pids" ] || kill $sj_pids 2>/dev/null
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+mc_name=mc-alpha-mission-control-00000000aa
+w_name=mc-alpha-worker-00000000bb
+req=aaaa1111-bbbb-cccc-dddd-eeee00000001
+
+# row <name> <program> <kind>: the launcher's registry row for a session.
+row() {
+  mkdir -p "$fleet/mission-control/sessions"
+  printf 'format\t1\nname\t%s\nstate\tlaunched\nprogram\t%s\nkind\t%s\nscope\tx\nbackend\tstream-json\nhandle\t%s\nlaunched\t1\n' \
+    "$1" "$2" "$3" "$1" >"$fleet/mission-control/sessions/$1"
+}
+# prompt_events <program> <worker>: that program's pending-prompt events whose
+# subject is the worker, one `mc-event.sh list` line each.
+prompt_events() {
+  mc_run mc-event.sh list --program "$1"
+  printf '%s\n' "$OUT" | awk -F '\t' -v w="$2" '$3 == "pending-prompt" && $4 == w'
+}
+prompt_count() { prompt_events "$1" "$2" | awk 'NF { n++ } END { print n + 0 }'; }
+expect_prompts() { # expect_prompts <label> <want> <program> <worker>
+  ep_n=$(prompt_count "$3" "$4")
+  if [ "$ep_n" -eq "$2" ]; then
+    ok "$1"
+  else
+    fail "$1: $4 has $ep_n pending-prompt event(s) under $3, expected $2"
+  fi
+}
+has_prompt_event() { [ "$(prompt_count "$1" "$2")" -ge 1 ]; }
+arrival() { # arrival <worker> [<now>]: the verb, as a supervisor runs it
+  OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+    /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker "$1" ${2:+--now "$2"} 2>"$tmp/arrival.err")
+  RC=$?
+  ERR=$(cat "$tmp/arrival.err")
+}
+watch_as() { # watch_as <program> <now>: one keeper pass, the backstop
+  OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_MC_PROGRAM="$1" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+    /bin/bash "$repo_root/scripts/mc-keeper.sh" watch --now "$2" 2>/dev/null)
+}
+
+# ---------------------------------------------------------------------------
+# End to end: a real worker's permission prompt reaches its program's event
+# store, and its mission control as a turn, with no keeper pass and no runner.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/rec-mc" "$tmp/rec-worker"
+# A launch reads its settings profile from the root the programs resolve under.
+cp "$repo_root"/config/*-settings.json "$core/config/"
+cat >"$tmp/bin/claude-mc" <<'SHIM'
+#!/bin/sh
+while IFS= read -r line; do
+  printf '%s\n' "$line" >>"$SHIM_RECORD_DIR/stdin"
+done
+SHIM
+cat >"$tmp/bin/claude-worker" <<'SHIM'
+#!/bin/sh
+IFS= read -r line
+[ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
+cat "$SHIM_EVENTS"
+exec sleep 600 >"$SHIM_RECORD_DIR/hold.out"
+SHIM
+chmod +x "$tmp/bin/claude-mc" "$tmp/bin/claude-worker"
+printf '%s\n%s\n' \
+  '{"type":"system","subtype":"init","cwd":"/x","session_id":"11111111-2222-3333-4444-555555555555","tools":[]}' \
+  '{"type":"control_request","request_id":"'"$req"'","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/x/y.txt","content":"hello"},"tool_use_id":"t1"}}' \
+  >"$tmp/worker-events"
+printf 'begin\n' >"$tmp/prompt"
+
+row "$mc_name" alpha mission-control
+row "$w_name" alpha worker
+(SJ_SHIM=mc sj launch "$mc_name" mission-control:alpha --prompt-file "$tmp/prompt" --foreground >"$tmp/mc.out" 2>&1) &
+sj_pids="$sj_pids $!"
+if poll_until --what "mission control's first turn" -- grep -q '"type":"user"' "$tmp/rec-mc/stdin"; then
+  ok "a fixture mission-control session is live"
+else
+  fail "the fixture mission-control session never started: $(cat "$tmp/mc.out")"
+fi
+mc_run mc-wake.sh target add --program alpha "$mc_name"
+expect_rc "it is the program's wake target" 0
+
+(SJ_SHIM=worker SHIM_EVENTS="$tmp/worker-events" sj launch "$w_name" demo:task-9 --prompt-file "$tmp/prompt" --foreground >"$tmp/w.out" 2>&1) &
+sj_pids="$sj_pids $!"
+w_dir="$fleet/streamjson/$w_name"
+if poll_until --what "the worker's request on record" -- test -f "$w_dir/req-$req.json"; then
+  ok "the supervisor records the worker's permission request"
+else
+  fail "the worker's request was never recorded: $(cat "$tmp/w.out")"
+fi
+# Nothing here runs a keeper pass or a runner: only the supervisor can have
+# raised the event.
+if poll_until --what "the pending-prompt event" -- has_prompt_event alpha "$w_name"; then
+  ok "the request is raised as a pending-prompt event with no keeper pass"
+  received=$(awk -F '\t' -v id="$req" '$1 == id { print $3; exit }' "$w_dir/journal")
+  raised=$(prompt_events alpha "$w_name" | awk -F '\t' 'NR == 1 { print $2 }')
+  took=$((raised - received))
+  printf 'measured: prompt-to-event %ss (the keeper sweep alone: up to its 2m cadence)\n' "$took"
+  # Far inside the sweep's cadence, on a loaded host too.
+  if [ "$took" -ge 0 ] && [ "$took" -lt 60 ]; then
+    ok "the event follows the request by well under the sweep's cadence"
+  else
+    fail "the event was raised ${took}s after the request"
+  fi
+  case $(prompt_events alpha "$w_name") in
+    *"$w_name $req"*) ok "the event names the worker and the request" ;;
+    *) fail "the event does not name the request: $(prompt_events alpha "$w_name")" ;;
+  esac
+else
+  fail "no pending-prompt event without a keeper pass: the request waits for the next sweep"
+fi
+if poll_until --what "the wake turn" -- grep -q "pending-prompt $w_name" "$tmp/rec-mc/stdin"; then
+  ok "the wake reaches mission control as a turn with no runner pass"
+else
+  fail "the wake never reached mission control"
+fi
+watch_as alpha "$(date +%s)"
+expect_no_out "the keeper's sweep does not raise the request again" "announced${tab}pending-prompt${tab}"
+expect_prompts "one event for the request, the sweep's pass included" 1 alpha "$w_name"
+for st_w in "$w_name" "$mc_name"; do
+  SJ_SHIM=worker sj stop "$st_w" --grace 2 >/dev/null 2>&1
+done
+# shellcheck disable=SC2086 # one pid per word
+poll_until --what "the supervisors' exit" -- pid_gone $sj_pids || fail "a fixture supervisor outlived its stop"
+rm -rf "$fleet/streamjson/$w_name" "$fleet/mission-control/sessions/$w_name"
+mc_row alpha live
+mc_row beta live
+
+# ---------------------------------------------------------------------------
+# The verb: one event per request whoever raises it first, the owner's
+# program only, and nothing for a worker no program owns.
+# ---------------------------------------------------------------------------
+pp_fresh cp-arr-a 1 7000
+arrival cp-arr-a 7005
+expect_rc "an owned worker's arrival" 0
+expect_out "is announced at once" "announced${tab}pending-prompt${tab}cp-arr-a"
+arrival cp-arr-a 7006
+expect_no_out "a second arrival of the same request raises nothing" "announced"
+watch_as alpha 7010
+expect_no_out "nor does the sweep after it" "announced${tab}pending-prompt${tab}"
+expect_prompts "the request has one event" 1 alpha cp-arr-a
+
+pp_fresh cp-arr-b 2 7100
+watch_as alpha 7105
+expect_out "a request the sweep sees first is the sweep's to raise" "announced${tab}pending-prompt${tab}cp-arr-b"
+arrival cp-arr-b 7106
+expect_no_out "and its arrival raises nothing more" "announced"
+expect_prompts "that request has one event too" 1 alpha cp-arr-b
+
+# Arrivals that race for one request raise it once.
+pp_fresh cp-arr-c 3 7200
+race_pids=""
+for race_n in 1 2 3 4 5 6; do
+  (cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+    /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-c --now 7205 >"$tmp/race.$race_n" 2>&1) &
+  race_pids="$race_pids $!"
+done
+# shellcheck disable=SC2086 # one pid per word
+wait $race_pids
+expect_prompts "racing arrivals raise one event" 1 alpha cp-arr-c
+
+# The sweep waits for an arrival in flight, by the program's arrivals lock
+# (this shell's here, in the shape scripts/lock-lib.sh writes), so the two
+# never both find one request unannounced.
+pp_fresh cp-arr-d 6 7250
+ln -s "$$-$(date +%s)-1" "$fleet/mission-control/alpha/keeper-arrivals.lock"
+(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_MC_PROGRAM=alpha PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" watch --now 7255 >"$tmp/held.out" 2>&1) &
+held_pid=$!
+# Not a wait for an event: the window a sweep that ignored the lock raises in.
+sleep 3
+expect_prompts "the sweep raises nothing while an arrival holds the lock" 0 alpha cp-arr-d
+rm -f "$fleet/mission-control/alpha/keeper-arrivals.lock"
+wait "$held_pid"
+expect_prompts "and raises it once the lock is free" 1 alpha cp-arr-d
+
+# Another program's worker is raised under its own program.
+mkdir -p "$fleet/streamjson/cp-arr-beta"
+printf 'bbbb2222-bbbb-cccc-dddd-eeee00000004\tpermission\t7300\tpending\n' >"$fleet/streamjson/cp-arr-beta/journal"
+printf '%s\n' "$$" >"$fleet/streamjson/cp-arr-beta/supervisor.pid"
+printf '%s\n' "$$" >"$fleet/streamjson/cp-arr-beta/worker.pid"
+printf 'demo:task-9\n' >"$fleet/streamjson/cp-arr-beta/scope"
+own_worker cp-arr-beta mission-control:beta
+arrival cp-arr-beta 7305
+expect_out "another program's worker is announced" "announced${tab}pending-prompt${tab}cp-arr-beta"
+expect_prompts "under its own program" 1 beta cp-arr-beta
+expect_prompts "and not under another" 0 alpha cp-arr-beta
+
+# A worker no program owns keeps the sweep's behaviour: nothing at arrival,
+# one unowned event at the next pass.
+pp_fresh cp-arr-nobody 5 7400 none
+arrival cp-arr-nobody 7405
+expect_rc "an unowned worker's arrival" 0
+expect_no_out "raises nothing" "announced"
+if [ -e "$fleet/streamjson/cp-arr-nobody/unowned-announced.bbbb2222-bbbb-cccc-dddd-eeee00000005" ]; then
+  fail "the arrival took the unowned claim the sweep raises under"
+else
+  ok "and leaves the unowned claim to the sweep"
+fi
+watch_as alpha 7410
+expect_out "the sweep raises it as unowned, as before" "announced${tab}stream-json-worker-unowned${tab}cp-arr-nobody"
+
+arrival 'bad name'
+expect_rc "a worker name outside the grammar is refused" 2
+arrival cp-arr-gone 7500
+expect_rc "a worker with no record is nothing to announce" 0
+expect_no_out "and raises nothing" "announced"
+
+if [ "$failures" -ne 0 ]; then
+  echo "test-mc-prompt-arrival: $failures failure(s)" >&2
+  exit 1
+fi
+echo "test-mc-prompt-arrival: all passed"

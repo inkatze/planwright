@@ -174,18 +174,33 @@ Usage:
       <runtime>/keeper-announced, is also what the panel's health line reads
       for a worker still live after its landing); the program from
       PLANWRIGHT_MC_PROGRAM when --program is absent
+  mc-keeper.sh arrival --worker <name> [--now <epoch>]
+      what a stream-json worker's supervisor (scripts/fleet-streamjson.sh)
+      runs when it records a request, so the request is raised now rather
+      than at the watcher's next pass: the worker's program is read as the
+      watch reads it (launcher row, dispatch record, parent, name), the
+      arrival sweep of the watch runs once as that program, and when it
+      announced a pending-prompt the program's wake is relayed
+      (scripts/mc-wake.sh relay), printing the sweep's announced lines and
+      the relay's own prefixed `wake`. The sweep is held under one lock per
+      program, here and in the watch, and a request already announced is
+      never announced again, so the two raise each request once. A worker
+      no program owns, one with nothing waiting, a launcher list or program
+      list that cannot be read, and a paused fleet daemon gate (`paused`)
+      print nothing more and exit 0: the watch's pass raises what is left,
+      unowned requests included, as it does without this verb.
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
-reclaimable), or an event the store refused; 2 usage; 3 the program is not
-configured.
+reclaimable), an event the store refused, or a relay that failed; 2 usage;
+3 the program is not configured.
 
 Portable bash 3.2 / BSD tooling.
 HELP
 }
 
 usage() {
-  mc_usage_fail "usage: mc-keeper.sh track|sweep|next|bounds|watch --program <p> ...; mc-keeper.sh --help for each verb"
+  mc_usage_fail "usage: mc-keeper.sh track|sweep|next|bounds|watch --program <p> ... | arrival --worker <name>; mc-keeper.sh --help for each verb"
 }
 
 case ${1:-} in
@@ -207,9 +222,10 @@ pr=""
 worktree="-"
 spec=""
 now=""
+worker=""
 while [ $# -gt 0 ]; do
   case $1 in
-    --program | --session | --repo | --pr | --worktree | --spec | --now)
+    --program | --session | --repo | --pr | --worktree | --spec | --now | --worker)
       [ $# -ge 2 ] || usage
       mc_valid_text "$2" || mc_usage_fail "$1 takes text with no control byte"
       case $1 in
@@ -219,6 +235,7 @@ while [ $# -gt 0 ]; do
         --pr) pr=$2 ;;
         --worktree) worktree=$2 ;;
         --spec) spec=$2 ;;
+        --worker) worker=$2 ;;
         --now)
           mc_valid_uint "$2" || mc_usage_fail "--now takes an epoch"
           now=$2
@@ -230,11 +247,21 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$verb" != watch ] || [ -n "$program" ] || program=${PLANWRIGHT_MC_PROGRAM:-}
-[ -n "$program" ] || usage
-mc_require_program "$program"
-runtime=$(mc_runtime "$program") || mc_fail "cannot resolve the runtime directory"
-ledger="$runtime/keeper.tsv"
-seen="$runtime/keeper-announced"
+# keeper_paths: the program's runtime directory and the stores under it.
+keeper_paths() {
+  runtime=$(mc_runtime "$program") || mc_fail "cannot resolve the runtime directory"
+  ledger="$runtime/keeper.tsv"
+  seen="$runtime/keeper-announced"
+}
+if [ "$verb" = arrival ]; then
+  # The program is the worker's, read once the helpers below are defined.
+  [ -z "$program" ] || usage
+  mc_valid_handle "$worker" || mc_usage_fail "--worker takes a stream-json worker's name"
+else
+  [ -n "$program" ] || usage
+  mc_require_program "$program"
+  keeper_paths
+fi
 
 launcher() { /bin/bash "$script_dir/mission-control-launch.sh" "$@"; }
 
@@ -1304,7 +1331,20 @@ EOF
 # once its event is stored, so a refused announce is retried on the next pass.
 # Runs after pending_prompts, so a dead worker's requests are already settled
 # and not announced here.
+#
+# The watch and an arrival both run it, so it holds the program's arrivals
+# lock from its read of the journals to its prune of the seen set: without it
+# both would find one request unannounced, or one would prune the key the
+# other had just recorded and the next pass would raise the request again.
 pending_arrivals() {
+  pw_lock_acquire "$runtime/keeper-arrivals.lock" || return 1
+  pending_arrivals_pass
+  pa_rc=$?
+  pw_lock_release "$runtime/keeper-arrivals.lock" >/dev/null 2>&1 || pa_rc=1
+  return "$pa_rc"
+}
+
+pending_arrivals_pass() {
   pa_now=${now:-$(date +%s)}
   pa_thr=${PLANWRIGHT_STREAMJSON_PENDING_AGE:-900}
   mc_valid_uint "$pa_now" && mc_valid_uint "$pa_thr" || return 1
@@ -1550,6 +1590,42 @@ case $verb in
     # First: the ledger sweep can exit the run on a broken ledger.
     flight_parks
     sweep || rc=1
+    exit "$rc"
+    ;;
+  arrival)
+    mc_gate_or_exit mc-keeper
+    # Anything unreadable here is left to the watch's pass, which says so.
+    ar_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null) || exit 0
+    ar_journal="$ar_home/streamjson/$worker/journal"
+    [ -f "$ar_journal" ] && [ ! -L "$ar_journal" ] || exit 0
+    ar_pending=$(awk -F '\t' '$4 == "pending" { print $1 }' "$ar_journal" 2>/dev/null) || exit 0
+    [ -n "$ar_pending" ] || exit 0
+    ar_list=$(launcher list 2>/dev/null) || exit 0
+    owner_inputs
+    [ -n "$OI_OK" ] || exit 0
+    ar_got=$(worker_program "$worker" "$ar_list" "$ar_home")
+    program=${ar_got%%	*}
+    mc_valid_program "$program" && listed "$program" "$oi_programs" || exit 0
+    keeper_paths
+    # Every request of the worker's already announced: a burst's later
+    # arrivals, which the first one's event named, stop here.
+    ar_new=""
+    for ar_id in $ar_pending; do
+      has_key "$runtime/keeper-arrivals" "$worker	$ar_id" || ar_new=1
+    done
+    [ -n "$ar_new" ] || exit 0
+    trap pw_lock_release_all EXIT
+    rc=0
+    ar_out=$(pending_arrivals) || rc=1
+    [ -z "$ar_out" ] || printf '%s\n' "$ar_out"
+    case "
+$ar_out" in
+      *"
+announced	pending-prompt	"*)
+        ar_wake=$(/bin/bash "$script_dir/mc-wake.sh" relay --program "$program" ${now:+--now "$now"}) || rc=1
+        [ -z "$ar_wake" ] || printf '%s\n' "$ar_wake" | awk '{ print "wake\t" $0 }'
+        ;;
+    esac
     exit "$rc"
     ;;
   next)
