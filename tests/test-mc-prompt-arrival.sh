@@ -207,6 +207,31 @@ rm -f "$fleet/mission-control/alpha/keeper-arrivals.lock"
 wait "$held_pid"
 expect_prompts "and raises it once the lock is free" 1 alpha cp-arr-d
 
+# An arrival queued behind a pass that announced its request stops once the
+# lock is free, raising nothing and running no pass of its own.
+pp_fresh cp-arr-e 7 7260
+ln -s "$$-$(date +%s)-1" "$fleet/mission-control/alpha/keeper-arrivals.lock"
+(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-e --now 7265 >"$tmp/queued.out" 2>&1) &
+queued_pid=$!
+sleep 1
+awk -F '\t' '$4 == "pending" { print "cp-arr-e\t" $1 }' "$fleet/streamjson/cp-arr-e/journal" \
+  >>"$fleet/mission-control/alpha/keeper-arrivals"
+rm -f "$fleet/mission-control/alpha/keeper-arrivals.lock"
+wait "$queued_pid"
+queued_rc=$?
+if [ "$queued_rc" -eq 0 ] && ! grep -q announced "$tmp/queued.out"; then
+  ok "a queued arrival whose request was announced meanwhile raises nothing"
+else
+  fail "the queued arrival (exit $queued_rc) raised: $(cat "$tmp/queued.out")"
+fi
+expect_prompts "and stores no event" 0 alpha cp-arr-e
+if [ -e "$fleet/mission-control/alpha/keeper-arrivals.lock" ]; then
+  fail "the queued arrival left the arrivals lock behind"
+else
+  ok "and leaves the lock free"
+fi
+
 # Another program's worker is raised under its own program.
 mkdir -p "$fleet/streamjson/cp-arr-beta"
 printf 'bbbb2222-bbbb-cccc-dddd-eeee00000004\tpermission\t7300\tpending\n' >"$fleet/streamjson/cp-arr-beta/journal"

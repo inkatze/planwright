@@ -1608,15 +1608,24 @@ case $verb in
     mc_valid_program "$program" && listed "$program" "$oi_programs" || exit 0
     keeper_paths
     # Every request of the worker's already announced: a burst's later
-    # arrivals, which the first one's event named, stop here.
-    ar_new=""
-    for ar_id in $ar_pending; do
-      has_key "$runtime/keeper-arrivals" "$worker	$ar_id" || ar_new=1
-    done
-    [ -n "$ar_new" ] || exit 0
+    # arrivals, which the first one's event named, stop here. Checked again
+    # under the lock, so arrivals queued behind the first pass stop there too.
+    ar_unannounced() {
+      for ar_id in $ar_pending; do
+        has_key "$runtime/keeper-arrivals" "$worker	$ar_id" || return 0
+      done
+      return 1
+    }
+    ar_unannounced || exit 0
     trap pw_lock_release_all EXIT
+    # Held here, not inside the pass's command substitution: lock-lib names
+    # the owner by $$, which there is this shell's pid while the hold is
+    # recorded only in the subshell, so nothing here could release it.
+    pw_lock_acquire "$runtime/keeper-arrivals.lock" || mc_fail "cannot take the arrivals lock"
+    ar_unannounced || exit 0
     rc=0
-    ar_out=$(pending_arrivals) || rc=1
+    ar_out=$(pending_arrivals_pass) || rc=1
+    pw_lock_release "$runtime/keeper-arrivals.lock" >/dev/null 2>&1 || rc=1
     [ -z "$ar_out" ] || printf '%s\n' "$ar_out"
     case "
 $ar_out" in
