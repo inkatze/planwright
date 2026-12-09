@@ -167,6 +167,16 @@ for name in '!' '(' '-dash'; do
   assert_eq "built-in arm: a directory named $name is walked and its leak found" "1" "$rc"
   assert_contains "built-in arm: the leak under $name is named" "$name/leak.md:1" "$out"
 done
+# Unprefixed, the readability walk fails on these names and gitleaks would take
+# a leading dash as a flag; the stub passes them, so exit 0 means both reached.
+for name in '(' '-dash'; do
+  screen_odd gitleaks "$name"
+  assert_eq "gitleaks arm: a readable directory named $name is scanned, not refused" "0" "$rc"
+done
+# grep reads a file operand named `-` as standard input.
+printf '%s\n' "$leak" >"$odd/-"
+screen_odd none '-' </dev/null
+assert_eq "built-in arm: a file named - is read, not taken as standard input" "1" "$rc"
 chmod 000 "$odd/!/leak.md"
 if [ -r "$odd/!/leak.md" ]; then
   echo "ok: gitleaks odd-name unreadable case skipped (the mode did not take effect here)"
