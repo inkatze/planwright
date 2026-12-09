@@ -4,6 +4,10 @@
 # the window out, a reading from before a release holds nothing again, and a
 # newest frame reading neither window keeps a row to its stated reset.
 #
+# The fixture is tests/lib/mc-usage-fixture.sh, over
+# tests/lib/mission-control-fixture.sh, on the hold thresholds
+# config/defaults.yml ships.
+#
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-mc-usage-windows.sh
 set -u

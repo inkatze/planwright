@@ -4,6 +4,9 @@
 # reset the queue drains, sessions stopped on a limit are resumed with a
 # handover, and the first wake reports only landings, decisions and failures.
 #
+# The fixture is tests/lib/mc-usage-fixture.sh, over
+# tests/lib/mission-control-fixture.sh.
+#
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-mc-usage.sh
 set -u
