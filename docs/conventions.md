@@ -34,9 +34,10 @@ carries spec authoring (`/spec-draft` creates it; `/spec-kickoff` pushes it
 and opens the spec's draft PR). It is not a task branch: the `tasks-pr-sync`
 hook no-ops on it by name.
 
-An amendment kickoff runs on `planwright/<spec>/amendment-<n>`, `<n>` digits
-only; the kickoff push script and the policy guard accept that form and no
-other suffix.
+An amendment kickoff changes a spec that has merged and runs on
+`planwright/<spec>/amendment-<n>`, `<n>` digits only; the kickoff push script
+and the policy guard accept that form and no other suffix, and neither reads
+the spec's status.
 
 ### Flight branches (tower-front-door D-11)
 
@@ -136,7 +137,7 @@ where `<branch-suffix>` is `<spec>-task-<id>` for a task worktree
 (`tower-comms-task-6`), `flight-<flight-id>` for a flight worktree
 (`flight-fix-typo-3f9a1c2e`, the branch's two segments flattened into one),
 and `<spec>-spec` for a spec worktree (the bare final segment `spec` would
-collide across specs).
+collide across specs), which also holds that spec's amendment branches.
 A task worktree carries the spec because `.claude/worktrees/` is one flat
 namespace: two specs numbering a task the same way would otherwise resolve to
 one directory, and the second dispatch would fail on the first one's.

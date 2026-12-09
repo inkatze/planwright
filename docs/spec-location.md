@@ -96,7 +96,7 @@ commit trailers stay in the work repository in every posture.
 
 | Step | `same-repo` | `separate-repo` | `plain` |
 | --- | --- | --- | --- |
-| Spec branch and worktree | `planwright/<spec>/spec` in the work repository, worktree via the native mechanism | in the holder: `scripts/spec-store-worktree.sh <spec>` | none, anywhere |
+| Spec branch and worktree | `planwright/<spec>/spec`, or `planwright/<spec>/amendment-<n>` for an amendment, in the work repository, worktree via the native mechanism | in the holder: `scripts/spec-store-worktree.sh <spec>` | none, anywhere |
 | What the skills' `<root>/<spec>` names (bundle reads, validator, anchor, writes) | `<root>/<spec>/` in the spec worktree | the `bundle` path the script prints | `<root>/<spec>/` |
 | Draft, consume, and kickoff commits | on the spec branch | on the spec branch, `git -C <worktree>` | skipped |
 | Push and spec PR | the work repository | the holder | skipped |
