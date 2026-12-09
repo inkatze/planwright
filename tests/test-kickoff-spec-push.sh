@@ -353,11 +353,12 @@ done
 case $flat in *'restart at step'*) fail "[doc] /spec-kickoff still restarts pre-flight after the switch" ;; esac
 pass "[doc] /spec-kickoff resolves the working location before reading the bundle, with its step references renumbered"
 
-# Location now runs before the bundle check, so a mistyped or absent spec must
-# not leave a fresh worktree and branch behind before step 3 reports it.
+# Location runs before the bundle check, so a mistyped or absent spec must
+# neither leave a fresh worktree and branch behind nor walk in place on
+# whatever branch the session is on.
 # shellcheck disable=SC2016 # the backticks are literal text under test
-case $flat in *'if neither and the main view holds the bundle, create both, then `git switch -c <branch>` inside it'*) ;; *) fail "[doc] /spec-kickoff creates the spec worktree and branch without a bundle to kick off" ;; esac
-pass "[doc] /spec-kickoff creates the spec worktree and branch only for a bundle the main view holds"
+case $flat in *'if neither and the main view holds the bundle, create both, then `git switch -c <branch>` inside it, off the main view; else stop (no bundle).'*) ;; *) fail "[doc] /spec-kickoff creates the spec worktree and branch without a bundle, or walks in place when it has none" ;; esac
+pass "[doc] /spec-kickoff creates the spec worktree and branch only for a bundle the main view holds, and stops otherwise"
 
 # --- the adopter's pre-push hook runs under the caller's locale ----------------
 # The script parses under LC_ALL=C, but the hook is the adopter's: a C locale

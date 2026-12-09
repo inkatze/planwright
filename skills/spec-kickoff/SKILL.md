@@ -139,7 +139,7 @@ Superseded are terminal: refuse — no skill-driven transition leaves them.
      if only the branch exists (worktree pruned), recreate it via Claude Code's
      native mechanism (never raw `git worktree`, D-37); if neither and the main
      view holds the bundle, create both, then `git switch -c <branch>` inside
-     it, off the main view.
+     it, off the main view; else stop (no bundle).
    - **Not a git repository:** degrade per REQ-K1.7: say so up front, walk and
      write the brief in place, skip every branch/commit/push/PR step, and surface
      at the end what was skipped.
