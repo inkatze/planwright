@@ -51,7 +51,7 @@ type fixture struct {
 func build(t *testing.T, slices ...Slice) *fixture {
 	t.Helper()
 	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord}
-	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: time.Second, Snapshots: 1, Clock: f.clk})
+	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: f.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
