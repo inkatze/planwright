@@ -118,9 +118,11 @@ wake for its events not yet submitted, staged ones included, so an event
 the push missed, or staged and nobody acknowledged, is found within one
 tick. A tick with nothing pending sends nothing. A relay and a tick hold
 the program's wake lock (<runtime>/wake.lock) from reading a target's
-events to marking them, so the runner's pass (scripts/mc-watch.sh), a
-prompt's arrival (scripts/mc-keeper.sh arrival) and a run by hand never
-send a target the same wake twice: the later one finds the events marked.
+events to marking them, so relays from the runner's pass
+(scripts/mc-watch.sh), a prompt's arrival (scripts/mc-keeper.sh arrival)
+and a run by hand never send a target the same event twice: the later one
+finds it marked. A tick still resends what is only staged, as above, and
+two ticks run at once may both be due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -160,7 +162,8 @@ Usage:
 
 Exit codes: 0 done (a refused or unreachable target is reported, not a
 failure); 1 a store that cannot be read or written (the fleet registry
-included), a failed target, or a blocked daemon gate; 2 usage; 3 the
+included), a failed target, a wake lock held past its budget, or a
+blocked daemon gate; 2 usage; 3 the
 program is not configured; 4 a compose or claim refused because the caller
 is not a mission-control session.
 

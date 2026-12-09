@@ -128,7 +128,8 @@
 #                    staging temp
 #   unowned-announced.<id>  the session-keeper's claim that request <id>
 #                    was raised as unowned, while it stays pending
-#   supervisor.log   the detached supervisor's own stderr
+#   supervisor.log   the detached supervisor's own stderr, and that of the
+#                    prompt arrivals it starts
 #   .init.* / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
 #                    mktemp-beside-target staging
 #   deferred-<id>    a receipt the journal lock refused, until it is journaled

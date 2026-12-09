@@ -185,15 +185,18 @@ Usage:
       the relay's own prefixed `wake`. The sweep is held under one lock per
       program, here and in the watch, and a request already announced is
       never announced again, so the two raise each request once. A worker
-      no program owns, one with nothing waiting, a launcher list or program
-      list that cannot be read, and a paused fleet daemon gate (`paused`)
-      print nothing more and exit 0: the watch's pass raises what is left,
-      unowned requests included, as it does without this verb.
+      no program owns or whose program is not configured, one with nothing
+      waiting, a launcher list or program list that cannot be read, and a
+      paused fleet daemon gate (`paused`) print nothing more and exit 0: the
+      watch's pass raises what is left, unowned requests included, as it
+      does without this verb. A broken gate prints `blocked<TAB><exit>` and
+      exits 1.
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
-reclaimable), an event the store refused, or a relay that failed; 2 usage;
-3 the program is not configured.
+reclaimable), an event the store refused, a lock held past its budget, a
+relay that failed, or a blocked daemon gate; 2 usage; 3 the program is not
+configured (never for arrival).
 
 Portable bash 3.2 / BSD tooling.
 HELP
