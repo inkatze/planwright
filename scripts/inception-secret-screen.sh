@@ -372,8 +372,9 @@ if [ "$staged" -eq 1 ]; then
   #
   # `core.quotePath=false` and `-z` because the default spelling of this command
   # C-quotes any non-ASCII path, and the blob then does not resolve under that
-  # literal name.
-  git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACM \
+  # literal name. R and T because git files an edited, renamed file as a rename
+  # and a symlink replaced by a file as a type change, and both carry new content.
+  git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMRT \
     >"$work/staged.z" || exit 2
 
   # The read below is line-oriented, and POSIX sh cannot split on NUL, so a path

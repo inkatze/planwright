@@ -126,6 +126,37 @@ nl_name="$(printf 'two\nlines.md')"
 cp "$src/clean.md" "$staged_nl/$nl_name"
 (cd "$staged_nl" && git add -- "$nl_name") || exit 1
 
+# git reports an edited, renamed archive as a rename and a symlink replaced by
+# an archive as a type change, so neither reaches the built-in reader unless
+# it asks for them.
+fixture_repo() {
+  git init -q "$1" &&
+    git -C "$1" config user.email fixture@example.invalid &&
+    git -C "$1" config user.name Fixture &&
+    git -C "$1" config commit.gpgsign false
+}
+staged_rename="$tmp/staged-rename"
+fixture_repo "$staged_rename" || exit 1
+cp "$tidy/docs.tar" "$staged_rename/a.tar"
+(cd "$staged_rename" && git add a.tar && git commit --no-verify -qm init &&
+  git mv a.tar b.tar) >/dev/null 2>&1 || exit 1
+tar -cf "$staged_rename/b.tar" -C "$src" clean.md key.pem || exit 1
+(cd "$staged_rename" && git add b.tar) || exit 1
+case "$(cd "$staged_rename" && git diff --cached --name-status)" in
+  R*) echo "ok: fixture: the edited archive stages as a rename" ;;
+  *)
+    echo "FAIL: fixture: the edited archive did not stage as a rename" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+
+staged_type="$tmp/staged-type"
+fixture_repo "$staged_type" || exit 1
+(cd "$staged_type" && ln -s elsewhere notes.txt && git add notes.txt &&
+  git commit --no-verify -qm init && rm notes.txt) >/dev/null 2>&1 || exit 1
+cp "$leaky/k.tar" "$staged_type/notes.txt"
+(cd "$staged_type" && git add notes.txt) || exit 1
+
 locked="$tmp/locked"
 mkdir -p "$locked"
 cp "$leaky/k.tar" "$locked/blob.bin"
@@ -156,6 +187,16 @@ run_cases() {
   assert_eq "$label: a staged archive holding a key exits 1" "1" "$rc"
   assert_finding "$label: the staged finding names the path" "notes.txt" "$out"
   assert_not_contains "$label: the staged value is redacted" "$pk_body" "$out"
+
+  out="$(cd "$staged_rename" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a renamed archive given a key exits 1" "1" "$rc"
+  assert_finding "$label: the rename finding names the new path" "b.tar" "$out"
+
+  out="$(cd "$staged_type" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a symlink replaced by an archive holding a key exits 1" "1" "$rc"
+  assert_finding "$label: the type-change finding names the path" "notes.txt" "$out"
 
   out="$(screen "$tidy" 2>&1)"
   rc=$?
