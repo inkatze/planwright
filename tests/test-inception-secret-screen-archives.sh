@@ -65,6 +65,7 @@ stub="$tmp/stub"
 mkdir -p "$stub"
 cat >"$stub/gitleaks" <<'STUB'
 #!/bin/sh
+[ -z "${GL_LOG:-}" ] || printf '%s\n' "$*" >>"$GL_LOG"
 for a in "$@"; do
   [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
 done
@@ -201,6 +202,12 @@ run_cases() {
   out="$(screen "$tidy" 2>&1)"
   rc=$?
   assert_eq "$label: a clean archive and gitleaks-clean text exit 0" "0" "$rc"
+  out="$(screen "$tidy/header.md" 2>&1)"
+  rc=$?
+  assert_eq "$label: gitleaks-clean text named alone exits 0" "0" "$rc"
+  out="$(screen "$tidy/docs.tar" 2>&1)"
+  rc=$?
+  assert_eq "$label: a clean archive named alone exits 0" "0" "$rc"
   out="$(cd "$staged_tidy" && screen --staged 2>&1)"
   rc=$?
   assert_eq "$label: the same pair staged exits 0" "0" "$rc"
@@ -217,11 +224,21 @@ run_cases() {
     out="$(screen "$locked" 2>&1)"
     rc=$?
     assert_eq "$label: an unreadable file in a directory refuses (exit 2)" "2" "$rc"
+    assert_contains "$label: the walk's own refusal is what refused it" "could not be screened" "$out"
   fi
   chmod 644 "$locked/blob.bin"
 }
 
 run_cases "stub gitleaks" "$stub:$PATH"
+
+# The walk hands its children only the NUL-bearing files and has them skip
+# gitleaks, which already read the tree: gitleaks sees the canary and the
+# directory, never a file inside it.
+gl_log="$tmp/gl.log"
+: >"$gl_log"
+GL_LOG="$gl_log" PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$leaky" >/dev/null 2>&1
+assert_not_contains "the walk's children do not run gitleaks again" "$leaky/" "$(cat "$gl_log")"
+assert_contains "gitleaks still scanned the directory itself" "$leaky" "$(cat "$gl_log")"
 
 # The NUL-byte test reads the file with tr. A read that fails there (the file
 # vanished or the disk errored after the readability check) must send the file
