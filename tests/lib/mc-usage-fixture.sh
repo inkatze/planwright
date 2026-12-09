@@ -5,7 +5,7 @@
 # claude, the status-line mirror pinned to the scratch tree, and the helpers
 # that write readings and run the watcher on the fixture's clock. The
 # sourcing suite sets `here` and `repo_root` and defines fail() and ok()
-# first.
+# first, and may set `tether_owner` to a pid for the cleanup to kill.
 
 # The fixture resolves paths through a cd in a command substitution.
 unset CDPATH
