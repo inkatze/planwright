@@ -585,6 +585,29 @@ func TestSwitchBack(t *testing.T) {
 	})
 }
 
+// REQ-H1.5: a slice whose switch cannot be written holds only itself; the
+// slices after it are still evaluated, and the failure is returned.
+func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
+	f := build(t, engine, sessions)
+	f.see(engine, "", sessionTypes...)
+	f.see(sessions, "")
+	f.clk.Advance(3 * day)
+	if _, err := f.db().Exec(`CREATE TRIGGER engine_unwritable BEFORE INSERT ON live_switches
+		WHEN NEW.slice = 'engine' BEGIN SELECT RAISE(ABORT, 'engine is unwritable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Evaluate(context.Background())
+	if err == nil || !strings.Contains(err.Error(), engine.Name) {
+		t.Errorf("the failing slice is not named: %v", err)
+	}
+	if len(out.Flips) != 1 || out.Flips[0].Slice != sessions.Name || !f.live(sessions, "any") {
+		t.Errorf("the slice after the failing one was not evaluated: %+v", out.Flips)
+	}
+	if f.live(engine, "any") {
+		t.Error("the failing slice is on")
+	}
+}
+
 // A shadow record takes only what its slice can be judged on.
 func TestObserveRefusesWhatTheSliceDoesNotName(t *testing.T) {
 	f := build(t, engine, sessions, question)

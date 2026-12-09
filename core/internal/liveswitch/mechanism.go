@@ -159,7 +159,9 @@ func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {
 
 // Evaluate is the core's own turn: it turns on every switch whose window has
 // closed clean with the must-allow check passing, and raises every window
-// still open at twice its length. A setting it cannot read holds them all.
+// still open at twice its length. A setting it cannot read holds them all. A
+// switch it cannot write holds that slice alone: the rest are still judged,
+// and the outcome comes back with every such failure joined.
 func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 	names := make([]string, 0, len(m.slices))
 	lengths := map[string]time.Duration{}
@@ -181,6 +183,7 @@ func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 	slices.Sort(names)
 	mustAllow := m.opts.MustAllow()
 	var out Outcome
+	var failed []error
 	for _, name := range names {
 		s := m.slices[name]
 		var flip *Flip
@@ -191,7 +194,8 @@ func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 			return w, nil
 		})
 		if err != nil {
-			return out, err
+			failed = append(failed, fmt.Errorf("liveswitch: slice %s: %w", name, err))
+			continue
 		}
 		if flip != nil {
 			out.Flips = append(out.Flips, *flip)
@@ -200,7 +204,7 @@ func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) {
 			out.Raised = append(out.Raised, *entry)
 		}
 	}
-	return out, nil
+	return out, errors.Join(failed...)
 }
 
 // advance is what the core does to one switch on its own checks: nothing, the
