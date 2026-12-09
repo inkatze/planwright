@@ -8,6 +8,9 @@
 # Portable bash 3.2 floor; runs under /bin/bash in CI (REQ-K1.5).
 set -u
 unset CDPATH
+# The fixtures' git calls and the detection's own must not follow a selector
+# inherited from a hook into the invoking repository.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/builder-guards.sh"
@@ -143,8 +146,8 @@ done
 # fault on an unset var and mask the original failure. Empty values are inert
 # under `rm -rf` with `-f`.
 tmp_py="$(mktemp -d)"
-tmp_md="" tmp_git="" tmp_ext="" tmp_bad="" tmp_jf="" tmp_bb="" tmp_zp="" tmp_empty="" tmp_zc=""
-trap 'rm -rf "$tmp_py" "$tmp_md" "$tmp_git" "$tmp_ext" "$tmp_bad" "$tmp_jf" "$tmp_bb" "$tmp_zp" "$tmp_empty" "$tmp_zc"' EXIT
+tmp_md="" tmp_git="" tmp_ext="" tmp_bad="" tmp_jf="" tmp_bb="" tmp_zp="" tmp_empty="" tmp_zc="" tmp_wc=""
+trap 'rm -rf "$tmp_py" "$tmp_md" "$tmp_git" "$tmp_ext" "$tmp_bad" "$tmp_jf" "$tmp_bb" "$tmp_zp" "$tmp_empty" "$tmp_zc" "$tmp_wc"' EXIT
 : >"$tmp_py/app.py"
 : >"$tmp_py/pyproject.toml"
 py_tools="$(/bin/bash "$SCRIPT" --core "$tmp_py" 2>/dev/null | tools_of)"
@@ -524,6 +527,310 @@ assert_exit "a second positional argument is a usage error" 2 $?
 assert_exit "an empty --catalog path is a usage error" 2 $?
 /bin/bash "$SCRIPT" --catalog= /tmp >/dev/null 2>&1
 assert_exit "an empty --catalog= path is a usage error" 2 $?
+
+# ---------------------------------------------------------------------------
+# --worker-checks: the routine test and dependency commands of each detected
+# stack, as worker_check_commands declarations, one per line.
+# ---------------------------------------------------------------------------
+tmp_wc="$(mktemp -d "${TMPDIR:-/tmp}/test-builder-guards-wc.XXXXXX")" || exit 1
+wc_run() { PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash "$SCRIPT" --worker-checks "$1" 2>/dev/null; }
+wc_has() {
+  # wc_has <label> <output> <declaration>
+  if printf '%s\n' "$2" | grep -Fqx -- "$3"; then pass "$1"; else fail "$1: '$3' missing from: $2"; fi
+}
+mkdir -p "$tmp_wc/ex" "$tmp_wc/go/sub" "$tmp_wc/js" "$tmp_wc/rs" "$tmp_wc/none" "$tmp_wc/nested/.claude/worktrees/w"
+: >"$tmp_wc/ex/mix.exs"
+: >"$tmp_wc/go/go.mod"
+: >"$tmp_wc/go/sub/a_test.go"
+: >"$tmp_wc/js/package.json"
+: >"$tmp_wc/rs/Cargo.toml"
+: >"$tmp_wc/none/README.md"
+: >"$tmp_wc/nested/.claude/worktrees/w/mix.exs"
+# Detection reads only what git tracks: wc_git commits a fixture's files.
+wc_git() { git -C "$1" init -q && git -C "$1" add -A; }
+mkdir -p "$tmp_wc/py" "$tmp_wc/x" "$tmp_wc/vend/deps/dep" "$tmp_wc/vend/_build/b" "$tmp_wc/vend/target/t"
+: >"$tmp_wc/py/pyproject.toml"
+: >"$tmp_wc/x/x.cfg"
+: >"$tmp_wc/vend/mix.exs"
+: >"$tmp_wc/vend/deps/dep/package.json"
+: >"$tmp_wc/vend/_build/b/Cargo.toml"
+: >"$tmp_wc/vend/target/t/pyproject.toml"
+mkdir -p "$tmp_wc/vend/node_modules/n" "$tmp_wc/vend/.venv/v" "$tmp_wc/vend/venv/v" "$tmp_wc/vend/vendor/v"
+: >"$tmp_wc/vend/node_modules/n/Cargo.toml"
+: >"$tmp_wc/vend/.venv/v/a_test.go"
+: >"$tmp_wc/vend/venv/v/go.mod"
+: >"$tmp_wc/vend/vendor/v/package.json"
+for d in ex go js rs py none nested x vend; do wc_git "$tmp_wc/$d"; done
+# A host's global ignore list must not make the excluded trees untracked.
+git -C "$tmp_wc/vend" add -f .
+git -C "$tmp_wc/nested" add -f .
+# An untracked dependency tree's manifest, the way `mix deps.get` leaves one.
+mkdir -p "$tmp_wc/ex/deps/dep"
+: >"$tmp_wc/ex/deps/dep/package.json"
+ex_out=$(wc_run "$tmp_wc/ex")
+assert_exit "--worker-checks exits clean" 0 $?
+out=$ex_out
+wc_has "elixir: mix test" "$out" "mix test"
+wc_has "elixir: mix test on paths" "$out" "mix test <path>..."
+wc_has "elixir: mix deps.get" "$out" "mix deps.get"
+out=$(wc_run "$tmp_wc/go")
+wc_has "go: go test on paths" "$out" "go test <path>..."
+wc_has "go: go vet on paths" "$out" "go vet <path>..."
+wc_has "go: go mod download" "$out" "go mod download"
+if [ "$(printf '%s\n' "$out" | sort | uniq -d)" = "" ]; then
+  pass "a declaration two detected guards share prints once"
+else
+  fail "duplicate declarations: $out"
+fi
+out=$(wc_run "$tmp_wc/js")
+wc_has "node: npm test" "$out" "npm test"
+wc_has "node: npm ci" "$out" "npm ci"
+out=$(wc_run "$tmp_wc/rs")
+wc_has "rust: cargo test" "$out" "cargo test"
+wc_has "rust: cargo fetch" "$out" "cargo fetch"
+out=$(wc_run "$tmp_wc/py")
+wc_has "python: pytest" "$out" "pytest"
+wc_has "python: pytest on paths" "$out" "pytest <path>..."
+mkdir -p "$tmp_wc/nestedcore/.claude/worktrees/w"
+: >"$tmp_wc/nestedcore/.claude/worktrees/w/mix.exs"
+# The shipped catalog's path signal (`tests/*.sh`) takes the -path branch.
+mkdir -p "$tmp_wc/nestedcore/.claude/worktrees/w/tests"
+: >"$tmp_wc/nestedcore/.claude/worktrees/w/tests/a.sh"
+if [ -z "$(/bin/bash "$SCRIPT" --core "$tmp_wc/nestedcore" 2>/dev/null)" ]; then
+  pass "a nested worktree's files detect nothing in --core mode either"
+else
+  fail "--core detected a guard under .claude/worktrees"
+fi
+cat >"$tmp_wc/catalog.yaml" <<'EOF'
+guards:
+  - id: test-x
+    category: test-runner
+    tool: x-test
+    detect: "x.cfg"
+    core: true
+    worker_checks: " x test ;; x fetch "
+breadth:
+  - id: breadth-x
+    category: test-runner
+    tool: x-breadth
+    detect: "x.cfg"
+    core: false
+    worker_checks: "x breadth"
+EOF
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/catalog.yaml" "$tmp_wc/x" 2>/dev/null)
+if [ "$out" = "x test
+x fetch" ]; then
+  pass "declarations are trimmed, empty ones dropped, breadth entries skipped"
+else
+  fail "fixture catalog printed: $out"
+fi
+case $ex_out in
+  *npm*) fail "an untracked deps/ manifest detected another stack: $ex_out" ;;
+  *) pass "an untracked dependency tree's manifest detects nothing" ;;
+esac
+out=$(wc_run "$tmp_wc/vend")
+if [ "$out" = "mix test
+mix test <path>...
+mix deps.get" ]; then
+  pass "a tracked manifest under a dependency or build tree detects nothing"
+else
+  fail "a vendored or build tree's manifest detected a stack: $out"
+fi
+# Signal globs: `.` is literal, `*` stops at `/`, and a signal with a `/`
+# matches the end of a tracked path.
+cat >"$tmp_wc/globcat.yaml" <<'EOF'
+guards:
+  - id: g-dot
+    category: test-runner
+    tool: g
+    detect: "x.cfg"
+    core: true
+    worker_checks: "g dot"
+  - id: g-slash
+    category: test-runner
+    tool: g
+    detect: "conf/*.ini"
+    core: true
+    worker_checks: "g slash"
+EOF
+mkdir -p "$tmp_wc/globno/conf/deep" "$tmp_wc/globno/a/conf/deep" "$tmp_wc/globyes/sub/conf" "$tmp_wc/globyes/d"
+: >"$tmp_wc/globno/xacfg"
+: >"$tmp_wc/globno/conf/deep/z.ini"
+: >"$tmp_wc/globno/a/conf/deep/z.ini"
+: >"$tmp_wc/globyes/sub/conf/k.ini"
+: >"$tmp_wc/globyes/d/x.cfg"
+# Each anchors one end of a signal: a bare one's start and end, a slash one's
+# leading `/` and its end.
+mkdir -p "$tmp_wc/globno/myconf"
+: >"$tmp_wc/globno/ax.cfg"
+: >"$tmp_wc/globno/x.cfg.orig"
+: >"$tmp_wc/globno/myconf/z.ini"
+: >"$tmp_wc/globno/conf/z.ini.bak"
+wc_git "$tmp_wc/globno"
+wc_git "$tmp_wc/globyes"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/globcat.yaml" "$tmp_wc/globno" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a signal's '.' is literal and its '*' never crosses '/'"
+else
+  fail "signal globs over-matched: $out"
+fi
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/globcat.yaml" "$tmp_wc/globyes" 2>/dev/null)
+if [ "$out" = "g dot
+g slash" ]; then
+  pass "a bare signal matches a file name, a dir/glob signal a path's end"
+else
+  fail "signal globs under-matched: $out"
+fi
+# `?` is one character that is not `/`; a bracket is literal, so a signal
+# holding one matches only its own name.
+cat >"$tmp_wc/qcat.yaml" <<'EOF'
+guards:
+  - id: g-q
+    category: test-runner
+    tool: g
+    detect: "q?.cfg"
+    core: true
+    worker_checks: "g q"
+  - id: g-br
+    category: test-runner
+    tool: g
+    detect: "[ab].cfg"
+    core: true
+    worker_checks: "g br"
+EOF
+mkdir -p "$tmp_wc/qno" "$tmp_wc/qyes"
+: >"$tmp_wc/qno/q.cfg"
+: >"$tmp_wc/qno/qab.cfg"
+: >"$tmp_wc/qno/a.cfg"
+: >"$tmp_wc/qyes/qa.cfg"
+: >"$tmp_wc/qyes/[ab].cfg"
+wc_git "$tmp_wc/qno"
+wc_git "$tmp_wc/qyes"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/qcat.yaml" "$tmp_wc/qno" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a signal's '?' is one character and a bracket never a class"
+else
+  fail "a '?' or bracket signal over-matched: $out"
+fi
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/qcat.yaml" "$tmp_wc/qyes" 2>/dev/null)
+if [ "$out" = "g q
+g br" ]; then
+  pass "a '?' signal matches one character, a bracket signal its literal name"
+else
+  fail "a '?' or bracket signal under-matched: $out"
+fi
+# A checkout that tracks nothing matches no signal, not even a bare `*`.
+cat >"$tmp_wc/starcat.yaml" <<'EOF'
+guards:
+  - id: g-star
+    category: test-runner
+    tool: g
+    detect: "*"
+    core: true
+    worker_checks: "g star"
+  - id: g-star-slash
+    category: test-runner
+    tool: g
+    detect: "*/*"
+    core: true
+    worker_checks: "g star slash"
+EOF
+mkdir -p "$tmp_wc/empty"
+git -C "$tmp_wc/empty" init -q
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/starcat.yaml" "$tmp_wc/empty" 2>/dev/null)
+if [ -z "$out" ]; then
+  pass "a checkout tracking nothing matches no signal"
+else
+  fail "an empty tracked list matched: $out"
+fi
+# A `git` signal fires on any checkout; a `manual` one never does, even
+# beside a tracked file of that name.
+cat >"$tmp_wc/signalcat.yaml" <<'EOF'
+guards:
+  - id: g-git
+    category: test-runner
+    tool: g
+    detect: "git"
+    core: true
+    worker_checks: "g git"
+  - id: g-manual
+    category: test-runner
+    tool: g
+    detect: "manual"
+    core: true
+    worker_checks: "g manual"
+EOF
+mkdir -p "$tmp_wc/signals"
+: >"$tmp_wc/signals/manual"
+wc_git "$tmp_wc/signals"
+out=$(/bin/bash "$SCRIPT" --worker-checks --catalog "$tmp_wc/signalcat.yaml" "$tmp_wc/signals" 2>/dev/null)
+if [ "$out" = "g git" ]; then
+  pass "a git signal always fires and a manual one never does"
+else
+  fail "git/manual signals printed: $out"
+fi
+# A tracked name git would C-quote (a quote or backslash in a directory)
+# still detects: the list is read NUL-separated.
+mkdir -p "$tmp_wc/quoted"
+git -C "$tmp_wc/quoted" init -q
+qblob=$(printf '' | git -C "$tmp_wc/quoted" hash-object -w --stdin)
+printf '100644 %s\t%s\n' "$qblob" 'we"ird/package.json' "$qblob" 'back\slash/mix.exs' \
+  | git -C "$tmp_wc/quoted" update-index --index-info
+out=$(wc_run "$tmp_wc/quoted")
+wc_has "a quoted directory's manifest detects its stack" "$out" "npm test"
+wc_has "a backslashed directory's manifest detects its stack" "$out" "mix test"
+mkdir -p "$tmp_wc/nlname"
+git -C "$tmp_wc/nlname" init -q
+nblob=$(printf '' | git -C "$tmp_wc/nlname" hash-object -w --stdin)
+printf '100644 %s\tx\npackage.json\000' "$nblob" | git -C "$tmp_wc/nlname" update-index -z --index-info
+if [ -z "$(wc_run "$tmp_wc/nlname")" ]; then
+  pass "a name's part after a newline never reads as a file name"
+else
+  fail "a newline inside a tracked name detected a stack"
+fi
+# A launcher that ignores SIGPIPE passes it on: a match found early in a
+# long tracked list must not leave a writer's "Broken pipe" on stderr, which
+# the session record reads as a failed detection.
+mkdir -p "$tmp_wc/big"
+git -C "$tmp_wc/big" init -q
+blob=$(printf '' | git -C "$tmp_wc/big" hash-object -w --stdin)
+awk -v b="$blob" 'BEGIN {
+  printf "100644 %s\t0/package.json\n", b
+  for (i = 0; i < 6000; i++) printf "100644 %s\ta/a-long-enough-file-name-to-fill-a-pipe-buffer-%06d.txt\n", b, i
+}' | git -C "$tmp_wc/big" update-index --index-info
+out=$(PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash -c 'trap "" PIPE; exec /bin/bash "$0" --worker-checks "$1"' "$SCRIPT" "$tmp_wc/big" 2>"$tmp_wc/big.err")
+if [ ! -s "$tmp_wc/big.err" ] && printf '%s\n' "$out" | grep -Fqx 'npm test'; then
+  pass "an ignored SIGPIPE over a long tracked list leaves stderr empty"
+else
+  fail "with SIGPIPE ignored: out=$out err=$(head -c 300 "$tmp_wc/big.err")"
+fi
+mkdir -p "$tmp_wc/nogit"
+: >"$tmp_wc/nogit/mix.exs"
+out=$(PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_ADOPTER_OVERLAY="$tmp_wc/no-adopter" /bin/bash "$SCRIPT" --worker-checks "$tmp_wc/nogit" 2>/dev/null)
+rc=$?
+if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
+  pass "--worker-checks outside a git checkout prints nothing and fails"
+else
+  fail "--worker-checks outside git: rc=$rc out=$out"
+fi
+/bin/bash "$SCRIPT" --core --worker-checks "$tmp_wc/ex" >/dev/null 2>&1
+assert_exit "--core with --worker-checks is a usage error" 2 $?
+out=$(wc_run "$tmp_wc/none")
+if [ -z "$out" ]; then pass "no detected stack prints nothing"; else fail "no stack printed: $out"; fi
+out=$(wc_run "$tmp_wc/nested")
+if [ -z "$out" ]; then
+  pass "a nested worktree's files never detect a stack"
+else
+  fail "a file under .claude/worktrees detected a stack: $out"
+fi
+out=$ex_out
+if [ -z "$out" ]; then
+  fail "--worker-checks printed nothing for a detected stack"
+elif printf '%s\n' "$out" | grep -q "	"; then
+  fail "--worker-checks printed a guard row, not a declaration"
+else
+  pass "--worker-checks prints declarations only"
+fi
 
 if [ "$failures" -eq 0 ]; then
   echo "all builder-guards tests passed"

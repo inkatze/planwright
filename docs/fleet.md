@@ -1124,8 +1124,9 @@ program its write scan refuses, as the `worker_check_commands` row of
 `docs/options-reference.md` lists), so `git commit -m <msg> && git push origin
 <unit branch>` and `mise run check && git push origin <unit branch>` run
 unprompted. A partner joined by `;`, a line break, `||`, `|` or `&`, a partner after
-the act, and any file write, other git act or non-step plugin script in the
-command keep it prompting. `docs/options-reference.md`
+the act, and any file write, other git act, or plugin script other than a step
+script or the step resolver `resolve-steps.sh` in the command keep it
+prompting. `docs/options-reference.md`
 (`worker_self_approval`) has the full conditions.
 
 Three more routine classes need no policy arm. The operator's installed
@@ -1136,25 +1137,28 @@ review thread passes when the guard's own read of the forge shows the first
 comment from a `[bot]` login and no comment from anyone but a bot or the
 authenticated account itself, on the unit's own open pull request.
 
-`mix ci`, `mix format` and `mix test`, with a short flag list and relative
-paths of the worktree, and a bare `mix deps.get`, directly or through
-`mise exec --`, run unprompted only in a session whose record names a
+Outside the check commands below, `mix ci`, `mix format` and `mix test`,
+with a short flag list and relative paths of the worktree, and a bare
+`mix deps.get`, directly or through `mise exec --`, run unprompted only in a
+session whose record names a
 unit branch (the record of a `planwright/<spec>/spec`, `spec-rework` or
 `amendment-<n>` branch names a PR base but keeps prompting), and only while
 the diff of the worktree against the merge base with
 `refs/remotes/<pr_base>`, the untracked and ignored
 files, and the assume-unchanged and skip-worktree flags show nothing but
 images. Anything else the PR adds or changes keeps prompting, documents
-included (a base can read one as code), so committed code cannot be run
-unprompted, and so does an ignored `_build` or `deps` directory, which can hold
-planted code. Step records keep the rule above: a `--start` or `--end` the
+included (a base can read one as code), and so does an ignored `_build` or
+`deps` directory, which can hold planted code, so this rule never runs
+committed code unprompted. Step records keep the rule above: a `--start` or `--end` the
 caller supplies prompts. So mid-task, with the worker's own edits and the
-build directories in place, a test run passes only as one of the
-repository's declared check commands (`worker_check_commands` in
+build directories in place, a test run passes only as a check command in the
+session record: one the repository declares (`worker_check_commands` in
 `docs/options-reference.md`), for example
-`mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`:
-declaring a runner is the repository's choice to let workers run their own
-code through it.
+`mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`,
+or a detected stack's routine command, which `worker_stack_checks` adds by
+default. Either way the worker runs its own code through the runner: a
+repository that wants those runs to prompt sets `worker_stack_checks` to
+`false` and declares none.
 
 Every rule reads a command with its routine wrappers taken off: leading
 locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
@@ -2995,8 +2999,12 @@ nor refuses, so a duplicate shows up only in the session listing.
 **A repository's own check commands.** A worker may not edit the mise
 configuration, so a repository whose tests run through their own runner
 (`mix test`, `cargo test`, a `bin/check` script) would otherwise prompt on
-every run. Declare those commands in `worker_check_commands` and the worker's
-command guard approves them by shape. A declaration is literal words plus the
+every run. The routine test, lint and dependency commands of each stack the
+builder detects (`mix test`, `mix deps.get`, `go test`, `npm test`, `npm ci`
+and the like, `config/guard-catalog.yaml`'s `worker_checks`) are approved
+with no setup, unless `worker_stack_checks` is `false`. Declare any other
+command in `worker_check_commands` and the worker's command guard approves
+it by shape the same way. A declaration is literal words plus the
 placeholders `<word>` (a token with no `/`), `<int>` and `<path>` (a path
 inside the worktree, never a hooks, git or tool configuration path, even
 with a `:<line>` suffix), the last

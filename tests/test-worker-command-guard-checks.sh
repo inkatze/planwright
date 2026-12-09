@@ -72,6 +72,64 @@ for col in 2 3 4; do
   assert_allow "A1.18: approved under policy column $col too" "mix test test/a_test.exs" Bash "$WT"
 done
 
+echo "### a <path> whose first component names nothing (a go import path)"
+under "$(with_checks checks.go 1 'go test <path>...')"
+assert_allow "a ./-led go package pattern" "go test ./..." Bash "$WT"
+assert_allow "a ./-led go package" "go test ./test" Bash "$WT"
+assert_allow "the current go package" "go test ." Bash "$WT"
+assert_defer "a go import path whose first component is a worktree directory" "go test test/not-yet" Bash "$WT"
+assert_defer "a standard-library import path" "go test os/exec" Bash "$WT"
+assert_defer "a module import path, which can fetch the module" "go test example.com/m/x" Bash "$WT"
+assert_defer "a bare word naming nothing" "go test fmt" Bash "$WT"
+# The worker can create what a path names, so existence proves nothing to go:
+# only a `.`-led word is a directory to it.
+mkdir -p "$WT/os" "$WT/example.com"
+: >"$WT/all"
+: >"$WT/..."
+assert_defer "an import path after the worker made its first directory" "go test os/exec" Bash "$WT"
+assert_defer "a module path after the worker made its first directory" "go test example.com/m" Bash "$WT"
+assert_defer "the all pattern, a file of that name present" "go test all" Bash "$WT"
+assert_defer "the ... pattern, a file of that name present" "go test ..." Bash "$WT"
+under "$(with_checks checks.gocase 1 'GO test <path>...; bin/go test <path>...')"
+assert_defer "an import path through an upper-case GO" "GO test os/exec" Bash "$WT"
+assert_allow "a ./-led package through an upper-case GO" "GO test ./..." Bash "$WT"
+assert_defer "an import path through a path-led bin/go" "bin/go test os/exec" Bash "$WT"
+assert_allow "a ./-led package through a path-led bin/go" "bin/go test ./..." Bash "$WT"
+rm -rf "$WT/os" "$WT/example.com" "$WT/all" "$WT/..."
+under "$(with_checks checks.gomise 1 'mise exec -- go test <path>...')"
+mkdir -p "$WT/os"
+assert_defer "an import path through a declared mise exec runner" "mise exec -- go test os/exec" Bash "$WT"
+assert_allow "a ./-led package through a declared mise exec runner" "mise exec -- go test ./..." Bash "$WT"
+# A go declaration tried first must not hold a later runner to go's rule.
+under "$(with_checks checks.gomix 1 'mise exec -- go test <path>...; mise exec -- pytest <path>...')"
+assert_allow "a non-go runner declared after a go one" "mise exec -- pytest test" Bash "$WT"
+assert_defer "the go runner in the same record still held to ./" "mise exec -- go test os/exec" Bash "$WT"
+under "$(with_checks checks.goabs 1 'mise exec -- /opt/pw-none/bin/go test <path>...; mise exec -- GO test <path>...')"
+assert_defer "an import path through an absolute go runner" "mise exec -- /opt/pw-none/bin/go test os/exec" Bash "$WT"
+assert_allow "a ./-led package through an absolute go runner" "mise exec -- /opt/pw-none/bin/go test ./..." Bash "$WT"
+assert_defer "an import path through an upper-case runner after mise exec" "mise exec -- GO test os/exec" Bash "$WT"
+assert_allow "a ./-led package through an upper-case runner after mise exec" "mise exec -- GO test ./..." Bash "$WT"
+# Any literal word naming go, or a versioned go binary, makes it a go declaration.
+under "$(with_checks checks.gover 1 'mise exec go@1.22 -- go test <path>...; mise x -- go test <path>...; go1.22.3 test <path>...')"
+assert_defer "an import path through a tool-pinned mise exec" "mise exec go@1.22 -- go test os/exec" Bash "$WT"
+assert_defer "the all pattern through a tool-pinned mise exec" "mise exec go@1.22 -- go test all" Bash "$WT"
+assert_allow "a ./-led package through a tool-pinned mise exec" "mise exec go@1.22 -- go test ./..." Bash "$WT"
+assert_defer "an import path through mise x" "mise x -- go test example.com/m" Bash "$WT"
+assert_allow "a ./-led package through mise x" "mise x -- go test ./..." Bash "$WT"
+assert_defer "an import path through a versioned go binary" "go1.22.3 test os/exec" Bash "$WT"
+assert_allow "a ./-led package through a versioned go binary" "go1.22.3 test ./..." Bash "$WT"
+# A go `<word>` can never be `.`-led, so it matches nothing: go reads it as a
+# package or a pattern.
+under "$(with_checks checks.goword 1 'go test <word>; GO vet <word>...; mise x -- go test <word>; mix credo <word>')"
+assert_defer "the all pattern through a go <word>" "go test all" Bash "$WT"
+assert_defer "the std pattern through a go <word>" "go test std" Bash "$WT"
+assert_defer "a module path through a go <word>" "go test example.com" Bash "$WT"
+assert_defer "a pattern through an upper-case GO <word>..." "GO vet all std" Bash "$WT"
+assert_defer "a pattern through a mise x go <word>" "mise x -- go test all" Bash "$WT"
+assert_allow "a non-go <word> in the same record still matches" "mix credo strict" Bash "$WT"
+rmdir "$WT/os"
+under "$REC"
+
 echo "### REQ-A1.18 — nothing else"
 under "$REC"
 assert_defer "A1.18: a repeat needs one word" "mix test" Bash "$WT"
@@ -121,7 +179,10 @@ assert_defer "A1.18: a write redirect" "mix test test > build/out.txt" Bash "$WT
 assert_defer "A1.18: an undeclared segment after a declared one" "mix test test; rm -rf build" Bash "$WT"
 assert_defer "A1.18: a cd out of the worktree" "cd $OUT_DIR && mix test test/a_test.exs" Bash "$WT"
 assert_defer "A1.18: a working directory outside the worktree" "mix test test/a_test.exs" Bash "$OUT_DIR"
-
+# A top-level `cd X;` out of the worktree is approved on its own, and what
+# follows then runs there, not where the hook's cwd says.
+assert_defer "A1.18: a check command after a top-level cd out" "cd $OUT_DIR; mix test test/a_test.exs" Bash "$WT"
+assert_defer "A1.18: a literal check command after a top-level cd out" "cd $OUT_DIR; mix format --check-formatted" Bash "$WT"
 echo "### REQ-A1.19 — the deny block and the floor win over every declaration"
 assert_defer "A1.19: a declared shape the deny block alone matches" "git config core.hooksPath x" Bash "$WT"
 assert_defer "A1.19: a declared reserved act" "git reset --hard origin" Bash "$WT"
@@ -252,14 +313,14 @@ RDECLS="$RDECLS; docker <word>...; flock <path> <word>; perl5.34 <path>"
 RDECLS="$RDECLS; GO run <path>; go -C <path> run <path>; mix lint --cmd=rm; gtouch <path>"
 RDECLS="$RDECLS; tcsh <path>; zstd <path>; tmux <word>; julia <path>; gcc <path>"
 under "$(with_checks scan 1 "$RDECLS")"
-for r in "make check" "cargo test" "go test test" "pytest test" "mise exec -- pytest test"; do
+for r in "make check" "cargo test" "go test ./test" "pytest test" "mise exec -- pytest test"; do
   assert_allow "F1.11: declared $r still partners the own push" \
     "$r && git push origin $CORPUS_UNIT_BRANCH" Bash "$WT"
 done
 for r in "mise exec -- GIT status" "RM build.txt" "make check SHELL=bash" "make check X=rm" \
-  "go run test" "elixir -e exit" "gsed -i 1d build.txt" "java Main" "vim build.txt" \
+  "go run ./test" "elixir -e exit" "gsed -i 1d build.txt" "java Main" "vim build.txt" \
   "sponge build.txt" "gzip build.txt" "sqlite3 build.txt" "ssh host" "docker run img" \
-  "flock build.txt make" "perl5.34 build.txt" "GO run test" "go -C test run test" \
+  "flock build.txt make" "perl5.34 build.txt" "GO run ./test" "go -C ./test run ./test" \
   "mix lint --cmd=rm" "gtouch build.txt" "tcsh build.txt" "zstd build.txt" "tmux new" \
   "julia build.txt" "gcc build.txt"; do
   assert_allow "F1.11: declared $r, alone as before" "$r" Bash "$WT"

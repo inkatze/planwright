@@ -24,7 +24,14 @@ each assert_defer "a --worktree with a doubled slash and a dot" "$SREC --worktre
 each assert_defer "a --worktree with a doubled slash" "$SREC --worktree $WT// new-run"
 each assert_defer "a --worktree with no value" "$SREC --worktree"
 each assert_defer "a --worktree through an untracked variable" "$SREC --worktree \$W new-run"
-each assert_defer "another leading word" "$SREC --help"
+each assert_defer "another leading word" "$SREC --verbose new-run"
+each assert_defer "--help before a verb" "$SREC --help new-run"
+each assert_allow "usage alone, which opens no cache" "$SREC --help"
+# step-run.sh has no help arm: it reads the session record and runs the
+# resolver's check first, so the call is held to the own worktree like a verb.
+one assert_defer "step-run.sh usage from another worktree" "$SRUN --help" "$OTHER_WT"
+one assert_defer "step-record.sh usage from another worktree" "$SREC -h" "$OTHER_WT"
+one_nowt assert_defer "step-run.sh usage with no worktree recorded" "$SRUN --help"
 each assert_defer "an option before the verb" "$SREC -x new-run"
 each assert_defer "an unknown step-record verb" "$SREC frobnicate"
 each assert_defer "an unknown step-run verb" "$SRUN write --run 000001"

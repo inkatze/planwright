@@ -198,9 +198,9 @@ scope. The fixture tables assert one settings fragment in isolation, and the
 file-tool path rules (M10) are the only non-Bash rules modeled. The tower
 profile's `mcp__*__` deny entries rely on deny-rule tool-name globs, which
 this model does not cover; `tests/test-tower-settings-hook-wiring.sh` checks
-them against a shell-glob stand-in instead. Bare tool-name allow entries other
-than the file tools (`Grep`, `Glob`) are declared outside the
-model by name in the test.
+them against a shell-glob stand-in instead. The bare tool-name allow entries
+the model leaves out (the file tools `Grep` and `Glob`, and `WebSearch`) are
+declared outside the model by name in the test.
 
 **MB-7 — `case` statements.** The structured reading does not parse a
 `case` statement's arms; it reports a subcommand no allow rule matches in
@@ -509,9 +509,10 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   spelling of the home directory (a symlinked or bind-mounted home), and a
   recased spelling on a case-insensitive filesystem (MA-2).
   `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` in a process environment is out of
-  the file tools' reach. Other execution-bearing user files (`~/.ssh/config`,
-  `init.templateDir` targets, gpg configuration, shell rc files) stay open too:
-  the profile denies named paths over open file tools.
+  the file tools' reach. Other execution-bearing user files (`init.templateDir`
+  targets, shell rc files) stay open too: the profile denies named paths over
+  open file tools. `~/.ssh/config` and the gpg configuration are closed by the
+  credential-store Read denies below, which bind the edit tools too.
 - **The guard's trust inputs** (REQ-G1.8): the launcher's session records
   (`session-records/*.record` under any fleet home), the stream-json
   launcher's per-worker state folders (`streamjson/<worker>/`), which a
@@ -537,15 +538,25 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   folder as on any path, and the static `ls` and `stat` allows list it;
   only an OS-level sandbox closes that. A recased spelling on a
   case-insensitive filesystem stays open too (MA-2).
+- **The home's credential stores:** the home-directory names the command
+  guard's `secret_lexical` defers: each credential folder (`~/.ssh`, `~/.aws`,
+  `~/.config/gh` and the rest) by itself and with everything under it, and each
+  credential file (`~/.netrc`, `~/.npmrc` and the rest) by name.
+  `WebSearch` runs unprompted, so a secret the Read tool opened could
+  otherwise leave the machine in a search query. The rules are home-anchored:
+  a project's own `.npmrc` or `.docker/` stays readable, and another account's
+  home or an alternate spelling of the home stays open. A recased spelling on a
+  case-insensitive filesystem stays open too (MA-2), though the command guard
+  matches these names in any case.
 - **What these rules do not cover:** the other secret locations the command
-  guard defers (the home's credential files, `/etc/shadow`, `/dev/fd`). The
-  file tools and the static `ls` and `stat` allow rules never reach the guard,
-  so those reads run unprompted; Read denies for them, and dropping those two
-  static rules so the guard decides, are a recorded follow-up.
+  guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
+  and `stat` allow rules never reach the guard, so those reads run unprompted;
+  Read denies for them, and dropping those two static rules so the guard
+  decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
-rows above, and the home-anchored git config rules is anchored at the
-filesystem root (`//`), never at the settings file, whose directory is the
+rows above, and the home-anchored git config and credential-store rules is
+anchored at the filesystem root (`//`), never at the settings file, whose directory is the
 plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
 worktree under its primary checkout picks up the
@@ -555,7 +566,8 @@ exception, matched relative to the working directory on purpose: a worktree
 usually sits under its primary checkout's `.claude/worktrees/`, and a
 root-anchored `.claude` rule would refuse every file the worker edits. The two
 `~/` git config rules are home-anchored because the files they name sit at the
-home directory's top level. The root-anchored directory rules cost the same kind
+home directory's top level, and the credential-store rules so that a project's
+own file of the same name stays readable. The root-anchored directory rules cost the same kind
 of over-refusal: a worktree checked out beneath a directory named `.config`,
 `.mise`, `mise-tasks`, `.mise-tasks`, `mise/conf.d`, `mise/tasks`, one of
 mise's own directories below, or a lefthook directory (a dotfiles checkout
@@ -693,7 +705,16 @@ What still runs code a worker wrote without a prompt:
   prompts while a file of that name sits in the working directory and not in
   the base. A declaration whose `<path>` is the
   script it runs (`bash <path>`) admits any file in the worktree, committed or
-  not, so it is the repository's own choice to make.
+  not, so it is the repository's own choice to make. A detected stack's
+  routine commands (the guard catalog's `worker_checks`, which
+  `worker_stack_checks` adds by default) are check commands too, held to every rule
+  above; with no file named in their words, they run whatever manifest, build
+  script, install hook and test file the worker wrote.
+  `worker_stack_checks: false` puts them all behind a prompt. An adopter or
+  machine-local overlay entry superseding a catalog entry drops that entry's
+  commands, as does a repo-tracked one without its own `worker_checks`; a
+  repo-tracked one with its own replaces that entry's list. A stack spread
+  over several entries keeps the commands of each one left unsuperseded.
 - **What a trusted script reaches.** The guard checks the script it runs,
   not a path it is handed, a sibling it sources or calls, or a test file it
   globs, any of which a worker may have written or edited. A declared step

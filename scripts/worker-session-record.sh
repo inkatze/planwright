@@ -105,7 +105,9 @@
 #                      LEFTHOOK_EXCLUDE (scripts/fleet-dispatch-env.sh)
 #   check_commands     worker_check_commands, last value wins, read at the
 #                      primary checkout like the policy, a malformed overlay
-#                      layer or a failed read dropping it; its `;`-separated
+#                      layer or a failed read dropping it, then the stack
+#                      commands builder-guards.sh --worker-checks detects there
+#                      unless worker_stack_checks is false; its `;`-separated
 #                      declarations trimmed, empty ones skipped, and those past
 #                      2048 bytes dropped with a warning. The guard parses each
 #                      declaration and drops a malformed one. Omitted when empty
@@ -155,6 +157,8 @@ MAX_CHECKS_LEN=2048
 # scripts/policy-guard.sh, scripts/worker-branch-sync.sh,
 # scripts/converge-sync-main.sh; they change together).
 MAX_RECORD_SIZE=4096
+# Seconds the stack detection may take at a launch.
+STACK_DETECT_SECONDS=10
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 
 die() {
@@ -361,6 +365,33 @@ if [ -n "$primary" ]; then
   if [ "${#raw}" -gt $((MAX_CHECKS_LEN * 4)) ]; then
     raw=''
     printf '%s: worker_check_commands is far past %s bytes; the worker gets no check commands\n' "$me" "$MAX_CHECKS_LEN" >&2
+  fi
+  # The detected stack's routine commands follow the declared ones. Detection
+  # reads the primary checkout's git index, never the worker's worktree. The
+  # catalog comes from the layers alone, never the launch environment, and a
+  # run that warns (an overlay that did not apply), fails, overruns the bound
+  # or has no scratch file adds none, aloud: the seed's wider list would
+  # otherwise stand in for the narrowing an overlay meant.
+  knob=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary /bin/sh "$script_dir/resolve-config-knob.sh" \
+    --key worker_stack_checks --type enum --values 'true false' --fallback false --degrade false </dev/null) || knob=false
+  if [ "$knob" = true ]; then
+    errf=$(mktemp "${TMPDIR:-/tmp}/worker-session-record.XXXXXX" 2>/dev/null) || errf=''
+    stack=''
+    if [ -z "$errf" ] || ! stack=$(unset PLANWRIGHT_GUARD_CATALOG && cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
+      /bin/sh "$script_dir/bounded-run.sh" -k 2 "$STACK_DETECT_SECONDS" \
+      /bin/bash "$script_dir/builder-guards.sh" --worker-checks . 2>"$errf" </dev/null) || [ -s "$errf" ]; then
+      stack=''
+      printf '%s: the stack could not be detected; the worker gets no stack check commands\n' "$me" >&2
+    fi
+    [ -z "$errf" ] || rm -f "$errf"
+    stack=$(printf '%s' "$stack" | tr '\n' ';')
+    case $stack in
+      *[[:cntrl:]]*)
+        stack=''
+        printf '%s: the stack check commands hold a control character; the worker gets none\n' "$me" >&2
+        ;;
+    esac
+    raw=${raw:+$raw;}$stack
   fi
   dropped=0
   while [ -n "$raw" ]; do

@@ -22,12 +22,25 @@
 #   detect    space-separated detection signals: a glob (matched by file name,
 #             or by relative path when it contains "/"), or the literal "git"
 #             (matches inside a git work tree). The guard fires if ANY signal
-#             matches.
+#             matches. --worker-checks reads `*` and `?` only, neither
+#             crossing `/`: a bracket class is matched literally, so it fails
+#             closed.
 #   core      true for the universal core catalog (REQ-G1.2); false/absent for
 #             breadth dimensions that are catalogued and growable but advisory.
 #   disposition  optional: the finding category a raised finding takes, as a
 #             slug, auto-applicable | agent-resolvable | needs-sign-off
 #             (doctrine/finding-categorization.md)
+#   worker_checks  optional: the stack's routine test, lint and dependency
+#             commands a dispatched worker runs without a prompt,
+#             `;`-separated, in worker_check_commands' declaration syntax
+#             (config/defaults.yml). `builder-guards.sh --worker-checks`
+#             prints them for the detected guards; the worker's session
+#             record takes them at launch unless worker_stack_checks is
+#             false. Only test, lint and dependency verbs belong here: a
+#             declaration runs repository code unprompted. Read from this
+#             seed and the repo-tracked overlay as committed only; an adopter or
+#             machine-local overlay's worker_checks are ignored, and so is
+#             PLANWRIGHT_GUARD_CATALOG at launch.
 #
 # The reader is a constrained awk parser, not full YAML: keep list items at
 # two-space and fields at four-space indentation, and values unquoted or
@@ -91,6 +104,7 @@ guards:
     tool: pytest
     detect: "*.py pyproject.toml"
     core: true
+    worker_checks: "pytest; pytest <path>..."
 
   # --- JavaScript / TypeScript ------------------------------------------
   - id: format-js
@@ -113,6 +127,7 @@ guards:
     tool: package-json-test
     detect: "package.json"
     core: true
+    worker_checks: "npm test; npm ci"
 
   # --- Go ----------------------------------------------------------------
   - id: format-go
@@ -125,6 +140,21 @@ guards:
     tool: go-vet
     detect: "*.go go.mod"
     core: true
+    worker_checks: "go vet; go vet <path>...; go mod download"
+  - id: test-go
+    category: test-runner
+    tool: go-test
+    detect: "*_test.go"
+    core: true
+    worker_checks: "go test; go test <path>...; go mod download"
+
+  # --- Elixir ------------------------------------------------------------
+  - id: test-elixir
+    category: test-runner
+    tool: mix-test
+    detect: "mix.exs"
+    core: true
+    worker_checks: "mix test; mix test <path>...; mix deps.get"
 
   # --- Rust --------------------------------------------------------------
   - id: format-rust
@@ -137,6 +167,12 @@ guards:
     tool: clippy
     detect: "*.rs Cargo.toml"
     core: true
+  - id: test-rust
+    category: test-runner
+    tool: cargo-test
+    detect: "Cargo.toml"
+    core: true
+    worker_checks: "cargo test; cargo fetch"
 
   # --- Repo-wide (git-signalled) ----------------------------------------
   - id: secret-scan
