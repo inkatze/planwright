@@ -246,8 +246,21 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A git hook exports these; inherited, they would point the init, and the
+	// resolver's own git calls, at the repository running the suite.
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+		"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", other).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(other, ".git")); err != nil {
+		t.Fatalf("git init made no repository at %s: %v", other, err)
 	}
 	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", adopter)
 	t.Setenv("CLAUDE_PLUGIN_DATA", data)
