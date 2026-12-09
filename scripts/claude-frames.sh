@@ -17,39 +17,63 @@
 #   frame  received  session-util  session-reset  weekly-util  weekly-reset  end
 # The session window is the frame's five_hour window and the weekly its
 # seven_day; a utilization is the frame's fraction (0 to 1, at most 16 bytes),
-# a reset epoch seconds (at most 15 digits), and a window the frame did not
-# carry in that grammar is `-` in both fields. `received` is the supervisor's
-# clock when the frame arrived.
+# a reset epoch seconds (at most 15 digits). A window over its limit
+# reads above 1 and is stored as 1, the limit, with its reset. A window the
+# frame carries otherwise outside that grammar is `-` in both fields, and one
+# the frame leaves out is `absent` in both: an account with no five-hour
+# limit reports no five_hour window, one with no weekly limit no seven_day,
+# and one with no limits at all neither. A left-out window is absent whatever
+# other windows the frame carries, unless another key may be it renamed (once
+# lowercased to letters and digits, a key holding five, 5h, hour or session
+# for the five-hour window; seven, 7d, week or day for the weekly, the
+# overage window among them): then it is unknown. A frame that leaves a window
+# out and reads neither, unless both are absent, is stored with both unknown;
+# one carrying both windows unreadable, or with no unifiedWindows object, is no
+# reading and stores nothing. `received` is the supervisor's clock when the
+# frame arrived.
 #
 # Usage:
 #   claude-frames.sh persist --dir <worker-state-dir> [--now <epoch>]
 #     Read one frame line on stdin and store its readings. The directory and
 #     an existing frame file must be a real directory and a regular file,
 #     never a link.
-#   claude-frames.sh read [--now <epoch>]
+#   claude-frames.sh read [--since <epoch>] [--now <epoch>]
 #   claude-frames.sh clearance --since <epoch> [--now <epoch>]
 #     Read every stored frame under <fleet-home>/streamjson/*/ratelimit and
 #     print:
 #       scope<TAB>account-wide<TAB><label>
 #       window<TAB>session|weekly<TAB><percent|-><TAB><reset|-><TAB><received|-><TAB><threshold><TAB><state>
+#       newest<TAB>unknown<TAB><received>       (clearance, see below)
 #       verdict<TAB><verdict>
 #     Per window, a reading whose reset has passed, or lies further out than
 #     the throttle's hold ceiling (`fleet-throttle.sh ceiling`), is ignored,
 #     and of the rest the one with the furthest-future reset is taken (the
 #     later receipt on a tie, then the higher reading), whichever worker sent
 #     it, a dead one's included. A frame line out of grammar, or received
-#     after --now, is skipped. The threshold is the window's lowest-rung
-#     descend threshold: its usage-gate downshift knob
+#     after --now, is skipped; so, for read, is one received no later than
+#     --since, before any reading is taken. The threshold is the window's
+#     lowest-rung descend threshold: its usage-gate downshift knob
 #     (`fleet_usage_session_downshift`, `fleet_usage_weekly_downshift`), the
 #     next enabled rung up when that one is `off`, or 100 (the wall) when every
 #     rung of the window is off. A reading is below it when its percentage is
 #     strictly less. A state is
 #     `unmeasured` (no reading), `above`, `pre-hold` (clearance only: received
-#     no later than --since), or `below`. The read verdict is `measured` or `unmeasured`; the
-#     clearance verdict is `cleared` only when both windows are `below`,
-#     `unmeasured` when neither has a reading, and `held` otherwise. A
-#     backend that emits no frames leaves no file, so a fleet running only
-#     such workers reads unmeasured, never as headroom.
+#     no later than --since), `absent` (clearance only: the newest frame
+#     received after --since leaves the window out, a frame carrying it
+#     winning a tie in receipt, so the account has none and
+#     an older reading of it holds nothing, unless one received after --since
+#     is at or over the threshold and not yet reset; its received field is that
+#     newest frame's), or `below`. The read verdict is `measured` or
+#     `unmeasured`, and the read verb never reports `absent`. The clearance
+#     verdict is `unmeasured` when neither window has a reading (an `absent`
+#     window counts as one), and `cleared` only when each window is `below` or
+#     `absent` (so an account with no limits at all clears on a post-hold frame
+#     alone) and no frame received at the newest post-hold second is stored
+#     with both windows unknown; otherwise it is `held`. Such a frame is also
+#     flagged on the `newest` line, with its receipt, so a caller keeps what
+#     a lower reading would end while it stands. A backend that emits
+#     no frames leaves no file, so a fleet running only such workers reads
+#     unmeasured, never as headroom.
 #   claude-frames.sh label
 #     Print the account-wide label, for a rendering outside this script.
 #
@@ -90,7 +114,7 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 usage() {
-  printf '%s\n' "usage: claude-frames.sh persist --dir <dir> [--now <epoch>] | read [--now <epoch>] | clearance --since <epoch> [--now <epoch>] | label" >&2
+  printf '%s\n' "usage: claude-frames.sh persist --dir <dir> [--now <epoch>] | read [--since <epoch>] [--now <epoch>] | clearance --since <epoch> [--now <epoch>] | label" >&2
   exit 2
 }
 die() {
@@ -109,7 +133,7 @@ verb=$1
 shift
 case $verb in
   persist) allowed="dir now" ;;
-  read) allowed="now" ;;
+  read) allowed="since now" ;;
   clearance) allowed="since now" ;;
   label) allowed="" ;;
   *) usage ;;
@@ -162,6 +186,9 @@ if [ "$verb" = persist ]; then
     # The object a key opens inside obj, without its braces; the window
     # objects are flat, so the first closing brace ends one.
     function window(obj, key,   p, body, e, u, r) {
+      # Absent only when the key is missing: a window present in a shape this
+      # parser does not read (null, spaced) is unknown, never "no limit".
+      if (!index(obj, "\"" key "\"")) return "absent\tabsent"
       p = index(obj, "\"" key "\":{")
       if (!p) return "-\t-"
       body = substr(obj, p + length(key) + 4)
@@ -170,8 +197,33 @@ if [ "$verb" = persist ]; then
       body = substr(body, 1, e - 1)
       u = field(body, "utilization")
       r = field(body, "resetsAt")
+      # Over its limit the window is exhausted, not unreadable: stored at the
+      # limit, it holds a clearance until its reset and then ages out.
+      if (u ~ /^[0-9]+(\.[0-9]+)?$/ && length(u) <= 16 && u + 0 > 1 && reset_ok(r)) u = 1
       if (!util_ok(u) || !reset_ok(r)) return "-\t-"
       return u "\t" r
+    }
+    # The top-level keys of obj, a string skipped whole so a brace or quote
+    # inside one is never structure, joined by spaces.
+    function topkeys(obj,   i, n, ch, d, k, j, out) {
+      n = length(obj); d = 0; out = ""
+      for (i = 1; i <= n; i++) {
+        ch = substr(obj, i, 1)
+        if (ch == "\"") {
+          k = ""
+          for (j = i + 1; j <= n; j++) {
+            ch = substr(obj, j, 1)
+            if (ch == "\\") { k = k substr(obj, j, 2); j++; continue }
+            if (ch == "\"") break
+            k = k ch
+          }
+          i = j
+          for (j = i + 1; j <= n && substr(obj, j, 1) ~ /[ \t\r]/; j++) ;
+          if (d == 0 && substr(obj, j, 1) == ":") out = out " " k
+        } else if (ch == "{" || ch == "[") d++
+        else if (ch == "}" || ch == "]") d--
+      }
+      return out " "
     }
     function field(body, key,   p, v, c) {
       p = index(body, "\"" key "\":")
@@ -186,19 +238,46 @@ if [ "$verb" = persist ]; then
       p = index($0, "\"unifiedWindows\":{")
       if (!p) exit 1
       # Bound the search to the unifiedWindows object, so a window key
-      # elsewhere in the line is never read as one.
+      # elsewhere in the line is never read as one. A string is skipped whole:
+      # a brace inside one cut short would hide the keys after it, and a
+      # hidden five_hour would read as absent.
       rest = substr($0, p + 18)
       depth = 1
-      for (i = 1; i <= length(rest) && depth > 0; i++) {
+      n = length(rest)
+      for (i = 1; i <= n && depth > 0; i++) {
         ch = substr(rest, i, 1)
-        if (ch == "{") depth++
+        if (ch == "\"") {
+          for (i++; i <= n; i++) {
+            ch = substr(rest, i, 1)
+            if (ch == "\\") i++
+            else if (ch == "\"") break
+          }
+        } else if (ch == "{") depth++
         else if (ch == "}") depth--
       }
       if (depth) exit 1
       obj = substr(rest, 1, i - 2)
       s = window(obj, "five_hour")
       w = window(obj, "seven_day")
-      if (s == "-\t-" && w == "-\t-") exit 1
+      left_out = s == "absent\tabsent" || w == "absent\tabsent"
+      # Left out reads as no limit for that window, whatever other windows the
+      # frame carries, unless another key may be that window renamed.
+      if (left_out) {
+        nk = split(topkeys(obj), ka, " ")
+        for (q = 1; q <= nk; q++) {
+          k = tolower(ka[q])
+          gsub(/[^a-z0-9]/, "", k)
+          if (s == "absent\tabsent" && k ~ /five|5h|hour|session/) s = "-\t-"
+          if (w == "absent\tabsent" && k ~ /seven|7d|week|day/) w = "-\t-"
+        }
+      }
+      # A frame leaving a window out with no reading, and not both left out,
+      # is stored all unknown rather than refused: refused, an older frame of
+      # this worker showing no limits would stay the newest and release.
+      if (s !~ /^[0-9]/ && w !~ /^[0-9]/ && !(s == "absent\tabsent" && w == "absent\tabsent")) {
+        if (!left_out) exit 1
+        s = w = "-\t-"
+      }
       printf "frame\t%s\t%s\t%s\tend\n", now, s, w
       exit 0
     }
@@ -266,32 +345,57 @@ fi
 
 printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
   -v since="$since" -v verb="$verb" -v sthr="$s_thr" -v wthr="$w_thr" -v label="$LABEL" "$GRAMMAR"'
+  # A reset still ahead and within the hold ceiling.
+  function live(r) { return r + 0 > now + 0 && r + 0 <= now + ceiling }
+  # Against the threshold as a fraction: util * 100 rounds 0.57 to just
+  # under 57, which would clear a reading sitting exactly at it.
+  function hot(u, thr) { return u + 0 >= thr / 100 }
   function take(k, u, r, t) {
-    if (u == "-" && r == "-") return
-    if (r + 0 <= now + 0 || r + 0 > now + ceiling) return
+    if (u == "-" || u == "absent") return
+    if (!live(r)) return
     # A full tie (two workers, one second) takes the higher reading, so the
     # order find lists the files in can never grant clearance.
     if (!(k in reset) || r + 0 > reset[k] + 0 || (r + 0 == reset[k] + 0 && (t + 0 > recv[k] + 0 || (t + 0 == recv[k] + 0 && u + 0 > util[k] + 0)))) {
       reset[k] = r; util[k] = u; recv[k] = t
     }
   }
+  # A stored pair: both unknown, both absent, or a reading in grammar.
+  function pair_ok(u, r) { return (u == r && (u == "-" || u == "absent")) || (util_ok(u) && reset_ok(r)) }
   function state(k, thr) {
+    # Workers on two accounts disagree on the window; one reading at or over
+    # the threshold since the hold began keeps it from reading absent until
+    # that reading resets.
+    if (post_recv != "" && post_absent[k] && !post_hot[k]) return "absent"
     if (!(k in reset)) return "unmeasured"
-    # Against the threshold as a fraction: util * 100 rounds 0.57 to just
-    # under 57, which would clear a reading sitting exactly at it.
-    if (util[k] + 0 >= thr / 100) return "above"
+    if (hot(util[k], thr)) return "above"
     if (verb == "clearance" && recv[k] + 0 <= since + 0) return "pre-hold"
     return "below"
   }
   function show(k, name, thr,   st) {
     st = state(k, thr)
     if (st == "unmeasured") printf "window\t%s\t-\t-\t-\t%s\tunmeasured\n", name, thr
+    else if (st == "absent") printf "window\t%s\t-\t-\t%s\t%s\tabsent\n", name, post_recv, thr
     else printf "window\t%s\t%g\t%s\t%s\t%s\t%s\n", name, util[k] * 100, reset[k], recv[k], thr, st
     return st
   }
   NF == 7 && $1 == "frame" && $7 == "end" && $2 ~ /^[0-9]+$/ && length($2) <= 15 && $2 + 0 <= now + 0 {
-    if (!(($3 == "-" && $4 == "-") || (util_ok($3) && reset_ok($4)))) next
-    if (!(($5 == "-" && $6 == "-") || (util_ok($5) && reset_ok($6)))) next
+    if (!pair_ok($3, $4) || !pair_ok($5, $6)) next
+    # Dropped before take: an older frame with a later reset would otherwise
+    # be the one taken and hide a newer reading behind it.
+    if (verb == "read" && since != "" && $2 + 0 <= since + 0) next
+    # The newest frame received after the hold began says whether the account
+    # has each window; on a tie in receipt, one that carries it wins.
+    if (verb == "clearance" && $2 + 0 > since + 0) {
+      unknown = $3 == "-" && $5 == "-"
+      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent["s"] = ($3 == "absent"); post_absent["w"] = ($5 == "absent"); post_unknown = unknown }
+      else if ($2 + 0 == post_recv + 0) {
+        if ($3 != "absent") post_absent["s"] = 0
+        if ($5 != "absent") post_absent["w"] = 0
+        if (unknown) post_unknown = 1
+      }
+      if (util_ok($3) && live($4) && hot($3, sthr)) post_hot["s"] = 1
+      if (util_ok($5) && live($6) && hot($5, wthr)) post_hot["w"] = 1
+    }
     take("s", $3, $4, $2)
     take("w", $5, $6, $2)
   }
@@ -301,8 +405,11 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     w = show("w", "weekly", wthr)
     if (s == "unmeasured" && w == "unmeasured") v = "unmeasured"
     else if (verb == "read") v = "measured"
-    else if (s == "below" && w == "below") v = "cleared"
+    # A newest post-hold frame with no reading may be a malformed one that
+    # replaced the reading of its worker over the threshold: it clears nothing.
+    else if (!post_unknown && (s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
     else v = "held"
+    if (verb == "clearance" && post_unknown) printf "newest\tunknown\t%s\n", post_recv
     printf "verdict\t%s\n", v
     if (verb == "clearance" && v != "cleared") exit 1
   }'

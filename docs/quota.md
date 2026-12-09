@@ -99,8 +99,29 @@ after the hold began that is below the window's lowest enabled restriction
 threshold: its usage-gate `downshift` knob (`fleet_usage_session_downshift`,
 `fleet_usage_weekly_downshift`; [Options reference](options-reference.md)), the
 next enabled rung up when that one is `off`, or 100 when every rung of the
-window is `off`. A
-threshold set the usage gate refuses as malformed clears nothing either.
+window is `off`. A window the account does not have is the exception: when
+the newest frame received after the hold began leaves a window out, an older
+reading of it holds nothing, unless a reading received after the hold began is
+at or over its threshold and not yet reset. An account with no limits at all
+leaves both out and clears on that frame alone. A frame leaves the five-hour
+window out when it has no `five_hour` key, whatever other windows it carries,
+and the weekly when it has no `seven_day` key; a key that may be that window
+renamed (the header of `scripts/claude-frames.sh` lists the patterns, matched
+anywhere in the key with case and punctuation ignored) makes the window
+unknown instead, and it then needs a post-hold reading of its own
+below its threshold. A frame that leaves a window out and reads neither (the
+other one unreadable or renamed) is stored with both windows unknown, and
+while it is the newest frame received after the hold began, nothing clears:
+it may be a malformed frame that replaced a reading over the threshold.
+Mission control's usage hold reads frames the same way from its own start:
+while such a frame is the newest received since the usage hold began, a
+held window row ends only at its stated reset, never on a lower reading or
+a window left out, unless the usage hold is `off` and the window has a
+fresh reading. A frame with no `unifiedWindows` object is no reading at
+all, never one with no limits. A reading of either window over its limit
+(a utilization above 1, a fraction where 1 is 100%) is stored as 1, so
+100%, with its reset. A threshold set the usage gate refuses as malformed
+clears nothing either.
 `scripts/claude-frames.sh clearance --since <epoch>` answers that for a hold
 that began at `<epoch>`. A stated reset time passing is not evidence. The usage
 gate's own signal is the status-line mirror or its `/usage` read; these

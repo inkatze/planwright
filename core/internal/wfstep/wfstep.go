@@ -132,7 +132,7 @@ func key(text string) (k, v string, ok bool) {
 // read as structure.
 func blockLines(ls []line) []bool {
 	inBlock := make([]bool, len(ls))
-	for i := 0; i < len(ls); i++ {
+	for i := range ls {
 		if inBlock[i] {
 			continue
 		}
@@ -269,7 +269,8 @@ func flowList(v string) (end int, err error) {
 		case c == ',':
 			at = atStart
 		case c == ']':
-			if depth--; depth == 0 {
+			depth--
+			if depth == 0 {
 				return i, nil
 			}
 			at = inGap
@@ -756,7 +757,8 @@ func shellRead(v string) bool {
 			return false
 		}
 		if strings.HasSuffix(w[i], "o") {
-			if i++; i >= len(w)-1 || !optionName.MatchString(w[i]) {
+			i++
+			if i >= len(w)-1 || !optionName.MatchString(w[i]) {
 				return false
 			}
 		}

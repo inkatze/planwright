@@ -1,15 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { boot, digestText, PANE, ran, world } from './fixture'
+import { boot, PANE, ran, world } from './fixture'
 
 const tab = (...f: string[]) => f.join('\t')
 const ROOT_66 = '/plugins/cache/planwright/planwright/0.66.0'
 const toasted = (toasts: string[]) => toasts.filter(t => /planwright/.test(t))
-// The mascot off, for the tests that run the clock for minutes: a moving one
-// repaints every half second, which is most of their run time and none of
-// their subject.
-const MASCOT_OFF = digestText({ extra: ['knob\tmascot\t0'] })
 
 const faultOf = async ($: Engine) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -21,7 +17,7 @@ const faultOf = async ($: Engine) => {
 // A session that outlives an upgrade must learn of it: the copy it runs is
 // checked against the program's record at every start and reload.
 test('every start and reload checks the planwright copy against the record', async ($, on) => {
-  const w = world(on, { digest: MASCOT_OFF })
+  const w = world(on)
   await boot($, w)
   expect(ran(w, 'mc-panel.sh', 'install')).toHaveLength(1)
   expect(ran(w, 'mc-panel.sh', 'install')[0]?.slice(3)).toEqual(['--program', 'alpha'])
@@ -54,28 +50,30 @@ test('the same copy, or a first record, toasts nothing', async ($, on) => {
   expect(toasted(same.toasts)).toEqual([])
 })
 
-test('a malformed answer is a fault, never a reading', async ($, on) => {
-  const w = world(on)
-  for (const bad of [
-    tab('installed', 'same', '0.66.0', ROOT_66),
-    tab('install', 'changed', '0.66.0', ROOT_66),
-    tab('install', 'same', '0.66.0', 'relative/root'),
-    tab('install', 'same', '0.66', ROOT_66),
-    tab('install', 'changed', '0.66.0', ROOT_66, 'x'),
-    tab('install', 'odd', '0.66.0', ROOT_66),
-    tab('install', 'same', '0.66.0', `${ROOT_66}\u001b[2J`),
-    tab('install', 'same', '0.66.0', ROOT_66, '0.65.0'),
-    tab('install', 'changed', '0.66.0', ROOT_66, '0.65.0', 'extra'),
-  ]) {
-    w.set({ install: bad })
+// One test per malformed answer: each boots the panel, and the boots would
+// otherwise share one test's real-time bound.
+const MALFORMED: [string, string][] = [
+  ['another record name', tab('installed', 'same', '0.66.0', ROOT_66)],
+  ['a change that names no earlier version', tab('install', 'changed', '0.66.0', ROOT_66)],
+  ['a relative root', tab('install', 'same', '0.66.0', 'relative/root')],
+  ['a version of two numbers', tab('install', 'same', '0.66', ROOT_66)],
+  ['an earlier version that is no version', tab('install', 'changed', '0.66.0', ROOT_66, 'x')],
+  ['an unknown state', tab('install', 'odd', '0.66.0', ROOT_66)],
+  ['a control byte in the root', tab('install', 'same', '0.66.0', `${ROOT_66}\u001b[2J`)],
+  ['an earlier version on an unchanged copy', tab('install', 'same', '0.66.0', ROOT_66, '0.65.0')],
+  ['a field too many on a change', tab('install', 'changed', '0.66.0', ROOT_66, '0.65.0', 'extra')],
+]
+for (const [name, bad] of MALFORMED) {
+  test(`a malformed answer is a fault, never a reading: ${name}`, async ($, on) => {
+    const w = world(on, { install: bad })
     await boot($, w)
     expect(await faultOf($)).toMatch(/planwright version could not be checked: unreadable answer/)
     expect(toasted(w.toasts)).toEqual([])
-  }
-})
+  })
+}
 
 test('a failed check names the fault and is tried again a minute later, until it lands', async ($, on) => {
-  const w = world(on, { installExit: 1, digest: MASCOT_OFF })
+  const w = world(on, { installExit: 1 })
   await boot($, w)
   expect(await faultOf($)).toMatch(/planwright version could not be checked: store unreadable/)
   w.set({ installExit: 0 })

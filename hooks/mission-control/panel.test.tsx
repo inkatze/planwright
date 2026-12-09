@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { cellsOf, wrapRows } from './panel'
+import type { MascotMode } from './panel'
 import { BAND, bandOf, boot, digestText, PANE, ran, world } from './fixture'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -508,7 +509,7 @@ for (const [name, given, line] of CASES) {
 }
 
 const mascot = async (ui: Parameters<typeof rows>[0]) => (await rows(ui)).filter(t => t.includes('Prop pal') || /\[__\]/.test(t) || /\(.* .*\)/.test(t))
-const withKnob = (n: number) => digestText({ extra: [`knob\tmascot\t${n}`] })
+const withKnob = (mode: MascotMode) => digestText({ mascot: mode })
 
 test('Prop pal circles while something waits on the operator', async ($, on) => {
   const w = world(on)
@@ -602,7 +603,7 @@ test('a surface without pictures draws none, and the readouts stay', async ($, o
 // The panel flickered when the mascot's frame was state: every frame redrew the
 // whole pane. A frame is now a blit of the Raster alone.
 test('Prop pal animates by blit, never by redrawing the pane', async ($, on) => {
-  const w = world(on, { digest: digestText({ extra: ['flight\tw-three\tflight-x\ttmux\tworking'] }).replace(/^waiting\t.*$/m, 'waiting\t0') })
+  const w = world(on, { digest: digestText({ mascot: 2, extra: ['flight\tw-three\tflight-x\ttmux\tworking'] }).replace(/^waiting\t.*$/m, 'waiting\t0') })
   await boot($, w)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const before = await rows(ui)
@@ -616,6 +617,16 @@ test('Prop pal animates by blit, never by redrawing the pane', async ($, on) => 
   await ui.unmount()
 })
 
+// The knob is absent until a reading carries it, and animated is its default.
+test('a digest that carries no mascot knob animates', async ($, on) => {
+  const w = world(on, { digest: digestText().replace(/^knob\tmascot\t.*\n/m, '') })
+  await boot($, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await w.clock.advance(1_000)
+  expect(w.blits.length).toBeGreaterThanOrEqual(2)
+  await ui.unmount()
+})
+
 test('a still mascot blits nothing', async ($, on) => {
   const w = world(on, { digest: withKnob(1) })
   await boot($, w)
@@ -625,8 +636,13 @@ test('a still mascot blits nothing', async ($, on) => {
   await ui.unmount()
 })
 
+test('the fixture digest holds Prop pal still unless a test asks for motion', () => {
+  expect(digestText()).toMatch(/^knob\tmascot\t1$/m)
+  expect(digestText({ mascot: 2 })).toMatch(/^knob\tmascot\t2$/m)
+})
+
 test('a pane that is not the terminal blits nothing, its text mascot moving by redraw', async ($, on) => {
-  const w = world(on, { digest: digestText({ extra: ['flight\tw-three\tflight-x\ttmux\tworking'] }).replace(/^waiting\t.*$/m, 'waiting\t0') })
+  const w = world(on, { digest: digestText({ mascot: 2, extra: ['flight\tw-three\tflight-x\ttmux\tworking'] }).replace(/^waiting\t.*$/m, 'waiting\t0') })
   await boot($, w)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await w.clock.advance(2_000)

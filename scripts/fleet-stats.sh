@@ -351,7 +351,7 @@ derive_claude_usage() {
   case $(printf '%s\n' "$dc_out" | awk -F "$TAB" '$1 == "verdict" { print $2; exit }') in
     measured) ;;
     unmeasured)
-      CLAUDE_USAGE="account-wide; unmeasured (no live rate-limit frame)"
+      CLAUDE_USAGE="account-wide; unmeasured (no live rate-limit reading)"
       return 0
       ;;
     *)

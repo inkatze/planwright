@@ -17,11 +17,11 @@ const at = 1790000000
 
 type entry struct{ id, tool, state, result, raw string }
 
-// worker writes one recorded worker in the layout scripts/fleet-streamjson.sh
+// worker writes the recorded worker w1 in the layout scripts/fleet-streamjson.sh
 // keeps.
-func worker(t *testing.T, home, name string, entries ...entry) {
+func worker(t *testing.T, home string, entries ...entry) {
 	t.Helper()
-	dir := filepath.Join(home, name)
+	dir := filepath.Join(home, "w1")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func window() Window {
 // REQ-H1.1: what was actually answered is read, never guessed.
 func TestReadTakesTheRecordedAnswer(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1",
+	worker(t, home,
 		entry{id: "a", tool: "Bash", state: "answered", result: accepted},
 		entry{id: "b", tool: "Bash", state: "answered", result: rejected},
 		entry{id: "c", tool: "Bash", state: "answered", result: byRule},
@@ -89,7 +89,7 @@ func TestReadTakesTheRecordedAnswer(t *testing.T) {
 
 func TestReadKeepsToItsWindow(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered"}, entry{id: "b", tool: "Bash", state: "answered"})
+	worker(t, home, entry{id: "a", tool: "Bash", state: "answered"}, entry{id: "b", tool: "Bash", state: "answered"})
 	es, err := Read(home, Window{Since: time.Unix(at+1, 0), Until: time.Unix(at+2, 0)})
 	if err != nil || len(es) != 1 || es[0].ID != "b" {
 		t.Errorf("%+v, %v", es, err)
@@ -105,7 +105,7 @@ func TestReadKeepsToItsWindow(t *testing.T) {
 // REQ-A1.3: an unreadable envelope is judged, not dropped.
 func TestUnreadableEnvelopesAreCountedAndAsk(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1",
+	worker(t, home,
 		entry{id: "a", state: "answered", raw: "{"},
 		entry{id: "b", state: "answered", raw: `{"type":"control_request","request":{"subtype":"mystery"}}`},
 		entry{id: "c", state: "answered", raw: `{"type":"control_request","request_id":"other","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}`},
@@ -183,7 +183,7 @@ func TestAnEmptyReplayHasNoShares(t *testing.T) {
 // envelope, counted, not a row the report silently leaves out.
 func TestMalformedJournalRowsAreCounted(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered"})
+	worker(t, home, entry{id: "a", tool: "Bash", state: "answered"})
 	journal := filepath.Join(home, "w1", "journal")
 	b, err := os.ReadFile(journal)
 	if err != nil {
@@ -208,7 +208,7 @@ func TestMalformedJournalRowsAreCounted(t *testing.T) {
 // The window holds its start and not its end.
 func TestTheWindowEndIsOutside(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered"}, entry{id: "b", tool: "Bash", state: "answered"})
+	worker(t, home, entry{id: "a", tool: "Bash", state: "answered"}, entry{id: "b", tool: "Bash", state: "answered"})
 	es, err := Read(home, Window{Since: time.Unix(at, 0), Until: time.Unix(at+1, 0)})
 	if err != nil || len(es) != 1 || es[0].ID != "a" {
 		t.Errorf("a prompt at the window's end was read: %+v, %v", es, err)
@@ -221,7 +221,7 @@ func TestRecordedCallsAreRedactedOnRead(t *testing.T) {
 	home := t.TempDir()
 	token := "ghp_" + strings.Repeat("a1B2", 10)
 	raw := `{"type":"control_request","request_id":"a","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"curl -H 'Authorization: token ` + token + `' x"},"tool_use_id":"toolu_a"}}`
-	worker(t, home, "w1", entry{id: "a", state: "answered", raw: raw})
+	worker(t, home, entry{id: "a", state: "answered", raw: raw})
 	es, err := Read(home, window())
 	if err != nil || len(es) != 1 || !es[0].Readable {
 		t.Fatalf("%+v, %v", es, err)
@@ -235,7 +235,7 @@ func TestRecordedCallsAreRedactedOnRead(t *testing.T) {
 // it, and is counted as unreadable.
 func TestAJournalIdCannotClimb(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1")
+	worker(t, home)
 	write(t, filepath.Join(home, "req-..json"), `{"type":"control_request","request_id":"../x"}`)
 	write(t, filepath.Join(home, "w1", "journal"), fmt.Sprintf("../x\tpermission\t%d\tanswered\n", at))
 	es, err := Read(home, window())
@@ -247,7 +247,7 @@ func TestAJournalIdCannotClimb(t *testing.T) {
 // Two recorded decisions for one tool use that agree are that answer.
 func TestAgreeingDecisionsAreTheAnswer(t *testing.T) {
 	home := t.TempDir()
-	worker(t, home, "w1", entry{id: "a", tool: "Bash", state: "answered", result: accepted + "\n" + accepted})
+	worker(t, home, entry{id: "a", tool: "Bash", state: "answered", result: accepted + "\n" + accepted})
 	es, err := Read(home, window())
 	if err != nil || len(es) != 1 || es[0].Answer != Allowed {
 		t.Errorf("%+v, %v", es, err)
@@ -266,7 +266,7 @@ func TestReportNamesCannotForgeRows(t *testing.T) {
 	if strings.ContainsAny(b.String(), "\x1b") || strings.Count("\n"+b.String(), "\nlooser\t") != 1 {
 		t.Errorf("a name forged the report:\n%q", b.String())
 	}
-	for _, line := range strings.Split(b.String(), "\n") {
+	for line := range strings.SplitSeq(b.String(), "\n") {
 		if strings.HasPrefix(line, "looser\t") && strings.Count(line, "\t") != 5 {
 			t.Errorf("a disagreement row has %d fields: %q", strings.Count(line, "\t")+1, line)
 		}

@@ -18,6 +18,16 @@ assert() {
   fi
 }
 
+assert_contains() {
+  case "$2" in
+    *"$3"*) echo "ok: $1" ;;
+    *)
+      echo "FAIL: $1 (output did not mention '$3'): $2" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+}
+
 if [ ! -f "$CHECKER" ]; then
   echo "FAIL: checker script missing at $CHECKER" >&2
   exit 1
@@ -113,27 +123,99 @@ case "$out" in
     ;;
 esac
 
-# 4. Fixture: a reference row with no matching config option is a warning,
-#    not a failure (stale docs surface without blocking). The redirect order
-#    below ("2>&1 >/dev/null") captures stderr only: warnings go to stderr,
-#    and stdout is deliberately discarded.
+# 4. Fixture: a reference row for a key the config does not carry fails and is
+#    named: either the row is stale or the key lost its default.
 cat >"$tmp/reference-extra.md" <<'EOF'
 | Option | Default | Effect | Consumed by |
 | --- | --- | --- | --- |
 | `documented_option` | `true` | Does a thing. | `/example` |
 | `ghost_option` | `x` | Documented but not in config. | `/example` |
 EOF
-err="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-extra.md" 2>&1 >/dev/null)"
-assert "stale reference row is not a failure" 0 $?
-case "$err" in
-  *ghost_option*) echo "ok: stale row surfaced as a warning" ;;
-  *)
-    echo "FAIL: stale row not surfaced: $err" >&2
+out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-extra.md" 2>&1)"
+assert "a row for a key the config lacks fails" 1 $?
+assert_contains "the failure names the absent key" "$out" "ghost_option"
+
+# 4a. A key that ships with no default is marked by a Default cell starting
+#     with the bare word unset. Such a row passes with the key absent, and
+#     nothing is reported about it.
+cat >"$tmp/reference-unset.md" <<'EOF'
+| Option | Default | Effect | Consumed by |
+| --- | --- | --- | --- |
+| `documented_option` | `true` | Does a thing. | `/example` |
+| `dark_option` | unset | Ships with no default. | `/example` |
+|  `derived_option`  |  unset (derived from the host)  | Ships with no default. | `/example` |
+EOF
+out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-unset.md" 2>&1)"
+assert "rows marked unset pass with their keys absent" 0 $?
+case "$out" in
+  *dark_option* | *derived_option*)
+    echo "FAIL: a row marked unset was still reported: $out" >&2
     failures=$((failures + 1))
     ;;
+  *) echo "ok: rows marked unset are not reported" ;;
 esac
 
-# 4b. A hostile CDPATH must not corrupt the script's repo-root derivation
+# 4b. The mark is checked both ways: a row marked unset whose key the config
+#     carries fails, so the mark cannot outlive a default added later.
+cat >"$tmp/config-dark-set.yml" <<'EOF'
+documented_option: true
+dark_option: 3
+EOF
+out="$(/bin/bash "$CHECKER" "$tmp/config-dark-set.yml" "$tmp/reference-unset.md" 2>&1)"
+assert "a row marked unset for a key the config carries fails" 1 $?
+assert_contains "the stale-mark failure names the key" "$out" "dark_option"
+assert_contains "the stale-mark failure is the marked-unset diagnostic" "$out" "is marked unset"
+
+# 4c. Only the bare word is the mark. A backticked `unset` is a literal value
+#     the config ships (the allocation sentinels), and a longer or differently
+#     cased word, or the word later in the cell, is prose.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)' 'unset, derived'; do
+  {
+    printf '%s\n' '| Option | Default | Effect | Consumed by |' '| --- | --- | --- | --- |'
+    printf '%s\n' '| `documented_option` | `true` | Does a thing. | `/example` |'
+    printf '| `ghost_option` | %s | Not in config. | `/example` |\n' "$cell"
+  } >"$tmp/reference-notmark.md"
+  out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-notmark.md" 2>&1)"
+  assert "a Default cell of '$cell' is not the unset mark" 1 $?
+done
+
+# 4c-ok. The documented forms of the mark: unset followed by nothing, a space,
+#     a tab, or an opening parenthesis.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+for cell in 'unset' 'unset (derived)' 'unset(derived)' "$(printf 'unset\tderived')"; do
+  {
+    printf '%s\n' '| Option | Default | Effect | Consumed by |' '| --- | --- | --- | --- |'
+    printf '%s\n' '| `documented_option` | `true` | Does a thing. | `/example` |'
+    printf '| `dark_option` | %s | Ships with no default. | `/example` |\n' "$cell"
+  } >"$tmp/reference-mark.md"
+  /bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-mark.md" >/dev/null 2>&1
+  assert "a Default cell of '$cell' is the unset mark" 0 $?
+done
+
+# 4c-cr. A carriage return is cell padding, as it was for the sed reader this
+#     parser replaced: a CRLF row ending in its Default cell keeps the mark,
+#     and a CR before a cell's closing pipe keeps the row.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+printf '%s\r\n' '| Option | Default |' '| --- | --- |' '| `documented_option` | `true` |' '| `dark_option` | unset' >"$tmp/reference-crlf.md"
+/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-crlf.md" >/dev/null 2>&1
+assert "a CRLF row ending in its unset Default cell keeps the mark" 0 $?
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+printf '| `documented_option`\r| `true` | Does a thing. |\n' >"$tmp/reference-crname.md"
+/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-crname.md" >/dev/null 2>&1
+assert "a CR before the name cell's closing pipe keeps the row" 0 $?
+
+# 4d. The shipped tree is clean in both directions: the CI form prints nothing
+#     on stderr, so a new diagnostic cannot hide among standing ones.
+err="$(/bin/bash "$CHECKER" 2>&1 >/dev/null)"
+if [ -z "$err" ]; then
+  echo "ok: the CI form is silent on stderr for the shipped tree"
+else
+  echo "FAIL: the CI form reported on the shipped tree: $err" >&2
+  failures=$((failures + 1))
+fi
+
+# 4e. A hostile CDPATH must not corrupt the script's repo-root derivation
 #     (cd resolving through CDPATH echoes the path into the substitution).
 mkdir -p "$tmp/decoy/scripts" "$tmp/work/docs"
 cp -R "$REPO_ROOT/scripts" "$tmp/work/"
@@ -148,6 +230,26 @@ assert "missing config file is an error" 2 $?
 /bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/no-such-reference.md" >/dev/null 2>&1
 assert "missing reference file is an error" 2 $?
 
+# 5b. A reference that exists but cannot be read fails closed with its own
+#     diagnostic, never as "every option is undocumented".
+cp "$tmp/reference.md" "$tmp/reference-unreadable.md"
+chmod 000 "$tmp/reference-unreadable.md"
+if [ -r "$tmp/reference-unreadable.md" ]; then
+  echo "skip: unreadable-reference case (running as root)"
+else
+  out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-unreadable.md" 2>&1)"
+  assert "an unreadable reference fails closed" 2 $?
+  assert_contains "the unreadable-reference failure is the checker's diagnostic" "$out" "cannot read the reference"
+  case "$out" in
+    *"has no entry"*)
+      echo "FAIL: an unreadable reference still reported options as undocumented: $out" >&2
+      failures=$((failures + 1))
+      ;;
+    *) echo "ok: an unreadable reference reports no option as undocumented" ;;
+  esac
+fi
+chmod 600 "$tmp/reference-unreadable.md"
+
 # ===========================================================================
 # The fleet-knobs tether (guard-coverage Task 9; REQ-F1.3, REQ-H1.3, D-10).
 #
@@ -157,16 +259,6 @@ assert "missing reference file is an error" 2 $?
 # fails. The zero-argument (CI) form always engages the arm; a fixture
 # invocation engages it by passing the fleet doc as a third argument.
 # ===========================================================================
-
-assert_contains() {
-  case "$2" in
-    *"$3"*) echo "ok: $1" ;;
-    *)
-      echo "FAIL: $1 (output did not mention '$3'): $2" >&2
-      failures=$((failures + 1))
-      ;;
-  esac
-}
 
 FLEET_DOC="$REPO_ROOT/docs/fleet.md"
 CONFIG="$REPO_ROOT/config/defaults.yml"
@@ -457,8 +549,8 @@ assert "missing fleet doc is an error" 2 $?
 
 # 11. Echo discipline on the paths this check takes from argv
 #     (doctrine/security-posture.md). The fleet arm already sanitizes every
-#     value it lifts out of the table; the two diagnostics that name a path
-#     must not be the hole in that, or a path carrying an escape sequence
+#     value it lifts out of the table; the diagnostics below that name a
+#     path must not be the hole in that, or a path carrying an escape sequence
 #     drives the terminal of whoever runs the gate.
 esc=$(printf 'x\033]0;INJECT\007y') # ESC + OSC + BEL embedded
 
@@ -484,6 +576,63 @@ else
   echo "FAIL: tethered-success summary leaked control/escape bytes (terminal injection)" >&2
   failures=$((failures + 1))
 fi
+
+# paths_stripped <output> <file name>...: the output holds no C0 control byte
+# other than newline, nor DEL, and still names each file, so a diagnostic that
+# stopped printing its paths cannot pass as a sanitized one. Pass one
+# diagnostic's line when the output holds several that name the same files.
+paths_stripped() {
+  ps_out=$1
+  shift
+  [ "$(printf '%s' "$ps_out" | tr -d '\000-\011\013-\037\177')" = "$ps_out" ] || return 1
+  for ps_name in "$@"; do
+    case "$ps_out" in
+      *"$(printf '%s' "$ps_name" | tr -d '\000-\037\177')"*) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+# 11c. The coverage diagnostics, which name both paths, on an undocumented
+#      option and on a stale row.
+cp "$tmp/config-bad.yml" "$tmp/bad$esc.yml"
+cp "$tmp/reference-extra.md" "$tmp/ref$esc.md"
+out="$(/bin/bash "$CHECKER" "$tmp/bad$esc.yml" "$tmp/ref$esc.md" 2>&1)"
+case "$out" in
+  *bogus_option*ghost_option* | *ghost_option*bogus_option*)
+    if paths_stripped "$out" \
+      && paths_stripped "$(printf '%s\n' "$out" | grep bogus_option)" "bad$esc.yml" "ref$esc.md" \
+      && paths_stripped "$(printf '%s\n' "$out" | grep ghost_option)" "bad$esc.yml" "ref$esc.md"; then
+      echo "ok: the coverage diagnostics name both paths stripped of control/escape bytes"
+    else
+      echo "FAIL: a coverage diagnostic leaked control/escape bytes (terminal injection) or dropped a path: $(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" >&2
+      failures=$((failures + 1))
+    fi
+    ;;
+  *)
+    echo "FAIL: the coverage diagnostics did not both fire: $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+
+# 11d. The marked-unset diagnostic, which names both paths too.
+cp "$tmp/config-dark-set.yml" "$tmp/dark$esc.yml"
+cp "$tmp/reference-unset.md" "$tmp/unset$esc.md"
+out="$(/bin/bash "$CHECKER" "$tmp/dark$esc.yml" "$tmp/unset$esc.md" 2>&1)"
+case "$out" in
+  *"is marked unset"*)
+    if paths_stripped "$out" "dark$esc.yml" "unset$esc.md"; then
+      echo "ok: the marked-unset diagnostic names both paths stripped of control/escape bytes"
+    else
+      echo "FAIL: the marked-unset diagnostic leaked control/escape bytes (terminal injection) or dropped a path: $(printf '%s' "$out" | tr -d '\000-\011\013-\037\177')" >&2
+      failures=$((failures + 1))
+    fi
+    ;;
+  *)
+    echo "FAIL: the marked-unset diagnostic did not fire: $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2
