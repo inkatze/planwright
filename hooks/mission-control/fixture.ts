@@ -38,8 +38,8 @@ export function digestText(
     // Still, unlike the shipped default, unless a test asks for motion: a
     // moving Prop pal repaints on every animation tick of mock clock, real
     // time that a test running the clock for minutes would spend against its
-    // bound on a loaded host. A test asserting no motion must ask for motion,
-    // or it cannot fail.
+    // bound on a loaded host. A test asserting that nothing moves must turn
+    // motion on first: on this still default it passes whatever the code does.
     tab('knob', 'mascot', o.mascot ?? 1),
     tab('flight', 'w-one', 'alpha:task-3', 'stream-json', 'working'),
     tab('flight', 'w-two', 'flight:docs', 'tmux', 'working'),
