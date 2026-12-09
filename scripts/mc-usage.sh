@@ -111,8 +111,9 @@ one at a time host-wide, under <fleet-home>/mission-control/usage-resume.lock,
 each recorded in <fleet-home>/mission-control/usage-resume.last: the next
 waits mission_control_usage_resume_gap seconds after the last and, where a
 mirror written since then or the session reading claude-frames.sh read
-takes (the furthest reset), when received since then, shows the window, for
-the higher of them to be under mission_control_usage_resume_ceiling percent;
+takes (the furthest reset) of the frames received since then shows the
+window, for the higher of them to be under
+mission_control_usage_resume_ceiling percent;
 a run resumes
 at most one session while the gap is on. A probe is a resume too, held back
 and recorded alike. A stopped session that has to wait is queued as a resume
@@ -649,9 +650,10 @@ resume_knobs() {
 
 # fresh_session <since>: FS_PCT, the higher session-window percent of the
 # mirror, when written after <since>, and the reading claude-frames.sh read
-# takes (the furthest reset), when received after <since>; empty with none.
+# takes (the furthest reset) of the frames received after <since>; empty with
+# none.
 fresh_session() {
-  fs_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --now "$RO_NOW" 2>/dev/null) || fs_frames=""
+  fs_frames=$(/bin/sh "$script_dir/claude-frames.sh" read --since "$1" --now "$RO_NOW" 2>/dev/null) || fs_frames=""
   fs_mirror=""
   fs_path=$(/bin/sh "$script_dir/fleet-usage-gate.sh" mirror-path 2>/dev/null) || fs_path=""
   if [ -n "$fs_path" ] && [ -f "$fs_path" ]; then

@@ -693,11 +693,14 @@ waiting_n=$(printf '%s\n' "$OUT" | grep -c "${tab}resume${tab}usage-reset${tab}"
 [ "$waiting_n" = 2 ] || fail "a drain inside the gap queued a waiting session again: $OUT"
 grep -h "^attempts${tab}" "$fleet"/mission-control/alpha/usage/queue/q*/entry | grep -qv "^attempts${tab}0$" \
   && fail "waiting out the gap counted an attempt"
-mkdir -p "$fleet/streamjson/mc-alpha-reading"
+mkdir -p "$fleet/streamjson/mc-alpha-reading" "$fleet/streamjson/mc-alpha-before-resume"
 printf 'frame\t%s\t0.7\t%s\t0.2\t%s\tend\n' "$((r0 + 100))" "$((r0 + 18000))" "$((r0 + 86400))" >"$fleet/streamjson/mc-alpha-reading/ratelimit"
+# A reading from before the last resume, its reset later, never hides it.
+printf 'frame\t%s\t0.1\t%s\t-\t-\tend\n' "$((r0 - 50))" "$((r0 + 20000))" >"$fleet/streamjson/mc-alpha-before-resume/ratelimit"
 watch "$((r0 + 400))"
 expect_no_out "a reading at the resume ceiling holds the next resume" "resumed${tab}"
 expect_out "the wait names the ceiling" "resume ceiling"
+rm -rf "$fleet/streamjson/mc-alpha-before-resume"
 printf 'frame\t%s\t0.3\t%s\t0.2\t%s\tend\n' "$((r0 + 410))" "$((r0 + 18000))" "$((r0 + 86400))" >"$fleet/streamjson/mc-alpha-reading/ratelimit"
 watch "$((r0 + 420))"
 resumed_n=$(printf '%s\n' "$OUT" | grep -c "^resumed${tab}")
