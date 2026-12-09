@@ -182,31 +182,34 @@ Usage:
       whatever checkout it runs in and whatever machine-local file its
       environment names, so a program or a pause only a repository's own
       layers or such a file configure is not seen here. The worker's
-      program is read as the watch reads it (launcher row, dispatch
-      record, parent, name), the watch's arrival sweep runs once as that
-      program over that worker's requests alone, and when it announced a
-      pending-prompt the program's wake is relayed (scripts/mc-wake.sh
-      relay), printing the sweep's announced line and the relay's own
-      prefixed `wake`. Its event names
-      the worker's waiting requests and no other worker's: only the watch
-      settles a dead worker's requests before naming what waits, and what
-      it raises as unowned or unregistered, and its pruning of what was
-      announced, stay the watch's too. The sweep is held under one lock per
-      program, here and in the watch, and both read one record of what was
-      announced, so the two never race to raise one request twice. A
-      request can still be raised again after a pass that stores its event
-      and stops or fails before recording it announced, or after a watch
-      pass that drops it from that record or cannot read the launcher list
-      (docs/fleet.md names the cases). The arrival prints nothing more and
-      exits 0, leaving the watch's pass to raise what is left, unowned
-      requests included, as it does without this verb, for: a worker no
-      program owns or whose program those layers do not configure; one
-      with nothing waiting, every waiting request already announced or
-      past the pending age, or whose journal is missing, unreadable or a
-      link; a fleet state
-      home, launcher list, launcher session kinds or program list that
-      cannot be read; and a paused fleet daemon gate, which prints
-      `paused`. A broken gate prints `blocked<TAB><exit>` and exits 1.
+      program is read in the watch's order (launcher row, dispatch record,
+      parent, name), except that a dispatch record, the worker's or its
+      parent's, naming a program those layers do not configure ends the
+      read there, where a watch whose layers lack it too goes on to the
+      parent or the name. The
+      watch's arrival sweep runs once as that program over that worker's
+      requests alone, and when it announced a pending-prompt the
+      program's wake is relayed (scripts/mc-wake.sh relay), printing the
+      sweep's announced line and the relay's own prefixed `wake`. Its
+      event names the worker's waiting requests and no other worker's:
+      only the watch settles a dead worker's requests before naming what
+      waits, and what it raises as unowned or unregistered, and its
+      pruning of what was announced, stay the watch's too. The sweep is
+      held under one lock per program, here and in the watch, and both
+      read one record of what was announced, so the two never race to
+      raise one request twice. A request can still be raised again after
+      a pass that stores its event and stops or fails before recording it
+      announced, or after a watch pass that drops it from that record or
+      cannot read the launcher list (docs/fleet.md names the cases). The
+      arrival prints nothing more and exits 0, leaving the watch's pass to
+      raise what is left, unowned requests included, as it does without
+      this verb, for: a worker no program owns or whose program those
+      layers do not configure; one with nothing waiting, every waiting
+      request already announced or past the pending age, or whose journal
+      is missing, unreadable or a link; a fleet state home, launcher list,
+      launcher session kinds or program list that cannot be read; and a
+      paused fleet daemon gate, which prints `paused`. A broken gate
+      prints `blocked<TAB><exit>` and exits 1.
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
@@ -1637,7 +1640,8 @@ case $verb in
   arrival)
     # An arrival runs in its worker's checkout, seldom its program's, so it
     # and the relay it runs read config from the layers every checkout shares
-    # (the core and the adopter overlay), never a repository's own.
+    # (the core and the adopter overlay), never a repository's own nor a
+    # machine-local file the environment names.
     PLANWRIGHT_REPO_ROOT=none
     PLANWRIGHT_LOCAL_CONFIG=''
     export PLANWRIGHT_REPO_ROOT PLANWRIGHT_LOCAL_CONFIG
