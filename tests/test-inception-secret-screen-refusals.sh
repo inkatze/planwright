@@ -148,6 +148,33 @@ else
   assert_eq "gitleaks arm: something unreadable under .git does not refuse the screen" "0" "$rc"
 fi
 
+# --- a directory name find would read as part of its expression -----------
+# `!`, `(` and a leading dash open find's expression, so the walk would start
+# nowhere and report clean (or fail) without reading the directory.
+odd="$tmp/odd"
+mkdir -p "$odd"
+# screen_odd <tool> <name>: screens <name> from inside $odd; sets out and rc.
+screen_odd() {
+  out="$(cd "$odd" && PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL="$1" "$SCREEN" -- "$2" 2>&1)"
+  rc=$?
+}
+for name in '!' '(' '-dash'; do
+  mkdir -p "$odd/$name"
+  printf '%s\n' "$leak" >"$odd/$name/leak.md"
+  screen_odd none "$name"
+  assert_eq "built-in arm: a directory named $name is walked and its leak found" "1" "$rc"
+  assert_contains "built-in arm: the leak under $name is named" "$name/leak.md:1" "$out"
+done
+chmod 000 "$odd/!/leak.md"
+if [ -r "$odd/!/leak.md" ]; then
+  echo "ok: gitleaks odd-name unreadable case skipped (the mode did not take effect here)"
+else
+  screen_odd gitleaks '!'
+  assert_eq "gitleaks arm: the readability walk reaches a directory named !" "2" "$rc"
+  assert_contains "gitleaks arm: the unreadable file under ! is named" "!/leak.md" "$out"
+fi
+chmod 644 "$odd/!/leak.md"
+
 if [ "$failures" -ne 0 ]; then
   echo "test-inception-secret-screen-refusals: $failures assertion(s) failed" >&2
   exit 1

@@ -98,6 +98,12 @@ while [ "$nargs" -gt 0 ]; do
       -*) usage ;;
     esac
   fi
+  # find reads a path that is `!`, `(`, `)` or `,`, or begins with a dash, as
+  # part of its expression and walks nothing for it, which reads as clean. A
+  # leading `./` keeps it a path for find and for every other reader below.
+  case $arg in
+    -* | '!' | '(' | ')' | ',') arg="./$arg" ;;
+  esac
   set -- "$@" "$arg"
   npaths=$((npaths + 1))
 done
