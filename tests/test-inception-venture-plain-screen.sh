@@ -77,9 +77,10 @@ unset GIT_DIR GIT_WORK_TREE CLAUDE_PLUGIN_ROOT
 # Stubs. `nogit` makes every venture below a plain folder wherever the
 # temporary directory sits; `gl-ok` passes everything but the canary;
 # `gl-broken` passes the canary's self-check and then fails every scan,
-# printing a line the save must never repeat.
+# printing a line the save must never repeat; `gl-forged` fails the same way
+# with a line wearing the screen's own prefix and an escape byte.
 stubs="$tmp/stubs"
-mkdir -p "$stubs/nogit" "$stubs/gl-ok" "$stubs/gl-broken"
+mkdir -p "$stubs/nogit" "$stubs/gl-ok" "$stubs/gl-broken" "$stubs/gl-forged"
 cat >"$stubs/nogit/git" <<'STUB'
 #!/bin/sh
 exit 127
@@ -102,7 +103,17 @@ echo "raw-scanner-output-marker"
 echo "inception-venture: Saved"
 exit 1
 STUB
-chmod 755 "$stubs/nogit/git" "$stubs/gl-ok/gitleaks" "$stubs/gl-broken/gitleaks"
+cat >"$stubs/gl-forged/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+done
+case "$*" in *planwright-canary*) exit 7 ;; esac
+printf 'inception-secret-screen: forged\033[31mred\n'
+exit 1
+STUB
+chmod 755 "$stubs/nogit/git" "$stubs/gl-ok/gitleaks" "$stubs/gl-broken/gitleaks" \
+  "$stubs/gl-forged/gitleaks"
 
 # save <tool> <gitleaks-stub-dir> <venture-dir>: a plain-folder save; sets out
 # and rc.
@@ -221,6 +232,13 @@ assert_contains "the stop names the scanner failure" "gitleaks could not screen 
 assert_not_contains "the scanner's raw output is not repeated" "raw-scanner-output-marker" "$out"
 assert_not_contains "a line the scanner printed cannot pose as the helper's" "inception-venture: Saved" "$out"
 assert_absent "a save stopped by the scanner regenerates no export" "$pv/exports/venture.html"
+
+# A line that passes the reason filter still reaches the terminal without its
+# control bytes.
+new_venture forged-reason
+save gitleaks "$stubs/gl-forged" "$pv"
+assert_eq "a scanner failure behind a prefixed line stops the save (exit 2)" 2 "$rc"
+assert_not_contains "a passed-on reason line carries no escape byte" "$(printf '\033')" "$out"
 
 # A bad tool choice.
 new_venture bad-tool
