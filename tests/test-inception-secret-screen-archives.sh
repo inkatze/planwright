@@ -134,7 +134,8 @@ fixture_repo() {
   git init -q "$1" &&
     git -C "$1" config user.email fixture@example.invalid &&
     git -C "$1" config user.name Fixture &&
-    git -C "$1" config commit.gpgsign false
+    git -C "$1" config commit.gpgsign false &&
+    git -C "$1" config diff.renames true
 }
 staged_rename="$tmp/staged-rename"
 fixture_repo "$staged_rename" || exit 1
