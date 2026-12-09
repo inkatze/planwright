@@ -160,9 +160,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # by its report: the leak code proves the new spelling and --exit-code, the
   # canary's report line proves the rules loaded, and a report naming no other
   # file proves every copy clean. It is trusted for nothing else. Another
-  # code, no report or no canary line leaves the separate probes and self-check
-  # below to decide as they always have. A hit in a copy keeps what the canary
-  # proved and re-runs only the per-file scans.
+  # code, no report (or one behind a symlink) or no canary line leaves the
+  # separate probes and self-check below to decide as they always have. A hit
+  # in a copy keeps what the canary proved and re-runs only the per-file scans.
   fold="$work/planwright-canary-scan"
   folded=0
   if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
@@ -176,8 +176,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       fi_n=$((fi_n + 1))
       [ -f "$p" ] || continue
       # A fixed plain name per file, for the reason the per-path scan below
-      # gives. A copy that fails drops the fold's claim on every copy, so the
-      # per-path scan refuses it at its turn, after the paths before it.
+      # gives. A copy that fails (no space left, say) drops the fold's claim on
+      # every copy. The per-path loop then copies each file again and scans it,
+      # and refuses only one it still cannot copy, after the paths before it.
       if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
         folded=0
         break
