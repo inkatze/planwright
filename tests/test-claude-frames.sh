@@ -244,6 +244,7 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
 # for it.
 for half in "$(frame - - - -)" "$(frame - - 1e3 $((NOW + 86400)))" \
   '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":null}}}' \
+  '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"session_window":null,"weekly":null}}}' \
   '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"weekly":{"utilization":0.97,"resetsAt":1}}}}' \
   "$(printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":"x","resetsAt":%s}}}}' "$((NOW + 86400))")"; do
   printf '%s\n' "$half" | cf persist --dir "$w" --now $((NOW + 480)) \
@@ -589,14 +590,35 @@ rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 1 ] || fail "clearance: a newest post-hold frame with no reading cleared: $out"
 [ "$(verdict "$out")" = held ] || fail "clearance: a newest post-hold frame with no reading is not held: $out"
-put c $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
-rc=0
-out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
-[ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading: $out"
-put c $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+# A same-second tie in receipt goes to the frame with no reading, in either
+# listing order.
+for first in blank readable; do
+  new_home "unknown-tie-$first"
+  put b $((NOW - 300)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+  for nm in "$first" blank readable; do
+    [ -d "$home/fleet/streamjson/$nm" ] && continue
+    if [ "$nm" = blank ]; then
+      stored blank $((NOW - 60)) - - - -
+    else
+      put readable $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+    fi
+  done
+  rc=0
+  out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+  [ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading ($first made first): $out"
+done
+put readable $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
 [ "$rc" = 0 ] || fail "clearance: a newer readable frame did not govern over an older one with no reading: $out"
+# Only a frame reading neither window holds so: one with a window unknown and
+# the other readable leaves that window to the other readings.
+new_home half-unknown-newest
+put b $((NOW - 300)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+stored a $((NOW - 60)) 0.10 $((NOW + HOUR)) - -
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a newest frame with one window readable and one unknown held: $out"
 # The read verb shows the last reading it has and never reports absent, even
 # when the newest frame leaves both windows out.
 new_home read-no-limits
@@ -805,8 +827,14 @@ case $line in
 esac
 new_home render-empty
 render=$(cfenv /bin/sh "$FSTATS" render 2>/dev/null) || fail "fleet-stats render (empty) exited non-zero"
-printf '%s\n' "$render" | grep -q '^  Claude usage:   account-wide; unmeasured' \
+printf '%s\n' "$render" | grep -q '^  Claude usage:   account-wide; unmeasured (no live rate-limit reading)' \
   || fail "render: a frameless fleet does not render unmeasured with its label: $render"
+# A frame showing no limits is no live reading either.
+new_home render-no-limits
+stored a $((real - 60)) absent absent absent absent
+render=$(cfenv /bin/sh "$FSTATS" render 2>/dev/null) || fail "fleet-stats render (no limits) exited non-zero"
+printf '%s\n' "$render" | grep -q '^  Claude usage:   account-wide; unmeasured (no live rate-limit reading)' \
+  || fail "render: a fleet whose frames show no limits does not render unmeasured: $render"
 # A read that fails still renders the label, never a bare value that could
 # read as no usage.
 printf 'fleet_usage_session_downshift: 90\n' >"$local_cfg"
