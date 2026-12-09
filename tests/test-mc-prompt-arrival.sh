@@ -389,14 +389,22 @@ pp_fresh cp-arr-farp 2 8110
 arrival_in "$otherp" cp-arr-farp 8115
 expect_rc "an arrival run in a checkout that pauses the gate in its own layer" 0
 expect_out "is not paused by it" "announced${tab}pending-prompt${tab}cp-arr-farp"
+expect_out "and relays its wake" "wake${tab}"
+expect_no_out "through a relay the checkout's pause does not hold back" "wake${tab}paused"
 expect_prompts "and stores its one event" 1 alpha cp-arr-farp
 # The machine-local file a session's environment can name is a checkout's own
 # layer too.
 pp_fresh cp-arr-farl 4 8120
 printf 'fleet_daemon_pause: true\n' >"$tmp/local-paused.yml"
 OUT=$(mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_LOCAL_CONFIG="$tmp/local-paused.yml" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
-  /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-farl --now 8125 2>/dev/null)
-expect_out "nor by a machine-local file its environment names" "announced${tab}pending-prompt${tab}cp-arr-farl"
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-farl --now 8125 2>"$tmp/arrival.err")
+RC=$?
+ERR=$(cat "$tmp/arrival.err")
+expect_rc "an arrival whose environment names a machine-local file that pauses the gate" 0
+expect_out "is not paused by it either" "announced${tab}pending-prompt${tab}cp-arr-farl"
+expect_out "and relays its wake" "wake${tab}"
+expect_no_out "through a relay that file does not hold back" "wake${tab}paused"
+expect_prompts "and stores its one event" 1 alpha cp-arr-farl
 
 # A program configured only in a repository's own layer is not one an arrival
 # finds, from that repository either: its worker's request is left to the
