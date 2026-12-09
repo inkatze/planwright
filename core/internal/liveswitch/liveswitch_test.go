@@ -33,7 +33,9 @@ var (
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
 	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
 
-	windows = map[string]time.Duration{WindowDefault: 3 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
+	// The default differs from the engine's so a mix-up between the two keys
+	// shows.
+	windows = map[string]time.Duration{WindowDefault: 2 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
 )
 
 // fixture is a mechanism over a store on a fake clock, with the settings and
@@ -634,8 +636,16 @@ func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
 		}
 		return f
 	}
-	unchanged := func(t *testing.T, f *fixture) {
+	// unchanged also shows a single-use record survives the refusal unused.
+	unchanged := func(t *testing.T, f *fixture, act string) {
 		t.Helper()
+		f.approve("a-2", act, engine.Name)
+		if _, err := f.act(act, engine, "a-2"); !errors.Is(err, ErrRefused) {
+			t.Errorf("the act on a single-use record: %v", err)
+		}
+		if f.one("SELECT used IS NULL FROM approvals WHERE id='a-2'") != "1" {
+			t.Error("the refused act used its single-use record")
+		}
 		if n := len(f.logged()); n != 2 {
 			t.Errorf("%d flips logged, want the turn on and the one turn off", n)
 		}
@@ -648,7 +658,7 @@ func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
 		if _, err := f.act(ActOff, engine, "a-1"); !errors.Is(err, ErrRefused) {
 			t.Errorf("a second switch off: %v", err)
 		}
-		unchanged(t, f)
+		unchanged(t, f, ActOff)
 	})
 	t.Run("a trial already running", func(t *testing.T) {
 		f := on(t, ActTrial)
@@ -662,20 +672,78 @@ func TestSwitchBackThatChangesNothingIsRefused(t *testing.T) {
 		if f.one("SELECT count(*) FROM shadow_windows WHERE slice='engine' AND ended IS NULL") != "1" {
 			t.Error("the replayed trial ended the window that had just opened")
 		}
-		unchanged(t, f)
+		unchanged(t, f, ActTrial)
 	})
-	t.Run("a trial whose window turned unclean restarts", func(t *testing.T) {
-		f := on(t, ActTrial)
-		f.see(engine, FloorDisagreement, call.Tower)
-		if _, err := f.act(ActTrial, engine, "a-1"); err != nil {
-			t.Fatalf("the return to the trial over an unclean window: %v", err)
-		}
-		f.see(engine, "", sessionTypes...)
-		f.clk.Advance(3 * day)
-		if out := f.eval(); len(out.Flips) != 1 {
-			t.Errorf("the new trial did not turn the switch on: %+v", out.Flips)
-		}
-	})
+}
+
+// REQ-H1.5: a return to the trial of a slice already in its trial goes
+// through once its window turned unclean, on the same reusable record:
+// clearing that window is what the act is for.
+func TestTrialRestartsOverAnUncleanWindow(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	f.approve("a-1", ActTrial, engine.Name)
+	f.reusable("a-1")
+	if _, err := f.act(ActTrial, engine, "a-1"); err != nil {
+		t.Fatal(err)
+	}
+	f.see(engine, FloorDisagreement, call.Tower)
+	if _, err := f.act(ActTrial, engine, "a-1"); err != nil {
+		t.Fatalf("the return to the trial over an unclean window: %v", err)
+	}
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("the new trial did not turn the switch on: %+v", out.Flips)
+	}
+}
+
+// REQ-H1.5: a two-step slice switched off part-way on starts over: an early
+// go-live takes its first step again, and its second needs a new report.
+func TestSwitchOffForgetsTheFirstStepsReport(t *testing.T) {
+	f := build(t, profile)
+	f.see(profile, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	f.eval()
+	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+		t.Fatal(err)
+	}
+	for id, act := range map[string]string{"a-off": ActOff, "a-on-1": ActOn, "a-on-2": ActOn} {
+		f.approve(id, act, profile.Name)
+	}
+	if _, err := f.act(ActOff, profile, "a-off"); err != nil || f.live(profile, "planwright") {
+		t.Fatalf("switch off part-way on: %v", err)
+	}
+	flip, err := f.act(ActOn, profile, "a-on-1")
+	if err != nil || flip.Program != "planwright" || !f.live(profile, "planwright") || f.live(profile, "dotfiles") {
+		t.Fatalf("the early go-live did not take the first step again: %+v, %v", flip, err)
+	}
+	if _, err := f.act(ActOn, profile, "a-on-2"); !errors.Is(err, ErrRefused) || f.live(profile, "dotfiles") {
+		t.Errorf("the second step ran on the report from before the switch off: %v", err)
+	}
+}
+
+// REQ-H1.5: a slice the operator turns off before it saw any input is held
+// like any other: the turn off is logged, and no window opens after it.
+func TestSwitchOffOfAFreshSwitchHoldsIt(t *testing.T) {
+	f := build(t, engine)
+	f.approve("a-1", ActOff, engine.Name)
+	if flip, err := f.act(ActOff, engine, "a-1"); err != nil || flip.To != "off" {
+		t.Fatalf("switch off of a fresh switch: %+v, %v", flip, err)
+	}
+	if n := len(f.logged()); n != 1 {
+		t.Errorf("%d flips logged, want the one turn off", n)
+	}
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(30 * day)
+	if out := f.eval(); len(out.Flips) != 0 || len(out.Raised) != 0 || f.live(engine, "any") {
+		t.Errorf("a switch the operator turned off moved: %+v", out)
+	}
+	if f.one("SELECT count(*) FROM shadow_windows WHERE slice='engine'") != "0" {
+		t.Error("a window opened on a held switch")
+	}
 }
 
 // REQ-H1.5: what holds a slice from going live never holds it on: a switch
@@ -823,36 +891,42 @@ func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
 	if got := turned(f.eval()); got != sessions.Name {
 		t.Fatalf("at the shortest window's length: %q", got)
 	}
-	f.clk.Advance(2*day - time.Second)
-	if got := turned(f.eval()); got != "" {
-		t.Fatalf("before the longer windows' length: %q", got)
-	}
-	f.clk.Advance(time.Second)
-	if got := turned(f.eval()); got != engine.Name+" "+question.Name {
-		t.Errorf("at the longer windows' length: %q", got)
+	for _, next := range []Slice{question, engine} {
+		f.clk.Advance(day - time.Second)
+		if got := turned(f.eval()); got != "" {
+			t.Fatalf("before %s's window length: %q", next.Name, got)
+		}
+		f.clk.Advance(time.Second)
+		if got := turned(f.eval()); got != next.Name {
+			t.Fatalf("at %s's window length: %q", next.Name, got)
+		}
 	}
 }
 
 // REQ-H1.5: a slice whose switch cannot be written holds only itself; the
-// slices after it are still evaluated, and the failure is returned.
+// slices after it are still evaluated, and every failure is returned naming
+// its slice.
 func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
-	f := build(t, engine, sessions)
+	f := build(t, engine, question, sessions)
 	f.see(engine, "", sessionTypes...)
+	f.see(question, "")
 	f.see(sessions, "")
 	f.clk.Advance(3 * day)
-	if _, err := f.db().Exec(`CREATE TRIGGER engine_unwritable BEFORE INSERT ON live_switches
-		WHEN NEW.slice = 'engine' BEGIN SELECT RAISE(ABORT, 'engine is unwritable'); END`); err != nil {
+	if _, err := f.db().Exec(`CREATE TRIGGER unwritable BEFORE INSERT ON live_switches
+		WHEN NEW.slice IN ('engine', 'session-path') BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	out, err := f.Evaluate(context.Background())
-	if err == nil || !strings.Contains(err.Error(), engine.Name) {
-		t.Errorf("the failing slice is not named: %v", err)
+	for _, failing := range []Slice{engine, sessions} {
+		if err == nil || !strings.Contains(err.Error(), "slice "+failing.Name+":") {
+			t.Errorf("the failing slice %s is not named: %v", failing.Name, err)
+		}
+		if f.live(failing, "any") {
+			t.Errorf("the failing slice %s is on", failing.Name)
+		}
 	}
-	if len(out.Flips) != 1 || out.Flips[0].Slice != sessions.Name || !f.live(sessions, "any") {
-		t.Errorf("the slice after the failing one was not evaluated: %+v", out.Flips)
-	}
-	if f.live(engine, "any") {
-		t.Error("the failing slice is on")
+	if len(out.Flips) != 1 || out.Flips[0].Slice != question.Name || !f.live(question, "any") {
+		t.Errorf("the slice between the failing ones was not evaluated: %+v", out.Flips)
 	}
 }
 
@@ -971,5 +1045,28 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f.opts.Window = windows
 	if out := f.eval(); len(out.Flips) != 1 {
 		t.Errorf("flips %+v", out.Flips)
+	}
+}
+
+// One setting that cannot be read holds every switch, a slice reading
+// another setting included.
+func TestOneUnreadableWindowSettingHoldsEverySwitch(t *testing.T) {
+	f := build(t, engine, sessions)
+	f.see(engine, "", sessionTypes...)
+	f.see(sessions, "")
+	f.clk.Advance(30 * day)
+	read := f.opts.Window
+	f.opts.Window = func(key string) (time.Duration, error) {
+		if key == WindowAfterEngine {
+			return 0, errors.New("malformed")
+		}
+		return read(key)
+	}
+	out, err := f.Evaluate(context.Background())
+	if err == nil || !strings.Contains(err.Error(), WindowAfterEngine) || len(out.Flips) != 0 {
+		t.Errorf("evaluated with a window length unread: %+v, %v", out.Flips, err)
+	}
+	if f.live(engine, "any") || f.live(sessions, "any") {
+		t.Error("a switch is on")
 	}
 }
