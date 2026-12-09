@@ -7,9 +7,12 @@
 # sourcing suite sets `here` and `repo_root` and defines fail() and ok()
 # first.
 
+# The fixture resolves paths through a cd in a command substitution.
+unset CDPATH
+
 for t in jq git; do
   command -v "$t" >/dev/null 2>&1 || {
-    echo "FAIL: $t is required to run this suite" >&2
+    printf '%s\n' "FAIL: $t is required to run this suite" >&2
     exit 1
   }
 done
@@ -95,11 +98,13 @@ week_at=$((now + 86400))
 write_mirror() {
   printf '{"five_hour":{"used_percentage":%s,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}\n' \
     "$1" "$reset_at" "$2" "$week_at" >"$mirror"
+  # shell-gnu-only-flag: the BSD date -r form follows as the fallback
   TZ=UTC touch -t "$(date -u -d "@$now" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$now" +%Y%m%d%H%M.%S)" "$mirror"
 }
 watch() { mc_run mc-usage.sh watch --program alpha --now "$1"; }
 # pin_mtime <file> <epoch>: the file's mtime set to the fixture's clock.
 pin_mtime() {
+  # shell-gnu-only-flag: the BSD date -r form follows as the fallback
   TZ=UTC touch -t "$(date -u -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$2" +%Y%m%d%H%M.%S)" "$1"
 }
 
