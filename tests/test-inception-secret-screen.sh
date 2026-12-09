@@ -745,6 +745,33 @@ for fr_m in compact noreport errcode symlink; do
   assert_eq "fold the screen cannot trust ($fr_m): a name-only hit still exits 1" "1" "$rc"
 done
 
+# The fold's directory and canary are made before gitleaks starts. A host that
+# cannot make them has screened nothing, and the hook's reader needs the screen
+# to say so itself: mkdir's own complaint, when there is one, names no guard.
+# The stub fails the fold's mkdir, or leaves a directory where the canary goes.
+badmk="$tmp/badmk"
+mkdir -p "$badmk"
+real_mkdir="$(command -v mkdir)"
+cat >"$badmk/mkdir" <<BADMK
+#!/bin/sh
+case "\${BADMK_MODE:-}:\$*" in
+  nodir:*planwright-canary-scan) exit 1 ;;
+  nocanary:*planwright-canary-scan) exec "$real_mkdir" -p "\$1/planwright-canary.pem" ;;
+esac
+exec "$real_mkdir" "\$@"
+BADMK
+chmod 755 "$badmk/mkdir"
+for bm in nodir nocanary; do
+  : >"$FASTGL_LOG"
+  out="$(PATH="$badmk:$fastgl:$PATH" BADMK_MODE=$bm PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/fast-clean.md" 2>&1)"
+  rc=$?
+  assert_eq "fold setup fails ($bm): the screen refuses (exit 2)" "2" "$rc"
+  assert_contains "fold setup fails ($bm): the refusal is the screen's own line" \
+    "inception-secret-screen: could not set up" "$out"
+  assert_eq "fold setup fails ($bm): gitleaks is never started" "0" \
+    "$(wc -l <"$FASTGL_LOG" | tr -d ' ')"
+done
+
 if command -v gitleaks >/dev/null 2>&1; then
   # The real binary behind two wrappers: one only counts starts, the other also
   # refuses any run that asks for a report, which is what a gitleaks the fold

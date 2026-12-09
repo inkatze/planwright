@@ -165,8 +165,10 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # proved and re-runs only the per-file scans.
   fold="$work/planwright-canary-scan"
   folded=0
-  mkdir "$fold" || exit 2
-  write_canary "$fold/planwright-canary.pem" || exit 2
+  if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
+    echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
+    exit 2
+  fi
   if [ "$staged" -eq 0 ]; then
     folded=1
     fi_n=0
