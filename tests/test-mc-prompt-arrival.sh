@@ -288,6 +288,9 @@ pp_fresh cp-nb-live 2 7600
 pp_fresh cp-nb-me 3 7600
 arrival cp-nb-me 7605
 expect_out "an arrival beside other workers' waiting requests announces its own" "announced${tab}pending-prompt${tab}cp-nb-me"
+# The worker has a dispatch record and no launcher row, the shape the sweep
+# raises as unregistered: that event stays the sweep's.
+expect_no_out "and raises no worker event of the sweep's" "announced${tab}stream-json-worker-"
 nb_event=$(prompt_events alpha cp-nb-me)
 case $nb_event in
   *"${tab}1 request waiting on a decision: cp-nb-me bbbb2222-bbbb-cccc-dddd-eeee00000003; "*) ok "its event names its own request alone" ;;
