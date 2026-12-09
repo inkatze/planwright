@@ -743,8 +743,8 @@ func TestAMatchTakingASchemeWordHidesItsValue(t *testing.T) {
 }
 
 // The floor reads an output as its input with placeholders standing for
-// runs of it, and refuses an output that does not read so, which Text then
-// treats as hiding too little.
+// runs of it, and refuses an output that does not read so, or reads so in
+// more than one way, which Text then treats as hiding too little.
 func TestHiddenByReadsOutputsAsTheirInput(t *testing.T) {
 	for _, c := range []struct {
 		in, out, hidden string
@@ -760,6 +760,8 @@ func TestHiddenByReadsOutputsAsTheirInput(t *testing.T) {
 		{"ab", "a[redacted]c[redacted]b", "", false},
 		{"a b c", "a[redacted]b[redacted]c", ".x.x.", true},
 		{"x://u:tokenAIza@h", "x://u:[redacted:[redacted]@h", "......xxxxxxxxx..", true},
+		{"a q b q c", "a[redacted]q[redacted]c", "", false},
+		{"q q q", "[redacted]q[redacted]", "", false},
 	} {
 		hidden, ok := hiddenBy(c.in, c.out)
 		var b strings.Builder
@@ -769,6 +771,18 @@ func TestHiddenByReadsOutputsAsTheirInput(t *testing.T) {
 		if ok != c.ok || ok && b.String() != c.hidden {
 			t.Errorf("%q read as %q: %s %v, want %s %v", c.in, c.out, b.String(), ok, c.hidden, c.ok)
 		}
+	}
+}
+
+// Where text Text's own reading keeps also stands earlier in a run only
+// that reading hides, the floor cannot tell which copy it kept, and a token
+// main hid must not show at the later one.
+func TestFloorRefusesAnOutputItCanPlaceTwice(t *testing.T) {
+	in := `password="x\" _aaaaaaaaaa q" ` + "-----BEGIN " + "RSA PRIVATE KEY-----" + "\nMIIE\\/ghp_aaaaaaaaaa ghp_bbbbbbbbbbbb"
+	out := Text(in)
+	at := strings.Index(out, "[redacted:private-key]")
+	if at < 0 || strings.Contains(out[at:], "aaaa") {
+		t.Errorf("the token after the key shows: %q", out[max(at, 0):])
 	}
 }
 

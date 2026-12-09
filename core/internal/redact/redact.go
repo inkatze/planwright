@@ -447,8 +447,10 @@ func floorText(s string) string {
 var placeholders = regexp.MustCompile(` ?\[redacted(?::[a-z-]+\]|:|\])`)
 
 // hiddenBy marks the bytes of in that out replaced, reading out as in's text
-// with placeholders standing for runs of it, each run as short as the text
-// after it allows; false when out does not read so.
+// with placeholders standing for runs of it; false when out does not read
+// so, or reads so in more than one way. A kept run that could stand at two
+// places may be the copy out shows at the later one, and reading it at the
+// earlier would count what out shows as hidden.
 func hiddenBy(in, out string) ([]bool, bool) {
 	kept := placeholders.Split(out, -1)
 	last := kept[len(kept)-1]
@@ -458,11 +460,23 @@ func hiddenBy(in, out string) ([]bool, bool) {
 	if !strings.HasPrefix(in, kept[0]) || len(in)-len(last) < len(kept[0]) || !strings.HasSuffix(in, last) {
 		return nil, false
 	}
-	hidden := make([]bool, len(in))
-	at, end := len(kept[0]), len(in)-len(last)
-	for _, k := range kept[1 : len(kept)-1] {
-		i := strings.Index(in[at:end], k)
+	middle := kept[1 : len(kept)-1]
+	first, end := len(kept[0]), len(in)-len(last)
+	latest := make([]int, len(middle))
+	for n, hi := len(middle)-1, end; n >= 0; n-- {
+		i := strings.LastIndex(in[first:hi], middle[n])
 		if i < 0 {
+			return nil, false
+		}
+		latest[n] = first + i
+		hi = latest[n]
+	}
+	hidden := make([]bool, len(in))
+	at := first
+	for n, k := range middle {
+		i := strings.Index(in[at:end], k)
+		// An empty run hides the same bytes wherever it stands.
+		if i < 0 || k != "" && at+i != latest[n] {
 			return nil, false
 		}
 		for j := at; j < at+i; j++ {
