@@ -970,6 +970,33 @@ func TestEvaluateStopsWhenNoSliceCanBeWritten(t *testing.T) {
 	}
 }
 
+// REQ-H1.5: every flip is logged, so a flip whose decision-log line cannot be
+// indexed does not happen: the switch stays off, nothing is reported, and the
+// log keeps no line for it.
+func TestAFlipThatCannotBeLoggedDoesNotHappen(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", sessionTypes...)
+	f.clk.Advance(3 * day)
+	db := f.db()
+	if _, err := db.ExecContext(context.Background(), `CREATE TRIGGER unloggable BEFORE INSERT ON decisions
+		BEGIN SELECT RAISE(ABORT, 'the decision is unloggable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Evaluate(context.Background())
+	if err == nil || len(out.Flips) != 0 || f.live(engine, "any") {
+		t.Errorf("flipped with no log line: %+v, %v", out.Flips, err)
+	}
+	if r, l := f.reports(), f.logged(); len(r) != 0 || len(l) != 0 {
+		t.Errorf("an unlogged flip left reports %q, log lines %+v", r, l)
+	}
+	if _, err := db.ExecContext(context.Background(), "DROP TRIGGER unloggable"); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.eval(); len(out.Flips) != 1 || len(f.logged()) != 1 {
+		t.Errorf("once the log takes it: flips %+v, log lines %+v", out.Flips, f.logged())
+	}
+}
+
 // A shadow record takes only what its slice can be judged on.
 func TestObserveRefusesWhatTheSliceDoesNotName(t *testing.T) {
 	f := build(t, engine, sessions, question)
