@@ -1,16 +1,13 @@
 #!/bin/bash
 # Tests for the plain-folder save when the secret screen cannot vouch for the
 # venture (REQ-A1.9, REQ-H1.1): the save stops with exit 2, as a git-backed
-# save does, and says in plain words what the screen refused. Covered causes:
-# an unreadable file, an unwalkable subdirectory, a venture path that is a
-# symbolic link to a directory, a missing gitleaks config, a gitleaks that
-# cannot scan, and a bad PLANWRIGHT_SECRET_SCREEN_TOOL.
+# save does, and says in plain words what the screen refused.
 #
 # The gitleaks arm runs against a stub that flags the screen's self-check
 # canary and passes everything else, so the cases hold on a host without
 # gitleaks; a closing section repeats the refused-path cases under the real
-# one where the host has it. Every fixture is synthetic and lives in a
-# temporary directory.
+# one where the host has it. Every fixture is synthetic, in a temporary
+# directory.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
 set -u
