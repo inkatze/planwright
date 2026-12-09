@@ -57,7 +57,7 @@ func FuzzDecideNeverAllows(f *testing.F) {
 		if d.Outcome == Allow || (d.Outcome != Deny && d.Outcome != Ask) {
 			t.Fatalf("%s %q from %+v: %+v", tool, input, row, d)
 		}
-		if (d.Tier != TierFloor && d.Tier != TierAsk) || d.Reason == ""|| d.Digest != Digest(row, c) {
+		if (d.Tier != TierFloor && d.Tier != TierAsk) || d.Reason == "" || d.Digest != Digest(row, c) {
 			t.Fatalf("%s %q from %+v: %+v", tool, input, row, d)
 		}
 		if again := e.Decide(row, c); again != d {
