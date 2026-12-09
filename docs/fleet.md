@@ -978,10 +978,15 @@ pass has settled the dead workers first. The arrival is best-effort. It
 raises nothing while the fleet daemon gate is paused or broken; when the
 fleet state home, the worker's request journal, the launcher list or its
 session kinds, or the program list cannot be read; when the journal is a
-link; or when it does not find the worker's program in the program list the
-worker's checkout resolves. One that fails or is cut short partway may have
-raised the event without relaying its wake, which the watcher's relay or tick
-then sends (or, for a session running the panel mod, the mod). The watcher's
+link; or when it does not find the worker's program in the program list. It
+reads that list and the gate from the layers every checkout shares, the core
+and the adopter overlay, never from the checkout it runs in, which is seldom
+its program's. A program, or a pause, that only a repository's own layer
+configures is therefore not seen by an arrival, and such a program's
+requests are left to the watcher's pass. One that fails or is cut short
+partway may have raised the event without relaying its wake, which the
+watcher's relay or tick then sends (or, for a session running the panel
+mod, the mod). The watcher's
 pass stays the backstop and raises, at its own cadence, any request an
 arrival left unannounced, and a worker no program owns is left to it as
 before. The two share one lock per program and one record of what was

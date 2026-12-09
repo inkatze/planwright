@@ -178,8 +178,12 @@ Usage:
       what a stream-json worker's supervisor (scripts/fleet-streamjson.sh)
       runs when it records a request, so the request is raised now rather
       than at the watcher's next pass: the worker's program is read as the
-      watch reads it (launcher row, dispatch record, parent, name), the
-      watch's arrival sweep runs once as that program over that worker's
+      watch reads it (launcher row, dispatch record, parent, name), but
+      with the fleet daemon gate and the program list taken from the core
+      and the adopter overlay alone, whatever checkout it runs in (a
+      program or a pause only a repository's own layers configure is not
+      seen here), the watch's arrival sweep runs once as that program over
+      that worker's
       requests alone, and when it announced a pending-prompt the program's
       wake is relayed (scripts/mc-wake.sh relay), printing the sweep's
       announced line and the relay's own prefixed `wake`. Its event names
@@ -195,7 +199,8 @@ Usage:
       (docs/fleet.md names the cases). The arrival prints nothing more and
       exits 0, leaving the watch's pass to raise what is left, unowned
       requests included, as it does without this verb, for: a worker no
-      program owns or whose program is not configured; one with nothing
+      program owns or whose program those layers do not configure; one
+      with nothing
       waiting, every waiting request already announced or past the pending
       age, or whose journal is missing, unreadable or a link; a fleet state
       home, launcher list, launcher session kinds or program list that
@@ -1623,6 +1628,12 @@ case $verb in
     exit "$rc"
     ;;
   arrival)
+    # An arrival runs in its worker's checkout, seldom its program's, so it
+    # and the relay it runs read config from the layers every checkout shares
+    # (the core and the adopter overlay), never a repository's own.
+    PLANWRIGHT_REPO_ROOT=none
+    PLANWRIGHT_LOCAL_CONFIG=''
+    export PLANWRIGHT_REPO_ROOT PLANWRIGHT_LOCAL_CONFIG
     mc_gate_or_exit mc-keeper
     # Anything unreadable here is left to the watch's pass, which says so.
     ar_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null) || exit 0

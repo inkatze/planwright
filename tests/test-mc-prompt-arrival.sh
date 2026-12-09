@@ -21,8 +21,24 @@ repo_root=$(cd "$here/.." && pwd)
 # shellcheck source=tests/lib/poll-until.sh
 . "$here/lib/poll-until.sh"
 
-sj() { # the supervisor's verbs against the fixture, the programs resolvable
-  (mc_env env PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude-$SJ_SHIM" SHIM_RECORD_DIR="$tmp/rec-$SJ_SHIM" \
+# The programs live in the adopter overlay, the layer every checkout shares
+# and the one an arrival reads. A worker's checkout is seldom its program's:
+# $other configures a different program list in its own layer, and $otherp
+# pauses the gate in its own.
+shared="$adopter/planwright.yml"
+mv "$tracked" "$shared" && : >"$tracked" || exit 1
+other="$tmp/other"
+otherp="$tmp/other-paused"
+for oc_d in "$other" "$otherp"; do
+  mkdir -p "$oc_d/.claude"
+  git -C "$oc_d" init -q || exit 1
+done
+printf 'mission_control_programs: [gamma]\n' >"$other/.claude/planwright.yml"
+printf 'fleet_daemon_pause: true\n' >"$otherp/.claude/planwright.yml"
+
+sj() { # the supervisor's verbs against the fixture; SJ_REPO runs them in another checkout
+  (MC_ENV_CWD=${SJ_REPO:-$repo} mc_env env PLANWRIGHT_REPO_ROOT="${SJ_REPO:-$repo}" \
+    PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude-$SJ_SHIM" SHIM_RECORD_DIR="$tmp/rec-$SJ_SHIM" \
     /bin/sh "$repo_root/scripts/fleet-streamjson.sh" "$@")
 }
 sj_pids=""
@@ -66,8 +82,11 @@ expect_prompts() { # expect_prompts <label> <want> <program> <worker>
 }
 has_prompt_event() { [ "$(prompt_count "$1" "$2")" -ge 1 ]; }
 arrival() { # arrival <worker> [<now>]: the verb, as a supervisor runs it
-  OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
-    /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker "$1" ${2:+--now "$2"} 2>"$tmp/arrival.err")
+  arrival_in "$repo" "$@"
+}
+arrival_in() { # arrival_in <checkout> <worker> [<now>]: the verb, run in that checkout as its own
+  OUT=$(MC_ENV_CWD=$1 mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_REPO_ROOT="$1" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+    /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker "$2" ${3:+--now "$3"} 2>"$tmp/arrival.err")
   RC=$?
   ERR=$(cat "$tmp/arrival.err")
 }
@@ -115,7 +134,9 @@ fi
 mc_run mc-wake.sh target add --program alpha "$mc_name"
 expect_rc "it is the program's wake target" 0
 
-(SJ_SHIM=worker SHIM_EVENTS="$tmp/worker-events" sj launch "$w_name" demo:task-9 --prompt-file "$tmp/prompt" --foreground >"$tmp/w.out" 2>&1) &
+# The worker runs in another checkout, whose own layer names another program
+# list: its supervisor's arrival still finds the worker's program.
+(SJ_SHIM=worker SJ_REPO="$other" SHIM_EVENTS="$tmp/worker-events" sj launch "$w_name" demo:task-9 --prompt-file "$tmp/prompt" --foreground >"$tmp/w.out" 2>&1) &
 sj_pids="$sj_pids $!"
 w_dir="$fleet/streamjson/$w_name"
 if poll_until --what "the worker's request on record" -- test -f "$w_dir/req-$req.json"; then
@@ -341,18 +362,63 @@ expect_rc "a worker whose journal is a link" 0
 expect_no_out "raises nothing at arrival" "announced"
 expect_prompts "and stores no event" 0 alpha cp-arr-link
 
-# A paused fleet daemon gate: the arrival says so and raises nothing.
+# A fleet daemon gate paused in the shared layers: the arrival says so and
+# raises nothing.
 pp_fresh cp-arr-gate 6 7900
-printf '%s\n' "fleet_daemon_pause: true" >>"$tracked"
+printf '%s\n' "fleet_daemon_pause: true" >>"$shared"
 arrival cp-arr-gate 7905
 expect_rc "an arrival under a paused gate" 0
 expect_eq "says the gate is paused, and nothing more" "paused"
-if sed -i.bak '/^fleet_daemon_pause: true$/d' "$tracked"; then
-  rm -f "$tracked.bak"
+if sed -i.bak '/^fleet_daemon_pause: true$/d' "$shared"; then
+  rm -f "$shared.bak"
 else
   fail "the paused gate could not be restored"
 fi
 expect_prompts "and stores no event" 0 alpha cp-arr-gate
+
+# An arrival reads the gate and the program list from the layers every
+# checkout shares, never from the checkout it runs in: a worker in a checkout
+# whose own layer names another program list, or pauses the gate, is
+# announced all the same.
+pp_fresh cp-arr-far 1 8100
+arrival_in "$other" cp-arr-far 8105
+expect_rc "an arrival run in a checkout naming another program list" 0
+expect_out "finds the worker's program in the shared layers" "announced${tab}pending-prompt${tab}cp-arr-far"
+expect_prompts "and stores its one event" 1 alpha cp-arr-far
+pp_fresh cp-arr-farp 2 8110
+arrival_in "$otherp" cp-arr-farp 8115
+expect_rc "an arrival run in a checkout that pauses the gate in its own layer" 0
+expect_out "is not paused by it" "announced${tab}pending-prompt${tab}cp-arr-farp"
+expect_prompts "and stores its one event" 1 alpha cp-arr-farp
+# The machine-local file a session's environment can name is a checkout's own
+# layer too.
+pp_fresh cp-arr-farl 4 8120
+printf 'fleet_daemon_pause: true\n' >"$tmp/local-paused.yml"
+OUT=$(mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_LOCAL_CONFIG="$tmp/local-paused.yml" PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" arrival --worker cp-arr-farl --now 8125 2>/dev/null)
+expect_out "nor by a machine-local file its environment names" "announced${tab}pending-prompt${tab}cp-arr-farl"
+
+# A program configured only in a repository's own layer is not one an arrival
+# finds, from that repository either: its worker's request is left to the
+# sweep, which runs in the program's checkout and reads that layer.
+delta_w=mc-delta-worker-00000000dd
+cat >"$tracked" <<EOF
+mission_control_programs: [alpha, beta, delta]
+program_delta_repositories: [$repo]
+program_delta_spec_root: $repo/specs
+program_delta_home: $tmp/mchome-delta
+program_delta_budget: {host_load: 1000000}
+EOF
+pp_fresh "$delta_w" 3 8200 none
+row "$delta_w" delta worker
+arrival "$delta_w" 8205
+expect_rc "a worker of a program only its repository's layer configures" 0
+expect_no_out "raises nothing at arrival" "announced"
+expect_prompts "and stores no event" 0 delta "$delta_w"
+watch_as delta 8210
+expect_out "the sweep, reading that layer, raises it" "announced${tab}pending-prompt${tab}$delta_w"
+rm -f "$fleet/mission-control/sessions/$delta_w"
+: >"$tracked"
 
 # A launcher list that cannot be read raises nothing at arrival.
 pp_fresh cp-arr-nolist 7 8000

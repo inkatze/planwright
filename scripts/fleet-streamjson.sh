@@ -523,9 +523,11 @@
 # PROMPT ARRIVAL. A request the supervisor has just recorded is told to the
 # worker's mission-control program at once (scripts/mc-keeper.sh arrival, which
 # raises the pending-prompt event and relays the wake), so the program need
-# not wait for its keeper's next sweep to find it. A worker no program owns is
-# left to that sweep, which also raises whatever an arrival that failed, or
-# was cut short, leaves.
+# not wait for its keeper's next sweep to find it. The arrival reads its gate
+# and program list from the config layers every checkout shares, so the
+# checkout this supervisor runs in does not decide them. A worker no program
+# owns is left to that sweep, which also raises whatever an arrival that
+# failed, or was cut short, leaves.
 #
 # POSIX sh on the macOS + Linux support bar (bash 3.2 / BSD tooling): awk,
 # mkfifo, mktemp, `date +%s`, a fractional `sleep`, and — for the close —
