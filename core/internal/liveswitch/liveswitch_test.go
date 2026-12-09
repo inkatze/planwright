@@ -1075,12 +1075,12 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
 	f.clk.Advance(30 * day)
-	windows := f.opts.Window
+	read := f.opts.Window
 	f.opts.Window = func(context.Context, string) (time.Duration, error) { return 0, errors.New("malformed") }
 	if _, err := f.Evaluate(context.Background()); err == nil || f.live(engine, "any") {
 		t.Errorf("evaluated with no window length: %v", err)
 	}
-	f.opts.Window = windows
+	f.opts.Window = read
 	if out := f.eval(); len(out.Flips) != 1 {
 		t.Errorf("flips %+v", out.Flips)
 	}
