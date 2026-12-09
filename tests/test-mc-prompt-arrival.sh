@@ -314,6 +314,40 @@ arrival cp-arr-gone 7500
 expect_rc "a worker with no record is nothing to announce" 0
 expect_no_out "and raises nothing" "announced"
 
+# A worker whose launcher row names a program not in the program list is left
+# to the sweep.
+gamma_w=mc-gamma-worker-00000000cc
+pp_fresh "$gamma_w" 4 7700 none
+row "$gamma_w" gamma worker
+arrival "$gamma_w" 7705
+rm -f "$fleet/mission-control/sessions/$gamma_w"
+expect_rc "a worker of an unlisted program" 0
+expect_no_out "raises nothing at arrival" "announced"
+if [ -e "$fleet/mission-control/gamma" ]; then
+  fail "the arrival wrote under the unlisted program"
+else
+  ok "and writes nothing under that program"
+fi
+
+# A journal that is a link is not read.
+pp_fresh cp-arr-link 5 7800
+mv "$fleet/streamjson/cp-arr-link/journal" "$fleet/streamjson/cp-arr-link/journal.real"
+ln -s journal.real "$fleet/streamjson/cp-arr-link/journal"
+arrival cp-arr-link 7805
+expect_rc "a worker whose journal is a link" 0
+expect_no_out "raises nothing at arrival" "announced"
+expect_prompts "and stores no event" 0 alpha cp-arr-link
+
+# A paused fleet daemon gate: the arrival says so and raises nothing.
+pp_fresh cp-arr-paused 6 7900
+printf '%s\n' "fleet_daemon_pause: true" >>"$tracked"
+arrival cp-arr-paused 7905
+expect_rc "an arrival under a paused gate" 0
+expect_out "says the gate is paused" "paused"
+expect_no_out "and raises nothing" "announced"
+sed -i.bak '/^fleet_daemon_pause: true$/d' "$tracked" && rm -f "$tracked.bak"
+expect_prompts "nor stores an event" 0 alpha cp-arr-paused
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-prompt-arrival: $failures failure(s)" >&2
   exit 1
