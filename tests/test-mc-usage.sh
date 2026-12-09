@@ -619,6 +619,7 @@ printf 'frame\t%s\t-\t-\t-\t-\tend\n' "$((after + 2480))" >"$fleet/streamjson/mc
 pin_mtime "$mirror" "$((after + 2500))"
 watch "$((after + 2500))"
 expect_no_out "a newest frame reading neither window keeps the row before its reset" "usage-reset"
+expect_out "the weekly row stays held to its near reset" "held${tab}weekly${tab}95${tab}$((after + 2600))"
 pin_mtime "$mirror" "$((after + 2600))"
 watch "$((after + 2600))"
 expect_out "the row ends at its stated reset beside a newest frame reading neither window" "event${tab}usage-reset${tab}weekly${tab}"
