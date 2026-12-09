@@ -791,8 +791,8 @@ assert_eq "self-check setup fails: no file was scanned" "0" \
 if command -v gitleaks >/dev/null 2>&1; then
   # The real binary behind two wrappers: one only counts starts, the other also
   # refuses any run that asks for a report, which is what a gitleaks the fold
-  # cannot use looks like. Every fixture must read the same through both, so the
-  # fold can be shown to change the cost and nothing about the verdict.
+  # cannot use looks like. The fixtures checked through both must read the same
+  # there, so the fold can be shown to change the cost and not their verdicts.
   real_gl="$(command -v gitleaks)"
   wrapgl="$tmp/wrapgl"
   slowgl="$tmp/slowgl"
