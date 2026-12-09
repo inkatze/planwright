@@ -1,10 +1,9 @@
 #!/bin/bash
-# Tests for the paths the venture secret screen refuses (exit 2) because it
-# cannot vouch for them: a symbolic link to a directory, which neither arm
-# descends through, and, under gitleaks, a directory holding something
-# unreadable, which gitleaks steps over while reporting no leaks. Also the
-# paths find or grep would misread (`!`, `(`, a leading dash, `-`), which must
-# be read rather than reported clean.
+# Tests for paths the venture secret screen must not report clean unread: a
+# symbolic link to a directory, which neither arm descends through, and, under
+# gitleaks, a directory holding something unreadable, which gitleaks steps over
+# (both refused, exit 2); and names find or grep would misread (`!`, `(`, a
+# leading dash, `-`), which must be read.
 #
 # The gitleaks arm runs against a stub that flags the screen's self-check canary
 # and passes everything else, so an exit 2 can only be the screen's own refusal
