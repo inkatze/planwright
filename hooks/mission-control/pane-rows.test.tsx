@@ -324,7 +324,7 @@ test('a landing plays from its first frame whatever came before, then stops blit
 })
 
 test('a still landing is drawn in its settled pose', async ($, on) => {
-  const w = world(on, { digest: idle(1).replace(/^holder\t.*$/m, 'holder\tattended') })
+  const w = world(on, { digest: idle(1) })
   await boot($, w)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const cells = (await ui.findAll({ type: 'Raster' })).map(n => n.props?.cells)
