@@ -26,9 +26,11 @@
 # other windows the frame carries, unless another key may be it renamed (once
 # lowercased to letters and digits, a key holding five, 5h, hour or session
 # for the five-hour window; seven, 7d, week or day for the weekly, the
-# overage window among them): then it is unknown. A frame with no
-# unifiedWindows object, or with neither window read unless both are absent,
-# is no reading. `received` is the supervisor's clock when the frame arrived.
+# overage window among them): then it is unknown. A frame that leaves a window
+# out and reads neither, unless both are absent, is stored with both unknown;
+# one carrying both windows unread, or with no unifiedWindows object, is no
+# reading and stores nothing. `received` is the supervisor's clock when the
+# frame arrived.
 #
 # Usage:
 #   claude-frames.sh persist --dir <worker-state-dir> [--now <epoch>]
@@ -62,8 +64,10 @@
 #     newest frame's), or `below`. The read verdict is
 #     `measured` or `unmeasured`; the clearance verdict is `cleared` only when
 #     each window is `below` or `absent` (so an account with no limits at all
-#     clears on a post-hold frame alone), `unmeasured` when neither window has
-#     a reading (an `absent` window counts as one), and `held` otherwise. The
+#     clears on a post-hold frame alone) and the newest frame received after
+#     --since (a tie in receipt going to it) is not stored with both windows
+#     unknown, `unmeasured` when neither window has a reading (an `absent`
+#     window counts as one), and `held` otherwise. The
 #     read verb never reports `absent`. A
 #     backend that emits no frames leaves no file, so a fleet running only
 #     such workers reads unmeasured, never as headroom.
@@ -252,6 +256,7 @@ if [ "$verb" = persist ]; then
       obj = substr(rest, 1, i - 2)
       s = window(obj, "five_hour")
       w = window(obj, "seven_day")
+      left = s == "absent\tabsent" || w == "absent\tabsent"
       # Left out reads as no limit for that window, whatever other windows the
       # frame carries, unless another key may be that window renamed.
       nk = split(topkeys(obj), ka, " ")
@@ -261,10 +266,13 @@ if [ "$verb" = persist ]; then
         if (s == "absent\tabsent" && k ~ /five|5h|hour|session/) s = "-\t-"
         if (w == "absent\tabsent" && k ~ /seven|7d|week|day/) w = "-\t-"
       }
-      # A left-out window beside an unreadable one is refused, not stored: it
-      # would replace the last reading of this worker and release the left-out
-      # window.
-      if (s !~ /^[0-9]/ && w !~ /^[0-9]/ && !(s == "absent\tabsent" && w == "absent\tabsent")) exit 1
+      # A frame leaving a window out with no reading, and not both left out,
+      # is stored all unknown rather than refused: refused, an older frame of
+      # this worker showing no limits would stay the newest and release.
+      if (s !~ /^[0-9]/ && w !~ /^[0-9]/ && !(s == "absent\tabsent" && w == "absent\tabsent")) {
+        if (!left) exit 1
+        s = w = "-\t-"
+      }
       printf "frame\t%s\t%s\t%s\tend\n", now, s, w
       exit 0
     }
@@ -370,10 +378,12 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     # The newest frame received after the hold began says whether the account
     # has each window; on a tie in receipt, one that carries it wins.
     if (verb == "clearance" && $2 + 0 > since + 0) {
-      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent["s"] = ($3 == "absent"); post_absent["w"] = ($5 == "absent") }
+      blank = $3 == "-" && $5 == "-"
+      if (post_recv == "" || $2 + 0 > post_recv + 0) { post_recv = $2; post_absent["s"] = ($3 == "absent"); post_absent["w"] = ($5 == "absent"); post_blank = blank }
       else if ($2 + 0 == post_recv + 0) {
         if ($3 != "absent") post_absent["s"] = 0
         if ($5 != "absent") post_absent["w"] = 0
+        if (blank) post_blank = 1
       }
       if (util_ok($3) && live($4) && hot($3, sthr)) post_hot["s"] = 1
       if (util_ok($5) && live($6) && hot($5, wthr)) post_hot["w"] = 1
@@ -387,7 +397,9 @@ printf '%s\n' "$frames" | awk -F "$TAB" -v now="$now" -v ceiling="$ceiling" \
     w = show("w", "weekly", wthr)
     if (s == "unmeasured" && w == "unmeasured") v = "unmeasured"
     else if (verb == "read") v = "measured"
-    else if ((s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
+    # A newest post-hold frame with no reading may be a malformed one that
+    # replaced the reading of its worker over the threshold: it clears nothing.
+    else if (!post_blank && (s == "below" || s == "absent") && (w == "below" || w == "absent")) v = "cleared"
     else v = "held"
     printf "verdict\t%s\n", v
     if (verb == "clearance" && v != "cleared") exit 1

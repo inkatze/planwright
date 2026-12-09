@@ -238,17 +238,18 @@ frame 1.500000000000000001 $((NOW + HOUR)) 0.3 $((NOW + 86400)) | cf persist --d
 # A five-hour window left out is absent whatever other windows the frame
 # carries, a weekly one left out absent unless another seven-day key (the
 # overage one included) may be it renamed, and a frame with no limits at all
-# is stored, both windows absent. A left-out window beside an unreadable one
-# is refused: stored, it would replace the worker's last reading and release
-# the left-out window on a frame that may be malformed.
-before=$(cat "$w/ratelimit")
+# is stored, both windows absent. A frame leaving a window out with no reading
+# (beside an unreadable or renamed one) is stored all unknown: it is the
+# worker's newest frame, and an older one showing no limits must not stand in
+# for it.
 for half in "$(frame - - - -)" "$(frame - - 1e3 $((NOW + 86400)))" \
   '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":null}}}' \
+  '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"weekly":{"utilization":0.97,"resetsAt":1}}}}' \
   "$(printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":"x","resetsAt":%s}}}}' "$((NOW + 86400))")"; do
-  rc=0
-  printf '%s\n' "$half" | cf persist --dir "$w" --now $((NOW + 480)) || rc=$?
-  [ "$rc" = 1 ] || fail "persist: a left-out window beside an unreadable one exited $rc, not 1: $half"
-  [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a left-out window beside an unreadable one replaced the stored frame: $half"
+  printf '%s\n' "$half" | cf persist --dir "$w" --now $((NOW + 480)) \
+    || fail "persist: a frame with no reading but its windows object was refused: $half"
+  [ "$(cat "$w/ratelimit")" = "frame${TAB}$((NOW + 480))${TAB}-${TAB}-${TAB}-${TAB}-${TAB}end" ] \
+    || fail "persist: a frame with no reading was not stored all unknown ($half): $(cat "$w/ratelimit")"
 done
 printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{}}}\n' \
   | cf persist --dir "$w" --now $((NOW + 560)) || fail "persist: a frame with no limits at all was refused"
@@ -285,10 +286,10 @@ for bad in '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}' 
   [ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no unifiedWindows object replaced the stored frame: $bad"
 done
 rc=0
-frame 1e3 $((NOW + HOUR)) 1e3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 610)) 2>/dev/null || rc=$?
-[ "$rc" = 1 ] || fail "persist: a frame with both windows unknown exited $rc, not 1"
-[ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame with no reading replaced the stored frame"
-pass "a window the frame leaves out is absent unless a key may be it renamed, one out of grammar unknown, and a frame with neither known is refused"
+frame 1e3 $((NOW + HOUR)) 1e3 $((NOW + 86400)) | cf persist --dir "$w" --now $((NOW + 610)) || rc=$?
+[ "$rc" = 1 ] || fail "persist: a frame carrying both windows unreadable exited $rc, not 1"
+[ "$(cat "$w/ratelimit")" = "$before" ] || fail "persist: a frame carrying both windows unreadable replaced the stored frame"
+pass "a window the frame leaves out is absent unless a key may be it renamed, one out of grammar unknown, and a frame leaving one out with no reading is stored all unknown"
 
 # The link's target is a real directory, so only the link check can refuse it.
 mkdir -p "$tmp/elsewhere"
@@ -565,13 +566,37 @@ for first in absent carrying; do
   out=$(cf clearance --since "$SINCE" --now "$NOW") || :
   win "$out" weekly | grep -q "${TAB}below$" || fail "clearance: a same-second frame without the weekly window won the tie ($first made first): $out"
 done
-# A weekly window unknown (a renamed key) beside an absent five-hour one holds.
-new_home no-five-hour-weekly-unknown
+# A frame with a renamed key, newer than one showing no limits, holds: it is
+# stored all unknown, so neither window reads absent.
+new_home renamed-after-no-limits
 put old $((NOW - 3600)) 0.95 $((NOW + 2 * HOUR)) 0.95 $((NOW + 86400))
-stored new $((NOW - 60)) absent absent - -
+mkdir -p "$home/fleet/streamjson/a"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{}}}\n' \
+  | cf persist --dir "$home/fleet/streamjson/a" --now $((NOW - 300)) || fail "persist: the no-limits frame was refused"
+printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"weekly":{"utilization":0.97,"resetsAt":%s}}}}\n' "$((NOW + HOUR))" \
+  | cf persist --dir "$home/fleet/streamjson/a" --now $((NOW - 60)) || fail "persist: the renamed-key frame was refused"
 rc=0
 out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
-[ "$rc" = 1 ] || fail "clearance: an unknown weekly window cleared beside an absent five-hour one: $out"
+[ "$rc" = 1 ] || fail "clearance: a renamed-key frame after one with no limits cleared: $out"
+printf '%s\n' "$out" | grep -q "${TAB}absent$" && fail "clearance: a window read absent beside a newer renamed-key frame: $out"
+# The newest post-hold frame stored all unknown holds whatever older readings
+# show, so a malformed frame never releases by erasing its worker's reading;
+# a newer readable frame from any worker governs again.
+new_home unknown-newest
+put b $((NOW - 300)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+stored a $((NOW - 60)) - - - -
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a newest post-hold frame with no reading cleared: $out"
+[ "$(verdict "$out")" = held ] || fail "clearance: a newest post-hold frame with no reading is not held: $out"
+put c $((NOW - 60)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading: $out"
+put c $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
+rc=0
+out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
+[ "$rc" = 0 ] || fail "clearance: a newer readable frame did not govern over an older one with no reading: $out"
 # The read verb shows the last reading it has and never reports absent, even
 # when the newest frame leaves both windows out.
 new_home read-no-limits

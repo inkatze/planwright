@@ -109,8 +109,12 @@ and the weekly when it has no `seven_day` key; a key that may be that window
 renamed (the header of `scripts/claude-frames.sh` lists the patterns, matched
 anywhere in the key with case and punctuation ignored) makes the window
 unknown instead, and it then needs a post-hold reading of its own
-below its threshold. A frame with no `unifiedWindows` object is no reading at
-all, never one with no limits. A reading of either window
+below its threshold. A frame that leaves a window out and reads neither (the
+other one unreadable or renamed) is stored with both windows unknown, and
+while it is the newest frame received after the hold began, nothing clears:
+it may be a malformed frame that replaced a reading over the threshold. A
+frame with no `unifiedWindows` object is no reading at all, never one with no
+limits. A reading of either window
 over its limit (a utilization above 1, a fraction where 1 is 100%) is stored
 as 1, so 100%, with its reset. A threshold set the usage gate refuses as
 malformed clears nothing either.
