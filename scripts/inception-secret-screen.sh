@@ -176,9 +176,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       fi_n=$((fi_n + 1))
       [ -f "$p" ] || continue
       # A fixed plain name per file, for the reason the per-path scan below
-      # gives. A copy that fails (no space left, say) drops the fold's claim on
-      # every copy. The per-path loop then copies each file again and scans it,
-      # and refuses only one it still cannot copy, after the paths before it.
+      # gives. A copy that fails drops the fold's claim on every copy. The
+      # per-path loop then makes its own copy of each file and scans it,
+      # refusing one it cannot copy, after the paths before it.
       if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
         folded=0
         break
