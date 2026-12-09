@@ -472,6 +472,54 @@ JavaScriptCore it embeds.
   tool honouring them could write outside the fresh home the harness
   promises; they are now unset for every execution.
 
+### Research findings — Task 4.4 (marketplace release ref, 2026-12-05)
+
+Appended by the executing worker (research trigger: a version-sensitive
+external format). Depth: proportionate to one manifest field. Sources, read
+on 2026-12-05: Claude Code's plugin marketplace documentation (the
+marketplace reference and the hosting guide at `code.claude.com/docs`), and
+a replay against the installed Claude CLI.
+
+- **Source form.** The documented plugin sources that take a `ref` (a branch
+  or tag, defaulting to the default branch) are `github`, `url` and
+  `git-subdir`. The entry uses `url` with the repository's HTTPS address, so
+  an install needs no SSH key and matches how the marketplace itself is
+  usually added. The documentation's release-channel pattern is this same
+  shape: an entry pointing at a ref that moves.
+- **A commit pin overrides the ref.** The same sources also take a `sha`, and
+  the marketplace reference says an install checks out the `sha` when both
+  are set. An entry at `release` that also pins a commit therefore never
+  follows the branch: the repository check fails it, and the publish step
+  moves nothing for it.
+- **Updates ride the version.** The documentation says an update is detected
+  by comparing versions, so a ref that moves without a version change leaves
+  users on their cached copy. The release branch only ever moves to a release
+  commit, which carries a new plugin version, so every move is seen.
+- **Replayed offline.** With a local repository whose `release` branch sat
+  one commit behind its default branch, the installed CLI installed the
+  `release` commit and recorded that commit as the installed one.
+- **A consequence for the install smoke.** The smoke added the checkout as a
+  marketplace; with the entry following a remote ref that would install the
+  remote's release, not the tree under test, and need the network. Its
+  marketplace mode now installs from a scratch copy whose manifest lists the
+  copy itself. The shipped entry's own install path is then exercised only
+  by the operator's check after the first release, as the test spec assigns.
+- **Adopter safety.** The publish step moves the branch only where the
+  release commit's marketplace entry for its own plugin follows it, so an
+  adopter's unrelated branch of the same name is never touched.
+- **The first publish creates the branch.** Where origin has no such branch,
+  the publish step creates it at the tag's commit with the same plain push
+  that fast-forwards it, so nobody pushes it by hand. Replayed against the
+  installed CLI (2.1.337) with the entry at `release` and no such branch on
+  the remote: an install made earlier failed its update and kept the copy it
+  had, and a new install failed (`Remote branch release not found`); once the
+  branch existed the install succeeded. So between the entry reaching the
+  default branch and the first publish after it, new marketplace installs
+  fail.
+- **Open edge, recorded as an observation.** The release branch moves when
+  the GitHub Release is created; the core's release assets attach a little
+  later, from the workflow that Release triggers.
+
 ## 8. Sign-off
 
 ### Lens review pass (first activation, full bundle)

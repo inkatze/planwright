@@ -60,7 +60,7 @@
 # exempts nothing and is reported on its own: a reasonless marker is how an
 # escape hatch quietly becomes a blanket.
 #
-# Scope is every shell file under scripts/, tests/, githooks/, and bin/ where
+# Scope is every shell file under scripts/, tests/, githooks/, and libexec/ where
 # it exists (the launcher; an adopter tree may have none), reached
 # either by shebang or by an .sh suffix. Neither test alone is enough: the
 # githooks/ hooks are extensionless, and the sourced libraries (echo-safety.sh,
@@ -219,7 +219,7 @@ trap 'rm -rf "$work"' EXIT
 # directory would walk a tree outside the root and report its files as if they
 # lived here. Those are refused below instead.
 scan_dirs=$SCOPE_DIRS
-if [ -d "$root/bin" ]; then scan_dirs="$scan_dirs bin"; fi
+if [ -d "$root/libexec" ]; then scan_dirs="$scan_dirs libexec"; fi
 for dir in $scan_dirs; do
   if ! find -P "$root/$dir" \( -type f -o -type l \) -print0 >>"$work/all" 2>"$work/err"; then
     fail_closed "find failed under $safe_root/$dir: $(sanitize_printable "$(cat "$work/err")" "(unprintable)")"

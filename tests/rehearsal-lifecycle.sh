@@ -535,6 +535,8 @@ cat >"$mk/bin/claude" <<'SHIM'
 case " $* " in
   *" --input-format "*)
     IFS= read -r _line || :
+    # A session with its planwright hooks on: the PreToolUse hook's heartbeat.
+    [ -z "${PLANWRIGHT_HOOK_HEARTBEAT:-}" ] || : >"$PLANWRIGHT_HOOK_HEARTBEAT"
     sid=5e55e55e-0000-4000-8000-000000000012
     printf '%s\n' '{"type":"system","subtype":"init","cwd":"/x","session_id":"'$sid'","tools":[]}'
     printf '%s\n' '{"type":"control_request","request_id":"5e55e55e-0000-4000-8000-0000000000aa","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"'"$REHEARSAL_WEDGE"'"},"tool_use_id":"t1"}}'

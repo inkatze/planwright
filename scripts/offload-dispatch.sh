@@ -105,7 +105,9 @@
 # `print`) is cwd-independent, and the spawned shell refuses to launch on a
 # failed read rather than starting an empty-petition worker. The interactive
 # `claude` launches here are not `-p`-family sites, so the non-`--bare`
-# launch pin (REQ-A1.5, D-12) does not apply to this script.
+# launch pin (REQ-A1.5, D-12) does not apply to this script. Bare or safe
+# mode asked for in the caller's environment is refused all the same (exit 2,
+# before anything is registered), and the tmux window drops both variables.
 #
 # Exit codes: 0 success; 1 dispatch failed (failure report emitted); 3 the unit
 # is withheld by the admission gate (nothing dispatched); 4 a malformed
@@ -513,6 +515,10 @@ cmd_dispatch() {
     printf '%s\n' "$me: dispatch: --remote-control is for a mission-control profile session alone" >&2
     exit 2
   fi
+  # Bare and safe mode skip every plugin hook. Neither rung takes launch
+  # flags from the caller, so only the caller's environment can ask for one;
+  # refused here, before anything is registered or spawned.
+  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude </dev/null >/dev/null || exit 2
   launch_env=''
   launch_settings=''
   if [ -n "$D_PROFILE" ]; then
@@ -600,6 +606,10 @@ cmd_dispatch() {
     [ -z "${PLANWRIGHT_ADOPTER_OVERLAY+x}" ] || set -- "$@" "PLANWRIGHT_ADOPTER_OVERLAY=$PLANWRIGHT_ADOPTER_OVERLAY"
     [ -z "${PLANWRIGHT_CONFIG_STRICT_OVERLAYS+x}" ] || set -- "$@" "PLANWRIGHT_CONFIG_STRICT_OVERLAYS=$PLANWRIGHT_CONFIG_STRICT_OVERLAYS"
   fi
+  # The window starts from the tmux server's environment, not this one, so a
+  # bare or safe mode that server carries from whichever session started it
+  # is dropped here rather than checked above.
+  set -- "$@" env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE
   if [ -n "$launch_env" ]; then
     # The wrapper keeps an identity the tmux server's environment carries,
     # so a session that is no worker has it dropped here.

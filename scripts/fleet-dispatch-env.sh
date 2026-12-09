@@ -125,6 +125,24 @@
 #                                           presence of <cmd>, then exits 0
 #                                           without exec, so the dispatch reports
 #                                           a refusal before it creates a session.
+#                                           Both forms, and --emit-launch,
+#                                           refuse bare and safe mode (exit 2):
+#                                           `--bare`, `-b`, `--bare=…`,
+#                                           `--safe-mode` or `--safe-mode=…`
+#                                           anywhere in the argv, or a true
+#                                           CLAUDE_CODE_SIMPLE or
+#                                           CLAUDE_CODE_SAFE_MODE in the
+#                                           environment, since either skips every
+#                                           plugin hook.
+#                                           A `--settings` file or inline
+#                                           document in the argv that sets
+#                                           `disableAllHooks` or either
+#                                           variable is refused the same way.
+#                                           A launch (neither --check nor
+#                                           --emit-launch) also warns on
+#                                           stderr, without refusing, when the
+#                                           project's or the user's settings
+#                                           file does.
 #   fleet-dispatch-env.sh --emit-launch <launch-argv...>
 #                                           print the pin-carrying WRAPPED launch
 #                                           command line — this wrapper's own
@@ -172,7 +190,7 @@
 # shell's not-found/not-executable convention (typically 127/126, but
 # shell-dependent — a bash acting as /bin/sh reports 126 for a missing file);
 # --print, --emit-launch, and an accepted --check exit 0; a no-command or otherwise malformed
-# invocation is a usage error, exit 2.
+# invocation is a usage error, exit 2, as is a refused bare or safe mode.
 set -u
 
 # Pin C for byte-stable behavior, consistent with the sibling scripts. A
@@ -305,6 +323,149 @@ while [ "$#" -gt 0 ]; do
     *) break ;;
   esac
 done
+
+# env_truthy <value>: the CLI's own reading of a boolean variable (1, true,
+# yes or on, any case), read wider on purpose. The CLI trims a value as
+# JavaScript does (a form feed, a vertical tab, a no-break space and more),
+# so every byte that is not a letter or a digit is dropped before the
+# compare: a value the CLI calls false may read true here, never the reverse.
+env_truthy() {
+  [ -n "$1" ] || return 1
+  et_v=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9' | tr '[:upper:]' '[:lower:]')
+  case $et_v in
+    1 | true | yes | on) return 0 ;;
+  esac
+  return 1
+}
+
+# refuse_hookless_args <argv...>: bare mode and safe mode skip every plugin
+# hook, so a session launched in either runs with no planwright guard and its
+# PreToolUse hook self-check never fires. Every argument is read, a `--`
+# notwithstanding: an option that takes a value swallows a `--` put after it,
+# and the CLI then reads the next word as a flag. The CLI accepts only the two
+# long words today; the short and attached-value spellings are refused too,
+# so a parser that one day reads them cannot reopen the gap.
+refuse_hookless_args() {
+  for rh_a in "$@"; do
+    case $rh_a in
+      --bare | --bare=* | -b) refuse_option "refusing bare mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
+      --safe-mode | --safe-mode=*) refuse_option "refusing safe mode ($(printf '%s' "$rh_a" | tr -d '\000-\037\177' | cut -c1-32)): it skips every plugin hook, so no planwright guard would run in the session" ;;
+    esac
+  done
+}
+
+refuse_hookless_env() {
+  if env_truthy "${CLAUDE_CODE_SIMPLE:-}"; then
+    refuse_option "refusing bare mode: CLAUDE_CODE_SIMPLE is set to a true value in the launch environment, and bare mode skips every plugin hook, so no planwright guard would run in the session (unset it)"
+  fi
+  if env_truthy "${CLAUDE_CODE_SAFE_MODE:-}"; then
+    refuse_option "refusing safe mode: CLAUDE_CODE_SAFE_MODE is set to a true value in the launch environment, and safe mode skips every plugin hook, so no planwright guard would run in the session (unset it)"
+  fi
+}
+
+# settings_hookless <json-text>: print, space-separated, what in a settings
+# document switches plugin hooks off (disableAllHooks, CLAUDE_CODE_SIMPLE,
+# CLAUDE_CODE_SAFE_MODE); nothing when it leaves them on. Read as text, wider
+# than the CLI and never narrower: a key counts outside the `env` block and
+# at each place it appears, and a setting that cannot be read here (a
+# variable's value written with a JSON escape, or any when its reader fails)
+# counts as set.
+settings_hookless() {
+  sh_doc=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+  sh_hit=''
+  case $sh_doc in
+    *'"disableAllHooks"'*)
+      # Only a clean "no match" clears it: a grep that cannot run cannot tell.
+      printf '%s\n' "$sh_doc" | grep -Eq '"disableAllHooks"[[:space:]]*:[[:space:]]*true'
+      [ "$?" -eq 1 ] || sh_hit=disableAllHooks
+      ;;
+  esac
+  for sh_k in CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE; do
+    case $sh_doc in
+      *"\"$sh_k\""*) ;;
+      *) continue ;;
+    esac
+    # One value a line: what follows each `"KEY"`, past a colon when there is
+    # one, a string or a bare word.
+    sh_vals=$(printf '%s\n' "$sh_doc" | awk -v k="\"$sh_k\"" '{
+      n = split($0, p, k)
+      for (i = 2; i <= n; i++) {
+        v = p[i]
+        sub(/^[[:space:]]*:[[:space:]]*/, "", v)
+        if (v ~ /^"/) { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[]",}[:space:]].*/, "", v)
+        print v
+      }
+    }') || sh_vals="\\" # a reader that failed: the backslash arm below counts it as true
+    # Split on newlines only and glob nothing: a value can hold blanks or a `*`.
+    sh_ifs=$IFS
+    IFS='
+'
+    set -f
+    for sh_v in $sh_vals; do
+      case $sh_v in
+        *\\*) ;;
+        *) env_truthy "$sh_v" || continue ;;
+      esac
+      sh_hit="${sh_hit:+$sh_hit }$sh_k"
+      break
+    done
+    set +f
+    IFS=$sh_ifs
+  done
+  printf '%s\n' "$sh_hit"
+}
+
+# refuse_hookless_settings <argv...>: the settings the launch itself names
+# (`--settings`, either spelling) are planwright's own, so one that switches
+# plugin hooks off is refused. The value is read as a document whether or not
+# it also names a file: the CLI trims more than a blank before it looks for
+# the opening brace, and takes a value that opens with one as the document.
+refuse_hookless_settings() {
+  hs_prev=''
+  for hs_a in "$@"; do
+    hs_val=''
+    case $hs_prev in
+      --settings) hs_val=$hs_a ;;
+    esac
+    case $hs_a in
+      --settings=*) hs_val=${hs_a#--settings=} ;;
+    esac
+    hs_prev=$hs_a
+    [ -n "$hs_val" ] || continue
+    hs_hit=$(settings_hookless "$hs_val")
+    [ -z "$hs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: the inline --settings document sets $hs_hit, so no planwright guard would run in the session"
+    [ -f "$hs_val" ] && [ -r "$hs_val" ] || continue
+    hs_doc=$(cat -- "$hs_val" 2>/dev/null) || continue
+    hs_hit=$(settings_hookless "$hs_doc")
+    [ -z "$hs_hit" ] || refuse_option "refusing a launch whose settings switch plugin hooks off: the --settings file $(printf '%s' "$hs_val" | tr -d '\000-\037\177' | cut -c1-200) sets $hs_hit, so no planwright guard would run in the session"
+  done
+}
+
+# warn_hookless_settings: the project's and the user's settings files are not
+# planwright's to refuse, so one that switches plugin hooks off is only said,
+# from the directory the session starts in.
+warn_hookless_settings() {
+  ws_cwd=$(pwd 2>/dev/null) || ws_cwd=''
+  for ws_f in "$ws_cwd/.claude/settings.json" "$ws_cwd/.claude/settings.local.json" \
+    "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"; do
+    [ -f "$ws_f" ] && [ -r "$ws_f" ] || continue
+    ws_doc=$(cat -- "$ws_f" 2>/dev/null) || continue
+    ws_hit=$(settings_hookless "$ws_doc")
+    [ -z "$ws_hit" ] || printf '%s\n' "fleet-dispatch-env.sh: warning: $(printf '%s' "$ws_f" | tr -d '\000-\037\177') switches plugin hooks off ($ws_hit); a session that loads it runs with no planwright guard" >&2
+  done
+}
+
+case ${1:-} in
+  --print) ;;
+  *)
+    refuse_hookless_env
+    refuse_hookless_args "$@"
+    refuse_hookless_settings "$@"
+    # Only where the session is about to start: its directory and environment.
+    [ "$#" -eq 0 ] || [ "$opt_check" -ne 0 ] || [ "${1:-}" = --emit-launch ] || warn_hookless_settings
+    ;;
+esac
+
 opt_pins=0
 [ -z "$opt_handle$opt_token$opt_root$opt_home$opt_spec_root$opt_record$opt_tmpdir" ] || opt_pins=1
 opt_any=0

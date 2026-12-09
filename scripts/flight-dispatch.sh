@@ -149,7 +149,8 @@
 #
 # Exit codes: 0 placed / declared / retired; 2 usage, a malformed or hostile
 # input (a fleet home outside the brief path charset included), a refused rung
-# or `--home pr`, or a missing sibling helper (nothing placed); 3 declined at
+# or `--home pr`, bare or safe mode asked for in the environment, or a
+# missing sibling helper (nothing placed); 3 declined at
 # the bound, or withheld by the allocation admission gate (nothing placed); 4
 # a resolver, the fleet home, the worktree list, or the flight lock could not
 # be read or taken, the in-run points' check failed (or the pinned root has no
@@ -1387,6 +1388,10 @@ cmd_dispatch() {
     fi
     die 2 "the spec root lies outside this checkout, so a flight record cannot be committed there; dispatch without --home file to carry it in the PR body; nothing was placed"
   fi
+
+  # Either backend's launch refuses bare and safe mode only once it runs,
+  # after the flight is placed; asked first, a refusal places nothing.
+  /bin/sh "$ENVWRAP" --check claude </dev/null >/dev/null || die 2 "nothing was placed"
 
   # The root the brief pins for the worker, which the point check runs under.
   _wr=$(worker_root)

@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.91.0](https://github.com/inkatze/planwright/compare/v0.90.0...v0.91.0) (2026-12-08)
+
+
+### Features
+
+* **fleet:** refuse bare mode on every launch and stop a worker running without planwright ([#1240](https://github.com/inkatze/planwright/issues/1240)) ([a970bdb](https://github.com/inkatze/planwright/commit/a970bdbaa3caef0300b3f71cfe424596a50c68b3))
+
+
+### Bug Fixes
+
+* refuse a step record that names a pipeline entry skill ([#1239](https://github.com/inkatze/planwright/issues/1239)) ([7d0d1d1](https://github.com/inkatze/planwright/commit/7d0d1d16764519f1a0b601397eaa905cc98e075a))
+
+## [0.90.0](https://github.com/inkatze/planwright/compare/v0.89.0...v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **core:** add the fake clock and the workflow-step rule ([#1244](https://github.com/inkatze/planwright/issues/1244)) ([d639f47](https://github.com/inkatze/planwright/commit/d639f4772f978953b45dbcba9c99bdfda017e163))
+* **core:** compare a moved script with its shell original and time hook calls ([#1235](https://github.com/inkatze/planwright/issues/1235)) ([3796b9d](https://github.com/inkatze/planwright/commit/3796b9da5cd53ffb2de4578013870932fdcfcce1))
+* **core:** hold the store's migration list to appending ([#1232](https://github.com/inkatze/planwright/issues/1232)) ([6600318](https://github.com/inkatze/planwright/commit/66003185d5bb16996f31eca20738093c5ac17562))
+* **core:** language-neutral auditability rule and superseded-shell guards ([#1248](https://github.com/inkatze/planwright/issues/1248)) ([c3de581](https://github.com/inkatze/planwright/commit/c3de58134ae55f8222848b397d5e5ef9224f6b5f))
+* **core:** narrow the permission floor to its four kinds of act (core-rewrite task 1.4) ([#1246](https://github.com/inkatze/planwright/issues/1246)) ([f30ad4d](https://github.com/inkatze/planwright/commit/f30ad4df677f7b703c38b8f3ce25f83b8d66b7fb))
+* **doctrine:** keep each doc's rule block in a rule file beside it ([#1233](https://github.com/inkatze/planwright/issues/1233)) ([2d3a682](https://github.com/inkatze/planwright/commit/2d3a68262d20161efa599d11c10a6274d116c9e6))
+* **release:** marketplace installs follow the release branch ([#1237](https://github.com/inkatze/planwright/issues/1237)) ([2aca97c](https://github.com/inkatze/planwright/commit/2aca97c35ccb45b103f382033b6a0d19719c068a))
+
+
+### Bug Fixes
+
+* **ci:** allowlist the permission-floor curl fixture's squash-merge fingerprint ([#1252](https://github.com/inkatze/planwright/issues/1252)) ([dfb87de](https://github.com/inkatze/planwright/commit/dfb87de2817a8901a335798a4cf5e4ce0439108c))
+* **ci:** scan only a pull request's own commits for secrets ([#1241](https://github.com/inkatze/planwright/issues/1241)) ([82c454a](https://github.com/inkatze/planwright/commit/82c454a265c682a3f780e63f743815bb2c7e1d86))
+* **ci:** skip PR-Agent on the ready flip when cubic already reviewed the head ([#1250](https://github.com/inkatze/planwright/issues/1250)) ([1f5877c](https://github.com/inkatze/planwright/commit/1f5877c3336595c83bc8f2c8835f4268ab9145d6))
+* **core:** move the core launcher to libexec/ so newer Claude CLIs validate the plugin ([#1253](https://github.com/inkatze/planwright/issues/1253)) ([f86f103](https://github.com/inkatze/planwright/commit/f86f103e97c689453977fc9516bb86d29f2057ad))
+* **core:** refuse name@host text unless a version follows the @ ([#1231](https://github.com/inkatze/planwright/issues/1231)) ([0162f3c](https://github.com/inkatze/planwright/commit/0162f3c718892f86766a1091fe13b218dbe3f794))
+* end the orphan scan's command-line read when a read fails instead of spinning ([#1229](https://github.com/inkatze/planwright/issues/1229)) ([f7b24d6](https://github.com/inkatze/planwright/commit/f7b24d6e89c8f8e8cacf9df694fe6e5593692af1))
+* judge a check list past 100 entries instead of refusing it ([#1249](https://github.com/inkatze/planwright/issues/1249)) ([34aed80](https://github.com/inkatze/planwright/commit/34aed806a5cfc598323be8b3592f300b521ef59c))
+* keep the root chain silent for a writer-mode root holding only the installed core ([#1227](https://github.com/inkatze/planwright/issues/1227)) ([51d9466](https://github.com/inkatze/planwright/commit/51d9466dc87ad7e01fb718c2d989dcff0f07aa98))
+* let a spec-only amendment draft converge and publish ([#1245](https://github.com/inkatze/planwright/issues/1245)) ([1f080ab](https://github.com/inkatze/planwright/commit/1f080ab68459944488bd1c03fc45d595d08f3624))
+* let the ready-flip gh stub parse under macOS's bash 3.2 ([#1251](https://github.com/inkatze/planwright/issues/1251)) ([ae9be75](https://github.com/inkatze/planwright/commit/ae9be75a776ab4fd2dc2dea3e11f2f10cadc5cb8))
+* queued launches start again after a mission-control handover ([#1247](https://github.com/inkatze/planwright/issues/1247)) ([c0a9fd1](https://github.com/inkatze/planwright/commit/c0a9fd1ab7c57d20a577f7550f2e61c1381e8ef8))
+
 ## [0.89.0](https://github.com/inkatze/planwright/compare/v0.88.0...v0.89.0) (2026-12-05)
 
 

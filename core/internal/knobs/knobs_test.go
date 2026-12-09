@@ -303,7 +303,8 @@ func installedAt(t *testing.T, exe string) *bytes.Buffer {
 // the marketplace or Claude folder; any other path finds none.
 func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 	for exe, want := range map[string]string{
-		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/home/u/.claude/plugins/cache/planwright/planwright/0.87.0/libexec/planwright":         "/home/u/.claude/plugins/data/planwright-planwright/overlay",
+		"/home/u/.claude/plugins/cache/planwright/planwright/0.86.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":                   "/home/u/.claude/plugins/data/planwright-acme/overlay",
 		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":                   "/srv/claude-config/plugins/data/planwright-inline/overlay",
 		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                                    "plugins/data/planwright-acme/overlay",
@@ -329,7 +330,7 @@ func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 func TestAnInstallReadsItsPersonalLayer(t *testing.T) {
 	repo := shippedOnly(t)
 	claude := t.TempDir()
-	installedAt(t, filepath.Join(claude, "plugins", "cache", "acme", "planwright", "9.9.9", "bin", "planwright"))
+	installedAt(t, filepath.Join(claude, "plugins", "cache", "acme", "planwright", "9.9.9", "libexec", "planwright"))
 	overlay := filepath.Join(claude, "plugins", "data", "planwright-acme", "overlay")
 	elsewhere := t.TempDir()
 	for dir, value := range map[string]string{overlay: "2d", elsewhere: "1s"} {

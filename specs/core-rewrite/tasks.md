@@ -1174,6 +1174,20 @@ working time; a go-live task's calendar time is also its shadow window
   **Gate:** GATE(when: task 9 completed).
   Citations: D-22, D-3.
 
+- **Task 1.1's direction beyond the signed text, for the next batched
+  amendment.** The operator's direction on resuming Task 1.1 (hub call under
+  r-128) goes past D-20 and REQ-B1.8 in two places: "check the stream-json
+  init event, which arrives before the first tool runs: retire a worker whose
+  init event lacks the planwright@planwright plugin or its skills, raising an
+  attention item that names the launch settings", with tmux, headless
+  one-shot and tower launches waiting for the core supervisor; and "require
+  the stand-down path to be a real planwright install, not any plugin named
+  planwright". Task 1.1 builds both; requirements and design record them at
+  core-rewrite's next batched amendment. Deferred because: contract text
+  changes only through the amendment ritual. Confidence: high.
+  **Gate:** GATE(when: core-rewrite's next amendment is signed off).
+  Citations: D-20 · REQ-B1.8.
+
 ## Out of scope
 
 - Changing the human-gates list; machine setup on any host; employer data

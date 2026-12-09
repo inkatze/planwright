@@ -22,7 +22,7 @@
 # comment line directly above it. One with no reason exempts nothing.
 
 # Scope: every shell file (by shebang or .sh suffix) under scripts/, githooks/
-# and tests/lib/, and bin/ where it exists (the launcher; an adopter tree may
+# and tests/lib/, and libexec/ where it exists (the launcher; an adopter tree may
 # have none). The tests/*.sh suites are outside it: test-vacuity and
 # hermeticity are owned by their own guards, and a portability defect in a
 # suite fails that suite on the platform it breaks.
@@ -297,7 +297,7 @@ sr_main() {
   trap 'rm -rf "$sr_work"' EXIT
   : >"$sr_work/all"
   sr_scan_dirs=$SR_SCOPE_DIRS
-  if [ -d "$sr_root/bin" ]; then sr_scan_dirs="$sr_scan_dirs bin"; fi
+  if [ -d "$sr_root/libexec" ]; then sr_scan_dirs="$sr_scan_dirs libexec"; fi
   for sr_dir in $sr_scan_dirs; do
     find -P "$sr_root/$sr_dir" \( -type f -o -type l \) -print0 >>"$sr_work/all" 2>"$sr_work/err" \
       || sr_fail_closed "find failed under $sr_safe_root/$sr_dir: $(sr_sanitize_printable "$(head -n 1 "$sr_work/err")" "(no message)")"

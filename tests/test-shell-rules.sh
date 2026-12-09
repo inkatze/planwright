@@ -117,13 +117,13 @@ else
 fi
 
 fresh_root "$root"
-mkdir -p "$root/bin" || exit 1
-printf '%s\n' '#!/bin/sh' 'f=$(mktemp) || exit 2' >"$root/bin/launcher"
+mkdir -p "$root/libexec" || exit 1
+printf '%s\n' '#!/bin/sh' 'f=$(mktemp) || exit 2' >"$root/libexec/launcher"
 run_rule shell-mktemp-template "$root"
 if [ "$rc" -eq 1 ]; then
-  pass "a bin/ file is scanned where bin/ exists"
+  pass "a libexec/ file is scanned where libexec/ exists"
 else
-  fail "a bin/ file was not scanned (exit $rc): $out"
+  fail "a libexec/ file was not scanned (exit $rc): $out"
 fi
 
 fresh_root "$root"
