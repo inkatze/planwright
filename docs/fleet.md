@@ -968,25 +968,65 @@ just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
 burst is one wake (a batch whose names outgrow one event's text spans a
 few). The event names every request still waiting, worker and request id,
 and a request that arrives later is always a new event, never folded into
-one already read.
-Each goes to the worker's own program: its launcher row's, else the owner its
-dispatch record keeps, else its parent's row or record (the session it was
-launched from inside), else the configured program its name carries under the
-launcher's grammar (`mc-<program>-<kind>-<10 hex>`, a sub-session such as a
-polish pass adding `-<suffix>`). A live worker with a request waiting and no
-row of its own is raised once to the program its record, parent or name gives,
-as a `stream-json-worker-unregistered` event, so its mission control can
-retire it or launch it afresh; not while the launcher's list, the program list
-or the session kinds cannot be read, nor for a worker whose registry file
-the list skipped (another format's row). Each request of a worker none of
-these owns, or of a worker whose program has no live mission control (no
-launched mission-control row, or every one positively dead), is raised once,
-whichever keeper sees it first, as a `stream-json-worker-unowned` event under
-the hub program (`mission_control_escalation_hub`), so the stuck prompt still
-reaches a mission control; a request arriving after the first is its own
-event. With no hub program configured the event stays with the program whose
-keeper found it, and its text says so. Routing only decides who hears a
-prompt: who may answer it is unchanged.
+one already read. The supervisor does not wait for the watcher's cadence:
+as it records a request it runs that one sweep itself for the worker's
+program, over that worker's requests alone (`scripts/mc-keeper.sh arrival`),
+and relays the program's wake (`scripts/mc-wake.sh relay`), so the event and
+the wake normally follow the request within seconds. That event names the
+worker's own waiting requests and no other worker's, since only the watcher's
+pass has settled the dead workers first. The arrival is best-effort. It
+raises nothing while the fleet daemon gate is paused or broken; when the
+fleet state home, the worker's request journal, the launcher list or its
+session kinds, or the program list cannot be read; when the journal is a
+link; or when it does not find the worker's program in the program list. It
+reads that list and the gate from the layers every checkout shares, the core
+and the adopter overlay, never from the checkout it runs in, which is seldom
+its program's, nor from a machine-local file its environment names
+(`PLANWRIGHT_LOCAL_CONFIG`). A program, or a pause, that only a repository's
+own layers or such a file configure is therefore not seen by an arrival, and
+such a program's requests are left to the watcher's pass. So is a worker whose
+program, read in the order below, comes to a dispatch record (its own or its
+parent's) naming a program those shared layers do not configure: the
+arrival's read ends there, where a watcher's pass whose layers lack that
+program too goes on to the parent or the name. An arrival that
+fails or is cut short partway may have raised the event without relaying its
+wake, which the watcher's relay or tick then sends (or, for a session running
+the panel mod, the mod). The watcher's pass stays the backstop and raises, at
+its own cadence, any request an arrival left unannounced, and a worker no
+program owns is left to it as before. The two share one lock per program and
+one record of what was announced, so they never race to raise one request
+twice. A request still inside the pending age can be raised again all the
+same. A pass, an arrival's or the watcher's, that stores a request's event
+but stops or fails before recording the request as announced leaves the next
+pass for that worker to raise it again. A watcher's pass keeps in that record
+only the requests it reads as its own program's and still waiting, so one
+that cannot read a worker's journal, or reads the worker as no program's or
+another's, drops the worker's entries, and the next healthy pass raises them
+again. That happens when the program list cannot be read and the worker's
+program came from a dispatch record (its own or its parent's) or from its
+name, and when the launcher session kinds cannot be read and it came from its
+name. And a watcher's pass that cannot read the launcher list takes a worker
+nothing else owns as its own program's, raising requests the program that
+owns the worker raises too.
+Each event goes to the worker's own program: its launcher row's, else the
+owner its dispatch record keeps while that program is configured, else its
+parent's row or record read the same way (the parent being the session it was
+launched from inside), else the configured program its name carries
+under the launcher's grammar (`mc-<program>-<kind>-<10 hex>`, a sub-session
+such as a polish pass adding `-<suffix>`). A live worker with a request
+waiting and no row of its own is raised once to the program its record,
+parent or name gives, as a `stream-json-worker-unregistered` event, so its
+mission control can retire it or launch it afresh; not while the launcher's
+list, the program list or the session kinds cannot be read, nor for a worker
+whose registry file the list skipped (another format's row). Each request of
+a worker none of these owns, or of a worker whose program has no live mission
+control (no launched mission-control row, or every one positively dead), is
+raised once, whichever keeper sees it first, as a `stream-json-worker-unowned`
+event under the hub program (`mission_control_escalation_hub`), so the stuck
+prompt still reaches a mission control; a request arriving after the first is
+its own event. With no hub program configured the event stays with the
+program whose keeper found it, and its text says so. Routing only decides who
+hears a prompt: who may answer it is unchanged.
 The same watch lists every stream-json supervisor or `claude -p` worker of
 the keeper's user that nothing can reach any more (`scripts/mc-stall.sh orphans`):
 a supervisor whose state directory is gone or records another supervisor,

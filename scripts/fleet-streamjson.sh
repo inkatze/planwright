@@ -128,7 +128,8 @@
 #                    staging temp
 #   unowned-announced.<id>  the session-keeper's claim that request <id>
 #                    was raised as unowned, while it stays pending
-#   supervisor.log   the detached supervisor's own stderr
+#   supervisor.log   the detached supervisor's own stderr, and that of the
+#                    prompt arrivals it starts
 #   .init.* / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
 #                    mktemp-beside-target staging
 #   deferred-<id>    a receipt the journal lock refused, until it is journaled
@@ -518,6 +519,15 @@
 # durable journal, so it holds the same crash-window properties `alarm-scan`
 # has, and still never auto-answers and never kills the worker. The same tick
 # reports a steer the session never read (see steer).
+#
+# PROMPT ARRIVAL. A request the supervisor has just recorded is told to the
+# worker's mission-control program at once (scripts/mc-keeper.sh arrival, which
+# raises the pending-prompt event and relays the wake), so the program need
+# not wait for its keeper's next sweep to find it. The arrival reads its gate
+# and program list from the config layers every checkout shares, so the
+# checkout this supervisor runs in does not decide them. A worker no program
+# owns is left to that sweep, which also raises whatever an arrival that
+# failed, or was cut short, leaves.
 #
 # POSIX sh on the macOS + Linux support bar (bash 3.2 / BSD tooling): awk,
 # mkfifo, mktemp, `date +%s`, a fractional `sleep`, and — for the close —
@@ -1386,7 +1396,26 @@ receipt_record() {
   rr_proj=$(journal_oldest_pending "$rr_dir")
   journal_unlock "$rr_dir"
   attention_sync "$rr_worker" "$rr_dir" "$rr_proj"
+  prompt_arrival "$rr_worker" "$rr_dir"
   return 0
+}
+
+# prompt_arrival <worker> <dir> — the header's PROMPT ARRIVAL. Started and
+# never waited for, so the capture loop does not stall behind it. It takes
+# none of the caller's streams, since one holding the worker's stdin (fd 3)
+# open would keep back the EOF that ends a finished worker, and it runs as no
+# worker: the identity the launch exported names the session, not this
+# supervisor, and the scripts that refuse a worker would refuse it. The bound
+# outlasts the two lock waits the arrival may make in turn (the arrivals lock,
+# then the relay's wake lock, each lock-lib's full budget), so contention alone
+# never cuts it off between storing an event and recording it announced.
+ARRIVAL_BOUND=300
+prompt_arrival() {
+  [ -f "$script_dir/mc-keeper.sh" ] || return 0
+  env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
+    -u PLANWRIGHT_SESSION_HANDLE -u PLANWRIGHT_MC_TOKEN \
+    /bin/sh "$script_dir/bounded-run.sh" "$ARRIVAL_BOUND" /bin/bash "$script_dir/mc-keeper.sh" arrival --worker "$1" \
+    </dev/null >/dev/null 2>>"$2/supervisor.log" 3>&- &
 }
 
 # receipt_quarantine [<spool>] — set aside a spool whose journal write failed.

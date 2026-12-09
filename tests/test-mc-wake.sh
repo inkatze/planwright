@@ -237,6 +237,33 @@ if poll_until --what "the worker's first turn" -- grep -q '"type":"user"' "$tmp/
   expect_out "with the submitted mark" "nine is ready${tab}submitted"
   mc_run mc-wake.sh tick --program alpha --now 5000
   expect_out "REQ-E1.3: a tick with nothing unsubmitted sends nothing" "idle${tab}sjw"
+  # A relay beside one in flight (the runner's pass, a prompt's arrival)
+  # waits for the program's wake lock, so no event is sent twice. The lock is
+  # a link naming this shell's pid: shorter than a token scripts/lock-lib.sh
+  # mints, and read as held while that pid lives.
+  mc_run mc-event.sh emit --program alpha pr-ready pr-10 "ten is ready"
+  ln -s "$$-$(date +%s)-1" "$fleet/mission-control/alpha/wake.lock"
+  (mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" relay --program alpha >"$tmp/held.out" 2>&1) &
+  held_pid=$!
+  # Not a wait for an event: the window a relay that ignored the lock sends in.
+  sleep 2
+  if grep -q 'pr-ready pr-10' "$tmp/rec/stdin"; then
+    fail "a relay sent a wake while another held the wake lock"
+  else
+    ok "a relay sends nothing while another holds the wake lock"
+  fi
+  if kill -0 "$held_pid" 2>/dev/null; then
+    ok "and is still waiting for it"
+  else
+    fail "the relay ended while the wake lock was held: $(cat "$tmp/held.out")"
+  fi
+  rm -f "$fleet/mission-control/alpha/wake.lock"
+  wait "$held_pid"
+  if grep -q "submitted${tab}sjw${tab}1" "$tmp/held.out"; then
+    ok "and sends once the lock is free"
+  else
+    fail "the waiting relay did not send once the lock was free: $(cat "$tmp/held.out")"
+  fi
 else
   fail "the fixture stream-json worker never started: $(cat "$tmp/sj.out")"
 fi

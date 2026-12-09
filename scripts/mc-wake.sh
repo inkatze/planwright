@@ -13,7 +13,7 @@ unset CDPATH
 
 prog=mc-wake
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
-for lib in echo-safety.sh mc-lib.sh tmux-identity-lib.sh; do
+for lib in echo-safety.sh mc-lib.sh tmux-identity-lib.sh lock-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
     exit 2
@@ -25,6 +25,8 @@ done
 . "$script_dir/mc-lib.sh" || exit 2
 # shellcheck source=scripts/tmux-identity-lib.sh
 . "$script_dir/tmux-identity-lib.sh" || exit 2
+# shellcheck source=scripts/lock-lib.sh
+. "$script_dir/lock-lib.sh" || exit 2
 
 LISTED_MAX=20
 # The panel mod restamps its target's lease every minute; a `mod` target
@@ -114,9 +116,13 @@ THE TICK is the failsafe for both paths: at most once per
 mission_control_tick_cadence it sends every target without the mod one
 wake for its events not yet submitted, staged ones included, so an event
 the push missed, or staged and nobody acknowledged, is found within one
-tick. A tick with nothing pending sends nothing. Relays and ticks are
-serialized by the runner's pass (scripts/mc-watch.sh); one run by hand
-beside a live runner may send a target the same wake twice.
+tick. A tick with nothing pending sends nothing. A relay and a tick hold
+the program's wake lock (<runtime>/wake.lock) from reading a target's
+events to marking them, so relays from the runner's pass
+(scripts/mc-watch.sh), a prompt's arrival (scripts/mc-keeper.sh arrival)
+and a run by hand never send a target the same event twice: the later one
+finds it marked. A tick still resends what is only staged, as above, and
+two ticks run at once may both be due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -156,7 +162,8 @@ Usage:
 
 Exit codes: 0 done (a refused or unreachable target is reported, not a
 failure); 1 a store that cannot be read or written (the fleet registry
-included), a failed target, or a blocked daemon gate; 2 usage; 3 the
+included), a failed target, a wake lock held past its budget, or a
+blocked daemon gate; 2 usage; 3 the
 program is not configured; 4 a compose or claim refused because the caller
 is not a mission-control session.
 
@@ -534,10 +541,13 @@ mod_live() {
   [ "$ml_at" -le "$NOW" ] && [ $((NOW - ml_at)) -lt "$MOD_LEASE" ]
 }
 
-# each unmarked|unsubmitted: send to every target without the mod. One
-# target's failure is named and the rest still sent to; the status is 1 then.
+# each unmarked|unsubmitted: send to every target without the mod, under the
+# program's wake lock. One target's failure is named and the rest still sent
+# to; the status is 1 then.
 each() {
   [ -f "$targets" ] || return 0
+  trap pw_lock_release_all EXIT
+  pw_lock_acquire "$runtime/wake.lock" || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
   ea_rc=0
@@ -555,6 +565,7 @@ each() {
   done <<EOF
 $ea_list
 EOF
+  pw_lock_release "$runtime/wake.lock" >/dev/null 2>&1 || ea_rc=1
   return "$ea_rc"
 }
 

@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] mise run lint:shell took over ten minutes locally on this Linux host (two runs during one polish loop, each moved past a 600s foreground cap), while lint:fmt finished in seconds; a polish or self-review pass that runs the shell lint as its tooling step cannot finish it inside one foreground tool call.
