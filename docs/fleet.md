@@ -972,9 +972,12 @@ one already read. The supervisor does not wait for the watcher's cadence:
 as it records a request it runs that one sweep itself for the worker's
 program, over that worker's requests alone (`scripts/mc-keeper.sh arrival`),
 and relays the program's wake (`scripts/mc-wake.sh relay`), so the event and
-the wake follow the request within seconds. That event names the worker's own
-waiting requests and no other worker's, since only the watcher's pass has
-settled the dead workers first. The watcher's pass stays the backstop, the
+the wake normally follow the request within seconds. That event names the
+worker's own waiting requests and no other worker's, since only the watcher's
+pass has settled the dead workers first. The arrival is best-effort: one that
+cannot read the fleet gate, the program list or the worker's record from the
+worker's checkout, or that is cut short, raises nothing, and the watcher's
+pass, which stays the backstop, raises the request at its own cadence. The
 two share one lock per program and one record of what was announced, so a
 request is raised once, and a worker no program owns is left to the watcher's
 pass as before.
