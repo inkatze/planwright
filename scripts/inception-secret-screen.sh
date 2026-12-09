@@ -154,29 +154,11 @@ trap 'rm -rf "$work"' EXIT
 # in current 8.x, so probe for the new one and fall back to the old rather than
 # pinning a version a venture host has no reason to match.
 if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
-  # Two variables for the directory spelling, not one string: quoted, a
-  # `detect --source` string reaches gitleaks as one unknown subcommand, and
-  # unquoted it would be at the mercy of whatever IFS happens to be. Separate
-  # words sidestep the choice.
-  if gitleaks git --help >/dev/null 2>&1; then
-    gl_git="git"
-    gl_dir_cmd="dir"
-    gl_dir_flag=""
-  else
-    gl_git="protect"
-    gl_dir_cmd="detect"
-    # Before 8.19 `detect` reads its source as a git repository and finds
-    # nothing in a plain file; the calls below pass --no-git with it.
-    gl_dir_flag="--source"
-  fi
-
   # gitleaks spends exit code 1 on BOTH "leaks found" and "could not run"
   # (a bad path, an unparseable config), so the code alone cannot tell a finding
   # from an environment failure — and reporting the second as the first sends an
   # operator hunting for a credential that is not there. `--exit-code` buys the
   # distinction: leaks get a code of our choosing, leaving 1 to mean failure.
-  # Probe for it rather than assume, and say so when it is missing, because a
-  # screen that cannot tell those apart should not pretend it can.
   GL_LEAK_RC=7
   # gitleaks prefers a repo's own .gitleaks.toml over its defaults, so a
   # venture could otherwise ship a rule-free config and pass any credential.
@@ -186,10 +168,97 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     echo "inception-secret-screen: planwright's gitleaks config is missing; refusing to screen with a repository's own rules" >&2
     exit 2
   fi
-  if gitleaks "$gl_dir_cmd" --help 2>/dev/null | grep -q -- '--exit-code'; then
+
+  # The canary: a key block every rule set worth the name flags. A gitleaks
+  # that loads no rules from the config (one too old for its `[extend]`, say)
+  # would pass everything, so a canary it does not flag refuses the screen.
+  # Split literals keep scanners from flagging this file itself.
+  write_canary() {
+    printf -- '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" \
+      "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----" >"$1"
+  }
+
+  # The fold. Every gitleaks start pays a fixed cost before it reads a byte,
+  # and probing the spelling, probing --exit-code, checking the canary and
+  # scanning a file's plain-name copy were four starts. One run over a
+  # directory holding the canary and those copies answers all four, read apart
+  # by its report: the leak code proves the new spelling and --exit-code, the
+  # canary's report line proves the rules loaded, and a report naming no other
+  # file proves every copy clean. It is trusted for nothing else. Another
+  # code, no report (or one behind a symlink) or no canary line leaves the
+  # separate probes and self-check below to decide as they always have. A hit
+  # in a copy keeps what the canary proved and re-runs only the per-file scans.
+  fold="$work/planwright-canary-scan"
+  folded=0
+  # not-a-lock: a scratch directory inside this run's own mktemp directory
+  if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
+    echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
+    exit 2
+  fi
+  if [ "$staged" -eq 0 ]; then
+    folded=1
+    fi_n=0
+    for p in "$@"; do
+      fi_n=$((fi_n + 1))
+      [ -f "$p" ] || continue
+      # A fixed plain name per file, for the reason the per-path scan below
+      # gives. A copy that fails drops the fold's claim on every copy. The
+      # per-path loop then makes its own copy of each file and scans it,
+      # refusing one it cannot copy, after the paths before it.
+      # not-a-lock: a scratch directory inside this run's own mktemp directory
+      if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
+        folded=0
+        break
+      fi
+    done
+  fi
+  gl_fast=0
+  copies_clean=0
+  frc=0
+  gitleaks dir "$fold" --no-banner --redact --config "$gl_config" --exit-code "$GL_LEAK_RC" \
+    --report-format json --report-path "$work/fold.json" >"$work/fold.out" 2>&1 || frc=$?
+  if [ "$frc" -eq "$GL_LEAK_RC" ] && [ -f "$work/fold.json" ] && [ ! -L "$work/fold.json" ]; then
+    # One `"File": "<path>"` line per finding. A report laid out any other way
+    # shows no canary line and is not trusted.
+    fold_canary=$(grep -c -E '^[[:space:]]*"File":[[:space:]]*".*/planwright-canary\.pem",?[[:space:]]*$' "$work/fold.json")
+    fold_files=$(grep -c -E '^[[:space:]]*"File":' "$work/fold.json")
+    if [ "${fold_canary:-0}" -ge 1 ]; then
+      gl_fast=1
+      if [ "$folded" -eq 1 ] && [ "$fold_files" -eq "$fold_canary" ]; then
+        copies_clean=1
+      fi
+    fi
+  fi
+
+  if [ "$gl_fast" -eq 1 ]; then
+    gl_git="git"
+    gl_dir_cmd="dir"
+    gl_dir_flag=""
     gl_exit_flag=1
   else
-    gl_exit_flag=0
+    # Two variables for the directory spelling, not one string: quoted, a
+    # `detect --source` string reaches gitleaks as one unknown subcommand, and
+    # unquoted it would be at the mercy of whatever IFS happens to be. Separate
+    # words sidestep the choice.
+    if gitleaks git --help >/dev/null 2>&1; then
+      gl_git="git"
+      gl_dir_cmd="dir"
+      gl_dir_flag=""
+    else
+      gl_git="protect"
+      gl_dir_cmd="detect"
+      # Before 8.19 `detect` reads its source as a git repository and finds
+      # nothing in a plain file; the calls below pass --no-git with it.
+      gl_dir_flag="--source"
+    fi
+    # Probe for --exit-code rather than assume, and say so when it is missing,
+    # because a screen that cannot tell a finding from a failure should not
+    # pretend it can.
+    if gitleaks "$gl_dir_cmd" --help 2>/dev/null | grep -q -- '--exit-code'; then
+      gl_exit_flag=1
+    else
+      gl_exit_flag=0
+    fi
   fi
 
   # gitleaks_run <subcommand> <args...> — run gitleaks, print its (redacted)
@@ -245,26 +314,26 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
   }
 
-  # The canary: a key block every rule set worth the name flags. A gitleaks
-  # that loads no rules from the config (one too old for its `[extend]`, say)
-  # would pass everything, so a canary it does not flag refuses the screen.
-  # Split literals keep scanners from flagging this file itself.
-  canary="$work/planwright-canary.pem"
-  printf -- '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" \
-    "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----" >"$canary"
-  crc=0
-  gitleaks_scan "$canary" 2>/dev/null || crc=$?
-  case $crc in
-    1) ;;
-    0)
-      echo "inception-secret-screen: gitleaks flagged nothing in a known credential under planwright's config, so it is screening with no rules; refusing" >&2
+  if [ "$gl_fast" -eq 0 ]; then
+    canary="$work/planwright-canary.pem"
+    if ! write_canary "$canary"; then
+      echo "inception-secret-screen: could not set up the scratch files for the gitleaks self-check; refusing to screen" >&2
       exit 2
-      ;;
-    *)
-      echo "inception-secret-screen: gitleaks could not run its self-check; refusing to screen with it" >&2
-      exit 2
-      ;;
-  esac
+    fi
+    crc=0
+    gitleaks_scan "$canary" 2>/dev/null || crc=$?
+    case $crc in
+      1) ;;
+      0)
+        echo "inception-secret-screen: gitleaks flagged nothing in a known credential under planwright's config, so it is screening with no rules; refusing" >&2
+        exit 2
+        ;;
+      *)
+        echo "inception-secret-screen: gitleaks could not run its self-check; refusing to screen with it" >&2
+        exit 2
+        ;;
+    esac
+  fi
 
   if [ "$staged" -eq 1 ]; then
     if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
@@ -287,24 +356,39 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     esac
   fi
   rc=0
+  pi_n=0
   for p in "$@"; do
+    pi_n=$((pi_n + 1))
     # Per-path status, not the accumulated one: a shared flag would make every
     # clean path after the first hit re-print the previous path's output, so one
     # leak across several arguments would read as several.
     prc=0
+    # gitleaks skips a path that is not there (or is neither a file nor a
+    # directory) and reports no leaks, which would read as clean. The built-in
+    # screen below refuses the same path, in the same words.
+    if [ ! -f "$p" ] && [ ! -d "$p" ]; then
+      printf '%s\n' "inception-secret-screen: no such file or directory: $(sanitize_printable "$p" '(unprintable path)')" >&2
+      exit 2
+    fi
     # gitleaks takes a file whose extension merely starts like an archive's
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
     # under a fixed plain name, so its name can never wave it through.
     gp=$p
+    copy_read=0
     if [ -f "$p" ]; then
       gp="$work/screened.txt"
-      if ! cp -- "$p" "$gp" 2>/dev/null; then
+      if [ "$copies_clean" -eq 1 ] && [ -f "$fold/f$pi_n/screened.txt" ]; then
+        # The fold above already read this file's copy, and read it clean.
+        copy_read=1
+      elif ! cp -- "$p" "$gp" 2>/dev/null; then
         echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
         exit 2
       fi
     fi
-    gitleaks_scan "$gp" || prc=$?
+    if [ "$copy_read" -eq 0 ]; then
+      gitleaks_scan "$gp" || prc=$?
+    fi
     # Some rules key on the name alone (a .p12 is a credential whatever it
     # holds), and the plain-name copy hides it from them. A clean copy is
     # followed by the original under its own name; a content hit is not, so
