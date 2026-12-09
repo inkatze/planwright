@@ -429,8 +429,9 @@ windows_absent() {
   ABSENT=" "
   FRAME_UNKNOWN=0
   [ -n "$1" ] || return 0
-  # Exit 1 is clearance not granted, still an answer; any other failure
-  # leaves the rows held.
+  # Exit 1 is clearance not granted, still an answer. Any other failure reads
+  # no window absent and no newest frame unknown, so a row still ends at its
+  # reset or on a fresh reading under the threshold.
   wa_out=$(/bin/sh "$script_dir/claude-frames.sh" clearance --since "$1" --now "$NOW" 2>/dev/null)
   case $? in 0 | 1) ;; *) return 0 ;; esac
   ABSENT=" $(printf '%s\n' "$wa_out" | awk -F '\t' '$1 == "window" && ($2 == "session" || $2 == "weekly") && $7 == "absent" { printf "%s ", $2 }')"
