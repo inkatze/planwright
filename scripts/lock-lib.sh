@@ -94,9 +94,13 @@
 #                          take, a resume, a release and a launch never move
 #                          the program name over each other
 #   scripts/mc-keeper.sh   a mission-control program's keeper ledger, so a
-#                          track never re-points a session mid-retire
+#                          track never re-points a session mid-retire, and its
+#                          arrivals record, so a watch and a prompt's arrival
+#                          never raise one request twice
 #   scripts/mc-usage.sh    a mission-control program's usage hold and queue,
 #                          so a watch and a drain never launch one entry twice
+#   scripts/mc-wake.sh     a mission-control program's wake relay, so two
+#                          relays never send a target one event twice
 #   scripts/work-repo-registry.sh   the work-repository registry, so
 #                          concurrent registrations each land their entry
 #   scripts/spend-record.sh   a mission-control program's spend store, so
