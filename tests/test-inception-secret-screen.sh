@@ -780,8 +780,10 @@ rc=$?
 assert_eq "self-check setup fails: the screen refuses (exit 2)" "2" "$rc"
 assert_contains "self-check setup fails: the refusal is the screen's own line" \
   "inception-secret-screen: could not set up the scratch files for the gitleaks self-check" "$out"
+assert_eq "self-check setup fails: gitleaks never starts on the blocked canary" "0" \
+  "$(grep -c -e 'planwright-canary\.pem ' "$FASTGL_LOG")"
 assert_eq "self-check setup fails: no file was scanned" "0" \
-  "$(grep -c -e "dir $tmp/fast-clean.md " "$FASTGL_LOG")"
+  "$(grep -c -F -e "dir $tmp/fast-clean.md " -e "/screened.txt " "$FASTGL_LOG")"
 
 if command -v gitleaks >/dev/null 2>&1; then
   # The real binary behind two wrappers: one only counts starts, the other also
