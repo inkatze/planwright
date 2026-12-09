@@ -11,6 +11,12 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A step context the caller inherited can disagree with the fixture repo, and
+# step-record refuses a disagreeing one.
+unset PLANWRIGHT_STEP_WORKTREE PLANWRIGHT_STEP_BRANCH PLANWRIGHT_STEP_BASE_BRANCH PLANWRIGHT_STEP_UNIT_KIND
+# An inherited git selector (a hook's GIT_DIR, say) would point the fixture's
+# git at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$here/.." && pwd)
@@ -272,7 +278,7 @@ verdict "a skill whose name only begins like a pipeline entry skill is stored" "
 # judges nothing by this rule.
 mkdir -p "$tmp/copy/scripts"
 cp "$repo_root/scripts/step-record.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" \
-  "$repo_root/scripts/inception-secret-screen.sh" "$tmp/copy/scripts/"
+  "$repo_root/scripts/inception-secret-screen.sh" "$repo_root/scripts/step-context.sh" "$tmp/copy/scripts/"
 "$tmp/copy/scripts/step-record.sh" --worktree "$wt" write --run "$run" --point pre-ci --step entry-no-doc --kind skill \
   --target execute-task --hosting in-session --backend in-session --head "$H1" --end-head "$H1" \
   --start "$START" --end "$END" --outcome passed >/dev/null

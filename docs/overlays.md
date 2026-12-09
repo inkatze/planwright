@@ -53,12 +53,24 @@ delivery modes without configuration:
 ```text
 $PLANWRIGHT_ADOPTER_OVERLAY            # explicit override (tests, advanced setups)
   → $CLAUDE_PLUGIN_DATA/overlay        # plugin mode: the <id> segment IS your namespace
+  → <claude-dir>/plugins/data/planwright-<marketplace>/overlay
+                                       # plugin mode, variable unset: only when it exists
   → <claude-dir>/planwright/<name>/overlay    # writer mode: <name> from the plugin manifest
 ```
 
 In **plugin mode**, `$CLAUDE_PLUGIN_DATA` already carries a per-plugin
 namespace, so a public install and a work fork resolve to *distinct* adopter
-overlays automatically — they never collide (REQ-A1.5). In **writer mode** the
+overlays automatically — they never collide (REQ-A1.5). A shell the plugin
+never handed `$CLAUDE_PLUGIN_DATA` (a launched worker's or mission control's
+plain bash) finds the same directory from the marketplace of the plugin copy
+it runs (a `.` in the marketplace name becomes `-`, as in Claude Code's data
+id), and uses it only when an `overlay/` already exists there; it then wins
+over writer mode. A writer-mode copy (under `<claude-dir>/planwright`) skips
+this step and reads its own overlay. Any other copy outside the plugin cache (a
+checkout) takes the data overlay of the installed record's current installs only
+when those overlays are a single directory (two installs of one marketplace
+share one; overlays of two marketplaces are ambiguous, so the step is skipped),
+and never a cached copy the record no longer names. In **writer mode** the
 `<name>` segment is read from the plugin manifest `name` field that
 `scripts/install.sh` copies into place. `<claude-dir>` is `$CLAUDE_DIR` if set, else
 `$HOME/.claude`. If the manifest is missing or unreadable, the adopter layer is
@@ -71,13 +83,14 @@ variables the caller sets. An install under
 `<claude-dir>/plugins/cache/<marketplace>/planwright/<version>/`, or an
 executable the launcher installed under
 `<claude-dir>/plugins/data/planwright-<marketplace>/core/`, reads
-`<claude-dir>/plugins/data/planwright-<marketplace>/overlay`, and
+`<claude-dir>/plugins/data/planwright-<marketplace>/overlay` (the data id
+hyphenates any character outside `A-Za-z0-9_-`, a `.` included), and
 `$PLANWRIGHT_ADOPTER_OVERLAY`, `$CLAUDE_PLUGIN_DATA`, `$CLAUDE_DIR` and the
 other variables that redirect the resolver are ignored. A build run from a
-checkout, or a core the launcher installed in writer mode, names no adopter
-layer and says so once on stderr; the resolver's
-writer-mode fallback above still applies to it, under the caller's `$HOME`,
-so there a caller who sets `HOME` can still choose the layer.
+checkout, or a core the launcher installed in writer mode, reads no adopter
+layer and says so once on stderr: it pins the resolver's adopter overlay to a
+path that cannot exist, so nothing under the caller's `$HOME` (a plugin's data
+overlay or writer mode's) chooses its settings.
 
 ### An adopter layer another tool renders
 

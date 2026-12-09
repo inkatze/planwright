@@ -201,13 +201,15 @@ func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 
 // shippedOnly returns the repository root. The resolver's environment drops
 // every overlay and root variable (TestTheCallersOverlaysCannotChooseSettings),
-// so no machine's overlay or plugin data reaches the test.
+// and the test runs outside any repository, so neither a machine's overlay or
+// plugin data nor a checkout's machine-local layer reaches it.
 func shippedOnly(t *testing.T) string {
 	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(t.TempDir())
 	return repo
 }
 
@@ -268,8 +270,8 @@ func TestTheCallersOverlaysCannotChooseSettings(t *testing.T) {
 	t.Setenv("PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "1")
 	for _, name := range []string{"PLANWRIGHT_ADOPTER_OVERLAY", "CLAUDE_PLUGIN_DATA", "PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
 		for _, kept := range environment(repo) {
-			if strings.HasPrefix(kept, name+"=") {
-				t.Errorf("%s reaches the resolver", name)
+			if kept == name+"="+os.Getenv(name) {
+				t.Errorf("the caller's %s reaches the resolver", name)
 			}
 		}
 	}
@@ -301,6 +303,35 @@ func TestTheCallersClaudeDirCannotChooseSettings(t *testing.T) {
 	}
 }
 
+// A build that is not a plugin install reads no personal layer the caller's
+// HOME holds: not an installed plugin's data overlay, not a writer-mode one.
+func TestADevBuildReadsNoPersonalLayerUnderHome(t *testing.T) {
+	repo := shippedOnly(t)
+	installedAt(t, "/home/u/dev/planwright/core/planwright")
+	home := t.TempDir()
+	claude := filepath.Join(home, ".claude")
+	install := filepath.Join(claude, "plugins", "cache", "acme", "planwright", "1.0.0")
+	record := `{"plugins": {"planwright@acme": [{"installPath": "` + install + `", "scope": "user"}]}}`
+	for p, body := range map[string]string{
+		filepath.Join(install, "scripts", ".keep"):                                               "",
+		filepath.Join(claude, "plugins", "installed_plugins.json"):                               record,
+		filepath.Join(claude, "plugins", "data", "planwright-acme", "overlay", "planwright.yml"): "core_replay_window: 1s\n",
+		filepath.Join(claude, "planwright", "plugin.json"):                                       `{"name": "foo"}`,
+		filepath.Join(claude, "planwright", "foo", "overlay", "planwright.yml"):                  "core_replay_window: 2s\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	if d, err := Duration(t.Context(), repo, "core_replay_window", ""); err != nil || d != 7*24*time.Hour {
+		t.Errorf("a dev build under HOME %s read %v, %v; want the shipped default, 7d", home, d, err)
+	}
+}
+
 // installedAt stands in for the running executable's resolved path, and
 // captures the fallback notice.
 func installedAt(t *testing.T, exe string) *bytes.Buffer {
@@ -320,6 +351,8 @@ func TestPersonalLayerFromTheInstallPath(t *testing.T) {
 		"/home/u/.claude/plugins/cache/planwright/planwright/0.86.0/bin/planwright":             "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/home/u/.claude/plugins/cache/acme/planwright/1.2.3/core/planwright":                   "/home/u/.claude/plugins/data/planwright-acme/overlay",
 		"/srv/claude-config/plugins/cache/inline/planwright/0.1.0/planwright":                   "/srv/claude-config/plugins/data/planwright-inline/overlay",
+		"/home/u/.claude/plugins/cache/acme.io/planwright/1.2.3/libexec/planwright":             "/home/u/.claude/plugins/data/planwright-acme-io/overlay",
+		"/home/u/.claude/plugins/cache/Acme_X+y/planwright/1.2.3/libexec/planwright":            "/home/u/.claude/plugins/data/planwright-Acme_X-y/overlay",
 		"plugins/cache/acme/planwright/1.2.3/bin/planwright":                                    "plugins/data/planwright-acme/overlay",
 		"/home/u/.claude/plugins/data/planwright-planwright/core/0.87.0/linux-amd64/planwright": "/home/u/.claude/plugins/data/planwright-planwright/overlay",
 		"/srv/c/plugins/data/planwright-acme/core/1.2.3/darwin-arm64/planwright":                "/srv/c/plugins/data/planwright-acme/overlay",
