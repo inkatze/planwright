@@ -609,6 +609,8 @@ for unknown_at in t1 t2; do
   rc=0
   out=$(cf clearance --since "$SINCE" --now "$NOW") || rc=$?
   [ "$rc" = 1 ] || fail "clearance: a same-second readable frame outweighed one with no reading (held by $unknown_at): $out"
+  printf '%s\n' "$out" | grep -q "^newest${TAB}unknown${TAB}$((NOW - 60))$" \
+    || fail "clearance: a same-second tie with a frame reading neither window is not flagged (held by $unknown_at): $out"
 done
 put t1 $((NOW - 30)) 0.10 $((NOW + HOUR)) 0.10 $((NOW + 86400))
 rc=0
