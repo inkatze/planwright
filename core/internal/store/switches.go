@@ -21,6 +21,8 @@ const (
 // OperatorReport is the kind of an event written for the operator to be told.
 const OperatorReport = "operator-report"
 
+// ErrNoApproval is why UpdateSwitch wrote nothing: the approval record named
+// is missing, used or expired, or names another act, target or commit.
 var ErrNoApproval = errors.New("no approval record matches the act")
 
 // Tally counts the inputs a shadow window saw from one session type that
@@ -109,7 +111,7 @@ func (s *Store) ObserveShadow(ctx context.Context, slice, sessionType, differs s
 	})
 }
 
-// UpdateSwitch shows decide the switch and the clock's reading under the
+// UpdateSwitch hands decide the switch and the clock's reading under the
 // write lock, and writes what it returns; nil leaves the switch as it is.
 // With use, the write happens only on an approval record that matches it,
 // unused and unexpired, and a record with no scope is used up by it.
