@@ -15,8 +15,8 @@ Every option present in the default config must have a row here, and every
 option row names a key the default config carries, with one exception: a key
 that ships with no default (a per-machine path, a value derived at run time)
 stays out of `config/defaults.yml`, and its Default cell carries the unset
-mark: the word unset leading the cell, alone or followed by a space or an
-opening parenthesis, usually with what applies instead in parentheses.
+mark: the word unset leading the cell, alone or followed by a space, a tab,
+or an opening parenthesis, usually with what applies instead in parentheses.
 `scripts/check-options-reference.sh` enforces both directions; planwright's CI
 runs it (wired in by the self-hosting CI task) and fails on an undocumented
 option, on a row for an absent key that lacks the mark, and on a marked row
@@ -49,7 +49,7 @@ row in this file, in any table, whose first cell is a lowercase backticked
 identifier, so that cell must contain only the backticked option name
 (annotations go in the Effect column) and a table of anything other than
 options keeps such names out of its first cell; the Default cell is the
-second (the unset mark is unset followed by nothing, a space, or `(`, so
+second (the unset mark is unset followed by nothing, a space, a tab, or `(`, so
 `unset,` is not the mark, and a backticked `` `unset` `` is a literal value
 the config ships), and
 `config/defaults.yml` must stay flat `key: value` lines (nested

@@ -4,8 +4,8 @@
 # Every option in the tracked default config must have a row in the canonical
 # options reference, and every row must name a key the config carries, unless
 # its Default cell carries the unset mark (the word unset leading the cell,
-# followed by nothing, a space, or `(`): the mark of a key that ships with no
-# default. An undocumented option, an unmarked row for an absent
+# followed by nothing, a space, a tab, or `(`): the mark of a key that ships
+# with no default. An undocumented option, an unmarked row for an absent
 # key, and a marked row for a key the config carries are each an error (exit
 # 1). Task 2 wires this into planwright's CI.
 #
