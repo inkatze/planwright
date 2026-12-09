@@ -19,16 +19,18 @@ import (
 
 var (
 	keyShape      = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	choiceShape   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	durationShape = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,6})?(ms|s|m|h|d)?$`)
 )
 
 // resolve asks the shared resolver for one setting, refusing every degraded
 // or missing value.
-func resolve(root, key, kind string) (string, error) {
+func resolve(root, key, kind string, typeArgs ...string) (string, error) {
 	if !keyShape.MatchString(key) {
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
-	cmd := exec.Command("/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
+	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
+	cmd := exec.Command("/bin/sh", append(args, "--no-degrade")...)
 	cmd.Env = environment(root)
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
@@ -120,6 +122,16 @@ func Count(root, key string) (int, error) {
 		return 0, fmt.Errorf("setting %s is not a positive integer", key)
 	}
 	return n, nil
+}
+
+// Choice reads a setting that takes one of values.
+func Choice(root, key string, values ...string) (string, error) {
+	for _, v := range values {
+		if !choiceShape.MatchString(v) {
+			return "", fmt.Errorf("setting %s: %q cannot be a value", key, v)
+		}
+	}
+	return resolve(root, key, "enum", "--values", strings.Join(values, " "))
 }
 
 // installedExecutable is the running executable's path, links resolved.

@@ -602,36 +602,39 @@ type DecisionEntry struct {
 // spans both, so an index row always points at a whole line.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
+	return s.write(ctx, func(tx *sql.Tx) error { return s.appendDecision(ctx, tx, d, at) })
+}
+
+// appendDecision writes one line and its index row inside tx.
+func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry, at time.Time) error {
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		f, err := os.OpenFile(filepath.Join(s.opts.Dir, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		fi, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		_, err = f.Write(append(line, '\n'))
-		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
-		}
-		if err != nil {
-			// The log keeps only lines a row indexes, whole. A commit that
-			// fails after this returns can still leave one unindexed line;
-			// readers go by the index, never by the file alone.
-			if terr := f.Truncate(fi.Size()); terr != nil {
-				err = errors.Join(err, terr)
-			}
-		}
+	f, err := os.OpenFile(filepath.Join(s.opts.Dir, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
-	})
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+			d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
+	}
+	if err != nil {
+		// The log keeps only lines a row indexes, whole. A commit that
+		// fails after this returns can still leave one unindexed line;
+		// readers go by the index, never by the file alone.
+		if terr := f.Truncate(fi.Size()); terr != nil {
+			err = errors.Join(err, terr)
+		}
+	}
+	return err
 }
 
 // Limit bounds a table by age and by rows; zero leaves that bound off.

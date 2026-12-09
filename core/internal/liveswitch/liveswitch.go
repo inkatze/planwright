@@ -6,11 +6,8 @@
 package liveswitch
 
 import (
-	"context"
 	"errors"
 	"time"
-
-	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // Kind is how a slice's shadow window is judged clean.
@@ -121,41 +118,4 @@ type Request struct {
 	Slice    string
 	Approval string
 	Commit   string
-}
-
-// Mechanism holds the registered slices and the store their switches are in.
-type Mechanism struct {
-	st   *store.Store
-	opts Options
-}
-
-// New registers the slices.
-func New(st *store.Store, o Options) (*Mechanism, error) { return &Mechanism{st: st, opts: o}, nil }
-
-func (s Slice) windowKey() string { return s.WindowKey }
-
-// Live reports whether a slice decides live for a program's session.
-func (m *Mechanism) Live(ctx context.Context, slice, program string) bool { return false }
-
-// Observe adds one input to the slice's shadow record.
-func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) error { return nil }
-
-// RecordReport records the slice report of a two-step switch's first step.
-func (m *Mechanism) RecordReport(ctx context.Context, slice string) error { return nil }
-
-// Evaluate turns on every switch whose checks hold, and raises every window
-// open too long.
-func (m *Mechanism) Evaluate(ctx context.Context) (Outcome, error) { return Outcome{}, nil }
-
-// Act performs an operator act on its approval record.
-func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) { return Flip{}, nil }
-
-// ConfigWindow reads window lengths from planwright's settings under root.
-func ConfigWindow(root string) func(key string) (time.Duration, error) {
-	return func(string) (time.Duration, error) { return 0, nil }
-}
-
-// ConfigEarlyGoLive reads the early go-live setting under root.
-func ConfigEarlyGoLive(root string) func() (string, error) {
-	return func() (string, error) { return "", nil }
 }

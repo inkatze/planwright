@@ -31,8 +31,7 @@ var (
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
 	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
 
-	sessionTypes = []string{call.HeadlessWorker, call.TmuxSession, call.Tower, call.MissionControl, call.Subagent}
-	windows      = map[string]time.Duration{WindowDefault: 3 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
+	windows = map[string]time.Duration{WindowDefault: 3 * day, WindowSandboxProfile: 3 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
 )
 
 // fixture is a mechanism over a store on a fake clock, with the settings and
@@ -637,7 +636,7 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 		"a malformed go-live task":    with(func(o *Options) { o.Slices = []Slice{{Name: "engine", GoLive: "eight", Kind: Permission}} }),
 		"an unknown kind":             with(func(o *Options) { o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: "other"}} }),
 		"a replacing slice no fields": with(func(o *Options) { o.Slices = []Slice{{Name: "s", GoLive: "10.1", Kind: Replaces}} }),
-		"a field named like a ground": with(func(o *Options) {
+		"an empty field name": with(func(o *Options) {
 			o.Slices = []Slice{{Name: "s", GoLive: "10.1", Kind: Replaces, Fields: []string{""}}}
 		}),
 		"a malformed program": with(func(o *Options) {

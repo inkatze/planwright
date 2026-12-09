@@ -132,8 +132,9 @@ func TestAnIncompleteDigestRecordRefuses(t *testing.T) {
 	if len(migrations) < 2 {
 		t.Skip("needs two migrations")
 	}
+	n := len(migrations)
 	for _, c := range []struct{ drop, want string }{
-		{"DELETE FROM applied_migrations WHERE position = 2", "records a digest for 1 of its 2"},
+		{fmt.Sprintf("DELETE FROM applied_migrations WHERE position = %d", n), fmt.Sprintf("records a digest for %d of its %d", n-1, n)},
 		{"DELETE FROM applied_migrations WHERE position = 1", "skips position 1"},
 	} {
 		o := options(t)
