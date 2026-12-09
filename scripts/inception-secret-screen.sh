@@ -159,9 +159,10 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # directory holding the canary and those copies answers all four, read apart
   # by its report: the leak code proves the new spelling and --exit-code, the
   # canary's report line proves the rules loaded, and a report naming no other
-  # file proves every copy clean. It is trusted for nothing else. Anything
-  # short of that (another code, no report, no canary line, a hit in a copy)
-  # leaves the separate probes and scans below to decide as they always have.
+  # file proves every copy clean. It is trusted for nothing else. Another
+  # code, no report or no canary line leaves the separate probes and self-check
+  # below to decide as they always have. A hit in a copy keeps what the canary
+  # proved and re-runs only the per-file scans.
   fold="$work/planwright-canary-scan"
   folded=0
   mkdir "$fold" || exit 2
