@@ -22,11 +22,12 @@
 #   inception-secret-screen.sh --staged            screen the git index
 #   inception-secret-screen.sh [--] <path>...      screen files and directories
 #
-# `--` ends option parsing, for a path that begins with a dash. Paths are read
-# from the argument list and never from a delimited string, so a name carrying
-# a newline is screened rather than silently split into pieces that resolve to
-# nothing; only the --staged reader, which gets its names from git as text,
-# still has to refuse such a path outright.
+# `--` ends option parsing, for a path that begins with a dash. Such a path, or
+# one named `!`, `(`, `)` or `,`, is read and reported as `./<path>`. Paths are
+# read from the argument list and never from a delimited string, so a name
+# carrying a newline is screened rather than silently split into pieces that
+# resolve to nothing; only the --staged reader, which gets its names from git
+# as text, still has to refuse such a path outright.
 #
 # Exit: 0 nothing found · 1 a candidate secret was found · 2 usage or
 #   environment error, which includes a path it cannot vouch for: content it
@@ -100,9 +101,12 @@ while [ "$nargs" -gt 0 ]; do
       -*) usage ;;
     esac
   fi
-  # find reads a path that is `!`, `(`, `)` or `,`, or begins with a dash, as
-  # part of its expression and walks nothing for it, which reads as clean. A
-  # leading `./` keeps it a path for find and for every other reader below.
+  # find takes a path that is `!` or `(`, or begins with a dash, as the start of
+  # its expression: some of those (`!`, `-not`, `-H`) walk nothing or the wrong
+  # tree and read as clean, the rest fail the walk. grep reads a file named `-`
+  # as standard input, which reads as clean too. `)` and `,` are prefixed as
+  # well, in case a find takes them as operators. A leading `./` keeps each a
+  # path for find and for every other reader below.
   case $arg in
     -* | '!' | '(' | ')' | ',') arg="./$arg" ;;
   esac
