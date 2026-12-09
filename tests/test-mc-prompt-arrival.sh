@@ -3,7 +3,7 @@
 # (scripts/fleet-streamjson.sh) tells the worker's mission-control program of a
 # request the moment it records one (scripts/mc-keeper.sh arrival), which
 # raises the pending-prompt event and relays the wake, with the keeper's sweep
-# as the backstop and never a second event for the same request.
+# as the backstop and no second event for a request already announced.
 #
 # The end-to-end case runs two real supervised sessions over shim CLIs (a
 # worker asking for a permission, a mission control recording its stdin) with
@@ -314,8 +314,8 @@ arrival cp-arr-gone 7500
 expect_rc "a worker with no record is nothing to announce" 0
 expect_no_out "and raises nothing" "announced"
 
-# A worker whose launcher row names a program not in the program list is left
-# to the sweep.
+# A worker whose launcher row names a program not in the program list raises
+# nothing at arrival.
 gamma_w=mc-gamma-worker-00000000cc
 pp_fresh "$gamma_w" 4 7700 none
 row "$gamma_w" gamma worker
@@ -339,14 +339,31 @@ expect_no_out "raises nothing at arrival" "announced"
 expect_prompts "and stores no event" 0 alpha cp-arr-link
 
 # A paused fleet daemon gate: the arrival says so and raises nothing.
-pp_fresh cp-arr-paused 6 7900
+pp_fresh cp-arr-gate 6 7900
 printf '%s\n' "fleet_daemon_pause: true" >>"$tracked"
-arrival cp-arr-paused 7905
+arrival cp-arr-gate 7905
 expect_rc "an arrival under a paused gate" 0
-expect_out "says the gate is paused" "paused"
-expect_no_out "and raises nothing" "announced"
-sed -i.bak '/^fleet_daemon_pause: true$/d' "$tracked" && rm -f "$tracked.bak"
-expect_prompts "nor stores an event" 0 alpha cp-arr-paused
+expect_eq "says the gate is paused, and nothing more" "paused"
+if sed -i.bak '/^fleet_daemon_pause: true$/d' "$tracked"; then
+  rm -f "$tracked.bak"
+else
+  fail "the paused gate could not be restored"
+fi
+expect_prompts "and stores no event" 0 alpha cp-arr-gate
+
+# A launcher list that cannot be read raises nothing at arrival.
+pp_fresh cp-arr-nolist 7 8000
+chmod 000 "$fleet/mission-control/sessions"
+if hermetic_access_denied r "$fleet/mission-control/sessions"; then
+  arrival cp-arr-nolist 8005
+  chmod 755 "$fleet/mission-control/sessions"
+  expect_rc "an arrival with an unreadable launcher list" 0
+  expect_no_out "raises nothing" "announced"
+  expect_prompts "and stores no event" 0 alpha cp-arr-nolist
+else
+  chmod 755 "$fleet/mission-control/sessions"
+  echo "skip: the unreadable launcher list case (the mode does not deny reading here)"
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-prompt-arrival: $failures failure(s)" >&2
