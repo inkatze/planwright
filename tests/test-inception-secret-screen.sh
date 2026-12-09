@@ -15,7 +15,7 @@ set -u
 unset CDPATH
 # The --staged fixtures run git in scratch repositories. Under a git hook these
 # selectors are inherited and would point that git at the caller's repository.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG
 LC_ALL=C
 export LC_ALL
 
