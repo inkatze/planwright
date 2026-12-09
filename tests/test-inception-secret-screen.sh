@@ -604,8 +604,10 @@ assert_eq "gitleaks before 8.19: a leak is found, not missed" "1" "$rc"
 # screen folds its self-check canary and the plain-name copies into one run and
 # reads the verdicts apart from that run's report. The stub models a current
 # gitleaks: it flags the canary, a .p12 name, and any file holding the words
-# `pretend leak`, and writes the report the screen reads. FASTGL_MODE bends the
-# report to prove the fold is only ever trusted when the canary is in it.
+# `pretend leak`, reads nothing in a file named like an archive, and writes the
+# report the screen reads. FASTGL_MODE bends the run to prove the fold is only
+# ever trusted when it exits with the leak code and its own report names the
+# canary.
 fastgl="$tmp/fastgl"
 mkdir -p "$fastgl"
 cat >"$fastgl/gitleaks" <<'FASTGL'
@@ -637,12 +639,19 @@ while IFS= read -r f; do
       [ "$mode" = nocanary ] && continue
       ;;
     *.p12) ;;
+    *.7z* | *.gz* | *.zip*) continue ;;
     *) grep -q 'pretend leak' "$f" || continue ;;
   esac
   hits=$((hits + 1))
   body="$body {$sep  \"RuleID\": \"stub\",$sep  \"File\": \"$f\",$sep  \"SymlinkFile\": \"\"$sep },$sep"
 done <"$FASTGL_LOG.files"
-[ -z "$report" ] || printf '[%s%s]\n' "$sep" "$body" >"$report"
+if [ "$mode" = symlink ] && [ -n "$report" ]; then
+  printf '[%s%s]\n' "$sep" "$body" >"$report.real"
+  ln -s "$report.real" "$report"
+elif [ -n "$report" ]; then
+  printf '[%s%s]\n' "$sep" "$body" >"$report"
+fi
+[ "$mode" = errcode ] && [ -n "$report" ] && exit 1
 [ "$hits" -eq 0 ] && exit 0
 echo "leaks found: $hits"
 exit 7
@@ -691,6 +700,11 @@ fast_run normal "$tmp/fast-leak.md" "$tmp/fast-clean.md"
 assert_eq "folded run: a leak in the first of two files exits 1" "1" "$rc"
 assert_eq "folded run: one leak across two files reads as one" "1" \
   "$(printf '%s\n' "$out" | grep -c 'leaks found')"
+# Only the plain-name copy can read a file named like an archive, so a hit in
+# that copy has to stop the fold vouching for it.
+printf 'pretend leak\n' >"$tmp/fast-leak.zipK2c"
+fast_run normal "$tmp/fast-clean.md" "$tmp/fast-leak.zipK2c"
+assert_eq "folded run: a leak behind an archive-like name beside a clean file exits 1" "1" "$rc"
 
 fast_run normal "$tmp/fast-clean.md" "$tmp/fast-tidy"
 assert_eq "folded run: a clean file beside a clean directory exits 0" "0" "$rc"
@@ -720,15 +734,15 @@ assert_contains "fold without the canary: says it is screening with no rules" "n
 fast_run nocanary "$tmp/fast-leak.md"
 assert_eq "fold without the canary: a leak is refused, not reported on" "2" "$rc"
 
-for fr_m in compact noreport; do
+for fr_m in compact noreport errcode symlink; do
   fast_run "$fr_m" "$tmp/fast-clean.md"
-  assert_eq "fold with an unreadable report ($fr_m): a clean file still exits 0" "0" "$rc"
-  assert_eq "fold with an unreadable report ($fr_m): the separate self-check ran" "1" \
+  assert_eq "fold the screen cannot trust ($fr_m): a clean file still exits 0" "0" "$rc"
+  assert_eq "fold the screen cannot trust ($fr_m): the separate self-check ran" "1" \
     "$(grep -c -e 'planwright-canary\.pem ' "$FASTGL_LOG")"
   fast_run "$fr_m" "$tmp/fast-leak.md"
-  assert_eq "fold with an unreadable report ($fr_m): a leak still exits 1" "1" "$rc"
+  assert_eq "fold the screen cannot trust ($fr_m): a leak still exits 1" "1" "$rc"
   fast_run "$fr_m" "$tmp/fast-bundle.p12"
-  assert_eq "fold with an unreadable report ($fr_m): a name-only hit still exits 1" "1" "$rc"
+  assert_eq "fold the screen cannot trust ($fr_m): a name-only hit still exits 1" "1" "$rc"
 done
 
 if command -v gitleaks >/dev/null 2>&1; then
