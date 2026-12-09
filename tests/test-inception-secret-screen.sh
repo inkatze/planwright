@@ -757,6 +757,7 @@ cat >"$badmk/mkdir" <<BADMK
 case "\${BADMK_MODE:-}:\$*" in
   nodir:*planwright-canary-scan) exit 1 ;;
   nocanary:*planwright-canary-scan) exec "$real_mkdir" -p "\$1/planwright-canary.pem" ;;
+  noselfcheck:*planwright-canary-scan) "$real_mkdir" -p "\${1%/*}/planwright-canary.pem" ;;
 esac
 exec "$real_mkdir" "\$@"
 BADMK
@@ -771,6 +772,16 @@ for bm in nodir nocanary; do
   assert_eq "fold setup fails ($bm): gitleaks is never started" "0" \
     "$(wc -l <"$FASTGL_LOG" | tr -d ' ')"
 done
+# The separate self-check writes a canary of its own when the fold is not
+# trusted. Here a directory sits where that one goes.
+: >"$FASTGL_LOG"
+out="$(PATH="$badmk:$fastgl:$PATH" BADMK_MODE=noselfcheck FASTGL_MODE=errcode PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/fast-clean.md" 2>&1)"
+rc=$?
+assert_eq "self-check setup fails: the screen refuses (exit 2)" "2" "$rc"
+assert_contains "self-check setup fails: the refusal is the screen's own line" \
+  "inception-secret-screen: could not set up the scratch files for the gitleaks self-check" "$out"
+assert_eq "self-check setup fails: no file was scanned" "0" \
+  "$(grep -c -e "dir $tmp/fast-clean.md " "$FASTGL_LOG")"
 
 if command -v gitleaks >/dev/null 2>&1; then
   # The real binary behind two wrappers: one only counts starts, the other also

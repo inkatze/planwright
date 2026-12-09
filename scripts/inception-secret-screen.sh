@@ -266,7 +266,10 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
 
   if [ "$gl_fast" -eq 0 ]; then
     canary="$work/planwright-canary.pem"
-    write_canary "$canary" || exit 2
+    if ! write_canary "$canary"; then
+      echo "inception-secret-screen: could not set up the scratch files for the gitleaks self-check; refusing to screen" >&2
+      exit 2
+    fi
     crc=0
     gitleaks_scan "$canary" 2>/dev/null || crc=$?
     case $crc in
