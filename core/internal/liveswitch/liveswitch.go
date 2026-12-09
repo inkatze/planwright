@@ -53,7 +53,9 @@ const (
 var (
 	// ErrUnknownSlice is returned for a slice the mechanism was not built with.
 	ErrUnknownSlice = errors.New("no slice of that name is registered")
-	// ErrRefused is returned for an operator act the mechanism did not perform.
+	// ErrRefused is returned when Act refuses an operator act on its own rules.
+	// An unknown slice, or a store that is busy or cannot be written, also
+	// leaves the switch unchanged but comes back with its own error.
 	ErrRefused = errors.New("the live switch refused")
 )
 
