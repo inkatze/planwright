@@ -230,6 +230,26 @@ assert "missing config file is an error" 2 $?
 /bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/no-such-reference.md" >/dev/null 2>&1
 assert "missing reference file is an error" 2 $?
 
+# 5b. A reference that exists but cannot be read fails closed with its own
+#     diagnostic, never as "every option is undocumented".
+cp "$tmp/reference.md" "$tmp/reference-unreadable.md"
+chmod 000 "$tmp/reference-unreadable.md"
+if [ -r "$tmp/reference-unreadable.md" ]; then
+  echo "skip: unreadable-reference case (running as root)"
+else
+  out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-unreadable.md" 2>&1)"
+  assert "an unreadable reference fails closed" 2 $?
+  assert_contains "the unreadable-reference failure is the checker's diagnostic" "$out" "cannot read the reference"
+  case "$out" in
+    *"has no entry"*)
+      echo "FAIL: an unreadable reference still reported options as undocumented: $out" >&2
+      failures=$((failures + 1))
+      ;;
+    *) echo "ok: an unreadable reference reports no option as undocumented" ;;
+  esac
+fi
+chmod 600 "$tmp/reference-unreadable.md"
+
 # ===========================================================================
 # The fleet-knobs tether (guard-coverage Task 9; REQ-F1.3, REQ-H1.3, D-10).
 #

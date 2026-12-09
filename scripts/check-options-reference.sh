@@ -57,7 +57,8 @@
 #
 # Exit codes: 0 fully documented and tethered, 1 an undocumented option, a row
 # and the config disagreeing on whether a key ships a default, or a fleet-knob
-# divergence, 2 usage error or a fail-closed parse degeneracy.
+# divergence, 2 usage error, an unreadable reference, or a fail-closed parse
+# degeneracy.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
@@ -127,8 +128,11 @@ fi
 # "<name> <mark>" line each, the mark `unset` when the Default cell starts
 # with that bare word and `set` otherwise. Cell padding and markdown's
 # up-to-three-space row indentation are tolerated: the check is coverage, not
-# whitespace style.
-documented_rows="$(awk '
+# whitespace style. A reference that cannot be read fails closed here: read as
+# no rows, it would report every option as undocumented.
+safe_config="$(sanitize_printable "$config" "(unprintable path)")"
+safe_reference="$(sanitize_printable "$reference" "(unprintable path)")"
+if [ ! -r "$reference" ] || ! documented_rows="$(awk '
   function strip(s) {
     gsub(/^[ \t\r]+/, "", s); gsub(/[ \t\r]+$/, "", s)
     return s
@@ -141,7 +145,10 @@ documented_rows="$(awk '
     if (name !~ /^`[a-z0-9_]+`$/) next
     print substr(name, 2, length(name) - 2), (strip(c[3]) ~ /^unset([ \t(]|$)/ ? "unset" : "set")
   }
-' "$reference")"
+' "$reference")"; then
+  echo "check-options-reference: cannot read the reference $safe_reference" >&2
+  exit 2
+fi
 
 # has_line <list> <line>: whether the newline-separated list holds the line.
 has_line() {
@@ -155,8 +162,6 @@ $2
   return 1
 }
 
-safe_config="$(sanitize_printable "$config" "(unprintable path)")"
-safe_reference="$(sanitize_printable "$reference" "(unprintable path)")"
 status=0
 
 for key in $config_keys; do
