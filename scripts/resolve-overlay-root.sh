@@ -45,7 +45,15 @@
 #   adopter        per-operator, cross-repo, per-plugin namespace. Chain (first
 #                  derivable wins): $PLANWRIGHT_ADOPTER_OVERLAY (explicit
 #                  override) → $CLAUDE_PLUGIN_DATA/overlay (plugin mode; the
-#                  plugin-data id IS the namespace, update-stable) →
+#                  plugin-data id IS the namespace, update-stable) → the
+#                  data overlay of this copy's own marketplace, or for a copy
+#                  outside both the plugin cache and <claude-dir>/planwright
+#                  (judged on physical paths) the installed record's current
+#                  roots' one, when their overlays are one directory
+#                  (<claude-dir>/plugins/data/planwright-<marketplace>/overlay,
+#                  a `.` in <marketplace> hyphenated, for a session whose
+#                  shell was never handed CLAUDE_PLUGIN_DATA; used only when
+#                  it exists) →
 #                  <claude-dir>/planwright/<name>/overlay (writer mode, where
 #                  <name> is the plugin manifest `name`, charset-validated).
 #   repo-tracked   <repo>/.claude (the tracked team overlay root).
@@ -250,7 +258,111 @@ case $layer in
       printf '%s\n' "$CLAUDE_PLUGIN_DATA/overlay"
       exit 0
     fi
-    # 3. Writer mode: derive the namespace from the manifest `name`.
+    # 3. A session whose shell was never handed CLAUDE_PLUGIN_DATA (a launched
+    # worker's or mission control's plain bash) derives it from the plugin: a
+    # root at <claude-dir>/plugins/cache/<marketplace>/planwright/<version>
+    # owns the data directory <claude-dir>/plugins/data/planwright-<marketplace>
+    # (a `.` in <marketplace> hyphenated, as Claude Code names it), used only
+    # when it already holds an overlay. A copy running from the cache takes
+    # its own marketplace's and no other, so two installs never read each
+    # other's. A writer-mode copy (<claude-dir>/planwright) skips this arm
+    # and reads its own. Any other copy (a checkout) takes the
+    # installed record's current roots' overlay only when those overlays are
+    # one directory: with two on disk neither is provably this session's, and
+    # a cached copy the record no longer names is never read. Which kind of
+    # copy this is gets decided on physical paths, so a symlinked claude dir,
+    # plugin cache or writer-mode directory cannot pass a cached or
+    # writer-mode copy off as a checkout.
+    pd_cache=''
+    if [ -n "$claude_dir" ]; then
+      pd_cache=$(cd -- "$claude_dir/plugins/cache" 2>/dev/null && pwd -P) || pd_cache=''
+    fi
+    if [ -n "$pd_cache" ]; then
+      # pd_overlay_of <physical root>: set pd_ov to the data overlay of
+      # <root>'s marketplace, spelled under <claude-dir> as given. Fails, with
+      # pd_ov then meaningless, when <root> is no
+      # <marketplace>/planwright/<version> directory of the cache, its
+      # marketplace name fails the charset, or its overlay does not exist.
+      pd_overlay_of() {
+        case $1 in
+          "$pd_cache"/*/planwright/?*) ;;
+          *) return 1 ;;
+        esac
+        pd_rest=${1#"$pd_cache"/}
+        pd_mkt=${pd_rest%%/*}
+        case $pd_mkt in "" | *[!A-Za-z0-9._-]*) return 1 ;; esac
+        case ${pd_rest#"$pd_mkt"/planwright/} in "" | */*) return 1 ;; esac
+        # No bash substitution: callers run this script under /bin/sh too.
+        pd_id=''
+        pd_left=$pd_mkt
+        while :; do
+          case $pd_left in
+            *.*)
+              pd_id=$pd_id${pd_left%%.*}-
+              pd_left=${pd_left#*.}
+              ;;
+            *)
+              pd_id=$pd_id$pd_left
+              break
+              ;;
+          esac
+        done
+        pd_ov="$claude_dir/plugins/data/planwright-$pd_id/overlay"
+        [ -d "$pd_ov" ]
+      }
+      pd_self=$(cd -- "${script_dir%/scripts}" && pwd -P) || pd_self=''
+      pd_writer=$(cd -- "$claude_dir/planwright" 2>/dev/null && pwd -P) || pd_writer=''
+      pd_kind=checkout
+      case $pd_self in
+        "$pd_cache"/*) pd_kind=cached ;;
+      esac
+      if [ -n "$pd_writer" ]; then
+        case $pd_self in
+          "$pd_writer" | "$pd_writer"/*) pd_kind=writer ;;
+        esac
+      fi
+      case $pd_kind in
+        cached)
+          if pd_overlay_of "$pd_self"; then
+            printf '%s\n' "$pd_ov"
+            exit 0
+          fi
+          ;;
+        writer) ;;
+        *)
+          pd_any=0
+          for pd_dir in "$claude_dir"/plugins/data/planwright-*/overlay; do
+            if [ -d "$pd_dir" ]; then
+              pd_any=1
+              break
+            fi
+          done
+          if [ "$pd_any" -eq 1 ] && [ -r "$script_dir/resolve-installed-roots.sh" ]; then
+            pd_roots=$(/bin/sh "$script_dir/resolve-installed-roots.sh" --current </dev/null 2>/dev/null) || pd_roots=''
+            pd_pick=''
+            while IFS= read -r pd_root; do
+              [ -n "$pd_root" ] || continue
+              pd_root=$(cd -- "$pd_root" 2>/dev/null && pwd -P) || continue
+              pd_overlay_of "$pd_root" || continue
+              # Two roots of one marketplace share its data directory.
+              if [ -z "$pd_pick" ]; then
+                pd_pick=$pd_ov
+              elif [ "$pd_ov" != "$pd_pick" ]; then
+                pd_pick=''
+                break
+              fi
+            done <<EOF
+$pd_roots
+EOF
+            if [ -n "$pd_pick" ]; then
+              printf '%s\n' "$pd_pick"
+              exit 0
+            fi
+          fi
+          ;;
+      esac
+    fi
+    # 4. Writer mode: derive the namespace from the manifest `name`.
     if [ -n "$claude_dir" ]; then
       manifest="$claude_dir/planwright/plugin.json"
       if [ -r "$manifest" ]; then

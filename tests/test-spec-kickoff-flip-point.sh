@@ -20,6 +20,12 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A step context the caller inherited can disagree with the fixture repo, and
+# step-record refuses a disagreeing one.
+unset PLANWRIGHT_STEP_WORKTREE PLANWRIGHT_STEP_BRANCH PLANWRIGHT_STEP_BASE_BRANCH PLANWRIGHT_STEP_UNIT_KIND
+# An inherited git selector (a hook's GIT_DIR, say) would point the fixture's
+# git at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 skill="$REPO_ROOT/skills/spec-kickoff/SKILL.md"

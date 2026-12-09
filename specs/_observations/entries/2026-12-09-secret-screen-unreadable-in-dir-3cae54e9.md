@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] scripts/inception-secret-screen.sh gitleaks arm reads a directory argument holding an unreadable file as clean: gitleaks dir logs a permission-denied skip and exits 0, while the built-in arm refuses the same tree with exit 2. Pre-dates the fold change.
