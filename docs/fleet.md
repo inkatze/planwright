@@ -981,15 +981,15 @@ session kinds, or the program list cannot be read; when the journal is a
 link; or when it does not find the worker's program in the program list. It
 reads that list and the gate from the layers every checkout shares, the core
 and the adopter overlay, never from the checkout it runs in, which is seldom
-its program's. A program, or a pause, that only a repository's own layer
-configures is therefore not seen by an arrival, and such a program's
-requests are left to the watcher's pass. One that fails or is cut short
-partway may have raised the event without relaying its wake, which the
-watcher's relay or tick then sends (or, for a session running the panel
-mod, the mod). The watcher's
-pass stays the backstop and raises, at its own cadence, any request an
-arrival left unannounced, and a worker no program owns is left to it as
-before. The two share one lock per program and one record of what was
+its program's, nor from a machine-local file its environment names
+(`PLANWRIGHT_LOCAL_CONFIG`). A program, or a pause, that only a repository's
+own layers or such a file configure is therefore not seen by an arrival, and
+such a program's requests are left to the watcher's pass. An arrival that
+fails or is cut short partway may have raised the event without relaying its
+wake, which the watcher's relay or tick then sends (or, for a session running
+the panel mod, the mod). The watcher's pass stays the backstop and raises, at
+its own cadence, any request an arrival left unannounced, and a worker no
+program owns is left to it as before. The two share one lock per program and one record of what was
 announced, so they never race to raise one request twice. A request still
 inside the pending age can be raised again all the same. A pass, an
 arrival's or the watcher's, that stores a request's event but stops or fails

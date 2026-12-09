@@ -177,16 +177,17 @@ Usage:
   mc-keeper.sh arrival --worker <name> [--now <epoch>]
       what a stream-json worker's supervisor (scripts/fleet-streamjson.sh)
       runs when it records a request, so the request is raised now rather
-      than at the watcher's next pass: the worker's program is read as the
-      watch reads it (launcher row, dispatch record, parent, name), but
-      with the fleet daemon gate and the program list taken from the core
-      and the adopter overlay alone, whatever checkout it runs in (a
-      program or a pause only a repository's own layers configure is not
-      seen here), the watch's arrival sweep runs once as that program over
-      that worker's
-      requests alone, and when it announced a pending-prompt the program's
-      wake is relayed (scripts/mc-wake.sh relay), printing the sweep's
-      announced line and the relay's own prefixed `wake`. Its event names
+      than at the watcher's next pass. It reads the fleet daemon gate and
+      the program list from the core and the adopter overlay alone,
+      whatever checkout it runs in and whatever machine-local file its
+      environment names, so a program or a pause only a repository's own
+      layers or such a file configure is not seen here. The worker's
+      program is read as the watch reads it (launcher row, dispatch
+      record, parent, name), the watch's arrival sweep runs once as that
+      program over that worker's requests alone, and when it announced a
+      pending-prompt the program's wake is relayed (scripts/mc-wake.sh
+      relay), printing the sweep's announced line and the relay's own
+      prefixed `wake`. Its event names
       the worker's waiting requests and no other worker's: only the watch
       settles a dead worker's requests before naming what waits, and what
       it raises as unowned or unregistered, and its pruning of what was
@@ -200,9 +201,9 @@ Usage:
       exits 0, leaving the watch's pass to raise what is left, unowned
       requests included, as it does without this verb, for: a worker no
       program owns or whose program those layers do not configure; one
-      with nothing
-      waiting, every waiting request already announced or past the pending
-      age, or whose journal is missing, unreadable or a link; a fleet state
+      with nothing waiting, every waiting request already announced or
+      past the pending age, or whose journal is missing, unreadable or a
+      link; a fleet state
       home, launcher list, launcher session kinds or program list that
       cannot be read; and a paused fleet daemon gate, which prints
       `paused`. A broken gate prints `blocked<TAB><exit>` and exits 1.
