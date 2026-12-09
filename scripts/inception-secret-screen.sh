@@ -22,14 +22,18 @@
 #   inception-secret-screen.sh --staged            screen the git index
 #   inception-secret-screen.sh [--] <path>...      screen files and directories
 #
-# `--` ends option parsing, for a path that begins with a dash. Paths are read
-# from the argument list and never from a delimited string, so a name carrying
-# a newline is screened rather than silently split into pieces that resolve to
-# nothing; only the --staged reader, which gets its names from git as text,
-# still has to refuse such a path outright.
+# `--` ends option parsing, for a path that begins with a dash. Such a path, or
+# one named `!`, `(`, `)` or `,`, is read and reported as `./<path>`. Paths are
+# read from the argument list and never from a delimited string, so a name
+# carrying a newline is screened rather than silently split into pieces that
+# resolve to nothing; only the --staged reader, which gets its names from git
+# as text, still has to refuse such a path outright.
 #
 # Exit: 0 nothing found · 1 a candidate secret was found · 2 usage or
-#   environment error.
+#   environment error, which includes a path it cannot vouch for: content it
+#   cannot read, or a path argument that is itself a symbolic link to a
+#   directory (name the directory). A link met inside a walked directory is
+#   neither followed nor refused: what it points at is not screened.
 #
 # Environment:
 #   PLANWRIGHT_SECRET_SCREEN_TOOL   auto (default) | gitleaks | none
@@ -97,6 +101,15 @@ while [ "$nargs" -gt 0 ]; do
       -*) usage ;;
     esac
   fi
+  # find takes a path that is `!` or `(`, or begins with a dash, as the start of
+  # its expression: some of those (`!`, `-not`, `-H`) walk nothing or the wrong
+  # tree and read as clean, the rest fail the walk. grep reads a file named `-`
+  # as standard input, which reads as clean too. `)` and `,` are prefixed as
+  # well, in case a find takes them as operators. A leading `./` keeps each a
+  # path for find and for every other reader below.
+  case $arg in
+    -* | '!' | '(' | ')' | ',') arg="./$arg" ;;
+  esac
   set -- "$@" "$arg"
   npaths=$((npaths + 1))
 done
@@ -106,6 +119,18 @@ if [ "$staged" -eq 1 ]; then
 else
   [ "$npaths" -gt 0 ] || usage
 fi
+
+# A path argument that is itself a symbolic link to a directory is refused:
+# neither find nor gitleaks descends through one named as its starting point,
+# so both would report clean without opening a file under it. Only the named
+# path is checked. A link met inside a walked directory is left unfollowed,
+# since git commits the link itself and not what it points at.
+for p in "$@"; do
+  if [ -L "$p" ] && [ -d "$p" ]; then
+    printf '%s\n' "inception-secret-screen: $(sanitize_printable "$p" '(unprintable path)') is a symbolic link to a directory, which this screen does not follow; refusing to report on it (name the directory itself)" >&2
+    exit 2
+  fi
+done
 
 tool=${PLANWRIGHT_SECRET_SCREEN_TOOL:-auto}
 case $tool in
@@ -191,6 +216,28 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
 
   # gitleaks_scan <path> — screen one file or directory, outside any git history.
   gitleaks_scan() {
+    # gitleaks steps over a file or subdirectory it cannot open and still
+    # reports no leaks, so a directory is walked first and anything unreadable
+    # under it refuses the scan, as the built-in walk does. .git is pruned
+    # because gitleaks skips it too. The names reach the child as arguments and
+    # the list file as its $0, for the reasons the built-in walk gives.
+    if [ -d "$1" ]; then
+      : >"$work/unread.txt"
+      urc=0
+      # shellcheck disable=SC2016 # the child shell expands these, not this one
+      find "$1" -name .git -prune -o -type f -exec /bin/sh -c \
+        'for f do [ -r "$f" ] || printf "%s\n" "$f" >>"$0" || exit 1; done' \
+        "$work/unread.txt" {} + 2>/dev/null || urc=$?
+      while IFS= read -r uf; do
+        printf '%s\n' "inception-secret-screen: cannot read $(sanitize_printable "$uf" '(unprintable path)'); refusing to pass it unscreened" >&2
+      done <"$work/unread.txt"
+      if [ "$urc" -ne 0 ]; then
+        printf '%s\n' "inception-secret-screen: could not walk all of $(sanitize_printable "$1" '(unprintable path)') (find exit $urc); refusing to report on it" >&2
+      fi
+      if [ "$urc" -ne 0 ] || [ -s "$work/unread.txt" ]; then
+        return 2
+      fi
+    fi
     if [ -n "$gl_dir_flag" ]; then
       gitleaks_run "$gl_dir_cmd" --no-git "$gl_dir_flag" "$1" --no-banner --redact
     else
