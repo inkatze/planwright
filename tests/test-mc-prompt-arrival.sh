@@ -418,6 +418,21 @@ expect_prompts "and stores no event" 0 delta "$delta_w"
 watch_as delta 8210
 expect_out "the sweep, reading that layer, raises it" "announced${tab}pending-prompt${tab}$delta_w"
 rm -f "$fleet/mission-control/sessions/$delta_w"
+# Nor does a dispatch record naming that program fall through to a parent a
+# shared program owns: the request is the record's program's, not the parent's.
+dpar_w=cp-arr-dpar
+dpar_p=mc-alpha-worker-00000000ee
+pp_fresh "$dpar_w" 5 8300 none
+own_worker "$dpar_w" mission-control:delta
+row "$dpar_p" alpha worker
+printf '%s\n' "$dpar_p" >"$fleet/streamjson/$dpar_w/parent"
+arrival "$dpar_w" 8305
+expect_rc "a worker whose record names a program only its repository's layer configures" 0
+expect_no_out "is not raised under its parent's program" "announced"
+expect_prompts "which stores no event" 0 alpha "$dpar_w"
+watch_as delta 8310
+expect_out "the record's program's sweep raises it" "announced${tab}pending-prompt${tab}$dpar_w"
+rm -f "$fleet/mission-control/sessions/$dpar_p"
 : >"$tracked"
 
 # A launcher list that cannot be read raises nothing at arrival.
