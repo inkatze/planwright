@@ -984,7 +984,11 @@ and the adopter overlay, never from the checkout it runs in, which is seldom
 its program's, nor from a machine-local file its environment names
 (`PLANWRIGHT_LOCAL_CONFIG`). A program, or a pause, that only a repository's
 own layers or such a file configure is therefore not seen by an arrival, and
-such a program's requests are left to the watcher's pass. An arrival that
+such a program's requests are left to the watcher's pass. So is a worker whose
+program, read in the order below, comes to a dispatch record (its own or its
+parent's) naming a program those shared layers do not configure: the
+arrival's read ends there, where a watcher's pass whose layers lack that
+program too goes on to the parent or the name. An arrival that
 fails or is cut short partway may have raised the event without relaying its
 wake, which the watcher's relay or tick then sends (or, for a session running
 the panel mod, the mod). The watcher's pass stays the backstop and raises, at
@@ -1005,8 +1009,9 @@ name. And a watcher's pass that cannot read the launcher list takes a worker
 nothing else owns as its own program's, raising requests the program that
 owns the worker raises too.
 Each event goes to the worker's own program: its launcher row's, else the
-owner its dispatch record keeps, else its parent's row or record (the session
-it was launched from inside), else the configured program its name carries
+owner its dispatch record keeps while that program is configured, else its
+parent's row or record read the same way (the parent being the session it was
+launched from inside), else the configured program its name carries
 under the launcher's grammar (`mc-<program>-<kind>-<10 hex>`, a sub-session
 such as a polish pass adding `-<suffix>`). A live worker with a request
 waiting and no row of its own is raised once to the program its record,

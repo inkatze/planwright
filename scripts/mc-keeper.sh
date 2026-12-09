@@ -115,8 +115,9 @@ Usage:
       still overdue one pending-prompt-overdue event, subject the worker,
       announced once per request (a worker the launcher records for
       another program left to that program, a row-less one's program being
-      the owner its dispatch record keeps, else its parent's row or record,
-      else the configured program its name carries as
+      the owner its dispatch record keeps while that program is configured,
+      else its parent's row or record read the same way, else the
+      configured program its name carries as
       mc-<program>-<kind>-<10 hex>[-<suffix>], as a polish session a worker
       spawns does; each request of one none of them owns, or of one whose
       program has no live mission control (no launched mission-control row,
@@ -623,9 +624,10 @@ owner_inputs() {
 # the grammar mission-control-launch.sh's session_name builds,
 # mc-<program>-<kind>-<10 hex>, a sub-session (a polish pass) adding a
 # -<suffix>. A record or name must give a program still configured: a removed
-# one would send the prompt to a keeper that no longer runs. A name two
-# programs could parse gives none. Prints nothing when none names one. Needs
-# owner_inputs.
+# one would send the prompt to a keeper that no longer runs. An arrival waives
+# that for a record (worker_program_own), so its caller checks the program
+# itself. A name two programs could parse gives none. Prints nothing when none
+# names one. Needs owner_inputs.
 worker_program() {
   wp_own=$(worker_program_own "$1" "$2" "$3")
   if [ -z "$wp_own" ]; then
