@@ -1097,3 +1097,48 @@ func TestOneUnreadableWindowSettingHoldsEverySwitch(t *testing.T) {
 		t.Error("a switch is on")
 	}
 }
+
+type turnKey struct{}
+
+// Both settings readers are handed the caller's context, so a cancelled turn
+// or act stops the read it is waiting on.
+func TestSettingsReadersGetTheCallersContext(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, "", call.Tower)
+	ctx := context.WithValue(context.Background(), turnKey{}, "turn")
+	var window, early bool
+	read := f.opts.Window
+	f.opts.Window = func(c context.Context, key string) (time.Duration, error) {
+		window = c.Value(turnKey{}) == "turn"
+		return read(c, key)
+	}
+	f.opts.EarlyGoLive = func(c context.Context) (string, error) {
+		early = c.Value(turnKey{}) == "turn"
+		return EarlyOff, nil
+	}
+	if _, err := f.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Act(ctx, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}); !errors.Is(err, ErrRefused) {
+		t.Errorf("an early go-live with the setting off: %v", err)
+	}
+	if !window || !early {
+		t.Errorf("the caller's context reached the window reader %v, the early go-live reader %v", window, early)
+	}
+}
+
+// The shipped settings readers stop on a cancelled context rather than read.
+func TestConfigReadersStopOnACancelledContext(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if d, err := ConfigWindow(repo)(ctx, WindowDefault); err == nil {
+		t.Errorf("a cancelled window read gave %v", d)
+	}
+	if v, err := ConfigEarlyGoLive(repo)(ctx); err == nil {
+		t.Errorf("a cancelled early go-live read gave %q", v)
+	}
+}

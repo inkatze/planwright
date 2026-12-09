@@ -194,6 +194,11 @@ func TestChoiceNamesItsValues(t *testing.T) {
 			t.Errorf("%q was offered as a value", bad)
 		}
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if v, err := Choice(ctx, root(t, "echo off"), "core_early_go_live", "approval-record", "off"); err == nil {
+		t.Errorf("a cancelled choice read %q", v)
+	}
 }
 
 // The caller's environment chooses neither the root nor a config file.
