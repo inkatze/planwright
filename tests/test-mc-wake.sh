@@ -239,7 +239,8 @@ if poll_until --what "the worker's first turn" -- grep -q '"type":"user"' "$tmp/
   expect_out "REQ-E1.3: a tick with nothing unsubmitted sends nothing" "idle${tab}sjw"
   # A relay beside one in flight (the runner's pass, a prompt's arrival)
   # waits for the program's wake lock, so no event is sent twice. The lock is
-  # this shell's, in the shape scripts/lock-lib.sh writes.
+  # a link naming this shell's pid: shorter than a token scripts/lock-lib.sh
+  # mints, and read as held while that pid lives.
   mc_run mc-event.sh emit --program alpha pr-ready pr-10 "ten is ready"
   ln -s "$$-$(date +%s)-1" "$fleet/mission-control/alpha/wake.lock"
   (mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" relay --program alpha >"$tmp/held.out" 2>&1) &

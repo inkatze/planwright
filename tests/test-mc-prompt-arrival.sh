@@ -199,9 +199,10 @@ else
   fail "a racing arrival failed: $(cat "$tmp"/race.*)"
 fi
 
-# The sweep waits for an arrival in flight, by the program's arrivals lock
-# (this shell's here, in the shape scripts/lock-lib.sh writes), so the two
-# never both find one request unannounced.
+# The sweep waits for an arrival in flight, by the program's arrivals lock,
+# so the two never both find one request unannounced. The lock here is a link
+# naming this shell's pid: shorter than a token scripts/lock-lib.sh mints, and
+# read as held while that pid lives.
 pp_fresh cp-arr-d 6 7250
 ln -s "$$-$(date +%s)-1" "$fleet/mission-control/alpha/keeper-arrivals.lock"
 (cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_MC_PROGRAM=alpha PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
