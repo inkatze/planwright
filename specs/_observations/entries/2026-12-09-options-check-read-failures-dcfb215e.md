@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] scripts/check-options-reference.sh's config-not-found, reference-not-found and no-keys-parsed diagnostics still echo the argv paths raw, while its coverage and unreadable-reference diagnostics print sanitized ones.

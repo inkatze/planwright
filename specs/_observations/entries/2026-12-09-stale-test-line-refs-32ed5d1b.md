@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] tests/test-release-pending.sh and tests/test-release-publish.sh cite the house CDPATH pattern as tests/test-check-options-reference.sh:124; that line was already not the CDPATH case before this flight, and the case now sits further down under its own numbered comment. Cite the case by its description (the hostile-CDPATH case) instead of a line number.

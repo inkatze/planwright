@@ -7,6 +7,10 @@
 #
 # Every option here MUST have a row in docs/options-reference.md (D-43,
 # REQ-K1.8); scripts/check-options-reference.sh enforces it (CI wiring: Task 2).
+# A key that ships with no default stays out of this file: its row's Default
+# cell carries the unset mark (its form is in that reference's format
+# constraints), and the same check fails on a row for an absent key without
+# that mark.
 
 # Auto-commit toggles for completed state transitions (D-41). Commit only,
 # never push: the push is a composition contract and sign-off and merge

@@ -2,9 +2,12 @@
 # check-options-reference.sh — D-43 drift check (REQ-K1.8).
 #
 # Every option in the tracked default config must have a row in the canonical
-# options reference. An undocumented option is an error (exit 1). A reference
-# row with no matching config option is a warning on stderr (stale docs
-# surface without blocking). Task 2 wires this into planwright's CI.
+# options reference, and every row must name a key the config carries, unless
+# its Default cell carries the unset mark (the word unset leading the cell,
+# followed by nothing, a space, a tab, or `(`): the mark of a key that ships
+# with no default. An undocumented option, an unmarked row for an absent
+# key, and a marked row for a key the config carries are each an error (exit
+# 1). Task 2 wires this into planwright's CI.
 #
 # ## The fleet-knobs tether (guard-coverage Task 9; REQ-F1.3, REQ-H1.3, D-10)
 #
@@ -25,8 +28,13 @@
 #
 # Format constraints this parser relies on: the config must be flat
 # "key: value" lines (nested YAML keys are invisible to it and fail the
-# zero-key guard); each reference row's first table cell must contain only the
-# backticked option name; and each knobs row names its knobs as backticked
+# zero-key guard); every reference row, in any table or code block of the
+# file (fences are not tracked), whose first cell is a lowercase backticked
+# identifier is read as an option row, so that
+# cell must contain only the backticked option name, and its second is the
+# Default cell the unset mark is
+# read from (a backticked `unset` is a literal value, not the mark); and each
+# knobs row names its knobs as backticked
 # identifiers in the first cell, with the matching defaults as the LEADING
 # backticked values of the `Default…` column, `/`-separated and positionally
 # paired (`a` / `b` for `knob_a` / `knob_b`). Trailing prose after those
@@ -47,8 +55,10 @@
 # row whose knob count and default count disagree, and a row mixing literal
 # knobs with families. A vacuous parse must never read as agreement.
 #
-# Exit codes: 0 fully documented and tethered, 1 an undocumented option or a
-# fleet-knob divergence, 2 usage error or a fail-closed parse degeneracy.
+# Exit codes: 0 fully documented and tethered, 1 an undocumented option, a row
+# and the config disagreeing on whether a key ships a default, or a fleet-knob
+# divergence, 2 usage error, an unreadable reference, or a fail-closed parse
+# degeneracy.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible (REQ-K1.5).
 set -u
@@ -114,40 +124,65 @@ if [ -z "$config_keys" ]; then
   exit 2
 fi
 
-# Documented options: table rows whose first cell is the backticked name.
-# Cell padding and markdown's up-to-three-space row indentation are
-# tolerated: the check is coverage, not whitespace style.
-# shellcheck disable=SC2016 # the backtick is literal markdown, not expansion
-documented_keys="$(sed -n 's/^[[:space:]]*|[[:space:]]*`\([a-z0-9_][a-z0-9_]*\)`[[:space:]]*|.*/\1/p' "$reference")"
+# Documented options: table rows whose first cell is the backticked name, one
+# "<name> <mark>" line each, the mark `unset` when the Default cell starts
+# with that bare word and `set` otherwise. Cell padding and markdown's
+# up-to-three-space row indentation are tolerated: the check is coverage, not
+# whitespace style. A reference that cannot be read fails closed here: read as
+# no rows, it would report every option as undocumented.
+safe_config="$(sanitize_printable "$config" "(unprintable path)")"
+safe_reference="$(sanitize_printable "$reference" "(unprintable path)")"
+if [ ! -r "$reference" ] || ! documented_rows="$(awk '
+  function strip(s) {
+    gsub(/^[ \t\r]+/, "", s); gsub(/[ \t\r]+$/, "", s)
+    return s
+  }
+  {
+    line = $0; sub(/^[ \t]+/, "", line)
+    if (line !~ /^\|/) next
+    if (split(line, c, "|") < 3) next
+    name = strip(c[2])
+    if (name !~ /^`[a-z0-9_]+`$/) next
+    print substr(name, 2, length(name) - 2), (strip(c[3]) ~ /^unset([ \t(]|$)/ ? "unset" : "set")
+  }
+' "$reference")"; then
+  echo "check-options-reference: cannot read the reference $safe_reference" >&2
+  exit 2
+fi
+
+# has_line <list> <line>: whether the newline-separated list holds the line.
+has_line() {
+  case "
+$1
+" in
+    *"
+$2
+"*) return 0 ;;
+  esac
+  return 1
+}
 
 status=0
 
 for key in $config_keys; do
-  found=0
-  for doc in $documented_keys; do
-    if [ "$key" = "$doc" ]; then
-      found=1
-      break
-    fi
-  done
-  if [ "$found" -eq 0 ]; then
-    echo "check-options-reference: option '$key' in $config has no entry in $reference" >&2
+  if has_line "$documented_rows" "$key unset"; then
+    echo "check-options-reference: option '$key' is marked unset in $safe_reference but $safe_config carries it; give the row its default" >&2
+    status=1
+  elif ! has_line "$documented_rows" "$key set"; then
+    echo "check-options-reference: option '$key' in $safe_config has no entry in $safe_reference" >&2
     status=1
   fi
 done
 
-for doc in $documented_keys; do
-  found=0
-  for key in $config_keys; do
-    if [ "$doc" = "$key" ]; then
-      found=1
-      break
-    fi
-  done
-  if [ "$found" -eq 0 ]; then
-    echo "check-options-reference: warning: '$doc' is documented but absent from $config" >&2
+while read -r doc mark; do
+  [ -n "$doc" ] || continue
+  if [ "$mark" = set ] && ! has_line "$config_keys" "$doc"; then
+    echo "check-options-reference: '$doc' has a row in $safe_reference but is absent from $safe_config; drop the stale row, or start its Default cell with the bare word unset if the key ships with no default" >&2
+    status=1
   fi
-done
+done <<EOF
+$documented_rows
+EOF
 
 # ---------------------------------------------------------------------------
 # The fleet-knobs tether: docs/fleet.md's knobs table restates config defaults.
@@ -155,7 +190,6 @@ done
 fleet_knob_count=0
 if [ -n "$fleet" ]; then
   safe_fleet="$(sanitize_printable "$fleet" "(unprintable path)")"
-  safe_config="$(sanitize_printable "$config" "(unprintable path)")"
   # Config values, keyed by option name. Trailing comments and surrounding
   # quotes are stripped so the comparison is on the value, not its spelling.
   config_values="$(awk '
@@ -311,7 +345,7 @@ fi
 
 if [ "$status" -eq 0 ]; then
   if [ "$fleet_knob_count" -gt 0 ]; then
-    echo "check-options-reference: all options documented; $fleet_knob_count fleet knob defaults tethered to $(sanitize_printable "$config" "(unprintable path)")"
+    echo "check-options-reference: all options documented; $fleet_knob_count fleet knob defaults tethered to $safe_config"
   else
     echo "check-options-reference: all options documented"
   fi
