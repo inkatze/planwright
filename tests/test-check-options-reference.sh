@@ -18,6 +18,16 @@ assert() {
   fi
 }
 
+assert_contains() {
+  case "$2" in
+    *"$3"*) echo "ok: $1" ;;
+    *)
+      echo "FAIL: $1 (output did not mention '$3'): $2" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+}
+
 if [ ! -f "$CHECKER" ]; then
   echo "FAIL: checker script missing at $CHECKER" >&2
   exit 1
@@ -113,27 +123,73 @@ case "$out" in
     ;;
 esac
 
-# 4. Fixture: a reference row with no matching config option is a warning,
-#    not a failure (stale docs surface without blocking). The redirect order
-#    below ("2>&1 >/dev/null") captures stderr only: warnings go to stderr,
-#    and stdout is deliberately discarded.
+# 4. Fixture: a reference row for a key the config does not carry fails and is
+#    named: either the row is stale or the key lost its default.
 cat >"$tmp/reference-extra.md" <<'EOF'
 | Option | Default | Effect | Consumed by |
 | --- | --- | --- | --- |
 | `documented_option` | `true` | Does a thing. | `/example` |
 | `ghost_option` | `x` | Documented but not in config. | `/example` |
 EOF
-err="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-extra.md" 2>&1 >/dev/null)"
-assert "stale reference row is not a failure" 0 $?
-case "$err" in
-  *ghost_option*) echo "ok: stale row surfaced as a warning" ;;
-  *)
-    echo "FAIL: stale row not surfaced: $err" >&2
+out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-extra.md" 2>&1)"
+assert "a row for a key the config lacks fails" 1 $?
+assert_contains "the failure names the absent key" "$out" "ghost_option"
+
+# 4a. A key that ships with no default is marked by a Default cell starting
+#     with the bare word unset. Such a row passes with the key absent, and
+#     nothing is reported about it.
+cat >"$tmp/reference-unset.md" <<'EOF'
+| Option | Default | Effect | Consumed by |
+| --- | --- | --- | --- |
+| `documented_option` | `true` | Does a thing. | `/example` |
+| `dark_option` | unset | Ships with no default. | `/example` |
+|  `derived_option`  |  unset (derived from the host)  | Ships with no default. | `/example` |
+EOF
+out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-unset.md" 2>&1)"
+assert "rows marked unset pass with their keys absent" 0 $?
+case "$out" in
+  *dark_option* | *derived_option*)
+    echo "FAIL: a row marked unset was still reported: $out" >&2
     failures=$((failures + 1))
     ;;
+  *) echo "ok: rows marked unset are not reported" ;;
 esac
 
-# 4b. A hostile CDPATH must not corrupt the script's repo-root derivation
+# 4b. The mark is checked both ways: a row marked unset whose key the config
+#     carries fails, so the mark cannot outlive a default added later.
+cat >"$tmp/config-dark-set.yml" <<'EOF'
+documented_option: true
+dark_option: 3
+EOF
+out="$(/bin/bash "$CHECKER" "$tmp/config-dark-set.yml" "$tmp/reference-unset.md" 2>&1)"
+assert "a row marked unset for a key the config carries fails" 1 $?
+assert_contains "the stale-mark failure names the key" "$out" "dark_option"
+
+# 4c. Only the bare word is the mark. A backticked `unset` is a literal value
+#     the config ships (the allocation sentinels), and a longer or differently
+#     cased word, or the word later in the cell, is prose.
+# shellcheck disable=SC2016 # the backticks are literal markdown, not expansion
+for cell in '`unset`' 'unsettled' 'unset-by-default' 'Unset' 'none (unset)'; do
+  {
+    printf '%s\n' '| Option | Default | Effect | Consumed by |' '| --- | --- | --- | --- |'
+    printf '%s\n' '| `documented_option` | `true` | Does a thing. | `/example` |'
+    printf '| `ghost_option` | %s | Not in config. | `/example` |\n' "$cell"
+  } >"$tmp/reference-notmark.md"
+  out="$(/bin/bash "$CHECKER" "$tmp/config.yml" "$tmp/reference-notmark.md" 2>&1)"
+  assert "a Default cell of '$cell' is not the unset mark" 1 $?
+done
+
+# 4d. The shipped tree is clean in both directions: the CI form prints nothing
+#     on stderr, so a new diagnostic cannot hide among standing ones.
+err="$(/bin/bash "$CHECKER" 2>&1 >/dev/null)"
+if [ -z "$err" ]; then
+  echo "ok: the CI form is silent on stderr for the shipped tree"
+else
+  echo "FAIL: the CI form reported on the shipped tree: $err" >&2
+  failures=$((failures + 1))
+fi
+
+# 4e. A hostile CDPATH must not corrupt the script's repo-root derivation
 #     (cd resolving through CDPATH echoes the path into the substitution).
 mkdir -p "$tmp/decoy/scripts" "$tmp/work/docs"
 cp -R "$REPO_ROOT/scripts" "$tmp/work/"
@@ -157,16 +213,6 @@ assert "missing reference file is an error" 2 $?
 # fails. The zero-argument (CI) form always engages the arm; a fixture
 # invocation engages it by passing the fleet doc as a third argument.
 # ===========================================================================
-
-assert_contains() {
-  case "$2" in
-    *"$3"*) echo "ok: $1" ;;
-    *)
-      echo "FAIL: $1 (output did not mention '$3'): $2" >&2
-      failures=$((failures + 1))
-      ;;
-  esac
-}
 
 FLEET_DOC="$REPO_ROOT/docs/fleet.md"
 CONFIG="$REPO_ROOT/config/defaults.yml"
