@@ -36,7 +36,9 @@
 #   environment error, which includes a path it cannot vouch for: content it
 #   cannot read, or a path argument that is itself a symbolic link to a
 #   directory (name the directory). A link met inside a walked directory is
-#   neither followed nor refused: what it points at is not screened.
+#   neither followed nor refused: what it points at is not screened. Under
+#   --staged a submodule entry is skipped, not refused: it records a commit id
+#   and holds no content to screen.
 #
 # Environment:
 #   PLANWRIGHT_SECRET_SCREEN_TOOL   auto (default) | gitleaks | none
