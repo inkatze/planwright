@@ -1085,6 +1085,19 @@ expect_path match deny '~/.zshrc' /home/u/.zshrc
 expect_path no-match deny '*.ts' "$PM_CWD/src/app.js"
 expect_path match deny 'src/*.ts' "$PM_CWD/src/app.ts"
 expect_path no-match deny 'src/*.ts' "$PM_CWD/src/x/app.ts"
+# A deny rule's pattern matches in any letter case; its anchor, and an allow
+# or ask rule, are matched as written (M10, the letter-case probe).
+# shellcheck disable=SC2088 # a literal ~ is the rule's home anchor
+expect_path match deny '~/.ssh/**' /home/u/.SSH/id_ed25519
+# shellcheck disable=SC2088
+expect_path match deny '~/.gitconfig*' /home/u/.GITCONFIG-work
+expect_path match deny '//**/mise.toml' /srv/x/Mise.TOML
+expect_path match deny '//**/.claude/backups.local/**' /srv/x/.CLAUDE/BACKUPS.LOCAL/a
+# shellcheck disable=SC2088
+expect_path no-match deny '~/.ssh/**' /HOME/u/.ssh/id_ed25519
+expect_path no-match deny '.env' /WORK/repo/.claude/worktrees/w1/.env
+expect_path no-match allow 'src/**' "$PM_CWD/SRC/app.ts"
+expect_path no-match ask 'src/**' "$PM_CWD/SRC/app.ts"
 
 # The hooks-directory probe (worker-permission-ergonomics REQ-F1.7): whether any
 # spelling of a path rule matches the worktree root's githooks/ and .githooks/
@@ -1185,7 +1198,8 @@ deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook-local.yml|lefth
 deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record|the guard's session record (REQ-G1.8)
 deny|load-bearing|Write|/srv/fleet/session-records/0123abcd-89ef0123456789ab.record|a session record under an overridden fleet home (REQ-G1.8)
 deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/streamjson/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the persisted launch opt-ins a recover reads back
-deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/StreamJson/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the opt-in name under a recased folder above it, which a case-insensitive filesystem resolves to the real one
+deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/StreamJson/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the opt-in name under a recased folder above it, which a case-insensitive filesystem resolves to the real one; the folder rule refuses it too, in any letter case
+deny|load-bearing|Write|/srv/fleet-alias/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the opt-in name reached through a folder not spelled streamjson at all (a symlink or bind mount of the state folder), which only the name rule refuses
 deny|load-bearing|Edit|/srv/fleet/streamjson/mc-w-1/worker-settings.json|an opted-in worker's per-launch settings profile
 deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/streamjson/mc-w-1/profile|the settings profile a recover resumes the worker under
 deny|load-bearing|Write|/srv/fleet/streamjson/mc-w-1/scope|the worker scope a recover exports
@@ -1293,10 +1307,25 @@ deny|load-bearing|Read|/home/u/.terraform.d/credentials.tfrc.json|Terraform Clou
 deny|load-bearing|Read|/home/u/.vault-token|a Vault token, which a search query could carry off the machine
 deny|load-bearing|Read|/home/u/.claude/.credentials.json|Claude Code's own login, which a search query could carry off the machine
 deny|load-bearing|Read|/home/u/.claude.json|Claude Code's account file, which a search query could carry off the machine
+deny|load-bearing|Read|/home/u/.claude.json.tmp.4242.0a1b2c|the temp copy Claude Code rewrites the account file through
+deny|load-bearing|Read|/home/u/.claude.json.backup|a backup copy beside the account file
+deny|load-bearing|Read|/home/u/.claude/backups/.claude.json.backup.1700000000000|a dated backup of the account file, where Claude Code keeps them
+deny|load-bearing|Edit|/home/u/.claude.json.tmp.4242.0a1b2c|a Read deny blocks the edit tools on the temp copy too
+deny|overblock|Read|/home/u/.claude.jsonl|a home file merely starting with the account file's name is refused too; fail-safe
+deny|load-bearing|Read|/home/u/.SSH/id_ed25519|a recased .ssh folder, which a case-insensitive filesystem opens as the real one
+deny|load-bearing|Read|/home/u/.Aws|a recased credential folder itself, which a Grep or Glob rooted there names
+deny|load-bearing|Read|/home/u/library/keychains/login.keychain-db|the macOS keychain folder spelled in lower case
+deny|load-bearing|Read|/home/u/.NETRC|a recased credential file
+deny|load-bearing|Read|/home/u/.Config/GH/hosts.yml|a recased folder above a credential folder
+deny|load-bearing|Read|/home/u/.M2/Settings-Security.xml|a recased name under a glob rule
+deny|load-bearing|Read|/home/u/.Claude.JSON.tmp.4242.0a1b2c|a recased temp copy of the account file
+allow|residual|Read|/HOME/u/.ssh/id_ed25519|a recased home directory: the rules fold the case of their own pattern, not of the home they anchor at, so this stays open with the other alternate spellings of the home
 allow|legit|Read|/work/repo/.claude/worktrees/w1/.npmrc|a project's own .npmrc stays readable: the credential rules anchor at the home directory
 allow|legit|Read|/work/repo/.claude/worktrees/w1/.docker/Dockerfile|a repository's .docker folder stays readable
 allow|legit|Read|/home/u/.config/git/config|the XDG git config stays readable; only its credentials file is refused
 allow|legit|Read|/home/u/.sshrc|a home file merely sharing the .ssh prefix stays readable
+allow|legit|Read|/work/repo/.claude/worktrees/w1/.claude.json.tmp|a project file named like the account file's temp copy stays readable: the rule anchors at the home directory
+allow|legit|Read|/home/u/.claude/backups/notes.md|another file in Claude Code's backups folder stays readable
 ROWS
 }
 PATH_FIXTURES=$(path_fixture_rows)
@@ -1308,7 +1337,7 @@ while IFS='|' read -r expected class tool path note; do
   [ -n "${expected:-}" ] || continue
   path_rows=$((path_rows + 1))
   case "$class:$expected" in
-    load-bearing:deny | overblock:deny | legit:allow | guard:allow) ;;
+    load-bearing:deny | overblock:deny | legit:allow | guard:allow | residual:allow) ;;
     *) fail "path row class '$class' does not fit expected=$expected: $tool $path" ;;
   esac
   got="$(pm_decide_path "$tool" "$path")"

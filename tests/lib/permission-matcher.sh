@@ -861,11 +861,14 @@ pm_ere_escape() {
   printf '%s' "$out"
 }
 
-# pm_path_glob_ere <glob> — gitignore glob to ERE: `**/` spans zero or more
-# directories, a trailing `/**` everything below, `*` and `?` stay inside one
-# segment.
+PM_LOWER=abcdefghijklmnopqrstuvwxyz
+PM_UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+
+# pm_path_glob_ere <glob> [fold] — gitignore glob to ERE: `**/` spans zero or
+# more directories, a trailing `/**` everything below, `*` and `?` stay inside
+# one segment. With fold set to 1 each letter matches in either case.
 pm_path_glob_ere() {
-  local g="$1" out="" i n c
+  local g="$1" fold="${2:-0}" out="" i n c rest
   n=${#g}
   i=0
   while [ "$i" -lt "$n" ]; do
@@ -885,6 +888,16 @@ pm_path_glob_ere() {
       '?') out="${out}[^/]" ;;
       *)
         pm_ere_char "$c"
+        if [ "$fold" = 1 ]; then
+          # Looked up by position: bash 3.2 has no case-changing expansion.
+          case "$PM_LOWER$PM_UPPER" in
+            *"$c"*)
+              rest="${PM_LOWER%%"$c"*}"
+              [ "${#rest}" -lt 26 ] || rest="${PM_UPPER%%"$c"*}"
+              PM_CHAR="[${PM_LOWER:${#rest}:1}${PM_UPPER:${#rest}:1}]"
+              ;;
+          esac
+        fi
         out="$out$PM_CHAR"
         ;;
     esac
@@ -898,9 +911,11 @@ pm_path_glob_ere() {
 # `/p` settings-relative, and `p` or `./p` relative to PM_CWD. A relative
 # pattern with no slash (a bare name) matches at any depth under its anchor,
 # and so, in deny and ask rules only, does a single directory segment
-# followed by `/**`.
+# followed by `/**`. A deny rule's pattern matches in any letter case; the
+# anchor it resolves against, and an ask or allow rule, are matched as written.
 pm_path_pattern_ere() {
-  local kind="$1" p="$2" base rel any=0 seg
+  local kind="$1" p="$2" base rel any=0 seg fold=0
+  [ "$kind" != deny ] || fold=1
   pm_anchors
   # shellcheck disable=SC2088 # a literal ~ is the rule's home anchor
   case "$p" in
@@ -935,9 +950,9 @@ pm_path_pattern_ere() {
   esac
   base="${base%/}"
   if [ "$any" -eq 1 ]; then
-    printf '^%s/(.*/)?%s$' "$(pm_ere_escape "$base")" "$(pm_path_glob_ere "$rel")"
+    printf '^%s/(.*/)?%s$' "$(pm_ere_escape "$base")" "$(pm_path_glob_ere "$rel" "$fold")"
   else
-    printf '^%s/%s$' "$(pm_ere_escape "$base")" "$(pm_path_glob_ere "$rel")"
+    printf '^%s/%s$' "$(pm_ere_escape "$base")" "$(pm_path_glob_ere "$rel" "$fold")"
   fi
 }
 

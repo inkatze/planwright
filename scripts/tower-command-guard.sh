@@ -2372,7 +2372,7 @@ secret_lexical() {
       */.config/rclone/* | */.config/doctl/* | */.config/glab-cli/* | */.config/github-copilot/* | \
       */.cargo/credentials* | */.gem/credentials/* | \
       */.terraform.d/credentials* | */.vault-token/* | \
-      */.claude/.credentials* | */.claude.json/*) hit=0 ;;
+      */.claude/.credentials* | */.claude.json*) hit=0 ;;
   esac
   [ "$had" -eq 0 ] || shopt -u nocasematch
   [ "$hit" -ne 0 ] || return 0

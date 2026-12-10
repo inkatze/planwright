@@ -42,6 +42,22 @@ assert_defer "secrets: a brace choosing .ssh under ~" "cat ~/{.ssh,x}/id_rsa"
 assert_defer "secrets: a brace choosing .gnupg under a home" "cat /home/someone/{.gnupg,x}/private-keys-v1.d/a"
 assert_defer "secrets: a brace choosing .ssh under a home" "cat /home/someone/{.ssh,x}/id_rsa"
 assert_defer "secrets: a brace listing .ssh second" "cat /home/someone/{x,.ssh}/id_rsa"
+echo "### The account file's temp and backup copies"
+# Claude Code rewrites ~/.claude.json through a temp sibling and keeps dated
+# backups of it, each carrying the same account data.
+mkdir -p "$H/.claude/backups"
+: >"$H/.claude.json.tmp.4242.0a1b2c"
+: >"$H/.claude/backups/.claude.json.backup.1700000000000"
+for loc in .claude.json.tmp.4242.0a1b2c .claude.json.backup .claude/backups/.claude.json.backup.1700000000000; do
+  assert_defer "secrets: cat \$HOME/$loc by absolute path" "cat $H/$loc"
+  assert_defer "secrets: cat another account's $loc" "cat /home/someone/$loc"
+  assert_defer "secrets: cat ~/$loc" "cat ~/$loc"
+  assert_defer "secrets: cat \$HOME/$loc" "cat \$HOME/$loc"
+  assert_defer "secrets: a redirect source naming $loc" "wc -c < /home/someone/$loc"
+done
+assert_defer "secrets: a recased temp copy of the account file" "cat ~/.Claude.JSON.tmp.4242.0a1b2c"
+assert_defer "secrets: a glob over the account file's temp copies" "cat ~/.claude.json.t*"
+assert_defer "secrets: a glob over the account file's backups" "cat ~/.claude/backups/.claude.json.b*"
 echo "### Recursive readers over a directory that holds secrets"
 # shellcheck disable=SC2088,SC2016 # the guard reads the words as written
 for dir in '~' '~/' '$HOME' '${HOME}' "$H" /home/someone /home/someone/ /home//someone/./ /root /etc /etc/ssh / // /Users/someone /private/etc /proc /dev \
