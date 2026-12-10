@@ -38,6 +38,12 @@ eager_maintenance_arm() {
   # a slash is everything inside it, where its linked worktrees keep theirs.
   printf '[includeIf "gitdir:%s"]\n\tpath = %s\n[includeIf "gitdir:%s/"]\n\tpath = %s\n' \
     "$_em_dir" "$2/config" "$_em_dir" "$2/config" >>"$GIT_CONFIG_GLOBAL" || return 1
+  # An append can succeed and still reach nothing (/dev/null, a file git does
+  # not read as configuration), so the repository must now see the setting.
+  case $(git -C "$1" config --show-origin --get gc.autoDetach) in
+    "file:$2/config"*) ;;
+    *) return 1 ;;
+  esac
   _em_n=0
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
