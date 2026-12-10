@@ -127,8 +127,8 @@
 #                                  test-time-budget.yml)
 #   the variables tests/lib/hermetic-env.sh lists
 #                                  pinned per file: the cleared ones unset, the
-#                                  fleet home's chain (PLANWRIGHT_FLEET_STATE_DIR,
-#                                  and CLAUDE_PLUGIN_DATA and CLAUDE_DIR when
+#                                  fleet home's chain (PLANWRIGHT_FLEET_STATE_DIR
+#                                  and CLAUDE_DIR, and CLAUDE_PLUGIN_DATA when
 #                                  set) replaced by a sentinel home; a file that
 #                                  creates anything in that home fails
 #   PLANWRIGHT_TEST_PIN_ENV        0 turns that pinning off, so the caller's
@@ -443,9 +443,11 @@ if [ "${1:-}" = "--run-one" ]; then
   # that has created anything there by the time it exits wrote fleet state (a
   # registry record, a dispatch marker, a ledger row) without pinning a fixture
   # home, and fails for it. A detached child writing later still lands in the
-  # sentinel, inside this run's log dir, just undetected. The plugin-data and
-  # writer arms are redirected only when set, so a file sees the same set/unset
-  # shape it would have seen without the runner. Each redirected arm is checked
+  # sentinel, inside this run's log dir, just undetected. The writer arm is
+  # redirected even when unset, since the claude dir then falls back to the
+  # caller's home, with its installed plugins and overlays. The plugin-data
+  # arm is redirected only when set: unset, readers derive it from the claude
+  # dir, already the sentinel's. Each redirected arm is checked
   # whole rather than at the leaf the resolver derives under it, so the check
   # never depends on that layout: anything written there would have landed in
   # the caller's own directory.

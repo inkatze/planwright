@@ -113,12 +113,15 @@ _he_arm() {
   esac
 }
 
-# The fleet override is pinned even when unset: the chain falls back to a
-# home under HOME otherwise, and that is the operator's.
+# The fleet override and the claude dir are pinned even when unset: each
+# falls back to a path under HOME otherwise (the fleet home, and the installed
+# plugin record and overlays readers find under ~/.claude), and that is the
+# operator's. Plugin data is redirected only when set: unset, its readers
+# derive it from the claude dir, which is already the sentinel's.
 hermetic_env_sentinel() {
   for _he_v in $hermetic_env_pinned; do
     _he_arm "$_he_v" || return 1
-    if [ "$_he_v" = PLANWRIGHT_FLEET_STATE_DIR ] || eval "[ -n \"\${$_he_v+set}\" ]"; then
+    if [ "$_he_v" != CLAUDE_PLUGIN_DATA ] || [ -n "${CLAUDE_PLUGIN_DATA+set}" ]; then
       export "$_he_v=$1/$_he_a"
     fi
   done

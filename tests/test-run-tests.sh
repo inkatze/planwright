@@ -381,7 +381,7 @@ assert_contains "the unwritable-report failure names the path" \
 #     them, never the home this suite itself inherited.
 export PLANWRIGHT_FLEET_STATE_DIR="$tmp/operator-fleet"
 export CLAUDE_PLUGIN_DATA="$tmp/operator-data"
-mkdir -p "$tmp/leak-override" "$tmp/leak-plugin" "$tmp/leak-marker" "$tmp/leak-ledger" "$tmp/leak-link" "$tmp/leak-writer" "$tmp/leak-plugin-other" "$tmp/leak-writer-other" "$tmp/unset-arms" "$tmp/pinned"
+mkdir -p "$tmp/leak-override" "$tmp/leak-plugin" "$tmp/leak-marker" "$tmp/leak-ledger" "$tmp/leak-link" "$tmp/leak-writer" "$tmp/leak-plugin-other" "$tmp/leak-writer-other" "$tmp/unset-arms" "$tmp/read-home" "$tmp/leak-home" "$tmp/pinned"
 cat >"$tmp/leak-override/test-leaky.sh" <<'EOF'
 #!/bin/bash
 mkdir -p "$PLANWRIGHT_FLEET_STATE_DIR"
@@ -424,7 +424,18 @@ printf '{}\n' >"$CLAUDE_DIR/settings.json"
 EOF
 cat >"$tmp/unset-arms/test-unset.sh" <<'EOF'
 #!/bin/bash
-[ -z "${CLAUDE_PLUGIN_DATA+set}" ] && [ -z "${CLAUDE_DIR+set}" ]
+[ -z "${CLAUDE_PLUGIN_DATA+set}" ] && [ -n "${CLAUDE_DIR:-}" ]
+EOF
+# The two below reach the claude dir the way the scripts under test do: the
+# variable, else the home's.
+cat >"$tmp/read-home/test-reads.sh" <<'EOF'
+#!/bin/bash
+[ ! -e "${CLAUDE_DIR:-$HOME/.claude}/plugins/data/planwright-planwright/planwright.local.yml" ]
+EOF
+cat >"$tmp/leak-home/test-leaky.sh" <<'EOF'
+#!/bin/bash
+mkdir -p "${CLAUDE_DIR:-$HOME/.claude}/planwright"
+printf 'leaked\n' >"${CLAUDE_DIR:-$HOME/.claude}/planwright/plugin.json"
 EOF
 cat >"$tmp/pinned/test-pinned.sh" <<'EOF'
 #!/bin/bash
@@ -476,7 +487,21 @@ assert "an allocation-ledger write to the inherited fleet home fails the run" 1 
 out="$(/bin/bash "$RUNNER" "$tmp/leak-link" 2>&1)"
 assert "a dangling link left at the inherited fleet home fails the run" 1 $?
 out="$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR /bin/bash "$RUNNER" "$tmp/unset-arms" 2>&1)"
-assert "an unset plugin-data or writer arm stays unset for the file" 0 $?
+assert "an unset plugin-data arm stays unset for the file and an unset writer arm is pinned" 0 $?
+# With the writer arm unset the claude dir falls back to the caller's home,
+# where the operator's installed plugins and overlays live.
+mkdir -p "$tmp/operator-home/.claude/plugins/data/planwright-planwright"
+printf 'fleet_max_parallel_units: 99\n' >"$tmp/operator-home/.claude/plugins/data/planwright-planwright/planwright.local.yml"
+out="$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR HOME="$tmp/operator-home" /bin/bash "$RUNNER" "$tmp/read-home" 2>&1)"
+assert "with the writer arm unset a file cannot read the overlay under the caller's home" 0 $?
+out="$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR HOME="$tmp/operator-home" /bin/bash "$RUNNER" "$tmp/leak-home" 2>&1)"
+assert "with the writer arm unset a write to the claude dir fails the run" 1 $?
+if [ -e "$tmp/operator-home/.claude/planwright" ]; then
+  echo "FAIL: the caller's claude dir was written with the writer arm unset" >&2
+  failures=$((failures + 1))
+else
+  echo "ok: the caller's claude dir is untouched (writer arm unset)"
+fi
 out="$(/bin/bash "$RUNNER" "$tmp/pinned" 2>&1)"
 assert "a file that pins its own fleet home passes" 0 $?
 
