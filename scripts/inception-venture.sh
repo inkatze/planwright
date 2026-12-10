@@ -1040,6 +1040,8 @@ save_plain() {
     # them is not this helper's to repeat.
     sp_why=$(printf '%s\n' "$sp_err" | tr -d '\000-\010\013-\037\177\200-\237' \
       | sed -n -e 's/^inception-secret-screen: /  /p' -e 's/^inception-secret-screen\.sh: /  /p')
+    # No reason of its own means the screen itself is missing or was killed.
+    [ -n "$sp_why" ] || sp_why="  the screen gave no reason; check the planwright install"
     die 2 "not saved: the secret screen could not check every file in the venture, so the save stopped (exit $sp_rc)${sp_why:+:
 $sp_why}"
   fi

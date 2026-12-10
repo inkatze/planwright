@@ -267,6 +267,38 @@ rc=$?
 assert_eq "the built-in screen still saves on that install, as a control" 0 "$rc"
 assert_contains "the control save says so" "Saved" "$out"
 
+# A screen that fails without giving a reason: the stop adds one fixed line
+# pointing at the install, and only then.
+no_reason_line="the screen gave no reason; check the planwright install"
+new_venture with-reason
+save gitleaks "$stubs/gl-broken" "$pv"
+assert_not_contains "a screen that gives its reason gets no install hint" "$no_reason_line" "$out"
+
+# no_reason_case <label> <install-dir>: a save through that install copy.
+no_reason_case() {
+  new_venture "no-reason-$1"
+  out=$(PATH="$stubs/nogit:$stubs/gl-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=none \
+    /bin/sh "$2/scripts/inception-venture.sh" save "$pv" "Record the bundle" 2>&1)
+  rc=$?
+  assert_eq "$1: a screen that gives no reason stops the save (exit 2)" 2 "$rc"
+  assert_contains "$1: the stop says the screen could not check the venture" "could not check every file" "$out"
+  assert_contains "$1: the stop points at the install" "$no_reason_line" "$out"
+  assert_not_contains "$1: a stopped save is not reported as saved" "Saved" "$out"
+  assert_absent "$1: a stopped save regenerates no export" "$pv/exports/venture.html"
+}
+
+missing="$tmp/install-missing-screen"
+mkdir -p "$missing/scripts"
+cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$missing/scripts/"
+no_reason_case "missing screen" "$missing"
+
+silent="$tmp/install-silent-screen"
+mkdir -p "$silent/scripts"
+cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$silent/scripts/"
+printf '#!/bin/sh\necho "stray output that is not a reason" >&2\nkill -9 $$\n' \
+  >"$silent/scripts/inception-secret-screen.sh"
+no_reason_case "killed screen" "$silent"
+
 # --- the real gitleaks, where the host has it -------------------------------
 if command -v gitleaks >/dev/null 2>&1; then
   refused_path_cases "real gitleaks" gitleaks "$tmp/no-stub"
