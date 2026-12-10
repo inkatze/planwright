@@ -39,6 +39,11 @@ newrepo() {
   git init -q -b main "$tmp/$1" || fail "could not create the $1 repository"
 }
 
+# is_loose <objects-dir> <id>: 0 when <id> is a loose object there.
+is_loose() {
+  [ -f "$1/${2%"${2#??}"}/${2#??}" ]
+}
+
 # commit_loose <checkout> <objects-dir> <content>: commit a new file; 0 when
 # its blob is still a loose object under <objects-dir>, 1 when it was packed,
 # 2 when the commit itself failed.
@@ -48,11 +53,6 @@ commit_loose() {
   git -C "$1" commit -q -m "$3" || return 2
   _blob=$(git -C "$1" rev-parse "HEAD:f-$3") || return 2
   is_loose "$2" "$_blob"
-}
-
-# is_loose <objects-dir> <id>: 0 when <id> is a loose object there.
-is_loose() {
-  [ -f "$1/${2%"${2#??}"}/${2#??}" ]
 }
 
 # 1. Armed with the maintenance left on, every commit packs.
