@@ -1,19 +1,25 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 )
@@ -563,26 +569,70 @@ func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
 	}
 }
 
-// A decision whose index row cannot be written leaves the log as it was, so
-// the next line does not land after a line nothing indexes.
-func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
+// indexed reads, in log order, the digest of each line an index row points
+// at; a row whose offset falls outside the log, or whose line names another
+// digest, fails the test.
+func (s *Store) indexed(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.opts.Dir, logName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.QueryContext(t.Context(), "SELECT digest, log_offset FROM decisions ORDER BY log_offset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var digests []string
+	for rows.Next() {
+		var digest string
+		var off int64
+		if err := rows.Scan(&digest, &off); err != nil {
+			t.Fatal(err)
+		}
+		if off < 0 || off >= int64(len(b)) {
+			t.Errorf("row %s points at offset %d, outside the %d-byte log", digest, off, len(b))
+			continue
+		}
+		line, _, _ := bytes.Cut(b[off:], []byte("\n"))
+		var d DecisionEntry
+		if err := json.Unmarshal(line, &d); err != nil || d.Digest != digest {
+			t.Errorf("row %s at offset %d points at %q", digest, off, line)
+		}
+		digests = append(digests, digest)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return digests
+}
+
+// A decision whose index row cannot be written leaves its line in the log,
+// unindexed, and the decisions around it are still indexed at their own whole
+// lines.
+func TestAFailedIndexWriteLeavesItsLineUnindexed(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	ctx := context.Background()
-	d := DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}
-	if err := s.LogDecision(ctx, d); err != nil {
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER refuse BEFORE INSERT ON decisions
+		WHEN NEW.digest = 'sha256:refused' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(o.Dir, logName)
-	before, _ := os.Stat(log)
-	if _, err := s.db.ExecContext(t.Context(), "DROP TABLE decisions"); err != nil {
+	for _, digest := range []string{"sha256:1", "sha256:refused", "sha256:3"} {
+		err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: digest})
+		if (err != nil) != (digest == "sha256:refused") {
+			t.Fatalf("decision %s: %v", digest, err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(o.Dir, logName))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LogDecision(ctx, d); err == nil {
-		t.Fatal("a decision with no index was logged")
+	if lines := bytes.Count(b, []byte("\n")); lines != 3 {
+		t.Errorf("the log holds %d lines, want 3 with the refused one kept", lines)
 	}
-	if after, _ := os.Stat(log); after.Size() != before.Size() {
-		t.Errorf("the log grew from %d to %d bytes with no index row", before.Size(), after.Size())
+	if indexed, want := s.indexed(t), []string{"sha256:1", "sha256:3"}; !reflect.DeepEqual(indexed, want) {
+		t.Errorf("indexed %v, want %v", indexed, want)
 	}
 }
 
@@ -659,30 +709,8 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(o.Dir, logName)); fi.Mode().Perm() != 0o600 {
 		t.Errorf("the log is %o", fi.Mode().Perm())
 	}
-	rows, err := s.db.QueryContext(t.Context(), "SELECT digest, log_offset FROM decisions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	seen := 0
-	for rows.Next() {
-		var digest string
-		var off int
-		if err := rows.Scan(&digest, &off); err != nil {
-			t.Fatal(err)
-		}
-		line, _, _ := strings.Cut(string(b[off:]), "\n")
-		var e DecisionEntry
-		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Digest != digest {
-			t.Errorf("offset %d of %s points at %q", off, digest, line)
-		}
-		seen++
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if seen != 2 {
-		t.Errorf("%d index rows left, want 2", seen)
+	if seen := s.indexed(t); len(seen) != 2 {
+		t.Errorf("index rows left for %v, want 2", seen)
 	}
 }
 
@@ -736,6 +764,321 @@ func TestAPanickingWriteReleasesTheLock(t *testing.T) {
 	}
 	if got := s.one(t, "SELECT count(*) FROM rules WHERE id='p'"); got != "0" {
 		t.Error("the panicking write was kept")
+	}
+}
+
+// A part line an earlier failed write left does not swallow the next
+// decision: the log ends that part line first, so every decision is a line of
+// its own.
+func TestATornLineDoesNotSwallowTheNextDecision(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(o.Dir, logName)
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"at":"2026-12`)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:2"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole []string
+	for line := range bytes.Lines(b) {
+		var d DecisionEntry
+		if json.Unmarshal(line, &d) == nil {
+			whole = append(whole, d.Digest)
+		}
+	}
+	if want := []string{"sha256:1", "sha256:2"}; !reflect.DeepEqual(whole, want) {
+		t.Errorf("whole lines in the log: %v, want %v", whole, want)
+	}
+	if got, want := s.indexed(t), []string{"sha256:1", "sha256:2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("indexed %v, want %v", got, want)
+	}
+}
+
+// A caller that cancels while its write runs keeps the write lock until the
+// write has undone its own work, so a second writer cannot append a decision
+// that the undo then cuts from the log.
+func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
+	o := options(t)
+	s, other := open(t, o), open(t, o)
+	log := filepath.Join(o.Dir, logName)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var otherErr error
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		cancel()
+		otherErr = other.LogDecision(context.WithoutCancel(ctx), DecisionEntry{Session: "other", Outcome: "allow", Tier: "floor", Digest: "sha256:2"})
+		// Stands in for a callback undoing its own work outside the database.
+		if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('c','x',0)"); err == nil {
+			t.Error("a statement ran on a cancelled context")
+		}
+		return errors.Join(ctx.Err(), os.Truncate(log, 0))
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("want the caller's cancellation, got %v", err)
+	}
+	if !errors.Is(otherErr, ErrBusy) {
+		t.Errorf("a second writer took the lock while the cancelled write still ran: %v", otherErr)
+	}
+	fi, err := os.Stat(log)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var size int64
+	if fi != nil {
+		size = fi.Size()
+	}
+	if past := s.one(t, "SELECT count(*) FROM decisions WHERE log_offset >= ?", size); past != "0" {
+		t.Errorf("%s indexed lines start past the end of the %d-byte log", past, size)
+	}
+}
+
+// heldIn and letGo hold a statement that calls test_hold() until the test lets
+// it go.
+var heldIn, letGo chan struct{}
+
+var registerHold = sync.OnceValue(func() error {
+	return sqlite.RegisterScalarFunction("test_hold", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		heldIn <- struct{}{}
+		<-letGo
+		return int64(0), nil
+	})
+})
+
+// A cancel landing while a decision is being indexed does not interrupt the
+// INSERT: its line is already in the log, so the decision is indexed whole
+// rather than left unindexed.
+func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
+	if err := registerHold(); err != nil {
+		t.Fatal(err)
+	}
+	o := options(t)
+	s := open(t, o)
+	// The count after the hold runs long enough for an interrupt to land.
+	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER hold AFTER INSERT ON decisions BEGIN
+		SELECT test_hold();
+		SELECT count(*) FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 5000) SELECT x FROM c);
+	END`); err != nil {
+		t.Fatal(err)
+	}
+	heldIn, letGo = make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	got := make(chan error, 1)
+	go func() {
+		got <- s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	}()
+	select {
+	case <-heldIn:
+	case err := <-got:
+		t.Fatalf("the decision returned before it was indexed: %v", err)
+	}
+	cancel()
+	close(letGo)
+	if err := <-got; err != nil {
+		t.Fatalf("a decision cancelled while it was indexed: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(o.Dir, logName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions WHERE log_offset = 0"); rows != "1" || fi.Size() == 0 {
+		t.Errorf("%s index rows over a %d-byte log", rows, fi.Size())
+	}
+}
+
+// A cancel landing after the line is written, before it is indexed, leaves
+// the line unindexed and reaches the caller.
+func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	log := filepath.Join(o.Dir, logName)
+	stop := errors.New("the caller stopped")
+	err := s.LogDecision(endsOnceLogged(log, stop), DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	if fi, err := os.Stat(log); err != nil {
+		t.Error(err)
+	} else if fi.Size() == 0 {
+		t.Error("the cancelled decision's line was taken out of the log")
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions"); rows != "0" {
+		t.Errorf("%s rows indexed a cancelled decision", rows)
+	}
+}
+
+// A cancel landing after a switch change's decision line is written takes the
+// whole change back: the switch, its report and the approval it used, as well
+// as the index row.
+func TestACancelAfterASwitchLineIsWrittenTakesTheChangeBack(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at)
+		VALUES ('a-1','switch','slice','c0ffee','yes','selector',0)`); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("the caller stopped")
+	ctx := endsOnceLogged(filepath.Join(o.Dir, logName), stop)
+	use := &ApprovalUse{ID: "a-1", Act: "switch", Target: "slice", Commit: "c0ffee"}
+	err := s.UpdateSwitch(ctx, "slice", use, func(Switch, time.Time) (*SwitchWrite, error) {
+		return &SwitchWrite{State: SwitchOn, Report: "on", Log: &DecisionEntry{Session: "x", Outcome: "allow", Tier: "floor", Digest: "sha256:1"}}, nil
+	})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	for q, want := range map[string]string{
+		"SELECT count(*) FROM decisions":                           "0",
+		"SELECT count(*) FROM live_switches":                       "0",
+		"SELECT count(*) FROM events WHERE kind='operator-report'": "0",
+		"SELECT count(*) FROM approvals WHERE used IS NOT NULL":    "0",
+	} {
+		if got := s.one(t, q); got != want {
+			t.Errorf("%s: %s, want %s", q, got, want)
+		}
+	}
+}
+
+// A cancel that has landed by the time the decision is to be written leaves
+// no line at all.
+func TestACancelBeforeTheLineIsWrittenLeavesNoLine(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	stop := errors.New("the caller stopped")
+	err := s.LogDecision(endsOnceBegun{Context: context.Background(), s: s, err: stop}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(o.Dir, logName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the log was opened for a decision cancelled before it: %v", err)
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions"); rows != "0" {
+		t.Errorf("%s rows indexed a cancelled decision", rows)
+	}
+}
+
+// endsOnceBegun is a caller's context whose Err reports err once the store
+// holds a connection, that is once the write has begun. It has no done
+// signal: a watcher of one would end the write at a moment the test cannot
+// place.
+type endsOnceBegun struct {
+	context.Context
+	s   *Store
+	err error
+}
+
+func (c endsOnceBegun) Err() error {
+	if c.s.db.Stats().InUse > 0 {
+		return c.err
+	}
+	return nil
+}
+
+// endingContext is a caller's context the test ends: once ended reports true,
+// Err reports err, and the first Err or Done call from then on closes Done; a
+// watcher only waiting on Done never sees the end by itself.
+type endingContext struct {
+	context.Context
+	ended func() bool
+	err   error
+	once  sync.Once
+	done  chan struct{}
+}
+
+// endingWhen builds an endingContext whole; its zero value has no done
+// channel to close.
+func endingWhen(ended func() bool, err error) *endingContext {
+	return &endingContext{Context: context.Background(), ended: ended, err: err, done: make(chan struct{})}
+}
+
+// endsOnceLogged ends once the log at path holds a line.
+func endsOnceLogged(path string, err error) *endingContext {
+	return endingWhen(func() bool {
+		fi, err := os.Stat(path)
+		return err == nil && fi.Size() > 0
+	}, err)
+}
+
+func (c *endingContext) Done() <-chan struct{} {
+	_ = c.Err()
+	return c.done
+}
+
+func (c *endingContext) Err() error {
+	if c.ended() {
+		c.once.Do(func() { close(c.done) })
+		return c.err
+	}
+	return nil
+}
+
+// A context already done runs no write, and one that ends while the write
+// waits to begin ends the wait with its own error.
+func TestADoneContextEndsTheWriteBeforeItRuns(t *testing.T) {
+	s := open(t, options(t))
+	ran := errors.New("the write ran")
+	run := func(*sql.Tx) error { return ran }
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.write(done, run); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled write: %v", err)
+	}
+	// With its only connection taken, the write waits inside BeginTx, as it
+	// waits there for SQLite's lock, but at a point the test can see.
+	s.db.SetMaxOpenConns(1)
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	stop := errors.New("the caller stopped")
+	waiting := &endedWith{Context: context.Background(), done: make(chan struct{}), err: stop}
+	got := make(chan error, 1)
+	go func() { got <- s.write(waiting, run) }()
+	for s.db.Stats().WaitCount == 0 {
+		select {
+		case err := <-got:
+			t.Fatalf("the write returned before it waited: %v", err)
+		default:
+			runtime.Gosched()
+		}
+	}
+	close(waiting.done)
+	// The wait itself ends with context.Canceled; only the caller's own error
+	// shows the write reported the cancel rather than the wait it ended.
+	if err := <-got; !errors.Is(err, stop) {
+		t.Errorf("a cancel while the write waited: %v", err)
+	}
+}
+
+// endedWith is a context the test ends, whose error is the test's own.
+type endedWith struct {
+	context.Context
+	done chan struct{}
+	err  error
+}
+
+func (c *endedWith) Done() <-chan struct{} { return c.done }
+
+func (c *endedWith) Err() error {
+	select {
+	case <-c.done:
+		return c.err
+	default:
+		return nil
 	}
 }
 

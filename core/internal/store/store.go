@@ -366,8 +366,30 @@ func resolved(p string) string {
 }
 
 // write runs f in one transaction holding the write lock from the start.
+//
+// database/sql rolls back a transaction whose context ends, freeing the lock
+// while f may still be working outside the database: another writer could
+// then take a decision's log offset before that decision's line lands, and a
+// statement f runs once its point of no return is past would fail. The
+// transaction runs on a context the caller's cancel does not end. ctx can
+// still end the wait for the lock, and reaches f through the statements f runs
+// with it. SQLite also rolls back the whole transaction when a cancel
+// interrupts a write statement, so a statement f runs past its point of no
+// return must not run on ctx.
 func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	txCtx, end := context.WithCancel(context.WithoutCancel(ctx))
+	defer end()
+	detach := context.AfterFunc(ctx, end)
+	tx, err := s.db.BeginTx(txCtx, nil)
+	if !detach() {
+		if err == nil {
+			_ = tx.Rollback()
+		}
+		return ctx.Err()
+	}
 	if err != nil {
 		return busy(err)
 	}
@@ -624,7 +646,10 @@ type DecisionEntry struct {
 }
 
 // LogDecision appends to the log file, then indexes the line. The write lock
-// spans both, so an index row always points at a whole line.
+// spans both, so an index row always points at a whole line. ctx is checked
+// before the line is written and once it is: an end before writes nothing, an
+// end between leaves the line in the log unindexed, both returning ctx's error;
+// an end after the second check no longer stops the decision.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
 	return s.write(ctx, func(tx *sql.Tx) error { return s.appendDecision(ctx, tx, d, at) })
@@ -632,13 +657,16 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 
 // appendDecision writes one line and its index row inside tx.
 func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry, at time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(s.opts.Dir, logName)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -646,22 +674,37 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}
-	// A line the file system did not take whole, a failed close
-	// included, must not be indexed.
-	_, err = f.Write(append(line, '\n'))
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-			d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
-	}
-	if err != nil {
-		// The log keeps only lines a row indexes, whole. A commit that
-		// fails after this returns can still leave one unindexed line;
-		// readers go by the index, never by the file alone.
-		if terr := os.Truncate(path, fi.Size()); terr != nil {
-			err = errors.Join(err, terr)
+	off, line := fi.Size(), append(line, '\n')
+	if off > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, off-1); err != nil {
+			return errors.Join(err, f.Close())
+		}
+		// A part line an earlier failed write left ends here, so this
+		// line starts a line of its own.
+		if last[0] != '\n' {
+			line, off = append([]byte{'\n'}, line...), off+1
 		}
 	}
+	// A line the file system did not take whole, a failed close
+	// included, must not be indexed.
+	_, err = f.Write(line)
+	err = errors.Join(err, f.Close())
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		// What was written stays, unindexed, even a part line, which the
+		// next line ends first: readers go by the index, never by the file
+		// alone.
+		return err
+	}
+	// Not ctx: once the line is written and ctx checked, a cancel no longer
+	// stops the decision. A failed INSERT leaves the line unindexed too;
+	// trimming it back could cut a line another writer appended once SQLite
+	// had rolled this transaction back itself.
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, off, at.Unix())
 	return err
 }
 
