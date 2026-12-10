@@ -835,6 +835,41 @@ func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
 	}
 }
 
+// A cancel landing after the line is written, before it is indexed, takes the
+// line back out and reaches the caller.
+func TestACancelBeforeIndexingTakesTheLineBack(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	log := filepath.Join(o.Dir, logName)
+	stop := errors.New("the caller stopped")
+	err := s.LogDecision(&endsOnceLogged{Context: context.Background(), log: log, err: stop}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	if fi, err := os.Stat(log); err != nil {
+		t.Error(err)
+	} else if fi.Size() != 0 {
+		t.Errorf("the log kept %d bytes no row indexes", fi.Size())
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions"); rows != "0" {
+		t.Errorf("%s rows indexed a cancelled decision", rows)
+	}
+}
+
+// endsOnceLogged is a caller's context that ends once the log holds a line.
+type endsOnceLogged struct {
+	context.Context
+	log string
+	err error
+}
+
+func (c *endsOnceLogged) Err() error {
+	if fi, err := os.Stat(c.log); err == nil && fi.Size() > 0 {
+		return c.err
+	}
+	return nil
+}
+
 // A context already done runs no write, and one that ends while the write
 // waits to begin ends the wait with its own error.
 func TestADoneContextEndsTheWriteBeforeItRuns(t *testing.T) {
