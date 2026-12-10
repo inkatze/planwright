@@ -679,13 +679,15 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 		err = ctx.Err()
 	}
 	if err != nil {
-		// The line stays, unindexed: readers go by the index, never by the
-		// file alone, and trimming it back could cut a line another writer
-		// appended once SQLite had rolled this transaction back itself.
+		// What was written stays, unindexed, even a part line the next line
+		// then follows directly: readers go by the index, never by the file
+		// alone.
 		return err
 	}
-	// Not ctx: once the line is written, a cancel no longer stops the
-	// decision.
+	// Not ctx: once the line is written and ctx checked, a cancel no longer
+	// stops the decision. A failed INSERT leaves the line unindexed too;
+	// trimming it back could cut a line another writer appended once SQLite
+	// had rolled this transaction back itself.
 	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
 		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 	return err
