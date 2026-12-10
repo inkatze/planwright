@@ -4,9 +4,11 @@
 # the file is called), skips it whole and reports no leaks, so a credential
 # inside an uncompressed archive has to be found by the screen itself.
 #
-# Every case runs against a stub that flags the screen's self-check canary and
+# Most cases run against a stub that flags the screen's self-check canary and
 # passes everything else, so a verdict other than clean can only be the
 # screen's own, and again against the real gitleaks where the host has one.
+# The staged submodule cases also run on the built-in screen alone, and the
+# scratch-cleanup cases use a stub that signals the screen mid-run.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
 set -u
@@ -325,7 +327,8 @@ assert_eq "a failed NUL-byte read in a directory walk is not taken as clean" "1"
 # by a hangup or a kill must still remove it. The stub signals the screen
 # itself mid-run. An INT can arrive already ignored (a backgrounded test run),
 # and an ignored signal cannot be trapped, so for it only the cleanup is
-# pinned, not the exit code.
+# pinned, not the exit code. bash runs its EXIT trap on a fatal signal anyway,
+# so where /bin/sh is bash only the dash run can fail without the traps.
 sigstub="$tmp/sigstub"
 mkdir -p "$sigstub"
 cat >"$sigstub/gitleaks" <<'STUB'
@@ -334,15 +337,26 @@ kill -s "$SCREEN_SIG" "$PPID"
 exit 0
 STUB
 chmod 755 "$sigstub/gitleaks"
-for sig_rc in HUP:129 INT:130 TERM:143; do
-  sig=${sig_rc%%:*}
-  scratch="$tmp/scratch-$sig"
-  mkdir -p "$scratch"
-  (cd "$staged_leak" && PATH="$sigstub:$PATH" SCREEN_SIG=$sig TMPDIR="$scratch" \
-    PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged >/dev/null 2>&1)
-  rc=$?
-  [ "$sig" = INT ] || assert_eq "a screen stopped by $sig exits ${sig_rc#*:}" "${sig_rc#*:}" "$rc"
-  assert_eq "a screen stopped by $sig leaves no scratch behind" "" "$(ls -A "$scratch")"
+for runner in sh dash; do
+  if [ "$runner" = dash ] && ! command -v dash >/dev/null 2>&1; then
+    echo "ok: dash absent, the dash signal cases skipped"
+    continue
+  fi
+  for sig_rc in HUP:129 INT:130 TERM:143; do
+    sig=${sig_rc%%:*}
+    scratch="$tmp/scratch-$runner-$sig"
+    mkdir -p "$scratch"
+    if [ "$runner" = dash ]; then
+      (cd "$staged_leak" && PATH="$sigstub:$PATH" SCREEN_SIG=$sig TMPDIR="$scratch" \
+        PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks dash "$SCREEN" --staged >/dev/null 2>&1)
+    else
+      (cd "$staged_leak" && PATH="$sigstub:$PATH" SCREEN_SIG=$sig TMPDIR="$scratch" \
+        PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged >/dev/null 2>&1)
+    fi
+    rc=$?
+    [ "$sig" = INT ] || assert_eq "$runner: a screen stopped by $sig exits ${sig_rc#*:}" "${sig_rc#*:}" "$rc"
+    assert_eq "$runner: a screen stopped by $sig leaves no scratch behind" "" "$(ls -A "$scratch")"
+  done
 done
 
 if command -v gitleaks >/dev/null 2>&1; then
