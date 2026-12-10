@@ -647,9 +647,9 @@ type DecisionEntry struct {
 
 // LogDecision appends to the log file, then indexes the line. The write lock
 // spans both, so an index row always points at a whole line. ctx is checked
-// once the line is written: if it has ended, ctx's error is returned and the
-// line stays in the log unindexed; an end after that check no longer stops the
-// decision.
+// before the line is written and once it is: an end before writes nothing, an
+// end between leaves the line in the log unindexed, both returning ctx's error;
+// an end after the second check no longer stops the decision.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
 	return s.write(ctx, func(tx *sql.Tx) error { return s.appendDecision(ctx, tx, d, at) })
@@ -657,6 +657,9 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 
 // appendDecision writes one line and its index row inside tx.
 func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry, at time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {

@@ -952,6 +952,41 @@ func TestACancelAfterASwitchLineIsWrittenTakesTheChangeBack(t *testing.T) {
 	}
 }
 
+// A cancel that has landed by the time the decision is to be written leaves
+// no line at all.
+func TestACancelBeforeTheLineIsWrittenLeavesNoLine(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	stop := errors.New("the caller stopped")
+	err := s.LogDecision(endsOnceBegun{Context: context.Background(), s: s, err: stop}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(o.Dir, logName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the log was opened for a decision cancelled before it: %v", err)
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions"); rows != "0" {
+		t.Errorf("%s rows indexed a cancelled decision", rows)
+	}
+}
+
+// endsOnceBegun is a caller's context whose Err reports err once the store
+// holds a connection, that is once the write has begun. It has no done
+// signal: a watcher of one would end the write at a moment the test cannot
+// place.
+type endsOnceBegun struct {
+	context.Context
+	s   *Store
+	err error
+}
+
+func (c endsOnceBegun) Err() error {
+	if c.s.db.Stats().InUse > 0 {
+		return c.err
+	}
+	return nil
+}
+
 // endingContext is a caller's context the test ends: once ended reports true,
 // Err reports err and Done is closed.
 type endingContext struct {
