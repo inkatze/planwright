@@ -26,8 +26,11 @@ REQ-H1.5).
   above, and no command of the executable reaches one.
 
 Every turn on or off is written to the decision log under the `live-switch`
-tier and to the store as an `operator-report` event, in the same transaction
-as the switch itself.
+tier and to the store as an `operator-report` event; the decision's index
+row, the event and the switch share one transaction. The log line is written
+before that transaction commits and stays if it does not, so a turn counts as
+logged only once the store's index holds it: a line no index row points at
+records nothing.
 
 ## The shadow window
 
