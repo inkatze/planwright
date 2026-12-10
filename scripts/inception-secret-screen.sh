@@ -13,8 +13,8 @@
 # install's config/inception-gitleaks.toml, never a repository's own config or
 # GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips
 # what it takes for binary, so after it passes, the built-in screen still reads
-# every file holding a NUL byte (an uncompressed archive, say), or for --staged
-# every file git lists as binary.
+# every file holding a NUL byte (an uncompressed archive, say); for --staged,
+# every file git lists as binary, and any other holding a NUL byte.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -456,8 +456,8 @@ tab=$(printf '\t')
 screen_file() {
   # screen_file <path-to-read> <name-to-report> [all]
   #
-  # `all` reads the file whatever it holds; the staged reader passes it, having
-  # already chosen its files.
+  # `all` reads the file whatever it holds; the staged reader passes it for
+  # the files it has already chosen to read whole.
   #
   # A file this cannot READ is not a file this may call clean. grep exits 2 on
   # an error (a mode nobody can read, a file that vanished mid-walk) and 1 on a
@@ -552,35 +552,65 @@ if [ "$staged" -eq 1 ]; then
     NR % 2 == 1 { mode = $2; id = $4; next }
     mode != "160000" { print id "\t" $0 }
   ' "$work/staged.raw" >"$work/staged.txt" || exit 2
-  # After a clean gitleaks pass, only the files git lists as binary (`-` in
-  # --numstat) are read: those are the ones gitleaks' staged scan, which reads
-  # git's diff, never saw, a text file marked -diff included. Reading every
-  # blob to look for a NUL byte made a large commit several times slower.
+  # Each entry is then marked `all` (read it whole) or `nul` (read it only if
+  # it holds a NUL byte), or dropped. Without a gitleaks pass, all are `all`.
+  #
+  # After a clean gitleaks pass, the files git lists as binary (`-` in
+  # --numstat) are `all`: gitleaks' staged scan reads git's diff and never saw
+  # them, a text file marked -diff included. git calls a file text from its
+  # first 8000 bytes, or because a diff attribute says so, while gitleaks may
+  # still skip it by name (a .pdf, say), so a larger text file, or one with a
+  # diff attribute, is `nul`. Every other text file holds no NUL byte at all
+  # and is dropped, which spares a large commit a read of every blob.
   if [ "$gl_passed" -eq 1 ]; then
     git -c core.quotePath=false diff --cached --numstat -z --no-renames --diff-filter=ACMRT \
       >"$work/numstat.z" || exit 2
     tr '\0' '\n' <"$work/numstat.z" >"$work/numstat.txt" || exit 2
+    cut -f1 "$work/staged.txt" >"$work/ids.txt" || exit 2
+    git cat-file --batch-check='%(objectname) %(objectsize)' <"$work/ids.txt" >"$work/sizes.txt" || exit 2
+    cut -f2- "$work/staged.txt" >"$work/paths.txt" || exit 2
+    tr '\n' '\0' <"$work/paths.txt" >"$work/paths.z" || exit 2
+    # The index's attributes and the work tree's both count: which one git
+    # read for --numstat depends on the work tree.
+    git check-attr --cached -z --stdin diff <"$work/paths.z" >"$work/attr-index.z" || exit 2
+    git check-attr -z --stdin diff <"$work/paths.z" >"$work/attr-tree.z" || exit 2
+    tr '\0' '\n' <"$work/attr-index.z" >"$work/attr-index.txt" || exit 2
+    tr '\0' '\n' <"$work/attr-tree.z" >"$work/attr-tree.txt" || exit 2
     awk '
       FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
-      (substr($0, index($0, "\t") + 1) in bin)
-    ' "$work/numstat.txt" "$work/staged.txt" >"$work/staged.bin" || exit 2
-    mv -- "$work/staged.bin" "$work/staged.txt" || exit 2
+      FILENAME == ARGV[2] { size[$1] = $2; next }
+      FILENAME == ARGV[3] || FILENAME == ARGV[4] {
+        if (FNR % 3 == 1) p = $0
+        else if (FNR % 3 == 0 && $0 != "unspecified") attr[p] = 1
+        next
+      }
+      {
+        t = index($0, "\t"); id = substr($0, 1, t - 1); path = substr($0, t + 1)
+        if (path in bin) print "all\t" $0
+        else if ((path in attr) || size[id] !~ /^[0-9]+$/ || size[id] + 0 > 8000) print "nul\t" $0
+      }
+    ' "$work/numstat.txt" "$work/sizes.txt" "$work/attr-index.txt" "$work/attr-tree.txt" \
+      "$work/staged.txt" >"$work/staged.marked" || exit 2
+  else
+    awk '{ print "all\t" $0 }' "$work/staged.txt" >"$work/staged.marked" || exit 2
   fi
   n=0
   unreadable=0
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
+    read_mode=${entry%%"$tab"*}
+    entry=${entry#*"$tab"}
     blob_id=${entry%%"$tab"*}
     rel=${entry#*"$tab"}
     n=$((n + 1))
     if git cat-file blob "$blob_id" >"$work/blob.$n" 2>/dev/null; then
-      screen_file "$work/blob.$n" "$rel" all
+      screen_file "$work/blob.$n" "$rel" "$read_mode"
       rm -f "$work/blob.$n"
     else
       printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$rel" '(unprintable path)'); refusing to pass it unscreened" >&2
       unreadable=1
     fi
-  done <"$work/staged.txt"
+  done <"$work/staged.marked"
   if [ "$unreadable" -ne 0 ]; then
     echo "inception-secret-screen: some staged content could not be screened; commit refused" >&2
     exit 2

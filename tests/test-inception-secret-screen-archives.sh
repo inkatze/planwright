@@ -198,6 +198,27 @@ printf '*.cfg -diff\n' >"$staged_nodiff/.gitattributes"
 cp "$src/key.pem" "$staged_nodiff/deploy.cfg"
 (cd "$staged_nodiff" && git add .gitattributes deploy.cfg) || exit 1
 
+# git calls a file text when its first 8000 bytes hold no NUL, or when a diff
+# attribute says so, and gitleaks skips a .pdf by name. A key in such a file
+# holding a NUL is still the built-in reader's to find.
+staged_late="$tmp/staged-late"
+fixture_repo "$staged_late" || exit 1
+{
+  cat "$src/key.pem"
+  head -c 9000 /dev/zero | tr '\0' 'a'
+  printf '\n\0\n'
+} >"$staged_late/notes.pdf"
+(cd "$staged_late" && git add notes.pdf) || exit 1
+
+staged_attr="$tmp/staged-attr"
+fixture_repo "$staged_attr" || exit 1
+printf '*.pdf diff\n' >"$staged_attr/.gitattributes"
+{
+  printf 'x\0y\n'
+  cat "$src/key.pem"
+} >"$staged_attr/notes.pdf"
+(cd "$staged_attr" && git add .gitattributes notes.pdf) || exit 1
+
 # `:0:x` is git's spelling of stage 0 of `x`, so a staged file named `0:x`
 # must be read by its blob id, never by a `:<path>` lookup that reads `x`.
 staged_stage="$tmp/staged-stage"
@@ -293,6 +314,15 @@ run_cases() {
   rc=$?
   assert_eq "$label: a key in a staged -diff text file exits 1" "1" "$rc"
   assert_finding "$label: the -diff finding names the path" "deploy.cfg" "$out"
+
+  out="$(cd "$staged_late" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a key in a staged .pdf whose NUL comes after byte 8000 exits 1" "1" "$rc"
+  assert_finding "$label: the late-NUL finding names the path" "notes.pdf" "$out"
+  out="$(cd "$staged_attr" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a key in a staged .pdf a diff attribute makes text exits 1" "1" "$rc"
+  assert_finding "$label: the diff-attribute finding names the path" "notes.pdf" "$out"
 
   chmod 000 "$locked/blob.bin"
   if [ -r "$locked/blob.bin" ]; then
