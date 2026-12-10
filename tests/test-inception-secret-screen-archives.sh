@@ -558,6 +558,28 @@ chmod 755 "$nosize/git"
 out="$(cd "$staged_bigkey" && PATH="$nosize:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)"
 assert_eq "stub gitleaks: a staged blob cat-file cannot size is read, not dropped (exit 1)" "1" "$?"
 assert_finding "stub gitleaks: the unsized finding names the path" "big.txt" "$out"
+# cat-file --batch reports a blob it cannot read as `<id> missing` and still
+# exits 0, so a blob gone after it was sized must not leave the batch clean.
+vanished="$tmp/vanished"
+mkdir -p "$vanished"
+cat >"$vanished/git" <<GITSHIM
+#!/bin/sh
+case "\$1 \$2" in
+  "cat-file --batch" | "cat-file --batch-check")
+    while read -r id; do printf '%s missing\n' "\$id"; done
+    exit 0
+    ;;
+  "cat-file blob")
+    echo "fatal: bad object" >&2
+    exit 128
+    ;;
+esac
+exec "$real_git" "\$@"
+GITSHIM
+chmod 755 "$vanished/git"
+out="$(cd "$staged_bigkey" && PATH="$vanished:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)"
+assert_eq "stub gitleaks: a large staged blob gone before the batch read refuses (exit 2)" "2" "$?"
+assert_contains "stub gitleaks: the vanished blob goes on to its own read and refuses there" "big.txt; refusing to pass it unscreened" "$out"
 
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it

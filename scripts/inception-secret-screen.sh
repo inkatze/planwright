@@ -608,11 +608,18 @@ if [ "$staged" -eq 1 ]; then
     # The `nul` blobs are checked in one batch first. With no NUL byte among
     # them, every one read, they are all dropped; otherwise each is checked on
     # its own below. A failed read counts as a NUL byte: cat-file's marker
-    # goes round tr on fd 3, since tr keeps only NUL bytes.
+    # goes round tr on fd 3, since tr keeps only NUL bytes. --batch reports a
+    # blob it cannot read as `<id> missing` and exits 0, so a clean batch is
+    # trusted only once --batch-check finds every blob.
     awk -F "$tab" '$1 == "nul" { print $2 }' "$work/staged.marked" >"$work/nul-ids.txt" || exit 2
     if [ -s "$work/nul-ids.txt" ]; then
       nul_count=$({ { git cat-file --batch <"$work/nul-ids.txt" || printf x >&3; } \
         | { tr -dc '\000' || printf x; }; } 3>&1 | wc -c)
+      if [ "$nul_count" -eq 0 ]; then
+        git cat-file --batch-check <"$work/nul-ids.txt" >"$work/nul-check.txt" || nul_count=1
+        grep -q ' missing$' "$work/nul-check.txt"
+        [ "$?" -eq 1 ] || nul_count=1
+      fi
       if [ "$nul_count" -eq 0 ]; then
         awk -F "$tab" '$1 != "nul"' "$work/staged.marked" >"$work/staged.kept" || exit 2
         mv -- "$work/staged.kept" "$work/staged.marked" || exit 2
