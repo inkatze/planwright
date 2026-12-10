@@ -182,6 +182,25 @@ func TestValueReadsTheResolverOrTheOverride(t *testing.T) {
 	}
 }
 
+// A choice is asked for with its values, and one that cannot be a value never
+// reaches the resolver.
+func TestChoiceNamesItsValues(t *testing.T) {
+	asked := root(t, `[ "$1 $2 $3 $4 $5 $6 $7" = "--key core_early_go_live --type enum --values approval-record off --no-degrade" ] && echo off`)
+	if v, err := Choice(t.Context(), asked, "core_early_go_live", "approval-record", "off"); v != "off" || err != nil {
+		t.Errorf("read %q, %v", v, err)
+	}
+	for _, bad := range []string{"", "a b", "--no-degrade;x"} {
+		if _, err := Choice(t.Context(), root(t, "echo off"), "core_early_go_live", "off", bad); err == nil {
+			t.Errorf("%q was offered as a value", bad)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if v, err := Choice(ctx, root(t, "echo off"), "core_early_go_live", "approval-record", "off"); err == nil {
+		t.Errorf("a cancelled choice read %q", v)
+	}
+}
+
 // The caller's environment chooses neither the root nor a config file.
 func TestTheCallersEnvironmentCannotChooseSettings(t *testing.T) {
 	elsewhere := filepath.Join(t.TempDir(), "defaults.yml")

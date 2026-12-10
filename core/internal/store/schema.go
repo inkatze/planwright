@@ -59,6 +59,19 @@ CREATE TABLE prunings (
 ) STRICT;
 `, `
 ALTER TABLE sessions ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+`, `
+CREATE TABLE live_switches (
+  slice TEXT PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('off','program','on')),
+  held INTEGER NOT NULL DEFAULT 0, reported INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE shadow_windows (
+  id INTEGER PRIMARY KEY, slice TEXT NOT NULL, opened INTEGER NOT NULL, ended INTEGER, raised INTEGER
+) STRICT;
+CREATE UNIQUE INDEX shadow_windows_open ON shadow_windows(slice) WHERE ended IS NULL;
+CREATE TABLE shadow_tallies (
+  window INTEGER NOT NULL REFERENCES shadow_windows(id), session_type TEXT NOT NULL,
+  differs TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (window, session_type, differs)
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

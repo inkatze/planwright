@@ -202,6 +202,8 @@ mise run check      # the full local equivalent of the CI gate
   script or hook into the core passes (`scripts/core-compare.sh`, run by the
   shell suite wherever CI runs it), described in
   [core-rewrite/comparison.md](core-rewrite/comparison.md);
+- the live switch every such slice merges behind, off until the core turns it
+  on, described in [core-rewrite/live-switch.md](core-rewrite/live-switch.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
   `check:bootstrap-supersession` (the bootstrap bundle's superseded shell
