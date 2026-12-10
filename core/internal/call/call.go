@@ -39,6 +39,11 @@ type Session struct {
 	PR        string   `json:"pr,omitempty"`
 	Worktree  string   `json:"worktree,omitempty"`
 	Protected []string `json:"protected,omitempty"`
+	// Repo is the forge repository the session works in, as owner/name.
+	Repo string `json:"repo,omitempty"`
+	// Release is the version a release worker's launch record names; empty
+	// for every other session.
+	Release string `json:"release,omitempty"`
 	// Policy holds the session's policy values, knob to value, as resolved
 	// for it at launch. A knob it does not name is judged at its default.
 	Policy map[string]string `json:"policy,omitempty"`
