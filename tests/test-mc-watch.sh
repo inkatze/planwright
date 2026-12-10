@@ -95,6 +95,44 @@ printf '1000\t\001\033\205\t4\0372\n' >"$wdir/$watch_slot.last"
 mc_run mc-watch.sh status --program alpha --now 1400
 expect_out "status strips control bytes from a run record, an emptied field reading -" "${tab}400${tab}-100${tab}-${tab}42"
 
+# A loop keeps running the install it started from for as long as it lives,
+# so a runner upgraded beside a live loop of an older install must restart it
+# on its own; otherwise the older scripts (a retired flip condition among
+# them) run on unseen. Killed directly, never through a pass, so no
+# watcher-stopped event lands for the cases below to count.
+foreign_loop() { # foreign_loop <mc-watch.sh path>: hand the alpha-watch slot to a loop run from it
+  fl_old=$(rec_pid "$watch_slot")
+  fl_rest=$(cut -f2- "$wdir/$watch_slot.rec")
+  kill "$fl_old" 2>/dev/null
+  poll_until --what "the replaced loop's exit" -- pid_gone "$fl_old" || fail "the replaced loop did not exit"
+  mc_env /bin/bash "$1" loop --program alpha --slot "$watch_slot" >/dev/null 2>&1 &
+  foreign=$!
+  printf '%s\t%s\n' "$foreign" "$fl_rest" >"$wdir/$watch_slot.rec"
+}
+other_install="$tmp/other-install/scripts"
+mkdir -p "$tmp/other-install"
+cp -R "$repo_root/scripts" "$other_install"
+foreign_loop "$other_install/mc-watch.sh"
+mc_run mc-watch.sh pass --program alpha
+expect_out "a live loop from another install is restarted on this runner's own" "updated${tab}alpha-duty${tab}scripts/alpha-watch.sh"
+expect_no_out "and is not reported as running" "running${tab}alpha-duty${tab}scripts/alpha-watch.sh"
+check "the other install's loop ends" poll_until --what "the foreign loop's exit" -- pid_gone "$foreign"
+restarted=$(rec_pid "$watch_slot")
+case $(ps -ww -o args= -p "$restarted" 2>/dev/null) in
+  "/bin/bash $repo_root/scripts/mc-watch.sh loop --program alpha --slot $watch_slot") ok "the restarted loop runs from this runner's install" ;;
+  *) fail "the restarted loop is not this runner's: $(ps -ww -o args= -p "$restarted" 2>/dev/null)" ;;
+esac
+mc_run mc-watch.sh pass --program alpha
+expect_out "the restarted loop is left running on the next pass" "running${tab}alpha-duty${tab}scripts/alpha-watch.sh"
+mc_run mc-event.sh list --program alpha
+expect_no_out "a restart onto this install is no stop event" "watcher-stopped"
+# The same install reached through a symlinked root is the same install.
+ln -s "$repo_root/scripts" "$tmp/linked-scripts"
+foreign_loop "$tmp/linked-scripts/mc-watch.sh"
+mc_run mc-watch.sh pass --program alpha
+expect_out "a loop of this install spelled through a symlink keeps running" "running${tab}alpha-duty${tab}scripts/alpha-watch.sh"
+check "and is the same process" test "$(rec_pid "$watch_slot")" = "$foreign"
+
 # ---------------------------------------------------------------------------
 # REQ-E1.5, REQ-E1.1: a killed watcher is an event, then re-armed within one
 # pass; the event lands before the re-armed watcher runs.
