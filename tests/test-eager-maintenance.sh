@@ -215,6 +215,33 @@ else
   fail "a repository armed over a partial search kept its object loose"
 fi
 
+# 7. An armed repository still packs at every commit under the geometric
+#    strategy git 2.54 made the default. The system file sets it at a built-in
+#    default's precedence, so a git still defaulting to gc checks it too; a
+#    git that rejects the strategy skips the case.
+newrepo geometric
+printf '[maintenance]\n\tstrategy = geometric\n' >"$tmp/geometric.gitconfig"
+unset GIT_CONFIG_NOSYSTEM
+export GIT_CONFIG_SYSTEM="$tmp/geometric.gitconfig"
+if ! git -C "$tmp/geometric" maintenance run --auto 2>/dev/null; then
+  echo "skip: this git rejects the geometric maintenance strategy"
+elif eager_maintenance_arm "$tmp/geometric" "$tmp/eager"; then
+  packed=0
+  for c in one two three; do
+    commit_loose "$tmp/geometric" "$tmp/geometric/.git/objects" "$c"
+    [ $? -eq 1 ] && packed=$((packed + 1))
+  done
+  if [ "$packed" -eq 3 ]; then
+    pass "an armed repository under the geometric strategy is packed at every commit"
+  else
+    fail "an armed repository under the geometric strategy was packed at $packed of 3 commits"
+  fi
+else
+  fail "a repository could not be armed under the geometric strategy"
+fi
+unset GIT_CONFIG_SYSTEM
+export GIT_CONFIG_NOSYSTEM=1
+
 if [ "$failures" -eq 0 ]; then
   echo "all eager-maintenance tests passed"
   exit 0
