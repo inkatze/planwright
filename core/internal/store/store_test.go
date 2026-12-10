@@ -872,7 +872,7 @@ func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
 	s := open(t, o)
 	log := filepath.Join(o.Dir, logName)
 	stop := errors.New("the caller stopped")
-	err := s.LogDecision(&endsOnceLogged{Context: context.Background(), log: log, err: stop, done: make(chan struct{})}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	err := s.LogDecision(endsOnceLogged(log, stop), DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
 	if !errors.Is(err, stop) {
 		t.Errorf("want the caller's cancel, got %v", err)
 	}
@@ -897,7 +897,7 @@ func TestACancelAfterASwitchLineIsWrittenTakesTheChangeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop := errors.New("the caller stopped")
-	ctx := &endsOnceLogged{Context: context.Background(), log: filepath.Join(o.Dir, logName), err: stop, done: make(chan struct{})}
+	ctx := endsOnceLogged(filepath.Join(o.Dir, logName), stop)
 	use := &ApprovalUse{ID: "a-1", Act: "switch", Target: "slice", Commit: "c0ffee"}
 	err := s.UpdateSwitch(ctx, "slice", use, func(Switch, time.Time) (*SwitchWrite, error) {
 		return &SwitchWrite{State: SwitchOn, Report: "on", Log: &DecisionEntry{Session: "x", Outcome: "allow", Tier: "floor", Digest: "sha256:1"}}, nil
@@ -917,23 +917,37 @@ func TestACancelAfterASwitchLineIsWrittenTakesTheChangeBack(t *testing.T) {
 	}
 }
 
-// endsOnceLogged is a caller's context that ends once the log holds a line:
-// from then on Err reports the end and Done is closed.
-type endsOnceLogged struct {
+// endingContext is a caller's context the test ends: once ended reports true,
+// Err reports err and Done is closed.
+type endingContext struct {
 	context.Context
-	log  string
-	err  error
-	once sync.Once
-	done chan struct{}
+	ended func() bool
+	err   error
+	once  sync.Once
+	done  chan struct{}
 }
 
-func (c *endsOnceLogged) Done() <-chan struct{} {
+// endingWhen builds an endingContext whole; its zero value has no done
+// channel to close.
+func endingWhen(ended func() bool, err error) *endingContext {
+	return &endingContext{Context: context.Background(), ended: ended, err: err, done: make(chan struct{})}
+}
+
+// endsOnceLogged ends once the log at path holds a line.
+func endsOnceLogged(path string, err error) *endingContext {
+	return endingWhen(func() bool {
+		fi, err := os.Stat(path)
+		return err == nil && fi.Size() > 0
+	}, err)
+}
+
+func (c *endingContext) Done() <-chan struct{} {
 	_ = c.Err()
 	return c.done
 }
 
-func (c *endsOnceLogged) Err() error {
-	if fi, err := os.Stat(c.log); err == nil && fi.Size() > 0 {
+func (c *endingContext) Err() error {
+	if c.ended() {
 		c.once.Do(func() { close(c.done) })
 		return c.err
 	}
