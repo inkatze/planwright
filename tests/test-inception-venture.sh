@@ -1163,8 +1163,8 @@ assert_eq "Z15 the refused push leaves the remote untouched" "$remote_before" "$
 git -C "$rv" reset -q --hard "$rv_base"
 
 # =========================================================================
-# Z16 — the screened push file never opens with bytes that look like a
-# binary format, which gitleaks' directory mode skips
+# Z16 — no screened push file opens with bytes that look like a binary
+# format, which gitleaks' directory mode skips
 # =========================================================================
 
 mkdir -p "$stubs/gl-head"
@@ -1182,12 +1182,16 @@ exit 0
 EOF
 chmod +x "$stubs/gl-head/gitleaks"
 rv_base=$(git -C "$rv" rev-parse HEAD)
-git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify --allow-empty -m '%PDF-1.4 looks like a document'
+# The message, a file's contents and the first path name each open a file of
+# their own in the screened directory, so each is given a PDF-like opening.
+printf '%%PDF-1.4\nnot really a document\n' >"$rv/%PDF-0 brochure.md"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m '%PDF-1.4 looks like a document'
 : >"$tmp/gl-head.log"
 PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
   venture save --push "$rv" "Share a commit whose message opens like a PDF"
 assert_contains "Z16 the stub read the screened push files" "planwrig" "$(cat "$tmp/gl-head.log")"
-assert_not_contains "Z16 the screened push file does not open with the commit message" "%PDF" "$(cat "$tmp/gl-head.log")"
+assert_not_contains "Z16 no screened push file opens with a message, a file or a path name" "%PDF" "$(cat "$tmp/gl-head.log")"
 git -C "$rv" reset -q --hard "$rv_base"
 # The stub reports clean, so that push went through; put both refs back.
 git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
@@ -1205,9 +1209,14 @@ printf 'logo\0bytes\n' >"$rv/logo.bin"
 printf 'A key file starts with %s.\n' "$key_header" >"$rv/key-format.md"
 git -C "$rv" add -A
 git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a binary file beside a doc quoting a key header"
-PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
+# The screened directory holds a copy of every outgoing file, so a push that
+# passes and one that is refused must both remove it.
+push_tmp="$tmp/push-tmp"
+mkdir -p "$push_tmp"
+PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$push_tmp" \
   venture save --push "$rv" "Share a binary file and a doc"
 assert_eq "Z28 a binary file does not turn a doc quoting a key header into a refusal (exit 0)" 0 "$rc"
+assert_eq "Z28 a push that passes leaves no screened copies behind" "" "$(find "$push_tmp" -name 'inception-venture.*')"
 git -C "$rv" reset -q --hard "$rv_base"
 git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
 git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
@@ -1216,9 +1225,11 @@ remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/mai
 printf 'blob\0%s\n' "$key_header" >"$rv/keystore.bin"
 git -C "$rv" add -A
 git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a binary file holding a key header"
-PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
+PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$push_tmp" \
   venture save --push "$rv" "Share a binary file holding a key"
 assert_eq "Z28 a key header inside a binary file still blocks the push (exit 1)" 1 "$rc"
+assert_contains "Z28 the refusal says why" "carries a credential" "$out"
+assert_eq "Z28 a refused push leaves no screened copies behind" "" "$(find "$push_tmp" -name 'inception-venture.*')"
 assert_eq "Z28 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
 git -C "$rv" reset -q --hard "$rv_base"
 
