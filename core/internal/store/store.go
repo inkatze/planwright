@@ -650,44 +650,47 @@ type DecisionEntry struct {
 // error returned; an end after that check no longer stops the decision.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
+	return s.write(ctx, func(tx *sql.Tx) error { return s.appendDecision(ctx, tx, d, at) })
+}
+
+// appendDecision writes one line and its index row inside tx.
+func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry, at time.Time) error {
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
 	line, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		path := filepath.Join(s.opts.Dir, logName)
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		fi, err := f.Stat()
-		if err != nil {
-			return errors.Join(err, f.Close())
-		}
-		// A line the file system did not take whole, a failed close
-		// included, must not be indexed.
-		_, err = f.Write(append(line, '\n'))
-		err = errors.Join(err, f.Close())
-		if err == nil {
-			err = ctx.Err()
-		}
-		if err == nil {
-			// Not ctx: an interrupted INSERT rolls back the transaction and
-			// frees the lock before the truncate below runs.
-			_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
-		}
-		if err != nil {
-			// The log keeps only lines a row indexes, whole. A commit that
-			// fails after this returns can still leave one unindexed line;
-			// readers go by the index, never by the file alone.
-			if terr := os.Truncate(path, fi.Size()); terr != nil {
-				err = errors.Join(err, terr)
-			}
-		}
+	path := filepath.Join(s.opts.Dir, logName)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
-	})
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return errors.Join(err, f.Close())
+	}
+	// A line the file system did not take whole, a failed close
+	// included, must not be indexed.
+	_, err = f.Write(append(line, '\n'))
+	err = errors.Join(err, f.Close())
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		// Not ctx: an interrupted INSERT rolls back the transaction and
+		// frees the lock before the truncate below runs.
+		_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+			d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
+	}
+	if err != nil {
+		// The log keeps only lines a row indexes, whole. A commit that
+		// fails after this returns can still leave one unindexed line;
+		// readers go by the index, never by the file alone.
+		if terr := os.Truncate(path, fi.Size()); terr != nil {
+			err = errors.Join(err, terr)
+		}
+	}
+	return err
 }
 
 // Limit bounds a table by age and by rows; zero leaves that bound off.

@@ -21,6 +21,7 @@ import (
 
 var (
 	keyShape      = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	choiceShape   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	durationShape = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,6})?(ms|s|m|h|d)?$`)
 	// Claude Code names a plugin's data directory after its identifier with
 	// each character outside A-Za-z0-9_- hyphenated, as the launcher does.
@@ -29,12 +30,13 @@ var (
 
 // resolve asks the shared resolver for one setting, refusing every degraded
 // or missing value.
-func resolve(ctx context.Context, root, key, kind string) (string, error) {
+func resolve(ctx context.Context, root, key, kind string, typeArgs ...string) (string, error) {
 	if !keyShape.MatchString(key) {
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
-	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape.
-	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind, "--no-degrade")
+	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
+	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
+	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
 	cmd.Env = environment(root)
 	// The resolver runs in its own process group, which a cancel kills whole,
 	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
@@ -137,6 +139,16 @@ func Count(ctx context.Context, root, key string) (int, error) {
 		return 0, fmt.Errorf("setting %s is not a positive integer", key)
 	}
 	return n, nil
+}
+
+// Choice reads a setting that takes one of values.
+func Choice(ctx context.Context, root, key string, values ...string) (string, error) {
+	for _, v := range values {
+		if !choiceShape.MatchString(v) {
+			return "", fmt.Errorf("setting %s: %q cannot be a value", key, v)
+		}
+	}
+	return resolve(ctx, root, key, "enum", "--values", strings.Join(values, " "))
 }
 
 // installedExecutable is the running executable's path, links resolved.

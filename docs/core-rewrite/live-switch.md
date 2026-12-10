@@ -1,0 +1,83 @@
+# The live switch
+
+A slice is a task whose code changes a live decision or a session's outcome.
+Its code merges switched off: while its live switch is off, the path it
+replaces still decides and no session's outcome changes. One mechanism,
+`core/internal/liveswitch`, holds every slice's switch (core-rewrite
+REQ-H1.5).
+
+## Who turns a switch
+
+- **The core, on its own checks.** `Evaluate` turns a switch on once the
+  slice's shadow window has closed clean and the must-allow check passes
+  (`planwright must-allow`, core-rewrite REQ-H1.6). It runs both checks again
+  at every step.
+- **The operator, on an approval record.** `Act` takes the record's id and
+  performs one of three acts only when the record names that act, the slice
+  and the commit, is unused and has not expired: `live-switch-on` (an early
+  go-live, before the window closes, the must-allow check still passing),
+  `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
+  new window opening at the slice's next input). An act that would change
+  nothing is refused and leaves its record unused: an early go-live of a slice
+  already live everywhere, a switch off of one the operator already turned
+  off, and a return to the trial of one already off and not held that has no
+  unclean window, open or closed.
+- **No session.** There is no call that sets a switch without one of the two
+  above, and no command of the executable reaches one.
+
+Every turn on or off is written to the decision log under the `live-switch`
+tier and to the store as an `operator-report` event, in the same transaction
+as the switch itself.
+
+## The shadow window
+
+A slice's shadow run calls `Observe` for each input it saw, saying whether
+its result differed from the replaced path's. The first input opens the
+window. How a window closes clean depends on the slice's kind:
+
+| Kind | Closes | Unclean when |
+| --- | --- | --- |
+| `permission` (it decides permissions) | at its length, once it holds a decision from every session type | the new path allowed a floor act, or a call the replaced path refused on a floor ground |
+| `replaces` (it replaces a path) | at its length | a result differed on a field the slice names |
+| `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
+
+A window opens only with an input, so one that saw nothing never closes. An
+unclean window stays unclean: the operator's return to the trial starts a new
+one. A window still open at twice its length is raised once, as an
+Awaiting-input entry for the slice's go-live task; `Evaluate` returns the
+entry and reports it, and the session running that task records it.
+
+## Two steps
+
+A slice registered with a program goes live for that program's sessions
+first. The second step, everywhere, needs the same clean window and passing
+must-allow check, and waits until the first step's slice report is recorded
+(`RecordReport`). An early go-live takes one step at a time under the same
+rule.
+
+## Registering a slice
+
+A slice's code task adds a `liveswitch.Slice` to the list the mechanism is
+built with: its name, its go-live task, its kind, the fields it is compared
+on (a `replaces` slice), its first program (a two-step switch), and the
+setting holding its window's length. It asks `Live` before deciding and runs
+the replaced path whenever the answer is no; a switch that cannot be read
+answers no.
+
+## Settings
+
+The window lengths and the early go-live are settings, listed with their
+defaults in the [options reference](../options-reference.md):
+`core_shadow_window_sandbox_profile`, `core_shadow_window_engine`,
+`core_shadow_window_after_engine`, `core_shadow_window` (the question check
+and any slice added later) and `core_early_go_live`. A window length that cannot
+be read stops `Evaluate` turning on or raising any switch until it reads
+again; an early go-live setting that cannot be read refuses every early
+go-live. Neither stops a switch back off or back to the trial.
+
+## What it does not do yet
+
+Nothing in the executable builds the mechanism: the first slice wires it to
+the store and to a command. Reports are stored for delivery, which the
+engine's supervisor and service mode add. The store itself is write-denied to
+sessions by the sandbox profile, not by this package.
