@@ -29,8 +29,20 @@ eager_maintenance_arm() {
   # made the default leaves the gc task out, and its own repack would pack the
   # sampled objects away at the first commit, disarming every later one.
   if [ ! -s "$2/config" ]; then
-    printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n[maintenance "gc"]\n\tenabled = true\n[maintenance "geometric-repack"]\n\tenabled = false\n[eagerMaintenance]\n\tarmed = true\n' \
-      >"$2/config" || return 1
+    cat >"$2/config" <<'EOF' || return 1
+[gc]
+  auto = 1
+  autoDetach = false
+[maintenance]
+  auto = true
+  autoDetach = false
+[maintenance "gc"]
+  enabled = true
+[maintenance "geometric-repack"]
+  enabled = false
+[eagerMaintenance]
+  armed = true
+EOF
   fi
   _em_dir=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   # The bare pattern is the repository's own git directory; the one ending in
