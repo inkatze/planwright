@@ -111,12 +111,12 @@ expect_rc "a failed macOS job is refused" 4
 expect_out "and named as the red check" "fail${tab}check${tab}macos-suite (shard 1/4) is FAILURE"
 # The ci-macos label is not how a pull request reaches readiness, so no
 # shipped script tells anyone to add it.
-mac_label_advice=$(grep -rln 'ci-macos' "$repo_root/scripts")
-if [ -z "$mac_label_advice" ]; then
-  ok "no shipped script names the ci-macos label"
-else
-  fail "a shipped script names the ci-macos label: $mac_label_advice"
-fi
+mac_label_advice=$(grep -rlnF 'ci-macos' "$repo_root/scripts")
+case $? in
+  1) ok "no shipped script names the ci-macos label" ;;
+  0) fail "a shipped script names the ci-macos label: $mac_label_advice" ;;
+  *) fail "cannot search $repo_root/scripts for the ci-macos label" ;;
+esac
 walk_with "bypass" '-' "bypass${tab}window-lock${tab}FAILURE"
 expect_rc "everything finished but a base-state check: ready" 0
 expect_out "the check the operator bypasses is named" "bypass${tab}window-lock${tab}FAILURE"
