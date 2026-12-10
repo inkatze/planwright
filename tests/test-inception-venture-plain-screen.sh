@@ -275,9 +275,6 @@ rc=$?
 assert_eq "the built-in screen still saves on that install, as a control" 0 "$rc"
 assert_contains "the control save says so" "Saved" "$out"
 
-# A screen that fails without giving a reason: the stop adds one fixed line,
-# pointing at the install only when the screen file is missing from it.
-
 # no_reason_case <label> <install-dir> <expected-line> <absent-line> [tmpdir]:
 # a save through that install copy, with TMPDIR overridden when given.
 no_reason_case() {
@@ -300,16 +297,18 @@ cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh"
 no_reason_case "missing screen" "$missing" "$install_hint_line" "$neutral_line"
 
 # A screen file present but unreadable is as broken an install as a missing
-# one. Root reads it anyway, so the case only runs unprivileged.
-if [ "$(id -u)" -ne 0 ]; then
-  unreadable="$tmp/install-unreadable-screen"
-  mkdir -p "$unreadable/scripts"
-  cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/inception-secret-screen.sh" \
-    "$REPO_ROOT/scripts/echo-safety.sh" "$unreadable/scripts/"
-  chmod 000 "$unreadable/scripts/inception-secret-screen.sh"
+# one.
+unreadable="$tmp/install-unreadable-screen"
+mkdir -p "$unreadable/scripts"
+cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/inception-secret-screen.sh" \
+  "$REPO_ROOT/scripts/echo-safety.sh" "$unreadable/scripts/"
+chmod 000 "$unreadable/scripts/inception-secret-screen.sh"
+if [ ! -r "$unreadable/scripts/inception-secret-screen.sh" ]; then
   no_reason_case "unreadable screen" "$unreadable" "$install_hint_line" "$neutral_line"
-  chmod 644 "$unreadable/scripts/inception-secret-screen.sh"
+else
+  echo "skip: unreadable screen: the running user reads mode 000"
 fi
+chmod 644 "$unreadable/scripts/inception-secret-screen.sh"
 
 killed="$tmp/install-killed-screen"
 mkdir -p "$killed/scripts"
