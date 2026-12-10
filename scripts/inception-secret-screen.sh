@@ -13,7 +13,8 @@
 # install's config/inception-gitleaks.toml, never a repository's own config or
 # GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips
 # what it takes for binary, so after it passes, the built-in screen still reads
-# every file holding a NUL byte (an uncompressed archive, say).
+# every file holding a NUL byte (an uncompressed archive, say), or for --staged
+# every file git lists as binary.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -444,7 +445,10 @@ unreadable=0
 tab=$(printf '\t')
 
 screen_file() {
-  # screen_file <path-to-read> <name-to-report>
+  # screen_file <path-to-read> <name-to-report> [all]
+  #
+  # `all` reads the file whatever it holds; the staged reader passes it, having
+  # already chosen its files.
   #
   # A file this cannot READ is not a file this may call clean. grep exits 2 on
   # an error (a mode nobody can read, a file that vanished mid-walk) and 1 on a
@@ -459,7 +463,8 @@ screen_file() {
   fi
   # The same test as the directory walk's filter below. A read tr fails counts
   # as a NUL byte, so the file goes on to grep rather than past it.
-  if [ "$gl_passed" -eq 1 ] && [ "$({ tr -dc '\000' <"$1" || printf x; } | wc -c)" -eq 0 ]; then
+  if [ "${3:-}" != all ] && [ "$gl_passed" -eq 1 ] \
+    && [ "$({ tr -dc '\000' <"$1" || printf x; } | wc -c)" -eq 0 ]; then
     return
   fi
   oIFS2=$IFS
@@ -536,13 +541,27 @@ if [ "$staged" -eq 1 ]; then
     NR % 2 == 1 { mode = $2; next }
     mode != "160000" { print }
   ' "$work/staged.raw" >"$work/staged.txt" || exit 2
+  # After a clean gitleaks pass, only the files git lists as binary (`-` in
+  # --numstat) are read: those are the ones gitleaks' staged scan, which reads
+  # git's diff, never saw, a text file marked -diff included. Reading every
+  # blob to look for a NUL byte made a large commit several times slower.
+  if [ "$gl_passed" -eq 1 ]; then
+    git -c core.quotePath=false diff --cached --numstat -z --no-renames --diff-filter=ACMRT \
+      >"$work/numstat.z" || exit 2
+    tr '\0' '\n' <"$work/numstat.z" >"$work/numstat.txt" || exit 2
+    awk '
+      FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
+      ($0 in bin)
+    ' "$work/numstat.txt" "$work/staged.txt" >"$work/staged.bin" || exit 2
+    mv -- "$work/staged.bin" "$work/staged.txt" || exit 2
+  fi
   n=0
   unreadable=0
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     n=$((n + 1))
     if git show ":$rel" >"$work/blob.$n" 2>/dev/null; then
-      screen_file "$work/blob.$n" "$rel"
+      screen_file "$work/blob.$n" "$rel" all
     else
       printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$rel" '(unprintable path)'); refusing to pass it unscreened" >&2
       unreadable=1

@@ -187,6 +187,15 @@ fixture_repo "$staged_sub_file" || exit 1
 cp "$leaky/k.tar" "$staged_sub_file/sm"
 (cd "$staged_sub_file" && git add sm) || exit 1
 
+# A text file marked -diff is a binary file to git, and gitleaks' staged scan
+# reads git's diff, so it never sees the key. After a clean gitleaks pass the
+# built-in reader takes the files git lists as binary, this one included.
+staged_nodiff="$tmp/staged-nodiff"
+fixture_repo "$staged_nodiff" || exit 1
+printf '*.cfg -diff\n' >"$staged_nodiff/.gitattributes"
+cp "$src/key.pem" "$staged_nodiff/deploy.cfg"
+(cd "$staged_nodiff" && git add .gitattributes deploy.cfg) || exit 1
+
 locked="$tmp/locked"
 mkdir -p "$locked"
 cp "$leaky/k.tar" "$locked/blob.bin"
@@ -264,6 +273,11 @@ run_cases() {
   assert_contains "$label: the refusal names the newline" "contains a newline" "$out"
 
   submodule_cases "$label" screen
+
+  out="$(cd "$staged_nodiff" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a key in a staged -diff text file exits 1" "1" "$rc"
+  assert_finding "$label: the -diff finding names the path" "deploy.cfg" "$out"
 
   chmod 000 "$locked/blob.bin"
   if [ -r "$locked/blob.bin" ]; then
