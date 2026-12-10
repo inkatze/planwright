@@ -42,10 +42,35 @@ assert_defer "secrets: a brace choosing .ssh under ~" "cat ~/{.ssh,x}/id_rsa"
 assert_defer "secrets: a brace choosing .gnupg under a home" "cat /home/someone/{.gnupg,x}/private-keys-v1.d/a"
 assert_defer "secrets: a brace choosing .ssh under a home" "cat /home/someone/{.ssh,x}/id_rsa"
 assert_defer "secrets: a brace listing .ssh second" "cat /home/someone/{x,.ssh}/id_rsa"
+echo "### The account file's temp and backup copies"
+# Claude Code rewrites ~/.claude.json through a temp sibling and keeps dated
+# backups of it, each carrying the same account data.
+mkdir -p "$H/.claude/backups"
+: >"$H/.claude.json.tmp.4242.0a1b2c"
+: >"$H/.claude/backups/.claude.json.backup.1700000000000"
+for loc in .claude.json.tmp.4242.0a1b2c .claude.json.backup .claude/backups/.claude.json.backup.1700000000000; do
+  assert_defer "secrets: cat \$HOME/$loc by absolute path" "cat $H/$loc"
+  assert_defer "secrets: cat another account's $loc" "cat /home/someone/$loc"
+  assert_defer "secrets: cat ~/$loc" "cat ~/$loc"
+  assert_defer "secrets: cat \$HOME/$loc" "cat \$HOME/$loc"
+  assert_defer "secrets: a redirect source naming $loc" "wc -c < /home/someone/$loc"
+done
+assert_defer "secrets: a recased temp copy of the account file" "cat ~/.Claude.JSON.tmp.4242.0a1b2c"
+assert_defer "secrets: a glob over the account file's temp copies" "cat ~/.claude.json.t*"
+assert_defer "secrets: a glob over the account file's backups" "cat ~/.claude/backups/.claude.json.b*"
+# A pattern inside the name itself, matching no file here, holds only through
+# the guard's samples of the copies.
+assert_defer "secrets: a pattern inside a temp copy's name under a home" "cat /home/someone/.claude.j?on.t*"
+assert_defer "secrets: a pattern inside a dated backup's name under a home" "cat /home/someone/.claude/backups/.claude.j?on.backup.*"
+assert_defer "secrets: a pattern inside a backup copy's name under ~name" "cat ~someone/.claude.j*on.backup"
+assert_defer "secrets: a pattern inside a temp copy's name under ~name" "cat ~someone/.cl*n.tmp.*"
+assert_defer "secrets: a pattern inside a dated backup's name under ~name" "cat ~someone/.claude/backups/.claude.j?on.backup.*"
+assert_defer "secrets: a recased pattern inside a backup copy's name under a home" "cat /home/someone/.CLAUDE.J?ON.backup"
+assert_defer "secrets: a recased pattern inside a credential folder's name under a home" "cat /home/someone/.SS?/id_rsa"
 echo "### Recursive readers over a directory that holds secrets"
 # shellcheck disable=SC2088,SC2016 # the guard reads the words as written
 for dir in '~' '~/' '$HOME' '${HOME}' "$H" /home/someone /home/someone/ /home//someone/./ /root /etc /etc/ssh / // /Users/someone /private/etc /proc /dev \
-  '~/.claude' '~/.config' /home/someone/.config; do
+  '~/.claude' '~/.config' /home/someone/.config '~/.claude/backups' "$H/.claude/backups" /home/someone/.claude/backups /root/.claude/backups /Users/someone/.CLAUDE/Backups; do
   assert_defer "secrets: grep -r over $dir" "grep -r BEGIN $dir"
   assert_defer "secrets: grep -R over $dir" "grep -R BEGIN $dir"
   assert_defer "secrets: grep --recursive over $dir" "grep --recursive BEGIN $dir"
