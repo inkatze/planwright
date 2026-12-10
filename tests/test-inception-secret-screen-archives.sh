@@ -242,6 +242,17 @@ printf '/sub/*.pdf diff\n' >"$staged_sub_attr/.gitattributes"
 } >"$staged_sub_attr/sub/notes.pdf"
 (cd "$staged_sub_attr" && git add .gitattributes sub/notes.pdf) || exit 1
 
+# diff.relative makes git diff, run from a subdirectory, list only the files
+# under it and name them from there.
+staged_relative="$tmp/staged-relative"
+fixture_repo "$staged_relative" || exit 1
+git -C "$staged_relative" config diff.relative true || exit 1
+mkdir -p "$staged_relative/sub"
+cp "$staged_sub_attr/.gitattributes" "$staged_relative/.gitattributes"
+cp "$staged_sub_attr/sub/notes.pdf" "$staged_relative/sub/notes.pdf"
+cp "$leaky/k.tar" "$staged_relative/k.tar"
+(cd "$staged_relative" && git add .gitattributes sub/notes.pdf k.tar) || exit 1
+
 # A replace ref makes git hand out a stand-in for an object; the screen must
 # read what is really staged.
 staged_replace="$tmp/staged-replace"
@@ -375,6 +386,11 @@ run_cases() {
   rc=$?
   assert_eq "$label: run from a subdirectory, a path-anchored diff attribute still counts (exit 1)" "1" "$rc"
   assert_finding "$label: the subdirectory finding names the path" "sub/notes.pdf" "$out"
+  out="$(cd "$staged_relative/sub" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: with diff.relative set, a run from a subdirectory still finds the keys (exit 1)" "1" "$rc"
+  assert_finding "$label: diff.relative keeps the attributed file's path" "sub/notes.pdf" "$out"
+  assert_finding "$label: diff.relative keeps the file outside the subdirectory" "k.tar" "$out"
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?
   assert_eq "$label: a key in a staged .pdf a work-tree-only diff attribute makes text exits 1" "1" "$rc"

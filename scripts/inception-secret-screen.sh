@@ -538,8 +538,10 @@ if [ "$staged" -eq 1 ]; then
   # submodule's place has a file mode and is read.
   # The full blob id is kept and read by itself: `:<path>` is a revision
   # spelling, and a file named `0:x` resolves as stage 0 of `x`.
-  git -c core.quotePath=false diff --cached --raw -z --no-abbrev --no-renames --diff-filter=ACMRT \
-    >"$work/staged.z" || exit 2
+  # --no-relative: with diff.relative set, a run from a subdirectory would
+  # list only the files under it.
+  git -c core.quotePath=false diff --cached --raw -z --no-abbrev --no-renames --no-relative \
+    --diff-filter=ACMRT >"$work/staged.z" || exit 2
 
   # The read below is line-oriented, and POSIX sh cannot split on NUL, so a path
   # carrying a newline would break into pieces. That is not merely lossy: pick
@@ -571,8 +573,8 @@ if [ "$staged" -eq 1 ]; then
   # diff attribute, is `nul`. Every other text file holds no NUL byte at all
   # and is dropped, which spares a large commit a read of every blob.
   if [ "$gl_passed" -eq 1 ]; then
-    git -c core.quotePath=false diff --cached --numstat -z --no-renames --diff-filter=ACMRT \
-      >"$work/numstat.z" || exit 2
+    git -c core.quotePath=false diff --cached --numstat -z --no-renames --no-relative \
+      --diff-filter=ACMRT >"$work/numstat.z" || exit 2
     tr '\0' '\n' <"$work/numstat.z" >"$work/numstat.txt" || exit 2
     cut -f1 "$work/staged.txt" >"$work/ids.txt" || exit 2
     git cat-file --batch-check='%(objectname) %(objectsize)' <"$work/ids.txt" >"$work/sizes.txt" || exit 2
