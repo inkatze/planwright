@@ -1036,8 +1036,8 @@ func TestEvaluateStopsWhenNoSliceCanBeWritten(t *testing.T) {
 }
 
 // REQ-H1.5: every flip is logged, so a flip whose decision-log line cannot be
-// indexed does not happen: the switch stays off, nothing is reported, and the
-// log keeps no line for it.
+// indexed does not happen: the switch stays off, nothing is reported, and no
+// line for it is indexed.
 func TestAFlipThatCannotBeLoggedDoesNotHappen(t *testing.T) {
 	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
