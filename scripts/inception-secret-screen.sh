@@ -150,6 +150,11 @@ esac
 # and the scaffolded hook reads that failure as a refused commit.
 work=$(mktemp -d "${TMPDIR:-/tmp}/inception-secret-screen.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
+# The scratch directory holds copies of what is screened, possibly a secret.
+# /bin/sh runs no EXIT trap when a signal ends it, so each one exits instead.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Set only by a clean gitleaks pass below, after which the built-in rules
 # screen only the files holding a NUL byte. Never taken from the environment.
@@ -562,6 +567,7 @@ if [ "$staged" -eq 1 ]; then
     n=$((n + 1))
     if git show ":$rel" >"$work/blob.$n" 2>/dev/null; then
       screen_file "$work/blob.$n" "$rel" all
+      rm -f "$work/blob.$n"
     else
       printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$rel" '(unprintable path)'); refusing to pass it unscreened" >&2
       unreadable=1
