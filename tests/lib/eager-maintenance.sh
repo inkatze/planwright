@@ -13,7 +13,8 @@ eager_maintenance_off() {
 }
 
 # eager_maintenance_arm <repo> <scratch>: make the maintenance pack <repo> at
-# every commit unless eager_maintenance_off ran there, so a fixture missing it
+# every commit, until gc.autoPackLimit's all-into-one repack, unless
+# eager_maintenance_off ran there, so a fixture missing it
 # fails its loose-object check on every run, not a rare one. Arm before the
 # commits that should trip it. <scratch> is the suite's own directory, shared
 # by every repository it arms; GIT_CONFIG_GLOBAL must name the suite's own
