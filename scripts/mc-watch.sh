@@ -79,11 +79,12 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
   3. each watcher: running, armed, or stopped and re-armed, the stop
      emitted as a `watcher-stopped` event before the re-arm (routine: it
      wakes nobody), and a third stop of one watcher inside an hour as a
-     `watcher-failing` event too, once per streak; a live one
-     whose catalog cadence or cost changed, or that runs from another
-     install than this runner's (a runner restarted on an upgrade), is
-     restarted on the new values and this install (`updated`, no event); a script that does not resolve, or a cadence
-     that does not parse, is reported unresolvable and neither armed nor
+     `watcher-failing` event too, once per streak; a live one whose
+     catalog cadence or cost changed is restarted on the new values, and
+     one whose mc-watch.sh is another install than the one making the pass
+     (older or newer: a pass moves every loop onto its own) is restarted
+     on this install (both `updated`, no event); a script that does not
+     resolve, or a cadence that does not parse, is reported unresolvable and neither armed nor
      evented, a live loop for it stopped; a record no longer in the
      catalog's armed set is disarmed;
   4. old events pruned (scripts/mc-event.sh prune), the snapshots
@@ -369,9 +370,11 @@ pass() {
           # A loop reads its cadence once, so a catalog change restarts it.
           # It also runs the install it started from until it exits, so one
           # left by a runner of another install (an upgrade) restarts too.
+          # -ef is false for a missing file, so this pass's own install
+          # removed mid-pass must not read as another one.
           IFS='	' read -r _ _ _ _ rec_cadence rec_cost <"$wdir/$s.rec"
           if [ "$rec_cadence" != "$cadence" ] || [ "$rec_cost" != "$cost" ] \
-            || [ ! "$ou_path" -ef "$script_dir/mc-watch.sh" ]; then
+            || { [ -f "$script_dir/mc-watch.sh" ] && [ ! "$ou_path" -ef "$script_dir/mc-watch.sh" ]; }; then
             stop_slot "$s"
             arm "$s" "$duty" "$script" "$cadence" "$cost" || return 1
             printf 'updated\t%s\t%s\n' "$duty" "$script"
