@@ -1132,11 +1132,8 @@ assert_not_contains "F6 handoff drops the session warning" "does not persist" "$
 
 PATH="$stubs/gh-ok:$PATH" venture create --home remote --root "$vroot" xi-missing
 xm="$vroot/xi-missing"
-# Git's automatic maintenance packs loose objects once a sampled count of
-# them, which varies with each run's commit ids, crosses a threshold; this
-# case hides a blob by deleting its loose file and needs them left loose.
-git -C "$xm" config maintenance.auto false
-git -C "$xm" config gc.auto 0
+# This case hides a blob by deleting its loose file.
+eager_maintenance_off "$xm"
 eager_maintenance_arm "$xm" "$tmp/eager"
 assert_eq "Z25 the venture is armed for eager maintenance" 0 "$?"
 venture bundle-init --title "Xi Missing" "$xm"

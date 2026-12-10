@@ -73,11 +73,8 @@ gitq -C "$SEED" push origin main
 
 K="$SANDBOX/kick"
 gitq clone "$ORIGIN" "$K"
-# Git's automatic maintenance packs loose objects once a sampled count of
-# them, which varies with each run's commit ids, crosses a threshold; the last
-# case hides a tree by deleting its loose file and needs them left loose.
-gitq -C "$K" config maintenance.auto false
-gitq -C "$K" config gc.auto 0
+# The last case hides a tree by deleting its loose file.
+eager_maintenance_off "$K" || fail "the kickoff checkout's automatic maintenance could not be turned off"
 eager_maintenance_arm "$K" "$SANDBOX/eager" || fail "the kickoff checkout could not be armed for eager maintenance"
 gitq -C "$K" remote set-head origin main
 gitq -C "$K" switch --detach main

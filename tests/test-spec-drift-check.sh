@@ -38,11 +38,8 @@ repo="$tmp/repo"
 mkdir -p "$repo"
 gitc() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 gitc init -q -b main
-# Git's automatic maintenance packs loose objects once a sampled count of
-# them, which varies with each run's commit ids, crosses a threshold; the case
-# that hides an object by deleting its loose file needs them left loose.
-gitc config maintenance.auto false
-gitc config gc.auto 0
+# A case hides an object by deleting its loose file.
+eager_maintenance_off "$repo" || fail "the fixture's automatic maintenance could not be turned off"
 eager_maintenance_arm "$repo" "$tmp/eager" || fail "the fixture could not be armed for eager maintenance"
 mkdir -p "$repo/specs/demo" "$repo/specs/_observations" "$repo/scripts" "$repo/src"
 printf '# demo\n\n**Status:** Ready\n**Format-version:** 2\n\nBody.\n' >"$repo/specs/demo/requirements.md"

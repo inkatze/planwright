@@ -78,8 +78,7 @@ fi
 
 # 3. The repository's own off switch outranks the arming.
 newrepo off
-git -C "$tmp/off" config maintenance.auto false
-git -C "$tmp/off" config gc.auto 0
+eager_maintenance_off "$tmp/off" || fail "the off repository's maintenance could not be turned off"
 eager_maintenance_arm "$tmp/off" "$tmp/eager" || fail "the off repository could not be armed"
 if commit_loose "$tmp/off" "$tmp/off/.git/objects" one; then
   pass "an armed repository with the maintenance off keeps its objects loose"

@@ -72,19 +72,14 @@ script_dir=$scripts
 # attributes sending every file through the `mark` filter and *.txt through
 # the `mark` diff driver. Sets R (the checkout) and M (its marker directory);
 # <scope> is where plant puts the drivers: local or worktree. A third argument,
-# `armed`, is for a case that hides an object by deleting its loose file: the
-# repository is armed so its commits would pack it were its automatic
-# maintenance left on.
+# `armed`, arms the repository with eager_maintenance_arm, for a case that
+# hides an object by deleting its loose file.
 mkrepo() {
   R="$tmp/$1"
   M="$tmp/m-$1"
   mkdir -p "$M"
   git init -q -b main "$R"
-  # Git's automatic maintenance packs loose objects once a sampled count of
-  # them, which varies with each run's commit ids, crosses a threshold; a case
-  # that hides an object by deleting its loose file needs them left loose.
-  git -C "$R" config maintenance.auto false
-  git -C "$R" config gc.auto 0
+  eager_maintenance_off "$R"
   if [ "${3:-}" = armed ]; then
     eager_maintenance_arm "$R" "$tmp/eager" || fail "the $1 fixture could not be armed for eager maintenance"
   fi
