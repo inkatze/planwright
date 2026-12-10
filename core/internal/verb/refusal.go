@@ -38,7 +38,8 @@ type Refusal struct {
 	Path   *Path       `json:"path,omitempty"`
 }
 
-func (r *Refusal) Error() string { return r.Verb + ": " + r.Reason }
+// String is the refusal in one line, for a log or a person.
+func (r *Refusal) String() string { return r.Verb + ": " + r.Reason }
 
 // Refuse builds a refusal outside the floor, carrying its path.
 func Refuse(verb string, kind PathKind, name, format string, args ...any) *Refusal {

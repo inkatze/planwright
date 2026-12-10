@@ -356,7 +356,7 @@ func TestTheRefusalPathCheck(t *testing.T) {
 	if err := Check(Refuse(Push, ByApproval, "kickoff-publish", "no"), nil); err == nil {
 		t.Error("an approval path passed with no gate list to hold it to")
 	}
-	if got := Refuse(Push, ByVerb, PRWrite, "to %s", "main").Error(); got != "push: to main" {
+	if got := Refuse(Push, ByVerb, PRWrite, "to %s", "main").String(); got != "push: to main" {
 		t.Errorf("a refusal reads %q", got)
 	}
 }

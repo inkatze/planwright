@@ -178,27 +178,29 @@ func Parse(verb string, argv []string) (Args, *Refusal) {
 		a.vals[name] = word
 		return nil
 	}
-	for i := 0; i < len(argv); i++ {
-		word := argv[i]
+	words := argv
+	for pos := 0; len(words) > 0; {
+		word := words[0]
+		words = words[1:]
 		name, isOption := strings.CutPrefix(word, "--")
 		switch {
-		case !isOption && len(a.vals) == 0 && i < len(s.positional):
-			a.vals[s.positional[i]] = word
-			if !wellFormed(s.positional[i], word) {
-				return Args{}, malformed(verb, "the %s is not of the form the verb takes", s.positional[i])
+		case !isOption && len(a.vals) == pos && pos < len(s.positional):
+			if r := set(s.positional[pos], word); r != nil {
+				return Args{}, r
 			}
+			pos++
 			continue
 		case !isOption:
 			return Args{}, malformed(verb, "the verb takes no bare word there")
 		case !s.takes(name):
 			return Args{}, malformed(verb, "the verb takes no such option")
-		case i+1 >= len(argv):
+		case len(words) == 0:
 			return Args{}, malformed(verb, "--%s has no word", name)
 		}
-		i++
-		if r := set(name, argv[i]); r != nil {
+		if r := set(name, words[0]); r != nil {
 			return Args{}, r
 		}
+		words = words[1:]
 	}
 	for _, name := range append(slices.Clone(s.positional), s.required...) {
 		if !a.Has(name) {
