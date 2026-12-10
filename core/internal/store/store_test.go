@@ -767,6 +767,47 @@ func TestAPanickingWriteReleasesTheLock(t *testing.T) {
 	}
 }
 
+// A part line an earlier failed write left does not swallow the next
+// decision: the log ends that part line first, so every decision is a line of
+// its own.
+func TestATornLineDoesNotSwallowTheNextDecision(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(o.Dir, logName)
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"at":"2026-12`)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:2"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole []string
+	for line := range bytes.Lines(b) {
+		var d DecisionEntry
+		if json.Unmarshal(line, &d) == nil {
+			whole = append(whole, d.Digest)
+		}
+	}
+	if want := []string{"sha256:1", "sha256:2"}; !reflect.DeepEqual(whole, want) {
+		t.Errorf("whole lines in the log: %v, want %v", whole, want)
+	}
+	if got, want := s.indexed(t), []string{"sha256:1", "sha256:2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("indexed %v, want %v", got, want)
+	}
+}
+
 // A caller that cancels while its write runs keeps the write lock until the
 // write has undone its own work, so a second writer cannot append a decision
 // that the undo then cuts from the log.

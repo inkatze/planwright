@@ -663,7 +663,7 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 		return err
 	}
 	path := filepath.Join(s.opts.Dir, logName)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -671,16 +671,28 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}
+	off, line := fi.Size(), append(line, '\n')
+	if off > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, off-1); err != nil {
+			return errors.Join(err, f.Close())
+		}
+		// A part line an earlier failed write left ends here, so this
+		// line starts a line of its own.
+		if last[0] != '\n' {
+			line, off = append([]byte{'\n'}, line...), off+1
+		}
+	}
 	// A line the file system did not take whole, a failed close
 	// included, must not be indexed.
-	_, err = f.Write(append(line, '\n'))
+	_, err = f.Write(line)
 	err = errors.Join(err, f.Close())
 	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
-		// What was written stays, unindexed, even a part line the next line
-		// then follows directly: readers go by the index, never by the file
+		// What was written stays, unindexed, even a part line, which the
+		// next line ends first: readers go by the index, never by the file
 		// alone.
 		return err
 	}
@@ -689,7 +701,7 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	// trimming it back could cut a line another writer appended once SQLite
 	// had rolled this transaction back itself.
 	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, off, at.Unix())
 	return err
 }
 
