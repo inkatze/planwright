@@ -271,17 +271,22 @@ rc=$?
 assert_eq "the built-in screen still saves on that install, as a control" 0 "$rc"
 assert_contains "the control save says so" "Saved" "$out"
 
-# A screen that fails without giving a reason: the stop adds the fixed line.
+# A screen that fails without giving a reason: the stop adds one fixed line,
+# pointing at the install only when the screen file is missing from it.
+neutral_line="the screen gave no reason of its own"
 
-# no_reason_case <label> <install-dir>: a save through that install copy.
+# no_reason_case <label> <install-dir> <expected-line> <absent-line>: a save
+# through that install copy, with case_tmpdir as TMPDIR when it is set.
 no_reason_case() {
   new_venture "no-reason-$1"
   out=$(PATH="$stubs/nogit:$stubs/gl-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=none \
+    TMPDIR="${case_tmpdir:-${TMPDIR:-/tmp}}" \
     /bin/sh "$2/scripts/inception-venture.sh" save "$pv" "Record the bundle" 2>&1)
   rc=$?
   assert_eq "$1: a screen that gives no reason stops the save (exit 2)" 2 "$rc"
   assert_contains "$1: the stop says the screen could not check the venture" "could not check every file" "$out"
-  assert_contains "$1: the stop points at the install" "$no_reason_line" "$out"
+  assert_contains "$1: the stop adds its fixed line" "$3" "$out"
+  assert_not_contains "$1: the stop adds no other fixed line" "$4" "$out"
   assert_not_contains "$1: a stopped save is not reported as saved" "Saved" "$out"
   assert_absent "$1: a stopped save regenerates no export" "$pv/exports/venture.html"
 }
@@ -289,15 +294,21 @@ no_reason_case() {
 missing="$tmp/install-missing-screen"
 mkdir -p "$missing/scripts"
 cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$missing/scripts/"
-no_reason_case "missing screen" "$missing"
+no_reason_case "missing screen" "$missing" "$no_reason_line" "$neutral_line"
 
 killed="$tmp/install-killed-screen"
 mkdir -p "$killed/scripts"
 cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$killed/scripts/"
 printf '#!/bin/sh\necho "stray output that is not a reason" >&2\nkill -9 $$\n' \
   >"$killed/scripts/inception-secret-screen.sh"
-no_reason_case "killed screen" "$killed"
+no_reason_case "killed screen" "$killed" "$neutral_line" "$no_reason_line"
 assert_not_contains "killed screen: its unprefixed output is not passed on" "stray output that is not a reason" "$out"
+
+# A screen that cannot make its scratch directory exits without a reason too;
+# the install is fine, so the stop must not blame it.
+case_tmpdir="$tmp/no-such-dir"
+no_reason_case "unusable TMPDIR" "$inst" "$neutral_line" "$no_reason_line"
+case_tmpdir=
 
 # --- the real gitleaks, where the host has it -------------------------------
 if command -v gitleaks >/dev/null 2>&1; then
