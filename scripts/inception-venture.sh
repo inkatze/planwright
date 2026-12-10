@@ -982,29 +982,33 @@ screen_outgoing() {
       screen_excl="$screen_excl $so_tip"
     fi
   done
-  tmp_path=$(mktemp "${TMPDIR:-/tmp}/inception-venture.XXXXXX") || die 2 "cannot create a temporary file"
+  tmp_path=$(mktemp -d "${TMPDIR:-/tmp}/inception-venture.XXXXXX") || die 2 "cannot create a temporary directory"
   # Every commit message and every file version the push sends, read as raw
   # contents: a diff hides files git treats as binary (an attribute, a NUL
-  # byte) and files that arrive only through a merge.
-  # A fixed plain-text first line: gitleaks' directory mode skips a file whose
-  # opening bytes look like a binary format (%PDF, a zip header), and the
-  # newest commit message would otherwise choose those bytes.
-  printf 'planwright venture push screen\n' >"$tmp_path"
+  # byte) and files that arrive only through a merge. Each file version gets
+  # a file of its own: the screen sends a file holding a NUL byte through
+  # its built-in rules whole, so one joined file would put every text file
+  # in the push through them as soon as one binary file came along.
+  # A fixed plain-text first line in each: gitleaks' directory mode skips a
+  # file whose opening bytes look like a binary format (%PDF, a zip header),
+  # and the content would otherwise choose those bytes.
+  printf 'planwright venture push screen\n' >"$tmp_path/messages.txt"
   # shellcheck disable=SC2086 # screen_excl is hex object ids, split on purpose
-  git -C "$1" log --format=%B HEAD --not $screen_excl >>"$tmp_path" 2>/dev/null \
+  git -C "$1" log --format=%B HEAD --not $screen_excl >>"$tmp_path/messages.txt" 2>/dev/null \
     || die 2 "cannot read the history a push would send"
-  outgoing_blobs "$1" >>"$tmp_path" || die 2 "cannot read the files a push would send"
+  outgoing_blobs "$1" "$tmp_path" || die 2 "cannot read the files a push would send"
   sd_rc=0
   /bin/sh "$self_dir/inception-secret-screen.sh" -- "$tmp_path" >/dev/null 2>&1 || sd_rc=$?
-  rm -f "$tmp_path"
+  rm -rf "$tmp_path"
   tmp_path=
   [ "$sd_rc" -eq 0 ] && return 0
   [ "$sd_rc" -eq 1 ] && die 1 "not shared: the history waiting to be sent looks like it carries a credential (a password, key, or token); nothing was sent"
   die 2 "not shared: the secret screen could not run (exit $sd_rc)"
 }
 
-# outgoing_blobs <venture-dir> — the contents of every blob reachable from
-# HEAD and not from the screen's exclusion set, one after another.
+# outgoing_blobs <venture-dir> <out-dir> — write the contents of every blob
+# reachable from HEAD and not from the screen's exclusion set, each to a file
+# of its own in <out-dir>, and the path names to one more.
 #
 # Each stage is checked on its own: a pipeline reports only its last command,
 # so a failed listing would otherwise yield a partial list and a screen that
@@ -1017,12 +1021,11 @@ outgoing_blobs() {
     | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null) || return 1
   case $ob_types in *missing*) return 1 ;; esac
   # Path names travel with the trees, so they are screened like contents.
-  cut -s -d' ' -f2- "$tmp_list"
+  { printf 'planwright venture push screen\n' && cut -s -d' ' -f2- "$tmp_list"; } >"$2/paths.txt" || return 1
   rm -f "$tmp_list"
   tmp_list=
   printf '%s\n' "$ob_types" | sed -n 's/^blob //p' | while IFS= read -r ob; do
-    git -C "$1" cat-file blob "$ob" || exit 1
-    printf '\n'
+    { printf 'planwright venture push screen\n' && git -C "$1" cat-file blob "$ob"; } >"$2/$ob.txt" || exit 1
   done
 }
 
