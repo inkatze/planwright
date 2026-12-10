@@ -796,15 +796,41 @@ func TestADoneContextEndsTheWriteBeforeItRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	waiting, cancel := context.WithCancel(context.Background())
+	stop := errors.New("the caller stopped")
+	waiting := &endedWith{Context: context.Background(), done: make(chan struct{}), err: stop}
 	got := make(chan error, 1)
 	go func() { got <- s.write(waiting, run) }()
 	for s.db.Stats().WaitCount == 0 {
-		runtime.Gosched()
+		select {
+		case err := <-got:
+			t.Fatalf("the write returned before it waited: %v", err)
+		default:
+			runtime.Gosched()
+		}
 	}
-	cancel()
-	if err := <-got; !errors.Is(err, context.Canceled) {
+	close(waiting.done)
+	// The wait itself ends with context.Canceled; only the caller's own error
+	// shows the write reported the cancel rather than the wait it ended.
+	if err := <-got; !errors.Is(err, stop) {
 		t.Errorf("a cancel while the write waited: %v", err)
+	}
+}
+
+// endedWith is a context the test ends, whose error is the test's own.
+type endedWith struct {
+	context.Context
+	done chan struct{}
+	err  error
+}
+
+func (c *endedWith) Done() <-chan struct{} { return c.done }
+
+func (c *endedWith) Err() error {
+	select {
+	case <-c.done:
+		return c.err
+	default:
+		return nil
 	}
 }
 
