@@ -13,7 +13,7 @@ unset PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_SESSION_RECORD
 # shellcheck source=tests/lib/policy-guard-harness.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/policy-guard-harness.sh"
 # shellcheck source=tests/lib/eager-maintenance.sh
-. "$(cd "$(dirname "$0")" && pwd)/lib/eager-maintenance.sh"
+. "$REPO_ROOT/tests/lib/eager-maintenance.sh"
 
 # Every git this suite runs, the guard's own reads included, sees scratch
 # configuration only.
