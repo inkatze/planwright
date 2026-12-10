@@ -2449,7 +2449,8 @@ secret_glob_word() {
     case $c in
       .*[*?[]*)
         for n in .ssh .gnupg .aws .netrc .npmrc .pypirc .git-credentials .kube .azure .password-store .claude.json \
-          .docker .dockercfg .pgpass .my.cnf .s3cfg .boto .oci .vault-token; do
+          .docker .dockercfg .pgpass .my.cnf .s3cfg .boto .oci .vault-token \
+          .claude.json.tmp.0.x .claude.json.backup .claude.json.backup.0; do
           # shellcheck disable=SC2053
           [[ $n == $c ]] && return 0
         done
@@ -2493,7 +2494,8 @@ secret_home_glob() {
     /.pypirc /.azure/accessTokens.json /.password-store/x.gpg /.dockercfg /.pgpass /.my.cnf /.s3cfg /.boto /.oci/config \
     /.m2/settings.xml /.composer/auth.json /.config/composer/auth.json /Library/Keychains/login.keychain-db /.config/hub/config \
     /.config/doctl/config.yaml /.config/glab-cli/config.yml /.config/github-copilot/hosts.json /.gem/credentials \
-    /.terraform.d/credentials.tfrc.json /.vault-token /.claude.json; do
+    /.terraform.d/credentials.tfrc.json /.vault-token /.claude.json \
+    /.claude.json.tmp.0.x /.claude.json.backup /.claude/backups/.claude.json.backup.0; do
     # shellcheck disable=SC2053 # the operand is the pattern under test
     if [[ $s == $1 ]]; then
       hit=0

@@ -58,6 +58,13 @@ done
 assert_defer "secrets: a recased temp copy of the account file" "cat ~/.Claude.JSON.tmp.4242.0a1b2c"
 assert_defer "secrets: a glob over the account file's temp copies" "cat ~/.claude.json.t*"
 assert_defer "secrets: a glob over the account file's backups" "cat ~/.claude/backups/.claude.json.b*"
+# A pattern inside the name itself, matching no file here, holds only through
+# the guard's samples of the copies.
+assert_defer "secrets: a pattern inside a temp copy's name under a home" "cat /home/someone/.claude.j?on.t*"
+assert_defer "secrets: a pattern inside a dated backup's name under a home" "cat /home/someone/.claude/backups/.claude.j?on.backup.*"
+assert_defer "secrets: a pattern inside a backup copy's name under ~name" "cat ~someone/.claude.j*on.backup"
+assert_defer "secrets: a pattern inside a temp copy's name under ~name" "cat ~someone/.cl*n.tmp.*"
+assert_defer "secrets: a pattern inside a dated backup's name under ~name" "cat ~someone/.claude/backups/.claude.j?on.backup.*"
 echo "### Recursive readers over a directory that holds secrets"
 # shellcheck disable=SC2088,SC2016 # the guard reads the words as written
 for dir in '~' '~/' '$HOME' '${HOME}' "$H" /home/someone /home/someone/ /home//someone/./ /root /etc /etc/ssh / // /Users/someone /private/etc /proc /dev \
