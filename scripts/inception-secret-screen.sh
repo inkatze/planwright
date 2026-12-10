@@ -162,7 +162,8 @@ trap 'exit 143' TERM
 
 # Set only by a clean gitleaks pass below, after which the built-in rules
 # screen only the files holding a NUL byte, or for --staged the files git
-# lists as binary. Never taken from the environment.
+# lists as binary and any other holding a NUL byte. Never taken from the
+# environment.
 gl_passed=0
 
 # --- gitleaks, when it is available and not opted out ----------------------
@@ -429,7 +430,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # its leading bytes (an archive, whatever it is called), skips it whole and
   # still reports no leaks. The built-in rules below read raw bytes, so they
   # take every file holding a NUL byte (for --staged, every file git lists as
-  # binary); text stays gitleaks' alone to judge.
+  # binary as well); text without one stays gitleaks' alone to judge.
   gl_passed=1
 fi
 
@@ -456,10 +457,12 @@ unreadable=0
 tab=$(printf '\t')
 
 screen_file() {
-  # screen_file <path-to-read> <name-to-report> [all]
+  # screen_file <path-to-read> <name-to-report> [all|nul]
   #
   # `all` reads the file whatever it holds; the staged reader passes it for
-  # the files it has already chosen to read whole.
+  # the files it has already chosen to read whole. Any other value, `nul`
+  # included, reads it whole unless gitleaks passed, and then only if it holds
+  # a NUL byte.
   #
   # A file this cannot READ is not a file this may call clean. grep exits 2 on
   # an error (a mode nobody can read, a file that vanished mid-walk) and 1 on a
@@ -578,6 +581,8 @@ if [ "$staged" -eq 1 ]; then
     git check-attr -z --stdin diff <"$work/paths.z" >"$work/attr-tree.z" || exit 2
     tr '\0' '\n' <"$work/attr-index.z" >"$work/attr-index.txt" || exit 2
     tr '\0' '\n' <"$work/attr-tree.z" >"$work/attr-tree.txt" || exit 2
+    # check-attr -z prints three records per path (path, attribute, value), and
+    # a size cat-file could not give (`missing`) is read rather than trusted.
     awk '
       FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
       FILENAME == ARGV[2] { size[$1] = $2; next }
