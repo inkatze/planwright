@@ -24,7 +24,7 @@ eager_maintenance_arm() {
     /*) ;;
     *) return 1 ;;
   esac
-  mkdir -p "$2" || return 1
+  mkdir -p -- "$2" || return 1
   if [ ! -s "$2/config" ]; then
     printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n' \
       >"$2/config" || return 1
@@ -56,7 +56,7 @@ eager_maintenance_arm() {
     done
     git -C "$1" hash-object --no-filters --stdin-paths <"$2/paths" >"$2/ids" || return 1
     paste "$2/ids" "$2/paths" | awk -F '\t' '$1 ~ /^17/ { print $2 }' | head -n 2 >"$2/found" || return 1
-    [ "$(wc -l <"$2/found")" -lt 2 ] || mv "$2/found" "$2/seeds" || return 1
+    [ "$(wc -l <"$2/found")" -lt 2 ] || mv -- "$2/found" "$2/seeds" || return 1
   done
   git -C "$1" hash-object -w --no-filters --stdin-paths <"$2/seeds" >"$2/written" || return 1
   while read -r _em_id; do
