@@ -25,8 +25,11 @@ eager_maintenance_arm() {
     *) return 1 ;;
   esac
   mkdir -p -- "$2" || return 1
+  # The tasks are named, not left to the strategy: the geometric one git 2.54
+  # made the default leaves the gc task out, and its own repack would pack the
+  # sampled objects away at the first commit, disarming every later one.
   if [ ! -s "$2/config" ]; then
-    printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n[eagerMaintenance]\n\tarmed = true\n' \
+    printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n[maintenance "gc"]\n\tenabled = true\n[maintenance "geometric-repack"]\n\tenabled = false\n[eagerMaintenance]\n\tarmed = true\n' \
       >"$2/config" || return 1
   fi
   _em_dir=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
