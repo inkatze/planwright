@@ -98,7 +98,8 @@ else
   fail "an armed repository with the maintenance off was packed"
 fi
 # A git older than the maintenance.auto key runs gc --auto straight from a
-# commit, which only gc.auto stops, so the off switch must hold against it.
+# commit, and an explicit maintenance run --auto ignores maintenance.auto;
+# gc.auto alone stops both, so the off switch must hold against each.
 blob=$(git -C "$tmp/off" rev-parse HEAD:f-one) || fail "could not read the off repository's blob"
 git -C "$tmp/off" gc --auto || fail "the off repository's gc --auto failed"
 git -C "$tmp/off" maintenance run --auto || fail "the off repository's maintenance run failed"
