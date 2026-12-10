@@ -576,9 +576,12 @@ if [ "$staged" -eq 1 ]; then
     cut -f2- "$work/staged.txt" >"$work/paths.txt" || exit 2
     tr '\n' '\0' <"$work/paths.txt" >"$work/paths.z" || exit 2
     # The index's attributes and the work tree's both count: which one git
-    # read for --numstat depends on the work tree.
-    git check-attr --cached -z --stdin diff <"$work/paths.z" >"$work/attr-index.z" || exit 2
-    git check-attr -z --stdin diff <"$work/paths.z" >"$work/attr-tree.z" || exit 2
+    # read for --numstat depends on the work tree. The paths are relative to
+    # the top level and check-attr reads them against its own directory, so it
+    # runs there.
+    top=$(git rev-parse --show-toplevel) || exit 2
+    git -C "$top" check-attr --cached -z --stdin diff <"$work/paths.z" >"$work/attr-index.z" || exit 2
+    git -C "$top" check-attr -z --stdin diff <"$work/paths.z" >"$work/attr-tree.z" || exit 2
     tr '\0' '\n' <"$work/attr-index.z" >"$work/attr-index.txt" || exit 2
     tr '\0' '\n' <"$work/attr-tree.z" >"$work/attr-tree.txt" || exit 2
     # check-attr -z prints three records per path (path, attribute, value), and

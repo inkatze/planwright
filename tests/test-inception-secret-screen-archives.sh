@@ -228,6 +228,19 @@ printf '*.pdf diff\n' >"$staged_wtattr/.gitattributes"
 cp "$staged_attr/notes.pdf" "$staged_wtattr/notes.pdf"
 (cd "$staged_wtattr" && git add notes.pdf) || exit 1
 
+# git lists staged paths from the top level while check-attr reads them
+# against the current directory, so a hand run from a subdirectory must still
+# find a path-anchored diff attribute.
+staged_sub_attr="$tmp/staged-sub-attr"
+fixture_repo "$staged_sub_attr" || exit 1
+mkdir -p "$staged_sub_attr/sub"
+printf '/sub/*.pdf diff\n' >"$staged_sub_attr/.gitattributes"
+{
+  printf 'x\0y\n'
+  cat "$src/key.pem"
+} >"$staged_sub_attr/sub/notes.pdf"
+(cd "$staged_sub_attr" && git add .gitattributes sub/notes.pdf) || exit 1
+
 # `:0:x` is git's spelling of stage 0 of `x`, so a staged file named `0:x`
 # must be read by its blob id, never by a `:<path>` lookup that reads `x`.
 staged_stage="$tmp/staged-stage"
@@ -345,6 +358,10 @@ run_cases() {
   rc=$?
   assert_eq "$label: a key in a staged .pdf a diff attribute makes text exits 1" "1" "$rc"
   assert_finding "$label: the diff-attribute finding names the path" "notes.pdf" "$out"
+  out="$(cd "$staged_sub_attr/sub" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: run from a subdirectory, a path-anchored diff attribute still counts (exit 1)" "1" "$rc"
+  assert_finding "$label: the subdirectory finding names the path" "sub/notes.pdf" "$out"
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?
   assert_eq "$label: a key in a staged .pdf a work-tree-only diff attribute makes text exits 1" "1" "$rc"
