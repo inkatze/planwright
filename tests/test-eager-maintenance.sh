@@ -107,6 +107,20 @@ else
   fail "a repository setting gc.autoDetach itself could not be armed"
 fi
 
+# A scratch path git prints quoted (a non-ASCII byte in its name) still arms,
+# so the reach check cannot rest on matching the path git reports.
+newrepo quoted
+if eager_maintenance_arm "$tmp/quoted" "$tmp/eager-$(printf '\303\251')"; then
+  commit_loose "$tmp/quoted" "$tmp/quoted/.git/objects" one
+  if [ $? -eq 1 ]; then
+    pass "a repository armed through a scratch path git quotes is packed"
+  else
+    fail "a repository armed through a scratch path git quotes kept its object loose"
+  fi
+else
+  fail "a repository could not be armed through a scratch path git quotes"
+fi
+
 # 4. An unarmed repository sharing the global file, its name extending the
 #    armed one's, is left alone.
 newrepo on2
