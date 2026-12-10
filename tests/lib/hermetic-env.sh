@@ -117,7 +117,8 @@ _he_arm() {
 # falls back to a path under HOME otherwise (the fleet home, and the installed
 # plugin record and overlays readers find under ~/.claude), and that is the
 # operator's. Plugin data is redirected only when set: unset, its readers
-# derive it from the claude dir, which is already the sentinel's.
+# either derive it from the claude dir, which is already the sentinel's, or
+# refuse without it.
 hermetic_env_sentinel() {
   for _he_v in $hermetic_env_pinned; do
     _he_arm "$_he_v" || return 1

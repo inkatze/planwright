@@ -38,14 +38,14 @@ eager_maintenance_arm() {
   # not read as configuration), so the repository must now see the marker
   # only the scratch configuration sets.
   [ "$(git -C "$1" config --get eagerMaintenance.armed)" = true ] || return 1
-  # The lowest threshold configuration can set still needs more than one
-  # object in the sampled directory, so two are written there; nothing refers
-  # to them, so a repack leaves them loose and every later commit trips it
-  # again.
   # A search that stopped partway left its list behind, and the numbering
   # restarts, so the list must too.
   [ -s "$2/seeds" ] || : >"$2/paths" || return 1
   _em_n=0
+  # The lowest threshold configuration can set still needs more than one
+  # object in the sampled directory, so two are written there; nothing refers
+  # to them, so a repack leaves them loose and every later commit trips it
+  # again.
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
     _em_stop=$((_em_n + 1024))

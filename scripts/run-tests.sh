@@ -446,11 +446,11 @@ if [ "${1:-}" = "--run-one" ]; then
   # sentinel, inside this run's log dir, just undetected. The writer arm is
   # redirected even when unset, since the claude dir then falls back to the
   # caller's home, with its installed plugins and overlays. The plugin-data
-  # arm is redirected only when set: unset, readers derive it from the claude
-  # dir, already the sentinel's. Each redirected arm is checked
-  # whole rather than at the leaf the resolver derives under it, so the check
-  # never depends on that layout: anything written there would have landed in
-  # the caller's own directory.
+  # arm is redirected only when set: unset, readers either derive it from the
+  # claude dir, already the sentinel's, or refuse without it. Each redirected
+  # arm is checked whole rather than at the leaf the resolver derives under it,
+  # so the check never depends on that layout: anything written there would
+  # have landed in the caller's own directory.
   #
   # The cleared variables are unset for the same reason: a root or overlay
   # path inherited from the caller would decide what the file reads. Turning

@@ -9,8 +9,9 @@
 # names. Every planted program only touches a marker file under the test's own
 # temp dir. Each case first proves its fixture live (the same read with plain
 # git must fire the marker), then asserts the guarded read leaves it absent.
-# The repositories are throwaway, the global config an empty file, the system
-# config off.
+# The repositories are throwaway, the global config a scratch file holding
+# only the eager-maintenance arming of the case that hides an object, the
+# system config off.
 #
 # UNTRUSTED_GIT_SCRIPTS points at another copy of scripts/ and
 # UNTRUSTED_GIT_KEEP_GOING=1 reports every failing case instead of the first,
