@@ -181,12 +181,12 @@ func TestOnlyTheReleaseTagIsPushed(t *testing.T) {
 		in  Intent
 		u   Update
 	}{
-		"another tag":            {releaser(), in, up("refs/tags/v1.5.0", a2, "refs/tags/v1.5.0", Zero)},
-		"a tag that exists":      {releaser(), in, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", a1)},
-		"a tag's deletion":       {releaser(), in, up("(delete)", Zero, "refs/tags/v1.4.0", a1)},
-		"a tag sent to a branch": {releaser(), in, up("refs/tags/v1.4.0", a2, "refs/heads/main", a1)},
-		"a tag from a worker":    {worker(), in, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero)},
-		"a tag nobody meant":     {releaser(), Intent{Verb: verb.Push, Branch: own}, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero)},
+		"another tag":                    {releaser(), in, up("refs/tags/v1.5.0", a2, "refs/tags/v1.5.0", Zero)},
+		"a tag that exists":              {releaser(), in, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", a1)},
+		"a tag's deletion":               {releaser(), in, up("(delete)", Zero, "refs/tags/v1.4.0", a1)},
+		"a tag sent to a branch":         {releaser(), in, up("refs/tags/v1.4.0", a2, "refs/heads/main", a1)},
+		"a tag from a worker":            {worker(), in, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero)},
+		"a tag nobody meant":             {releaser(), Intent{Verb: verb.Push, Branch: own}, up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero)},
 		"a release worker's branch push": {releaser(), Intent{Verb: verb.Push, Branch: "main"}, up("refs/heads/main", a2, "refs/heads/main", a1)},
 	} {
 		r := Judge(c.row, c.in, []Update{c.u}, descends)

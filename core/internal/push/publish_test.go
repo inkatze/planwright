@@ -3,6 +3,7 @@ package push
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,7 +39,7 @@ func newTree(t *testing.T) *tree {
 }
 
 func (r *tree) run(env []string, stdin string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.CommandContext(r.t.Context(), "git", args...)
 	cmd.Dir = r.dir
 	cmd.Env = append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + r.dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
@@ -195,12 +196,8 @@ func TestAPublishedSpecBranchIsNotMovedOtherwise(t *testing.T) {
 	m1 := r.commit(m0, map[string]string{"src/b.txt": "b\n"}, m0)
 	merged := func(def string, edit map[string]string) string {
 		all := map[string]string{}
-		for k, v := range signed {
-			all[k] = v
-		}
-		for k, v := range edit {
-			all[k] = v
-		}
+		maps.Copy(all, signed)
+		maps.Copy(all, edit)
 		return r.commit(def, all, s2, def)
 	}
 	h := merged(m1, nil)

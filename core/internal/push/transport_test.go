@@ -1,6 +1,7 @@
 package push
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -9,11 +10,11 @@ import (
 const home = "/home/op"
 
 func listing(settings ...Setting) string {
-	out := ""
+	var out strings.Builder
 	for _, s := range settings {
-		out += s.Scope + "\x00" + s.Origin + "\x00" + s.Key + "\n" + s.Value + "\x00"
+		out.WriteString(s.Scope + "\x00" + s.Origin + "\x00" + s.Key + "\n" + s.Value + "\x00")
 	}
-	return out
+	return out.String()
 }
 
 func origin() Setting {
