@@ -60,8 +60,9 @@ EOF
   _em_n=0
   # The lowest threshold configuration can set still needs more than one
   # object in the sampled directory, so two are written there; nothing refers
-  # to them, so the gc task's repack leaves them loose and every later commit
-  # trips it again.
+  # to them, so the gc task's incremental repack leaves them loose and each
+  # later commit trips it again, until gc.autoPackLimit's all-into-one repack
+  # packs them away.
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
     _em_stop=$((_em_n + 1024))
