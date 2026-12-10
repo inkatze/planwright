@@ -97,6 +97,16 @@ if commit_loose "$tmp/off" "$tmp/off/.git/objects" one; then
 else
   fail "an armed repository with the maintenance off was packed"
 fi
+# A git older than the maintenance.auto key runs gc --auto straight from a
+# commit, which only gc.auto stops, so the off switch must hold against it.
+blob=$(git -C "$tmp/off" rev-parse HEAD:f-one) || fail "could not read the off repository's blob"
+git -C "$tmp/off" gc --auto || fail "the off repository's gc --auto failed"
+git -C "$tmp/off" maintenance run --auto || fail "the off repository's maintenance run failed"
+if [ -f "$tmp/off/.git/objects/${blob%"${blob#??}"}/${blob#??}" ]; then
+  pass "an armed repository with the maintenance off survives an explicit automatic run"
+else
+  fail "an armed repository with the maintenance off was packed by an explicit automatic run"
+fi
 
 # A repository that sets the arming's own gc keys itself is still armed.
 newrepo detach
