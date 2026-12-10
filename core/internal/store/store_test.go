@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +14,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 )
@@ -774,6 +778,56 @@ func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
 	}
 	if past := s.one(t, "SELECT count(*) FROM decisions WHERE log_offset >= ?", size); past != "0" {
 		t.Errorf("%s indexed lines start past the end of the %d-byte log", past, size)
+	}
+}
+
+// heldIn and letGo hold a statement that calls test_hold() until the test lets
+// it go.
+var heldIn, letGo chan struct{}
+
+var registerHold = sync.OnceValue(func() error {
+	return sqlite.RegisterScalarFunction("test_hold", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		heldIn <- struct{}{}
+		<-letGo
+		return int64(0), nil
+	})
+})
+
+// A cancel landing while a decision is being indexed does not interrupt the
+// INSERT: SQLite rolls back the whole transaction when it interrupts one,
+// freeing the write lock before the log could be trimmed.
+func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
+	if err := registerHold(); err != nil {
+		t.Fatal(err)
+	}
+	o := options(t)
+	s := open(t, o)
+	// The count after the hold runs long enough for an interrupt to land.
+	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER hold AFTER INSERT ON decisions BEGIN
+		SELECT test_hold();
+		SELECT count(*) FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 5000) SELECT x FROM c);
+	END`); err != nil {
+		t.Fatal(err)
+	}
+	heldIn, letGo = make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	got := make(chan error, 1)
+	go func() {
+		got <- s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	}()
+	<-heldIn
+	cancel()
+	close(letGo)
+	if err := <-got; err != nil {
+		t.Fatalf("a decision cancelled while it was indexed: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(o.Dir, logName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := s.one(t, "SELECT count(*) FROM decisions WHERE log_offset = 0"); rows != "1" || fi.Size() == 0 {
+		t.Errorf("%s index rows over a %d-byte log", rows, fi.Size())
 	}
 }
 

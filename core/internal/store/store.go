@@ -367,11 +367,14 @@ func resolved(p string) string {
 
 // write runs f in one transaction holding the write lock from the start.
 //
-// Only write ends the transaction. database/sql rolls back a transaction whose
-// context ends, which would free the lock while f still runs, so a callback
-// undoing work outside the database (LogDecision's truncate) could undo
-// another writer's work too. ctx can end the wait for the lock; once the lock
-// is held, it reaches f only through the statements f runs with it.
+// database/sql rolls back a transaction whose context ends, freeing the lock
+// while f may still be undoing work outside the database (LogDecision's
+// truncate) and so undoing another writer's work too; the transaction runs on
+// a context the caller's cancel does not end. ctx can still end the wait for
+// the lock, and reaches f through the statements f runs with it. SQLite also
+// rolls back the whole transaction when a cancel interrupts a write statement,
+// so a statement whose failure f undoes outside the database must not run on
+// ctx.
 func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -665,7 +668,10 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 		_, err = f.Write(append(line, '\n'))
 		err = errors.Join(err, f.Close())
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+			err = ctx.Err()
+		}
+		if err == nil {
+			_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
 				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 		}
 		if err != nil {
