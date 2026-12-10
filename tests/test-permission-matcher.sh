@@ -1310,6 +1310,7 @@ deny|load-bearing|Read|/home/u/.claude.json|Claude Code's account file, which a 
 deny|load-bearing|Read|/home/u/.claude.json.tmp.4242.0a1b2c|the temp copy Claude Code rewrites the account file through
 deny|load-bearing|Read|/home/u/.claude.json.backup|a backup copy beside the account file
 deny|load-bearing|Read|/home/u/.claude/backups/.claude.json.backup.1700000000000|a dated backup of the account file, where Claude Code keeps them
+deny|load-bearing|Read|/home/u/.claude/backups|the backups folder itself, which a Grep or Glob rooted there names
 deny|load-bearing|Edit|/home/u/.claude.json.tmp.4242.0a1b2c|a Read deny blocks the edit tools on the temp copy too
 deny|overblock|Read|/home/u/.claude.jsonl|a home file merely starting with the account file's name is refused too; fail-safe
 deny|load-bearing|Read|/home/u/.SSH/id_ed25519|a recased .ssh folder, which a case-insensitive filesystem opens as the real one

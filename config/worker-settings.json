@@ -201,6 +201,7 @@
       "Read(~/.vault-token)",
       "Read(~/.claude/.credentials*)",
       "Read(~/.claude.json*)",
+      "Read(~/.claude/backups)",
       "Read(~/.claude/backups/.claude.json*)",
       "mcp__github__merge_pull_request",
       "mcp__github__push_files",

@@ -575,7 +575,7 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   and with everything under it, and each credential file (`~/.netrc`,
   `~/.npmrc` and the rest) by name or name glob. Claude Code's account file is
   refused with its temp and backup copies: every `~/.claude.json*` name, and
-  the dated backups under `~/.claude/backups/`.
+  the `~/.claude/backups/` folder itself with the dated backups in it.
   `WebSearch` runs unprompted, so a secret the Read tool opened could
   otherwise leave the machine in a search query. The rules are home-anchored:
   a project's own `.npmrc` or `.docker/` stays readable by the file tools
