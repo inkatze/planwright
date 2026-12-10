@@ -26,7 +26,7 @@ eager_maintenance_arm() {
   esac
   mkdir -p -- "$2" || return 1
   if [ ! -s "$2/config" ]; then
-    printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n' \
+    printf '[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tauto = true\n\tautoDetach = false\n[eagerMaintenance]\n\tarmed = true\n' \
       >"$2/config" || return 1
   fi
   _em_dir=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
@@ -35,17 +35,17 @@ eager_maintenance_arm() {
   printf '[includeIf "gitdir:%s"]\n\tpath = %s\n[includeIf "gitdir:%s/"]\n\tpath = %s\n' \
     "$_em_dir" "$2/config" "$_em_dir" "$2/config" >>"$GIT_CONFIG_GLOBAL" || return 1
   # An append can succeed and still reach nothing (/dev/null, a file git does
-  # not read as configuration), so the repository must now see the setting.
-  case $(git -C "$1" config --show-origin --get gc.autoDetach) in
-    "file:$2/config"*) ;;
-    *) return 1 ;;
-  esac
+  # not read as configuration), so the repository must now see the marker
+  # only the scratch configuration sets.
+  [ "$(git -C "$1" config --get eagerMaintenance.armed)" = true ] || return 1
   # The lowest threshold configuration can set still needs more than one
   # object in the sampled directory, so two are written there; nothing refers
   # to them, so a repack leaves them loose and every later commit trips it
   # again.
-  _em_n=0
+  # A search that stopped partway left its list behind, and the numbering
+  # restarts, so the list must too.
   [ -s "$2/seeds" ] || : >"$2/paths" || return 1
+  _em_n=0
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
     _em_stop=$((_em_n + 1024))

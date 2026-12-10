@@ -39,8 +39,9 @@ newrepo() {
   git init -q -b main "$tmp/$1" || fail "could not create the $1 repository"
 }
 
-# commit_loose <checkout> <objects-dir> <content>: commit a new file and
-# succeed when its blob is still a loose object under <objects-dir>.
+# commit_loose <checkout> <objects-dir> <content>: commit a new file; 0 when
+# its blob is still a loose object under <objects-dir>, 1 when it was packed,
+# 2 when the commit itself failed.
 commit_loose() {
   printf '%s\n' "$3" >"$1/f-$3"
   git -C "$1" add "f-$3" || return 2
@@ -67,6 +68,17 @@ else
   fail "an armed repository with the maintenance on was packed at $packed of 3 commits"
 fi
 
+# A second repository armed through the same scratch, its sampled objects
+# already chosen, packs too.
+newrepo again
+eager_maintenance_arm "$tmp/again" "$tmp/eager" || fail "a second repository could not be armed"
+commit_loose "$tmp/again" "$tmp/again/.git/objects" one
+if [ $? -eq 1 ]; then
+  pass "a second repository armed through the same scratch is packed"
+else
+  fail "a second repository armed through the same scratch kept its object loose"
+fi
+
 # 2. A commit in a linked worktree of the armed repository packs too.
 git -C "$tmp/on" worktree add -q "$tmp/on-wt" -b side || fail "could not add a linked worktree"
 commit_loose "$tmp/on-wt" "$tmp/on/.git/objects" side
@@ -86,6 +98,15 @@ else
   fail "an armed repository with the maintenance off was packed"
 fi
 
+# A repository that sets the arming's own gc keys itself is still armed.
+newrepo detach
+git -C "$tmp/detach" config gc.autoDetach true
+if eager_maintenance_arm "$tmp/detach" "$tmp/eager"; then
+  pass "a repository setting gc.autoDetach itself is still armed"
+else
+  fail "a repository setting gc.autoDetach itself could not be armed"
+fi
+
 # 4. An unarmed repository sharing the global file, its name extending the
 #    armed one's, is left alone.
 newrepo on2
@@ -99,9 +120,18 @@ else
   fail "an unarmed repository beside an armed one was packed ($loose of 3 loose)"
 fi
 
-# 5. A global file the arming cannot scope to the repository refuses.
+# 5. A global file the arming cannot scope to the repository refuses. The
+#    relative one names a real file from the repository, so only the
+#    absolute-path rule refuses it.
 newrepo refuse
-for g in relative/gitconfig /dev/null ''; do
+mkdir -p "$tmp/refuse/relative"
+: >"$tmp/refuse/relative/gitconfig"
+if (cd "$tmp/refuse" && GIT_CONFIG_GLOBAL=relative/gitconfig && eager_maintenance_arm "$tmp/refuse" "$tmp/eager"); then
+  fail "the arming succeeded with a relative GIT_CONFIG_GLOBAL"
+else
+  pass "the arming refuses a relative GIT_CONFIG_GLOBAL"
+fi
+for g in /dev/null ''; do
   if (GIT_CONFIG_GLOBAL=$g && eager_maintenance_arm "$tmp/refuse" "$tmp/eager"); then
     fail "the arming succeeded with GIT_CONFIG_GLOBAL='$g'"
   else
@@ -115,14 +145,21 @@ else
 fi
 
 # 6. A scratch directory left by an arming that stopped partway through its
-#    search still yields two distinct sampled objects.
-n=0
-while :; do
-  n=$((n + 1))
-  id=$(printf '%s\n' "$n" | git hash-object --stdin) || break
-  case $id in 17*) break ;; esac
+#    search still yields two distinct sampled objects. The stopped search is
+#    planted as the arming leaves it: a candidate file named by its number,
+#    holding that number, and the paths list naming it, here the first
+#    candidate the sample would pick.
+mkdir -p "$tmp/cands" "$tmp/partial"
+i=0
+while [ "$i" -lt 1024 ]; do
+  i=$((i + 1))
+  printf '%s\n' "$i" >"$tmp/cands/$i"
+  printf '%s\n' "$tmp/cands/$i" >>"$tmp/cands/paths"
 done
-mkdir -p "$tmp/partial"
+git hash-object --no-filters --stdin-paths <"$tmp/cands/paths" >"$tmp/cands/ids" \
+  || fail "could not hash the candidates"
+n=$(paste "$tmp/cands/ids" "$tmp/cands/paths" | awk -F '\t' '$1 ~ /^17/ { n = split($2, p, "/"); print p[n]; exit }')
+[ -n "$n" ] || fail "no candidate's id starts with 17"
 printf '%s\n' "$n" >"$tmp/partial/$n"
 printf '%s\n' "$tmp/partial/$n" >"$tmp/partial/paths"
 newrepo resumed
