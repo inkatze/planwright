@@ -159,10 +159,55 @@ fixture_repo "$staged_type" || exit 1
 cp "$leaky/k.tar" "$staged_type/notes.txt"
 (cd "$staged_type" && git add notes.txt) || exit 1
 
+# A submodule entry (a gitlink) records a commit id and holds no file content,
+# so adding or moving one has nothing to screen. A file that takes a
+# submodule's place is content again and is still read.
+gitlink_sha=$(git -C "$staged_type" rev-parse HEAD) || exit 1
+staged_sub_add="$tmp/staged-sub-add"
+fixture_repo "$staged_sub_add" || exit 1
+(cd "$staged_sub_add" && git update-index --add --cacheinfo "160000,$gitlink_sha,sm") || exit 1
+
+staged_sub_move="$tmp/staged-sub-move"
+fixture_repo "$staged_sub_move" || exit 1
+(cd "$staged_sub_move" && git update-index --add --cacheinfo "160000,$gitlink_sha,sm" \
+  && git commit --no-verify -qm init && git rm -q --cached sm \
+  && git update-index --add --cacheinfo "160000,$gitlink_sha,sm2") >/dev/null 2>&1 || exit 1
+case "$(cd "$staged_sub_move" && git diff --cached --name-status)" in
+  R*) echo "ok: fixture: the moved submodule stages as a rename" ;;
+  *)
+    echo "FAIL: fixture: the moved submodule did not stage as a rename" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+
+staged_sub_file="$tmp/staged-sub-file"
+fixture_repo "$staged_sub_file" || exit 1
+(cd "$staged_sub_file" && git update-index --add --cacheinfo "160000,$gitlink_sha,sm" \
+  && git commit --no-verify -qm init && git rm -q --cached sm) >/dev/null 2>&1 || exit 1
+cp "$leaky/k.tar" "$staged_sub_file/sm"
+(cd "$staged_sub_file" && git add sm) || exit 1
+
 locked="$tmp/locked"
 mkdir -p "$locked"
 cp "$leaky/k.tar" "$locked/blob.bin"
 printf 'nothing to see here\n' >"$locked/a.md"
+
+submodule_cases() {
+  # submodule_cases <label> <screen function>
+  out="$(cd "$staged_sub_add" && "$2" --staged 2>&1)"
+  rc=$?
+  assert_eq "$1: a staged submodule passes (exit 0)" "0" "$rc"
+  out="$(cd "$staged_sub_move" && "$2" --staged 2>&1)"
+  rc=$?
+  assert_eq "$1: a moved submodule passes (exit 0)" "0" "$rc"
+  out="$(cd "$staged_sub_file" && "$2" --staged 2>&1)"
+  rc=$?
+  assert_eq "$1: a file holding a key in a submodule's place exits 1" "1" "$rc"
+  assert_finding "$1: the finding names the former submodule path" "sm" "$out"
+}
+
+builtin_screen() { PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$@"; }
+submodule_cases "built-in screen" builtin_screen
 
 run_cases() {
   # run_cases <label> <PATH for the run>
@@ -217,6 +262,8 @@ run_cases() {
   rc=$?
   assert_eq "$label: a staged name with a newline refuses (exit 2)" "2" "$rc"
   assert_contains "$label: the refusal names the newline" "contains a newline" "$out"
+
+  submodule_cases "$label" screen
 
   chmod 000 "$locked/blob.bin"
   if [ -r "$locked/blob.bin" ]; then

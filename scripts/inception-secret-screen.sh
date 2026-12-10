@@ -506,9 +506,15 @@ if [ "$staged" -eq 1 ]; then
   #
   # `core.quotePath=false` and `-z` because the default spelling of this command
   # C-quotes any non-ASCII path, and the blob then does not resolve under that
-  # literal name. R and T because git files an edited, renamed file as a rename
-  # and a symlink replaced by a file as a type change, and both carry new content.
-  git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMRT \
+  # literal name. T because git files a symlink replaced by a file as a type
+  # change, which carries new content; --no-renames reports a renamed file as
+  # an addition under its new name, so it is read like any other.
+  #
+  # --raw for each entry's staged mode: a submodule (mode 160000) records a
+  # commit id and has no content here to screen, and its blob does not
+  # resolve, so it is left out rather than refused. A file that takes a
+  # submodule's place has a file mode and is read.
+  git -c core.quotePath=false diff --cached --raw -z --no-renames --diff-filter=ACMRT \
     >"$work/staged.z" || exit 2
 
   # The read below is line-oriented, and POSIX sh cannot split on NUL, so a path
@@ -522,7 +528,14 @@ if [ "$staged" -eq 1 ]; then
     echo "inception-secret-screen: rename it, or bypass deliberately with --no-verify" >&2
     exit 2
   fi
-  tr '\0' '\n' <"$work/staged.z" >"$work/staged.txt" || exit 2
+  # Each entry is two records, `:<old mode> <new mode> <ids> <status>` and the
+  # path. Two steps, not a pipeline, so a failed tr cannot hand awk a short
+  # list.
+  tr '\0' '\n' <"$work/staged.z" >"$work/staged.raw" || exit 2
+  awk '
+    NR % 2 == 1 { mode = $2; next }
+    mode != "160000" { print }
+  ' "$work/staged.raw" >"$work/staged.txt" || exit 2
   n=0
   unreadable=0
   while IFS= read -r rel; do
