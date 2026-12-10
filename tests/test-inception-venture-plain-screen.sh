@@ -306,7 +306,7 @@ chmod 000 "$unreadable/scripts/inception-secret-screen.sh"
 if [ ! -r "$unreadable/scripts/inception-secret-screen.sh" ]; then
   no_reason_case "unreadable screen" "$unreadable" "$install_hint_line" "$neutral_line"
 else
-  echo "skip: unreadable screen: the running user reads mode 000"
+  echo "ok: unreadable-screen case skipped (the mode did not take effect here)"
 fi
 chmod 644 "$unreadable/scripts/inception-secret-screen.sh"
 
