@@ -673,6 +673,8 @@ func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 			err = ctx.Err()
 		}
 		if err == nil {
+			// Not ctx: an interrupted INSERT rolls back the transaction and
+			// frees the lock before the truncate below runs.
 			_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
 				d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 		}
