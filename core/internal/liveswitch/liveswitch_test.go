@@ -1,7 +1,7 @@
 package liveswitch
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -159,26 +159,37 @@ func (f *fixture) one(q string) string {
 	return v.String
 }
 
-// logged reads the live switch's lines of the decision log.
+// logged reads the live switch's lines of the decision log, by the index as
+// every reader does: a line no row indexes was never logged.
 func (f *fixture) logged() []store.DecisionEntry {
 	f.t.Helper()
-	file, err := os.Open(filepath.Join(f.dir, "decisions.jsonl"))
+	b, err := os.ReadFile(filepath.Join(f.dir, "decisions.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	defer file.Close()
+	rows, err := f.db().QueryContext(context.Background(), "SELECT log_offset FROM decisions WHERE tier='live-switch' ORDER BY log_offset")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
 	var out []store.DecisionEntry
-	for sc := bufio.NewScanner(file); sc.Scan(); {
-		var d store.DecisionEntry
-		if err := json.Unmarshal(sc.Bytes(), &d); err != nil {
+	for rows.Next() {
+		var at int64
+		if err := rows.Scan(&at); err != nil {
 			f.t.Fatal(err)
 		}
-		if d.Tier == "live-switch" {
-			out = append(out, d)
+		line, _, _ := bytes.Cut(b[min(at, int64(len(b))):], []byte("\n"))
+		var d store.DecisionEntry
+		if err := json.Unmarshal(line, &d); err != nil {
+			f.t.Fatal(err)
 		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		f.t.Fatal(err)
 	}
 	return out
 }
