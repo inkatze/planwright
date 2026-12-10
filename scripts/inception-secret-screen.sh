@@ -11,7 +11,10 @@
 # real coverage installs gitleaks and gets it automatically; the built-in
 # screen is the floor, not the ceiling. gitleaks always runs with this
 # install's config/inception-gitleaks.toml, never a repository's own config or
-# GITLEAKS_CONFIG; with that file missing the screen exits 2.
+# GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips
+# what it takes for binary, so after it passes, the built-in screen still reads
+# every file holding a NUL byte (an uncompressed archive, say); for --staged,
+# every file git lists as binary, and any other holding a NUL byte.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -33,7 +36,9 @@
 #   environment error, which includes a path it cannot vouch for: content it
 #   cannot read, or a path argument that is itself a symbolic link to a
 #   directory (name the directory). A link met inside a walked directory is
-#   neither followed nor refused: what it points at is not screened.
+#   neither followed nor refused: what it points at is not screened. Under
+#   --staged a submodule entry is skipped, not refused: it records a commit id
+#   and holds no content to screen.
 #
 # Environment:
 #   PLANWRIGHT_SECRET_SCREEN_TOOL   auto (default) | gitleaks | none
@@ -44,6 +49,9 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A replace ref would hand the reader a stand-in for a blob, not what is staged.
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
 
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 
@@ -147,6 +155,19 @@ esac
 # and the scaffolded hook reads that failure as a refused commit.
 work=$(mktemp -d "${TMPDIR:-/tmp}/inception-secret-screen.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
+# The scratch directory holds copies of what is screened, possibly a secret.
+# /bin/sh runs no EXIT trap when a signal ends it, so each one exits instead.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 131' QUIT
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
+
+# Set only by a clean gitleaks pass below, after which the built-in rules
+# screen only the files holding a NUL byte, or for --staged the files git
+# lists as binary and any other holding a NUL byte. Never taken from the
+# environment.
+gl_passed=0
 
 # --- gitleaks, when it is available and not opted out ----------------------
 #
@@ -344,7 +365,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
     gitleaks_run $gl_git --staged --no-banner --redact || srrc=$?
     case $srrc in
-      0) exit 0 ;;
+      # Falls through: --staged takes no paths, so the loop below only sets
+      # gl_passed before the built-in staged reader runs.
+      0) ;;
       1)
         echo "inception-secret-screen: gitleaks flagged staged content (output redacted above)" >&2
         exit 1
@@ -405,7 +428,13 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     [ "$prc" -eq 0 ] || rc=1
   done
-  exit "$rc"
+  [ "$rc" -eq 0 ] || exit "$rc"
+  # A clean pass is not the verdict yet. gitleaks takes a file for binary from
+  # its leading bytes (an archive, whatever it is called), skips it whole and
+  # still reports no leaks. The built-in rules below read raw bytes, so they
+  # take every file holding a NUL byte (for --staged, every file git lists as
+  # binary as well); text without one stays gitleaks' alone to judge.
+  gl_passed=1
 fi
 
 # --- built-in screen -------------------------------------------------------
@@ -431,7 +460,12 @@ unreadable=0
 tab=$(printf '\t')
 
 screen_file() {
-  # screen_file <path-to-read> <name-to-report>
+  # screen_file <path-to-read> <name-to-report> [all|nul]
+  #
+  # `all` reads the file whatever it holds; the staged reader passes it for
+  # the files it has already chosen to read whole. Any other value, `nul`
+  # included, reads it whole unless gitleaks passed, and then only if it holds
+  # a NUL byte.
   #
   # A file this cannot READ is not a file this may call clean. grep exits 2 on
   # an error (a mode nobody can read, a file that vanished mid-walk) and 1 on a
@@ -442,6 +476,12 @@ screen_file() {
   if [ ! -r "$1" ]; then
     printf '%s\n' "inception-secret-screen: cannot read $(sanitize_printable "$2" '(unprintable path)'); refusing to pass it unscreened" >&2
     unreadable=1
+    return
+  fi
+  # The same test as the directory walk's filter below. A read tr fails counts
+  # as a NUL byte, so the file goes on to grep rather than past it.
+  if [ "${3:-}" != all ] && [ "$gl_passed" -eq 1 ] \
+    && [ "$({ tr -dc '\000' <"$1" || printf x; } | wc -c)" -eq 0 ]; then
     return
   fi
   oIFS2=$IFS
@@ -488,8 +528,17 @@ if [ "$staged" -eq 1 ]; then
   #
   # `core.quotePath=false` and `-z` because the default spelling of this command
   # C-quotes any non-ASCII path, and the blob then does not resolve under that
-  # literal name.
-  git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACM \
+  # literal name. T because git files a symlink replaced by a file as a type
+  # change, which carries new content; --no-renames reports a renamed file as
+  # an addition under its new name, so it is read like any other.
+  #
+  # --raw for each entry's staged mode: a submodule (mode 160000) records a
+  # commit id and has no content here to screen, and its blob does not
+  # resolve, so it is left out rather than refused. A file that takes a
+  # submodule's place has a file mode and is read.
+  # The full blob id is kept and read by itself: `:<path>` is a revision
+  # spelling, and a file named `0:x` resolves as stage 0 of `x`.
+  git -c core.quotePath=false diff --cached --raw -z --no-abbrev --no-renames --diff-filter=ACMRT \
     >"$work/staged.z" || exit 2
 
   # The read below is line-oriented, and POSIX sh cannot split on NUL, so a path
@@ -503,24 +552,120 @@ if [ "$staged" -eq 1 ]; then
     echo "inception-secret-screen: rename it, or bypass deliberately with --no-verify" >&2
     exit 2
   fi
-  tr '\0' '\n' <"$work/staged.z" >"$work/staged.txt" || exit 2
+  # Each entry is two records, `:<old mode> <new mode> <old id> <new id>
+  # <status>` and the path, turned into `<new id><TAB><path>`. Two steps, not
+  # a pipeline, so a failed tr cannot hand awk a short list.
+  tr '\0' '\n' <"$work/staged.z" >"$work/staged.raw" || exit 2
+  awk '
+    NR % 2 == 1 { mode = $2; id = $4; next }
+    mode != "160000" { print id "\t" $0 }
+  ' "$work/staged.raw" >"$work/staged.txt" || exit 2
+  # Each entry is then marked `all` (read it whole) or `nul` (read it only if
+  # it holds a NUL byte), or dropped. Without a gitleaks pass, all are `all`.
+  #
+  # After a clean gitleaks pass, the files git lists as binary (`-` in
+  # --numstat) are `all`: gitleaks' staged scan reads git's diff and never saw
+  # them, a text file marked -diff included. git calls a file text from its
+  # first 8000 bytes, or because a diff attribute says so, while gitleaks may
+  # still skip it by name (a .pdf, say), so a larger text file, or one with a
+  # diff attribute, is `nul`. Every other text file holds no NUL byte at all
+  # and is dropped, which spares a large commit a read of every blob.
+  if [ "$gl_passed" -eq 1 ]; then
+    git -c core.quotePath=false diff --cached --numstat -z --no-renames --diff-filter=ACMRT \
+      >"$work/numstat.z" || exit 2
+    tr '\0' '\n' <"$work/numstat.z" >"$work/numstat.txt" || exit 2
+    cut -f1 "$work/staged.txt" >"$work/ids.txt" || exit 2
+    git cat-file --batch-check='%(objectname) %(objectsize)' <"$work/ids.txt" >"$work/sizes.txt" || exit 2
+    cut -f2- "$work/staged.txt" >"$work/paths.txt" || exit 2
+    tr '\n' '\0' <"$work/paths.txt" >"$work/paths.z" || exit 2
+    # The index's attributes and the work tree's both count: which one git
+    # read for --numstat depends on the work tree. The paths are relative to
+    # the top level and check-attr reads them against its own directory, so it
+    # runs there.
+    top=$(git rev-parse --show-toplevel) || exit 2
+    git -C "$top" check-attr --cached -z --stdin diff <"$work/paths.z" >"$work/attr-index.z" || exit 2
+    git -C "$top" check-attr -z --stdin diff <"$work/paths.z" >"$work/attr-tree.z" || exit 2
+    tr '\0' '\n' <"$work/attr-index.z" >"$work/attr-index.txt" || exit 2
+    tr '\0' '\n' <"$work/attr-tree.z" >"$work/attr-tree.txt" || exit 2
+    # check-attr -z prints three records per path (path, attribute, value), and
+    # a blob cat-file could not size (`missing`) is marked `all`, so its read
+    # below fails and refuses it.
+    awk '
+      FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
+      FILENAME == ARGV[2] { size[$1] = $2; next }
+      FILENAME == ARGV[3] || FILENAME == ARGV[4] {
+        if (FNR % 3 == 1) p = $0
+        else if (FNR % 3 == 0 && $0 != "unspecified") attr[p] = 1
+        next
+      }
+      {
+        t = index($0, "\t"); id = substr($0, 1, t - 1); path = substr($0, t + 1)
+        if ((path in bin) || size[id] !~ /^[0-9]+$/) print "all\t" $0
+        else if ((path in attr) || size[id] + 0 > 8000) print "nul\t" $0
+      }
+    ' "$work/numstat.txt" "$work/sizes.txt" "$work/attr-index.txt" "$work/attr-tree.txt" \
+      "$work/staged.txt" >"$work/staged.marked" || exit 2
+    # The `nul` blobs are checked in one batch first. With no NUL byte among
+    # them, every one read, they are all dropped; otherwise each is checked on
+    # its own below. A failed read counts as a NUL byte: cat-file's marker
+    # goes round tr on fd 3, since tr keeps only NUL bytes.
+    awk -F "$tab" '$1 == "nul" { print $2 }' "$work/staged.marked" >"$work/nul-ids.txt" || exit 2
+    if [ -s "$work/nul-ids.txt" ]; then
+      nul_count=$({ { git cat-file --batch <"$work/nul-ids.txt" || printf x >&3; } \
+        | { tr -dc '\000' || printf x; }; } 3>&1 | wc -c)
+      if [ "$nul_count" -eq 0 ]; then
+        awk -F "$tab" '$1 != "nul"' "$work/staged.marked" >"$work/staged.kept" || exit 2
+        mv -- "$work/staged.kept" "$work/staged.marked" || exit 2
+      fi
+    fi
+  else
+    awk '{ print "all\t" $0 }' "$work/staged.txt" >"$work/staged.marked" || exit 2
+  fi
   n=0
   unreadable=0
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    read_mode=${entry%%"$tab"*}
+    entry=${entry#*"$tab"}
+    blob_id=${entry%%"$tab"*}
+    rel=${entry#*"$tab"}
     n=$((n + 1))
-    if git show ":$rel" >"$work/blob.$n" 2>/dev/null; then
-      screen_file "$work/blob.$n" "$rel"
+    if git cat-file blob "$blob_id" >"$work/blob.$n" 2>/dev/null; then
+      screen_file "$work/blob.$n" "$rel" "$read_mode"
+      rm -f "$work/blob.$n"
     else
       printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$rel" '(unprintable path)'); refusing to pass it unscreened" >&2
       unreadable=1
     fi
-  done <"$work/staged.txt"
+  done <"$work/staged.marked"
   if [ "$unreadable" -ne 0 ]; then
     echo "inception-secret-screen: some staged content could not be screened; commit refused" >&2
     exit 2
   fi
 else
+  # Several files and no gitleaks pass, as a directory walk hands each batch
+  # over: one grep for every rule over every file first. Exit 1 means nothing
+  # matched and every file was read, so the batch is clean; a match or an
+  # error goes file by file below, which names each finding or refusal.
+  if [ "$gl_passed" -eq 0 ] && [ "$npaths" -gt 1 ]; then
+    batch_files=1
+    for p in "$@"; do
+      if [ ! -f "$p" ]; then
+        batch_files=0
+        break
+      fi
+    done
+    if [ "$batch_files" -eq 1 ]; then
+      any_rule=$(printf '%s\n' "$rules" | awk '
+        { i = index($0, "\t"); if (i) { printf "%s(%s)", (n++ ? "|" : ""), substr($0, i + 1) } }
+      ') || any_rule=
+      if [ -n "$any_rule" ]; then
+        brc=0
+        grep -a -q -E -e "$any_rule" -- "$@" 2>/dev/null || brc=$?
+        [ "$brc" -eq 1 ] && exit 0
+      fi
+    fi
+  fi
   for p in "$@"; do
     if [ -d "$p" ]; then
       # Each file reaches the screen as an ARGUMENT, never as a line of text.
@@ -539,10 +684,37 @@ else
       # has copied the tree around — and losing it would break directory
       # screening entirely rather than degrading it.
       wrc=0
+      # After a clean gitleaks pass each batch is cut down to the files holding
+      # a NUL byte, plus any that cannot be read (the child refuses those), and
+      # the child screens them with the built-in rules alone. A batch with no
+      # NUL byte anywhere, every file read, is done in one pass; a failed cat
+      # or tr counts as a NUL byte, so that batch goes file by file, where an
+      # unreadable file is refused. cat's marker goes round tr on fd 3, since
+      # tr keeps only NUL bytes and would delete it.
+      walk_filter=''
+      if [ "$gl_passed" -eq 1 ]; then
+        # shellcheck disable=SC2016 # the child shell expands these, not this one
+        walk_filter='if [ "$({ { cat -- "$@" || printf x >&3; } | { tr -dc "\000" || printf x; }; } 3>&1 | wc -c)" -eq 0 ]; then
+            exit 0
+          fi
+          n=$#
+          while [ "$n" -gt 0 ]; do
+            f=$1
+            shift
+            n=$((n - 1))
+            if [ ! -r "$f" ] || [ "$({ tr -dc "\000" <"$f" || printf x; } | wc -c)" -ne 0 ]; then
+              set -- "$@" "$f"
+            fi
+          done
+          [ "$#" -gt 0 ] || exit 0
+          PLANWRIGHT_SECRET_SCREEN_TOOL=none
+          export PLANWRIGHT_SECRET_SCREEN_TOOL
+          '
+      fi
       # shellcheck disable=SC2016 # the child shell expands these, not this one
       PLANWRIGHT_SECRET_SCREEN_STATUS="$work/walk.rc" \
         find "$p" -name .git -prune -o -type f -exec /bin/sh -c \
-        '/bin/sh "$0" -- "$@" || printf "%s\n" "$?" >>"$PLANWRIGHT_SECRET_SCREEN_STATUS"' \
+        "$walk_filter"'/bin/sh "$0" -- "$@" || printf "%s\n" "$?" >>"$PLANWRIGHT_SECRET_SCREEN_STATUS"' \
         "$self" {} + || wrc=$?
       # find's own status, which is about the WALK rather than the findings. A
       # subdirectory it cannot descend into is skipped silently as far as the

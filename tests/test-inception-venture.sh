@@ -1163,8 +1163,8 @@ assert_eq "Z15 the refused push leaves the remote untouched" "$remote_before" "$
 git -C "$rv" reset -q --hard "$rv_base"
 
 # =========================================================================
-# Z16 — the screened push file never opens with bytes that look like a
-# binary format, which gitleaks' directory mode skips
+# Z16 — no screened push file opens with bytes that look like a binary
+# format, which gitleaks' directory mode skips
 # =========================================================================
 
 mkdir -p "$stubs/gl-head"
@@ -1172,20 +1172,131 @@ cat >"$stubs/gl-head/gitleaks" <<EOF
 #!/bin/sh
 # Record the first bytes of each scanned path; report clean.
 case "\$*" in *--help*) echo '--exit-code'; exit 0 ;; *planwright-canary*) exit 7 ;; esac
-[ "\$1" = dir ] && head -c 8 "\$2" >>"$tmp/gl-head.log" && printf '\n' >>"$tmp/gl-head.log"
+[ "\$1" = dir ] || exit 0
+if [ -d "\$2" ]; then
+  for f in "\$2"/*; do
+    head -c 8 "\$f" >>"$tmp/gl-head.log"; printf '\n' >>"$tmp/gl-head.log"
+    [ "\$(head -c 32774 "\$f" | tr -d ' ')" = planwrightventurepushscreen ] || printf 'short lead-in\n' >>"$tmp/gl-head.log"
+  done
+else
+  head -c 8 "\$2" >>"$tmp/gl-head.log" && printf '\n' >>"$tmp/gl-head.log"
+fi
 exit 0
 EOF
 chmod +x "$stubs/gl-head/gitleaks"
 rv_base=$(git -C "$rv" rev-parse HEAD)
-git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify --allow-empty -m '%PDF-1.4 looks like a document'
+# The message, a file's contents and the first path name each open a file of
+# their own in the screened directory, so each is given a PDF-like opening.
+printf '%%PDF-1.4\nnot really a document\n' >"$rv/%PDF-0 brochure.md"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m '%PDF-1.4 looks like a document'
 : >"$tmp/gl-head.log"
 PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
   venture save --push "$rv" "Share a commit whose message opens like a PDF"
-assert_not_contains "Z16 the screened push file does not open with the commit message" "%PDF" "$(cat "$tmp/gl-head.log")"
+assert_contains "Z16 the stub read the screened push files" "planwrig" "$(cat "$tmp/gl-head.log")"
+assert_not_contains "Z16 no screened push file opens with a message, a file or a path name" "%PDF" "$(cat "$tmp/gl-head.log")"
+# gitleaks' deepest file-type check reads an ISO image's marker at byte 32769,
+# so every screened file's fixed lead-in runs past it.
+assert_not_contains "Z16 every screened push file carries the full lead-in" "short lead-in" "$(cat "$tmp/gl-head.log")"
 git -C "$rv" reset -q --hard "$rv_base"
 # The stub reports clean, so that push went through; put both refs back.
 git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
 git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+
+# =========================================================================
+# Z28 — the push screen reads each outgoing file on its own, so one binary
+# file in a push does not send every text file through the built-in rules
+# =========================================================================
+
+# A doc quoting a bare key header: the built-in rules flag it, gitleaks does
+# not (it wants the whole block), and text is gitleaks' alone to judge.
+key_header="-----BEGIN RSA PRIVATE KEY""-----"
+printf 'logo\0bytes\n' >"$rv/logo.bin"
+printf 'A key file starts with %s.\n' "$key_header" >"$rv/key-format.md"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a binary file beside a doc quoting a key header"
+# The screened directory holds a copy of every outgoing file, so a push that
+# passes and one that is refused must both remove it.
+push_tmp="$tmp/push-tmp"
+mkdir -p "$push_tmp"
+PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$push_tmp" \
+  venture save --push "$rv" "Share a binary file and a doc"
+assert_eq "Z28 a binary file does not turn a doc quoting a key header into a refusal (exit 0)" 0 "$rc"
+assert_eq "Z28 a push that passes leaves no screened copies behind" "" "$(find "$push_tmp" -name 'inception-venture.*')"
+git -C "$rv" reset -q --hard "$rv_base"
+git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+
+remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)
+printf 'blob\0%s\n' "$key_header" >"$rv/keystore.bin"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a binary file holding a key header"
+PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$push_tmp" \
+  venture save --push "$rv" "Share a binary file holding a key"
+assert_eq "Z28 a key header inside a binary file still blocks the push (exit 1)" 1 "$rc"
+assert_contains "Z28 the refusal says why" "carries a credential" "$out"
+assert_eq "Z28 a refused push leaves no screened copies behind" "" "$(find "$push_tmp" -name 'inception-venture.*')"
+assert_eq "Z28 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
+git -C "$rv" reset -q --hard "$rv_base"
+
+# A replace ref changes what git reads for an object, not what a push sends,
+# so the push screen must read the real blob.
+remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)
+printf 'blob\0%s\n' "$key_header" >"$rv/replaced.bin"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a key hidden behind a replace ref"
+printf 'harmless\n' >"$tmp/harmless.txt"
+git -C "$rv" replace "$(git -C "$rv" rev-parse HEAD:replaced.bin)" "$(git -C "$rv" hash-object -w "$tmp/harmless.txt")"
+PATH="$stubs/gh-ok:$PATH" venture save --push "$rv" "Share a key behind a replace ref"
+assert_eq "Z28 a replace ref does not hide a key from the push screen (exit 1)" 1 "$rc"
+assert_eq "Z28 that refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
+git -C "$rv" replace -d "$(git -C "$rv" rev-parse HEAD:replaced.bin)" >/dev/null
+git -C "$rv" reset -q --hard "$rv_base"
+git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+
+# A push stopped mid-screen still removes the screened copies. The wrapper
+# records the venture script's pid (exec keeps it) and the stub signals that
+# process while the screen runs. QUIT and PIPE can arrive already ignored, and
+# an ignored signal cannot be trapped, so only TERM's exit code is pinned.
+# bash runs its EXIT trap on a fatal signal anyway, so where /bin/sh is bash
+# only the dash run can fail without the traps.
+mkdir -p "$stubs/gl-sig"
+cat >"$stubs/gl-sig/gitleaks" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *--help*) echo '--exit-code'; exit 0 ;;
+  *planwright-canary*) exit 7 ;;
+  *inception-venture.*) kill -s "$VENTURE_SIG" "$(cat "$VENTURE_PID_FILE")" ;;
+esac
+exit 0
+EOF
+chmod +x "$stubs/gl-sig/gitleaks"
+cat >"$stubs/venture-pid" <<'EOF'
+#!/bin/sh
+echo "$$" >"$VENTURE_PID_FILE"
+exec "$VENTURE_SH" "$VENTURE" "$@"
+EOF
+for runner in /bin/sh dash; do
+  if [ "$runner" = dash ] && ! command -v dash >/dev/null 2>&1; then
+    echo "ok: Z28 dash absent, the dash signal cases skipped"
+    continue
+  fi
+  for sig_rc in QUIT:131 PIPE:141 TERM:143; do
+    sig=${sig_rc%%:*}
+    sig_tmp="$tmp/push-sig-${runner##*/}-$sig"
+    mkdir -p "$sig_tmp"
+    out=$(PATH="$stubs/gl-sig:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$sig_tmp" \
+      VENTURE="$VENTURE" VENTURE_SH="$runner" VENTURE_SIG=$sig VENTURE_PID_FILE="$tmp/venture-$sig.pid" \
+      /bin/sh "$stubs/venture-pid" save --push "$rv" "Share while being stopped by $sig" 2>&1)
+    rc=$?
+    [ "$sig" != TERM ] || assert_eq "Z28 $runner: a push stopped by TERM exits 143" 143 "$rc"
+    assert_eq "Z28 $runner: a push stopped by $sig leaves no screened copies behind" "" "$(find "$sig_tmp" -name 'inception-venture.*')"
+    git -C "$rv" reset -q --hard "$rv_base"
+    git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+    git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+  done
+done
 
 if command -v gitleaks >/dev/null 2>&1; then
   remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)
@@ -1199,6 +1310,26 @@ if command -v gitleaks >/dev/null 2>&1; then
     venture save --push "$rv" "Share a leak behind a PDF-looking message"
   assert_eq "Z16 real gitleaks still screens a push opening like a PDF (exit 1)" 1 "$rc"
   assert_eq "Z16 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
+  git -C "$rv" reset -q --hard "$rv_base"
+
+  # A text file placing a tar marker and an ISO marker where they would sit
+  # behind a short lead-in (bytes 257 and 32769 of the screened file), then a
+  # key. gitleaks takes such a file for binary and skips it, and it holds no
+  # NUL byte for the built-in rules.
+  {
+    head -c 226 /dev/zero | tr '\0' 'a'
+    printf 'ustar'
+    head -c 32507 /dev/zero | tr '\0' 'b'
+    printf 'CD001\n'
+    printf -- '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" \
+      "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----"
+  } >"$rv/disguised.md"
+  git -C "$rv" add -A
+  git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a key behind file-type markers"
+  PATH="$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
+    venture save --push "$rv" "Share a key behind file-type markers"
+  assert_eq "Z16 real gitleaks screens a file whose markers sit past a short lead-in (exit 1)" 1 "$rc"
+  assert_eq "Z16 that refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
   git -C "$rv" reset -q --hard "$rv_base"
 fi
 
