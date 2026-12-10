@@ -7,9 +7,10 @@
 # Most cases run against a stub that flags the screen's self-check canary and
 # passes everything else, so a verdict other than clean can only be the
 # screen's own, and again against the real gitleaks where the host has one.
-# The staged submodule and stage-name cases, an unreadable file in a directory
-# and the directory-batch cases also run on the built-in screen alone, and the
-# scratch-cleanup cases use a stub that signals the screen mid-run.
+# The staged submodule, stage-name and replace-ref cases, an unreadable file
+# in a directory and the directory-batch cases also run on the built-in screen
+# alone, and the scratch-cleanup cases use a stub that signals the screen
+# mid-run.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
 set -u
@@ -497,6 +498,66 @@ else
   echo "FAIL: stub gitleaks: large staged text files took $trs tr starts" >&2
   failures=$((failures + 1))
 fi
+
+# The batch drops its files only when it read them all and found no NUL byte,
+# so a failed cat-file or tr there, or a blob cat-file cannot size, must send
+# each staged file on to its own read and NUL test. The shims fail those steps.
+staged_bigkey="$tmp/staged-bigkey"
+fixture_repo "$staged_bigkey" || exit 1
+{
+  head -c 9000 /dev/zero | tr '\0' 'a'
+  printf '\n'
+  cat "$src/key.pem"
+} >"$staged_bigkey/big.txt"
+(cd "$staged_bigkey" && git add big.txt) || exit 1
+real_git="$(command -v git)"
+batchfail="$tmp/batchfail"
+mkdir -p "$batchfail"
+cat >"$batchfail/git" <<GITSHIM
+#!/bin/sh
+case "\$1 \$2" in
+  "cat-file --batch" | "cat-file blob")
+    echo "fatal: read error" >&2
+    exit 128
+    ;;
+esac
+exec "$real_git" "\$@"
+GITSHIM
+chmod 755 "$batchfail/git"
+out="$(cd "$staged_bigkey" && PATH="$batchfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)"
+assert_eq "stub gitleaks: a failed batch read of large staged files refuses (exit 2)" "2" "$?"
+assert_contains "stub gitleaks: the failed batch goes file by file and refuses there" "big.txt; refusing to pass it unscreened" "$out"
+trdrain="$tmp/trdrain"
+mkdir -p "$trdrain"
+cat >"$trdrain/tr" <<TRSHIM
+#!/bin/sh
+if [ "\$1" = -dc ] && [ "\$2" = '\\000' ]; then
+  cat >/dev/null
+  echo "tr: read error" >&2
+  exit 1
+fi
+exec "$real_tr" "\$@"
+TRSHIM
+chmod 755 "$trdrain/tr"
+out="$(cd "$staged_bigkey" && PATH="$trdrain:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)"
+assert_eq "stub gitleaks: a failed NUL test of the staged batch is not taken as clean (exit 1)" "1" "$?"
+assert_finding "stub gitleaks: the failed-tr finding names the path" "big.txt" "$out"
+nosize="$tmp/nosize"
+mkdir -p "$nosize"
+cat >"$nosize/git" <<GITSHIM
+#!/bin/sh
+case "\$1 \$2" in
+  "cat-file --batch-check="*)
+    while read -r id; do printf '%s missing\n' "\$id"; done
+    exit 0
+    ;;
+esac
+exec "$real_git" "\$@"
+GITSHIM
+chmod 755 "$nosize/git"
+out="$(cd "$staged_bigkey" && PATH="$nosize:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)"
+assert_eq "stub gitleaks: a staged blob cat-file cannot size is read, not dropped (exit 1)" "1" "$?"
+assert_finding "stub gitleaks: the unsized finding names the path" "big.txt" "$out"
 
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it
