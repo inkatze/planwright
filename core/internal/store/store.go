@@ -368,13 +368,14 @@ func resolved(p string) string {
 // write runs f in one transaction holding the write lock from the start.
 //
 // database/sql rolls back a transaction whose context ends, freeing the lock
-// while f may still be undoing work outside the database, and so undoing
-// another writer's work too; the transaction runs on
-// a context the caller's cancel does not end. ctx can still end the wait for
-// the lock, and reaches f through the statements f runs with it. SQLite also
-// rolls back the whole transaction when a cancel interrupts a write statement,
-// so a statement whose failure f undoes outside the database must not run on
-// ctx.
+// while f may still be working outside the database: another writer could
+// then take a decision's log offset before that decision's line lands, and a
+// statement f runs once its point of no return is past would fail. The
+// transaction runs on a context the caller's cancel does not end. ctx can
+// still end the wait for the lock, and reaches f through the statements f runs
+// with it. SQLite also rolls back the whole transaction when a cancel
+// interrupts a write statement, so a statement f runs past its point of no
+// return must not run on ctx.
 func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
