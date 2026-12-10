@@ -991,10 +991,14 @@ screen_outgoing() {
   # a file of its own: the screen sends a file holding a NUL byte through
   # its built-in rules whole, so one joined file would put every text file
   # in the push through them as soon as one binary file came along.
-  # A fixed plain-text first line in each: gitleaks' directory mode skips a
-  # file whose opening bytes look like a binary format (%PDF, a zip header),
-  # and the content would otherwise choose those bytes.
-  printf 'planwright venture push screen\n' >"$tmp_path/messages.txt"
+  # A fixed plain-text lead-in in each: gitleaks skips a file whose bytes
+  # match a known binary format's marker, which may sit well past the start
+  # (a tar's at byte 257, an ISO image's at 32769, the deepest it checks), so
+  # the content would otherwise choose those bytes. The lead-in runs past them.
+  push_lead="planwright venture push screen
+$(head -c 33000 /dev/zero | tr '\0' ' ')"
+  [ "${#push_lead}" -gt 33000 ] || die 2 "cannot prepare the push screen"
+  printf '%s\n' "$push_lead" >"$tmp_path/messages.txt"
   # shellcheck disable=SC2086 # screen_excl is hex object ids, split on purpose
   git -C "$1" log --format=%B HEAD --not $screen_excl >>"$tmp_path/messages.txt" 2>/dev/null \
     || die 2 "cannot read the history a push would send"
@@ -1023,11 +1027,11 @@ outgoing_blobs() {
     | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' 2>/dev/null) || return 1
   case $ob_types in *missing*) return 1 ;; esac
   # Path names travel with the trees, so they are screened like contents.
-  { printf 'planwright venture push screen\n' && cut -s -d' ' -f2- "$tmp_list"; } >"$2/paths.txt" || return 1
+  { printf '%s\n' "$push_lead" && cut -s -d' ' -f2- "$tmp_list"; } >"$2/paths.txt" || return 1
   rm -f "$tmp_list"
   tmp_list=
   printf '%s\n' "$ob_types" | sed -n 's/^blob //p' | while IFS= read -r ob; do
-    { printf 'planwright venture push screen\n' && git -C "$1" cat-file blob "$ob"; } >"$2/$ob.txt" || exit 1
+    { printf '%s\n' "$push_lead" && git -C "$1" cat-file blob "$ob"; } >"$2/$ob.txt" || exit 1
   done
 }
 

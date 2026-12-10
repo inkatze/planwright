@@ -1174,7 +1174,10 @@ cat >"$stubs/gl-head/gitleaks" <<EOF
 case "\$*" in *--help*) echo '--exit-code'; exit 0 ;; *planwright-canary*) exit 7 ;; esac
 [ "\$1" = dir ] || exit 0
 if [ -d "\$2" ]; then
-  for f in "\$2"/*; do head -c 8 "\$f" >>"$tmp/gl-head.log"; printf '\n' >>"$tmp/gl-head.log"; done
+  for f in "\$2"/*; do
+    head -c 8 "\$f" >>"$tmp/gl-head.log"; printf '\n' >>"$tmp/gl-head.log"
+    [ "\$(wc -c <"\$f")" -gt 32774 ] || printf 'short lead-in\n' >>"$tmp/gl-head.log"
+  done
 else
   head -c 8 "\$2" >>"$tmp/gl-head.log" && printf '\n' >>"$tmp/gl-head.log"
 fi
@@ -1192,6 +1195,9 @@ PATH="$stubs/gl-head:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks 
   venture save --push "$rv" "Share a commit whose message opens like a PDF"
 assert_contains "Z16 the stub read the screened push files" "planwrig" "$(cat "$tmp/gl-head.log")"
 assert_not_contains "Z16 no screened push file opens with a message, a file or a path name" "%PDF" "$(cat "$tmp/gl-head.log")"
+# gitleaks' deepest file-type check reads an ISO image's marker at byte 32769,
+# so every screened file's fixed lead-in runs past it.
+assert_not_contains "Z16 every screened push file carries the full lead-in" "short lead-in" "$(cat "$tmp/gl-head.log")"
 git -C "$rv" reset -q --hard "$rv_base"
 # The stub reports clean, so that push went through; put both refs back.
 git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
@@ -1280,6 +1286,26 @@ if command -v gitleaks >/dev/null 2>&1; then
     venture save --push "$rv" "Share a leak behind a PDF-looking message"
   assert_eq "Z16 real gitleaks still screens a push opening like a PDF (exit 1)" 1 "$rc"
   assert_eq "Z16 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
+  git -C "$rv" reset -q --hard "$rv_base"
+
+  # A text file placing a tar marker and an ISO marker where they would sit
+  # behind a short lead-in (bytes 257 and 32769 of the screened file), then a
+  # key. gitleaks takes such a file for binary and skips it, and it holds no
+  # NUL byte for the built-in rules.
+  {
+    head -c 226 /dev/zero | tr '\0' 'a'
+    printf 'ustar'
+    head -c 32507 /dev/zero | tr '\0' 'b'
+    printf 'CD001\n'
+    printf -- '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" \
+      "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----"
+  } >"$rv/disguised.md"
+  git -C "$rv" add -A
+  git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a key behind file-type markers"
+  PATH="$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks \
+    venture save --push "$rv" "Share a key behind file-type markers"
+  assert_eq "Z16 real gitleaks screens a file whose markers sit past a short lead-in (exit 1)" 1 "$rc"
+  assert_eq "Z16 that refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
   git -C "$rv" reset -q --hard "$rv_base"
 fi
 
