@@ -464,6 +464,28 @@ assert_eq "stub gitleaks: a NUL-bearing leak in a large directory exits 1" "1" "
 assert_finding "stub gitleaks: the batch names the archive leak" "leak.tar" "$out"
 rm -f "$clean_dir/leak.md" "$clean_dir/leak.tar"
 
+# The commit screen checks its large text files for a NUL byte in one batch,
+# going file by file only when the batch holds one.
+staged_large="$tmp/staged-large"
+fixture_repo "$staged_large" || exit 1
+i=0
+while [ "$i" -lt 60 ]; do
+  head -c 9000 /dev/zero | tr '\0' 'a' >"$staged_large/big$i.txt"
+  i=$((i + 1))
+done
+(cd "$staged_large" && git add .) || exit 1
+: >"$count_log"
+(cd "$staged_large" && TOOL_COUNT_LOG="$count_log" PATH="$counters:$stub:$PATH" \
+  PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged >/dev/null 2>&1)
+assert_eq "stub gitleaks: 60 large clean staged text files pass" "0" "$?"
+trs=$(grep -c '^tr$' "$count_log")
+if [ "$trs" -lt 20 ]; then
+  echo "ok: stub gitleaks: large staged text files take few NUL-test starts ($trs)"
+else
+  echo "FAIL: stub gitleaks: large staged text files took $trs tr starts" >&2
+  failures=$((failures + 1))
+fi
+
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it
 # while gitleaks "scans", after the screen's own readability walk.

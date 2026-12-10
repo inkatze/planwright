@@ -585,7 +585,8 @@ if [ "$staged" -eq 1 ]; then
     tr '\0' '\n' <"$work/attr-index.z" >"$work/attr-index.txt" || exit 2
     tr '\0' '\n' <"$work/attr-tree.z" >"$work/attr-tree.txt" || exit 2
     # check-attr -z prints three records per path (path, attribute, value), and
-    # a size cat-file could not give (`missing`) is read rather than trusted.
+    # a blob cat-file could not size (`missing`) is marked `all`, so its read
+    # below fails and refuses it.
     awk '
       FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
       FILENAME == ARGV[2] { size[$1] = $2; next }
@@ -596,11 +597,24 @@ if [ "$staged" -eq 1 ]; then
       }
       {
         t = index($0, "\t"); id = substr($0, 1, t - 1); path = substr($0, t + 1)
-        if (path in bin) print "all\t" $0
-        else if ((path in attr) || size[id] !~ /^[0-9]+$/ || size[id] + 0 > 8000) print "nul\t" $0
+        if ((path in bin) || size[id] !~ /^[0-9]+$/) print "all\t" $0
+        else if ((path in attr) || size[id] + 0 > 8000) print "nul\t" $0
       }
     ' "$work/numstat.txt" "$work/sizes.txt" "$work/attr-index.txt" "$work/attr-tree.txt" \
       "$work/staged.txt" >"$work/staged.marked" || exit 2
+    # The `nul` blobs are checked in one batch first. With no NUL byte among
+    # them, every one read, they are all dropped; otherwise each is checked on
+    # its own below. A failed read counts as a NUL byte: cat-file's marker
+    # goes round tr on fd 3, since tr keeps only NUL bytes.
+    awk -F "$tab" '$1 == "nul" { print $2 }' "$work/staged.marked" >"$work/nul-ids.txt" || exit 2
+    if [ -s "$work/nul-ids.txt" ]; then
+      nul_count=$({ { git cat-file --batch <"$work/nul-ids.txt" || printf x >&3; } \
+        | { tr -dc '\000' || printf x; }; } 3>&1 | wc -c)
+      if [ "$nul_count" -eq 0 ]; then
+        awk -F "$tab" '$1 != "nul"' "$work/staged.marked" >"$work/staged.kept" || exit 2
+        mv -- "$work/staged.kept" "$work/staged.marked" || exit 2
+      fi
+    fi
   else
     awk '{ print "all\t" $0 }' "$work/staged.txt" >"$work/staged.marked" || exit 2
   fi
