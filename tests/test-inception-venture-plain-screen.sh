@@ -223,6 +223,9 @@ refused_path_cases "gitleaks stub" gitleaks "$stubs/gl-ok"
 
 # --- environment causes -----------------------------------------------------
 
+# The fixed line a stop adds only when the screen fails without a reason.
+no_reason_line="the screen gave no reason; check the planwright install"
+
 # A gitleaks that cannot scan: the save stops, and only the screen's own
 # reason is passed on, never the scanner's raw output.
 new_venture broken-scanner
@@ -231,6 +234,7 @@ assert_eq "a gitleaks that cannot scan stops the save (exit 2)" 2 "$rc"
 assert_contains "the stop names the scanner failure" "gitleaks could not screen a requested path" "$out"
 assert_not_contains "the scanner's raw output is not repeated" "raw-scanner-output-marker" "$out"
 assert_not_contains "a line the scanner printed cannot pose as the helper's" "inception-venture: Saved" "$out"
+assert_not_contains "a screen that gives its reason gets no install hint" "$no_reason_line" "$out"
 assert_absent "a save stopped by the scanner regenerates no export" "$pv/exports/venture.html"
 
 # A line that passes the reason filter still reaches the terminal without its
@@ -267,12 +271,7 @@ rc=$?
 assert_eq "the built-in screen still saves on that install, as a control" 0 "$rc"
 assert_contains "the control save says so" "Saved" "$out"
 
-# A screen that fails without giving a reason: the stop adds one fixed line
-# pointing at the install, and only then.
-no_reason_line="the screen gave no reason; check the planwright install"
-new_venture with-reason
-save gitleaks "$stubs/gl-broken" "$pv"
-assert_not_contains "a screen that gives its reason gets no install hint" "$no_reason_line" "$out"
+# A screen that fails without giving a reason: the stop adds the fixed line.
 
 # no_reason_case <label> <install-dir>: a save through that install copy.
 no_reason_case() {
@@ -292,12 +291,13 @@ mkdir -p "$missing/scripts"
 cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$missing/scripts/"
 no_reason_case "missing screen" "$missing"
 
-silent="$tmp/install-silent-screen"
-mkdir -p "$silent/scripts"
-cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$silent/scripts/"
+killed="$tmp/install-killed-screen"
+mkdir -p "$killed/scripts"
+cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$killed/scripts/"
 printf '#!/bin/sh\necho "stray output that is not a reason" >&2\nkill -9 $$\n' \
-  >"$silent/scripts/inception-secret-screen.sh"
-no_reason_case "killed screen" "$silent"
+  >"$killed/scripts/inception-secret-screen.sh"
+no_reason_case "killed screen" "$killed"
+assert_not_contains "killed screen: its unprefixed output is not passed on" "stray output that is not a reason" "$out"
 
 # --- the real gitleaks, where the host has it -------------------------------
 if command -v gitleaks >/dev/null 2>&1; then
