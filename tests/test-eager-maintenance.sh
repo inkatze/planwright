@@ -225,9 +225,10 @@ fi
 # 7. An armed repository still packs at every commit under the geometric
 #    strategy git 2.54 made the default. The strategy goes in the system file,
 #    which every other configuration file outranks as they would a built-in
-#    default, so a git still defaulting to gc runs this case as 2.54 would. A
-#    git that rejects the strategy skips the case; any other probe failure
-#    fails it.
+#    default, so a git that knows the strategy but still defaults to gc runs
+#    this case as 2.54 would. A git that accepts an unknown strategy name
+#    predates geometric and would run gc instead, so it skips the case; any
+#    probe failure fails it.
 newrepo geometric
 printf '[maintenance]\n\tstrategy = geometric\n' >"$tmp/geometric.gitconfig" \
   || fail "could not write the geometric system configuration"
@@ -235,12 +236,10 @@ unset GIT_CONFIG_NOSYSTEM
 export GIT_CONFIG_SYSTEM="$tmp/geometric.gitconfig"
 if [ "$(git -C "$tmp/geometric" config --get maintenance.strategy)" != geometric ]; then
   fail "the geometric system configuration does not reach the repository"
+elif git -C "$tmp/geometric" -c maintenance.strategy=no-such-strategy maintenance run --auto 2>/dev/null; then
+  echo "skip: this git predates the geometric maintenance strategy"
 elif ! git -C "$tmp/geometric" maintenance run --auto 2>"$tmp/geometric.err"; then
-  if grep -q 'unknown maintenance strategy' "$tmp/geometric.err"; then
-    echo "skip: this git rejects the geometric maintenance strategy"
-  else
-    fail "the geometric strategy probe failed: $(cat "$tmp/geometric.err")"
-  fi
+  fail "the geometric strategy probe failed: $(cat "$tmp/geometric.err")"
 elif eager_maintenance_arm "$tmp/geometric" "$tmp/eager"; then
   packed=$(count_packed "$tmp/geometric")
   if [ "$packed" -eq 3 ]; then
