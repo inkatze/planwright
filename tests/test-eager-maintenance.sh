@@ -47,7 +47,12 @@ commit_loose() {
   git -C "$1" add "f-$3" || return 2
   git -C "$1" commit -q -m "$3" || return 2
   _blob=$(git -C "$1" rev-parse "HEAD:f-$3") || return 2
-  [ -f "$2/${_blob%"${_blob#??}"}/${_blob#??}" ]
+  is_loose "$2" "$_blob"
+}
+
+# is_loose <objects-dir> <id>: 0 when <id> is a loose object there.
+is_loose() {
+  [ -f "$1/${2%"${2#??}"}/${2#??}" ]
 }
 
 # 1. Armed with the maintenance left on, every commit packs.
@@ -103,7 +108,7 @@ fi
 blob=$(git -C "$tmp/off" rev-parse HEAD:f-one) || fail "could not read the off repository's blob"
 git -C "$tmp/off" gc --auto || fail "the off repository's gc --auto failed"
 git -C "$tmp/off" maintenance run --auto || fail "the off repository's maintenance run failed"
-if [ -f "$tmp/off/.git/objects/${blob%"${blob#??}"}/${blob#??}" ]; then
+if is_loose "$tmp/off/.git/objects" "$blob"; then
   pass "an armed repository with the maintenance off survives an explicit automatic run"
 else
   fail "an armed repository with the maintenance off was packed by an explicit automatic run"
