@@ -65,6 +65,8 @@ assert_defer "secrets: a pattern inside a dated backup's name under a home" "cat
 assert_defer "secrets: a pattern inside a backup copy's name under ~name" "cat ~someone/.claude.j*on.backup"
 assert_defer "secrets: a pattern inside a temp copy's name under ~name" "cat ~someone/.cl*n.tmp.*"
 assert_defer "secrets: a pattern inside a dated backup's name under ~name" "cat ~someone/.claude/backups/.claude.j?on.backup.*"
+assert_defer "secrets: a recased pattern inside a backup copy's name under a home" "cat /home/someone/.CLAUDE.J?ON.backup"
+assert_defer "secrets: a recased pattern inside a credential folder's name under a home" "cat /home/someone/.SS?/id_rsa"
 echo "### Recursive readers over a directory that holds secrets"
 # shellcheck disable=SC2088,SC2016 # the guard reads the words as written
 for dir in '~' '~/' '$HOME' '${HOME}' "$H" /home/someone /home/someone/ /home//someone/./ /root /etc /etc/ssh / // /Users/someone /private/etc /proc /dev \

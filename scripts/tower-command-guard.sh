@@ -2414,7 +2414,7 @@ lexical_path() {
 }
 
 secret_glob_word() {
-  local w=$1 s c n IFS=/
+  local w=$1 s c n IFS=/ had=1 hit=1
   local -a parts
   case $w in
     *[\{^#~]*)
@@ -2445,6 +2445,9 @@ secret_glob_word() {
     [[ $s == $w ]] && return 0
   done
   read -r -a parts <<<"$w"
+  # The names ignore case, as secret_lexical's do (`.SS?` on macOS).
+  shopt -q nocasematch && had=0
+  shopt -s nocasematch
   for c in ${parts[@]+"${parts[@]}"}; do
     case $c in
       .*[*?[]*)
@@ -2452,12 +2455,16 @@ secret_glob_word() {
           .docker .dockercfg .pgpass .my.cnf .s3cfg .boto .oci .vault-token \
           .claude.json.tmp.0.x .claude.json.backup .claude.json.backup.0; do
           # shellcheck disable=SC2053
-          [[ $n == $c ]] && return 0
+          if [[ $n == $c ]]; then
+            hit=0
+            break 2
+          fi
         done
         ;;
     esac
   done
-  return 1
+  [ "$had" -eq 0 ] || shopt -u nocasematch
+  return "$hit"
 }
 
 glob_any_risky() {
