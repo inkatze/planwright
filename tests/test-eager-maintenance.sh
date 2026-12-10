@@ -169,7 +169,9 @@ fi
 #    search still yields two distinct sampled objects. The stopped search is
 #    planted as the arming leaves it: a candidate file named by its number,
 #    holding that number, and the paths list naming it, here the first
-#    candidate the sample would pick.
+#    candidate the sample would pick, hashed in the repository's own object
+#    format as the arming hashes it.
+newrepo resumed
 mkdir -p "$tmp/cands" "$tmp/partial"
 i=0
 while [ "$i" -lt 1024 ]; do
@@ -177,13 +179,12 @@ while [ "$i" -lt 1024 ]; do
   printf '%s\n' "$i" >"$tmp/cands/$i"
   printf '%s\n' "$tmp/cands/$i" >>"$tmp/cands/paths"
 done
-git hash-object --no-filters --stdin-paths <"$tmp/cands/paths" >"$tmp/cands/ids" \
+git -C "$tmp/resumed" hash-object --no-filters --stdin-paths <"$tmp/cands/paths" >"$tmp/cands/ids" \
   || fail "could not hash the candidates"
 n=$(paste "$tmp/cands/ids" "$tmp/cands/paths" | awk -F '\t' '$1 ~ /^17/ { n = split($2, p, "/"); print p[n]; exit }')
 [ -n "$n" ] || fail "no candidate's id starts with 17"
 printf '%s\n' "$n" >"$tmp/partial/$n"
 printf '%s\n' "$tmp/partial/$n" >"$tmp/partial/paths"
-newrepo resumed
 eager_maintenance_arm "$tmp/resumed" "$tmp/partial" || fail "the resumed repository could not be armed"
 if [ "$(sort -u "$tmp/partial/written" | wc -l)" -eq 2 ]; then
   pass "an arming resumed over a partial search writes two distinct objects"
