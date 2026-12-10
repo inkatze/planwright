@@ -135,6 +135,8 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 // the store refuses to write it, naming both versions.
 func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	o := options(t)
+	// Room for every snapshot, so the one this test adds is not trimmed away.
+	o.Snapshots = len(migrations) + 1
 	s := open(t, o)
 	if err := s.PutRule(context.Background(), "r-1", "kept"); err != nil {
 		t.Fatal(err)
