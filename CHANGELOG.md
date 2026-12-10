@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.93.0](https://github.com/inkatze/planwright/compare/v0.92.0...v0.93.0) (2026-12-10)
+
+
+### Features
+
+* **core:** one live switch every slice merges behind (core-rewrite task 1.5) ([#1265](https://github.com/inkatze/planwright/issues/1265)) ([2ce0d61](https://github.com/inkatze/planwright/commit/2ce0d619650f19f0dfc7e916e48dcb18d30e5a9a))
+
+
+### Bug Fixes
+
+* a cancelled decision-log write can no longer cut another writer's line ([#1269](https://github.com/inkatze/planwright/issues/1269)) ([71cdd32](https://github.com/inkatze/planwright/commit/71cdd32d6e17ca45e3499889b715c7d05908a31e))
+* **inception:** a plain-folder save stopped by a silent screen says to check the install ([#1268](https://github.com/inkatze/planwright/issues/1268)) ([485d3f2](https://github.com/inkatze/planwright/commit/485d3f245a3a61e8d0bd8e6d813711be682bc065))
+* the credential Read denies cover the account file's copies and recased paths ([#1270](https://github.com/inkatze/planwright/issues/1270)) ([e7335ec](https://github.com/inkatze/planwright/commit/e7335ec2df282be023c95a8636fa7dc413ab3886))
+
 ## [0.92.0](https://github.com/inkatze/planwright/compare/v0.91.0...v0.92.0) (2026-12-09)
 
 
