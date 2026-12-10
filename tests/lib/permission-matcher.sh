@@ -866,7 +866,7 @@ PM_UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
 
 # pm_path_glob_ere <glob> [fold] — gitignore glob to ERE: `**/` spans zero or
 # more directories, a trailing `/**` everything below, `*` and `?` stay inside
-# one segment. With fold set to 1 each letter matches in either case.
+# one segment. With fold set to 1 each ASCII letter matches in either case.
 pm_path_glob_ere() {
   local g="$1" fold="${2:-0}" out="" i n c rest
   n=${#g}
