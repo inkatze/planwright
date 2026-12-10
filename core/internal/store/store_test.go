@@ -988,7 +988,8 @@ func (c endsOnceBegun) Err() error {
 }
 
 // endingContext is a caller's context the test ends: once ended reports true,
-// Err reports err and Done is closed.
+// Err reports err, and the first Err or Done call from then on closes Done; a
+// watcher only waiting on Done never sees the end by itself.
 type endingContext struct {
 	context.Context
 	ended func() bool
