@@ -1,8 +1,11 @@
 package verb
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/floor"
 )
 
@@ -51,4 +54,34 @@ func Held(verb string, kind floor.Class, format string, args ...any) *Refusal {
 // and one whose path names a verb, a kind of session or an approval act the
 // core does not have. approval reports whether an act is one the gate list
 // holds by an approval record.
-func Check(*Refusal, func(act string) bool) error { return nil }
+func Check(r *Refusal, approval func(act string) bool) error {
+	if r == nil {
+		return errors.New("no refusal")
+	}
+	if r.Kind != "" {
+		if !slices.Contains(floor.Kinds, r.Kind) {
+			return fmt.Errorf("%s: %q is not one of the floor's kinds", r.Verb, r.Kind)
+		}
+		return nil
+	}
+	if r.Path == nil || r.Path.Name == "" {
+		return fmt.Errorf("%s: a refusal outside the floor carries no path: %s", r.Verb, r.Reason)
+	}
+	switch r.Path.Kind {
+	case ByVerb:
+		if !Known(r.Path.Name) {
+			return fmt.Errorf("%s: the path names the verb %q, which the core does not have", r.Verb, r.Path.Name)
+		}
+	case BySession:
+		if !call.KnownType(r.Path.Name) {
+			return fmt.Errorf("%s: the path names the kind of session %q, which the core does not have", r.Verb, r.Path.Name)
+		}
+	case ByApproval:
+		if approval == nil || !approval(r.Path.Name) {
+			return fmt.Errorf("%s: the path names an approval record for %q, which the gate list does not hold by one", r.Verb, r.Path.Name)
+		}
+	default:
+		return fmt.Errorf("%s: the path is of the unknown kind %q", r.Verb, r.Path.Kind)
+	}
+	return nil
+}
