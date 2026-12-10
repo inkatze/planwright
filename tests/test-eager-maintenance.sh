@@ -55,6 +55,17 @@ commit_loose() {
   is_loose "$2" "$_blob"
 }
 
+# count_packed <checkout>: commit three new files in a repository's main
+# checkout; print how many of their blobs were packed.
+count_packed() {
+  _packed=0
+  for _c in one two three; do
+    commit_loose "$1" "$1/.git/objects" "$_c"
+    [ $? -eq 1 ] && _packed=$((_packed + 1))
+  done
+  printf '%s\n' "$_packed"
+}
+
 # 1. Armed with the maintenance left on, every commit packs.
 newrepo on
 if eager_maintenance_arm "$tmp/on" "$tmp/eager"; then
@@ -62,11 +73,7 @@ if eager_maintenance_arm "$tmp/on" "$tmp/eager"; then
 else
   fail "a repository could not be armed"
 fi
-packed=0
-for c in one two three; do
-  commit_loose "$tmp/on" "$tmp/on/.git/objects" "$c"
-  [ $? -eq 1 ] && packed=$((packed + 1))
-done
+packed=$(count_packed "$tmp/on")
 if [ "$packed" -eq 3 ]; then
   pass "an armed repository with the maintenance on is packed at every commit"
 else
@@ -235,11 +242,7 @@ elif ! git -C "$tmp/geometric" maintenance run --auto 2>"$tmp/geometric.err"; th
     fail "the geometric strategy probe failed: $(cat "$tmp/geometric.err")"
   fi
 elif eager_maintenance_arm "$tmp/geometric" "$tmp/eager"; then
-  packed=0
-  for c in one two three; do
-    commit_loose "$tmp/geometric" "$tmp/geometric/.git/objects" "$c"
-    [ $? -eq 1 ] && packed=$((packed + 1))
-  done
+  packed=$(count_packed "$tmp/geometric")
   if [ "$packed" -eq 3 ]; then
     pass "an armed repository under the geometric strategy is packed at every commit"
   else
