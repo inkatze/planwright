@@ -816,7 +816,11 @@ func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
 	go func() {
 		got <- s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
 	}()
-	<-heldIn
+	select {
+	case <-heldIn:
+	case err := <-got:
+		t.Fatalf("the decision returned before it was indexed: %v", err)
+	}
 	cancel()
 	close(letGo)
 	if err := <-got; err != nil {
