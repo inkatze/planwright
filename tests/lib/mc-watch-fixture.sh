@@ -14,8 +14,18 @@ wdir="$fleet/mission-control/alpha/watchers"
 # loop. A loop takes its watcher run and that run's children with it (it
 # leads its own process group under setsid); one still alive after the
 # poll window is killed, so nothing writes into the next case's state.
+# args_of <pid>: the process's argument list, space-joined. busybox ps takes
+# neither -p nor -ww, so procfs is read where it exists, as the runner does.
+args_of() {
+  if [ -r "/proc/$1/cmdline" ]; then
+    ao_args=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null) || return 1
+    printf '%s\n' "${ao_args% }"
+  else
+    ps -ww -o args= -p "$1" 2>/dev/null
+  fi
+}
 is_loop() { # is_loop <pid> <slot>
-  case $(ps -ww -o args= -p "$1" 2>/dev/null) in
+  case $(args_of "$1") in
     "/bin/bash /"*"/mc-watch.sh loop --program alpha --slot $2") return 0 ;;
   esac
   return 1

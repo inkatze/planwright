@@ -128,9 +128,9 @@ expect_out "a live loop from another install is restarted on this runner's own" 
 expect_no_out "and is not reported as running" "running${tab}alpha-duty${tab}scripts/alpha-watch.sh"
 check "the other install's loop ends" poll_until --what "the foreign loop's exit" -- pid_gone "$foreign"
 restarted=$(rec_pid "$watch_slot")
-case $(ps -ww -o args= -p "$restarted" 2>/dev/null) in
+case $(args_of "$restarted") in
   "/bin/bash $repo_root/scripts/mc-watch.sh loop --program alpha --slot $watch_slot") ok "the restarted loop runs from this runner's install" ;;
-  *) fail "the restarted loop is not this runner's: $(ps -ww -o args= -p "$restarted" 2>/dev/null)" ;;
+  *) fail "the restarted loop is not this runner's: $(args_of "$restarted")" ;;
 esac
 mc_run mc-watch.sh pass --program alpha
 expect_out "the restarted loop is left running on the next pass" "running${tab}alpha-duty${tab}scripts/alpha-watch.sh"
