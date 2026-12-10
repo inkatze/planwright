@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] inception-venture.sh: since the plain-folder save began passing on the secret screen's reason lines, the script's other screen callers (the git-backed save's --staged screen, screen_or_die, screen_outgoing) still discard the screen's stderr and stop with a bare "could not run (exit N)", so their refusals do not say what the screen could not check.
