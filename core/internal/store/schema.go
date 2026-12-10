@@ -72,6 +72,35 @@ CREATE TABLE shadow_tallies (
   window INTEGER NOT NULL REFERENCES shadow_windows(id), session_type TEXT NOT NULL,
   differs TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (window, session_type, differs)
 ) STRICT;
+`, `
+DROP TABLE step_records;
+CREATE TABLE step_caches (worktree TEXT PRIMARY KEY, adopted INTEGER NOT NULL) STRICT;
+CREATE TABLE step_units (
+  id INTEGER PRIMARY KEY, worktree TEXT NOT NULL, branch TEXT NOT NULL, kind TEXT NOT NULL,
+  opened INTEGER NOT NULL, UNIQUE (worktree, branch)
+) STRICT;
+CREATE TABLE step_runs (
+  id INTEGER PRIMARY KEY, unit INTEGER REFERENCES step_units(id), worktree TEXT NOT NULL,
+  run TEXT NOT NULL, origin TEXT NOT NULL CHECK (origin IN ('off','live','adopted')),
+  opened INTEGER NOT NULL, UNIQUE (worktree, run)
+) STRICT;
+CREATE TABLE step_points (
+  run INTEGER NOT NULL REFERENCES step_runs(id), point TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('resolved','completed','halted')),
+  resolved INTEGER NOT NULL, ended INTEGER, PRIMARY KEY (run, point)
+) STRICT;
+CREATE TABLE step_states (
+  run INTEGER NOT NULL, point TEXT NOT NULL, position INTEGER NOT NULL, step TEXT NOT NULL,
+  kind TEXT NOT NULL, posture TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('resolved','begun','ended','skipped')),
+  started INTEGER, start_head TEXT, PRIMARY KEY (run, point, step),
+  FOREIGN KEY (run, point) REFERENCES step_points(run, point)
+) STRICT;
+CREATE TABLE step_records (
+  run INTEGER NOT NULL REFERENCES step_runs(id), seq INTEGER NOT NULL, name TEXT NOT NULL,
+  point TEXT NOT NULL, step TEXT NOT NULL, outcome TEXT NOT NULL, body BLOB NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY (run, seq)
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval
