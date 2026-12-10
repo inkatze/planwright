@@ -375,8 +375,8 @@ assert_contains "the unwritable-report failure names the path" \
 
 # 20. Fleet-home isolation: a file that writes fleet state into the home it
 #     inherited fails the run by name, and the caller's real home (here a
-#     stand-in) is never reached, through either the override or the
-#     plugin-data arm. A file that pins a home of its own passes. The
+#     stand-in) is never reached, through the override, plugin-data or
+#     writer arm, the writer arm unset included. A file that pins a home of its own passes. The
 #     stand-ins are exported for the whole block so a regressed runner writes
 #     them, never the home this suite itself inherited.
 export PLANWRIGHT_FLEET_STATE_DIR="$tmp/operator-fleet"
