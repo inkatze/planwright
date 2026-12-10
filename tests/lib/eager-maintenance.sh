@@ -45,6 +45,7 @@ eager_maintenance_arm() {
     *) return 1 ;;
   esac
   _em_n=0
+  [ -s "$2/seeds" ] || : >"$2/paths" || return 1
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
     _em_stop=$((_em_n + 1024))

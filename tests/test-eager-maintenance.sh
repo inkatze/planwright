@@ -115,6 +115,31 @@ else
   pass "the arming refuses an unset GIT_CONFIG_GLOBAL"
 fi
 
+# 6. A scratch directory left by an arming that stopped partway through its
+#    search still yields two distinct sampled objects.
+n=0
+while :; do
+  n=$((n + 1))
+  id=$(printf '%s\n' "$n" | git hash-object --stdin) || break
+  case $id in 17*) break ;; esac
+done
+mkdir -p "$tmp/partial"
+printf '%s\n' "$n" >"$tmp/partial/$n"
+printf '%s\n' "$tmp/partial/$n" >"$tmp/partial/paths"
+newrepo resumed
+eager_maintenance_arm "$tmp/resumed" "$tmp/partial" || fail "the resumed repository could not be armed"
+if [ "$(sort -u "$tmp/partial/written" | wc -l)" -eq 2 ]; then
+  pass "an arming resumed over a partial search writes two distinct objects"
+else
+  fail "an arming resumed over a partial search wrote: $(tr '\n' ' ' <"$tmp/partial/written")"
+fi
+commit_loose "$tmp/resumed" "$tmp/resumed/.git/objects" one
+if [ $? -eq 1 ]; then
+  pass "a repository armed over a partial search is packed"
+else
+  fail "a repository armed over a partial search kept its object loose"
+fi
+
 if [ "$failures" -eq 0 ]; then
   echo "all eager-maintenance tests passed"
   exit 0
