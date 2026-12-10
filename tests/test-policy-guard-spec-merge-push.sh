@@ -12,6 +12,8 @@ unset CDPATH
 unset PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_SESSION_RECORD
 # shellcheck source=tests/lib/policy-guard-harness.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/policy-guard-harness.sh"
+# shellcheck source=tests/lib/eager-maintenance.sh
+. "$REPO_ROOT/tests/lib/eager-maintenance.sh"
 
 # Every git this suite runs, the guard's own reads included, sees scratch
 # configuration only.
@@ -71,6 +73,9 @@ gitq -C "$SEED" push origin main
 
 K="$SANDBOX/kick"
 gitq clone "$ORIGIN" "$K"
+# The last case hides a tree by deleting its loose file.
+eager_maintenance_off "$K" || fail "the kickoff checkout's automatic maintenance could not be turned off"
+eager_maintenance_arm "$K" "$SANDBOX/eager" || fail "the kickoff checkout could not be armed for eager maintenance"
 gitq -C "$K" remote set-head origin main
 gitq -C "$K" switch --detach main
 W="$SANDBOX/w-spec"

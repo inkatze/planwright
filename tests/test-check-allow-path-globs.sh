@@ -11,6 +11,9 @@
 #   3. The shipped profiles and the repo's documentation carry no such rule.
 set -u
 unset CDPATH
+# The home cases reach the user's settings through HOME, which the checker
+# reads only with CLAUDE_DIR unset; the CLAUDE_DIR case sets its own.
+unset CLAUDE_DIR
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECKER="$REPO_ROOT/scripts/check-allow-path-globs.sh"
