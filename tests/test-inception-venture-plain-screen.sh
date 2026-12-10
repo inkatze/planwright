@@ -223,8 +223,11 @@ refused_path_cases "gitleaks stub" gitleaks "$stubs/gl-ok"
 
 # --- environment causes -----------------------------------------------------
 
-# The fixed line a stop adds only when the screen fails without a reason.
-no_reason_line="the screen gave no reason; check the planwright install"
+# The fixed lines a stop adds when the screen fails without a reason: the
+# install hint when the screen file is missing or unreadable, the neutral line
+# otherwise.
+install_hint_line="the screen gave no reason; check the planwright install"
+neutral_line="the screen gave no reason of its own"
 
 # A gitleaks that cannot scan: the save stops, and only the screen's own
 # reason is passed on, never the scanner's raw output.
@@ -234,7 +237,8 @@ assert_eq "a gitleaks that cannot scan stops the save (exit 2)" 2 "$rc"
 assert_contains "the stop names the scanner failure" "gitleaks could not screen a requested path" "$out"
 assert_not_contains "the scanner's raw output is not repeated" "raw-scanner-output-marker" "$out"
 assert_not_contains "a line the scanner printed cannot pose as the helper's" "inception-venture: Saved" "$out"
-assert_not_contains "a screen that gives its reason gets no install hint" "$no_reason_line" "$out"
+assert_not_contains "a screen that gives its reason gets no install hint" "$install_hint_line" "$out"
+assert_not_contains "a screen that gives its reason gets no neutral line" "$neutral_line" "$out"
 assert_absent "a save stopped by the scanner regenerates no export" "$pv/exports/venture.html"
 
 # A line that passes the reason filter still reaches the terminal without its
@@ -273,14 +277,13 @@ assert_contains "the control save says so" "Saved" "$out"
 
 # A screen that fails without giving a reason: the stop adds one fixed line,
 # pointing at the install only when the screen file is missing from it.
-neutral_line="the screen gave no reason of its own"
 
-# no_reason_case <label> <install-dir> <expected-line> <absent-line>: a save
-# through that install copy, with case_tmpdir as TMPDIR when it is set.
+# no_reason_case <label> <install-dir> <expected-line> <absent-line> [tmpdir]:
+# a save through that install copy, with TMPDIR overridden when given.
 no_reason_case() {
   new_venture "no-reason-$1"
   out=$(PATH="$stubs/nogit:$stubs/gl-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=none \
-    TMPDIR="${case_tmpdir:-${TMPDIR:-/tmp}}" \
+    TMPDIR="${5:-${TMPDIR:-/tmp}}" \
     /bin/sh "$2/scripts/inception-venture.sh" save "$pv" "Record the bundle" 2>&1)
   rc=$?
   assert_eq "$1: a screen that gives no reason stops the save (exit 2)" 2 "$rc"
@@ -294,21 +297,31 @@ no_reason_case() {
 missing="$tmp/install-missing-screen"
 mkdir -p "$missing/scripts"
 cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$missing/scripts/"
-no_reason_case "missing screen" "$missing" "$no_reason_line" "$neutral_line"
+no_reason_case "missing screen" "$missing" "$install_hint_line" "$neutral_line"
+
+# A screen file present but unreadable is as broken an install as a missing
+# one. Root reads it anyway, so the case only runs unprivileged.
+if [ "$(id -u)" -ne 0 ]; then
+  unreadable="$tmp/install-unreadable-screen"
+  mkdir -p "$unreadable/scripts"
+  cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/inception-secret-screen.sh" \
+    "$REPO_ROOT/scripts/echo-safety.sh" "$unreadable/scripts/"
+  chmod 000 "$unreadable/scripts/inception-secret-screen.sh"
+  no_reason_case "unreadable screen" "$unreadable" "$install_hint_line" "$neutral_line"
+  chmod 644 "$unreadable/scripts/inception-secret-screen.sh"
+fi
 
 killed="$tmp/install-killed-screen"
 mkdir -p "$killed/scripts"
 cp "$REPO_ROOT/scripts/inception-venture.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$killed/scripts/"
 printf '#!/bin/sh\necho "stray output that is not a reason" >&2\nkill -9 $$\n' \
   >"$killed/scripts/inception-secret-screen.sh"
-no_reason_case "killed screen" "$killed" "$neutral_line" "$no_reason_line"
+no_reason_case "killed screen" "$killed" "$neutral_line" "$install_hint_line"
 assert_not_contains "killed screen: its unprefixed output is not passed on" "stray output that is not a reason" "$out"
 
 # A screen that cannot make its scratch directory exits without a reason too;
 # the install is fine, so the stop must not blame it.
-case_tmpdir="$tmp/no-such-dir"
-no_reason_case "unusable TMPDIR" "$inst" "$neutral_line" "$no_reason_line"
-case_tmpdir=
+no_reason_case "unusable TMPDIR" "$inst" "$neutral_line" "$install_hint_line" "$tmp/no-such-dir"
 
 # --- the real gitleaks, where the host has it -------------------------------
 if command -v gitleaks >/dev/null 2>&1; then
