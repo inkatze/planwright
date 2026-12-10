@@ -122,8 +122,15 @@ else
 fi
 
 # 4. An unarmed repository sharing the global file, its name extending the
-#    armed one's, is left alone.
+#    armed one's, is left alone. Its objects staying loose cannot show that
+#    alone: only an armed repository gets the sampled objects that trip the
+#    packing, so the marker must not reach it either.
 newrepo on2
+if [ -z "$(git -C "$tmp/on2" config --get eagerMaintenance.armed)" ]; then
+  pass "an unarmed repository beside an armed one does not see the arming"
+else
+  fail "an unarmed repository beside an armed one sees the arming"
+fi
 loose=0
 for c in one two three; do
   commit_loose "$tmp/on2" "$tmp/on2/.git/objects" "$c" && loose=$((loose + 1))
