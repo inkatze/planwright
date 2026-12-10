@@ -366,8 +366,26 @@ func resolved(p string) string {
 }
 
 // write runs f in one transaction holding the write lock from the start.
+//
+// Only write ends the transaction. database/sql rolls back a transaction whose
+// context ends, which would free the lock while f still runs, so a callback
+// undoing work outside the database (LogDecision's truncate) could undo
+// another writer's work too. ctx can end the wait for the lock; once the lock
+// is held, it reaches f only through the statements f runs with it.
 func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	txCtx, end := context.WithCancel(context.WithoutCancel(ctx))
+	defer end()
+	detach := context.AfterFunc(ctx, end)
+	tx, err := s.db.BeginTx(txCtx, nil)
+	if !detach() {
+		if err == nil {
+			_ = tx.Rollback()
+		}
+		return ctx.Err()
+	}
 	if err != nil {
 		return busy(err)
 	}

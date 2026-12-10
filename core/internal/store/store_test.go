@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -735,6 +736,75 @@ func TestAPanickingWriteReleasesTheLock(t *testing.T) {
 	}
 	if got := s.one(t, "SELECT count(*) FROM rules WHERE id='p'"); got != "0" {
 		t.Error("the panicking write was kept")
+	}
+}
+
+// A caller that cancels while its write runs keeps the write lock until the
+// write has undone its own work, so a second writer cannot append a decision
+// that the undo then cuts from the log.
+func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
+	o := options(t)
+	s, other := open(t, o), open(t, o)
+	log := filepath.Join(o.Dir, logName)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var otherErr error
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		cancel()
+		otherErr = other.LogDecision(context.WithoutCancel(ctx), DecisionEntry{Session: "other", Outcome: "allow", Tier: "floor", Digest: "sha256:2"})
+		// The undo LogDecision runs when its index row fails.
+		if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('c','x',0)"); err == nil {
+			t.Error("a statement ran on a cancelled context")
+		}
+		return errors.Join(ctx.Err(), os.Truncate(log, 0))
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("want the caller's cancellation, got %v", err)
+	}
+	if !errors.Is(otherErr, ErrBusy) {
+		t.Errorf("a second writer took the lock while the cancelled write still ran: %v", otherErr)
+	}
+	fi, err := os.Stat(log)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var size int64
+	if fi != nil {
+		size = fi.Size()
+	}
+	if past := s.one(t, "SELECT count(*) FROM decisions WHERE log_offset >= ?", size); past != "0" {
+		t.Errorf("%s indexed lines start past the end of the %d-byte log", past, size)
+	}
+}
+
+// A context already done runs no write, and one that ends while the write
+// waits to begin ends the wait with its own error.
+func TestADoneContextEndsTheWriteBeforeItRuns(t *testing.T) {
+	s := open(t, options(t))
+	ran := errors.New("the write ran")
+	run := func(*sql.Tx) error { return ran }
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.write(done, run); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled write: %v", err)
+	}
+	// With its only connection taken, the write waits inside BeginTx, as it
+	// waits there for SQLite's lock, but at a point the test can see.
+	s.db.SetMaxOpenConns(1)
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	waiting, cancel := context.WithCancel(context.Background())
+	got := make(chan error, 1)
+	go func() { got <- s.write(waiting, run) }()
+	for s.db.Stats().WaitCount == 0 {
+		runtime.Gosched()
+	}
+	cancel()
+	if err := <-got; !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancel while the write waited: %v", err)
 	}
 }
 
