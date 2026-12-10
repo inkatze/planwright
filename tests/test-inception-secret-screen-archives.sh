@@ -198,6 +198,15 @@ printf '*.cfg -diff\n' >"$staged_nodiff/.gitattributes"
 cp "$src/key.pem" "$staged_nodiff/deploy.cfg"
 (cd "$staged_nodiff" && git add .gitattributes deploy.cfg) || exit 1
 
+# `:0:x` is git's spelling of stage 0 of `x`, so a staged file named `0:x`
+# must be read by its blob id, never by a `:<path>` lookup that reads `x`.
+staged_stage="$tmp/staged-stage"
+fixture_repo "$staged_stage" || exit 1
+cp "$src/clean.md" "$staged_stage/x"
+(cd "$staged_stage" && git add x && git commit --no-verify -qm init) >/dev/null 2>&1 || exit 1
+cp "$leaky/k.tar" "$staged_stage/0:x"
+(cd "$staged_stage" && git add -- "0:x") || exit 1
+
 locked="$tmp/locked"
 mkdir -p "$locked"
 cp "$leaky/k.tar" "$locked/blob.bin"
@@ -215,6 +224,10 @@ submodule_cases() {
   rc=$?
   assert_eq "$1: a file holding a key in a submodule's place exits 1" "1" "$rc"
   assert_finding "$1: the finding names the former submodule path" "sm" "$out"
+  out="$(cd "$staged_stage" && "$2" --staged 2>&1)"
+  rc=$?
+  assert_eq "$1: a staged file named like a stage spec (0:x) is read itself (exit 1)" "1" "$rc"
+  assert_finding "$1: the finding names 0:x" "0:x" "$out"
 }
 
 builtin_screen() { PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$@"; }

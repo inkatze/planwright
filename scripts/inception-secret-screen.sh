@@ -528,7 +528,9 @@ if [ "$staged" -eq 1 ]; then
   # commit id and has no content here to screen, and its blob does not
   # resolve, so it is left out rather than refused. A file that takes a
   # submodule's place has a file mode and is read.
-  git -c core.quotePath=false diff --cached --raw -z --no-renames --diff-filter=ACMRT \
+  # The full blob id is kept and read by itself: `:<path>` is a revision
+  # spelling, and a file named `0:x` resolves as stage 0 of `x`.
+  git -c core.quotePath=false diff --cached --raw -z --no-abbrev --no-renames --diff-filter=ACMRT \
     >"$work/staged.z" || exit 2
 
   # The read below is line-oriented, and POSIX sh cannot split on NUL, so a path
@@ -542,13 +544,13 @@ if [ "$staged" -eq 1 ]; then
     echo "inception-secret-screen: rename it, or bypass deliberately with --no-verify" >&2
     exit 2
   fi
-  # Each entry is two records, `:<old mode> <new mode> <ids> <status>` and the
-  # path. Two steps, not a pipeline, so a failed tr cannot hand awk a short
-  # list.
+  # Each entry is two records, `:<old mode> <new mode> <old id> <new id>
+  # <status>` and the path, turned into `<new id><TAB><path>`. Two steps, not
+  # a pipeline, so a failed tr cannot hand awk a short list.
   tr '\0' '\n' <"$work/staged.z" >"$work/staged.raw" || exit 2
   awk '
-    NR % 2 == 1 { mode = $2; next }
-    mode != "160000" { print }
+    NR % 2 == 1 { mode = $2; id = $4; next }
+    mode != "160000" { print id "\t" $0 }
   ' "$work/staged.raw" >"$work/staged.txt" || exit 2
   # After a clean gitleaks pass, only the files git lists as binary (`-` in
   # --numstat) are read: those are the ones gitleaks' staged scan, which reads
@@ -560,16 +562,18 @@ if [ "$staged" -eq 1 ]; then
     tr '\0' '\n' <"$work/numstat.z" >"$work/numstat.txt" || exit 2
     awk '
       FILENAME == ARGV[1] { if (substr($0, 1, 4) == "-\t-\t") bin[substr($0, 5)] = 1; next }
-      ($0 in bin)
+      (substr($0, index($0, "\t") + 1) in bin)
     ' "$work/numstat.txt" "$work/staged.txt" >"$work/staged.bin" || exit 2
     mv -- "$work/staged.bin" "$work/staged.txt" || exit 2
   fi
   n=0
   unreadable=0
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    blob_id=${entry%%"$tab"*}
+    rel=${entry#*"$tab"}
     n=$((n + 1))
-    if git show ":$rel" >"$work/blob.$n" 2>/dev/null; then
+    if git cat-file blob "$blob_id" >"$work/blob.$n" 2>/dev/null; then
       screen_file "$work/blob.$n" "$rel" all
       rm -f "$work/blob.$n"
     else
