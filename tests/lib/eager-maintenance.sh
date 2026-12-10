@@ -13,13 +13,13 @@ eager_maintenance_off() {
 }
 
 # eager_maintenance_arm <repo> <scratch>: make the maintenance pack <repo> at
-# every commit, until gc.autoPackLimit's all-into-one repack, unless
-# eager_maintenance_off ran there, so a fixture missing it
-# fails its loose-object check on every run, not a rare one. Arm before the
-# commits that should trip it. <scratch> is the suite's own directory, shared
-# by every repository it arms; GIT_CONFIG_GLOBAL must name the suite's own
-# file, which the arming appends to, scoped to <repo>. Fails when it cannot
-# scope the configuration or place the sampled objects.
+# every commit unless eager_maintenance_off ran there, so a fixture missing it
+# fails its loose-object check on every run, not a rare one; the packing stops
+# at gc.autoPackLimit's all-into-one repack. Arm before the commits that should
+# trip it. <scratch> is the suite's own directory, shared by every repository
+# it arms; GIT_CONFIG_GLOBAL must name the suite's own file, which the arming
+# appends to, scoped to <repo>. Fails when it cannot scope the configuration
+# or place the sampled objects.
 eager_maintenance_arm() {
   case ${GIT_CONFIG_GLOBAL:-} in
     /*) ;;

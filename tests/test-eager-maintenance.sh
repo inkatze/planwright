@@ -227,8 +227,8 @@ fi
 #    which every other configuration file outranks as they would a built-in
 #    default, so a git that knows the strategy but still defaults to gc runs
 #    this case as 2.54 would. A git that accepts an unknown strategy name
-#    predates geometric and would run gc instead, so it skips the case; any
-#    probe failure fails it.
+#    predates geometric and would run gc instead, so it skips the case; a
+#    failure of the geometric probe itself fails it.
 newrepo geometric
 printf '[maintenance]\n\tstrategy = geometric\n' >"$tmp/geometric.gitconfig" \
   || fail "could not write the geometric system configuration"
