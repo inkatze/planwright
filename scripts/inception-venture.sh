@@ -115,7 +115,7 @@ tmp_path=
 # fails partway so a half-built venture never blocks the name.
 made_target=
 # A second temp file, for the object list the push screen builds alongside the
-# screened file.
+# screened directory.
 tmp_list=
 cleanup_tmp() {
   if [ -n "$tmp_path" ]; then rm -rf "$tmp_path"; fi
