@@ -111,10 +111,13 @@ foreign_loop() { # foreign_loop <mc-watch.sh path>: hand the alpha-watch slot to
   fi
   kill "$fl_old" 2>/dev/null
   poll_until --what "the replaced loop's exit" -- pid_gone "$fl_old" || fail "the replaced loop did not exit"
+  fl_runs=$(runs_of alpha-watch)
   mc_env /bin/bash "$1" loop --program alpha --slot "$watch_slot" >/dev/null 2>&1 &
   foreign=$!
   printf '%s\t%s\n' "$foreign" "$fl_rest" >"$wdir/$watch_slot.rec"
   poll_until --what "the handed-over loop's exec" -- is_loop "$foreign" "$watch_slot" || fail "the handed-over loop never ran mc-watch.sh"
+  # Its first run settled here, so a later run count starts from a still one.
+  poll_until --what "the handed-over loop's first run" -- ran alpha-watch $((fl_runs + 1)) || fail "the handed-over loop never ran its watcher"
 }
 other_install="$tmp/other-install/scripts"
 mkdir -p "$tmp/other-install"
