@@ -569,6 +569,44 @@ func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
 	}
 }
 
+// indexed reads, in log order, the digest of each line an index row points
+// at; a row whose offset falls outside the log, or whose line names another
+// digest, fails the test.
+func (s *Store) indexed(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.opts.Dir, logName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.QueryContext(t.Context(), "SELECT digest, log_offset FROM decisions ORDER BY log_offset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var digests []string
+	for rows.Next() {
+		var digest string
+		var off int64
+		if err := rows.Scan(&digest, &off); err != nil {
+			t.Fatal(err)
+		}
+		if off < 0 || off >= int64(len(b)) {
+			t.Errorf("row %s points at offset %d, outside the %d-byte log", digest, off, len(b))
+			continue
+		}
+		line, _, _ := bytes.Cut(b[off:], []byte("\n"))
+		var d DecisionEntry
+		if err := json.Unmarshal(line, &d); err != nil || d.Digest != digest {
+			t.Errorf("row %s at offset %d points at %q", digest, off, line)
+		}
+		digests = append(digests, digest)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return digests
+}
+
 // A decision whose index row cannot be written leaves its line in the log,
 // unindexed, and the decisions around it are still indexed at their own whole
 // lines.
@@ -593,29 +631,7 @@ func TestAFailedIndexWriteLeavesItsLineUnindexed(t *testing.T) {
 	if lines := bytes.Count(b, []byte("\n")); lines != 3 {
 		t.Errorf("the log holds %d lines, want 3 with the refused one kept", lines)
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT digest, log_offset FROM decisions ORDER BY log_offset")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var indexed []string
-	for rows.Next() {
-		var digest string
-		var at int64
-		if err := rows.Scan(&digest, &at); err != nil {
-			t.Fatal(err)
-		}
-		line, _, _ := bytes.Cut(b[min(at, int64(len(b))):], []byte("\n"))
-		var d DecisionEntry
-		if err := json.Unmarshal(line, &d); err != nil || d.Digest != digest {
-			t.Errorf("row %s at offset %d points at %q", digest, at, line)
-		}
-		indexed = append(indexed, digest)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"sha256:1", "sha256:3"}; !reflect.DeepEqual(indexed, want) {
+	if indexed, want := s.indexed(t), []string{"sha256:1", "sha256:3"}; !reflect.DeepEqual(indexed, want) {
 		t.Errorf("indexed %v, want %v", indexed, want)
 	}
 }
@@ -693,30 +709,8 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(o.Dir, logName)); fi.Mode().Perm() != 0o600 {
 		t.Errorf("the log is %o", fi.Mode().Perm())
 	}
-	rows, err := s.db.QueryContext(t.Context(), "SELECT digest, log_offset FROM decisions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	seen := 0
-	for rows.Next() {
-		var digest string
-		var off int
-		if err := rows.Scan(&digest, &off); err != nil {
-			t.Fatal(err)
-		}
-		line, _, _ := strings.Cut(string(b[off:]), "\n")
-		var e DecisionEntry
-		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Digest != digest {
-			t.Errorf("offset %d of %s points at %q", off, digest, line)
-		}
-		seen++
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if seen != 2 {
-		t.Errorf("%d index rows left, want 2", seen)
+	if seen := s.indexed(t); len(seen) != 2 {
+		t.Errorf("index rows left for %v, want 2", seen)
 	}
 }
 
