@@ -131,17 +131,17 @@ cp "$src/clean.md" "$staged_nl/$nl_name"
 # an archive as a type change, so neither reaches the built-in reader unless
 # it asks for them.
 fixture_repo() {
-  git init -q "$1" &&
-    git -C "$1" config user.email fixture@example.invalid &&
-    git -C "$1" config user.name Fixture &&
-    git -C "$1" config commit.gpgsign false &&
-    git -C "$1" config diff.renames true
+  git init -q "$1" \
+    && git -C "$1" config user.email fixture@example.invalid \
+    && git -C "$1" config user.name Fixture \
+    && git -C "$1" config commit.gpgsign false \
+    && git -C "$1" config diff.renames true
 }
 staged_rename="$tmp/staged-rename"
 fixture_repo "$staged_rename" || exit 1
 cp "$tidy/docs.tar" "$staged_rename/a.tar"
-(cd "$staged_rename" && git add a.tar && git commit --no-verify -qm init &&
-  git mv a.tar b.tar) >/dev/null 2>&1 || exit 1
+(cd "$staged_rename" && git add a.tar && git commit --no-verify -qm init \
+  && git mv a.tar b.tar) >/dev/null 2>&1 || exit 1
 tar -cf "$staged_rename/b.tar" -C "$src" clean.md key.pem || exit 1
 (cd "$staged_rename" && git add b.tar) || exit 1
 case "$(cd "$staged_rename" && git diff --cached --name-status)" in
@@ -154,8 +154,8 @@ esac
 
 staged_type="$tmp/staged-type"
 fixture_repo "$staged_type" || exit 1
-(cd "$staged_type" && ln -s elsewhere notes.txt && git add notes.txt &&
-  git commit --no-verify -qm init && rm notes.txt) >/dev/null 2>&1 || exit 1
+(cd "$staged_type" && ln -s elsewhere notes.txt && git add notes.txt \
+  && git commit --no-verify -qm init && rm notes.txt) >/dev/null 2>&1 || exit 1
 cp "$leaky/k.tar" "$staged_type/notes.txt"
 (cd "$staged_type" && git add notes.txt) || exit 1
 
@@ -225,7 +225,7 @@ run_cases() {
     out="$(screen "$locked" 2>&1)"
     rc=$?
     assert_eq "$label: an unreadable file in a directory refuses (exit 2)" "2" "$rc"
-    assert_contains "$label: the walk's own refusal is what refused it" "could not be screened" "$out"
+    assert_contains "$label: the refusal says the file was not read" "refusing to pass it unscreened" "$out"
   fi
   chmod 644 "$locked/blob.bin"
 }
