@@ -27,10 +27,23 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 143' HUP INT TERM
 tab=$(printf '\t')
 
+# The global configuration is the suite's own file, which the arming below
+# appends to.
+: >"$tmp/gitconfig"
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+# shellcheck source=tests/lib/eager-maintenance.sh
+. "$here/lib/eager-maintenance.sh"
+
 repo="$tmp/repo"
 mkdir -p "$repo"
 gitc() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 gitc init -q -b main
+# Git's automatic maintenance packs loose objects once a sampled count of
+# them, which varies with each run's commit ids, crosses a threshold; the case
+# that hides an object by deleting its loose file needs them left loose.
+gitc config maintenance.auto false
+gitc config gc.auto 0
+eager_maintenance_arm "$repo" "$tmp/eager" || fail "the fixture could not be armed for eager maintenance"
 mkdir -p "$repo/specs/demo" "$repo/specs/_observations" "$repo/scripts" "$repo/src"
 printf '# demo\n\n**Status:** Ready\n**Format-version:** 2\n\nBody.\n' >"$repo/specs/demo/requirements.md"
 printf '# Design\n\nx\n' >"$repo/specs/demo/design.md"

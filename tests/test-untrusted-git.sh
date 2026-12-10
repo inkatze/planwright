@@ -57,6 +57,8 @@ mkdir "$tmp/home"
 : >"$tmp/gitconfig"
 export HOME="$tmp/home" GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# shellcheck source=tests/lib/eager-maintenance.sh
+. "$here/lib/eager-maintenance.sh"
 
 prog=test-untrusted-git
 script_dir=$scripts
@@ -69,12 +71,23 @@ script_dir=$scripts
 # mkrepo <name> <scope>: a repository with a committed a.txt and b.dat, its
 # attributes sending every file through the `mark` filter and *.txt through
 # the `mark` diff driver. Sets R (the checkout) and M (its marker directory);
-# <scope> is where plant puts the drivers: local or worktree.
+# <scope> is where plant puts the drivers: local or worktree. A third argument,
+# `armed`, is for a case that hides an object by deleting its loose file: the
+# repository is armed so its commits would pack it were its automatic
+# maintenance left on.
 mkrepo() {
   R="$tmp/$1"
   M="$tmp/m-$1"
   mkdir -p "$M"
   git init -q -b main "$R"
+  # Git's automatic maintenance packs loose objects once a sampled count of
+  # them, which varies with each run's commit ids, crosses a threshold; a case
+  # that hides an object by deleting its loose file needs them left loose.
+  git -C "$R" config maintenance.auto false
+  git -C "$R" config gc.auto 0
+  if [ "${3:-}" = armed ]; then
+    eager_maintenance_arm "$R" "$tmp/eager" || fail "the $1 fixture could not be armed for eager maintenance"
+  fi
   printf 'one\n' >"$R/a.txt"
   printf 'two\n' >"$R/b.dat"
   git -C "$R" add a.txt b.dat
@@ -516,7 +529,7 @@ echo "ok: step-record keeps a guarded caller's environment"
 # A promisor remote the worker planted (a protocol.<name>.allow outranks
 # protocol.allow, and a git before 2.44 ignores GIT_NO_LAZY_FETCH, so the
 # lazy fetch is emulated by clearing it) is shut out by GIT_ALLOW_PROTOCOL.
-mkrepo promisor local
+mkrepo promisor local armed
 printf '#!/bin/sh\ntouch "%s/ext"\nexit 1\n' "$M" >"$tmp/ext-prog.sh"
 chmod +x "$tmp/ext-prog.sh"
 plant core.repositoryformatversion 1
@@ -525,21 +538,20 @@ plant remote.origin.url "ext::$tmp/ext-prog.sh"
 plant remote.origin.promisor true
 plant protocol.ext.allow always
 blob=$(git -C "$R" rev-parse HEAD:b.dat)
-rm -f "$R/.git/objects/${blob%"${blob#??}"}/${blob#??}"
+blob_file="$R/.git/objects/${blob%"${blob#??}"}/${blob#??}"
+[ -f "$blob_file" ] || fail "a planted promisor remote: the fixture cannot hide b.dat: $blob is not a loose object"
+rm -f "$blob_file"
 rm -f "$M"/*
 git -C "$R" cat-file -p HEAD:b.dat >/dev/null 2>&1 || :
-if fired ext; then
-  rm -f "$M"/*
-  refusal=$( (mc_untrusted_git_env "$R" && unset GIT_NO_LAZY_FETCH && git -C "$R" cat-file -p HEAD:b.dat) 2>&1 >/dev/null || :)
-  fired ext && fail "a planted promisor remote ran its program under the guard"
-  case $refusal in
-    *"not allowed"*) ;;
-    *) fail "a planted promisor remote: the lazy fetch was not refused as a disallowed transport: $refusal" ;;
-  esac
-  echo "ok: a planted promisor remote's program does not run, even where GIT_NO_LAZY_FETCH is ignored"
-else
-  echo "skip: promisor remote: this git did not lazy-fetch the missing blob"
-fi
+fired ext || fail "a planted promisor remote: the unguarded control did not lazy-fetch the missing blob"
+rm -f "$M"/*
+refusal=$( (mc_untrusted_git_env "$R" && unset GIT_NO_LAZY_FETCH && git -C "$R" cat-file -p HEAD:b.dat) 2>&1 >/dev/null || :)
+fired ext && fail "a planted promisor remote ran its program under the guard"
+case $refusal in
+  *"not allowed"*) ;;
+  *) fail "a planted promisor remote: the lazy fetch was not refused as a disallowed transport: $refusal" ;;
+esac
+echo "ok: a planted promisor remote's program does not run, even where GIT_NO_LAZY_FETCH is ignored"
 
 # A config-defined hook (git 2.54 and later) is blanked wherever it is listed.
 mkrepo confighook local

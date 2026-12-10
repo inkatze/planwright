@@ -25,6 +25,8 @@ VALIDATE="$REPO_ROOT/scripts/inception-validate.sh"
 
 # shellcheck source=tests/lib/inception-fixture.sh
 . "$REPO_ROOT/tests/lib/inception-fixture.sh"
+# shellcheck source=tests/lib/eager-maintenance.sh
+. "$REPO_ROOT/tests/lib/eager-maintenance.sh"
 # shellcheck source=tests/lib/emitter-lint.sh
 . "$REPO_ROOT/tests/lib/emitter-lint.sh"
 
@@ -1130,6 +1132,13 @@ assert_not_contains "F6 handoff drops the session warning" "does not persist" "$
 
 PATH="$stubs/gh-ok:$PATH" venture create --home remote --root "$vroot" xi-missing
 xm="$vroot/xi-missing"
+# Git's automatic maintenance packs loose objects once a sampled count of
+# them, which varies with each run's commit ids, crosses a threshold; this
+# case hides a blob by deleting its loose file and needs them left loose.
+git -C "$xm" config maintenance.auto false
+git -C "$xm" config gc.auto 0
+eager_maintenance_arm "$xm" "$tmp/eager"
+assert_eq "Z25 the venture is armed for eager maintenance" 0 "$?"
 venture bundle-init --title "Xi Missing" "$xm"
 for p in seed opportunity disciplines reframe core; do venture mark-phase "$xm" "$p"; done
 # The lost blob belongs to a file already deleted from disk: one still on disk
