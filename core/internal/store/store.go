@@ -645,9 +645,9 @@ type DecisionEntry struct {
 }
 
 // LogDecision appends to the log file, then indexes the line. The write lock
-// spans both, so an index row always points at a whole line. A ctx that ends
-// before the line is indexed removes it and returns ctx's error; once indexing
-// has begun, ctx's end no longer stops the decision.
+// spans both, so an index row always points at a whole line. ctx is checked
+// once the line is written: if it has ended, the line is removed and ctx's
+// error returned; an end after that check no longer stops the decision.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
 	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
