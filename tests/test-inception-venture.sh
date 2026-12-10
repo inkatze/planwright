@@ -1239,6 +1239,22 @@ assert_eq "Z28 a refused push leaves no screened copies behind" "" "$(find "$pus
 assert_eq "Z28 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
 git -C "$rv" reset -q --hard "$rv_base"
 
+# A replace ref changes what git reads for an object, not what a push sends,
+# so the push screen must read the real blob.
+remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)
+printf 'blob\0%s\n' "$key_header" >"$rv/replaced.bin"
+git -C "$rv" add -A
+git -C "$rv" -c core.hooksPath=/dev/null commit -q --no-verify -m "a key hidden behind a replace ref"
+printf 'harmless\n' >"$tmp/harmless.txt"
+git -C "$rv" replace "$(git -C "$rv" rev-parse HEAD:replaced.bin)" "$(git -C "$rv" hash-object -w "$tmp/harmless.txt")"
+PATH="$stubs/gh-ok:$PATH" venture save --push "$rv" "Share a key behind a replace ref"
+assert_eq "Z28 a replace ref does not hide a key from the push screen (exit 1)" 1 "$rc"
+assert_eq "Z28 that refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
+git -C "$rv" replace -d "$(git -C "$rv" rev-parse HEAD:replaced.bin)" >/dev/null
+git -C "$rv" reset -q --hard "$rv_base"
+git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+
 # A push stopped mid-screen still removes the screened copies. The wrapper
 # records the venture script's pid (exec keeps it) and the stub signals that
 # process while the screen runs. QUIT and PIPE can arrive already ignored, and

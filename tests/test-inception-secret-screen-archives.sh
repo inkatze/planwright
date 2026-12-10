@@ -241,6 +241,14 @@ printf '/sub/*.pdf diff\n' >"$staged_sub_attr/.gitattributes"
 } >"$staged_sub_attr/sub/notes.pdf"
 (cd "$staged_sub_attr" && git add .gitattributes sub/notes.pdf) || exit 1
 
+# A replace ref makes git hand out a stand-in for an object; the screen must
+# read what is really staged.
+staged_replace="$tmp/staged-replace"
+fixture_repo "$staged_replace" || exit 1
+cp "$leaky/k.tar" "$staged_replace/x.tar"
+(cd "$staged_replace" && git add x.tar) || exit 1
+(cd "$staged_replace" && git replace "$(git rev-parse :x.tar)" "$(git hash-object -w "$src/clean.md")") || exit 1
+
 # `:0:x` is git's spelling of stage 0 of `x`, so a staged file named `0:x`
 # must be read by its blob id, never by a `:<path>` lookup that reads `x`.
 staged_stage="$tmp/staged-stage"
@@ -271,6 +279,10 @@ submodule_cases() {
   rc=$?
   assert_eq "$1: a staged file named like a stage spec (0:x) is read itself (exit 1)" "1" "$rc"
   assert_finding "$1: the finding names 0:x" "0:x" "$out"
+  out="$(cd "$staged_replace" && "$2" --staged 2>&1)"
+  rc=$?
+  assert_eq "$1: a replace ref does not hide a staged key (exit 1)" "1" "$rc"
+  assert_finding "$1: the replaced blob's finding names x.tar" "x.tar" "$out"
 }
 
 builtin_screen() { PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$@"; }

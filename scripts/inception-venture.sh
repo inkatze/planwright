@@ -71,6 +71,10 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A replace ref changes what git reads for an object but not what a push
+# sends, so the push screen would read a stand-in.
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
 # Every git call names its venture with -C; an inherited redirection would
 # send it to another repository instead.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY

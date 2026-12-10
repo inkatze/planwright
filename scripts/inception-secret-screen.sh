@@ -49,6 +49,9 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A replace ref would hand the reader a stand-in for a blob, not what is staged.
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
 
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 
