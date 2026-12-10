@@ -367,10 +367,11 @@ assert_eq "a failed NUL-byte read on a file is not taken as clean" "1" "$?"
 out="$(PATH="$trfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$leaky" 2>&1)"
 assert_eq "a failed NUL-byte read in a directory walk is not taken as clean" "1" "$?"
 # The screen copies what it reads into its scratch directory, so a run stopped
-# by a hangup or a kill must still remove it. The stub signals the screen
-# itself mid-run. An INT can arrive already ignored (a backgrounded test run),
-# and an ignored signal cannot be trapped, so for it only the cleanup is
-# pinned, not the exit code. bash runs its EXIT trap on a fatal signal anyway,
+# by a hangup, a kill, a broken pipe or Ctrl-\ must still remove it. The stub
+# signals the screen itself mid-run. INT, QUIT and PIPE can arrive already
+# ignored (a backgrounded test run, a runner that ignores SIGPIPE), and an
+# ignored signal cannot be trapped, so for them only the cleanup is pinned,
+# not the exit code. bash runs its EXIT trap on a fatal signal anyway,
 # so where /bin/sh is bash only the dash run can fail without the traps.
 sigstub="$tmp/sigstub"
 mkdir -p "$sigstub"
@@ -385,7 +386,7 @@ for runner in sh dash; do
     echo "ok: dash absent, the dash signal cases skipped"
     continue
   fi
-  for sig_rc in HUP:129 INT:130 TERM:143; do
+  for sig_rc in HUP:129 INT:130 QUIT:131 PIPE:141 TERM:143; do
     sig=${sig_rc%%:*}
     scratch="$tmp/scratch-$runner-$sig"
     mkdir -p "$scratch"
@@ -397,7 +398,9 @@ for runner in sh dash; do
         PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged >/dev/null 2>&1)
     fi
     rc=$?
-    [ "$sig" = INT ] || assert_eq "$runner: a screen stopped by $sig exits ${sig_rc#*:}" "${sig_rc#*:}" "$rc"
+    case $sig in
+      HUP | TERM) assert_eq "$runner: a screen stopped by $sig exits ${sig_rc#*:}" "${sig_rc#*:}" "$rc" ;;
+    esac
     assert_eq "$runner: a screen stopped by $sig leaves no scratch behind" "" "$(ls -A "$scratch")"
   done
 done

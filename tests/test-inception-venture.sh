@@ -1233,6 +1233,41 @@ assert_eq "Z28 a refused push leaves no screened copies behind" "" "$(find "$pus
 assert_eq "Z28 the refused push leaves the remote untouched" "$remote_before" "$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)"
 git -C "$rv" reset -q --hard "$rv_base"
 
+# A push stopped mid-screen still removes the screened copies. The wrapper
+# records the venture script's pid (exec keeps it) and the stub signals that
+# process while the screen runs. QUIT and PIPE can arrive already ignored, and
+# an ignored signal cannot be trapped, so only TERM's exit code is pinned.
+mkdir -p "$stubs/gl-sig"
+cat >"$stubs/gl-sig/gitleaks" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *--help*) echo '--exit-code'; exit 0 ;;
+  *planwright-canary*) exit 7 ;;
+  *inception-venture.*) kill -s "$VENTURE_SIG" "$(cat "$VENTURE_PID_FILE")" ;;
+esac
+exit 0
+EOF
+chmod +x "$stubs/gl-sig/gitleaks"
+cat >"$stubs/venture-pid" <<'EOF'
+#!/bin/sh
+echo "$$" >"$VENTURE_PID_FILE"
+exec /bin/sh "$VENTURE" "$@"
+EOF
+for sig_rc in QUIT:131 PIPE:141 TERM:143; do
+  sig=${sig_rc%%:*}
+  sig_tmp="$tmp/push-sig-$sig"
+  mkdir -p "$sig_tmp"
+  out=$(PATH="$stubs/gl-sig:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$sig_tmp" \
+    VENTURE="$VENTURE" VENTURE_SIG=$sig VENTURE_PID_FILE="$tmp/venture-$sig.pid" \
+    /bin/sh "$stubs/venture-pid" save --push "$rv" "Share while being stopped by $sig" 2>&1)
+  rc=$?
+  [ "$sig" != TERM ] || assert_eq "Z28 a push stopped by TERM exits 143" 143 "$rc"
+  assert_eq "Z28 a push stopped by $sig leaves no screened copies behind" "" "$(find "$sig_tmp" -name 'inception-venture.*')"
+  git -C "$rv" reset -q --hard "$rv_base"
+  git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+  git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+done
+
 if command -v gitleaks >/dev/null 2>&1; then
   remote_before=$(git -C "$tmp/remotes/harbor-ledger.git" rev-parse refs/heads/main)
   # A key block, which gitleaks' default rules flag (the low-entropy fixture

@@ -156,6 +156,8 @@ trap 'rm -rf "$work"' EXIT
 # /bin/sh runs no EXIT trap when a signal ends it, so each one exits instead.
 trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 131' QUIT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 # Set only by a clean gitleaks pass below, after which the built-in rules
