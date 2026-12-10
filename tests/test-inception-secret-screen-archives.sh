@@ -464,6 +464,36 @@ assert_eq "stub gitleaks: a NUL-bearing leak in a large directory exits 1" "1" "
 assert_finding "stub gitleaks: the batch names the archive leak" "leak.tar" "$out"
 rm -f "$clean_dir/leak.md" "$clean_dir/leak.tar"
 
+# A file that turns unreadable after gitleaks read the tree must still be
+# refused by the walk's batch check, never passed as clean. The stub locks it
+# while gitleaks "scans", after the screen's own readability walk.
+lockstub="$tmp/lockstub"
+mkdir -p "$lockstub"
+cat >"$lockstub/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+done
+case "$*" in *planwright-canary*) exit 7 ;; esac
+[ "$1" = dir ] && chmod 000 "$LOCK_ON_SCAN"
+exit 0
+STUB
+chmod 755 "$lockstub/gitleaks"
+late_dir="$tmp/late-lock"
+mkdir -p "$late_dir"
+printf 'plain text\n' >"$late_dir/a.md"
+printf 'more plain text\n' >"$late_dir/b.md"
+chmod 000 "$late_dir/b.md"
+if [ -r "$late_dir/b.md" ]; then
+  echo "ok: late-lock case skipped (the mode did not take effect here)"
+else
+  chmod 644 "$late_dir/b.md"
+  out="$(LOCK_ON_SCAN="$late_dir/b.md" PATH="$lockstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$late_dir" 2>&1)"
+  assert_eq "stub gitleaks: a file locked after gitleaks read the tree refuses (exit 2)" "2" "$?"
+  assert_contains "stub gitleaks: the late refusal is the screen's own" "b.md; refusing to pass it unscreened" "$out"
+fi
+chmod 644 "$late_dir/b.md"
+
 # The screen copies what it reads into its scratch directory, so a run stopped
 # by a hangup, a kill, a broken pipe or Ctrl-\ must still remove it. The stub
 # signals the screen itself mid-run. INT, QUIT and PIPE can arrive already

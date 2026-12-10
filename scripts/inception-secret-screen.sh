@@ -671,11 +671,13 @@ else
       # a NUL byte, plus any that cannot be read (the child refuses those), and
       # the child screens them with the built-in rules alone. A batch with no
       # NUL byte anywhere, every file read, is done in one pass; a failed cat
-      # or tr counts as a NUL byte, so that batch goes file by file.
+      # or tr counts as a NUL byte, so that batch goes file by file, where an
+      # unreadable file is refused. cat's marker goes round tr on fd 3, since
+      # tr keeps only NUL bytes and would delete it.
       walk_filter=''
       if [ "$gl_passed" -eq 1 ]; then
         # shellcheck disable=SC2016 # the child shell expands these, not this one
-        walk_filter='if [ "$({ cat -- "$@" || printf x; } | { tr -dc "\000" || printf x; } | wc -c)" -eq 0 ]; then
+        walk_filter='if [ "$({ { cat -- "$@" || printf x >&3; } | { tr -dc "\000" || printf x; }; } 3>&1 | wc -c)" -eq 0 ]; then
             exit 0
           fi
           n=$#
