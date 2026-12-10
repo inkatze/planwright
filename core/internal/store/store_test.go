@@ -756,7 +756,7 @@ func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		cancel()
 		otherErr = other.LogDecision(context.WithoutCancel(ctx), DecisionEntry{Session: "other", Outcome: "allow", Tier: "floor", Digest: "sha256:2"})
-		// LogDecision undoes its line when ctx is done before the line is indexed.
+		// LogDecision undoes its line when ctx is done once the line is written.
 		if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('c','x',0)"); err == nil {
 			t.Error("a statement ran on a cancelled context")
 		}
