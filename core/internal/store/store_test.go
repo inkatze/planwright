@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -568,26 +569,54 @@ func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
 	}
 }
 
-// A decision whose index row cannot be written leaves the log as it was, so
-// the next line does not land after a line nothing indexes.
-func TestAFailedIndexWriteLeavesTheLogWhole(t *testing.T) {
+// A decision whose index row cannot be written leaves its line in the log,
+// unindexed, and the decisions around it are still indexed at their own whole
+// lines.
+func TestAFailedIndexWriteLeavesItsLineUnindexed(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	ctx := context.Background()
-	d := DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"}
-	if err := s.LogDecision(ctx, d); err != nil {
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER refuse BEFORE INSERT ON decisions
+		WHEN NEW.digest = 'sha256:refused' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(o.Dir, logName)
-	before, _ := os.Stat(log)
-	if _, err := s.db.ExecContext(t.Context(), "DROP TABLE decisions"); err != nil {
+	for _, digest := range []string{"sha256:1", "sha256:refused", "sha256:3"} {
+		err := s.LogDecision(ctx, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: digest})
+		if (err != nil) != (digest == "sha256:refused") {
+			t.Fatalf("decision %s: %v", digest, err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(o.Dir, logName))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LogDecision(ctx, d); err == nil {
-		t.Fatal("a decision with no index was logged")
+	if lines := bytes.Count(b, []byte("\n")); lines != 3 {
+		t.Errorf("the log holds %d lines, want 3 with the refused one kept", lines)
 	}
-	if after, _ := os.Stat(log); after.Size() != before.Size() {
-		t.Errorf("the log grew from %d to %d bytes with no index row", before.Size(), after.Size())
+	rows, err := s.db.QueryContext(ctx, "SELECT digest, log_offset FROM decisions ORDER BY log_offset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var indexed []string
+	for rows.Next() {
+		var digest string
+		var at int64
+		if err := rows.Scan(&digest, &at); err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := bytes.Cut(b[min(at, int64(len(b))):], []byte("\n"))
+		var d DecisionEntry
+		if err := json.Unmarshal(line, &d); err != nil || d.Digest != digest {
+			t.Errorf("row %s at offset %d points at %q", digest, at, line)
+		}
+		indexed = append(indexed, digest)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sha256:1", "sha256:3"}; !reflect.DeepEqual(indexed, want) {
+		t.Errorf("indexed %v, want %v", indexed, want)
 	}
 }
 
@@ -757,7 +786,7 @@ func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		cancel()
 		otherErr = other.LogDecision(context.WithoutCancel(ctx), DecisionEntry{Session: "other", Outcome: "allow", Tier: "floor", Digest: "sha256:2"})
-		// LogDecision undoes its line when ctx is done once the line is written.
+		// Stands in for a callback undoing its own work outside the database.
 		if _, err := tx.ExecContext(ctx, "INSERT INTO rules (id,text,at) VALUES ('c','x',0)"); err == nil {
 			t.Error("a statement ran on a cancelled context")
 		}
@@ -795,8 +824,8 @@ var registerHold = sync.OnceValue(func() error {
 })
 
 // A cancel landing while a decision is being indexed does not interrupt the
-// INSERT: SQLite rolls back the whole transaction when it interrupts one,
-// freeing the write lock before the log could be trimmed.
+// INSERT: its line is already in the log, so the decision is indexed whole
+// rather than left unindexed.
 func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
 	if err := registerHold(); err != nil {
 		t.Fatal(err)
@@ -836,9 +865,9 @@ func TestACancelWhileIndexingLeavesTheDecisionWhole(t *testing.T) {
 	}
 }
 
-// A cancel landing after the line is written, before it is indexed, takes the
-// line back out and reaches the caller.
-func TestACancelBeforeIndexingTakesTheLineBack(t *testing.T) {
+// A cancel landing after the line is written, before it is indexed, leaves
+// the line unindexed and reaches the caller.
+func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	log := filepath.Join(o.Dir, logName)
@@ -849,8 +878,8 @@ func TestACancelBeforeIndexingTakesTheLineBack(t *testing.T) {
 	}
 	if fi, err := os.Stat(log); err != nil {
 		t.Error(err)
-	} else if fi.Size() != 0 {
-		t.Errorf("the log kept %d bytes no row indexes", fi.Size())
+	} else if fi.Size() == 0 {
+		t.Error("the cancelled decision's line was taken out of the log")
 	}
 	if rows := s.one(t, "SELECT count(*) FROM decisions"); rows != "0" {
 		t.Errorf("%s rows indexed a cancelled decision", rows)

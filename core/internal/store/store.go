@@ -368,8 +368,8 @@ func resolved(p string) string {
 // write runs f in one transaction holding the write lock from the start.
 //
 // database/sql rolls back a transaction whose context ends, freeing the lock
-// while f may still be undoing work outside the database (appendDecision's
-// truncate) and so undoing another writer's work too; the transaction runs on
+// while f may still be undoing work outside the database, and so undoing
+// another writer's work too; the transaction runs on
 // a context the caller's cancel does not end. ctx can still end the wait for
 // the lock, and reaches f through the statements f runs with it. SQLite also
 // rolls back the whole transaction when a cancel interrupts a write statement,
@@ -646,8 +646,9 @@ type DecisionEntry struct {
 
 // LogDecision appends to the log file, then indexes the line. The write lock
 // spans both, so an index row always points at a whole line. ctx is checked
-// once the line is written: if it has ended, the line is removed and ctx's
-// error returned; an end after that check no longer stops the decision.
+// once the line is written: if it has ended, ctx's error is returned and the
+// line stays in the log unindexed; an end after that check no longer stops the
+// decision.
 func (s *Store) LogDecision(ctx context.Context, d DecisionEntry) error {
 	at := s.clock.Now().UTC()
 	return s.write(ctx, func(tx *sql.Tx) error { return s.appendDecision(ctx, tx, d, at) })
@@ -676,20 +677,16 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err == nil {
-		// Not ctx: an interrupted INSERT rolls back the transaction and
-		// frees the lock before the truncate below runs.
-		_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-			d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
-	}
 	if err != nil {
-		// The log keeps only lines a row indexes, whole. A commit that
-		// fails after this returns can still leave one unindexed line;
-		// readers go by the index, never by the file alone.
-		if terr := os.Truncate(path, fi.Size()); terr != nil {
-			err = errors.Join(err, terr)
-		}
+		// The line stays, unindexed: readers go by the index, never by the
+		// file alone, and trimming it back could cut a line another writer
+		// appended once SQLite had rolled this transaction back itself.
+		return err
 	}
+	// Not ctx: once the line is written, a cancel no longer stops the
+	// decision.
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, fi.Size(), at.Unix())
 	return err
 }
 
