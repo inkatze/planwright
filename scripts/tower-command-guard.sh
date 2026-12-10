@@ -2629,12 +2629,14 @@ broad_dir() {
     /mnt/*/* | /media/*/* | /Volumes/*/*) ;;
     /mnt/* | /media/* | /Volumes/*) hit=0 ;;
     /root/.claude | /root/.config | /home/*/.claude | /home/*/.config | /Users/*/.claude | /Users/*/.config) hit=0 ;;
+    # Claude Code's dated backups of the account file.
+    /root/.claude/backups | /home/*/.claude/backups | /Users/*/.claude/backups) hit=0 ;;
     /home/*/* | /Users/*/*) ;;
     /home/* | /Users/*) hit=0 ;;
   esac
   if [ "$hit" -ne 0 ] && [ -n "$HOME" ]; then
     case $x in
-      "$HOME" | "$HOME/.claude" | "$HOME/.config") hit=0 ;;
+      "$HOME" | "$HOME/.claude" | "$HOME/.claude/backups" | "$HOME/.config") hit=0 ;;
     esac
   fi
   [ "$had" -eq 0 ] || shopt -u nocasematch
@@ -2649,7 +2651,7 @@ broad_canon() {
   canon_dir_cached "$HOME"
   if [ -n "$CANON" ]; then
     case $1 in
-      "$CANON" | "$CANON/.claude" | "$CANON/.config") return 0 ;;
+      "$CANON" | "$CANON/.claude" | "$CANON/.claude/backups" | "$CANON/.config") return 0 ;;
     esac
   fi
   return 1

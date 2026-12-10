@@ -70,7 +70,7 @@ assert_defer "secrets: a recased pattern inside a credential folder's name under
 echo "### Recursive readers over a directory that holds secrets"
 # shellcheck disable=SC2088,SC2016 # the guard reads the words as written
 for dir in '~' '~/' '$HOME' '${HOME}' "$H" /home/someone /home/someone/ /home//someone/./ /root /etc /etc/ssh / // /Users/someone /private/etc /proc /dev \
-  '~/.claude' '~/.config' /home/someone/.config; do
+  '~/.claude' '~/.config' /home/someone/.config '~/.claude/backups' "$H/.claude/backups" /home/someone/.claude/backups /root/.claude/backups /Users/someone/.CLAUDE/Backups; do
   assert_defer "secrets: grep -r over $dir" "grep -r BEGIN $dir"
   assert_defer "secrets: grep -R over $dir" "grep -R BEGIN $dir"
   assert_defer "secrets: grep --recursive over $dir" "grep --recursive BEGIN $dir"
