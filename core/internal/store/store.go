@@ -368,7 +368,7 @@ func resolved(p string) string {
 // write runs f in one transaction holding the write lock from the start.
 //
 // database/sql rolls back a transaction whose context ends, freeing the lock
-// while f may still be undoing work outside the database (LogDecision's
+// while f may still be undoing work outside the database (appendDecision's
 // truncate) and so undoing another writer's work too; the transaction runs on
 // a context the caller's cancel does not end. ctx can still end the wait for
 // the lock, and reaches f through the statements f runs with it. SQLite also
