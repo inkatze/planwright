@@ -856,7 +856,8 @@ func TestACancelBeforeIndexingTakesTheLineBack(t *testing.T) {
 	}
 }
 
-// endsOnceLogged is a caller's context that ends once the log holds a line.
+// endsOnceLogged is a caller's context whose Err reports an end once the log
+// holds a line. Its Done never fires, so only a check of Err sees that end.
 type endsOnceLogged struct {
 	context.Context
 	log string
