@@ -157,7 +157,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Set only by a clean gitleaks pass below, after which the built-in rules
-# screen only the files holding a NUL byte. Never taken from the environment.
+# screen only the files holding a NUL byte, or for --staged the files git
+# lists as binary. Never taken from the environment.
 gl_passed=0
 
 # --- gitleaks, when it is available and not opted out ----------------------
@@ -423,7 +424,8 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # A clean pass is not the verdict yet. gitleaks takes a file for binary from
   # its leading bytes (an archive, whatever it is called), skips it whole and
   # still reports no leaks. The built-in rules below read raw bytes, so they
-  # take every file holding a NUL byte; text stays gitleaks' alone to judge.
+  # take every file holding a NUL byte (for --staged, every file git lists as
+  # binary); text stays gitleaks' alone to judge.
   gl_passed=1
 fi
 
