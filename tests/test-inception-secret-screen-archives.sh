@@ -7,7 +7,8 @@
 # Most cases run against a stub that flags the screen's self-check canary and
 # passes everything else, so a verdict other than clean can only be the
 # screen's own, and again against the real gitleaks where the host has one.
-# The staged submodule cases also run on the built-in screen alone, and the
+# The staged submodule and stage-name cases, an unreadable file in a directory
+# and the directory-batch cases also run on the built-in screen alone, and the
 # scratch-cleanup cases use a stub that signals the screen mid-run.
 #
 # Plain bash 3.2, inline asserts (sibling convention).
@@ -219,6 +220,14 @@ printf '*.pdf diff\n' >"$staged_attr/.gitattributes"
 } >"$staged_attr/notes.pdf"
 (cd "$staged_attr" && git add .gitattributes notes.pdf) || exit 1
 
+# The same attribute in the work tree alone, never staged: git's diff reads it
+# there, so the screen must too.
+staged_wtattr="$tmp/staged-wtattr"
+fixture_repo "$staged_wtattr" || exit 1
+printf '*.pdf diff\n' >"$staged_wtattr/.gitattributes"
+cp "$staged_attr/notes.pdf" "$staged_wtattr/notes.pdf"
+(cd "$staged_wtattr" && git add notes.pdf) || exit 1
+
 # `:0:x` is git's spelling of stage 0 of `x`, so a staged file named `0:x`
 # must be read by its blob id, never by a `:<path>` lookup that reads `x`.
 staged_stage="$tmp/staged-stage"
@@ -253,6 +262,19 @@ submodule_cases() {
 
 builtin_screen() { PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$@"; }
 submodule_cases "built-in screen" builtin_screen
+
+# Several files go through one grep first, and only a clean read of every
+# file may end the screen there; a read error goes on to the per-file refusal.
+chmod 000 "$locked/blob.bin"
+if [ -r "$locked/blob.bin" ]; then
+  echo "ok: built-in screen: unreadable-file case skipped (the mode did not take effect here)"
+else
+  out="$(builtin_screen "$locked" 2>&1)"
+  rc=$?
+  assert_eq "built-in screen: an unreadable file in a directory refuses (exit 2)" "2" "$rc"
+  assert_contains "built-in screen: the refusal says the file was not read" "refusing to pass it unscreened" "$out"
+fi
+chmod 644 "$locked/blob.bin"
 
 run_cases() {
   # run_cases <label> <PATH for the run>
@@ -323,6 +345,10 @@ run_cases() {
   rc=$?
   assert_eq "$label: a key in a staged .pdf a diff attribute makes text exits 1" "1" "$rc"
   assert_finding "$label: the diff-attribute finding names the path" "notes.pdf" "$out"
+  out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a key in a staged .pdf a work-tree-only diff attribute makes text exits 1" "1" "$rc"
+  assert_finding "$label: the work-tree attribute finding names the path" "notes.pdf" "$out"
 
   chmod 000 "$locked/blob.bin"
   if [ -r "$locked/blob.bin" ]; then

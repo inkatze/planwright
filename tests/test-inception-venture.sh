@@ -1176,7 +1176,7 @@ case "\$*" in *--help*) echo '--exit-code'; exit 0 ;; *planwright-canary*) exit 
 if [ -d "\$2" ]; then
   for f in "\$2"/*; do
     head -c 8 "\$f" >>"$tmp/gl-head.log"; printf '\n' >>"$tmp/gl-head.log"
-    [ "\$(wc -c <"\$f")" -gt 32774 ] || printf 'short lead-in\n' >>"$tmp/gl-head.log"
+    [ "\$(head -c 32774 "\$f" | tr -d ' ')" = planwrightventurepushscreen ] || printf 'short lead-in\n' >>"$tmp/gl-head.log"
   done
 else
   head -c 8 "\$2" >>"$tmp/gl-head.log" && printf '\n' >>"$tmp/gl-head.log"
@@ -1243,6 +1243,8 @@ git -C "$rv" reset -q --hard "$rv_base"
 # records the venture script's pid (exec keeps it) and the stub signals that
 # process while the screen runs. QUIT and PIPE can arrive already ignored, and
 # an ignored signal cannot be trapped, so only TERM's exit code is pinned.
+# bash runs its EXIT trap on a fatal signal anyway, so where /bin/sh is bash
+# only the dash run can fail without the traps.
 mkdir -p "$stubs/gl-sig"
 cat >"$stubs/gl-sig/gitleaks" <<'EOF'
 #!/bin/sh
@@ -1257,21 +1259,27 @@ chmod +x "$stubs/gl-sig/gitleaks"
 cat >"$stubs/venture-pid" <<'EOF'
 #!/bin/sh
 echo "$$" >"$VENTURE_PID_FILE"
-exec /bin/sh "$VENTURE" "$@"
+exec "$VENTURE_SH" "$VENTURE" "$@"
 EOF
-for sig_rc in QUIT:131 PIPE:141 TERM:143; do
-  sig=${sig_rc%%:*}
-  sig_tmp="$tmp/push-sig-$sig"
-  mkdir -p "$sig_tmp"
-  out=$(PATH="$stubs/gl-sig:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$sig_tmp" \
-    VENTURE="$VENTURE" VENTURE_SIG=$sig VENTURE_PID_FILE="$tmp/venture-$sig.pid" \
-    /bin/sh "$stubs/venture-pid" save --push "$rv" "Share while being stopped by $sig" 2>&1)
-  rc=$?
-  [ "$sig" != TERM ] || assert_eq "Z28 a push stopped by TERM exits 143" 143 "$rc"
-  assert_eq "Z28 a push stopped by $sig leaves no screened copies behind" "" "$(find "$sig_tmp" -name 'inception-venture.*')"
-  git -C "$rv" reset -q --hard "$rv_base"
-  git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
-  git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+for runner in /bin/sh dash; do
+  if [ "$runner" = dash ] && ! command -v dash >/dev/null 2>&1; then
+    echo "ok: Z28 dash absent, the dash signal cases skipped"
+    continue
+  fi
+  for sig_rc in QUIT:131 PIPE:141 TERM:143; do
+    sig=${sig_rc%%:*}
+    sig_tmp="$tmp/push-sig-${runner##*/}-$sig"
+    mkdir -p "$sig_tmp"
+    out=$(PATH="$stubs/gl-sig:$stubs/gh-ok:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks TMPDIR="$sig_tmp" \
+      VENTURE="$VENTURE" VENTURE_SH="$runner" VENTURE_SIG=$sig VENTURE_PID_FILE="$tmp/venture-$sig.pid" \
+      /bin/sh "$stubs/venture-pid" save --push "$rv" "Share while being stopped by $sig" 2>&1)
+    rc=$?
+    [ "$sig" != TERM ] || assert_eq "Z28 $runner: a push stopped by TERM exits 143" 143 "$rc"
+    assert_eq "Z28 $runner: a push stopped by $sig leaves no screened copies behind" "" "$(find "$sig_tmp" -name 'inception-venture.*')"
+    git -C "$rv" reset -q --hard "$rv_base"
+    git -C "$tmp/remotes/harbor-ledger.git" update-ref refs/heads/main "$rv_base"
+    git -C "$rv" update-ref refs/remotes/origin/main "$rv_base"
+  done
 done
 
 if command -v gitleaks >/dev/null 2>&1; then
