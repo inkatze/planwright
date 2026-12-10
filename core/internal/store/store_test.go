@@ -886,6 +886,37 @@ func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
 	}
 }
 
+// A cancel landing after a switch change's decision line is written takes the
+// whole change back: the switch, its report and the approval it used, as well
+// as the index row.
+func TestACancelAfterASwitchLineIsWrittenTakesTheChangeBack(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at)
+		VALUES ('a-1','switch','slice','c0ffee','yes','selector',0)`); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("the caller stopped")
+	ctx := &endsOnceLogged{Context: context.Background(), log: filepath.Join(o.Dir, logName), err: stop, done: make(chan struct{})}
+	use := &ApprovalUse{ID: "a-1", Act: "switch", Target: "slice", Commit: "c0ffee"}
+	err := s.UpdateSwitch(ctx, "slice", use, func(Switch, time.Time) (*SwitchWrite, error) {
+		return &SwitchWrite{State: SwitchOn, Report: "on", Log: &DecisionEntry{Session: "x", Outcome: "allow", Tier: "floor", Digest: "sha256:1"}}, nil
+	})
+	if !errors.Is(err, stop) {
+		t.Errorf("want the caller's cancel, got %v", err)
+	}
+	for q, want := range map[string]string{
+		"SELECT count(*) FROM decisions":                           "0",
+		"SELECT count(*) FROM live_switches":                       "0",
+		"SELECT count(*) FROM events WHERE kind='operator-report'": "0",
+		"SELECT count(*) FROM approvals WHERE used IS NOT NULL":    "0",
+	} {
+		if got := s.one(t, q); got != want {
+			t.Errorf("%s: %s, want %s", q, got, want)
+		}
+	}
+}
+
 // endsOnceLogged is a caller's context that ends once the log holds a line:
 // from then on Err reports the end and Done is closed.
 type endsOnceLogged struct {
