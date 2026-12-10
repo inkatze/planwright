@@ -366,6 +366,61 @@ out="$(PATH="$trfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREE
 assert_eq "a failed NUL-byte read on a file is not taken as clean" "1" "$?"
 out="$(PATH="$trfail:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$leaky" 2>&1)"
 assert_eq "a failed NUL-byte read in a directory walk is not taken as clean" "1" "$?"
+# A directory walk checks each batch of files at once and goes file by file
+# only when the batch has something to look at, so a clean directory costs a
+# few process starts, not several per file. Shims count grep and tr starts.
+clean_dir="$tmp/clean-dir"
+mkdir -p "$clean_dir"
+i=0
+while [ "$i" -lt 60 ]; do
+  printf 'note %s: nothing to see\n' "$i" >"$clean_dir/n$i.md"
+  i=$((i + 1))
+done
+counters="$tmp/counters"
+mkdir -p "$counters"
+for tool in grep tr; do
+  real_tool="$(command -v "$tool")"
+  cat >"$counters/$tool" <<SHIM
+#!/bin/sh
+echo $tool >>"\$TOOL_COUNT_LOG"
+exec "$real_tool" "\$@"
+SHIM
+  chmod 755 "$counters/$tool"
+done
+count_log="$tmp/count.log"
+: >"$count_log"
+TOOL_COUNT_LOG="$count_log" PATH="$counters:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$clean_dir" >/dev/null 2>&1
+assert_eq "built-in screen: a clean 60-file directory passes" "0" "$?"
+greps=$(grep -c '^grep$' "$count_log")
+if [ "$greps" -lt 20 ]; then
+  echo "ok: built-in screen: a clean directory takes few grep starts ($greps)"
+else
+  echo "FAIL: built-in screen: a clean directory took $greps grep starts" >&2
+  failures=$((failures + 1))
+fi
+: >"$count_log"
+TOOL_COUNT_LOG="$count_log" PATH="$counters:$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$clean_dir" >/dev/null 2>&1
+assert_eq "stub gitleaks: a clean 60-file directory passes" "0" "$?"
+trs=$(grep -c '^tr$' "$count_log")
+if [ "$trs" -lt 20 ]; then
+  echo "ok: stub gitleaks: a clean directory takes few NUL-test starts ($trs)"
+else
+  echo "FAIL: stub gitleaks: a clean directory took $trs tr starts" >&2
+  failures=$((failures + 1))
+fi
+# The same directory with one leak and one NUL-bearing leak: the batch
+# finds something, so each file is screened and named as before.
+cp "$src/key.pem" "$clean_dir/leak.md"
+cp "$leaky/k.tar" "$clean_dir/leak.tar"
+out="$(PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" "$clean_dir" 2>&1)"
+assert_eq "built-in screen: one leak in a large directory exits 1" "1" "$?"
+assert_finding "built-in screen: the batch names the text leak" "leak.md" "$out"
+assert_finding "built-in screen: the batch names the archive leak" "leak.tar" "$out"
+out="$(PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$clean_dir" 2>&1)"
+assert_eq "stub gitleaks: a NUL-bearing leak in a large directory exits 1" "1" "$?"
+assert_finding "stub gitleaks: the batch names the archive leak" "leak.tar" "$out"
+rm -f "$clean_dir/leak.md" "$clean_dir/leak.tar"
+
 # The screen copies what it reads into its scratch directory, so a run stopped
 # by a hangup, a kill, a broken pipe or Ctrl-\ must still remove it. The stub
 # signals the screen itself mid-run. INT, QUIT and PIPE can arrive already

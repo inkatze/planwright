@@ -618,6 +618,29 @@ if [ "$staged" -eq 1 ]; then
     exit 2
   fi
 else
+  # Several files and no gitleaks pass, as a directory walk hands each batch
+  # over: one grep for every rule over every file first. Exit 1 means nothing
+  # matched and every file was read, so the batch is clean; a match or an
+  # error goes file by file below, which names each finding or refusal.
+  if [ "$gl_passed" -eq 0 ] && [ "$npaths" -gt 1 ]; then
+    batch_files=1
+    for p in "$@"; do
+      if [ ! -f "$p" ]; then
+        batch_files=0
+        break
+      fi
+    done
+    if [ "$batch_files" -eq 1 ]; then
+      any_rule=$(printf '%s\n' "$rules" | awk '
+        { i = index($0, "\t"); if (i) { printf "%s(%s)", (n++ ? "|" : ""), substr($0, i + 1) } }
+      ') || any_rule=
+      if [ -n "$any_rule" ]; then
+        brc=0
+        grep -a -q -E -e "$any_rule" -- "$@" 2>/dev/null || brc=$?
+        [ "$brc" -eq 1 ] && exit 0
+      fi
+    fi
+  fi
   for p in "$@"; do
     if [ -d "$p" ]; then
       # Each file reaches the screen as an ARGUMENT, never as a line of text.
@@ -638,11 +661,16 @@ else
       wrc=0
       # After a clean gitleaks pass each batch is cut down to the files holding
       # a NUL byte, plus any that cannot be read (the child refuses those), and
-      # the child screens them with the built-in rules alone.
+      # the child screens them with the built-in rules alone. A batch with no
+      # NUL byte anywhere, every file read, is done in one pass; a failed cat
+      # or tr counts as a NUL byte, so that batch goes file by file.
       walk_filter=''
       if [ "$gl_passed" -eq 1 ]; then
         # shellcheck disable=SC2016 # the child shell expands these, not this one
-        walk_filter='n=$#
+        walk_filter='if [ "$({ cat -- "$@" || printf x; } | { tr -dc "\000" || printf x; } | wc -c)" -eq 0 ]; then
+            exit 0
+          fi
+          n=$#
           while [ "$n" -gt 0 ]; do
             f=$1
             shift
