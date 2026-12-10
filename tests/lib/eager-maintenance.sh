@@ -25,9 +25,10 @@ eager_maintenance_arm() {
     *) return 1 ;;
   esac
   mkdir -p -- "$2" || return 1
-  # The tasks are named, not left to the strategy: the geometric one git 2.54
-  # made the default leaves the gc task out, and its own repack would pack the
-  # sampled objects away at the first commit, disarming every later one.
+  # The gc task is enabled and geometric-repack disabled by name, whatever the
+  # strategy: the geometric strategy, git 2.54's default, runs no gc task, and
+  # once its repack runs it packs the sampled objects away, disarming every
+  # later commit.
   if [ ! -s "$2/config" ]; then
     cat >"$2/config" <<'EOF' || return 1
 [gc]
@@ -59,8 +60,8 @@ EOF
   _em_n=0
   # The lowest threshold configuration can set still needs more than one
   # object in the sampled directory, so two are written there; nothing refers
-  # to them, so a repack leaves them loose and every later commit trips it
-  # again.
+  # to them, so the gc task's repack leaves them loose and every later commit
+  # trips it again.
   while [ ! -s "$2/seeds" ]; do
     [ "$_em_n" -lt 8192 ] || return 1
     _em_stop=$((_em_n + 1024))
