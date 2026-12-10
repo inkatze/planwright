@@ -872,7 +872,7 @@ func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
 	s := open(t, o)
 	log := filepath.Join(o.Dir, logName)
 	stop := errors.New("the caller stopped")
-	err := s.LogDecision(&endsOnceLogged{Context: context.Background(), log: log, err: stop}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
+	err := s.LogDecision(&endsOnceLogged{Context: context.Background(), log: log, err: stop, done: make(chan struct{})}, DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1"})
 	if !errors.Is(err, stop) {
 		t.Errorf("want the caller's cancel, got %v", err)
 	}
@@ -886,16 +886,24 @@ func TestACancelBeforeIndexingLeavesTheLineUnindexed(t *testing.T) {
 	}
 }
 
-// endsOnceLogged is a caller's context whose Err reports an end once the log
-// holds a line. Its Done never fires, so only a check of Err sees that end.
+// endsOnceLogged is a caller's context that ends once the log holds a line:
+// from then on Err reports the end and Done is closed.
 type endsOnceLogged struct {
 	context.Context
-	log string
-	err error
+	log  string
+	err  error
+	once sync.Once
+	done chan struct{}
+}
+
+func (c *endsOnceLogged) Done() <-chan struct{} {
+	_ = c.Err()
+	return c.done
 }
 
 func (c *endsOnceLogged) Err() error {
 	if fi, err := os.Stat(c.log); err == nil && fi.Size() > 0 {
+		c.once.Do(func() { close(c.done) })
 		return c.err
 	}
 	return nil
