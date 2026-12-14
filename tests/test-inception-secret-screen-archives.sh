@@ -276,6 +276,13 @@ cp "$leaky/k.tar" "$staged_reltmp/k.tar"
 printf 'plain text\n' >"$staged_reltmp/sub/a.txt"
 (cd "$staged_reltmp" && git add k.tar sub/a.txt) || exit 1
 
+# Nor with a .gitleaksignore, which gitleaks reads at the root of its scan
+# whatever it is told.
+staged_ignorefile="$tmp/staged-ignorefile"
+fixture_repo "$staged_ignorefile" || exit 1
+cp "$src/key.pem" "$staged_ignorefile/k.txt"
+printf 'k.txt:private-key:1\n' >"$staged_ignorefile/.gitleaksignore"
+(cd "$staged_ignorefile" && git add k.txt .gitleaksignore) || exit 1
 # A repository must not silence its own screen with a gitleaks:allow marker.
 staged_allowmark="$tmp/staged-allowmark"
 fixture_repo "$staged_allowmark" || exit 1
@@ -438,6 +445,14 @@ run_cases() {
   rc=$?
   assert_eq "$label: with GIT_TRACE set, a run from a subdirectory still screens (exit 1)" "1" "$rc"
   assert_finding "$label: the GIT_TRACE finding names the path" "k.tar" "$out"
+  out="$(cd "$staged_ignorefile" && screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: a top-level .gitleaksignore does not silence the staged screen (exit 1)" "1" "$rc"
+  assert_finding "$label: despite .gitleaksignore, the staged finding names the path" "k.txt" "$out"
+  out="$(cd "$staged_ignorefile" && screen . 2>&1)"
+  rc=$?
+  assert_eq "$label: a .gitleaksignore does not silence a scan of its own directory (exit 1)" "1" "$rc"
+  assert_finding "$label: despite .gitleaksignore, the directory finding names the path" "k.txt" "$out"
   # The stub flags nothing a real scan would, so only real gitleaks can tell.
   if [ "$label" = "real gitleaks" ]; then
     out="$(cd "$staged_rootkey/sub" && screen --staged 2>&1)"

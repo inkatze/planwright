@@ -196,6 +196,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # ignore directory. gitleaks still reads one at the root of what it scans.
   gl_noignore="$work/gitleaks-ignore"
   mkdir "$gl_noignore" || exit 2
+  # The one gitleaks reads at the root of its scan cannot be turned off, so
+  # with one there its clean pass is not trusted, as if gitleaks were absent.
+  gl_trusted=1
 
   # The canary: a key block every rule set worth the name flags. A gitleaks
   # that loads no rules from the config (one too old for its `[extend]`, say)
@@ -373,6 +376,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     # A relative GIT_DIR names the repository from here; read from the top
     # level it could name an outer repository instead.
+    if [ -e "$top/.gitleaksignore" ] || [ -L "$top/.gitleaksignore" ]; then
+      gl_trusted=0
+    fi
     if [ -n "${GIT_DIR:-}" ]; then
       GIT_DIR=$(git rev-parse --absolute-git-dir) || exit 2
       GIT_WORK_TREE=$top
@@ -419,6 +425,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
     # under a fixed plain name, so its name can never wave it through.
+    if [ -d "$p" ] && { [ -e "$p/.gitleaksignore" ] || [ -L "$p/.gitleaksignore" ]; }; then
+      gl_trusted=0
+    fi
     gp=$p
     copy_read=0
     if [ -f "$p" ]; then
@@ -456,7 +465,12 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # still reports no leaks. The built-in rules below read raw bytes, so they
   # take every file holding a NUL byte (for --staged, every file git lists as
   # binary as well); text without one stays gitleaks' alone to judge.
-  gl_passed=1
+  gl_passed=$gl_trusted
+  if [ "$gl_trusted" -eq 0 ]; then
+    # A directory walk's children would run gitleaks again and trust it.
+    PLANWRIGHT_SECRET_SCREEN_TOOL=none
+    export PLANWRIGHT_SECRET_SCREEN_TOOL
+  fi
 fi
 
 # --- built-in screen -------------------------------------------------------
