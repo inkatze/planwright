@@ -1,0 +1,132 @@
+package act
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/inkatze/planwright/core/internal/push"
+	"github.com/inkatze/planwright/core/internal/verb"
+)
+
+// hookContext is what a push hands its pre-push check: what to hold the refs
+// to, and the hooks directory the repository's own pre-push hook is in.
+type hookContext struct {
+	Check
+	Hooks string `json:"hooks"`
+}
+
+// GitIn runs git in dir under env, its standard input given.
+func GitIn(ctx context.Context, dir string, env []string) push.Git {
+	return func(stdin string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: git, its arguments each one word the verb built
+		cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		if err := cmd.Run(); err != nil {
+			return out.String(), fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
+		}
+		return out.String(), nil
+	}
+}
+
+func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// GitPusher pushes from dir, with a pre-push hook of its own that runs check
+// (the core's pre-push check: a command and its leading arguments, to which
+// the context file and git's own hook arguments are added) and then the
+// repository's own pre-push hook. Git's output goes to out and errw.
+func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
+	return func(ctx context.Context, remote, refspec string, c Check) error {
+		git := GitIn(ctx, dir, env)
+		hooks, err := git("", "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+		if err != nil {
+			return err
+		}
+		tmp, err := os.MkdirTemp("", "planwright-push-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		b, err := json.Marshal(hookContext{Check: c, Hooks: strings.TrimSpace(hooks)})
+		if err != nil {
+			return err
+		}
+		ctxFile := filepath.Join(tmp, "context.json")
+		if err := os.WriteFile(ctxFile, b, 0o600); err != nil {
+			return err
+		}
+		words := make([]string, 0, len(check)+1)
+		for _, w := range append(append([]string{}, check...), ctxFile) {
+			words = append(words, quote(w))
+		}
+		script := "#!/bin/sh\nexec " + strings.Join(words, " ") + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(tmp, "pre-push"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the hook must be executable, by its owner alone
+			return err
+		}
+		cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+tmp, "push", "-u", "--end-of-options", remote, refspec) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, errw
+		return cmd.Run()
+	}
+}
+
+// RefusedError is the pre-push check's refusal, which stops the push.
+type RefusedError struct{ Refusal *verb.Refusal }
+
+func (e *RefusedError) Error() string { return e.Refusal.String() }
+
+// PrePush is the core's pre-push check: it reads the refs git resolved for the
+// push from stdin, holds them to the context, and runs the repository's own
+// pre-push hook with the same arguments and input. git runs in the pushing
+// checkout.
+func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader, git push.Git, out, errw io.Writer) error {
+	b, err := os.ReadFile(ctxFile) //nolint:gosec // G304: the context file the push verb wrote for this push
+	if err != nil {
+		return err
+	}
+	var hc hookContext
+	if err := json.Unmarshal(b, &hc); err != nil {
+		return fmt.Errorf("the push's context cannot be read: %w", err)
+	}
+	input, err := io.ReadAll(stdin)
+	if err != nil {
+		return err
+	}
+	ups, err := push.ParseUpdates(bytes.NewReader(input))
+	if err != nil {
+		return err
+	}
+	descends := func(old, tip string) (bool, error) {
+		_, err := git("", "merge-base", "--is-ancestor", "--end-of-options", old, tip)
+		var exit *exec.ExitError
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.As(err, &exit) && exit.ExitCode() == 1:
+			return false, nil
+		}
+		return false, err
+	}
+	if refusal := push.Judge(hc.Row, hc.Intent, ups, descends); refusal != nil {
+		return &RefusedError{Refusal: refusal}
+	}
+	own := filepath.Join(hc.Hooks, "pre-push")
+	fi, err := os.Stat(own)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && (fi.IsDir() || fi.Mode()&0o111 == 0)) {
+		// git itself runs no hook that is absent or not executable.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, own, args...) //nolint:gosec // G204: the repository's own pre-push hook, which git would run for this push
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(input), out, errw
+	return cmd.Run()
+}

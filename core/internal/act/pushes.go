@@ -1,0 +1,173 @@
+package act
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/push"
+	"github.com/inkatze/planwright/core/internal/verb"
+)
+
+// remote reads the push's remote: its settings, held to the transport check,
+// and its URL, held to the row's repository.
+func (r *Runner) remote(v string) *verb.Refusal {
+	if r.Git == nil {
+		return unreadable(v, errNoGit)
+	}
+	out, err := r.Git("", "config", "--list", "--show-scope", "--show-origin", "-z")
+	if err != nil {
+		return unreadable(v, err)
+	}
+	settings, err := push.ParseSettings(out)
+	if err != nil {
+		return unreadable(v, err)
+	}
+	if refusal := push.Transport(v, r.Remote, settings, r.Env); refusal != nil {
+		return refusal
+	}
+	url := ""
+	for _, s := range settings {
+		if s.Key == "remote."+r.Remote+".url" {
+			url = s.Value
+		}
+	}
+	if !push.Names(url, r.Row.Repo) {
+		return verb.Refuse(v, verb.BySession, call.HeadlessWorker, "the remote %s is not the repository this session's row names", r.Remote)
+	}
+	return nil
+}
+
+var errNoGit = errors.New("the session's checkout cannot be read")
+
+// object resolves a ref to its object name, "" when the repository lacks it.
+func (r *Runner) object(ref string) string {
+	out, err := r.Git("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
+	if refusal := r.remote(a.Verb); refusal != nil {
+		return refusal, nil
+	}
+	b := a.Get(verb.Branch)
+	head := r.object("refs/heads/" + b + "^{commit}")
+	if head == "" {
+		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no branch %s to push", b), nil
+	}
+	in := push.Intent{Verb: verb.Push, Branch: b, Head: head}
+	return nil, r.done(r.Push(ctx, r.Remote, "refs/heads/"+b+":refs/heads/"+b, Check{Row: r.Row, Intent: in}))
+}
+
+func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
+	if refusal := r.remote(a.Verb); refusal != nil {
+		return refusal, nil
+	}
+	t := a.Get(verb.Tag)
+	commit, object := r.object("refs/tags/"+t+"^{commit}"), r.object("refs/tags/"+t)
+	if commit == "" {
+		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no tag %s to push", t), nil
+	}
+	if refusal := r.mergedRelease(ctx, a.Verb, a.Get(verb.Repo), commit); refusal != nil {
+		return refusal, nil
+	}
+	in := push.Intent{Verb: verb.Push, Tag: t, Head: object}
+	return nil, r.done(r.Push(ctx, r.Remote, "refs/tags/"+t+":refs/tags/"+t, Check{Row: r.Row, Intent: in}))
+}
+
+// SpecDir is the folder of a spec's files, relative to the repository's root.
+func SpecDir(spec string) string { return "specs/" + spec }
+
+// PublishBranch reads which spec branch of spec the checkout is on, as the
+// kickoff publish takes it: the spec's sign-off branch or one of its
+// amendment branches.
+func PublishBranch(git push.Git, spec string) (string, error) {
+	out, err := git("", "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return "", errors.New("HEAD is detached")
+	}
+	b := strings.TrimSpace(out)
+	if !regexp.MustCompile(`^planwright/` + regexp.QuoteMeta(spec) + `/(?:spec|amendment-[0-9]+)$`).MatchString(b) {
+		return b, errors.New("this checkout is on '" + b + "', not planwright/" + spec + "/spec or planwright/" + spec + "/amendment-<n>")
+	}
+	return b, nil
+}
+
+// lsRemote reads a branch's head on the forge, Zero when it has none.
+func (r *Runner) lsRemote(branch string) (string, error) {
+	out, err := r.Git("", "ls-remote", "--end-of-options", r.Remote, "refs/heads/"+branch)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		if sha, ref, ok := strings.Cut(line, "\t"); ok && ref == "refs/heads/"+branch {
+			return sha, nil
+		}
+	}
+	return push.Zero, nil
+}
+
+// publish is the kickoff publish: a signed spec branch on the sign-off record
+// for that branch and commit, or a fast-forward that brings the default
+// branch's tip onto a spec branch already on the forge.
+func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
+	v, spec := a.Verb, a.Get(verb.Spec)
+	if r.Git == nil {
+		return unreadable(v, errNoGit), nil
+	}
+	b, err := PublishBranch(r.Git, spec)
+	if err != nil {
+		return verb.Refuse(v, verb.ByVerb, v, "%v", err), nil
+	}
+	if refusal := r.remote(v); refusal != nil {
+		return refusal, nil
+	}
+	head := r.object("refs/heads/" + b + "^{commit}")
+	in := push.Intent{Verb: v, Branch: b, Head: head}
+	refspec := "refs/heads/" + b + ":refs/heads/" + b
+	if a.Has(verb.Approval) {
+		if refusal := r.approved(ctx, a, Approval{Act: v, Target: b, Commit: head}); refusal != nil {
+			return refusal, nil
+		}
+		return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in}))
+	}
+	forgeHead, err := r.lsRemote(b)
+	if err != nil {
+		return unreadable(v, err), nil
+	}
+	def, err := r.Forge.DefaultBranch(ctx, r.Row.Repo)
+	if err != nil {
+		return unreadable(v, err), nil
+	}
+	tip, err := r.lsRemote(def)
+	if err != nil {
+		return unreadable(v, err), nil
+	}
+	if tip == push.Zero {
+		return unreadable(v, errors.New("the forge holds no default branch "+def)), nil
+	}
+	fetch := []string{"fetch", "--quiet", "--no-tags", "--end-of-options", r.Remote, "refs/heads/" + def}
+	if forgeHead != push.Zero {
+		fetch = append(fetch, "refs/heads/"+b)
+	}
+	if _, err := r.Git("", fetch...); err != nil {
+		return unreadable(v, err), nil
+	}
+	facts, err := push.Facts(r.Git, b, SpecDir(spec), head, forgeHead, tip)
+	if err != nil {
+		return unreadable(v, err), nil
+	}
+	if refusal := push.JudgePublish(r.Row, facts); refusal != nil {
+		return refusal, nil
+	}
+	if head == forgeHead {
+		return nil, nil //nolint:nilnil // no refusal and nothing failed: the forge already holds the head
+	}
+	in.Remote = forgeHead
+	return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in}))
+}
