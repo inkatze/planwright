@@ -6,9 +6,12 @@
 # everything; on macOS the asset carries the quarantine attribute), runs
 # `--version` and `fixtures`, then requires a tampered asset be refused with
 # 69, leaving nothing installed. Run it with PATH narrowed to what an adopter
-# has: `go` on PATH fails it.
+# has: `go` on PATH fails it. The first run, and on macOS a run of the
+# installed executable with the quarantine attribute set again, must finish
+# within the --first-run-bound seconds the job names (default 60).
 #
-# Usage: core-install-smoke.sh <assets-dir>  (what core-dist.sh --out wrote)
+# Usage: core-install-smoke.sh [--first-run-bound <seconds>] <assets-dir>
+#   (<assets-dir>: what core-dist.sh --out wrote)
 # Exit codes: 0 every step held; 1 a step failed (named on stderr); 2 usage.
 set -u
 LC_ALL=C
@@ -21,7 +24,16 @@ die() {
   exit "$1"
 }
 
-[ $# -eq 1 ] && [ -d "$1" ] || die 2 "usage: $me <assets-dir>"
+bound=60
+if [ "${1-}" = --first-run-bound ]; then
+  [ $# -ge 2 ] || die 2 "usage: $me [--first-run-bound <seconds>] <assets-dir>"
+  case $2 in
+    '' | *[!0-9]* | 0) die 2 "--first-run-bound takes a whole number of seconds, not '$2'" ;;
+  esac
+  bound=$2
+  shift 2
+fi
+[ $# -eq 1 ] && [ -d "$1" ] || die 2 "usage: $me [--first-run-bound <seconds>] <assets-dir>"
 assets=$(cd -- "$1" && pwd -P) || die 2 "cannot enter $1"
 src=$(cd "$(dirname "$0")/.." && pwd -P) || die 1 "cannot resolve the source tree"
 
@@ -69,11 +81,41 @@ home=$scratch/claude/plugins/data/planwright-planwright/core
 unset CLAUDE_PLUGIN_DATA PLANWRIGHT_CORE_HOME
 export PLANWRIGHT_CORE_FIXTURE_RELEASE="$scratch/release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
 
-out=$("$inst/libexec/planwright" --version 2>"$scratch/err") \
-  || die 1 "first use failed: $(cat "$scratch/err")"
+# first_run <what> <command...>: run it, its stdout to $scratch/out, failing
+# the smoke when it has not finished within the bound.
+first_run() {
+  fr_what=$1
+  shift
+  "$@" >"$scratch/out" 2>"$scratch/err" &
+  fr_pid=$!
+  fr_waited=0
+  while kill -0 "$fr_pid" 2>/dev/null; do
+    if [ "$fr_waited" -ge "$bound" ]; then
+      kill -TERM "$fr_pid" 2>/dev/null
+      sleep 1
+      kill -KILL "$fr_pid" 2>/dev/null
+      die 1 "$fr_what did not start within ${bound}s"
+    fi
+    sleep 1
+    fr_waited=$((fr_waited + 1))
+  done
+  wait "$fr_pid" || die 1 "$fr_what failed: $(cat "$scratch/err")"
+}
+first_run "the first run of $asset" "$inst/libexec/planwright" --version
+out=$(cat "$scratch/out")
 [ "$out" = "planwright $version" ] || die 1 "--version printed '$out', want 'planwright $version'"
-[ -x "$home/$version/$os-$arch/planwright" ] || die 1 "no executable in the derived data home $home"
+exe=$home/$version/$os-$arch/planwright
+[ -x "$exe" ] || die 1 "no executable in the derived data home $home"
 printf '%s\n' "$me: fetched, verified and ran $asset"
+if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+  xattr -w com.apple.quarantine '0081;00000000;core-install-smoke;' "$exe" \
+    || die 1 "cannot set the quarantine attribute on $exe"
+  first_run "$exe with the quarantine attribute set" "$exe" --version
+  [ "$(cat "$scratch/out")" = "planwright $version" ] || die 1 "the quarantined $exe printed '$(cat "$scratch/out")'"
+  # Back to the state the launcher leaves it in, for the steps below.
+  xattr -d com.apple.quarantine "$exe" || die 1 "cannot clear the quarantine attribute on $exe"
+  printf '%s\n' "$me: $asset started within ${bound}s with the quarantine attribute set"
+fi
 
 "$inst/libexec/planwright" fixtures --root "$inst" >"$scratch/fixtures.out" 2>"$scratch/err" \
   || die 1 "the fixtures verb failed: $(tail -n 5 "$scratch/err")"
