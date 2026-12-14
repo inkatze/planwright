@@ -1297,7 +1297,7 @@ anchor_findings() {
     "$afrec" "$afgot" >>"$fnd"
 }
 
-# draft_park_findings <dir> — the format-version 2 park the guard's
+# draft_park_findings <dir> — the format-version 2 and 3 park the guard's
 # --mismatches view stays silent on, surfaced as a warning so an open draft
 # never hides. The caller gates on the version and a signed-off status.
 draft_park_findings() {

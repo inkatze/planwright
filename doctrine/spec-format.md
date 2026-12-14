@@ -518,8 +518,8 @@ still blocks ([human-gates](human-gates.md); `scripts/ready-flip.sh`).
 `## Awaiting input` holds reference bullets only (an unsigned amendment
 draft parks its anchor in the brief instead: *The amendment ritual*); the
 other two sections may also hold plain non-task bullets as in version 1,
-which never count in the derivation. Every reference bullet names an existing task id; at most
-one per task across the three sections. A live bullet on the derivation's
+which never count in the derivation. Every reference bullet names an
+existing task id; at most one per task across the three sections. A live bullet on the derivation's
 read surface (the primary checkout's main view) outranks git evidence; a
 bullet only on an unmerged branch takes effect when it lands. Bullet
 free text is committed, remotely visible content: no secrets, credentials,
@@ -722,7 +722,8 @@ re-reading the spec. Required structure:
    amendment log is append-only after sign-off; later contract changes
    travel as amendment entries below it.
 9. **Amendment log:** appended amendment, re-walkthrough, and re-anchor
-   entries, each carrying a sign-off record (below).
+   entries, each signed one carrying a sign-off record (below); an
+   unsigned draft carries the park line instead (*The amendment ritual*).
 
 **Cite derived figures; do not copy them.** Where a brief section reports a
 figure derived from the bundle — a task count, a REQ tally, a field or ID
