@@ -183,14 +183,17 @@ func (c *call) child(ctx context.Context, path string, args []string, stdout io.
 	// A body may leave a helper behind holding its streams; what the body
 	// itself wrote is read by then, and the helper is not waited for.
 	cmd.WaitDelay = leftBehind
-	if err := cmd.Start(); err != nil {
-		return c.fail(exitFailed, fmt.Errorf("cannot run %s: %w", path, err))
-	}
+	// Caught from before the start, so a signal arriving as the body starts
+	// reaches it rather than ending the recorder alone.
 	sig := make(chan os.Signal, 1)
 	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 		if !signal.Ignored(s) {
 			signal.Notify(sig, s)
 		}
+	}
+	if err := cmd.Start(); err != nil {
+		signal.Stop(sig)
+		return c.fail(exitFailed, fmt.Errorf("cannot run %s: %w", path, err))
 	}
 	done := make(chan struct{})
 	go func() {
