@@ -43,6 +43,63 @@ call fetches it again. There is no fallback to an unverified copy. Concurrent
 first uses take a lock, so only one fetches; the wait for it, the download,
 the attestation check and the version run each stop at a wall-clock bound.
 
+## Session start, retries and the last verified copy
+
+Each session start runs `scripts/core-fetch.sh session-start`. When the
+installed plugin version's executable is not in the data home, it starts the
+fetch behind the session (`libexec/planwright --core-fetch`, its output in
+`.session-fetch.log` in the data home) and returns at once; the session
+starts without waiting, and a failure says nothing then. The fetch step tries
+a failed fetch or verification again `core_fetch_retries` times, and the
+whole step, its retries included, ends at `core_fetch_time_bound`. Run
+without arguments, `scripts/core-fetch.sh` is the repair command: the same
+fetch in the foreground, saying what failed.
+
+A fetched copy replaces the one in use only after it verifies: the new
+version's directory is written, and the older ones pruned, only by an
+install that passed every check. Until then, while this version's copy is
+missing, every call runs the last verified copy of an older version (its
+record, written once it verified, is the marker), and each session start
+warns naming both versions. A newer version's copy never runs: it belongs to
+another install. An older copy writes no store a newer one migrated; the
+store refuses it. A copy that fails its record never runs, older or not.
+
+## Hooks with no verified copy
+
+A hook shim runs `libexec/planwright hook <name> ...`. With a verified copy,
+the launcher runs it as a child, holding it to `core_hook_time_limit`: a copy
+that crashes, fails or overruns denies the call (exit 2), never skips it.
+With no verified copy on the machine at all, the shim decides by the
+safety-hook list in `config/defaults.yml` (`core_safety_hooks`), never an
+overlay and never a judgement at run time: a listed hook blocks with one
+line naming the repair command, and every other hook skips with a warning
+and lets the call proceed. The settings floor's deny and ask rules apply
+either way. A hook declares a floor-kind gate with a
+`# planwright-floor-gate: <name> <kind>...` line in its script, and
+`scripts/check-safety-hooks.sh` fails when a declared hook is missing from
+the list.
+
+## Mirror and offline
+
+`core_mirror` points the download at a mirror (`OWNER/REPO` or
+`HOST/OWNER/REPO`) serving the same assets; the asset is still held to the
+committed pin and the origin repository's attestation. `core_offline: true`
+fetches nothing anywhere. Neither falls back to the shell scripts: shell
+returns only through the kill switch. The options reference has a row for
+each setting.
+
+## Placement and the install record
+
+`scripts/check-core-placement.sh` fails a top-level `bin/`, a shim that does
+not run its own tree's launcher by a resolved path, a hook called by a
+relative path, a binary under `libexec/` or `scripts/`, and a release
+workflow without its signing or notice step. The macOS smoke job runs the
+fetched executable with the quarantine attribute set and fails when it does
+not start within the time the job names (`--first-run-bound`).
+[`install-record.md`](install-record.md) records a plain install on a real
+machine, which `scripts/check-install-record.sh` holds to naming its machine
+and date.
+
 The unchanged-since-install shortcut trusts the data home: anyone able to
 write there (or to point `PLANWRIGHT_CORE_HOME` or `CLAUDE_PLUGIN_DATA`
 elsewhere) can place an executable with a matching record, as they could
