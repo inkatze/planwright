@@ -61,11 +61,11 @@ trap 'rm -rf "$work"' EXIT
 # worktree's own and those its records name, and reads the rest of the archive
 # only through the bounded residual scan below.
 
-# index_sessions: one `<events file><TAB><cwd><TAB><session id>` line per
+# index_sessions <root>: one `<events file><TAB><cwd><TAB><session id>` line per
 # stream-json session with a plain events file. Reads each session's small cwd
 # and session files, never its events.
 index_sessions() {
-  for d in "$root"/streamjson/*/; do
+  for d in "$1"/streamjson/*/; do
     [ -f "${d}events.jsonl" ] && [ ! -L "${d}events.jsonl" ] || continue
     c='' s=''
     [ ! -f "${d}cwd" ] || read -r c <"${d}cwd" || [ -n "$c" ] || c=''
@@ -160,6 +160,26 @@ names_worktree() {
   return 0
 }
 
+# residual_scan <root> <touch -t stamp> <iso stamp>: print the events file of
+# every session written since the stamp that $work/files does not hold, and say
+# on stderr how many and since when. Records that name no session are vouched
+# for by whichever session names the worktree, so this searches those written
+# since the run's earliest such start, at low priority.
+residual_scan() {
+  if TZ=UTC0 touch -t "$2" "$work/since"; then
+    nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
+      >"$work/recent" 2>/dev/null
+    rs_bound="written since $3"
+  else
+    nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -print >"$work/recent" 2>/dev/null
+    rs_bound="unbounded, since $3 could not be set as a file time"
+  fi
+  awk 'FILENAME == ARGV[1] { own[$0] = 1; next } !($0 in own)' "$work/files" "$work/recent" >"$work/residual"
+  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no session\n' \
+    "$(awk 'END { print NR }' "$work/residual")" "$rs_bound" >&2
+  cat "$work/residual"
+}
+
 # find_sessions: write the own sessions' events files to $work/files and the
 # named ones' (the claims' sessions, then the residual scan's, each naming the
 # worktree's path and launched elsewhere) to $work/named.
@@ -167,31 +187,16 @@ find_sessions() {
   : >"$work/files"
   : >"$work/named"
   root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
-  index_sessions >"$work/index"
+  index_sessions "$root" >"$work/index"
   claims >"$work/claims"
   plan_sessions >"$work/plan"
   : >"$work/candidates"
-  while IFS=$TAB read -r kind f iso; do
+  # The plan lists every own line before its one since line.
+  while IFS=$TAB read -r kind arg since_iso; do
     case $kind in
-      own) printf '%s\n' "$f" >>"$work/files" ;;
-      named) printf '%s\n' "$f" >>"$work/candidates" ;;
-      since)
-        # The residual scan: records that name no session are vouched for by
-        # whichever session names the worktree, so search those written since
-        # the run's earliest such start, at low priority, and say so.
-        if TZ=UTC0 touch -t "$f" "$work/since"; then
-          nice -n 10 find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
-            >"$work/recent" 2>/dev/null
-          bound="written since $iso"
-        else
-          nice -n 10 find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f -print >"$work/recent" 2>/dev/null
-          bound="unbounded, since $iso could not be set as a file time"
-        fi
-        WT=$worktree awk -F '\t' 'FILENAME == ARGV[1] { if ($2 == ENVIRON["WT"]) own[$1] = 1; next } !($0 in own)' \
-          "$work/index" "$work/recent" >>"$work/candidates"
-        printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no session\n' \
-          "$(awk 'END { print NR }' "$work/recent")" "$bound" >&2
-        ;;
+      own) printf '%s\n' "$arg" >>"$work/files" ;;
+      named) printf '%s\n' "$arg" >>"$work/candidates" ;;
+      since) residual_scan "$root" "$arg" "$since_iso" >>"$work/candidates" ;;
     esac
   done <"$work/plan"
   # Batched greps (a fork per session costs seconds on a host with many).
