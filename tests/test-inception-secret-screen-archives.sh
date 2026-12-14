@@ -267,6 +267,15 @@ cp "$src/key.pem" "$staged_rootkey/top.txt"
 printf 'plain text\n' >"$staged_rootkey/sub/a.txt"
 (cd "$staged_rootkey" && git add top.txt sub/a.txt) || exit 1
 
+# The staged scan moves to the top level, which a relative TMPDIR or git's
+# own trace output on stderr must not break.
+staged_reltmp="$tmp/staged-reltmp"
+fixture_repo "$staged_reltmp" || exit 1
+mkdir -p "$staged_reltmp/sub/scratch"
+cp "$leaky/k.tar" "$staged_reltmp/k.tar"
+printf 'plain text\n' >"$staged_reltmp/sub/a.txt"
+(cd "$staged_reltmp" && git add k.tar sub/a.txt) || exit 1
+
 # A relative GIT_DIR names the repository from the caller's directory; read
 # from anywhere else it can name an outer repository with nothing staged.
 staged_nested="$tmp/staged-nested"
@@ -415,6 +424,14 @@ run_cases() {
   assert_finding "$label: diff.relative keeps the attributed file's path" "sub/notes.pdf" "$out"
   assert_finding "$label: diff.relative keeps the file outside the subdirectory" "k.tar" "$out"
   assert_finding "$label: diff.relative keeps a small binary file marked to read" "small.bin" "$out"
+  out="$(cd "$staged_reltmp/sub" && TMPDIR=scratch screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: with a relative TMPDIR, a run from a subdirectory still screens (exit 1)" "1" "$rc"
+  assert_finding "$label: the relative-TMPDIR finding names the path" "k.tar" "$out"
+  out="$(cd "$staged_reltmp/sub" && GIT_TRACE=1 screen --staged 2>&1)"
+  rc=$?
+  assert_eq "$label: with GIT_TRACE set, a run from a subdirectory still screens (exit 1)" "1" "$rc"
+  assert_finding "$label: the GIT_TRACE finding names the path" "k.tar" "$out"
   # The stub flags nothing a real scan would, so only real gitleaks can tell.
   if [ "$label" = "real gitleaks" ]; then
     out="$(cd "$staged_rootkey/sub" && screen --staged 2>&1)"

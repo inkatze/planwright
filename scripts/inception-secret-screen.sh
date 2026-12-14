@@ -155,6 +155,8 @@ esac
 # and the scaffolded hook reads that failure as a refused commit.
 work=$(mktemp -d "${TMPDIR:-/tmp}/inception-secret-screen.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
+# Absolute, since the staged scan runs from the top level.
+work=$(cd "$work" && pwd -P) || exit 2
 # The scratch directory holds copies of what is screened, possibly a secret.
 # /bin/sh runs no EXIT trap when a signal ends it, so each one exits instead.
 trap 'exit 129' HUP
@@ -357,7 +359,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   fi
 
   if [ "$staged" -eq 1 ]; then
-    if ! top=$(git rev-parse --show-toplevel 2>&1); then
+    if ! top=$(git rev-parse --show-toplevel 2>/dev/null); then
       echo "inception-secret-screen: --staged needs a git work tree" >&2
       exit 2
     fi
@@ -372,7 +374,10 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # From the top level: gitleaks' staged scan sees only the paths under its
     # working directory, and the reader below drops the text files it passed.
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
-    (cd "$top" && gitleaks_run $gl_git --staged --no-banner --redact) || srrc=$?
+    (
+      cd "$top" || exit 2
+      gitleaks_run $gl_git --staged --no-banner --redact
+    ) || srrc=$?
     case $srrc in
       # Falls through: --staged takes no paths, so the loop below only sets
       # gl_passed before the built-in staged reader runs.
