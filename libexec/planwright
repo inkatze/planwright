@@ -3,13 +3,16 @@
 # or a skill holding the plugin's resolved root, execs it by path
 # (`<root>/libexec/planwright`); nothing puts it on the Bash tool's PATH.
 #
-# The executable never lives in the plugin tree. It is fetched on first use
-# into the plugin's data home and runs only while it matches the pin committed
-# in this tree (core/release.sha256), never a checksum served beside it, and
-# after the release's attestation check passed. Every failure exits 69, the
-# code reserved across every shim, and leaves nothing unverified to run. The
-# steps, the data home and the test fixture release are described in
-# docs/core-rewrite/delivery.md.
+# The executable never lives in the plugin tree. It is fetched into the
+# plugin's data home (at session start, by `--core-fetch`, or on a verb's
+# first use) and runs only once it matched the pin committed in this tree
+# (core/release.sha256), never a checksum served beside it, and passed the
+# release's attestation check. While this version's copy is missing, the last
+# verified older copy runs. A hook call (`hook <name> ...`) with no verified
+# copy blocks or skips by the safety-hook list in config/defaults.yml. Every
+# other failure exits 69, the code reserved across every shim (a hook call: 2,
+# a deny), and leaves nothing unverified to run. The steps, the data home and
+# the test fixture release are described in docs/core-rewrite/delivery.md.
 set -u
 # The executable gets the caller's locale and CDPATH back (restore_caller_env).
 caller_lc_all=${LC_ALL-} caller_lc_all_set=${LC_ALL+set}
@@ -21,10 +24,22 @@ unset CDPATH
 me=planwright
 reserved=69
 
+# A hook call denies on every failure: exit 69 would let the call proceed.
+hook_name=''
+if [ "${1-}" = hook ] && [ $# -ge 2 ]; then
+  hook_name=$2
+  reserved=2
+  case $hook_name in
+    [a-z]*) case $hook_name in *[!a-z0-9-]*) hook_name=invalid ;; esac ;;
+    *) hook_name=invalid ;;
+  esac
+fi
+
 die() {
   printf '%s\n' "$me: $*" >&2
   exit "$reserved"
 }
+[ "$hook_name" != invalid ] || die "the hook name '$(printf '%s' "$2" | tr -cd '\040-\176')' is not one the safety-hook list can name; denying"
 
 case $0 in
   */*) self_dir=${0%/*} ;;
@@ -155,8 +170,9 @@ exe=$home/$version/$os-$arch/planwright
 
 # refuse <reason>: die naming <reason>, or, when the installed executable
 # has gone meanwhile, the prune that removed it.
+run_exe=''
 refuse() {
-  [ -e "$exe" ] || die "$exe was removed while starting (a newer plugin version pruned it); run the command again"
+  [ -e "${run_exe:-$exe}" ] || die "${run_exe:-$exe} was removed while starting (a newer plugin version pruned it); run the command again"
   die "$*"
 }
 
@@ -179,11 +195,17 @@ fi
 # launcher started with USR1 ignored instead waits out each step's bound, a
 # delay but never a wrong verdict. A launcher killed outright runs no cleanup, so the watchdog signals nothing
 # once the launcher ($$) is gone: the pid it holds may then be reused.
-bounded_pid='' bounded_dog=''
+bounded_pid='' bounded_dog='' bounded_stdin=''
 bounded() {
   b_secs=$1
   shift
-  "$@" &
+  # An asynchronous command's stdin is /dev/null; with bounded_stdin set it
+  # reads fd 3 instead, where the caller kept its own.
+  if [ -n "$bounded_stdin" ]; then
+    "$@" <&3 3<&- &
+  else
+    "$@" &
+  fi
   bounded_pid=$!
   (
     fired=0 b_sleep=''
@@ -255,43 +277,128 @@ hash_file() {
   is_sha256 "$sum" || "$2" "$hasher printed no SHA-256 for $1"
 }
 
-# The pin is read on every call, not only at a fetch: an installed executable
-# runs only while its recorded checksum is the one this tree pins, so one
-# fetched from another release, or from a fixture release into a home a real
-# run later uses, is refused rather than run.
 fixture=''
 if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
   [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" = test-only ] \
     || die "PLANWRIGHT_CORE_FIXTURE_RELEASE is set, but a fixture release stands in for the committed pin and the attestation check, so it is honoured only beside PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only; unset it to fetch the published release"
   fixture=$PLANWRIGHT_CORE_FIXTURE_RELEASE
-  printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
+  # A session-start hook stays quiet; every other call says it.
+  [ "${1-} ${2-}" = "--core-fetch --session-start" ] \
+    || printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
   pin=$fixture/release.sha256
 else
   pin=$root/core/release.sha256
 fi
-[ -r "$pin" ] || die "the checksum pin $pin is missing"
-# One read for the pinned version and this asset's sum, each prefixed with x
-# so an absent one still holds its line.
-pin_fields=$(awk -v a="$asset" '
-  $1 == "version" && !seen { v = $2; seen = 1 }
-  $2 == a { n++; s = $1 }
-  END { print "x" v; if (n > 1) print "more"; else print "x" s }' "$pin") \
-  || die "cannot read the checksum pin $pin"
-{
-  IFS= read -r pinned
-  IFS= read -r want
-} <<EOF
+
+# read_pin: set want to this asset's pinned SHA-256, or pin_err to why the
+# pin names none and return 1. The pin is read on every run of this
+# version's copy, not only at a fetch: an installed executable runs only while
+# its recorded checksum is the one this tree pins, so one fetched from another
+# release, or from a fixture release into a home a real run later uses, is
+# refused rather than run.
+read_pin() {
+  pin_err='' want=''
+  [ -r "$pin" ] || {
+    pin_err="the checksum pin $pin is missing"
+    return 1
+  }
+  # One read for the pinned version and this asset's sum, each prefixed with
+  # x so an absent one still holds its line.
+  pin_fields=$(awk -v a="$asset" '
+    $1 == "version" && !seen { v = $2; seen = 1 }
+    $2 == a { n++; s = $1 }
+    END { print "x" v; if (n > 1) print "more"; else print "x" s }' "$pin") || {
+    pin_err="cannot read the checksum pin $pin"
+    return 1
+  }
+  {
+    IFS= read -r pinned
+    IFS= read -r want
+  } <<EOF
 $pin_fields
 EOF
-pinned=${pinned#x}
-[ "$pinned" = "$version" ] \
-  || die "no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
-[ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
-want=${want#x}
-is_sha256 "$want" || die "the pin carries no checksum for $asset"
+  pinned=${pinned#x}
+  if [ "$pinned" != "$version" ]; then
+    pin_err="no release asset is pinned for planwright $version (the pin names '${pinned:-nothing}'); the core cannot run on this install"
+  elif [ "$want" = more ]; then
+    pin_err="the pin carries more than one line for $asset; refusing it"
+  else
+    want=${want#x}
+    is_sha256 "$want" && return 0
+    pin_err="the pin carries no checksum for $asset"
+  fi
+  want=''
+  return 1
+}
 
 installed() {
   [ -x "$exe" ] && [ -r "$exe.sha256" ]
+}
+
+# The repair command every refusal for want of a copy names: the defaults
+# file's, never an overlay's, and only a script of this tree.
+repair_rel=$(sed -n 's/^core_repair_command:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$root/config/defaults.yml" 2>/dev/null | sed -n 1p)
+case $repair_rel in
+  scripts/[a-z]*.sh) case ${repair_rel#scripts/} in *[!a-z0-9.-]*) repair_rel=scripts/core-fetch.sh ;; esac ;;
+  *) repair_rel=scripts/core-fetch.sh ;;
+esac
+repair=$root/$repair_rel
+
+# knob <key> <type> <fallback> [<values>]: a setting through the four-layer
+# resolver, this tree's defaults file as its core layer, so the caller's
+# environment never picks another install's; the fallback when the resolver
+# is missing or refuses.
+knob() {
+  k_resolver=$root/scripts/resolve-config-knob.sh
+  if [ ! -x "$k_resolver" ]; then
+    printf '%s\n' "$3"
+    return 0
+  fi
+  if [ $# -ge 4 ]; then
+    PLANWRIGHT_CONFIG_DEFAULTS=$root/config/defaults.yml "$k_resolver" --key "$1" --type "$2" --values "$4" --fallback "$3" \
+      || printf '%s\n' "$3"
+  else
+    PLANWRIGHT_CONFIG_DEFAULTS=$root/config/defaults.yml "$k_resolver" --key "$1" --type "$2" --fallback "$3" \
+      || printf '%s\n' "$3"
+  fi
+}
+
+# seconds <duration>: a resolver-validated duration in whole seconds, rounded
+# up, at least 1.
+seconds() {
+  s_v=$1 s_mul=1
+  case $s_v in
+    *ms) s_v=${s_v%ms} s_mul=0 ;;
+    *s) s_v=${s_v%s} ;;
+    *m) s_v=${s_v%m} s_mul=60 ;;
+    *h) s_v=${s_v%h} s_mul=3600 ;;
+    *d) s_v=${s_v%d} s_mul=86400 ;;
+  esac
+  s_int=${s_v%%.*}
+  s_frac=''
+  case $s_v in *.*) s_frac=${s_v#*.} ;; esac
+  case $s_int$s_frac in '' | *[!0-9]*) s_int=1 s_frac='' ;; esac
+  s_int=${s_int:-0}
+  # A leading zero would read as octal.
+  while :; do
+    case $s_int in
+      0?*) s_int=${s_int#0} ;;
+      *) break ;;
+    esac
+  done
+  case $s_frac in *[1-9]*) s_up=1 ;; *) s_up=0 ;; esac
+  if [ "$s_mul" = 0 ]; then
+    s_out=$(((s_int + 999) / 1000))
+  else
+    s_out=$((s_int * s_mul + s_up))
+  fi
+  [ "$s_out" -ge 1 ] || s_out=1
+  printf '%s\n' "$s_out"
+}
+
+# json_text <text>: <text> as the inside of a JSON string.
+json_text() {
+  printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 work=''
@@ -348,9 +455,13 @@ fetch() {
       ?*/?*) ;;
       *) die "the manifest repository does not name a GitHub repository" ;;
     esac
-    bounded "$download_bound" gh release download "v$version" --repo "$repo" --dir "$work" \
+    # A mirror serves the bytes only: the pin and the attestation below still
+    # name this repository.
+    dl_repo=$repo
+    [ -z "$mirror" ] || dl_repo=$mirror
+    bounded "$download_bound" gh release download "v$version" --repo "$dl_repo" --dir "$work" \
       --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
-      || die "cannot download $asset from release v$version of $repo: $(printable "$(tail -n 3 "$work/fetch.log")")"
+      || die "cannot download $asset from release v$version of $dl_repo: $(printable "$(tail -n 3 "$work/fetch.log")")"
   fi
   for f in "$asset" "$bundle"; do
     [ -f "$work/$f" ] || die "the release v$version holds no $f"
@@ -413,34 +524,210 @@ restore_caller_env() {
   fi
 }
 
-installed || fetch
-stored='' size=''
-{
-  IFS= read -r stored
-  IFS= read -r size
-} <"$exe.sha256" || [ -n "$stored" ] || refuse "cannot read $exe.sha256"
-[ "$stored" = "$want" ] \
-  || refuse "$exe is not the asset $pin pins for planwright $version; refusing it (remove $home/$version to fetch it again)"
-# Hashing costs every call; an executable not modified since its record was
-# written, at the recorded size, keeps the hash checked then. A record with
-# no size (an older install) or a failed look is hashed in full.
-changed=yes
-case $size in
-  '' | *[!0-9]*) ;;
-  *)
-    newer=$(find "$exe" \( -newer "$exe.sha256" -o ! -size "${size}c" \) -print) || newer=failed
-    [ -n "$newer" ] || changed=''
-    ;;
-esac
-if [ -n "$changed" ]; then
-  hash_file "$exe" refuse
-  [ "$sum" = "$stored" ] \
-    || refuse "$exe does not match the checksum recorded at its install; refusing it (remove $home/$version to fetch it again)"
+# check_copy <exe> <want> <dir>: hold an installed copy to its record, and the
+# record to <want> when one is given (this version's pin; an older copy's
+# record is the marker its own fetch wrote once it verified). Refuses through
+# refuse, naming <dir> to remove.
+check_copy() {
+  run_exe=$1
+  stored='' size=''
+  {
+    IFS= read -r stored
+    IFS= read -r size
+  } <"$1.sha256" || [ -n "$stored" ] || refuse "cannot read $1.sha256"
+  if [ -n "$2" ]; then
+    [ "$stored" = "$2" ] \
+      || refuse "$1 is not the asset $pin pins for planwright $version; refusing it (remove $3 to fetch it again)"
+  else
+    is_sha256 "$stored" || refuse "$1.sha256 records no SHA-256; refusing it (remove $3 to fetch it again)"
+  fi
+  # Hashing costs every call; an executable not modified since its record was
+  # written, at the recorded size, keeps the hash checked then. A record with
+  # no size (an older install) or a failed look is hashed in full.
+  changed=yes
+  case $size in
+    '' | *[!0-9]*) ;;
+    *)
+      newer=$(find "$1" \( -newer "$1.sha256" -o ! -size "${size}c" \) -print) || newer=failed
+      [ -n "$newer" ] || changed=''
+      ;;
+  esac
+  if [ -n "$changed" ]; then
+    hash_file "$1" refuse
+    [ "$sum" = "$stored" ] \
+      || refuse "$1 does not match the checksum recorded at its install; refusing it (remove $3 to fetch it again)"
+  fi
+  # A newer plugin version's fetch may prune this one between the checks and here.
+  [ -x "$1" ] || refuse "$1 is not executable; remove $3 to fetch it again"
+}
+
+# last_verified: set older to the newest version this install supersedes
+# whose copy for this platform carries its verification record. Never a
+# newer one: that belongs to another install.
+last_verified() {
+  older=''
+  for lv_d in "$home"/*; do
+    [ -d "$lv_d" ] || continue
+    lv_v=${lv_d##*/}
+    valid_version "$lv_v" || continue
+    superseded "$lv_v" || continue
+    [ -x "$lv_d/$os-$arch/planwright" ] && [ -r "$lv_d/$os-$arch/planwright.sha256" ] || continue
+    if [ -z "$older" ] || older_than "$older" "$lv_v"; then
+      older=$lv_v
+    fi
+  done
+  [ -n "$older" ]
+}
+
+# fetch_settings: the offline switch and the mirror, refusing a mirror that
+# names no repository.
+mirror=''
+fetch_settings() {
+  offline=$(knob core_offline enum false 'true false')
+  fs_get=$root/scripts/config-get.sh
+  fs_mirror=origin
+  if [ -x "$fs_get" ]; then
+    # shell-config-pin: the session's repository is the one meant, as for every knob above
+    fs_mirror=$(PLANWRIGHT_CONFIG_DEFAULTS=$root/config/defaults.yml "$fs_get" core_mirror) || fs_mirror=origin
+  fi
+  case $fs_mirror in
+    '' | origin) mirror='' ;;
+    /* | */ | *//* | */*/*/* | *[!A-Za-z0-9_./-]*) die "core_mirror '$(printable "$fs_mirror")' names no repository: write origin, OWNER/REPO or HOST/OWNER/REPO" ;;
+    ?*/?*) mirror=$fs_mirror ;;
+    *) die "core_mirror '$(printable "$fs_mirror")' names no repository: write origin, OWNER/REPO or HOST/OWNER/REPO" ;;
+  esac
+}
+
+# run_copy <exe> <args...>: run a verified copy. A hook call runs it as a
+# child bounded past the hook time limit, so a copy that crashes, fails or
+# overruns denies rather than letting the call through; a verb execs it.
+run_copy() {
+  rc_exe=$1
+  shift
+  if [ -n "$hook_name" ]; then
+    rc_limit=$(seconds "$(knob core_hook_time_limit duration 10s)")
+    # The core answers at its own limit; this bound only catches one that
+    # does not.
+    rc_limit=$((rc_limit + 2))
+    trap 'cleanup; exit 2' INT TERM HUP
+    restore_caller_env
+    PLANWRIGHT_ROOT=$root
+    export PLANWRIGHT_ROOT
+    exec 3<&0
+    bounded_stdin=3
+    rc_rc=0
+    bounded "$rc_limit" "$rc_exe" "$@" || rc_rc=$?
+    case $rc_rc in
+      0 | 2) exit "$rc_rc" ;;
+    esac
+    printf '%s\n' "$me: the core did not decide the $hook_name hook (exit $rc_rc); denying the call" >&2
+    exit 2
+  fi
+  restore_caller_env
+  # The core reads its settings from this tree, never one the caller names.
+  PLANWRIGHT_ROOT=$root
+  export PLANWRIGHT_ROOT
+  exec "$rc_exe" "$@"
+}
+
+# no_copy: a hook call with no verified copy on the machine. A hook on the
+# defaults file's safety-hook list blocks naming the one repair command;
+# every other one skips with a warning. A list that cannot be read blocks.
+no_copy() {
+  nc_list=$(awk '
+    /^core_safety_hooks:/ {
+      v = $0; sub(/^core_safety_hooks:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); gsub(/"/, "", v)
+      print v; found = 1; exit
+    }
+    END { exit !found }' "$root/config/defaults.yml" 2>/dev/null) || nc_list=unread
+  case " $nc_list " in
+    *" $hook_name "* | " unread ")
+      printf '%s\n' "$me: the $hook_name hook is blocked: no verified copy of the planwright core is on this machine. Repair: $repair" >&2
+      exit 2
+      ;;
+  esac
+  printf '{"systemMessage":"%s"}\n' "$(json_text "$me: no verified copy of the planwright core is on this machine, so the $hook_name hook skipped its check. Repair: $repair")"
+  exit 0
+}
+
+# fetch_with_retries: the fetch, retried core_fetch_retries times, the whole
+# ending at core_fetch_time_bound.
+fetch_with_retries() {
+  fr_retries=$(knob core_fetch_retries nonnegint 2)
+  fr_bound=$(seconds "$(knob core_fetch_time_bound duration 300s)")
+  fr_pause=5
+  [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" != test-only ] || fr_pause=0
+  fr_all=$((fr_retries + 1))
+  fr_deadline=$(($(date +%s) + fr_bound))
+  fr_n=0
+  while :; do
+    fr_n=$((fr_n + 1))
+    fr_left=$((fr_deadline - $(date +%s)))
+    [ "$fr_left" -gt 0 ] \
+      || die "the fetch reached its time bound (core_fetch_time_bound, ${fr_bound}s) after $((fr_n - 1)) attempt(s)"
+    printf '%s\n' "$me: fetching $asset, attempt $fr_n of $fr_all" >&2
+    fr_rc=0
+    bounded "$fr_left" fetch || fr_rc=$?
+    [ "$fr_rc" != 0 ] || return 0
+    [ "$fr_n" -lt "$fr_all" ] || die "the fetch failed after $fr_n attempt(s)"
+    fr_left=$((fr_deadline - $(date +%s)))
+    [ "$fr_left" -gt "$fr_pause" ] || continue
+    sleep "$fr_pause"
+  done
+}
+
+# core_fetch [--session-start]: the repair command's fetch, or the quiet
+# session-start pre-download behind it.
+core_fetch() {
+  if [ "${1-}" = --session-start ]; then
+    [ ! -e "$exe" ] || exit 0
+    if last_verified; then
+      printf '{"systemMessage":"%s"}\n' "$(json_text "$me: the installed plugin is $version, but its core is not verified on this machine, so the last verified copy, $older, runs. Repair: $repair")"
+    fi
+    # The fetch behind this reads and checks the rest of its settings.
+    [ "$(knob core_offline enum false 'true false' 2>/dev/null)" != true ] || exit 0
+    read_pin || exit 0
+    old_umask=$(umask)
+    umask 077
+    mkdir -p "$home" || exit 0
+    umask "$old_umask"
+    nohup "$root/libexec/planwright" --core-fetch </dev/null >"$home/.session-fetch.log" 2>&1 &
+    exit 0
+  fi
+  [ $# -eq 0 ] || die "usage: $me --core-fetch [--session-start]"
+  fetch_settings
+  if installed; then
+    read_pin || die "$pin_err"
+    check_copy "$exe" "$want" "$home/$version"
+    printf '%s\n' "$me: $exe is verified for planwright $version"
+    exit 0
+  fi
+  [ "$offline" != true ] || die "core_offline is set, so nothing is fetched; unset it and run $repair"
+  read_pin || die "$pin_err"
+  fetch_with_retries
+  check_copy "$exe" "$want" "$home/$version"
+  printf '%s\n' "$me: fetched and verified $exe for planwright $version"
+  exit 0
+}
+
+if [ "${1-}" = --core-fetch ]; then
+  shift
+  core_fetch "$@"
 fi
-# A newer plugin version's fetch may prune this one between the checks and here.
-[ -x "$exe" ] || refuse "$exe is not executable; remove $home/$version to fetch it again"
-restore_caller_env
-# The core reads its settings from this tree, never one the caller names.
-PLANWRIGHT_ROOT=$root
-export PLANWRIGHT_ROOT
-exec "$exe" "$@"
+
+if installed; then
+  read_pin || refuse "$pin_err"
+  check_copy "$exe" "$want" "$home/$version"
+  run_copy "$exe" "$@"
+fi
+if last_verified; then
+  check_copy "$home/$older/$os-$arch/planwright" '' "$home/$older"
+  run_copy "$home/$older/$os-$arch/planwright" "$@"
+fi
+[ -z "$hook_name" ] || no_copy
+read_pin || die "$pin_err"
+fetch_settings
+[ "$offline" != true ] || die "no verified copy of the planwright core is on this machine, and core_offline is set, so nothing is fetched. Repair: unset core_offline and run $repair"
+installed || fetch
+check_copy "$exe" "$want" "$home/$version"
+run_copy "$exe" "$@"

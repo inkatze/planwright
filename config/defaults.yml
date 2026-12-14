@@ -1345,6 +1345,27 @@ core_store_busy_timeout: 5s
 # Below the shortest timeout hooks/hooks.json gives a guard, so the answer is
 # the core's and never the harness's timeout.
 core_hook_time_limit: 10s
+# Where the core executable is fetched from and whether it is fetched at all
+# (docs/core-rewrite/delivery.md). origin is the plugin's own repository's
+# releases; OWNER/REPO or HOST/OWNER/REPO names a mirror serving the same
+# assets, still checked against the committed pin and the origin's
+# attestation. With core_offline true nothing is fetched and the last
+# verified copy runs.
+core_mirror: origin
+core_offline: "false"
+# A failed fetch is tried again this many times, the whole fetch ending at the
+# time bound; the session-start fetch runs behind the session.
+core_fetch_retries: 2
+core_fetch_time_bound: 300s
+# The safety-hook list: the hooks that hold a gate on one of the floor's four
+# kinds of act. With no verified core on the machine, a hook named here blocks
+# and every other hook skips with a warning. Read from this file only, never
+# an overlay; scripts/check-safety-hooks.sh fails when a hook declaring a
+# floor-kind gate is missing from it. Names are space-separated.
+core_safety_hooks: tower-guard
+# The one command a blocked hook names to fetch and verify the core again,
+# relative to the plugin root. Read from this file only.
+core_repair_command: scripts/core-fetch.sh
 # How often the store is copied, beside the copy before every migration, and
 # how many copies are kept.
 core_snapshot_interval: 1d
