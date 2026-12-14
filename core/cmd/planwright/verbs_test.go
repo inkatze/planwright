@@ -1,0 +1,300 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inkatze/planwright/core/internal/act"
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/push"
+)
+
+// hermeticGit keeps the user's and the system's git configuration out of a
+// test's pushes.
+func hermeticGit(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "absent"))
+}
+
+// pair makes a checkout with one commit on branch and a bare origin.
+func pair(t *testing.T, branch string) (dir, origin string) {
+	t.Helper()
+	base := t.TempDir()
+	dir, origin = filepath.Join(base, "work"), filepath.Join(base, "origin.git")
+	gitT(t, base, "init", "-q", "--bare", origin)
+	gitT(t, base, "init", "-q", dir)
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("f\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "add", "f")
+	gitT(t, dir, "commit", "-q", "-m", "c")
+	gitT(t, dir, "checkout", "-q", "-B", branch)
+	gitT(t, dir, "remote", "add", "origin", origin)
+	return dir, origin
+}
+
+func onOrigin(t *testing.T, origin, ref string) bool {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--verify", "--quiet", ref)
+	cmd.Dir = origin
+	return cmd.Run() == nil
+}
+
+// The pre-push check the push verb installs runs as the core's own command:
+// a push of the unit's own branch passes it, and one git resolves onto main
+// is refused there, before anything reaches the remote.
+func TestThePrePushCheckCommandJudgesTheResolvedRefs(t *testing.T) {
+	hermeticGit(t)
+	bin := compile(t, "")
+	dir, origin := pair(t, "planwright/demo/task-1")
+	head := strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))
+	row := &call.Session{ID: "s-1", Type: call.HeadlessWorker, Branch: "planwright/demo/task-1"}
+	in := push.Intent{Verb: "push", Branch: "planwright/demo/task-1", Head: head}
+	var out, errw bytes.Buffer
+	p := act.GitPusher(dir, nil, []string{bin, "pre-push-check"}, &out, &errw)
+	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/planwright/demo/task-1", act.Check{Row: row, Intent: in}); err != nil {
+		t.Fatalf("the unit's own branch was refused: %v\n%s", err, errw.String())
+	}
+	if !onOrigin(t, origin, "refs/heads/planwright/demo/task-1") {
+		t.Error("the unit's own branch did not reach the remote")
+	}
+	errw.Reset()
+	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/main", act.Check{Row: row, Intent: in}); err == nil {
+		t.Fatal("a push git resolves onto main passed the check")
+	}
+	if onOrigin(t, origin, "refs/heads/main") {
+		t.Error("a refused push reached the remote")
+	}
+	if !strings.Contains(errw.String(), "refused") {
+		t.Errorf("the refusal does not say so: %q", errw.String())
+	}
+}
+
+func TestThePrePushCheckCommandRefusesABadCall(t *testing.T) {
+	for _, args := range [][]string{
+		{"pre-push-check"},
+		{"pre-push-check", filepath.Join(t.TempDir(), "absent.json"), "origin", "/x"},
+	} {
+		var out, errw bytes.Buffer
+		if rc := run(t.Context(), args, fixed, &out, &errw); rc == exitOK {
+			t.Errorf("%v passed", args)
+		}
+	}
+}
+
+// fakeRules is a forge whose only answers are each repository's default
+// branch and the rules on it.
+type fakeRules struct {
+	forge.Forge
+	rules map[string]forge.Rules
+	bad   map[string]bool
+}
+
+var errUnreadable = errors.New("the forge could not be read")
+
+func (f fakeRules) DefaultBranch(_ context.Context, repo string) (string, error) {
+	if f.bad[repo] {
+		return "", errUnreadable
+	}
+	return "main", nil
+}
+
+func (f fakeRules) Rules(_ context.Context, repo, _ string) (forge.Rules, error) {
+	return f.rules[repo], nil
+}
+
+// REQ-D1.11: the doctor prints each repository whose default branch lacks one
+// of the three holds, or whose rules cannot be read, and nothing for one
+// holding all three.
+func TestTheDoctorPrintsARepositoryMissingAForgeHold(t *testing.T) {
+	all := forge.Rules{DirectPush: true, ForcePush: true, Deletion: true}
+	f := fakeRules{
+		rules: map[string]forge.Rules{
+			"o/held":    all,
+			"o/nopush":  {ForcePush: true, Deletion: true},
+			"o/noforce": {DirectPush: true, Deletion: true},
+			"o/nodel":   {DirectPush: true, ForcePush: true},
+		},
+		bad: map[string]bool{"o/unread": true},
+	}
+	var out bytes.Buffer
+	doctorForgeRules(t.Context(), f, []string{"o/held", "o/nopush", "o/noforce", "o/nodel", "o/unread"}, &out)
+	got := out.String()
+	for _, want := range []string{
+		"forge-rules\to/nopush\tmain\tmissing\ta direct push\n",
+		"forge-rules\to/noforce\tmain\tmissing\ta force-push\n",
+		"forge-rules\to/nodel\tmain\tmissing\ta deletion\n",
+		"forge-rules\to/unread\tunreadable\t",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the doctor does not print %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "o/held") {
+		t.Errorf("the doctor prints a repository holding all three:\n%s", got)
+	}
+}
+
+func TestTheDoctorNeedsARepository(t *testing.T) {
+	for _, args := range [][]string{{"doctor"}, {"doctor", "forge-rules"}, {"doctor", "nothing"}, {"doctor", "forge-rules", "--repo", "not a repo"}} {
+		var out, errw bytes.Buffer
+		if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitUsage {
+			t.Errorf("%v exited %d, want %d", args, rc, exitUsage)
+		}
+	}
+}
+
+// The verbs stay dark until a session has a row: the command says so, and a
+// verb call is read against its schema and then refused.
+func TestTheVerbsAreDark(t *testing.T) {
+	var out, errw bytes.Buffer
+	if rc := run(t.Context(), []string{"verbs-live"}, fixed, &out, &errw); rc != exitOK || out.String() != "dark\n" {
+		t.Errorf("verbs-live exited %d printing %q, want 0 and dark", rc, out.String())
+	}
+	for _, c := range []struct {
+		args []string
+		rc   int
+	}{
+		{[]string{"verb"}, exitUsage},
+		{[]string{"verb", "frobnicate"}, exitUsage},
+		{[]string{"verb", "push", "--repo", "o/r"}, exitUsage},
+		{[]string{"verb", "push", "--repo", "o/r", "--branch", "b", "--bogus", "x"}, exitUsage},
+		{[]string{"verb", "push", "--repo", "o/r", "--branch", "b"}, exitFailed},
+	} {
+		out.Reset()
+		errw.Reset()
+		if rc := run(t.Context(), c.args, fixed, &out, &errw); rc != c.rc {
+			t.Errorf("%v exited %d, want %d: %s", c.args, rc, c.rc, errw.String())
+		}
+	}
+	if !strings.Contains(errw.String(), "dark") {
+		t.Errorf("a well-formed verb call is not refused as dark: %q", errw.String())
+	}
+}
+
+// kickoff runs the kickoff publish in dir under scope.
+func kickoff(t *testing.T, dir, scope string, args ...string) (int, string) {
+	t.Helper()
+	t.Chdir(dir)
+	t.Setenv("PLANWRIGHT_WORKER_SCOPE", scope)
+	var out, errw bytes.Buffer
+	rc := run(t.Context(), append([]string{"kickoff-publish"}, args...), fixed, &out, &errw)
+	return rc, errw.String()
+}
+
+// The core's kickoff publish, the shell original's port while the verbs are
+// dark, refuses what the shell original refuses with the same message.
+func TestTheKickoffPublishRefusesAsTheShellOriginal(t *testing.T) {
+	hermeticGit(t)
+	long := strings.Repeat("a", 65)
+	notRepo := t.TempDir()
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "kickoff-spec-push: usage: kickoff-spec-push.sh <spec>"},
+		{[]string{"a", "b"}, "kickoff-spec-push: usage: kickoff-spec-push.sh <spec>"},
+		{[]string{"Bad"}, "kickoff-spec-push: 'Bad' is not a spec name (lowercase letters, digits and hyphens)"},
+		{[]string{"-x"}, "kickoff-spec-push: '-x' is not a spec name"},
+		{[]string{"a_b"}, "kickoff-spec-push: 'a_b' is not a spec name"},
+		{[]string{""}, "kickoff-spec-push: '' is not a spec name"},
+		{[]string{long}, "kickoff-spec-push: '" + long + "' is longer than 64 characters"},
+		{[]string{"flight"}, "kickoff-spec-push: 'flight' is the flight namespace, not a spec"},
+		{[]string{"demo"}, "kickoff-spec-push: HEAD is detached; check out planwright/demo/spec"},
+	} {
+		rc, errs := kickoff(t, notRepo, "", c.args...)
+		if rc != exitFailed || !strings.HasPrefix(errs, c.want) {
+			t.Errorf("%q exited %d printing %q, want 1 and %q", c.args, rc, errs, c.want)
+		}
+	}
+}
+
+func TestTheKickoffPublishHoldsTheBranchAndScope(t *testing.T) {
+	hermeticGit(t)
+	for _, c := range []struct {
+		branch, scope, want string
+	}{
+		{"main", "", "this checkout is on 'main', not planwright/demo/spec or planwright/demo/amendment-<n>; run as"},
+		{"planwright/demo/amendment-x", "", "this checkout is on 'planwright/demo/amendment-x', not planwright/demo/spec or planwright/demo/amendment-<n> (digits only)"},
+		{"planwright/demo/spec", "flight-1", "this session is not the kickoff for demo (launch scope 'flight-1')"},
+		{"planwright/demo/spec", "kickoff-demo-ax", "this session is not the kickoff for demo"},
+		{"planwright/demo/spec", "kickoff-demo-a1-B", "this session is not the kickoff for demo"},
+		{"planwright/demo/amendment-3", "kickoff-demo-a2", "amendment 2's kickoff for demo pushes only planwright/demo/amendment-2"},
+	} {
+		dir, origin := pair(t, c.branch)
+		rc, errs := kickoff(t, dir, c.scope, "demo")
+		if rc != exitFailed || !strings.Contains(errs, c.want) {
+			t.Errorf("%s under %q exited %d printing %q, want 1 and %q", c.branch, c.scope, rc, errs, c.want)
+		}
+		if onOrigin(t, origin, "refs/heads/"+c.branch) {
+			t.Errorf("%s under %q reached the remote", c.branch, c.scope)
+		}
+	}
+}
+
+func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
+	hermeticGit(t)
+	for _, c := range []struct{ branch, scope string }{
+		{"planwright/demo/spec", ""},
+		{"planwright/demo/spec", "kickoff-demo"},
+		{"planwright/demo/amendment-3", "kickoff-demo-a3"},
+		{"planwright/demo/amendment-3", "kickoff-demo-a3b"},
+		{"planwright/demo/amendment-3", "kickoff-demo-a3-r2"},
+	} {
+		dir, origin := pair(t, c.branch)
+		// An origin push mapping is not followed: the refspec is full.
+		gitT(t, dir, "config", "remote.origin.push", "refs/heads/*:refs/heads/planwright/demo/spec")
+		rc, errs := kickoff(t, dir, c.scope, "demo")
+		if rc != exitOK {
+			t.Errorf("%s under %q exited %d: %s", c.branch, c.scope, rc, errs)
+			continue
+		}
+		if !onOrigin(t, origin, "refs/heads/"+c.branch) {
+			t.Errorf("%s under %q did not reach the remote", c.branch, c.scope)
+		}
+		if up := strings.TrimSpace(gitT(t, dir, "rev-parse", "--abbrev-ref", "@{upstream}")); up != "origin/"+c.branch {
+			t.Errorf("%s under %q set the upstream %q", c.branch, c.scope, up)
+		}
+	}
+}
+
+// The repository's own pre-push hook runs under the caller's locale, C.UTF-8
+// when the caller sets none; git's own failure is the publish's status.
+func TestTheKickoffPublishKeepsTheCallersLocaleForHooks(t *testing.T) {
+	hermeticGit(t)
+	for _, c := range []struct{ lcAll, lang, want string }{
+		{"", "", "C.UTF-8"},
+		{"", "en_US.UTF-8", ""},
+		{"de_DE.UTF-8", "", "de_DE.UTF-8"},
+	} {
+		dir, _ := pair(t, "planwright/demo/spec")
+		seen := filepath.Join(t.TempDir(), "seen")
+		hook := "#!/bin/sh\nprintf '%s' \"${LC_ALL-}\" >'" + seen + "'\nexit 3\n"
+		if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte(hook), 0o700); err != nil { //nolint:gosec // G306: a hook git runs
+			t.Fatal(err)
+		}
+		t.Setenv("LC_ALL", c.lcAll)
+		t.Setenv("LC_CTYPE", "")
+		t.Setenv("LANG", c.lang)
+		rc, _ := kickoff(t, dir, "", "demo")
+		if rc == exitOK {
+			t.Errorf("LC_ALL=%q LANG=%q: a push its hook refused passed", c.lcAll, c.lang)
+		}
+		got, err := os.ReadFile(seen) //nolint:gosec // G304: the test's own file
+		if err != nil {
+			t.Fatalf("the hook did not run: %v", err)
+		}
+		if string(got) != c.want {
+			t.Errorf("LC_ALL=%q LANG=%q: the hook saw LC_ALL=%q, want %q", c.lcAll, c.lang, got, c.want)
+		}
+	}
+}
