@@ -8,7 +8,7 @@
 # against that session's stream-json events.jsonl: one whose `cwd` is the
 # worktree, or one launched elsewhere whose events name its path (it vouches for
 # a Skill start and the Agent calls of the session holding that Skill call,
-# never the fix-round floor; which are read: find_sessions). Faults:
+# never the fix-round floor; find_sessions picks which are read). Faults:
 #   - an in-session skill step starts on the second of its Skill tool call;
 #   - a polish or self-review recorded passed or applied has an Agent tool
 #     call inside its span;
@@ -16,12 +16,12 @@
 #     session live at its end (any session when none is), unless it repeats
 #     the start of an earlier run's record of the same step;
 #   - a polish recorded passed ended on its start head (record alone).
-#
 # Output:
 #   fault<TAB><run>:<point>:<seq><TAB><step><TAB><message>
 #   unverified<TAB><run>:<point>:<seq><TAB><step><TAB><why>
 # unverified: events unreachable, unreadable, without timestamps or Skill/Agent
 # calls, or no session launched in the worktree (no floor; no call shown absent).
+# Stderr: a residual-scan notice when a record names no known session.
 # Exit 0 no fault, 1 a fault, 2 usage, 4 the records cannot be read.
 set -u
 LC_ALL=C
@@ -56,7 +56,7 @@ worktree=$(cd -P -- "$worktree" && pwd -P) || die 2 "--worktree: not a directory
 work=$(mktemp -d "${TMPDIR:-/tmp}/step-events-audit.XXXXXX") || die 4 "cannot create a temporary directory"
 trap 'rm -rf "$work"' EXIT
 
-# The fleet archive keeps every retired session (thousands, gigabytes), so the
+# The fleet archive keeps every retired session and grows without bound, so the
 # audit opens only the events of sessions its records can rest on: the
 # worktree's own and those its records name, and reads the rest of the archive
 # only through the bounded residual scan below.

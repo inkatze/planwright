@@ -256,7 +256,11 @@
 #   --hosting      isolated | continue | in-session
 #   --backend      ^[a-z0-9][a-z0-9-]*$, at most 64 bytes (the backend
 #                  identifier charset)
-#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional
+#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional. On an in-session
+#                  skill step, the stream-json session name or harness session
+#                  id the events audit reads; without one the audit scans the
+#                  sessions written since shortly before the step began
+#                  (step-events-audit.sh)
 #   --head         a full commit id: 40 or 64 lowercase hex digits; at write,
 #                  one naming a commit object in the worktree's repository
 #                  (an abbreviated id, or one naming a tree, a blob, a tag, or
