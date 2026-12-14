@@ -59,7 +59,7 @@ trap 'rm -rf "$work"' EXIT
 # The fleet archive keeps every retired session and grows without bound, so the
 # audit opens only the events of sessions its records can rest on: the
 # worktree's own and those its records name, and reads the rest of the archive
-# only through the bounded residual scan below.
+# only through the residual scan below, bounded by time where it can be.
 
 # date_awk: the date functions both awk programs below share.
 date_awk='
@@ -167,10 +167,11 @@ names_worktree() {
 }
 
 # residual_scan <root> <touch -t stamp> <iso stamp>: print the events file of
-# every session written since the stamp that $work/files does not hold, and say
-# on stderr how many and since when. Records that name no session are vouched
-# for by whichever session names the worktree, so this searches those written
-# since the run's earliest such start, at low priority.
+# every session written since the stamp (every session, when touch cannot set
+# it) that $work/files does not hold, and say on stderr how many and since when.
+# Records that name no known session are vouched for by whichever session names
+# the worktree, so this searches those written since the run's earliest such
+# start, at low priority.
 residual_scan() {
   if TZ=UTC0 touch -t "$2" "$work/since"; then
     nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
@@ -181,7 +182,7 @@ residual_scan() {
     rs_bound="unbounded, since $3 could not be set as a file time"
   fi
   awk 'FILENAME == ARGV[1] { own[$0] = 1; next } !($0 in own)' "$work/files" "$work/recent" >"$work/residual"
-  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no session\n' \
+  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no known session\n' \
     "$(awk 'END { print NR }' "$work/residual")" "$rs_bound" >&2
   cat "$work/residual"
 }
