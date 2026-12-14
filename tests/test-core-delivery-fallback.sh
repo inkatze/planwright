@@ -105,6 +105,7 @@ case \${PW_TEST_MODE-} in
   crash) kill -SEGV \$\$ ;;
   fail) exit 1 ;;
   hang) exec sleep 30 ;;
+  slow) sleep 4 ;;
   deny) printf '%s\n' "core $v denied" >&2; exit 2 ;;
 esac
 input=\$(cat)
@@ -309,6 +310,11 @@ PW_TEST_MODE=hang STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unliste
 took=$(($(date +%s) - start))
 [ "$rc" = 2 ] || fail "a core past its time limit: the hook exited $rc, want 2"
 [ "$took" -lt 15 ] || fail "a core past its time limit: took ${took}s"
+# A fractional limit scales by its unit: 0.1m is six seconds, not one.
+set_key "$t" core_hook_time_limit 0.1m
+PW_TEST_MODE=slow STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unlisted
+[ "$rc" = 0 ] && grep -q 'core 1.2.3 ran: hook unlisted' "$tmp/out" \
+  || fail "a 0.1m hook time limit stopped a core answering in 4s ($rc): $(cat "$tmp/err")"
 PW_TEST_MODE=deny STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unlisted
 [ "$rc" = 2 ] && grep -q 'core 1.2.3 denied' "$tmp/err" || fail "the core's own deny did not pass through ($rc)"
 STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unlisted

@@ -366,34 +366,11 @@ knob() {
 # seconds <duration>: a resolver-validated duration in whole seconds, rounded
 # up, at least 1.
 seconds() {
-  s_v=$1 s_mul=1
-  case $s_v in
-    *ms) s_v=${s_v%ms} s_mul=0 ;;
-    *s) s_v=${s_v%s} ;;
-    *m) s_v=${s_v%m} s_mul=60 ;;
-    *h) s_v=${s_v%h} s_mul=3600 ;;
-    *d) s_v=${s_v%d} s_mul=86400 ;;
-  esac
-  s_int=${s_v%%.*}
-  s_frac=''
-  case $s_v in *.*) s_frac=${s_v#*.} ;; esac
-  case $s_int$s_frac in '' | *[!0-9]*) s_int=1 s_frac='' ;; esac
-  s_int=${s_int:-0}
-  # A leading zero would read as octal.
-  while :; do
-    case $s_int in
-      0?*) s_int=${s_int#0} ;;
-      *) break ;;
-    esac
-  done
-  case $s_frac in *[1-9]*) s_up=1 ;; *) s_up=0 ;; esac
-  if [ "$s_mul" = 0 ]; then
-    s_out=$(((s_int + 999) / 1000))
-  else
-    s_out=$((s_int * s_mul + s_up))
-  fi
-  [ "$s_out" -ge 1 ] || s_out=1
-  printf '%s\n' "$s_out"
+  awk -v v="$1" 'BEGIN {
+    u = v; sub(/^[0-9.]+/, "", u); x = substr(v, 1, length(v) - length(u)) + 0
+    m = (u == "ms") ? 0.001 : (u == "m") ? 60 : (u == "h") ? 3600 : (u == "d") ? 86400 : 1
+    s = x * m; c = int(s); if (c < s) c++; if (c < 1) c = 1; print c
+  }'
 }
 
 # json_text <text>: <text> as the inside of a JSON string.
