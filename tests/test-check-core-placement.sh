@@ -138,6 +138,12 @@ sed 's/^\( *\)uses: actions\/attest-build-provenance/\1# uses: actions\/attest-b
 mv "$tmp/wf" "$tmp/comment/.github/workflows/release-assets.yml"
 run_c "$tmp/comment"
 [ "$rc" = 1 ] || fail "a signing step left in a comment passed ($rc)"
+good "$tmp/noticecomment"
+grep -v 'NOTICE' "$tmp/noticecomment/.github/workflows/release-assets.yml" >"$tmp/wf"
+printf '      # upload the NOTICE later\n' >>"$tmp/wf"
+mv "$tmp/wf" "$tmp/noticecomment/.github/workflows/release-assets.yml"
+run_c "$tmp/noticecomment"
+[ "$rc" = 1 ] && grep -q 'notice' "$tmp/err" || fail "a notice step left in a comment passed ($rc): $(cat "$tmp/err")"
 
 # The shipped tree passes.
 rc=0

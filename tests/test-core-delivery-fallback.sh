@@ -218,6 +218,10 @@ run_l "$t" "$tmp/h2" "$tmp/r2" --core-fetch --session-start
 [ "$rc" = 0 ] || fail "older copy: session start exited $rc"
 grep -q '"systemMessage"' "$tmp/out" && grep -q '1\.2\.3' "$tmp/out" && grep -q '1\.2\.2' "$tmp/out" \
   || fail "older copy: session start gave no warning naming both versions: $(cat "$tmp/out")"
+# ...and still starts the fetch behind the warning; it is let finish first.
+wait_for 10 grep -q 'failed after 3 attempt' "$tmp/h2/.session-fetch.log" \
+  || fail "older copy: session start did not fetch behind its warning ($(attempts "$tmp/r2") attempts)"
+[ "$(attempts "$tmp/r2")" = 6 ] || fail "older copy: the session-start fetch made $(attempts "$tmp/r2") attempts in all, want 6"
 # ...through a fixture hook shim the older verified copy decides.
 printf '{"tool_name":"Bash"}\n' >"$tmp/payload"
 STDIN=$tmp/payload run_l "$t" "$tmp/h2" "$tmp/r2" hook guarded
@@ -230,6 +234,24 @@ run_l "$t" "$tmp/h2" "$tmp/r2" --core-fetch
 [ -x "$tmp/h2/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/h2/1.2.2" ] || fail "older copy: the verified fetch did not replace the older copy"
 run_l "$t" "$tmp/h2" "$tmp/r2" status
 grep -q 'core 1.2.3 ran: status' "$tmp/out" || fail "older copy: the new copy does not run: $(cat "$tmp/out")"
+
+# --- REQ-B1.17: of several verified copies, the newest older one runs, never
+# a newer one.
+for v in 1.2.1 1.2.2 1.2.4; do
+  new_tree "$tmp/tv-$v" "$v"
+  new_release "$tmp/rv-$v" "$v"
+  run_l "$tmp/tv-$v" "$tmp/hv-$v" "$tmp/rv-$v" --core-fetch
+  [ "$rc" = 0 ] || fail "installing the $v copy: exit $rc: $(cat "$tmp/err")"
+  mkdir -p "$tmp/hv"
+  cp -Rp "$tmp/hv-$v/$v" "$tmp/hv/"
+done
+t="$tmp/t2b"
+new_tree "$t" 1.2.3
+new_release "$tmp/r2b" 1.2.3
+: >"$tmp/r2b/attest-fail"
+run_l "$t" "$tmp/hv" "$tmp/r2b" status
+[ "$rc" = 0 ] && grep -q 'core 1.2.2 ran: status' "$tmp/out" \
+  || fail "several copies: the newest older copy did not run ($rc): $(cat "$tmp/out") $(cat "$tmp/err")"
 
 # --- REQ-B1.17: an older copy altered after it verified carries the marker
 # but fails: a verb refuses it and a hook denies, neither running it.
@@ -286,6 +308,19 @@ rc=0
 (cd "$tmp/repo" && PLANWRIGHT_CORE_HOME="$tmp/h4" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r4" \
   "$t/libexec/planwright" hook guarded <"$tmp/payload" >"$tmp/out" 2>"$tmp/err") || rc=$?
 [ "$rc" = 0 ] || fail "list overlay: a machine-local list changed which hook blocks ($rc)"
+# A hook name the list could not hold denies before anything runs.
+for bad in '' Bad 'a b' -x; do
+  STDIN=$tmp/payload run_l "$t" "$tmp/h4" "$tmp/r4" hook "$bad"
+  [ "$rc" = 2 ] && grep -q 'is not one the safety-hook list can name' "$tmp/err" \
+    || fail "hook name '$bad': exit $rc, want a deny (2): $(cat "$tmp/err")"
+done
+# A repair command that is not a script of this tree reads as the shipped one.
+set_key "$t" core_safety_hooks guarded
+set_key "$t" core_repair_command ../evil.sh
+STDIN=$tmp/payload run_l "$t" "$tmp/h4" "$tmp/r4" hook guarded
+[ "$rc" = 2 ] && grep -q "Repair: $t/scripts/core-fetch.sh\$" "$tmp/err" \
+  || fail "a repair command outside scripts/ was named ($rc): $(cat "$tmp/err")"
+set_key "$t" core_repair_command scripts/core-fetch.sh
 # A defaults file that cannot be read blocks every hook.
 rm "$t/config/defaults.yml"
 STDIN=$tmp/payload run_l "$t" "$tmp/h4" "$tmp/r4" hook unlisted
@@ -388,7 +423,19 @@ fetching() {
 }
 wait_for 12 eval '! fetching' || fail "bounded pre-download: still running past its time bound"
 [ "$(attempts "$tmp/r7")" = 1 ] || fail "bounded pre-download: a retry began past the time bound"
-grep -q 'time bound' "$tmp/h7/.session-fetch.log" || fail "bounded pre-download: its log does not say why it stopped: $(cat "$tmp/h7/.session-fetch.log")"
+# The work directory goes before the launcher writes why, so wait for the line.
+wait_for 5 grep -q 'time bound' "$tmp/h7/.session-fetch.log" \
+  || fail "bounded pre-download: its log does not say why it stopped: $(cat "$tmp/h7/.session-fetch.log")"
+# ...and the failure surfaces at first use: a verb refuses saying why, a
+# safety-listed hook blocks, and one off the list skips.
+rm "$tmp/r7/attest-hang"
+: >"$tmp/r7/attest-fail"
+run_l "$t" "$tmp/h7" "$tmp/r7" status
+[ "$rc" = 69 ] && grep -q 'attestation' "$tmp/err" || fail "first use after a failed pre-download: exit $rc: $(cat "$tmp/err")"
+STDIN=$tmp/payload run_l "$t" "$tmp/h7" "$tmp/r7" hook guarded
+[ "$rc" = 2 ] || fail "first use after a failed pre-download: a safety-listed hook exited $rc, want 2"
+STDIN=$tmp/payload run_l "$t" "$tmp/h7" "$tmp/r7" hook unlisted
+[ "$rc" = 0 ] && grep -q '"systemMessage"' "$tmp/out" || fail "first use after a failed pre-download: an unlisted hook exited $rc"
 
 # --- REQ-B1.15: the offline setting suppresses the fetch; with no verified
 # copy a verb refuses naming the repair command, a safety-listed hook blocks
@@ -411,6 +458,12 @@ STDIN=$tmp/payload run_l "$t" "$tmp/h8" "$tmp/r8" hook unlisted
 [ "$rc" = 0 ] || fail "offline: an unlisted hook exited $rc"
 [ "$(attempts "$tmp/r8")" = 0 ] || fail "offline: something fetched"
 [ ! -e "$tmp/h8/1.2.3" ] || fail "offline: something was installed"
+# ...and with a verified older copy, offline runs it and fetches nothing.
+install_old "$tmp/h8b"
+t="$tmp/t8"
+run_l "$t" "$tmp/h8b" "$tmp/r8" status
+[ "$rc" = 0 ] && grep -q 'core 1.2.2 ran: status' "$tmp/out" || fail "offline with an older copy: exit $rc: $(cat "$tmp/err")"
+[ "$(attempts "$tmp/r8")" = 0 ] || fail "offline with an older copy: something fetched"
 
 # --- REQ-B1.15: the mirror setting moves the download, never the
 # attestation's identity.
@@ -451,6 +504,24 @@ rc=0
 PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
   "$t/libexec/planwright" --core-fetch </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 69 ] && grep -q 'core_mirror' "$tmp/err" || fail "a malformed mirror: exit $rc: $(cat "$tmp/err")"
+for bad in /abs/repo a//b a/b/c/d a/b/ plain; do
+  set_key "$t" core_mirror "$bad"
+  rc=0
+  PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+    "$t/libexec/planwright" --core-fetch </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 69 ] && grep -q 'core_mirror' "$tmp/err" || fail "the mirror '$bad': exit $rc: $(cat "$tmp/err")"
+done
+# Bytes a mirror serves are still held to the committed pin.
+mkdir -p "$tmp/r9t"
+cp "$tmp/r9"/planwright-* "$tmp/r9t/"
+printf '# tampered\n' >>"$tmp/r9t/planwright-1.2.3-$plat"
+set_key "$t" core_mirror mirror/planwright
+rc=0
+PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9t" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+  "$t/libexec/planwright" --core-fetch </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] && grep -q 'does not match the checksum pinned' "$tmp/err" \
+  || fail "a tampered asset from a mirror: exit $rc: $(cat "$tmp/err")"
+[ ! -e "$tmp/h9/1.2.3/$plat/planwright" ] || fail "a tampered asset from a mirror was installed"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.

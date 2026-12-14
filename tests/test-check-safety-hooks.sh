@@ -75,7 +75,12 @@ run_c "$tmp/stale"
 fixture "$tmp/nolist" "x" "planwright-floor-gate: x merge"
 printf 'other_key: 1\n' >"$tmp/nolist/config/defaults.yml"
 run_c "$tmp/nolist"
-[ "$rc" = 1 ] || fail "a missing list passed ($rc)"
+[ "$rc" = 1 ] && grep -q 'carries no core_safety_hooks list' "$tmp/err" || fail "a missing list passed ($rc): $(cat "$tmp/err")"
+
+# A declared hook name outside lowercase letters, digits and hyphens fails.
+fixture "$tmp/badname" "Merge" "planwright-floor-gate: Merge merge"
+run_c "$tmp/badname"
+[ "$rc" = 1 ] && grep -q "hook name is lowercase" "$tmp/err" || fail "an uppercase hook name passed ($rc): $(cat "$tmp/err")"
 
 # The shipped tree passes.
 rc=0
