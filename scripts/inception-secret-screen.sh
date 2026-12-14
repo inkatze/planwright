@@ -173,9 +173,10 @@ gl_passed=0
 
 # --- gitleaks, when it is available and not opted out ----------------------
 #
-# gitleaks 8.19 renamed `detect`/`protect` to `git`/`dir`; both spellings ship
-# in current 8.x, so probe for the new one and fall back to the old rather than
-# pinning a version a venture host has no reason to match.
+# gitleaks 8.18.1 or later: --ignore-gitleaks-allow arrived there, and an
+# older build is refused. 8.19 renamed `detect`/`protect` to `git`/`dir`; both
+# spellings ship in current 8.x, so probe for the new one and fall back to the
+# old, which 8.18.1 to 8.18.x need.
 if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # gitleaks spends exit code 1 on BOTH "leaks found" and "could not run"
   # (a bad path, an unparseable config), so the code alone cannot tell a finding
@@ -279,7 +280,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     else
       gl_git="protect"
       gl_dir_cmd="detect"
-      # Before 8.19 `detect` reads its source as a git repository and finds
+      # In 8.18.x `detect` reads its source as a git repository and finds
       # nothing in a plain file; the calls below pass --no-git with it.
       gl_dir_flag="--source"
     fi
@@ -363,6 +364,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
         exit 2
         ;;
       *)
+        # A build before 8.18.1 fails every run on --ignore-gitleaks-allow.
+        if ! gitleaks --help 2>&1 | grep -q -- '--ignore-gitleaks-allow'; then
+          echo "inception-secret-screen: this gitleaks cannot ignore gitleaks:allow markers; gitleaks 8.18.1 or later is required" >&2
+          exit 2
+        fi
         echo "inception-secret-screen: gitleaks could not run its self-check; refusing to screen with it" >&2
         exit 2
         ;;

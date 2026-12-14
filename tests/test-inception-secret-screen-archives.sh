@@ -736,6 +736,24 @@ out="$(cd "$staged_bigkey" && PATH="$checkfail:$stub:$PATH" PLANWRIGHT_SECRET_SC
 assert_eq "stub gitleaks: a failed --batch-check after a clean batch refuses (exit 2)" "2" "$?"
 assert_contains "stub gitleaks: the failed check sends the blob to its own read" "big.txt; refusing to pass it unscreened" "$out"
 
+# A gitleaks too old for --ignore-gitleaks-allow (before 8.18.1) would let a
+# marked line through, so it is refused, and the refusal says why.
+oldstub="$tmp/oldstub"
+mkdir -p "$oldstub"
+cat >"$oldstub/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+  [ "$a" = "--ignore-gitleaks-allow" ] && { echo "Error: unknown flag: --ignore-gitleaks-allow" >&2; exit 1; }
+done
+case "$*" in *planwright-canary*) exit 7 ;; esac
+exit 0
+STUB
+chmod 755 "$oldstub/gitleaks"
+out="$(PATH="$oldstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
+assert_eq "old gitleaks: a build without --ignore-gitleaks-allow is refused (exit 2)" "2" "$?"
+assert_contains "old gitleaks: the refusal names the version needed" "gitleaks 8.18.1 or later" "$out"
+
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it
 # while gitleaks "scans", after the screen's own readability walk.
