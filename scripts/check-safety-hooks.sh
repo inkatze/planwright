@@ -1,13 +1,12 @@
 #!/bin/sh
 # check-safety-hooks.sh — the safety-hook list in config/defaults.yml
 # (core_safety_hooks) names every hook that declares a gate on one of the
-# floor's four kinds of act, and nothing else. A hook declares one with a
+# floor's kinds of act, and nothing else. A hook declares one with a
 # comment line in its script under scripts/:
 #   # planwright-floor-gate: <hook-name> <kind> [<kind>...]
-# <kind> being merge, message, force-push-or-delete or secret-or-self-edit
-# (core/internal/floor/kinds.go). With no verified core on the machine, the
-# launcher blocks a listed hook and lets every other hook skip, so a gate left
-# off the list would open with the core missing.
+# <kind> being one of core/internal/floor/kinds.go. With no verified core on
+# the machine, the launcher blocks a listed hook and lets every other hook
+# skip, so a gate left off the list would open with the core missing.
 #
 # Usage: check-safety-hooks.sh [--root <dir>]   (default: this script's repo)
 # Exit codes: 0 the list and the declarations agree; 1 findings, on stderr;

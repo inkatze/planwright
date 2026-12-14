@@ -7,8 +7,9 @@
 # `--version` and `fixtures`, then requires a tampered asset be refused with
 # 69, leaving nothing installed. Run it with PATH narrowed to what an adopter
 # has: `go` on PATH fails it. The first run, and on macOS a run of the
-# installed executable with the quarantine attribute set again, must finish
-# within the --first-run-bound seconds the job names (default 60).
+# installed executable with the quarantine attribute set again, must start
+# and answer --version within the --first-run-bound seconds the job names
+# (default 60).
 #
 # Usage: core-install-smoke.sh [--first-run-bound <seconds>] <assets-dir>
 #   (<assets-dir>: what core-dist.sh --out wrote)
