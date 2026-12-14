@@ -11,10 +11,13 @@
 # real coverage installs gitleaks and gets it automatically; the built-in
 # screen is the floor, not the ceiling. gitleaks always runs with this
 # install's config/inception-gitleaks.toml, never a repository's own config or
-# GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips
-# what it takes for binary, so after it passes, the built-in screen still reads
-# every file holding a NUL byte (an uncompressed archive, say); for --staged,
-# every file git lists as binary, and any other holding a NUL byte.
+# GITLEAKS_CONFIG; with that file missing the screen exits 2. It ignores
+# gitleaks:allow markers and any .gitleaksignore it can, and a pass over a scan
+# root holding a .gitleaksignore is not trusted: the built-in screen then reads
+# every file, as without gitleaks. gitleaks skips what it takes for binary, so
+# after a trusted pass the built-in screen still reads every file holding a
+# NUL byte (an uncompressed archive, say); for --staged, every file git lists
+# as binary, and any other holding a NUL byte.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -165,7 +168,7 @@ trap 'exit 131' QUIT
 trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
-# Set only by a clean gitleaks pass below, after which the built-in rules
+# Set only by a clean, trusted gitleaks pass below, after which the built-in rules
 # screen only the files holding a NUL byte, or for --staged the files git
 # lists as binary and any other holding a NUL byte. Never taken from the
 # environment.
@@ -192,13 +195,12 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     echo "inception-secret-screen: planwright's gitleaks config is missing; refusing to screen with a repository's own rules" >&2
     exit 2
   fi
-  # Likewise gitleaks:allow markers in the content, and a .gitleaksignore in
-  # the working directory: every run ignores markers and reads an empty
-  # ignore directory. gitleaks still reads one at the root of what it scans.
+  # Likewise gitleaks:allow markers and a .gitleaksignore in the working
+  # directory: every run ignores markers and reads an empty ignore directory.
+  # The .gitleaksignore gitleaks reads at the root of its scan cannot be turned
+  # off, so with one there its clean pass is not trusted.
   gl_noignore="$work/gitleaks-ignore"
   mkdir "$gl_noignore" || exit 2
-  # The one gitleaks reads at the root of its scan cannot be turned off, so
-  # with one there its clean pass is not trusted, as if gitleaks were absent.
   gl_trusted=1
 
   # The canary: a key block every rule set worth the name flags. A gitleaks
@@ -380,11 +382,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       echo "inception-secret-screen: --staged needs a git work tree" >&2
       exit 2
     fi
-    # A relative GIT_DIR names the repository from here; read from the top
-    # level it could name an outer repository instead.
     if [ -e "$top/.gitleaksignore" ] || [ -L "$top/.gitleaksignore" ]; then
       gl_trusted=0
     fi
+    # A relative GIT_DIR or GIT_WORK_TREE names its directory from here; read
+    # from the top level it could name another repository or tree instead.
     if [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then
       GIT_DIR=$(git rev-parse --absolute-git-dir) || exit 2
       GIT_WORK_TREE=$top
@@ -427,13 +429,13 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       printf '%s\n' "inception-secret-screen: no such file or directory: $(sanitize_printable "$p" '(unprintable path)')" >&2
       exit 2
     fi
+    if [ -d "$p" ] && { [ -e "$p/.gitleaksignore" ] || [ -L "$p/.gitleaksignore" ]; }; then
+      gl_trusted=0
+    fi
     # gitleaks takes a file whose extension merely starts like an archive's
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
     # under a fixed plain name, so its name can never wave it through.
-    if [ -d "$p" ] && { [ -e "$p/.gitleaksignore" ] || [ -L "$p/.gitleaksignore" ]; }; then
-      gl_trusted=0
-    fi
     gp=$p
     copy_read=0
     if [ -f "$p" ]; then
@@ -470,10 +472,12 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # its leading bytes (an archive, whatever it is called), skips it whole and
   # still reports no leaks. The built-in rules below read raw bytes, so they
   # take every file holding a NUL byte (for --staged, every file git lists as
-  # binary as well); text without one stays gitleaks' alone to judge.
+  # binary as well); after a trusted pass, text without one stays gitleaks'
+  # alone to judge. An untrusted pass leaves every file to the built-in rules,
+  # the directory walk's children included, which would otherwise run gitleaks
+  # again and trust it.
   gl_passed=$gl_trusted
   if [ "$gl_trusted" -eq 0 ]; then
-    # A directory walk's children would run gitleaks again and trust it.
     PLANWRIGHT_SECRET_SCREEN_TOOL=none
     export PLANWRIGHT_SECRET_SCREEN_TOOL
   fi
