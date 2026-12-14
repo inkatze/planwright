@@ -113,6 +113,17 @@ merge. A
 tag whose build does not reproduce its pin never gets assets, and re-running
 the workflow rebuilds the same tag; the way out is the next patch release.
 
+## Inside a tool call
+
+A hook runs inside a tool call, which must never wait on a download. With
+`PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: an
+executable not yet installed for the plugin's version is a refusal (exit 69,
+saying it is not installed and naming the command that installs it), and an
+installed one is verified against the pin and run as on any other call. The
+shadow hook's entry sets it and lets the tool call proceed on that refusal
+(see [shadow-hook.md](shadow-hook.md)); a call without it installs the
+executable.
+
 ## Shims
 
 When a `scripts/<name>.sh` entry point's body moves into the core, the script

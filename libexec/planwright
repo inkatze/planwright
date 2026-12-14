@@ -153,6 +153,17 @@ asset=planwright-$version-$os-$arch
 bundle=planwright-$version.sigstore.json
 exe=$home/$version/$os-$arch/planwright
 
+installed() {
+  [ -x "$exe" ] && [ -r "$exe.sha256" ]
+}
+
+# A hook runs inside a tool call, which must never wait on a download: with
+# PLANWRIGHT_CORE_NO_FETCH set, an executable not yet installed is a refusal,
+# and one that is installed is verified and run as ever.
+if [ -n "${PLANWRIGHT_CORE_NO_FETCH:-}" ] && ! installed; then
+  die "the core executable for planwright $version is not installed and PLANWRIGHT_CORE_NO_FETCH is set; run $root/libexec/planwright --version without it to fetch it"
+fi
+
 # refuse <reason>: die naming <reason>, or, when the installed executable
 # has gone meanwhile, the prune that removed it.
 refuse() {
@@ -289,10 +300,6 @@ pinned=${pinned#x}
 [ "$want" != more ] || die "the pin carries more than one line for $asset; refusing it"
 want=${want#x}
 is_sha256 "$want" || die "the pin carries no checksum for $asset"
-
-installed() {
-  [ -x "$exe" ] && [ -r "$exe.sha256" ]
-}
 
 work=''
 cleanup() {

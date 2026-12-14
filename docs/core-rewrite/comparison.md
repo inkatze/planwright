@@ -133,13 +133,16 @@ slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
-A core side reached through `libexec/planwright` does not start in the hermetic
-suite as things stand: the launcher fetches and verifies a released core on
-first use (see [delivery.md](delivery.md)), which the suite cannot. The first
-slice task sets that up, for example by staging a fixture release whose
-variables the slice's `pass` names, or by making the test job depend on the
-built core; until a slice exists there is nothing to run, and `check` passes
-with zero slices.
+A core side reached through `libexec/planwright` finds no executable in the
+hermetic suite: the launcher fetches and verifies a released core on first use
+(see [delivery.md](delivery.md)), which the suite cannot. A slice whose core
+side needs the executable is therefore run by its own test: the test builds
+the core, installs it in a staged tree the way the launcher does, and runs
+`check --root` on that tree with the data home in the slice's `pass`. The
+shadow hook's slice is run this way by `tests/test-core-shadow-hook.sh`, and
+is kept with that test's fixtures, since under `core/compare/` the
+repository's own `check` would run it with no executable to time (see
+[shadow-hook.md](shadow-hook.md)).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an

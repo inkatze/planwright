@@ -68,7 +68,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | hook | shadow")
 		return exitUsage
 	}
 	switch args[0] {
@@ -83,6 +83,10 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return mustAllowCmd(ctx, args[1:], clk, out, errw)
 	case "workflow-steps":
 		return workflowStepsCmd(args[1:], out, errw)
+	case "hook":
+		return hookCmd(ctx, args[1:], clk, errw)
+	case "shadow":
+		return shadowCmd(ctx, args[1:], clk, out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage
