@@ -339,6 +339,13 @@ run_l "$t" "$tmp/h6" "$tmp/r6" --core-fetch --session-start
 [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "session start over an install: $rc $(cat "$tmp/out")"
 sleep 1
 [ "$(attempts "$tmp/r6")" = 1 ] || fail "session start over an install fetched again"
+# ...but an executable left without its record (a fetch cut off between the
+# two moves) is no install, so session start fetches it again.
+rm "$tmp/h6/1.2.3/$plat/planwright.sha256"
+run_l "$t" "$tmp/h6" "$tmp/r6" --core-fetch --session-start
+[ "$rc" = 0 ] || fail "session start over a half install: exit $rc"
+wait_for 10 test -r "$tmp/h6/1.2.3/$plat/planwright.sha256" \
+  || fail "session start over a half install did not fetch again ($(attempts "$tmp/r6") attempts)"
 
 # --- REQ-B1.12: a pre-download past its configured time bound is ended, and
 # a failed one with no verified copy prints nothing.

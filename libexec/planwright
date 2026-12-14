@@ -657,7 +657,8 @@ fetch_with_retries() {
 # session-start pre-download behind it.
 core_fetch() {
   if [ "${1-}" = --session-start ]; then
-    [ ! -e "$exe" ] || exit 0
+    # A record missing beside the executable is a fetch cut off mid-install.
+    ! installed || exit 0
     if last_verified; then
       printf '{"systemMessage":"%s"}\n' "$(json_text "$me: the installed plugin is $version, but its core is not verified on this machine, so the last verified copy, $older, runs. Repair: $repair")"
     fi
