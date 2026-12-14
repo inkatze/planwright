@@ -766,7 +766,7 @@ archive() {
     chmod 000 "$d/events.jsonl"
   done
 }
-untouched() { ! grep -q '/streamjson/retired' "$tmp/reads.log"; }
+archive_unread() { ! grep -q '/streamjson/retired' "$tmp/reads.log"; }
 # edge <name> <touch -t stamp>: a session launched elsewhere that names this
 # worktree's path, last written at the stamp (UTC).
 edge() {
@@ -795,7 +795,7 @@ shimmed_audit --through convergence
 [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
 verdict $? "beside a retired archive naming the worktree, the run's own session still passes the record" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
-grep -qF "$own_dir/events.jsonl" "$tmp/reads.log" && untouched
+grep -qF "$own_dir/events.jsonl" "$tmp/reads.log" && archive_unread
 verdict $? "the run's own session is read and no retired session is opened" "$(cat "$tmp/reads.log")"
 grep -q '^step-events-audit: residual scan .*niced.*since 2026-11-04T09:00:11Z' "$tmp/audit.err"
 verdict $? "a record naming no session takes a residual scan that names itself, its bound and its niceness" \
@@ -803,13 +803,20 @@ verdict $? "a record naming no session takes a residual scan that names itself, 
 grep -qF "/bound-after$n/events.jsonl" "$tmp/reads.log" && ! grep -qF "/bound-before$n/" "$tmp/reads.log"
 verdict $? "the scan opens a session written just after its bound and not one written just before" \
   "$(cat "$tmp/reads.log")"
+TZ=UTC0 touch -t 202611040900.11 "$tmp/bound" || fail "fixture: the bound's time"
+want=$(find "$tmp/fleet/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$tmp/bound" ! -path "$own_dir/*" | wc -l)
+want=$((want + 0))
+grep -q "residual scan (niced) of $want sessions" "$tmp/audit.err"
+verdict $? "the scan counts the sessions written since its bound, the worktree's own left out" \
+  "want $want: $(cat "$tmp/audit.err")"
 notouch="$tmp/notouch"
 mkdir -p "$notouch"
 printf '#!/bin/sh\nexit 1\n' >"$notouch/touch"
 chmod +x "$notouch/touch"
 : >"$tmp/reads.log"
 PATH="$notouch:$shim:$PATH" audit --through convergence
-[ "$RC" -eq 0 ] && grep -q '^step-events-audit: residual scan .*unbounded' "$tmp/audit.err" \
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit" \
+  && grep -q '^step-events-audit: residual scan .*unbounded' "$tmp/audit.err" \
   && grep -qF "/bound-before$n/events.jsonl" "$tmp/reads.log"
 verdict $? "a bound that cannot be set as a file time scans the whole archive, says so, and keeps the verdict" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
@@ -818,7 +825,7 @@ srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:0
 done_at "$r" convergence
 shimmed_audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*polish Skill call.*nearest call at 2026-11-04T10:00:11Z" \
-  && untouched
+  && archive_unread
 verdict $? "a misdated start keeps its fault, the archive unread" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
 
 # A record naming its session by stream-json name or by harness session id is
@@ -847,7 +854,7 @@ for who in "$reviewer" c0ffee00-0000-4000-8000-000000000001; do
   shimmed_audit --through convergence
   [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
   verdict $? "a record naming its session ($who) is judged against it and passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
-  untouched && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
+  archive_unread && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
   verdict $? "and no other session is opened for it ($who)" "$(cat "$tmp/reads.log" "$tmp/audit.err")"
 done
 # A session named by a record must still name the worktree, as one found by
@@ -855,7 +862,7 @@ done
 printf '{"type":"user","timestamp":"2026-11-04T10:20:00.100Z","message":{"content":"go"}}\n' >"$tmp/fleet/streamjson/$reviewer/events.jsonl"
 printf '{"type":"assistant","timestamp":"2026-11-04T10:30:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"polish"}}]}}\n' >>"$tmp/fleet/streamjson/$reviewer/events.jsonl"
 shimmed_audit --through convergence
-[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: " "$tmp/audit" && untouched \
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: " "$tmp/audit" && archive_unread \
   && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
 verdict $? "a named session whose events never name the worktree does not vouch for its records" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
@@ -866,7 +873,7 @@ sr write --run "$r" --point convergence --step polish --kind skill --target /pol
   >"$tmp/srec.out" 2>&1 || fail "fixture: the record naming a gone session: $(cat "$tmp/srec.out")"
 done_at "$r" convergence
 shimmed_audit --through convergence
-grep -q 'residual scan' "$tmp/audit.err" && grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && untouched
+grep -q 'residual scan' "$tmp/audit.err" && grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && archive_unread
 verdict $? "a record naming a session the archive does not hold takes the residual scan" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
 
