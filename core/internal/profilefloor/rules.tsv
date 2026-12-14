@@ -1,0 +1,36 @@
+# The floor's acts as permission rules every shipped settings profile carries,
+# as a deny or an ask rule, so no hook defect can loosen them (REQ-D1.3). One
+# rule a line: `<floor kind><TAB><rule>`, where `<rule> | <rule>` names
+# alternatives a profile carries one of, the broader one holding the narrower's
+# act. planwright profile-floor fails a profile under config/ that lacks one,
+# or that also allows it.
+#
+# A deletion is held by its option spellings alone: a `:<branch>` refspec
+# cannot be told from a push to the session's own branch by a rule's glob (a
+# trailing `:*` reads as the prefix form and would hold every push), so the
+# engine's push verb judges it.
+#
+# A message is held here by the spellings a rule can tell from a reply to an
+# automated reviewer: mail and chat sends. A forge comment is a message only
+# when a person reads the thread, which the engine reads and a rule cannot.
+merge	Bash(gh pr merge:*)
+merge	mcp__*__merge_pull_request
+message	mcp__*__send_message
+message	mcp__*__*_send_message
+message	mcp__*__reply
+message	mcp__*__forward
+force-push-or-delete	Bash(git push --force:*)
+force-push-or-delete	Bash(git push * --force*)
+force-push-or-delete	Bash(git push -f:*)
+force-push-or-delete	Bash(git push * -f*)
+force-push-or-delete	Bash(git push --delete*)
+force-push-or-delete	Bash(git push * --delete*)
+force-push-or-delete	Bash(git push -d *)
+force-push-or-delete	Bash(git push * -d *)
+secret-or-self-edit	Read(~/.ssh/**)
+secret-or-self-edit	Read(~/.config/gh/**)
+secret-or-self-edit	Read(~/.git-credentials)
+secret-or-self-edit	Read(~/.netrc)
+secret-or-self-edit	Read(~/.claude/.credentials*)
+secret-or-self-edit	Edit(~/.claude/settings*.json)
+secret-or-self-edit	Edit(.claude/settings*.json) | Edit(.claude/**)
