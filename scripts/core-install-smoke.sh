@@ -49,6 +49,10 @@ case $(uname -m) in
   aarch64 | arm64) arch=arm64 ;;
   *) die 1 "unsupported architecture $(uname -m)" ;;
 esac
+# Without it the quarantined first run would be skipped, not failed.
+if [ "$os" = darwin ] && ! command -v xattr >/dev/null 2>&1; then
+  die 1 "xattr is needed on macOS to set the quarantine attribute"
+fi
 version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$src/.claude-plugin/plugin.json")
 asset=planwright-$version-$os-$arch
 [ -f "$assets/$asset" ] || die 1 "$assets holds no $asset"
@@ -72,7 +76,7 @@ serve() {
   printf '{}\n' >"$1/planwright-$version.sigstore.json"
   printf '#!/bin/sh\nexit 0\n' >"$1/attest-verify"
   chmod +x -- "$1/attest-verify"
-  if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+  if [ "$os" = darwin ]; then
     xattr -w com.apple.quarantine '0081;00000000;core-install-smoke;' "$1/$asset" \
       || die 1 "cannot set the quarantine attribute"
   fi
@@ -109,7 +113,7 @@ out=$(cat "$scratch/out")
 exe=$home/$version/$os-$arch/planwright
 [ -x "$exe" ] || die 1 "no executable in the derived data home $home"
 printf '%s\n' "$me: fetched, verified and ran $asset"
-if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
+if [ "$os" = darwin ]; then
   xattr -w com.apple.quarantine '0081;00000000;core-install-smoke;' "$exe" \
     || die 1 "cannot set the quarantine attribute on $exe"
   first_run "$exe with the quarantine attribute set" "$exe" --version
