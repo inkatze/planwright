@@ -484,6 +484,10 @@ run_cases() {
     rc=$?
     assert_eq "$label: a relative GIT_DIR inside an outer repository still screens its own index (exit 1)" "1" "$rc"
     assert_contains "$label: with a relative GIT_DIR, the finding is gitleaks' own" "leaks found: 1" "$out"
+    out="$(cd "$staged_nested/w/sub" && GIT_WORK_TREE=.. screen --staged 2>&1)"
+    rc=$?
+    assert_eq "$label: a relative GIT_WORK_TREE alone still screens the staged key (exit 1)" "1" "$rc"
+    assert_contains "$label: with a relative GIT_WORK_TREE, the finding is gitleaks' own" "leaks found: 1" "$out"
     out="$(cd "$staged_allowmark" && screen --staged 2>&1)"
     rc=$?
     assert_eq "$label: a gitleaks:allow marker does not silence the staged scan (exit 1)" "1" "$rc"

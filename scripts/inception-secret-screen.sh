@@ -379,7 +379,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     if [ -e "$top/.gitleaksignore" ] || [ -L "$top/.gitleaksignore" ]; then
       gl_trusted=0
     fi
-    if [ -n "${GIT_DIR:-}" ]; then
+    if [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then
       GIT_DIR=$(git rev-parse --absolute-git-dir) || exit 2
       GIT_WORK_TREE=$top
       export GIT_DIR GIT_WORK_TREE
