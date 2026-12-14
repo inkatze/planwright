@@ -200,6 +200,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # The .gitleaksignore gitleaks reads at the root of its scan cannot be turned
   # off, so with one there its clean pass is not trusted.
   gl_noignore="$work/gitleaks-ignore"
+  # not-a-lock: the empty ignore dir gitleaks reads, inside the mktemp work dir
   mkdir "$gl_noignore" || exit 2
   gl_trusted=1
 
