@@ -3,16 +3,14 @@
 # or a skill holding the plugin's resolved root, execs it by path
 # (`<root>/libexec/planwright`); nothing puts it on the Bash tool's PATH.
 #
-# The executable never lives in the plugin tree. It is fetched into the
-# plugin's data home (at session start, by `--core-fetch`, or on a verb's
-# first use) and runs only once it matched the pin committed in this tree
-# (core/release.sha256), never a checksum served beside it, and passed the
-# release's attestation check. While this version's copy is missing, the last
-# verified older copy runs. A hook call (`hook <name> ...`) with no verified
-# copy blocks or skips by the safety-hook list in config/defaults.yml. Every
-# other failure exits 69, the code reserved across every shim (a hook call: 2,
-# a deny), and leaves nothing unverified to run. The steps, the data home and
-# the test fixture release are described in docs/core-rewrite/delivery.md.
+# The executable never lives in the plugin tree: fetched into the data home
+# (at session start, by --core-fetch, or on a verb's first use), it runs only
+# once it matched this tree's pin (core/release.sha256), never a checksum
+# served beside it, and passed the release's attestation check. While this
+# version's copy is missing the last verified older copy runs; a hook call
+# with none blocks or skips by config/defaults.yml's safety-hook list. Other
+# failures exit 69, the shims' reserved code (a hook call: 2, a deny), leaving
+# nothing unverified to run; docs/core-rewrite/delivery.md has the details.
 set -u
 # The executable gets the caller's locale and CDPATH back (restore_caller_env).
 caller_lc_all=${LC_ALL-} caller_lc_all_set=${LC_ALL+set}
