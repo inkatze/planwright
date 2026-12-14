@@ -934,7 +934,8 @@ spec_parse_latest_anchor_entry() {
 
 # spec_parse_open_draft_amendment <brief> — print the heading text (raw: a
 # caller sanitizes it) of the brief's open amendment draft and succeed, when
-# the last `###` entry under `## Amendment log` carries the column-0 line
+# the last `###` entry under `## Amendment log` (or the brief structure's
+# numbered `## 9. Amendment log`) carries the column-0 line
 # `Anchor re-review: pending` outside a fence and no `Anchor:` line follows
 # that entry's heading anywhere in the brief (doctrine/spec-format.md, *The
 # amendment ritual*). Exit 1 otherwise, including a missing, unreadable or
@@ -956,14 +957,14 @@ spec_parse_open_draft_amendment() {
     /^Anchor:/ { signed = 1 }
     /^```/ { fence = !fence; next }
     fence { next }
-    /^## / { in_log = ($0 ~ /^## Amendment log[ \t]*$/); in_entry = 0; next }
+    /^##? / { in_log = ($0 ~ /^## ([0-9]+\. )?Amendment log[ \t]*$/); in_entry = 0; next }
     in_log && /^### / { head = substr($0, 5); in_entry = 1; marked = 0; signed = 0; next }
     in_entry && /^Anchor re-review: pending[ \t]*$/ { marked = 1 }
     END {
       if (fence || !marked || signed) exit 1
       print head
     }
-  ' "$1"
+  ' <"$1"
 }
 
 # --- The line-80 grammar (Task 8; REQ-B1.5 · D-4) ----------------------------

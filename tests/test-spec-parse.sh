@@ -1762,6 +1762,21 @@ draft_rc "a marker with trailing text is prose" 1 "$tmp/d-suffix.md"
 printf '## Amendment log\n\n### A\n\nAnchor re-review: pending\n\000\n' >"$tmp/d-nul.md"
 draft_rc "a NUL-bearing brief has no open draft" 1 "$tmp/d-nul.md"
 draft_rc "a missing brief has no open draft" 1 "$tmp/d-absent.md"
+printf '## 9. Amendment log\n\n### A\n\nAnchor re-review: pending\n' >"$tmp/d-numbered.md"
+eq "the brief structure's numbered log heading holds a draft" "A" \
+  "$(spec_parse_open_draft_amendment "$tmp/d-numbered.md")"
+printf '## Amendment logs\n\n### A\n\nAnchor re-review: pending\n' >"$tmp/d-logs.md"
+draft_rc "a heading only prefixed by the log's name is another section" 1 "$tmp/d-logs.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending\n\n### B\n\nUnsigned prose.\n' >"$tmp/d-carry.md"
+draft_rc "an earlier entry's marker never carries to an unmarked last entry" 1 "$tmp/d-carry.md"
+printf '## Amendment log\n\n### A\n\nUnsigned prose.\n\n## Appendix\n\nAnchor re-review: pending\n' >"$tmp/d-offlog.md"
+draft_rc "a marker in a later section is not the last entry's" 1 "$tmp/d-offlog.md"
+printf '## Amendment log\n\n### A\n\nNotes.\n\n# Part two\n\n### B\n\nAnchor re-review: pending\n' >"$tmp/d-h1.md"
+draft_rc "a level-one heading closes the log" 1 "$tmp/d-h1.md"
+mkdir "$tmp/d=eq"
+cp "$tmp/d-numbered.md" "$tmp/d=eq/brief.md"
+eq "an =-bearing path is read as the brief, not an awk assignment" "A" \
+  "$(spec_parse_open_draft_amendment "$tmp/d=eq/brief.md" </dev/null)"
 echo "ok: the open-draft parse finds only an unsigned last amendment entry carrying the marker"
 
 # --- The declared Format-version to rule-arm map (invariant-tasks REQ-F1.7,
