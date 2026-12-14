@@ -72,10 +72,23 @@ esac
 if [ -r "$root/hooks/hooks.json" ]; then
   # Each "command" string, its JSON escapes as written.
   # shellcheck disable=SC2016 # ${CLAUDE_PLUGIN_ROOT} is matched as written
+  # Every rooted path is masked first, so a relative one later in the same
+  # command still counts.
   rel=$(grep -Eo '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' "$root/hooks/hooks.json" \
     | sed 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//' \
-    | grep -E '(^|[^A-Za-z0-9_.-])(scripts|libexec)/' \
-    | grep -v -e '^\\"\${CLAUDE_PLUGIN_ROOT}\\"/' -e '^\${CLAUDE_PLUGIN_ROOT}/')
+    | awk '
+      function mask(s, p, i) {
+        while ((i = index(s, p)) > 0) s = substr(s, 1, i - 1) "ROOTED" substr(s, i + length(p))
+        return s
+      }
+      {
+        c = $0
+        c = mask(c, "\\\"${CLAUDE_PLUGIN_ROOT}\\\"/scripts/")
+        c = mask(c, "\\\"${CLAUDE_PLUGIN_ROOT}\\\"/libexec/")
+        c = mask(c, "${CLAUDE_PLUGIN_ROOT}/scripts/")
+        c = mask(c, "${CLAUDE_PLUGIN_ROOT}/libexec/")
+        if (c ~ /(^|[^A-Za-z0-9_.-])(scripts|libexec)\//) print
+      }')
   if [ -n "$rel" ]; then
     printf '%s\n' "$rel" | while IFS= read -r cmd; do
       printf '%s\n' "$me: hooks/hooks.json: '$cmd' calls a script by a relative path; start it with \"\${CLAUDE_PLUGIN_ROOT}\"/" >&2

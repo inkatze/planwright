@@ -90,6 +90,13 @@ cat >"$tmp/relhook/hooks/hooks.json" <<'EOF'
 EOF
 run_c "$tmp/relhook"
 [ "$rc" = 1 ] && grep -q 'hooks/hooks.json' "$tmp/err" || fail "a hook calling a shim by a relative path passed ($rc): $(cat "$tmp/err")"
+# ...even when the command starts with a rooted one.
+good "$tmp/relhook2"
+cat >"$tmp/relhook2/hooks/hooks.json" <<'EOF'
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/thing.sh hook && scripts/thing.sh again"}]}]}}
+EOF
+run_c "$tmp/relhook2"
+[ "$rc" = 1 ] && grep -q 'hooks/hooks.json' "$tmp/err" || fail "a relative call after a rooted one passed ($rc): $(cat "$tmp/err")"
 
 # A shim running an executable outside the data folder (here one in the
 # plugin tree) fails, and so does the binary itself.
