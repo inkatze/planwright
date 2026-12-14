@@ -1,0 +1,187 @@
+package recorder
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/steps"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// runnerBody stands in for the runner's retained body: it resolves from the
+// file a test left, and records a step the way the runner does, with stamps
+// of its own.
+const runnerBody = `#!/bin/sh
+wt=$2
+shift 2
+verb=$1
+shift
+run='' point='' step='' outcome=passed
+while [ $# -gt 0 ]; do
+  case $1 in
+    --run) run=$2; shift 2 ;;
+    --point) point=$2; shift 2 ;;
+    --step) step=$2; shift 2 ;;
+    --outcome) outcome=$2; shift 2 ;;
+    --*) shift ;;
+    *) point=$1; shift ;;
+  esac
+done
+dir=$wt/.claude/steps/$run
+record() {
+  seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
+  printf 'type\tstep\nrun\t%s\nseq\t%s\npoint\t%s\nstep\t%s\nhead\tits-own\nend-head\tits-own\nstart\tits-own\nend\tits-own\noutcome\t%s\n' \
+    "$run" "$seq" "$point" "$step" "$outcome" >"$dir/$seq-step-$point.rec"
+}
+case $verb in
+  resolve)
+    cat "$dir/resolve-out"
+    exit "$(cat "$dir/resolve-rc")"
+    ;;
+  command) record ;;
+  begin)
+    [ "$step" = expired ] && { outcome=failed; record; exit 0; }
+    : >"$dir/runner-pending-$point-$step"
+    printf 'run\ttrue\n'
+    ;;
+  end)
+    rm -f "$dir/runner-pending-$point-$step"
+    record
+    ;;
+  *) echo "usage" >&2; exit 2 ;;
+esac
+`
+
+// runner is a live fixture over the stand-in runner, with one run open.
+func runner(t *testing.T) (*fixture, string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "step-run-shell.sh"), []byte(runnerBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := build(t, root)
+	f.goLive()
+	const run = "000001"
+	if err := f.st.OpenStepRun(t.Context(), store.StepUnit{Worktree: f.wt, Branch: "work", Kind: "task"}, run, store.StepLive); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.runDir(run), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return f, run
+}
+
+// resolves leaves what the stand-in's resolve prints and exits with.
+func (f *fixture) resolves(run, rc string, rows ...string) {
+	f.t.Helper()
+	for name, body := range map[string]string{"resolve-out": strings.Join(rows, ""), "resolve-rc": rc + "\n"} {
+		if err := os.WriteFile(filepath.Join(f.runDir(run), name), []byte(body), 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func (f *fixture) point(run, point string) *store.StepPoint {
+	f.t.Helper()
+	sr, err := f.st.StepRun(f.t.Context(), f.wt, run)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for i := range sr.Points {
+		if sr.Points[i].Point == point {
+			return &sr.Points[i]
+		}
+	}
+	return nil
+}
+
+// REQ-C1.3: only a resolve that delivered its steps is a delivery. One that
+// parked, one the runner failed, and one whose rows cannot be read deliver
+// nothing.
+func TestOnlyADeliveringResolveIsRecorded(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	wt := []string{"--worktree", f.wt, "resolve", "--run", run, "pre-ci", "--unattended"}
+	parked := strings.Replace(row("pre-ci", "lint"), "run\t", "park\t", 1)
+
+	f.resolves(run, "1", parked)
+	if rc, out, _ := f.run(StepRun, wt...); rc != 1 || out != parked || f.point(run, "pre-ci") != nil {
+		t.Errorf("a resolve the runner failed: exit %d, %q, point %+v", rc, out, f.point(run, "pre-ci"))
+	}
+	f.resolves(run, "0", parked)
+	f.refused([]string{"delivered no step"}, StepRun, wt...)
+	f.resolves(run, "0", "run\tlint\tpre-ci\n")
+	f.refused([]string{"cannot read"}, StepRun, wt...)
+	if f.point(run, "pre-ci") != nil {
+		t.Fatalf("a resolve that delivered nothing was recorded: %+v", f.point(run, "pre-ci"))
+	}
+
+	f.resolves(run, "0", row("pre-ci", "lint"), row("pre-ci", "fmt"), row("pre-pr", "gate"))
+	delivered := f.clk.Now()
+	if out := f.must(StepRun, wt...); !strings.Contains(out, "lint") {
+		t.Errorf("the rows were not printed: %q", out)
+	}
+	p := f.point(run, "pre-ci")
+	if p == nil || p.State != steps.Resolved || !p.Resolved.Equal(delivered) || len(p.Steps) != 2 || p.Steps[1].Step != "fmt" || p.Steps[1].Kind != steps.KindCommand {
+		t.Errorf("the delivery: %+v", p)
+	}
+	if f.point(run, "pre-pr") != nil {
+		t.Errorf("a point the call did not name was resolved")
+	}
+}
+
+// REQ-C1.2: a record the runner writes carries the core's stamps, read at
+// the verb that began the pass and at the one that ended it.
+func TestTheRunnersRecordsCarryTheCoresStamps(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	f.resolve(run, "pre-ci", command("lint"), command("fmt"), command("expired"))
+	head := f.git("rev-parse", "HEAD")
+	step := func(verb, id string, more ...string) []string {
+		return append([]string{"--worktree", f.wt, verb, "--run", run, "--point", "pre-ci", "--step", id}, more...)
+	}
+
+	at := f.clk.Now().Format(stamp)
+	f.must(StepRun, step("command", "lint")...)
+	got := f.fields(filepath.Join(f.runDir(run), "001-step-pre-ci.rec"))
+	if got["start"] != at || got["end"] != at || got["head"] != head || got["end-head"] != head || got["outcome"] != "passed" {
+		t.Errorf("a command's record: %v", got)
+	}
+
+	began := f.clk.Now()
+	if out := f.must(StepRun, step("begin", "fmt")...); out != "run\ttrue" {
+		t.Errorf("begin printed %q", out)
+	}
+	f.clk.Advance(30 * time.Second)
+	moved := f.commit("formatted")
+	f.must(StepRun, step("end", "fmt", "--outcome", "applied")...)
+	got = f.fields(filepath.Join(f.runDir(run), "002-step-pre-ci.rec"))
+	if got["start"] != began.Format(stamp) || got["end"] != began.Add(30*time.Second).Format(stamp) || got["head"] != head || got["end-head"] != moved {
+		t.Errorf("a session-hosted command's record: %v", got)
+	}
+
+	// A begin that records the step itself leaves no pass under way.
+	f.must(StepRun, step("begin", "expired")...)
+	if p := f.point(run, "pre-ci"); p.Steps[2].State != steps.Ended {
+		t.Errorf("a begin that recorded its step left it %s", p.Steps[2].State)
+	}
+	sr, err := f.st.StepRun(t.Context(), f.wt, run)
+	if err != nil || len(sr.Records) != 3 || sr.Records[2].Outcome != "failed" {
+		t.Fatalf("the store's records: %+v, %v", sr, err)
+	}
+
+	// A record of a step the point never resolved is refused and set aside.
+	f.refused([]string{"returned no step ghost"}, StepRun, step("command", "ghost")...)
+	if _, err := os.Stat(filepath.Join(f.runDir(run), foreign+"004-step-pre-ci.rec")); err != nil {
+		t.Errorf("the refused record was not set aside: %v", err)
+	}
+	if rc, _, errw := f.run(StepRun, "--worktree", f.wt, "audit"); rc != exitRefused || !strings.Contains(errw, "usage") {
+		t.Errorf("a verb that reads: exit %d, %q", rc, errw)
+	}
+}

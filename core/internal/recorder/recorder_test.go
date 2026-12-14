@@ -1,0 +1,602 @@
+package recorder
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/steps"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const day = 24 * time.Hour
+
+// The fake clock starts well before any host's, since the retained body
+// refuses a start later than its own clock, and off a whole minute.
+var epoch = time.Date(2026, 1, 5, 12, 0, 7, 0, time.UTC)
+
+// fixture is a recorder over a store on a fake clock, a worktree with one
+// commit, and the mechanism that turns the machine's switch.
+type fixture struct {
+	t    *testing.T
+	clk  *clock.Fake
+	rec  *Recorder
+	st   *store.Store
+	mech *liveswitch.Mechanism
+	wt   string
+	env  []string
+}
+
+// repoRoot is the planwright root this package sits in, whose scripts/ holds
+// the retained bodies.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "scripts", "step-record-shell.sh")); err == nil {
+			return dir
+		}
+	}
+	t.Fatal("no planwright root above the package")
+	return ""
+}
+
+func build(t *testing.T, root string) *fixture {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, clk: clock.NewFake(epoch), wt: filepath.Join(base, "wt")}
+	home := filepath.Join(base, "home")
+	for _, d := range []string{f.wt, home} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + home, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid",
+		// Two fixtures' worktrees then hold the same commits.
+		"GIT_AUTHOR_DATE=2026-01-05T12:00:00Z", "GIT_COMMITTER_DATE=2026-01-05T12:00:00Z",
+	}
+	f.git("init", "-q", "-b", "work")
+	f.commit("first")
+	open := func(ctx context.Context) (*store.Store, error) {
+		return store.Open(ctx, store.Options{Dir: filepath.Join(base, "core"), BusyTimeout: time.Second, Snapshots: 1, Clock: f.clk})
+	}
+	if f.st, err = open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.st.Close() })
+	mech := func(st *store.Store) (*liveswitch.Mechanism, error) {
+		return liveswitch.New(st, liveswitch.Options{
+			Slices:      Slices(),
+			Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
+			EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
+			MustAllow:   func() error { return nil },
+		})
+	}
+	if f.mech, err = mech(f.st); err != nil {
+		t.Fatal(err)
+	}
+	f.rec = &Recorder{Clock: f.clk, BodyClock: f.clk, Root: root, Dir: f.wt, Env: f.env, In: strings.NewReader(""), Store: open, Switch: mech}
+	return f
+}
+
+func (f *fixture) git(args ...string) string {
+	f.t.Helper()
+	cmd := exec.CommandContext(f.t.Context(), "git", args...)
+	cmd.Dir, cmd.Env = f.wt, f.env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit moves the worktree's head and returns it.
+func (f *fixture) commit(text string) string {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.wt, "file"), []byte(text), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	f.git("add", "file")
+	f.git("commit", "-q", "-m", text)
+	return f.git("rev-parse", "HEAD")
+}
+
+// run calls a script through the recorder.
+func (f *fixture) run(script string, args ...string) (rc int, stdout, stderr string) {
+	f.t.Helper()
+	var out, errw bytes.Buffer
+	f.rec.Out, f.rec.Err = &out, &errw
+	rc = f.rec.Run(f.t.Context(), script, args)
+	return rc, out.String(), errw.String()
+}
+
+// must is run for a call that has to succeed; it returns what the call printed.
+func (f *fixture) must(script string, args ...string) string {
+	f.t.Helper()
+	rc, out, errw := f.run(script, args...)
+	if rc != 0 {
+		f.t.Fatalf("%s %v: exit %d: %s", script, args, rc, errw)
+	}
+	return strings.TrimSpace(out)
+}
+
+// refused is run for a call the recorder has to refuse, naming each word.
+func (f *fixture) refused(words []string, script string, args ...string) {
+	f.t.Helper()
+	rc, out, errw := f.run(script, args...)
+	if rc != exitRefused {
+		f.t.Fatalf("%s %v: exit %d, want a refusal: %s%s", script, args, rc, out, errw)
+	}
+	for _, w := range words {
+		if !strings.Contains(errw, w) {
+			f.t.Errorf("%s %v: the refusal %q does not name %q", script, args, errw, w)
+		}
+	}
+}
+
+// body calls the retained body directly, as a copied recorder would.
+func (f *fixture) body(args ...string) (int, string) {
+	f.t.Helper()
+	cmd := exec.CommandContext(f.t.Context(), filepath.Join(f.rec.Root, "scripts", "step-record-shell.sh"), args...)
+	cmd.Dir, cmd.Env = f.wt, f.env
+	out, err := cmd.CombinedOutput()
+	return status(err), string(out)
+}
+
+// goLive closes a clean window and has the core turn the switch on.
+func (f *fixture) goLive() {
+	f.t.Helper()
+	ctx := f.t.Context()
+	if err := f.mech.Observe(ctx, steps.Slice.Name, liveswitch.Observation{}); err != nil {
+		f.t.Fatal(err)
+	}
+	f.clk.Advance(day + time.Hour)
+	if out, err := f.mech.Evaluate(ctx); err != nil || len(out.Flips) != 1 {
+		f.t.Fatalf("the switch did not turn on: %+v, %v", out, err)
+	}
+}
+
+// resolve records a point's delivery as the runner's resolve would.
+func (f *fixture) resolve(run, point string, rows ...steps.Row) {
+	f.t.Helper()
+	err := f.st.UpdateStepRun(f.t.Context(), f.wt, run, func(sr *store.StepRun) error {
+		return steps.ResolvePoint(sr, point, rows, f.clk.Now())
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.clk.Advance(time.Second)
+}
+
+func command(id string) steps.Row {
+	return steps.Row{Step: id, Kind: steps.KindCommand, Posture: steps.PostureHalt}
+}
+
+// write is the arguments of a command step's write that names no stamp.
+func write(run, point, step, outcome string, more ...string) []string {
+	return append([]string{
+		"write", "--run", run, "--point", point, "--step", step, "--kind", "command", "--target", "true",
+		"--hosting", "in-session", "--backend", "in-session", "--outcome", outcome,
+	}, more...)
+}
+
+// fields reads a record file's lines by key.
+func (f *fixture) fields(path string) map[string]string {
+	f.t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	got := map[string]string{}
+	for line := range strings.Lines(string(body)) {
+		k, v, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		got[k] = v
+	}
+	return got
+}
+
+func (f *fixture) runDir(run string) string { return filepath.Join(f.wt, ".claude", "steps", run) }
+
+// REQ-H1.5: with the switch off the recorder is the retained body: the same
+// exit code and the same bytes on both streams, and no run in the store.
+func TestTheSwitchOffChangesNoOutcome(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	shim, direct := build(t, root), build(t, root)
+	calls := [][]string{
+		{"new-run"},
+		{"list"},
+		{"write"},
+		{"write", "--completion", "--run", "000001", "--point", "pre-ci"},
+		{"write", "--completion", "--run", "000001", "--point", "pre-ci"},
+		{"render", "--run", "000001"},
+		{"begin"},
+		{"no-such-verb"},
+	}
+	for _, args := range calls {
+		rc, out, errw := shim.run(StepRecord, args...)
+		wantRC, want := direct.body(args...)
+		got := strings.ReplaceAll(out+errw, shim.wt, direct.wt)
+		if args[0] == "begin" {
+			// The one verb the body never had: off, it is refused as a usage error.
+			if rc != exitRefused {
+				t.Errorf("begin with the switch off: exit %d", rc)
+			}
+			continue
+		}
+		if rc != wantRC || got != want {
+			t.Errorf("%v: exit %d, %q; the body alone: exit %d, %q", args, rc, got, wantRC, want)
+		}
+	}
+	if _, runs, err := shim.st.StepCache(t.Context(), shim.wt); err != nil || len(runs) != 0 {
+		t.Errorf("the store holds %d run(s) with the switch off, %v", len(runs), err)
+	}
+	var argv []string
+	shim.rec.Replace = func(path string, a, _ []string) error {
+		argv = append([]string{path}, a...)
+		return errors.New("no such body")
+	}
+	if rc, _, errw := shim.run(StepRecord, "list"); rc != exitFailed || !strings.Contains(errw, "no such body") ||
+		len(argv) != 3 || argv[0] != argv[1] || !strings.HasSuffix(argv[0], "step-record-shell.sh") || argv[2] != "list" {
+		t.Errorf("a call handed to the body: exit %d, %q, argv %v", rc, errw, argv)
+	}
+}
+
+// legacy writes a step record the way a caller does today, stamps and all.
+func (f *fixture) legacy(run, point, step string) {
+	f.t.Helper()
+	f.must(StepRecord, write(run, point, step, "passed", "--start", "2026-01-05T11:00:13Z")...)
+}
+
+func (f *fixture) rows(run, point string, lines ...string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.runDir(run), "runner-rows-"+point), []byte(strings.Join(lines, "")), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func row(point, step string) string {
+	return "run\t" + step + "\t" + point + "\tcore\tcore\ttrue\tin-session\tcommand\t-\thalt\t-\t-\t-\t-\t-\t-\n"
+}
+
+// REQ-H1.5: off, the machine runs in shadow beside the body. A run it agrees
+// with closes a clean window and the core turns the switch on; a completion
+// the body took and the machine would refuse leaves the window unclean, and
+// the switch refuses to turn on.
+func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	for _, tc := range []struct {
+		name     string
+		recorded bool
+		wait     time.Duration
+		on       bool
+	}{
+		{"a window still open", true, time.Hour, false},
+		{"a clean closed window", true, day + time.Hour, true},
+		{"a completion the machine refuses", false, day + time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := build(t, root)
+			run := f.must(StepRecord, "new-run")
+			f.rows(run, "pre-ci", row("pre-ci", "lint"))
+			if tc.recorded {
+				f.legacy(run, "pre-ci", "lint")
+			}
+			f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+			f.clk.Advance(tc.wait)
+			out, err := f.mech.Evaluate(t.Context())
+			if err != nil || (len(out.Flips) == 1) != tc.on || f.mech.Live(t.Context(), steps.Slice.Name, "") != tc.on {
+				t.Errorf("the switch: %+v, %v, want on %v", out, err, tc.on)
+			}
+		})
+	}
+	// A run whose resolve the runner did not keep is not judged at all.
+	f := build(t, root)
+	run := f.must(StepRecord, "new-run")
+	f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+	f.clk.Advance(3 * day)
+	if out, err := f.mech.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 || len(out.Raised) != 0 {
+		t.Errorf("an unjudged run opened a window: %+v, %v", out, err)
+	}
+}
+
+// live is a fixture whose switch is on, with a run opened under it.
+func live(t *testing.T) (*fixture, string) {
+	t.Helper()
+	f := build(t, repoRoot(t))
+	f.goLive()
+	run := f.must(StepRecord, "new-run")
+	return f, run
+}
+
+// REQ-C1.2: the record verbs take no time and no head, and a record's times
+// are the core's readings at the step's begin and at its write.
+func TestTheCoreStampsEveryRecord(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"))
+	for _, stamp := range [][]string{
+		{"--start", "2026-01-05T11:00:13Z"}, {"--end", "2026-01-05T11:00:13Z"},
+		{"--head", f.git("rev-parse", "HEAD")}, {"--end-head", f.git("rev-parse", "HEAD")}, {"--start-source", "check:1"},
+	} {
+		f.refused([]string{stamp[0], "the core stamps"}, StepRecord, write(run, "pre-ci", "lint", "passed", stamp...)...)
+	}
+	f.refused([]string{"--head"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci", "--head", f.git("rev-parse", "HEAD"))
+	f.refused([]string{"usage"}, StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint", "--start", "2026-01-05T11:00:13Z")
+	f.refused([]string{"never rewritten"}, StepRecord, "supersede", "--record", run+":pre-ci:001")
+	// A write with no begin has no pass to end.
+	f.refused([]string{"no such move"}, StepRecord, write(run, "pre-ci", "lint", "passed")...)
+
+	began := f.clk.Now()
+	head := f.git("rev-parse", "HEAD")
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.clk.Advance(90 * time.Second)
+	moved := f.commit("second")
+	path := f.must(StepRecord, write(run, "pre-ci", "lint", "applied")...)
+	got := f.fields(path)
+	want := map[string]string{
+		"start": began.Format(stamp), "end": began.Add(90 * time.Second).Format(stamp), "head": head, "end-head": moved,
+		"outcome": "applied", "step": "lint", "start-source": "",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("the record's %s is %q, want %q", k, got[k], v)
+		}
+	}
+	sr, err := f.st.StepRun(t.Context(), f.wt, run)
+	if err != nil || len(sr.Records) != 1 || sr.Records[0].Name != filepath.Base(path) || sr.Records[0].Outcome != "applied" {
+		t.Fatalf("the store's records: %+v, %v", sr, err)
+	}
+	if file, _ := os.ReadFile(path); !bytes.Equal(file, sr.Records[0].Body) {
+		t.Errorf("the record file is not the store's export:\n%s\n%s", file, sr.Records[0].Body)
+	}
+	// A kind the step did not resolve as is refused before anything is written.
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	args := write(run, "pre-ci", "lint", "passed")
+	args[8] = "prompt"
+	f.refused([]string{"resolved as a command step"}, StepRecord, args...)
+}
+
+// REQ-C1.3: a prompt-kind step is recordable only after its point's resolve
+// delivered it, and only with a start after that delivery.
+func TestAPromptStepIsRecordedOnlyAfterItsDelivery(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.refused([]string{"has not resolved"}, StepRecord, "begin", "--run", run, "--point", "post-pr", "--step", "ask")
+	err := f.st.UpdateStepRun(t.Context(), f.wt, run, func(sr *store.StepRun) error {
+		return steps.ResolvePoint(sr, "post-pr", []steps.Row{{Step: "ask", Kind: steps.KindPrompt, Posture: steps.PostureHalt}}, f.clk.Now())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.refused([]string{"only after its delivery"}, StepRecord, "begin", "--run", run, "--point", "post-pr", "--step", "ask")
+	f.refused([]string{"only after its delivery"}, StepRecord,
+		"write", "--run", run, "--point", "post-pr", "--step", "ask", "--kind", "prompt", "--target", "ask", "--hosting", "in-session",
+		"--backend", "in-session", "--outcome", "skipped", "--skip-code", "not-applicable", "--skip-reason", "nothing to ask")
+	f.clk.Advance(time.Second)
+	f.must(StepRecord, "begin", "--run", run, "--point", "post-pr", "--step", "ask")
+	f.refused([]string{"returned no step"}, StepRecord, "begin", "--run", run, "--point", "post-pr", "--step", "other")
+	f.refused([]string{"holds no such run"}, StepRecord, "begin", "--run", "000042", "--point", "post-pr", "--step", "ask")
+}
+
+// REQ-C1.4: a point completes only once every resolved step has a record, a
+// recorded skip counting as one.
+func TestACompletionNeedsARecordOfEveryResolvedStep(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"), command("fmt"))
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+	f.refused([]string{"fmt", "no record"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+	skip := f.must(StepRecord, write(run, "pre-ci", "fmt", "skipped", "--skip-code", "not-applicable", "--skip-reason", "no formatter here")...)
+	now := f.clk.Now().Format(stamp)
+	if got := f.fields(skip); got["start"] != now || got["end"] != now || got["head"] != f.git("rev-parse", "HEAD") {
+		t.Errorf("the skip's stamps: %v", got)
+	}
+	done := f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci", "--warning", "one step skipped")
+	if got := f.fields(done); got["head"] != f.git("rev-parse", "HEAD") || got["warning"] != "one step skipped" {
+		t.Errorf("the completion record: %v", got)
+	}
+	f.refused([]string{"no such move"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+	if out := f.must(StepRecord, "list", "--run", run); strings.Count(out, "\n") < 2 {
+		t.Errorf("list reads the export short: %q", out)
+	}
+}
+
+// REQ-C1.4: convergence completes only after a last pass that applied
+// nothing.
+func TestAConvergenceCompletionWaitsForACleanPass(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, steps.Convergence, command("review"))
+	f.must(StepRecord, "begin", "--run", run, "--point", steps.Convergence, "--step", "review")
+	f.commit("a fix")
+	f.must(StepRecord, write(run, steps.Convergence, "review", "applied")...)
+	f.refused([]string{"applied a change"}, StepRecord, "write", "--completion", "--run", run, "--point", steps.Convergence)
+	f.must(StepRecord, "begin", "--run", run, "--point", steps.Convergence, "--step", "review")
+	f.must(StepRecord, write(run, steps.Convergence, "review", "passed")...)
+	f.must(StepRecord, "write", "--completion", "--run", run, "--point", steps.Convergence)
+}
+
+// REQ-A1.3: a record input that cannot be read is refused, and nothing of it
+// is recorded.
+func TestAnUnreadableRecordInputIsRefused(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"))
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.refused([]string{"--excerpt-file"}, StepRecord, write(run, "pre-ci", "lint", "passed", "--excerpt-file", filepath.Join(f.wt, "missing"))...)
+	f.refused([]string{"missing its value"}, StepRecord, write(run, "pre-ci", "lint", "passed", "--excerpt-file")...)
+	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 0 {
+		t.Fatalf("a refused write was recorded: %+v, %v", sr, err)
+	}
+	f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+
+	for name, body := range map[string]string{
+		"001-step-pre-ci.rec": "type\tstep\nno tab here\n",
+		"002-step-pre-ci.rec": "type\tstep\npoint\tpre-ci",
+		"003-step-pre-ci.rec": "point\tpre-ci\n",
+		"notes.txt":           "type\tstep\n",
+	} {
+		if _, err := parseRecord(name, []byte(body)); !errors.Is(err, steps.ErrUnreadable) {
+			t.Errorf("record %s read: %v", name, err)
+		}
+	}
+}
+
+// REQ-C1.5: a recorder run around the core records nothing. Its file is set
+// aside, no reader of the cache sees it, and the step still lacks its record.
+func TestACopiedRecorderRecordsNothing(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"))
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	rc, out := f.body(write(run, "pre-ci", "lint", "passed", "--start", "2026-01-05T11:00:13Z")...)
+	if rc != 0 {
+		t.Fatalf("the body alone: exit %d: %s", rc, out)
+	}
+	if rc, out := f.body("new-run"); rc != 0 || strings.TrimSpace(out) != "000002" {
+		t.Fatalf("the body's own run: exit %d: %s", rc, out)
+	}
+	rc, out = f.body(write("000002", "pre-ci", "lint", "passed", "--start", "2026-01-05T11:00:13Z")...)
+	if rc != 0 {
+		t.Fatalf("the body alone: exit %d: %s", rc, out)
+	}
+	if listed := f.must(StepRecord, "list"); strings.Contains(listed, "lint") {
+		t.Errorf("a reader saw the copied recorder's record: %s", listed)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(run), foreign+"001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the copied recorder's file was not set aside: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.wt, ".claude", "steps", foreign+"000002")); err != nil {
+		t.Errorf("the copied recorder's run was not set aside: %v", err)
+	}
+	f.refused([]string{"lint", "pass under way"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+	// A stored record's file, edited or removed, is the store's again.
+	path := f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+	want, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte("type\tstep\noutcome\tfailed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.must(StepRecord, "list")
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, want) {
+		t.Errorf("an edited record file stood: %s", got)
+	}
+}
+
+// A run recorded before the machine decided keeps its records, and takes no
+// more.
+func TestTheMachineAdoptsTheCacheItFinds(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	run := f.must(StepRecord, "new-run")
+	f.legacy(run, "pre-ci", "lint")
+	path := filepath.Join(f.runDir(run), "001-step-pre-ci.rec")
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.goLive()
+	if listed := f.must(StepRecord, "list", "--run", run); !strings.Contains(listed, "lint") {
+		t.Errorf("an adopted run's record is not listed: %s", listed)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, want) {
+		t.Errorf("adoption changed a record")
+	}
+	f.refused([]string{"before the machine decided"}, StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.refused([]string{"before the machine decided"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
+	if next := f.must(StepRecord, "new-run"); next != "000002" {
+		t.Errorf("the next run is %s", next)
+	}
+}
+
+// Off, a caller may already leave its stamps to the core: a begin keeps the
+// core's readings beside the run, and the write that follows carries them.
+func TestStampsLeftToTheCoreBeforeTheSwitchTurnsOn(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	run := f.must(StepRecord, "new-run")
+	began, head := f.clk.Now(), f.git("rev-parse", "HEAD")
+	f.refused([]string{"usage"}, StepRecord, "begin", "--run", run, "--point", "pre-ci")
+	f.refused([]string{"no such run"}, StepRecord, "begin", "--run", "000009", "--point", "pre-ci", "--step", "lint")
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.clk.Advance(40 * time.Second)
+	got := f.fields(f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...))
+	if got["start"] != began.Format(stamp) || got["end"] != began.Add(40*time.Second).Format(stamp) || got["head"] != head || got["end-head"] != head {
+		t.Errorf("the record's stamps: %v", got)
+	}
+	// With no begin of the core's, the write is the body's own to refuse.
+	if rc, _, errw := f.run(StepRecord, write(run, "pre-ci", "lint", "passed")...); rc != exitRefused || !strings.Contains(errw, "--start") {
+		t.Errorf("a write with no begin: exit %d, %q", rc, errw)
+	}
+	skipped := f.fields(f.must(StepRecord, write(run, "pre-ci", "fmt", "skipped", "--skip-code", "not-applicable", "--skip-reason", "none here")...))
+	if now := f.clk.Now().Format(stamp); skipped["start"] != now || skipped["end"] != now {
+		t.Errorf("the skip's stamps: %v", skipped)
+	}
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "vet")
+	if err := os.WriteFile(filepath.Join(f.runDir(run), "core-begin-pre-ci-vet"), []byte("soon\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.refused([]string{"begin record cannot be read"}, StepRecord, write(run, "pre-ci", "vet", "passed")...)
+}
+
+// The body's check of a caller's start is passed by a start off its clock by
+// more than its tolerance, off a whole minute both ways.
+func TestTheStartHandedToTheBody(t *testing.T) {
+	t.Parallel()
+	for at, want := range map[string]string{"12:00:07": "11:58:30", "12:01:37": "11:59:56"} {
+		now, err := time.Parse("2006-01-02 15:04:05", "2026-01-05 "+at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &call{Recorder: &Recorder{BodyClock: clock.NewFake(now)}}
+		if got := c.passable(); got != "2026-01-05T"+want+"Z" {
+			t.Errorf("at %s the body is handed %s, want %s", at, got, want)
+		}
+	}
+}
+
+func TestACallThatCannotBeAnswered(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	f.rec.Root = ""
+	if rc, _, errw := f.run(StepRecord, "list"); rc != exitFailed || !strings.Contains(errw, "PLANWRIGHT_ROOT") {
+		t.Errorf("no root: exit %d, %q", rc, errw)
+	}
+	f = build(t, repoRoot(t))
+	f.goLive()
+	f.rec.Dir = filepath.Dir(f.wt)
+	f.refused([]string{"not inside a git work tree"}, StepRecord, "new-run")
+	f.refused([]string{"not a directory"}, StepRecord, "--worktree", filepath.Join(f.wt, "missing"), "new-run")
+	// A store that cannot be opened leaves the switch unread: the body answers.
+	f.rec.Dir = f.wt
+	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	if run := f.must(StepRecord, "new-run"); run != "000001" {
+		t.Errorf("the body's run is %s", run)
+	}
+	f.rec.Store = func(ctx context.Context) (*store.Store, error) {
+		return store.Open(ctx, store.Options{Dir: filepath.Join(filepath.Dir(f.wt), "other"), BusyTimeout: time.Second, Snapshots: 1, Clock: f.clk})
+	}
+	f.rec.Switch = func(*store.Store) (*liveswitch.Mechanism, error) { return nil, errors.New("no mechanism") }
+	if run := f.must(StepRecord, "new-run"); run != "000002" {
+		t.Errorf("the body's run is %s", run)
+	}
+}

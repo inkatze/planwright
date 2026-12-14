@@ -1,0 +1,455 @@
+package recorder
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/steps"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const beginUsage = "usage: step-record.sh [--worktree <dir>] begin --run <id> --point <point> --step <id> [--refire-of <point>]"
+
+// live answers a call while the machine decides. The cache is brought to the
+// store's state before the verb and again after it, so whatever a retained
+// body wrote that the machine did not take is set aside.
+func (c *call) live(ctx context.Context) int {
+	if err := c.locate(ctx); err != nil {
+		return c.fail(exitRefused, err)
+	}
+	if err := c.adopt(ctx); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	if err := c.reconcile(ctx); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	rc := c.liveVerb(ctx)
+	if err := c.reconcile(ctx); err != nil && rc == exitOK {
+		return c.fail(exitFailed, err)
+	}
+	return rc
+}
+
+func (c *call) liveVerb(ctx context.Context) int {
+	switch c.script + " " + c.verb {
+	case StepRecord + " new-run":
+		return c.newRun(ctx)
+	case StepRecord + " begin":
+		return c.begin(ctx)
+	case StepRecord + " write":
+		return c.write(ctx)
+	case StepRecord + " supersede":
+		return c.refuse("supersede: a record the machine holds is never rewritten; record the step again in a fresh run")
+	case StepRun + " resolve":
+		return c.resolve(ctx)
+	case StepRun + " begin":
+		return c.runnerBegin(ctx)
+	case StepRun + " command", StepRun + " end", StepRun + " resume", StepRun + " refire":
+		return c.through(ctx, c.verb != "end")
+	}
+	// A verb that reads: it reads the export.
+	return c.child(ctx, c.body(), c.args, c.Out)
+}
+
+// decided reports a machine or store answer: nothing, a refusal, or a fault.
+func (c *call) decided(err error) int {
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, steps.ErrRefused), errors.Is(err, steps.ErrUndefined), errors.Is(err, steps.ErrUnreadable),
+		errors.Is(err, steps.ErrNotDelivered), errors.Is(err, store.ErrNoStepRun):
+		return c.fail(exitRefused, err)
+	}
+	return c.fail(exitFailed, err)
+}
+
+func (c *call) env(name string) string {
+	for _, e := range slices.Backward(c.Env) {
+		if v, ok := strings.CutPrefix(e, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// adopt takes over the cache as it stands the first time the machine decides
+// in a worktree: its runs keep their records and take no more.
+func (c *call) adopt(ctx context.Context) error {
+	adopted, _, err := c.st.StepCache(ctx, c.worktree)
+	if err != nil || adopted {
+		return err
+	}
+	found, err := c.found()
+	if err != nil {
+		return err
+	}
+	return c.st.AdoptStepCache(ctx, c.worktree, found)
+}
+
+// newRun lets the body issue the run id and directory, and opens the run.
+func (c *call) newRun(ctx context.Context) int {
+	var out bytes.Buffer
+	rc := c.child(ctx, c.body(), c.args, &out)
+	if rc != exitOK {
+		_, _ = c.Out.Write(out.Bytes())
+		return rc
+	}
+	id := strings.TrimSpace(out.String())
+	branch, _ := c.gitIn(ctx, c.worktree, "branch", "--show-current")
+	unit := store.StepUnit{Worktree: c.worktree, Branch: branch, Kind: c.env("PLANWRIGHT_STEP_UNIT_KIND")}
+	if err := c.st.OpenStepRun(ctx, unit, id, store.StepLive); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	fmt.Fprintln(c.Out, id)
+	return exitOK
+}
+
+// beginFlags reads a begin's arguments, which name a run, a point and a step
+// and may name the point a re-fire's step was declared at.
+func (c *call) beginFlags() (map[string]string, bool) {
+	f, ok := flags(c.rest)
+	for name := range f {
+		ok = ok && slices.Contains([]string{"--run", "--point", "--step", "--refire-of"}, name)
+	}
+	return f, ok && runID.MatchString(f["--run"]) && steps.KnownPoint(f["--point"]) && steps.KnownStep(f["--step"])
+}
+
+func (c *call) begin(ctx context.Context) int {
+	f, ok := c.beginFlags()
+	if !ok {
+		return c.refuse(beginUsage)
+	}
+	head, err := c.head(ctx)
+	if err != nil {
+		return c.fail(exitFailed, err)
+	}
+	now := c.Clock.Now()
+	return c.decided(c.st.UpdateStepRun(ctx, c.worktree, f["--run"], func(sr *store.StepRun) error {
+		return steps.BeginStep(sr, f["--point"], f["--step"], f["--refire-of"], now, head)
+	}))
+}
+
+// write records a step's end, its skip, a point's completion or a full-suite
+// run. The machine decides first, on a copy; the retained body then writes
+// the record as it always did, and the machine takes it with the core's own
+// stamps in place of the ones the body was handed.
+func (c *call) write(ctx context.Context) int {
+	f, ok := flags(c.rest)
+	if !ok {
+		return c.refuse("write: a flag is missing its value")
+	}
+	for _, s := range stampFlags {
+		if _, given := f[s]; given {
+			return c.refuse("%s: the core stamps a record's times from its own clock and its heads from git; a caller supplies neither", s)
+		}
+	}
+	sr, err := c.st.StepRun(ctx, c.worktree, f["--run"])
+	if err != nil {
+		return c.decided(err)
+	}
+	end, err := c.head(ctx)
+	if err != nil {
+		return c.fail(exitFailed, err)
+	}
+	now := c.Clock.Now()
+	args := slices.Clone(c.args)
+	_, completion := f["--completion"]
+	_, suite := f["--full-suite"]
+	switch {
+	case suite:
+	case completion:
+		if _, err := steps.CompletePoint(sr, f["--point"], now); err != nil {
+			return c.decided(err)
+		}
+		args = append(args, "--head", end)
+	default:
+		st, err := c.judge(sr, f, now)
+		if err != nil {
+			return c.decided(err)
+		}
+		if st.StartHead == "" {
+			st.StartHead = end
+		}
+		args = append(args, "--head", st.StartHead, "--end-head", end, "--start", c.passable())
+	}
+	if rc := c.child(ctx, c.body(), args, c.Out); rc != exitOK {
+		return rc
+	}
+	return c.decided(c.take(ctx, false, now, end))
+}
+
+// judge is the machine's answer to a step record's write, on a copy of the
+// run. The kind a caller names must be the one the step resolved as, since
+// the delivery rule reads it.
+func (c *call) judge(sr *store.StepRun, f map[string]string, now time.Time) (steps.Stamps, error) {
+	rec := record{Type: "step", Point: f["--point"], Step: f["--step"], Outcome: f["--outcome"]}
+	for _, p := range sr.Points {
+		for _, st := range p.Steps {
+			if p.Point == rec.Point && st.Step == rec.Step && st.Kind != f["--kind"] {
+				return steps.Stamps{}, fmt.Errorf("%w: step %s resolved as a %s step, not a %s one", steps.ErrRefused, rec.Step, st.Kind, f["--kind"])
+			}
+		}
+	}
+	return apply(sr, rec, false, time.Time{}, "", now)
+}
+
+// passable is a start the retained body lets through. That body judges a
+// start as a caller's claim (too near its own clock, or a round number of
+// minutes from it, reads as invented), and the core's own stamps are no
+// claim: they replace this one once the record is written.
+func (c *call) passable() string {
+	t := c.BodyClock.Now().UTC().Add(-97 * time.Second)
+	if t.Second() == 0 {
+		t = t.Add(-4 * time.Second)
+	}
+	return t.Format(stamp)
+}
+
+// stampsOf is the lines of a record the core stamps: a step's times and
+// heads, and a completion's head. end is the head git holds now.
+func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
+	set := map[string]string{}
+	switch rec.Type {
+	case "completion":
+		set["head"] = end
+	case "step":
+		set["start"], set["end"] = st.Start.UTC().Format(stamp), st.End.UTC().Format(stamp)
+		set["head"], set["end-head"] = st.StartHead, end
+		if st.StartHead == "" {
+			set["head"] = end
+		}
+	}
+	if end == "" {
+		delete(set, "head")
+		delete(set, "end-head")
+	}
+	return set
+}
+
+// take moves the machine by each record file a retained body just wrote,
+// stores the record with the core's stamps and rewrites its file to match.
+// A record the machine refuses is set aside with the others written beside
+// it. begins says a pass the files end had no begin of its own, so it began
+// at began on head.
+func (c *call) take(ctx context.Context, begins bool, began time.Time, head string) error {
+	_, runs, err := c.st.StepCache(ctx, c.worktree)
+	if err != nil {
+		return err
+	}
+	now := c.Clock.Now()
+	end, _ := c.head(ctx)
+	for _, r := range runs {
+		dir := filepath.Join(c.cache(), r.Run)
+		files, names, err := recordFiles(dir)
+		if err != nil {
+			return err
+		}
+		fresh := slices.DeleteFunc(names, func(n string) bool {
+			return slices.ContainsFunc(r.Records, func(rec store.StepRecord) bool { return rec.Name == n })
+		})
+		if len(fresh) == 0 {
+			continue
+		}
+		stamped := map[string][]byte{}
+		err = c.st.UpdateStepRun(ctx, c.worktree, r.Run, func(sr *store.StepRun) error {
+			for _, n := range fresh {
+				rec, err := parseRecord(n, files[n])
+				if err != nil {
+					return err
+				}
+				st, err := apply(sr, rec, begins, began, head, now)
+				if err != nil {
+					return err
+				}
+				last := &sr.Records[len(sr.Records)-1]
+				last.Seq, last.Name, last.Body = rec.Seq, rec.Name, restamp(rec.Body, stampsOf(rec, st, end))
+				stamped[n] = last.Body
+			}
+			return nil
+		})
+		if err != nil {
+			for _, n := range fresh {
+				err = errors.Join(err, setAside(dir, n))
+			}
+			return err
+		}
+		for _, n := range fresh {
+			if err := put(filepath.Join(dir, n), stamped[n]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// resolve lets the body resolve the points, and records a resolve that
+// delivered its steps as the delivery.
+func (c *call) resolve(ctx context.Context) int {
+	var out bytes.Buffer
+	if rc := c.child(ctx, c.body(), c.args, io.MultiWriter(c.Out, &out)); rc != exitOK {
+		return rc
+	}
+	now := c.Clock.Now()
+	return c.decided(c.st.UpdateStepRun(ctx, c.worktree, value(c.rest, "--run"), func(sr *store.StepRun) error {
+		for i := 0; i < len(c.rest); i++ {
+			if c.rest[i] == "--run" {
+				i++
+				continue
+			}
+			if strings.HasPrefix(c.rest[i], "-") {
+				continue
+			}
+			rows, err := steps.ParseRows(out.String(), c.rest[i])
+			if err != nil {
+				return err
+			}
+			if err := steps.ResolvePoint(sr, c.rest[i], rows, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+}
+
+// through runs a runner verb that may record, and takes what it recorded:
+// the pass began when the verb did, unless an earlier verb began it.
+func (c *call) through(ctx context.Context, begins bool) int {
+	began := c.Clock.Now()
+	head, _ := c.head(ctx)
+	rc := c.child(ctx, c.body(), c.args, c.Out)
+	if err := c.take(ctx, begins, began, head); err != nil {
+		return c.decided(err)
+	}
+	return rc
+}
+
+// runnerBegin is the runner's begin of a session-hosted command: the pass is
+// begun once the runner left its pending state, and a begin that recorded
+// the step itself (a skip, an expired wait) is taken as recorded.
+func (c *call) runnerBegin(ctx context.Context) int {
+	began := c.Clock.Now()
+	head, _ := c.head(ctx)
+	rc := c.child(ctx, c.body(), c.args, c.Out)
+	if err := c.take(ctx, true, began, head); err != nil {
+		return c.decided(err)
+	}
+	run, point, step := value(c.rest, "--run"), value(c.rest, "--point"), value(c.rest, "--step")
+	if rc != exitOK || !runID.MatchString(run) || !steps.KnownPoint(point) || !steps.KnownStep(step) {
+		return rc
+	}
+	if _, err := os.Lstat(filepath.Join(c.cache(), run, "runner-pending-"+point+"-"+step)); err != nil {
+		return rc
+	}
+	return c.decided(c.st.UpdateStepRun(ctx, c.worktree, run, func(sr *store.StepRun) error {
+		return steps.BeginStep(sr, point, step, value(c.rest, "--refire-of"), began, head)
+	}))
+}
+
+// observe adds a completion the retained body accepted to the slice's shadow
+// record: whether the machine, walked through the same run, agrees. A
+// failure here changes nothing the caller sees.
+func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
+	f, ok := flags(c.rest)
+	if !ok || !runID.MatchString(f["--run"]) || c.locate(ctx) != nil {
+		return
+	}
+	differs, judged := replay(filepath.Join(c.cache(), f["--run"]), f["--run"])
+	if judged {
+		_ = mech.Observe(ctx, steps.Slice.Name, liveswitch.Observation{Differs: differs})
+	}
+}
+
+func (c *call) beginFile(f map[string]string) string {
+	return filepath.Join(c.cache(), f["--run"], "core-begin-"+f["--point"]+"-"+f["--step"])
+}
+
+// offBegin is begin while the machine does not decide: the core's reading of
+// its clock and of git is kept beside the run for the step's write to use,
+// so a caller can leave its stamps to the core before the switch turns on.
+func (c *call) offBegin(ctx context.Context) int {
+	f, ok := c.beginFlags()
+	if !ok {
+		return c.refuse(beginUsage)
+	}
+	if err := c.locate(ctx); err != nil {
+		return c.fail(exitRefused, err)
+	}
+	if info, err := os.Lstat(filepath.Dir(c.beginFile(f))); err != nil || !info.IsDir() {
+		return c.refuse("--run: no such run")
+	}
+	head, err := c.head(ctx)
+	if err != nil {
+		return c.fail(exitFailed, err)
+	}
+	if err := put(c.beginFile(f), fmt.Appendf(nil, "%d\t%s\n", c.Clock.Now().UnixNano(), head)); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	return exitOK
+}
+
+// offWrite is a write that names no stamp while the machine does not decide.
+// A skip, or a step the core began, is written by the retained body and
+// stamped by the core; anything else is the body's own to answer.
+func (c *call) offWrite(ctx context.Context) int {
+	f, _ := c.beginFlagsOf()
+	if f == nil || c.locate(ctx) != nil {
+		return c.replace(ctx)
+	}
+	end, err := c.head(ctx)
+	if err != nil {
+		return c.replace(ctx)
+	}
+	now := c.Clock.Now()
+	st := steps.Stamps{Start: now, End: now, StartHead: end}
+	if value(c.rest, "--outcome") != steps.OutcomeSkipped {
+		raw, err := os.ReadFile(c.beginFile(f))
+		if errors.Is(err, os.ErrNotExist) {
+			return c.replace(ctx)
+		}
+		ns, head, _ := strings.Cut(strings.TrimSuffix(string(raw), "\n"), "\t")
+		at, perr := strconv.ParseInt(ns, 10, 64)
+		if err != nil || perr != nil || !oid.MatchString(head) || time.Unix(0, at).After(now) {
+			return c.refuse("the step's begin record cannot be read; begin the step again")
+		}
+		st.Start, st.StartHead = time.Unix(0, at), head
+	}
+	var out bytes.Buffer
+	args := append(slices.Clone(c.args), "--head", st.StartHead, "--end-head", end, "--start", c.passable())
+	rc := c.child(ctx, c.body(), args, &out)
+	if rc == exitOK {
+		path := strings.TrimSuffix(out.String(), "\n")
+		if filepath.Dir(path) != filepath.Join(c.cache(), f["--run"]) || !recordName.MatchString(filepath.Base(path)) {
+			return c.fail(exitFailed, fmt.Errorf("the shell body printed %q, no record of run %s", path, f["--run"]))
+		}
+		body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
+		if err == nil {
+			err = put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
+		}
+		if err != nil {
+			return c.fail(exitFailed, err)
+		}
+		_ = os.Remove(c.beginFile(f))
+	}
+	_, _ = c.Out.Write(out.Bytes())
+	return rc
+}
+
+// beginFlagsOf is the run, point and step a write names, when it names all
+// three as a begin would.
+func (c *call) beginFlagsOf() (map[string]string, bool) {
+	f, ok := flags(c.rest)
+	if !ok || !runID.MatchString(f["--run"]) || !steps.KnownPoint(f["--point"]) || !steps.KnownStep(f["--step"]) {
+		return nil, false
+	}
+	return f, true
+}

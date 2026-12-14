@@ -19,6 +19,9 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$here/.." && pwd)
 SR="$repo_root/scripts/step-record.sh"
+# The retained shell body behind the shim: the cases that read its text, or
+# that close stdout (the core opens /dev/null on a closed descriptor), run it.
+BODY="$repo_root/scripts/step-record-shell.sh"
 GOLDEN="$here/fixtures/step-record/checklist.golden"
 TAB=$(printf '\t')
 # shellcheck source=tests/lib/hermetic-env.sh
@@ -773,7 +776,7 @@ verdict "a retried completion after a failed one succeeds" "the failed completio
 # A missing secret screen withholds, never passes.
 lone="$tmp/lone"
 mkdir -p "$lone"
-cp "$SR" "$repo_root/scripts/step-context.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$lone/"
+cp "$repo_root/scripts/step-record-shell.sh" "$lone/step-record.sh" && cp "$repo_root/scripts/step-context.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$lone/"
 w6="$tmp/w6"
 fresh "$w6"
 r6=$(/bin/sh "$lone/step-record.sh" --worktree "$w6" new-run)
@@ -838,7 +841,7 @@ verdict "a merge commit's entry names the rejection trailer" "merge recipe missi
 # nothing behind; a completion with no warning runs no screen.
 slow="$tmp/slow"
 mkdir -p "$slow"
-cp "$SR" "$repo_root/scripts/step-context.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$slow/"
+cp "$repo_root/scripts/step-record-shell.sh" "$slow/step-record.sh" && cp "$repo_root/scripts/step-context.sh" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$slow/"
 cat >"$slow/inception-secret-screen.sh" <<'STUB'
 #!/bin/sh
 if grep -q slowstep "$2"; then
@@ -892,14 +895,14 @@ chmod 700 "$w2/.claude/steps/$r10"
 
 # A run id or record path that cannot be printed.
 nbefore=$(find "$w2/.claude/steps" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
-sr2 new-run >&- 2>/dev/null
+"$BODY" --worktree "$w2" new-run >&- 2>/dev/null
 rc=$?
 nafter=$(find "$w2/.claude/steps" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
 [ "$rc" -eq 1 ] && [ "$nbefore" -eq "$nafter" ]
 verdict "a run id that cannot be printed leaves no run" "rc=$rc runs $nbefore -> $nafter"
 rbefore=$(find "$w2/.claude/steps/$r" -name '[0-9]*.rec' | wc -l | tr -d ' ')
 # shellcheck disable=SC2086 # args2 is a fixed word list
-sr2 write $args2 --point pre-ci --step noprint >&- 2>/dev/null
+"$BODY" --worktree "$w2" write $args2 --point pre-ci --step noprint >&- 2>/dev/null
 rc=$?
 rafter=$(find "$w2/.claude/steps/$r" -name '[0-9]*.rec' | wc -l | tr -d ' ')
 [ "$rc" -eq 1 ] && [ "$rafter" -eq $((rbefore + 1)) ]
@@ -1154,14 +1157,14 @@ has "  - Shared commit: also carries PS-3" \
 verdict "a shared merge commit discloses it and keeps the merge recipe" "the shared merge entry is wrong"
 
 # The resolver's vocabulary and step-record's are the same list.
-mine=$(sed -n '/^is_point() {/,/return 0 ;;/p' "$SR" | tr -d '\134' | tr '|' '\n' \
+mine=$(sed -n '/^is_point() {/,/return 0 ;;/p' "$BODY" | tr -d '\134' | tr '|' '\n' \
   | sed -e 's/.*case .1 in//' -e 's/) return 0 ;;//' -e 's/^ *//' -e 's/ *$//' | grep -E '^[a-z-]+$' | sort)
 [ "$mine" = "$(printf '%s\n' "$vocab" | sort)" ]
 verdict "step-record's point list equals the resolver's" "lists differ"
 
 # The invisible list matches flight-text.sh's, C1 prefix aside.
 ft=$(sed -n "s/^INVIS_SED=\$(printf '\(.*\)')$/\1/p" "$repo_root/scripts/flight-text.sh")
-sr_full=$(sed -n "s/^INVIS_SED=\$(printf '\(.*\)')$/\1/p" "$SR")
+sr_full=$(sed -n "s/^INVIS_SED=\$(printf '\(.*\)')$/\1/p" "$BODY")
 sr_list=${sr_full#'s/\302[\200-\237]//g;'}
 [ -n "$ft" ] && [ "$ft" = "$sr_list" ]
 verdict "the invisible list matches flight-text.sh's" "the lists diverged"
@@ -2922,7 +2925,7 @@ done
 # shellcheck disable=SC2016 # the stub's own $1 must stay literal
 printf '#!/bin/sh\ncase $1 in --check-env) echo "resolve-steps: broken install" >&2; exit 5 ;; esac\nexec "%s" "$@"\n' "$repo_root/scripts/resolve-steps.sh" >"$broken/resolve-steps.sh"
 chmod +x "$broken/resolve-steps.sh"
-"$broken/step-record.sh" --worktree "$wt" render --run "$run1" >"$tmp/bad.out" 2>"$tmp/bad.err"
+"$broken/step-record-shell.sh" --worktree "$wt" render --run "$run1" >"$tmp/bad.out" 2>"$tmp/bad.err"
 rc=$?
 [ "$rc" -eq 0 ] && ! grep -q 'broken install' "$tmp/bad.err"
 verdict "a sibling that exits 5 on --check-env is not reported as a bad name" "rc=$rc: $(cat "$tmp/bad.err")"

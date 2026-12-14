@@ -979,6 +979,18 @@ trap 'cancel_run 15' TERM
 trap 'cancel_run 1' HUP
 export PLANWRIGHT_TEST_LOG_DIR="$log_dir"
 
+# The shims exec the core, so every file runs the core built from this tree,
+# staged once as a fixture release (tests/lib/hermetic-env.sh arms it). A
+# caller that already staged one keeps it.
+if [ -z "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
+  if ! /bin/sh "$repo_root/scripts/stage-core-release.sh" "$log_dir/core-release" >"$log_dir/core-release.log" 2>&1; then
+    echo "run-tests: the core did not build, so no shim can run: $(tail -n 5 "$log_dir/core-release.log")" >&2
+    exit 2
+  fi
+  mkdir "$log_dir/core-home" || exit 2
+  export PLANWRIGHT_TEST_CORE_RELEASE="$log_dir/core-release" PLANWRIGHT_TEST_CORE_HOME="$log_dir/core-home"
+fi
+
 clock="$(probe_clock)"
 export PLANWRIGHT_TEST_CLOCK="$clock"
 if [ "$clock" = seconds ]; then

@@ -80,7 +80,9 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-Nothing in the executable builds the mechanism: the first slice wires it to
-the store and to a command. Reports are stored for delivery, which the
+The step recorders build the mechanism over the store and ask `Live` on every
+call ([the step machine](step-machine.md)); nothing in the executable runs
+`Evaluate` yet, so no switch turns on outside a test until a go-live task
+wires that turn. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.

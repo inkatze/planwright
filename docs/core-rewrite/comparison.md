@@ -76,7 +76,9 @@ equal to another that cannot.
 ## What is compared
 
 For each case, both sides' exit code, error kind and stdout bytes. The error
-kind is `none` when stderr is empty, otherwise the first `kinds` line whose
+kind is `none` when stderr is empty (the launcher's warning that a test-only
+fixture release is in use is dropped first, since the run puts it there, not
+either side), otherwise the first `kinds` line whose
 pattern matches a line of stderr (with the placeholders above already in
 place, so a pattern names `@CWD@`, never a real path), otherwise `other`. A kind name is a
 lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
@@ -133,13 +135,13 @@ slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
-A core side reached through `libexec/planwright` does not start in the hermetic
-suite as things stand: the launcher fetches and verifies a released core on
-first use (see [delivery.md](delivery.md)), which the suite cannot. The first
-slice task sets that up, for example by staging a fixture release whose
-variables the slice's `pass` names, or by making the test job depend on the
-built core; until a slice exists there is nothing to run, and `check` passes
-with zero slices.
+A core side reached through `libexec/planwright` runs the core built from the
+tree under test: `scripts/run-tests.sh` builds it once per run
+(`scripts/stage-core-release.sh`) and stages it as a test-only fixture
+release, which `tests/lib/hermetic-env.sh` arms in every file, so a slice's
+`pass` names `PLANWRIGHT_CORE_FIXTURE_RELEASE`, `PLANWRIGHT_CORE_FIXTURE_OPT_IN`
+and `PLANWRIGHT_CORE_HOME`. To record a slice by hand, stage one the same way
+and export those three.
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an

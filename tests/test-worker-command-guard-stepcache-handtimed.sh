@@ -57,4 +57,10 @@ one assert_defer "--start reached through a brace expansion" "$SREC write --comp
 one assert_defer "--completion reached through a brace expansion" "$SREC write --{completion,x} --run 000001 --point pre-pr"
 one assert_defer "--start quoted whole" "$SREC write --completion --run 000001 --point pre-pr \"--start\" $T"
 
+# The shim's retained shell body takes the same calls under the same rule.
+BODY=$REPO_ROOT/scripts/step-record-shell.sh
+each assert_defer "a step write through the retained body" "$BODY write --run 000001 --point pre-pr --step x --start $T --outcome passed"
+each assert_defer "a completion write carrying --start through the retained body" "$BODY write --completion --run 000001 --point pre-pr --start $T"
+one assert_allow "new-run through the retained body" "$BODY new-run"
+
 finish_suite worker-command-guard-stepcache-handtimed

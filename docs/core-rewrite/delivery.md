@@ -133,7 +133,9 @@ announced with a warning on stderr: `<dir>`
 holds the assets, their attestation bundle `planwright-<version>.sigstore.json`,
 a `release.sha256` standing in for the committed pin, and an
 executable `attest-verify` standing in for the attestation check (called as
-`attest-verify <asset> <bundle>`). The CI
+`attest-verify <asset> <bundle>`). `scripts/stage-core-release.sh <dir>` builds
+one from the tree for the host; the shell suite and `check:entry-points` run
+every shim against such a build. The CI
 install jobs use it with assets built from the pull request's head
 (`scripts/core-install-smoke.sh`); `tests/test-core-launcher.sh` uses it for
 the refusal cases. Beside the same opt-in,

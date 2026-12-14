@@ -1074,12 +1074,14 @@ is_trusted_script() {
 step_script_kind() {
   local p=$1 root
   lower "${p##*/}"
+  # The shims' retained shell bodies take the same calls, so they are held
+  # to the same rule.
   case $LOWER in
-    step-record.sh)
+    step-record.sh | step-record-shell.sh)
       STEP_KIND=record
       return 0
       ;;
-    step-run.sh)
+    step-run.sh | step-run-shell.sh)
       STEP_KIND=run
       return 0
       ;;
@@ -1091,11 +1093,11 @@ step_script_kind() {
   cache_roots
   while IFS= read -r root; do
     [ -n "$root" ] || continue
-    if [ "$p" -ef "$root/scripts/step-record.sh" ]; then
+    if [ "$p" -ef "$root/scripts/step-record.sh" ] || [ "$p" -ef "$root/scripts/step-record-shell.sh" ]; then
       STEP_KIND=record
       return 0
     fi
-    if [ "$p" -ef "$root/scripts/step-run.sh" ]; then
+    if [ "$p" -ef "$root/scripts/step-run.sh" ] || [ "$p" -ef "$root/scripts/step-run-shell.sh" ]; then
       STEP_KIND=run
       return 0
     fi
