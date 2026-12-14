@@ -90,13 +90,14 @@ elif [ -n "${LC_CTYPE:-}${LANG:-}" ]; then
 else
   hook_lc_all=C.UTF-8
 fi
-hook_git() {
+hook_run() {
   if [ -n "$hook_lc_all" ]; then
-    env LC_ALL="$hook_lc_all" git "$@"
+    env LC_ALL="$hook_lc_all" "$@"
   else
-    env -u LC_ALL git "$@"
+    env -u LC_ALL "$@"
   fi
 }
+hook_git() { hook_run git "$@"; }
 LC_ALL=C
 export LC_ALL
 unset CDPATH
@@ -110,6 +111,52 @@ fi
 . "$script_dir/echo-safety.sh" || exit 1
 # shellcheck source=scripts/release-lib.sh
 . "$script_dir/release-lib.sh"
+
+# The tag push, the Release creation and the release PR's relabel go through
+# the core's typed verbs once the core reports them live, and run here until
+# then; a core that cannot be started reads as not live. Asked once, at the
+# first of those acts, so a refused run never starts the core.
+core="$script_dir/../libexec/planwright"
+verbs_live=''
+core_live() {
+  if [ -z "$verbs_live" ]; then
+    verbs_live=no
+    if [ -x "$core" ] && [ "$("$core" verbs-live 2>/dev/null)" = live ]; then
+      verbs_live=yes
+    fi
+  fi
+  [ "$verbs_live" = yes ]
+}
+repo_nwo() {
+  gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null
+}
+push_tag() {
+  if core_live; then
+    local nwo
+    nwo=$(repo_nwo) && [ -n "$nwo" ] || return 1
+    hook_run "$core" verb push --repo "$nwo" --tag "$1"
+  else
+    hook_git push origin "refs/tags/$1"
+  fi
+}
+create_release() {
+  if core_live; then
+    local nwo
+    nwo=$(repo_nwo) && [ -n "$nwo" ] || return 1
+    "$core" verb release-create --repo "$nwo" --tag "$1" --title "$1" --notes-file "$2"
+  else
+    gh release create "$1" --verify-tag --title "$1" --notes-file "$2"
+  fi
+}
+# relabel_pr <owner/name> <number> <label>: the merged release PR, pending to
+# <label>.
+relabel_pr() {
+  if core_live; then
+    "$core" verb pr-write --repo "$1" --pr "$2" --add-label "$3" --remove-label "autorelease: pending"
+  else
+    gh pr edit "$2" --add-label "$3" --remove-label "autorelease: pending"
+  fi
+}
 
 MAIN_REF="main"
 ORIGIN_MAIN_REF="origin/main"
@@ -503,7 +550,7 @@ if [ "$resume" -eq 0 ] && [ "$release_present" -eq 0 ]; then
       || die "tag creation failed for $tag"
   fi
 
-  if ! hook_git push origin "refs/tags/$tag"; then
+  if ! push_tag "$tag"; then
     echo "release-publish: pushing $tag failed; the local tag is kept — push it (git push origin $tag) then re-run to create the Release, or delete it (git tag -d $tag) to re-publish" >&2
     exit 1
   fi
@@ -647,7 +694,7 @@ if [ "$release_present" -eq 0 ]; then
 
   # --verify-tag makes gh attach to the already-pushed tag and refuse to create
   # one itself (REQ-D1.7): the tag is ours, signed, on the release SHA.
-  if ! gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes_file"; then
+  if ! create_release "$tag" "$notes_file"; then
     die "GitHub Release creation failed for $tag (the tag is pushed; re-run to resume)"
   fi
 fi
@@ -786,7 +833,7 @@ relabel_release_pr() {
     gh label create "$tagged_label" --color "0e8a16" \
       --description "release-please: the merged release PR has been tagged/published" >/dev/null 2>&1
   fi
-  if ! gh pr edit "$pr_number" --add-label "$tagged_label" --remove-label "autorelease: pending" >/dev/null 2>&1; then
+  if ! relabel_pr "$nwo" "$pr_number" "$tagged_label" >/dev/null 2>&1; then
     echo "release-publish: relabel: could not relabel PR #$pr_number ('autorelease: pending' -> '$tagged_label'); relabel it manually so release-please does not deadlock on the next run" >&2
   fi
 }
