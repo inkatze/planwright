@@ -53,6 +53,16 @@ fixture carries `agent_type` for that reason, and its reader,
 against those binaries; re-deriving them in one pass is recorded in the
 observations log.
 
+`PermissionDenied.json` could not be derived that way: by 2.1.346 the CLI is a
+native binary in which the command above matches no event. Its key set
+(`tool_name`, `tool_input`, `tool_use_id`, `reason`) is the published hooks
+reference's. What the binary does show is the event's output contract, in the
+text it gives the model: a handler may return
+`{"hookSpecificOutput":{"hookEventName":"PermissionDenied","retry":true}}` to
+allow one more try, so a silent handler leaves the denial standing. Its
+reader, `planwright hook permissiondenied`, uses `session_id`, `tool_name`,
+`tool_input`, `tool_use_id`, `cwd` and `reason`.
+
 ## The asymmetry that caused the outage
 
 `WorktreeCreate` carries `name` — a bare worktree name, because the hook is the

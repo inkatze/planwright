@@ -30,7 +30,7 @@ case $0 in
 esac
 launcher=$self_dir/../libexec/planwright
 if [ ! -x "$launcher" ]; then
-  echo "core-shadow-hook: no launcher at $launcher, so this call is not logged; the tool call is not affected" >&2
+  printf '%s\n' "core-shadow-hook: no launcher at $launcher, so this call is not logged; the tool call is not affected" >&2
   exit 0
 fi
 
@@ -43,5 +43,5 @@ rc=0
 err=$({ "$launcher" hook "$1" >/dev/null; } 2>&1) || rc=$?
 [ -z "$err" ] || printf '%s\n' "$err" >&2
 [ "$rc" = 0 ] \
-  || echo "core-shadow-hook: the core's $1 hook did not run to its end (exit $rc), so this call is not logged; the tool call is not affected" >&2
+  || printf '%s\n' "core-shadow-hook: the core's $1 hook did not run to its end (exit $rc), so this call is not logged; the tool call is not affected" >&2
 exit 0
