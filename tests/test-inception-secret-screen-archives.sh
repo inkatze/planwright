@@ -258,6 +258,15 @@ cp "$leaky/k.tar" "$staged_relative/k.tar"
 } >"$staged_relative/small.bin"
 (cd "$staged_relative" && git add .gitattributes sub/notes.pdf k.tar small.bin) || exit 1
 
+# gitleaks' staged scan sees only the paths under its working directory, so a
+# run from a subdirectory must still have it read a text key at the root.
+staged_rootkey="$tmp/staged-rootkey"
+fixture_repo "$staged_rootkey" || exit 1
+mkdir -p "$staged_rootkey/sub"
+cp "$src/key.pem" "$staged_rootkey/top.txt"
+printf 'plain text\n' >"$staged_rootkey/sub/a.txt"
+(cd "$staged_rootkey" && git add top.txt sub/a.txt) || exit 1
+
 # A replace ref makes git hand out a stand-in for an object; the screen must
 # read what is really staged.
 staged_replace="$tmp/staged-replace"
@@ -397,6 +406,11 @@ run_cases() {
   assert_finding "$label: diff.relative keeps the attributed file's path" "sub/notes.pdf" "$out"
   assert_finding "$label: diff.relative keeps the file outside the subdirectory" "k.tar" "$out"
   assert_finding "$label: diff.relative keeps a small binary file marked to read" "small.bin" "$out"
+  # The stub flags nothing a real scan would, so only real gitleaks can tell.
+  if [ "$label" = "real gitleaks" ]; then
+    out="$(cd "$staged_rootkey/sub" && screen --staged 2>&1)"
+    assert_eq "$label: run from a subdirectory, gitleaks still reads a text key staged at the root (exit 1)" "1" "$?"
+  fi
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?
   assert_eq "$label: a key in a staged .pdf a work-tree-only diff attribute makes text exits 1" "1" "$rc"

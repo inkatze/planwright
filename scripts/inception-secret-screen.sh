@@ -357,13 +357,15 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   fi
 
   if [ "$staged" -eq 1 ]; then
-    if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+    if ! top=$(git rev-parse --show-toplevel 2>&1); then
       echo "inception-secret-screen: --staged needs a git work tree" >&2
       exit 2
     fi
     srrc=0
+    # From the top level: gitleaks' staged scan sees only the paths under its
+    # working directory, and the reader below drops the text files it passed.
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
-    gitleaks_run $gl_git --staged --no-banner --redact || srrc=$?
+    (cd "$top" && gitleaks_run $gl_git --staged --no-banner --redact) || srrc=$?
     case $srrc in
       # Falls through: --staged takes no paths, so the loop below only sets
       # gl_passed before the built-in staged reader runs.
