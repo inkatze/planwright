@@ -172,7 +172,7 @@ func Parse(verb string, argv []string) (Args, *Refusal) {
 		if _, dup := a.vals[name]; dup {
 			return malformed(verb, "--%s is given twice", name)
 		}
-		if !wellFormed(name, word) {
+		if !WellFormed(name, word) {
 			return malformed(verb, "the %s is not of the form the verb takes", name)
 		}
 		a.vals[name] = word
@@ -221,10 +221,10 @@ func Parse(verb string, argv []string) (Args, *Refusal) {
 	return a, nil
 }
 
-// wellFormed holds a word to its option's grammar. A word with no grammar is
+// WellFormed holds a word to its option's grammar. A word with no grammar is
 // free text or a file's path: short, with no control character, and never
 // one that reads as an option.
-func wellFormed(name, word string) bool {
+func WellFormed(name, word string) bool {
 	if re := grammars[name]; re != nil {
 		if !re.MatchString(word) {
 			return false

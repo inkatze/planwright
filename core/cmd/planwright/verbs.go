@@ -1,11 +1,250 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"flag"
+	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 
+	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
-// doctorForgeRules prints each repository whose default branch lacks a hold.
-func doctorForgeRules(_ context.Context, _ forge.Forge, _ []string, _ io.Writer) {}
+// prePushCheckCmd is the pre-push hook the push verb installs for one push:
+// the context file it wrote, then git's own hook arguments.
+func prePushCheckCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errw, "usage: planwright pre-push-check <context-file> <remote> <url>")
+		return exitUsage
+	}
+	err := act.PrePush(ctx, args[0], args[1:], os.Stdin, act.GitIn(ctx, "", nil), out, errw)
+	var refused *act.RefusedError
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.As(err, &refused):
+		fmt.Fprintln(errw, "planwright: the push is refused:", refused.Refusal)
+	default:
+		fmt.Fprintln(errw, "planwright: pre-push check:", err)
+	}
+	return exitFailed
+}
+
+// verbsLiveCmd says whether the verbs act. They stay dark until a session
+// has a row to hold a call to.
+func verbsLiveCmd(args []string, out, errw io.Writer) int {
+	if len(args) > 0 {
+		fmt.Fprintln(errw, "usage: planwright verbs-live")
+		return exitUsage
+	}
+	fmt.Fprintln(out, "dark")
+	return exitOK
+}
+
+// verbCmd reads a verb call against its schema. While the verbs are dark no
+// session has a row, so a well-formed call is refused.
+func verbCmd(args []string, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errw, "usage: planwright verb <"+strings.Join(verb.Names(), "|")+"> [--<option> <word>]...")
+		return exitUsage
+	}
+	if _, refusal := verb.Parse(args[0], args[1:]); refusal != nil {
+		fmt.Fprintln(errw, "planwright: verb:", refusal)
+		return exitUsage
+	}
+	fmt.Fprintf(errw, "planwright: verb: %s: the verbs are dark: no session has a row to hold the call to\n", args[0])
+	return exitFailed
+}
+
+// repos collects each --repo.
+type repos []string
+
+func (r *repos) String() string { return strings.Join(*r, ",") }
+
+func (r *repos) Set(s string) error {
+	if !verb.WellFormed(verb.Repo, s) {
+		return fmt.Errorf("%q is not a repository as owner/name", s)
+	}
+	*r = append(*r, s)
+	return nil
+}
+
+func doctorCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+	usage := "usage: planwright doctor forge-rules --repo <owner/name> [--repo <owner/name>]..."
+	if len(args) == 0 || args[0] != "forge-rules" {
+		fmt.Fprintln(errw, usage)
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("doctor forge-rules", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	var rs repos
+	fs.Var(&rs, "repo", "a repository, owner/name")
+	if fs.Parse(args[1:]) != nil || fs.NArg() > 0 || len(rs) == 0 {
+		fmt.Fprintln(errw, usage)
+		return exitUsage
+	}
+	doctorForgeRules(ctx, forge.NewGH(gh), rs, out)
+	return exitOK
+}
+
+// doctorForgeRules prints each repository whose default branch lacks one of
+// the holds the forge keeps (a direct push, a force-push, a deletion), or
+// whose rules cannot be read; a repository holding all three prints nothing.
+func doctorForgeRules(ctx context.Context, f forge.Forge, rs []string, out io.Writer) {
+	for _, r := range rs {
+		branch, err := f.DefaultBranch(ctx, r)
+		var rules forge.Rules
+		if err == nil {
+			rules, err = f.Rules(ctx, r, branch)
+		}
+		if err != nil {
+			fmt.Fprintf(out, "forge-rules\t%s\tunreadable\t%s\n", r, oneLine(err.Error()))
+			continue
+		}
+		if missing := rules.Missing(); len(missing) > 0 {
+			fmt.Fprintf(out, "forge-rules\t%s\t%s\tmissing\t%s\n", r, branch, strings.Join(missing, ", "))
+		}
+	}
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// gh runs the forge's command line.
+func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "gh", args...) //nolint:gosec // G204: gh, each argument a word the forge client built from checked identifiers
+	cmd.Stdin = bytes.NewReader(stdin)
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("gh: %w: %s", err, strings.TrimSpace(errOut.String()))
+	}
+	return out, nil
+}
+
+var specName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// gitEnv is git's environment for the kickoff publish: no variable that
+// points git at another repository or configuration, and the caller's
+// locale for the hooks a push runs (C.UTF-8 when the caller sets none).
+func gitEnv() []string {
+	hookLC := os.Getenv("LC_ALL")
+	if hookLC == "" && os.Getenv("LC_CTYPE")+os.Getenv("LANG") == "" {
+		hookLC = "C.UTF-8"
+	}
+	drop := map[string]bool{"LC_ALL": true}
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+		"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_NAMESPACE", "GIT_PREFIX"} {
+		drop[v] = true
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); !drop[k] {
+			env = append(env, kv)
+		}
+	}
+	if hookLC != "" {
+		env = append(env, "LC_ALL="+hookLC)
+	}
+	return env
+}
+
+// kickoffPublishCmd pushes a spec's sign-off branch, or the amendment branch
+// an amendment kickoff owns, and nothing else: one plain push of that branch
+// by its full refspec. It is the shell original's port, the kickoff's path
+// while the verbs are dark, with its messages and exit codes: 1 refused,
+// otherwise git's own push status.
+func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) int {
+	die := func(format string, a ...any) int {
+		fmt.Fprintf(errw, "kickoff-spec-push: "+format+"\n", a...)
+		return exitFailed
+	}
+	if len(args) != 1 {
+		return die("usage: kickoff-spec-push.sh <spec>")
+	}
+	spec := args[0]
+	switch {
+	case !specName.MatchString(spec):
+		return die("'%s' is not a spec name (lowercase letters, digits and hyphens)", spec)
+	case len(spec) > 64:
+		return die("'%s' is longer than 64 characters", spec)
+	case spec == "flight":
+		return die("'flight' is the flight namespace, not a spec")
+	}
+	env := gitEnv()
+	form := "<installed root>/scripts/kickoff-spec-push.sh <spec>"
+	cmd := exec.CommandContext(ctx, "git", "symbolic-ref", "--quiet", "--short", "HEAD")
+	cmd.Env = env
+	b, err := cmd.Output()
+	if err != nil {
+		return die("HEAD is detached; check out planwright/%s/spec or one of its amendment branches first (run as %s)", spec, form)
+	}
+	current := strings.TrimSuffix(string(b), "\n")
+	specBranch, amendment := "planwright/"+spec+"/spec", "planwright/"+spec+"/amendment-"
+	switch {
+	case current == specBranch:
+	case strings.HasPrefix(current, amendment):
+		if !digits(strings.TrimPrefix(current, amendment)) {
+			return die("this checkout is on '%s', not planwright/%s/spec or planwright/%s/amendment-<n> (digits only); run as %s", current, spec, spec, form)
+		}
+	default:
+		return die("this checkout is on '%s', not planwright/%s/spec or planwright/%s/amendment-<n>; run as %s from one of them", current, spec, spec, form)
+	}
+	// The launch scope binds the push at run time: the guard reads the branch
+	// before a command runs, and anything may move HEAD after it. No scope is
+	// an attended run, which the branch checks alone govern.
+	if scope := os.Getenv("PLANWRIGHT_WORKER_SCOPE"); scope != "" && scope != "kickoff-"+spec {
+		n, ok := amendmentScope(scope, spec)
+		if !ok {
+			return die("this session is not the kickoff for %s (launch scope '%s'), so it may not push; only a session launched with scope kickoff-%s, or kickoff-%s-a<n> on planwright/%s/amendment-<n>, runs %s", spec, scope, spec, spec, spec, form)
+		}
+		if current != amendment+n {
+			return die("amendment %s's kickoff for %s pushes only %s%s, and this checkout is on '%s'; check that branch out and run %s", n, spec, amendment, n, current, form)
+		}
+	}
+	// A full refspec: a short name is mapped through remote.origin.push,
+	// which can carry an amendment branch onto the spec branch.
+	ref := "refs/heads/" + current
+	cmd = exec.CommandContext(ctx, "git", "push", "-u", "origin", ref+":"+ref) //nolint:gosec // G204: the checkout's own spec branch, checked above
+	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, os.Stdin, out, errw
+	err = cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		return exit.ExitCode()
+	}
+	return die("git push could not run: %v", err)
+}
+
+func digits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
+// amendmentScope reads an amendment kickoff's launch scope,
+// kickoff-<spec>-a<n> with an optional one-letter or -<word> suffix, and
+// returns its amendment number.
+func amendmentScope(scope, spec string) (string, bool) {
+	rest, ok := strings.CutPrefix(scope, "kickoff-"+spec+"-a")
+	i := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+	if !ok || i == 0 {
+		return "", false
+	}
+	n, rest := rest[:i], rest[i:]
+	switch {
+	case rest == "", len(rest) == 1 && rest[0] >= 'a' && rest[0] <= 'z':
+		return n, true
+	case strings.HasPrefix(rest, "-"):
+		w := rest[1:]
+		return n, w != "" && strings.Trim(w, "abcdefghijklmnopqrstuvwxyz0123456789") == ""
+	}
+	return "", false
+}

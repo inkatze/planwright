@@ -252,7 +252,7 @@ func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
 	} {
 		dir, origin := pair(t, c.branch)
 		// An origin push mapping is not followed: the refspec is full.
-		gitT(t, dir, "config", "remote.origin.push", "refs/heads/*:refs/heads/planwright/demo/spec")
+		gitT(t, dir, "config", "remote.origin.push", "refs/heads/planwright/demo/amendment-3:refs/heads/planwright/demo/spec")
 		rc, errs := kickoff(t, dir, c.scope, "demo")
 		if rc != exitOK {
 			t.Errorf("%s under %q exited %d: %s", c.branch, c.scope, rc, errs)
@@ -279,7 +279,7 @@ func TestTheKickoffPublishKeepsTheCallersLocaleForHooks(t *testing.T) {
 		dir, _ := pair(t, "planwright/demo/spec")
 		seen := filepath.Join(t.TempDir(), "seen")
 		hook := "#!/bin/sh\nprintf '%s' \"${LC_ALL-}\" >'" + seen + "'\nexit 3\n"
-		if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte(hook), 0o700); err != nil { //nolint:gosec // G306: a hook git runs
+		if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte(hook), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("LC_ALL", c.lcAll)
@@ -289,7 +289,7 @@ func TestTheKickoffPublishKeepsTheCallersLocaleForHooks(t *testing.T) {
 		if rc == exitOK {
 			t.Errorf("LC_ALL=%q LANG=%q: a push its hook refused passed", c.lcAll, c.lang)
 		}
-		got, err := os.ReadFile(seen) //nolint:gosec // G304: the test's own file
+		got, err := os.ReadFile(seen)
 		if err != nil {
 			t.Fatalf("the hook did not run: %v", err)
 		}
