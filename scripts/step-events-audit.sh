@@ -231,11 +231,11 @@ events_rows() {
 }
 
 : >"$work/events.tsv"
-have_events=0 why='the session events are not reachable' have_own=0
+have_events=0 why='the session events are not reachable' have_own=0 unreadable=0
 find_sessions
 if [ -s "$work/files" ] || [ -s "$work/named" ]; then
   if [ -z "$(command -v jq)" ]; then
-    why='jq is not installed, so the session events cannot be read'
+    why='jq is not installed, so the session events cannot be read' unreadable=1
   else
     ok=1
     if [ -s "$work/files" ]; then
@@ -251,7 +251,7 @@ if [ -s "$work/files" ] || [ -s "$work/named" ]; then
         | events_rows false "$f" >>"$work/events.tsv" || ok=0
     done <"$work/named"
     if [ "$ok" -eq 0 ]; then
-      why='the session events cannot be parsed'
+      why='the session events cannot be parsed' unreadable=1
     elif [ -s "$work/events.tsv" ]; then
       have_events=1
     elif [ -s "$work/files" ]; then
@@ -267,8 +267,7 @@ fi
 why_own=$why
 nolaunch='no session was launched in the worktree, so no floor can be set and no call shown absent'
 if [ "$have_events" -eq 0 ]; then
-  if [ -f "$work/index" ] && [ ! -s "$work/files" ] && [ "$why" != 'jq is not installed, so the session events cannot be read' ] \
-    && [ "$why" != 'the session events cannot be parsed' ]; then
+  if [ -s "$work/index" ] && [ ! -s "$work/files" ] && [ "$unreadable" -eq 0 ]; then
     why_own=$nolaunch
   fi
 elif [ "$have_events" -eq 1 ]; then
