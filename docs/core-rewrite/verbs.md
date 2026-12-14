@@ -21,10 +21,12 @@ current behaviour meanwhile:
   cannot be started, leaves them to the script.
 - The kickoff publish runs `scripts/kickoff-spec-push.sh`. The core carries a
   port of it, `planwright kickoff-publish <spec>`, with the same messages,
-  exit codes, scope binding and hook locale, compared side by side with the
-  shell original under `core/compare/kickoff-publish/` (see
-  [comparison.md](comparison.md)). The script becomes a shim of the port once
-  that comparison passes on every platform the suite runs on.
+  exit codes, scope binding and hook locale. Its argument and checkout
+  refusals are compared side by side with the shell original under
+  `core/compare/kickoff-publish/` (see [comparison.md](comparison.md)); the
+  scope binding and the push itself are not among the compared cases. The
+  script becomes a shim of the port once that comparison passes on every
+  platform the suite runs on.
 
 ## A refusal names its path
 

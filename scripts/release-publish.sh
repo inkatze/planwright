@@ -44,7 +44,8 @@
 #      tag is verified (`git tag -v`) before it is pushed (REQ-D1.5).
 #   4. Push the tag, then create the GitHub Release from the version's
 #      CHANGELOG.md section, attached to the pushed tag (`gh release create
-#      --verify-tag`), never a tag `gh` creates itself (REQ-D1.7).
+#      --verify-tag`, or the core's push and release-create verbs once it
+#      reports them live), never a tag `gh` creates itself (REQ-D1.7).
 #   4a. Where the release commit's marketplace entry for its own plugin follows
 #      the release branch (names release-lib.sh's RL_RELEASE_BRANCH as its ref
 #      and pins no commit), fast-forward that branch on origin to the tag's
@@ -55,7 +56,8 @@
 #      fast-forward, or manifests that cannot be read leaves the branch alone
 #      and fails the run after steps 5 and 6; a re-run retries it.
 #   5. Relabel the merged release PR at the release SHA from `autorelease:
-#      pending` to `autorelease: tagged` (create-if-missing), so release-
+#      pending` to `autorelease: tagged` (create-if-missing; the core's
+#      pr-write verb once live), so release-
 #      please's own label tracking stays in sync with the tag/window tracker
 #      above and it never deadlocks on a stale `pending` label (issue #173).
 #      Best-effort: a failure here degrades to a stderr warning, never a
