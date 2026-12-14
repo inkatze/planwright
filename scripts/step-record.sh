@@ -258,9 +258,10 @@
 #                  identifier charset)
 #   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional. On an in-session
 #                  skill step, the stream-json session name or harness session
-#                  id the events audit reads; without one the audit scans the
-#                  sessions written since shortly before the step began
-#                  (step-events-audit.sh)
+#                  id the events audit reads; without one, or with one the
+#                  archive does not hold, the audit scans the sessions written
+#                  since an hour before the earliest such start among the runs
+#                  it judges (step-events-audit.sh)
 #   --head         a full commit id: 40 or 64 lowercase hex digits; at write,
 #                  one naming a commit object in the worktree's repository
 #                  (an abbreviated id, or one naming a tree, a blob, a tag, or
