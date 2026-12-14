@@ -2,7 +2,6 @@
 # planwright: the one stable command name for the core executable. A shim,
 # or a skill holding the plugin's resolved root, execs it by path
 # (`<root>/libexec/planwright`); nothing puts it on the Bash tool's PATH.
-#
 # The executable never lives in the plugin tree: fetched into the data home
 # (at session start, by --core-fetch, or on a verb's first use), it runs only
 # once it matched this tree's pin (core/release.sha256), never a checksum
