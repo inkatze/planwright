@@ -193,6 +193,7 @@ find_sessions() {
   : >"$work/files"
   : >"$work/named"
   root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
+  [ -d "$root/streamjson" ] || return 0
   index_sessions "$root" >"$work/index"
   claims >"$work/claims"
   plan_sessions >"$work/plan"
@@ -242,11 +243,11 @@ events_rows() {
 }
 
 : >"$work/events.tsv"
-have_events=0 why='the session events are not reachable' have_own=0 unreadable=0
+have_events=0 why='the session events are not reachable' have_own=0
 find_sessions
 if [ -s "$work/files" ] || [ -s "$work/named" ]; then
   if [ -z "$(command -v jq)" ]; then
-    why='jq is not installed, so the session events cannot be read' unreadable=1
+    why='jq is not installed, so the session events cannot be read'
   else
     ok=1
     if [ -s "$work/files" ]; then
@@ -262,7 +263,7 @@ if [ -s "$work/files" ] || [ -s "$work/named" ]; then
         | events_rows false "$f" >>"$work/events.tsv" || ok=0
     done <"$work/named"
     if [ "$ok" -eq 0 ]; then
-      why='the session events cannot be parsed' unreadable=1
+      why='the session events cannot be parsed'
     elif [ -s "$work/events.tsv" ]; then
       have_events=1
     elif [ -s "$work/files" ]; then
@@ -278,10 +279,12 @@ fi
 why_own=$why
 nolaunch='no session was launched in the worktree, so no floor can be set and no call shown absent'
 if [ "$have_events" -eq 0 ]; then
-  if [ -s "$work/index" ] && [ ! -s "$work/files" ] && [ "$unreadable" -eq 0 ]; then
+  # The archive was read (an index exists) and holds no session of the
+  # worktree, whatever became of the sessions that only name it.
+  if [ -f "$work/index" ] && [ ! -s "$work/files" ]; then
     why_own=$nolaunch
   fi
-elif [ "$have_events" -eq 1 ]; then
+else
   if grep -q '^first' "$work/events.tsv"; then
     have_own=1
   elif [ -s "$work/files" ]; then

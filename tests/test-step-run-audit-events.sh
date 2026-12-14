@@ -600,6 +600,18 @@ verdict $? "a fix round with only a named session is unverified, not silently pa
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 ! grep -q 'residual scan' "$tmp/audit.err"
 verdict $? "a fix-round record alone takes no residual scan" "$(cat "$tmp/audit.err")"
+# An archive holding no session at all was read; one that is missing was not.
+mkdir -p "$tmp/fleet-empty/streamjson"
+PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet-empty" audit --through post-pr
+grep -q "^note${TAB}post-pr${TAB}unverified${TAB}.*fix-round-1: no session was launched in the worktree" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "an empty archive tells a fix round no session was launched in the worktree" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet-missing" audit --through post-pr
+grep -q "^note${TAB}post-pr${TAB}unverified${TAB}.*fix-round-1: the session events are not reachable" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a missing archive tells a fix round its session events are not reachable" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # With no session launched in B, a session that merely names it cannot prove a
 # Skill call absent: the start is unverified, not a fault.
