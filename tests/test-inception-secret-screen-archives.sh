@@ -740,19 +740,36 @@ assert_contains "stub gitleaks: the failed check sends the blob to its own read"
 # marked line through, so it is refused, and the refusal says why.
 oldstub="$tmp/oldstub"
 mkdir -p "$oldstub"
+# The --exit-code help line matters: without it the screen reads every failed
+# run as a finding and the self-check never fails.
 cat >"$oldstub/gitleaks" <<'STUB'
 #!/bin/sh
 for a in "$@"; do
   [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
-  [ "$a" = "--ignore-gitleaks-allow" ] && { echo "Error: unknown flag: --ignore-gitleaks-allow" >&2; exit 1; }
 done
-case "$*" in *planwright-canary*) exit 7 ;; esac
-exit 0
+echo "Error: unknown flag: --ignore-gitleaks-allow" >&2
+exit 1
 STUB
 chmod 755 "$oldstub/gitleaks"
 out="$(PATH="$oldstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
 assert_eq "old gitleaks: a build without --ignore-gitleaks-allow is refused (exit 2)" "2" "$?"
 assert_contains "old gitleaks: the refusal names the version needed" "gitleaks 8.18.1 or later" "$out"
+# A build that has the flag but whose self-check fails for another reason is
+# refused without blaming its version.
+brokestub="$tmp/brokestub"
+mkdir -p "$brokestub"
+cat >"$brokestub/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "--help" ] && { printf '%s\n' "  --exit-code int" "  --ignore-gitleaks-allow"; exit 0; }
+done
+exit 1
+STUB
+chmod 755 "$brokestub/gitleaks"
+out="$(PATH="$brokestub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
+assert_eq "broken gitleaks: a failed self-check on a current build refuses (exit 2)" "2" "$?"
+assert_contains "broken gitleaks: the refusal is the generic one" "gitleaks could not run its self-check" "$out"
+assert_not_contains "broken gitleaks: the refusal does not blame the version" "8.18.1" "$out"
 
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it
