@@ -1552,7 +1552,7 @@ cwd_is_worktree() {
 
 # event_files: the events.jsonl of every stream-json session whose cwd is this
 # worktree, then of every other whose events name its path, one a line. The
-# patterns are scripts/step-events-audit.sh's (find_named_events); change both
+# patterns are scripts/step-events-audit.sh's (names_worktree); change both
 # together.
 event_files() {
   _root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0

@@ -718,6 +718,108 @@ for term in quote slash newline apostrophe semicolon paren; do
   verdict $? "a session naming B ending in a $term counts for B's records" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 done
 
+# --- the audit reads the run's own sessions, never the whole archive ----------
+# A shim in front of grep and jq logs every events file either is handed, so a
+# session the audit opens shows up even when the read itself fails.
+shim="$tmp/shim"
+mkdir -p "$shim"
+for tool in grep jq; do
+  real=$(command -v "$tool") || fail "fixture: no $tool"
+  cat >"$shim/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  case \$a in */streamjson/*/events.jsonl) printf '%s\n' "\$a" >>"$tmp/reads.log" ;; esac
+done
+exec "$real" "\$@"
+EOF
+  chmod +x "$shim/$tool"
+done
+shimmed_audit() {
+  : >"$tmp/reads.log"
+  PATH="$shim:$PATH" audit "$@"
+}
+# archive <count>: retired sessions of other worktrees, last written weeks
+# before the run, each naming this worktree's path and unreadable.
+archive() {
+  i=0
+  while [ "$i" -lt "$1" ]; do
+    i=$((i + 1))
+    d="$tmp/fleet/streamjson/retired$n-$i"
+    mkdir -p "$d"
+    printf '%s\n' "$tmp/elsewhere$i" >"$d/cwd"
+    printf '{"type":"assistant","timestamp":"2026-10-01T09:00:00.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$d/events.jsonl"
+    TZ=UTC0 touch -t 202610010900 "$d/events.jsonl" || fail "fixture: the retired session's time"
+    chmod 000 "$d/events.jsonl"
+  done
+}
+untouched() { ! grep -q '/streamjson/retired' "$tmp/reads.log"; }
+
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+archive 40
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:11 Skill planwright:polish
+call 2026-11-04T10:00:20 Agent
+own_dir=$sdir
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
+verdict $? "beside a retired archive naming the worktree, the run's own session still passes the record" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+grep -qF "$own_dir/events.jsonl" "$tmp/reads.log" && untouched
+verdict $? "the run's own session is read and no retired session is opened" "$(cat "$tmp/reads.log")"
+grep -q '^step-events-audit: residual scan .*niced.*since 2026-11-04T09:00:11Z' "$tmp/audit.err"
+verdict $? "a record naming no session takes a residual scan that names itself, its bound and its niceness" \
+  "$(cat "$tmp/audit.err")"
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*polish Skill call.*nearest call at 2026-11-04T10:00:11Z" \
+  && untouched
+verdict $? "a misdated start keeps its fault, the archive unread" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+
+# A record naming its session by stream-json name or by harness session id is
+# judged against that session with no residual scan.
+two_worktrees
+archive 40
+session 2026-11-04T10:20:00
+names_b "step-record.sh --worktree $wtb list"
+call 2026-11-04T10:30:11 Skill planwright:polish
+call 2026-11-04T10:30:20 Agent
+printf 'c0ffee00-0000-4000-8000-000000000001\n' >"$sdir/session"
+reviewer=${sdir##*/}
+# A decoy launched in A, changed since the run began and naming B, that only a
+# residual scan reads.
+n=$((n + 1))
+session 2026-11-04T10:20:00
+names_b "ls $wtb/src"
+decoy=$sdir
+wt=$wtb
+for who in "$reviewer" c0ffee00-0000-4000-8000-000000000001; do
+  r=$(sr new-run)
+  sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+    --backend in-session --session "$who" --start 2026-11-04T10:30:11Z --end 2026-11-04T10:30:47Z --outcome passed \
+    >"$tmp/srec.out" 2>&1 || fail "fixture: the named record: $(cat "$tmp/srec.out")"
+  done_at "$r" convergence
+  shimmed_audit --through convergence
+  [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
+  verdict $? "a record naming its session ($who) is judged against it and passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+  untouched && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
+  verdict $? "and no other session is opened for it ($who)" "$(cat "$tmp/reads.log" "$tmp/audit.err")"
+done
+# A session named by a record must still name the worktree, as one found by
+# the scan must.
+printf '{"type":"user","timestamp":"2026-11-04T10:20:00.100Z","message":{"content":"go"}}\n' >"$tmp/fleet/streamjson/$reviewer/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:30:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"polish"}}]}}\n' >>"$tmp/fleet/streamjson/$reviewer/events.jsonl"
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: " "$tmp/audit" && untouched
+verdict $? "a named session whose events never name the worktree does not vouch for its records" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1

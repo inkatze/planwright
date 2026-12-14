@@ -8,7 +8,7 @@
 # against that session's stream-json events.jsonl: one whose `cwd` is the
 # worktree, or one launched elsewhere whose events name its path (it vouches for
 # a Skill start and the Agent calls of the session holding that Skill call,
-# never the fix-round floor). Faults:
+# never the fix-round floor; which are read: find_sessions). Faults:
 #   - an in-session skill step starts on the second of its Skill tool call;
 #   - a polish or self-review recorded passed or applied has an Agent tool
 #     call inside its span;
@@ -27,6 +27,7 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+TAB=$(printf '\t')
 
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 
@@ -55,32 +56,154 @@ worktree=$(cd -P -- "$worktree" && pwd -P) || die 2 "--worktree: not a directory
 work=$(mktemp -d "${TMPDIR:-/tmp}/step-events-audit.XXXXXX") || die 4 "cannot create a temporary directory"
 trap 'rm -rf "$work"' EXIT
 
-# find_own_events: print the events file of every stream-json session whose cwd
-# is this worktree, one a line, or nothing.
-find_own_events() {
-  root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
+# The fleet archive keeps every retired session (thousands, gigabytes), so the
+# audit opens only the events of sessions its records can rest on: the
+# worktree's own and those its records name, and reads the rest of the archive
+# only through the bounded residual scan below.
+
+# index_sessions: one `<events file><TAB><cwd><TAB><session id>` line per
+# stream-json session with a plain events file. Reads each session's small cwd
+# and session files, never its events.
+index_sessions() {
   for d in "$root"/streamjson/*/; do
-    [ -f "${d}cwd" ] && [ -f "${d}events.jsonl" ] && [ ! -L "${d}events.jsonl" ] || continue
-    c=''
-    read -r c <"${d}cwd" || [ -n "$c" ] || continue
-    [ "$c" = "$worktree" ] && printf '%s\n' "${d}events.jsonl"
+    [ -f "${d}events.jsonl" ] && [ ! -L "${d}events.jsonl" ] || continue
+    c='' s=''
+    [ ! -f "${d}cwd" ] || read -r c <"${d}cwd" || [ -n "$c" ] || c=''
+    [ ! -f "${d}session" ] || read -r s <"${d}session" || [ -n "$s" ] || s=''
+    case $c$s in *"$TAB"*) continue ;; esac
+    printf '%s\t%s\t%s\n' "${d}events.jsonl" "$c" "$s"
   done
 }
 
-# find_named_events: print the events file of every other stream-json session
-# whose events name this worktree's path, one a line, or nothing. Batched greps
-# over all sessions (a fork per session costs seconds on a host with many). The
-# path must end where a path ends (a separator, quote, space, escape or shell
-# delimiter), so a longer path that begins with it is not this worktree.
-# step-record.sh's event_files uses the same patterns; change both together.
-find_named_events() {
+# claims: one `<session><TAB><start>` line per in-session skill record judged
+# here and not skipped, the only records a session launched elsewhere can vouch
+# for (the fix-round floor rests on the worktree's own sessions).
+claims() {
+  awk -F '\t' -v RUNS="$runs" '
+    function flush(   n, parts, b) {
+      if (!inrec) return
+      inrec = 0
+      n = split(path, parts, "/"); b = parts[n]
+      if (b !~ /^[0-9][0-9][0-9]-step-[a-z][a-z-]*\.rec$/ || F["type"] != "step") return
+      if (RUNS != "" && index(" " RUNS " ", " " parts[n - 1] " ") == 0) return
+      if (F["kind"] == "skill" && F["hosting"] == "in-session" && F["outcome"] != "skipped")
+        print F["session"] "\t" F["start"]
+    }
+    $1 == "record" { flush(); inrec = 1; path = $2; split("", F); next }
+    $0 == "" { flush(); next }
+    inrec { k = $1; if (!(k in F)) F[k] = substr($0, length(k) + 2) }
+    END { flush() }' "$records"
+}
+
+# plan_sessions: from the index and the claims, print `own<TAB><file>` per
+# session launched in the worktree, `named<TAB><file>` per session a claim names
+# (by stream-json directory or harness session id), and, when a claim names no
+# session the index holds, `since<TAB><touch -t stamp><TAB><stamp>`: an hour
+# before its earliest start. A session that holds a call at or after a start
+# was written after it, so one last written before every such start cannot
+# vouch for any; the hour absorbs clock and write lag.
+plan_sessions() {
+  awk -F '\t' -v WT="$worktree" '
+    function days(y, m, d,   era, yoe, doy, doe) {
+      if (m <= 2) y--
+      era = int(y / 400); yoe = y - era * 400
+      doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+      doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+      return era * 146097 + doe - 719468
+    }
+    function civil(z,   era, doe, yoe, doy, mp, d, m) {
+      z += 719468
+      era = int(z / 146097); doe = z - era * 146097
+      yoe = int((doe - int(doe / 1460) + int(doe / 36524) - int(doe / 146096)) / 365)
+      doy = doe - (365 * yoe + int(yoe / 4) - int(yoe / 100))
+      mp = int((5 * doy + 2) / 153)
+      d = doy - int((153 * mp + 2) / 5) + 1
+      m = mp + (mp < 10 ? 3 : -9)
+      Y = yoe + era * 400 + (m <= 2); M = m; D = d
+    }
+    FILENAME == ARGV[1] {
+      if ($2 == WT) { print "own\t" $1; own[$1] = 1 }
+      base = $1; sub(/\/events\.jsonl$/, "", base); sub(/.*\//, "", base)
+      file[base] = file[base] SUBSEP $1
+      if ($3 != "") file[$3] = file[$3] SUBSEP $1
+      next
+    }
+    {
+      if ($1 != "" && ($1 in file)) {
+        n = split(substr(file[$1], 2), f, SUBSEP)
+        for (i = 1; i <= n; i++) if (!(f[i] in own) && !(f[i] in seen)) { seen[f[i]] = 1; print "named\t" f[i] }
+        next
+      }
+      # A start of another shape matches no call, so it needs no session.
+      if ($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ && (floor == "" || $2 < floor)) floor = $2
+    }
+    END {
+      if (floor == "") exit
+      e = days(substr(floor, 1, 4) + 0, substr(floor, 6, 2) + 0, substr(floor, 9, 2) + 0) * 86400 \
+        + substr(floor, 12, 2) * 3600 + substr(floor, 15, 2) * 60 + substr(floor, 18, 2) - 3600
+      s = e % 86400
+      civil((e - s) / 86400)
+      h = int(s / 3600); mi = int(s % 3600 / 60); sc = s % 60
+      printf "since\t%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", Y, M, D, h, mi, sc, Y, M, D, h, mi, sc
+    }' "$work/index" "$work/claims"
+}
+
+# names_worktree <file>...: print each file whose events name this worktree's
+# path. The path must end where a path ends (a separator, quote, space, escape
+# or shell delimiter), so a longer path that begins with it is not this
+# worktree. step-record.sh's event_files uses the same patterns; change both
+# together.
+names_worktree() {
+  nice -n 10 grep -aFl -e "$worktree/" -e "$worktree\"" -e "$worktree " -e "$worktree\\" -e "$worktree'" \
+    -e "$worktree;" -e "$worktree)" -- "$@" 2>/dev/null
+  return 0
+}
+
+# find_sessions: write the own sessions' events files to $work/files and the
+# named ones' (the claims' sessions, then the residual scan's, each naming the
+# worktree's path and launched elsewhere) to $work/named.
+find_sessions() {
+  : >"$work/files"
+  : >"$work/named"
   root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
-  find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f \
-    -exec grep -aFl -e "$worktree/" -e "$worktree\"" -e "$worktree " -e "$worktree\\" -e "$worktree'" -e "$worktree;" -e "$worktree)" -- {} + 2>/dev/null | while IFS= read -r f; do
-    c=''
-    if [ -f "${f%events.jsonl}cwd" ]; then read -r c <"${f%events.jsonl}cwd" || [ -n "$c" ] || c=''; fi
-    [ "$c" = "$worktree" ] || printf '%s\n' "$f"
-  done
+  index_sessions >"$work/index"
+  claims >"$work/claims"
+  plan_sessions >"$work/plan"
+  : >"$work/candidates"
+  while IFS=$TAB read -r kind f iso; do
+    case $kind in
+      own) printf '%s\n' "$f" >>"$work/files" ;;
+      named) printf '%s\n' "$f" >>"$work/candidates" ;;
+      since)
+        # The residual scan: records that name no session are vouched for by
+        # whichever session names the worktree, so search those written since
+        # the run's earliest such start, at low priority, and say so.
+        if TZ=UTC0 touch -t "$f" "$work/since"; then
+          nice -n 10 find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
+            >"$work/recent" 2>/dev/null
+          bound="written since $iso"
+        else
+          nice -n 10 find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f -print >"$work/recent" 2>/dev/null
+          bound="unbounded, since $iso could not be set as a file time"
+        fi
+        awk -F '\t' 'FILENAME == ARGV[1] { if ($2 == W) own[$1] = 1; next } !($0 in own)' W="$worktree" \
+          "$work/index" "$work/recent" >>"$work/candidates"
+        printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no session\n' \
+          "$(awk 'END { print NR }' "$work/recent")" "$bound" >&2
+        ;;
+    esac
+  done <"$work/plan"
+  # Batched greps (a fork per session costs seconds on a host with many).
+  sort -u "$work/candidates" >"$work/unique" || return 0
+  set --
+  while IFS= read -r f; do
+    set -- "$@" "$f"
+    if [ $# -ge 200 ]; then
+      names_worktree "$@"
+      set --
+    fi
+  done <"$work/unique" >"$work/named"
+  [ $# -eq 0 ] || names_worktree "$@" >>"$work/named"
 }
 
 # events_rows <firsts: true|false> <source> [<file>...]: the rows of events read
@@ -108,8 +231,7 @@ events_rows() {
 
 : >"$work/events.tsv"
 have_events=0 why='the session events are not reachable' have_own=0
-find_own_events >"$work/files"
-find_named_events >"$work/named"
+find_sessions
 if [ -s "$work/files" ] || [ -s "$work/named" ]; then
   if [ -z "$(command -v jq)" ]; then
     why='jq is not installed, so the session events cannot be read'
@@ -139,15 +261,22 @@ if [ -s "$work/files" ] || [ -s "$work/named" ]; then
   fi
 fi
 # The fix-round floor, and the proof that a call is absent, rest on the
-# worktree's own sessions alone.
+# worktree's own sessions alone. A fix-round record alone takes no residual
+# scan, so it is told the reason from the own sessions, not from the others.
 why_own=$why
-if [ "$have_events" -eq 1 ]; then
+nolaunch='no session was launched in the worktree, so no floor can be set and no call shown absent'
+if [ "$have_events" -eq 0 ]; then
+  if [ -f "$work/index" ] && [ ! -s "$work/files" ] && [ "$why" != 'jq is not installed, so the session events cannot be read' ] \
+    && [ "$why" != 'the session events cannot be parsed' ]; then
+    why_own=$nolaunch
+  fi
+elif [ "$have_events" -eq 1 ]; then
   if grep -q '^first' "$work/events.tsv"; then
     have_own=1
   elif [ -s "$work/files" ]; then
     why_own='the session events carry no timestamps'
   else
-    why_own='no session was launched in the worktree, so no floor can be set and no call shown absent'
+    why_own=$nolaunch
   fi
 fi
 
@@ -184,7 +313,7 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
     need2 = need1 && (sk == "polish" || sk == "self-review") && (o == "passed" || o == "applied")
     need5 = F["step"] ~ /^fix-round/
     if (!(need1 || need5)) return
-    if (!HAVE) { unverified(WHY); return }
+    if (!HAVE && need1) { unverified(WHY); return }
     if (need5 && !HAVEOWN) { unverified(WHYOWN); return }
     if (need1) {
       best = -1; got = 0; split("", from)
