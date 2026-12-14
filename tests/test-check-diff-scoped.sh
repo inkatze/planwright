@@ -258,7 +258,7 @@ rm "$R2/tests/test-writes-fleet.sh"
 decoys=""
 for v in $hermetic_env_cleared; do decoys="$decoys $v=$T/decoy"; done
 # shellcheck disable=SC2086 # one NAME=value word per listed variable
-out=$(cd "$R2" && env $decoys "$CHECK" tests/test-sees-cleared.sh 2>&1 </dev/null)
+out=$(cd "$R2" && env -u PLANWRIGHT_TEST_CORE_RELEASE -u PLANWRIGHT_TEST_CORE_HOME $decoys "$CHECK" tests/test-sees-cleared.sh 2>&1 </dev/null)
 assert_exit "every cleared variable reaches a selected test unset" 0 $?
 rm "$R2/tests/test-sees-cleared.sh"
 

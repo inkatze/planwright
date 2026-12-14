@@ -4,9 +4,9 @@
 # never executed). An inherited root, overlay, fleet-home or session variable
 # decides what code under test reads, so the test passes or fails on the host.
 #
-# Sourcing clears the cleared variables. The pinned ones (the fleet home's
-# chain) stay, since clearing them would fall through to the operator's home;
-# a suite that writes fleet state pins them per case with fleet_home_pin.
+# Sourcing clears the cleared variables, then sets hermetic_env_armed's. The
+# pinned ones (the fleet home's chain) stay, since clearing them would reach
+# the operator's home; a suite writing fleet state pins them with fleet_home_pin.
 # scripts/run-tests.sh pins the same list per file and
 # scripts/check-test-hermeticity.sh checks suites against it: add a variable
 # here, never in a suite. _hermetic_env_defer=1 before sourcing skips clearing.
@@ -42,6 +42,7 @@ hermetic_env_cleared='
   PLANWRIGHT_CORE_FIXTURE_RELEASE
   PLANWRIGHT_CORE_FIXTURE_OPT_IN
   PLANWRIGHT_CORE_FIXTURE_BOUND
+  PLANWRIGHT_CORE_STORE
   PLANWRIGHT_CORE_DIST
   PLANWRIGHT_CORE_PIN_BUILD
   PLANWRIGHT_CORE_COMPARE_TIMEOUT
