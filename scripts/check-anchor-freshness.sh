@@ -390,12 +390,12 @@ say_error() {
   record ERROR "$1" "$2"
 }
 
-# report_recompute <bundle> <parked> <detail> — a recompute failure is a
-# known-parked notice on a parked bundle (its gate stays failed closed until
-# the re-review signs off; REQ-D1.1) and an error otherwise.
+# report_recompute <bundle> <parked> <detail> [<park reason>] — a recompute
+# failure is a known-parked notice on a parked bundle (its gate stays failed
+# closed until the re-review signs off; REQ-D1.1) and an error otherwise.
 report_recompute() {
   if [ "$2" = yes ]; then
-    say_notice "$1" "known-parked (anchor re-review pending): $3"
+    say_notice "$1" "known-parked (${4:-anchor re-review pending}): $3"
   else
     say_error "$1" "$3"
   fi
@@ -506,13 +506,6 @@ for dir in "$@"; do
 
   parked=no
   parked_marker "$dir/tasks.md" && parked=yes
-  drafted=no
-  draft_head=
-  if fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
-    && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
-    && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
-    drafted=yes
-  fi
 
   entry_rc=0
   entry=$(spec_parse_latest_anchor_entry "$brief" 2>/dev/null) || entry_rc=$?
@@ -531,18 +524,23 @@ for dir in "$@"; do
         if [ "$recorded" = "$got" ]; then
           say_ok "$name" "anchor $recorded"
         else
+          mm_parked=$parked
+          mm_reason=
+          if [ "$parked" = no ] \
+            && fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
+            && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
+            && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
+            mm_parked=yes
+            mm_reason="anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off"
+          fi
           # --mismatches is the validator's view: only an unparked stale anchor,
           # as `recorded<TAB>recomputed`, the same two values the table prints.
           if [ "$mismatch_only" -eq 1 ]; then
-            [ "$parked" = yes ] || [ "$drafted" = yes ] || printf '%s\t%s\n' \
+            [ "$mm_parked" = yes ] || printf '%s\t%s\n' \
               "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
           fi
-          if [ "$parked" = no ] && [ "$drafted" = yes ]; then
-            say_notice "$name" "known-parked (anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off): anchor mismatch: recorded $recorded, recomputed $got"
-          else
-            report_recompute "$name" "$parked" \
-              "anchor mismatch: recorded $recorded, recomputed $got"
-          fi
+          report_recompute "$name" "$mm_parked" \
+            "anchor mismatch: recorded $recorded, recomputed $got" "$mm_reason"
         fi
         ;;
       3)

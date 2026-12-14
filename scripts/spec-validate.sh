@@ -1621,7 +1621,7 @@ validate_bundle() {
   [ "$range_ok" -eq 0 ] || citation_range_findings "$bdir" "$bname"
   baseline_checks "$bdir"
   anchor_findings "$bdir"
-  if [ "$bundle_ver" = 2 ]; then
+  if [ "$bundle_ver" = "2" ]; then
     case $declared_status in
       Ready | Active | Done) draft_park_findings "$bdir" ;;
     esac
