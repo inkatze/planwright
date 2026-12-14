@@ -61,6 +61,20 @@ trap 'rm -rf "$work"' EXIT
 # worktree's own and those its records name, and reads the rest of the archive
 # only through the bounded residual scan below.
 
+# date_awk: the date functions both awk programs below share.
+date_awk='
+  function days(y, m, d,   era, yoe, doy, doe) {
+    if (m <= 2) y--
+    era = int(y / 400); yoe = y - era * 400
+    doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+  }
+  function epoch(t) {
+    return days(substr(t, 1, 4) + 0, substr(t, 6, 2) + 0, substr(t, 9, 2) + 0) * 86400 \
+      + substr(t, 12, 2) * 3600 + substr(t, 15, 2) * 60 + substr(t, 18, 2)
+  }'
+
 # index_sessions <root>: one `<events file><TAB><cwd><TAB><session id>` line per
 # stream-json session with a plain events file. Reads each session's small cwd
 # and session files, never its events.
@@ -104,14 +118,7 @@ claims() {
 # vouch for any; the hour absorbs clock and write lag.
 plan_sessions() {
   # Through the environment: -v would read a backslash in the path as an escape.
-  WT=$worktree awk -F '\t' '
-    function days(y, m, d,   era, yoe, doy, doe) {
-      if (m <= 2) y--
-      era = int(y / 400); yoe = y - era * 400
-      doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
-      doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
-      return era * 146097 + doe - 719468
-    }
+  WT=$worktree awk -F '\t' "$date_awk"'
     function civil(z,   era, doe, yoe, doy, mp, d, m) {
       z += 719468
       era = int(z / 146097); doe = z - era * 146097
@@ -140,11 +147,10 @@ plan_sessions() {
     }
     END {
       if (floor == "") exit
-      e = days(substr(floor, 1, 4) + 0, substr(floor, 6, 2) + 0, substr(floor, 9, 2) + 0) * 86400 \
-        + substr(floor, 12, 2) * 3600 + substr(floor, 15, 2) * 60 + substr(floor, 18, 2) - 3600
-      s = e % 86400
-      civil((e - s) / 86400)
-      h = int(s / 3600); mi = int(s % 3600 / 60); sc = s % 60
+      t = epoch(floor) - 3600
+      sod = t % 86400
+      civil((t - sod) / 86400)
+      h = int(sod / 3600); mi = int(sod % 3600 / 60); sc = sod % 60
       printf "since\t%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", Y, M, D, h, mi, sc, Y, M, D, h, mi, sc
     }' "$work/index" "$work/claims"
 }
@@ -286,18 +292,7 @@ elif [ "$have_events" -eq 1 ]; then
 fi
 
 hint='; a misdated start is corrected, not re-recorded, with step-record.sh supersede (cite the session event)'
-awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" '
-  function days(y, m, d,   era, yoe, doy, doe) {
-    if (m <= 2) y--
-    era = int(y / 400); yoe = y - era * 400
-    doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
-    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
-    return era * 146097 + doe - 719468
-  }
-  function epoch(t) {
-    return days(substr(t, 1, 4) + 0, substr(t, 6, 2) + 0, substr(t, 9, 2) + 0) * 86400 \
-      + substr(t, 12, 2) * 3600 + substr(t, 15, 2) * 60 + substr(t, 18, 2)
-  }
+awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" "$date_awk"'
   function absdiff(a, b) { a = epoch(a) - epoch(b); return a < 0 ? -a : a }
   function skill_name(t,   w, n) {
     sub(/^\//, "", t); split(t, w, " "); t = w[1]
