@@ -278,6 +278,29 @@ func TestARefireRunsUnderPostPR(t *testing.T) {
 	if state, err := CompletePoint(r, "post-pr", at(4)); err != nil || state != Completed {
 		t.Fatalf("post-pr after its re-fire: got %q, %v", state, err)
 	}
+
+	// A re-fired skill step is held to its delivery under post-pr too.
+	r = resolved(t, "pre-ci", Row{Step: "review", Kind: KindSkill, Posture: PostureHalt})
+	if err := ResolvePoint(r, "post-pr", nil, at(1)); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, BeginStep(r, "post-pr", "review", "pre-ci", at(1), head), "a re-fired skill step at the instant post-pr resolved")
+	if err := BeginStep(r, "post-pr", "review", "pre-ci", at(2), head); err != nil {
+		t.Fatalf("a re-fired skill step after post-pr resolved: %v", err)
+	}
+}
+
+// A skipped id no catalog entry carries is delivered to be recorded skipped,
+// and only that.
+func TestAStepWithNoCatalogEntryIsOnlySkipped(t *testing.T) {
+	r := resolved(t, "pre-ci", Row{Step: "gone", Kind: KindNone, Posture: PostureHalt})
+	refused(t, BeginStep(r, "pre-ci", "gone", "", at(1), head), "a pass of a step with no catalog entry")
+	if err := SkipStep(r, "pre-ci", "gone", at(1)); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := CompletePoint(r, "pre-ci", at(2)); err != nil || state != Completed {
+		t.Fatalf("the point once the step is recorded skipped: got %q, %v", state, err)
+	}
 }
 
 func TestAnAdoptedRunTakesNoMore(t *testing.T) {
@@ -309,6 +332,15 @@ func TestOnlyAReadableResolveIsADelivery(t *testing.T) {
 	}
 	if rows, err := ParseRows(out, "pre-pr"); err != nil || len(rows) != 0 {
 		t.Errorf("a point with no row: got %+v, %v", rows, err)
+	}
+	// A skip of an id no catalog entry carries resolves with no kind, and is
+	// still a delivered step its record answers.
+	missing := row("skip", "gone", "pre-ci", "machine-local", "-", "-", "-", "-", "-", "-")
+	if rows, err := ParseRows(missing, "pre-ci"); err != nil || len(rows) != 1 || rows[0] != (Row{Step: "gone", Kind: KindNone, Posture: PostureHalt}) {
+		t.Errorf("a skip with no catalog entry: got %+v, %v", rows, err)
+	}
+	if _, err := ParseRows(row("run", "gone", "pre-ci", "machine-local", "-", "-", "-", "-"), "pre-ci"); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("a run row with no kind: got %v, want it refused as unreadable", err)
 	}
 	for _, token := range []string{"park", "ask", "refuse"} {
 		if _, err := ParseRows(row()+row(token, "vet"), "pre-ci"); !errors.Is(err, ErrNotDelivered) {

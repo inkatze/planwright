@@ -27,7 +27,9 @@ On top of the table:
   resolve is the whole list or nothing (an unreadable row, a duplicate, an
   unknown kind or posture, a parked or asked step all refuse it);
 - a prompt- or skill-kind step begins or is skipped only after its point's
-  resolve, the delivery of its prompt;
+  resolve, the delivery of its prompt, a re-fired one included;
+- a `skip` row naming an id no catalog entry carries resolves with no kind:
+  the step is only recorded skipped, under whatever kind the record names;
 - a point completes only once every resolved step has a record (a recorded
   skip counts) and no pass is under way, except that a step ending `halted` or
   `failed` under `on-failure: halt` ends the point `halted` with the steps
@@ -48,7 +50,8 @@ switch and hands the call over. Two things are added:
 - each completion the body accepted is replayed through the machine from the
   run's records and its kept resolve rows, and whether the machine agrees goes
   into the slice's shadow window (a run it cannot read whole is not judged);
-- `step-record.sh begin --run <id> --point <point> --step <id>` keeps the
+- `step-record.sh begin --run <id> --point <point> --step <id>
+  [--refire-of <point>]` keeps the
   core's clock reading and the head git holds, so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
   stamps. A caller can move to the stamp-free form before the switch turns on;

@@ -195,7 +195,7 @@ func (c *call) judge(sr *store.StepRun, f map[string]string, now time.Time) (ste
 	rec := record{Type: "step", Point: f["--point"], Step: f["--step"], Outcome: f["--outcome"]}
 	for _, p := range sr.Points {
 		for _, st := range p.Steps {
-			if p.Point == rec.Point && st.Step == rec.Step && st.Kind != f["--kind"] {
+			if p.Point == rec.Point && st.Step == rec.Step && st.Kind != steps.KindNone && st.Kind != f["--kind"] {
 				return steps.Stamps{}, fmt.Errorf("%w: step %s resolved as a %s step, not a %s one", steps.ErrRefused, rec.Step, st.Kind, f["--kind"])
 			}
 		}

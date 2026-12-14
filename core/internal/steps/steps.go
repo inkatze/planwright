@@ -58,6 +58,8 @@ const (
 	KindSkill   = "skill"
 	KindCommand = "command"
 	KindPrompt  = "prompt"
+	// KindNone is the kind of a skipped id no catalog entry carries.
+	KindNone = "-"
 
 	PostureHalt     = "halt"
 	PostureContinue = "continue"
@@ -160,8 +162,10 @@ type Row struct {
 	Posture string
 }
 
+// check accepts KindNone, which only a skip row carries: an id that resolved
+// to no catalog entry, delivered to be recorded skipped.
 func (r Row) check() error {
-	if !KnownStep(r.Step) || !KnownKind(r.Kind) || (r.Posture != PostureHalt && r.Posture != PostureContinue) {
+	if !KnownStep(r.Step) || (!KnownKind(r.Kind) && r.Kind != KindNone) || (r.Posture != PostureHalt && r.Posture != PostureContinue) {
 		return fmt.Errorf("%w: a resolved step needs a step id, a kind and a posture", ErrUnreadable)
 	}
 	return nil
@@ -265,10 +269,19 @@ func delivered(r *store.StepRun, name, id string, now time.Time) (*store.StepPoi
 	if st == nil {
 		return p, nil, nil
 	}
-	if st.Kind != KindCommand && !now.After(p.Resolved) {
-		return nil, nil, refuse("a %s step is recorded only after its delivery, and %s resolved no earlier than now", st.Kind, name)
+	if err := undelivered(p, st, now); err != nil {
+		return nil, nil, err
 	}
 	return p, st, nil
+}
+
+// undelivered refuses a prompt- or skill-kind step at a reading not strictly
+// after its point's resolve.
+func undelivered(p *store.StepPoint, st *store.StepState, now time.Time) error {
+	if st.Kind != KindCommand && !now.After(p.Resolved) {
+		return refuse("a %s step is recorded only after its delivery, and %s resolved no earlier than now", st.Kind, p.Point)
+	}
+	return nil
 }
 
 // BeginStep starts a pass of a step, stamped with the core's reading and
@@ -283,9 +296,15 @@ func BeginStep(r *store.StepRun, name, id, refireOf string, now time.Time, head 
 		if st, err = refire(r, p, id, refireOf); err != nil {
 			return err
 		}
+		if err := undelivered(p, st, now); err != nil {
+			return err
+		}
 	}
 	if st == nil {
 		return refuse("the resolve of %s returned no step %s", name, id)
+	}
+	if st.Kind == KindNone {
+		return refuse("step %s resolved to no catalog entry, so it is only recorded skipped", id)
 	}
 	to, err := Next(Step, st.State, Begin)
 	if err != nil {
@@ -437,6 +456,9 @@ func ParseRows(out, name string) ([]Row, error) {
 		row := Row{Step: f[1], Kind: f[7], Posture: f[9]}
 		if row.Posture == "-" {
 			row.Posture = PostureHalt
+		}
+		if row.Kind == KindNone && f[0] != "skip" {
+			return nil, fmt.Errorf("%w: a resolved row runs step %s with no kind", ErrUnreadable, row.Step)
 		}
 		if err := row.check(); err != nil {
 			return nil, err
