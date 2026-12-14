@@ -853,6 +853,15 @@ draft_entry "$f13g" badform
 run_guard "$f13g"
 assert_rc "an open draft does not park a non-sanctioned command form" 1
 assert_lacks "no park on a non-mismatch failure" "known-parked"
+f13u="$tmp/f13u/specs"
+drafted_v2 "$f13u" halfentry
+printf '%s\n' '' '### A half-written entry' '' "Anchor: \`$stale\` — computed as" \
+  >>"$f13u/halfentry/kickoff-brief.md"
+draft_entry "$f13u" halfentry
+run_guard "$f13u"
+assert_rc "an open draft does not park an unparseable most recent entry" 1
+assert_has "the unparseable entry is the reported cause" "most recent anchor entry does not parse"
+assert_lacks "no park on an unparseable entry" "known-parked"
 
 # 13i. A heading carrying control bytes reaches the notice sanitized.
 f13e="$tmp/f13e/specs"
@@ -891,9 +900,18 @@ printf '\nThe drafted amendment text.\n' >>"$r13/specs/amended/design.md"
 printf '%s\n' '- 2026-12-14 — Amendment 2 drafted, unsigned.' >>"$r13/specs/amended/requirements.md"
 commit_hooked "draft without its entry"
 assert_rc "the pre-commit mirror refuses a drifted bundle with no draft entry" 1
+assert_has "the mirror's refusal is the anchor mismatch" "anchor mismatch"
 draft_entry "$r13/specs" amended
 commit_hooked "draft amendment 2"
 assert_rc "an open draft amendment commits under the park" 0
+# With the draft itself on the base, a further edit carries no new entry.
+git -C "$r13" update-ref refs/remotes/origin/main HEAD
+printf '\nA further unrecorded edit.\n' >>"$r13/specs/amended/design.md"
+commit_hooked "unpaired edit under the park"
+assert_rc "the park does not excuse an anchored edit with no Changelog entry" 1
+assert_has "the refusal is the pairing check" "no new dated Changelog entry"
+git -C "$r13" reset -q --hard HEAD
+git -C "$r13" update-ref refs/remotes/origin/main HEAD~1
 
 RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?

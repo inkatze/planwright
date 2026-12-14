@@ -2941,6 +2941,26 @@ run_v 1 "$anchor_root/fixture"
 has "anchor mismatch"
 lacks "anchor re-review pending"
 
+# The warning belongs to the park alone: a Draft bundle is unsigned anyway,
+# and a version 1 bundle's brief marker parks nothing.
+draft_log() {
+  printf '%s\n' '' '## Amendment log' '' '### Amendment 2 (DRAFT, not signed)' '' \
+    'Anchor re-review: pending' >>"$anchor_root/fixture/kickoff-brief.md"
+}
+rm -rf "$anchor_root/fixture"
+write_bundle_v2 "$anchor_root/fixture" Draft
+write_brief "$v2_anchor"
+draft_log
+run_v 0 "$anchor_root/fixture"
+lacks "anchor re-review pending"
+rm -rf "$anchor_root/fixture"
+write_bundle "$anchor_root/fixture" Ready
+write_brief "$stale_anchor"
+draft_log
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+lacks "anchor re-review pending"
+
 # --- stable-ID baseline is the merge base, not origin/main's tip ---
 # A branch cut before main gained an ID must not read that ID as its own
 # removal; a real removal or renumbering still fails; no merge base fails
