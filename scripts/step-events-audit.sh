@@ -103,7 +103,8 @@ claims() {
 # was written after it, so one last written before every such start cannot
 # vouch for any; the hour absorbs clock and write lag.
 plan_sessions() {
-  awk -F '\t' -v WT="$worktree" '
+  # Through the environment: -v would read a backslash in the path as an escape.
+  WT=$worktree awk -F '\t' '
     function days(y, m, d,   era, yoe, doy, doe) {
       if (m <= 2) y--
       era = int(y / 400); yoe = y - era * 400
@@ -122,7 +123,7 @@ plan_sessions() {
       Y = yoe + era * 400 + (m <= 2); M = m; D = d
     }
     FILENAME == ARGV[1] {
-      if ($2 == WT) { print "own\t" $1; own[$1] = 1 }
+      if ($2 == ENVIRON["WT"]) { print "own\t" $1; own[$1] = 1 }
       base = $1; sub(/\/events\.jsonl$/, "", base); sub(/.*\//, "", base)
       file[base] = file[base] SUBSEP $1
       if ($3 != "") file[$3] = file[$3] SUBSEP $1
@@ -186,7 +187,7 @@ find_sessions() {
           nice -n 10 find "$root/streamjson" -maxdepth 2 -name events.jsonl -type f -print >"$work/recent" 2>/dev/null
           bound="unbounded, since $iso could not be set as a file time"
         fi
-        awk -F '\t' 'FILENAME == ARGV[1] { if ($2 == W) own[$1] = 1; next } !($0 in own)' W="$worktree" \
+        WT=$worktree awk -F '\t' 'FILENAME == ARGV[1] { if ($2 == ENVIRON["WT"]) own[$1] = 1; next } !($0 in own)' \
           "$work/index" "$work/recent" >>"$work/candidates"
         printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no session\n' \
           "$(awk 'END { print NR }' "$work/recent")" "$bound" >&2
