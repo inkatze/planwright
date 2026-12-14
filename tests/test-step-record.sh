@@ -1262,7 +1262,7 @@ else
 fi
 grep -Fq "## Steps at \`convergence\` (run \`$run1\`)" "$tmp/regen.md"
 verdict "regenerate re-emits the per-point tables from the records" "no step tables after the checklist"
-if lint_emitted markdown step-record.sh "$tmp/regen.md"; then
+if lint_emitted markdown step-record-shell.sh "$tmp/regen.md"; then
   ok "the regenerated checklist and step tables pass the markdown lint"
 else
   fail "the regenerated checklist and step tables fail the markdown lint"

@@ -987,7 +987,7 @@ if [ -z "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
     echo "run-tests: the core did not build, so no shim can run: $(tail -n 5 "$log_dir/core-release.log")" >&2
     exit 2
   fi
-  mkdir "$log_dir/core-home" || exit 2
+  mkdir "$log_dir/core-home" || exit 2 # not-a-lock: a fresh per-run directory
   export PLANWRIGHT_TEST_CORE_RELEASE="$log_dir/core-release" PLANWRIGHT_TEST_CORE_HOME="$log_dir/core-home"
 fi
 
