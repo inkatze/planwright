@@ -267,6 +267,15 @@ cp "$src/key.pem" "$staged_rootkey/top.txt"
 printf 'plain text\n' >"$staged_rootkey/sub/a.txt"
 (cd "$staged_rootkey" && git add top.txt sub/a.txt) || exit 1
 
+# A relative GIT_DIR names the repository from the caller's directory; read
+# from anywhere else it can name an outer repository with nothing staged.
+staged_nested="$tmp/staged-nested"
+fixture_repo "$staged_nested" || exit 1
+fixture_repo "$staged_nested/w" || exit 1
+mkdir -p "$staged_nested/w/sub"
+cp "$src/key.pem" "$staged_nested/w/sub/k.txt"
+(cd "$staged_nested/w" && git add sub/k.txt) || exit 1
+
 # A replace ref makes git hand out a stand-in for an object; the screen must
 # read what is really staged.
 staged_replace="$tmp/staged-replace"
@@ -414,6 +423,10 @@ run_cases() {
     # Under bash as sh a failed cd also exits 1, so the exit alone cannot show
     # that gitleaks itself read the key.
     assert_contains "$label: run from a subdirectory, the finding is gitleaks' own" "leaks found: 1" "$out"
+    out="$(cd "$staged_nested/w/sub" && GIT_DIR=../.git GIT_WORK_TREE=.. screen --staged 2>&1)"
+    rc=$?
+    assert_eq "$label: a relative GIT_DIR inside an outer repository still screens its own index (exit 1)" "1" "$rc"
+    assert_contains "$label: with a relative GIT_DIR, the finding is gitleaks' own" "leaks found: 1" "$out"
   fi
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?

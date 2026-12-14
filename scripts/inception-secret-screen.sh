@@ -361,6 +361,13 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       echo "inception-secret-screen: --staged needs a git work tree" >&2
       exit 2
     fi
+    # A relative GIT_DIR names the repository from here; read from the top
+    # level it could name an outer repository instead.
+    if [ -n "${GIT_DIR:-}" ]; then
+      GIT_DIR=$(git rev-parse --absolute-git-dir) || exit 2
+      GIT_WORK_TREE=$top
+      export GIT_DIR GIT_WORK_TREE
+    fi
     srrc=0
     # From the top level: gitleaks' staged scan sees only the paths under its
     # working directory, and the reader below drops the text files it passed.
