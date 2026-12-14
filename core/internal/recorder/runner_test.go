@@ -115,7 +115,8 @@ func TestOnlyADeliveringResolveIsRecorded(t *testing.T) {
 		t.Errorf("a resolve the runner failed: exit %d, %q, point %+v", rc, out, f.point(run, "pre-ci"))
 	}
 	f.resolves(run, "0", parked)
-	f.refused([]string{"delivered no step"}, StepRun, wt...)
+	// The core's refusal reads under the prefix the runner's own errors carry.
+	f.refused([]string{"step-run: ", "delivered no step"}, StepRun, wt...)
 	f.resolves(run, "0", "run\tlint\tpre-ci\n")
 	f.refused([]string{"cannot read"}, StepRun, wt...)
 	if f.point(run, "pre-ci") != nil {

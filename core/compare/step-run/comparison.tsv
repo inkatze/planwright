@@ -1,8 +1,8 @@
 case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
 audit-outside-git	2	not-a-worktree	cksum:4294967295:0	2	not-a-worktree	cksum:4294967295:0	same
-begin-no-owner	2	other	cksum:4294967295:0	2	other	cksum:4294967295:0	same
-command-no-step	2	other	cksum:4294967295:0	2	other	cksum:4294967295:0	same
+begin-no-owner	2	refused	cksum:4294967295:0	2	refused	cksum:4294967295:0	same
+command-no-step	2	refused	cksum:4294967295:0	2	refused	cksum:4294967295:0	same
 help	2	not-a-worktree	cksum:4294967295:0	2	not-a-worktree	cksum:4294967295:0	same
 no-args	2	usage	cksum:4294967295:0	2	usage	cksum:4294967295:0	same
-resolve-no-run	2	other	cksum:4294967295:0	2	other	cksum:4294967295:0	same
+resolve-no-run	2	refused	cksum:4294967295:0	2	refused	cksum:4294967295:0	same
 unknown-verb	2	not-a-worktree	cksum:4294967295:0	2	not-a-worktree	cksum:4294967295:0	same

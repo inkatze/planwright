@@ -129,9 +129,14 @@ func (c *call) body() string {
 	return filepath.Join(c.Root, "scripts", c.script+"-shell.sh")
 }
 
-// fail prints why under the script's name and returns code.
+// fail prints why under the name the script's body prints its own errors
+// under, and returns code.
 func (c *call) fail(code int, err error) int {
-	fmt.Fprintf(c.Err, "%s.sh: %v\n", c.script, err)
+	prefix := c.script + ".sh"
+	if c.script == StepRun {
+		prefix = StepRun
+	}
+	fmt.Fprintf(c.Err, "%s: %v\n", prefix, err)
 	return code
 }
 
