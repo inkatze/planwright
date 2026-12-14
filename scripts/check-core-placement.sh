@@ -97,15 +97,25 @@ if [ -r "$root/hooks/hooks.json" ]; then
   fi
 fi
 
-for f in "$root"/libexec/* "$root"/scripts/*; do
-  [ -f "$f" ] && [ -x "$f" ] || continue
-  first=''
-  IFS= read -r first <"$f" 2>/dev/null || :
-  case $first in
-    '#!'*) ;;
-    *) finding "${f#"$root"/}: an executable that is no script sits in the plugin tree; the core executable lives only in the data folder" ;;
-  esac
-done
+binaries=$(
+  for d in "$root/libexec" "$root/scripts"; do
+    [ -d "$d" ] && find "$d" -type f
+  done | while IFS= read -r f; do
+    [ -x "$f" ] || continue
+    first=''
+    IFS= read -r first <"$f" 2>/dev/null || :
+    case $first in
+      '#!'*) ;;
+      *) printf '%s\n' "${f#"$root"/}" ;;
+    esac
+  done
+)
+if [ -n "$binaries" ]; then
+  printf '%s\n' "$binaries" | while IFS= read -r f; do
+    printf '%s\n' "$me: $f: an executable that is no script sits in the plugin tree; the core executable lives only in the data folder" >&2
+  done
+  findings=$((findings + 1))
+fi
 
 wf=$root/.github/workflows/release-assets.yml
 if [ ! -r "$wf" ]; then

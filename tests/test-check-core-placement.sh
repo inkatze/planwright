@@ -112,6 +112,13 @@ chmod +x "$tmp/outside/libexec/planwright-linux-amd64"
 run_c "$tmp/outside"
 [ "$rc" = 1 ] && grep -q 'scripts/thing.sh' "$tmp/err" && grep -q 'libexec/planwright-linux-amd64' "$tmp/err" \
   || fail "a shim running outside the data folder passed ($rc): $(cat "$tmp/err")"
+# A binary one directory down counts too.
+good "$tmp/nested"
+mkdir -p "$tmp/nested/scripts/sub"
+printf '\177ELF\002\001\001\000' >"$tmp/nested/scripts/sub/planwright"
+chmod +x "$tmp/nested/scripts/sub/planwright"
+run_c "$tmp/nested"
+[ "$rc" = 1 ] && grep -q 'scripts/sub/planwright' "$tmp/err" || fail "a nested binary passed ($rc): $(cat "$tmp/err")"
 
 # A release workflow missing its signing step, or its notice step, fails.
 good "$tmp/nosign"
