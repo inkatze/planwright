@@ -1730,6 +1730,40 @@ eq "an entry without a Class line reads an empty class" \
   "$(spec_parse_latest_anchor_entry "$tmp/b-noclass.md" --record)"
 echo "ok: the anchor-entry parse reads the newest entry, its own labels, and refuses the undecidable"
 
+# --- The open amendment draft (the format-version 2 anchor park): the last
+# amendment-log entry carrying the marker, with no anchor line after it.
+# shellcheck disable=SC2016 # literal backticks: the record format
+{
+  printf '# x\n\n## Amendment log\n\n### Amendment 1\n\nAnchor: `%s` — computed as\n`scripts/spec-anchor.sh specs/x`\n\n' "$h1"
+  printf '### Amendment 2 (DRAFT)\r\n\r\nAnchor re-review: pending\r\n'
+} >"$tmp/d-open.md"
+eq "a CRLF draft entry is open and named" "Amendment 2 (DRAFT)" \
+  "$(spec_parse_open_draft_amendment "$tmp/d-open.md")"
+draft_rc() { # <label> <want> <file>
+  rc=0
+  spec_parse_open_draft_amendment "$3" >/dev/null 2>&1 || rc=$?
+  eq "$1" "$2" "$rc"
+}
+cp "$tmp/d-open.md" "$tmp/d-fencedanchor.md"
+# shellcheck disable=SC2016 # literal backticks: the record format
+printf '```\nAnchor: `%s` — computed as\n```\n' "$h2" >>"$tmp/d-fencedanchor.md"
+draft_rc "an anchor line after the marker ends the draft even inside a fence" 1 "$tmp/d-fencedanchor.md"
+cp "$tmp/d-open.md" "$tmp/d-lateanchor.md"
+# shellcheck disable=SC2016 # literal backticks: the record format
+printf '\n## Appendix\n\nAnchor: `%s` (`scripts/spec-anchor.sh specs/x`)\n' "$h2" >>"$tmp/d-lateanchor.md"
+draft_rc "an anchor line in a later section ends the draft" 1 "$tmp/d-lateanchor.md"
+cp "$tmp/d-open.md" "$tmp/d-unclosed.md"
+printf '```\nunclosed\n' >>"$tmp/d-unclosed.md"
+draft_rc "a brief ending inside a fence has no open draft" 1 "$tmp/d-unclosed.md"
+printf '## Amendment log\n\nAnchor re-review: pending\n' >"$tmp/d-noentry.md"
+draft_rc "a marker outside any entry is not a draft" 1 "$tmp/d-noentry.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending (soon)\n' >"$tmp/d-suffix.md"
+draft_rc "a marker with trailing text is prose" 1 "$tmp/d-suffix.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending\n\000\n' >"$tmp/d-nul.md"
+draft_rc "a NUL-bearing brief has no open draft" 1 "$tmp/d-nul.md"
+draft_rc "a missing brief has no open draft" 1 "$tmp/d-absent.md"
+echo "ok: the open-draft parse finds only an unsigned last amendment entry carrying the marker"
+
 # --- The declared Format-version to rule-arm map (invariant-tasks REQ-F1.7,
 # REQ-C1.8): version 3 takes the version 2 arm; anything undefined fails
 # closed with nothing printed.

@@ -47,6 +47,13 @@
 #      not reach the output raw.
 #  12. Wiring (REQ-D1.3): `mise.toml` runs the guard in the `check` aggregate,
 #      and `lefthook.yml` mirrors it on pre-commit scoped to staged `specs/**`.
+#  13. Draft-amendment park (format-version 2 and 3): a drifted anchor is a
+#      known-parked notice only while the brief's last amendment-log entry is
+#      an open draft carrying `Anchor re-review: pending`, and only for a clean
+#      mismatch. No marker, a marker in an earlier or fenced or misplaced
+#      entry, a version 1 bundle, and any anchor line after the marker (the
+#      sign-off) leave the drift an error, in the pre-commit hook and in the
+#      CI invocation alike.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor) and /bin/sh.
 set -eu
@@ -706,5 +713,201 @@ if command -v lefthook >/dev/null 2>&1; then
 else
   echo "note: lefthook not on PATH; config asserted statically only"
 fi
+
+########################################################################
+# 13. Draft-amendment park (format-version 2 and 3)
+########################################################################
+# declare_v <specs-root> <name> <version> — add a Format-version declaration
+# under requirements.md's Status line.
+declare_v() {
+  awk -v v="$3" '{ print } /^\*\*Status:\*\*/ && !d { print "**Format-version:** " v; d = 1 }' \
+    "$1/$2/requirements.md" >"$1/$2/requirements.md.new"
+  mv "$1/$2/requirements.md.new" "$1/$2/requirements.md"
+}
+
+# draft_entry <specs-root> <name> [marker-line] — append an unsigned amendment
+# draft as the brief's last entry; an empty third argument omits the marker.
+draft_entry() {
+  de_marker=${3-Anchor re-review: pending}
+  printf '%s\n' '' '### Amendment 2 (DRAFT, not signed)' '' \
+    '**This entry is a draft.** No walk has opened and nothing is signed.' \
+    '' "$de_marker" >>"$1/$2/kickoff-brief.md"
+}
+
+# sign_draft <specs-root> <name> <hash> — the sign-off record written into the
+# draft entry itself, the marker line left in place.
+sign_draft() {
+  printf '%s\n' '' 'Class: meaning' 'Lens-pass: the lens review above' \
+    "Anchor: \`$3\` — computed as" "\`scripts/spec-anchor.sh specs/$2\`" \
+    >>"$1/$2/kickoff-brief.md"
+}
+
+# drafted_v2 <specs-root> <name> — a signed v2 bundle whose anchored content
+# then moved, the shape an amendment draft leaves before its walk.
+drafted_v2() {
+  mkdir -p "$1"
+  make_bundle "$1" "$2" Ready 'A requirement body.'
+  declare_v "$1" "$2" 2
+  write_entry "$1" "$2" "$("$ANCHOR" "$1/$2")"
+  printf '\nThe drafted amendment text.\n' >>"$1/$2/design.md"
+}
+
+# 13a. An open draft parks the mismatch, names its entry, and keeps the
+#      validator's view of the bundle empty.
+f13="$tmp/f13/specs"
+drafted_v2 "$f13" amending
+draft_entry "$f13" amending
+run_guard "$f13"
+assert_rc "an open draft amendment parks a v2 anchor mismatch" 0
+assert_has "the parked bundle is a known-parked notice" "known-parked (anchor re-review pending"
+assert_has "the notice names the open draft entry" "Amendment 2 (DRAFT, not signed)"
+assert_has "the notice still names the mismatch" "anchor mismatch: recorded"
+run_guard "$f13" --mismatches
+assert_rc "--mismatches runs clean on a draft-parked bundle" 0
+[ -z "$OUT" ] || fail "--mismatches reported a draft-parked bundle: $OUT"
+
+# 13b. Format-version 3 takes version 2's park.
+f13v3="$tmp/f13v3/specs"
+drafted_v2 "$f13v3" amending
+declare_v "$f13v3" amending 3
+awk '!/^\*\*Format-version:\*\* 2$/' "$f13v3/amending/requirements.md" >"$f13v3/r.new"
+mv "$f13v3/r.new" "$f13v3/amending/requirements.md"
+draft_entry "$f13v3" amending
+run_guard "$f13v3"
+assert_rc "a format-version 3 bundle takes the draft park" 0
+
+# 13c. The same drift with no draft entry, or a draft entry with no marker,
+#      is refused, and --mismatches reports it to the validator.
+f13n="$tmp/f13n/specs"
+drafted_v2 "$f13n" signedonly
+run_guard "$f13n"
+assert_rc "a signed v2 bundle with drift and no draft is refused" 1
+assert_lacks "no park is claimed without a draft" "known-parked"
+run_guard "$f13n" --mismatches
+assert_has "--mismatches reports the unparked drift" "$("$ANCHOR" "$f13n/signedonly")"
+f13m="$tmp/f13m/specs"
+drafted_v2 "$f13m" unmarked
+draft_entry "$f13m" unmarked ''
+run_guard "$f13m"
+assert_rc "a draft entry without the marker line does not park" 1
+
+# 13d. Sign-off clears the park: the record written into the draft entry,
+#      with the recomputed anchor, is green; drift after it is refused even
+#      though the marker line is still there.
+f13s="$tmp/f13s/specs"
+drafted_v2 "$f13s" signing
+draft_entry "$f13s" signing
+sign_draft "$f13s" signing "$("$ANCHOR" "$f13s/signing")"
+run_guard "$f13s"
+assert_rc "the signed amendment recomputes green" 0
+assert_lacks "a signed amendment is not parked" "known-parked"
+printf '\nAn edit after the sign-off.\n' >>"$f13s/signing/design.md"
+run_guard "$f13s"
+assert_rc "drift after the amendment's sign-off is refused" 1
+assert_lacks "the leftover marker parks nothing once signed" "known-parked"
+
+# 13e. A draft that a later signed entry follows parks nothing.
+f13l="$tmp/f13l/specs"
+drafted_v2 "$f13l" superseded-draft
+draft_entry "$f13l" superseded-draft
+append_entry "$f13l" superseded-draft "$stale"
+run_guard "$f13l"
+assert_rc "an earlier draft does not park a later signed entry's drift" 1
+
+# 13f. The marker counts only at column 0, outside a fence, in the last
+#      entry under `## Amendment log`.
+f13f="$tmp/f13f/specs"
+drafted_v2 "$f13f" fenced
+printf '%s\n' '' '### Amendment 2 (DRAFT, not signed)' '' '```markdown' \
+  'Anchor re-review: pending' '```' >>"$f13f/fenced/kickoff-brief.md"
+run_guard "$f13f"
+assert_rc "a fenced marker does not park" 1
+f13o="$tmp/f13o/specs"
+drafted_v2 "$f13o" offlog
+printf '%s\n' '' '## Risk register' '' '### A risk' '' 'Anchor re-review: pending' \
+  >>"$f13o/offlog/kickoff-brief.md"
+run_guard "$f13o"
+assert_rc "a marker outside the amendment log does not park" 1
+f13i="$tmp/f13i/specs"
+drafted_v2 "$f13i" indented
+draft_entry "$f13i" indented '  Anchor re-review: pending'
+run_guard "$f13i"
+assert_rc "an indented marker does not park" 1
+
+# 13g. A version 1 bundle keeps its own park; the brief marker is not one.
+f13v1="$tmp/f13v1/specs"
+mkdir -p "$f13v1"
+make_bundle "$f13v1" legacy Ready 'A requirement body.'
+write_entry "$f13v1" legacy "$("$ANCHOR" "$f13v1/legacy")"
+printf '\nThe drafted amendment text.\n' >>"$f13v1/legacy/design.md"
+draft_entry "$f13v1" legacy
+run_guard "$f13v1"
+assert_rc "a version 1 bundle is not parked by the brief marker" 1
+
+# 13h. The park covers a clean mismatch only: an open draft does not excuse a
+#      most recent entry outside the sanctioned grammar.
+f13g="$tmp/f13g/specs"
+drafted_v2 "$f13g" badform
+write_entry "$f13g" badform "$stale" "scripts/spec-anchor.sh specs/other"
+draft_entry "$f13g" badform
+run_guard "$f13g"
+assert_rc "an open draft does not park a non-sanctioned command form" 1
+assert_lacks "no park on a non-mismatch failure" "known-parked"
+
+# 13i. A heading carrying control bytes reaches the notice sanitized.
+f13e="$tmp/f13e/specs"
+drafted_v2 "$f13e" escaped
+printf '%s\n' '' "### Amendment 2 ${esc}[31mDRAFT" '' 'Anchor re-review: pending' \
+  >>"$f13e/escaped/kickoff-brief.md"
+run_guard "$f13e"
+assert_rc "an escaped heading still parks" 0
+case $OUT in
+  *"$esc"*) fail "the draft-park notice echoed a raw ESC byte from the entry heading" ;;
+  *) ;;
+esac
+
+# 13j. In a repository, the same guard both the pre-commit mirror and CI run
+#      (the no-argument form, against origin/main): an open draft commits
+#      under the park, the same bundle without the draft is refused at commit,
+#      and the CI form refuses a signed bundle whose anchor drifted.
+r13="$tmp/r13"
+mkrepo "$r13"
+mkdir -p "$r13/specs"
+make_bundle "$r13/specs" amended Ready 'A requirement body.'
+declare_v "$r13/specs" amended 2
+write_entry "$r13/specs" amended "$("$ANCHOR" "$r13/specs/amended")"
+commit_all "$r13" "seed"
+git -C "$r13" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$tmp/hooks13"
+printf '%s\n' '#!/bin/sh' "exec /bin/sh '$GUARD'" >"$tmp/hooks13/pre-commit"
+chmod +x "$tmp/hooks13/pre-commit"
+commit_hooked() {
+  git -C "$r13" add -A
+  RC=0
+  OUT=$(cd "$r13" && git -c core.hooksPath="$tmp/hooks13" commit -q -m "$1" 2>&1) || RC=$?
+}
+
+printf '\nThe drafted amendment text.\n' >>"$r13/specs/amended/design.md"
+printf '%s\n' '- 2026-12-14 — Amendment 2 drafted, unsigned.' >>"$r13/specs/amended/requirements.md"
+commit_hooked "draft without its entry"
+assert_rc "the pre-commit mirror refuses a drifted bundle with no draft entry" 1
+draft_entry "$r13/specs" amended
+commit_hooked "draft amendment 2"
+assert_rc "an open draft amendment commits under the park" 0
+
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "the CI form honours the open draft" 0
+sign_draft "$r13/specs" amended "$("$ANCHOR" "$r13/specs/amended")"
+commit_hooked "sign amendment 2"
+assert_rc "the signed amendment commits" 0
+printf '\nAn edit after the sign-off.\n' >>"$r13/specs/amended/design.md"
+printf '%s\n' '- 2026-12-15 — An edit after the sign-off.' >>"$r13/specs/amended/requirements.md"
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "the CI form refuses a signed bundle whose anchor drifted" 1
+assert_has "the CI refusal is the anchor mismatch" "anchor mismatch"
+commit_hooked "drift after sign-off"
+assert_rc "the pre-commit mirror refuses the same drift" 1
 
 echo "all check-anchor-freshness tests passed"

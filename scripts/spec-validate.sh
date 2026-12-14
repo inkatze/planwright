@@ -1297,6 +1297,15 @@ anchor_findings() {
     "$afrec" "$afgot" >>"$fnd"
 }
 
+# draft_park_findings <dir> — the format-version 2 park the guard's
+# --mismatches view stays silent on, surfaced as a warning so an open draft
+# never hides. The caller gates on the version and a signed-off status.
+draft_park_findings() {
+  dphead=$(spec_parse_open_draft_amendment "$1/kickoff-brief.md" 2>/dev/null) || return 0
+  printf 'soft\tanchor re-review pending: the kickoff brief'"'"'s open draft amendment "%s" parks the anchor-freshness recompute until its sign-off records an anchor\n' \
+    "$(sanitize_printable "$dphead" "(unprintable)")" >>"$fnd"
+}
+
 # validate_bundle <dir> <name> — run every bundle check, print the
 # severity-mapped findings, and update the global err/warn counters. Sets
 # the globals declared_status / live_req_ids / all_req_ids / all_d_ids /
@@ -1612,6 +1621,11 @@ validate_bundle() {
   [ "$range_ok" -eq 0 ] || citation_range_findings "$bdir" "$bname"
   baseline_checks "$bdir"
   anchor_findings "$bdir"
+  if [ "$bundle_ver" = 2 ]; then
+    case $declared_status in
+      Ready | Active | Done) draft_park_findings "$bdir" ;;
+    esac
+  fi
 
   # Severity mapping (D-25): warnings on Draft and on the frozen terminal
   # records; errors on the signed-off live statuses (Ready, Active, Done —

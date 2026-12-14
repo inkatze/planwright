@@ -34,6 +34,12 @@
 #     unpaired out-of-flow edit is still an error there, since the park says
 #     "this anchor awaits a re-review", not "edits to this bundle need no
 #     record".
+#   * Format-version 2 and 3 hold no such bullet (Awaiting input takes task
+#     references only), so there the park is an unsigned amendment draft: the
+#     brief's last amendment-log entry carrying `Anchor re-review: pending`
+#     with no anchor line after it (spec_parse_open_draft_amendment). It is
+#     narrower still: a clean mismatch only, since a draft moves content and
+#     nothing else. The next anchor record, its sign-off, ends it.
 #
 # Execution safety (REQ-D1.5). A recorded command is DATA. It is matched
 # against the sanctioned grammar and the tool is then invoked with a parsed,
@@ -500,6 +506,13 @@ for dir in "$@"; do
 
   parked=no
   parked_marker "$dir/tasks.md" && parked=yes
+  drafted=no
+  draft_head=
+  if fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
+    && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
+    && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
+    drafted=yes
+  fi
 
   entry_rc=0
   entry=$(spec_parse_latest_anchor_entry "$brief" 2>/dev/null) || entry_rc=$?
@@ -521,11 +534,15 @@ for dir in "$@"; do
           # --mismatches is the validator's view: only an unparked stale anchor,
           # as `recorded<TAB>recomputed`, the same two values the table prints.
           if [ "$mismatch_only" -eq 1 ]; then
-            [ "$parked" = yes ] || printf '%s\t%s\n' \
+            [ "$parked" = yes ] || [ "$drafted" = yes ] || printf '%s\t%s\n' \
               "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
           fi
-          report_recompute "$name" "$parked" \
-            "anchor mismatch: recorded $recorded, recomputed $got"
+          if [ "$parked" = no ] && [ "$drafted" = yes ]; then
+            say_notice "$name" "known-parked (anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off): anchor mismatch: recorded $recorded, recomputed $got"
+          else
+            report_recompute "$name" "$parked" \
+              "anchor mismatch: recorded $recorded, recomputed $got"
+          fi
         fi
         ;;
       3)

@@ -515,9 +515,10 @@ input payload may hold several segments separated by `;`; a segment opening
 Awaiting-input predicates of the flip (and of the merge class, once built)
 ignore, while every other segment, and any indented line under the bullet,
 still blocks ([human-gates](human-gates.md); `scripts/ready-flip.sh`).
-`## Awaiting input` holds reference bullets only; the other two sections
-may also hold plain non-task bullets as in version 1, which never count in
-the derivation. Every reference bullet names an existing task id; at most
+`## Awaiting input` holds reference bullets only (an unsigned amendment
+draft parks its anchor in the brief instead: *The amendment ritual*); the
+other two sections may also hold plain non-task bullets as in version 1,
+which never count in the derivation. Every reference bullet names an existing task id; at most
 one per task across the three sections. A live bullet on the derivation's
 read surface (the primary checkout's main view) outranks git evidence; a
 bullet only on an unmerged branch takes effect when it lands. Bullet
@@ -658,6 +659,39 @@ names the event so the changelog entry and brief record are findable.
 In-flight amendments ride the task PR that triggered them; supersede-class
 amendments get their own spec PR; expression-only fixes may commit directly
 with a changelog line plus the marked self-re-anchor entry (D-44).
+
+**Parking an unsigned amendment draft (anchor re-review pending).** A draft
+written before its walk moves anchored content while the brief's latest
+anchor still records the signed text, so the standing freshness guard
+(`scripts/check-anchor-freshness.sh`, run by `mise run check` and by the
+pre-commit mirror) would refuse the draft's commit. In a format-version 2
+or 3 bundle the draft parks that mismatch with its own amendment-log entry:
+the last `###` entry under `## Amendment log` carries, at column 0 and
+outside a fence, the exact line
+
+```markdown
+Anchor re-review: pending
+```
+
+and no `Anchor:` line follows that entry's heading. While it stands, the
+guard reports the mismatch as a known-parked notice naming the entry, and
+the validator warns that the draft is open. The park is deliberately
+narrow:
+
+- It covers a clean anchor mismatch only. An unparseable latest entry, a
+  non-sanctioned command form, an unresolvable tool, and an anchored edit
+  with no dated Changelog entry still fail.
+- It never reaches execution or readiness: the dispatch gate and the
+  spec PR's readiness check recompute the anchor themselves and refuse the
+  mismatch until the walk signs off.
+- It ends at the sign-off with no separate step. The walk's record, written
+  into the entry or as a later one, is an `Anchor:` line after the marker;
+  from then on the bundle is signed again and any drift fails, locally and
+  in CI. A marker left above a record parks nothing.
+
+A version 1 bundle parks instead with an `anchor re-review pending` bullet
+under its `tasks.md` `## Awaiting input`, a non-reference bullet version 2
+does not admit.
 
 ## The kickoff brief
 
@@ -1515,3 +1549,11 @@ bundle would have to migrate to:
   definitions (*Glossary*). **No version bump:** no authoring rule changes,
   and the terms name a session kind's concepts, not a bundle's content.
   *(mission-control D-1 · REQ-A1.6.)*
+- 2026-12-14 — A format-version 2 or 3 bundle gains a park for an unsigned
+  amendment draft: the brief's last amendment-log entry carrying the
+  `Anchor re-review: pending` line, with no anchor record after it, turns
+  the freshness guard's clean anchor mismatch into a known-parked notice
+  until the walk's sign-off records an anchor (*The amendment ritual*).
+  Version 2 had no park, since its `## Awaiting input` admits no
+  non-reference bullet. **No version bump:** the line is optional, a bundle
+  without it reads as before, and the dispatch gate is unchanged.

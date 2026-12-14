@@ -24,7 +24,11 @@
 #                               the kickoff brief's most recent anchor entry,
 #                               shared by the standing freshness guard and the
 #                               meta step's dispatch gate
-#   spec_parse_format_arm       the declared Format-version to rule-arm map
+#   spec_parse_open_draft_amendment
+#                               the brief's open, unsigned amendment draft: the
+#                               format-version 2 anchor park, read by the
+#                               freshness guard and the validator
+#   spec_parse_format_arm      the declared Format-version to rule-arm map
 #                               every version-keyed script selects through
 #   spec_parse_repository_map   each task block's version 3 `Repository:`
 #                               field, classed alias, malformed, or duplicate
@@ -924,6 +928,40 @@ spec_parse_latest_anchor_entry() {
       # follow it; folded, the command no longer matches a sanctioned form.
       if (rec) { gsub(/\t/, " ", best_cmd); printf "%s\t%s\t%s\t%s\n", best_hash, best_cmd, best_class, best_lens }
       else printf "%s\t%s\n", best_hash, best_cmd
+    }
+  ' "$1"
+}
+
+# spec_parse_open_draft_amendment <brief> — print the heading text (raw: a
+# caller sanitizes it) of the brief's open amendment draft and succeed, when
+# the last `###` entry under `## Amendment log` carries the column-0 line
+# `Anchor re-review: pending` outside a fence and no `Anchor:` line follows
+# that entry's heading anywhere in the brief (doctrine/spec-format.md, *The
+# amendment ritual*). Exit 1 otherwise, including a missing, unreadable or
+# NUL-bearing brief and one ending inside an open fence.
+#
+# Every doubt reads as "no draft" because the answer only ever relaxes a
+# check. For the same reason an `Anchor:` line counts even inside a fence:
+# the anchor walk above reads fenced anchor lines too, and the park must
+# never outlive a record that walk would read as the sign-off.
+spec_parse_open_draft_amendment() {
+  if [ "$#" -ne 1 ]; then
+    printf '%s\n' "spec-parse: usage: spec_parse_open_draft_amendment <brief>" >&2
+    return 2
+  fi
+  spec_parse__readable "$1" || return 1
+  spec_parse__nul_screen "$1" || return 1
+  LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^Anchor:/ { signed = 1 }
+    /^```/ { fence = !fence; next }
+    fence { next }
+    /^## / { in_log = ($0 ~ /^## Amendment log[ \t]*$/); in_entry = 0; next }
+    in_log && /^### / { head = substr($0, 5); in_entry = 1; marked = 0; signed = 0; next }
+    in_entry && /^Anchor re-review: pending[ \t]*$/ { marked = 1 }
+    END {
+      if (fence || !marked || signed) exit 1
+      print head
     }
   ' "$1"
 }
