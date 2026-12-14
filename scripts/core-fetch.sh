@@ -11,7 +11,7 @@
 #   69 the fetch or its verification failed, the reason on stderr; 2 usage.
 case ${1-} in
   -h | --help)
-    printf '%s\n' 'usage: core-fetch.sh [session-start]' \
+    printf '%s\n' 'usage: core-fetch.sh [session-start | --help]' \
       'Fetch and verify the planwright core executable for the installed plugin version.' \
       'session-start: start that fetch in the background and return at once (the SessionStart hook).'
     exit 0
