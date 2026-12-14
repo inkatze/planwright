@@ -621,8 +621,9 @@ if [ "$staged" -eq 1 ]; then
         | { tr -dc '\000' || printf x; }; } 3>&1 | wc -c)
       if [ "$nul_count" -eq 0 ]; then
         git cat-file --batch-check <"$work/nul-ids.txt" >"$work/nul-check.txt" || nul_count=1
-        grep -q ' missing$' "$work/nul-check.txt"
-        [ "$?" -eq 1 ] || nul_count=1
+        mrc=0
+        grep -q ' missing$' "$work/nul-check.txt" || mrc=$?
+        [ "$mrc" -eq 1 ] || nul_count=1
       fi
       if [ "$nul_count" -eq 0 ]; then
         awk -F "$tab" '$1 != "nul"' "$work/staged.marked" >"$work/staged.kept" || exit 2
