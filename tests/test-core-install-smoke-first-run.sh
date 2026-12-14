@@ -65,6 +65,12 @@ grep -q 'did not start within 2s' "$tmp/err" || fail "the failure does not name 
 rc=0
 PATH=$nogo /bin/sh "$S" --first-run-bound soon "$tmp/assets" >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "a malformed bound: exit $rc, want 2"
+# ...of at least one: a zero bound, however written, would fail every run.
+for zero in 0 00; do
+  rc=0
+  PATH=$nogo /bin/sh "$S" --first-run-bound "$zero" "$tmp/assets" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 2 ] || fail "a bound of '$zero': exit $rc, want 2"
+done
 
 # The macOS job names its bound.
 # shellcheck disable=SC2016 # the workflow's own text, matched literally

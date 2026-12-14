@@ -28,7 +28,9 @@ bound=60
 if [ "${1-}" = --first-run-bound ]; then
   [ $# -ge 2 ] || die 2 "usage: $me [--first-run-bound <seconds>] <assets-dir>"
   case $2 in
-    '' | *[!0-9]* | 0) die 2 "--first-run-bound takes a whole number of seconds, not '$2'" ;;
+    '' | *[!0-9]*) die 2 "--first-run-bound takes a whole number of seconds, not '$2'" ;;
+    *[!0]*) ;;
+    *) die 2 "--first-run-bound takes a whole number of seconds, not '$2'" ;;
   esac
   bound=$2
   shift 2
