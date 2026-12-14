@@ -17,12 +17,18 @@ case ${1-} in
     exit 0
     ;;
 esac
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || {
+  [ "${1-}" = session-start ] && exit 0
+  exit 69
+}
 case ${1-} in
   '') exec "$libexec/planwright" --core-fetch ;;
   session-start)
     [ $# -eq 1 ] || exit 0
-    exec "$libexec/planwright" --core-fetch --session-start </dev/null
+    # A launcher that cannot run on this install at all (an unsupported
+    # platform, a broken manifest) stays quiet here too; first use says why.
+    "$libexec/planwright" --core-fetch --session-start </dev/null 2>/dev/null || :
+    exit 0
     ;;
   *)
     printf '%s\n' 'usage: core-fetch.sh [session-start | --help]' >&2

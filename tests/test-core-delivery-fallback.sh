@@ -347,6 +347,26 @@ run_l "$t" "$tmp/h6" "$tmp/r6" --core-fetch --session-start
 wait_for 10 test -r "$tmp/h6/1.2.3/$plat/planwright.sha256" \
   || fail "session start over a half install did not fetch again ($(attempts "$tmp/r6") attempts)"
 
+# --- REQ-B1.12: the SessionStart hook's own command starts the same fetch,
+# returns 0 and prints nothing, even when the launcher cannot run at all.
+grep -qF '/scripts/core-fetch.sh session-start' "$REPO_ROOT/hooks/hooks.json" \
+  || fail "hooks/hooks.json does not run scripts/core-fetch.sh session-start"
+t="$tmp/t6b"
+new_tree "$t" 1.2.3
+new_release "$tmp/r6b" 1.2.3
+rc=0
+PLANWRIGHT_CORE_HOME="$tmp/h6b" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r6b" \
+  "$t/scripts/core-fetch.sh" session-start </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] && [ ! -s "$tmp/err" ] \
+  || fail "core-fetch.sh session-start: exit $rc: $(cat "$tmp/out") $(cat "$tmp/err")"
+wait_for 10 test -r "$tmp/h6b/1.2.3/$plat/planwright.sha256" \
+  || fail "core-fetch.sh session-start: the pre-download did not install"
+rc=0
+PLANWRIGHT_CORE_FIXTURE_OPT_IN='' PLANWRIGHT_CORE_HOME="$tmp/h6c" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r6b" \
+  "$t/scripts/core-fetch.sh" session-start </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] && [ ! -s "$tmp/err" ] \
+  || fail "core-fetch.sh session-start with a launcher that refuses to run: exit $rc: $(cat "$tmp/err")"
+
 # --- REQ-B1.12: a pre-download past its configured time bound is ended, and
 # a failed one with no verified copy prints nothing.
 t="$tmp/t7"
