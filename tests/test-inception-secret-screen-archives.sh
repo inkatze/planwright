@@ -741,14 +741,16 @@ assert_contains "stub gitleaks: the failed check sends the blob to its own read"
 oldstub="$tmp/oldstub"
 mkdir -p "$oldstub"
 # The --exit-code help line matters: without it the screen reads every failed
-# run as a finding and the self-check never fails.
+# run as a finding and the self-check never fails. A run without the flag
+# behaves as a working build, so a screen that stopped passing it would pass.
 cat >"$oldstub/gitleaks" <<'STUB'
 #!/bin/sh
 for a in "$@"; do
   [ "$a" = "--help" ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+  [ "$a" = "--ignore-gitleaks-allow" ] && { echo "Error: unknown flag: --ignore-gitleaks-allow" >&2; exit 1; }
 done
-echo "Error: unknown flag: --ignore-gitleaks-allow" >&2
-exit 1
+case "$*" in *planwright-canary*) exit 7 ;; esac
+exit 0
 STUB
 chmod 755 "$oldstub/gitleaks"
 out="$(PATH="$oldstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
