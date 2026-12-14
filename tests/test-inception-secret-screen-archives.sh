@@ -276,6 +276,12 @@ cp "$leaky/k.tar" "$staged_reltmp/k.tar"
 printf 'plain text\n' >"$staged_reltmp/sub/a.txt"
 (cd "$staged_reltmp" && git add k.tar sub/a.txt) || exit 1
 
+# A repository must not silence its own screen with a gitleaks:allow marker.
+staged_allowmark="$tmp/staged-allowmark"
+fixture_repo "$staged_allowmark" || exit 1
+printf -- '%s gitleaks:allow\n%s\n%s\n' "$pk_begin" "$pk_body" "$pk_end" >"$staged_allowmark/k.txt"
+(cd "$staged_allowmark" && git add k.txt) || exit 1
+
 # A relative GIT_DIR names the repository from the caller's directory; read
 # from anywhere else it can name an outer repository with nothing staged.
 staged_nested="$tmp/staged-nested"
@@ -444,6 +450,12 @@ run_cases() {
     rc=$?
     assert_eq "$label: a relative GIT_DIR inside an outer repository still screens its own index (exit 1)" "1" "$rc"
     assert_contains "$label: with a relative GIT_DIR, the finding is gitleaks' own" "leaks found: 1" "$out"
+    out="$(cd "$staged_allowmark" && screen --staged 2>&1)"
+    rc=$?
+    assert_eq "$label: a gitleaks:allow marker does not silence the staged scan (exit 1)" "1" "$rc"
+    assert_contains "$label: despite gitleaks:allow, the finding is gitleaks' own" "leaks found: 1" "$out"
+    out="$(screen "$staged_allowmark/k.txt" 2>&1)"
+    assert_eq "$label: a gitleaks:allow marker does not silence a file scan (exit 1)" "1" "$?"
   fi
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?

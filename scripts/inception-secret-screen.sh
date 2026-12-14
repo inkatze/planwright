@@ -191,6 +191,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     echo "inception-secret-screen: planwright's gitleaks config is missing; refusing to screen with a repository's own rules" >&2
     exit 2
   fi
+  # Likewise gitleaks:allow markers in the content, and a .gitleaksignore in
+  # the working directory: every run ignores markers and reads an empty
+  # ignore directory. gitleaks still reads one at the root of what it scans.
+  gl_noignore="$work/gitleaks-ignore"
+  mkdir "$gl_noignore" || exit 2
 
   # The canary: a key block every rule set worth the name flags. A gitleaks
   # that loads no rules from the config (one too old for its `[extend]`, say)
@@ -239,6 +244,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   copies_clean=0
   frc=0
   gitleaks dir "$fold" --no-banner --redact --config "$gl_config" --exit-code "$GL_LEAK_RC" \
+    --gitleaks-ignore-path "$gl_noignore" --ignore-gitleaks-allow \
     --report-format json --report-path "$work/fold.json" >"$work/fold.out" 2>&1 || frc=$?
   if [ "$frc" -eq "$GL_LEAK_RC" ] && [ -f "$work/fold.json" ] && [ ! -L "$work/fold.json" ]; then
     # One `"File": "<path>"` line per finding. A report laid out any other way
@@ -290,9 +296,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   gitleaks_run() {
     grc=0
     if [ "$gl_exit_flag" -eq 1 ]; then
-      gitleaks "$@" --config "$gl_config" --exit-code "$GL_LEAK_RC" >"$work/gl.out" 2>&1 || grc=$?
+      gitleaks "$@" --config "$gl_config" --gitleaks-ignore-path "$gl_noignore" --ignore-gitleaks-allow \
+        --exit-code "$GL_LEAK_RC" >"$work/gl.out" 2>&1 || grc=$?
     else
-      gitleaks "$@" --config "$gl_config" >"$work/gl.out" 2>&1 || grc=$?
+      gitleaks "$@" --config "$gl_config" --gitleaks-ignore-path "$gl_noignore" --ignore-gitleaks-allow \
+        >"$work/gl.out" 2>&1 || grc=$?
     fi
     [ "$grc" -eq 0 ] && return 0
     cat "$work/gl.out" >&2
