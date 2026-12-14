@@ -409,7 +409,11 @@ run_cases() {
   # The stub flags nothing a real scan would, so only real gitleaks can tell.
   if [ "$label" = "real gitleaks" ]; then
     out="$(cd "$staged_rootkey/sub" && screen --staged 2>&1)"
-    assert_eq "$label: run from a subdirectory, gitleaks still reads a text key staged at the root (exit 1)" "1" "$?"
+    rc=$?
+    assert_eq "$label: run from a subdirectory, gitleaks still reads a text key staged at the root (exit 1)" "1" "$rc"
+    # Under bash as sh a failed cd also exits 1, so the exit alone cannot show
+    # that gitleaks itself read the key.
+    assert_contains "$label: run from a subdirectory, the finding is gitleaks' own" "leaks found: 1" "$out"
   fi
   out="$(cd "$staged_wtattr" && screen --staged 2>&1)"
   rc=$?
