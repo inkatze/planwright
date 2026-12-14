@@ -59,6 +59,10 @@ var (
 // (scripts/core-dist.sh stamps it with -X); no caller can set it.
 var release string
 
+// Release reports whether this executable is a release build, the only kind
+// that opens the operator's store.
+func Release() bool { return release == "true" }
+
 // Session is a stored session row.
 type Session = call.Session
 
@@ -95,7 +99,7 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err := outsideRepository(o.Dir); err != nil {
 		return nil, err
 	}
-	if release != "true" {
+	if !Release() {
 		if err := notOperatorStore(o.Dir); err != nil {
 			return nil, err
 		}
