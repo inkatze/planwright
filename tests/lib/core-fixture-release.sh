@@ -16,21 +16,21 @@
 stage_core_fixture() {
   _cf_root=$1 _cf_dir=$2
   command -v go >/dev/null 2>&1 || {
-    echo "stage_core_fixture: go is not on PATH, so the core cannot be built (mise installs the pinned Go)" >&2
+    printf '%s\n' "stage_core_fixture: go is not on PATH, so the core cannot be built (mise installs the pinned Go)" >&2
     return 1
   }
   _cf_version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$_cf_root/.claude-plugin/plugin.json")
   [ -n "$_cf_version" ] || {
-    echo "stage_core_fixture: no version in $_cf_root/.claude-plugin/plugin.json" >&2
+    printf '%s\n' "stage_core_fixture: no version in $_cf_root/.claude-plugin/plugin.json" >&2
     return 1
   }
   case $(uname -s) in Linux) _cf_os=linux ;; Darwin) _cf_os=darwin ;; *)
-    echo "stage_core_fixture: no core is built for $(uname -s)" >&2
+    printf '%s\n' "stage_core_fixture: no core is built for $(uname -s)" >&2
     return 1
     ;;
   esac
   case $(uname -m) in x86_64 | amd64) _cf_arch=amd64 ;; aarch64 | arm64) _cf_arch=arm64 ;; *)
-    echo "stage_core_fixture: no core is built for $(uname -m)" >&2
+    printf '%s\n' "stage_core_fixture: no core is built for $(uname -m)" >&2
     return 1
     ;;
   esac
@@ -39,7 +39,7 @@ stage_core_fixture() {
   (cd "$_cf_root/core" && CGO_ENABLED=0 GOFLAGS=-mod=readonly GOWORK=off \
     go build -trimpath -buildvcs=false -ldflags "-X main.version=$_cf_version" \
     -o "$_cf_dir/release/$_cf_asset" ./cmd/planwright) || {
-    echo "stage_core_fixture: building $_cf_asset failed" >&2
+    printf '%s\n' "stage_core_fixture: building $_cf_asset failed" >&2
     return 1
   }
   if command -v sha256sum >/dev/null 2>&1; then
