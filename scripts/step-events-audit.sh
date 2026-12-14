@@ -82,8 +82,8 @@ index_sessions() {
   for d in "$1"/streamjson/*/; do
     [ -f "${d}events.jsonl" ] && [ ! -L "${d}events.jsonl" ] || continue
     c='' s=''
-    [ ! -f "${d}cwd" ] || read -r c <"${d}cwd" || [ -n "$c" ] || c=''
-    [ ! -f "${d}session" ] || read -r s <"${d}session" || [ -n "$s" ] || s=''
+    [ ! -f "${d}cwd" ] || read -r c <"${d}cwd"
+    [ ! -f "${d}session" ] || read -r s <"${d}session"
     case $c$s in *"$TAB"*) continue ;; esac
     printf '%s\t%s\t%s\n' "${d}events.jsonl" "$c" "$s"
   done
@@ -127,7 +127,7 @@ plan_sessions() {
       mp = int((5 * doy + 2) / 153)
       d = doy - int((153 * mp + 2) / 5) + 1
       m = mp + (mp < 10 ? 3 : -9)
-      Y = yoe + era * 400 + (m <= 2); M = m; D = d
+      cy = yoe + era * 400 + (m <= 2); cm = m; cd = d
     }
     FILENAME == ARGV[1] {
       if ($2 == ENVIRON["WT"]) { print "own\t" $1; own[$1] = 1 }
@@ -143,15 +143,15 @@ plan_sessions() {
         next
       }
       # A start of another shape matches no call, so it needs no session.
-      if ($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ && (floor == "" || $2 < floor)) floor = $2
+      if ($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ && (earliest == "" || $2 < earliest)) earliest = $2
     }
     END {
-      if (floor == "") exit
-      t = epoch(floor) - 3600
+      if (earliest == "") exit
+      t = epoch(earliest) - 3600
       sod = t % 86400
       civil((t - sod) / 86400)
       h = int(sod / 3600); mi = int(sod % 3600 / 60); sc = sod % 60
-      printf "since\t%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", Y, M, D, h, mi, sc, Y, M, D, h, mi, sc
+      printf "since\t%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", cy, cm, cd, h, mi, sc, cy, cm, cd, h, mi, sc
     }' "$work/index" "$work/claims"
 }
 
