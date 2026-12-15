@@ -134,6 +134,10 @@ func Count(ctx context.Context, root, key string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return posInt(key, v)
+}
+
+func posInt(key, v string) (int, error) {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		return 0, fmt.Errorf("setting %s is not a positive integer", key)

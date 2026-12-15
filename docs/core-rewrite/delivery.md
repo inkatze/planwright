@@ -87,7 +87,8 @@ Once a hook moves into the core, its shim runs
 digits and hyphens (any other name is denied) and the name the hook's
 `planwright-floor-gate` line and the safety-hook list use. With a verified
 copy, the launcher runs it as a child, holding it to `core_hook_time_limit`
-plus a short grace: a copy that crashes, fails or overruns denies the call
+as `config/defaults.yml` ships it (never an overlay's, which only the core
+applies) plus a short grace: a copy that crashes, fails or overruns denies the call
 (exit 2), never skips it, and so does this version's copy, or the older copy
 chosen to run, when it fails its checks. With no verified copy on the machine
 at all (no executable carrying that record naming this run's source, or a
@@ -198,6 +199,19 @@ for a writer install from a checkout of `main` it starts at the release PR's
 merge. A
 tag whose build does not reproduce its pin never gets assets, and re-running
 the workflow rebuilds the same tag; the way out is the next patch release.
+
+## Inside a tool call
+
+A hook runs inside a tool call, which must never wait on a download. With
+`PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: a
+verified copy, this version's or the last verified older one, runs as on any
+other call, and with none the call is a refusal (exit 69, or 2 on a hook
+call, saying it is not installed and naming the command that installs it),
+taken ahead of a hook's handling under *Hooks with no verified copy*. The
+shadow hook's entry sets it, so that warning reaches stderr rather than a
+`systemMessage` the entry drops, and lets the tool call proceed on that
+refusal (see [shadow-hook.md](shadow-hook.md)); a call without it installs
+the executable.
 
 ## Shims
 

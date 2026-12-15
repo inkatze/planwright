@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -85,6 +86,35 @@ type Store struct {
 	clock clock.Clock
 }
 
+// Admits says whether Open would take dir as a place for a store, by the
+// checks it makes before it creates anything there. A caller that keeps a
+// file of its own beside the store asks first.
+func Admits(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("store: %q is not an absolute directory", dir)
+	}
+	if err := outsideRepository(dir); err != nil {
+		return err
+	}
+	if release != "true" {
+		return notOperatorStore(dir)
+	}
+	return nil
+}
+
+// Present says whether dir already holds a store, creating nothing. A
+// reader that must not make a fresh, empty store asks before Open.
+func Present(dir string) error {
+	fi, err := os.Lstat(filepath.Join(dir, dbName))
+	if err != nil {
+		return fmt.Errorf("store: no store at %q: %w", dir, err)
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("store: no store at %q: its database is not a regular file", dir)
+	}
+	return nil
+}
+
 // Open opens or creates the store at o.Dir, migrating it to this
 // executable's schema.
 func Open(ctx context.Context, o Options) (*Store, error) { return openWith(ctx, o, migrations) }
@@ -96,13 +126,8 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if !readable(o.Clock) {
 		return nil, errors.New("store: want a clock that can be read")
 	}
-	if err := outsideRepository(o.Dir); err != nil {
+	if err := Admits(o.Dir); err != nil {
 		return nil, err
-	}
-	if release != "true" {
-		if err := notOperatorStore(o.Dir); err != nil {
-			return nil, err
-		}
 	}
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
@@ -654,12 +679,72 @@ func (s *Store) AddEvent(ctx context.Context, session, kind, body string) error 
 type DecisionEntry struct {
 	At      string `json:"at"`
 	Session string `json:"session"`
+	// Kind is the session's type, where one is known.
+	Kind    string `json:"kind,omitempty"`
+	Program string `json:"program,omitempty"`
+	// Event is the hook event the entry was written at, where a hook wrote it.
+	Event   string `json:"event,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	ToolUse string `json:"tool_use,omitempty"`
+	// Verb is the core verb a harness refusal names.
+	Verb    string `json:"verb,omitempty"`
 	Outcome string `json:"outcome"`
 	Tier    string `json:"tier"`
 	Class   string `json:"class,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Digest  string `json:"digest"`
+	// Floor names the floor acts an allowed call holds: a floor disagreement.
+	Floor string `json:"floor,omitempty"`
 }
+
+// Decisions returns the entries logged from since up to, not including,
+// until, oldest first. It reads each by its index row, so a line no row
+// points at (a part line, or one whose index write failed) is never an entry;
+// a row whose line is gone or is no entry is an error, not a decision left
+// out.
+func (s *Store) Decisions(ctx context.Context, since, until time.Time) ([]DecisionEntry, error) {
+	if !since.Before(until) {
+		return nil, errors.New("store: the window is empty")
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT log_offset FROM decisions WHERE at >= ? AND at < ? ORDER BY id", since.Unix(), until.Unix())
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer rows.Close()
+	var offsets []int64
+	for rows.Next() {
+		var off int64
+		if err := rows.Scan(&off); err != nil {
+			return nil, err
+		}
+		offsets = append(offsets, off)
+	}
+	if err := rows.Err(); err != nil || len(offsets) == 0 {
+		return nil, err
+	}
+	f, err := os.Open(filepath.Join(s.opts.Dir, logName))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	out := make([]DecisionEntry, 0, len(offsets))
+	for _, off := range offsets {
+		line, err := bufio.NewReader(io.NewSectionReader(f, off, 1<<62)).ReadBytes('\n')
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		var d DecisionEntry
+		if err := json.Unmarshal(line, &d); err != nil {
+			return nil, fmt.Errorf("store: the decision log holds no entry at offset %d: %w", off, err)
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// SessionID reads the session the harness says made the call, by the rules
+// SessionFor reads it, with no store row needed.
+func SessionID(hookInput []byte) (string, error) { return harnessSession(hookInput) }
 
 // LogDecision appends to the log file, then indexes the line. The write lock
 // spans both, so an index row always points at a whole line. ctx is checked

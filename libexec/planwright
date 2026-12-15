@@ -701,6 +701,32 @@ fetch_settings() {
   esac
 }
 
+# hook_limit: core_hook_time_limit from this tree's defaults file alone, in
+# whole seconds rounded up (at least 1), or 10 when it is missing or no
+# duration. It runs on every hook call, where the four-layer resolver's
+# processes cost more than the core's own decision. Skipping the overlays only
+# makes the backstop stricter: the core still answers at an overlay's limit,
+# and one raised past the default is denied sooner, never allowed.
+hook_limit() {
+  hl=$(awk '
+    /^core_hook_time_limit:/ && !seen {
+      seen = 1
+      v = $0; sub(/^core_hook_time_limit:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v)
+      gsub(/"/, "", v); sub(/[ \t]+$/, "", v)
+    }
+    END {
+      u = v; sub(/^[0-9.]+/, "", u); n = substr(v, 1, length(v) - length(u))
+      f = n; sub(/^[0-9]*/, "", f)
+      if (u !~ /^(ms|s|m|h|d)?$/ || n !~ /^(0|[1-9][0-9]*)(\.[0-9]+)?$/ || length(f) > 7) { print 10; exit }
+      m = (u == "ms") ? 0.001 : (u == "m") ? 60 : (u == "h") ? 3600 : (u == "d") ? 86400 : 1
+      s = (n + 0) * m; c = int(s); if (c < s) c++; if (c < 1) c = 1; print c
+    }' "$root/config/defaults.yml" 2>/dev/null)
+  case $hl in
+    '' | *[!0-9]*) hl=10 ;;
+  esac
+  printf '%s\n' "$hl"
+}
+
 # run_copy <exe> <args...>: run a verified copy. A hook call runs it as a
 # child bounded past the hook time limit, so a copy that crashes, fails or
 # overruns denies rather than letting the call through; a verb execs it.
@@ -708,7 +734,7 @@ run_copy() {
   rc_exe=$1
   shift
   if [ -n "$hook_name" ]; then
-    rc_limit=$(seconds "$(knob core_hook_time_limit duration 10s)")
+    rc_limit=$(hook_limit)
     # The core answers at its own limit; this bound only catches one that
     # does not.
     rc_limit=$((rc_limit + 2))
@@ -819,6 +845,10 @@ if last_verified; then
   check_copy "$home/$older/$os-$arch/planwright" '' "$home/$older"
   run_copy "$home/$older/$os-$arch/planwright" "$@"
 fi
+# A tool call must never wait on a download: with PLANWRIGHT_CORE_NO_FETCH
+# set, no verified copy is a refusal, ahead of a hook's own no-copy handling.
+[ -z "${PLANWRIGHT_CORE_NO_FETCH:-}" ] \
+  || die "the core executable for planwright $version is not installed and PLANWRIGHT_CORE_NO_FETCH is set; run $root/libexec/planwright --version without it to fetch it"
 [ -z "$hook_name" ] || no_copy
 read_pin || die "$pin_err"
 fetch_settings

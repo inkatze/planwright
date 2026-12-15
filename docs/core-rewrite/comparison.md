@@ -7,7 +7,9 @@ one harness, `scripts/core-compare.sh`, over cases the slice records.
 
 ## A slice's recorded cases
 
-Each slice keeps one directory, `core/compare/<slice>/`:
+Each slice keeps one directory, `core/compare/<slice>/` (or, for a slice
+whose core side needs the executable, one with its own test's fixtures; see
+below):
 
 ```text
 core/compare/<slice>/
@@ -143,6 +145,12 @@ repository's slices. A slice reaching the core that way names
 `PLANWRIGHT_CORE_HOME` in its `pass`. The build needs the pinned Go, which
 `mise` installs wherever the suite runs.
 
+The shadow hook's slice is not under `core/compare/`: its own test,
+`tests/test-core-shadow-hook.sh`, builds the core, installs it in a staged
+tree the way the launcher does, and runs `check --root` on that tree and its
+own fixtures, with the data home in the slice's `pass` (see
+[shadow-hook.md](shadow-hook.md)).
+
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an
 invalid `PLANWRIGHT_CORE_COMPARE_TIMEOUT` among them), a side that cannot be
@@ -153,8 +161,10 @@ or one missing `Time::HiRes` with a monotonic clock, `POSIX` or `File::Path`;
 
 ## What a slice does
 
-1. Record its cases under `core/compare/<slice>/`, covering every documented
-   exit code and the entry point's usual calls.
+1. Record its cases under `core/compare/<slice>/` (a slice whose core side
+   needs the executable: with its own test's fixtures), covering every
+   documented exit code and the entry point's usual calls.
 2. Run `record`, review `comparison.tsv` (every row `same`) and commit it.
-3. Let the suite's `check` pass on every platform before the shim replaces the
-   body. Removing the shell original stays a human-directed step.
+3. Let the suite's `check` (or, for a slice kept with its test, that test)
+   pass on every platform before the shim replaces the body. Removing the
+   shell original stays a human-directed step.

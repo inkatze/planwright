@@ -41,8 +41,11 @@
 # THE CONTRACT TABLE below is this guard's own knowledge and the reason it can
 # be trusted: each row was read out of the CLI's payload construction and
 # dispatch sites rather than the published docs, which omit `WorktreeCreate`'s
-# input schema and have drifted on several others. Adding a row is a deliberate
-# act — it asserts you checked what silence means on that event.
+# input schema and have drifted on several others. The one exception is
+# `PermissionDenied`, whose input could not be read out of the CLI and comes
+# from the published hooks reference (tests/fixtures/hook-payloads/README.md).
+# Adding a row is a deliberate act — it asserts you checked what silence means
+# on that event.
 #
 # IT RUNS THE HOOKS IT CHECKS, AS REGISTERED. Proving a decision hook satisfies
 # its output contract means feeding it the event's fixture and reading what
@@ -104,6 +107,7 @@ Stop|proceeds|decision|
 StopFailure|proceeds|observation|
 Notification|proceeds|observation|
 PermissionRequest|proceeds|decision|
+PermissionDenied|proceeds|decision|
 UserPromptSubmit|proceeds|decision|
 WorktreeCreate|refuses|decision|worktree path
 WorktreeRemove|proceeds|observation|
