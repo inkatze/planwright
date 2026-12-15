@@ -288,6 +288,37 @@ func (c *call) printed(out []byte) map[string][]string {
 	return got
 }
 
+// listing is a run directory's record files as one read found them.
+type listing struct {
+	files map[string][]byte
+	names []string
+}
+
+// listPrinted reads each held run's record files once, and refuses a record
+// the body printed that this reading does not hold.
+func (c *call) listPrinted(runs []store.StepRun, printed map[string][]string) (map[string]listing, error) {
+	listed := map[string]listing{}
+	for _, r := range runs {
+		files, names, err := recordFiles(c.dir, r.Run)
+		if err != nil {
+			return nil, err
+		}
+		listed[r.Run] = listing{files, names}
+	}
+	for run, names := range printed {
+		l, ok := listed[run]
+		if !ok {
+			return nil, fmt.Errorf("%w: the body printed a record of run %s, which the machine does not hold", steps.ErrRefused, run)
+		}
+		for _, n := range names {
+			if !slices.Contains(l.names, n) {
+				return nil, fmt.Errorf("%w: the body printed %s of run %s, which it never wrote", steps.ErrRefused, n, run)
+			}
+		}
+	}
+	return listed, nil
+}
+
 // take moves the machine by each record file a retained body printed it
 // wrote, stores the record with the core's stamps and rewrites its file to
 // match. A record the machine refuses is set aside with the others printed
@@ -301,22 +332,13 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 	now := c.Clock.Now()
 	end, _ := c.head(ctx)
 	printed := c.printed(out)
-	for run, names := range printed {
-		if !slices.ContainsFunc(runs, func(r store.StepRun) bool { return r.Run == run }) {
-			return fmt.Errorf("%w: the body printed a record of run %s, which the machine does not hold", steps.ErrRefused, run)
-		}
-		for _, n := range names {
-			if _, err := c.dir.Lstat(filepath.Join(run, n)); err != nil {
-				return fmt.Errorf("%w: the body printed %s of run %s, which it never wrote", steps.ErrRefused, n, run)
-			}
-		}
+	listed, err := c.listPrinted(runs, printed)
+	if err != nil {
+		return err
 	}
 	for _, r := range runs {
-		files, names, err := recordFiles(c.dir, r.Run)
-		if err != nil {
-			return err
-		}
-		fresh := slices.DeleteFunc(names, func(n string) bool {
+		files, names := listed[r.Run].files, listed[r.Run].names
+		fresh := slices.DeleteFunc(slices.Clone(names), func(n string) bool {
 			return !slices.Contains(printed[r.Run], n) ||
 				slices.ContainsFunc(r.Records, func(rec store.StepRecord) bool { return rec.Name == n })
 		})
