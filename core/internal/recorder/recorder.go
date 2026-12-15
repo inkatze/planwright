@@ -83,6 +83,11 @@ type Recorder struct {
 
 	// putFile writes a record file; a test replaces it to make it fail.
 	putFile func(path string, body []byte) error
+	// switchState reads the live switch; a test replaces it to count reads.
+	switchState func(context.Context, *store.Store) (string, error)
+	// dropBegin clears a step's begin reading; a test replaces it to make
+	// it fail.
+	dropBegin func(ctx context.Context, worktree, run, point, step string) error
 }
 
 // call is one invocation of a script.
@@ -132,7 +137,13 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 	unread := err != nil
 	state := ""
 	if mech != nil {
-		state, err = st.SwitchState(ctx, steps.Slice.Name)
+		read := r.switchState
+		if read == nil {
+			read = func(ctx context.Context, st *store.Store) (string, error) {
+				return st.SwitchState(ctx, steps.Slice.Name)
+			}
+		}
+		state, err = read(ctx, st)
 		unread = err != nil
 	}
 	if unread && c.wasLive() {

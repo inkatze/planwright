@@ -829,8 +829,8 @@ jobs:
   # image: it needs the Claude CLI and Go to build the core the step shims
   # exec, none of the rest of the suite's toolchain, so it carries only its own
   # setup and the suite shards no longer repeat it. Alpine's go defaults to
-  # GOTOOLCHAIN=local; auto lets it fetch the version core/go.mod names,
-  # checked against the Go checksum database.
+  # GOTOOLCHAIN=local; auto lets it fetch the version core/go.mod names when
+  # its own is older, checked against the Go checksum database.
   alpine-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

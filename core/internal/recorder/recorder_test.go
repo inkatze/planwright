@@ -659,8 +659,25 @@ func TestStampsLeftToTheCoreBeforeTheSwitchTurnsOn(t *testing.T) {
 	}
 	// With no store there is nowhere to keep a begin.
 	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
-	if rc, _, errw := f.run(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "vet"); rc != exitFailed || !strings.Contains(errw, "store") {
+	if rc, _, errw := f.run(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "vet"); rc != exitFailed || !strings.Contains(errw, "no store it can read") {
 		t.Errorf("a begin with no store: exit %d, %q", rc, errw)
+	}
+}
+
+// A begin reading that cannot be cleared once the record is written costs
+// a warning, not the record.
+func TestABeginLeftUnclearedIsAWarning(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	run := f.must(StepRecord, "new-run")
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.rec.dropBegin = func(context.Context, string, string, string, string) error { return errors.New("store busy") }
+	rc, _, errw := f.run(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+	if rc != exitOK || !strings.Contains(errw, "warning: the step's begin reading was not cleared: store busy") {
+		t.Errorf("a begin left uncleared: exit %d, %q", rc, errw)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(run), "001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the record was lost to the warning: %v", err)
 	}
 }
 

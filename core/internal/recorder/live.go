@@ -474,7 +474,7 @@ func (c *call) offBegin(ctx context.Context) int {
 		return c.refuse(beginUsage)
 	}
 	if c.st == nil {
-		return c.fail(exitFailed, errors.New("begin: the core's store cannot be opened, so there is nowhere to keep the step's begin"))
+		return c.fail(exitFailed, errors.New("begin: the core has no store it can read, so there is nowhere to keep the step's begin"))
 	}
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
@@ -545,7 +545,11 @@ func (c *call) offWrite(ctx context.Context) int {
 	if began {
 		// The record is written; a begin left behind is only replaced by the
 		// step's next begin.
-		if err := c.st.DropStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"]); err != nil {
+		drop := c.dropBegin
+		if drop == nil {
+			drop = c.st.DropStepBegin
+		}
+		if err := drop(ctx, c.worktree, f["--run"], f["--point"], f["--step"]); err != nil {
 			fmt.Fprintf(c.Err, "%s.sh: warning: the step's begin reading was not cleared: %v\n", c.script, err)
 		}
 	}
