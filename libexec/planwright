@@ -666,14 +666,18 @@ fetch_settings() {
     # file the repository tracks; the operator's layers count. Git's own
     # variables are cleared as the resolver clears them, or a hook's GIT_DIR
     # would hide the file from the check while config-get still reads it; the
-    # match ignores case, since a case-insensitive filesystem opens a tracked
-    # variant under the machine-local name.
+    # match ignores case across the whole path, since a case-insensitive
+    # filesystem opens a tracked variant of the file or of its directory under
+    # the machine-local name. Without `top`, git matches the directory prefix
+    # case-sensitively, and on macOS that prefix takes the on-disk case, which
+    # a tracked `.Claude/x` sets.
     fs_skip=,repo-tracked,
     if [ -z "${PLANWRIGHT_LOCAL_CONFIG:-}" ] && [ -x "$root/scripts/resolve-overlay-root.sh" ]; then
       fs_dir=$("$root/scripts/resolve-overlay-root.sh" machine-local 2>/dev/null) || fs_dir=''
       if [ -n "$fs_dir" ] && (
         unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-        cd "$fs_dir" && git ls-files --error-unmatch -- ':(icase)planwright.local.yml'
+        cd "$fs_dir" && fs_prefix=$(git rev-parse --show-prefix) \
+          && git ls-files --error-unmatch -- ":(top,icase,literal)${fs_prefix}planwright.local.yml"
       ) >/dev/null 2>&1; then
         fs_skip=,repo-tracked,machine-local,
       fi
