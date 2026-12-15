@@ -2928,6 +2928,15 @@ run_v 1 "$anchor_root/fixture"
 has "anchor mismatch"
 printf '%s\n' '' '## Amendment log' '' '### Amendment 2 (DRAFT, not signed)' '' \
   'Anchor re-review: pending' >>"$anchor_root/fixture/kickoff-brief.md"
+# Off the bundle's amendment branch the draft parks nothing.
+unset GITHUB_ACTIONS GITHUB_HEAD_REF
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+lacks "anchor re-review pending"
+# On it (named as a pull_request run in Actions names it), the drift parks.
+GITHUB_ACTIONS=true
+GITHUB_HEAD_REF=planwright/fixture/amendment-2
+export GITHUB_ACTIONS GITHUB_HEAD_REF
 run_v 0 "$anchor_root/fixture"
 lacks "anchor mismatch"
 has "WARN fixture: anchor re-review pending: the kickoff brief's open draft amendment \"Amendment 2 (DRAFT, not signed)\""
@@ -2960,6 +2969,7 @@ draft_log
 run_v 1 "$anchor_root/fixture"
 has "anchor mismatch"
 lacks "anchor re-review pending"
+unset GITHUB_ACTIONS GITHUB_HEAD_REF
 
 # --- stable-ID baseline is the merge base, not origin/main's tip ---
 # A branch cut before main gained an ID must not read that ID as its own

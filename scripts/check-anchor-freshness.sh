@@ -39,7 +39,9 @@
 #     brief's last amendment-log entry carrying `Anchor re-review: pending`
 #     with no anchor line after it (spec_parse_open_draft_amendment). It is
 #     narrower still: a clean mismatch only, since a draft moves content and
-#     nothing else. The next anchor record, its sign-off, ends it.
+#     nothing else, and only on the bundle's own amendment branch, so a task
+#     branch carrying the marker still fails CI before any ready flip or
+#     merge gate sees it. The next anchor record, its sign-off, ends it.
 #
 # Execution safety (REQ-D1.5). A recorded command is DATA. It is matched
 # against the sanctioned grammar and the tool is then invoked with a parsed,
@@ -157,6 +159,30 @@ specs_root=$(cd "$specs_root" && pwd -P) || exit 2
 # corpus in no working tree has none.
 tree_root=$(cd "$specs_root" && /bin/sh "$script_dir/resolve-root.sh" repo --checkout 2>/dev/null) \
   || tree_root=""
+
+# The branch the checked tree stands for, which scopes the draft park. A
+# pull_request run in Actions checks out a detached merge commit, so there the
+# PR's head branch is read from the runner's GITHUB_HEAD_REF.
+checked_branch=
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GITHUB_HEAD_REF:-}" ]; then
+  checked_branch=$GITHUB_HEAD_REF
+elif [ -n "$tree_root" ]; then
+  checked_branch=$(git -C "$tree_root" symbolic-ref --quiet --short HEAD 2>/dev/null) \
+    || checked_branch=
+fi
+
+# on_amendment_branch <bundle> — the checked tree is that bundle's own
+# amendment branch, planwright/<bundle>/amendment-<digits>. The bundle name is
+# already screened to the identifier grammar, so it is glob-free here.
+on_amendment_branch() {
+  case $checked_branch in
+    "planwright/$1/amendment-"*) ;;
+    *) return 1 ;;
+  esac
+  case ${checked_branch#"planwright/$1/amendment-"} in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
 
 # `--baseline` screen (REQ-D1.5). A ref reaches `git` as a single argument and
 # is never interpolated, but a value that begins with `-` would still be read
@@ -526,18 +552,23 @@ for dir in "$@"; do
         else
           mm_parked=$parked
           mm_reason=
-          if [ "$parked" = no ] \
+          if [ "$parked" = no ] && on_amendment_branch "$name" \
             && fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
             && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
             && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
             mm_parked=yes
             mm_reason="anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off"
           fi
-          # --mismatches is the validator's view: only an unparked stale anchor,
-          # as `recorded<TAB>recomputed`, the same two values the table prints.
+          # --mismatches is the validator's view: an unparked stale anchor as
+          # `recorded<TAB>recomputed`, the same two values the table prints,
+          # and a draft-parked one as `draft-parked<TAB><entry heading>`.
           if [ "$mismatch_only" -eq 1 ]; then
-            [ "$mm_parked" = yes ] || printf '%s\t%s\n' \
-              "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
+            if [ "$mm_parked" = no ]; then
+              printf '%s\t%s\n' \
+                "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
+            elif [ -n "$mm_reason" ]; then
+              printf 'draft-parked\t%s\n' "$(spec_parse_printable "$draft_head")"
+            fi
           fi
           report_recompute "$name" "$mm_parked" \
             "anchor mismatch: recorded $recorded, recomputed $got" "$mm_reason"

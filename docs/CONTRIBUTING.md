@@ -619,7 +619,8 @@ depends on the edit: an expression-only one takes the dated `## Changelog`
 entry plus a marked `Class: expression-only` self-re-anchor entry in the same
 commit; a meaning-class one goes back through `/spec-kickoff`, and its draft
 commits before that walk only parked: the `Anchor re-review: pending` brief
-entry in a format-version 2 or 3 bundle, the `tasks.md` bullet in version 1
+entry in a format-version 2 or 3 bundle, honoured on its
+`planwright/<spec>/amendment-<n>` branch alone, the `tasks.md` bullet in version 1
 (*The amendment ritual* in `doctrine/spec-format.md`). An entry
 recorded before the 2026-07-26 header-`**Status:**` exclusion (or with the
 interim whole-file form) mismatches over content nobody edited and takes the

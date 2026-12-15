@@ -752,11 +752,24 @@ drafted_v2() {
   printf '\nThe drafted amendment text.\n' >>"$1/$2/design.md"
 }
 
-# 13a. An open draft parks the mismatch, names its entry, and keeps the
-#      validator's view of the bundle empty.
+# The park is honoured only on the bundle's own amendment branch. A fixture
+# outside git names that branch the way a pull_request run in Actions does;
+# the runner's own values must not leak into the off-branch cases.
+unset GITHUB_ACTIONS GITHUB_HEAD_REF
+on_branch() { # <branch>
+  GITHUB_ACTIONS=true
+  GITHUB_HEAD_REF=$1
+  export GITHUB_ACTIONS GITHUB_HEAD_REF
+}
+on_amendment() { on_branch "planwright/$1/amendment-2"; }
+off_branch() { unset GITHUB_ACTIONS GITHUB_HEAD_REF; }
+
+# 13a. An open draft on its amendment branch parks the mismatch, names its
+#      entry, and hands the validator the entry rather than the hashes.
 f13="$tmp/f13/specs"
 drafted_v2 "$f13" amending
 draft_entry "$f13" amending
+on_amendment amending
 run_guard "$f13"
 assert_rc "an open draft amendment parks a v2 anchor mismatch" 0
 assert_has "the parked bundle is a known-parked notice" "known-parked (anchor re-review pending"
@@ -764,7 +777,29 @@ assert_has "the notice names the open draft entry" "Amendment 2 (DRAFT, not sign
 assert_has "the notice still names the mismatch" "anchor mismatch: recorded"
 run_guard "$f13" --mismatches
 assert_rc "--mismatches runs clean on a draft-parked bundle" 0
-[ -z "$OUT" ] || fail "--mismatches reported a draft-parked bundle: $OUT"
+[ "$OUT" = "draft-parked	Amendment 2 (DRAFT, not signed)" ] \
+  || fail "--mismatches did not name the draft-parked entry: $OUT"
+
+# 13a-ii. Off the bundle's amendment branch the same draft parks nothing:
+#         no branch, a task branch, another spec's amendment branch, a
+#         non-numeric amendment suffix, and a head ref outside Actions.
+off_branch
+run_guard "$f13"
+assert_rc "with no amendment branch the draft does not park" 1
+assert_lacks "no park off the amendment branch" "known-parked"
+run_guard "$f13" --mismatches
+assert_has "--mismatches reports the drift off the amendment branch" "$("$ANCHOR" "$f13/amending")"
+for ref in planwright/amending/task-1 planwright/other/amendment-2 \
+  planwright/amending/amendment-2x planwright/amending/amendment- \
+  planwright/amending/spec; do
+  on_branch "$ref"
+  run_guard "$f13"
+  assert_rc "the draft does not park on $ref" 1
+done
+on_amendment amending
+unset GITHUB_ACTIONS
+run_guard "$f13"
+assert_rc "a head ref outside an Actions run is not read" 1
 
 # 13b. Format-version 3 takes version 2's park.
 f13v3="$tmp/f13v3/specs"
@@ -773,6 +808,7 @@ declare_v "$f13v3" amending 3
 awk '!/^\*\*Format-version:\*\* 2$/' "$f13v3/amending/requirements.md" >"$f13v3/r.new"
 mv "$f13v3/r.new" "$f13v3/amending/requirements.md"
 draft_entry "$f13v3" amending
+on_amendment amending
 run_guard "$f13v3"
 assert_rc "a format-version 3 bundle takes the draft park" 0
 
@@ -780,6 +816,7 @@ assert_rc "a format-version 3 bundle takes the draft park" 0
 #      is refused, and --mismatches reports it to the validator.
 f13n="$tmp/f13n/specs"
 drafted_v2 "$f13n" signedonly
+on_amendment signedonly
 run_guard "$f13n"
 assert_rc "a signed v2 bundle with drift and no draft is refused" 1
 assert_lacks "no park is claimed without a draft" "known-parked"
@@ -788,6 +825,7 @@ assert_has "--mismatches reports the unparked drift" "$("$ANCHOR" "$f13n/signedo
 f13m="$tmp/f13m/specs"
 drafted_v2 "$f13m" unmarked
 draft_entry "$f13m" unmarked ''
+on_amendment unmarked
 run_guard "$f13m"
 assert_rc "a draft entry without the marker line does not park" 1
 
@@ -798,6 +836,7 @@ f13s="$tmp/f13s/specs"
 drafted_v2 "$f13s" signing
 draft_entry "$f13s" signing
 sign_draft "$f13s" signing "$("$ANCHOR" "$f13s/signing")"
+on_amendment signing
 run_guard "$f13s"
 assert_rc "the signed amendment recomputes green" 0
 assert_lacks "a signed amendment is not parked" "known-parked"
@@ -811,6 +850,7 @@ f13l="$tmp/f13l/specs"
 drafted_v2 "$f13l" superseded-draft
 draft_entry "$f13l" superseded-draft
 append_entry "$f13l" superseded-draft "$stale"
+on_amendment superseded-draft
 run_guard "$f13l"
 assert_rc "an earlier draft does not park a later signed entry's drift" 1
 
@@ -820,17 +860,20 @@ f13f="$tmp/f13f/specs"
 drafted_v2 "$f13f" fenced
 printf '%s\n' '' '### Amendment 2 (DRAFT, not signed)' '' '```markdown' \
   'Anchor re-review: pending' '```' >>"$f13f/fenced/kickoff-brief.md"
+on_amendment fenced
 run_guard "$f13f"
 assert_rc "a fenced marker does not park" 1
 f13o="$tmp/f13o/specs"
 drafted_v2 "$f13o" offlog
 printf '%s\n' '' '## Risk register' '' '### A risk' '' 'Anchor re-review: pending' \
   >>"$f13o/offlog/kickoff-brief.md"
+on_amendment offlog
 run_guard "$f13o"
 assert_rc "a marker outside the amendment log does not park" 1
 f13i="$tmp/f13i/specs"
 drafted_v2 "$f13i" indented
 draft_entry "$f13i" indented '  Anchor re-review: pending'
+on_amendment indented
 run_guard "$f13i"
 assert_rc "an indented marker does not park" 1
 
@@ -841,6 +884,7 @@ make_bundle "$f13v1" legacy Ready 'A requirement body.'
 write_entry "$f13v1" legacy "$("$ANCHOR" "$f13v1/legacy")"
 printf '\nThe drafted amendment text.\n' >>"$f13v1/legacy/design.md"
 draft_entry "$f13v1" legacy
+on_amendment legacy
 run_guard "$f13v1"
 assert_rc "a version 1 bundle is not parked by the brief marker" 1
 
@@ -850,6 +894,7 @@ f13g="$tmp/f13g/specs"
 drafted_v2 "$f13g" badform
 write_entry "$f13g" badform "$stale" "scripts/spec-anchor.sh specs/other"
 draft_entry "$f13g" badform
+on_amendment badform
 run_guard "$f13g"
 assert_rc "an open draft does not park a non-sanctioned command form" 1
 assert_lacks "no park on a non-mismatch failure" "known-parked"
@@ -858,6 +903,7 @@ drafted_v2 "$f13u" halfentry
 printf '%s\n' '' '### A half-written entry' '' "Anchor: \`$stale\` — computed as" \
   >>"$f13u/halfentry/kickoff-brief.md"
 draft_entry "$f13u" halfentry
+on_amendment halfentry
 run_guard "$f13u"
 assert_rc "an open draft does not park an unparseable most recent entry" 1
 assert_has "the unparseable entry is the reported cause" "most recent anchor entry does not parse"
@@ -868,17 +914,21 @@ f13e="$tmp/f13e/specs"
 drafted_v2 "$f13e" escaped
 printf '%s\n' '' "### Amendment 2 ${esc}[31mDRAFT" '' 'Anchor re-review: pending' \
   >>"$f13e/escaped/kickoff-brief.md"
+on_amendment escaped
 run_guard "$f13e"
 assert_rc "an escaped heading still parks" 0
 case $OUT in
   *"$esc"*) fail "the draft-park notice echoed a raw ESC byte from the entry heading" ;;
   *) ;;
 esac
+off_branch
 
 # 13j. In a repository, the same guard both the pre-commit mirror and CI run
 #      (the no-argument form, against origin/main): an open draft commits
-#      under the park, the same bundle without the draft is refused at commit,
-#      and the CI form refuses a signed bundle whose anchor drifted.
+#      under the park on its amendment branch, the same bundle without the
+#      draft is refused at commit, the draft is refused on a task branch and
+#      on a detached checkout outside Actions, and the CI form refuses a signed
+#      bundle whose anchor drifted.
 r13="$tmp/r13"
 mkrepo "$r13"
 mkdir -p "$r13/specs"
@@ -887,6 +937,7 @@ declare_v "$r13/specs" amended 2
 write_entry "$r13/specs" amended "$("$ANCHOR" "$r13/specs/amended")"
 commit_all "$r13" "seed"
 git -C "$r13" update-ref refs/remotes/origin/main HEAD
+git -C "$r13" -c core.hooksPath=/dev/null checkout -q -b planwright/amended/amendment-2
 mkdir -p "$tmp/hooks13"
 printf '%s\n' '#!/bin/sh' "exec /bin/sh '$GUARD'" >"$tmp/hooks13/pre-commit"
 chmod +x "$tmp/hooks13/pre-commit"
@@ -915,7 +966,30 @@ git -C "$r13" update-ref refs/remotes/origin/main HEAD~1
 
 RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
-assert_rc "the CI form honours the open draft" 0
+assert_rc "the CI form honours the open draft on its amendment branch" 0
+
+# The same tree on a task branch, or detached with no Actions head ref,
+# parks nothing; detached under Actions, the PR's head branch decides.
+git -C "$r13" -c core.hooksPath=/dev/null checkout -q -b planwright/amended/task-3
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "the draft does not park on a task branch" 1
+assert_has "the task-branch refusal is the anchor mismatch" "anchor mismatch"
+git -C "$r13" -c core.hooksPath=/dev/null checkout -q --detach
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "the draft does not park on a detached checkout outside Actions" 1
+on_branch planwright/amended/amendment-2
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "a detached Actions checkout of the amendment PR parks the draft" 0
+on_branch planwright/amended/task-3
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "a detached Actions checkout of a task PR does not park it" 1
+off_branch
+git -C "$r13" -c core.hooksPath=/dev/null checkout -q planwright/amended/amendment-2
+
 sign_draft "$r13/specs" amended "$("$ANCHOR" "$r13/specs/amended")"
 commit_hooked "sign amendment 2"
 assert_rc "the signed amendment commits" 0

@@ -673,17 +673,22 @@ outside a fence, the exact line
 Anchor re-review: pending
 ```
 
-and no `Anchor:` line follows that entry's heading. While it stands, the
-guard reports the mismatch as a known-parked notice naming the entry, and
-the validator warns that the draft is open. The park is deliberately
-narrow:
+and no `Anchor:` line follows that entry's heading. While it stands on the
+bundle's own amendment branch, the guard reports the mismatch as a
+known-parked notice naming the entry, and the validator warns that the
+draft is open. The park is deliberately narrow:
 
+- It holds only where the checked tree is `planwright/<spec>/amendment-<n>`
+  for this bundle: the checked-out branch, or in a GitHub Actions pull
+  request run, the PR's head branch. Anywhere else, a task branch included,
+  the marker parks nothing and the mismatch fails CI, so no ready flip or
+  merge gate downstream of CI meets a parked bundle.
 - It covers a clean anchor mismatch only. An unparseable latest entry, a
   non-sanctioned command form, an unresolvable tool, and an anchored edit
   with no dated Changelog entry still fail.
-- It never reaches execution or readiness: the dispatch gate and the
-  spec PR's readiness check recompute the anchor themselves and refuse the
-  mismatch until the walk signs off.
+- It never reaches execution: the dispatch gate recomputes the anchor
+  itself and refuses the mismatch until the walk signs off, and so does
+  mission control's readiness check on the spec PR.
 - It ends at the sign-off with no separate step. The walk's record, written
   into the entry or as a later one, is an `Anchor:` line after the marker;
   from then on the bundle is signed again and any drift fails, locally and
@@ -1553,8 +1558,9 @@ bundle would have to migrate to:
 - 2026-12-14 — A format-version 2 or 3 bundle gains a park for an unsigned
   amendment draft: the brief's last amendment-log entry carrying the
   `Anchor re-review: pending` line, with no anchor record after it, turns
-  the freshness guard's clean anchor mismatch into a known-parked notice
-  until the walk's sign-off records an anchor (*The amendment ritual*).
+  the freshness guard's clean anchor mismatch into a known-parked notice on
+  the bundle's own amendment branch until the walk's sign-off records an
+  anchor (*The amendment ritual*).
   Version 2 had no park, since its `## Awaiting input` admits no
   non-reference bullet. **No version bump:** the line is optional, a bundle
   without it reads as before, and the dispatch gate is unchanged.

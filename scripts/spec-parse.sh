@@ -27,7 +27,7 @@
 #   spec_parse_open_draft_amendment
 #                               the brief's open, unsigned amendment draft: the
 #                               format-version 2 and 3 anchor park, read by
-#                               the freshness guard and the validator
+#                               the freshness guard
 #   spec_parse_format_arm       the declared Format-version to rule-arm map
 #                               every version-keyed script selects through
 #   spec_parse_repository_map   each task block's version 3 `Repository:`

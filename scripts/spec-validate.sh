@@ -1279,7 +1279,9 @@ lexical_parent() {
 # The recompute is the guard's own, reached through its --mismatches mode, so
 # the recorded and recomputed values are the ones `mise run check` prints. A
 # Draft, a terminal bundle, a parked one and a bundle with no recorded anchor
-# print nothing there, so they stay as they were.
+# print nothing there, so they stay as they were, except a mismatch the guard
+# parked for an open amendment draft, which is a warning naming the entry so
+# an open draft never hides.
 anchor_findings() {
   afdir=$1
   [ -f "$script_dir/check-anchor-freshness.sh" ] || return 0
@@ -1293,17 +1295,13 @@ anchor_findings() {
   [ -n "$afout" ] || return 0
   afrec=${afout%%	*}
   afgot=${afout#*	}
+  if [ "$afrec" = draft-parked ]; then
+    printf 'soft\tanchor re-review pending: the kickoff brief'"'"'s open draft amendment "%s" parks the stale anchor on this amendment branch until its sign-off records an anchor\n' \
+      "$(sanitize_printable "$afgot" "(unprintable)")" >>"$fnd"
+    return 0
+  fi
   printf 'gap\tanchor mismatch: recorded %s, recomputed %s (the kickoff brief'"'"'s anchor no longer matches the bundle: re-anchor per /spec-kickoff, or restore the anchored content)\n' \
     "$afrec" "$afgot" >>"$fnd"
-}
-
-# draft_park_findings <dir> — the format-version 2 and 3 park the guard's
-# --mismatches view stays silent on, surfaced as a warning so an open draft
-# never hides. The caller gates on the version and a signed-off status.
-draft_park_findings() {
-  dphead=$(spec_parse_open_draft_amendment "$1/kickoff-brief.md" 2>/dev/null) || return 0
-  printf 'soft\tanchor re-review pending: the kickoff brief'"'"'s open draft amendment "%s" parks the anchor-freshness recompute until its sign-off records an anchor\n' \
-    "$(sanitize_printable "$dphead" "(unprintable)")" >>"$fnd"
 }
 
 # validate_bundle <dir> <name> — run every bundle check, print the
@@ -1621,11 +1619,6 @@ validate_bundle() {
   [ "$range_ok" -eq 0 ] || citation_range_findings "$bdir" "$bname"
   baseline_checks "$bdir"
   anchor_findings "$bdir"
-  if [ "$bundle_ver" = "2" ]; then
-    case $declared_status in
-      Ready | Active | Done) draft_park_findings "$bdir" ;;
-    esac
-  fi
 
   # Severity mapping (D-25): warnings on Draft and on the frozen terminal
   # records; errors on the signed-off live statuses (Ready, Active, Done —
