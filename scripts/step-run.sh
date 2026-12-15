@@ -6,7 +6,7 @@
 # doctrine/custom-steps.md is the normative home of every rule applied here
 # (*Hosting*, *Expensive checks*, *Resume continuation*, *Records*); this
 # header pins the mechanics it delegates. Skill and prompt steps stay with the
-# runner session, which times an in-session one through begin and end;
+# runner session, which times an in-session skill through begin and end;
 # scripts/step-record.sh owns every record read and write,
 # scripts/step-pool.sh every slot, scripts/resolve-steps.sh every resolution
 # and context rendering.
@@ -20,7 +20,7 @@
 #       --step <id> [--refire-of <point>] [--backend <name>] [--session <id>]
 #   step-run.sh [--worktree <dir>] begin --run <id> --point <point>
 #       --step <id> [--owner <pid>] [--refire-of <point>] [--backend <name>]
-#       [--session <id>] [--degraded <backend>]
+#       [--session <id>]
 #   step-run.sh [--worktree <dir>] end --run <id> --point <point>
 #       --step <id> [--exit <code>] [--timed-out <seconds>]
 #       [--outcome <outcome>] [--output <file>] [--session <id>]
@@ -36,8 +36,8 @@
 #   --owner     the slot owner, the unit session's long-lived process (the
 #               shell tool's parent, `$PPID`), never a short-lived shell;
 #               a command step's begin requires it, a skill's refuses it.
-#   --exit      a command step's end requires it; --outcome a skill's or
-#               prompt's (below), and each refuses the other.
+#   --exit      a command step's end requires it; --outcome a skill's
+#               (below), and each refuses the other.
 #
 # resolve   run resolve-steps.sh over the points with --explain and the
 #           attendance flag, pass its stdout, stderr, and exit through, and
@@ -101,16 +101,19 @@
 #           nothing again. The re-fire, backend, owner, pool, target, and
 #           hosting come from begin, never the resolved row; end refuses the
 #           flags.
-#           A skill or prompt step the unit's own session hosts (its row
-#           in-session, or isolated with --degraded naming the backend that
-#           could not spawn a session) takes begin and end too, with no slot,
-#           backend, re-fire, or line: begin stamps the start and head and
-#           prints `begun<TAB><start><TAB>in-session<TAB><session>`; end
-#           --outcome (passed, applied, halted, or failed: the step's own
-#           handoff) writes the record with start source `begin`, so the
-#           truth check judges the outcome against the head move. end exits
-#           0 for passed or applied, 1 otherwise; --exit and --timed-out are
-#           a command's, --outcome a skill's or prompt's.
+#           A skill step whose row is in-session takes begin and end too,
+#           with no slot, backend, re-fire, or line: begin stamps the start
+#           and head and prints `begun<TAB><start><TAB>in-session<TAB>
+#           <session>`; end --outcome (passed, applied, halted, or failed:
+#           the step's own handoff) first claims the begin, renaming it to
+#           runner-claimed-<point>-<step>, so a second end finds none, then
+#           writes the record with start source `begin`, so the truth check
+#           judges the outcome against the head move and the events audit the
+#           start against the Skill call. The claim is spent whether or not
+#           the record is written; a begin whose session died is closed with
+#           end --outcome failed. --exit and --timed-out are a command's,
+#           --outcome a skill's. A prompt step, or a skill hosted isolated
+#           whose session could not be spawned, keeps the hand-written record.
 # audit     read-only: compare the configured cadence with the records, so a
 #           hand-on boundary catches a skipped point or step whoever skipped
 #           it. Resolves the in-run points from pre-implementation through
@@ -191,16 +194,18 @@
 #
 # Runner state lives beside the run's records as `runner-*` files, which
 # step-record.sh never reads but for a pending begin's head (the start head
-# of a write that omits --head): runner-rows-<point>, runner-resume
-# (`<first run><TAB><point><TAB><chain runs>`), and
-# runner-pending-<point>-<step>, each written through a temporary file and
+# of a write that omits --head) and a claimed begin (start source `begin`):
+# runner-rows-<point>, runner-resume (`<first run><TAB><point><TAB><chain
+# runs>`), runner-pending-<point>-<step>, and runner-claimed-<point>-<step>
+# (a pending begin end has taken), each written through a temporary file and
 # refused as a symbolic link. They are untrusted like the records: a row runs
 # only after resolve-steps.sh --line accepts its location and args.
 #
-# Exit: 0 the step passed or was skipped, or the verb succeeded · 1 the step
-# failed (its record written) · 2 usage, a refused argument, or a row that is
-# not a resolved command step of the verb's hosting (nothing recorded or
-# taken), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
+# Exit: 0 the step passed or was skipped, a skill step applied, or the verb
+# succeeded · 1 the step failed or halted (its record written) · 2 usage, a
+# refused argument, a row that is not a resolved step of the verb's hosting
+# and kind (nothing recorded or taken), a skill record step-record.sh refused
+# (its begin spent), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
 # exported context that disagrees with git on any verb but audit, or a broken
 # install missing step-context.sh · 4 a record, state, or slot operation failed (a release that fails
 # after the record is written included) · 128+n a signal stopped `command`.
@@ -511,8 +516,11 @@ release_slot() {
   result=$(PLANWRIGHT_STEP_POOL_HOLD='' "$SP" release "$ROW_POOL" "$OWNER" ${SLOT:+--slot "$SLOT"}) || return 1
   case $result in released* | none) SLOT_HELD='' ;; *) return 1 ;; esac
 }
+CLAIM_HELD=''
 cleanup() {
   release_slot || printf 'step-run: warning: the slot of pool %s could not be released\n' "$ROW_POOL" >&2
+  # A claim this end took and did not finish is spent with it.
+  [ -z "$CLAIM_HELD" ] || rm -f "$CLAIMED"
   [ -z "$work" ] || rm -rf "$work"
 }
 trap cleanup EXIT
@@ -722,7 +730,8 @@ row_of() {
     _ ROW_LOCATION ROW_POOL ROW_PATHS ROW_REFIRE <<<"$row"
   [ "$ROW_DECISION" = run ] || die 2 "step $3 did not resolve to run"
   case ${4:-command}:$ROW_KIND in
-    *:command | session:skill | session:prompt) ;;
+    *:command | session:skill) ;;
+    session:prompt) die 2 "step $3 is a prompt step: record it with step-record.sh write" ;;
     *) die 2 "step $3 is not a command step" ;;
   esac
   [ "$ROW_ARGS" != - ] || ROW_ARGS=''
@@ -734,17 +743,16 @@ row_of() {
 
 parse_step_args() {
   RUN='' POINT='' STEP='' REFIRE_OF='' BACKEND='' OWNER='' SESSION='' EXIT_CODE='' TIMED_OUT='' OUTPUT=''
-  OUTCOME='' DEGRADED=''
+  OUTCOME=''
   while [ $# -gt 0 ]; do
     case $1 in
-      --run | --point | --step | --refire-of | --backend | --owner | --session | --exit | --timed-out | --output | --outcome | --degraded)
+      --run | --point | --step | --refire-of | --backend | --owner | --session | --exit | --timed-out | --output | --outcome)
         [ $# -ge 2 ] || usage
         ;;
       *) usage ;;
     esac
     case $1 in
       --outcome) OUTCOME=$2 ;;
-      --degraded) DEGRADED=$2 ;;
       --run) RUN=$2 ;;
       --point) POINT=$2 ;;
       --step) STEP=$2 ;;
@@ -765,8 +773,6 @@ parse_step_args() {
     || die 2 "--backend: not a backend name"
   [ -z "$SESSION" ] || [[ $SESSION =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die 2 "--session: not a session id"
   [ -z "$OWNER" ] || [[ $OWNER =~ ^[1-9][0-9]{0,9}$ ]] || die 2 "--owner: not a process id"
-  [ -z "$DEGRADED" ] || { [[ $DEGRADED =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ "${#DEGRADED}" -le 64 ]; } \
-    || die 2 "--degraded: not a backend name"
   case $OUTCOME in
     '' | passed | applied | halted | failed) ;;
     *) die 2 "--outcome: not passed, applied, halted, or failed" ;;
@@ -780,6 +786,7 @@ parse_step_args() {
     ROW_RUN=$(rows_run "$RUN")
   fi
   PENDING="$DIR/runner-pending-$CTX_POINT-$STEP"
+  CLAIMED="$DIR/runner-claimed-$CTX_POINT-$STEP"
 }
 
 # load_row <hosting-test>: the row, refused before anything is recorded or
@@ -790,16 +797,13 @@ load_row() {
   if [ "$ROW_KIND" != command ]; then
     [ -z "$REFIRE_OF$BACKEND$OWNER" ] \
       || die 2 "a $ROW_KIND step takes no re-fire, backend, or slot owner: it runs in the unit's own session"
-    case $ROW_HOSTING:$DEGRADED in
-      in-session:) ;;
-      isolated:?*) ;;
-      isolated:) die 2 "step $STEP is hosted isolated: launch its session, or name the backend that could not spawn one in --degraded" ;;
-      in-session:?*) die 2 "--degraded: step $STEP is declared in-session, so nothing degraded" ;;
+    case $ROW_HOSTING in
+      in-session) ;;
+      isolated) die 2 "step $STEP is hosted isolated: launch its session, and record it from that session's handoff (step-record.sh write, with --degraded when it could not be spawned)" ;;
       *) die 2 "step $STEP is hosted $ROW_HOSTING, which resumes another session; record it from that session's handoff" ;;
     esac
     return
   fi
-  [ -z "$DEGRADED" ] || die 2 "--degraded: a command step runs where it is declared"
   case $1:$ROW_HOSTING in
     isolated:isolated | session:in-session | session:continue) ;;
     isolated:*) die 2 "step $STEP is hosted $ROW_HOSTING; use begin and end" ;;
@@ -926,9 +930,9 @@ prepare() {
 # finish <outcome> <output-file> [<exit>]: release a taken slot, then write
 # the record and print the result line; exit 1 unless passed (or <exit>).
 finish() {
-  local outcome=$1 output=$2 end_head out session_args=() released=0 was_held=$SLOT_HELD kind_args
+  local outcome=$1 output=$2 end_head out session_args=() released=0 was_held=$SLOT_HELD kind_args rc
   kind_args=(--kind "${REC_KIND:-command}")
-  [ "${REC_KIND:-command}" = command ] || kind_args+=(--start-source begin ${DEGRADED:+--degraded "$DEGRADED"})
+  [ "${REC_KIND:-command}" = command ] || kind_args+=(--start-source begin)
   release_slot || released=1
   if [ -n "$was_held" ] && [ "$released" -eq 0 ] && [ -f "$PENDING" ] && [ ! -L "$PENDING" ]; then
     sed 's/^state\ttaken$/state\treleased/' "$PENDING" >"$work/pending-released" \
@@ -940,7 +944,14 @@ finish() {
     --target "$ROW_TARGET" --hosting "$ROW_HOSTING" --backend "$BACKEND" ${session_args[@]+"${session_args[@]}"} \
     --head "$HEAD0" --end-head "$end_head" --start "$START" --outcome "$outcome" \
     --excerpt-file "$output" --output "$output" ${POOL_ARGS[@]+"${POOL_ARGS[@]}"} ${FP_ARGS[@]+"${FP_ARGS[@]}"} \
-    ${REFIRE_ARGS[@]+"${REFIRE_ARGS[@]}"}) || die 4 "cannot write the step record"
+    ${REFIRE_ARGS[@]+"${REFIRE_ARGS[@]}"})
+  rc=$?
+  if [ "${REC_KIND:-command}" != command ]; then
+    rm -f "$CLAIMED" || die 4 "cannot remove the claimed begin $CLAIMED"
+    CLAIM_HELD=''
+    [ "$rc" -ne 2 ] || die 2 "step-record.sh refused the $STEP record (above); the begin is spent, so the step is begun again or recorded by hand"
+  fi
+  [ "$rc" -eq 0 ] || die 4 "cannot write the step record"
   [ ! -f "$PENDING" ] || rm -f "$PENDING"
   printf '%s\t%s\t%s\t%s\n' "$outcome" "$out" "$ROW_HOSTING" "${SESSION:--}"
   if [ "$released" -ne 0 ]; then
@@ -948,7 +959,7 @@ finish() {
   fi
   [ -z "${3:-}" ] || exit "$3"
   case ${REC_KIND:-command}:$outcome in
-    *:passed | skill:applied | prompt:applied) exit 0 ;;
+    *:passed | skill:applied) exit 0 ;;
   esac
   exit 1
 }
@@ -1115,8 +1126,8 @@ begin_session_step() {
   START=$(stamp)
   HEAD0=$(rgit rev-parse --verify -q 'HEAD^{commit}') || die 4 "cannot read the worktree's HEAD"
   o=$(new_output) || exit $?
-  printf 'state\tnone\nkind\t%s\nstart\t%s\nhead\t%s\nbackend\tin-session\nsession\t%s\ndegraded\t%s\noutput\t%s\ntarget\t%s\nhosting\tin-session\n' \
-    "$ROW_KIND" "$START" "$HEAD0" "$SESSION" "$DEGRADED" "$o" "$ROW_TARGET" >"$work/pending" \
+  printf 'state\tnone\nkind\t%s\nstart\t%s\nhead\t%s\nbackend\tin-session\nsession\t%s\noutput\t%s\ntarget\t%s\nhosting\tin-session\n' \
+    "$ROW_KIND" "$START" "$HEAD0" "$SESSION" "$o" "$ROW_TARGET" >"$work/pending" \
     || die 4 "cannot write runner state"
   put_state "$PENDING" <"$work/pending"
   printf 'begun\t%s\tin-session\t%s\n' "$START" "${SESSION:--}"
@@ -1159,9 +1170,9 @@ cmd_begin() {
 
 cmd_end() {
   parse_step_args "$@"
-  [ -z "$REFIRE_OF$BACKEND$OWNER$DEGRADED" ] || die 2 "end takes the re-fire, backend, owner, and degradation from begin"
+  [ -z "$REFIRE_OF$BACKEND$OWNER" ] || die 2 "end takes the re-fire, backend, and owner from begin"
   [ -f "$PENDING" ] && [ ! -L "$PENDING" ] || die 2 "no pending begin for $STEP at $CTX_POINT in run $RUN"
-  local k v fp='' digest='' o='' pool=''
+  local k v fp='' digest='' o='' pool='' state_file=$PENDING
   ROW_TARGET='' ROW_HOSTING='' REC_KIND=command
   HOLDER_ARGS=()
   REC_KIND=$(awk -F '\t' '$1 == "kind" { print $2; exit }' "$PENDING")
@@ -1171,15 +1182,20 @@ cmd_end() {
       [[ $EXIT_CODE =~ ^[0-9]{1,3}$ ]] || die 2 "--exit: not an exit code"
       [ -z "$TIMED_OUT" ] || [[ $TIMED_OUT =~ ^[1-9][0-9]{0,8}$ ]] || die 2 "--timed-out: not whole seconds"
       ;;
-    skill | prompt)
-      [ -z "$EXIT_CODE$TIMED_OUT" ] || die 2 "--exit, --timed-out: a $REC_KIND step's outcome is its --outcome"
-      [ -n "$OUTCOME" ] || die 2 "--outcome: required for a $REC_KIND step"
+    skill)
+      [ -z "$EXIT_CODE$TIMED_OUT" ] || die 2 "--exit, --timed-out: a skill step's outcome is its --outcome"
+      [ -n "$OUTCOME" ] || die 2 "--outcome: required for a skill step"
+      # One end per begin: the hard link fails when another end holds the
+      # claim, and the begin is gone before any record is written.
+      ln "$PENDING" "$CLAIMED" 2>/dev/null || die 2 "the begin for $STEP at $CTX_POINT is already claimed by another end"
+      CLAIM_HELD=yes
+      rm -f "$PENDING" || die 4 "cannot spend the pending begin $PENDING"
+      state_file=$CLAIMED
       ;;
     *) die 4 "the pending begin for $STEP names no step kind this script records" ;;
   esac
   while IFS=$TAB read -r k v; do
     case $k in
-      degraded) DEGRADED=$v ;;
       state) STATE=$v ;;
       owner) OWNER=$v ;;
       slot) SLOT=$v ;;
@@ -1197,7 +1213,7 @@ cmd_end() {
       fingerprint) fp=$v ;;
       digest) digest=$v ;;
     esac
-  done <"$PENDING"
+  done <"$state_file"
   # The record and the slot come from begin's state, whatever the resolved
   # row says now (or if it is gone); `released` is a retry after an earlier
   # end freed the slot.

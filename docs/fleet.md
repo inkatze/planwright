@@ -1372,9 +1372,11 @@ writes waits on an approver, who sees the hand-set times and can check them
 against the session's own events. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
 untouched: `step-run.sh` times their records itself. So it does for a skill
-or prompt step the unit's own session hosts, between `step-run.sh begin` and
+step whose row is `in-session`, between `step-run.sh begin` and one
 `end --outcome`, which is how `/polish --nested --step-run <run>` records
-its convergence run with no prompt. Every other step-script
+its convergence run with no prompt; such a record still answers to the
+window floor and to the session events audit, which holds its start to
+the Skill call. Every other step-script
 call passes only on the worktree the session record names, and only in the
 verbs the profile's `_about` lists.
 

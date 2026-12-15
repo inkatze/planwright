@@ -282,10 +282,10 @@
 #                  than --start or later than the moment of writing
 #   --start-source commit:<commit id> (verified at the write: the commit is in
 #                  the worktree's repository and its committer time is
-#                  --start), begin (verified at the write: step-run.sh holds
-#                  a pending begin for the run, point and step, stamped with
-#                  --start: its `end` writes a session-hosted skill or prompt
-#                  step's record so), or comment:<id>, review:<id>, or
+#                  --start), begin (verified at the write: a step-run.sh end
+#                  has claimed the begin for the run, point and step, stamped
+#                  with --start, --kind and --head: that end writes an
+#                  in-session skill step's record so), or comment:<id>, review:<id>, or
 #                  check:<id> of the unit's pull request (stored as given);
 #                  stored in the record. It lifts the made-up-start rules
 #                  below.
@@ -1089,11 +1089,15 @@ check_start_source() {
   [ -n "$start_source" ] || return 0
   case $start_source in
     begin)
-      _bf="$cache/$run/runner-pending-$point-$step"
+      _bf="$cache/$run/runner-claimed-$point-$step"
       [ -f "$_bf" ] && [ ! -L "$_bf" ] \
-        || bad --start-source "names a begin, and step-run.sh holds no pending begin for the step"
+        || bad --start-source "names a begin, and no step-run.sh end has claimed one for the step"
       [ "$(awk -F '\t' '$1 == "start" { print $2; exit }' "$_bf")" = "$start" ] \
-        || bad --start-source "the pending begin's start is not --start"
+        || bad --start-source "the claimed begin's start is not --start"
+      [ "$(awk -F '\t' '$1 == "kind" { print $2; exit }' "$_bf")" = "$kind" ] \
+        || bad --start-source "the claimed begin's kind is not --kind"
+      [ -n "$head" ] && [ "$(awk -F '\t' '$1 == "head" { print $2; exit }' "$_bf")" = "$head" ] \
+        || bad --start-source "the claimed begin's head is not --head"
       ;;
     comment:[0-9]* | review:[0-9]* | check:[0-9]*)
       case ${start_source#*:} in *[!0-9]*) bad --start-source "not commit:<commit>, comment:<id>, review:<id>, or check:<id>" ;; esac

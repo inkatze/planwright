@@ -1,11 +1,10 @@
 #!/bin/sh
-# Tests for scripts/step-run.sh's in-session skill steps: a skill step the
-# unit's own session hosts (an in-session row, or an isolated one degraded
-# because no fresh session can be spawned) is timed by `begin` and recorded by
-# `end --outcome`, so `/polish --nested` writes its own record and no worker
-# sets a record's times by hand. The record carries the outcome the step
-# reported, never one its head contradicts, and a `begin` start source that
-# step-record.sh checks against the pending begin.
+# Tests for scripts/step-run.sh's in-session skill steps: a skill step whose
+# row is in-session is timed by `begin` and recorded by `end --outcome`, so
+# `/polish --nested` writes its own record and no worker sets a record's times
+# by hand. The record carries the outcome the step reported, never one its
+# head contradicts, and a `begin` start source that step-record.sh checks
+# against the begin end claimed; each begin yields at most one record.
 #
 # Runs standalone under /bin/sh (the bash 3.2 / dash floor).
 # shellcheck disable=SC2319 # each verdict judges the condition just before it
@@ -91,6 +90,12 @@ rp=$(sed -n 1p "$tmp/l")
 verdict $? "the record is the run's applied in-session skill record, timed by begin" "record: $(cat "$wt/$rp")"
 [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
 verdict $? "end clears the pending begin" "pending left"
+[ ! -e "$wt/.claude/steps/$r/runner-claimed-convergence-tidy" ]
+verdict $? "and leaves no claim behind" "claim left"
+srun end --run "$r" --point convergence --step tidy --outcome applied >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && [ "$(step_recs "$r" convergence | wc -l | tr -d ' ')" -eq 1 ]
+verdict $? "a second end of the same begin is refused and stores nothing" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 [ -z "$(sr untrue)" ]
 verdict $? "the stored record passes the step-record truth check" "untrue: $(sr untrue)"
 grep -q 'converged after one iteration' "$wt/$rp"
@@ -108,7 +113,7 @@ srun end --run "$r" --point convergence --step tidy --outcome halted >"$tmp/out"
 rc=$?
 rp=$(step_recs "$r" convergence)
 [ "$rc" -eq 1 ] && grep -q "^halted${TAB}" "$tmp/out" && [ "$(field "$rp" outcome)" = halted ]
-verdict $? "a capped run records halted and exits 1, never converged" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+verdict $? "a run halted on a queued spec fork records halted and exits 1" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 
 # --- a failed run records failed ----------------------------------------------
 r=$(sr new-run)
@@ -120,7 +125,11 @@ rp=$(step_recs "$r" convergence)
 [ "$rc" -eq 1 ] && [ "$(field "$rp" outcome)" = failed ]
 verdict $? "a safety stop records failed and exits 1" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 
-# --- an outcome the head contradicts is refused, the begin kept ----------------
+# --- an outcome the head contradicts is refused, and the begin is spent ---------
+spent() { # <run>: neither a pending begin nor a claim of tidy is left
+  [ ! -e "$wt/.claude/steps/$1/runner-pending-convergence-tidy" ] \
+    && [ ! -e "$wt/.claude/steps/$1/runner-claimed-convergence-tidy" ]
+}
 r=$(sr new-run)
 srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
 srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
@@ -128,11 +137,12 @@ backdate "$r" convergence tidy || fail "the fixture could not backdate the begin
 commit_one moved
 srun end --run "$r" --point convergence --step tidy --outcome passed >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -ne 0 ] && [ -z "$(step_recs "$r" convergence)" ] \
-  && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
-verdict $? "passed over a moved head is refused and the begin stays pending" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ] && spent "$r"
+verdict $? "passed over a moved head is refused with exit 2 and spends the begin" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 srun end --run "$r" --point convergence --step tidy --outcome applied >"$tmp/out" 2>"$tmp/err"
-verdict $? "the same begin then ends applied" "out=$(cat "$tmp/out" "$tmp/err")"
+rc=$?
+[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ]
+verdict $? "so no retry with another outcome follows it" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 
 # --- a run that never reached the floor cannot pass -----------------------------
 r=$(sr new-run)
@@ -140,14 +150,26 @@ srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
 srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
 srun end --run "$r" --point convergence --step tidy --outcome passed >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -ne 0 ] && [ -z "$(step_recs "$r" convergence)" ]
+[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ] && spent "$r"
 verdict $? "a skill step ended at once is refused by the window floor" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 
 # --- the verbs keep to their kinds -------------------------------------------
+srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+srun begin --run "$r" --point convergence --step tidy >"$tmp/out" 2>"$tmp/err"
+[ "$?" -eq 2 ]
+verdict $? "a second begin before end is refused" "out=$(cat "$tmp/out" "$tmp/err")"
 srun end --run "$r" --point convergence --step tidy --exit 0 >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ]
-verdict $? "end --exit is refused for a skill step" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ] \
+  && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
+verdict $? "end --exit is refused for a skill step before it spends the begin" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 1 ] && [ "$(field "$(step_recs "$r" convergence)" outcome)" = failed ] && spent "$r"
+verdict $? "a begin left open is closed at once with end --outcome failed" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+srun begin --run "$r" --point convergence --step tidy --owner "$(owner)" >"$tmp/out" 2>"$tmp/err"
+[ "$?" -eq 2 ] && spent "$r"
+verdict $? "a skill begin refuses a slot owner" "out=$(cat "$tmp/out" "$tmp/err")"
 srun end --run "$r" --point convergence --step tidy --outcome skipped >"$tmp/out" 2>"$tmp/err"
 [ "$?" -eq 2 ]
 verdict $? "end --outcome takes only passed, applied, halted or failed" "out=$(cat "$tmp/out" "$tmp/err")"
@@ -167,39 +189,57 @@ srun begin --run "$r" --point convergence --step tidy --owner "$(owner)" --backe
 [ "$?" -eq 2 ]
 verdict $? "a skill begin refuses a backend: an in-session step runs none" "out=$(cat "$tmp/out" "$tmp/err")"
 
-# --- an isolated skill row runs in-session only as a recorded degradation ------
+# --- only an in-session skill row takes begin and end --------------------------
 fresh
-catalog "deep|kind: skill|target: deep|hosting: isolated|args: --nested"
-config 'steps_convergence: [deep]'
+catalog "deep|kind: skill|target: deep|hosting: isolated|args: --nested" \
+  "ask|kind: prompt|target: summarise the branch|hosting: in-session"
+config 'steps_convergence: [deep, ask]'
 r=$(sr new-run)
 srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
 srun begin --run "$r" --point convergence --step deep >"$tmp/out" 2>"$tmp/err"
 [ "$?" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-deep" ]
-verdict $? "begin refuses an isolated skill step without --degraded" "out=$(cat "$tmp/out" "$tmp/err")"
+verdict $? "begin refuses an isolated skill step: its own session records it" "out=$(cat "$tmp/out" "$tmp/err")"
 srun begin --run "$r" --point convergence --step deep --degraded stream-json-persistent >"$tmp/out" 2>"$tmp/err"
-verdict $? "begin takes an isolated skill step degraded in-session" "out=$(cat "$tmp/out" "$tmp/err")"
-backdate "$r" convergence deep || fail "the fixture could not backdate the begin"
-srun end --run "$r" --point convergence --step deep --outcome passed >"$tmp/out" 2>"$tmp/err"
-rp=$(step_recs "$r" convergence)
-[ "$(field "$rp" outcome)" = passed ] && [ "$(field "$rp" hosting)" = in-session ] \
-  && [ "$(field "$rp" backend)" = in-session ] && [ "$(field "$rp" degraded)" = stream-json-persistent ]
-verdict $? "the degraded run records in-session, naming the backend that could not spawn" \
-  "out=$(cat "$tmp/out" "$tmp/err") record: $(cat "$wt/$rp" 2>/dev/null)"
+[ "$?" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-deep" ]
+verdict $? "begin takes no --degraded: a degraded run keeps the hand-written record" "out=$(cat "$tmp/out" "$tmp/err")"
+srun begin --run "$r" --point convergence --step ask >"$tmp/out" 2>"$tmp/err"
+[ "$?" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-ask" ]
+verdict $? "begin refuses a prompt step, which no window floor or events audit covers" "out=$(cat "$tmp/out" "$tmp/err")"
 
 # --- a hand write cannot claim a begin it never had ---------------------------
 r=$(sr new-run)
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-sr write --run "$r" --point convergence --step deep --kind skill --target deep --hosting in-session \
-  --backend in-session --start "$now" --start-source begin --outcome failed >"$tmp/out" 2>"$tmp/err"
+h=$(head_of)
+bw() { # <kind>: a hand write naming a begin start source
+  sr write --run "$r" --point convergence --step deep --kind "$1" --target deep --hosting in-session \
+    --backend in-session --head "$h" --start "$now" --start-source begin --outcome failed >"$tmp/out" 2>"$tmp/err"
+}
+bw skill
 [ "$?" -eq 2 ] && grep -q -- '--start-source' "$tmp/err"
-verdict $? "step-record refuses a begin start source with no pending begin" "out=$(cat "$tmp/out" "$tmp/err")"
+verdict $? "step-record refuses a begin start source with no claimed begin" "out=$(cat "$tmp/out" "$tmp/err")"
+mkdir -p "$wt/.claude/steps/$r"
+printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$now" "$h" >"$wt/.claude/steps/$r/runner-pending-convergence-deep"
+bw skill
+[ "$?" -eq 2 ] && grep -q -- '--start-source' "$tmp/err"
+verdict $? "nor does a begin still pending count before an end claims it" "out=$(cat "$tmp/out" "$tmp/err")"
+mv "$wt/.claude/steps/$r/runner-pending-convergence-deep" "$wt/.claude/steps/$r/runner-claimed-convergence-deep"
+bw prompt
+[ "$?" -eq 2 ] && grep -q "claimed begin's kind" "$tmp/err"
+verdict $? "a claimed begin binds the record's kind" "out=$(cat "$tmp/out" "$tmp/err")"
+printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$now" 0000000000000000000000000000000000000000 \
+  >"$wt/.claude/steps/$r/runner-claimed-convergence-deep"
+bw skill
+[ "$?" -eq 2 ] && grep -q "claimed begin's head" "$tmp/err"
+verdict $? "and its head" "out=$(cat "$tmp/out" "$tmp/err")"
 
 # --- the skills say who records the in-session run ------------------------------
 polish="$repo_root/skills/polish/SKILL.md"
 grep -q 'scripts/step-run.sh begin --run <run>' "$polish" \
   && grep -q -- '--outcome <outcome>' "$polish" \
-  && grep -q 'every safety stop, the iteration cap or one the parent' "$polish" \
-  && grep -q "completion record stays the" "$polish"
+  && grep -q 'every other safety stop, the iteration cap or one the parent' "$polish" \
+  && grep -q 'A refused .end. spends the begin' "$polish" \
+  && ! grep -q -- '--degraded' "$polish" \
+  && grep -q "The point's completion record" "$polish"
 verdict $? "/polish --step-run records itself through begin and end, a capped run failed" "polish text"
 grep -q '/polish --step-run <run>` itself' "$repo_root/skills/execute-task/SKILL.md"
 verdict $? "/execute-task hands /polish the run instead of writing its record by hand" "execute-task text"

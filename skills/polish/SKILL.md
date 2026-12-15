@@ -7,7 +7,7 @@ description: >
   Needs-human-judgment forks remain, then hand off. Local-only: never pushes,
   never creates a PR. Pass --nested when invoked from a parent skill (such as
   /execute-task) that owns the handoff.
-argument-hint: "[--nested [--step-run <run> [--degraded <backend>]]]"
+argument-hint: "[--nested [--step-run <run>]]"
 ---
 
 # /polish
@@ -59,19 +59,19 @@ Record the resolved mode in every iteration summary.
 
 **Its own step record.** Nested with `--step-run <run>` (the parent hosting
 this run as an in-session step), the loop records itself, so nobody sets its
-times by hand. Before pre-flight run
+times by hand. First, before pre-flight, run
 `scripts/step-run.sh begin --run <run> --point <point> --step <id>`, the
 point and id being the preamble's `PLANWRIGHT_STEP_POINT` and
-`PLANWRIGHT_STEP_ID`, adding `--degraded <backend>` when given one. Once the
-handoff file is written, run
+`PLANWRIGHT_STEP_ID`. Once the handoff file is written, run
 `scripts/step-run.sh end --run <run> --point <point> --step <id> --outcome <outcome>`,
 adding `--output` naming that file. The
 outcome is the run's true one: a normal exit (converged, or handed off with
 queued forks) with the head moved since begin is `applied`, unmoved `passed`;
 a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
-`halted`; every safety stop, the iteration cap or one the parent set
-included, is `failed`. A refused `end` goes into the handoff, never retried
-with another outcome. The point's completion record stays the parent's.
+`halted`; every other safety stop, the iteration cap or one the parent set
+included, is `failed`. A refused `end` spends the begin: its message goes into
+the handoff, and the step is not ended again. The point's completion record
+stays the parent's.
 
 ## Pre-flight
 

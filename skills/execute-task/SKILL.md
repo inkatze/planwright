@@ -177,8 +177,7 @@ whenever one exists):
    `isolated` sessions launch at `execute_step` tier through the backend
    seam (`offload-dispatch`; headless refuses `tmux`:
    `scripts/fleet-streamjson.sh launch <worker> <scope> --prompt-file <file>`), recording
-   session id (one that cannot spawn degrades to `in-session` under
-   `--degraded`); `continue` resumes the predecessor's id
+   session id or the doc's degradation to `in-session`; `continue` resumes the predecessor's id
    (behind a skip, the one its line names) or records `failed`. Commands run
    through `step-run.sh` (foreground, waited in-turn): `isolated` by
    `command`, session-hosted between `begin --owner $PPID`, whose printed
@@ -187,8 +186,8 @@ whenever one exists):
    through the seam or no longer waited on (recording which), outcome
    `failed`; an `in-session` command's goes to the shell tool.
 3. **Record** each session step's outcome from its handoff through
-   `step-record.sh write` (in-session: `step-run.sh begin`/`end --outcome`;
-   `/polish --step-run <run>` itself), printing the next step's `PREV_RECORD`
+   `step-record.sh write` (an `in-session` skill: `step-run.sh begin`/`end
+   --outcome`, `/polish --step-run <run>` itself), printing the next step's `PREV_RECORD`
    (`step-record.sh heads`: the head move); a `skip` line records `skipped`, code `missing`.
 4. **Posture:** a `halted` or `failed` step under `on-failure: halt` ends the
    point and the unit through the pause protocol, the entry naming only the
