@@ -147,21 +147,27 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 const liveMark = ".core-live"
 
 // wasLive reports whether the machine has decided in the call's worktree,
-// found without git: from the directory the call names, or runs in, up to
-// the first that holds a .git.
+// found without git: in the directory the call names, or runs in, links
+// followed, or any above it. A .git on the way is never taken as the top,
+// since a body could plant one.
 func (c *call) wasLive() bool {
 	dir := c.Dir
 	if len(c.lead) == 2 {
 		dir = c.lead[1]
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(c.Dir, dir)
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return false
 	}
 	for {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			_, err := os.Lstat(filepath.Join(dir, ".claude", "steps", liveMark))
-			return err == nil
+		if _, err := os.Lstat(filepath.Join(dir, ".claude", "steps", liveMark)); err == nil {
+			return true
 		}
 		up := filepath.Dir(dir)
 		if up == dir {
