@@ -213,13 +213,32 @@ func TestSnapshotsFromTheFutureArePruned(t *testing.T) {
 	if _, err := Snapshot(t.Context(), clk, o); err != nil {
 		t.Fatal(err)
 	}
-	clk.Advance(-2 * o.TTL)
+	clk.Advance(-snapshotLifetimes*o.TTL - time.Minute)
 	o.Scope = "/repo/new"
 	if _, err := Snapshot(t.Context(), clk, o); err != nil {
 		t.Fatal(err)
 	}
 	if files, _ := filepath.Glob(filepath.Join(o.Dir, "*.tsv")); len(files) != 1 {
 		t.Errorf("the directory holds %v, want the new snapshot alone", files)
+	}
+}
+
+// A session whose resolver round outlasts a peer's write still keeps the
+// peer's snapshot, which is newer than its own now but no stale file.
+func TestAPeersNewerSnapshotIsKept(t *testing.T) {
+	dir, _ := counting(t)
+	clk, o := snapshotAt(t, dir, "/repo/peer")
+	clk.Advance(3 * time.Second)
+	if _, err := Snapshot(t.Context(), clk, o); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(-3 * time.Second)
+	o.Scope = "/repo/slow"
+	if _, err := Snapshot(t.Context(), clk, o); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(o.Dir, "*.tsv")); len(files) != 2 {
+		t.Errorf("the directory holds %v, want both snapshots", files)
 	}
 }
 

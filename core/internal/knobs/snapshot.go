@@ -226,7 +226,7 @@ func writeSnapshot(file, head string, now time.Time, values map[string]string) e
 }
 
 // pruneSnapshots removes every other snapshot in dir taken more than keep
-// ago, from the clock's future, or that says no time at all, and every write
+// ago or more than keep ahead, or that says no time at all, and every write
 // a killed process left behind that is older than keep. A scope nobody works
 // in any more would otherwise leave its file for good.
 func pruneSnapshots(dir, own string, now time.Time, keep time.Duration) {
@@ -241,7 +241,10 @@ func pruneSnapshots(dir, own string, now time.Time, keep time.Duration) {
 		path := filepath.Join(dir, e.Name())
 		switch {
 		case snapshotName.MatchString(e.Name()):
-			if taken, ok := firstLineTaken(path); !ok || taken.After(now) || now.Sub(taken) > keep {
+			// A peer's snapshot written during this call's resolver round is
+			// newer than now, so only one dated further ahead than keep is the
+			// clock's future.
+			if taken, ok := firstLineTaken(path); !ok || now.Sub(taken) > keep || taken.Sub(now) > keep {
 				os.Remove(path)
 			}
 		case strings.HasPrefix(e.Name(), ".snapshot-"):
