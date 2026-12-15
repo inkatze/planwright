@@ -189,8 +189,9 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       && head -c 33000 /dev/zero | tr '\0' ' ' \
       && printf '\n'
   } >"$lead" || exit 2
-  if [ "$(($(wc -c <"$lead")))" -le 33000 ]; then
-    echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
+  # `! -gt`, not `-le`: a size `[` cannot compare must refuse like a short one.
+  if ! [ "$(wc -c <"$lead" | tr -d ' ')" -gt 33000 ]; then
+    echo "inception-secret-screen: could not set up the lead-in for the gitleaks run; refusing to screen" >&2
     exit 2
   fi
 
@@ -232,9 +233,10 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # separate probes and self-check below to decide as they always have. A hit
   # in a copy keeps what the canary proved and re-runs only the per-file scans.
   fold="$work/planwright-canary-scan"
+  named_dir="$work/named"
   folded=0
-  # not-a-lock: a scratch directory inside this run's own mktemp directory
-  if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
+  # not-a-lock: scratch directories inside this run's own mktemp directory
+  if ! mkdir "$fold" || ! mkdir "$named_dir" || ! write_canary "$fold/planwright-canary.pem"; then
     echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
     exit 2
   fi
@@ -480,12 +482,19 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     if [ "$copy_read" -eq 0 ]; then
       gitleaks_scan "$gp" || prc=$?
     fi
-    # Some rules key on the name alone (a .p12 is a credential whatever it
-    # holds), and the plain-name copy hides it from them. A clean copy is
-    # followed by the original under its own name; a content hit is not, so
-    # one leak still reads as one.
+    # Some rules key on the name (a .p12 is a credential whatever it holds; a
+    # .tf password only counts in a .tf), and the plain-name copy hides it from
+    # them. A clean copy is followed by a second copy under the file's own
+    # name, behind the lead-in as well, since a marker in the original would
+    # make gitleaks skip it before any such rule ran. A content hit is not
+    # followed, so one leak still reads as one.
     if [ "$prc" -eq 0 ] && [ "$gp" != "$p" ]; then
-      gitleaks_scan "$p" || prc=$?
+      np="$named_dir/${p##*/}"
+      if ! cat -- "$lead" "$p" >"$np" 2>/dev/null; then
+        echo "inception-secret-screen: cannot copy a requested path under its own name; refusing to pass it unscreened" >&2
+        exit 2
+      fi
+      gitleaks_scan "$np" || prc=$?
     fi
     # A directory the line above scanned under its own names, unreadable files
     # refused, is read again as copies, unless the fold read them clean.
