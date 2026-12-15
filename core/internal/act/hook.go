@@ -48,7 +48,8 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 		git := GitIn(ctx, dir, env)
 		hooks, err := git("", "rev-parse", "--path-format=absolute", "--git-path", "hooks")
 		if err != nil {
-			return err
+			// %v: git's exit status here is not the push's.
+			return fmt.Errorf("the checkout's hooks cannot be read: %v", err) //nolint:errorlint // see above
 		}
 		tmp, err := os.MkdirTemp("", "planwright-push-")
 		if err != nil {

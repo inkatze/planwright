@@ -482,6 +482,14 @@ func TestAPusherThatCannotStartFails(t *testing.T) {
 	if err := p(t.Context(), "origin", "refs/heads/x:refs/heads/x", Check{}); err == nil {
 		t.Error("a push from no checkout passed")
 	}
+	// Only the push's own exit status is git's to report: a failed setup step
+	// is the pusher's error, which a caller must not read as the push's status.
+	p = GitPusher(t.TempDir(), os.Environ(), []string{"true"}, os.Stdout, os.Stderr)
+	err := p(t.Context(), "origin", "refs/heads/x:refs/heads/x", Check{})
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) {
+		t.Errorf("a push from a folder that is no checkout failed with %v", err)
+	}
 }
 
 func kickoffRow() *call.Session {
