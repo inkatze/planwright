@@ -11,7 +11,12 @@
 # real coverage installs gitleaks and gets it automatically; the built-in
 # screen is the floor, not the ceiling. gitleaks always runs with this
 # install's config/inception-gitleaks.toml, never a repository's own config or
-# GITLEAKS_CONFIG; with that file missing the screen exits 2.
+# GITLEAKS_CONFIG; with that file missing the screen exits 2. gitleaks skips a
+# file by its name (the default path allowlist that config inherits) or by its
+# leading bytes (a document or archive marker), so the screen reads each file,
+# and each file under a directory, through a copy under a plain name behind a
+# lead-in as well as under its own name; under --staged, a file whose name the
+# staged scan skips is read through such a copy of its staged blob.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
