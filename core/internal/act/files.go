@@ -15,9 +15,23 @@ const MaxFileBytes = 256 << 10
 // ReadUnder reads a file the call names only from under roots (the session's
 // worktree and its scratch), so a call cannot post a key or a token from
 // elsewhere on the host to the forge. The file must be a regular file with
-// one name, not a link, opened through the root so no directory swapped in
-// meanwhile leads out of it, and no larger than MaxFileBytes.
+// one name, not a link, and no larger than MaxFileBytes. Each root is opened
+// once, when the reader is made, and every read goes through it, so no
+// directory swapped in later, at the root or below it, leads out of it.
 func ReadUnder(roots []string) func(path string) ([]byte, error) {
+	var held []heldRoot
+	for _, candidate := range roots {
+		resolved, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			continue
+		}
+		r, err := os.OpenRoot(resolved)
+		if err != nil {
+			continue
+		}
+		// Held for the reader's life, which is the verb's.
+		held = append(held, heldRoot{resolved, r})
+	}
 	return func(p string) ([]byte, error) {
 		abs, err := filepath.Abs(p)
 		if err != nil {
@@ -27,15 +41,10 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		root, rel, ok := under(dir, roots)
+		r, rel, ok := under(dir, held)
 		if !ok {
 			return nil, fmt.Errorf("%s is not under the session's worktree or scratch", p)
 		}
-		r, err := os.OpenRoot(root)
-		if err != nil {
-			return nil, err
-		}
-		defer r.Close()
 		name := filepath.Join(rel, filepath.Base(abs))
 		// The root follows a last-component link that stays inside it, whatever
 		// the open's flags, so the name is read without following first.
@@ -77,18 +86,21 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 	}
 }
 
-// under finds the root, resolved, that dir (already resolved) lies in, and
+// heldRoot is a root opened when the reader was made, with the resolved path
+// it was opened at.
+type heldRoot struct {
+	path string
+	root *os.Root
+}
+
+// under finds the held root whose path dir (already resolved) lies in, and
 // dir's path relative to it.
-func under(dir string, roots []string) (root, rel string, ok bool) {
-	for _, candidate := range roots {
-		resolved, err := filepath.EvalSymlinks(candidate)
-		if err != nil {
-			continue
-		}
-		in, err := filepath.Rel(resolved, dir)
+func under(dir string, roots []heldRoot) (root *os.Root, rel string, ok bool) {
+	for _, h := range roots {
+		in, err := filepath.Rel(h.path, dir)
 		if err == nil && in != ".." && !strings.HasPrefix(in, ".."+string(filepath.Separator)) {
-			return resolved, in, true
+			return h.root, in, true
 		}
 	}
-	return "", "", false
+	return nil, "", false
 }

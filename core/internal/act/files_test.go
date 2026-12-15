@@ -84,3 +84,29 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 		t.Error("a reader with no roots read a file")
 	}
 }
+
+// The reader holds each root as it was when the reader was made: a
+// directory swapped in at the root's path afterwards is not read.
+func TestTheFileReaderHoldsItsRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "root")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "body.md"), []byte("the body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := ReadUnder([]string{root})
+	if err := os.Rename(root, filepath.Join(parent, "was")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "body.md"), []byte("swapped in"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(filepath.Join(root, "body.md")); err == nil && string(got) == "swapped in" {
+		t.Error("the reader read a directory swapped in at its root")
+	}
+}
