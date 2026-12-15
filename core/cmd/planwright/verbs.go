@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/act"
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -148,6 +149,12 @@ var specName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // call's, and a call that repoints it makes git's user file its own.
 var operatorHome = func() string { return homeOf(user.LookupId) }
 
+// selfCheck is the core's own pre-push check, as this executable runs it.
+var selfCheck = func() ([]string, error) {
+	exe, err := os.Executable()
+	return []string{exe, "pre-push-check"}, err
+}
+
 // homeOf reads the account's home by its uid. user.Current would fall back
 // to $HOME for an account the database lacks; with no entry there is none.
 func homeOf(lookup func(uid string) (*user.User, error)) string {
@@ -238,15 +245,28 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 			return die("amendment %s's kickoff for %s pushes only %s%s, and this checkout is on '%s'; check that branch out and run %s", n, spec, amendment, n, current, form)
 		}
 	}
-	if msg := kickoffRemote(ctx, env); msg != "" {
-		return die("%s", msg)
+	repo, url, refused := kickoffRemote(ctx, env)
+	if refused != "" {
+		return die("%s", refused)
 	}
-	// A full refspec: a short name is mapped through remote.origin.push,
-	// which can carry an amendment branch onto the spec branch.
 	ref := "refs/heads/" + current
-	cmd = exec.CommandContext(ctx, "git", "push", "-u", "origin", ref+":"+ref) //nolint:gosec // G204: the checkout's own spec branch, checked above
-	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, os.Stdin, out, errw
-	err = cmd.Run()
+	head, err := act.GitIn(ctx, "", env)("", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return die("the branch %s has no commit to publish: %v", current, err)
+	}
+	check, err := selfCheck()
+	if err != nil {
+		return die("the pre-push check cannot be found: %v", err)
+	}
+	// The core's own pre-push check holds the push to this branch, its head
+	// and the URL checked above; no upstream is written to the configuration
+	// the checkout's worktrees share. A full refspec: a short name is mapped
+	// through remote.origin.push, which can carry an amendment branch onto
+	// the spec branch.
+	row := &call.Session{ID: "kickoff-" + spec, Type: call.HeadlessWorker, Repo: repo, Branch: current}
+	in := push.Intent{Verb: verb.KickoffPublish, Branch: current, Head: strings.TrimSpace(head)}
+	err = act.GitPusher("", env, check, out, errw)(ctx, "origin", ref+":"+ref,
+		act.Check{Row: row, Intent: in, URL: url, Remote: "origin", Home: operatorHome()})
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -260,19 +280,20 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 // forgeHost is the forge a publish reaches.
 const forgeHost = "github.com"
 
-// kickoffRemote holds origin as the push verb holds a remote: nothing from
-// the call redirects the push, and origin names a repository on the forge's
-// host. It returns why the push is refused, "" when it is not.
-func kickoffRemote(ctx context.Context, env []string) string {
+// kickoffRemote holds origin as the push verb holds a remote: no setting from
+// the repository, the worktree, the call or its environment redirects the
+// push, origin names a repository on the forge's host, and git pushes to it
+// at one URL. It returns that repository and URL, or why the push is refused.
+func kickoffRemote(ctx context.Context, env []string) (repo, pushURL, refused string) {
 	cmd := exec.CommandContext(ctx, "git", "config", "--list", "--show-scope", "--show-origin", "-z")
 	cmd.Env = env
 	b, err := cmd.Output()
 	if err != nil {
-		return fmt.Sprintf("git's settings cannot be read: %v", err)
+		return "", "", fmt.Sprintf("git's settings cannot be read: %v", err)
 	}
 	settings, err := push.ParseSettings(string(b))
 	if err != nil {
-		return fmt.Sprintf("git's settings cannot be read: %v", err)
+		return "", "", fmt.Sprintf("git's settings cannot be read: %v", err)
 	}
 	vars := make(map[string]string, len(env))
 	for _, kv := range env {
@@ -280,7 +301,7 @@ func kickoffRemote(ctx context.Context, env []string) string {
 		vars[k] = v
 	}
 	if refusal := push.Transport("kickoff-publish", "origin", settings, push.Env{Vars: vars, Home: operatorHome()}); refusal != nil {
-		return refusal.Reason
+		return "", "", refusal.Reason
 	}
 	url := ""
 	for _, s := range settings {
@@ -288,10 +309,20 @@ func kickoffRemote(ctx context.Context, env []string) string {
 			url = s.Value
 		}
 	}
-	if repo, ok := push.Repo(url, forgeHost); !ok || !verb.WellFormed(verb.Repo, repo) {
-		return "the remote origin is not a repository on " + forgeHost
+	repo, ok := push.Repo(url, forgeHost)
+	if !ok || !verb.WellFormed(verb.Repo, repo) {
+		return "", "", "the remote origin is not a repository on " + forgeHost
 	}
-	return ""
+	git := act.GitIn(ctx, "", env)
+	resolved, err := git("", "remote", "get-url", "--push", "--all", "origin")
+	if err != nil {
+		return "", "", fmt.Sprintf("git's push URL for origin cannot be read: %v", err)
+	}
+	urls := strings.Fields(resolved)
+	if len(urls) != 1 {
+		return "", "", fmt.Sprintf("git would push to origin at %d URLs; the publish pushes once it has exactly one", len(urls))
+	}
+	return repo, urls[0], ""
 }
 
 func digits(s string) bool {

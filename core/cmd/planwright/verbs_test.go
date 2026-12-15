@@ -308,9 +308,11 @@ func forgeWorld(t *testing.T) string {
 			}
 		}
 	}
-	was := operatorHome
+	was, wasCheck := operatorHome, selfCheck
 	operatorHome = func() string { return home }
-	t.Cleanup(func() { operatorHome = was })
+	bin := compile(t, "")
+	selfCheck = func() ([]string, error) { return []string{bin, "pre-push-check"}, nil }
+	t.Cleanup(func() { operatorHome, selfCheck = was, wasCheck })
 	return home
 }
 
@@ -389,9 +391,31 @@ func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
 		if !onOrigin(t, origin, "refs/heads/"+c.branch) {
 			t.Errorf("%s under %q did not reach the remote", c.branch, c.scope)
 		}
-		if up := strings.TrimSpace(gitT(t, dir, "rev-parse", "--abbrev-ref", "@{upstream}")); up != "origin/"+c.branch {
-			t.Errorf("%s under %q set the upstream %q", c.branch, c.scope, up)
+		// The push writes nothing to the configuration its worktrees share.
+		upstream := exec.CommandContext(t.Context(), "git", "config", "--local", "--get", "branch."+c.branch+".remote")
+		upstream.Dir = dir
+		if out, err := upstream.Output(); err == nil {
+			t.Errorf("%s under %q set an upstream: %s", c.branch, c.scope, out)
 		}
+	}
+}
+
+// The publish pushes through the core's own pre-push check: one that refuses
+// stops the push.
+func TestTheKickoffPublishPushesThroughTheCheck(t *testing.T) {
+	home := forgeWorld(t)
+	refuse := filepath.Join(t.TempDir(), "refuse")
+	if err := os.WriteFile(refuse, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	selfCheck = func() ([]string, error) { return []string{refuse}, nil }
+	dir, origin := pair(t, "planwright/demo/spec")
+	onForge(t, home, dir, origin, forgeURL)
+	if rc, errs := kickoff(t, dir, "", "demo"); rc == exitOK {
+		t.Errorf("a push the check refused passed: %s", errs)
+	}
+	if onOrigin(t, origin, "refs/heads/planwright/demo/spec") {
+		t.Error("a push the check refused reached the remote")
 	}
 }
 
