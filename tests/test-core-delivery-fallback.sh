@@ -343,6 +343,36 @@ STDIN=$tmp/payload run_l "$t" "$tmp/h4c" "$tmp/r4c" hook unlisted
 grep -q 'safety-hooks-lib.sh' "$REPO_ROOT/scripts/check-safety-hooks.sh" \
   || fail "shared parser: check-safety-hooks.sh does not read the list through the helper"
 
+# --- REQ-B1.18: a launcher that cannot even place a copy (a broken manifest,
+# an unsupported platform) has no verified copy either, so a hook call follows
+# the list: listed blocks, unlisted skips. A verb still refuses with 69, and a
+# malformed hook name still denies.
+t="$tmp/t4d"
+new_tree "$t" 1.2.3
+new_release "$tmp/r4d" 1.2.3
+sed 's/"version": "1.2.3"/"version": "bad"/' "$t/.claude-plugin/plugin.json" >"$tmp/manifest"
+mv "$tmp/manifest" "$t/.claude-plugin/plugin.json"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4d" "$tmp/r4d" hook unlisted
+[ "$rc" = 0 ] || fail "early failure: an unlisted hook exited $rc, want 0 (skip): $(cat "$tmp/err")"
+grep -q '"systemMessage":"planwright: no verified copy' "$tmp/out" \
+  || fail "early failure: an unlisted hook gave no skip warning: $(cat "$tmp/out")"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4d" "$tmp/r4d" hook guarded
+[ "$rc" = 2 ] || fail "early failure: a listed hook exited $rc, want 2"
+grep -q "is not a release version" "$tmp/err" || fail "early failure: the block hides its cause: $(cat "$tmp/err")"
+run_l "$t" "$tmp/h4d" "$tmp/r4d" --version
+[ "$rc" = 69 ] || fail "early failure: a verb exited $rc, want 69"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4d" "$tmp/r4d" hook Bad_Name
+[ "$rc" = 2 ] || fail "early failure: a malformed hook name exited $rc, want 2"
+t="$tmp/t4e"
+new_tree "$t" 1.2.3
+mkdir -p "$tmp/fakebin"
+printf '#!/bin/sh\nprintf "%%s\\n" "Plan9 x86_64"\n' >"$tmp/fakebin/uname"
+chmod +x "$tmp/fakebin/uname"
+PATH="$tmp/fakebin:$PATH" STDIN=$tmp/payload run_l "$t" "$tmp/h4e" "$tmp/r4d" hook unlisted
+[ "$rc" = 0 ] || fail "unsupported platform: an unlisted hook exited $rc, want 0"
+PATH="$tmp/fakebin:$PATH" STDIN=$tmp/payload run_l "$t" "$tmp/h4e" "$tmp/r4d" hook guarded
+[ "$rc" = 2 ] || fail "unsupported platform: a listed hook exited $rc, want 2"
+
 # --- REQ-B1.18: a present, verified executable that fails to decide (it
 # crashes, errors, or runs past the time limit) yields a deny, not a skip; its
 # own deny and its answer pass through.

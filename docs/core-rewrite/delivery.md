@@ -79,7 +79,8 @@ copy, the launcher runs it as a child, holding it to `core_hook_time_limit`
 plus a short grace: a copy that crashes, fails or overruns denies the call
 (exit 2), never skips it, and so does a copy that carries its record but
 fails its checks. With no verified copy on the machine at all (no executable
-carrying that record), the shim decides by the
+carrying that record, or a launcher that cannot place one: a broken
+manifest, an unsupported platform, no data home), the shim decides by the
 safety-hook list in `config/defaults.yml` (`core_safety_hooks`), never an
 overlay and never a judgement at run time: a listed hook blocks with one
 line naming the repair command, and every other hook skips with a warning

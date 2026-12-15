@@ -32,8 +32,12 @@ if [ "${1-}" = hook ] && [ $# -ge 2 ]; then
   esac
 fi
 
+# A hook call that fails before the copy's path is known has no verified copy
+# either, so from the plugin root on until then it follows no_copy's list.
+early=''
 die() {
   printf '%s\n' "$me: $*" >&2
+  [ -z "$early" ] || [ -z "$hook_name" ] || no_copy
   exit "$reserved"
 }
 [ "$hook_name" != invalid ] || die "the hook name '$(printf '%s' "$2" | tr -cd '\040-\176')' is not one the safety-hook list can name; denying"
@@ -43,6 +47,39 @@ case $0 in
   *) self_dir=. ;;
 esac
 root=$(cd -P -- "$self_dir/.." && pwd -P) || die "cannot resolve the plugin root from $0"
+
+# The repair command every refusal for want of a copy names: the defaults
+# file's, never an overlay's, and only a script of this tree.
+repair_rel=$(sed -n 's/^core_repair_command:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$root/config/defaults.yml" 2>/dev/null | sed -n 1p)
+case $repair_rel in
+  scripts/[a-z]*.sh) case ${repair_rel#scripts/} in *[!a-z0-9.-]*) repair_rel=scripts/core-fetch.sh ;; esac ;;
+  *) repair_rel=scripts/core-fetch.sh ;;
+esac
+repair=$root/$repair_rel
+
+# json_text <text>: <text> as the inside of a JSON string.
+json_text() {
+  printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# no_copy: a hook call with no verified copy on the machine. A hook on the
+# defaults file's safety-hook list blocks naming the one repair command;
+# every other one skips with a warning. A list that cannot be read, or a
+# missing reader, blocks.
+no_copy() {
+  # shellcheck source=scripts/safety-hooks-lib.sh
+  nc_list=$({ . "$root/scripts/safety-hooks-lib.sh" \
+    && pw_safety_hooks "$root/config/defaults.yml"; } 2>/dev/null) || nc_list=unread
+  case " $nc_list " in
+    *" $hook_name "* | " unread ")
+      printf '%s\n' "$me: the $hook_name hook is blocked: no verified copy of the planwright core is on this machine. Repair: $repair" >&2
+      exit 2
+      ;;
+  esac
+  printf '{"systemMessage":"%s"}\n' "$(json_text "$me: no verified copy of the planwright core is on this machine, so the $hook_name hook skipped its check. Repair: $repair")"
+  exit 0
+}
+early=1
 
 # manifest_fields <file>: the top-level string values of version, name and
 # repository, one per line in that order, each prefixed with x so an absent
@@ -164,6 +201,7 @@ fi
 asset=planwright-$version-$os-$arch
 bundle=planwright-$version.sigstore.json
 exe=$home/$version/$os-$arch/planwright
+early=''
 
 # refuse <reason>: die naming <reason>, or, when the installed executable
 # has gone meanwhile, the prune that removed it.
@@ -332,15 +370,6 @@ installed() {
   [ -x "$exe" ] && [ -r "$exe.sha256" ]
 }
 
-# The repair command every refusal for want of a copy names: the defaults
-# file's, never an overlay's, and only a script of this tree.
-repair_rel=$(sed -n 's/^core_repair_command:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$root/config/defaults.yml" 2>/dev/null | sed -n 1p)
-case $repair_rel in
-  scripts/[a-z]*.sh) case ${repair_rel#scripts/} in *[!a-z0-9.-]*) repair_rel=scripts/core-fetch.sh ;; esac ;;
-  *) repair_rel=scripts/core-fetch.sh ;;
-esac
-repair=$root/$repair_rel
-
 # knob <key> <type> <fallback> [<values>]: a setting through the four-layer
 # resolver, this tree's defaults file as its core layer, so the caller's
 # environment never picks another install's; the fallback when the resolver
@@ -368,11 +397,6 @@ seconds() {
     m = (u == "ms") ? 0.001 : (u == "m") ? 60 : (u == "h") ? 3600 : (u == "d") ? 86400 : 1
     s = x * m; c = int(s); if (c < s) c++; if (c < 1) c = 1; print c
   }'
-}
-
-# json_text <text>: <text> as the inside of a JSON string.
-json_text() {
-  printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 work=''
@@ -602,24 +626,6 @@ run_copy() {
   PLANWRIGHT_ROOT=$root
   export PLANWRIGHT_ROOT
   exec "$rc_exe" "$@"
-}
-
-# no_copy: a hook call with no verified copy on the machine. A hook on the
-# defaults file's safety-hook list blocks naming the one repair command;
-# every other one skips with a warning. A list that cannot be read, or a
-# missing reader, blocks.
-no_copy() {
-  # shellcheck source=scripts/safety-hooks-lib.sh
-  nc_list=$({ . "$root/scripts/safety-hooks-lib.sh" \
-    && pw_safety_hooks "$root/config/defaults.yml"; } 2>/dev/null) || nc_list=unread
-  case " $nc_list " in
-    *" $hook_name "* | " unread ")
-      printf '%s\n' "$me: the $hook_name hook is blocked: no verified copy of the planwright core is on this machine. Repair: $repair" >&2
-      exit 2
-      ;;
-  esac
-  printf '{"systemMessage":"%s"}\n' "$(json_text "$me: no verified copy of the planwright core is on this machine, so the $hook_name hook skipped its check. Repair: $repair")"
-  exit 0
 }
 
 # fetch_with_retries: the fetch, retried core_fetch_retries times, the whole
