@@ -1250,6 +1250,7 @@ bound_call_ok() {
       --help | -h) return 0 ;;
     esac
   fi
+  [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   own_tree_ok || return 1
   for ((j = i + 1; j < cwn; j++)); do
     a=${cw[j]}

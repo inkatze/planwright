@@ -272,6 +272,13 @@ assert_defer "Z1: a test file only the unit branch holds" "$MERGE_TEST --test te
 assert_defer "Z1: and offloaded" "$MERGE_TEST --test tests/test-evil.sh --host offload-1" Bash "$WT"
 assert_allow "Z1: a test file the branch leaves alone" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 corpus_git reset -q --hard HEAD~1
+# Z2: worker_base_merge deny, or no audit log, keeps both scripts prompting.
+under "$(record_with bs-deny scratch worker_base_merge=deny)"
+assert_defer "Z2: the sync script under worker_base_merge deny" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test under worker_base_merge deny" "$MERGE_TEST --check" Bash "$WT"
+under "$(record_with bs-nolog scratch audit_log_home=)"
+assert_defer "Z2: the sync script with no audit log" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no audit log" "$MERGE_TEST --check" Bash "$WT"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
