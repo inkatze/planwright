@@ -160,21 +160,33 @@ specs_root=$(cd "$specs_root" && pwd -P) || exit 2
 tree_root=$(cd "$specs_root" && /bin/sh "$script_dir/resolve-root.sh" repo --checkout 2>/dev/null) \
   || tree_root=""
 
-# The branch the checked tree stands for, which scopes the draft park. A
-# pull_request run in Actions checks out a detached merge commit, so there the
-# PR's head branch is read from the runner's GITHUB_HEAD_REF.
+# The branch the checked tree stands for, which scopes the draft park, read on
+# first use. A git hook exports GIT_DIR and its kin for the repository that is
+# committing, which may not be the checked tree, so they are cleared for the
+# read. Only a detached or git-less tree falls to the Actions head ref: a
+# pull_request run checks out a detached merge commit of the PR's head branch.
 checked_branch=
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GITHUB_HEAD_REF:-}" ]; then
-  checked_branch=$GITHUB_HEAD_REF
-elif [ -n "$tree_root" ]; then
-  checked_branch=$(git -C "$tree_root" symbolic-ref --quiet --short HEAD 2>/dev/null) \
-    || checked_branch=
-fi
+checked_branch_read=0
+read_checked_branch() {
+  checked_branch_read=1
+  checked_branch=
+  if [ -n "$tree_root" ] \
+    && cb_ref=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
+      GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+    git -C "$tree_root" symbolic-ref --quiet HEAD 2>/dev/null); then
+    case $cb_ref in
+      refs/heads/?*) checked_branch=${cb_ref#refs/heads/} ;;
+    esac
+  elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+    checked_branch=${GITHUB_HEAD_REF:-}
+  fi
+}
 
 # on_amendment_branch <bundle> — the checked tree is that bundle's own
 # amendment branch, planwright/<bundle>/amendment-<digits>. The bundle name is
 # already screened to the identifier grammar, so it is glob-free here.
 on_amendment_branch() {
+  [ "$checked_branch_read" -eq 1 ] || read_checked_branch
   case $checked_branch in
     "planwright/$1/amendment-"*) ;;
     *) return 1 ;;

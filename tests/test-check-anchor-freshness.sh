@@ -967,6 +967,13 @@ git -C "$r13" update-ref refs/remotes/origin/main HEAD~1
 RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
 assert_rc "the CI form honours the open draft on its amendment branch" 0
+# A tag sharing the branch's name makes git's short form `heads/...`; the
+# branch is still the amendment branch.
+git -C "$r13" tag planwright/amended/amendment-2
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "a tag named like the amendment branch does not hide it" 0
+git -C "$r13" tag -d planwright/amended/amendment-2 >"$tmp/tagdel.out"
 
 # The same tree on a task branch, or detached with no Actions head ref,
 # parks nothing; detached under Actions, the PR's head branch decides.
@@ -975,6 +982,19 @@ RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
 assert_rc "the draft does not park on a task branch" 1
 assert_has "the task-branch refusal is the anchor mismatch" "anchor mismatch"
+# A hook exports GIT_DIR for the repository committing; the branch read must
+# still be the checked tree's, not that repository's amendment branch.
+q13="$tmp/q13"
+mkrepo "$q13"
+git -C "$q13" checkout -q -b planwright/amended/amendment-2
+RC=0
+OUT=$(cd "$r13" && GIT_DIR="$q13/.git" /bin/sh "$GUARD" "$r13/specs" 2>&1) || RC=$?
+assert_rc "an inherited GIT_DIR on an amendment branch does not park a task branch" 1
+on_branch planwright/amended/amendment-2
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "an Actions head ref does not override a checked-out task branch" 1
+off_branch
 git -C "$r13" -c core.hooksPath=/dev/null checkout -q --detach
 RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
