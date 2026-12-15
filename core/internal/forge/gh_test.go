@@ -295,15 +295,22 @@ func TestEachActIsOneFixedRequest(t *testing.T) {
 	}
 }
 
-func TestALabelIsRemovedByWritingTheOnesKept(t *testing.T) {
+// A label is removed on its own, so a label another session adds meanwhile
+// is kept; a step that fails is named.
+func TestALabelIsRemovedOnItsOwn(t *testing.T) {
 	f := &fake{answers: map[string]string{"pulls/7": pullBody}}
 	g := NewGH(f.run)
 	if err := g.EditPull(t.Context(), repo, "7", Edit{Add: []string{"autorelease: tagged"}, Remove: []string{"autorelease: pending"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.last(); got.args != "api --method PUT repos/acme/widgets/issues/7/labels --input -" || got.stdin != `{"labels":["a"]}` {
+	if got := f.last(); got.args != "api --method DELETE repos/acme/widgets/issues/7/labels/autorelease:%20pending" || got.stdin != "" {
 		t.Errorf("sent %+v", got)
 	}
+	f.fail = map[string]bool{"POST repos/acme/widgets/issues/7/labels": true}
+	if err := g.EditPull(t.Context(), repo, "7", Edit{Add: []string{"x"}, Remove: []string{"a"}}); err == nil || !strings.Contains(err.Error(), "adding the labels") {
+		t.Errorf("a failed label add: %v", err)
+	}
+	f.fail = nil
 	f.sent = nil
 	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"not there"}}); err != nil || len(f.sent) != 1 {
 		t.Errorf("removing a label the pull request lacks sent %+v, %v", f.sent, err)

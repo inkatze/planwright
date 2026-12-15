@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -311,12 +313,12 @@ func (g *GH) EditPull(ctx context.Context, repo, n string, e Edit) error {
 	}
 	if len(patch) > 0 {
 		if err := g.post(ctx, patch, "api", "--method", "PATCH", "repos/"+repo+"/pulls/"+n, "--input", "-"); err != nil {
-			return err
+			return fmt.Errorf("writing the title or body: %w", err)
 		}
 	}
 	if len(e.Add) > 0 {
 		if err := g.post(ctx, map[string][]string{"labels": e.Add}, "api", "--method", "POST", "repos/"+repo+"/issues/"+n+"/labels", "--input", "-"); err != nil {
-			return err
+			return fmt.Errorf("adding the labels: %w", err)
 		}
 	}
 	if len(e.Remove) == 0 {
@@ -324,22 +326,17 @@ func (g *GH) EditPull(ctx context.Context, repo, n string, e Edit) error {
 	}
 	p, err := g.Pull(ctx, repo, n)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the labels: %w", err)
 	}
-	kept := []string{}
-	for _, l := range p.Labels {
-		drop := false
-		for _, r := range e.Remove {
-			drop = drop || l == r
+	for _, l := range e.Remove {
+		if !slices.Contains(p.Labels, l) {
+			continue
 		}
-		if !drop {
-			kept = append(kept, l)
+		if err := g.post(ctx, nil, "api", "--method", "DELETE", "repos/"+repo+"/issues/"+n+"/labels/"+url.PathEscape(l)); err != nil {
+			return fmt.Errorf("removing the label %q: %w", l, err)
 		}
 	}
-	if len(kept) == len(p.Labels) {
-		return nil
-	}
-	return g.post(ctx, map[string][]string{"labels": kept}, "api", "--method", "PUT", "repos/"+repo+"/issues/"+n+"/labels", "--input", "-")
+	return nil
 }
 
 // Review posts a comment review.
