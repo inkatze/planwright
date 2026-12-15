@@ -173,6 +173,10 @@ sgit() {
 sgit -C "$top" worktree add -q --detach "$wt" "$head" || die 3 "could not check out $head in scratch"
 if ! sgit -C "$wt" merge -q --no-edit --no-ff "$base_sha" >"$scratch/merge.log" 2>&1; then
   paths=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
+  if [ -z "$paths" ]; then
+    cat "$scratch/merge.log" >&2
+    die 3 "the merge failed with no conflicted path"
+  fi
   printf '%s\tconflict\t%s\t%s\t%s\n' "$prog" "$head" "$base_sha" "${paths% }"
   exit 5
 fi

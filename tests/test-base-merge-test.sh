@@ -191,6 +191,15 @@ assert_eq "the unit branch is unchanged" "$unit_tip" "$(git -C "$wt" rev-parse "
 assert_eq "the unit worktree is unchanged" "" "$(git -C "$wt" status --porcelain)"
 assert_eq "the conflicted scratch is removed" "" "$(ls -A "$scratch")"
 
+echo "### a merge that fails with no conflict"
+git -C "$main" checkout -q --orphan unrelated
+git -C "$main" commit -q -m unrelated
+git -C "$main" push -q -f origin HEAD:main
+run "$wt" "$REC" --test tests/test-both.sh
+assert_eq "a failed merge with no conflicted path is not a conflict" 3 "$CODE"
+assert_has "it says so" "no conflicted path" "$(cat "$tmp/err")"
+assert_eq "the failed merge's scratch is removed" "" "$(ls -A "$scratch")"
+
 echo
 echo "base-merge-test suite: $passes passed, $failures failed"
 [ "$failures" -eq 0 ]
