@@ -249,11 +249,18 @@ k4() {
   gitc "$T/worker" fetch -q origin main
   gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
   rm -f "$T/worker/.git/commit-msg-ran"
+  before=$(gitc "$T/worker" rev-parse HEAD)
+  GIT_AUTHOR_DATE='2001-02-03T04:05:06Z'
+  export GIT_AUTHOR_DATE
   run_sync --commit-merge "$T/worker"
+  unset GIT_AUTHOR_DATE
   [ "$RC" -eq 0 ] || fail "k4: --commit-merge failed ($RC): $ERR"
   [ "$(rec "$OUT" sync)" = merged ] || fail "k4: expected sync merged: $OUT"
   assert_kept k4
   [ -s "$T/worker/.git/commit-msg-ran" ] || fail "k4: the commit-msg hook did not run"
+  [ "$(gitc "$T/worker" rev-parse HEAD^1)" = "$before" ] || fail "k4: the replaced commit lost its first parent"
+  [ "$(gitc "$T/worker" log -1 --format='%an %ae %at')" = 'test test@example.invalid 981173106' ] \
+    || fail "k4: the replaced commit lost its author: $(gitc "$T/worker" log -1 --format='%an %ae %at')"
   echo "ok k4: --commit-merge commits a plain base merge with main's files untouched"
 }
 
@@ -275,6 +282,7 @@ k5() {
   gitc "$T/worker" add extra.txt
   run_sync --commit-merge "$T/worker"
   [ "$RC" -eq 11 ] || fail "k5: a merge carrying an extra change should exit 11, got $RC: $ERR"
+  case $ERR in *'not exactly what merging'*) ;; *) fail "k5: the padded merge's refusal does not say so: $ERR" ;; esac
   [ "$(gitc "$T/worker" rev-parse HEAD)" = "$before" ] || fail "k5: a refused --commit-merge moved the head"
   [ -n "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] || fail "k5: a refusal ended the merge"
   gitc "$T/worker" merge --abort
@@ -288,8 +296,22 @@ k5() {
   gitc "$T/worker" merge -q --no-commit --no-ff side >/dev/null
   run_sync --commit-merge "$T/worker"
   [ "$RC" -eq 11 ] || fail "k5: a merge of another branch should exit 11, got $RC: $ERR"
+  case $ERR in *'does not merge the tip of origin/main'*) ;; *) fail "k5: the foreign merge's refusal does not say so: $ERR" ;; esac
   gitc "$T/worker" merge --abort
-  echo "ok k5: --commit-merge refuses a missing, padded, or foreign merge"
+
+  # A merge of an older commit of origin/main, not its tip.
+  advance_main main2.txt "second"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main~1 >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 11 ] || fail "k5: a merge of an older base commit should exit 11, got $RC: $ERR"
+  case $ERR in *'does not merge the tip of origin/main'*) ;; *) fail "k5: the stale merge's refusal does not say so: $ERR" ;; esac
+  gitc "$T/worker" merge --abort
+
+  run_sync --commit-merge --commit-resolution demo/1 "$T/worker"
+  [ "$RC" -eq 2 ] || fail "k5: --commit-merge with --commit-resolution should exit 2, got $RC: $ERR"
+  case $ERR in *exclusive*) ;; *) fail "k5: the usage refusal does not name the exclusive flags: $ERR" ;; esac
+  echo "ok k5: --commit-merge refuses a missing, padded, foreign, or stale merge, and --commit-resolution beside it"
 }
 
 # ---------------------------------------------------------------------------
@@ -316,6 +338,92 @@ k6() {
   echo "ok k6: a resolution commit keeps main's other files untouched"
 }
 
+# ---------------------------------------------------------------------------
+# A resolution with an unstaged worker edit to a file main brought: the commit
+# carries main's content, and the hooks' rewrite is not left staged for the
+# next commit, while the worker's edit stays in the working tree.
+# ---------------------------------------------------------------------------
+k7() {
+  fixture k7
+  set_knobs 'worker_merge_conflict_policy: resolve'
+  printf 'worker side\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" commit -q -am "feat: worker edits shared.txt"
+  printf 'main side\n' >"$T/seed/shared.txt"
+  advance_main main.fmt "from main, lower case"
+  run_sync "$T/worker"
+  [ "$RC" -eq 8 ] || fail "k7: expected the conflict left for resolution (8), got $RC: $ERR"
+  printf 'resolved\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" add shared.txt
+  printf 'worker scribble\n' >>"$T/worker/main.fmt"
+  run_sync --commit-resolution demo/1 "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k7: the resolution commit failed ($RC): $ERR"
+  [ "$(blob "$T/worker" HEAD:main.fmt)" = "$(blob "$T/worker" origin/main:main.fmt)" ] \
+    || fail "k7: main.fmt was not committed as main has it"
+  gitc "$T/worker" diff --cached --quiet HEAD -- main.fmt \
+    || fail "k7: the hooks' rewrite of main.fmt is left staged: $(gitc "$T/worker" diff --cached HEAD -- main.fmt)"
+  ! gitc "$T/worker" diff --quiet -- main.fmt || fail "k7: the worker's unstaged edit to main.fmt is gone"
+  echo "ok k7: a resolution leaves no rewrite staged under the worker's unstaged edit"
+}
+
+# ---------------------------------------------------------------------------
+# Named by a subdirectory, the script still keeps main's files.
+# ---------------------------------------------------------------------------
+k8() {
+  fixture k8
+  set_knobs
+  mkdir -p "$T/worker/sub"
+  printf 'x\n' >"$T/worker/sub/keep.txt"
+  gitc "$T/worker" add sub/keep.txt
+  gitc "$T/worker" commit -q -m "feat: a subdirectory"
+  advance_main main.fmt "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  run_sync --commit-merge "$T/worker/sub"
+  [ "$RC" -eq 0 ] || fail "k8: --commit-merge from a subdirectory failed ($RC): $ERR"
+  assert_kept k8
+  echo "ok k8: a subdirectory target keeps main's files as the top level does"
+}
+
+# ---------------------------------------------------------------------------
+# A hook refusing the --commit-merge commit leaves the merge in progress (12);
+# a hook moving HEAD past the merge commit parks (13), naming it.
+# ---------------------------------------------------------------------------
+k9() {
+  fixture k9
+  set_knobs
+  before=$(gitc "$T/worker" rev-parse HEAD)
+  advance_main main.txt "FORBIDDEN content"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 12 ] || fail "k9: a hook refusing the commit should exit 12, got $RC: $ERR"
+  [ "$(gitc "$T/worker" rev-parse HEAD)" = "$before" ] && [ -n "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] \
+    || fail "k9: the refused commit did not leave the merge in progress"
+  gitc "$T/worker" merge --abort
+
+  fixture k9b
+  set_knobs
+  mkdir -p "$SANDBOX/hooks-mover"
+  cp "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit" "$HOOKS/commit-msg" "$SANDBOX/hooks-mover/"
+  cat >"$SANDBOX/hooks-mover/post-commit" <<'EOF'
+#!/bin/sh
+m="$(git rev-parse --git-dir)/moved"
+[ -e "$m" ] && exit 0
+: >"$m"
+git commit -q --allow-empty --no-verify -m "chore: a hook's own commit"
+EOF
+  chmod +x "$SANDBOX/hooks-mover/post-commit"
+  git -C "$T/worker" config core.hooksPath "$SANDBOX/hooks-mover"
+  advance_main main.fmt "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 13 ] || fail "k9: a hook moving HEAD past the merge should exit 13, got $RC: $ERR"
+  case $(rec "$OUT" park) in base-keep-failed) ;; *) fail "k9: no base-keep-failed park record: $OUT" ;; esac
+  case $OUT in *'moved HEAD past'*) ;; *) fail "k9: the park does not say a hook moved HEAD: $OUT" ;; esac
+  echo "ok k9: a refused commit leaves the merge (12), a moved HEAD parks (13)"
+}
+
 k0
 k1
 k1b
@@ -324,4 +432,7 @@ k3
 k4
 k5
 k6
+k7
+k8
+k9
 echo "all converge-sync keep-base tests passed"
