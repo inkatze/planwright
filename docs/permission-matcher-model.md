@@ -464,8 +464,8 @@ reserved act, and under `worker_base_merge: allow` the worker command guard
 included, so no hub or operator answer is ever needed for it. The grant
 covers:
 
-- `git merge [--no-commit] [--no-ff | --ff | --ff-only] [--no-edit] [-m <msg>]
-  <base>`, where `<base>` is the session record's `pr_base` exactly, its
+- `git merge [--no-commit] [--no-ff|--ff|--ff-only] [--no-edit] [-m <msg>] <base>`,
+  where `<base>` is the session record's `pr_base` exactly, its
   remote-tracking ref not shadowed by a local branch or tag of that name;
 - a lone `git merge --abort`, when no merge is in progress or the one in
   progress is of that base's tip; an abort before a merge in the same command
