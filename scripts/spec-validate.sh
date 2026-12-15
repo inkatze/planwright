@@ -1281,7 +1281,7 @@ lexical_parent() {
 # Draft, a terminal bundle, a parked one and a bundle with no recorded anchor
 # print nothing there, so they stay as they were, except a mismatch the guard
 # parked for an open amendment draft, which is a warning naming the entry so
-# an open draft never hides.
+# a parked draft never hides.
 anchor_findings() {
   afdir=$1
   [ -f "$script_dir/check-anchor-freshness.sh" ] || return 0

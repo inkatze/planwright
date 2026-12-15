@@ -54,8 +54,10 @@
 # Usage: check-anchor-freshness.sh [--baseline <ref>] [--mismatches] [<specs-root>]
 #   --mismatches   one bundle's recompute arm only, for spec-validate.sh:
 #                  prints `recorded<TAB>recomputed` for an unparked stale
-#                  anchor and nothing else; <specs-root> may then be a single
-#                  bundle directory (any directory holding requirements.md).
+#                  anchor, `draft-parked<TAB><entry heading>` for one an open
+#                  amendment draft parks, and nothing else; <specs-root> may
+#                  then be a single bundle directory (any directory holding
+#                  requirements.md).
 #   <specs-root>   defaults to the spec root the working directory resolves
 #                  (scripts/resolve-root.sh spec; the CI entry point).
 #   --baseline     the pairing check's comparison ref; defaults to origin/main

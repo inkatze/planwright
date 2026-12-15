@@ -681,8 +681,9 @@ draft is open. The park is deliberately narrow:
 - It holds only where the checked tree is `planwright/<spec>/amendment-<n>`
   for this bundle: the checked-out branch, or in a GitHub Actions pull
   request run, the PR's head branch. Anywhere else, a task branch included,
-  the marker parks nothing and the mismatch fails CI, so no ready flip or
-  merge gate downstream of CI meets a parked bundle.
+  the marker parks nothing and the mismatch fails CI, so a parked bundle
+  reaches a ready flip or merge gate downstream of CI only on its own
+  amendment PR.
 - It covers a clean anchor mismatch only. An unparseable latest entry, a
   non-sanctioned command form, an unresolvable tool, and an anchored edit
   with no dated Changelog entry still fail.
