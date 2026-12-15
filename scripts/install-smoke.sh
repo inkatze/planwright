@@ -15,7 +15,8 @@
 #                            a scratch CLAUDE_CONFIG_DIR, on the caller's PATH
 #                            (the CLI is the adopter's own installer); a
 #                            missing `claude` fails the run.
-#   --source  the planwright tree to install, default this script's repo.
+#   --source  the planwright tree to install, default this script's repo; the
+#             default exercise builds its core, go or else mise on PATH.
 #   --entry   a path relative to the installed root, run with no arguments in
 #             place of the default scripts/step-record.sh exercise.
 #
@@ -136,7 +137,8 @@ mkdir -p "$home" "$work/core-home" || die 1 "cannot create the scratch HOME"
 
 # stage_core: the default exercise runs a shim, which execs the core, so the
 # core is built from <source> once, on the caller's PATH (go, else through
-# mise), and every narrowed run reaches it as a test-only fixture release.
+# mise), and the exercise's narrowed runs reach it as a test-only fixture
+# release.
 staged=0
 stage_core() {
   [ "$staged" -eq 0 ] || return 0
@@ -155,7 +157,8 @@ stage_core() {
 
 # narrowed <command> [<arg>...]: run under the allowlist and nothing else;
 # env -i keeps any variable from carrying a toolchain path. The core is the
-# one staged above.
+# one stage_core builds; a run before it (the installer, an --entry run) names
+# a release that is not there.
 narrowed() {
   env -i PATH="$allow" HOME="$home" LC_ALL=C TMPDIR="$work" \
     PLANWRIGHT_CORE_FIXTURE_RELEASE="$work/core-release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \

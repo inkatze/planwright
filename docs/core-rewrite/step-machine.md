@@ -54,7 +54,8 @@ switch and hands the call over. Two things are added:
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
   core's clock reading and the head git holds in the store (never in a file a
-  caller could write, and with no store it is refused), so a `write` that names no
+  caller could write; it is refused with no store, or with a `--worktree`
+  other than the work tree it runs in), so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
   stamps. A caller can move to the stamp-free form before the switch turns on;
   a write naming them is the body's to judge, as before.
@@ -66,16 +67,22 @@ The store holds every record, and the record cache under
 
 - `write` refuses any time or head argument: the core stamps a step's start
   and head at its `begin` (or at the runner verb that began it) and its end and
-  end head at the `write`; a completion's head is the one git holds;
+  end head at the `write`; a completion's head is the one git holds. A
+  `--full-suite` write is the exception: it keeps the suite runner's own
+  times;
 - the machine judges each write first; the shell body then writes the record
-  file as it always did, and the core stores it with its own stamps in place;
+  file as it always did, and the core stores it with its own stamps in place.
+  The core takes only a record file whose path the body printed, and only a
+  step, completion or full-suite record whose type and point match its file
+  name; any other is refused and set aside;
 - `supersede` is refused: a stored record is never rewritten;
 - a call works only on the cache of the git work tree it runs in: a
   `--worktree` naming any other is refused, and so is a `.claude`, `steps` or
   run directory reached through a link;
 - a record file the store does not hold, a recorder run outside the core
-  included, is renamed `.foreign-<name>` so no reader takes it, and a stored
-  record's file that was edited is restored;
+  included, is renamed `.foreign-<name>` so no reader takes it, unless it
+  changed after the call began (another call's body may have written it for
+  that call to take), and a stored record's file that was edited is restored;
 - the runner's `resolve` is recorded as the points' delivery once it printed
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a

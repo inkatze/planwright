@@ -295,7 +295,8 @@ and no release is published until it does or a later run does.
 The install smoke
 (`scripts/install-smoke.sh`, installing through both delivery modes and running
 an adopter entry point with PATH narrowed to the allowlist the script defines:
-sh and bash with the POSIX utilities, `mktemp`, git, and gh) runs in the `lint` job, once on Alpine in
+sh and bash with the POSIX utilities, `mktemp`, a SHA-256 tool, git, and gh)
+runs in the `lint` job, once on Alpine in
 the `alpine-smoke` job, and on `main` once on macOS in the `macos-smoke` job. The core install smoke
 (`scripts/core-install-smoke.sh`: a fresh marketplace install fetches, verifies and runs the core
 executable from the assets the `core-dist` job builds from the head, and refuses a tampered one)

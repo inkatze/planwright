@@ -590,7 +590,7 @@ func TestTheMachineAdoptsTheCacheItFinds(t *testing.T) {
 }
 
 // Off, a caller may already leave its stamps to the core: a begin keeps the
-// core's readings beside the run, and the write that follows carries them.
+// core's readings in the store, and the write that follows carries them.
 func TestStampsLeftToTheCoreBeforeTheSwitchTurnsOn(t *testing.T) {
 	t.Parallel()
 	f := build(t, repoRoot(t))

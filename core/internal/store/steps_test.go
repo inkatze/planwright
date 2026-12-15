@@ -80,8 +80,6 @@ func TestAStepRunRoundTrips(t *testing.T) {
 	}
 }
 
-// Adopting a worktree's cache stores the runs found in it, closes every run
-// opened while the machine was off, leaves a live one alone, and happens once.
 // A step's begin reading is kept in the store, never in a file the caller
 // can write, until its write drops it.
 func TestAStepBeginIsKeptUntilDropped(t *testing.T) {
@@ -107,6 +105,8 @@ func TestAStepBeginIsKeptUntilDropped(t *testing.T) {
 	}
 }
 
+// Adopting a worktree's cache stores the runs found in it, closes every run
+// opened while the machine was off, leaves a live one alone, and happens once.
 func TestAStepCacheIsAdoptedOnce(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
