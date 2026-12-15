@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -53,6 +54,20 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 		if got, err := read(p); err == nil {
 			t.Errorf("%s was read (%d bytes)", name, len(got))
 		}
+	}
+	// A hard link names the outside file's own inode, and a FIFO would block
+	// the read until a writer came.
+	if err := os.Link(secret, filepath.Join(root, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(filepath.Join(root, "hard")); err == nil {
+		t.Errorf("a hard link to a file outside was read (%d bytes)", len(got))
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read(filepath.Join(root, "fifo")); err == nil {
+		t.Error("a FIFO was read")
 	}
 	if _, err := ReadUnder(nil)(body); err == nil {
 		t.Error("a reader with no roots read a file")

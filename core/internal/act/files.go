@@ -14,9 +14,9 @@ const MaxFileBytes = 256 << 10
 
 // ReadUnder reads a file the call names only from under roots (the session's
 // worktree and its scratch), so a call cannot post a key or a token from
-// elsewhere on the host to the forge. The file must be a regular file, not a
-// link, whose resolved directory lies under a root, and no larger than
-// MaxFileBytes.
+// elsewhere on the host to the forge. The file must be a regular file with
+// one name, not a link, opened through the root so no directory swapped in
+// meanwhile leads out of it, and no larger than MaxFileBytes.
 func ReadUnder(roots []string) func(path string) ([]byte, error) {
 	return func(p string) ([]byte, error) {
 		abs, err := filepath.Abs(p)
@@ -27,10 +27,17 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !under(dir, roots) {
+		root, rel, ok := under(dir, roots)
+		if !ok {
 			return nil, fmt.Errorf("%s is not under the session's worktree or scratch", p)
 		}
-		f, err := os.OpenFile(filepath.Join(dir, filepath.Base(abs)), os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: confined to the session's roots above, links refused
+		r, err := os.OpenRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		// O_NONBLOCK: opening a FIFO returns at once, to be refused below.
+		f, err := r.OpenFile(filepath.Join(rel, filepath.Base(abs)), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -41,6 +48,10 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 		}
 		if !fi.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is not a regular file", p)
+		}
+		// A second name may be a hard link to a file outside the roots.
+		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Nlink != 1 {
+			return nil, fmt.Errorf("%s has more than one name", p)
 		}
 		b, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 		if err != nil {
@@ -53,17 +64,18 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 	}
 }
 
-// under reports whether dir, already resolved, lies in one of roots.
-func under(dir string, roots []string) bool {
-	for _, r := range roots {
-		r, err := filepath.EvalSymlinks(r)
+// under finds the root, resolved, that dir (already resolved) lies in, and
+// dir's path relative to it.
+func under(dir string, roots []string) (root, rel string, ok bool) {
+	for _, candidate := range roots {
+		resolved, err := filepath.EvalSymlinks(candidate)
 		if err != nil {
 			continue
 		}
-		rel, err := filepath.Rel(r, dir)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
+		in, err := filepath.Rel(resolved, dir)
+		if err == nil && in != ".." && !strings.HasPrefix(in, ".."+string(filepath.Separator)) {
+			return resolved, in, true
 		}
 	}
-	return false
+	return "", "", false
 }
