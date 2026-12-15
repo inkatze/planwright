@@ -732,6 +732,32 @@ for variant in .claude/Planwright.local.yml .CLAUDE/planwright.local.yml .Claude
   [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
     || fail "a tracked case variant ($variant) of the machine-local file did not count as tracked: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 done
+# Git's pathspec variables do not make the tracked file read as untracked.
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && GIT_LITERAL_PATHSPECS=1 PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" \
+  PLANWRIGHT_CORE_HOME="$tmp/h9" "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a tracked machine-local mirror moved the download under GIT_LITERAL_PATHSPECS: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# Only a check that ran cleanly and found nothing honours the mirror: with the
+# file untracked it is honoured, and once git cannot read the index it is not.
+(cd "$tmp/repo9" && git rm -q --cached --ignore-unmatch -- .claude/Planwright.local.yml .CLAUDE/planwright.local.yml \
+  .Claude/PLANWRIGHT.LOCAL.YML) || fail "git rm failed"
+rm -f "$tmp/repo9/.claude/Planwright.local.yml"
+printf 'core_mirror: ghe.example.com/mirror/planwright\n' >"$tmp/repo9/.claude/planwright.local.yml"
+for state in untracked unreadable; do
+  [ "$state" = untracked ] || printf 'not an index\n' >"$tmp/repo9/.git/index"
+  rm -rf "$tmp/h9"
+  : >"$tmp/g9.log"
+  rc=0
+  (cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+    "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+  want=example/planwright
+  [ "$state" = untracked ] && want=ghe.example.com/mirror/planwright
+  [ "$rc" = 0 ] && grep -q "^release download v1.2.3 --repo $want " "$tmp/g9.log" \
+    || fail "an $state index did not take the mirror from $want: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+done
 # Git folds only ASCII case, so a tracked .claude symlink to a non-ASCII
 # directory hides a tracked case variant of that directory (É and é are one
 # directory on macOS). Any .claude git does not report as .claude/ is refused.
