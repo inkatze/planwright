@@ -29,8 +29,8 @@ use for a plugin version, with no older verified copy to run instead
 6. moves it into the plugin's data home, keyed by version and platform, with
    a record beside it holding its verified SHA-256 and its source (the
    published release, or the test-only fixture release), and removes
-   versions older than this one but the newest one carrying a record of any
-   source, kept for one more install so a session still running it is not
+   versions older than this one but the newest one carrying a record,
+   whatever source it names or none, kept for one more install so a session still running it is not
    cut off (a newer version belongs to another install).
 
 Every later call requires the stored SHA-256 to be the one the pin names, so
@@ -109,7 +109,8 @@ the list, or when the list names a hook that declares none.
 committed pin and the origin repository's attestation. A repository's
 tracked `.claude/planwright.yml` cannot set it, nor can a
 `.claude/planwright.local.yml` the repository tracks, so a cloned repository
-never picks the download source; the adopter and machine-local layers can.
+never picks the download source; the adopter and machine-local layers can,
+and a file named by `PLANWRIGHT_LOCAL_CONFIG` is taken as given.
 `core_offline: true`
 fetches nothing anywhere. Neither falls back to the shell scripts: shell
 returns only through the kill switch. The options reference has a row for
