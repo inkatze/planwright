@@ -1,0 +1,327 @@
+#!/bin/bash
+# Tests for scripts/converge-sync-main.sh's base-content keep: a base-merge
+# commit carries the files the base brought exactly as the base has them,
+# whatever a hook's autofix did, while a file the worker changed is still
+# autofixed and the checking hooks still run. The fixture hooks stand in for
+# an adopter's lefthook setup: an upper-casing *.fmt formatter (pre-commit
+# and pre-merge-commit), a checker refusing a staged FORBIDDEN, and a
+# commit-msg hook leaving a marker. Runs under /bin/bash (the 3.2 floor).
+set -eu
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+SYNC="$here/../scripts/converge-sync-main.sh"
+TAB=$(printf '\t')
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+[ -x "$SYNC" ] || fail "scripts/converge-sync-main.sh missing or not executable"
+
+SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/converge-sync-keep.XXXXXX")
+trap 'rm -rf "$SANDBOX"' EXIT
+
+PLANWRIGHT_ADOPTER_OVERLAY="$SANDBOX/no-adopter"
+PLANWRIGHT_LOCAL_CONFIG="$SANDBOX/local.yml"
+export PLANWRIGHT_ADOPTER_OVERLAY PLANWRIGHT_LOCAL_CONFIG
+
+set_knobs() {
+  printf '%s\n' 'converge_sync_main: always' "$@" >"$PLANWRIGHT_LOCAL_CONFIG"
+}
+
+gitc() {
+  _gitc_dir="$1"
+  shift
+  git -C "$_gitc_dir" -c user.name=test -c user.email=test@example.invalid \
+    -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+}
+
+rec() { # <output> <tag> — the first record's second field
+  printf '%s\n' "$1" | awk -F"$TAB" -v t="$2" '$1==t {print $2; exit}'
+}
+rec_text() { # <output> <tag> — the first record's last field
+  printf '%s\n' "$1" | awk -F"$TAB" -v t="$2" '$1==t {print $NF; exit}'
+}
+
+HOOKS="$SANDBOX/hooks"
+mkdir -p "$HOOKS"
+cat >"$HOOKS/pre-commit" <<'EOF'
+#!/bin/sh
+# The autofix: upper-case each staged *.fmt file and stage the result.
+git diff --cached --name-only --diff-filter=ACM | while IFS= read -r f; do
+  case $f in
+    *.fmt)
+      tr 'a-z' 'A-Z' <"$f" >"$f.fix" && mv "$f.fix" "$f" && git add -- "$f" || exit 1
+      ;;
+  esac
+done
+# The checker: refuse a staged file holding the forbidden word.
+if git diff --cached --name-only -z --diff-filter=ACM | xargs -0 grep -l FORBIDDEN -- 2>/dev/null | grep -q .; then
+  echo "checker: FORBIDDEN found" >&2
+  exit 1
+fi
+exit 0
+EOF
+cp "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit"
+cat >"$HOOKS/commit-msg" <<'EOF'
+#!/bin/sh
+printf 'ran\n' >>"$(git rev-parse --git-dir)/commit-msg-ran"
+exit 0
+EOF
+chmod +x "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit" "$HOOKS/commit-msg"
+
+# fixture <name> — a bare origin with `main`, a seed clone to push from
+# (hook-free, as another team's already-landed history is), and a worker
+# clone on a task branch whose own commits run the fixture hooks. The worker
+# commits worker.fmt through the hooks. Sets T.
+fixture() {
+  T="$SANDBOX/$1"
+  mkdir -p "$T"
+  git -c init.defaultBranch=main init -q --bare "$T/origin.git"
+  git clone -q "$T/origin.git" "$T/seed" 2>/dev/null
+  printf 'base\n' >"$T/seed/shared.txt"
+  printf 'BOTH SIDES\nKEEP\n\n\n\n\nTAIL\n' >"$T/seed/both.fmt"
+  gitc "$T/seed" add -A
+  gitc "$T/seed" commit -q -m "base"
+  gitc "$T/seed" branch -M main
+  gitc "$T/seed" push -q origin main
+  git clone -q "$T/origin.git" "$T/worker" 2>/dev/null
+  git -C "$T/worker" config user.name test
+  git -C "$T/worker" config user.email test@example.invalid
+  git -C "$T/worker" config commit.gpgsign false
+  git -C "$T/worker" config core.hooksPath "$HOOKS"
+  gitc "$T/worker" checkout -q -b planwright/demo/task-1
+  printf 'worker file\n' >"$T/worker/worker.fmt"
+  gitc "$T/worker" add worker.fmt
+  gitc "$T/worker" commit -q -m "feat: worker adds worker.fmt"
+}
+
+advance_main() { # <file> <content>
+  printf '%s\n' "$2" >"$T/seed/$1"
+  gitc "$T/seed" add -A
+  gitc "$T/seed" commit -q -m "advance $1"
+  gitc "$T/seed" push -q origin main
+}
+
+run_sync() { # [args...] — sets OUT, ERR, RC
+  local e="$SANDBOX/err"
+  RC=0
+  OUT=$("$SYNC" "$@" 2>"$e") || RC=$?
+  ERR=$(cat "$e")
+}
+
+blob() { # <dir> <rev>:<path>
+  gitc "$1" rev-parse -q --verify "$2" || true
+}
+
+# assert_base <case> — main.fmt in the worker's HEAD, index and working tree is
+# origin/main's blob, and the head is a two-parent merge of origin/main.
+assert_base() {
+  [ "$(blob "$T/worker" HEAD:main.fmt)" = "$(blob "$T/worker" origin/main:main.fmt)" ] \
+    || fail "$1: main.fmt was not committed as main has it: $(gitc "$T/worker" show HEAD:main.fmt)"
+  [ -z "$(gitc "$T/worker" status --porcelain --untracked-files=no -- main.fmt)" ] \
+    || fail "$1: main.fmt is left rewritten in the index or working tree: $(gitc "$T/worker" status --porcelain)"
+  [ "$(gitc "$T/worker" rev-parse HEAD^2)" = "$(gitc "$T/worker" rev-parse origin/main)" ] \
+    || fail "$1: the head is not a merge of origin/main"
+  [ -z "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] || fail "$1: a merge is still in progress"
+}
+
+# assert_kept <case> — assert_base, a clean tree, and the commit and the
+# output record naming the restored path.
+assert_kept() {
+  assert_base "$1"
+  [ -z "$(gitc "$T/worker" status --porcelain --untracked-files=no)" ] \
+    || fail "$1: the tree is not clean after the sync: $(gitc "$T/worker" status --porcelain)"
+  gitc "$T/worker" log -1 --format=%B | grep -q '^Planwright-Base-Kept: .*main\.fmt' \
+    || fail "$1: the commit does not record the restored path: $(gitc "$T/worker" log -1 --format=%B)"
+  [ "$(rec "$OUT" kept)" = "$(gitc "$T/worker" rev-parse HEAD)" ] \
+    || fail "$1: no kept record naming the head: $OUT"
+  case $(rec_text "$OUT" kept) in
+    *main.fmt*) ;;
+    *) fail "$1: the kept record does not name main.fmt: $OUT" ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# The worker's own file is autofixed as before (the fixture's own commit).
+# ---------------------------------------------------------------------------
+k0() {
+  fixture k0
+  [ "$(gitc "$T/worker" show HEAD:worker.fmt)" = "WORKER FILE" ] \
+    || fail "k0: the fixture hook did not autofix the worker's own commit"
+  echo "ok k0: a worker commit is autofixed by the fixture hooks"
+}
+
+# ---------------------------------------------------------------------------
+# The sync's own merge: git commits the merge as it made it whatever the
+# pre-merge-commit autofix staged, so main's file is committed as main has it,
+# and the rewrite the hook left of it in the index and working tree is put
+# back; the hook's change to a file both sides changed stays as before, and
+# commit-msg still ran.
+# ---------------------------------------------------------------------------
+k1() {
+  fixture k1
+  set_knobs
+  printf 'BOTH SIDES\nKEEP\n\n\n\n\nworker tail\n' >"$T/worker/both.fmt"
+  gitc "$T/worker" commit -q -am "feat: worker edits the tail of both.fmt"
+  printf 'main head\nKEEP\n\n\n\n\nTAIL\n' >"$T/seed/both.fmt"
+  advance_main main.fmt "from main, lower case"
+  rm -f "$T/worker/.git/commit-msg-ran"
+  run_sync "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k1: the sync failed ($RC): $ERR"
+  [ "$(rec "$OUT" sync)" = merged ] || fail "k1: expected sync merged: $OUT"
+  assert_base k1
+  [ "$(gitc "$T/worker" show :both.fmt)" = "$(printf 'MAIN HEAD\nKEEP\n\n\n\n\nWORKER TAIL')" ] \
+    || fail "k1: the hook's fix of a file both sides changed did not stay staged as before"
+  [ -s "$T/worker/.git/commit-msg-ran" ] || fail "k1: the commit-msg hook did not run on the merge"
+  echo "ok k1: the sync's merge leaves main's file untouched and the worker's as before"
+}
+
+# ---------------------------------------------------------------------------
+# The worker's file arriving changed in a resolution or plain-merge commit is
+# autofixed in the commit (k4 and k6 carry main's side); here the plain merge
+# brings a file both sides changed, whose autofix the commit keeps.
+# ---------------------------------------------------------------------------
+k1b() {
+  fixture k1b
+  set_knobs
+  printf 'BOTH SIDES\nKEEP\n\n\n\n\nworker tail\n' >"$T/worker/both.fmt"
+  gitc "$T/worker" commit -q -am "feat: worker edits the tail of both.fmt"
+  printf 'main head\nKEEP\n\n\n\n\nTAIL\n' >"$T/seed/both.fmt"
+  advance_main main.fmt "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k1b: --commit-merge failed ($RC): $ERR"
+  assert_kept k1b
+  [ "$(gitc "$T/worker" show HEAD:both.fmt)" = "$(printf 'MAIN HEAD\nKEEP\n\n\n\n\nWORKER TAIL')" ] \
+    || fail "k1b: a file both sides changed lost its autofix: $(gitc "$T/worker" show HEAD:both.fmt)"
+  echo "ok k1b: a file both sides changed keeps its autofix in the merge commit"
+}
+
+# ---------------------------------------------------------------------------
+# Nothing rewritten: no kept record, no trailer, the merge commit the hooks
+# made is the head.
+# ---------------------------------------------------------------------------
+k2() {
+  fixture k2
+  set_knobs
+  advance_main main.txt "plain"
+  run_sync "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k2: the sync failed ($RC): $ERR"
+  [ -z "$(rec "$OUT" kept)" ] || fail "k2: a kept record with nothing restored: $OUT"
+  ! gitc "$T/worker" log -1 --format=%B | grep -q '^Planwright-Base-Kept:' \
+    || fail "k2: a trailer with nothing restored"
+  [ "$(gitc "$T/worker" reflog -1 --format=%gs)" != 'converge-sync-main: base content kept' ] \
+    || fail "k2: the merge commit was replaced with nothing to restore"
+  echo "ok k2: a merge the hooks left alone is not replaced"
+}
+
+# ---------------------------------------------------------------------------
+# A checker hook still refuses: the merge is aborted, nothing is committed.
+# ---------------------------------------------------------------------------
+k3() {
+  fixture k3
+  set_knobs
+  before=$(gitc "$T/worker" rev-parse HEAD)
+  advance_main main.txt "FORBIDDEN content"
+  run_sync "$T/worker"
+  [ "$RC" -eq 6 ] || fail "k3: a checker refusal should park merge-failed (6), got $RC: $ERR"
+  [ "$(gitc "$T/worker" rev-parse HEAD)" = "$before" ] || fail "k3: the head moved past a checker refusal"
+  [ -z "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] || fail "k3: the refused merge was left in progress"
+  echo "ok k3: a checking hook still refuses the base merge"
+}
+
+# ---------------------------------------------------------------------------
+# The plain merge the guard approves, committed through --commit-merge: the
+# pre-commit autofix runs over every file main brought, and they are put back.
+# ---------------------------------------------------------------------------
+k4() {
+  fixture k4
+  set_knobs
+  advance_main main.fmt "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  rm -f "$T/worker/.git/commit-msg-ran"
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k4: --commit-merge failed ($RC): $ERR"
+  [ "$(rec "$OUT" sync)" = merged ] || fail "k4: expected sync merged: $OUT"
+  assert_kept k4
+  [ -s "$T/worker/.git/commit-msg-ran" ] || fail "k4: the commit-msg hook did not run"
+  echo "ok k4: --commit-merge commits a plain base merge with main's files untouched"
+}
+
+# ---------------------------------------------------------------------------
+# --commit-merge refuses what is not a clean merge of the fetched base.
+# ---------------------------------------------------------------------------
+k5() {
+  fixture k5
+  set_knobs
+  before=$(gitc "$T/worker" rev-parse HEAD)
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 11 ] || fail "k5: --commit-merge with no merge in progress should exit 11, got $RC: $ERR"
+  case $ERR in *merge-commit-refused*) ;; *) fail "k5: the refusal does not name its reason: $ERR" ;; esac
+
+  advance_main main.txt "plain"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  printf 'smuggled\n' >"$T/worker/extra.txt"
+  gitc "$T/worker" add extra.txt
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 11 ] || fail "k5: a merge carrying an extra change should exit 11, got $RC: $ERR"
+  [ "$(gitc "$T/worker" rev-parse HEAD)" = "$before" ] || fail "k5: a refused --commit-merge moved the head"
+  [ -n "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] || fail "k5: a refusal ended the merge"
+  gitc "$T/worker" merge --abort
+
+  # A merge of something other than origin/main.
+  gitc "$T/worker" checkout -q -b side "$before"
+  printf 'side\n' >"$T/worker/side.txt"
+  gitc "$T/worker" add side.txt
+  gitc "$T/worker" commit -q -m "feat: side"
+  gitc "$T/worker" checkout -q planwright/demo/task-1
+  gitc "$T/worker" merge -q --no-commit --no-ff side >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 11 ] || fail "k5: a merge of another branch should exit 11, got $RC: $ERR"
+  gitc "$T/worker" merge --abort
+  echo "ok k5: --commit-merge refuses a missing, padded, or foreign merge"
+}
+
+# ---------------------------------------------------------------------------
+# A resolved conflict under resolve: the resolution stands, and the files main
+# brought beside it are put back.
+# ---------------------------------------------------------------------------
+k6() {
+  fixture k6
+  set_knobs 'worker_merge_conflict_policy: resolve'
+  printf 'worker side\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" commit -q -am "feat: worker edits shared.txt"
+  printf 'main side\n' >"$T/seed/shared.txt"
+  advance_main main.fmt "from main, lower case"
+  run_sync "$T/worker"
+  [ "$RC" -eq 8 ] || fail "k6: expected the conflict left for resolution (8), got $RC: $ERR"
+  printf 'resolved\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" add shared.txt
+  run_sync --commit-resolution demo/1 "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k6: the resolution commit failed ($RC): $ERR"
+  [ "$(gitc "$T/worker" show HEAD:shared.txt)" = resolved ] || fail "k6: the resolution did not stand"
+  assert_kept k6
+  gitc "$T/worker" log -1 --format=%B | grep -q '^Planwright-Sign-Off:' \
+    || fail "k6: the restored commit lost the sign-off trailer"
+  echo "ok k6: a resolution commit keeps main's other files untouched"
+}
+
+k0
+k1
+k1b
+k2
+k3
+k4
+k5
+k6
+echo "all converge-sync keep-base tests passed"
