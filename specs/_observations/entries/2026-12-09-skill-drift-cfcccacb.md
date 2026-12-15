@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] skill-drift(polish): the pre-flight dirty-tree arm (and /self-review pre-flight step 3) sends a dispatched or unattended run to tasks.md Awaiting input as "the pause protocol's dispatched arm", but doctrine/gate-wiring.md's pause protocol now says flights take the flight park instead, and a flight has no tasks.md unit to record.

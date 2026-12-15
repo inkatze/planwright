@@ -5807,7 +5807,7 @@ secret_lexical() {
       */.config/rclone/* | */.config/doctl/* | */.config/glab-cli/* | */.config/github-copilot/* | \
       */.cargo/credentials* | */.gem/credentials/* | \
       */.terraform.d/credentials* | */.vault-token/* | \
-      */.claude/.credentials* | */.claude.json/*) hit=0 ;;
+      */.claude/.credentials* | */.claude.json*) hit=0 ;;
   esac
   [ "$had" -eq 0 ] || shopt -u nocasematch
   [ "$hit" -ne 0 ] || return 0
@@ -5858,7 +5858,7 @@ lexical_path() {
 }
 
 secret_glob_word() {
-  local w=$1 s c n IFS=/
+  local w=$1 s c n IFS=/ had=1 hit=1
   local -a parts
   case $w in
     *[\{^#~]*)
@@ -5889,18 +5889,26 @@ secret_glob_word() {
     [[ $s == $w ]] && return 0
   done
   read -r -a parts <<<"$w"
+  # The names ignore case, as secret_lexical's do (`.SS?` on macOS).
+  shopt -q nocasematch && had=0
+  shopt -s nocasematch
   for c in ${parts[@]+"${parts[@]}"}; do
     case $c in
       .*[*?[]*)
         for n in .ssh .gnupg .aws .netrc .npmrc .pypirc .git-credentials .kube .azure .password-store .claude.json \
-          .docker .dockercfg .pgpass .my.cnf .s3cfg .boto .oci .vault-token; do
+          .docker .dockercfg .pgpass .my.cnf .s3cfg .boto .oci .vault-token \
+          .claude.json.tmp.0.x .claude.json.backup .claude.json.backup.0; do
           # shellcheck disable=SC2053
-          [[ $n == $c ]] && return 0
+          if [[ $n == $c ]]; then
+            hit=0
+            break 2
+          fi
         done
         ;;
     esac
   done
-  return 1
+  [ "$had" -eq 0 ] || shopt -u nocasematch
+  return "$hit"
 }
 
 # secret_home_glob <home-relative-pattern>: 0 when a pattern read from some
@@ -5917,7 +5925,8 @@ secret_home_glob() {
     /.pypirc /.azure/accessTokens.json /.password-store/x.gpg /.dockercfg /.pgpass /.my.cnf /.s3cfg /.boto /.oci/config \
     /.m2/settings.xml /.composer/auth.json /.config/composer/auth.json /Library/Keychains/login.keychain-db /.config/hub/config \
     /.config/doctl/config.yaml /.config/glab-cli/config.yml /.config/github-copilot/hosts.json /.gem/credentials \
-    /.terraform.d/credentials.tfrc.json /.vault-token /.claude.json; do
+    /.terraform.d/credentials.tfrc.json /.vault-token /.claude.json \
+    /.claude.json.tmp.0.x /.claude.json.backup /.claude/backups/.claude.json.backup.0; do
     # shellcheck disable=SC2053 # the operand is the pattern under test
     if [[ $s == $1 ]]; then
       hit=0
@@ -6131,12 +6140,14 @@ broad_dir() {
     /mnt/*/* | /media/*/* | /Volumes/*/*) ;;
     /mnt/* | /media/* | /Volumes/*) hit=0 ;;
     /root/.claude | /root/.config | /home/*/.claude | /home/*/.config | /Users/*/.claude | /Users/*/.config) hit=0 ;;
+    # Claude Code's dated backups of the account file.
+    /root/.claude/backups | /home/*/.claude/backups | /Users/*/.claude/backups) hit=0 ;;
     /home/*/* | /Users/*/*) ;;
     /home/* | /Users/*) hit=0 ;;
   esac
   if [ "$hit" -ne 0 ] && [ -n "$HOME" ]; then
     case $x in
-      "$HOME" | "$HOME/.claude" | "$HOME/.config") hit=0 ;;
+      "$HOME" | "$HOME/.claude" | "$HOME/.claude/backups" | "$HOME/.config") hit=0 ;;
     esac
   fi
   [ "$had" -eq 0 ] || shopt -u nocasematch
@@ -6151,7 +6162,7 @@ broad_canon() {
   canon_dir_cached "$HOME"
   if [ -n "$CANON" ]; then
     case $1 in
-      "$CANON" | "$CANON/.claude" | "$CANON/.config") return 0 ;;
+      "$CANON" | "$CANON/.claude" | "$CANON/.claude/backups" | "$CANON/.config") return 0 ;;
     esac
   fi
   return 1

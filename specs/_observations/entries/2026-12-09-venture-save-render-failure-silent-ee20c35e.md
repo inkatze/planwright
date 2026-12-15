@@ -1,0 +1,1 @@
+- 2026-12-09 [planwright] inception-venture.sh save_plain: after a clean screen it runs inception-render.sh with stderr discarded, so a missing or failing render helper surfaces only as the generic 'the export was not regenerated' warning, with no reason or install hint. Present on origin/main; a warning, not a stop.

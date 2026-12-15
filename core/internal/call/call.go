@@ -2,7 +2,10 @@
 // made it.
 package call
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // Call is one tool call as the harness delivers it.
 type Call struct {
@@ -41,11 +44,11 @@ type Session struct {
 	Policy map[string]string `json:"policy,omitempty"`
 }
 
+var types = [...]string{HeadlessWorker, TmuxSession, Tower, MissionControl, Subagent}
+
+// Types lists the session types the engine decides for, as the caller's own
+// copy.
+func Types() []string { return slices.Clone(types[:]) }
+
 // KnownType reports whether t is a session type the engine decides for.
-func KnownType(t string) bool {
-	switch t {
-	case HeadlessWorker, TmuxSession, Tower, MissionControl, Subagent:
-		return true
-	}
-	return false
-}
+func KnownType(t string) bool { return slices.Contains(types[:], t) }

@@ -28,6 +28,7 @@ Real-matcher fidelity is a manual re-verify, carried as risk row 1 of
 | | |
 | --- | --- |
 | Claude Code CLI | **2.1.314** (`claude --version`, 2026-11-01) |
+| Path-rule letter-case probe | **2.1.341** (Linux, 2026-12-09; "Verified against the real matcher") |
 | Documentation snapshot | **2026-11-01** |
 | Reference git | **2.55.0** (the differential checks in "Verified against real git") |
 
@@ -130,8 +131,11 @@ directory, which is why the worker profile never uses that anchor), and `p`
 or `./p` is relative to the working directory. A bare name with no slash
 matches at any depth under its anchor; so does a single directory segment
 followed by `/**`, in deny and ask rules only. `*` stays inside one path
-segment and `**` spans directories. A Read deny also blocks the edit tools on
-the same path. A bare `Read`, `Edit`, `Write`, or `NotebookEdit` entry
+segment and `**` spans directories. A deny rule's pattern matches in any
+letter case, while the anchor it resolves against (the home or working
+directory) is matched as written ("Verified against the real matcher"); ask
+and allow rules stay case-sensitive in the model. A Read deny also blocks the
+edit tools on the same path. A bare `Read`, `Edit`, `Write`, or `NotebookEdit` entry
 governs that tool on every path: in deny it removes the tool, in allow it
 admits every call; a bare `Edit` deny or ask covers the other edit tools as
 an `Edit(...)` rule does.
@@ -265,7 +269,7 @@ test's `REDUNDANT_BY_DESIGN` table rather than left to be discovered.
 
 **MA-2 — case sensitivity.** The documentation states that PowerShell rule
 matching is case-insensitive and says nothing about Bash, which implies
-case-sensitive. The model matches case-sensitively, and git config keys are
+case-sensitive. The model matches Bash rules case-sensitively, and git config keys are
 case-insensitive (verified below), so an arbitrary casing such as
 `Core.HooksPath` slips past a literal `core.hooksPath` glob. The deny list
 carries the canonical and all-lowercase spellings, and the global-option-prefix
@@ -277,8 +281,10 @@ global-option rule sees it, and the case-sensitive config globs miss the casing.
 No glob and no hook reaches that one; it is an accepted residual, carried as a
 `residual` fixture row. If Bash matching turns out to be case-insensitive, the
 residual closes on its own and the lowercase rules become redundant. The
-documentation is as silent on path rules, and the model matches those
-case-sensitively too.
+documentation is as silent on path rules. For a path deny rule the letter-case
+probe ("Verified against the real matcher") settles it: the pattern matches in
+any case. Ask and allow path rules were not probed and stay case-sensitive in
+the model, which can only under-predict them.
 
 **MA-3 — a bare name does not cover what lies below it.** In gitignore a
 pattern that matches a directory also excludes its contents; the permission
@@ -334,6 +340,34 @@ on 2026-07-29:
 - **`--force-with-lease[=<refname>:<expect>]` and `--force-if-includes`** are
   both real, which is why `Bash(git push --force*)` is carried in addition to the
   two `:*` force rules.
+
+## Verified against the real matcher
+
+Probed from a worker session under the shipped profile, on Claude Code CLI
+2.1.341 (Linux) on 2026-12-09, with synthetic paths only. Each refusal is the
+file tool's own "denied by your permission settings" answer, and each has a
+control beside it that was not refused.
+
+- **Letter-case probe: a path deny rule's pattern matches in any letter
+  case.** `Read(//**/.claude/backups.local/**)` refused a file under
+  `.claude/Backups.Local/` and under `.CLAUDE/BACKUPS.LOCAL/`, and read one
+  under `.claude/backups.locals/`. `Edit(//**/mise.toml)` refused `Mise.TOML`,
+  `Edit(//tmp/**/mise/**)` a path under `/TMP/`, `Edit(.claude/**)` one under
+  the worktree's `.CLAUDE/`, and `Edit(~/.gitconfig*)` a recased
+  `~/.GITCONFIG-<name>`, where a name one letter short of `.gitconfig` was
+  not refused.
+- **The anchor is matched as written.** The same `~/.gitconfig*` rule did not
+  refuse that name under a recased home directory. On Linux that is another
+  directory, so nothing is open there; what a case-insensitive filesystem does
+  with a recased home is not checked, and the model reports it open.
+- **`*` matches the empty string in a path pattern.** `Edit(//**/mise*.lock)`
+  refused `mise.lock`.
+
+Not checked on macOS, the one place a recased spelling opens the real file,
+and ask and allow rules were not probed. The documentation states none of
+this, so it is a snapshot like the rest: re-run the probe on a Claude Code
+upgrade. The command guard's own case-insensitive matching stays a separate
+layer, never a redundancy this probe retires.
 
 ## How the deny list is shaped
 
@@ -505,9 +539,9 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   shipped mechanism generates them): an
   `include.path` or `includeIf` target the rules do not name (a gitconfig in a
   dotfiles checkout, the target of a symlinked `~/.gitconfig`), an
-  `XDG_CONFIG_HOME` outside `~/.config`, another account's home, an alternate
-  spelling of the home directory (a symlinked or bind-mounted home), and a
-  recased spelling on a case-insensitive filesystem (MA-2).
+  `XDG_CONFIG_HOME` outside `~/.config`, another account's home, and an
+  alternate spelling of the home directory (a symlinked or bind-mounted home,
+  or a recased one on a case-insensitive filesystem).
   `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` in a process environment is out of
   the file tools' reach. Other execution-bearing user files (`init.templateDir`
   targets, shell rc files) stay open too: the profile denies named paths over
@@ -536,18 +570,23 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   file commands Claude Code recognizes. The shell side stays open: the
   command guard approves its read-only verbs (`grep`, `jq`, `wc`) on the
   folder as on any path, and the static `ls` and `stat` allows list it;
-  only an OS-level sandbox closes that. A recased spelling on a
-  case-insensitive filesystem stays open too (MA-2).
-- **The home's credential stores:** the home-directory names the command
-  guard's `secret_lexical` defers: each credential folder (`~/.ssh`, `~/.aws`,
-  `~/.config/gh` and the rest) by itself and with everything under it, and each
-  credential file (`~/.netrc`, `~/.npmrc` and the rest) by name.
+  only an OS-level sandbox closes that. A recased spelling of the folder
+  is refused with it (the letter-case probe, run on Linux; macOS unprobed).
+- **The home's credential stores:** the names the command guard's
+  `secret_lexical` defers, where they sit in the home directory: each
+  credential folder (`~/.ssh`, `~/.aws`, `~/.config/gh` and the rest) by itself
+  and with everything under it, and each credential file (`~/.netrc`,
+  `~/.npmrc` and the rest) by name or name glob. Claude Code's account file is
+  refused with its temp and backup copies: every `~/.claude.json*` name, and
+  the `~/.claude/backups/` folder itself with the dated backups in it.
   `WebSearch` runs unprompted, so a secret the Read tool opened could
   otherwise leave the machine in a search query. The rules are home-anchored:
-  a project's own `.npmrc` or `.docker/` stays readable, and another account's
-  home or an alternate spelling of the home stays open. A recased spelling on a
-  case-insensitive filesystem stays open too (MA-2), though the command guard
-  matches these names in any case.
+  a project's own `.npmrc` or `.docker/` stays readable by the file tools
+  (the guard matches these names at any depth, so it still holds back a shell
+  read of one), and another account's home or an alternate spelling of the
+  home, a recased one included, stays open. A recased spelling of the name
+  itself is refused (the letter-case probe, run on Linux; macOS unprobed), as
+  the command guard refuses it.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
   and `stat` allow rules never reach the guard, so those reads run unprompted;
@@ -602,9 +641,9 @@ that moves or renames what mise reads, an idiomatic version file such as
 (an `_.source` script, an included task file), which mise runs by location,
 however it was last written.
 
-The guard matches these names case-insensitively; the globs are
-case-sensitive (MA-2), so on a case-insensitive filesystem a recased
-spelling reaches the file tools. For mise that covers a recased entry of a
+The guard matches these names case-insensitively, and so do the deny globs
+(the letter-case probe, run on Linux; macOS unprobed), so a recased spelling
+is refused by the file tools too. For mise that covers a recased entry of a
 `mise/` directory (`mise/Config.toml`) as much as a recased `Mise.toml`.
 Writes the guard refuses outside the worktree beyond the paths listed above are
 not mirrored here, so the file tools still reach them, which includes an
@@ -871,13 +910,14 @@ record, a mismatch, a line outside the grammar, or a `mise-task-edit`,
 `lefthook-edit` or `spec-branch` marker of the layout the record replaced, which a worker could
 write and so is never read: launch such a worker fresh. That is what holds on
 a case-insensitive filesystem (default APFS, the Mac offload host's
-included), where the profile's case-sensitive denies do not:
+included) without leaning on the denies folding letter case, which is probed
+and not documented (the letter-case probe):
 
 - **Created through a recased folder above it** (`StreamJson/<w>/...`): the
   name lands exactly, so the deny names it at any depth
   (`Edit(//**/planwright-opt-in.*)`), never under a folder a recasing escapes.
-- **Created under a recased name of its own** (`Planwright-Opt-In.<id>`): the
-  deny misses it, and the read, which matches the directory entry exactly
+- **Created under a recased name of its own** (`Planwright-Opt-In.<id>`):
+  should the deny miss it, the read, which matches the directory entry exactly
   (`find -name`, never a path open), never sees it.
 - **Rewritten in place through a recased name**: the content no longer hashes
   to the name, which refuses the recover rather than honour it.
@@ -887,8 +927,9 @@ recover and relaunch of an opted-in worker before it is read, so a rewrite of it
 is never used. The state folder's other files, which a recover and a relaunch
 read back too (`profile`, `scope`, `cwd`, the tier fields), have only the deny
 of the whole folder (`Edit(//**/streamjson/**)`), and the session records only
-their `session-records/*.record` deny: a recased spelling of a folder or name
-passes both on a case-insensitive filesystem (MA-2). A script the worker
+their `session-records/*.record` deny: against a recased spelling of a folder
+or name on a case-insensitive filesystem, both hold only as far as that probe
+does. A script the worker
 writes no longer runs unprompted to reach them ("Code a worker runs
 unprompted"), but the routes that section lists still do, so neither layer
 is a boundary against a worker set on opting itself in.
@@ -896,8 +937,9 @@ is a boundary against a worker set on opting itself in.
 Residual risk: the hook compares the mise names case-sensitively and works from the
 payload's own spelling and the filesystem, so it is a fail-closed second layer
 rather than a proof; the worker's scratch root holds no task files the hook
-admits. The ancestor folder names are matched case-sensitively (MA-2), where
-the broad rule they replace matched any casing of the folders above the file.
+admits. The ancestor folder names match a recased spelling only as far as the
+letter-case probe holds, where the broad rule they replace named no folder
+above the file and so matched any casing of them by construction.
 `tests/test-permission-matcher.sh` (pass I) runs the generated rules through
 the model: the worktree's task files open, each local file, trust, cache and
 lockfile row and each ancestor's task files, the primary checkout's included,
@@ -980,8 +1022,8 @@ worker's ordinary file-tool and shell edits, not one working around them; the
 mise opt-in has the same exposure through the tasks it opens. The hook matches
 the lefthook names in any ASCII letter case, where the mise names are matched
 case-sensitively; both leave non-ASCII case-folding on a case-insensitive
-filesystem unhandled, and the per-launch profile's ancestor names are
-case-sensitive for both.
+filesystem unhandled, and the per-launch profile's ancestor deny rules fold
+letter case only as far as the letter-case probe holds, for both.
 `tests/test-permission-matcher.sh` (pass J) runs the generated rules through the
 model, `tests/test-worker-command-guard-lefthook.sh` pins the guard half,
 `tests/test-worker-settings-generate.sh` the generator, and

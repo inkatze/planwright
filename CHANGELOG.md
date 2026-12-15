@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.92.0](https://github.com/inkatze/planwright/compare/v0.91.0...v0.92.0) (2026-12-09)
+
+
+### Features
+
+* **core:** Go quality gate and redaction hardening (split of [#1236](https://github.com/inkatze/planwright/issues/1236)) ([#1258](https://github.com/inkatze/planwright/issues/1258)) ([f7e9cbc](https://github.com/inkatze/planwright/commit/f7e9cbc75802cefd062c8fbc765b13c5b7739d0f))
+
+
+### Bug Fixes
+
+* a launched session derives the adopter overlay, step context and record heads itself ([#1032](https://github.com/inkatze/planwright/issues/1032)) ([9671b5f](https://github.com/inkatze/planwright/commit/9671b5f286b4878f390e3e4ac2a34574dfec513d))
+* a worker's permission prompt reaches mission control in seconds ([#1260](https://github.com/inkatze/planwright/issues/1260)) ([6d93651](https://github.com/inkatze/planwright/commit/6d93651498f541dab70bdc62ebf07583257d5c07))
+* fail the options check on a stale reference row and mark keys that ship unset ([#1259](https://github.com/inkatze/planwright/issues/1259)) ([173196f](https://github.com/inkatze/planwright/commit/173196f26044921414c4193ea495ab54991bd53d))
+* **mc-usage:** release a quota hold with no five-hour window, stagger resumes ([#1254](https://github.com/inkatze/planwright/issues/1254)) ([de3c362](https://github.com/inkatze/planwright/commit/de3c362ea9f0c40d925ba4603810ceededd1b947))
+* refuse paths the venture secret screen cannot vouch for instead of reporting clean ([#1264](https://github.com/inkatze/planwright/issues/1264)) ([89d637d](https://github.com/inkatze/planwright/commit/89d637d6b3cfaa8ee72eaf4a407ebb5bb6eae2a3))
+* resolve the kickoff's location first and name its amendment branch ([#1026](https://github.com/inkatze/planwright/issues/1026)) ([fb10e1e](https://github.com/inkatze/planwright/commit/fb10e1e936cd509c9d7eb7834d44907637f3595b))
+* workers run step scripts and their stack's test commands without a prompt ([#1256](https://github.com/inkatze/planwright/issues/1256)) ([fb4d623](https://github.com/inkatze/planwright/commit/fb4d6235d593d03bc267095804c28d9940a5e11f))
+
+
+### Performance Improvements
+
+* the secret screen starts gitleaks twice per file instead of five times ([#1263](https://github.com/inkatze/planwright/issues/1263)) ([6e27576](https://github.com/inkatze/planwright/commit/6e2757645c189ab08bc40d28583bfefd74ee7f41))
+
 ## [0.91.0](https://github.com/inkatze/planwright/compare/v0.90.0...v0.91.0) (2026-12-08)
 
 

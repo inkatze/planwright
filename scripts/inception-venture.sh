@@ -49,7 +49,8 @@
 #   outgoing history the screen flagged (saved here, not shared), or a
 #   plain-folder save whose screen flagged a credential (the files are
 #   written regardless) · 2 usage or environment error (a broken install, an
-#   incomplete bundle, a name id can derive nothing from) · 3 the validator
+#   incomplete bundle, a name id can derive nothing from, a save whose secret
+#   screen could not check the content) · 3 the validator
 #   refuses to read the bundle (an unsupported or unparseable
 #   format-version, an unbalanced code fence; passed through) · 4 a
 #   malformed repo-tracked ventures_root · 5 the target or a bundle file
@@ -1039,13 +1040,31 @@ outgoing_blobs() {
   done
 }
 
+# save_plain <venture-dir> — the plain-folder save. A screen that cannot vouch
+# for the folder stops it as a finding does, since a folder nobody screened is
+# not one to call saved.
 save_plain() {
   sp_rc=0
-  /bin/sh "$self_dir/inception-secret-screen.sh" -- "$1" >/dev/null 2>&1 || sp_rc=$?
+  sp_err=$(/bin/sh "$self_dir/inception-secret-screen.sh" -- "$1" 2>&1 >/dev/null) || sp_rc=$?
   if [ "$sp_rc" -eq 1 ]; then
     die 1 "warning: the venture's files look like they carry a credential (a password, key, or token); remove it"
   elif [ "$sp_rc" -ne 0 ]; then
-    printf 'inception-venture: warning: the secret screen could not run (exit %s)\n' "$sp_rc" >&2
+    # Only the screen's own lines are passed on: what a scanner printed beside
+    # them is not this helper's to repeat.
+    sp_why=$(printf '%s\n' "$sp_err" | tr -d '\000-\010\013-\037\177\200-\237' \
+      | sed -n -e 's/^inception-secret-screen: /  /p' -e 's/^inception-secret-screen\.sh: /  /p')
+    # A screen that says nothing may be missing or unreadable, killed, or
+    # unable to make its scratch directory; only the first is surely the
+    # install's fault.
+    if [ -z "$sp_why" ]; then
+      if [ -r "$self_dir/inception-secret-screen.sh" ]; then
+        sp_why="  the screen gave no reason of its own"
+      else
+        sp_why="  the screen gave no reason; check the planwright install"
+      fi
+    fi
+    die 2 "not saved: the secret screen could not check every file in the venture, so the save stopped (exit $sp_rc)${sp_why:+:
+$sp_why}"
   fi
   if ! /bin/sh "$self_dir/inception-render.sh" "$1" >/dev/null 2>&1; then
     printf 'inception-venture: warning: the export was not regenerated; it may lag the bundle\n' >&2

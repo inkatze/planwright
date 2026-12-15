@@ -295,6 +295,11 @@ parses zero keys).
 | `core_prompts_max_age` | `30d` | How long an answered prompt stays in the store; a pending one, or one still in an inbox, is never pruned. A duration. Nothing reads it until the store is wired into the executable, which passes it as an option. | `core/internal/store` (as an option, once wired) |
 | `core_events_max_age` | `7d` | How long an event stays in the store. A duration. Nothing reads it until the store is wired into the executable, which passes it as an option. | `core/internal/store` (as an option, once wired) |
 | `core_retention_max_rows` | `200000` | The most rows the decisions, prompts and events tables each keep, whatever their age, except a pending prompt or one still in an inbox. A positive integer. Nothing reads it until the store is wired into the executable, which passes it as an option. | `core/internal/store` (as an option, once wired) |
+| `core_shadow_window_sandbox_profile` | `3d` | How long the sandbox profile's shadow window runs beside the path it replaces before the core may turn its live switch on. A duration. Nothing reads it until that slice registers its switch. See [the live switch](core-rewrite/live-switch.md). | `core/internal/liveswitch` |
+| `core_shadow_window_engine` | `3d` | The same for the decision engine's shadow window, counted on its own record. A duration. | `core/internal/liveswitch` |
+| `core_shadow_window_after_engine` | `1d` | The same for each slice built after the engine (service mode, the store's session path, the step state machine, readiness, approvals and the ledger, review loops, and CI rounds, the usage ladder and model tiers). A duration. | `core/internal/liveswitch` |
+| `core_shadow_window` | `3d` | The same for the question check and for any slice added later that names no setting of its own. A duration. | `core/internal/liveswitch` |
+| `core_early_go_live` | `approval-record` | How the operator may switch a slice live before its shadow window closes: `approval-record` (on an approval record naming the slice, the must-allow check still passing) or `off` (no slice goes live before its window closes). Switching a slice back off or back to its trial does not depend on it. | `core/internal/liveswitch` |
 
 ## Inception settings outside the config layers
 

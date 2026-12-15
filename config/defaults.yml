@@ -1360,3 +1360,14 @@ core_events_max_age: 7d
 # pending prompt or one still in an inbox: about twice the prompts one busy
 # host had recorded when this was set.
 core_retention_max_rows: 200000
+# How long a slice's shadow window runs beside the path it replaces before
+# the core may turn its live switch on: the sandbox profile's, the decision
+# engine's, that of each slice built after the engine, and that of the
+# question check and any slice added later.
+core_shadow_window_sandbox_profile: 3d
+core_shadow_window_engine: 3d
+core_shadow_window_after_engine: 1d
+core_shadow_window: 3d
+# How the operator may switch a slice live before its window closes:
+# approval-record (on a record naming the slice) or off (never).
+core_early_go_live: approval-record
