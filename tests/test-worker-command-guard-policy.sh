@@ -279,6 +279,10 @@ assert_defer "Z2: the merge test under worker_base_merge deny" "$MERGE_TEST --ch
 under "$(record_with bs-nolog scratch audit_log_home=)"
 assert_defer "Z2: the sync script with no audit log" "$SYNC" Bash "$WT"
 assert_defer "Z2: the merge test with no audit log" "$MERGE_TEST --check" Bash "$WT"
+# Z3: only at the command's top level.
+under "$(record_with bs-scratch scratch)"
+assert_defer "Z3: the sync script inside fish -c" "fish -c '$SYNC'" Bash "$WT"
+assert_defer "Z3: the merge test inside fish -c" "fish -c '$MERGE_TEST --check'" Bash "$WT"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
