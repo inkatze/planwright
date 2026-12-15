@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,12 @@ const beginUsage = "usage: step-record.sh [--worktree <dir>] begin --run <id> --
 // body wrote that the machine did not take is set aside.
 func (c *call) live(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
+		return c.fail(exitRefused, err)
+	}
+	if err := os.MkdirAll(c.cache(), 0o700); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	if _, err := c.cacheRoot(); err != nil {
 		return c.fail(exitRefused, err)
 	}
 	if err := c.markLive(); err != nil {
@@ -54,13 +61,10 @@ func (c *call) live(ctx context.Context) int {
 // markLive leaves the mark that makes a store unreadable later a refusal in
 // this worktree.
 func (c *call) markLive() error {
-	if _, err := os.Lstat(filepath.Join(c.cache(), liveMark)); err == nil {
+	if _, err := c.dir.Lstat(liveMark); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(c.cache(), 0o700); err != nil {
-		return err
-	}
-	return put(filepath.Join(c.cache(), liveMark), nil)
+	return put(c.dir, liveMark, nil)
 }
 
 func (c *call) liveVerb(ctx context.Context) int {
@@ -302,14 +306,13 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 			return fmt.Errorf("%w: the body printed a record of run %s, which the machine does not hold", steps.ErrRefused, run)
 		}
 		for _, n := range names {
-			if _, err := os.Lstat(filepath.Join(c.cache(), run, n)); err != nil {
+			if _, err := c.dir.Lstat(filepath.Join(run, n)); err != nil {
 				return fmt.Errorf("%w: the body printed %s of run %s, which it never wrote", steps.ErrRefused, n, run)
 			}
 		}
 	}
 	for _, r := range runs {
-		dir := filepath.Join(c.cache(), r.Run)
-		files, names, err := recordFiles(dir)
+		files, names, err := recordFiles(c.dir, r.Run)
 		if err != nil {
 			return err
 		}
@@ -342,12 +345,12 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 		})
 		if err != nil {
 			for _, n := range fresh {
-				err = errors.Join(err, setAside(dir, n))
+				err = errors.Join(err, setAside(c.dir, r.Run, n))
 			}
 			return err
 		}
 		for _, n := range fresh {
-			if err := c.put(filepath.Join(dir, n), stamped[n]); err != nil {
+			if err := c.put(filepath.Join(r.Run, n), stamped[n]); err != nil {
 				return err
 			}
 		}
@@ -412,7 +415,7 @@ func (c *call) runnerBegin(ctx context.Context) int {
 	if rc != exitOK || !runID.MatchString(run) || !steps.KnownPoint(point) || !steps.KnownStep(step) {
 		return rc
 	}
-	if _, err := os.Lstat(filepath.Join(c.cache(), run, "runner-pending-"+point+"-"+step)); err != nil {
+	if _, err := c.dir.Lstat(filepath.Join(run, "runner-pending-"+point+"-"+step)); err != nil {
 		return rc
 	}
 	return c.decided(c.st.UpdateStepRun(ctx, c.worktree, run, func(sr *store.StepRun) error {
@@ -428,7 +431,11 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	if !ok || !runID.MatchString(f["--run"]) || c.locate(ctx) != nil {
 		return
 	}
-	differs, judged := replay(filepath.Join(c.cache(), f["--run"]), f["--run"])
+	r, err := c.cacheRoot()
+	if err != nil {
+		return
+	}
+	differs, judged := replay(r, f["--run"])
 	if judged {
 		_ = mech.Observe(ctx, steps.Slice.Name, liveswitch.Observation{Differs: differs})
 	}
@@ -448,7 +455,13 @@ func (c *call) offBegin(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
-	if info, err := os.Lstat(filepath.Join(c.cache(), f["--run"])); err != nil || !info.IsDir() {
+	r, err := c.cacheRoot()
+	if errors.Is(err, fs.ErrNotExist) {
+		return c.refuse("--run: no such run")
+	} else if err != nil {
+		return c.fail(exitRefused, err)
+	}
+	if info, err := r.Lstat(f["--run"]); err != nil || !info.IsDir() {
 		return c.refuse("--run: no such run")
 	}
 	head, err := c.head(ctx)
@@ -469,7 +482,13 @@ func (c *call) offWrite(ctx context.Context) int {
 	if f == nil || c.st == nil || c.locate(ctx) != nil {
 		return c.replace(ctx)
 	}
-	if err := unlinked(filepath.Join(c.cache(), f["--run"])); err != nil {
+	r, err := c.cacheRoot()
+	if errors.Is(err, fs.ErrNotExist) {
+		return c.replace(ctx)
+	} else if err != nil {
+		return c.fail(exitRefused, err)
+	}
+	if err := unlinked(r, f["--run"]); err != nil {
 		return c.fail(exitRefused, err)
 	}
 	end, err := c.head(ctx)
@@ -514,20 +533,21 @@ func (c *call) offWrite(ctx context.Context) int {
 // printed, or sets that record aside: unstamped, it carries the start the
 // body was handed.
 func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error {
-	if filepath.Dir(path) != filepath.Join(c.cache(), run) || !recordName.MatchString(filepath.Base(path)) {
+	name := filepath.Base(path)
+	if filepath.Dir(path) != filepath.Join(c.cache(), run) || !recordName.MatchString(name) {
 		err := fmt.Errorf("the shell body printed %q, no record of run %s", path, run)
 		if dir := filepath.Dir(path); filepath.Dir(dir) == c.cache() && runID.MatchString(filepath.Base(dir)) &&
-			recordName.MatchString(filepath.Base(path)) && unlinked(dir) == nil {
-			err = errors.Join(err, setAside(dir, filepath.Base(path)))
+			recordName.MatchString(name) && unlinked(c.dir, filepath.Base(dir)) == nil {
+			err = errors.Join(err, setAside(c.dir, filepath.Base(dir), name))
 		}
 		return err
 	}
-	body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
+	body, err := c.dir.ReadFile(filepath.Join(run, name))
 	if err == nil {
-		err = c.put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
+		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(record{Type: "step"}, st, end)))
 	}
 	if err != nil {
-		return errors.Join(err, setAside(filepath.Dir(path), filepath.Base(path)))
+		return errors.Join(err, setAside(c.dir, run, name))
 	}
 	return nil
 }

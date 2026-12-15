@@ -321,7 +321,12 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	sup.must(StepRecord, "write", "--completion", "--run", srun, "--point", "pre-ci")
-	if differs, judged := replay(sup.runDir(srun), srun); differs != steps.Verdict || !judged {
+	cache, err := os.OpenRoot(filepath.Dir(sup.runDir(srun)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cache.Close() }()
+	if differs, judged := replay(cache, srun); differs != steps.Verdict || !judged {
 		t.Errorf("a run with a supersede replays as %q, judged %v", differs, judged)
 	}
 	sup.clk.Advance(day + time.Hour)
@@ -572,6 +577,10 @@ func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
 		}
 	}
 	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt, since: epoch}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
 	if err := c.reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}

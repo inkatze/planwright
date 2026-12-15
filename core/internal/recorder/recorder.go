@@ -98,6 +98,8 @@ type call struct {
 	st       *store.Store
 	worktree string
 	gitDir   string
+	// dir is the record cache, once cacheRoot opened it.
+	dir *os.Root
 	// since and until bound, by the filesystem's clock, the span in which a
 	// changed cache entry is another call's: from the call's last mark to
 	// the reconcile reading the entry.
@@ -121,6 +123,11 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 		defer func() { _ = st.Close() }()
 	}
 	c.st = st
+	defer func() {
+		if c.dir != nil {
+			_ = c.dir.Close()
+		}
+	}()
 	unread := err != nil
 	state := ""
 	if mech != nil {

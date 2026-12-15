@@ -36,6 +36,49 @@ func TestAnOffWriteRefusesALinkedRun(t *testing.T) {
 	}
 }
 
+// A cache swapped for a link after the call opened it is never written
+// through: every write, mark and set-aside stays in the directory the call
+// opened, and a run directory that is a link is refused.
+func TestTheCacheStaysTheOneTheCallOpened(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
+	cache := filepath.Join(f.wt, ".claude", "steps")
+	away := t.TempDir()
+	if err := os.Rename(cache, cache+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, cache); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(run, "001-step-pre-ci.rec")
+	if err := c.put(name, []byte("type\tstep\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.mark(); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAside(c.dir, run, "001-step-pre-ci.rec"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(away); len(entries) != 0 {
+		t.Errorf("the core wrote through the swapped-in link: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(cache+".real", run, foreign+"001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the write did not stay in the opened cache: %v", err)
+	}
+	if err := os.Symlink(run, filepath.Join(cache+".real", "000009")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.put(filepath.Join("000009", "001-step-pre-ci.rec"), nil); err == nil || !strings.Contains(err.Error(), "link") {
+		t.Errorf("a put into a linked run directory: %v", err)
+	}
+}
+
 // With no store to stamp from, a stamp-free off write is the body's whole,
 // stamped by nothing of the core's.
 func TestAnOffWriteWithNoStoreIsTheBodys(t *testing.T) {

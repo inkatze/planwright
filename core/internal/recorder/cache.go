@@ -3,8 +3,10 @@ package recorder
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -110,14 +112,45 @@ func restamp(body []byte, set map[string]string) []byte {
 	return out.Bytes()
 }
 
-// recordFiles reads the record files of a run directory in sequence order.
-// A missing directory holds none.
-func recordFiles(dir string) (map[string][]byte, []string, error) {
-	if err := unlinked(dir); err != nil {
+// cacheRoot opens the call's record cache once, refusing one reached through
+// a link. Every later read, write and rename in the cache goes through it,
+// so a body that swaps a directory for a link after this cannot move them
+// outside the cache.
+func (c *call) cacheRoot() (*os.Root, error) {
+	if c.dir != nil {
+		return c.dir, nil
+	}
+	path := c.cache()
+	var before os.FileInfo
+	for _, p := range []string{filepath.Dir(path), path} {
+		info, err := os.Lstat(p)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%w: %s is a link or no directory; the record cache is never reached through one", steps.ErrUnreadable, p)
+		}
+		before = info
+	}
+	r, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	if after, err := r.Stat("."); err != nil || !os.SameFile(before, after) {
+		return nil, errors.Join(fmt.Errorf("%w: %s changed while it was opened", steps.ErrUnreadable, path), err, r.Close())
+	}
+	c.dir = r
+	return r, nil
+}
+
+// recordFiles reads the record files of a run directory of the cache in
+// sequence order. A missing directory holds none.
+func recordFiles(r *os.Root, run string) (map[string][]byte, []string, error) {
+	if err := unlinked(r, run); err != nil {
 		return nil, nil, err
 	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
+	entries, err := fs.ReadDir(r.FS(), run)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
 	}
 	if err != nil {
@@ -130,9 +163,9 @@ func recordFiles(dir string) (map[string][]byte, []string, error) {
 			continue
 		}
 		if !e.Type().IsRegular() {
-			return nil, nil, fmt.Errorf("%w: %s is no regular file", steps.ErrUnreadable, filepath.Join(dir, e.Name()))
+			return nil, nil, fmt.Errorf("%w: %s/%s is no regular file", steps.ErrUnreadable, run, e.Name())
 		}
-		body, err := os.ReadFile(filepath.Join(dir, e.Name())) //nolint:gosec // G304: a record file of the cache, named by its own pattern.
+		body, err := r.ReadFile(filepath.Join(run, e.Name()))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -145,10 +178,7 @@ func recordFiles(dir string) (map[string][]byte, []string, error) {
 
 // runDirs lists the run directories of the cache.
 func (c *call) runDirs() ([]string, error) {
-	entries, err := os.ReadDir(c.cache())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	entries, err := fs.ReadDir(c.dir.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
@@ -161,51 +191,58 @@ func (c *call) runDirs() ([]string, error) {
 	return runs, nil
 }
 
-// put writes a record file through the call's writer.
-func (c *call) put(path string, body []byte) error {
+// put writes a record file, named within the cache, through the call's
+// writer.
+func (c *call) put(name string, body []byte) error {
 	if c.putFile != nil {
-		return c.putFile(path, body)
+		return c.putFile(name, body)
 	}
-	return put(path, body)
+	return put(c.dir, name, body)
 }
 
-// unlinked refuses a cache directory reached through a link.
-func unlinked(dir string) error {
-	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %s is a link; the record cache is never reached through one", steps.ErrUnreadable, dir)
+// unlinked refuses a cache entry that is a link.
+func unlinked(r *os.Root, name string) error {
+	if info, err := r.Lstat(name); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s is a link; the record cache is never reached through one", steps.ErrUnreadable, name)
 	}
 	return nil
 }
 
-// put writes a file whole or not at all, never into a directory reached
-// through a link, which is checked again here since a body ran since the
-// call located its cache.
-func put(path string, body []byte) error {
-	if err := unlinked(filepath.Dir(path)); err != nil {
+// createTemp creates a fresh file in a directory of the cache.
+func createTemp(r *os.Root, dir, prefix string) (*os.File, string, error) {
+	name := filepath.Join(dir, prefix+rand.Text())
+	f, err := r.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	return f, name, err
+}
+
+// put writes a file of the cache whole or not at all, never into a
+// directory that is a link.
+func put(r *os.Root, name string, body []byte) error {
+	if err := unlinked(r, filepath.Dir(name)); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".core-*")
+	f, tmp, err := createTemp(r, filepath.Dir(name), ".core-")
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(body)
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), path)
+		err = r.Rename(tmp, name)
 	}
 	if err != nil {
-		return errors.Join(err, os.Remove(f.Name()))
+		return errors.Join(err, r.Remove(tmp))
 	}
 	return nil
 }
 
 // fsNow reads the filesystem's clock where the cache lies.
 func (c *call) fsNow() (time.Time, error) {
-	f, err := os.CreateTemp(c.cache(), ".core-mark-*")
+	f, tmp, err := createTemp(c.dir, ".", ".core-mark-")
 	if err != nil {
 		return time.Time{}, err
 	}
 	info, statErr := f.Stat()
-	if err := errors.Join(statErr, f.Close(), os.Remove(f.Name())); err != nil {
+	if err := errors.Join(statErr, f.Close(), c.dir.Remove(tmp)); err != nil {
 		return time.Time{}, err
 	}
 	return info.ModTime(), nil
@@ -223,21 +260,21 @@ func (c *call) mark() error {
 
 // newer reports whether a cache entry changed after the mark and no later
 // than the reconcile reading it: an entry dated past that no call wrote.
-func (c *call) newer(path string) bool {
-	info, err := os.Lstat(path)
+func (c *call) newer(name string) bool {
+	info, err := c.dir.Lstat(name)
 	return err == nil && !c.since.IsZero() && !info.ModTime().Before(c.since) && !info.ModTime().After(c.until)
 }
 
-// setAside renames a cache entry so no reader takes it for a record or a
-// run, keeping what it held.
-func setAside(dir, name string) error {
+// setAside renames an entry of a cache directory so no reader takes it for a
+// record or a run, keeping what it held.
+func setAside(r *os.Root, dir, name string) error {
 	for i := 0; ; i++ {
 		to := filepath.Join(dir, foreign+name)
 		if i > 0 {
 			to += "." + strconv.Itoa(i)
 		}
-		if _, err := os.Lstat(to); errors.Is(err, os.ErrNotExist) {
-			return os.Rename(filepath.Join(dir, name), to)
+		if _, err := r.Lstat(to); errors.Is(err, fs.ErrNotExist) {
+			return r.Rename(filepath.Join(dir, name), to)
 		} else if err != nil {
 			return err
 		}
@@ -268,14 +305,14 @@ func (c *call) reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, d := range dirs {
-		if stored[d] || c.newer(filepath.Join(c.cache(), d)) {
+		if stored[d] || c.newer(d) {
 			continue
 		}
 		// A run directory with no record yet is one new-run just made.
-		if _, names, err := recordFiles(filepath.Join(c.cache(), d)); err != nil || len(names) == 0 {
+		if _, names, err := recordFiles(c.dir, d); err != nil || len(names) == 0 {
 			continue
 		}
-		if err := setAside(c.cache(), d); err != nil {
+		if err := setAside(c.dir, ".", d); err != nil {
 			return err
 		}
 	}
@@ -283,8 +320,7 @@ func (c *call) reconcile(ctx context.Context) error {
 }
 
 func (c *call) export(r store.StepRun) error {
-	dir := filepath.Join(c.cache(), r.Run)
-	files, names, err := recordFiles(dir)
+	files, names, err := recordFiles(c.dir, r.Run)
 	if err != nil {
 		return err
 	}
@@ -294,16 +330,16 @@ func (c *call) export(r store.StepRun) error {
 		if bytes.Equal(files[rec.Name], rec.Body) && files[rec.Name] != nil {
 			continue
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := c.dir.MkdirAll(r.Run, 0o700); err != nil {
 			return err
 		}
-		if err := c.put(filepath.Join(dir, rec.Name), rec.Body); err != nil {
+		if err := c.put(filepath.Join(r.Run, rec.Name), rec.Body); err != nil {
 			return err
 		}
 	}
 	for _, name := range names {
-		if !held[name] && !c.newer(filepath.Join(dir, name)) {
-			if err := setAside(dir, name); err != nil {
+		if !held[name] && !c.newer(filepath.Join(r.Run, name)) {
+			if err := setAside(c.dir, r.Run, name); err != nil {
 				return err
 			}
 		}
@@ -320,7 +356,7 @@ func (c *call) found() ([]store.StepRun, error) {
 	}
 	var runs []store.StepRun
 	for _, d := range dirs {
-		files, names, err := recordFiles(filepath.Join(c.cache(), d))
+		files, names, err := recordFiles(c.dir, d)
 		if err != nil {
 			return nil, err
 		}
@@ -338,8 +374,8 @@ func (c *call) found() ([]store.StepRun, error) {
 // were written, and reports whether the machine would have refused any of
 // them. It judges nothing it cannot read whole, and no point whose resolve
 // the runner did not keep.
-func replay(dir, run string) (differs string, judged bool) {
-	files, names, err := recordFiles(dir)
+func replay(r *os.Root, run string) (differs string, judged bool) {
+	files, names, err := recordFiles(r, run)
 	if err != nil {
 		return "", false
 	}
@@ -354,7 +390,7 @@ func replay(dir, run string) (differs string, judged bool) {
 		if point == "" || resolved[point] {
 			return true
 		}
-		out, err := os.ReadFile(filepath.Join(dir, "runner-rows-"+point)) //nolint:gosec // G304: the runner's rows file for a point of the vocabulary.
+		out, err := r.ReadFile(filepath.Join(run, "runner-rows-"+point))
 		if err != nil {
 			return false
 		}
