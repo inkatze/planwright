@@ -774,6 +774,7 @@ out="$(PATH="$brokestub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" 
 assert_eq "broken gitleaks: a failed self-check on a current build refuses (exit 2)" "2" "$?"
 assert_contains "broken gitleaks: the refusal is the generic one" "gitleaks could not run its self-check" "$out"
 assert_not_contains "broken gitleaks: the refusal does not blame the version" "8.18.1" "$out"
+assert_not_contains "broken gitleaks: the screen stops at the self-check" "could not screen a requested path" "$out"
 
 # A file that turns unreadable after gitleaks read the tree must still be
 # refused by the walk's batch check, never passed as clean. The stub locks it
