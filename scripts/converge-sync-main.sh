@@ -120,8 +120,9 @@
 #      need, or denied by policy), or the resolution or merge committed
 #   2  usage — bad arguments, a target that is not a git work tree, a --base
 #      the session's launch record does not name for this branch, or a
-#      missing `git`/`tr` or sibling script, or a git whose merge-tree cannot
-#      check a --commit-merge (reason `environment`)
+#      missing `git`/`tr` or sibling script, a HEAD that cannot be read before
+#      the merge, or a git whose merge-tree cannot check a --commit-merge
+#      (reason `environment`)
 #   3  dirty-tree — tracked-file changes, or a merge/rebase/cherry-pick already
 #      in progress; no fetch is attempted
 #   4  fetch-failed — `git fetch origin main` (with --base, the named base)

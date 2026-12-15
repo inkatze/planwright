@@ -186,7 +186,7 @@ whenever one exists):
    through the seam or no longer waited on (recording which), outcome
    `failed`; an `in-session` command's goes to the shell tool.
 3. **Record** each session step's outcome from its handoff through
-   `step-record.sh write` (an `in-session` skill: `step-run.sh begin`/`end
+   `step-record.sh write` (an `in-session`-row skill: `step-run.sh begin`/`end
    --outcome`, `/polish --step-run <run>` itself), printing the next step's `PREV_RECORD`
    (`step-record.sh heads`: the head move); a `skip` line records `skipped`, code `missing`.
 4. **Posture:** a `halted` or `failed` step under `on-failure: halt` ends the

@@ -9,7 +9,7 @@
 # worktree, or one launched elsewhere whose events name its path (it vouches for
 # a Skill start and the Agent calls of the session holding that Skill call,
 # never the fix-round floor). Faults:
-#   - an in-session skill step starts on the second of its Skill tool call;
+#   - an in-session skill step starts on its Skill call's second (a begin: up to BEGIN_LAG after);
 #   - a polish or self-review recorded passed or applied has an Agent tool
 #     call inside its span;
 #   - a fix-round step does not start before the first event of the earliest

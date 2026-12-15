@@ -58,7 +58,7 @@ context, hooks fire once per actual tool call, not once per skill layer.
 Record the resolved mode in every iteration summary.
 
 **Its own step record.** Nested with `--step-run <run>` (the parent hosting
-this run as an in-session step), the loop records itself, so nobody sets its
+this run as a step whose row is `in-session`), the loop records itself, so nobody sets its
 times by hand. First, before pre-flight, run
 `scripts/step-run.sh begin --run <run> --point <point> --step <id>`, the
 point and id being the preamble's `PLANWRIGHT_STEP_POINT` and
@@ -69,8 +69,10 @@ outcome is the run's true one: a normal exit (converged, or handed off with
 queued forks) with the head moved since begin is `applied`, unmoved `passed`;
 a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
 `halted`; every other safety stop, the iteration cap or one the parent set
-included, is `failed`. A refused `end` spends the begin: its message goes into
-the handoff, and the step is not ended again. The point's completion record
+included, is `failed`. A refused `end` spends the begin once it has claimed
+it (step-record.sh refused the record): its message goes into the handoff,
+and the step is not ended again. An `end` refused for its arguments, before
+the claim, is corrected and run again. The point's completion record
 stays the parent's.
 
 ## Pre-flight
