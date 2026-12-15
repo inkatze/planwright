@@ -479,7 +479,7 @@ within() {
 
 # fetch_attempt <seconds>: one download, verification and install, run in
 # the process holding the fetch lock (fetch_lock), each network or executable
-# step held to its own bound and to <seconds> in all. A failure says why,
+# step held to its own bound and to what is left of <seconds>. A failure says why,
 # leaves nothing installed and returns 1.
 fetch_attempt() {
   fa_end=$(($(date +%s) + $1))
@@ -613,7 +613,7 @@ check_copy() {
     || refuse "$1.sha256 names the source '$(printable "${prov#source }")', not this run's $source_kind; refusing it (remove $3 to fetch it again)"
   # Hashing costs every call; an executable not modified since its record was
   # written, at the recorded size, keeps the hash checked then. A record with
-  # no size (an older install) or a failed look is hashed in full.
+  # no size or a failed look is hashed in full.
   changed=yes
   case $size in
     '' | *[!0-9]*) ;;
