@@ -171,6 +171,8 @@ emit_allow() {
 AUDIT_OB=0
 AUDIT_SC=0
 AUDIT_OU=0
+# 1 once base_merge_ok approved the base merge or its abort.
+AUDIT_BM=0
 # 1 once the own-branch arm approved an act that can change a worktree file
 # (a file write, or a git act other than add and commit); main reads it beside
 # COMMITTED_USED.
@@ -199,6 +201,7 @@ audit_append() {
   [ "$AUDIT_OB" = 0 ] || arm=own-branch
   [ "$AUDIT_SC" = 0 ] || arm=${arm:+$arm,}scratch
   [ "$AUDIT_OU" = 0 ] || arm=${arm:+$arm,}own-unit
+  [ "$AUDIT_BM" = 0 ] || arm=${arm:+$arm,}base-merge
   [ -n "$arm" ] || arm=read-only
   [[ $sid =~ ^[A-Za-z0-9_-]{1,128}$ ]] || sid=-
   t=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || t=-
@@ -1174,6 +1177,146 @@ step_own_cache_ok() {
     *) return 1 ;;
   esac
   own_unit_same_repo "$here"
+}
+
+# The base-sync scripts, which merge a base into a unit branch or into a
+# throwaway checkout of it: converge-sync-main.sh and base-merge-test.sh.
+# Under a session record they pass only from the recorded worktree on its
+# unit branch, aimed at nothing else; with no record the scripts' own checks
+# are what holds.
+
+# bound_script_kind <path>: 0 when <path> is a base-sync script, its kind left
+# in BOUND_KIND (`sync` or `test`): by name under any casing a
+# case-insensitive filesystem runs, or as a link of a trusted root's copy.
+bound_script_kind() {
+  local p=$1 root
+  lower "${p##*/}"
+  case $LOWER in
+    converge-sync-main.sh)
+      BOUND_KIND=sync
+      return 0
+      ;;
+    base-merge-test.sh)
+      BOUND_KIND='test'
+      return 0
+      ;;
+  esac
+  case $p in
+    /*) ;;
+    *) p=$HOOK_CWD/$p ;;
+  esac
+  cache_roots
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    if [ "$p" -ef "$root/scripts/converge-sync-main.sh" ]; then
+      BOUND_KIND=sync
+      return 0
+    fi
+    if [ "$p" -ef "$root/scripts/base-merge-test.sh" ]; then
+      BOUND_KIND='test'
+      return 0
+    fi
+  done <<EOF
+$PW_ROOTS
+EOF
+  return 1
+}
+
+# bound_call_ok <index>: the base-sync script call whose path is word <index>
+# of the current simple command, BOUND_KIND set, keeps to the session's own
+# worktree: run from it on its unit branch, a sync target (its one
+# positional) inside it, and every word a literal. A lone --help or -h only
+# prints usage.
+bound_call_ok() {
+  local i=$1 j a expect='' ends=0 target='' top kind=0
+  [ -n "$REC_WT" ] || return 0
+  for ((j = i + 1; j < cwn; j++)); do
+    [ -z "${csub[j]-}" ] || return 1
+    word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
+  done
+  if [ $((i + 2)) -eq "$cwn" ]; then
+    case ${cw[i + 1]} in
+      --help | -h) return 0 ;;
+    esac
+  fi
+  own_tree_ok || return 1
+  for ((j = i + 1; j < cwn; j++)); do
+    a=${cw[j]}
+    if [ -n "$expect" ]; then
+      case $expect in
+        task) [[ $a =~ ^[a-z][a-z0-9:_-]{0,63}$ ]] || return 1 ;;
+        test) [[ $a =~ ^tests/test-[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.sh$ ]] || return 1 ;;
+        host) [[ $a =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$ ]] || return 1 ;;
+        timeout) [[ $a =~ ^[1-9][0-9]{0,4}$ ]] || return 1 ;;
+      esac
+      expect=''
+      continue
+    fi
+    if [ "$BOUND_KIND" = sync ]; then
+      if [ "$ends" = 0 ]; then
+        case $a in
+          --)
+            ends=1
+            continue
+            ;;
+          --need | --base | --commit-resolution)
+            expect=value
+            continue
+            ;;
+          -*) return 1 ;;
+        esac
+      fi
+      [ -z "$target" ] || return 1
+      target=$a
+      continue
+    fi
+    case $a in
+      --check) kind=$((kind + 1)) ;;
+      --task | --test)
+        kind=$((kind + 1))
+        expect=${a#--}
+        ;;
+      --host | --timeout) expect=${a#--} ;;
+      *) return 1 ;;
+    esac
+  done
+  [ -z "$expect" ] || return 1
+  [ "$BOUND_KIND" = sync ] || [ "$kind" -eq 1 ] || return 1
+  [ -n "$target" ] || return 0
+  case $target in
+    /*) ;;
+    *) target=$HOOK_CWD/$target ;;
+  esac
+  top=$(git -C "$target" rev-parse --show-toplevel 2>/dev/null) || return 1
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$REC_WT" ]
+}
+
+# step_context_prefix_n: how many leading words of the current simple command
+# are step-context assignments (PLANWRIGHT_STEP_<field>=<value>, each one
+# step_context_word_ok takes) standing before a base-sync script, 0 when they
+# stand before anything else. The scripts read none of them.
+step_context_prefix_n() {
+  local n=0 f w
+  local -a sw=("${cw[@]}")
+  while [ "$n" -lt $((cwn - 1)) ]; do
+    w=${cw[n]}
+    case $w in
+      PLANWRIGHT_STEP_*=*) ;;
+      *) break ;;
+    esac
+    f=${w%%=*}
+    f=${f#PLANWRIGHT_STEP_}
+    case " $STEP_CONTEXT_FIELDS " in
+      *" $f "*) ;;
+      *) return 1 ;;
+    esac
+    step_context_word_ok "$n" "$f" || return 1
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || return 1
+  word_unresolved "${cw[n]}" "${cdyn[n]}" "${cglob[n]}" "${cx[n]}" && return 1
+  bound_script_kind "${cw[n]}" || return 1
+  STEP_PREFIX_N=$n
 }
 
 # step_write_ok <index>: the write from word <index> on is a --completion
@@ -2966,7 +3109,7 @@ git_fetch_ok() {
 # object store and index are not write targets; the worktree
 # files a `rm`, `mv`, `restore`, or `checkout --` writes are.
 ob_git() {
-  local sub=$1 i=$(($2 + 1)) a ends=0 n=0 rec=0 expect='' worktree=1 staged=0 c rest remote='' src='' ot=$OB_TOUCH
+  local sub=$1 i=$(($2 + 1)) a ends=0 n=0 rec=0 expect='' worktree=1 staged=0 c rest ot=$OB_TOUCH
   ob_git_ready || return 1
   # Staging, committing and fetching write only git's own store, never a
   # worktree file, so they leave a script its trusted commit holds as it was
@@ -3157,33 +3300,74 @@ ob_git() {
       git_fetch_ok "$i" any
       return
       ;;
-    merge)
-      [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_BASE" ] || return 1
-      for (( ; i < cwn; i++)); do
-        a=${cw[i]}
-        if [ -n "$expect" ]; then
-          expect=''
-          continue
-        fi
-        case $a in
-          -m | --message) expect=m ;;
-          --message=* | --no-edit | -q | --quiet | --no-ff | --ff | --ff-only | --stat | --no-stat | --log | --no-log | --progress | --no-progress | --signoff | --no-signoff) ;;
-          -*) return 1 ;;
-          *)
-            [ -z "$src" ] || return 1
-            src=$a
-            ;;
-        esac
-      done
-      [ -z "$expect" ] && [ "$src" = "$REC_BASE" ] || return 1
-      # A local branch or tag of the same name would shadow the remote ref.
-      a=$(git -C "$REC_WT" rev-parse --verify -q "$src^{commit}" 2>/dev/null) || return 1
-      [ -n "$a" ] && [ "$a" = "$(git -C "$REC_WT" rev-parse --verify -q "refs/remotes/$src^{commit}" 2>/dev/null)" ] || return 1
-      ob_mark link
-      return
-      ;;
   esac
   return 1
+}
+
+# own_tree_ok: the session's directory is the recorded worktree's top level
+# (not a repository nested in it) with the recorded unit branch checked out.
+own_tree_ok() {
+  local top head
+  [ -n "$REC_WT" ] && [ -n "$REC_UNIT" ] || return 1
+  top=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || return 1
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$REC_WT" ] || return 1
+  head=$(git -C "$REC_WT" symbolic-ref -q HEAD 2>/dev/null) || return 1
+  [ "$head" = "refs/heads/$REC_UNIT" ]
+}
+
+# base_tip: the commit the recorded PR base's remote-tracking ref holds, when
+# no local branch or tag of the same name would shadow it.
+base_tip() {
+  local tip
+  [ -n "$REC_BASE" ] || return 1
+  tip=$(git -C "$REC_WT" rev-parse --verify -q "refs/remotes/$REC_BASE^{commit}" 2>/dev/null) || return 1
+  [ -n "$tip" ] && [ "$tip" = "$(git -C "$REC_WT" rev-parse --verify -q "$REC_BASE^{commit}" 2>/dev/null)" ] || return 1
+  printf '%s\n' "$tip"
+}
+
+# base_merge_ok <subidx>: the worker's merge of its own PR base into its own
+# unit branch, or the abort of one. worker_base_merge carries it under every
+# worker_self_approval value, since it is that knob's grant; it still needs
+# the audit log every write arm needs, and nothing but the session's own
+# worktree, branch and recorded base. The abort is a lone `--abort`, with no
+# merge in progress (git refuses it, changing nothing) or one of that base.
+base_merge_ok() {
+  local i=$(($1 + 1)) a src='' expect='' tip mh
+  [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
+  [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
+  own_tree_ok || return 1
+  tip=$(base_tip) || return 1
+  if [ "${cw[i]-}" = --abort ]; then
+    [ $((i + 1)) -eq "$cwn" ] || return 1
+    if mh=$(git -C "$REC_WT" rev-parse --verify -q MERGE_HEAD 2>/dev/null); then
+      [ "$mh" = "$tip" ] || return 1
+    fi
+  else
+    for (( ; i < cwn; i++)); do
+      a=${cw[i]}
+      if [ -n "$expect" ]; then
+        expect=''
+        continue
+      fi
+      case $a in
+        -m | --message) expect=m ;;
+        --message=* | --no-edit | -q | --quiet | --no-ff | --ff | --ff-only | --no-commit | --stat | --no-stat | --log | --no-log | --progress | --no-progress | --signoff | --no-signoff) ;;
+        -*) return 1 ;;
+        *)
+          [ -z "$src" ] || return 1
+          src=$a
+          ;;
+      esac
+    done
+    [ -z "$expect" ] && [ "$src" = "$REC_BASE" ] || return 1
+  fi
+  # A command holds one link-capable segment, but git writes through no
+  # symlink, so an abort before a merge (the shape workers run) holds one too.
+  if [ "$AUDIT_BM" = 0 ]; then
+    ob_mark link || return 1
+  fi
+  AUDIT_BM=1
+  OB_TOUCH=1
 }
 
 # --------------------------------------------------------------------------
@@ -4595,6 +4779,9 @@ guard_bashsh() {
     -*) return 1 ;;
   esac
   is_trusted_script "${cw[1]}" "$HOOK_CWD" || return 1
+  if bound_script_kind "${cw[1]}"; then
+    bound_call_ok 1 || return 1
+  fi
   step_script_kind "${cw[1]}" || return 0
   STEP_CALL=1
   step_call_ok 1
@@ -5228,7 +5415,8 @@ guard_git() {
       ob_git "$sub" "$subidx" && ARM_ACT=1
       ;;
     add | commit) ob_git_partner "$sub" "$subidx" ;;
-    rm | mv | restore | checkout | merge) ob_git "$sub" "$subidx" && ARM_ACT=1 ;;
+    rm | mv | restore | checkout) ob_git "$sub" "$subidx" && ARM_ACT=1 ;;
+    merge) base_merge_ok "$subidx" && ARM_ACT=1 ;;
     *) return 1 ;;
   esac
 }
@@ -7858,8 +8046,13 @@ routine_env_word() {
 # ROUTINE_WRAP, and ROUTINE_NICE for the `nice`. An assignment with no command
 # after it is a standalone one and stays.
 strip_routine_wrappers() {
-  local n=0 before PREFIXED=0
+  local n=0 before PREFIXED=0 STEP_PREFIX_N=0
   [ "$HOOK_DEPTH" -eq 0 ] || return 0
+  if step_context_prefix_n; then
+    shift_words "$STEP_PREFIX_N"
+    ROUTINE_WRAP=1
+    return 0
+  fi
   while [ "$n" -lt $((cwn - 1)) ] && routine_env_word "$n"; do
     n=$((n + 1))
   done
@@ -8786,6 +8979,9 @@ verify_known_simple() {
         return 0
       fi
       is_trusted_script "$verb" "$HOOK_CWD" || return 1
+      if bound_script_kind "$verb"; then
+        bound_call_ok 0 || return 1
+      fi
       if step_script_kind "$verb"; then
         STEP_CALL=1
         step_call_ok 0 || return 1
@@ -9409,6 +9605,7 @@ main() {
   COMMITTED_USED=0
   OB_TOUCH=0
   AUDIT_OU=0
+  AUDIT_BM=0
   OU_EXPORTED=0
   OU_EXP_NAMES=''
   ARM_ACT=0
