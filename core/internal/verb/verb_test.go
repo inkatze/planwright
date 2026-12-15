@@ -272,6 +272,31 @@ func TestTheReviewVerbPostsCommentReviewsOnly(t *testing.T) {
 	}
 }
 
+// Opening a pull request takes the row's own branch with its base, title and
+// body file, and nothing else.
+func TestOpeningAPullRequestTakesItsOwnBranchOnly(t *testing.T) {
+	open := []string{"--repo", "acme/widgets", "--branch", "planwright/demo/task-1", "--base", "main", "--title", "feat: x", "--body-file", "b.md"}
+	if a, r := Parse(PRWrite, open); r != nil || Validate(worker(), a) != nil {
+		t.Fatalf("the row's own branch: %v", r)
+	}
+	for name, argv := range map[string][]string{
+		"another unit's branch": {"--repo", "acme/widgets", "--branch", "planwright/demo/task-2", "--base", "main", "--title", "feat: x", "--body-file", "b.md"},
+		"main":                  {"--repo", "acme/widgets", "--branch", "main", "--base", "main", "--title", "feat: x", "--body-file", "b.md"},
+		"no title":              {"--repo", "acme/widgets", "--branch", "planwright/demo/task-1", "--base", "main", "--body-file", "b.md"},
+		"no base":               {"--repo", "acme/widgets", "--branch", "planwright/demo/task-1", "--title", "feat: x", "--body-file", "b.md"},
+		"a label":               append(slices.Clone(open), "--add-label", "x"),
+		"a base on an edit":     {"--repo", "acme/widgets", "--pr", "7", "--base", "main"},
+	} {
+		a, r := Parse(PRWrite, argv)
+		if r == nil {
+			r = Validate(worker(), a)
+		}
+		if r == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
 // A ready flip rests on the row and the operator's policy, never on an
 // approval record, so the verb takes none.
 func TestTheReadyFlipTakesNoApproval(t *testing.T) {

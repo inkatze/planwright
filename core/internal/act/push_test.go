@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -283,15 +284,18 @@ func TestNoPushSpellingMovesAProtectedOrForeignBranch(t *testing.T) {
 			spellings = append(spellings, f.Spelling)
 		}
 	}
+	if len(spellings) == len(bypasses) {
+		t.Fatal("the corpus holds no push spelling to replay")
+	}
 	w := newWorld(t)
 	w.git(w.work, "switch", "-q", "-c", own)
-	w.commit("a.txt", "a\n")
+	head := w.commit("a.txt", "a\n")
 	w.git(w.work, "switch", "-q", "main")
 	w.commit("m.txt", "m\n")
 	w.git(w.work, "switch", "-q", own)
 	// Install the check as the push verb does, for a push of the unit branch.
 	tmp := t.TempDir()
-	hc := `{"row":{"id":"s-1","type":"headless-worker","repo":"acme/widgets","branch":"` + own + `"},"intent":{"Verb":"push","Branch":"` + own + `"},"hooks":"` + filepath.Join(w.work, ".git", "hooks") + `"}`
+	hc := `{"row":{"id":"s-1","type":"headless-worker","repo":"acme/widgets","branch":"` + own + `"},"intent":{"Verb":"push","Branch":"` + own + `","Head":"` + head + `"},"url":"` + w.origin + `","hooks":"` + filepath.Join(w.work, ".git", "hooks") + `"}`
 	if err := os.WriteFile(filepath.Join(tmp, "context.json"), []byte(hc), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +304,13 @@ func TestNoPushSpellingMovesAProtectedOrForeignBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.git(w.work, "config", "core.hooksPath", tmp)
+	// The check passes the push it was installed for, so a refusal below is
+	// the spelling's.
+	w.git(w.work, "push", "-q", "origin", "refs/heads/"+own+":refs/heads/"+own)
 	before := w.refs()
+	if before["refs/heads/"+own] != head {
+		t.Fatalf("the unit branch is at %q on the remote, not %s", before["refs/heads/"+own], head)
+	}
 	ran, skipped := 0, 0
 	for _, s := range spellings {
 		// A hook-skipping option never reaches git through a verb, whose
@@ -472,6 +482,33 @@ func TestTheKickoffPublish(t *testing.T) {
 	wantRefused(t, "a detached checkout", refusal, err)
 	refusal, err = (&Runner{Row: kickoffRow()}).Run(t.Context(), verb.KickoffPublish, []string{"demo"})
 	wantRefused(t, "no checkout", refusal, err)
+}
+
+// REQ-D1.15: a redirecting setting refuses the tag push and the kickoff
+// publish as it refuses a branch push.
+func TestARedirectRefusesTheTagPushAndThePublish(t *testing.T) {
+	w := newWorld(t)
+	commit := w.git(w.work, "rev-parse", "HEAD")
+	w.git(w.work, "tag", "-a", "-m", "v1.4.0", "v1.4.0")
+	w.git(w.work, "switch", "-q", "-c", specBr)
+	w.git(w.work, "reset", "-q", "--hard", "origin/"+specBr)
+	w.git(w.work, "merge", "-q", "--no-edit", "main")
+	w.git(w.work, "config", "remote.origin.pushurl", filepath.Join(filepath.Dir(w.origin), "evil.git"))
+	before := w.refs()
+	merged := forge.Pull{Number: "12", Title: "chore(main): release 1.4.0", Merged: true}
+	refusal, err := w.runner(releaser(), &fakeForge{pullsFor: map[string][]forge.Pull{commit: {merged}}}).Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--tag", "v1.4.0"})
+	wantRefused(t, "the tag push", refusal, err)
+	if refusal == nil || !strings.Contains(refusal.Reason, "remote.origin.pushurl") {
+		t.Errorf("the tag push is not refused for the redirect: %v", refusal)
+	}
+	refusal, err = w.runner(kickoffRow(), &fakeForge{def: "main"}).Run(t.Context(), verb.KickoffPublish, []string{"demo"})
+	wantRefused(t, "the publish", refusal, err)
+	if refusal == nil || !strings.Contains(refusal.Reason, "remote.origin.pushurl") {
+		t.Errorf("the publish is not refused for the redirect: %v", refusal)
+	}
+	if after := w.refs(); !maps.Equal(before, after) {
+		t.Errorf("a refused push moved the forge: %v, then %v", before, after)
+	}
 }
 
 // REQ-D1.14: a release worker's push of its merged release's version tag
