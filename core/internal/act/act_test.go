@@ -204,6 +204,23 @@ func TestTheReviewVerb(t *testing.T) {
 	wantRefused(t, "a pull request the forge cannot read", refusal, err)
 }
 
+// An approval record names the row's repository, so a call spelling it in
+// another case answers to the same record, for a review and a message alike.
+func TestAnApprovalTargetNamesTheRowsRepository(t *testing.T) {
+	f := &fakeForge{pulls: map[string]forge.Pull{"9": {Number: "9", Author: "octocat"}}}
+	recs := records{
+		"a-1": {ID: "a-1", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00")},
+		"a-2": {ID: "a-2", Act: verb.Message, Target: repoArg + "#7:octocat", Text: Digest("the body")},
+	}
+	r := runner(t, workerRow(), f, recs)
+	if refusal, err := run(t, r, verb.PRReview, "--repo", "ACME/Widgets", "--pr", "9", "--event", "comment", "--body-file", "body", "--approval", "a-1"); refusal != nil || err != nil {
+		t.Errorf("a review: %v, %v", refusal, err)
+	}
+	if refusal, err := run(t, r, verb.Message, "--repo", "ACME/Widgets", "--issue", "7", "--to", "octocat", "--body-file", "body", "--approval", "a-2"); refusal != nil || err != nil {
+		t.Errorf("a message: %v, %v", refusal, err)
+	}
+}
+
 // A person's pull request takes a review with comments on the record for the
 // body and comments together; comments that are not a list are refused before
 // the record is spent.

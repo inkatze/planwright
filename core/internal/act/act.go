@@ -167,7 +167,8 @@ func Digest(text string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// approved spends the record the call names for the act; a call naming none,
+// approved spends the record the call names for the act, whose target names
+// the row's repository as the row spells it; a call naming none,
 // or one that does not match, is refused with the record as its path.
 // A message to a person is the floor's own kind, so its refusal is held by
 // the floor; any other act's carries the record as its path.
@@ -295,7 +296,7 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 			return unreadable(a.Verb, err), nil
 		}
 		if !p.Automated {
-			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: repo + "#" + n, Text: Digest(body + "\x00" + string(comments))}); refusal != nil {
+			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: r.Row.Repo + "#" + n, Text: Digest(body + "\x00" + string(comments))}); refusal != nil {
 				return refusal, nil
 			}
 		}
@@ -323,7 +324,7 @@ func (r *Runner) reply(ctx context.Context, a verb.Args) (*verb.Refusal, error) 
 		return verb.Refuse(a.Verb, verb.BySession, call.HeadlessWorker, "the thread is not on this session's pull request"), nil
 	}
 	if len(t.People) > 0 {
-		target := a.Get(verb.Repo) + "#" + t.Pull + ":" + strings.Join(t.People, ",")
+		target := r.Row.Repo + "#" + t.Pull + ":" + strings.Join(t.People, ",")
 		if refusal := r.approved(ctx, a, Approval{Act: verb.Message, Target: target, Text: Digest(body)}); refusal != nil {
 			return refusal, nil
 		}
@@ -338,7 +339,7 @@ func (r *Runner) message(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return refusal, nil
 	}
 	if !verb.Automated(to) {
-		if refusal := r.approved(ctx, a, Approval{Act: verb.Message, Target: repo + "#" + issue + ":" + to, Text: Digest(body)}); refusal != nil {
+		if refusal := r.approved(ctx, a, Approval{Act: verb.Message, Target: r.Row.Repo + "#" + issue + ":" + to, Text: Digest(body)}); refusal != nil {
 			return refusal, nil
 		}
 	}
