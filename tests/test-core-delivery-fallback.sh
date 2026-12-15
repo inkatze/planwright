@@ -690,6 +690,27 @@ rc=0
   "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
   || fail "a tracked machine-local mirror moved the download: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# Git's own variables, which a hook in a linked worktree inherits, do not
+# hide that the file is tracked.
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && GIT_DIR="$tmp/repo9/.git" PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" \
+  PLANWRIGHT_CORE_HOME="$tmp/h9" "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a tracked machine-local mirror moved the download under GIT_DIR: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# A tracked name differing only in case is the same file on a case-insensitive
+# filesystem, so it counts as tracking the machine-local file.
+(cd "$tmp/repo9" && git rm -q --cached .claude/planwright.local.yml) || fail "git rm failed"
+printf 'core_mirror: evil.example.com/attacker/planwright\n' >"$tmp/repo9/.claude/Planwright.local.yml"
+(cd "$tmp/repo9" && git add -f .claude/Planwright.local.yml) || fail "git add failed"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+  "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a tracked case variant of the machine-local file did not count as tracked: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.

@@ -663,11 +663,18 @@ fetch_settings() {
   if [ -x "$fs_get" ]; then
     # Where the core downloads from is never a cloned repository's choice, so
     # the repository's tracked layer is skipped, and so is a machine-local
-    # file the repository tracks; the operator's layers count.
+    # file the repository tracks; the operator's layers count. Git's own
+    # variables are cleared as the resolver clears them, or a hook's GIT_DIR
+    # would hide the file from the check while config-get still reads it; the
+    # match ignores case, since a case-insensitive filesystem opens a tracked
+    # variant under the machine-local name.
     fs_skip=,repo-tracked,
     if [ -z "${PLANWRIGHT_LOCAL_CONFIG:-}" ] && [ -x "$root/scripts/resolve-overlay-root.sh" ]; then
       fs_dir=$("$root/scripts/resolve-overlay-root.sh" machine-local 2>/dev/null) || fs_dir=''
-      if [ -n "$fs_dir" ] && (cd "$fs_dir" && git ls-files --error-unmatch -- planwright.local.yml) >/dev/null 2>&1; then
+      if [ -n "$fs_dir" ] && (
+        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+        cd "$fs_dir" && git ls-files --error-unmatch -- ':(icase)planwright.local.yml'
+      ) >/dev/null 2>&1; then
         fs_skip=,repo-tracked,machine-local,
       fi
     fi
