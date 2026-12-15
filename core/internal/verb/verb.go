@@ -266,8 +266,12 @@ var (
 func SpecBranch(b string) bool { return specBranch.MatchString(b) }
 
 // Protected reports whether b is a branch no session pushes: the core's own
-// (main, master and every spec branch) and the ones the row adds.
+// (main, master and every spec branch) and the ones the row adds. It reads
+// as scripts/protected-branch.sh does: names and entries compare
+// case-folded, without a refs/heads/ prefix, and a glob matches segment by
+// segment.
 func Protected(row *call.Session, b string) bool {
+	b = branchKey(b)
 	if b == "main" || b == "master" || SpecBranch(b) {
 		return true
 	}
@@ -275,12 +279,21 @@ func Protected(row *call.Session, b string) bool {
 		return false
 	}
 	for _, p := range row.Protected {
-		if ok, err := path.Match(p, b); err != nil || ok {
+		if ok, err := path.Match(branchKey(p), b); err != nil || ok {
 			// A pattern that cannot be read protects.
 			return true
 		}
 	}
 	return false
+}
+
+// branchKey is a branch name or entry as the protected set compares it.
+func branchKey(b string) string {
+	const heads = "refs/heads/"
+	if len(b) >= len(heads) && strings.EqualFold(b[:len(heads)], heads) {
+		b = b[len(heads):]
+	}
+	return strings.ToLower(b)
 }
 
 // Automated reports whether a login is an automated reviewer's by its name.

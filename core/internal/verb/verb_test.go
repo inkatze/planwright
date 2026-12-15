@@ -327,6 +327,24 @@ func TestOnlyAReleaseWorkerPublishesItsVersion(t *testing.T) {
 	}
 }
 
+// The protected set reads as scripts/protected-branch.sh reads it: a
+// refs/heads/ prefix in any case is stripped from the name and each entry,
+// both compare case-folded, and a glob matches segment by segment.
+func TestTheProtectedSetMatchesAsTheShellHelper(t *testing.T) {
+	row := worker()
+	row.Protected = []string{"release/*", "REFS/HEADS/Hotfix", "planwright/*/spec"}
+	for _, b := range []string{"Main", "MASTER", "refs/heads/main", "Refs/Heads/release/2", "RELEASE/2", "hotfix", "refs/heads/HOTFIX", "planwright/x/spec"} {
+		if !Protected(row, b) {
+			t.Errorf("%s is not protected", b)
+		}
+	}
+	for _, b := range []string{"release/2/x", "planwright/a/b/spec", "topic", "mainline", "refs/heads/topic"} {
+		if Protected(row, b) {
+			t.Errorf("%s is protected", b)
+		}
+	}
+}
+
 // REQ-D1.16: a refusal outside the floor's four kinds carries a path naming
 // something the core has; a floor refusal is not held to it.
 func TestTheRefusalPathCheck(t *testing.T) {
