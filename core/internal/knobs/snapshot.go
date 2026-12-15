@@ -21,9 +21,9 @@ import (
 	"github.com/inkatze/planwright/core/internal/clock"
 )
 
-// snapshotKeep is how many lifetimes a snapshot stays on disk after it was
-// taken before a later write removes it.
-const snapshotKeep = 24
+// snapshotLifetimes is how many lifetimes a snapshot stays on disk after it
+// was taken before a later write removes it.
+const snapshotLifetimes = 24
 
 const snapshotMagic = "planwright-settings\t1"
 
@@ -81,7 +81,7 @@ func Snapshot(ctx context.Context, clk clock.Clock, o SnapshotOptions) (map[stri
 	// The values are good whether or not they can be kept: a snapshot that
 	// cannot be written costs the next call a round of the resolver, no more.
 	if writeSnapshot(file, head, now, got) == nil {
-		pruneSnapshots(o.Dir, filepath.Base(file), now, snapshotKeep*o.TTL)
+		pruneSnapshots(o.Dir, filepath.Base(file), now, snapshotLifetimes*o.TTL)
 	}
 	return got, nil
 }
@@ -227,20 +227,28 @@ func writeSnapshot(file, head string, now time.Time, values map[string]string) e
 }
 
 // pruneSnapshots removes every other snapshot in dir taken more than keep
-// ago, or that says no time at all. A scope nobody works in any more would
-// otherwise leave its file for good.
+// ago, from the clock's future, or that says no time at all, and every write
+// a killed process left behind that is older than keep. A scope nobody works
+// in any more would otherwise leave its file for good.
 func pruneSnapshots(dir, own string, now time.Time, keep time.Duration) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if e.Name() == own || !snapshotName.MatchString(e.Name()) || !e.Type().IsRegular() {
+		if e.Name() == own || !e.Type().IsRegular() {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		if taken, ok := firstLineTaken(path); !ok || now.Sub(taken) > keep {
-			os.Remove(path)
+		switch {
+		case snapshotName.MatchString(e.Name()):
+			if taken, ok := firstLineTaken(path); !ok || taken.After(now) || now.Sub(taken) > keep {
+				os.Remove(path)
+			}
+		case strings.HasPrefix(e.Name(), ".snapshot-"):
+			if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > keep {
+				os.Remove(path)
+			}
 		}
 	}
 }

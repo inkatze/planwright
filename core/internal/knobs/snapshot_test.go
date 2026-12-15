@@ -167,13 +167,59 @@ func TestOldSnapshotsArePruned(t *testing.T) {
 	if _, err := Snapshot(t.Context(), clk, o); err != nil {
 		t.Fatal(err)
 	}
-	clk.Advance(snapshotKeep*o.TTL + time.Minute)
+	clk.Advance(snapshotLifetimes*o.TTL + time.Minute)
 	o.Scope = "/repo/new"
 	if _, err := Snapshot(t.Context(), clk, o); err != nil {
 		t.Fatal(err)
 	}
 	if files, _ := filepath.Glob(filepath.Join(o.Dir, "*.tsv")); len(files) != 1 {
 		t.Errorf("the directory holds %v, want the new snapshot alone", files)
+	}
+}
+
+// A snapshot from the clock's future is never read, so after the clock is set
+// back it is pruned rather than kept until the clock passes it.
+func TestSnapshotsFromTheFutureArePruned(t *testing.T) {
+	dir, _ := counting(t)
+	clk, o := snapshotAt(t, dir, "/repo/old")
+	if _, err := Snapshot(t.Context(), clk, o); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(-2 * o.TTL)
+	o.Scope = "/repo/new"
+	if _, err := Snapshot(t.Context(), clk, o); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(o.Dir, "*.tsv")); len(files) != 1 {
+		t.Errorf("the directory holds %v, want the new snapshot alone", files)
+	}
+}
+
+// A write a killed process left half done is removed once it is old; one
+// another process may still be writing is kept.
+func TestLeftoverSnapshotWritesArePruned(t *testing.T) {
+	dir, _ := counting(t)
+	clk, o := snapshotAt(t, dir, "/repo/a")
+	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale, live := filepath.Join(o.Dir, ".snapshot-stale"), filepath.Join(o.Dir, ".snapshot-live")
+	for path, at := range map[string]time.Time{stale: clk.Now().Add(-snapshotLifetimes*o.TTL - time.Minute), live: clk.Now()} {
+		if err := os.WriteFile(path, []byte("planwright-settings"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Snapshot(t.Context(), clk, o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("an old leftover write was kept: %v", err)
+	}
+	if _, err := os.Lstat(live); err != nil {
+		t.Errorf("a write in progress was removed: %v", err)
 	}
 }
 
