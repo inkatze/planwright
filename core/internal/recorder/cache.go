@@ -204,8 +204,8 @@ func (c *call) fsNow() (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	info, err := f.Stat()
-	if err = errors.Join(err, f.Close(), os.Remove(f.Name())); err != nil {
+	info, statErr := f.Stat()
+	if err := errors.Join(statErr, f.Close(), os.Remove(f.Name())); err != nil {
 		return time.Time{}, err
 	}
 	return info.ModTime(), nil

@@ -80,21 +80,24 @@ The store holds every record, and the record cache under
   `--worktree` naming any other is refused, and so is a `.claude`, `steps` or
   run directory reached through a link;
 - a record file the store does not hold, a recorder run outside the core
-  included, is renamed `.foreign-<name>` so no reader takes it, unless it
-  changed after the call began (another call's body may have written it for
-  that call to take), and a stored record's file that was edited is restored;
+  included, is renamed `.foreign-<name>` so no reader takes it, unless
+  another call changed it while this one ran (that call's body may have
+  written it for that call to take), and a stored record's file that was
+  edited is restored. A record the body printed but never wrote fails the
+  call;
 - the runner's `resolve` is recorded as the points' delivery once it printed
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a
-  store or switch the core cannot read refuses the call in that worktree
-  rather than handing it to the shell body.
+  store or switch the core cannot read, or a build that keeps no store,
+  refuses the call in that worktree rather than handing it to the shell body.
 
 ## Where the store is
 
 A release executable keeps its store beside its installed versions in the
 data home ([delivery](delivery.md)), so no setting a session controls moves
 it. Any other build has no store unless a test names one with
-`PLANWRIGHT_CORE_STORE`; with no store the switch reads off.
+`PLANWRIGHT_CORE_STORE`; with no store the switch reads off, except in a
+worktree the machine has decided in.
 
 ## What it does not do yet
 

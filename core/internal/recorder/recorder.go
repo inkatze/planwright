@@ -118,15 +118,16 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 		defer func() { _ = st.Close() }()
 	}
 	c.st = st
-	unread := err != nil && !errors.Is(err, ErrNoStore)
+	unread := err != nil
+	state := ""
 	if mech != nil {
-		_, err := st.SwitchState(ctx, steps.Slice.Name)
+		state, err = st.SwitchState(ctx, steps.Slice.Name)
 		unread = err != nil
 	}
-	if unread && c.wasLive(ctx) {
+	if unread && c.wasLive() {
 		return c.fail(exitFailed, errors.New("the core's store or live switch cannot be read, and the machine decides this worktree's records; nothing was recorded"))
 	}
-	if mech == nil || unread || !mech.Live(ctx, steps.Slice.Name, "") {
+	if unread || state != store.SwitchOn {
 		return c.off(ctx, mech)
 	}
 	return c.live(ctx)
@@ -135,14 +136,29 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 // liveMark is left in a worktree's record cache by its first live call.
 const liveMark = ".core-live"
 
-// wasLive reports whether the machine has decided in the call's worktree.
-func (c *call) wasLive(ctx context.Context) bool {
-	probe := &call{Recorder: c.Recorder, lead: c.lead}
-	if probe.locate(ctx) != nil {
+// wasLive reports whether the machine has decided in the call's worktree,
+// found without git: from the directory the call names, or runs in, up to
+// the first that holds a .git.
+func (c *call) wasLive() bool {
+	dir := c.Dir
+	if len(c.lead) == 2 {
+		dir = c.lead[1]
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(probe.cache(), liveMark))
-	return err == nil
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			_, err := os.Lstat(filepath.Join(dir, ".claude", "steps", liveMark))
+			return err == nil
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
 }
 
 func (r *Recorder) open(ctx context.Context) (*store.Store, *liveswitch.Mechanism, error) {
