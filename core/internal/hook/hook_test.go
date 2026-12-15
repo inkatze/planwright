@@ -338,6 +338,29 @@ func TestALongRefusalReasonIsCut(t *testing.T) {
 	}
 }
 
+// REQ-E1.13: a token that straddles the cut is redacted whole, not cut into
+// a stub the redaction no longer recognises.
+func TestATokenAcrossTheCutIsRedacted(t *testing.T) {
+	s := open(t)
+	h := &Hook{Store: s, Decide: verbs("launch", "planwright launch"), Verbs: []string{"launch"}}
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	// Nine characters past the prefix: one short of what redaction matches.
+	stub := token[:13]
+	reason := strings.Repeat("x", maxReason-len(stub)-1) + " " + token + " tail"
+	in := payload(t, map[string]any{"session_id": sid, "tool_name": "Bash",
+		"tool_input": map[string]any{"command": "planwright launch w-1"}, "reason": reason})
+	if err := h.PermissionDenied(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	es := logged(t, s)
+	if len(es) != 1 {
+		t.Fatalf("the log holds %d entries, want 1", len(es))
+	}
+	if strings.Contains(es[0].Reason, stub) {
+		t.Errorf("the reason kept part of a token cut at the bound: %q", es[0].Reason[len(es[0].Reason)-40:])
+	}
+}
+
 // REQ-E1.13: a denial of a call that is not a core verb writes nothing, and
 // so does one whose class is no verb the engine offers.
 func TestADenialOfAnotherCallWritesNothing(t *testing.T) {

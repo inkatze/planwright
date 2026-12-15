@@ -16,6 +16,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
+	"github.com/inkatze/planwright/core/internal/redact"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -135,7 +136,7 @@ func (h *Hook) PermissionDenied(ctx context.Context, input []byte) error {
 		return nil
 	}
 	j.entry.Event, j.entry.Verb = EventPermissionDenied, d.Class
-	j.entry.Outcome, j.entry.Tier, j.entry.Reason = string(engine.Deny), TierHarness, clip(j.reason, maxReason)
+	j.entry.Outcome, j.entry.Tier, j.entry.Reason = string(engine.Deny), TierHarness, clip(redact.Text(j.reason), maxReason)
 	return h.Store.LogDecision(ctx, j.entry)
 }
 
