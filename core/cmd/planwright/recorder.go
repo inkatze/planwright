@@ -38,7 +38,7 @@ var (
 	replaceProcess             = syscall.Exec
 )
 
-var errNoStore = errors.New("this executable is not installed where a store is kept")
+var errNoStore = recorder.ErrNoStore
 
 // storeDir is where this executable keeps its store. The launcher installs a
 // release build at <data home>/<version>/<os>-<arch>/planwright, and the

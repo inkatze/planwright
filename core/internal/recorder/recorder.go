@@ -48,6 +48,10 @@ const (
 // leftBehind is how long a finished body's streams are read on for.
 const leftBehind = 100 * time.Millisecond
 
+// ErrNoStore is a Store answer for an executable that keeps no store at all,
+// which is not a store that cannot be read.
+var ErrNoStore = errors.New("this executable is not installed where a store is kept")
+
 // Slices are the live-switch registrations the recorder reads.
 func Slices() []liveswitch.Slice { return []liveswitch.Slice{steps.Slice} }
 
@@ -108,20 +112,20 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 	if r.Root == "" {
 		return c.fail(exitFailed, errors.New("PLANWRIGHT_ROOT names no planwright root, so the recorder's shell body cannot be found"))
 	}
-	st, mech := r.open(ctx)
+	st, mech, err := r.open(ctx)
 	if st != nil {
 		defer func() { _ = st.Close() }()
 	}
 	c.st = st
-	unread := mech == nil
-	if !unread {
+	unread := err != nil && !errors.Is(err, ErrNoStore)
+	if mech != nil {
 		_, err := st.SwitchState(ctx, steps.Slice.Name)
 		unread = err != nil
 	}
 	if unread && c.wasLive(ctx) {
 		return c.fail(exitFailed, errors.New("the core's store or live switch cannot be read, and the machine decides this worktree's records; nothing was recorded"))
 	}
-	if unread || !mech.Live(ctx, steps.Slice.Name, "") {
+	if mech == nil || unread || !mech.Live(ctx, steps.Slice.Name, "") {
 		return c.off(ctx, mech)
 	}
 	return c.live(ctx)
@@ -140,16 +144,16 @@ func (c *call) wasLive(ctx context.Context) bool {
 	return err == nil
 }
 
-func (r *Recorder) open(ctx context.Context) (*store.Store, *liveswitch.Mechanism) {
+func (r *Recorder) open(ctx context.Context) (*store.Store, *liveswitch.Mechanism, error) {
 	st, err := r.Store(ctx)
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
 	mech, err := r.Switch(st)
 	if err != nil {
-		return st, nil
+		return st, nil, err
 	}
-	return st, mech
+	return st, mech, nil
 }
 
 // body is the retained body of the script.

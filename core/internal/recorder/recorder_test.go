@@ -734,6 +734,11 @@ func TestAnUnreadableStoreAfterGoingLiveIsRefused(t *testing.T) {
 	if rc, out, errw := f.run(StepRecord, "new-run"); rc != exitFailed || out != "" || !strings.Contains(errw, "cannot be read") {
 		t.Errorf("no switch after going live: exit %d, %q, %q", rc, out, errw)
 	}
+	// An executable that keeps no store at all reads nothing, and is off.
+	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, fmt.Errorf("here: %w", ErrNoStore) }
+	if run := f.must(StepRecord, "new-run"); run == "" {
+		t.Errorf("a build with no store did not hand the call to the body")
+	}
 }
 
 func TestACallThatCannotBeAnswered(t *testing.T) {
