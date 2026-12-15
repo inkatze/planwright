@@ -453,6 +453,9 @@ func (c *call) offWrite(ctx context.Context) int {
 	if f == nil || c.st == nil || c.locate(ctx) != nil {
 		return c.replace(ctx)
 	}
+	if err := unlinked(filepath.Join(c.cache(), f["--run"])); err != nil {
+		return c.fail(exitRefused, err)
+	}
 	end, err := c.head(ctx)
 	if err != nil {
 		return c.replace(ctx)

@@ -113,8 +113,8 @@ func restamp(body []byte, set map[string]string) []byte {
 // recordFiles reads the record files of a run directory in sequence order.
 // A missing directory holds none.
 func recordFiles(dir string) (map[string][]byte, []string, error) {
-	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, nil, fmt.Errorf("%w: %s is a link; the record cache is never reached through one", steps.ErrUnreadable, dir)
+	if err := unlinked(dir); err != nil {
+		return nil, nil, err
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -169,8 +169,21 @@ func (c *call) put(path string, body []byte) error {
 	return put(path, body)
 }
 
-// put writes a file whole or not at all.
+// unlinked refuses a cache directory reached through a link.
+func unlinked(dir string) error {
+	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s is a link; the record cache is never reached through one", steps.ErrUnreadable, dir)
+	}
+	return nil
+}
+
+// put writes a file whole or not at all, never into a directory reached
+// through a link, which is checked again here since a body ran since the
+// call located its cache.
 func put(path string, body []byte) error {
+	if err := unlinked(filepath.Dir(path)); err != nil {
+		return err
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".core-*")
 	if err != nil {
 		return err
