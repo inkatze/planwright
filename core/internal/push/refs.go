@@ -145,7 +145,7 @@ func foreign(row *call.Session, v, name string) *verb.Refusal {
 // pinned holds the update to the commits the verb read before it pushed, so
 // nothing that moved in between is sent unjudged.
 func pinned(in Intent, u Update) *verb.Refusal {
-	if in.Head != "" && u.LocalSHA != in.Head {
+	if in.Head == "" || u.LocalSHA != in.Head {
 		return verb.Refuse(in.Verb, verb.ByVerb, in.Verb, "the commit git would send to %s is not the one the verb judged", u.RemoteRef)
 	}
 	if in.Remote != "" && u.RemoteSHA != in.Remote {

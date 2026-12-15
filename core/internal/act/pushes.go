@@ -77,7 +77,7 @@ func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error
 	}
 	t := a.Get(verb.Tag)
 	commit, object := r.object("refs/tags/"+t+"^{commit}"), r.object("refs/tags/"+t)
-	if commit == "" {
+	if commit == "" || object == "" {
 		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no tag %s to push", t), nil
 	}
 	if refusal := r.mergedRelease(ctx, a.Verb, a.Get(verb.Repo), commit); refusal != nil {
@@ -136,6 +136,9 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return refusal, nil
 	}
 	head := r.object("refs/heads/" + b + "^{commit}")
+	if head == "" {
+		return verb.Refuse(v, verb.ByVerb, v, "the branch %s has no commit to publish", b), nil
+	}
 	in := push.Intent{Verb: v, Branch: b, Head: head}
 	refspec := "refs/heads/" + b + ":refs/heads/" + b
 	if a.Has(verb.Approval) {

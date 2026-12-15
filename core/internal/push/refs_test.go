@@ -55,7 +55,7 @@ func TestUpdatesAreReadAsGitHandsThem(t *testing.T) {
 
 // REQ-D1.15: the unit's own branch pushes, new or as a fast-forward.
 func TestTheUnitsOwnBranchPushes(t *testing.T) {
-	in := Intent{Verb: verb.Push, Branch: own}
+	in := Intent{Verb: verb.Push, Branch: own, Head: a2}
 	for name, u := range map[string]Update{
 		"a new branch":   up("refs/heads/"+own, a2, "refs/heads/"+own, Zero),
 		"a fast-forward": up("refs/heads/"+own, a2, "refs/heads/"+own, a1),
@@ -67,6 +67,30 @@ func TestTheUnitsOwnBranchPushes(t *testing.T) {
 	}
 	if r := Judge(worker(), in, nil, descends); r != nil {
 		t.Errorf("a push with nothing to send: %v", r)
+	}
+}
+
+// The push is pinned to what the verb judged: the commit it read, and the
+// forge's head when it read one. A verb that read no commit pins nothing, so
+// its push is refused.
+func TestThePushIsPinnedToWhatTheVerbJudged(t *testing.T) {
+	ff := up("refs/heads/"+own, a2, "refs/heads/"+own, a1)
+	for name, in := range map[string]Intent{
+		"another commit":       {Verb: verb.Push, Branch: own, Head: a3},
+		"no commit":            {Verb: verb.Push, Branch: own},
+		"the forge moved":      {Verb: verb.Push, Branch: own, Head: a2, Remote: a3},
+		"a tag with no object": {Verb: verb.Push, Tag: "v1.4.0"},
+	} {
+		u, row := ff, worker()
+		if in.Tag != "" {
+			u, row = up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero), releaser()
+		}
+		if r := Judge(row, in, []Update{u}, descends); r == nil || r.Path == nil || *r.Path != (verb.Path{Kind: verb.ByVerb, Name: verb.Push}) {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	if r := Judge(worker(), Intent{Verb: verb.Push, Branch: own, Head: a2, Remote: a1}, []Update{ff}, descends); r != nil {
+		t.Errorf("the forge's head the verb read: %v", r)
 	}
 }
 
@@ -148,7 +172,7 @@ func TestARewriteOrDeletionIsHeld(t *testing.T) {
 
 // REQ-D1.15: the kickoff publish sends its one spec branch and nothing else.
 func TestTheKickoffPublishSendsItsOneBranch(t *testing.T) {
-	in := Intent{Verb: verb.KickoffPublish, Branch: spec}
+	in := Intent{Verb: verb.KickoffPublish, Branch: spec, Head: a2}
 	for name, u := range map[string]Update{
 		"new":            up("refs/heads/"+spec, a2, "refs/heads/"+spec, Zero),
 		"a fast-forward": up("refs/heads/"+spec, a2, "refs/heads/"+spec, a1),
@@ -172,7 +196,7 @@ func TestTheKickoffPublishSendsItsOneBranch(t *testing.T) {
 // REQ-D1.14: a release worker's push sends its version's tag, once, and no
 // other ref; a branch push is judged as before.
 func TestOnlyTheReleaseTagIsPushed(t *testing.T) {
-	in := Intent{Verb: verb.Push, Tag: "v1.4.0"}
+	in := Intent{Verb: verb.Push, Tag: "v1.4.0", Head: a2}
 	if r := Judge(releaser(), in, []Update{up("refs/tags/v1.4.0", a2, "refs/tags/v1.4.0", Zero)}, descends); r != nil {
 		t.Errorf("the release tag: %v", r)
 	}
