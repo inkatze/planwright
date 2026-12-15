@@ -3,6 +3,7 @@ package act
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"regexp"
 	"strings"
 
@@ -56,13 +57,18 @@ func (r *Runner) check(in push.Intent, url string) Check {
 
 var errNoGit = errors.New("the session's checkout cannot be read")
 
-// object resolves a ref to its object name, "" when the repository lacks it.
-func (r *Runner) object(ref string) string {
+// object resolves a ref to its object name, "" when the repository lacks it
+// (git's exit 1); any other failure is an error.
+func (r *Runner) object(ref string) (string, error) {
 	out, err := r.Git("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
-	if err != nil {
-		return ""
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return strings.TrimSpace(out), nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return "", nil
 	}
-	return strings.TrimSpace(out)
+	return "", err
 }
 
 func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
@@ -71,7 +77,10 @@ func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, er
 		return refusal, nil
 	}
 	b := a.Get(verb.Branch)
-	head := r.object("refs/heads/" + b + "^{commit}")
+	head, err := r.object("refs/heads/" + b + "^{commit}")
+	if err != nil {
+		return unreadable(a.Verb, err), nil
+	}
 	if head == "" {
 		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no branch %s to push", b), nil
 	}
@@ -85,7 +94,14 @@ func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return refusal, nil
 	}
 	t := a.Get(verb.Tag)
-	commit, object := r.object("refs/tags/"+t+"^{commit}"), r.object("refs/tags/"+t)
+	commit, err := r.object("refs/tags/" + t + "^{commit}")
+	if err != nil {
+		return unreadable(a.Verb, err), nil
+	}
+	object, err := r.object("refs/tags/" + t)
+	if err != nil {
+		return unreadable(a.Verb, err), nil
+	}
 	if commit == "" || object == "" {
 		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no tag %s to push", t), nil
 	}
@@ -144,7 +160,10 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 	if refusal != nil {
 		return refusal, nil
 	}
-	head := r.object("refs/heads/" + b + "^{commit}")
+	head, err := r.object("refs/heads/" + b + "^{commit}")
+	if err != nil {
+		return unreadable(v, err), nil
+	}
 	if head == "" {
 		return verb.Refuse(v, verb.ByVerb, v, "the branch %s has no commit to publish", b), nil
 	}

@@ -247,6 +247,25 @@ func TestARemoteWithSeveralPushURLsIsRefused(t *testing.T) {
 	}
 }
 
+// A ref git reports missing (exit 1) reads as absent; any other failure is an
+// error, never a missing ref.
+func TestAnObjectGitCannotReadIsAnError(t *testing.T) {
+	exitWith := func(code string) error {
+		return exec.CommandContext(t.Context(), "sh", "-c", "exit "+code).Run()
+	}
+	for code, wantErr := range map[string]bool{"1": false, "128": true} {
+		r := &Runner{Git: func(string, ...string) (string, error) { return "", exitWith(code) }}
+		got, err := r.object("refs/heads/x")
+		if got != "" || (err != nil) != wantErr {
+			t.Errorf("git exiting %s: %q, %v", code, got, err)
+		}
+	}
+	r := &Runner{Git: func(string, ...string) (string, error) { return "", errors.New("git could not start") }}
+	if _, err := r.object("refs/heads/x"); err == nil {
+		t.Error("git that could not start read as a missing ref")
+	}
+}
+
 // A runner missing the pusher or the forge refuses the verbs that need it as
 // unreadable, rather than failing inside the act.
 func TestARunnerWithoutItsSourcesRefuses(t *testing.T) {
