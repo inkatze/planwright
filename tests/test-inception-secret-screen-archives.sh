@@ -742,8 +742,10 @@ oldstub="$tmp/oldstub"
 mkdir -p "$oldstub"
 # The --exit-code help line matters: without it the screen reads every failed
 # run as a finding and the self-check never fails. A run without
-# --ignore-gitleaks-allow behaves as a working build, so a screen whose scans
-# stopped passing that flag would screen the file clean and fail this case.
+# --ignore-gitleaks-allow behaves as a working build, so a screen that dropped
+# that flag from gitleaks_run, the self-check included, would screen the file
+# clean and fail this case. The stub writes no fold report, so a fold run that
+# alone dropped the flag is caught only by the real-gitleaks arm.
 cat >"$oldstub/gitleaks" <<'STUB'
 #!/bin/sh
 for a in "$@"; do
@@ -757,7 +759,7 @@ chmod 755 "$oldstub/gitleaks"
 out="$(PATH="$oldstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
 assert_eq "old gitleaks: a build without --ignore-gitleaks-allow is refused (exit 2)" "2" "$?"
 assert_contains "old gitleaks: the refusal names the version needed" "gitleaks 8.18.1 or later" "$out"
-assert_not_contains "old gitleaks: the version refusal stops there" "gitleaks could not run its self-check" "$out"
+assert_not_contains "old gitleaks: the refusal does not add the generic one" "gitleaks could not run its self-check" "$out"
 # A build that has the flag but whose self-check fails for another reason is
 # refused without blaming its version.
 brokestub="$tmp/brokestub"
