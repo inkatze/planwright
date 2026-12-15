@@ -74,7 +74,7 @@ The store holds every record, and the record cache under
   file as it always did, and the core stores it with its own stamps in place.
   The core takes only a record file whose path the body printed, and only a
   step, completion or full-suite record whose type and point match its file
-  name; any other is refused and set aside;
+  name; a printed record of any other kind is refused and set aside;
 - `supersede` is refused: a stored record is never rewritten;
 - a call works only on the cache of the git work tree it runs in: a
   `--worktree` naming any other is refused, and so is a `.claude`, `steps` or
