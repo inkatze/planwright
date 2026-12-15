@@ -82,6 +82,14 @@ fixture "$tmp/badname" "Merge" "planwright-floor-gate: Merge merge"
 run_c "$tmp/badname"
 [ "$rc" = 1 ] && grep -q "hook name is lowercase" "$tmp/err" || fail "an uppercase hook name passed ($rc): $(cat "$tmp/err")"
 
+# A check whose list reader is missing is an unreadable tree (2), never a
+# finding (1), in a POSIX shell too, where a failed `.` exits on the spot.
+mkdir -p "$tmp/lone"
+cp "$C" "$tmp/lone/check-safety-hooks.sh"
+rc=0
+bash --posix "$tmp/lone/check-safety-hooks.sh" --root "$tmp/ok" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "a missing list reader exited $rc, want 2: $(cat "$tmp/err")"
+
 # The shipped tree passes.
 rc=0
 "$C" >"$tmp/out" 2>"$tmp/err" || rc=$?

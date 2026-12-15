@@ -49,9 +49,15 @@ finding() {
 }
 
 # The reader is this script's own, so the parse checked is the one shipped
-# beside it, whatever tree --root names.
+# beside it, whatever tree --root names. Checked before sourcing: a failed `.`
+# exits a POSIX shell before its `||` runs.
+lib=$(dirname "$0")/safety-hooks-lib.sh
+[ -r "$lib" ] || {
+  printf '%s\n' "$me: cannot read $lib, the list reader" >&2
+  exit 2
+}
 # shellcheck source=scripts/safety-hooks-lib.sh
-. "$(dirname "$0")/safety-hooks-lib.sh" || exit 2
+. "$lib" || exit 2
 if list=$(pw_safety_hooks "$root/config/defaults.yml"); then
   :
 else
