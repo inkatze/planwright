@@ -486,7 +486,11 @@ func TestAPusherThatCannotStartFails(t *testing.T) {
 	}
 	// Only the push's own exit status is git's to report: a failed setup step
 	// is the pusher's error, which a caller must not read as the push's status.
-	p = GitPusher(t.TempDir(), os.Environ(), []string{"true"}, os.Stdout, os.Stderr)
+	// The environment is git's own alone, so no repository above the folder or
+	// in the host's environment is found and pushed from.
+	dir := t.TempDir()
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + filepath.Dir(dir)}
+	p = GitPusher(dir, env, []string{"true"}, os.Stdout, os.Stderr)
 	err := p(t.Context(), "origin", "refs/heads/x:refs/heads/x", Check{})
 	var exit *exec.ExitError
 	if err == nil || errors.As(err, &exit) {
