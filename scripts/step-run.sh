@@ -205,7 +205,8 @@
 # succeeded · 1 the step failed or halted (its record written) · 2 usage, a
 # refused argument, a row that is not a resolved step of the verb's hosting
 # and kind (nothing recorded or taken), a skill record step-record.sh refused
-# (its begin spent), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
+# (its begin spent), a skill end whose begin is claimed already (nothing
+# spent), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
 # exported context that disagrees with git on any verb but audit, or a broken
 # install missing step-context.sh · 4 a record, state, or slot operation failed (a release that fails
 # after the record is written included) · 128+n a signal stopped `command`.
@@ -234,6 +235,12 @@ die() {
 usage() {
   sed -n '/^# Usage:/,/^#   --run/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
   exit 2
+}
+# claim_absent: refuse while a claim of the step exists. An end killed past
+# its EXIT trap leaves one behind, and every later end would fail to claim.
+claim_absent() {
+  [ ! -e "$CLAIMED" ] && [ ! -L "$CLAIMED" ] \
+    || die 2 "the begin for $STEP at $CTX_POINT is claimed ($CLAIMED): another end holds it, or one that was killed left it; remove it once no end of the step is running"
 }
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 is_run() { [[ $1 =~ ^[0-9]{6}$ ]]; }
@@ -952,7 +959,9 @@ finish() {
     [ "$rc" -ne 2 ] || die 2 "step-record.sh refused the $STEP record (above); the begin is spent, so the step is begun again or recorded by hand"
   fi
   [ "$rc" -eq 0 ] || die 4 "cannot write the step record"
-  [ ! -f "$PENDING" ] || rm -f "$PENDING"
+  # A skill end spent its pending begin at the claim; one there now is a newer
+  # begin's.
+  [ "${REC_KIND:-command}" != command ] || [ ! -f "$PENDING" ] || rm -f "$PENDING"
   printf '%s\t%s\t%s\t%s\n' "$outcome" "$out" "$ROW_HOSTING" "${SESSION:--}"
   if [ "$released" -ne 0 ]; then
     die 4 "the slot of pool $ROW_POOL could not be released for pid $OWNER"
@@ -1119,7 +1128,7 @@ cmd_command() {
   if [ "$rc" -eq 0 ]; then finish passed "$o"; else finish failed "$o"; fi
 }
 
-# begin_session_step: begin's skill and prompt arm, after load_row. The start
+# begin_session_step: begin's in-session skill arm, after load_row. The start
 # is this script's clock, so the record end writes needs no hand-set time.
 begin_session_step() {
   local o
@@ -1137,6 +1146,7 @@ cmd_begin() {
   parse_step_args "$@"
   [ -z "$EXIT_CODE$TIMED_OUT$OUTPUT$OUTCOME" ] || usage
   [ ! -e "$PENDING" ] && [ ! -L "$PENDING" ] || die 2 "step $STEP at $CTX_POINT in run $RUN already has a pending begin; run end first"
+  claim_absent
   load_row session
   if [ "$ROW_KIND" != command ]; then
     begin_session_step
@@ -1186,13 +1196,18 @@ cmd_end() {
       [ -z "$EXIT_CODE$TIMED_OUT" ] || die 2 "--exit, --timed-out: a skill step's outcome is its --outcome"
       [ -n "$OUTCOME" ] || die 2 "--outcome: required for a skill step"
       # One end per begin: the hard link fails when another end holds the
-      # claim, and the begin is gone before any record is written.
-      ln "$PENDING" "$CLAIMED" 2>/dev/null || die 2 "the begin for $STEP at $CTX_POINT is already claimed by another end"
+      # claim, and the begin is gone before any record is written. `-n` keeps
+      # a symlink at the claim from being followed into a directory.
+      claim_absent
+      if ! ln -n "$PENDING" "$CLAIMED" 2>"$work/ln.err"; then
+        die 2 "the begin for $STEP at $CTX_POINT could not be claimed ($(sed -n 1p "$work/ln.err" | tr -d '\000-\010\013-\037\177')); another end may hold it"
+      fi
       CLAIM_HELD=yes
+      [ -f "$CLAIMED" ] && [ ! -L "$CLAIMED" ] || die 4 "the claimed begin $CLAIMED is not a regular file"
       rm -f "$PENDING" || die 4 "cannot spend the pending begin $PENDING"
       state_file=$CLAIMED
       ;;
-    *) die 4 "the pending begin for $STEP names no step kind this script records" ;;
+    *) die 4 "the pending begin for $STEP names no step kind this script records; record the step by hand and remove $PENDING" ;;
   esac
   while IFS=$TAB read -r k v; do
     case $k in

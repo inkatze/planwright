@@ -189,6 +189,32 @@ srun begin --run "$r" --point convergence --step tidy --owner "$(owner)" --backe
 [ "$?" -eq 2 ]
 verdict $? "a skill begin refuses a backend: an in-session step runs none" "out=$(cat "$tmp/out" "$tmp/err")"
 
+# --- a claim another end holds, or a killed one left, blocks begin and end ------
+r=$(sr new-run)
+srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
+srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+cl="$wt/.claude/steps/$r/runner-claimed-convergence-tidy"
+printf 'held\n' >"$cl"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ] && grep -q 'is claimed' "$tmp/err" \
+  && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && [ "$(cat "$cl")" = held ]
+verdict $? "end refuses a begin another end has claimed, spending and storing nothing" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy"
+srun begin --run "$r" --point convergence --step tidy >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && grep -q 'is claimed' "$tmp/err"
+verdict $? "begin refuses while a leftover claim would block its end" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$cl"
+srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+mkdir "$tmp/claimdir"
+ln -s "$tmp/claimdir" "$cl"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && [ -z "$(ls "$tmp/claimdir")" ] && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
+verdict $? "a symlink at the claim is never followed into a directory" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$cl"
+
 # --- only an in-session skill row takes begin and end --------------------------
 fresh
 catalog "deep|kind: skill|target: deep|hosting: isolated|args: --nested" \
