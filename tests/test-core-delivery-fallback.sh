@@ -699,6 +699,16 @@ rc=0
   PLANWRIGHT_CORE_HOME="$tmp/h9" "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
   || fail "a tracked machine-local mirror moved the download under GIT_DIR: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# A file named by PLANWRIGHT_LOCAL_CONFIG is the operator's and is taken as
+# given, whatever the repository tracks.
+printf 'core_mirror: ghe.example.com/operator/planwright\n' >"$tmp/operator-local.yml"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && PLANWRIGHT_LOCAL_CONFIG="$tmp/operator-local.yml" PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" \
+  FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo ghe.example.com/operator/planwright ' "$tmp/g9.log" \
+  || fail "an explicit PLANWRIGHT_LOCAL_CONFIG mirror was not honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 # A tracked name differing only in case is the same file on a case-insensitive
 # filesystem, so it counts as tracking the machine-local file.
 (cd "$tmp/repo9" && git rm -q --cached .claude/planwright.local.yml) || fail "git rm failed"
