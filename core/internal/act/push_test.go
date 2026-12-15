@@ -510,22 +510,59 @@ func TestThePrePushCheckRefusesASettingWrittenAfterThePushersLook(t *testing.T) 
 }
 
 // A setting the pusher's own look refuses before git starts comes back from
-// Run as the verb's refusal, not as an act that failed.
+// Run as the verb's refusal, not as an act that failed, at every push.
 func TestAPusherRefusalIsTheVerbsRefusal(t *testing.T) {
-	w := newWorld(t)
-	w.git(w.work, "switch", "-q", "-c", own)
-	w.commit("a.txt", "a\n")
-	r := w.runner(workerRow(), &fakeForge{})
-	inner := r.Push
-	r.Push = func(ctx context.Context, remote, refspec string, c Check) error {
-		if _, err := GitIn(ctx, w.work, w.env)("", "config", "credential.helper", "!printf 'password=x\\n'"); err != nil {
-			return err
-		}
-		return inner(ctx, remote, refspec, c)
-	}
-	refusal, err := r.Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own})
-	if refusal == nil || err != nil {
-		t.Errorf("a push the pusher refused before git ran: %v, %v", refusal, err)
+	for name, tc := range map[string]func(w *world) (*Runner, string, []string){
+		"a branch push": func(w *world) (*Runner, string, []string) {
+			w.git(w.work, "switch", "-q", "-c", own)
+			w.commit("a.txt", "a\n")
+			return w.runner(workerRow(), &fakeForge{}), verb.Push, []string{"--repo", repoArg, "--branch", own}
+		},
+		"a tag push": func(w *world) (*Runner, string, []string) {
+			commit := w.git(w.work, "rev-parse", "HEAD")
+			w.git(w.work, "tag", "-a", "-m", "v1.4.0", "v1.4.0")
+			merged := forge.Pull{Number: "12", Title: "chore(main): release 1.4.0", Merged: true}
+			f := &fakeForge{pullsFor: map[string][]forge.Pull{commit: {merged}}}
+			return w.runner(releaser(), f), verb.Push, []string{"--repo", repoArg, "--tag", "v1.4.0"}
+		},
+		"a publish on its record": func(w *world) (*Runner, string, []string) {
+			w.git(w.work, "switch", "-q", "-c", specBr)
+			w.git(w.work, "reset", "-q", "--hard", "origin/"+specBr)
+			head := w.commit("specs/demo/requirements.md", "signed\n")
+			r := w.runner(kickoffRow(), &fakeForge{def: "main"})
+			r.Approvals = records{"s-1": Approval{ID: "s-1", Act: verb.KickoffPublish, Target: specBr, Commit: head}}
+			return r, verb.KickoffPublish, []string{"demo", "--approval", "s-1"}
+		},
+		"a publish bringing main on": func(w *world) (*Runner, string, []string) {
+			w.git(w.work, "switch", "-q", "-c", specBr)
+			w.git(w.work, "reset", "-q", "--hard", "origin/"+specBr)
+			w.git(w.work, "switch", "-q", "main")
+			w.commit("src/x.txt", "x\n")
+			w.git(w.work, "push", "-q", "origin", "main")
+			w.git(w.work, "switch", "-q", specBr)
+			w.git(w.work, "merge", "-q", "--no-edit", "main")
+			return w.runner(kickoffRow(), &fakeForge{def: "main"}), verb.KickoffPublish, []string{"demo"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			r, v, args := tc(w)
+			inner := r.Push
+			r.Push = func(ctx context.Context, remote, refspec string, c Check) error {
+				if _, err := GitIn(ctx, w.work, w.env)("", "config", "credential.helper", "!printf 'password=x\\n'"); err != nil {
+					return err
+				}
+				return inner(ctx, remote, refspec, c)
+			}
+			before := w.refs()
+			refusal, err := r.Run(t.Context(), v, args)
+			if refusal == nil || err != nil || !strings.Contains(refusal.Reason, "credential.helper") {
+				t.Errorf("a push the pusher refused before git ran: %v, %v", refusal, err)
+			}
+			if after := w.refs(); !maps.Equal(before, after) {
+				t.Errorf("a refused push moved the forge: %v, then %v", before, after)
+			}
+		})
 	}
 }
 
