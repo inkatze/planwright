@@ -50,6 +50,8 @@ mkdir -p "$main/tests"
 # shellcheck disable=SC2016 # expanded by the suite at run time
 printf '[ -f from-main ] && [ -f from-unit ] && echo "both in $(pwd -P)"\n' >"$main/tests/test-both.sh"
 printf 'exit 3\n' >"$main/tests/test-fail.sh"
+# shellcheck disable=SC2016 # expanded by the suite at run time
+printf 'echo $$ >%s/slow.pid\nexec sleep 30\n' "$tmp" >"$main/tests/test-slow.sh"
 printf 'base\n' >"$main/shared"
 git -C "$main" add -A
 git -C "$main" commit -q -m base
@@ -122,6 +124,34 @@ assert_has "--task runs that mise task" "mise run lint in $scratch/" "$OUT"
 
 run "$wt" - --test tests/test-both.sh
 assert_eq "with no record, the worktree's branch and origin's default branch" 0 "$CODE"
+
+echo "### a signal stops the running command"
+(cd "$wt" && exec env PLANWRIGHT_WORKER_SESSION_RECORD="$REC" TMPDIR="$scratch" PATH="$bin:$PATH" \
+  "$HELPER" --test tests/test-slow.sh >/dev/null 2>&1) &
+hpid=$!
+for _ in $(seq 100); do
+  [ -s "$tmp/slow.pid" ] && break
+  sleep 0.1
+done
+slow=$(cat "$tmp/slow.pid" 2>/dev/null)
+kill -TERM "$hpid"
+for _ in $(seq 100); do
+  kill -0 "$hpid" 2>/dev/null || break
+  sleep 0.1
+done
+if kill -0 "$hpid" 2>/dev/null; then
+  fail "the helper outlived its TERM by ten seconds"
+  kill -KILL "$hpid" 2>/dev/null
+fi
+wait "$hpid"
+assert_eq "a TERM ends the helper with 143" 143 "$?"
+if [ -n "$slow" ] && kill -0 "$slow" 2>/dev/null; then
+  fail "the running command outlived the helper"
+  kill -KILL "$slow" 2>/dev/null
+else
+  ok "the running command is stopped with it"
+fi
+assert_eq "a stopped run removes its scratch" "" "$(ls -A "$scratch")"
 
 echo "### another worktree's missing directory keeps its entry"
 git -C "$main" worktree add -q -b planwright/flight/away-0123abcd "$tmp/away" main

@@ -161,10 +161,21 @@ cleanup() {
   git -C "$top" worktree remove --force "$wt" >/dev/null 2>&1
   rm -rf "$scratch"
 }
+child=''
+# Bash defers a trapped signal until a foreground child exits, and timeout
+# puts the check in its own process group, so the check runs in the
+# background and a signal stops it before the scratch goes.
+stop() {
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2>/dev/null
+    wait "$child" 2>/dev/null
+  fi
+  exit "$1"
+}
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'stop 129' HUP
+trap 'stop 130' INT
+trap 'stop 143' TERM
 mkdir "$scratch/hooks" "$scratch/tmp" || die 3 "no scratch directory"
 sgit() {
   git -c core.hooksPath="$scratch/hooks" -c core.fsmonitor=false -c commit.gpgsign=false \
@@ -208,7 +219,9 @@ MISE_TRUSTED_CONFIG_PATHS="$scratch${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_C
 export TMPDIR MISE_TRUSTED_CONFIG_PATHS
 unset PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT
 if command -v timeout >/dev/null 2>&1; then
-  timeout -k 10 "$secs" "$@" </dev/null
+  timeout -k 10 "$secs" "$@" </dev/null &
 else
-  "$@" </dev/null
+  "$@" </dev/null &
 fi
+child=$!
+wait "$child"
