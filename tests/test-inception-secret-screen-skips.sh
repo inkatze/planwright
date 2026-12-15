@@ -275,6 +275,28 @@ for arm in $arms; do
   assert_eq "$arm: the alternate index is unchanged" "$before" "$(cksum <"$r/.git/alt-index")"
 done
 
+# --- a replace ref on a staged blob ------------------------------------------
+# git reads a replaced object through its stand-in, but commits and pushes the
+# original, so the staged readers must read the original. The built-in arm
+# runs here too.
+for arm in none $arms; do
+  r="$tmp/$arm-replace"
+  new_repo "$r"
+  key >"$r/notes.md"
+  git -C "$r" add notes.md
+  real=$(git -C "$r" rev-parse :notes.md)
+  stand_in=$(plain | git -C "$r" hash-object -w --stdin)
+  git -C "$r" replace "$real" "$stand_in"
+  rc=0
+  case $arm in
+    none) out="$(cd "$r" && PLANWRIGHT_SECRET_SCREEN_TOOL=none "$SCREEN" --staged 2>&1)" || rc=$? ;;
+    stub) out="$(cd "$r" && PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$? ;;
+    *) out="$(cd "$r" && PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$? ;;
+  esac
+  assert_eq "$arm: a staged key behind a replace ref exits 1" "1" "$rc"
+  assert_not_contains "$arm: the key behind a replace ref is redacted" "$pk_body" "$out"
+done
+
 if [ "$failures" -ne 0 ]; then
   echo "test-inception-secret-screen-skips: $failures assertion(s) failed" >&2
   exit 1
