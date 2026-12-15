@@ -184,10 +184,11 @@ func (c *call) write(ctx context.Context) int {
 		}
 		args = append(args, "--head", st.StartHead, "--end-head", end, "--start", c.passable())
 	}
-	if rc := c.child(ctx, c.body(), args, c.Out); rc != exitOK {
+	var out bytes.Buffer
+	if rc := c.child(ctx, c.body(), args, io.MultiWriter(c.Out, &out)); rc != exitOK {
 		return rc
 	}
-	return c.decided(c.take(ctx, false, now, end))
+	return c.decided(c.take(ctx, out.Bytes(), false, now, end))
 }
 
 // judge is the machine's answer to a step record's write, on a copy of the
@@ -238,18 +239,41 @@ func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
 	return set
 }
 
-// take moves the machine by each record file a retained body just wrote,
-// stores the record with the core's stamps and rewrites its file to match.
-// A record the machine refuses is set aside with the others written beside
-// it. begins says a pass the files end had no begin of its own, so it began
-// at began on head.
-func (c *call) take(ctx context.Context, begins bool, began time.Time, head string) error {
+// printed is the record files a retained body's output names, by run: a
+// field of a line that is the path of a record file in the cache.
+func (c *call) printed(out []byte) map[string][]string {
+	got := map[string][]string{}
+	for line := range strings.Lines(string(out)) {
+		for field := range strings.SplitSeq(strings.TrimSuffix(line, "\n"), "\t") {
+			if !filepath.IsAbs(field) || !recordName.MatchString(filepath.Base(field)) {
+				continue
+			}
+			dir, err := filepath.EvalSymlinks(filepath.Dir(field))
+			if err != nil || filepath.Dir(dir) != c.cache() || !runID.MatchString(filepath.Base(dir)) {
+				continue
+			}
+			run, name := filepath.Base(dir), filepath.Base(field)
+			if !slices.Contains(got[run], name) {
+				got[run] = append(got[run], name)
+			}
+		}
+	}
+	return got
+}
+
+// take moves the machine by each record file a retained body printed it
+// wrote, stores the record with the core's stamps and rewrites its file to
+// match. A record the machine refuses is set aside with the others printed
+// beside it. begins says a pass the files end had no begin of its own, so it
+// began at began on head.
+func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Time, head string) error {
 	_, runs, err := c.st.StepCache(ctx, c.worktree)
 	if err != nil {
 		return err
 	}
 	now := c.Clock.Now()
 	end, _ := c.head(ctx)
+	printed := c.printed(out)
 	for _, r := range runs {
 		dir := filepath.Join(c.cache(), r.Run)
 		files, names, err := recordFiles(dir)
@@ -257,7 +281,8 @@ func (c *call) take(ctx context.Context, begins bool, began time.Time, head stri
 			return err
 		}
 		fresh := slices.DeleteFunc(names, func(n string) bool {
-			return slices.ContainsFunc(r.Records, func(rec store.StepRecord) bool { return rec.Name == n })
+			return !slices.Contains(printed[r.Run], n) ||
+				slices.ContainsFunc(r.Records, func(rec store.StepRecord) bool { return rec.Name == n })
 		})
 		if len(fresh) == 0 {
 			continue
@@ -267,6 +292,9 @@ func (c *call) take(ctx context.Context, begins bool, began time.Time, head stri
 			for _, n := range fresh {
 				rec, err := parseRecord(n, files[n])
 				if err != nil {
+					return err
+				}
+				if err := rec.named(); err != nil {
 					return err
 				}
 				st, err := apply(sr, rec, begins, began, head, now)
@@ -328,8 +356,9 @@ func (c *call) resolve(ctx context.Context) int {
 func (c *call) through(ctx context.Context, begins bool) int {
 	began := c.Clock.Now()
 	head, _ := c.head(ctx)
-	rc := c.child(ctx, c.body(), c.args, c.Out)
-	if err := c.take(ctx, begins, began, head); err != nil {
+	var out bytes.Buffer
+	rc := c.child(ctx, c.body(), c.args, io.MultiWriter(c.Out, &out))
+	if err := c.take(ctx, out.Bytes(), begins, began, head); err != nil {
 		return c.decided(err)
 	}
 	return rc
@@ -341,8 +370,9 @@ func (c *call) through(ctx context.Context, begins bool) int {
 func (c *call) runnerBegin(ctx context.Context) int {
 	began := c.Clock.Now()
 	head, _ := c.head(ctx)
-	rc := c.child(ctx, c.body(), c.args, c.Out)
-	if err := c.take(ctx, true, began, head); err != nil {
+	var out bytes.Buffer
+	rc := c.child(ctx, c.body(), c.args, io.MultiWriter(c.Out, &out))
+	if err := c.take(ctx, out.Bytes(), true, began, head); err != nil {
 		return c.decided(err)
 	}
 	run, point, step := value(c.rest, "--run"), value(c.rest, "--point"), value(c.rest, "--step")

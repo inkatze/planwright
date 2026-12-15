@@ -31,10 +31,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 dir=$wt/.claude/steps/$run
+next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1))); }
+# The steps named forged, mislabelled and stray stand for a body that writes
+# what the machine must not take: a record of another type, a record under
+# another kind's name, and a file it never prints.
 record() {
-  seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
-  printf 'type\tstep\nrun\t%s\nseq\t%s\npoint\t%s\nstep\t%s\nhead\tits-own\nend-head\tits-own\nstart\tits-own\nend\tits-own\noutcome\t%s\n' \
-    "$run" "$seq" "$point" "$step" "$outcome" >"$dir/$seq-step-$point.rec"
+  type=step name=step-$point
+  case $step in
+    forged) type=supersede name=fix-$point ;;
+    mislabelled) type=completion ;;
+    stray)
+      next
+      printf 'type\tstep\nrun\t%s\npoint\t%s\nstep\tlint\noutcome\tpassed\n' "$run" "$point" >"$dir/$seq-step-$point.rec"
+      ;;
+  esac
+  next
+  printf 'type\t%s\nrun\t%s\nseq\t%s\npoint\t%s\nstep\t%s\nhead\tits-own\nend-head\tits-own\nstart\tits-own\nend\tits-own\noutcome\t%s\n' \
+    "$type" "$run" "$seq" "$point" "$step" "$outcome" >"$dir/$seq-$name.rec"
+  printf '%s\t%s\tisolated\t-\n' "$outcome" "$dir/$seq-$name.rec"
 }
 case $verb in
   resolve)
@@ -184,5 +198,28 @@ func TestTheRunnersRecordsCarryTheCoresStamps(t *testing.T) {
 	}
 	if rc, _, errw := f.run(StepRun, "--worktree", f.wt, "audit"); rc != exitRefused || !strings.Contains(errw, "usage") {
 		t.Errorf("a verb that reads: exit %d, %q", rc, errw)
+	}
+}
+
+// REQ-C1.5: the machine takes only the record its body printed, and only as
+// the kind of record its file name says: a forged supersede, a completion
+// under a step's name, and a file the body wrote unprinted are none of the
+// run's records.
+func TestOnlyThePrintedRecordOfItsOwnKindIsTaken(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	f.resolve(run, "pre-ci", command("lint"), command("forged"), command("mislabelled"), command("stray"))
+	step := func(id string) []string {
+		return []string{"--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", id}
+	}
+	f.refused([]string{"001-fix-pre-ci.rec", "supersede"}, StepRun, step("forged")...)
+	f.refused([]string{"step-pre-ci.rec", "completion"}, StepRun, step("mislabelled")...)
+	f.must(StepRun, step("stray")...)
+	sr, err := f.st.StepRun(t.Context(), f.wt, run)
+	if err != nil || len(sr.Records) != 1 || sr.Records[0].Step != "stray" {
+		t.Fatalf("the store's records: %+v, %v", sr, err)
+	}
+	if p := f.point(run, "pre-ci"); p.Steps[0].State != steps.Resolved {
+		t.Errorf("the unprinted record of lint moved its step to %s", p.Steps[0].State)
 	}
 }

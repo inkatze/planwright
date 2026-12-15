@@ -77,6 +77,25 @@ func parseRecord(name string, body []byte) (record, error) {
 	return rec, nil
 }
 
+// named checks a record against its file name, which says its kind and
+// point: a step record, a point's completion, or a full-suite record. Any
+// other record, a supersede among them, is none the machine takes.
+func (rec record) named() error {
+	kind := recordName.FindStringSubmatch(rec.Name)[2]
+	want, point := "full-suite", ""
+	if p, ok := strings.CutPrefix(kind, "step-"); ok {
+		want, point = "step", p
+	} else if p, ok := strings.CutPrefix(kind, "done-"); ok {
+		want, point = "completion", p
+	} else if kind != "suite" {
+		want = ""
+	}
+	if want == "" || rec.Type != want || rec.Point != point {
+		return fmt.Errorf("%w: %s holds a %s record of point %q, which its name does not", steps.ErrUnreadable, rec.Name, rec.Type, rec.Point)
+	}
+	return nil
+}
+
 // restamp returns body with the value of each named key replaced.
 func restamp(body []byte, set map[string]string) []byte {
 	var out bytes.Buffer
@@ -308,10 +327,12 @@ func apply(sr *store.StepRun, rec record, begins bool, began time.Time, head str
 	case rec.Type == "completion":
 		_, err := steps.CompletePoint(sr, rec.Point, now)
 		return steps.Stamps{}, err
-	case rec.Type != "step":
+	case rec.Type == "full-suite":
 		// A full-suite record moves no step: it is kept as it is.
 		sr.Records = append(sr.Records, store.StepRecord{})
 		return steps.Stamps{}, nil
+	case rec.Type != "step":
+		return steps.Stamps{}, fmt.Errorf("%w: %s is a %s record, none the machine takes", steps.ErrUnreadable, rec.Name, rec.Type)
 	case rec.Outcome == steps.OutcomeSkipped:
 		return steps.Stamps{Start: now, End: now}, steps.SkipStep(sr, rec.Point, rec.Step, now)
 	}
