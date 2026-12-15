@@ -158,6 +158,25 @@ func TestNoFloorAsks(t *testing.T) {
 	}
 }
 
+// REQ-D1.11: a verb call reads the file it names; the floor takes no write
+// from it and holds none of its kinds for it.
+func TestAVerbsBodyFileIsNotAWrite(t *testing.T) {
+	f := New()
+	for _, cmd := range []string{
+		"planwright verb pr-review --repo acme/widgets --pr 7 --event comment --body-file review.md",
+		"planwright verb pr-write --repo acme/widgets --pr 7 --body-file /w/unit/body.md",
+		"planwright verb release-create --repo acme/widgets --tag v1.4.0 --notes-file notes.md",
+	} {
+		c := call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"` + cmd + `"}`), Cwd: "/w/unit"}
+		if got := WriteTargets(c); len(got) != 0 {
+			t.Errorf("%q writes %v", cmd, got)
+		}
+		if h := f.Classify(row, c); len(h) != 0 {
+			t.Errorf("%q: %+v", cmd, h)
+		}
+	}
+}
+
 // Where a path lands is the caller's fact; without it a write asks.
 func TestWritesNeedTheirResolvedPath(t *testing.T) {
 	f := New()

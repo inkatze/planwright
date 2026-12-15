@@ -28,6 +28,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/redact"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 const (
@@ -37,6 +38,9 @@ const (
 
 // policyKey is the knob name grammar planwright's config resolver accepts.
 var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// sessionRelease is the version a release worker's row names.
+var sessionRelease = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
 // The errors a store reports for its own refusals.
 var (
@@ -545,12 +549,17 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.Policy == nil {
 		policy = []byte("{}")
 	}
+	if (r.Repo != "" && !verb.WellFormed(verb.Repo, r.Repo)) || (r.Release != "" && !sessionRelease.MatchString(r.Release)) {
+		return errors.New("store: a session row's repository is owner/name and its release a version")
+	}
 	at := s.clock.Now().Unix()
-	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,created,updated)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
+	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,repo,release,created,updated)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=excluded.type, program=excluded.program,
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
-		worktree=excluded.worktree, protected=excluded.protected, policy=excluded.policy, updated=excluded.updated`,
-		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), string(policy), at, at)
+		worktree=excluded.worktree, protected=excluded.protected, policy=excluded.policy, repo=excluded.repo,
+		release=excluded.release, updated=excluded.updated`,
+		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), string(policy),
+		r.Repo, r.Release, at, at)
 }
 
 // SessionFor returns the row of the session the harness says made the call,
@@ -560,11 +569,18 @@ func (s *Store) SessionFor(ctx context.Context, hookInput []byte) (*Session, err
 	if err != nil {
 		return nil, err
 	}
+	return s.Session(ctx, id)
+}
+
+// Session returns the live row of the session with the id the harness gave
+// it, or nil when there is none.
+func (s *Store) Session(ctx context.Context, id string) (*Session, error) {
 	var r Session
 	var protected, policy string
-	err = s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy FROM sessions WHERE id=? AND state='live'`, id).
-		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy)
+	err := s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,'')
+		FROM sessions WHERE id=? AND state='live'`, id).
+		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // no row is the engine's "no-row" input, not a failure
 	}

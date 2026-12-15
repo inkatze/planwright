@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core-rewrite spec fork: the ready-flip verb accepts --approval, while REQ-A1.6 and REQ-C1.11 read as if a ready flip never carries an approval. The core now drops Approval from the ready-flip schema and lets the act decide; the spec wording needs a /spec-kickoff delta to say which reading holds.
