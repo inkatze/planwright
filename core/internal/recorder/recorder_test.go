@@ -699,10 +699,10 @@ func TestACallWritesOnlyItsOwnWorktreesCache(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(away, "steps", run), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	steps := filepath.Join(f.wt, ".claude", "steps")
+	cache := filepath.Join(f.wt, ".claude", "steps")
 	for _, link := range []struct{ path, target string }{
-		{filepath.Join(steps, run), filepath.Join(away, "steps", run)},
-		{steps, filepath.Join(away, "steps")},
+		{filepath.Join(cache, run), filepath.Join(away, "steps", run)},
+		{cache, filepath.Join(away, "steps")},
 		{filepath.Join(f.wt, ".claude"), away},
 	} {
 		if err := os.RemoveAll(link.path); err != nil {
