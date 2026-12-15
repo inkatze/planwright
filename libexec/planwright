@@ -606,14 +606,12 @@ run_copy() {
 
 # no_copy: a hook call with no verified copy on the machine. A hook on the
 # defaults file's safety-hook list blocks naming the one repair command;
-# every other one skips with a warning. A list that cannot be read blocks.
+# every other one skips with a warning. A list that cannot be read, or a
+# missing reader, blocks.
 no_copy() {
-  nc_list=$(awk '
-    /^core_safety_hooks:/ {
-      v = $0; sub(/^core_safety_hooks:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); gsub(/"/, "", v)
-      print v; found = 1; exit
-    }
-    END { exit !found }' "$root/config/defaults.yml" 2>/dev/null) || nc_list=unread
+  # shellcheck source=scripts/safety-hooks-lib.sh
+  nc_list=$({ . "$root/scripts/safety-hooks-lib.sh" \
+    && pw_safety_hooks "$root/config/defaults.yml"; } 2>/dev/null) || nc_list=unread
   case " $nc_list " in
     *" $hook_name "* | " unread ")
       printf '%s\n' "$me: the $hook_name hook is blocked: no verified copy of the planwright core is on this machine. Repair: $repair" >&2

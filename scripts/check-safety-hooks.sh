@@ -48,12 +48,11 @@ finding() {
   findings=$((findings + 1))
 }
 
-if list=$(awk '
-  /^core_safety_hooks:/ {
-    v = $0; sub(/^core_safety_hooks:[ \t]*/, "", v); sub(/[ \t]+#.*$/, "", v); gsub(/"/, "", v)
-    print v; found = 1; exit
-  }
-  END { exit !found }' "$root/config/defaults.yml"); then
+# The reader is this script's own, so the parse checked is the one shipped
+# beside it, whatever tree --root names.
+# shellcheck source=scripts/safety-hooks-lib.sh
+. "$(dirname "$0")/safety-hooks-lib.sh" || exit 2
+if list=$(pw_safety_hooks "$root/config/defaults.yml"); then
   :
 else
   finding "config/defaults.yml carries no core_safety_hooks list"

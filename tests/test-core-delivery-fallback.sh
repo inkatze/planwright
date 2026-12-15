@@ -326,6 +326,23 @@ rm "$t/config/defaults.yml"
 STDIN=$tmp/payload run_l "$t" "$tmp/h4" "$tmp/r4" hook unlisted
 [ "$rc" = 2 ] || fail "no defaults file: a hook exited $rc, want 2"
 
+# --- REQ-B1.18: the launcher reads the list through scripts/safety-hooks-lib.sh,
+# the one parser check-safety-hooks.sh also sources: a quoted, commented list
+# reads as its names, and with the helper gone every hook blocks.
+t="$tmp/t4c"
+new_tree "$t" 1.2.3
+new_release "$tmp/r4c" 1.2.3
+set_key "$t" core_safety_hooks '"guarded other" # the gates'
+STDIN=$tmp/payload run_l "$t" "$tmp/h4c" "$tmp/r4c" hook other
+[ "$rc" = 2 ] || fail "shared parser: a listed hook in a quoted list exited $rc, want 2"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4c" "$tmp/r4c" hook unlisted
+[ "$rc" = 0 ] || fail "shared parser: an unlisted hook exited $rc, want 0"
+rm "$t/scripts/safety-hooks-lib.sh"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4c" "$tmp/r4c" hook unlisted
+[ "$rc" = 2 ] || fail "shared parser: with the helper gone an unlisted hook exited $rc, want 2 (the list unread)"
+grep -q 'safety-hooks-lib.sh' "$REPO_ROOT/scripts/check-safety-hooks.sh" \
+  || fail "shared parser: check-safety-hooks.sh does not read the list through the helper"
+
 # --- REQ-B1.18: a present, verified executable that fails to decide (it
 # crashes, errors, or runs past the time limit) yields a deny, not a skip; its
 # own deny and its answer pass through.
