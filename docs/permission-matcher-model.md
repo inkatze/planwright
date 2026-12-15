@@ -471,8 +471,9 @@ covers:
   progress is of that base's tip; an abort before a merge in the same command
   (`git merge --abort; git status --short; git merge --no-commit --no-ff
   origin/main`) passes too;
-- either of those behind `mise exec --` (git hooks need mise's tools) or a
-  locale assignment (`LC_ALL=C`, `LANG=C.UTF-8`), and on a spec PR branch the
+- either of those behind `mise exec --` (git hooks need mise's tools) or the
+  routine wrappers `strip_routine_wrappers` drops (a locale or Elixir test
+  assignment such as `LC_ALL=C`, and `nice`), and on a spec PR branch the
   launch names (the record's `spec_branch`, or a `kickoff-<spec>` scope's
   branch) as on the unit branch, except that a sign-off branch
   (`planwright/<spec>/spec`) takes only `git merge [--no-edit] <base>`;
@@ -486,10 +487,12 @@ covers:
   nothing to origin (`--host` ships the merge to the offload host's clone
   under a hidden ref, as every `fleet-remote.sh compute` run does). It reads
   the head and the base from the session record, never from an argument, and
-  runs a `--test` file only when the branch leaves it as the base has it.
+  runs a `--test` file only when the branch has not changed it since its merge
+  base with the PR base.
 
-Each needs `worker_base_merge: allow`, a session record naming the branch, the
-worktree and the PR base, and a usable audit-log home; it runs only from the
+Each needs `worker_base_merge: allow`, a session record naming the worktree,
+the PR base and the branch (`unit_branch` or `spec_branch`, unless a
+`kickoff-<spec>` scope names it), and a usable audit-log home; it runs only from the
 recorded worktree's top level with that branch checked out, at the command's top
 level (not inside `fish -c` or a substitution), and is audited as
 `base-merge` (the scripts as `read-only`, like every installed planwright
@@ -502,7 +505,7 @@ Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
 `-s`/`--strategy`, `--squash`, `--no-verify`, `--continue`, `--quit`, a second
 source, any other ref (another branch, a local branch, `FETCH_HEAD`, a stacked
 base), `git -C` or `git -c` before the merge, a merge from another worktree
-or off the unit branch, a merge in the same command as a push or a file
+or off the unit branch and any spec PR branch the launch names, a merge in the same command as a push or a file
 write, an assignment before the merge or the scripts other than those above
 (`LEFTHOOK=0`, `LEFTHOOK_EXCLUDE`, `GIT_SSH_COMMAND`, `GIT_*`, `PATH`,
 `LD_*`), `mise exec` naming a tool, an amendment kickoff's
