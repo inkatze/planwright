@@ -148,8 +148,11 @@ func (c *call) write(ctx context.Context) int {
 	if !ok {
 		return c.refuse("write: a flag is missing its value")
 	}
+	_, suite := f["--full-suite"]
 	for _, s := range stampFlags {
-		if _, given := f[s]; given {
+		// A full-suite record times the suite runner's own wait and run: the
+		// core stamps none of it.
+		if _, given := f[s]; given && !suite {
 			return c.refuse("%s: the core stamps a record's times from its own clock and its heads from git; a caller supplies neither", s)
 		}
 	}
@@ -164,7 +167,6 @@ func (c *call) write(ctx context.Context) int {
 	now := c.Clock.Now()
 	args := slices.Clone(c.args)
 	_, completion := f["--completion"]
-	_, suite := f["--full-suite"]
 	switch {
 	case suite:
 	case completion:

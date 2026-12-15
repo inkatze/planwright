@@ -376,6 +376,22 @@ func TestTheCoreStampsEveryRecord(t *testing.T) {
 	f.refused([]string{"resolved as a command step"}, StepRecord, args...)
 }
 
+// A full-suite record is the suite runner's, with its own times: the core
+// stamps none of it, and takes it as written.
+func TestAFullSuiteRecordIsTakenAsWritten(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	path := f.must(StepRecord, "write", "--full-suite", "--run", run, "--pool", "gate", "--wait", "0",
+		"--wait-outcome", "taken", "--start", "2026-01-05T11:00:13Z", "--end", "2026-01-05T11:00:43Z")
+	if got := f.fields(path); got["type"] != "full-suite" || got["start"] != "2026-01-05T11:00:13Z" {
+		t.Errorf("the full-suite record: %v", got)
+	}
+	sr, err := f.st.StepRun(t.Context(), f.wt, run)
+	if err != nil || len(sr.Records) != 1 || sr.Records[0].Name != filepath.Base(path) {
+		t.Fatalf("the store's records: %+v, %v", sr, err)
+	}
+}
+
 // REQ-C1.3: a prompt-kind step is recordable only after its point's resolve
 // delivered it, and only with a start after that delivery.
 func TestAPromptStepIsRecordedOnlyAfterItsDelivery(t *testing.T) {
