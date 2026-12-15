@@ -1074,11 +1074,11 @@ is_trusted_script() {
 # step_script_kind <path>: 0 when <path> is a step script,
 # its kind left in STEP_KIND (`record` or `run`): by name under any casing a
 # case-insensitive filesystem runs, or as a link of a trusted root's copy.
+# STEP_BODY is left 1 for a shim's retained shell body, 0 otherwise.
 step_script_kind() {
   local p=$1 root
   lower "${p##*/}"
-  # The shims' retained shell bodies are step scripts that record past the
-  # core: STEP_BODY marks them, and step_call_ok passes no call of one.
+  # The retained bodies record past the core, so step_call_ok passes none.
   STEP_BODY=0
   case $LOWER in
     step-record-shell.sh | step-run-shell.sh) STEP_BODY=1 ;;

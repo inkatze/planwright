@@ -54,8 +54,8 @@ switch and hands the call over. Two things are added:
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
   core's clock reading and the head git holds in the store (never in a file a
-  caller could write; it is refused with no store, or with a `--worktree`
-  other than the work tree it runs in), so a `write` that names no
+  caller could write; it fails with no store, and is refused with a
+  `--worktree` other than the work tree it runs in), so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
   stamps. A caller can move to the stamp-free form before the switch turns on;
   a write naming them is the body's to judge, as before.

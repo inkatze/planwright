@@ -347,7 +347,7 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 			return err
 		}
 		for _, n := range fresh {
-			if err := put(filepath.Join(dir, n), stamped[n]); err != nil {
+			if err := c.put(filepath.Join(dir, n), stamped[n]); err != nil {
 				return err
 			}
 		}
@@ -492,32 +492,44 @@ func (c *call) offWrite(ctx context.Context) int {
 	var out bytes.Buffer
 	args := append(slices.Clone(c.args), "--head", st.StartHead, "--end-head", end, "--start", c.passable())
 	rc := c.child(ctx, c.body(), args, &out)
-	if rc == exitOK {
-		path := strings.TrimSuffix(out.String(), "\n")
-		if filepath.Dir(path) != filepath.Join(c.cache(), f["--run"]) || !recordName.MatchString(filepath.Base(path)) {
-			err := fmt.Errorf("the shell body printed %q, no record of run %s", path, f["--run"])
-			// A record it wrote elsewhere in the cache carries the start it
-			// was handed.
-			if dir := filepath.Dir(path); filepath.Dir(dir) == c.cache() && runID.MatchString(filepath.Base(dir)) &&
-				recordName.MatchString(filepath.Base(path)) && unlinked(dir) == nil {
-				err = errors.Join(err, setAside(dir, filepath.Base(path)))
-			}
-			return c.fail(exitFailed, err)
-		}
-		body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
-		if err == nil {
-			err = c.put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
-		}
-		if err != nil {
-			// Unstamped, the record carries the start the body was handed.
-			return c.fail(exitFailed, errors.Join(err, setAside(filepath.Dir(path), filepath.Base(path))))
-		}
-		if began {
-			_ = c.st.DropStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])
+	if rc != exitOK {
+		_, _ = c.Out.Write(out.Bytes())
+		return rc
+	}
+	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end); err != nil {
+		return c.fail(exitFailed, err)
+	}
+	if began {
+		// The record is written; a begin left behind is only replaced by the
+		// step's next begin.
+		if err := c.st.DropStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"]); err != nil {
+			fmt.Fprintf(c.Err, "%s.sh: warning: the step's begin reading was not cleared: %v\n", c.script, err)
 		}
 	}
 	_, _ = c.Out.Write(out.Bytes())
 	return rc
+}
+
+// stampWritten puts the core's stamps in the record an off write's body
+// printed, or sets that record aside: unstamped, it carries the start the
+// body was handed.
+func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error {
+	if filepath.Dir(path) != filepath.Join(c.cache(), run) || !recordName.MatchString(filepath.Base(path)) {
+		err := fmt.Errorf("the shell body printed %q, no record of run %s", path, run)
+		if dir := filepath.Dir(path); filepath.Dir(dir) == c.cache() && runID.MatchString(filepath.Base(dir)) &&
+			recordName.MatchString(filepath.Base(path)) && unlinked(dir) == nil {
+			err = errors.Join(err, setAside(dir, filepath.Base(path)))
+		}
+		return err
+	}
+	body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
+	if err == nil {
+		err = c.put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
+	}
+	if err != nil {
+		return errors.Join(err, setAside(filepath.Dir(path), filepath.Base(path)))
+	}
+	return nil
 }
 
 // beginFlagsOf is the run, point and step a write names, when it names all

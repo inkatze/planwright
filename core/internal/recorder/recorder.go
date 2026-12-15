@@ -3,12 +3,13 @@
 // it, and the body the script held is kept beside it as the shell path.
 //
 // While the step machine's live switch is off the recorder hands a call to
-// that retained body unchanged, and only watches: a completion the body
-// accepted is replayed through the machine and the two verdicts compared into
-// the slice's shadow record. Once the switch is on the machine decides. The
-// store then holds every record, the record cache in the worktree is its
-// export, the core stamps each record's times from its own clock and its
-// heads from git, and a record file the core did not write is set aside.
+// that retained body, stamping only a stamp-free begin and write, and
+// watches: a completion the body accepted is replayed through the machine
+// and the two verdicts compared into the slice's shadow record. Once the
+// switch is on the machine decides. The store then holds every record, the
+// record cache in the worktree is its export, the core stamps each record's
+// times from its own clock and its heads from git, and a record file the
+// store does not hold is set aside unless another call wrote it meanwhile.
 package recorder
 
 import (
@@ -55,7 +56,7 @@ var ErrNoStore = errors.New("this executable is not installed where a store is k
 // Slices are the live-switch registrations the recorder reads.
 func Slices() []liveswitch.Slice { return []liveswitch.Slice{steps.Slice} }
 
-// Recorder holds what one call reads. Every field but Replace is required.
+// Recorder holds what one call reads. Replace and In may be nil.
 type Recorder struct {
 	// Clock is the core's clock, which every stamp it records comes from.
 	Clock clock.Clock
@@ -70,7 +71,9 @@ type Recorder struct {
 	Out io.Writer
 	Err io.Writer
 	// Store opens the store and Switch builds the live-switch mechanism over
-	// it. A store that cannot be opened leaves the switch unread, and so off.
+	// it. A store or switch that cannot be read, ErrNoStore included, reads
+	// as off, except in a worktree the machine has decided in, where the call
+	// is refused.
 	Store  func(context.Context) (*store.Store, error)
 	Switch func(*store.Store) (*liveswitch.Mechanism, error)
 	// Replace replaces this process with a retained body, as execve does.

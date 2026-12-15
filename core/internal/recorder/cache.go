@@ -297,7 +297,7 @@ func (c *call) export(r store.StepRun) error {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
-		if err := put(filepath.Join(dir, rec.Name), rec.Body); err != nil {
+		if err := c.put(filepath.Join(dir, rec.Name), rec.Body); err != nil {
 			return err
 		}
 	}
