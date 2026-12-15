@@ -322,8 +322,10 @@ func setAside(r *os.Root, dir, name string) error {
 
 // reconcile makes the cache the store's export: each stored record's file
 // holds the stored bytes, and a record file or a run the store does not hold
-// is set aside, unless it changed after the call began: another call's body
-// may have written it for that call to take.
+// is set aside, unless it changed between the call's last mark and this
+// reconcile: another call's body may have written it for that call to take.
+// The mark waits out the filesystem's tick, so nothing this call's own body
+// wrote can share it.
 func (c *call) reconcile(ctx context.Context) error {
 	_, runs, err := c.st.StepCache(ctx, c.worktree)
 	if err != nil {

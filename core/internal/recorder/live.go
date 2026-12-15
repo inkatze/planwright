@@ -46,8 +46,10 @@ func (c *call) live(ctx context.Context) int {
 		return c.fail(exitFailed, err)
 	}
 	rc := c.liveVerb(ctx)
-	// What the verb's own body wrote and the machine did not take is older
-	// than this mark, so it is set aside like any other.
+	// The reconcile spares only what changed between this mark and itself.
+	// The mark waits for the next filesystem tick, so what the verb's own
+	// body wrote and the machine did not take falls before it and is set
+	// aside like any other.
 	err := c.markPast()
 	if err == nil {
 		err = c.reconcile(ctx)

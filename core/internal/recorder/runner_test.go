@@ -36,6 +36,8 @@ next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
 # what the machine must not take: a record of another type, a record under
 # another kind's name, and a file it never prints. phantom prints a record it
 # never wrote, and elsewhere one it wrote into a run the machine does not hold.
+# interleaved stands for another call writing into run 000002 while this
+# call's verb runs.
 record() {
   type=step name=step-$point
   case $step in
@@ -45,6 +47,9 @@ record() {
       return
       ;;
     elsewhere) dir=$wt/.claude/steps/999999; mkdir -p "$dir" ;;
+    interleaved)
+      printf 'type\tstep\nrun\t000002\npoint\t%s\nstep\tlint\noutcome\tpassed\n' "$point" >"$wt/.claude/steps/000002/001-step-$point.rec"
+      ;;
     forged) type=supersede name=fix-$point ;;
     mislabelled) type=completion ;;
     stray)
@@ -243,6 +248,35 @@ func TestAPrintedRecordTheBodyNeverWroteFails(t *testing.T) {
 	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "phantom")
 	if rc == exitOK || !strings.Contains(errw, "001-step-pre-ci.rec") {
 		t.Errorf("a printed record never written: exit %d, %q", rc, errw)
+	}
+}
+
+// A record written into another held run while this call's verb runs falls
+// between the call's marks, so it is set aside rather than taken as that
+// run's.
+func TestARecordWrittenDuringTheVerbIntoAnotherRunIsSetAside(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	const other = "000002"
+	if err := f.st.OpenStepRun(t.Context(), store.StepUnit{Worktree: f.wt, Branch: "work", Kind: "task"}, other, store.StepLive); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.runDir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.resolve(run, "pre-ci", command("interleaved"))
+	f.must(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "interleaved")
+	if _, err := os.Stat(filepath.Join(f.runDir(other), "001-step-pre-ci.rec")); !os.IsNotExist(err) {
+		t.Errorf("the record written into the other run stands: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(other), foreign+"001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the record written into the other run was not set aside: %v", err)
+	}
+	if sr, err := f.st.StepRun(t.Context(), f.wt, other); err != nil || len(sr.Records) != 0 {
+		t.Errorf("the other run's records: %+v, %v", sr, err)
+	}
+	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 1 {
+		t.Errorf("the call's own records: %+v, %v", sr, err)
 	}
 }
 

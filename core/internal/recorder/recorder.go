@@ -9,7 +9,8 @@
 // switch is on the machine decides. The store then holds every record, the
 // record cache in the worktree is its export, the core stamps each record's
 // times from its own clock and its heads from git, and a record file the
-// store does not hold is set aside unless another call wrote it meanwhile.
+// store does not hold is set aside unless it was written between the call's
+// last mark and its reconcile, which belongs to another call.
 package recorder
 
 import (
