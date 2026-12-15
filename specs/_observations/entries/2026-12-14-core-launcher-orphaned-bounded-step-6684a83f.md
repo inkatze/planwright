@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] Follow-up flight, predates the core Task 3 remainder: libexec/planwright's cleanup leaves bounded_pid set after the step ends, so a later cleanup may signal a reused pid, and a lock holder killed with SIGKILL runs no cleanup, orphaning its download or attestation step until that step's own bound ends.
