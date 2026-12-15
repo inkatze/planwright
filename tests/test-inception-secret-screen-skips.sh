@@ -1,0 +1,182 @@
+#!/bin/bash
+# Tests for content gitleaks decides not to read, or reads through a stand-in,
+# which the venture secret screen must still screen as it will be committed.
+# Each leak must exit 1; the same content without a key exits 0.
+#
+# Each case runs against a stub that skips names and leading bytes the way
+# gitleaks does, so the cases hold on a host without gitleaks, and against the
+# real gitleaks where it is installed.
+#
+# Plain bash 3.2, inline asserts (sibling convention).
+set -u
+unset CDPATH
+LC_ALL=C
+export LC_ALL
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCREEN="$REPO_ROOT/scripts/inception-secret-screen.sh"
+
+failures=0
+assert_eq() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (expected '$2', got '$3')" >&2
+    failures=$((failures + 1))
+  fi
+}
+assert_contains() {
+  case "$3" in
+    *"$2"*) echo "ok: $1" ;;
+    *)
+      echo "FAIL: $1 (expected to find '$2' in output)" >&2
+      printf '%s\n' "$3" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+}
+assert_not_contains() {
+  case "$3" in
+    *"$2"*)
+      echo "FAIL: $1 (did not expect '$2' in output)" >&2
+      failures=$((failures + 1))
+      ;;
+    *) echo "ok: $1" ;;
+  esac
+}
+
+tmp="$(cd "$(mktemp -d)" && pwd -P)" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# Split literals keep scanners from flagging this file itself.
+pk_body="MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKqWb8Nc1Yv6Ha3Pd5Sj0Ug2Ef"
+key() {
+  printf '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" "$pk_body" "-----END RSA PRIVATE KEY""-----"
+}
+plain() { printf 'a planning note with nothing secret in it\n'; }
+
+# The stub reads like gitleaks for what these cases need: it skips the names
+# and the leading bytes the real one skips, flags a key block, honours
+# --exit-code and writes a JSON report laid out as gitleaks lays it out.
+stub="$tmp/stub"
+mkdir -p "$stub"
+cat >"$stub/gitleaks" <<'STUB'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = --help ] && { echo "  --exit-code int  exit code when leaks have been encountered"; exit 0; }
+done
+shift
+src=.
+staged=0
+code=1
+report=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --staged) staged=1 ;;
+    --exit-code) code=$2; shift ;;
+    --report-path) report=$2; shift ;;
+    --config | --report-format | --source) shift ;;
+    --*) ;;
+    *) src=$1 ;;
+  esac
+  shift
+done
+skipped_name() {
+  case $1 in
+    node_modules/* | */node_modules/* | *.svg | *package-lock.json) return 0 ;;
+  esac
+  return 1
+}
+sniffed() {
+  [ "$(head -c 5 "$1")" = "%PDF-" ] && return 0
+  [ "$(head -c 4 "$1")" = "$(printf 'PK\003\004')" ] && return 0
+  [ "$(head -c 3 "$1")" = "$(printf '\037\213\010')" ] && return 0
+  [ "$(tail -c +258 "$1" | head -c 5)" = ustar ] && return 0
+  [ "$(tail -c +32770 "$1" | head -c 5)" = CD001 ] && return 0
+  return 1
+}
+out=$(mktemp)
+n=0
+flag() { # flag <content-file> <reported-name>
+  for ln in $(grep -n -e 'BEGIN RSA PRIVATE KEY' "$1" | cut -d: -f1); do
+    [ "$n" -eq 0 ] || printf ',\n' >>"$out"
+    printf ' {\n  "RuleID": "private-key",\n  "StartLine": %s,\n  "File": "%s"\n }' "$ln" "$2" >>"$out"
+    n=$((n + 1))
+  done
+}
+if [ "$staged" -eq 1 ]; then
+  blob=$(mktemp)
+  for f in $(git diff --cached --name-only); do
+    skipped_name "$f" && continue
+    git show ":$f" >"$blob" || exit 1
+    flag "$blob" "$f"
+  done
+  rm -f "$blob"
+else
+  for f in $(find "$src" -name .git -prune -o -type f -print); do
+    skipped_name "$f" && continue
+    sniffed "$f" && continue
+    flag "$f" "$f"
+  done
+fi
+if [ -n "$report" ]; then
+  { printf '[\n'; cat "$out"; printf '\n]\n'; } >"$report"
+fi
+rm -f "$out"
+[ "$n" -eq 0 ] || exit "$code"
+exit 0
+STUB
+chmod 755 "$stub/gitleaks"
+
+arms="stub"
+command -v gitleaks >/dev/null 2>&1 && arms="stub real"
+
+# screen <arm> <args...> — run the screen under one arm; sets rc and out.
+screen() {
+  arm=$1
+  shift
+  rc=0
+  if [ "$arm" = stub ]; then
+    out="$(PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@" 2>&1)" || rc=$?
+  else
+    out="$(PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$@" 2>&1)" || rc=$?
+  fi
+}
+
+for arm in $arms; do
+  # --- leading bytes gitleaks takes for another format ----------------------
+  # Each kind is its own file, in one directory beside the others. A file is
+  # screened on its own, since a finding in file mode does not name its file.
+  d="$tmp/$arm-sniff"
+  c="$tmp/$arm-sniff-clean"
+  mkdir -p "$d" "$c"
+  set --
+  for kind in pdf zip gzip tar iso; do
+    for dest in "$d" "$c"; do
+      if [ "$dest" = "$d" ]; then body=key; else body=plain; fi
+      case $kind in
+        pdf) { printf '%%PDF-1.4\n' && $body; } >"$dest/$kind.md" ;;
+        zip) { printf 'PK\003\004\n' && $body; } >"$dest/$kind.md" ;;
+        gzip) { printf '\037\213\010\n' && $body; } >"$dest/$kind.md" ;;
+        tar) { head -c 257 /dev/zero | tr '\0' 'a' && printf 'ustar  \n' && $body; } >"$dest/$kind.md" ;;
+        iso) { head -c 32769 /dev/zero | tr '\0' 'a' && printf 'CD001\n' && $body; } >"$dest/$kind.md" ;;
+      esac
+      if [ -n "$(tr -dc '\000' <"$dest/$kind.md")" ]; then
+        echo "FAIL: $arm: the $kind fixture holds a NUL byte" >&2
+        failures=$((failures + 1))
+      fi
+    done
+    set -- "$@" "$c/$kind.md"
+    screen "$arm" "$d/$kind.md"
+    assert_eq "$arm: a key behind a $kind marker, as a file, exits 1" "1" "$rc"
+    assert_not_contains "$arm: the key behind a $kind marker is redacted" "$pk_body" "$out"
+  done
+  screen "$arm" "$@"
+  assert_eq "$arm: clean text behind format markers, as files, exits 0" "0" "$rc"
+done
+
+if [ "$failures" -ne 0 ]; then
+  echo "test-inception-secret-screen-skips: $failures assertion(s) failed" >&2
+  exit 1
+fi
+echo "test-inception-secret-screen-skips: all assertions passed"

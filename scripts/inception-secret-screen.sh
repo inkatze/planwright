@@ -178,6 +178,22 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----" >"$1"
   }
 
+  # gitleaks decides from a file's leading bytes that it is a document or an
+  # archive (a %PDF, zip or gzip header, a tar marker at byte 257, an ISO one at
+  # 32769) and skips it, with no NUL byte in it. So a file reaches gitleaks as
+  # a copy that opens with this lead-in, which runs past the deepest of those
+  # markers; the file's own bytes then start where gitleaks no longer looks.
+  lead="$work/lead-in.txt"
+  {
+    printf 'planwright secret screen lead-in\n' \
+      && head -c 33000 /dev/zero | tr '\0' ' ' \
+      && printf '\n'
+  } >"$lead" || exit 2
+  if [ "$(($(wc -c <"$lead")))" -le 33000 ]; then
+    echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
+    exit 2
+  fi
+
   # The fold. Every gitleaks start pays a fixed cost before it reads a byte,
   # and probing the spelling, probing --exit-code, checking the canary and
   # scanning a file's plain-name copy were four starts. One run over a
@@ -206,7 +222,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       # per-path loop then makes its own copy of each file and scans it,
       # refusing one it cannot copy, after the paths before it.
       # not-a-lock: a scratch directory inside this run's own mktemp directory
-      if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
+      if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cat -- "$lead" "$p" >"$fold/f$fi_n/screened.txt" 2>/dev/null; then
         folded=0
         break
       fi
@@ -373,7 +389,8 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # gitleaks takes a file whose extension merely starts like an archive's
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
-    # under a fixed plain name, so its name can never wave it through.
+    # under a fixed plain name, behind the lead-in, so neither its name nor
+    # its leading bytes can wave it through.
     gp=$p
     copy_read=0
     if [ -f "$p" ]; then
@@ -381,7 +398,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       if [ "$copies_clean" -eq 1 ] && [ -f "$fold/f$pi_n/screened.txt" ]; then
         # The fold above already read this file's copy, and read it clean.
         copy_read=1
-      elif ! cp -- "$p" "$gp" 2>/dev/null; then
+      elif ! cat -- "$lead" "$p" >"$gp" 2>/dev/null; then
         echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
         exit 2
       fi
