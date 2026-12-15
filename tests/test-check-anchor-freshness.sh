@@ -793,15 +793,23 @@ run_guard "$f13" --mismatches
 assert_has "--mismatches reports the drift off the amendment branch" "$("$ANCHOR" "$f13/amending")"
 for ref in planwright/amending/task-1 planwright/other/amendment-2 \
   planwright/amending/amendment-2x planwright/amending/amendment- \
-  planwright/amending/spec; do
+  planwright/amending/spec planwright/amending-x/amendment-2 \
+  planwright/amendingx/amendment-2 planwright/amend/amendment-2 \
+  planwright/amending/amendment-2/y planwright/amending/amendment-2/3; do
   on_branch "$ref"
   run_guard "$f13"
   assert_rc "the draft does not park on $ref" 1
+  assert_lacks "no park on $ref" "known-parked"
+  assert_has "the refusal on $ref is the anchor mismatch" "anchor mismatch"
 done
 on_amendment amending
 unset GITHUB_ACTIONS
 run_guard "$f13"
 assert_rc "a head ref outside an Actions run is not read" 1
+on_amendment amending
+GITHUB_ACTIONS=1
+run_guard "$f13"
+assert_rc "only GITHUB_ACTIONS=true reads the head ref" 1
 
 # 13b. Format-version 3 takes version 2's park.
 f13v3="$tmp/f13v3/specs"
@@ -813,6 +821,12 @@ draft_entry "$f13v3" amending
 on_amendment amending
 run_guard "$f13v3"
 assert_rc "a format-version 3 bundle takes the draft park" 0
+run_guard "$f13v3" --mismatches
+[ "$OUT" = "draft-parked	Amendment 2 (DRAFT, not signed)" ] \
+  || fail "v3 --mismatches did not name the draft-parked entry: $OUT"
+off_branch
+run_guard "$f13v3"
+assert_rc "a format-version 3 draft off its amendment branch does not park" 1
 
 # 13c. The same drift with no draft entry, or a draft entry with no marker,
 #      is refused, and --mismatches reports it to the validator.
@@ -1011,6 +1025,17 @@ OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
 assert_rc "a detached Actions checkout of a task PR does not park it" 1
 off_branch
 git -C "$r13" -c core.hooksPath=/dev/null checkout -q planwright/amended/amendment-2
+# Checked out on the amendment branch, an Actions push run (no head ref) and a
+# runner naming another branch both read the checked-out branch.
+on_branch ''
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "an Actions run with no head ref reads the checked-out branch" 0
+on_branch planwright/amended/task-3
+RC=0
+OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
+assert_rc "the checked-out amendment branch outranks a runner head ref" 0
+off_branch
 
 sign_draft "$r13/specs" amended "$("$ANCHOR" "$r13/specs/amended")"
 commit_hooked "sign amendment 2"
