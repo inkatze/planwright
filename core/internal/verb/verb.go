@@ -257,13 +257,18 @@ func plainBranch(b string) bool {
 }
 
 var (
-	specBranch = regexp.MustCompile(`^planwright/[a-z0-9][a-z0-9-]*/(?:spec|spec-rework|amendment-[0-9]+)$`)
+	specBranch = regexp.MustCompile(`(?i)^planwright/([^/]+)/(spec|spec-rework[^/]*|amendment-[^/]*)$`)
 	botLogin   = regexp.MustCompile(`\[bot\]$`)
 )
 
 // SpecBranch reports whether b is a spec's sign-off, rework or amendment
-// branch.
-func SpecBranch(b string) bool { return specBranch.MatchString(b) }
+// branch, as scripts/policy-guard.sh reads one: the floor's planwright/*/spec,
+// or an amendment-* or spec-rework* branch outside the flight namespace, in
+// any case.
+func SpecBranch(b string) bool {
+	m := specBranch.FindStringSubmatch(b)
+	return len(m) == 3 && (strings.EqualFold(m[2], "spec") || !strings.EqualFold(m[1], "flight"))
+}
 
 // Protected reports whether b is a branch no session pushes: the core's own
 // (main, master and every spec branch) and the ones the row adds. It reads

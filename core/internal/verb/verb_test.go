@@ -370,6 +370,23 @@ func TestTheProtectedSetMatchesAsTheShellHelper(t *testing.T) {
 	}
 }
 
+// A spec branch is what the policy guard takes for one: the floor's
+// planwright/*/spec, or an amendment-* or spec-rework* branch outside the
+// flight namespace, in any case.
+func TestASpecBranchIsWhatThePolicyGuardTakesForOne(t *testing.T) {
+	for _, b := range []string{"planwright/demo/spec", "planwright/demo/amendment-3", "planwright/demo/amendment-x", "planwright/demo/spec-rework",
+		"planwright/demo/spec-rework-2", "planwright/Demo/Spec", "planwright/demo_x/amendment-1", "planwright/flight/spec"} {
+		if !SpecBranch(b) {
+			t.Errorf("%s is not a spec branch", b)
+		}
+	}
+	for _, b := range []string{"planwright/demo/task-1", "planwright/flight/amendment-1", "planwright/demo/x/spec", "planwright//spec", "demo/spec", "planwright/demo/specs"} {
+		if SpecBranch(b) {
+			t.Errorf("%s is a spec branch", b)
+		}
+	}
+}
+
 // REQ-D1.16: a refusal outside the floor's four kinds carries a path naming
 // something the core has; a floor refusal is not held to it.
 func TestTheRefusalPathCheck(t *testing.T) {
