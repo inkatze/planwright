@@ -1,0 +1,60 @@
+package act
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A body, notes or comments file is read only from under the roots the
+// session works in, as a regular file no larger than the cap: a key or a
+// forge token elsewhere on the host is never posted to the forge.
+func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write := func(dir, name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	body := write(root, "body.md", "the body")
+	secret := write(outside, "id_ed25519", "a key")
+	if err := os.Symlink(secret, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "outlink")); err != nil {
+		t.Fatal(err)
+	}
+	big := write(root, "big", strings.Repeat("x", MaxFileBytes+1))
+	read := ReadUnder([]string{root})
+
+	got, err := read(body)
+	if err != nil || string(got) != "the body" {
+		t.Fatalf("a file under the root: %q, %v", got, err)
+	}
+	t.Chdir(root)
+	if got, err := read("body.md"); err != nil || string(got) != "the body" {
+		t.Errorf("a relative path under the root: %q, %v", got, err)
+	}
+	for name, p := range map[string]string{
+		"a file outside the roots":          secret,
+		"a symlink out of the root":         filepath.Join(root, "link"),
+		"a path through a linked directory": filepath.Join(root, "outlink", "id_ed25519"),
+		"a dot-dot path out of the root":    filepath.Join(root, "..", filepath.Base(outside), "id_ed25519"),
+		"a directory":                       filepath.Join(root, "dir"),
+		"a file over the cap":               big,
+		"a missing file":                    filepath.Join(root, "absent"),
+	} {
+		if got, err := read(p); err == nil {
+			t.Errorf("%s was read (%d bytes)", name, len(got))
+		}
+	}
+	if _, err := ReadUnder(nil)(body); err == nil {
+		t.Error("a reader with no roots read a file")
+	}
+}

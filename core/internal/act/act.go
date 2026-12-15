@@ -54,6 +54,7 @@ type Runner struct {
 	// Env is the call's environment, for the transport check.
 	Env push.Env
 	// ReadFile reads a file the call names: a body, notes or comments.
+	// A session gets ReadUnder over its worktree and scratch.
 	ReadFile func(path string) ([]byte, error)
 	// Remote is the remote a push goes to.
 	Remote string
