@@ -1125,7 +1125,7 @@ t="$tmp/t34"
 new_tree "$t" 1.2.3
 new_release "$tmp/r34" 1.2.3
 mkdir -p "$tmp/prunestub"
-printf '#!/bin/sh\nPATH=$PW_TEST_REALPATH\n[ "${1-}" != -v ] || rm -rf "$PW_TEST_PRUNE"\nexec awk "$@"\n' \
+printf "#!/bin/sh\nPATH=\$PW_TEST_REALPATH\n[ \"\${1-}\" != -v ] || rm -rf \"\$PW_TEST_PRUNE\"\nexec awk \"\$@\"\n" \
   >"$tmp/prunestub/awk"
 chmod +x "$tmp/prunestub/awk"
 no_fetch_prune() {
