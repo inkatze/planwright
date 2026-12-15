@@ -53,8 +53,10 @@ rec() {
 done_at() { sr write --completion --run "$1" --point "$2" >"$tmp/done.out" || fail "fixture: the $2 completion"; }
 # sup <args...>: a supersede, its status in RC and output in $tmp/sup.
 sup() {
-  sr supersede "$@" >"$tmp/sup" 2>&1
+  sr supersede "$@" >"$tmp/sup.raw" 2>&1
   RC=$?
+  # The core launcher's test-fixture notice is the runner's, not the verb's.
+  grep -v '^planwright: WARNING: using the test-only fixture release ' "$tmp/sup.raw" >"$tmp/sup"
 }
 files_of() {
   for _f in "$wt/.claude/steps/$1"/*; do printf '%s ' "${_f##*/}"; done
