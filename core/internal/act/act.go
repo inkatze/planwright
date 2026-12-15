@@ -280,8 +280,7 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 		if refusal != nil {
 			return refusal, nil
 		}
-		var list []map[string]any
-		if json.Unmarshal([]byte(text), &list) != nil {
+		if !commentList(text) {
 			return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the comments file is not a list of review comments"), nil
 		}
 		comments = json.RawMessage(text)
@@ -298,6 +297,13 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 		}
 	}
 	return nil, r.done(r.Forge.Review(ctx, repo, n, body, comments))
+}
+
+// commentList reports text that reads as a list of review comments, the shape
+// the forge takes.
+func commentList(text string) bool {
+	var list []map[string]any
+	return json.Unmarshal([]byte(text), &list) == nil
 }
 
 func (r *Runner) reply(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
