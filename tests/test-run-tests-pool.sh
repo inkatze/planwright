@@ -401,6 +401,22 @@ signal_case() {
   # is one still standing after that settles.
   poll_until --what 'the tickets to clear' -- tickets_cleared "$sc_dir/pool" || :
   assert_exit "SIG$2 returns the worker's ticket (serial=$1)" 0 "$sc_left"
+  [ "$sc_left" -eq 0 ] || leak_report "$sc_dir"
+}
+# leak_report <case-dir> — what a leaked ticket left behind, for a failure that
+# only shows under CI load: each name still standing, the token it carries,
+# whether that token's process still runs, and what the run printed.
+leak_report() {
+  for lr_name in "$1"/pool/slot-*; do
+    lr_token="$(readlink "$lr_name" 2>/dev/null)"
+    lr_pid=${lr_token%%-*}
+    lr_state="holder $lr_pid gone"
+    if [ -n "$lr_pid" ] && kill -0 "$lr_pid" 2>/dev/null; then
+      lr_state="holder $lr_pid alive: $(ps -o stat= -o args= -p "$lr_pid" 2>/dev/null | head -n 1)"
+    fi
+    echo "  left: ${lr_name##*/} -> ${lr_token:-(not a link)} ($lr_state)" >&2
+  done
+  sed 's/^/  run: /' "$1/out" >&2
 }
 signal_case 1 INT
 signal_case 0 INT
