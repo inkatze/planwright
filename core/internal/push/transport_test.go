@@ -248,6 +248,8 @@ func TestTheRemoteIsTheRowsRepository(t *testing.T) {
 		"work:acme/widgets.git":                        false,
 		"/srv/git/acme/widgets.git":                    false,
 		"file:///srv/git/acme/widgets.git":             false,
+		"http://github.com/acme/widgets.git":           false,
+		"git://github.com/acme/widgets.git":            false,
 		"./acme/widgets.git":                           false,
 		"https://evil.example/acme/widgets.git":        false,
 		"git@evil.example:acme/widgets.git":            false,

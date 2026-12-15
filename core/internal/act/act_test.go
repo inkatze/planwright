@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/gatelist"
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -177,6 +178,9 @@ func TestTheReviewVerb(t *testing.T) {
 	}
 	refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body")
 	wantRefused(t, "a person's pull request, no record", refusal, err)
+	if refusal != nil && refusal.Kind != floor.ClassMessage {
+		t.Errorf("a review of a person's pull request is held as %q, not the floor's message kind", refusal.Kind)
+	}
 	refusal, err = run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--approval", "a-2")
 	wantRefused(t, "a record that does not exist", refusal, err)
 	if refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--approval", "a-1"); refusal != nil || err != nil {

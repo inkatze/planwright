@@ -405,7 +405,7 @@ func TestASpecBranchIsWhatThePolicyGuardTakesForOne(t *testing.T) {
 			t.Errorf("%s is not a spec branch", b)
 		}
 	}
-	for _, b := range []string{"planwright/demo/task-1", "planwright/flight/amendment-1", "planwright/demo/x/spec", "planwright//spec", "demo/spec", "planwright/demo/specs"} {
+	for _, b := range []string{"planwright/demo/task-1", "planwright/flight/amendment-1", "planwright/Flight/amendment-1", "planwright/demo/x/spec", "planwright//spec", "demo/spec", "planwright/demo/specs"} {
 		if SpecBranch(b) {
 			t.Errorf("%s is a spec branch", b)
 		}

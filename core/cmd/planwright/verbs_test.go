@@ -305,6 +305,7 @@ func TestTheKickoffPublishHoldsTheRemote(t *testing.T) {
 	}{
 		{name: "a local path", want: "is not a repository on github.com", remote: local},
 		{name: "another host", want: "is not a repository on github.com", remote: "https://example.com/acme/widgets.git"},
+		{name: "not owner/name", want: "is not a repository on github.com", remote: "https://github.com/acme/widgets/extra.git"},
 		{name: "an ssh command from the call", want: "GIT_SSH_COMMAND", remote: forgeURL, envKey: "GIT_SSH_COMMAND", envValue: "ssh -v"},
 		{name: "a proxy from the call", want: "HTTPS_PROXY", remote: forgeURL, envKey: "HTTPS_PROXY", envValue: "http://proxy.invalid:3128"},
 		{name: "a rewrite in the repository", want: "url.", remote: forgeURL, rewrite: inRepo},
