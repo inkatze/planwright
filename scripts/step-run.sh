@@ -19,15 +19,11 @@
 #   step-run.sh [--worktree <dir>] command --run <id> --point <point>
 #       --step <id> [--refire-of <point>] [--backend <name>] [--session <id>]
 #   step-run.sh [--worktree <dir>] begin --run <id> --point <point>
-#       --step <id> --owner <pid> [--refire-of <point>] [--backend <name>]
-#       [--session <id>]
-#   step-run.sh [--worktree <dir>] begin --run <id> --point <point>
-#       --step <id> [--degraded <backend>] [--session <id>]   (skill, prompt)
+#       --step <id> [--owner <pid>] [--refire-of <point>] [--backend <name>]
+#       [--session <id>] [--degraded <backend>]
 #   step-run.sh [--worktree <dir>] end --run <id> --point <point>
-#       --step <id> --exit <code> [--timed-out <seconds>] [--output <file>]
-#       [--session <id>]
-#   step-run.sh [--worktree <dir>] end --run <id> --point <point>
-#       --step <id> --outcome <outcome> [--output <file>] [--session <id>]
+#       --step <id> [--exit <code>] [--timed-out <seconds>]
+#       [--outcome <outcome>] [--output <file>] [--session <id>]
 #   step-run.sh [--worktree <dir>] audit --through <point> [--head <sha>]
 #       [--base <rev>]
 #
@@ -38,7 +34,10 @@
 #   --session   the session id the record carries: the unit session's for a
 #               session-hosted step, so a later `continue` step can attach.
 #   --owner     the slot owner, the unit session's long-lived process (the
-#               shell tool's parent, `$PPID`), never a short-lived shell.
+#               shell tool's parent, `$PPID`), never a short-lived shell;
+#               a command step's begin requires it, a skill's refuses it.
+#   --exit      a command step's end requires it; --outcome a skill's or
+#               prompt's (below), and each refuses the other.
 #
 # resolve   run resolve-steps.sh over the points with --explain and the
 #           attendance flag, pass its stdout, stderr, and exit through, and

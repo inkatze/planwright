@@ -63,8 +63,9 @@ times by hand. Before pre-flight run
 `scripts/step-run.sh begin --run <run> --point <point> --step <id>`, the
 point and id being the preamble's `PLANWRIGHT_STEP_POINT` and
 `PLANWRIGHT_STEP_ID`, adding `--degraded <backend>` when given one. Once the
-handoff file is written, run `scripts/step-run.sh end` with the same three
-and `--outcome <outcome> --output <worktree>/.claude/polish-audit.md`. The
+handoff file is written, run
+`scripts/step-run.sh end --run <run> --point <point> --step <id> --outcome <outcome>`,
+adding `--output` naming that file. The
 outcome is the run's true one: a normal exit (converged, or handed off with
 queued forks) with the head moved since begin is `applied`, unmoved `passed`;
 a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
