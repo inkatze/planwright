@@ -181,17 +181,53 @@ func marked(getenv func(string) string, name string) bool {
 	if name == "" || strings.ContainsAny(name, "/\x00") || strings.HasPrefix(name, ".") {
 		return false
 	}
-	home := getenv("PLANWRIGHT_FLEET_STATE_DIR")
-	if home == "" {
-		if data := getenv("CLAUDE_PLUGIN_DATA"); data != "" {
-			home = filepath.Join(data, "fleet")
-		}
-	}
+	home := fleetHome(getenv)
 	if !filepath.IsAbs(home) {
 		return false
 	}
 	fi, err := os.Lstat(filepath.Join(home, "tower-sessions", name))
 	return err == nil && fi.Mode().IsRegular()
+}
+
+// fleetHome is the fleet home as scripts/tower-session.sh's fleet_home
+// resolves it, so a mark it writes is read here; "" when no arm applies.
+func fleetHome(getenv func(string) string) string {
+	if home := getenv("PLANWRIGHT_FLEET_STATE_DIR"); home != "" {
+		return home
+	}
+	if data := getenv("CLAUDE_PLUGIN_DATA"); data != "" {
+		return filepath.Join(data, "fleet")
+	}
+	dir := getenv("CLAUDE_DIR")
+	if dir == "" {
+		if home := getenv("HOME"); home != "" {
+			dir = filepath.Join(home, ".claude")
+		}
+	}
+	if dir == "" {
+		return ""
+	}
+	//nolint:gosec // G304: the planwright manifest of the Claude directory the session's environment names.
+	b, err := os.ReadFile(filepath.Join(dir, "planwright", "plugin.json"))
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(b, &m) != nil || !pluginName(m.Name) {
+		return ""
+	}
+	return filepath.Join(dir, "planwright", m.Name, "fleet")
+}
+
+// pluginName holds a manifest's name to the grammar the shell resolver
+// accepts before it becomes a path.
+func pluginName(s string) bool {
+	if s == "" || len(s) > 64 || s[0] == '-' {
+		return false
+	}
+	return strings.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' }) < 0
 }
 
 // label bounds a name the payload supplies and drops what is not printable,

@@ -437,6 +437,47 @@ func TestSessionMarksAreReadFromTheFleetHome(t *testing.T) {
 	}
 }
 
+// With no fleet state directory and no plugin data directory, the fleet home
+// is the one the Claude directory's planwright manifest names, as
+// scripts/tower-session.sh resolves it, so a mark it writes there is read.
+func TestSessionMarksFollowTheManifestFleetHome(t *testing.T) {
+	claude := func(manifest string) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "planwright", "planwright", "fleet", "tower-sessions"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "planwright", "planwright", "fleet", "tower-sessions", sid), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "planwright", "plugin.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	named := claude(`{"name": "planwright", "author": {"name": "someone"}}`)
+	home := t.TempDir()
+	if err := os.Symlink(claude(`{"name":"planwright"}`), filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		vars map[string]string
+		want string
+	}{
+		"the Claude directory's manifest": {map[string]string{"CLAUDE_DIR": named}, call.Tower},
+		"the home's Claude directory":     {map[string]string{"HOME": home}, call.Tower},
+		"a name that is a path":           {map[string]string{"CLAUDE_DIR": claude(`{"name":"../planwright"}`)}, ""},
+		"a name with an option's dash":    {map[string]string{"CLAUDE_DIR": claude(`{"name":"-planwright"}`)}, ""},
+		"no manifest":                     {map[string]string{"CLAUDE_DIR": t.TempDir()}, ""},
+		"a manifest that is no JSON":      {map[string]string{"CLAUDE_DIR": claude(`name=planwright`)}, ""},
+	} {
+		h := &Hook{Getenv: env(c.vars)}
+		if got := h.kind(nil, sid, ""); got != c.want {
+			t.Errorf("%s: kind %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 // A denial event that cannot be read names no call, so it writes nothing.
 func TestAnUnreadableDenialWritesNothing(t *testing.T) {
 	s := open(t)
