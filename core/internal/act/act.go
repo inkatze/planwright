@@ -304,11 +304,21 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 	return nil, r.done(r.Forge.Review(ctx, repo, n, body, comments))
 }
 
-// commentList reports text that reads as a list of review comments, the shape
-// the forge takes.
+// commentList reports text that reads as a non-empty list of review
+// comments, each with a path and a body, the shape the forge takes.
 func commentList(text string) bool {
 	var list []map[string]any
-	return json.Unmarshal([]byte(text), &list) == nil
+	if json.Unmarshal([]byte(text), &list) != nil || len(list) == 0 {
+		return false
+	}
+	for _, c := range list {
+		path, _ := c["path"].(string)
+		body, _ := c["body"].(string)
+		if path == "" || body == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Runner) reply(ctx context.Context, a verb.Args) (*verb.Refusal, error) {

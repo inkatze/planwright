@@ -235,6 +235,14 @@ func TestAReviewWithCommentsOnAPersonsPullRequest(t *testing.T) {
 		ReadFile: files(t, map[string]string{"body": "the body", "good": good, "bad": bad})}
 	refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "bad", "--approval", "a-1")
 	wantRefused(t, "comments that are not a list", refusal, err)
+	for _, text := range []string{`null`, `[]`, `[null]`, `[{}]`, `[{"path":"a"}]`, `[{"path":1,"body":"x"}]`, `[{"path":"a","body":""}]`} {
+		shaped := &Runner{Row: workerRow(), Forge: f, Approvals: recs, ReadFile: files(t, map[string]string{"body": "the body", "c": text})}
+		refusal, err := run(t, shaped, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "c", "--approval", "a-1")
+		wantRefused(t, text, refusal, err)
+		if refusal == nil || !strings.Contains(refusal.Reason, "comments file") {
+			t.Errorf("%s is not refused by the comments check: %v", text, refusal)
+		}
+	}
 	if _, kept := recs["a-1"]; !kept {
 		t.Error("a refused review spent its record")
 	}
