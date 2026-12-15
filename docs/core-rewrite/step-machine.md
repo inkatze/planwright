@@ -38,7 +38,8 @@ On top of the table:
 - a re-fire records under `post-pr`, naming the point (`pre-ci` or `pre-pr`)
   that declared the step;
 - a run recorded before the machine decided is adopted whole and takes no
-  more records.
+  more records; each record it adopted is marked unverified, since its bytes
+  are whatever the cache held.
 
 ## While the switch is off
 
@@ -52,7 +53,8 @@ switch and hands the call over. Two things are added:
   into the slice's shadow window (a run it cannot read whole is not judged);
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
-  core's clock reading and the head git holds, so a `write` that names no
+  core's clock reading and the head git holds in the store (never in a file a
+  caller could write, and with no store it is refused), so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
   stamps. A caller can move to the stamp-free form before the switch turns on;
   a write naming them is the body's to judge, as before.

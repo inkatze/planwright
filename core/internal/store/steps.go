@@ -64,6 +64,9 @@ type StepRecord struct {
 	Step    string
 	Outcome string
 	Body    []byte
+	// Unverified marks a record adopted from a cache the machine did not
+	// write: its bytes are whatever the cache held.
+	Unverified bool
 }
 
 // StepRun is a run's whole state.
@@ -217,7 +220,7 @@ func readStepStates(ctx context.Context, tx *sql.Tx, id int64, point string) ([]
 }
 
 func readStepRecords(ctx context.Context, tx *sql.Tx, id int64) ([]StepRecord, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT seq, name, point, step, outcome, body FROM step_records WHERE run=? ORDER BY seq", id)
+	rows, err := tx.QueryContext(ctx, "SELECT seq, name, point, step, outcome, body, verified FROM step_records WHERE run=? ORDER BY seq", id)
 	if err != nil {
 		return nil, err
 	}
@@ -225,9 +228,11 @@ func readStepRecords(ctx context.Context, tx *sql.Tx, id int64) ([]StepRecord, e
 	var recs []StepRecord
 	for rows.Next() {
 		var rec StepRecord
-		if err := rows.Scan(&rec.Seq, &rec.Name, &rec.Point, &rec.Step, &rec.Outcome, &rec.Body); err != nil {
+		var verified bool
+		if err := rows.Scan(&rec.Seq, &rec.Name, &rec.Point, &rec.Step, &rec.Outcome, &rec.Body, &verified); err != nil {
 			return nil, err
 		}
+		rec.Unverified = !verified
 		recs = append(recs, rec)
 	}
 	return recs, rows.Err()
@@ -257,8 +262,8 @@ func writeStepPoints(ctx context.Context, tx *sql.Tx, id int64, points []StepPoi
 
 func writeStepRecords(ctx context.Context, tx *sql.Tx, id int64, recs []StepRecord, at int64) error {
 	for _, rec := range recs {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO step_records (run, seq, name, point, step, outcome, body, at) VALUES (?,?,?,?,?,?,?,?)",
-			id, rec.Seq, rec.Name, rec.Point, rec.Step, rec.Outcome, rec.Body, at); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO step_records (run, seq, name, point, step, outcome, body, verified, at) VALUES (?,?,?,?,?,?,?,?,?)",
+			id, rec.Seq, rec.Name, rec.Point, rec.Step, rec.Outcome, rec.Body, !rec.Unverified, at); err != nil {
 			return err
 		}
 	}
@@ -359,8 +364,45 @@ func adoptStepRun(ctx context.Context, tx *sql.Tx, worktree string, f StepRun, a
 	var missing []StepRecord
 	for _, rec := range f.Records {
 		if !seqs[rec.Seq] {
+			rec.Unverified = true
 			missing = append(missing, rec)
 		}
 	}
 	return writeStepRecords(ctx, tx, id, missing, at)
+}
+
+// PutStepBegin keeps the core's reading of its clock and of git at a step's
+// begin, made while the machine does not decide, for the step's write.
+func (s *Store) PutStepBegin(ctx context.Context, worktree, run, point, step string, at time.Time, head string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO step_begins (worktree, run, point, step, at, head) VALUES (?,?,?,?,?,?)
+			ON CONFLICT (worktree, run, point, step) DO UPDATE SET at=excluded.at, head=excluded.head`,
+			worktree, run, point, step, at.UnixNano(), head)
+		return err
+	})
+}
+
+// StepBegin reads a begin PutStepBegin kept; ok is false when there is none.
+func (s *Store) StepBegin(ctx context.Context, worktree, run, point, step string) (at time.Time, head string, ok bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		var n int64
+		switch err := tx.QueryRowContext(ctx, "SELECT at, head FROM step_begins WHERE worktree=? AND run=? AND point=? AND step=?",
+			worktree, run, point, step).Scan(&n, &head); {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		}
+		at, ok = time.Unix(0, n).UTC(), true
+		return nil
+	})
+	return at, head, ok, err
+}
+
+// DropStepBegin forgets a begin once its step is written.
+func (s *Store) DropStepBegin(ctx context.Context, worktree, run, point, step string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM step_begins WHERE worktree=? AND run=? AND point=? AND step=?", worktree, run, point, step)
+		return err
+	})
 }

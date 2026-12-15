@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -404,29 +403,28 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	}
 }
 
-func (c *call) beginFile(f map[string]string) string {
-	return filepath.Join(c.cache(), f["--run"], "core-begin-"+f["--point"]+"-"+f["--step"])
-}
-
 // offBegin is begin while the machine does not decide: the core's reading of
-// its clock and of git is kept beside the run for the step's write to use,
-// so a caller can leave its stamps to the core before the switch turns on.
+// its clock and of git is kept in the store for the step's write to use, so
+// a caller can leave its stamps to the core before the switch turns on.
 func (c *call) offBegin(ctx context.Context) int {
 	f, ok := c.beginFlags()
 	if !ok {
 		return c.refuse(beginUsage)
 	}
+	if c.st == nil {
+		return c.fail(exitFailed, errors.New("begin: the core's store cannot be opened, so there is nowhere to keep the step's begin"))
+	}
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
-	if info, err := os.Lstat(filepath.Dir(c.beginFile(f))); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(filepath.Join(c.cache(), f["--run"])); err != nil || !info.IsDir() {
 		return c.refuse("--run: no such run")
 	}
 	head, err := c.head(ctx)
 	if err != nil {
 		return c.fail(exitFailed, err)
 	}
-	if err := put(c.beginFile(f), fmt.Appendf(nil, "%d\t%s\n", c.Clock.Now().UnixNano(), head)); err != nil {
+	if err := c.st.PutStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"], c.Clock.Now(), head); err != nil {
 		return c.fail(exitFailed, err)
 	}
 	return exitOK
@@ -437,7 +435,7 @@ func (c *call) offBegin(ctx context.Context) int {
 // stamped by the core; anything else is the body's own to answer.
 func (c *call) offWrite(ctx context.Context) int {
 	f, _ := c.beginFlagsOf()
-	if f == nil || c.locate(ctx) != nil {
+	if f == nil || c.st == nil || c.locate(ctx) != nil {
 		return c.replace(ctx)
 	}
 	end, err := c.head(ctx)
@@ -446,17 +444,16 @@ func (c *call) offWrite(ctx context.Context) int {
 	}
 	now := c.Clock.Now()
 	st := steps.Stamps{Start: now, End: now, StartHead: end}
+	began := false
 	if value(c.rest, "--outcome") != steps.OutcomeSkipped {
-		raw, err := os.ReadFile(c.beginFile(f))
-		if errors.Is(err, os.ErrNotExist) {
+		at, head, ok, err := c.st.StepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])
+		if err != nil {
+			return c.fail(exitFailed, err)
+		}
+		if !ok {
 			return c.replace(ctx)
 		}
-		ns, head, _ := strings.Cut(strings.TrimSuffix(string(raw), "\n"), "\t")
-		at, perr := strconv.ParseInt(ns, 10, 64)
-		if err != nil || perr != nil || !oid.MatchString(head) || time.Unix(0, at).After(now) {
-			return c.refuse("the step's begin record cannot be read; begin the step again")
-		}
-		st.Start, st.StartHead = time.Unix(0, at), head
+		st.Start, st.StartHead, began = at, head, true
 	}
 	var out bytes.Buffer
 	args := append(slices.Clone(c.args), "--head", st.StartHead, "--end-head", end, "--start", c.passable())
@@ -473,7 +470,9 @@ func (c *call) offWrite(ctx context.Context) int {
 		if err != nil {
 			return c.fail(exitFailed, err)
 		}
-		_ = os.Remove(c.beginFile(f))
+		if began {
+			_ = c.st.DropStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])
+		}
 	}
 	_, _ = c.Out.Write(out.Bytes())
 	return rc

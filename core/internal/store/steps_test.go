@@ -82,6 +82,31 @@ func TestAStepRunRoundTrips(t *testing.T) {
 
 // Adopting a worktree's cache stores the runs found in it, closes every run
 // opened while the machine was off, leaves a live one alone, and happens once.
+// A step's begin reading is kept in the store, never in a file the caller
+// can write, until its write drops it.
+func TestAStepBeginIsKeptUntilDropped(t *testing.T) {
+	s := open(t, options(t))
+	ctx := context.Background()
+	at := time.Unix(1_767_614_400, 7).UTC()
+	if _, _, ok, err := s.StepBegin(ctx, stepTree, "000001", "pre-ci", "lint"); ok || err != nil {
+		t.Fatalf("a begin before any: %v, %v", ok, err)
+	}
+	for _, head := range []string{"a1", "b2"} {
+		if err := s.PutStepBegin(ctx, stepTree, "000001", "pre-ci", "lint", at, head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, head, ok, err := s.StepBegin(ctx, stepTree, "000001", "pre-ci", "lint"); !ok || err != nil || !got.Equal(at) || head != "b2" {
+		t.Errorf("the kept begin: %v %q %v %v", got, head, ok, err)
+	}
+	if err := s.DropStepBegin(ctx, stepTree, "000001", "pre-ci", "lint"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, err := s.StepBegin(ctx, stepTree, "000001", "pre-ci", "lint"); ok || err != nil {
+		t.Errorf("a dropped begin: %v, %v", ok, err)
+	}
+}
+
 func TestAStepCacheIsAdoptedOnce(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
@@ -122,6 +147,11 @@ func TestAStepCacheIsAdoptedOnce(t *testing.T) {
 	}
 	if r := runs[2]; r.Run != "000003" || r.Origin != StepAdopted || len(r.Records) != 1 || r.Records[0].Outcome != "failed" {
 		t.Errorf("a run found in the cache: %+v", r)
+	}
+	// What adoption took from the cache is marked unverified; what the store
+	// held before is not.
+	if !runs[0].Records[1].Unverified || runs[0].Records[0].Unverified || !runs[2].Records[0].Unverified {
+		t.Errorf("the unverified marks: %+v, %+v", runs[0].Records, runs[2].Records)
 	}
 	if adopted, runs, err := s.StepCache(ctx, "/another/tree"); err != nil || adopted || len(runs) != 0 {
 		t.Errorf("another worktree's cache: %v, %d run(s), %v", adopted, len(runs), err)

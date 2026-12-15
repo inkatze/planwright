@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -578,6 +579,9 @@ func TestTheMachineAdoptsTheCacheItFinds(t *testing.T) {
 	if got, _ := os.ReadFile(path); !bytes.Equal(got, want) {
 		t.Errorf("adoption changed a record")
 	}
+	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 1 || !sr.Records[0].Unverified {
+		t.Errorf("an adopted record is not marked unverified: %+v, %v", sr, err)
+	}
 	f.refused([]string{"before the machine decided"}, StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
 	f.refused([]string{"before the machine decided"}, StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
 	if next := f.must(StepRecord, "new-run"); next != "000002" {
@@ -608,11 +612,19 @@ func TestStampsLeftToTheCoreBeforeTheSwitchTurnsOn(t *testing.T) {
 	if now := f.clk.Now().Format(stamp); skipped["start"] != now || skipped["end"] != now {
 		t.Errorf("the skip's stamps: %v", skipped)
 	}
-	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "vet")
-	if err := os.WriteFile(filepath.Join(f.runDir(run), "core-begin-pre-ci-vet"), []byte("soon\n"), 0o600); err != nil {
+	// The core keeps its begin reading in the store: a reading a caller leaves
+	// beside the run is none, and the write is the body's own to refuse.
+	if err := os.WriteFile(filepath.Join(f.runDir(run), "core-begin-pre-ci-vet"), fmt.Appendf(nil, "%d\t%s\n", epoch.UnixNano(), head), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.refused([]string{"begin record cannot be read"}, StepRecord, write(run, "pre-ci", "vet", "passed")...)
+	if rc, _, errw := f.run(StepRecord, write(run, "pre-ci", "vet", "passed")...); rc != exitRefused || !strings.Contains(errw, "--start") {
+		t.Errorf("a write over a begin the caller left: exit %d, %q", rc, errw)
+	}
+	// With no store there is nowhere to keep a begin.
+	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	if rc, _, errw := f.run(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "vet"); rc != exitFailed || !strings.Contains(errw, "store") {
+		t.Errorf("a begin with no store: exit %d, %q", rc, errw)
+	}
 }
 
 // The body's check of a caller's start is passed by a start off its clock by

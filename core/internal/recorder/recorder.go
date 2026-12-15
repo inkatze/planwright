@@ -109,10 +109,10 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 	if st != nil {
 		defer func() { _ = st.Close() }()
 	}
+	c.st = st
 	if mech == nil || !mech.Live(ctx, steps.Slice.Name, "") {
 		return c.off(ctx, mech)
 	}
-	c.st = st
 	return c.live(ctx)
 }
 

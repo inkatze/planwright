@@ -99,7 +99,11 @@ CREATE TABLE step_states (
 CREATE TABLE step_records (
   run INTEGER NOT NULL REFERENCES step_runs(id), seq INTEGER NOT NULL, name TEXT NOT NULL,
   point TEXT NOT NULL, step TEXT NOT NULL, outcome TEXT NOT NULL, body BLOB NOT NULL,
-  at INTEGER NOT NULL, PRIMARY KEY (run, seq)
+  verified INTEGER NOT NULL CHECK (verified IN (0,1)), at INTEGER NOT NULL, PRIMARY KEY (run, seq)
+) STRICT;
+CREATE TABLE step_begins (
+  worktree TEXT NOT NULL, run TEXT NOT NULL, point TEXT NOT NULL, step TEXT NOT NULL,
+  at INTEGER NOT NULL, head TEXT NOT NULL, PRIMARY KEY (worktree, run, point, step)
 ) STRICT;
 `}
 
