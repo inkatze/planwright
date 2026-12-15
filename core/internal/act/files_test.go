@@ -55,7 +55,6 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 	for name, p := range map[string]string{
 		"a file outside the roots":          secret,
 		"a symlink out of the root":         filepath.Join(root, "link"),
-		"a symlink inside the root":         filepath.Join(root, "inlink"),
 		"a path through a linked directory": filepath.Join(root, "outlink", "id_ed25519"),
 		"a dot-dot path out of the root":    filepath.Join(root, "..", filepath.Base(outside), "id_ed25519"),
 		"a directory":                       filepath.Join(root, "dir"),
@@ -65,6 +64,12 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 		if got, err := read(p); err == nil {
 			t.Errorf("%s was read (%d bytes)", name, len(got))
 		}
+	}
+	// Linux refuses a last-component link at the open on its own; the root on
+	// other systems follows one that stays inside it, so the reader's own
+	// refusal is what is held to here.
+	if got, err := read(filepath.Join(root, "inlink")); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Errorf("a symlink inside the root: %q, %v", got, err)
 	}
 	// A hard link names the outside file's own inode, and a FIFO would block
 	// the read until a writer came.
