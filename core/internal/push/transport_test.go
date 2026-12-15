@@ -1,6 +1,7 @@
 package push
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,14 +286,15 @@ func TestTheRemoteIsTheRowsRepository(t *testing.T) {
 
 // git lists a remote's push URLs one per line, and a URL may hold a space.
 func TestPushURLsAreLines(t *testing.T) {
-	for out, want := range map[string]int{
-		"":                                     0,
-		"\n":                                   0,
-		"https://github.com/acme/my repo\n":    1,
-		"git@github.com:a/b.git\n/srv/b.git\n": 2,
+	for out, want := range map[string][]string{
+		"":                                     nil,
+		"\n":                                   nil,
+		"https://github.com/acme/my repo\n":    {"https://github.com/acme/my repo"},
+		"git@github.com:a/b.git\n/srv/b.git\n": {"git@github.com:a/b.git", "/srv/b.git"},
+		"a b\r\nc\r\n":                         {"a b", "c"},
 	} {
-		if got := URLs(out); len(got) != want {
-			t.Errorf("URLs(%q) = %q, want %d URLs", out, got, want)
+		if got := URLs(out); !slices.Equal(got, want) {
+			t.Errorf("URLs(%q) = %q, want %q", out, got, want)
 		}
 	}
 }
