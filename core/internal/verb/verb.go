@@ -261,12 +261,16 @@ var (
 	botLogin   = regexp.MustCompile(`\[bot\]$`)
 )
 
-var kickoffBranch = regexp.MustCompile(`^planwright/[a-z0-9][a-z0-9-]*/(?:spec|amendment-[0-9]+)$`)
+var kickoffBranch = regexp.MustCompile(`^planwright/([a-z0-9][a-z0-9-]{0,63})/(?:spec|amendment-[0-9]+)$`)
 
 // KickoffBranch reports whether the kickoff publish pushes b: a spec's
-// sign-off branch or a numbered amendment branch. A refusal names the
-// publish as its path only for such a branch.
-func KickoffBranch(b string) bool { return kickoffBranch.MatchString(b) }
+// sign-off branch or a numbered amendment branch, the spec named as the
+// publish takes it. A refusal names the publish as its path only for such a
+// branch.
+func KickoffBranch(b string) bool {
+	m := kickoffBranch.FindStringSubmatch(b)
+	return len(m) == 2 && m[1] != "flight"
+}
 
 // SpecRefusal refuses a push to the spec branch b, naming the kickoff publish
 // when it takes b and otherwise the session the branch belongs to.

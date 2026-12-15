@@ -173,6 +173,10 @@ func TestAnIdentifierOutsideTheRowIsRefused(t *testing.T) {
 		{Push, "--branch", "planwright/demo/spec-rework", Path{BySession, call.HeadlessWorker}, ""},
 		{Push, "--branch", "planwright/demo/amendment-x", Path{BySession, call.HeadlessWorker}, ""},
 		{Push, "--branch", "planwright/Demo/spec", Path{BySession, call.HeadlessWorker}, ""},
+		// The kickoff publish refuses the flight namespace and a name past 64.
+		{Push, "--branch", "planwright/flight/spec", Path{BySession, call.HeadlessWorker}, ""},
+		{Push, "--branch", "planwright/" + strings.Repeat("a", 65) + "/spec", Path{BySession, call.HeadlessWorker}, ""},
+		{Push, "--branch", "planwright/" + strings.Repeat("a", 64) + "/amendment-1", Path{ByVerb, KickoffPublish}, ""},
 		{PRWrite, "--pr", "8", Path{BySession, call.HeadlessWorker}, ""},
 		{ReadyFlip, "--pr", "8", Path{BySession, call.HeadlessWorker}, ""},
 		{MergeAdmit, "--pr", "8", Path{}, floor.ClassMerge},
