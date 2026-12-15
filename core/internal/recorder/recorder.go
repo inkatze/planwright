@@ -88,6 +88,9 @@ type call struct {
 	st       *store.Store
 	worktree string
 	gitDir   string
+	// since is when the call began, by the filesystem's clock: a cache
+	// entry changed after it is another call's.
+	since time.Time
 }
 
 // Run answers one call of a script and returns its exit code.

@@ -27,6 +27,9 @@ func (c *call) live(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
+	if err := c.mark(); err != nil {
+		return c.fail(exitFailed, err)
+	}
 	if err := c.adopt(ctx); err != nil {
 		return c.fail(exitFailed, err)
 	}

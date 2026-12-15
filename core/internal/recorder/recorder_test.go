@@ -519,6 +519,46 @@ func TestACopiedRecorderRecordsNothing(t *testing.T) {
 	}
 }
 
+// A record file or a run newer than the call is another call's, which may yet
+// take it: reconcile leaves it, and sets aside only what was there before.
+func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	other := filepath.Join(f.wt, ".claude", "steps", "000007")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]time.Time{
+		filepath.Join(f.runDir(run), "001-step-pre-ci.rec"): epoch.Add(-time.Hour),
+		filepath.Join(f.runDir(run), "002-step-pre-ci.rec"): epoch.Add(time.Hour),
+		filepath.Join(other, "001-step-pre-ci.rec"):         epoch.Add(time.Hour),
+		other: epoch.Add(time.Hour),
+	}
+	for path, at := range files {
+		if filepath.Ext(path) == ".rec" {
+			if err := os.WriteFile(path, []byte("type\tstep\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt, since: epoch}
+	if err := c.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for path, kept := range map[string]bool{
+		filepath.Join(f.runDir(run), foreign+"001-step-pre-ci.rec"): true,
+		filepath.Join(f.runDir(run), "002-step-pre-ci.rec"):         true,
+		filepath.Join(other, "001-step-pre-ci.rec"):                 true,
+	} {
+		if _, err := os.Stat(path); (err == nil) != kept {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 // A run recorded before the machine decided keeps its records, and takes no
 // more.
 func TestTheMachineAdoptsTheCacheItFinds(t *testing.T) {

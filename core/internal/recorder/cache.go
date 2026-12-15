@@ -174,6 +174,31 @@ func put(path string, body []byte) error {
 	return nil
 }
 
+// mark reads the filesystem's clock where the cache lies, so the entries a
+// later writer changes read as newer than the call.
+func (c *call) mark() error {
+	dir := c.cache()
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	f, err := os.CreateTemp(dir, ".core-mark-*")
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	err = errors.Join(err, f.Close(), os.Remove(f.Name()))
+	if err == nil {
+		c.since = info.ModTime()
+	}
+	return err
+}
+
+// newer reports whether a cache entry changed after the call began.
+func (c *call) newer(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && !c.since.IsZero() && info.ModTime().After(c.since)
+}
+
 // setAside renames a cache entry so no reader takes it for a record or a
 // run, keeping what it held.
 func setAside(dir, name string) error {
@@ -192,7 +217,8 @@ func setAside(dir, name string) error {
 
 // reconcile makes the cache the store's export: each stored record's file
 // holds the stored bytes, and a record file or a run the store does not hold
-// is set aside.
+// is set aside, unless it changed after the call began: another call's body
+// may have written it for that call to take.
 func (c *call) reconcile(ctx context.Context) error {
 	_, runs, err := c.st.StepCache(ctx, c.worktree)
 	if err != nil {
@@ -210,7 +236,7 @@ func (c *call) reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, d := range dirs {
-		if stored[d] {
+		if stored[d] || c.newer(filepath.Join(c.cache(), d)) {
 			continue
 		}
 		// A run directory with no record yet is one new-run just made.
@@ -244,7 +270,7 @@ func (c *call) export(r store.StepRun) error {
 		}
 	}
 	for _, name := range names {
-		if !held[name] {
+		if !held[name] && !c.newer(filepath.Join(dir, name)) {
 			if err := setAside(dir, name); err != nil {
 				return err
 			}
