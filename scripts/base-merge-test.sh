@@ -160,7 +160,6 @@ wt=$scratch/wt
 cleanup() {
   git -C "$top" worktree remove --force "$wt" >/dev/null 2>&1
   rm -rf "$scratch"
-  git -C "$top" worktree prune >/dev/null 2>&1
 }
 trap cleanup EXIT
 trap 'exit 129' HUP

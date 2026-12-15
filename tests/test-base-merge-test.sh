@@ -123,6 +123,13 @@ assert_has "--task runs that mise task" "mise run lint in $scratch/" "$OUT"
 run "$wt" - --test tests/test-both.sh
 assert_eq "with no record, the worktree's branch and origin's default branch" 0 "$CODE"
 
+echo "### another worktree's missing directory keeps its entry"
+git -C "$main" worktree add -q -b planwright/flight/away-0123abcd "$tmp/away" main
+mv "$tmp/away" "$tmp/away-moved"
+run "$wt" "$REC" --test tests/test-both.sh
+assert_has "its worktree entry survives the run" "worktree $tmp/away" "$(git -C "$main" worktree list --porcelain)"
+mv "$tmp/away-moved" "$tmp/away"
+
 echo "### the offload host, through fleet-remote.sh compute"
 mkdir -p "$tmp/plug/scripts"
 cp "$HELPER" "$tmp/plug/scripts/base-merge-test.sh"
