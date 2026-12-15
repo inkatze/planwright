@@ -87,7 +87,8 @@ Once a hook moves into the core, its shim runs
 digits and hyphens (any other name is denied) and the name the hook's
 `planwright-floor-gate` line and the safety-hook list use. With a verified
 copy, the launcher runs it as a child, holding it to `core_hook_time_limit`
-plus a short grace: a copy that crashes, fails or overruns denies the call
+as `config/defaults.yml` ships it (never an overlay's, which only the core
+applies) plus a short grace: a copy that crashes, fails or overruns denies the call
 (exit 2), never skips it, and so does this version's copy, or the older copy
 chosen to run, when it fails its checks. With no verified copy on the machine
 at all (no executable carrying that record naming this run's source, or a

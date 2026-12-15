@@ -441,6 +441,16 @@ PW_TEST_MODE=hang STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unliste
 took=$(($(date +%s) - start))
 [ "$rc" = 2 ] || fail "a core past its time limit: the hook exited $rc, want 2"
 [ "$took" -lt 15 ] || fail "a core past its time limit: took ${took}s"
+# The backstop reads the shipped default alone: an overlay raising the limit
+# never stretches it, so a hanging core is still denied at the default plus
+# the grace.
+printf 'core_hook_time_limit: 60s\n' >"$tmp/raise-limit.yml"
+start=$(date +%s)
+PLANWRIGHT_LOCAL_CONFIG=$tmp/raise-limit.yml PW_TEST_MODE=hang STDIN=$tmp/payload \
+  run_l "$t" "$tmp/h5" "$tmp/r5" hook unlisted
+took=$(($(date +%s) - start))
+[ "$rc" = 2 ] || fail "an overlay raising the hook time limit: the hook exited $rc, want 2"
+[ "$took" -lt 15 ] || fail "an overlay raising the hook time limit stretched the backstop: took ${took}s"
 # A fractional limit scales by its unit: 0.1m is six seconds, not one.
 set_key "$t" core_hook_time_limit 0.1m
 PW_TEST_MODE=slow STDIN=$tmp/payload run_l "$t" "$tmp/h5" "$tmp/r5" hook unlisted
