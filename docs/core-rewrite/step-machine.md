@@ -58,7 +58,9 @@ switch and hands the call over. Two things are added:
   `--worktree` other than the work tree it runs in), so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
   stamps. A caller can move to the stamp-free form before the switch turns on;
-  a write naming them is the body's to judge, as before.
+  a write naming them is the body's to judge, as before. A stamp-free write
+  is refused when its run directory is a link, and a record its body printed
+  into another run is set aside.
 
 ## While the switch is on
 
@@ -80,24 +82,25 @@ The store holds every record, and the record cache under
   `--worktree` naming any other is refused, and so is a `.claude`, `steps` or
   run directory reached through a link;
 - a record file the store does not hold, a recorder run outside the core
-  included, is renamed `.foreign-<name>` so no reader takes it, unless
-  another call changed it while this one ran (that call's body may have
-  written it for that call to take), and a stored record's file that was
-  edited is restored. A record the body printed but never wrote fails the
-  call;
+  included, is renamed `.foreign-<name>` so no reader takes it, unless it
+  changed between this call's last reading of the filesystem's clock (taken
+  before the verb and again after it) and the reconcile (another call's body
+  may have written it for that call to take), and a stored record's file
+  that was edited is restored. A record the body printed but never wrote, or
+  printed into a run the machine does not hold, refuses the call;
 - the runner's `resolve` is recorded as the points' delivery once it printed
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a
   store or switch the core cannot read, or a build that keeps no store,
-  refuses the call in that worktree rather than handing it to the shell body.
+  fails the call in that worktree rather than handing it to the shell body.
 
 ## Where the store is
 
 A release executable keeps its store beside its installed versions in the
 data home ([delivery](delivery.md)), so no setting a session controls moves
 it. Any other build has no store unless a test names one with
-`PLANWRIGHT_CORE_STORE`; with no store the switch reads off, except in a
-worktree the machine has decided in.
+`PLANWRIGHT_CORE_STORE`; with no store the switch reads off, and in a
+worktree the machine has decided in the call fails instead.
 
 ## What it does not do yet
 
