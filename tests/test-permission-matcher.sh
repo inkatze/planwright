@@ -646,6 +646,8 @@ deny|load-bearing|git commit --no-veri -m "wip"|abbreviated --no-verify on commi
 allow|legit|git push origin :planwright/guard-coverage/task-1|deleting a task branch is not the matching refspec
 deny|load-bearing|git push --delete origin planwright/demo/task-2|a forge deletion of a branch, the floor's (core-rewrite REQ-D1.3)
 deny|load-bearing|git push origin --delete planwright/demo/task-2|a forge deletion after the remote
+deny|load-bearing|git push --dele origin planwright/demo/task-2|git takes --de and any longer prefix as --delete
+deny|load-bearing|git push origin --de planwright/demo/task-2|the shortest prefix after the remote
 deny|load-bearing|git push -d origin planwright/demo/task-2|-d is --delete
 deny|load-bearing|git push origin -d planwright/demo/task-2|-d after the remote
 deny|overblock|git push origin --delete planwright/guard-coverage/task-1|a deletion of the unit's own branch passes the floor, but a rule cannot tell the unit's branch from another; fail-safe

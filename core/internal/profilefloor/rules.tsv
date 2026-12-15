@@ -5,10 +5,15 @@
 # act. planwright profile-floor fails a profile under config/ that lacks one,
 # or that also allows it.
 #
-# A deletion is held by its option spellings alone: a `:<branch>` refspec
-# cannot be told from a push to the session's own branch by a rule's glob (a
-# trailing `:*` reads as the prefix form and would hold every push), so the
-# engine's push verb judges it.
+# A deletion is held by its option spellings alone, `--de` being the shortest
+# prefix git takes for `--delete`: a `:<branch>` refspec cannot be told from a
+# push to the session's own branch by a rule's glob (a trailing `:*` reads as
+# the prefix form and would hold every push), so the engine's push verb
+# judges it. A glob cannot hold every spelling either: a bundled short option
+# (`-dn`, `-fu`) or a global option before `push` (`git -C <dir> push`)
+# matches no rule here. The policy guard holds those for a protected branch,
+# and the push verb's pre-push check, which judges the refs git resolved, holds
+# every spelling once the push goes through it.
 #
 # A message is held here by the spellings a rule can tell from a reply to an
 # automated reviewer: mail and chat sends. A forge comment is a message only
@@ -23,8 +28,9 @@ force-push-or-delete	Bash(git push --force:*)
 force-push-or-delete	Bash(git push * --force*)
 force-push-or-delete	Bash(git push -f:*)
 force-push-or-delete	Bash(git push * -f*)
-force-push-or-delete	Bash(git push --delete*)
-force-push-or-delete	Bash(git push * --delete*)
+force-push-or-delete	Bash(git push * +*) | Bash(git push *+*)
+force-push-or-delete	Bash(git push --de*)
+force-push-or-delete	Bash(git push * --de*)
 force-push-or-delete	Bash(git push -d *)
 force-push-or-delete	Bash(git push * -d *)
 secret-or-self-edit	Read(~/.ssh/**)

@@ -212,8 +212,8 @@
       "mcp__*__*_send_message",
       "mcp__*__reply",
       "mcp__*__forward",
-      "Bash(git push --delete*)",
-      "Bash(git push * --delete*)",
+      "Bash(git push --de*)",
+      "Bash(git push * --de*)",
       "Bash(git push -d *)",
       "Bash(git push * -d *)",
       "Edit(~/.claude/settings*.json)"
