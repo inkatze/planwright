@@ -310,6 +310,10 @@ cleanup() {
 }
 
 fetch() {
+  # The check above runs before the pin is read; an install a newer plugin
+  # prunes in between must not turn this call into a download.
+  [ -z "${PLANWRIGHT_CORE_NO_FETCH:-}" ] \
+    || refuse "the core executable for planwright $version is not installed and PLANWRIGHT_CORE_NO_FETCH is set"
   old_umask=$(umask)
   umask 077
   mkdir -p "$home" || die "cannot create the data home $home"
