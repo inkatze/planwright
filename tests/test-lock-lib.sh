@@ -2624,6 +2624,25 @@ out="$(run_sh x 'cd "$1" || exit 9
 assert_eq "a move that never lands reports the hold as still held" "release=2 kept" "$out"
 assert_eq "and leaves the lock where it was" "1" "$(sg_left 'hk-mvcap.lock')"
 rm -rf "$tmp"/hk-mvcap.lock*
+# An rm that succeeded is not asked again: a peer's link landing on the freed
+# name the instant after is the peer's, and stays.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-peer.lock >/dev/null || exit 9
+  rm() {
+    command rm "$@" || return
+    case $* in *"#taken#"*)
+      if [ ! -e ./hkpeer.mark ]; then
+        : >./hkpeer.mark
+        command ln -s peer-token "$2"
+      fi ;;
+    esac
+  }
+  pw_lock_release ./hk-peer.lock 2>/dev/null
+  printf "release=%s\n" "$?"')"
+assert_eq "a peer link landed on the freed aside name" "yes" "$([ -e "$tmp/hkpeer.mark" ] && echo yes || echo no)"
+assert_eq "the release that freed the name reports done" "release=0" "$out"
+assert_eq "and leaves the peer's link on it alone" "1" "$(sg_left 'hk-peer.lock#taken#*')"
+rm -rf "$tmp"/hk-peer.lock* "$tmp/hkpeer.mark"
 
 if [ "$failures" -eq 0 ]; then
   echo "All lock-lib tests passed."

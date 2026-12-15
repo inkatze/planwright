@@ -365,13 +365,23 @@ _pw_lock_read() {
   return 2
 }
 
-# _pw_lock_unlink <path> — remove the link at <path>, asking again while it
-# still stands, for the reason _pw_lock_read gives. 0 gone, 1 still there.
+# _pw_lock_unlink <path> <token> — remove the link at <path>, asking again
+# while it still stands and still carries <token>, for the reason
+# _pw_lock_read gives. 0 gone, 1 still there.
+#
+# Only a failed rm is retried, and only over the token's own link: once an rm
+# has succeeded the name is free, and a sibling sharing this pid and sequence
+# can derive it and move another holder's live link onto it before the next
+# look. Removing that would delete the only copy of a hold somebody is in.
 _pw_lock_unlink() {
   _pwun_try=0
   while [ "$_pwun_try" -lt 3 ]; do
-    rm -f "$1" 2>/dev/null
-    [ -L "$1" ] || return 0
+    ! rm -f "$1" 2>/dev/null || return 0
+    _pw_lock_read "$1"
+    case $? in
+      0) [ "$_pw_lock_read_out" = "$2" ] || return 0 ;;
+      1) return 0 ;;
+    esac
     _pwun_try=$((_pwun_try + 1))
   done
   return 1
@@ -1438,7 +1448,7 @@ _pw_lock_take_link() {
     _pw_lock_aside_find "$_pwm_lock" "$_pwm_token"
     case $? in
       0)
-        _pw_lock_unlink "$_pw_lock_aside_out" || return 2
+        _pw_lock_unlink "$_pw_lock_aside_out" "$_pwm_token" || return 2
         _pw_lock_aside_drop "$_pwm_token"
         _pw_lock_forget "$_pwm_lock" "$_pwm_token"
         return 0
@@ -1483,7 +1493,7 @@ _pw_lock_take_link() {
     _pw_lock_forget "$_pwm_lock" "$_pwm_token"
     return 1
   fi
-  _pw_lock_unlink "$_pwm_taken" || return 2
+  _pw_lock_unlink "$_pwm_taken" "$_pwm_token" || return 2
   _pw_lock_aside_drop "$_pwm_token"
   _pw_lock_forget "$_pwm_lock" "$_pwm_token"
   return 0
