@@ -12,15 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/hook"
-	"github.com/inkatze/planwright/core/internal/redact"
+	"github.com/inkatze/planwright/core/internal/replay"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -241,24 +238,14 @@ func (r Report) Print(w io.Writer) {
 		return a.verb < b.verb
 	})
 	for _, k := range keys {
-		fmt.Fprintf(w, "harness-refused\t%s\t%s\t%s\t%d\n", field(k.kind), field(k.program), field(k.verb), r.refused[k])
+		fmt.Fprintf(w, "harness-refused\t%s\t%s\t%s\t%d\n", replay.Cell(k.kind), replay.Cell(k.program), replay.Cell(k.verb), r.refused[k])
 	}
 }
 
 func row(w io.Writer, name string, e store.DecisionEntry, why string) {
 	cells := []string{name}
 	for _, v := range []string{e.At, e.Kind, e.Session, e.ToolUse, e.Tool, e.Tier, e.Class, e.Floor, e.Digest, why} {
-		cells = append(cells, field(v))
+		cells = append(cells, replay.Cell(v))
 	}
 	fmt.Fprintln(w, strings.Join(cells, "\t"))
-}
-
-// field keeps a value from the log to one cell: redacted, and quoted when it
-// holds anything that could start a row or a column.
-func field(s string) string {
-	s = redact.Text(s)
-	if !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
-		return strconv.Quote(s)
-	}
-	return s
 }
