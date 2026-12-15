@@ -547,6 +547,9 @@ func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error
 		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(record{Type: "step"}, st, end)))
 	}
 	if err != nil {
+		if linkErr := unlinked(c.dir, run); linkErr != nil {
+			return errors.Join(err, linkErr)
+		}
 		return errors.Join(err, setAside(c.dir, run, name))
 	}
 	return nil

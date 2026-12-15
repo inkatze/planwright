@@ -20,6 +20,46 @@ case " $* " in
 esac
 `
 
+// swapBody stands in for a step-record body that writes its record and then
+// swaps the run directory for a link to another run.
+const swapBody = `#!/bin/sh
+wt=$(git rev-parse --show-toplevel) || exit 2
+case " $* " in
+  *" write "*)
+    steps=$wt/.claude/steps
+    printf 'type\tstep\npoint\tpre-ci\nstep\tlint\nstart\tplaceholder\noutcome\tpassed\n' >"$steps/000002/001-step-pre-ci.rec"
+    mv "$steps/000001" "$steps/000001.real" && ln -s 000002 "$steps/000001"
+    printf '%s\n' "$steps/000001/001-step-pre-ci.rec"
+    ;;
+esac
+`
+
+// An off write never sets aside through a run directory the body swapped
+// for a link.
+func TestAnOffWriteSetsNothingAsideThroughALink(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "step-record-shell.sh"), []byte(swapBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := build(t, root)
+	for _, run := range []string{"000001", "000002"} {
+		if err := os.MkdirAll(f.runDir(run), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.must(StepRecord, "begin", "--run", "000001", "--point", "pre-ci", "--step", "lint")
+	if rc, _, errw := f.run(StepRecord, write("000001", "pre-ci", "lint", "passed")...); rc != exitFailed || !strings.Contains(errw, "link") {
+		t.Errorf("a write whose run became a link: exit %d, %q", rc, errw)
+	}
+	if entries, _ := os.ReadDir(f.runDir("000002")); len(entries) != 1 || entries[0].Name() != "001-step-pre-ci.rec" {
+		t.Errorf("the other run was changed through the link: %v", entries)
+	}
+}
+
 // An off write whose body printed a record the core did not ask for leaves
 // no record carrying the placeholder start it was handed.
 func TestAnOffWriteLeavesNoPlaceholderRecord(t *testing.T) {
