@@ -97,7 +97,8 @@ if [ -r "$root/hooks/hooks.json" ]; then
   fi
 fi
 
-binaries=$(
+# Bash 3.2 misparses a case inside $( ), so the walk is a function.
+non_scripts() {
   for d in "$root/libexec" "$root/scripts"; do
     [ -d "$d" ] && find "$d" -type f
   done | while IFS= read -r f; do
@@ -109,7 +110,8 @@ binaries=$(
       *) printf '%s\n' "${f#"$root"/}" ;;
     esac
   done
-)
+}
+binaries=$(non_scripts)
 if [ -n "$binaries" ]; then
   printf '%s\n' "$binaries" | while IFS= read -r f; do
     printf '%s\n' "$me: $f: an executable that is no script sits in the plugin tree; the core executable lives only in the data folder" >&2
