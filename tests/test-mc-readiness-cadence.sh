@@ -252,17 +252,15 @@ git -C "$repo" update-ref -d refs/remotes/origin/main
 mv "$tmp/pr.nobase.json" "$tmp/pr.json"
 mv "$tmp/tracked.keep" "$tracked"
 rm -rf "$tmp/feature-wt/.claude/steps"
-# The audit itself failing is unaudited, with the resolver's reason.
-chmod 000 "$core/config/steps.yaml"
-if hermetic_access_denied r "$core/config/steps.yaml"; then
-  PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
-  chmod 644 "$core/config/steps.yaml"
-  c=$(cat "$tmp/collected" 2>/dev/null)
-  has "an audit that cannot resolve the cadence is unaudited, naming why" "cadence${tab}unaudited${tab}the audit in $tmp/feature-wt failed: step-run: the configured cadence did not resolve"
-else
-  chmod 644 "$core/config/steps.yaml"
-  echo "skip: the unresolvable cadence case (the mode does not deny reading here)"
-fi
+# The audit itself failing is unaudited, with the resolver's reason. The
+# core's launcher pins the planwright root to its own tree, so the failure is
+# a malformed team-shared list rather than an unreadable fixture core.
+cp "$tracked" "$tmp/tracked.keep"
+printf 'steps_convergence: [polish\n' >>"$tracked"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
+mv "$tmp/tracked.keep" "$tracked"
+c=$(cat "$tmp/collected" 2>/dev/null)
+has "an audit that cannot resolve the cadence is unaudited, naming why" "cadence${tab}unaudited${tab}the audit in $tmp/feature-wt failed: step-run: the configured cadence did not resolve"
 # Another repository's worktree on the same branch name is never audited.
 git -C "$repo" remote set-url origin https://github.com/acme/api.git
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
