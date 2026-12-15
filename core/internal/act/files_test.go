@@ -31,6 +31,9 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "outlink")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("body.md", filepath.Join(root, "inlink")); err != nil {
+		t.Fatal(err)
+	}
 	big := write(root, "big", strings.Repeat("x", MaxFileBytes+1))
 	read := ReadUnder([]string{root})
 
@@ -52,6 +55,7 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 	for name, p := range map[string]string{
 		"a file outside the roots":          secret,
 		"a symlink out of the root":         filepath.Join(root, "link"),
+		"a symlink inside the root":         filepath.Join(root, "inlink"),
 		"a path through a linked directory": filepath.Join(root, "outlink", "id_ed25519"),
 		"a dot-dot path out of the root":    filepath.Join(root, "..", filepath.Base(outside), "id_ed25519"),
 		"a directory":                       filepath.Join(root, "dir"),

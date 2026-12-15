@@ -36,8 +36,18 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 			return nil, err
 		}
 		defer r.Close()
+		name := filepath.Join(rel, filepath.Base(abs))
+		// The root follows a last-component link that stays inside it, whatever
+		// the open's flags, so the name is read without following first.
+		named, err := r.Lstat(name)
+		if err != nil {
+			return nil, err
+		}
+		if named.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%s is a link", p)
+		}
 		// O_NONBLOCK: opening a FIFO returns at once, to be refused below.
-		f, err := r.OpenFile(filepath.Join(rel, filepath.Base(abs)), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		f, err := r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -45,6 +55,9 @@ func ReadUnder(roots []string) func(path string) ([]byte, error) {
 		fi, err := f.Stat()
 		if err != nil {
 			return nil, err
+		}
+		if !os.SameFile(named, fi) {
+			return nil, fmt.Errorf("%s changed while it was opened", p)
 		}
 		if !fi.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is not a regular file", p)
