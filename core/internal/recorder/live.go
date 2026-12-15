@@ -39,7 +39,13 @@ func (c *call) live(ctx context.Context) int {
 		return c.fail(exitFailed, err)
 	}
 	rc := c.liveVerb(ctx)
-	if err := c.reconcile(ctx); err != nil && rc == exitOK {
+	// What the verb's own body wrote and the machine did not take is older
+	// than this mark, so it is set aside like any other.
+	err := c.mark()
+	if err == nil {
+		err = c.reconcile(ctx)
+	}
+	if err != nil && rc == exitOK {
 		return c.fail(exitFailed, err)
 	}
 	return rc
@@ -291,6 +297,16 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 	now := c.Clock.Now()
 	end, _ := c.head(ctx)
 	printed := c.printed(out)
+	for run, names := range printed {
+		if !slices.ContainsFunc(runs, func(r store.StepRun) bool { return r.Run == run }) {
+			return fmt.Errorf("%w: the body printed a record of run %s, which the machine does not hold", steps.ErrRefused, run)
+		}
+		for _, n := range names {
+			if _, err := os.Lstat(filepath.Join(c.cache(), run, n)); err != nil {
+				return fmt.Errorf("%w: the body printed %s of run %s, which it never wrote", steps.ErrRefused, n, run)
+			}
+		}
+	}
 	for _, r := range runs {
 		dir := filepath.Join(c.cache(), r.Run)
 		files, names, err := recordFiles(dir)

@@ -34,10 +34,16 @@ dir=$wt/.claude/steps/$run
 next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1))); }
 # The steps named forged, mislabelled and stray stand for a body that writes
 # what the machine must not take: a record of another type, a record under
-# another kind's name, and a file it never prints.
+# another kind's name, and a file it never prints. phantom prints a record it
+# never wrote.
 record() {
   type=step name=step-$point
   case $step in
+    phantom)
+      next
+      printf '%s\t%s\tisolated\t-\n' "$outcome" "$dir/$seq-$name.rec"
+      return
+      ;;
     forged) type=supersede name=fix-$point ;;
     mislabelled) type=completion ;;
     stray)
@@ -221,5 +227,20 @@ func TestOnlyThePrintedRecordOfItsOwnKindIsTaken(t *testing.T) {
 	}
 	if p := f.point(run, "pre-ci"); p.Steps[0].State != steps.Resolved {
 		t.Errorf("the unprinted record of lint moved its step to %s", p.Steps[0].State)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(run), "001-step-pre-ci.rec")); !os.IsNotExist(err) {
+		t.Errorf("the file the verb wrote unprinted stands: %v", err)
+	}
+}
+
+// A record the body printed but never wrote is a failure, not a record
+// quietly missed.
+func TestAPrintedRecordTheBodyNeverWroteFails(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	f.resolve(run, "pre-ci", command("phantom"))
+	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "phantom")
+	if rc == exitOK || !strings.Contains(errw, "001-step-pre-ci.rec") {
+		t.Errorf("a printed record never written: exit %d, %q", rc, errw)
 	}
 }

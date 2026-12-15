@@ -198,29 +198,34 @@ func put(path string, body []byte) error {
 	return nil
 }
 
-// mark reads the filesystem's clock where the cache lies, so the entries a
-// later writer changes read as newer than the call.
-func (c *call) mark() error {
-	dir := c.cache()
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	f, err := os.CreateTemp(dir, ".core-mark-*")
+// fsNow reads the filesystem's clock where the cache lies.
+func (c *call) fsNow() (time.Time, error) {
+	f, err := os.CreateTemp(c.cache(), ".core-mark-*")
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	info, err := f.Stat()
-	err = errors.Join(err, f.Close(), os.Remove(f.Name()))
+	if err = errors.Join(err, f.Close(), os.Remove(f.Name())); err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
+}
+
+// mark starts the span in which the entries a writer changes read as
+// another call's.
+func (c *call) mark() error {
+	at, err := c.fsNow()
 	if err == nil {
-		c.since = info.ModTime()
+		c.since = at
 	}
 	return err
 }
 
-// newer reports whether a cache entry changed after the call began.
+// newer reports whether a cache entry changed after the mark and no later
+// than the reconcile reading it: an entry dated past that no call wrote.
 func (c *call) newer(path string) bool {
 	info, err := os.Lstat(path)
-	return err == nil && !c.since.IsZero() && info.ModTime().After(c.since)
+	return err == nil && !c.since.IsZero() && !info.ModTime().Before(c.since) && !info.ModTime().After(c.until)
 }
 
 // setAside renames a cache entry so no reader takes it for a record or a
@@ -246,6 +251,9 @@ func setAside(dir, name string) error {
 func (c *call) reconcile(ctx context.Context) error {
 	_, runs, err := c.st.StepCache(ctx, c.worktree)
 	if err != nil {
+		return err
+	}
+	if c.until, err = c.fsNow(); err != nil {
 		return err
 	}
 	stored := map[string]bool{}

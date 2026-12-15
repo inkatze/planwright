@@ -534,6 +534,10 @@ func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
 		filepath.Join(f.runDir(run), "002-step-pre-ci.rec"): epoch.Add(time.Hour),
 		filepath.Join(other, "001-step-pre-ci.rec"):         epoch.Add(time.Hour),
 		other: epoch.Add(time.Hour),
+		// Written in the tick the call began, on a coarse clock.
+		filepath.Join(f.runDir(run), "003-step-pre-ci.rec"): epoch,
+		// Dated past the reconcile itself: no call wrote it.
+		filepath.Join(f.runDir(run), "004-step-pre-ci.rec"): time.Date(9000, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 	for path, at := range files {
 		if filepath.Ext(path) == ".rec" {
@@ -553,6 +557,8 @@ func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
 		filepath.Join(f.runDir(run), foreign+"001-step-pre-ci.rec"): true,
 		filepath.Join(f.runDir(run), "002-step-pre-ci.rec"):         true,
 		filepath.Join(other, "001-step-pre-ci.rec"):                 true,
+		filepath.Join(f.runDir(run), "003-step-pre-ci.rec"):         true,
+		filepath.Join(f.runDir(run), foreign+"004-step-pre-ci.rec"): true,
 	} {
 		if _, err := os.Stat(path); (err == nil) != kept {
 			t.Errorf("%s: %v", path, err)
