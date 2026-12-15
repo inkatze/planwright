@@ -256,13 +256,26 @@ events_rows() {
           + ((.input.skill? // "") | tostring | gsub("[\t\n\r]"; " ")) + "\t" + $src)' "$@"
 }
 
+# named_rows <list>: the call rows of each listed session that names the
+# worktree. Only the lines that can make a call row are parsed: a long hub
+# session that names the worktree is megabytes of other events. The harness
+# writes compact JSON, which these patterns assume.
+named_rows() {
+  while IFS= read -r f; do
+    grep -aF -e '"name":"Skill"' -e '"name":"Agent"' -e '"name":"Task"' -- "$f" 2>/dev/null \
+      | events_rows false "$f" || return 1
+  done <"$1"
+}
+
 # read_events: $work/events.tsv from the own and named sessions' events, and
-# have_events, have_own, why and why_own.
+# have_events, have_own, why, why_own and unreadable (jq is missing or failed,
+# so more sessions cannot change a verdict).
 read_events() {
   : >"$work/events.tsv"
-  have_events=0 why='the session events are not reachable' have_own=0
+  have_events=0 why='the session events are not reachable' have_own=0 unreadable=0
+  [ -n "$(command -v jq)" ] || unreadable=1
   if [ -s "$work/files" ] || [ -s "$work/named" ]; then
-    if [ -z "$(command -v jq)" ]; then
+    if [ "$unreadable" -eq 1 ]; then
       why='jq is not installed, so the session events cannot be read'
     else
       ok=1
@@ -271,13 +284,8 @@ read_events() {
         while IFS= read -r f; do set -- "$@" "$f"; done <"$work/files"
         events_rows true own "$@" >>"$work/events.tsv" || ok=0
       fi
-      # Only the lines that can make a call row are parsed: a long hub session
-      # that names the worktree is megabytes of other events. The harness writes
-      # compact JSON, which these patterns assume.
-      while [ "$ok" -eq 1 ] && IFS= read -r f; do
-        grep -aF -e '"name":"Skill"' -e '"name":"Agent"' -e '"name":"Task"' -- "$f" 2>/dev/null \
-          | events_rows false "$f" >>"$work/events.tsv" || ok=0
-      done <"$work/named"
+      [ "$ok" -eq 0 ] || named_rows "$work/named" >>"$work/events.tsv" || ok=0
+      [ "$ok" -eq 1 ] || unreadable=1
       if [ "$ok" -eq 0 ]; then
         why='the session events cannot be parsed'
       elif [ -s "$work/events.tsv" ]; then
@@ -400,21 +408,28 @@ judge() {
 }
 
 # Two phases: the records are judged against the own and named sessions first,
-# and only the claims that leaves unmatched send the residual scan into the
-# archive, bounded by their starts. More sessions can only match more calls,
-# so the second judgement is the one a read of the whole archive would give.
+# and only the claims the first judgement leaves unmatched send the residual
+# scan into the archive, bounded by their starts. More sessions can only match
+# more calls, so for every session written inside that bound the second
+# judgement is the one a read of the whole archive would give. The scan adds
+# only call rows, never an own session's, so have_own and why_own stand; a
+# failed read of its sessions leaves the first judgement standing.
 find_sessions
 read_events
 judge >"$work/verdicts"
 rc=$?
 [ "$rc" -le 1 ] || exit 4
-if [ -s "$work/claims" ] && since_stamp "$work/verdicts" >"$work/since-stamp" && [ -s "$work/since-stamp" ]; then
+if [ "$unreadable" -eq 0 ] && [ -s "$work/claims" ] && since_stamp "$work/verdicts" >"$work/since-stamp" \
+  && [ -s "$work/since-stamp" ]; then
   IFS=$TAB read -r stamp iso <"$work/since-stamp"
   residual_scan "$root" "$stamp" "$iso" >"$work/more"
   naming "$work/more" >"$work/more-named"
-  if [ -s "$work/more-named" ]; then
-    cat "$work/more-named" >>"$work/named"
-    read_events
+  if [ -s "$work/more-named" ] && named_rows "$work/more-named" >>"$work/events.tsv"; then
+    if [ -s "$work/events.tsv" ]; then
+      have_events=1
+    elif [ ! -s "$work/files" ]; then
+      why='no session that names the worktree holds a timestamped Skill or Agent call'
+    fi
     judge >"$work/verdicts"
     rc=$?
     [ "$rc" -le 1 ] || exit 4

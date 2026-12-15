@@ -813,6 +813,8 @@ verdict $? "a record no named session vouches for takes a residual scan that nam
 grep -qF "/bound-after$n/events.jsonl" "$tmp/reads.log" && ! grep -qF "/bound-before$n/" "$tmp/reads.log"
 verdict $? "the scan opens a session written just after its bound and not one written just before" \
   "$(cat "$tmp/reads.log")"
+[ "$(grep -cF "$own_dir/events.jsonl" "$tmp/reads.log")" -eq 1 ]
+verdict $? "the second judgement reads only the scanned sessions, not the own one again" "$(cat "$tmp/reads.log")"
 TZ=UTC0 touch -t 202611040900.13 "$tmp/bound" || fail "fixture: the bound's time"
 want=$(find "$tmp/fleet/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$tmp/bound" ! -path "$own_dir/*" | wc -l)
 want=$((want + 0))
