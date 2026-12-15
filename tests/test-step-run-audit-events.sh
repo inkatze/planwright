@@ -840,6 +840,14 @@ PATH="$notouch:$shim:$PATH" audit --through convergence
   && grep -qF "/bound-before$n/events.jsonl" "$tmp/reads.log"
 verdict $? "a bound that cannot be set as a file time scans the whole archive, says so, and keeps the verdict" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+badjq="$tmp/badjq"
+mkdir -p "$badjq"
+printf '#!/bin/sh\nexit 2\n' >"$badjq/jq"
+chmod +x "$badjq/jq"
+PATH="$badjq:$PATH" audit --through convergence
+grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*cannot be parsed" "$tmp/audit" && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "events jq cannot parse leave the record unverified and send no scan into the archive" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # A record naming its session by stream-json name or by harness session id is
 # judged against that session with no residual scan.
