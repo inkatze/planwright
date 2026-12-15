@@ -202,13 +202,15 @@ the workflow rebuilds the same tag; the way out is the next patch release.
 ## Inside a tool call
 
 A hook runs inside a tool call, which must never wait on a download. With
-`PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: an
-executable not yet installed for the plugin's version is a refusal (exit 69,
-saying it is not installed and naming the command that installs it), and an
-installed one is verified against the pin and run as on any other call. The
-shadow hook's entry sets it and lets the tool call proceed on that refusal
-(see [shadow-hook.md](shadow-hook.md)); a call without it installs the
-executable.
+`PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: a
+verified copy, this version's or the last verified older one, runs as on any
+other call, and with none the call is a refusal (exit 69, or 2 on a hook
+call, saying it is not installed and naming the command that installs it),
+taken ahead of a hook's handling under *Hooks with no verified copy*. The
+shadow hook's entry sets it, so that warning reaches stderr rather than a
+`systemMessage` the entry drops, and lets the tool call proceed on that
+refusal (see [shadow-hook.md](shadow-hook.md)); a call without it installs
+the executable.
 
 ## Shims
 

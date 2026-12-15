@@ -27,10 +27,11 @@ their own and must not register it a second time
 whatever the executable did:
 
 - It runs the launcher with `PLANWRIGHT_CORE_NO_FETCH` set, so a tool call
-  never waits on a download. Until the executable is installed and verified
-  for the plugin's version, the call is skipped with a warning on stderr
-  naming the command that installs it, `libexec/planwright --version` (see
-  [delivery.md](delivery.md)), and proceeds.
+  never waits on a download. Until a verified executable is installed (the
+  plugin version's, or an older one the launcher runs in its place), the call
+  is skipped with a warning on stderr naming the command that installs it,
+  `libexec/planwright --version` (see [delivery.md](delivery.md)), and
+  proceeds.
 - It drops whatever the executable prints on stdout, so no decision can reach
   the harness.
 - Any failure goes to stderr with its exit code, and the entry still exits 0.

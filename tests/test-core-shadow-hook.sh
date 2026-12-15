@@ -117,7 +117,7 @@ install() {
   if ! cp "$3" "$2/1.2.3/$plat/planwright" || ! chmod 755 "$2/1.2.3/$plat/planwright"; then
     fail "cannot install $3"
   fi
-  printf '%s\n%s\n' "$sum" "$(($(wc -c <"$3")))" >"$2/1.2.3/$plat/planwright.sha256"
+  printf '%s\n%s\nsource release\n' "$sum" "$(($(wc -c <"$3")))" >"$2/1.2.3/$plat/planwright.sha256"
 }
 
 # A gh that records its call: the entry must never fetch inside a tool call.
