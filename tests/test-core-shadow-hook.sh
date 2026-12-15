@@ -58,7 +58,9 @@ sha() {
 # --- the registration: one entry for every tool on PreToolUse, one on the
 # harness's denial event, each through the entry script.
 hooks="$REPO_ROOT/hooks/hooks.json"
+# shellcheck disable=SC2016 # the registered command text, unexpanded
 pre='"${CLAUDE_PLUGIN_ROOT}"/scripts/core-shadow-hook.sh pretooluse'
+# shellcheck disable=SC2016 # the registered command text, unexpanded
 denied='"${CLAUDE_PLUGIN_ROOT}"/scripts/core-shadow-hook.sh permissiondenied'
 n=$(jq --arg c "$pre" '[.hooks.PreToolUse[] | select(.matcher == "*") | .hooks[] | select(.command == $c)] | length' "$hooks") \
   || fail "cannot read hooks/hooks.json"
@@ -112,7 +114,9 @@ install() {
   sum=$(sha "$3") || fail "cannot hash $3"
   printf 'version 1.2.3\n%s  planwright-1.2.3-%s\n' "$sum" "$plat" >"$1/core/release.sha256"
   mkdir -p "$2/1.2.3/$plat" || fail "cannot create the data home"
-  cp "$3" "$2/1.2.3/$plat/planwright" && chmod 755 "$2/1.2.3/$plat/planwright" || fail "cannot install $3"
+  if ! cp "$3" "$2/1.2.3/$plat/planwright" || ! chmod 755 "$2/1.2.3/$plat/planwright"; then
+    fail "cannot install $3"
+  fi
   printf '%s\n%s\n' "$sum" "$(($(wc -c <"$3")))" >"$2/1.2.3/$plat/planwright.sha256"
 }
 
@@ -229,8 +233,9 @@ t=$tmp/real
 new_tree "$t"
 cp -R "$REPO_ROOT/scripts/." "$t/scripts/" || fail "cannot stage scripts/"
 cp -R "$REPO_ROOT/config" "$t/config" || fail "cannot stage config/"
-mkdir -p "$t/core/compare" && cp -R "$REPO_ROOT/tests/fixtures/core-shadow-hook/shadow-hook" "$t/core/compare/" \
-  || fail "cannot stage the shadow-hook slice"
+if ! mkdir -p "$t/core/compare" || ! cp -R "$REPO_ROOT/tests/fixtures/core-shadow-hook/shadow-hook" "$t/core/compare/"; then
+  fail "cannot stage the shadow-hook slice"
+fi
 (cd "$REPO_ROOT/core" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -buildvcs=false \
   -ldflags "-X main.version=1.2.3 -X github.com/inkatze/planwright/core/internal/store.release=true" \
   -o "$tmp/real-exe" ./cmd/planwright) >"$tmp/build.log" 2>&1 || fail "cannot build the core: $(cat "$tmp/build.log")"
