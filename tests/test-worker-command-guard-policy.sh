@@ -272,6 +272,17 @@ assert_defer "Z1: a test file only the unit branch holds" "$MERGE_TEST --test te
 assert_defer "Z1: and offloaded" "$MERGE_TEST --test tests/test-evil.sh --host offload-1" Bash "$WT"
 assert_allow "Z1: a test file the branch leaves alone" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 corpus_git reset -q --hard HEAD~1
+# Z1, a file the base holds: make the base hold it, then edit it on the branch.
+printf 'exit 0\n' >"$WT/tests/test-held.sh"
+corpus_git add tests/test-held.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m held
+corpus_git update-ref refs/remotes/origin/main HEAD
+assert_allow "Z1: a test file the base holds, left alone" "$MERGE_TEST --test tests/test-held.sh" Bash "$WT"
+printf 'exit 1\n' >"$WT/tests/test-held.sh"
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -am edit
+assert_defer "Z1: a test file the base holds, edited on the branch" "$MERGE_TEST --test tests/test-held.sh" Bash "$WT"
+corpus_git update-ref refs/remotes/origin/main "$BASE_TIP"
+corpus_git reset -q --hard HEAD~2
 # Z2: worker_base_merge deny, or no audit log, keeps both scripts prompting.
 under "$(record_with bs-deny scratch worker_base_merge=deny)"
 assert_defer "Z2: the sync script under worker_base_merge deny" "$SYNC" Bash "$WT"
@@ -288,7 +299,16 @@ under "$OB"
 assert_defer "Z4: the sync script then a write-redirect" "$SYNC; echo x > build/out.txt" Bash "$WT"
 assert_defer "Z4: the sync script then a touch" "$SYNC && touch build/x" Bash "$WT"
 assert_defer "Z4: a write then the sync script" "touch build/x && $SYNC" Bash "$WT"
+assert_defer "Z4: the sync script then a repository script" "$SYNC && bash tests/ok.sh" Bash "$WT"
 assert_allow "Z4: the sync script with read-only segments" "$SYNC; echo exit=\$?; git log --oneline -3" Bash "$WT"
+# A commit earlier in the command changes HEAD after the guard read it, so the
+# merge test's untouched-test-file check would read the old tree.
+assert_allow "merge test after an act: the commit alone passes the own-branch arm" "git commit -qam x" Bash "$WT"
+assert_defer "merge test after an act: a commit, &&" "git commit -qam x && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a commit, ;" "git commit -qam x; $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: an add and a commit" \
+  "git add tests/test-x.sh && git commit -qm x && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a repository script" "bash tests/ok.sh && $MERGE_TEST --check" Bash "$WT"
 
 echo "### The base merge: the spellings the fleet was prompted on"
 for p in "${POLICIES[@]}"; do
@@ -315,6 +335,9 @@ for c in "LEFTHOOK_EXCLUDE=lint git merge --no-edit origin/main" \
   "mise exec -- git merge -s ours origin/main" \
   "mise exec -- git merge --no-edit origin/other" \
   "mise exec node@20 -- git merge --no-edit origin/main" \
+  "mise exec node@20 git merge --no-edit origin/main" \
+  "mise exec --env=x git merge --no-edit origin/main" \
+  "mise exec -- git fetch origin" \
   "mise exec -- git push origin $CORPUS_UNIT_BRANCH" \
   "mise exec -- git merge --no-edit origin/main && touch build/x" \
   "cd $CORPUS_BOX/main && git merge --no-edit origin/main" \
@@ -357,6 +380,26 @@ under "$(record_with sb-kick-other scratch)" kickoff-other
 assert_defer "sign-off branch: another spec's kickoff scope" "git merge --no-edit origin/main" Bash "$WT"
 under "$(record_with sb-noscope scratch)"
 assert_defer "sign-off branch: no record field and no scope" "git merge --no-edit origin/main" Bash "$WT"
+# The record's spec_branch names only a spec PR branch, once.
+corpus_git switch -q planwright/demo/amendment-2
+f=$(record_with sb-dup scratch spec_branch=planwright/demo/amendment-2)
+printf 'spec_branch=planwright/demo/amendment-2\n' >>"$f"
+under "$f"
+assert_defer "spec branch: a record giving spec_branch twice" "git merge --no-edit origin/main" Bash "$WT"
+for b in planwright/flight/spec planwright/demo/task-2 feature/x; do
+  corpus_git switch -q -c "$b"
+  under "$(record_with "sb-bad-${b//\//-}" scratch spec_branch="$b")"
+  assert_defer "spec branch: a record naming $b" "git merge --no-edit origin/main" Bash "$WT"
+done
+# A kickoff scope names only its spec's spec PR branches.
+corpus_git switch -q planwright/flight/spec
+under "$(record_with sb-kick-flight scratch)" kickoff-flight
+assert_defer "spec branch: kickoff-flight on planwright/flight/spec" "git merge --no-edit origin/main" Bash "$WT"
+for b in planwright/demo/feature planwright/demo/amendment-2x; do
+  corpus_git switch -q -c "$b"
+  under "$(record_with sb-kick scratch)" kickoff-demo
+  assert_defer "spec branch: kickoff-demo on $b" "git merge --no-edit origin/main" Bash "$WT"
+done
 corpus_git switch -q "$CORPUS_UNIT_BRANCH"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"

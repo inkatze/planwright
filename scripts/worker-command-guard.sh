@@ -1253,6 +1253,12 @@ bound_call_ok() {
   [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
   own_tree_ok || return 1
+  # The tree is read as it is now (branch_left_alone included), so an earlier
+  # act or repository run in this command could change what the test runs.
+  # An own-branch add or commit leaves ARM_ACT unset (ob_git_partner).
+  if [ "$BOUND_KIND" = test ]; then
+    [ "$ARM_ACT" = 0 ] && [ "$RUN_SEEN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$OB_TOUCH" = 0 ] || return 1
+  fi
   for ((j = i + 1; j < cwn; j++)); do
     a=${cw[j]}
     if [ -n "$expect" ]; then
