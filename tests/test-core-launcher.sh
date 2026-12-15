@@ -38,6 +38,9 @@ real_path=$PATH
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-launcher.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+# The launcher names paths under its physical root, and TMPDIR may sit behind
+# a symlink (macOS /var -> /private/var).
+tmp=$(cd -P -- "$tmp" && pwd -P) || fail "cannot resolve $tmp"
 
 case $(uname -s) in
   Linux) os=linux ;;
