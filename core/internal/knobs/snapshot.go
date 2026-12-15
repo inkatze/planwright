@@ -126,9 +126,8 @@ func checkValue(key, kind, v string) error {
 			return fmt.Errorf("setting %s: %w", key, err)
 		}
 	case "posint":
-		if n, err := strconv.Atoi(v); err != nil || n < 1 {
-			return fmt.Errorf("setting %s is not a positive integer", key)
-		}
+		_, err := posInt(key, v)
+		return err
 	}
 	return nil
 }
