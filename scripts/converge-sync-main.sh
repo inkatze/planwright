@@ -679,7 +679,8 @@ EOF
   shown=$(path_list "$names")
   msg=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
   scratch_paths[${#scratch_paths[@]}]=$msg
-  scratch_paths[${#scratch_paths[@]}]=$msg.dirty
+  dirty=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
+  scratch_paths[${#scratch_paths[@]}]=$dirty
   stamped=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
   scratch_paths[${#scratch_paths[@]}]=$stamped
   printf '%s\n' "Merge ${base_ref}, resolving conflicts" "" \
@@ -688,7 +689,7 @@ EOF
   if ! (cd -- "$repo" && /bin/sh "$script_dir/planwright-commit-trailers.sh" "${task_refs[@]}" --base "$merge_target" --sign-off <"$msg" >"$stamped"); then
     die 12 resolution-failed "the sign-off trailer could not be stamped; the merge is still in progress"
   fi
-  if ! expected=$(git -C "$repo" write-tree 2>/dev/null) || ! git -C "$repo" diff --name-only -z >"$msg.dirty" 2>/dev/null \
+  if ! expected=$(git -C "$repo" write-tree 2>/dev/null) || ! git -C "$repo" diff --name-only -z >"$dirty" 2>/dev/null \
     || ! p1=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}'); then
     die 12 resolution-failed "the staged resolution could not be read; the merge is still in progress"
   fi
@@ -696,7 +697,7 @@ EOF
     die 12 resolution-failed "git commit refused the resolution, and the merge is still in progress: $(printf '%s' "$commit_err" | tr '\n' ' ' | scrub)"
   fi
   rm -f "$resolve_state" "$resolve_state.index"
-  keep_base "$p1" "$expected" "$msg.dirty" "$merge_target"
+  keep_base "$p1" "$expected" "$dirty" "$merge_target"
   head=$(git -C "$repo" rev-parse HEAD)
   ps=$(git -C "$repo" log -1 --format='%(trailers:key=Planwright-Sign-Off,valueonly)' | tr -d '\n')
   printf 'resolution\t%s\t%s\n' "$head" "$ps"
