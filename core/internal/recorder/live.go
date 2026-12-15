@@ -48,7 +48,7 @@ func (c *call) live(ctx context.Context) int {
 	rc := c.liveVerb(ctx)
 	// What the verb's own body wrote and the machine did not take is older
 	// than this mark, so it is set aside like any other.
-	err := c.mark()
+	err := c.markPast()
 	if err == nil {
 		err = c.reconcile(ctx)
 	}

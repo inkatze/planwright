@@ -3,6 +3,7 @@ package recorder
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,30 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
+
+// The mark taken after a verb is past every write the verb's body made, the
+// same filesystem tick included.
+func TestThePostVerbMarkIsPastTheBodysWrites(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
+	for i := range 50 {
+		name := filepath.Join(run, fmt.Sprintf("%03d-step-pre-ci.rec", i+1))
+		if err := c.dir.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.markPast(); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := c.dir.Lstat(name); err != nil || !info.ModTime().Before(c.since) {
+			t.Fatalf("a write before the mark reads as after it: %v, mark %v", info.ModTime(), c.since)
+		}
+	}
+}
 
 // The live mark is found wherever the call stands in a worktree the machine
 // decided in: a --worktree relative to the call's directory, a directory

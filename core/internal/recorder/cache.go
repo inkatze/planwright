@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,6 +258,31 @@ func (c *call) mark() error {
 	}
 	return err
 }
+
+// markPast marks once the filesystem's clock has moved past its first
+// reading, so no write made before the mark shares the mark's tick.
+func (c *call) markPast() error {
+	first, err := c.fsNow()
+	if err != nil {
+		return err
+	}
+	for range tickTries {
+		at, err := c.fsNow()
+		if err != nil {
+			return err
+		}
+		if at.After(first) {
+			c.since = at
+			return nil
+		}
+		runtime.Gosched()
+	}
+	return errors.New("the filesystem's clock did not move where the record cache lies")
+}
+
+// tickTries bounds the wait for the filesystem's clock to move: a second's
+// tick, on the coarsest filesystem a cache lies on, is well inside it.
+const tickTries = 1 << 20
 
 // newer reports whether a cache entry changed after the mark and no later
 // than the reconcile reading it: an entry dated past that no call wrote.
