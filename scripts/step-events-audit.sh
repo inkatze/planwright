@@ -148,9 +148,10 @@ since_stamp() {
       cy = yoe + era * 400 + (m <= 2); cm = m; cd = d
     }
     FILENAME == ARGV[1] {
-      # An Agent-span fault on a matched start counts only the sessions holding
-      # that Skill call, and a fix-round floor rests on the own sessions, so
-      # neither can be changed by a scan.
+      # A fix-round floor rests on the own sessions, and an Agent-span fault on
+      # a matched start counts only the sessions holding that Skill call, so a
+      # scan settles one only if a second session made the same call in the
+      # same second: not worth an archive read.
       if ($1 == "unverified" || ($1 == "fault" && $4 ~ /^start [^ ]+ is not the second /)) miss[$2] = 1
       next
     }
@@ -416,8 +417,8 @@ judge() {
 # Two phases: the records are judged against the own and named sessions first,
 # and only the claims the first judgement leaves unmatched send the residual
 # scan into the archive, bounded by their starts. More sessions can only match
-# more calls, so for every session written inside that bound the second
-# judgement is the one a read of the whole archive would give. The scan adds
+# more calls, so for those claims and every session written inside that bound
+# the second judgement is the one a read of the whole archive would give. The scan adds
 # only call rows, never an own session's, so have_own and why_own stand; a
 # failed read of its sessions leaves the first judgement standing.
 find_sessions
