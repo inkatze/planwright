@@ -304,6 +304,19 @@ func TestTheOperatorsHomeIsTheUserDatabases(t *testing.T) {
 	}
 }
 
+// A spec branch with no commit yet is refused as having none to publish,
+// not as a branch git cannot read.
+func TestTheKickoffPublishRefusesABranchWithNoCommit(t *testing.T) {
+	home := forgeWorld(t)
+	dir, origin := pair(t, "main")
+	onForge(t, home, dir, origin, forgeURL)
+	gitT(t, dir, "checkout", "-q", "--orphan", "planwright/demo/spec")
+	rc, errs := kickoff(t, dir, "", "demo")
+	if want := "kickoff-spec-push: the branch planwright/demo/spec has no commit to publish\n"; rc != exitFailed || errs != want {
+		t.Errorf("exited %d printing %q, want 1 and %q", rc, errs, want)
+	}
+}
+
 const forgeURL = "https://github.com/acme/widgets.git"
 
 // forgeWorld is a hermetic git whose user file is the operator's own, and a
