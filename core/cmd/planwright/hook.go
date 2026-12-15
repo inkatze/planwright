@@ -259,6 +259,9 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 		fmt.Fprintln(errw, "planwright: shadow report:", err)
 		return exitFailed
 	}
+	if err := store.Present(*dir); err != nil {
+		return fail(err)
+	}
 	s, _, err := openStore(ctx, clk, *root, *dir)
 	if err != nil {
 		return fail(err)

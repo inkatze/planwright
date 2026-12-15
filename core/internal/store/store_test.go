@@ -1155,6 +1155,26 @@ func TestAnIndexedDecisionWithNoLineRefuses(t *testing.T) {
 	}
 }
 
+// A place is a store only once its database file is there, and asking makes
+// nothing.
+func TestPresentNamesOnlyAStoreThatIsThere(t *testing.T) {
+	o := options(t)
+	if err := Present(o.Dir); err == nil {
+		t.Error("a place with no store read as one")
+	}
+	open(t, o)
+	if err := Present(o.Dir); err != nil {
+		t.Errorf("an opened store read as absent: %v", err)
+	}
+	odd := t.TempDir()
+	if err := os.Mkdir(filepath.Join(odd, dbName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Present(odd); err == nil {
+		t.Error("a directory in the database's place read as a store")
+	}
+}
+
 // REQ-B1.9: the session the harness names is read without a store row.
 func TestSessionIDIsTheHarnessOwn(t *testing.T) {
 	if id, err := SessionID([]byte(`{"session_id":"mine","tool_input":{"session_id":"theirs"}}`)); err != nil || id != "mine" {

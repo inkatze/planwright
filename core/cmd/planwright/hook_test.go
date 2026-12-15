@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -236,6 +237,22 @@ func TestTheShadowReportHoldsADecisionJustLogged(t *testing.T) {
 	}
 	if !strings.Contains(o.String(), "decisions\t1\n") {
 		t.Errorf("a report ending now misses the decision logged this second:\n%s", o.String())
+	}
+}
+
+// A report only reads: a directory holding no store, a mistyped path say, is
+// refused and left as it was, never made a fresh store that reports nothing.
+func TestTheShadowReportRefusesAPlaceWithNoStore(t *testing.T) {
+	typo := filepath.Join(t.TempDir(), "stor")
+	rc, out, errw := report(t, typo)
+	if rc != exitFailed {
+		t.Errorf("a report over no store exited %d, want %d:\n%s", rc, exitFailed, out)
+	}
+	if !strings.Contains(errw, "no store") {
+		t.Errorf("the refusal does not say why: %s", errw)
+	}
+	if _, err := os.Lstat(typo); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the report wrote where no store was: %v", err)
 	}
 }
 

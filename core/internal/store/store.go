@@ -98,6 +98,19 @@ func Admits(dir string) error {
 	return nil
 }
 
+// Present says whether dir already holds a store, creating nothing. A
+// reader that must not make a fresh, empty store asks before Open.
+func Present(dir string) error {
+	fi, err := os.Lstat(filepath.Join(dir, dbName))
+	if err != nil {
+		return fmt.Errorf("store: no store at %q: %w", dir, err)
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("store: no store at %q: its database is not a regular file", dir)
+	}
+	return nil
+}
+
 // Open opens or creates the store at o.Dir, migrating it to this
 // executable's schema.
 func Open(ctx context.Context, o Options) (*Store, error) { return openWith(ctx, o, migrations) }
