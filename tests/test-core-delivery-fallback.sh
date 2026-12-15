@@ -32,6 +32,9 @@ fail() {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-delivery-fallback.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'rm -rf "$tmp"' EXIT
+# The launcher names paths under its physical root, and TMPDIR may sit behind
+# a symlink (macOS /var -> /private/var).
+tmp=$(cd -P -- "$tmp" && pwd -P) || fail "cannot resolve $tmp"
 # Outside any repository, so no repository layer of the settings applies.
 cd "$tmp" || fail "cannot enter $tmp"
 
