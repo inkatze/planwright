@@ -43,7 +43,7 @@ func (r *Runner) remote(v string) (string, *verb.Refusal) {
 	if err != nil {
 		return "", unreadable(v, err)
 	}
-	urls := strings.Fields(resolved)
+	urls := push.URLs(resolved)
 	if len(urls) != 1 {
 		return "", verb.Refuse(v, verb.ByVerb, v, "git would push to the remote %s at %d URLs; the same verb pushes once it has exactly one", r.Remote, len(urls))
 	}

@@ -172,6 +172,11 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 	return nil
 }
 
+// URLs reads `git remote get-url --push --all`, which lists one URL a line.
+func URLs(out string) []string {
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' || r == '\r' })
+}
+
 // Names reports whether a remote's URL is the forge repository repo, as
 // owner/name, on the forge's host: the whole path of an https or ssh URL or
 // of an scp-style address on that host. A local path names no forge

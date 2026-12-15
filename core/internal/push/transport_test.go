@@ -282,3 +282,17 @@ func TestTheRemoteIsTheRowsRepository(t *testing.T) {
 		t.Error("a remote was named with no forge host to hold it to")
 	}
 }
+
+// git lists a remote's push URLs one per line, and a URL may hold a space.
+func TestPushURLsAreLines(t *testing.T) {
+	for out, want := range map[string]int{
+		"":                                     0,
+		"\n":                                   0,
+		"https://github.com/acme/my repo\n":    1,
+		"git@github.com:a/b.git\n/srv/b.git\n": 2,
+	} {
+		if got := URLs(out); len(got) != want {
+			t.Errorf("URLs(%q) = %q, want %d URLs", out, got, want)
+		}
+	}
+}

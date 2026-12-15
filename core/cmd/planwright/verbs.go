@@ -318,7 +318,7 @@ func kickoffRemote(ctx context.Context, env []string) (repo, pushURL, refused st
 	if err != nil {
 		return "", "", fmt.Sprintf("git's push URL for origin cannot be read: %v", err)
 	}
-	urls := strings.Fields(resolved)
+	urls := push.URLs(resolved)
 	if len(urls) != 1 {
 		return "", "", fmt.Sprintf("git would push to origin at %d URLs; the publish pushes once it has exactly one", len(urls))
 	}
