@@ -741,8 +741,9 @@ assert_contains "stub gitleaks: the failed check sends the blob to its own read"
 oldstub="$tmp/oldstub"
 mkdir -p "$oldstub"
 # The --exit-code help line matters: without it the screen reads every failed
-# run as a finding and the self-check never fails. A run without the flag
-# behaves as a working build, so a screen that stopped passing it would pass.
+# run as a finding and the self-check never fails. A run without
+# --ignore-gitleaks-allow behaves as a working build, so a screen whose scans
+# stopped passing that flag would screen the file clean and fail this case.
 cat >"$oldstub/gitleaks" <<'STUB'
 #!/bin/sh
 for a in "$@"; do
