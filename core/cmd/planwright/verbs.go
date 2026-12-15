@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"regexp"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/verb"
 )
 
@@ -131,6 +133,16 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 
 var specName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// operatorHome is the account's home from the user database: $HOME is the
+// call's, and a call that repoints it makes git's user file its own.
+var operatorHome = func() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.HomeDir
+}
+
 // gitEnv is git's environment for the kickoff publish: no variable that
 // points git at another repository or configuration, and the caller's
 // locale for the hooks a push runs (C.UTF-8 when the caller sets none).
@@ -209,6 +221,9 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 			return die("amendment %s's kickoff for %s pushes only %s%s, and this checkout is on '%s'; check that branch out and run %s", n, spec, amendment, n, current, form)
 		}
 	}
+	if msg := kickoffRemote(ctx, env); msg != "" {
+		return die("%s", msg)
+	}
 	// A full refspec: a short name is mapped through remote.origin.push,
 	// which can carry an amendment branch onto the spec branch.
 	ref := "refs/heads/" + current
@@ -223,6 +238,43 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 		return exit.ExitCode()
 	}
 	return die("git push could not run: %v", err)
+}
+
+// forgeHost is the forge a publish reaches.
+const forgeHost = "github.com"
+
+// kickoffRemote holds origin as the push verb holds a remote: nothing from
+// the call redirects the push, and origin names a repository on the forge's
+// host. It returns why the push is refused, "" when it is not.
+func kickoffRemote(ctx context.Context, env []string) string {
+	cmd := exec.CommandContext(ctx, "git", "config", "--list", "--show-scope", "--show-origin", "-z")
+	cmd.Env = env
+	b, err := cmd.Output()
+	if err != nil {
+		return fmt.Sprintf("git's settings cannot be read: %v", err)
+	}
+	settings, err := push.ParseSettings(string(b))
+	if err != nil {
+		return fmt.Sprintf("git's settings cannot be read: %v", err)
+	}
+	vars := make(map[string]string, len(env))
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		vars[k] = v
+	}
+	if refusal := push.Transport("kickoff-publish", "origin", settings, push.Env{Vars: vars, Home: operatorHome()}); refusal != nil {
+		return refusal.Reason
+	}
+	url := ""
+	for _, s := range settings {
+		if s.Key == "remote.origin.url" {
+			url = s.Value
+		}
+	}
+	if repo, ok := push.Repo(url, forgeHost); !ok || !verb.WellFormed(verb.Repo, repo) {
+		return "the remote origin is not a repository on " + forgeHost
+	}
+	return ""
 }
 
 func digits(s string) bool {

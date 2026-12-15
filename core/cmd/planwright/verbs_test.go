@@ -241,8 +241,88 @@ func TestTheKickoffPublishHoldsTheBranchAndScope(t *testing.T) {
 	}
 }
 
+const forgeURL = "https://github.com/acme/widgets.git"
+
+// forgeWorld is a hermetic git whose user file is the operator's own, and a
+// call environment carrying nothing that redirects a push.
+func forgeWorld(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		l := strings.ToLower(k)
+		if (strings.HasPrefix(k, "GIT_") && k != "GIT_CONFIG_NOSYSTEM") || (strings.HasSuffix(l, "_proxy") && l != "no_proxy") {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	if err := os.Unsetenv("GIT_CONFIG_GLOBAL"); err != nil {
+		t.Fatal(err)
+	}
+	was := operatorHome
+	operatorHome = func() string { return home }
+	t.Cleanup(func() { operatorHome = was })
+	return home
+}
+
+// onForge names the forge repository as dir's origin, which the operator's
+// own file rewrites to the local bare origin.
+func onForge(t *testing.T, home, dir, origin, remote string) {
+	t.Helper()
+	gitT(t, dir, "remote", "set-url", "origin", remote)
+	rewrite := "[url \"" + origin + "\"]\n\tinsteadOf = " + remote + "\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(rewrite), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The kickoff publish holds its remote as the push verb does: the call
+// redirects nothing, and origin is a repository on the forge's host.
+func TestTheKickoffPublishHoldsTheRemote(t *testing.T) {
+	const local, inRepo = "", "repo"
+	for _, c := range []struct {
+		name, want, remote, rewrite, envKey, envValue string
+		pushURL                                       bool
+	}{
+		{name: "a local path", want: "is not a repository on github.com", remote: local},
+		{name: "another host", want: "is not a repository on github.com", remote: "https://example.com/acme/widgets.git"},
+		{name: "an ssh command from the call", want: "GIT_SSH_COMMAND", remote: forgeURL, envKey: "GIT_SSH_COMMAND", envValue: "ssh -v"},
+		{name: "a proxy from the call", want: "HTTPS_PROXY", remote: forgeURL, envKey: "HTTPS_PROXY", envValue: "http://proxy.invalid:3128"},
+		{name: "a rewrite in the repository", want: "url.", remote: forgeURL, rewrite: inRepo},
+		{name: "a push URL in the repository", want: "remote.origin.pushurl", remote: forgeURL, pushURL: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := forgeWorld(t)
+			dir, origin := pair(t, "planwright/demo/spec")
+			switch {
+			case c.rewrite == inRepo:
+				gitT(t, dir, "remote", "set-url", "origin", c.remote)
+				gitT(t, dir, "config", "url."+origin+".insteadOf", c.remote)
+			case c.remote != local:
+				onForge(t, home, dir, origin, c.remote)
+			}
+			if c.envKey != "" {
+				t.Setenv(c.envKey, c.envValue)
+			}
+			if c.pushURL {
+				gitT(t, dir, "config", "remote.origin.pushurl", origin)
+			}
+			rc, errs := kickoff(t, dir, "", "demo")
+			if rc != exitFailed || !strings.HasPrefix(errs, "kickoff-spec-push: ") || !strings.Contains(errs, c.want) {
+				t.Errorf("exited %d printing %q, want 1 and %q", rc, errs, c.want)
+			}
+			if onOrigin(t, origin, "refs/heads/planwright/demo/spec") {
+				t.Error("the push reached the remote")
+			}
+		})
+	}
+}
+
 func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
-	hermeticGit(t)
+	home := forgeWorld(t)
 	for _, c := range []struct{ branch, scope string }{
 		{"planwright/demo/spec", ""},
 		{"planwright/demo/spec", "kickoff-demo"},
@@ -251,6 +331,7 @@ func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
 		{"planwright/demo/amendment-3", "kickoff-demo-a3-r2"},
 	} {
 		dir, origin := pair(t, c.branch)
+		onForge(t, home, dir, origin, forgeURL)
 		// An origin push mapping is not followed: the refspec is full.
 		gitT(t, dir, "config", "remote.origin.push", "refs/heads/planwright/demo/amendment-3:refs/heads/planwright/demo/spec")
 		rc, errs := kickoff(t, dir, c.scope, "demo")
@@ -270,13 +351,14 @@ func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
 // The repository's own pre-push hook runs under the caller's locale, C.UTF-8
 // when the caller sets none; git's own failure is the publish's status.
 func TestTheKickoffPublishKeepsTheCallersLocaleForHooks(t *testing.T) {
-	hermeticGit(t)
+	home := forgeWorld(t)
 	for _, c := range []struct{ lcAll, lang, want string }{
 		{"", "", "C.UTF-8"},
 		{"", "en_US.UTF-8", ""},
 		{"de_DE.UTF-8", "", "de_DE.UTF-8"},
 	} {
-		dir, _ := pair(t, "planwright/demo/spec")
+		dir, origin := pair(t, "planwright/demo/spec")
+		onForge(t, home, dir, origin, forgeURL)
 		seen := filepath.Join(t.TempDir(), "seen")
 		hook := "#!/bin/sh\nprintf '%s' \"${LC_ALL-}\" >'" + seen + "'\nexit 3\n"
 		if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte(hook), 0o700); err != nil {

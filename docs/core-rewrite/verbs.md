@@ -21,7 +21,9 @@ current behaviour meanwhile:
   cannot be started, leaves them to the script.
 - The kickoff publish runs `scripts/kickoff-spec-push.sh`. The core carries a
   port of it, `planwright kickoff-publish <spec>`, with the same messages,
-  exit codes, scope binding and hook locale. Its argument and checkout
+  exit codes, scope binding and hook locale, and holds its remote as the push
+  verb does: nothing from the call may redirect the push, and `origin` must
+  be a repository on the forge's host. Its argument and checkout
   refusals are compared side by side with the shell original under
   `core/compare/kickoff-publish/` (see [comparison.md](comparison.md)); the
   scope binding and the push itself are not among the compared cases. The

@@ -166,27 +166,36 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 // owner/name, on the forge's host: the whole path of a URL or of an
 // scp-style address on that host. A local path names no forge repository.
 func Names(remoteURL, host, repo string) bool {
-	if repo == "" || host == "" || helperURL.MatchString(remoteURL) {
-		return false
+	p, ok := Repo(remoteURL, host)
+	return ok && repo != "" && strings.EqualFold(p, repo)
+}
+
+// Repo reads the repository path a remote's URL names on the forge's host:
+// the whole path of a URL or of an scp-style address on that host.
+func Repo(remoteURL, host string) (string, bool) {
+	if host == "" || helperURL.MatchString(remoteURL) {
+		return "", false
 	}
 	var at, p string
 	switch {
 	case strings.Contains(remoteURL, "://"):
 		u, err := url.Parse(remoteURL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") {
-			return false
+			return "", false
 		}
 		at, p = u.Hostname(), strings.TrimPrefix(u.Path, "/")
 	default:
 		h, rest, ok := strings.Cut(remoteURL, ":")
 		if !ok || strings.Contains(h, "/") {
-			return false
+			return "", false
 		}
 		if _, after, found := strings.Cut(h, "@"); found {
 			h = after
 		}
 		at, p = h, rest
 	}
-	p = strings.TrimSuffix(strings.TrimSuffix(p, "/"), ".git")
-	return strings.EqualFold(at, host) && strings.EqualFold(p, repo)
+	if !strings.EqualFold(at, host) {
+		return "", false
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(p, "/"), ".git"), true
 }
