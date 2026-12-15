@@ -257,6 +257,18 @@ printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$now" 0000000000000000
 bw skill
 [ "$?" -eq 2 ] && grep -q "claimed begin's head" "$tmp/err"
 verdict $? "and its head" "out=$(cat "$tmp/out" "$tmp/err")"
+printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' 2000-01-01T00:00:00Z "$h" \
+  >"$wt/.claude/steps/$r/runner-claimed-convergence-deep"
+bw skill
+[ "$?" -eq 2 ] && grep -q "claimed begin's start" "$tmp/err"
+verdict $? "and its start" "out=$(cat "$tmp/out" "$tmp/err")"
+printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$now" "$h" >"$tmp/claim-target"
+rm -f "$wt/.claude/steps/$r/runner-claimed-convergence-deep"
+ln -s "$tmp/claim-target" "$wt/.claude/steps/$r/runner-claimed-convergence-deep"
+bw skill
+[ "$?" -eq 2 ] && grep -q -- '--start-source' "$tmp/err"
+verdict $? "a claimed begin that is a symlink counts as none" "out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$wt/.claude/steps/$r/runner-claimed-convergence-deep"
 
 # --- the skills say who records the in-session run ------------------------------
 polish="$repo_root/skills/polish/SKILL.md"

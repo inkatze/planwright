@@ -108,6 +108,12 @@ audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a begin-stamped start seconds after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:11Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start exactly the lag after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
 brec "$r" 2026-11-04T10:05:12Z
 done_at "$r" convergence
 audit --through convergence
