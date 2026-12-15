@@ -87,6 +87,7 @@ type call struct {
 
 	st       *store.Store
 	worktree string
+	gitDir   string
 }
 
 // Run answers one call of a script and returns its exit code.
@@ -249,20 +250,33 @@ func (c *call) locate(ctx context.Context) error {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return errors.New("--worktree: not a directory")
 	}
-	c.worktree = dir
+	gitDir, err := c.gitIn(ctx, dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return errors.New("--worktree: not a git work tree")
+	}
+	c.worktree, c.gitDir = dir, gitDir
 	return nil
 }
 
+// gitIn runs git in dir. None of the caller's GIT_* variables reach it: they
+// could point git at another repository, and the heads the core stamps are
+// the worktree's own.
 func (c *call) gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: git by name, with arguments this package fixes.
-	cmd.Dir, cmd.Env = dir, c.Env
+	cmd.Dir = dir
+	cmd.Env = slices.DeleteFunc(slices.Clone(c.Env), func(e string) bool { return strings.HasPrefix(e, "GIT_") })
 	out, err := cmd.Output()
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
+// gitAt runs git on the located worktree, its repository pinned.
+func (c *call) gitAt(ctx context.Context, args ...string) (string, error) {
+	return c.gitIn(ctx, c.worktree, append([]string{"--git-dir=" + c.gitDir, "--work-tree=" + c.worktree}, args...)...)
+}
+
 // head is the commit the worktree's HEAD names, as git reads it now.
 func (c *call) head(ctx context.Context) (string, error) {
-	h, err := c.gitIn(ctx, c.worktree, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	h, err := c.gitAt(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil || !oid.MatchString(h) {
 		return "", errors.New("git reads no commit at the worktree's HEAD")
 	}

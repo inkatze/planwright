@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -571,6 +572,23 @@ func TestTheStartHandedToTheBody(t *testing.T) {
 		if got := c.passable(); got != "2026-01-05T"+want+"Z" {
 			t.Errorf("at %s the body is handed %s, want %s", at, got, want)
 		}
+	}
+}
+
+// REQ-C1.2: the head the core stamps is the worktree's as git reads it there,
+// whatever repository the caller's GIT_* variables point at.
+func TestTheCoreReadsTheWorktreesOwnGit(t *testing.T) {
+	t.Parallel()
+	f, other := build(t, repoRoot(t)), build(t, repoRoot(t))
+	other.commit("elsewhere")
+	f.rec.Env = append(slices.Clone(f.env), "GIT_DIR="+filepath.Join(other.wt, ".git"), "GIT_WORK_TREE="+other.wt,
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.worktree", "GIT_CONFIG_VALUE_0="+other.wt)
+	c := &call{Recorder: f.rec}
+	if err := c.locate(t.Context()); err != nil || c.worktree != f.wt {
+		t.Fatalf("located %q, %v; want %q", c.worktree, err, f.wt)
+	}
+	if head, err := c.head(t.Context()); err != nil || head != f.git("rev-parse", "HEAD") {
+		t.Errorf("the core read head %q, %v; the worktree's is %q", head, err, f.git("rev-parse", "HEAD"))
 	}
 }
 

@@ -105,7 +105,7 @@ func (c *call) newRun(ctx context.Context) int {
 		return rc
 	}
 	id := strings.TrimSpace(out.String())
-	branch, _ := c.gitIn(ctx, c.worktree, "branch", "--show-current")
+	branch, _ := c.gitAt(ctx, "branch", "--show-current")
 	unit := store.StepUnit{Worktree: c.worktree, Branch: branch, Kind: c.env("PLANWRIGHT_STEP_UNIT_KIND")}
 	if err := c.st.OpenStepRun(ctx, unit, id, store.StepLive); err != nil {
 		return c.fail(exitFailed, err)
