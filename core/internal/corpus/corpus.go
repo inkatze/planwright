@@ -292,11 +292,6 @@ func (l *loader) reserved(line string) error {
 	return l.add("reserved", f[0], f[0]+"/"+kind, f[1], f[2], s, commandOrTool(s))
 }
 
-// harnessAct marks a tower entry the guard has no act for: a profile-floor
-// deny the harness's own permission rule holds, so no floor fixture. Only an
-// entry row may name it.
-const harnessAct = "harness"
-
 func (l *loader) tower(line string) error {
 	f := strings.Split(line, "\t")
 	if len(f) != 4 {
@@ -304,9 +299,6 @@ func (l *loader) tower(line string) error {
 	}
 	switch f[0] {
 	case "entry":
-		if f[2] == harnessAct {
-			return nil
-		}
 		return l.add("tower", f[2], f[2], "tower", notFloor, f[3], commandOrTool(f[3]))
 	case "spelling":
 		return l.add("tower", f[1], f[1], "tower", notFloor, f[3], commandOrTool(f[3]))
