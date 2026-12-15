@@ -6,7 +6,8 @@
 # doctrine/custom-steps.md is the normative home of every rule applied here
 # (*Hosting*, *Expensive checks*, *Resume continuation*, *Records*); this
 # header pins the mechanics it delegates. Skill and prompt steps stay with the
-# runner session; scripts/step-record.sh owns every record read and write,
+# runner session, which times an in-session one through begin and end;
+# scripts/step-record.sh owns every record read and write,
 # scripts/step-pool.sh every slot, scripts/resolve-steps.sh every resolution
 # and context rendering.
 #
@@ -20,9 +21,13 @@
 #   step-run.sh [--worktree <dir>] begin --run <id> --point <point>
 #       --step <id> --owner <pid> [--refire-of <point>] [--backend <name>]
 #       [--session <id>]
+#   step-run.sh [--worktree <dir>] begin --run <id> --point <point>
+#       --step <id> [--degraded <backend>] [--session <id>]   (skill, prompt)
 #   step-run.sh [--worktree <dir>] end --run <id> --point <point>
 #       --step <id> --exit <code> [--timed-out <seconds>] [--output <file>]
 #       [--session <id>]
+#   step-run.sh [--worktree <dir>] end --run <id> --point <point>
+#       --step <id> --outcome <outcome> [--output <file>] [--session <id>]
 #   step-run.sh [--worktree <dir>] audit --through <point> [--head <sha>]
 #       [--base <rev>]
 #
@@ -97,6 +102,16 @@
 #           nothing again. The re-fire, backend, owner, pool, target, and
 #           hosting come from begin, never the resolved row; end refuses the
 #           flags.
+#           A skill or prompt step the unit's own session hosts (its row
+#           in-session, or isolated with --degraded naming the backend that
+#           could not spawn a session) takes begin and end too, with no slot,
+#           backend, re-fire, or line: begin stamps the start and head and
+#           prints `begun<TAB><start><TAB>in-session<TAB><session>`; end
+#           --outcome (passed, applied, halted, or failed: the step's own
+#           handoff) writes the record with start source `begin`, so the
+#           truth check judges the outcome against the head move. end exits
+#           0 for passed or applied, 1 otherwise; --exit and --timed-out are
+#           a command's, --outcome a skill's or prompt's.
 # audit     read-only: compare the configured cadence with the records, so a
 #           hand-on boundary catches a skipped point or step whoever skipped
 #           it. Resolves the in-run points from pre-implementation through
@@ -707,7 +722,10 @@ row_of() {
   IFS=$TAB read -r ROW_DECISION _ _ _ _ ROW_TARGET ROW_HOSTING ROW_KIND ROW_ARGS _ ROW_TIMEOUT \
     _ ROW_LOCATION ROW_POOL ROW_PATHS ROW_REFIRE <<<"$row"
   [ "$ROW_DECISION" = run ] || die 2 "step $3 did not resolve to run"
-  [ "$ROW_KIND" = command ] || die 2 "step $3 is not a command step"
+  case ${4:-command}:$ROW_KIND in
+    *:command | session:skill | session:prompt) ;;
+    *) die 2 "step $3 is not a command step" ;;
+  esac
   [ "$ROW_ARGS" != - ] || ROW_ARGS=''
   [ "$ROW_TIMEOUT" != - ] || ROW_TIMEOUT=''
   [ -z "$ROW_TIMEOUT" ] || [[ $ROW_TIMEOUT =~ ^[1-9][0-9]{0,8}$ ]] || die 2 "step $3's resolved timeout is not whole seconds"
@@ -717,14 +735,17 @@ row_of() {
 
 parse_step_args() {
   RUN='' POINT='' STEP='' REFIRE_OF='' BACKEND='' OWNER='' SESSION='' EXIT_CODE='' TIMED_OUT='' OUTPUT=''
+  OUTCOME='' DEGRADED=''
   while [ $# -gt 0 ]; do
     case $1 in
-      --run | --point | --step | --refire-of | --backend | --owner | --session | --exit | --timed-out | --output)
+      --run | --point | --step | --refire-of | --backend | --owner | --session | --exit | --timed-out | --output | --outcome | --degraded)
         [ $# -ge 2 ] || usage
         ;;
       *) usage ;;
     esac
     case $1 in
+      --outcome) OUTCOME=$2 ;;
+      --degraded) DEGRADED=$2 ;;
       --run) RUN=$2 ;;
       --point) POINT=$2 ;;
       --step) STEP=$2 ;;
@@ -745,6 +766,12 @@ parse_step_args() {
     || die 2 "--backend: not a backend name"
   [ -z "$SESSION" ] || [[ $SESSION =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || die 2 "--session: not a session id"
   [ -z "$OWNER" ] || [[ $OWNER =~ ^[1-9][0-9]{0,9}$ ]] || die 2 "--owner: not a process id"
+  [ -z "$DEGRADED" ] || { [[ $DEGRADED =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ "${#DEGRADED}" -le 64 ]; } \
+    || die 2 "--degraded: not a backend name"
+  case $OUTCOME in
+    '' | passed | applied | halted | failed) ;;
+    *) die 2 "--outcome: not passed, applied, halted, or failed" ;;
+  esac
   CTX_POINT=$POINT
   ROW_RUN=$RUN ROW_POINT=$POINT
   if [ -n "$REFIRE_OF" ]; then
@@ -760,7 +787,20 @@ parse_step_args() {
 # taken when it is not the verb's hosting or, for a re-fire, not a step that
 # declares one or one this run already re-fired.
 load_row() {
-  row_of "$ROW_RUN" "$ROW_POINT" "$STEP"
+  row_of "$ROW_RUN" "$ROW_POINT" "$STEP" "$1"
+  if [ "$ROW_KIND" != command ]; then
+    [ -z "$REFIRE_OF$BACKEND$OWNER" ] \
+      || die 2 "a $ROW_KIND step takes no re-fire, backend, or slot owner: it runs in the unit's own session"
+    case $ROW_HOSTING:$DEGRADED in
+      in-session:) ;;
+      isolated:?*) ;;
+      isolated:) die 2 "step $STEP is hosted isolated: launch its session, or name the backend that could not spawn one in --degraded" ;;
+      in-session:?*) die 2 "--degraded: step $STEP is declared in-session, so nothing degraded" ;;
+      *) die 2 "step $STEP is hosted $ROW_HOSTING, which resumes another session; record it from that session's handoff" ;;
+    esac
+    return
+  fi
+  [ -z "$DEGRADED" ] || die 2 "--degraded: a command step runs where it is declared"
   case $1:$ROW_HOSTING in
     isolated:isolated | session:in-session | session:continue) ;;
     isolated:*) die 2 "step $STEP is hosted $ROW_HOSTING; use begin and end" ;;
@@ -887,7 +927,9 @@ prepare() {
 # finish <outcome> <output-file> [<exit>]: release a taken slot, then write
 # the record and print the result line; exit 1 unless passed (or <exit>).
 finish() {
-  local outcome=$1 output=$2 end_head out session_args=() released=0 was_held=$SLOT_HELD
+  local outcome=$1 output=$2 end_head out session_args=() released=0 was_held=$SLOT_HELD kind_args
+  kind_args=(--kind "${REC_KIND:-command}")
+  [ "${REC_KIND:-command}" = command ] || kind_args+=(--start-source begin ${DEGRADED:+--degraded "$DEGRADED"})
   release_slot || released=1
   if [ -n "$was_held" ] && [ "$released" -eq 0 ] && [ -f "$PENDING" ] && [ ! -L "$PENDING" ]; then
     sed 's/^state\ttaken$/state\treleased/' "$PENDING" >"$work/pending-released" \
@@ -895,7 +937,7 @@ finish() {
   fi
   end_head=$(rgit rev-parse --verify -q 'HEAD^{commit}') || die 4 "cannot read the worktree's HEAD"
   [ -z "$SESSION" ] || session_args=(--session "$SESSION")
-  out=$(sr write --run "$RUN" --point "$CTX_POINT" --step "$STEP" --kind command \
+  out=$(sr write --run "$RUN" --point "$CTX_POINT" --step "$STEP" "${kind_args[@]}" \
     --target "$ROW_TARGET" --hosting "$ROW_HOSTING" --backend "$BACKEND" ${session_args[@]+"${session_args[@]}"} \
     --head "$HEAD0" --end-head "$end_head" --start "$START" --outcome "$outcome" \
     --excerpt-file "$output" --output "$output" ${POOL_ARGS[@]+"${POOL_ARGS[@]}"} ${FP_ARGS[@]+"${FP_ARGS[@]}"} \
@@ -906,7 +948,10 @@ finish() {
     die 4 "the slot of pool $ROW_POOL could not be released for pid $OWNER"
   fi
   [ -z "${3:-}" ] || exit "$3"
-  [ "$outcome" = passed ] || exit 1
+  case ${REC_KIND:-command}:$outcome in
+    *:passed | skill:applied | prompt:applied) exit 0 ;;
+  esac
+  exit 1
 }
 
 # new_output: a fresh output file under the run, opening with any warning the
@@ -1064,12 +1109,30 @@ cmd_command() {
   if [ "$rc" -eq 0 ]; then finish passed "$o"; else finish failed "$o"; fi
 }
 
+# begin_session_step: begin's skill and prompt arm, after load_row. The start
+# is this script's clock, so the record end writes needs no hand-set time.
+begin_session_step() {
+  local o
+  START=$(stamp)
+  HEAD0=$(rgit rev-parse --verify -q 'HEAD^{commit}') || die 4 "cannot read the worktree's HEAD"
+  o=$(new_output) || exit $?
+  printf 'state\tnone\nkind\t%s\nstart\t%s\nhead\t%s\nbackend\tin-session\nsession\t%s\ndegraded\t%s\noutput\t%s\ntarget\t%s\nhosting\tin-session\n' \
+    "$ROW_KIND" "$START" "$HEAD0" "$SESSION" "$DEGRADED" "$o" "$ROW_TARGET" >"$work/pending" \
+    || die 4 "cannot write runner state"
+  put_state "$PENDING" <"$work/pending"
+  printf 'begun\t%s\tin-session\t%s\n' "$START" "${SESSION:--}"
+}
+
 cmd_begin() {
   parse_step_args "$@"
-  [ -n "$OWNER" ] || die 2 "--owner: required, the unit session's process"
-  [ -z "$EXIT_CODE$TIMED_OUT$OUTPUT" ] || usage
+  [ -z "$EXIT_CODE$TIMED_OUT$OUTPUT$OUTCOME" ] || usage
   [ ! -e "$PENDING" ] && [ ! -L "$PENDING" ] || die 2 "step $STEP at $CTX_POINT in run $RUN already has a pending begin; run end first"
   load_row session
+  if [ "$ROW_KIND" != command ]; then
+    begin_session_step
+    return
+  fi
+  [ -n "$OWNER" ] || die 2 "--owner: required, the unit session's process"
   prepare
   [ "$STATE" != skipped ] || exit 0
   local o
@@ -1097,15 +1160,27 @@ cmd_begin() {
 
 cmd_end() {
   parse_step_args "$@"
-  [[ $EXIT_CODE =~ ^[0-9]{1,3}$ ]] || die 2 "--exit: not an exit code"
-  [ -z "$TIMED_OUT" ] || [[ $TIMED_OUT =~ ^[1-9][0-9]{0,8}$ ]] || die 2 "--timed-out: not whole seconds"
-  [ -z "$REFIRE_OF$BACKEND$OWNER" ] || die 2 "end takes the re-fire, backend, and owner from begin"
+  [ -z "$REFIRE_OF$BACKEND$OWNER$DEGRADED" ] || die 2 "end takes the re-fire, backend, owner, and degradation from begin"
   [ -f "$PENDING" ] && [ ! -L "$PENDING" ] || die 2 "no pending begin for $STEP at $CTX_POINT in run $RUN"
   local k v fp='' digest='' o='' pool=''
-  ROW_TARGET='' ROW_HOSTING=''
+  ROW_TARGET='' ROW_HOSTING='' REC_KIND=command
   HOLDER_ARGS=()
+  REC_KIND=$(awk -F '\t' '$1 == "kind" { print $2; exit }' "$PENDING")
+  case ${REC_KIND:=command} in
+    command)
+      [ -z "$OUTCOME" ] || die 2 "--outcome: a command step's outcome is its --exit"
+      [[ $EXIT_CODE =~ ^[0-9]{1,3}$ ]] || die 2 "--exit: not an exit code"
+      [ -z "$TIMED_OUT" ] || [[ $TIMED_OUT =~ ^[1-9][0-9]{0,8}$ ]] || die 2 "--timed-out: not whole seconds"
+      ;;
+    skill | prompt)
+      [ -z "$EXIT_CODE$TIMED_OUT" ] || die 2 "--exit, --timed-out: a $REC_KIND step's outcome is its --outcome"
+      [ -n "$OUTCOME" ] || die 2 "--outcome: required for a $REC_KIND step"
+      ;;
+    *) die 4 "the pending begin for $STEP names no step kind this script records" ;;
+  esac
   while IFS=$TAB read -r k v; do
     case $k in
+      degraded) DEGRADED=$v ;;
       state) STATE=$v ;;
       owner) OWNER=$v ;;
       slot) SLOT=$v ;;
@@ -1148,6 +1223,7 @@ cmd_end() {
   if [ -n "$OUTPUT" ]; then
     cat -- "$OUTPUT" >>"$o" 2>/dev/null || printf 'step-run: the output file could not be read\n' >>"$o"
   fi
+  [ "$REC_KIND" = command ] || finish "$OUTCOME" "$o"
   if [ -n "$TIMED_OUT" ]; then
     printf "step-run: timed out after %ss; ended by the session's shell tool\n" "$TIMED_OUT" >>"$o"
     finish failed "$o"

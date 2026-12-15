@@ -7,7 +7,7 @@ description: >
   Needs-human-judgment forks remain, then hand off. Local-only: never pushes,
   never creates a PR. Pass --nested when invoked from a parent skill (such as
   /execute-task) that owns the handoff.
-argument-hint: "[--nested]"
+argument-hint: "[--nested [--step-run <run> [--degraded <backend>]]]"
 ---
 
 # /polish
@@ -56,6 +56,21 @@ The loop behaves identically in both modes. Nested
 invocation is in-session skill composition (REQ-E2.2, D-13): one session, one
 context, hooks fire once per actual tool call, not once per skill layer.
 Record the resolved mode in every iteration summary.
+
+**Its own step record.** Nested with `--step-run <run>` (the parent hosting
+this run as an in-session step), the loop records itself, so nobody sets its
+times by hand. Before pre-flight run
+`scripts/step-run.sh begin --run <run> --point <point> --step <id>`, the
+point and id being the preamble's `PLANWRIGHT_STEP_POINT` and
+`PLANWRIGHT_STEP_ID`, adding `--degraded <backend>` when given one. Once the
+handoff file is written, run `scripts/step-run.sh end` with the same three
+and `--outcome <outcome> --output <worktree>/.claude/polish-audit.md`. The
+outcome is the run's true one: a normal exit (converged, or handed off with
+queued forks) with the head moved since begin is `applied`, unmoved `passed`;
+a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
+`halted`; every safety stop, the iteration cap or one the parent set
+included, is `failed`. A refused `end` goes into the handoff, never retried
+with another outcome. The point's completion record stays the parent's.
 
 ## Pre-flight
 
