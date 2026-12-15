@@ -1458,13 +1458,15 @@ _pw_lock_take_link() {
     _pw_lock_displace "$_pwm_lock" taken "$_pwm_token" note || _pwm_rc=$?
     [ "$_pwm_rc" -ne 0 ] || break
     _pw_lock_aside_drop "$_pwm_token"
-    if [ "$_pwm_rc" -eq 1 ] && _pw_lock_read "$_pwm_lock" \
-      && [ "$_pw_lock_read_out" = "$_pwm_token" ]; then
-      _pwm_try=$((_pwm_try + 1))
-      [ "$_pwm_try" -lt 3 ] || return 2
-      continue
-    fi
-    return "$_pwm_rc"
+    [ "$_pwm_rc" -eq 1 ] || return "$_pwm_rc"
+    _pw_lock_read "$_pwm_lock"
+    case $? in
+      0) [ "$_pw_lock_read_out" = "$_pwm_token" ] || return 1 ;;
+      1) return 1 ;;
+      *) return 2 ;;
+    esac
+    _pwm_try=$((_pwm_try + 1))
+    [ "$_pwm_try" -lt 3 ] || return 2
   done
   _pwm_taken=$_pw_lock_displaced
   _pw_lock_read "$_pwm_taken"

@@ -2602,6 +2602,28 @@ out="$(run_sh x 'cd "$1" || exit 9
 assert_eq "a link that will not read is kept, never forgotten" "release=2 kept" "$out"
 assert_eq "and it is still on disk" "1" "$(sg_left 'hk-never.lock')"
 rm -rf "$tmp"/hk-never.lock*
+# A move that did not land, followed by a look that will not read, is the same:
+# the link standing at the path is not somebody else's.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-mvread.lock >/dev/null || exit 9
+  mv() { : >./hkmv.mark; return 1; }
+  readlink() { [ ! -e ./hkmv.mark ] || return 1; command readlink "$@"; }
+  pw_lock_release ./hk-mvread.lock 2>/dev/null
+  printf "release=%s " "$?"
+  if _pw_lock_lookup ./hk-mvread.lock; then printf "kept\n"; else printf "forgotten\n"; fi')"
+assert_eq "a failed move then an unread look reports the hold as still held" "release=2 kept" "$out"
+assert_eq "and the lock is still on disk" "1" "$(sg_left 'hk-mvread.lock')"
+rm -rf "$tmp"/hk-mvread.lock* "$tmp/hkmv.mark"
+# A move that never lands gives up as still held rather than spinning.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-mvcap.lock >/dev/null || exit 9
+  mv() { return 1; }
+  pw_lock_release ./hk-mvcap.lock 2>/dev/null
+  printf "release=%s " "$?"
+  if _pw_lock_lookup ./hk-mvcap.lock; then printf "kept\n"; else printf "forgotten\n"; fi')"
+assert_eq "a move that never lands reports the hold as still held" "release=2 kept" "$out"
+assert_eq "and leaves the lock where it was" "1" "$(sg_left 'hk-mvcap.lock')"
+rm -rf "$tmp"/hk-mvcap.lock*
 
 if [ "$failures" -eq 0 ]; then
   echo "All lock-lib tests passed."
