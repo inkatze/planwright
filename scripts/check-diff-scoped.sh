@@ -33,7 +33,7 @@
 #
 # Each test runs as scripts/run-tests.sh runs a file: the root and
 # configuration variables tests/lib/hermetic-env.sh clears are unset;
-# PLANWRIGHT_FLEET_STATE_DIR, and CLAUDE_PLUGIN_DATA and CLAUDE_DIR when set,
+# PLANWRIGHT_FLEET_STATE_DIR and CLAUDE_DIR, and CLAUDE_PLUGIN_DATA when set,
 # point at a sentinel home of its own, and a test that creates anything there
 # fails, since under a fleet worker it would have written the operator's real
 # state; and SPEC_WALKTHROUGH_DOT_TIMEOUT defaults to the suite's load
