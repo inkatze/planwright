@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -335,15 +334,10 @@ func (g *GH) EditPull(ctx context.Context, repo, n string, e Edit) error {
 	if len(e.Remove) == 0 {
 		return nil
 	}
-	p, err := g.Pull(ctx, repo, n)
-	if err != nil {
-		return fmt.Errorf("reading the labels: %w", err)
-	}
 	for _, l := range e.Remove {
-		if !slices.Contains(p.Labels, l) {
-			continue
-		}
-		if err := g.post(ctx, nil, "api", "--method", "DELETE", "repos/"+repo+"/issues/"+n+"/labels/"+url.PathEscape(l)); err != nil {
+		err := g.post(ctx, nil, "api", "--method", "DELETE", "repos/"+repo+"/issues/"+n+"/labels/"+url.PathEscape(l))
+		// A label already gone is removed; the forge matches names in any case.
+		if err != nil && !strings.Contains(err.Error(), "Label does not exist (HTTP 404)") {
 			return fmt.Errorf("removing the label %q: %w", l, err)
 		}
 	}

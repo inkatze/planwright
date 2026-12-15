@@ -26,6 +26,7 @@ type fake struct {
 	fail     map[string]bool
 	notFound map[string]bool
 	hidden   map[string]bool
+	gone     map[string]bool
 	sent     []sent
 }
 
@@ -35,6 +36,11 @@ func (f *fake) run(_ context.Context, stdin []byte, args ...string) ([]byte, err
 	for k := range f.notFound {
 		if strings.Contains(line, k) {
 			return nil, errors.New("gh: exit status 1: gh: Branch not protected (HTTP 404)")
+		}
+	}
+	for k := range f.gone {
+		if strings.Contains(line, k) {
+			return nil, errors.New("gh: exit status 1: gh: Label does not exist (HTTP 404)")
 		}
 	}
 	for k := range f.hidden {
@@ -334,14 +340,25 @@ func TestALabelIsRemovedOnItsOwn(t *testing.T) {
 	if err := g.EditPull(t.Context(), repo, "7", Edit{Add: []string{"x"}, Remove: []string{"a"}}); err == nil || !strings.Contains(err.Error(), "adding the labels") {
 		t.Errorf("a failed label add: %v", err)
 	}
+	// The forge matches a label's name in any case, and a label already gone
+	// is removed; a removal the forge refuses otherwise is named.
 	f.fail = nil
 	f.sent = nil
-	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"not there"}}); err != nil || len(f.sent) != 1 {
-		t.Errorf("removing a label the pull request lacks sent %+v, %v", f.sent, err)
+	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"Autorelease: Pending"}}); err != nil || len(f.sent) != 1 ||
+		f.sent[0].args != "api --method DELETE repos/acme/widgets/issues/7/labels/Autorelease:%20Pending" {
+		t.Errorf("removing a label in another case sent %+v, %v", f.sent, err)
 	}
-	f.fail = map[string]bool{"pulls/7": true}
+	f.gone = map[string]bool{"labels/gone": true}
+	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"gone"}}); err != nil {
+		t.Errorf("a label already gone: %v", err)
+	}
+	f.gone, f.hidden = nil, map[string]bool{"labels/a": true}
 	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"a"}}); err == nil {
-		t.Error("labels that cannot be read were removed")
+		t.Error("a pull request the token cannot see had its label removed")
+	}
+	f.hidden, f.fail = nil, map[string]bool{"DELETE": true}
+	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"a"}}); err == nil || !strings.Contains(err.Error(), `removing the label "a"`) {
+		t.Errorf("a refused removal: %v", err)
 	}
 }
 
