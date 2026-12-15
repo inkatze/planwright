@@ -137,10 +137,19 @@ func TestTheCallCarriesOnlyWhatAPushMay(t *testing.T) {
 	for _, name := range []string{
 		"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_TRACE_PACKET",
 		"GIT_TRACE2_EVENT", "GIT_NEW_THING", "GIT_DIR", "Http_Proxy", "HTTP_PROXY",
+		"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
+		"DYLD_LIBRARY_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE",
 	} {
 		vars := map[string]string{"HOME": home, name: "x"}
 		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r == nil {
 			t.Errorf("the environment variable %s passed", name)
+		}
+	}
+	// git turns TLS verification off when GIT_SSL_NO_VERIFY merely exists.
+	for _, name := range []string{"GIT_SSL_NO_VERIFY", "GIT_SSH_COMMAND", "https_proxy"} {
+		vars := map[string]string{"HOME": home, name: ""}
+		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r == nil {
+			t.Errorf("the empty environment variable %s passed", name)
 		}
 	}
 	for _, name := range []string{

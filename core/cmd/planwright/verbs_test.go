@@ -267,16 +267,19 @@ func forgeWorld(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// A variable the transport check refuses is unset, not blanked: set but
+	// empty, it still refuses.
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		l := strings.ToLower(k)
-		if (strings.HasPrefix(k, "GIT_") && k != "GIT_CONFIG_NOSYSTEM") || (strings.HasSuffix(l, "_proxy") && l != "no_proxy") {
+		if (strings.HasPrefix(k, "GIT_") && k != "GIT_CONFIG_NOSYSTEM") || (strings.HasSuffix(l, "_proxy") && l != "no_proxy") ||
+			strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || strings.HasPrefix(k, "SSH_ASKPASS") ||
+			strings.HasPrefix(k, "SSL_CERT_") || k == "CURL_CA_BUNDLE" {
 			t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", "")
-	if err := os.Unsetenv("GIT_CONFIG_GLOBAL"); err != nil {
-		t.Fatal(err)
 	}
 	was := operatorHome
 	operatorHome = func() string { return home }
