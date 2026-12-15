@@ -21,7 +21,7 @@ lefthook = "2.1.11"
 # Builds and tests the core executable under core/. A
 # contributor or CI job that never touches core/ still installs it; an
 # adopter never does, since the core ships prebuilt.
-go = "1.27.4"
+go = "1.27.5"
 # Lints the core under core/ (lint:go, core/.golangci.yml). Built with a Go
 # of at least the module's language version (major.minor), or it refuses the
 # module.
