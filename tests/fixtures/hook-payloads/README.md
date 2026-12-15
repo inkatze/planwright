@@ -61,7 +61,8 @@ text it gives the model: a handler may return
 `{"hookSpecificOutput":{"hookEventName":"PermissionDenied","retry":true}}` to
 allow one more try, so a silent handler leaves the denial standing. Its
 reader, `planwright hook permissiondenied`, uses `session_id`, `tool_name`,
-`tool_input`, `tool_use_id`, `cwd` and `reason`.
+`tool_input`, `tool_use_id`, `cwd`, `agent_id` (present only when set, and
+then the session is logged as a subagent) and `reason`.
 
 ## The asymmetry that caused the outage
 

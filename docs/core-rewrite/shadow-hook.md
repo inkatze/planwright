@@ -98,15 +98,22 @@ when it is the user's own, complete and not from the clock's future.
 ## The report
 
 ```sh
-libexec/planwright shadow report --store <dir> [--events <dir>] [--window <duration>] [--until <time>]
+libexec/planwright shadow report --store <dir> [--root <dir>] [--events <dir>] [--window <duration>] [--until <time>]
 ```
 
-It reads the decisions logged in the window (default: the
-`core_replay_window` setting) and prints tab-separated rows:
+`--root` defaults to `PLANWRIGHT_ROOT`, which the launcher sets; the
+executable run directly needs one or the other. A `--store` that holds no
+store is refused rather than created. The report reads the tool-call
+decisions the hook logged in the window (default: the `core_replay_window`
+setting; other entries in the log, a live switch's flips among them, are not
+counted) and prints tab-separated rows:
 
+- `code` (the executable's version and revision), `window` (its start and
+  end) and `setting` (the window setting's value and where it came from).
 - `decisions`, then one `type` row per session type with its count, `untyped`
-  and, when a type logged nothing, an `unseen` row naming it. A window that
-  will decide permissions needs every type seen.
+  and, when any type logged nothing, one `unseen` row naming those types,
+  comma-separated. A window that will decide permissions needs every type
+  seen.
 - `floor-disagreement` rows first of the listed decisions: an allow of a call
   the floor holds, or an allow of a call a hook refused. Any one fails the
   report (exit 1).

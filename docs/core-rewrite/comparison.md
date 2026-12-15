@@ -7,7 +7,9 @@ one harness, `scripts/core-compare.sh`, over cases the slice records.
 
 ## A slice's recorded cases
 
-Each slice keeps one directory, `core/compare/<slice>/`:
+Each slice keeps one directory, `core/compare/<slice>/` (or, for a slice
+whose core side needs the executable, one with its own test's fixtures; see
+below):
 
 ```text
 core/compare/<slice>/
@@ -154,8 +156,10 @@ or one missing `Time::HiRes` with a monotonic clock, `POSIX` or `File::Path`;
 
 ## What a slice does
 
-1. Record its cases under `core/compare/<slice>/`, covering every documented
-   exit code and the entry point's usual calls.
+1. Record its cases under `core/compare/<slice>/` (a slice whose core side
+   needs the executable: with its own test's fixtures), covering every
+   documented exit code and the entry point's usual calls.
 2. Run `record`, review `comparison.tsv` (every row `same`) and commit it.
-3. Let the suite's `check` pass on every platform before the shim replaces the
-   body. Removing the shell original stays a human-directed step.
+3. Let the suite's `check` (or, for a slice kept with its test, that test)
+   pass on every platform before the shim replaces the body. Removing the
+   shell original stays a human-directed step.
