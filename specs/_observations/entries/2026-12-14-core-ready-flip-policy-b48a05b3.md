@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] Follow-up flight: core/internal/verb Validate never reads ready_flip_policy for the ready-flip verb, while MergeAdmit reads merge_policy; under ready_flip_policy: human the core has no path that carries the operator yes for a flip (core-rewrite REQ-A1.6, REQ-C1.11). Predates the core-rewrite Task 6 re-polish range.
