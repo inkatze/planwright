@@ -211,7 +211,7 @@ func (c *call) replace(ctx context.Context) int {
 // report for it.
 func (c *call) child(ctx context.Context, path string, args []string, stdout io.Writer) int {
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: a retained body under the root the launcher names, with its caller's arguments as the script took them.
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Dir, c.Env, c.In, stdout, c.Err
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Dir, c.bodyEnv(), c.In, stdout, c.Err
 	// A body may leave a helper behind holding its streams; what the body
 	// itself wrote is read by then, and the helper is not waited for.
 	cmd.WaitDelay = leftBehind
@@ -304,9 +304,42 @@ func (c *call) locate(ctx context.Context) error {
 func (c *call) gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: git by name, with arguments this package fixes.
 	cmd.Dir = dir
-	cmd.Env = slices.DeleteFunc(slices.Clone(c.Env), func(e string) bool { return strings.HasPrefix(e, "GIT_") })
+	cmd.Env = c.gitEnv()
 	out, err := cmd.Output()
 	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// gitHardening is what the core's git runs under in place of the caller's
+// git settings: no hooks, monitor, transport, lazy fetch or replace refs.
+var gitHardening = []string{
+	"GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none",
+	"GIT_CONFIG_COUNT=3",
+	"GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=false",
+	"GIT_CONFIG_KEY_1=core.hooksPath", "GIT_CONFIG_VALUE_1=/dev/null",
+	"GIT_CONFIG_KEY_2=protocol.allow", "GIT_CONFIG_VALUE_2=never",
+}
+
+// gitEnv is the environment of the core's git: the caller's, with none of
+// its GIT_* variables and the hardening in their place.
+func (c *call) gitEnv() []string {
+	env := slices.DeleteFunc(slices.Clone(c.Env), func(e string) bool { return strings.HasPrefix(e, "GIT_") })
+	return append(env, gitHardening...)
+}
+
+// gitLocation are the variables that point git at another repository.
+var gitLocation = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
+// bodyEnv is the environment of a retained body the core runs and reads
+// back: the caller's, less what would point the body's git at another
+// repository than the one the core located.
+func (c *call) bodyEnv() []string {
+	return slices.DeleteFunc(slices.Clone(c.Env), func(e string) bool {
+		name, _, _ := strings.Cut(e, "=")
+		return slices.Contains(gitLocation, name)
+	})
 }
 
 // gitAt runs git on the located worktree, its repository pinned.
