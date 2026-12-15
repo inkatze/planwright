@@ -549,8 +549,9 @@ keep_fail() {
   park 13 base-keep-failed "$1$why"
 }
 
-# keep_base <first-parent> <expected-tree> <dirty-before> — after a base-merge
-# commit at HEAD of <first-parent> and the base, whose merge result was
+# keep_base <first-parent> <expected-tree> <dirty-before> <base-commit> — after
+# a base-merge commit at HEAD of <first-parent> and <base-commit>, whose merge
+# result was
 # <expected-tree>, restore what the hooks changed of the base's entries.
 # <dirty-before> is a file of NUL-terminated paths. Prints the kept record when
 # the commit was replaced; any failure parks (exit 13).
@@ -561,8 +562,8 @@ keep_base() {
   if ! parents=$(git -C "$repo" log -1 --format=%P "$m") || ! base=$(git -C "$repo" rev-parse --verify -q "$m^2"); then
     park 13 base-keep-failed "HEAD ($m) is not a merge with a base parent; a hook may have moved HEAD past the merge commit, whose base files are then unchecked"
   fi
-  [ "$(git -C "$repo" rev-parse --verify -q "$m^1")" = "$p1" ] \
-    || park 13 base-keep-failed "HEAD ($m) is not the merge commit just made on $p1; a hook may have moved HEAD past it, so its base files are unchecked"
+  [ "$(git -C "$repo" rev-parse --verify -q "$m^1")" = "$p1" ] && [ "$base" = "$4" ] \
+    || park 13 base-keep-failed "HEAD ($m) is not the merge of $4 just made on $p1; a hook may have moved HEAD past it, so its base files are unchecked"
   # Nothing to keep, and nothing dirty to restore: no scratch is needed.
   drc=0
   git -C "$repo" diff-tree --quiet "$expected" "$m^{tree}" 2>/dev/null || drc=$?
@@ -695,7 +696,7 @@ EOF
     die 12 resolution-failed "git commit refused the resolution, and the merge is still in progress: $(printf '%s' "$commit_err" | tr '\n' ' ' | scrub)"
   fi
   rm -f "$resolve_state" "$resolve_state.index"
-  keep_base "$p1" "$expected" "$msg.dirty"
+  keep_base "$p1" "$expected" "$msg.dirty" "$merge_target"
   head=$(git -C "$repo" rev-parse HEAD)
   ps=$(git -C "$repo" log -1 --format='%(trailers:key=Planwright-Sign-Off,valueonly)' | tr -d '\n')
   printf 'resolution\t%s\t%s\n' "$head" "$ps"
@@ -744,7 +745,7 @@ if [ "$mode" = merge-commit ]; then
   if ! commit_err=$(hook_git -C "$repo" commit -q --no-edit 2>&1 >/dev/null); then
     die 12 merge-commit-failed "git commit refused the merge, and it is still in progress: $(printf '%s' "$commit_err" | tr '\n' ' ' | scrub)"
   fi
-  keep_base "$p1" "$expected" /dev/null
+  keep_base "$p1" "$expected" /dev/null "$target"
   printf 'sync\tmerged\t%s\n' "$(git -C "$repo" rev-parse HEAD)"
   exit 0
 fi
@@ -1014,7 +1015,7 @@ merge_err=$(hook_git -C "$repo" -c merge.ff=true merge --no-edit FETCH_HEAD 2>&1
 
 # git's own merge commit is the tree the merge made, whatever a
 # pre-merge-commit hook staged, so only the hooks' leftovers need restoring.
-[ "$kind" != merged ] || keep_base "$pre_head" "$(git -C "$repo" rev-parse 'HEAD^{tree}')" /dev/null
+[ "$kind" != merged ] || keep_base "$pre_head" "$(git -C "$repo" rev-parse 'HEAD^{tree}')" /dev/null "$target"
 
 head=$(git -C "$repo" rev-parse HEAD)
 printf 'sync\t%s\t%s\n' "$kind" "$head"

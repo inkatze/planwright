@@ -422,6 +422,33 @@ EOF
   case $(rec "$OUT" park) in base-keep-failed) ;; *) fail "k9: no base-keep-failed park record: $OUT" ;; esac
   case $OUT in *'moved HEAD past'*) ;; *) fail "k9: the park does not say a hook moved HEAD: $OUT" ;; esac
   echo "ok k9: a refused commit leaves the merge (12), a moved HEAD parks (13)"
+
+  # A hook swapping HEAD for a merge on the same first parent but another
+  # second parent parks too, and the park leaves no scratch behind.
+  fixture k9c
+  set_knobs
+  mkdir -p "$SANDBOX/hooks-swapper" "$SANDBOX/k9c-tmp"
+  cp "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit" "$HOOKS/commit-msg" "$SANDBOX/hooks-swapper/"
+  cat >"$SANDBOX/hooks-swapper/post-commit" <<'EOF'
+#!/bin/sh
+m="$(git rev-parse --git-dir)/swapped"
+[ -e "$m" ] && exit 0
+: >"$m"
+new=$(git commit-tree -p HEAD^1 -p HEAD^2^ -m "Merge an older base" HEAD^{tree}) || exit 1
+git update-ref HEAD "$new"
+EOF
+  chmod +x "$SANDBOX/hooks-swapper/post-commit"
+  git -C "$T/worker" config core.hooksPath "$SANDBOX/hooks-swapper"
+  advance_main main.fmt "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  RC=0
+  OUT=$(TMPDIR="$SANDBOX/k9c-tmp" "$SYNC" --commit-merge "$T/worker" 2>"$SANDBOX/err") || RC=$?
+  ERR=$(cat "$SANDBOX/err")
+  [ "$RC" -eq 13 ] || fail "k9c: a hook swapping the merge's base parent should exit 13, got $RC: $ERR"
+  case $OUT in *'is not the merge of'*) ;; *) fail "k9c: the park does not name the swapped merge: $OUT" ;; esac
+  [ -z "$(ls -A "$SANDBOX/k9c-tmp")" ] || fail "k9c: the park left scratch behind: $(ls -A "$SANDBOX/k9c-tmp")"
+  echo "ok k9c: a merge of another base commit parks (13) and leaves no scratch"
 }
 
 k0
