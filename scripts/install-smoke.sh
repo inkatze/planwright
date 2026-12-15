@@ -20,7 +20,7 @@
 #             place of the default scripts/step-record.sh exercise.
 #
 # Exit: 0 every mode installed and its entry point succeeded; 1 a failed
-# install or entry point (named on stderr); 2 usage error.
+# install, core build or entry point (named on stderr); 2 usage error.
 set -u
 
 LC_ALL=C
@@ -93,8 +93,10 @@ mkdir -p "$allow" || die 1 "cannot create the allowlist directory"
 # git, and gh. Left out: POSIX's development utilities (c17, make, lex, yacc,
 # SCCS), the toolchain the constraint excludes; sets no adopter script uses
 # (UUCP, message catalogs, vi, localedef); and cd, umask, unalias, which only
-# a builtin can implement. mktemp is the one non-POSIX addition: every matrix
-# platform ships it, it is no toolchain, and every scratch file comes from it.
+# a builtin can implement. mktemp and a SHA-256 tool are the non-POSIX
+# additions: every matrix platform ships them, neither is a toolchain, every
+# scratch file comes from mktemp, and the core launcher verifies the core it
+# runs with sha256sum or shasum.
 tools='alias at awk basename batch bc bg cal cat chgrp chmod chown
 cksum cmp comm command compress cp crontab csplit cut date dd df diff dirname
 du echo ed env ex expand expr false fc fg file find fold fuser getconf getopts
@@ -104,7 +106,7 @@ paste patch pathchk pax pr printf ps pwd read readlink realpath renice rm
 rmdir sed sleep sort split strings stty tabs tail talk tee test time timeout
 touch tput tr true tsort tty type ulimit uname uncompress unexpand uniq
 unlink uudecode uuencode wait wc who write xargs zcat
-mktemp
+mktemp sha256sum shasum
 sh bash git gh'
 
 # Each name is found file by file and linked into a scratch directory, never
@@ -130,12 +132,34 @@ ln -s -- "$@" "$allow/" || die 1 "cannot link the allowlist"
 [ -e "$allow/git" ] || die 1 "no git on PATH to build the allowlist from"
 
 home="$work/home"
-mkdir -p "$home" || die 1 "cannot create the scratch HOME"
+mkdir -p "$home" "$work/core-home" || die 1 "cannot create the scratch HOME"
+
+# stage_core: the default exercise runs a shim, which execs the core, so the
+# core is built from <source> once, on the caller's PATH (go, else through
+# mise), and every narrowed run reaches it as a test-only fixture release.
+staged=0
+stage_core() {
+  [ "$staged" -eq 0 ] || return 0
+  stage="$src/scripts/stage-core-release.sh"
+  if [ ! -f "$stage" ]; then
+    die 1 "no scripts/stage-core-release.sh under $src, so the core the shims exec cannot be built"
+  elif command -v go >/dev/null 2>&1; then
+    /bin/sh "$stage" "$work/core-release" || die 1 "the core did not build from $src"
+  elif command -v mise >/dev/null 2>&1; then
+    (cd "$src" && mise exec -- /bin/sh "$stage" "$work/core-release") || die 1 "the core did not build from $src through mise"
+  else
+    die 1 "neither go nor mise is on PATH, so the core the shims exec cannot be built from $src"
+  fi
+  staged=1
+}
 
 # narrowed <command> [<arg>...]: run under the allowlist and nothing else;
-# env -i keeps any variable from carrying a toolchain path.
+# env -i keeps any variable from carrying a toolchain path. The core is the
+# one staged above.
 narrowed() {
-  env -i PATH="$allow" HOME="$home" LC_ALL=C TMPDIR="$work" "$@"
+  env -i PATH="$allow" HOME="$home" LC_ALL=C TMPDIR="$work" \
+    PLANWRIGHT_CORE_FIXTURE_RELEASE="$work/core-release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
+    PLANWRIGHT_CORE_HOME="$work/core-home" "$@"
 }
 
 # exercise <mode> <root>: the default entry-point run against one installed
@@ -143,6 +167,7 @@ narrowed() {
 # adopter-tier script with the largest coupling profile in `mise run
 # substrate:partition` (a run, a record, a render, a fingerprint).
 exercise() {
+  stage_core
   sr="$2/scripts/step-record.sh"
   repo="$work/repo.$1"
   if ! {
