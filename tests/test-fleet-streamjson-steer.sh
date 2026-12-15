@@ -370,7 +370,8 @@ code=$(grep -v '^[[:space:]]*#' "$SJ")
 printf '%s\n' "$code" | grep -nE 'send-keys|paste-buffer|load-buffer|tmux' \
   && fail "s4: fleet-streamjson.sh must carry no keystroke-impersonation path"
 # Every line that names a worker's stdin fifo, or its held fd 3, is one of a
-# known set: creating, removing, or opening it, testing it, and the two writes.
+# known set: creating, removing, or opening it, testing it, the two writes, and
+# the pending view's open with nothing written.
 # Anything else naming it is a new writer, however it spells the redirect.
 fifo_lines=$(printf '%s\n' "$code" | grep -E 'in\.fifo|>&3' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 want_lines=$(
@@ -381,7 +382,9 @@ PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>
 exec 3>"$sv_dir/in.fifo"
 cat "$sv_init" >&3 2>/dev/null &
 [ -p "$1/in.fifo" ] || return 3
-cat "$2" >>"$1/in.fifo" 2>/dev/null || return 1
+fifo_send_bounded "$1/in.fifo" "$2" "$(input_write_bound)"
+[ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
+fifo_send_bounded "$1/in.fifo" '' "$(input_write_bound)"
 scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* *.lock#* *.broken.*'
 LINES
 )

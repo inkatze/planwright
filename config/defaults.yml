@@ -350,6 +350,13 @@ fleet_flailing_threshold: 3
 # death, REQ-A1.7).
 fleet_hung_heartbeat_seconds: 900
 
+# Seconds a frame written into a stream-json worker's input pipe (an answer
+# or a steer) may take before it is given up: a pipe nothing reads blocks its
+# writer, which holds the worker's journal lock. A healthy worker takes a
+# frame at once, so the bound only decides how soon a readerless pipe is
+# reported; `pending` waits the same bound to flag one.
+fleet_input_write_timeout_seconds: 10
+
 # Crash-loop backoff (REQ-A1.4, D-3): the first relaunch delay in seconds;
 # each further consecutive crash doubles it (capped at 3600s) — the PM2 /
 # supervisord exponential-backoff shape.

@@ -1054,7 +1054,14 @@ request row it raised (a failure item stays), and prints
 `stream-json-worker-dead` event. While a launch, recover or relaunch of that
 worker is in flight, the scan neither settles nor escalates it, leaving its
 requests to a later scan. `answer` delivers the
-operator's recorded answer as the control_response; `recover` resumes a
+operator's recorded answer as the control_response. A worker that is alive
+but no longer reads its input pipe would block that write, with the worker's
+journal lock held and every later answer refused as lock-busy, so the write is
+given up after `fleet_input_write_timeout_seconds`: exit 4, a
+message naming the worker and "input pipe has no reader", nothing written, the
+lock released and the request still pending. The remedy is a `relaunch` of the
+worker, whose resumed session asks the request again. A `steer` gives up the
+same way. `recover` resumes a
 crashed worker's session via `--resume`, first restoring a mission-control
 launcher worker's registry row from the copy its launch kept (refusing, exit 3,
 where the row is gone and no copy covers it); `status` surfaces completion and
@@ -1138,13 +1145,20 @@ prints `-- request envelope unreadable` instead. A worker that is positively
 dead (every pid it recorded is gone, by `fleet-death-evidence.sh`, or its run
 ended: no pid file left beside a complete result record) gets a
 `-- worker dead` line under each header: nobody can answer those requests, and
-the next `alarm-scan` settles them. The request text is the worker's, so
+the next `alarm-scan` settles them. A live worker whose input pipe nothing opens
+for reading within `fleet_input_write_timeout_seconds` gets a
+`-- input pipe has no reader` line under each header instead, so the state
+shows before an answer is tried. The probe opens the pipe for writing and
+closes it with nothing written, and runs only once the worker's capture is
+newer than its supervisor's pid file: earlier, the supervisor may not yet hold
+its own write end, and the probe's close would end the worker's input. The
+request text is the worker's, so
 it is treated as untrusted: control bytes are stripped (C1 bytes too, which
 mangles some non-ASCII punctuation, the same trade the script's echo
 sanitizer makes), a tool name that had to be altered carries a `:sanitized`
 suffix, and because every content line carries the prefix, a command
 containing a line that starts with `==` cannot pass for another request. The
-verb only reads. It never answers, locks, or re-queues anything; a named
+verb only reads. It never writes, answers, locks, or re-queues anything; a named
 worker with no runtime directory, or a journal it cannot read, is exit 2
 rather than an empty list. The shipped tower profile approves it through
 the tower command guard like any planwright script, provided the tower calls it

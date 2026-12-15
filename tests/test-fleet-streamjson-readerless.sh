@@ -1,0 +1,192 @@
+#!/bin/bash
+# Tests for a worker whose input pipe has no reader: the supervisor still holds
+# its write end and both recorded processes are alive, but nothing reads the
+# pipe, so opening it for writing blocks.
+#
+#   r1: `answer` gives up within fleet_input_write_timeout_seconds, exits 4
+#       naming the worker and "input pipe has no reader", leaves the request
+#       pending and the journal lock free; once a reader is back, a second
+#       answer lands.
+#   r2: `pending` flags the readerless worker under each request header, and
+#       does not flag a worker whose pipe is read.
+#   r3: an answer to a worker whose pipe is read lands as before.
+#   r4: `steer` gives up the same way, exit 4, nothing written.
+#
+# Hermetic: stub workers built by hand (no worker is launched), this suite's
+# shell standing in for the supervisor and worker pids and holding the pipe's
+# write end as a supervisor does. Runs standalone under /bin/bash (bash 3.2).
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/fleet-streamjson-fixture.sh
+. "$here/lib/fleet-streamjson-fixture.sh" || exit 1
+
+printf 'fleet_input_write_timeout_seconds: 1\n' >"$tmp/local.yml"
+knob="PLANWRIGHT_LOCAL_CONFIG=$tmp/local.yml"
+
+# stub_worker <home> <worker> — a worker dir with one pending Write request,
+# both pids live, and a capture written since its supervisor started; prints
+# the dir.
+stub_worker() {
+  sw_dir="$1/streamjson/$2"
+  mkdir -p "$sw_dir"
+  printf '%s\tpermission\t1700000000\tpending\n' "$req_perm" >"$sw_dir/journal"
+  printf '%s\n' "$line_perm" >"$sw_dir/req-$req_perm.json"
+  live_pids "$sw_dir"
+  touch -t 202001010000 "$sw_dir/supervisor.pid" "$sw_dir/worker.pid"
+  printf '%s\n%s\n' "$line_init" "$line_perm" >"$sw_dir/events.jsonl"
+  mkfifo "$sw_dir/in.fifo" || fail "cannot make the stub's input pipe"
+  printf '%s\n' "$sw_dir"
+}
+
+# start_reader <fifo> <out> — a reader on the pipe; its pid in reader_pid. The
+# path rides argv so the fixture's reap finds a reader a failed case leaves. It
+# must not inherit the held write end, or it never reads end-of-file.
+start_reader() {
+  cat "$1" >"$2" 8>&- &
+  reader_pid=$!
+}
+
+# hold_writer <fifo> — this shell takes the pipe's write end on fd 8, as a
+# supervisor holds fd 3, so a reader never sees end-of-file between frames.
+hold_writer() {
+  exec 8>"$1"
+}
+release_writer() {
+  exec 8>&-
+}
+
+# make_readerless <fifo> — a pipe whose write end is held and whose last reader
+# has gone: the state that wedged the answer path.
+make_readerless() {
+  start_reader "$1" "$tmp/discard"
+  hold_writer "$1"
+  kill "$reader_pid" 2>/dev/null
+  wait "$reader_pid" 2>/dev/null
+}
+
+# bounded <out> <err> <args...> — run the verb in the background and fail the
+# case rather than hang when it never returns; its exit code in bounded_rc.
+bounded() {
+  bd_out=$1 bd_err=$2
+  shift 2
+  "$@" >"$bd_out" 2>"$bd_err" 8>&- &
+  bd_pid=$!
+  if ! poll_until --deadline 30 --what 'the verb to return' -- sh -c "! kill -0 $bd_pid 2>/dev/null"; then
+    kill -9 "$bd_pid" 2>/dev/null
+    wait "$bd_pid" 2>/dev/null
+    bounded_rc=hung
+    return 0
+  fi
+  wait "$bd_pid"
+  bounded_rc=$?
+}
+
+lock_free() {
+  [ ! -e "$1/journal.lock" ] && [ ! -L "$1/journal.lock" ]
+}
+
+journal_reads() {
+  awk -F'\t' -v id="$req_perm" '$1 == id { print $4 }' "$1/journal"
+}
+
+# ---------------------------------------------------------------------------
+# r1: a readerless pipe ends the answer within the bound, lock free, request
+#     pending; the next answer lands once a reader is back.
+# ---------------------------------------------------------------------------
+home="$tmp/h1"
+w=$(stub_worker "$home" sjr1)
+make_readerless "$w/in.fifo"
+start=$(date +%s)
+bounded "$tmp/r1.out" "$tmp/r1.err" senv "$home" "$tmp" "$knob" -- answer sjr1 "$req_perm" --allow
+took=$(($(date +%s) - start))
+[ "$bounded_rc" != hung ] || fail "r1: answer blocked on a readerless input pipe"
+[ "$bounded_rc" = 4 ] || fail "r1: answer must exit 4 on a readerless pipe, got $bounded_rc: $(cat "$tmp/r1.err")"
+[ "$took" -le 15 ] || fail "r1: answer took ${took}s against a 1s bound"
+{ grep -q 'sjr1' "$tmp/r1.err" && grep -q 'input pipe has no reader' "$tmp/r1.err"; } \
+  || fail "r1: the message must name the worker and the readerless pipe, got: $(cat "$tmp/r1.err")"
+[ ! -s "$tmp/r1.out" ] || fail "r1: a failed answer must print nothing on stdout, got: $(cat "$tmp/r1.out")"
+lock_free "$w" || fail "r1: the journal lock must be free after the bound"
+[ "$(journal_reads "$w")" = pending ] || fail "r1: the request must stay pending, journal reads: $(journal_reads "$w")"
+
+start_reader "$w/in.fifo" "$tmp/r1.got"
+bounded "$tmp/r1b.out" "$tmp/r1b.err" senv "$home" "$tmp" "$knob" -- answer sjr1 "$req_perm" --allow
+[ "$bounded_rc" = 0 ] || fail "r1: the answer must land once a reader is back, got $bounded_rc: $(cat "$tmp/r1b.err")"
+grep -qx "answered sjr1 $req_perm" "$tmp/r1b.out" || fail "r1: the second answer must report answered, got: $(cat "$tmp/r1b.out")"
+[ "$(journal_reads "$w")" = answered ] || fail "r1: the request must read answered, journal reads: $(journal_reads "$w")"
+poll_until --deadline 30 --what 'the frame to reach the reader' -- grep -q "\"request_id\":\"$req_perm\"" "$tmp/r1.got" \
+  || fail "r1: the reader never received the control_response"
+[ "$(grep -c 'control_response' "$tmp/r1.got")" = 1 ] || fail "r1: exactly one frame must reach the reader, got: $(cat "$tmp/r1.got")"
+release_writer
+wait "$reader_pid" 2>/dev/null
+echo "ok: r1 a readerless input pipe ends the answer within the bound, frees the lock, and a later answer lands"
+
+# ---------------------------------------------------------------------------
+# r2: pending flags the readerless worker, and only it.
+# ---------------------------------------------------------------------------
+home="$tmp/h2"
+w=$(stub_worker "$home" sjr2)
+make_readerless "$w/in.fifo"
+bounded "$tmp/r2.out" "$tmp/r2.err" senv "$home" "$tmp" "$knob" -- pending sjr2
+[ "$bounded_rc" = 0 ] || fail "r2: pending must exit 0, got $bounded_rc: $(cat "$tmp/r2.err")"
+grep -qx "== sjr2 $req_perm Write" "$tmp/r2.out" || fail "r2: the request header is missing, got: $(cat "$tmp/r2.out")"
+grep -q '^-- input pipe has no reader' "$tmp/r2.out" || fail "r2: pending must flag the readerless pipe, got: $(cat "$tmp/r2.out")"
+lock_free "$w" || fail "r2: pending must take no lock"
+release_writer
+
+# A supervisor still starting has not opened its own write end, so a probe's
+# close would hand the worker end-of-file: no capture since its start, no probe.
+w=$(stub_worker "$home" sjr2s)
+touch "$w/supervisor.pid"
+touch -t 202001010000 "$w/events.jsonl"
+make_readerless "$w/in.fifo"
+bounded "$tmp/r2s.out" "$tmp/r2s.err" senv "$home" "$tmp" "$knob" -- pending sjr2s
+[ "$bounded_rc" = 0 ] || fail "r2: pending on a starting supervisor must exit 0, got $bounded_rc"
+! grep -q 'no reader' "$tmp/r2s.out" || fail "r2: a supervisor with no capture since its start must not be probed, got: $(cat "$tmp/r2s.out")"
+release_writer
+
+w=$(stub_worker "$home" sjr2b)
+start_reader "$w/in.fifo" "$tmp/r2b.got"
+hold_writer "$w/in.fifo"
+bounded "$tmp/r2b.out" "$tmp/r2b.err" senv "$home" "$tmp" "$knob" -- pending sjr2b
+[ "$bounded_rc" = 0 ] || fail "r2: pending on a read pipe must exit 0, got $bounded_rc"
+grep -qx "== sjr2b $req_perm Write" "$tmp/r2b.out" || fail "r2: the read worker's header is missing, got: $(cat "$tmp/r2b.out")"
+! grep -q 'no reader' "$tmp/r2b.out" || fail "r2: a worker whose pipe is read must not be flagged, got: $(cat "$tmp/r2b.out")"
+[ ! -s "$tmp/r2b.got" ] || fail "r2: the pending probe must write nothing into the pipe, got: $(cat "$tmp/r2b.got")"
+release_writer
+wait "$reader_pid" 2>/dev/null
+echo "ok: r2 pending flags a worker whose input pipe has no reader, and only that worker"
+
+# ---------------------------------------------------------------------------
+# r3: a read pipe takes the answer as before.
+# ---------------------------------------------------------------------------
+home="$tmp/h3"
+w=$(stub_worker "$home" sjr3)
+start_reader "$w/in.fifo" "$tmp/r3.got"
+hold_writer "$w/in.fifo"
+bounded "$tmp/r3.out" "$tmp/r3.err" senv "$home" "$tmp" "$knob" -- answer sjr3 "$req_perm" --deny --message 'not now'
+[ "$bounded_rc" = 0 ] || fail "r3: an answer to a read pipe must land, got $bounded_rc: $(cat "$tmp/r3.err")"
+grep -qx "answered sjr3 $req_perm" "$tmp/r3.out" || fail "r3: the answer must report answered, got: $(cat "$tmp/r3.out")"
+poll_until --deadline 30 --what 'the deny to reach the reader' -- grep -q '"behavior":"deny","message":"not now"' "$tmp/r3.got" \
+  || fail "r3: the deny frame never reached the reader"
+lock_free "$w" || fail "r3: the journal lock must be free after the answer"
+release_writer
+wait "$reader_pid" 2>/dev/null
+echo "ok: r3 an answer to a worker whose pipe is read lands unchanged"
+
+# ---------------------------------------------------------------------------
+# r4: steer gives up on a readerless pipe the same way.
+# ---------------------------------------------------------------------------
+home="$tmp/h4"
+w=$(stub_worker "$home" sjr4)
+make_readerless "$w/in.fifo"
+printf 'please also check the logs\n' >"$tmp/steer4"
+bounded "$tmp/r4.out" "$tmp/r4.err" senv "$home" "$tmp" "$knob" -- steer sjr4 --message-file "$tmp/steer4"
+[ "$bounded_rc" != hung ] || fail "r4: steer blocked on a readerless input pipe"
+[ "$bounded_rc" = 4 ] || fail "r4: steer must exit 4 on a readerless pipe, got $bounded_rc: $(cat "$tmp/r4.err")"
+{ grep -q 'sjr4' "$tmp/r4.err" && grep -q 'input pipe has no reader' "$tmp/r4.err"; } \
+  || fail "r4: the message must name the worker and the readerless pipe, got: $(cat "$tmp/r4.err")"
+[ ! -e "$w/steers" ] || fail "r4: an undelivered steer must leave no receipt"
+lock_free "$w" || fail "r4: the journal lock must be free after the bound"
+release_writer
+echo "ok: r4 a readerless input pipe ends a steer within the bound, nothing written"
+
+assert_nothing_left_running

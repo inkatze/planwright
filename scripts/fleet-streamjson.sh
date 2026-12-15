@@ -173,7 +173,10 @@
 # settled request — marks the journal row undeliverable and writes a visible
 # attention item naming it: never a silent drop, never a silent re-apply to
 # a different request. An answer whose frame fails frame_check writes nothing
-# and leaves the request pending (exit 2), so a corrected answer can land.
+# and leaves the request pending (exit 2), so a corrected answer can land. So
+# does one whose worker is alive but no longer reads its input pipe: the write
+# is given up after fleet_input_write_timeout_seconds, the lock released, exit
+# 4, rather than blocking with the lock held and every later answer refused.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
@@ -287,7 +290,10 @@
 #       session whose $PLANWRIGHT_TOWER_ID differs is refused (exit 3, nothing
 #       written, the request stays pending) unless --takeover is passed. A
 #       caller with no identity, or a worker with no recorded owner, is not
-#       refused.
+#       refused. A worker whose input pipe nothing opens for reading within
+#       fleet_input_write_timeout_seconds is exit 4, naming the
+#       worker and "input pipe has no reader": nothing written, the journal
+#       lock released, the request still pending.
 #   fleet-streamjson.sh steer <worker> --message-file <file> [--retask <reason>]
 #       Deliver a tower-originated message to a LIVE worker as a user turn on
 #       its own stdin: the file's text, under the fixed attribution header
@@ -310,7 +316,8 @@
 #       is reported once by the tick or `alarm-scan` (steer_scan), a
 #       high-priority attention item and push naming the file to re-send; so
 #       is any unread steer sent before one so judged, the session reading
-#       frames in order. It is NOT an answer: it never composes a
+#       frames in order. A readerless input pipe is exit 4, as for `answer`,
+#       with nothing written. It is NOT an answer: it never composes a
 #       control_response and never touches the receipt journal, so it cannot
 #       settle a pending permission request (the tower may not answer those).
 #       The file is data (64 KiB cap, refused whole when over, non-empty); a
@@ -446,11 +453,16 @@
 #       missing, symlinked or malformed envelope prints
 #       `-- request envelope unreadable` in place of the input. A worker
 #       positively dead (as `alarm-scan` judges it) gets a `-- worker dead`
-#       line under each header, since nobody can answer its requests. Request
-#       content is untrusted: control bytes are stripped and the prefixes
-#       keep it from forging a header. A named worker with no runtime dir, or
-#       a journal or worker dir that cannot be read, is exit 2. Never writes,
-#       answers, locks, or re-queues anything.
+#       line under each header, since nobody can answer its requests. A live
+#       worker whose input pipe nothing opens for reading within
+#       fleet_input_write_timeout_seconds gets a `-- input pipe has no reader`
+#       line under each header instead, since an answer cannot reach it; the
+#       probe opens the pipe for writing and closes it with nothing written,
+#       and only once the capture is newer than the supervisor's pid file.
+#       Request content is untrusted: control bytes are stripped and the
+#       prefixes keep it from forging a header. A named worker with no runtime
+#       dir, or a journal or worker dir that cannot be read, is exit 2. Never
+#       writes, answers, locks, or re-queues anything.
 #
 # Exit codes: 0 success; 2 usage error, refused hostile input, a launch,
 #   recover or relaunch asked for in bare or safe mode, or a
@@ -460,7 +472,9 @@
 #   the answer does not apply — the undeliverable-answer arms
 #   exit 3 AFTER surfacing the attention item / a relaunch refused before its
 #   stop); 4 recovery halt: no usable session to resume (for a relaunch, a
-#   refusal before the stop with the worker left running); 5 recovery halt:
+#   refusal before the stop with the worker left running; for an answer or a
+#   steer, instead, a worker input pipe with no reader, nothing written and
+#   the request left pending); 5 recovery halt:
 #   the `--resume` relaunch failed (for a relaunch, after the stop); for a
 #   steer, 5 is instead a message shaped like a new unit of work, refused
 #   with nothing written; 6 a
@@ -1076,20 +1090,69 @@ is_permission_result() {
     }'
 }
 
+# input_write_bound — fleet_input_write_timeout_seconds: how long a write into
+# a worker's input pipe may take before it is given up.
+input_write_bound() {
+  iw_v=$(/bin/sh "$script_dir/resolve-config-knob.sh" --key fleet_input_write_timeout_seconds \
+    --type posint --fallback 10 </dev/null) || iw_v=''
+  valid_posnum "$iw_v" || iw_v=10
+  printf '%s\n' "$iw_v"
+}
+
+# fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing and
+# copy the frame through it, giving up after <secs>; an empty <frame-file>
+# writes nothing, the open alone being the probe. 0 done; 4 the open never
+# completed, so nothing was written: no process reads the pipe; 1 the open
+# failed, or the write failed or was cut short, so part of the frame may be in
+# the pipe.
+#
+# Opening a fifo with no reader blocks, and the supervisor's own held write end
+# is no reader, so a worker that stopped reading its stdin would otherwise hold
+# the caller, and the journal lock it holds, forever. The writer runs in the
+# background under a watchdog that kills it at the bound. It removes the marker
+# once its open returns, which tells a pipe nobody reads (safe to retry) from a
+# write cut short, and it execs cat so the kill reaches the process blocked in
+# the write rather than a shell that would leave it behind to finish later.
+fifo_send_bounded() {
+  fb_mark=$(mktemp "${TMPDIR:-/tmp}/fleet-streamjson-open.XXXXXX") || return 1
+  if [ -n "$2" ]; then
+    (exec 4>>"$1" && rm -f "$fb_mark" && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
+  else
+    (exec 4>>"$1" && rm -f "$fb_mark") </dev/null >/dev/null 2>&1 &
+  fi
+  fb_w=$!
+  (
+    trap 'kill "${fb_s:-}" 2>/dev/null; exit 0' TERM
+    sleep "$3" &
+    fb_s=$!
+    wait "$fb_s" && kill -KILL "$fb_w" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 &
+  fb_d=$!
+  wait "$fb_w"
+  fb_rc=$?
+  kill "$fb_d" 2>/dev/null
+  wait "$fb_d" 2>/dev/null
+  fb_open=1
+  [ ! -e "$fb_mark" ] || fb_open=0
+  rm -f "$fb_mark"
+  [ "$fb_rc" != 0 ] || return 0
+  [ "$fb_open" = 1 ] || [ "$fb_rc" -le 128 ] || return 4
+  return 1
+}
+
 # frame_send <dir> <frame-file> — the one writer into a live worker's stdin,
 # for every frame composed after launch (build_initial_msg checks the launch
 # frame). The caller holds the journal lock, so two writers never interleave.
 # Exit 0 written; 2 the frame is refused, its reason on stdout; 3 the channel
-# is dead; 1 the write itself failed. Only 0 and 1 can have written anything.
+# is dead; 4 the pipe has no reader, nothing written; 1 the write itself
+# failed. Only 0 and 1 can have written anything.
 #
 # The frame is judged first so the liveness probe sits next to the open it
-# guards: a fifo with no reader blocks its opener forever, so a dead
-# supervisor or worker must become a verdict, never a hang. A residual TOCTOU
-# is ACCEPTED: a worker that dies between the probe and the blocking open can
-# still wedge the open. The window is not closable in portable POSIX sh (a
-# non-blocking or timed open needs a helper process), and it is far narrower
-# than the already-dead case the probe catches. The `-p` test is also what
-# keeps `>>` from creating a regular file where a close just removed the fifo.
+# guards: a fifo with no reader blocks its opener, so a dead supervisor or
+# worker must become a verdict, never a wait. A worker that dies between the
+# probe and the open, or lives on with its stdin closed, meets the write's
+# bound instead. The `-p` test is also what keeps `>>` from creating a regular
+# file where a close just removed the fifo.
 frame_send() {
   frame_check "$2" || return 2
   fs_sup=$(cat "$1/supervisor.pid" 2>/dev/null) || fs_sup=''
@@ -1097,7 +1160,19 @@ frame_send() {
   valid_posnum "$fs_sup" && pidfile_live "$1" supervisor.pid || return 3
   valid_posnum "$fs_wrk" && pidfile_live "$1" worker.pid || return 3
   [ -p "$1/in.fifo" ] || return 3
-  cat "$2" >>"$1/in.fifo" 2>/dev/null || return 1
+  fifo_send_bounded "$1/in.fifo" "$2" "$(input_write_bound)"
+}
+
+# input_unread <dir> — true when the worker and its supervisor are alive and
+# nothing reads the worker's input pipe within the write bound. Probed only
+# once the capture is newer than the supervisor's pid file: before the
+# supervisor opens its own write end at startup, a probe's close would be the
+# last writer's, and the worker would read end-of-file.
+input_unread() {
+  pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
+  [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
+  fifo_send_bounded "$1/in.fifo" '' "$(input_write_bound)"
+  [ $? = 4 ]
 }
 
 # --- attention coupling (D-5: the store IS the decision queue) --------------
@@ -3568,6 +3643,11 @@ cmd_answer() {
         "undeliverable answer: channel for worker $worker is dead (request $short) - recover the worker and re-ask"
       exit 3
       ;;
+    4)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: answer not delivered to worker $worker: its input pipe has no reader (nothing opened it within fleet_input_write_timeout_seconds); nothing was written and request $short stays pending. The worker no longer reads its input: relaunch it (fleet-streamjson.sh relaunch $worker) and answer the request it asks again" >&2
+      exit 4
+      ;;
   esac
   if [ "$sent" = 0 ]; then
     # The answer reached the worker's stdin. If the state flip fails (disk
@@ -3857,6 +3937,11 @@ cmd_steer() {
       journal_unlock "$dir"
       printf '%s\n' "$me: steer not delivered: channel for worker $worker is dead (recover the worker first)" >&2
       exit 3
+      ;;
+    4)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: steer not delivered to worker $worker: its input pipe has no reader (nothing opened it within fleet_input_write_timeout_seconds); nothing was written. Relaunch it first (fleet-streamjson.sh relaunch $worker)" >&2
+      exit 4
       ;;
   esac
   if [ "$st_sent" = 0 ]; then
@@ -5112,6 +5197,9 @@ pending_show() {
   if [ "${4:-0}" = 1 ]; then
     printf -- '-- worker dead: its processes are gone, so nobody can answer this request; alarm-scan settles it\n'
   fi
+  if [ "${6:-0}" = 1 ]; then
+    printf -- '-- input pipe has no reader: the worker is alive but no longer reads its input, so an answer cannot reach it; relaunch it (fleet-streamjson.sh relaunch %s) and answer the request it asks again\n' "$1"
+  fi
   if [ "$ps_flag" = bad ] || [ -z "$ps_flag" ]; then
     echo '-- request envelope unreadable'
     return 0
@@ -5162,10 +5250,12 @@ pending_worker() {
   [ -n "$pw_ids" ] || return 0
   pw_dead=0
   ! worker_dead "$2" || pw_dead=1
+  pw_unread=0
+  [ "$pw_dead" = 1 ] || ! input_unread "$2" || pw_unread=1
   pw_owner=$(worker_owner "$1")
   printf '%s\n' "$pw_ids" | while IFS= read -r pw_id; do
     valid_reqid "$pw_id" || continue
-    pending_show "$1" "$2" "$pw_id" "$pw_dead" "$pw_owner"
+    pending_show "$1" "$2" "$pw_id" "$pw_dead" "$pw_owner" "$pw_unread"
   done
 }
 
