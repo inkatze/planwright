@@ -194,10 +194,37 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     exit 2
   fi
 
+  # copy_tree <dir> <dest> <names> — a lead-in copy of every file under <dir>
+  # (but .git, which gitleaks skips as well) in <dest>, numbered within a batch
+  # directory, with its path in the same place under <names>. gitleaks scans
+  # a directory under its own names and skips one its default allowlist
+  # covers (node_modules/, an .svg, package-lock.json and more) as readily as
+  # leading bytes; the copy carries neither. Names reach find's children as
+  # arguments, for the reasons the built-in walk below gives.
+  copy_tree() {
+    # not-a-lock: scratch directories inside this run's own mktemp directory
+    mkdir "$2" "$3" || return 1
+    # shellcheck disable=SC2016 # the child shell expands these, not this one
+    find "$1" -name .git -prune -o -type f -exec /bin/sh -c '
+      lead=$1
+      names=$2
+      shift 2
+      b=$(mktemp -d "$0/b.XXXXXX") || exit 1
+      # not-a-lock: a scratch directory inside the parent run'"'"'s own one
+      mkdir "$names/${b##*/}" || exit 1
+      i=0
+      for f do
+        i=$((i + 1))
+        cat -- "$lead" "$f" >"$b/$i.txt" || exit 1
+        printf "%s" "$f" >"$names/${b##*/}/$i" || exit 1
+      done' "$2" "$lead" "$3" {} + 2>/dev/null
+  }
+
   # The fold. Every gitleaks start pays a fixed cost before it reads a byte,
   # and probing the spelling, probing --exit-code, checking the canary and
   # scanning a file's plain-name copy were four starts. One run over a
-  # directory holding the canary and those copies answers all four, read apart
+  # directory holding the canary and those copies (a directory argument's
+  # files included) answers all four, read apart
   # by its report: the leak code proves the new spelling and --exit-code, the
   # canary's report line proves the rules loaded, and a report naming no other
   # file proves every copy clean. It is trusted for nothing else. Another
@@ -216,6 +243,13 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi_n=0
     for p in "$@"; do
       fi_n=$((fi_n + 1))
+      if [ -d "$p" ]; then
+        if ! copy_tree "$p" "$fold/d$fi_n" "$work/fold-names-d$fi_n"; then
+          folded=0
+          break
+        fi
+        continue
+      fi
       [ -f "$p" ] || continue
       # A fixed plain name per file, for the reason the per-path scan below
       # gives. A copy that fails drops the fold's claim on every copy. The
@@ -330,6 +364,46 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
   }
 
+  # screen_tree <copies> <names> — screen copy_tree's copies in one run and,
+  # on a finding, name each flagged file from <names>. The verdict is the
+  # run's own; the report only names files, so one laid out otherwise names
+  # none and still blocks. A report is asked for only where the fold showed
+  # this gitleaks writes one.
+  screen_tree() {
+    strc=0
+    if [ "$gl_fast" -eq 1 ]; then
+      gitleaks_run "$gl_dir_cmd" "$1" --no-banner --redact \
+        --report-format json --report-path "$1.json" || strc=$?
+    elif [ -n "$gl_dir_flag" ]; then
+      gitleaks_run "$gl_dir_cmd" --no-git "$gl_dir_flag" "$1" --no-banner --redact || strc=$?
+    else
+      gitleaks_run "$gl_dir_cmd" "$1" --no-banner --redact || strc=$?
+    fi
+    [ "$strc" -eq 1 ] || return "$strc"
+    if [ -f "$1.json" ] && [ ! -L "$1.json" ]; then
+      # `<batch>/<n><TAB><line><TAB><rule>` per finding; the lead-in is the
+      # copy's first two lines.
+      awk '
+        /^[ \t]*"RuleID":/ { r = $0; sub(/^[^:]*:[ \t]*"/, "", r); sub(/".*$/, "", r) }
+        /^[ \t]*"StartLine":/ { l = $0; gsub(/[^0-9]/, "", l) }
+        /^[ \t]*"File":/ {
+          if (match($0, /\/b\.[A-Za-z0-9]+\/[0-9]+\.txt"/)) {
+            print substr($0, RSTART + 1, RLENGTH - 6) "\t" (l == "" ? "?" : l - 2) "\t" r
+          }
+          r = ""; l = ""
+        }
+      ' "$1.json" >"$1.hits" 2>/dev/null || : >"$1.hits"
+      st_tab=$(printf '\t')
+      while IFS=$st_tab read -r st_key st_line st_rule; do
+        [ -f "$2/$st_key" ] || continue
+        printf '%s:%s: %s (value redacted)\n' \
+          "$(sanitize_printable "$(cat -- "$2/$st_key")" '(unprintable path)')" \
+          "$(sanitize_printable "$st_line" '?')" "$(sanitize_printable "$st_rule" '(unprintable rule)')" >&2
+      done <"$1.hits"
+    fi
+    return 1
+  }
+
   if [ "$gl_fast" -eq 0 ]; then
     canary="$work/planwright-canary.pem"
     if ! write_canary "$canary"; then
@@ -412,6 +486,15 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # one leak still reads as one.
     if [ "$prc" -eq 0 ] && [ "$gp" != "$p" ]; then
       gitleaks_scan "$p" || prc=$?
+    fi
+    # A directory the line above scanned under its own names, unreadable files
+    # refused, is read again as copies, unless the fold read them clean.
+    if [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ]; then
+      if ! copy_tree "$p" "$work/tree$pi_n" "$work/tree$pi_n.names"; then
+        printf '%s\n' "inception-secret-screen: cannot copy the files under $(sanitize_printable "$p" '(unprintable path)'); refusing to pass them unscreened" >&2
+        exit 2
+      fi
+      screen_tree "$work/tree$pi_n" "$work/tree$pi_n.names" || prc=$?
     fi
     # "Could not screen" outranks "found": one path nobody could read makes the
     # whole verdict untrustworthy, and this guard never reports on what it has

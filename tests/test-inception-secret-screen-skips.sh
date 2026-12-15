@@ -144,6 +144,26 @@ screen() {
 }
 
 for arm in $arms; do
+  # --- names gitleaks' default allowlist covers, in a directory -------------
+  # One directory holds every name: each finding names its file, so each name
+  # is shown caught on its own.
+  names="node_modules/pkg/notes.txt logo.svg package-lock.json"
+  d="$tmp/$arm-names"
+  c="$tmp/$arm-names-clean"
+  for name in $names; do
+    mkdir -p "$d/$(dirname "$name")" "$c/$(dirname "$name")"
+    key >"$d/$name"
+    plain >"$c/$name"
+  done
+  screen "$arm" "$d"
+  assert_eq "$arm: keys under allowlisted names in a directory exit 1" "1" "$rc"
+  assert_not_contains "$arm: the directory keys are redacted" "$pk_body" "$out"
+  for name in $names; do
+    assert_contains "$arm: the directory finding names $name" "/$name:" "$out"
+  done
+  screen "$arm" "$c"
+  assert_eq "$arm: clean files under allowlisted names in a directory exit 0" "0" "$rc"
+
   # --- leading bytes gitleaks takes for another format ----------------------
   # Each kind is its own file, in one directory beside the others. A file is
   # screened on its own, since a finding in file mode does not name its file.
@@ -171,8 +191,15 @@ for arm in $arms; do
     assert_eq "$arm: a key behind a $kind marker, as a file, exits 1" "1" "$rc"
     assert_not_contains "$arm: the key behind a $kind marker is redacted" "$pk_body" "$out"
   done
+  screen "$arm" "$d"
+  assert_eq "$arm: keys behind format markers in a directory exit 1" "1" "$rc"
+  for kind in pdf zip gzip tar iso; do
+    assert_contains "$arm: the directory finding names the $kind file" "/$kind.md:" "$out"
+  done
   screen "$arm" "$@"
   assert_eq "$arm: clean text behind format markers, as files, exits 0" "0" "$rc"
+  screen "$arm" "$c"
+  assert_eq "$arm: clean text behind format markers, in a directory, exits 0" "0" "$rc"
 done
 
 if [ "$failures" -ne 0 ]; then
