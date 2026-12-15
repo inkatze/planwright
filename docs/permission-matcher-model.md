@@ -471,6 +471,11 @@ covers:
   progress is of that base's tip; an abort before a merge in the same command
   (`git merge --abort; git status --short; git merge --no-commit --no-ff
   origin/main`) passes too;
+- either of those behind `mise exec --` (git hooks need mise's tools) or a
+  locale assignment (`LC_ALL=C`, `LANG=C.UTF-8`), and on a spec PR branch the
+  launch names (the record's `spec_branch`, or a `kickoff-<spec>` scope's
+  branch) as on the unit branch, except that a sign-off branch
+  (`planwright/<spec>/spec`) takes only `git merge [--no-edit] <base>`;
 - `scripts/converge-sync-main.sh` by its literal installed path, its one
   target, when given, inside the recorded worktree;
 - `scripts/base-merge-test.sh` (`--check`, `--task <name>` or `--test
@@ -480,11 +485,12 @@ covers:
   `scripts/fleet-remote.sh compute`, runs that one command there, and pushes
   nothing to origin (`--host` ships the merge to the offload host's clone
   under a hidden ref, as every `fleet-remote.sh compute` run does). It reads
-  the head and the base from the session record, never from an argument.
+  the head and the base from the session record, never from an argument, and
+  runs a `--test` file only when the branch leaves it as the base has it.
 
-Each needs a session record naming the unit branch, the worktree and the PR
-base, and a usable audit-log home; it runs only from the recorded worktree's
-top level with the recorded unit branch checked out, at the command's top
+Each needs `worker_base_merge: allow`, a session record naming the branch, the
+worktree and the PR base, and a usable audit-log home; it runs only from the
+recorded worktree's top level with that branch checked out, at the command's top
 level (not inside `fish -c` or a substitution), and is audited as
 `base-merge` (the scripts as `read-only`, like every installed planwright
 script). The two scripts may follow step-context assignments
@@ -497,8 +503,12 @@ Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
 source, any other ref (another branch, a local branch, `FETCH_HEAD`, a stacked
 base), `git -C` or `git -c` before the merge, a merge from another worktree
 or off the unit branch, a merge in the same command as a push or a file
-write, an assignment before the scripts other than the step-context ones
-(`GIT_SSH_COMMAND`, `GIT_*`, `PATH`, `LD_*`), a script target outside the
+write, an assignment before the merge or the scripts other than those above
+(`LEFTHOOK=0`, `LEFTHOOK_EXCLUDE`, `GIT_SSH_COMMAND`, `GIT_*`, `PATH`,
+`LD_*`), `mise exec` naming a tool, an amendment kickoff's
+`kickoff-<spec>-a<n>` scope (only the policy guard's spec-root lookup tells it
+from another spec's kickoff scope), a `cd <dir>;` before the merge (the
+general `cd` rule; `cd <worktree> &&` passes), a script target outside the
 worktree, a root spelled through `$CLAUDE_PLUGIN_ROOT` or `$PLANWRIGHT_ROOT`
 (the guard cannot know what the shell expands it to, so skills hand the
 literal path through Claude Code's `${CLAUDE_PLUGIN_ROOT}` substitution), and
