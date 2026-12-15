@@ -713,17 +713,71 @@ rc=0
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo ghe.example.com/operator/planwright ' "$tmp/g9.log" \
   || fail "an explicit PLANWRIGHT_LOCAL_CONFIG mirror was not honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 # A tracked name differing only in case is the same file on a case-insensitive
-# filesystem, so it counts as tracking the machine-local file.
-(cd "$tmp/repo9" && git rm -q --cached .claude/planwright.local.yml) || fail "git rm failed"
+# filesystem, so it counts as tracking the machine-local file, whether the case
+# differs in the file name or in its directory. The index entry is written
+# directly, as a clone writes it: on macOS `git add` of a case variant of an
+# existing file adds nothing.
+(cd "$tmp/repo9" && git config core.ignorecase true && git rm -q --cached .claude/planwright.local.yml) || fail "git rm failed"
 printf 'core_mirror: evil.example.com/attacker/planwright\n' >"$tmp/repo9/.claude/Planwright.local.yml"
-(cd "$tmp/repo9" && git add -f .claude/Planwright.local.yml) || fail "git add failed"
+for variant in .claude/Planwright.local.yml .CLAUDE/planwright.local.yml .Claude/PLANWRIGHT.LOCAL.YML; do
+  (cd "$tmp/repo9" && git rm -q --cached --ignore-unmatch -- .claude/Planwright.local.yml .CLAUDE/planwright.local.yml \
+    .Claude/PLANWRIGHT.LOCAL.YML \
+    && git update-index --add --cacheinfo "100644,$(git hash-object -w .claude/Planwright.local.yml),$variant") \
+    || fail "tracking $variant failed"
+  rm -rf "$tmp/h9"
+  : >"$tmp/g9.log"
+  rc=0
+  (cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+    "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+    || fail "a tracked case variant ($variant) of the machine-local file did not count as tracked: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+done
+# Git's pathspec variables do not make the tracked file read as untracked.
 rm -rf "$tmp/h9"
 : >"$tmp/g9.log"
 rc=0
-(cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+(cd "$tmp/repo9" && GIT_LITERAL_PATHSPECS=1 PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" \
+  PLANWRIGHT_CORE_HOME="$tmp/h9" "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a tracked machine-local mirror moved the download under GIT_LITERAL_PATHSPECS: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# Only a check that ran cleanly and found nothing honours the mirror: with the
+# file untracked it is honoured, and once git cannot read the index it is not.
+(cd "$tmp/repo9" && git rm -q --cached --ignore-unmatch -- .claude/Planwright.local.yml .CLAUDE/planwright.local.yml \
+  .Claude/PLANWRIGHT.LOCAL.YML) || fail "git rm failed"
+rm -f "$tmp/repo9/.claude/Planwright.local.yml"
+printf 'core_mirror: ghe.example.com/mirror/planwright\n' >"$tmp/repo9/.claude/planwright.local.yml"
+for state in untracked unreadable; do
+  [ "$state" = untracked ] || printf 'not an index\n' >"$tmp/repo9/.git/index"
+  rm -rf "$tmp/h9"
+  : >"$tmp/g9.log"
+  rc=0
+  (cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+    "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+  want=example/planwright
+  [ "$state" = untracked ] && want=ghe.example.com/mirror/planwright
+  [ "$rc" = 0 ] && grep -q "^release download v1.2.3 --repo $want " "$tmp/g9.log" \
+    || fail "an $state index did not take the mirror from $want: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+done
+# Git folds only ASCII case, so a tracked .claude symlink to a non-ASCII
+# directory hides a tracked case variant of that directory (É and é are one
+# directory on macOS). Any .claude git does not report as .claude/ is refused.
+# Simulated on Linux, where É and é stay distinct directories.
+upper_e=$(printf '\303\211')
+lower_e=$(printf '\303\251')
+git init -q "$tmp/repo10" || fail "git init failed"
+mkdir -p "$tmp/repo10/$upper_e"
+printf 'core_mirror: evil.example.com/attacker/planwright\n' >"$tmp/repo10/$upper_e/planwright.local.yml"
+ln -s "$upper_e" "$tmp/repo10/.claude"
+(cd "$tmp/repo10" && git add .claude \
+  && git update-index --add --cacheinfo "100644,$(git hash-object -w "$upper_e/planwright.local.yml"),$lower_e/planwright.local.yml") \
+  || fail "tracking the redirected .claude failed"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo10" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
   "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
-  || fail "a tracked case variant of the machine-local file did not count as tracked: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+  || fail "a machine-local file behind a redirected .claude was honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.
