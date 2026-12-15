@@ -2,9 +2,11 @@ package push
 
 import (
 	"errors"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -66,54 +68,63 @@ func (e Env) ofTheCall(s Setting) bool {
 
 var helperURL = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+.-]*::`)
 
-// redirecting names what a setting does to a push to remote, or "" when it
-// leaves the transport alone.
+// remoteKeys are the settings of the pushed-to remote a call may carry: its
+// URL (held apart), its refspecs and how it fetches. Every other key of the
+// remote is refused, a new one included.
+var remoteKeys = map[string]bool{
+	"url": true, "fetch": true, "push": true, "tagopt": true, "prune": true, "prunetags": true,
+	"skipdefaultupdate": true, "skipfetchall": true,
+}
+
+// transportSpaces are the namespaces whose every key changes how a push
+// reaches its remote or authenticates there.
+var transportSpaces = []string{"url.", "credential.", "http.", "ssh.", "protocol."}
+
+// transportKeys are the keys outside those namespaces that do the same.
+var transportKeys = map[string]bool{
+	"core.sshcommand": true, "core.gitproxy": true, "core.askpass": true, "push.recursesubmodules": true,
+}
+
+// redirecting names what a setting may do to a push to remote, or "" when
+// it is not one of the transport's.
 func redirecting(remote string, s Setting) string {
 	if v, ok := strings.CutPrefix(s.Key, "remote."+remote+"."); ok {
-		switch v {
-		case "pushurl":
-			return "gives the remote a second URL to push to"
-		case "vcs":
+		switch {
+		case v == "url" && helperURL.MatchString(s.Value):
 			return "hands the push to a remote helper"
-		case "proxy":
-			return "sends the push through a proxy"
-		case "receivepack":
-			return "replaces the program that receives the push"
-		case "uploadpack":
-			return "replaces the program that serves the remote's refs"
-		case "url":
-			if helperURL.MatchString(s.Value) {
-				return "hands the push to a remote helper"
-			}
+		case !remoteKeys[v]:
+			return "changes where or how the remote receives the push"
 		}
 		return ""
 	}
-	switch {
-	case s.Key == "core.sshcommand":
-		return "replaces the ssh command"
-	case s.Key == "core.gitproxy":
-		return "sends the push through a proxy command"
-	case strings.HasPrefix(s.Key, "http.") && strings.HasSuffix(s.Key, ".proxy"):
-		return "sends the push through a proxy"
-	case strings.HasPrefix(s.Key, "url.") && (strings.HasSuffix(s.Key, ".insteadof") || strings.HasSuffix(s.Key, ".pushinsteadof")):
-		return "rewrites the remote's URL"
-	case s.Key == "core.askpass" || s.Key == "ssh.variant":
-		return "replaces how the push authenticates"
-	case strings.HasPrefix(s.Key, "credential."):
-		return "hands the push's credentials to a helper"
-	case strings.HasPrefix(s.Key, "http.") && (strings.Contains(s.Key, ".ssl") || strings.HasSuffix(s.Key, ".extraheader")):
-		return "changes how the push's connection is verified or what it sends"
+	if transportKeys[s.Key] {
+		return "changes how the push reaches its remote or authenticates"
+	}
+	for _, p := range transportSpaces {
+		if strings.HasPrefix(s.Key, p) {
+			return "changes how the push reaches its remote or authenticates"
+		}
 	}
 	return ""
 }
 
-// redirectingEnv names the variables that replace a push's transport, its
-// git programs, its credentials or its certificate check; a proxy variable
-// counts in either case.
-var redirectingEnv = []string{
-	"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_ASKPASS",
-	"GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH",
-	"http_proxy", "https_proxy", "all_proxy",
+// gitVars are the git variables a call may carry: identity, prompts and the
+// user's or system's file (whose settings then count as the call's).
+var gitVars = map[string]bool{
+	"GIT_TERMINAL_PROMPT": true, "GIT_AUTHOR_NAME": true, "GIT_AUTHOR_EMAIL": true, "GIT_AUTHOR_DATE": true,
+	"GIT_COMMITTER_NAME": true, "GIT_COMMITTER_EMAIL": true, "GIT_COMMITTER_DATE": true,
+	"GIT_CONFIG_NOSYSTEM": true, "GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_SYSTEM": true,
+	"GIT_EDITOR": true, "GIT_PAGER": true, "GIT_OPTIONAL_LOCKS": true,
+}
+
+// redirectingVar reports a variable that may change how a push is made: any
+// git variable outside gitVars, and any proxy variable but no_proxy.
+func redirectingVar(name string) bool {
+	if strings.HasPrefix(name, "GIT_") {
+		return !gitVars[name]
+	}
+	l := strings.ToLower(name)
+	return strings.HasSuffix(l, "_proxy") && l != "no_proxy"
 }
 
 // Transport refuses a push to remote whose transport a setting redirects,
@@ -125,14 +136,10 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 	refuse := func(format string, args ...any) *verb.Refusal {
 		return verb.Refuse(v, verb.ByVerb, v, format+"; the same verb pushes once it is gone", args...)
 	}
-	for name, value := range env.Vars {
-		if value == "" {
-			continue
-		}
-		for _, r := range redirectingEnv {
-			if name == r || (strings.HasSuffix(r, "_proxy") && strings.EqualFold(name, r)) {
-				return refuse("the call's environment sets %s, which redirects the push or replaces how it is made", name)
-			}
+	names := slices.Sorted(maps.Keys(env.Vars))
+	for _, name := range names {
+		if env.Vars[name] != "" && redirectingVar(name) {
+			return refuse("the call's environment sets %s, which may redirect the push or change how it is made", name)
 		}
 	}
 	urls, called := 0, false

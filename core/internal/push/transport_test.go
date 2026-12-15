@@ -128,6 +128,62 @@ func TestARedirectFromTheRepositoryOrTheCallIsRefused(t *testing.T) {
 	}
 }
 
+// The call carries only what a push may: any git variable outside a short
+// allowlist is refused, and so is any key of a transport namespace (URL
+// rewrites, credentials, HTTP, ssh, protocols) or of the remote outside its
+// refspec and fetch settings. A key nobody listed is refused, not passed.
+func TestTheCallCarriesOnlyWhatAPushMay(t *testing.T) {
+	base := map[string]string{"HOME": home}
+	for _, name := range []string{
+		"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_TRACE_PACKET",
+		"GIT_TRACE2_EVENT", "GIT_NEW_THING", "GIT_DIR", "Http_Proxy", "HTTP_PROXY",
+	} {
+		vars := map[string]string{"HOME": home, name: "x"}
+		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r == nil {
+			t.Errorf("the environment variable %s passed", name)
+		}
+	}
+	for _, name := range []string{
+		"GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_DATE",
+		"GIT_CONFIG_NOSYSTEM", "NO_PROXY", "no_proxy", "PATH", "LANG", "SSH_AUTH_SOCK",
+	} {
+		vars := map[string]string{"HOME": home, name: "x"}
+		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r != nil {
+			t.Errorf("the environment variable %s: %v", name, r)
+		}
+	}
+	for _, key := range []string{
+		"http.postbuffer", "http.https://github.com/.cookiefile", "protocol.allow", "protocol.ext.allow",
+		"credential.username", "url.x.insteadof", "ssh.variant", "core.sshcommand", "remote.origin.mirror",
+		"remote.origin.newsetting", "push.recursesubmodules",
+	} {
+		s := Setting{Scope: "local", Origin: "file:.git/config", Key: key, Value: "x"}
+		if r := Transport(verb.Push, "origin", []Setting{origin(), s}, Env{Home: home, Vars: base}); r == nil {
+			t.Errorf("the setting %s passed", key)
+		}
+	}
+	for _, key := range []string{
+		"remote.origin.fetch", "remote.origin.push", "remote.origin.tagopt", "remote.origin.prune",
+		"remote.fork.pushurl", "branch.main.remote", "core.hookspath", "core.filemode", "user.name", "push.default",
+	} {
+		s := Setting{Scope: "local", Origin: "file:.git/config", Key: key, Value: "x"}
+		if r := Transport(verb.Push, "origin", []Setting{origin(), s}, Env{Home: home, Vars: base}); r != nil {
+			t.Errorf("the setting %s: %v", key, r)
+		}
+	}
+	// With several set, the refusal names the same one every time.
+	vars := map[string]string{"HOME": home, "GIT_SSH": "x", "GIT_ASKPASS": "x", "https_proxy": "x", "GIT_EXEC_PATH": "x"}
+	first := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars})
+	for range 20 {
+		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r == nil || first == nil || r.Reason != first.Reason {
+			t.Fatalf("the refusal changed between runs: %v then %v", first, r)
+		}
+	}
+	if !strings.Contains(first.Reason, "GIT_ASKPASS") {
+		t.Errorf("the refusal does not name the first variable in order: %v", first)
+	}
+}
+
 // REQ-D1.15: the call's environment redirects too, and one that repoints the
 // user's or the system's configuration makes that file the call's.
 func TestARedirectFromTheEnvironmentIsRefused(t *testing.T) {
