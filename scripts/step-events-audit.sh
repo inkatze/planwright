@@ -152,7 +152,10 @@ if [ "$have_events" -eq 1 ]; then
 fi
 
 hint='; a misdated start is corrected, not re-recorded, with step-record.sh supersede (cite the session event)'
-awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" '
+# A start with start source `begin` was stamped by step-run.sh begin, the
+# skill's first act, so it trails its Skill call by up to this many seconds.
+BEGIN_LAG=300
+awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" '
   function days(y, m, d,   era, yoe, doy, doe) {
     if (m <= 2) y--
     era = int(y / 400); yoe = y - era * 400
@@ -190,13 +193,16 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
       best = -1; got = 0; split("", from)
       for (i = 1; i <= nsk[sk]; i++) {
         if (skt[sk, i] == s) { got = 1; from[sks[sk, i]] = 1; continue }
+        if (F["start-source"] == "begin" && (d = epoch(s) - epoch(skt[sk, i])) >= 0 && d <= BEGIN_LAG + 0) {
+          got = 1; from[sks[sk, i]] = 1; continue
+        }
         d = absdiff(skt[sk, i], s)
         if (best < 0 || d < best) { best = d; near = skt[sk, i] }
       }
       # With no session launched in the worktree, sessions that merely name it
       # cannot prove a call absent.
       if (!got && !HAVEOWN) { unverified(WHYOWN); return }
-      if (!got) fault("start " s " is not the second of the " sk " Skill call; the session events show " (nsk[sk] ? "its nearest call at " near : "no such call") HINT)
+      if (!got) fault("start " s " is not the second of the " sk " Skill call" (F["start-source"] == "begin" ? " nor within " BEGIN_LAG "s after one" : "") "; the session events show " (nsk[sk] ? "its nearest call at " near : "no such call") HINT)
     }
     if (need2) {
       span = 0

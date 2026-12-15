@@ -84,6 +84,42 @@ audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a start on the Skill call's second passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# brec <run> <start>: a polish record step-run.sh end wrote from a begin
+# stamped inside the skill, its claimed begin standing in for the real one.
+brec() {
+  _h=$(head_of)
+  printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$2" "$_h" \
+    >"$wt/.claude/steps/$1/runner-claimed-convergence-polish"
+  sr write --run "$1" --point convergence --step polish --kind skill --target polish --hosting in-session \
+    --backend in-session --head "$_h" --end-head "$_h" --start "$2" --end 2026-11-04T10:06:40Z \
+    --start-source begin --outcome passed >"$tmp/srec.out" 2>&1 || fail "fixture: the begin record: $(cat "$tmp/srec.out")"
+  rm -f "$wt/.claude/steps/$1/runner-claimed-convergence-polish"
+}
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:11 Skill planwright:polish
+call 2026-11-04T10:05:20 Agent
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start seconds after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:12Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:05:12Z .*polish Skill call nor within 300s after one"
+verdict $? "a begin-stamped start past the lag after its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:09Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:09Z .*polish Skill call"
+verdict $? "a begin-stamped start before its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 fresh
 catalog "$BOT"
 config 'steps_convergence: []' 'steps_post_pr: [cubic-pr]'
