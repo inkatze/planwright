@@ -2533,6 +2533,76 @@ out="$(run_sh x 'cd "$1" || exit 9
 assert_eq "a break and repeated releases leave no aside on the owed list" "[]" "$out"
 rm -rf "$tmp"/sg4.lock*
 
+# ---------------------------------------------------------------------------
+# 63. A helper killed inside a release does not cost the release
+# ---------------------------------------------------------------------------
+#
+# A release runs readlink, mv and rm as child processes, and whatever signals a
+# whole process tree (the test runner cancelling its workers) can kill one of
+# them mid-release. A killed readlink prints nothing, which is not another
+# holder's token; a killed mv or rm moved or removed nothing. None of these
+# says the hold is gone, so the release keeps it and tries again rather than
+# forgetting it or leaving it on disk for the next run's dead-holder reclaim.
+
+# helper_killed <helper> <case-pattern> <lock> <release-call> — acquire <lock>,
+# then let the first <helper> call whose arguments match the pattern die by TERM
+# before doing anything, as a helper the tree-wide TERM reached would. Leaves
+# hkfired.mark behind when it did; the mark is also the once-only state, since
+# a readlink runs inside a command substitution's subshell.
+helper_killed() {
+  run_sh x 'cd "$1" || exit 9
+    pw_lock_acquire ./'"$3"' >/dev/null || exit 9
+    '"$1"'() {
+      case $* in '"$2"')
+        if [ ! -e ./hkfired.mark ]; then
+          : >./hkfired.mark
+          '"$SH"' -c "kill -s TERM \$\$"
+          return
+        fi ;;
+      esac
+      command '"$1"' "$@"
+    }
+    '"$4"'
+    printf "survived\n"' 2>/dev/null
+}
+hk_fired() {
+  if [ -e "$tmp/hkfired.mark" ]; then echo yes; else echo no; fi
+}
+# Each row: helper|lock|case pattern for its arguments|which step it was.
+for hk in \
+  'readlink|hk-look.lock|./hk-look.lock|the look at the lock' \
+  'readlink|hk-check.lock|*"#taken#"*|the check of the moved-aside link' \
+  'mv|hk-mv.lock|*"#taken#"*|the move aside' \
+  'rm|hk-rm.lock|*"#taken#"*|the removal of the moved-aside link'; do
+  IFS='|' read -r hk_helper hk_lock hk_pat hk_what <<EOF
+$hk
+EOF
+  out="$(helper_killed "$hk_helper" "$hk_pat" "$hk_lock" 'pw_lock_release_all 2>/dev/null')"
+  assert_eq "the $hk_helper in $hk_what was killed" "yes" "$(hk_fired)"
+  assert_eq "release_all survives a $hk_helper killed in $hk_what" "survived" "$out"
+  assert_eq "release_all leaves no lock name behind when $hk_what is killed" "0" "$(sg_left "$hk_lock*")"
+  rm -rf "$tmp/${hk_lock:?}"* "$tmp/hkfired.mark"
+done
+# A single release reads again too, and reports what it did.
+out="$(helper_killed readlink './hk-one.lock' hk-one.lock '
+  pw_lock_release ./hk-one.lock 2>/dev/null
+  printf "release=%s " "$?"')"
+assert_eq "the readlink in a single release was killed" "yes" "$(hk_fired)"
+assert_eq "a single release whose look was killed still releases" "release=0 survived" "$out"
+assert_eq "and leaves no lock name behind" "0" "$(sg_left 'hk-one.lock*')"
+rm -rf "$tmp"/hk-one.lock* "$tmp/hkfired.mark"
+# A link that never reads is not somebody else's: the hold is kept, on disk and
+# in the registry, for whatever retries it.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-never.lock >/dev/null || exit 9
+  readlink() { return 1; }
+  pw_lock_release ./hk-never.lock 2>/dev/null
+  printf "release=%s " "$?"
+  if _pw_lock_lookup ./hk-never.lock; then printf "kept\n"; else printf "forgotten\n"; fi')"
+assert_eq "a link that will not read is kept, never forgotten" "release=2 kept" "$out"
+assert_eq "and it is still on disk" "1" "$(sg_left 'hk-never.lock')"
+rm -rf "$tmp"/hk-never.lock*
+
 if [ "$failures" -eq 0 ]; then
   echo "All lock-lib tests passed."
 else
