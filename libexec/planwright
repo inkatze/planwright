@@ -670,14 +670,21 @@ fetch_settings() {
     # filesystem opens a tracked variant of the file or of its directory under
     # the machine-local name. Without `top`, git matches the directory prefix
     # case-sensitively, and on macOS that prefix takes the on-disk case, which
-    # a tracked `.Claude/x` sets.
+    # a tracked `.Claude/x` sets. Git folds only ASCII case, so a .claude that
+    # git places anywhere but .claude/ (a tracked symlink to a non-ASCII
+    # directory, whose case variant macOS opens as the same directory) counts
+    # as tracked.
     fs_skip=,repo-tracked,
     if [ -z "${PLANWRIGHT_LOCAL_CONFIG:-}" ] && [ -x "$root/scripts/resolve-overlay-root.sh" ]; then
       fs_dir=$("$root/scripts/resolve-overlay-root.sh" machine-local 2>/dev/null) || fs_dir=''
       if [ -n "$fs_dir" ] && (
         unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-        cd "$fs_dir" && fs_prefix=$(git rev-parse --show-prefix) \
-          && git ls-files --error-unmatch -- ":(top,icase,literal)${fs_prefix}planwright.local.yml"
+        cd "$fs_dir" && fs_prefix=$(git rev-parse --show-prefix) || exit 1
+        case $fs_prefix in
+          .[Cc][Ll][Aa][Uu][Dd][Ee]/) ;;
+          *) exit 0 ;;
+        esac
+        git ls-files --error-unmatch -- ":(top,icase,literal)${fs_prefix}planwright.local.yml"
       ) >/dev/null 2>&1; then
         fs_skip=,repo-tracked,machine-local,
       fi
