@@ -168,6 +168,12 @@ func TestTheSettingsBoundRunsOnTheClock(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	bounded, stop := within(t.Context(), clk, time.Second)
 	defer stop()
+	clk.Advance(time.Second / 2)
+	// The bound's watcher runs apart; yielding gives one that wrongly ended
+	// early the turns it needs to show it.
+	for range 1000 {
+		runtime.Gosched()
+	}
 	if bounded.Err() != nil {
 		t.Fatal("the bound ended before its limit")
 	}

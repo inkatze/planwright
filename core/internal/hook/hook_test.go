@@ -330,8 +330,11 @@ func TestALongRefusalReasonIsCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	es := logged(t, s)
-	if len(es) != 1 || len(es[0].Reason) > maxReason || !strings.HasPrefix(es[0].Reason, "né né ") {
-		t.Errorf("a long reason logged %d entries, the first reason %d bytes long", len(es), len(es[0].Reason))
+	if len(es) != 1 {
+		t.Fatalf("a long reason logged %d entries, want 1", len(es))
+	}
+	if len(es[0].Reason) > maxReason || !strings.HasPrefix(es[0].Reason, "né né ") {
+		t.Errorf("a long reason was logged %d bytes long: %.40q", len(es[0].Reason), es[0].Reason)
 	}
 }
 
@@ -352,6 +355,14 @@ func TestADenialOfAnotherCallWritesNothing(t *testing.T) {
 	h.Verbs = nil
 	in := payload(t, map[string]any{"session_id": sid, "tool_name": "Bash",
 		"tool_input": map[string]any{"command": "planwright prompt-answer 1 allow"}, "reason": "no"})
+	if err := h.PermissionDenied(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	// An allow at another tier is no verb call, whatever its class.
+	h.Verbs = []string{"prompt-answer"}
+	h.Decide = func(row *call.Session, c call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser, Class: "prompt-answer", Digest: engine.Digest(row, c)}
+	}
 	if err := h.PermissionDenied(ctx, in); err != nil {
 		t.Fatal(err)
 	}

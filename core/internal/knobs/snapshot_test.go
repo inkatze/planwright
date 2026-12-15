@@ -110,6 +110,34 @@ func TestADamagedSnapshotIsResolvedAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"a value not of its type": func(t *testing.T, file string) {
+			t.Helper()
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad := strings.Replace(string(b), "core_snapshot_keep\t7\n", "core_snapshot_keep\t0\n", 1)
+			if bad == string(b) {
+				t.Fatalf("the snapshot holds no core_snapshot_keep line:\n%s", b)
+			}
+			if err := os.WriteFile(file, []byte(bad), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"another scope's snapshot": func(t *testing.T, file string) {
+			t.Helper()
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := strings.Replace(string(b), `"/repo/a"`, `"/repo/b"`, 1)
+			if other == string(b) {
+				t.Fatalf("the snapshot's first line names no scope:\n%s", b)
+			}
+			if err := os.WriteFile(file, []byte(other), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"open to others": func(t *testing.T, file string) {
 			t.Helper()
 			if err := os.Chmod(file, 0o644); err != nil {

@@ -224,6 +224,19 @@ printf '%s\n' "$payload" | PATH="$tmp/bin:$PATH" PLANWRIGHT_CORE_HOME="$tmp/fixt
   "$t/scripts/core-shadow-hook.sh" pretooluse >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a fixture release in the environment: exit $rc, stdout '$(cat "$tmp/out")'"
 [ ! -e "$tmp/fixture-home" ] || fail "a fixture release in the environment: the entry fetched"
+# The launcher names a fixture release it reads, so the committed pin deciding
+# shows as no such notice and the no-fetch refusal.
+if grep -qi 'fixture release' "$tmp/err"; then fail "a fixture release in the environment reached the launcher: $(cat "$tmp/err")"; fi
+grep -q 'not installed' "$tmp/err" || fail "a fixture release in the environment: no no-fetch refusal: $(cat "$tmp/err")"
+
+# --- no launcher beside the entry: the call proceeds, and stderr says why it
+# was not logged.
+t=$tmp/no-launcher
+new_tree "$t"
+rm -f "$t/libexec/planwright"
+run_w "$t" "$tmp/no-launcher-home" pretooluse
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "no launcher: exit $rc, stdout '$(cat "$tmp/out")'"
+grep -q 'no launcher at' "$tmp/err" || fail "no launcher: stderr does not say why: $(cat "$tmp/err")"
 
 # --- the real executable behind the entry. It is built here, stamped as a
 # release so it opens a store under its data home, and installed the way the

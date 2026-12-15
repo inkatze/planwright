@@ -135,6 +135,19 @@ func TestAnAllowAPersonRefusedIsLooser(t *testing.T) {
 	}
 }
 
+// A credential in a logged value never reaches the printed report.
+func TestReportCellsAreRedacted(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	e := entry("toolu_declined", call.Tower, "allow", "parser")
+	e.Reason = "ran with " + token
+	r := Run([]store.DecisionEntry{e}, map[string]Record{e.ToolUse: {Decision: Rejected}})
+	var out bytes.Buffer
+	r.Print(&out)
+	if !strings.Contains(out.String(), "looser\t") || strings.Contains(out.String(), token) {
+		t.Errorf("the report printed the credential or no looser row:\n%s", out.String())
+	}
+}
+
 // The decision log also holds entries no tool call wrote, a live switch's
 // flips among them; only the hook's decisions are compared or counted.
 func TestOnlyToolCallDecisionsAreCounted(t *testing.T) {
