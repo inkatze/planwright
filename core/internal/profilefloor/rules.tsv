@@ -10,7 +10,7 @@
 # push to the session's own branch by a rule's glob (a trailing `:*` reads as
 # the prefix form and would hold every push), so the engine's push verb
 # judges it. A glob cannot hold every spelling either: a bundled short option
-# (`-dn`, `-fu`) or a global option before `push` (`git -C <dir> push`)
+# (`-nd`, `-uf`) or a global option before `push` (`git -C <dir> push`)
 # matches no rule here. The policy guard holds those for a protected branch,
 # and the push verb's pre-push check, which judges the refs git resolved, holds
 # every spelling once the push goes through it.

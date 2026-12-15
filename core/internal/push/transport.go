@@ -172,15 +172,17 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 }
 
 // Names reports whether a remote's URL is the forge repository repo, as
-// owner/name, on the forge's host: the whole path of a URL or of an
-// scp-style address on that host. A local path names no forge repository.
+// owner/name, on the forge's host: the whole path of an https or ssh URL or
+// of an scp-style address on that host. A local path names no forge
+// repository.
 func Names(remoteURL, host, repo string) bool {
 	p, ok := Repo(remoteURL, host)
 	return ok && repo != "" && strings.EqualFold(p, repo)
 }
 
 // Repo reads the repository path a remote's URL names on the forge's host:
-// the whole path of a URL or of an scp-style address on that host.
+// the whole path of an https or ssh URL or of an scp-style address on that
+// host.
 func Repo(remoteURL, host string) (string, bool) {
 	if host == "" || helperURL.MatchString(remoteURL) {
 		return "", false

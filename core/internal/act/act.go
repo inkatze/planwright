@@ -127,10 +127,12 @@ var (
 // lacks names a source the call's act needs that the runner does not have.
 func (r *Runner) lacks(a verb.Args) error {
 	pushes := a.Verb == verb.Push || a.Verb == verb.KickoffPublish
+	// Only a branch push reads nothing from the forge.
+	branchPush := a.Verb == verb.Push && !a.Has(verb.Tag)
 	switch {
 	case pushes && r.Push == nil:
 		return errNoPusher
-	case r.Forge == nil && (!pushes || a.Has(verb.Tag) || a.Verb == verb.KickoffPublish):
+	case r.Forge == nil && !branchPush:
 		return errNoForge
 	}
 	return nil

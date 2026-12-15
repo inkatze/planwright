@@ -105,10 +105,11 @@ type RefusedError struct{ Refusal *verb.Refusal }
 
 func (e *RefusedError) Error() string { return e.Refusal.String() }
 
-// PrePush is the core's pre-push check: it reads the refs git resolved for the
-// push from stdin, holds them to the context, and runs the repository's own
-// pre-push hook with the same arguments and input. git runs in the pushing
-// checkout.
+// PrePush is the core's pre-push check: it holds the URL git resolved to the
+// one the verb checked and the remote's settings to the transport check
+// again, reads the refs git resolved for the push from stdin and holds them
+// to the context, and runs the repository's own pre-push hook with the same
+// arguments and input. git runs in the pushing checkout.
 func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader, git push.Git, out, errw io.Writer) error {
 	b, err := os.ReadFile(ctxFile) //nolint:gosec // G304: the context file the push verb wrote for this push
 	if err != nil {
@@ -118,11 +119,11 @@ func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader
 	if err := json.Unmarshal(b, &hc); err != nil {
 		return fmt.Errorf("the push's context cannot be read: %w", err)
 	}
-	if len(args) < 2 || hc.URL == "" || args[1] != hc.URL {
-		got := ""
-		if len(args) >= 2 {
-			got = args[1]
-		}
+	got := ""
+	if len(args) >= 2 {
+		got = args[1]
+	}
+	if hc.URL == "" || got != hc.URL {
 		return &RefusedError{Refusal: verb.Refuse(hc.Intent.Verb, verb.ByVerb, hc.Intent.Verb,
 			"git resolved the push to %q, not the URL the verb checked; the same verb pushes once the remote is unchanged", got)}
 	}
