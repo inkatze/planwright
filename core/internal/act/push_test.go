@@ -573,6 +573,15 @@ func TestAPusherWithNoEnvironmentReadsTheProcesss(t *testing.T) {
 	w := newWorld(t)
 	w.git(w.work, "switch", "-q", "-c", own)
 	head := w.commit("a.txt", "a\n")
+	// The process's environment becomes the world's alone: a variable the
+	// world does not set, such as a CI runner's XDG_CONFIG_HOME, is unset.
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, kv := range w.env {
 		k, v, _ := strings.Cut(kv, "=")
 		t.Setenv(k, v)
