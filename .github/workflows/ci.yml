@@ -826,8 +826,11 @@ jobs:
         run: su suite -c "mise run test -- --shard $SHARD/$SHARDS"
 
   # The Alpine install smoke, once per workflow run on the suite's pinned
-  # image: it needs the Claude CLI and none of the suite's toolchain, so it
-  # carries only its own setup and the suite shards no longer repeat it.
+  # image: it needs the Claude CLI and Go to build the core the step shims
+  # exec, none of the rest of the suite's toolchain, so it carries only its own
+  # setup and the suite shards no longer repeat it. Alpine's go defaults to
+  # GOTOOLCHAIN=local; auto lets it fetch the version core/go.mod names,
+  # checked against the Go checksum database.
   alpine-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -836,7 +839,7 @@ jobs:
       options: --init
     steps:
       - name: "setup: packages"
-        run: apk add --no-cache bash git dash-binsh nodejs npm libgcc libstdc++
+        run: apk add --no-cache bash git dash-binsh nodejs npm libgcc libstdc++ go
       - name: "setup: checkout"
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
@@ -853,4 +856,4 @@ jobs:
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude --version
       - name: install smoke
-        run: su suite -c '/bin/sh scripts/install-smoke.sh'
+        run: su suite -c 'GOTOOLCHAIN=auto /bin/sh scripts/install-smoke.sh'
