@@ -674,6 +674,16 @@ rc=0
   "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo ghe.example.com/mirror/planwright ' "$tmp/g9.log" \
   || fail "a machine-local mirror was not honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+# ...but a "machine-local" file the repository itself tracks is the
+# repository's choice, so it is ignored too.
+(cd "$tmp/repo9" && git add -f .claude/planwright.local.yml) || fail "git add failed"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+  "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a tracked machine-local mirror moved the download: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.

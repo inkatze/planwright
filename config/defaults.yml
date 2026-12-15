@@ -1351,7 +1351,8 @@ core_hook_time_limit: 10s
 # (docs/core-rewrite/delivery.md). origin is the plugin's own repository's
 # releases; OWNER/REPO or HOST/OWNER/REPO names a mirror serving the same
 # assets, still checked against the committed pin and the origin's
-# attestation; a repository's tracked .claude/planwright.yml cannot set it.
+# attestation; a repository's tracked .claude/planwright.yml cannot set it,
+# nor can a .claude/planwright.local.yml the repository tracks.
 # With core_offline true nothing is fetched and the last verified copy runs.
 core_mirror: origin
 core_offline: "false"
