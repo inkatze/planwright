@@ -424,7 +424,7 @@ func TestTheKickoffPublishPushesThroughTheCheck(t *testing.T) {
 	if onOrigin(t, origin, "refs/heads/planwright/demo/spec") {
 		t.Error("a push the check refused reached the remote")
 	}
-	b, err := os.ReadFile(marker) //nolint:gosec // G304: the test's own marker file
+	b, err := os.ReadFile(marker)
 	if err != nil {
 		t.Fatalf("the check never ran: %v", err)
 	}
@@ -443,7 +443,7 @@ func TestTheKickoffPublishRefusesSeveralPushURLs(t *testing.T) {
 	second := filepath.Join(t.TempDir(), "second.git")
 	gitT(t, dir, "init", "-q", "--bare", second)
 	extra := "[remote \"origin\"]\n\tpushurl = " + origin + "\n\tpushurl = " + second + "\n"
-	f, err := os.OpenFile(filepath.Join(home, ".gitconfig"), os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // G304: the test's own operator file
+	f, err := os.OpenFile(filepath.Join(home, ".gitconfig"), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
