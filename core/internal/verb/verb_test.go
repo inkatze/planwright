@@ -166,7 +166,6 @@ func TestAnIdentifierOutsideTheRowIsRefused(t *testing.T) {
 		{ReadyFlip, "--pr", "8", Path{BySession, call.HeadlessWorker}, ""},
 		{MergeAdmit, "--pr", "8", Path{}, floor.ClassMerge},
 		{ThreadReply, "--pr", "8", Path{BySession, call.HeadlessWorker}, ""},
-		{PRReview, "--pr", "8", Path{}, floor.ClassMessage},
 		{Message, "--to", "octocat", Path{}, floor.ClassMessage},
 	}
 	for v := range good {
@@ -252,6 +251,23 @@ func TestTheReviewVerbPostsCommentReviewsOnly(t *testing.T) {
 	}
 	if r := Validate(worker(), a); r != nil {
 		t.Errorf("a review of another pull request naming an approval record was refused before the record was read: %v", r)
+	}
+	// Whether it needs one turns on the pull request's author, which the verb
+	// reads from the forge where it runs: an automated reviewer's needs none.
+	a, r = Parse(PRReview, argv[:len(argv)-2])
+	if r != nil {
+		t.Fatal(r)
+	}
+	if r := Validate(worker(), a); r != nil {
+		t.Errorf("a review of another pull request was refused before its author was read: %v", r)
+	}
+}
+
+// A ready flip rests on the row and the operator's policy, never on an
+// approval record, so the verb takes none.
+func TestTheReadyFlipTakesNoApproval(t *testing.T) {
+	if _, r := Parse(ReadyFlip, []string{"--repo", "acme/widgets", "--pr", "7", "--approval", "a-1"}); r == nil {
+		t.Error("a ready flip naming an approval record was read")
 	}
 }
 

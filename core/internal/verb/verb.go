@@ -102,7 +102,7 @@ var schemas = map[string]schema{
 		optional: []string{Base, Title, BodyFile, AddLabel, RemoveLabel},
 	},
 	PRReview:      {required: []string{Repo, Pull, Event, BodyFile}, optional: []string{Comments, Approval}},
-	ReadyFlip:     {required: []string{Repo, Pull}, optional: []string{Approval}},
+	ReadyFlip:     {required: []string{Repo, Pull}},
 	MergeAdmit:    {required: []string{Repo, Pull}},
 	ThreadReply:   {required: []string{Repo, Pull, Thread, BodyFile}, optional: []string{Approval}},
 	Message:       {required: []string{Repo, Issue, To, BodyFile}, optional: []string{Approval}},
@@ -329,10 +329,6 @@ func Validate(row *call.Session, a Args) *Refusal {
 		return releaseOnly(row, a)
 	case PRWrite:
 		return prWrite(row, a)
-	case PRReview:
-		if a.Get(Pull) != row.PR && !a.Has(Approval) {
-			return Held(v, floor.ClassMessage, "a review of a pull request that is not this session's own is a message to its author, and names no approval record")
-		}
 	case ThreadReply, Record:
 		if v == ThreadReply && (row.PR == "" || a.Get(Pull) != row.PR) {
 			return elsewhere(v, "pull request")

@@ -187,6 +187,9 @@ func TestTheReviewVerb(t *testing.T) {
 	if refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "10", "--event", "comment", "--body-file", "body", "--approval", "x"); refusal != nil || err != nil {
 		t.Errorf("a bot's pull request: %v, %v", refusal, err)
 	}
+	if refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "10", "--event", "comment", "--body-file", "body"); refusal != nil || err != nil {
+		t.Errorf("a bot's pull request, no record named: %v, %v", refusal, err)
+	}
 	for _, event := range []string{"approve", "request-changes", "APPROVE"} {
 		refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "7", "--event", event, "--body-file", "body")
 		wantRefused(t, event, refusal, err)
