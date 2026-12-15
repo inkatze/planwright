@@ -26,6 +26,9 @@ func (c *call) live(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
+	if err := c.markLive(); err != nil {
+		return c.fail(exitFailed, err)
+	}
 	if err := c.mark(); err != nil {
 		return c.fail(exitFailed, err)
 	}
@@ -40,6 +43,18 @@ func (c *call) live(ctx context.Context) int {
 		return c.fail(exitFailed, err)
 	}
 	return rc
+}
+
+// markLive leaves the mark that makes a store unreadable later a refusal in
+// this worktree.
+func (c *call) markLive() error {
+	if _, err := os.Lstat(filepath.Join(c.cache(), liveMark)); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(c.cache(), 0o700); err != nil {
+		return err
+	}
+	return put(filepath.Join(c.cache(), liveMark), nil)
 }
 
 func (c *call) liveVerb(ctx context.Context) int {

@@ -110,10 +110,31 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 		defer func() { _ = st.Close() }()
 	}
 	c.st = st
-	if mech == nil || !mech.Live(ctx, steps.Slice.Name, "") {
+	unread := mech == nil
+	if !unread {
+		_, err := st.SwitchState(ctx, steps.Slice.Name)
+		unread = err != nil
+	}
+	if unread && c.wasLive(ctx) {
+		return c.fail(exitFailed, errors.New("the core's store or live switch cannot be read, and the machine decides this worktree's records; nothing was recorded"))
+	}
+	if unread || !mech.Live(ctx, steps.Slice.Name, "") {
 		return c.off(ctx, mech)
 	}
 	return c.live(ctx)
+}
+
+// liveMark is left in a worktree's record cache by its first live call.
+const liveMark = ".core-live"
+
+// wasLive reports whether the machine has decided in the call's worktree.
+func (c *call) wasLive(ctx context.Context) bool {
+	probe := &call{Recorder: c.Recorder, lead: c.lead}
+	if probe.locate(ctx) != nil {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(probe.cache(), liveMark))
+	return err == nil
 }
 
 func (r *Recorder) open(ctx context.Context) (*store.Store, *liveswitch.Mechanism) {

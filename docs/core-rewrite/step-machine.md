@@ -77,7 +77,10 @@ The store holds every record, and the record cache under
   included, is renamed `.foreign-<name>` so no reader takes it, and a stored
   record's file that was edited is restored;
 - the runner's `resolve` is recorded as the points' delivery once it printed
-  rows that deliver every step.
+  rows that deliver every step;
+- the first live call leaves `.core-live` in the cache, and from then on a
+  store or switch the core cannot read refuses the call in that worktree
+  rather than handing it to the shell body.
 
 ## Where the store is
 

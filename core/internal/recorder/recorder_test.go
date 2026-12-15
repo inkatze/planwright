@@ -699,6 +699,24 @@ func TestACallWritesOnlyItsOwnWorktreesCache(t *testing.T) {
 	}
 }
 
+// Once the machine has decided in a worktree, a store or switch that cannot
+// be read is a refusal there, never a fall back to the body: what the body
+// wrote would be set aside at the next live call.
+func TestAnUnreadableStoreAfterGoingLiveIsRefused(t *testing.T) {
+	t.Parallel()
+	f, _ := live(t)
+	open := f.rec.Store
+	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	if rc, out, errw := f.run(StepRecord, "new-run"); rc != exitFailed || out != "" || !strings.Contains(errw, "cannot be read") {
+		t.Errorf("no store after going live: exit %d, %q, %q", rc, out, errw)
+	}
+	f.rec.Store = open
+	f.rec.Switch = func(*store.Store) (*liveswitch.Mechanism, error) { return nil, errors.New("no mechanism") }
+	if rc, out, errw := f.run(StepRecord, "new-run"); rc != exitFailed || out != "" || !strings.Contains(errw, "cannot be read") {
+		t.Errorf("no switch after going live: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 func TestACallThatCannotBeAnswered(t *testing.T) {
 	t.Parallel()
 	f := build(t, repoRoot(t))
