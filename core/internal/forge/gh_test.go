@@ -360,6 +360,14 @@ func TestALabelIsRemovedOnItsOwn(t *testing.T) {
 	if err := g.EditPull(t.Context(), repo, "7", Edit{Remove: []string{"a"}}); err == nil || !strings.Contains(err.Error(), `removing the label "a"`) {
 		t.Errorf("a refused removal: %v", err)
 	}
+	// A label that names no single label on the path (empty, or a dot
+	// segment the path would resolve) is refused before anything is written.
+	for _, l := range []string{"", ".", ".."} {
+		f.fail, f.sent = nil, nil
+		if err := g.EditPull(t.Context(), repo, "7", Edit{Title: &l, Remove: []string{l}}); err == nil || len(f.sent) != 0 {
+			t.Errorf("removing the label %q sent %+v, %v", l, f.sent, err)
+		}
+	}
 }
 
 func TestAnActNamesOnlyWellFormedIdentifiers(t *testing.T) {

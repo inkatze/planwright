@@ -314,6 +314,13 @@ func (g *GH) EditPull(ctx context.Context, repo, n string, e Edit) error {
 	if err := words(repoName, repo, number, n); err != nil {
 		return err
 	}
+	for _, l := range e.Remove {
+		// Each would name another path than the one label, the bare collection
+		// path removing every label.
+		if l == "" || l == "." || l == ".." {
+			return fmt.Errorf("%q is not a label to remove", l)
+		}
+	}
 	patch := map[string]string{}
 	if e.Title != nil {
 		patch["title"] = *e.Title
