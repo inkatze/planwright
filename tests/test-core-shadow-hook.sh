@@ -34,6 +34,9 @@ unset PLANWRIGHT_CORE_HOME PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_FIXTU
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-shadow-hook.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'rm -rf "$tmp"' EXIT
+# The launcher names paths under its physical root, and TMPDIR may sit behind
+# a symlink (macOS /var -> /private/var).
+tmp=$(cd -P -- "$tmp" && pwd -P) || fail "cannot resolve $tmp"
 
 case $(uname -s) in
   Linux) os=linux ;;
