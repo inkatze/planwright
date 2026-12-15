@@ -310,6 +310,24 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 			}
 		})
 	}
+	// A run with a supersede is one the machine would not have kept, since it
+	// never rewrites a record: it differs, so its window is unclean.
+	sup := build(t, root)
+	srun := sup.must(StepRecord, "new-run")
+	sup.rows(srun, "pre-ci", row("pre-ci", "lint"))
+	sup.legacy(srun, "pre-ci", "lint")
+	fix := "type\tsupersede\nrun\t" + srun + "\nseq\t002\npoint\tpre-ci\ntarget\t001\nstart\t2026-01-05T11:00:10Z\nsource\tevent-line:1\n"
+	if err := os.WriteFile(filepath.Join(sup.runDir(srun), "002-fix-pre-ci.rec"), []byte(fix), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sup.must(StepRecord, "write", "--completion", "--run", srun, "--point", "pre-ci")
+	if differs, judged := replay(sup.runDir(srun), srun); differs != steps.Verdict || !judged {
+		t.Errorf("a run with a supersede replays as %q, judged %v", differs, judged)
+	}
+	sup.clk.Advance(day + time.Hour)
+	if out, err := sup.mech.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 || sup.mech.Live(t.Context(), steps.Slice.Name, "") {
+		t.Errorf("a run with a supersede turned the switch on: %+v, %v", out, err)
+	}
 	// A run whose resolve the runner did not keep is not judged at all.
 	f := build(t, root)
 	run := f.must(StepRecord, "new-run")
