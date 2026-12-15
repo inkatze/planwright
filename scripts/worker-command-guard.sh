@@ -1298,6 +1298,11 @@ bound_call_ok() {
   done
   [ -z "$expect" ] || return 1
   [ "$BOUND_KIND" = sync ] || [ "$kind" -eq 1 ] || return 1
+  # The sync merges into the worktree, as base_merge_ok's merge does.
+  if [ "$BOUND_KIND" = sync ]; then
+    ob_mark link || return 1
+    OB_TOUCH=1
+  fi
   [ -n "$target" ] || return 0
   case $target in
     /*) ;;

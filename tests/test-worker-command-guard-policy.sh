@@ -283,6 +283,12 @@ assert_defer "Z2: the merge test with no audit log" "$MERGE_TEST --check" Bash "
 under "$(record_with bs-scratch scratch)"
 assert_defer "Z3: the sync script inside fish -c" "fish -c '$SYNC'" Bash "$WT"
 assert_defer "Z3: the merge test inside fish -c" "fish -c '$MERGE_TEST --check'" Bash "$WT"
+# Z4: the sync merges, so a write after it could follow a symlink it brought in.
+under "$OB"
+assert_defer "Z4: the sync script then a write-redirect" "$SYNC; echo x > build/out.txt" Bash "$WT"
+assert_defer "Z4: the sync script then a touch" "$SYNC && touch build/x" Bash "$WT"
+assert_defer "Z4: a write then the sync script" "touch build/x && $SYNC" Bash "$WT"
+assert_allow "Z4: the sync script with read-only segments" "$SYNC; echo exit=\$?; git log --oneline -3" Bash "$WT"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
