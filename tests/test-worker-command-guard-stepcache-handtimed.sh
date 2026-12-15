@@ -57,10 +57,16 @@ one assert_defer "--start reached through a brace expansion" "$SREC write --comp
 one assert_defer "--completion reached through a brace expansion" "$SREC write --{completion,x} --run 000001 --point pre-pr"
 one assert_defer "--start quoted whole" "$SREC write --completion --run 000001 --point pre-pr \"--start\" $T"
 
-# The shim's retained shell body takes the same calls under the same rule.
-BODY=$REPO_ROOT/scripts/step-record-shell.sh
-each assert_defer "a step write through the retained body" "$BODY write --run 000001 --point pre-pr --step x --start $T --outcome passed"
-each assert_defer "a completion write carrying --start through the retained body" "$BODY write --completion --run 000001 --point pre-pr --start $T"
-one assert_allow "new-run through the retained body" "$BODY new-run"
+# A shim's retained shell body records past the core, so no call of it is a
+# worker's, however it is spelled.
+for BODY in "$REPO_ROOT/scripts/step-record-shell.sh" "$REPO_ROOT/scripts/step-run-shell.sh"; do
+  b=${BODY##*/}
+  each assert_defer "$b: a step write" "$BODY write --run 000001 --point pre-pr --step x --start $T --outcome passed"
+  each assert_defer "$b: a completion write" "$BODY write --completion --run 000001 --point pre-pr"
+  each assert_defer "$b: new-run" "$BODY new-run"
+  one assert_defer "$b: new-run, run by sh" "sh $BODY new-run"
+  one assert_defer "$b: new-run, under a timeout" "timeout 60 $BODY new-run"
+  one assert_defer "$b: behind a step-context prefix" "PLANWRIGHT_STEP_WORKTREE=$WT $BODY new-run"
+done
 
 finish_suite worker-command-guard-stepcache-handtimed

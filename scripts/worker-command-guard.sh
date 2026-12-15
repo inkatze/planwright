@@ -1055,6 +1055,9 @@ is_trusted_script() {
     # The router runs whatever follows its `--`: only strip_compute_route
     # approves it, and only for a command the guard approves on its own.
     [Cc][Oo][Mm][Pp][Uu][Tt][Ee]-[Rr][Oo][Uu][Tt][Ee].[Ss][Hh]) return 1 ;;
+    # A step shim's retained body records past the core.
+    [Ss][Tt][Ee][Pp]-[Rr][Ee][Cc][Oo][Rr][Dd]-[Ss][Hh][Ee][Ll][Ll].[Ss][Hh]) return 1 ;;
+    [Ss][Tt][Ee][Pp]-[Rr][Uu][Nn]-[Ss][Hh][Ee][Ll][Ll].[Ss][Hh]) return 1 ;;
   esac
   # A hardlink of the helper is refused by each arm, against the root the path
   # resolves under.
@@ -1074,8 +1077,12 @@ is_trusted_script() {
 step_script_kind() {
   local p=$1 root
   lower "${p##*/}"
-  # The shims' retained shell bodies take the same calls, so they are held
-  # to the same rule.
+  # The shims' retained shell bodies are step scripts that record past the
+  # core: STEP_BODY marks them, and step_call_ok passes no call of one.
+  STEP_BODY=0
+  case $LOWER in
+    step-record-shell.sh | step-run-shell.sh) STEP_BODY=1 ;;
+  esac
   case $LOWER in
     step-record.sh | step-record-shell.sh)
       STEP_KIND=record
@@ -1093,6 +1100,9 @@ step_script_kind() {
   cache_roots
   while IFS= read -r root; do
     [ -n "$root" ] || continue
+    if [ "$p" -ef "$root/scripts/step-record-shell.sh" ] || [ "$p" -ef "$root/scripts/step-run-shell.sh" ]; then
+      STEP_BODY=1
+    fi
     if [ "$p" -ef "$root/scripts/step-record.sh" ] || [ "$p" -ef "$root/scripts/step-record-shell.sh" ]; then
       STEP_KIND=record
       return 0
@@ -1112,6 +1122,7 @@ EOF
 # passes.
 step_call_ok() {
   local i=$1 j wt='' given=0 verb
+  [ "${STEP_BODY:-0}" = 0 ] || return 1
   for ((j = i; j < cwn; j++)); do
     [ -z "${csub[j]-}" ] || return 1
     word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
