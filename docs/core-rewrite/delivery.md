@@ -29,9 +29,9 @@ use for a plugin version, with no older verified copy to run instead
 6. moves it into the plugin's data home, keyed by version and platform, with
    a record beside it holding its verified SHA-256 and its source (the
    published release, or the test-only fixture release), and removes
-   versions older than this one but the newest verified one, kept for one
-   more install so a session still running it is not cut off (a newer
-   version belongs to another install).
+   versions older than this one but the newest one carrying a record of any
+   source, kept for one more install so a session still running it is not
+   cut off (a newer version belongs to another install).
 
 Every later call requires the stored SHA-256 to be the one the pin names, so
 an executable from another release never runs, and the stored source to be

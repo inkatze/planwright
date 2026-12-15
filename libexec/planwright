@@ -561,8 +561,9 @@ fetch_steps() {
     return
   }
   # The newest superseded verified copy stays for one more install: a session
-  # started before this one may still be running it.
-  last_verified || :
+  # started before this one, an older launcher's included, may still be
+  # running it.
+  last_verified any || :
   for d in "$home"/*; do
     [ -d "$d" ] || continue
     [ "${d##*/}" != "$older" ] || continue
@@ -631,9 +632,11 @@ check_copy() {
   [ -x "$1" ] || refuse "$1 is not executable; remove $3 to fetch it again"
 }
 
-# last_verified: set older to the newest version this install supersedes
-# whose copy for this platform carries its verification record, naming this
-# run's source. Never a newer one: that belongs to another install.
+# last_verified [any]: set older to the newest version this install
+# supersedes whose copy for this platform carries its verification record,
+# naming this run's source unless `any` is given (the prune's choice of the
+# copy to keep, which another launcher's session may be running). Never a
+# newer one: that belongs to another install.
 last_verified() {
   older=''
   for lv_d in "$home"/*; do
@@ -642,7 +645,7 @@ last_verified() {
     valid_version "$lv_v" || continue
     superseded "$lv_v" || continue
     [ -x "$lv_d/$os-$arch/planwright" ] && [ -r "$lv_d/$os-$arch/planwright.sha256" ] || continue
-    [ "$(sed -n 3p "$lv_d/$os-$arch/planwright.sha256")" = "source $source_kind" ] || continue
+    [ "${1-}" = any ] || [ "$(sed -n 3p "$lv_d/$os-$arch/planwright.sha256")" = "source $source_kind" ] || continue
     if [ -z "$older" ] || older_than "$older" "$lv_v"; then
       older=$lv_v
     fi

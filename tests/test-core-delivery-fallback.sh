@@ -403,7 +403,13 @@ mv "$tmp/rec" "$tmp/h4f/1.2.2/$plat/planwright.sha256"
 STDIN=$tmp/payload run_l "$t" "$tmp/h4f" "$tmp/old-rel" hook unlisted
 grep -q 'core 1.2.2 ran' "$tmp/out" && fail "provenance: an older copy whose record names no source ran"
 [ "$rc" = 0 ] || fail "provenance: an older copy with no source did not read as no copy ($rc): $(cat "$tmp/err")"
+# The copy an install keeps for one more install is chosen by executable and
+# record alone, so one an older launcher installed (no source line) survives
+# the first upgrade for the sessions still running it.
 new_release "$tmp/r4f" 1.2.3
+run_l "$t" "$tmp/h4f" "$tmp/r4f" --core-fetch
+[ "$rc" = 0 ] || fail "provenance: installing 1.2.3 over a sourceless copy: exit $rc: $(cat "$tmp/err")"
+[ -x "$tmp/h4f/1.2.2/$plat/planwright" ] || fail "provenance: the first upgrade pruned the copy an older launcher installed"
 run_l "$t" "$tmp/h4g" "$tmp/r4f" --version
 [ "$rc" = 0 ] || fail "provenance: installing 1.2.3: exit $rc: $(cat "$tmp/err")"
 sed 's/^source fixture$/source release/' "$tmp/h4g/1.2.3/$plat/planwright.sha256" >"$tmp/rec"
