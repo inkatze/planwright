@@ -19,7 +19,7 @@ unset CDPATH
 LC_ALL=C
 export LC_ALL
 
-prog=base-merge-test
+prog='base-merge-test'
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 3
 USAGE="usage: $prog.sh (--check | --task <name> | --test <tests/test-x.sh>) [--host <alias>] [--timeout <secs>]"
 

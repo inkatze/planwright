@@ -47,6 +47,7 @@ mkdir -p "$scratch" "$bin" "$tmp/records"
 git init -q --bare "$origin"
 git init -q -b main "$main"
 mkdir -p "$main/tests"
+# shellcheck disable=SC2016 # expanded by the suite at run time
 printf '[ -f from-main ] && [ -f from-unit ] && echo "both in $(pwd -P)"\n' >"$main/tests/test-both.sh"
 printf 'exit 3\n' >"$main/tests/test-fail.sh"
 printf 'base\n' >"$main/shared"
@@ -85,7 +86,6 @@ run() {
       "$HELPER_UNDER_TEST" "$@" 2>"$tmp/err")
   fi
   CODE=$?
-  ERR=$(cat "$tmp/err")
 }
 HELPER_UNDER_TEST=$HELPER
 
@@ -110,6 +110,7 @@ run "$wt" "$REC" --test tests/test-fail.sh
 assert_eq "the command's own exit status passes through" 3 "$CODE"
 assert_eq "a failed run removes its scratch too" "" "$(ls -A "$scratch")"
 
+# shellcheck disable=SC2016 # expanded by the fake at run time
 printf '#!/bin/sh\necho "mise $* in $(pwd -P) trusted=$MISE_TRUSTED_CONFIG_PATHS"\n' >"$bin/mise"
 chmod +x "$bin/mise"
 run "$wt" "$REC" --check
