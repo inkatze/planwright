@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -279,8 +280,15 @@ func TestTheOperatorsHomeIsTheUserDatabases(t *testing.T) {
 	if got := homeOf(func(string) (*user.User, error) { return nil, errors.New("no entry") }); got != "" {
 		t.Errorf("no entry gave the home %q", got)
 	}
-	if got := homeOf(func(string) (*user.User, error) { return &user.User{HomeDir: "/home/op"}, nil }); got != "/home/op" {
+	asked := ""
+	if got := homeOf(func(uid string) (*user.User, error) {
+		asked = uid
+		return &user.User{HomeDir: "/home/op"}, nil
+	}); got != "/home/op" {
 		t.Errorf("the entry's home read as %q", got)
+	}
+	if want := strconv.Itoa(os.Getuid()); asked != want {
+		t.Errorf("the database was asked for uid %q, want the account's %q", asked, want)
 	}
 }
 
@@ -400,12 +408,14 @@ func TestTheKickoffPublishPushesTheSpecBranch(t *testing.T) {
 	}
 }
 
-// The publish pushes through the core's own pre-push check: one that refuses
-// stops the push.
+// The publish pushes through the core's own pre-push check, given the push's
+// context, the remote and the URL git resolved: one that refuses stops the
+// push.
 func TestTheKickoffPublishPushesThroughTheCheck(t *testing.T) {
 	home := forgeWorld(t)
-	refuse := filepath.Join(t.TempDir(), "refuse")
-	if err := os.WriteFile(refuse, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+	scratch := t.TempDir()
+	refuse, marker := filepath.Join(scratch, "refuse"), filepath.Join(scratch, "args")
+	if err := os.WriteFile(refuse, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+marker+"\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	selfCheck = func() ([]string, error) { return []string{refuse}, nil }
@@ -416,6 +426,42 @@ func TestTheKickoffPublishPushesThroughTheCheck(t *testing.T) {
 	}
 	if onOrigin(t, origin, "refs/heads/planwright/demo/spec") {
 		t.Error("a push the check refused reached the remote")
+	}
+	b, err := os.ReadFile(marker) //nolint:gosec // G304: the test's own marker file
+	if err != nil {
+		t.Fatalf("the check never ran: %v", err)
+	}
+	args := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if len(args) != 3 || filepath.Base(args[0]) != "context.json" || args[1] != "origin" || args[2] != origin {
+		t.Errorf("the check ran with %q, want the context file, origin and %s", args, origin)
+	}
+}
+
+// The publish pushes to origin at exactly one URL: two push URLs from the
+// operator's own file, trusted as settings, still refuse it.
+func TestTheKickoffPublishRefusesSeveralPushURLs(t *testing.T) {
+	home := forgeWorld(t)
+	dir, origin := pair(t, "planwright/demo/spec")
+	onForge(t, home, dir, origin, forgeURL)
+	second := filepath.Join(t.TempDir(), "second.git")
+	gitT(t, dir, "init", "-q", "--bare", second)
+	extra := "[remote \"origin\"]\n\tpushurl = " + origin + "\n\tpushurl = " + second + "\n"
+	f, err := os.OpenFile(filepath.Join(home, ".gitconfig"), os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // G304: the test's own operator file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(extra); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rc, errs := kickoff(t, dir, "", "demo")
+	if rc != exitFailed || !strings.Contains(errs, "at 2 URLs") {
+		t.Errorf("exited %d printing %q, want 1 and the URL count", rc, errs)
+	}
+	if onOrigin(t, origin, "refs/heads/planwright/demo/spec") || onOrigin(t, second, "refs/heads/planwright/demo/spec") {
+		t.Error("the push reached a remote")
 	}
 }
 

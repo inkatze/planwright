@@ -235,7 +235,10 @@ func TestARemoteWithSeveralPushURLsIsRefused(t *testing.T) {
 	w.git(w.work, "switch", "-q", "-c", own)
 	w.commit("a.txt", "a\n")
 	w.git(w.home, "config", "--global", "--add", "remote.origin.pushurl", forgeURL)
-	w.git(w.home, "config", "--global", "--add", "remote.origin.pushurl", "https://github.com/acme/other.git")
+	// A local second URL: with the check gone, the push reaches no network.
+	second := filepath.Join(t.TempDir(), "second.git")
+	w.git(w.home, "init", "-q", "--bare", second)
+	w.git(w.home, "config", "--global", "--add", "remote.origin.pushurl", second)
 	before := w.refs()
 	refusal, err := w.runner(workerRow(), &fakeForge{}).Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own})
 	wantRefused(t, "two push URLs", refusal, err)

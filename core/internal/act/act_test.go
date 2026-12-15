@@ -205,12 +205,17 @@ func TestTheReviewVerb(t *testing.T) {
 }
 
 // An approval record names the row's repository, so a call spelling it in
-// another case answers to the same record, for a review and a message alike.
+// another case answers to the same record, for a review, a message and a
+// thread reply alike.
 func TestAnApprovalTargetNamesTheRowsRepository(t *testing.T) {
-	f := &fakeForge{pulls: map[string]forge.Pull{"9": {Number: "9", Author: "octocat"}}}
+	f := &fakeForge{
+		pulls:  map[string]forge.Pull{"9": {Number: "9", Author: "octocat"}},
+		thread: &forge.Thread{Repo: repoArg, Pull: "7", People: []string{"octocat"}},
+	}
 	recs := records{
 		"a-1": {ID: "a-1", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00")},
 		"a-2": {ID: "a-2", Act: verb.Message, Target: repoArg + "#7:octocat", Text: Digest("the body")},
+		"a-3": {ID: "a-3", Act: verb.Message, Target: repoArg + "#7:octocat", Text: Digest("the body")},
 	}
 	r := runner(t, workerRow(), f, recs)
 	if refusal, err := run(t, r, verb.PRReview, "--repo", "ACME/Widgets", "--pr", "9", "--event", "comment", "--body-file", "body", "--approval", "a-1"); refusal != nil || err != nil {
@@ -218,6 +223,9 @@ func TestAnApprovalTargetNamesTheRowsRepository(t *testing.T) {
 	}
 	if refusal, err := run(t, r, verb.Message, "--repo", "ACME/Widgets", "--issue", "7", "--to", "octocat", "--body-file", "body", "--approval", "a-2"); refusal != nil || err != nil {
 		t.Errorf("a message: %v, %v", refusal, err)
+	}
+	if refusal, err := run(t, r, verb.ThreadReply, "--repo", "ACME/Widgets", "--pr", "7", "--thread", "T1", "--body-file", "body", "--approval", "a-3"); refusal != nil || err != nil {
+		t.Errorf("a thread reply: %v, %v", refusal, err)
 	}
 }
 

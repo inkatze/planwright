@@ -42,6 +42,13 @@ func TestTheFileReaderReadsOnlyUnderItsRoots(t *testing.T) {
 	if got, err := read("body.md"); err != nil || string(got) != "the body" {
 		t.Errorf("a relative path under the root: %q, %v", got, err)
 	}
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nested := write(filepath.Join(root, "sub"), "body.md", "the nested body")
+	if got, err := read(nested); err != nil || string(got) != "the nested body" {
+		t.Errorf("a file in a directory under the root: %q, %v", got, err)
+	}
 	for name, p := range map[string]string{
 		"a file outside the roots":          secret,
 		"a symlink out of the root":         filepath.Join(root, "link"),
