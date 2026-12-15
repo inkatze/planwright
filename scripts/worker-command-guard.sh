@@ -8141,7 +8141,7 @@ strip_routine_wrappers() {
   fi
   # `mise exec -- git merge`, the base merge's spelling in a repository whose
   # git hooks need mise's tools: mise adds only what the repository's own
-  # config names, which the worker cannot edit unprompted, and the merge is
+  # config names, the same reach `mise run` already has here, and the merge is
   # judged as written.
   if [ "$cwn" -ge 5 ] && [ "${cw[0]}" = mise ] && [ "${cw[1]}" = exec ] && [ "${cw[2]}" = -- ] \
     && [ "${cw[3]}" = git ] && [ "${cw[4]}" = merge ]; then
