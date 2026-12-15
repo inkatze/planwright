@@ -104,6 +104,11 @@ walk_with "retired macos requirement" '-' "require${tab}macos
 $mac_skipped"
 expect_rc "evidence still carrying the retired macOS requirement row is ready all the same" 0
 expect_no_out "the retired requirement names nothing unmet" "fail${tab}"
+# Only the skip passes: a macOS job that ran and failed is a red check.
+walk_with "macos failed" '-' "check${tab}macos-suite (shard 1/4)${tab}FAILURE
+check${tab}macos-smoke${tab}SKIPPED"
+expect_rc "a failed macOS job is refused" 4
+expect_out "and named as the red check" "fail${tab}check${tab}macos-suite (shard 1/4) is FAILURE"
 walk_with "bypass" '-' "bypass${tab}window-lock${tab}FAILURE"
 expect_rc "everything finished but a base-state check: ready" 0
 expect_out "the check the operator bypasses is named" "bypass${tab}window-lock${tab}FAILURE"

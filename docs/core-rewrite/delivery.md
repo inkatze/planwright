@@ -2,8 +2,8 @@
 
 The core is one `planwright` executable, prebuilt per platform. Nobody
 installs a toolchain for it: the plugin ships a small shell launcher,
-`libexec/planwright`, and the launcher fetches the executable the first time
-it runs.
+`libexec/planwright`, and the launcher fetches the executable at session
+start or the first time it runs.
 
 ## What happens on first use
 
@@ -11,7 +11,9 @@ A shim, or a skill holding the plugin's resolved root, runs
 `<root>/libexec/planwright <verb>`. The launcher is kept out of a top-level
 `bin/`: Claude Code would put that folder on the Bash tool's `PATH`, but a
 plugin distributed through claude.ai organization settings is rejected if it
-carries one, and `claude plugin validate --strict` fails on one. On first use for a plugin version the launcher:
+carries one, and `claude plugin validate --strict` fails on one. On first
+use for a plugin version, with no older verified copy to run instead
+(below), the launcher:
 
 1. reads the version from the installed manifest and picks the asset for this
    OS and architecture (`planwright-<version>-<os>-<arch>`);
@@ -25,23 +27,106 @@ carries one, and `claude plugin validate --strict` fails on one. On first use fo
    source, on a GitHub-hosted runner;
 5. runs the asset's `--version` and requires the manifest's version;
 6. moves it into the plugin's data home, keyed by version and platform, with
-   its verified SHA-256 stored beside it, and removes versions older than
-   this one (a newer one belongs to another install).
+   a record beside it holding its verified SHA-256 and its source (the
+   published release, or the test-only fixture release), and removes
+   versions older than this one but the newest one carrying a record,
+   whatever source it names or none, kept for one more install so a session still running it is not
+   cut off (a newer version belongs to another install).
 
 Every later call requires the stored SHA-256 to be the one the pin names, so
-an executable from another release or a test fixture never runs, and hashes
+an executable from another release never runs, and the stored source to be
+the one this run fetches from, so a fixture install never runs for a run
+using the published release, nor the other way round. It hashes
 the executable against it again unless it is unchanged since its install (no
 newer modification time than the record, the same size). Step 5 is not
 repeated, since a record matching the pin already names this version's asset.
 The executable gets the caller's `LC_ALL` and `CDPATH` back, and
 `PLANWRIGHT_ROOT` set to the launcher's own tree whatever the caller set, so
-the core reads that install's settings. Any failure
-exits 69 (the code reserved across every shim) with the reason on stderr. A
+the core reads that install's settings. Any failure of a verb call
+exits 69 (the code reserved across every shim) with the reason on stderr; a
+hook call denies (exit 2) instead, or skips as described under *Hooks with no
+verified copy*. A
 failed fetch leaves nothing installed; a later call that refuses an installed
 executable leaves it in place and names the directory to remove so the next
 call fetches it again. There is no fallback to an unverified copy. Concurrent
 first uses take a lock, so only one fetches; the wait for it, the download,
 the attestation check and the version run each stop at a wall-clock bound.
+
+## Session start, retries and the last verified copy
+
+Each session start runs `scripts/core-fetch.sh session-start`. When the
+installed plugin version's executable is not in the data home, it starts the
+fetch behind the session (`libexec/planwright --core-fetch`, its output
+appended to `.session-fetch.log` in the data home) and returns at once; the
+session starts without waiting, and a failure says nothing then. While
+another fetch holds the fetch lock, it starts none. The process holding the
+lock runs the fetch itself, so stopping it stops the fetch and frees the
+lock. This fetch step,
+and the repair command below, tries a failed fetch or verification again
+`core_fetch_retries` times, and no attempt starts past
+`core_fetch_time_bound`, each attempt's download, attestation check and
+version run held to what is left of it; a verb's first-use fetch is tried once. Run
+without arguments, `scripts/core-fetch.sh` is the repair command: the same
+fetch in the foreground, saying what failed.
+
+A fetched copy replaces the one in use only after it verifies: the new
+version's directory is written, and the older ones pruned, only by an
+install that passed every check. Until then, while this version's copy is
+missing, every call runs the last verified copy of an older version (its
+record, written once it verified, is the marker; a record naming another
+source, or none, as one an older launcher wrote, does not count), and each
+session start
+warns naming both versions. A newer version's copy never runs: it belongs to
+another install. An older copy writes no store a newer one migrated; the
+store refuses it. A copy that fails its record never runs, older or not.
+
+## Hooks with no verified copy
+
+Once a hook moves into the core, its shim runs
+`libexec/planwright hook <name> ...`, `<name>` being lowercase letters,
+digits and hyphens (any other name is denied) and the name the hook's
+`planwright-floor-gate` line and the safety-hook list use. With a verified
+copy, the launcher runs it as a child, holding it to `core_hook_time_limit`
+plus a short grace: a copy that crashes, fails or overruns denies the call
+(exit 2), never skips it, and so does this version's copy, or the older copy
+chosen to run, when it fails its checks. With no verified copy on the machine
+at all (no executable carrying that record naming this run's source, or a
+launcher that cannot place one: a broken
+manifest, an unsupported platform, no data home), the shim decides by the
+safety-hook list in `config/defaults.yml` (`core_safety_hooks`), never an
+overlay and never a judgement at run time: a listed hook blocks with one
+line naming the repair command, and every other hook skips with a warning
+and lets the call proceed. The settings floor's deny and ask rules apply
+either way. A hook declares a floor-kind gate with a
+`# planwright-floor-gate: <name> <kind>...` line in its script, and
+`scripts/check-safety-hooks.sh` fails when a declared hook is missing from
+the list, or when the list names a hook that declares none.
+
+## Mirror and offline
+
+`core_mirror` points the download at a mirror (`OWNER/REPO` or
+`HOST/OWNER/REPO`) serving the same assets; the asset is still held to the
+committed pin and the origin repository's attestation. A repository's
+tracked `.claude/planwright.yml` cannot set it, nor can a
+`.claude/planwright.local.yml` the repository tracks, so a cloned repository
+never picks the download source; the adopter and machine-local layers can,
+and a file named by `PLANWRIGHT_LOCAL_CONFIG` is taken as given.
+`core_offline: true`
+fetches nothing anywhere. Neither falls back to the shell scripts: shell
+returns only through the kill switch. The options reference has a row for
+each setting.
+
+## Placement and the install record
+
+`scripts/check-core-placement.sh` fails a top-level `bin/`, a shim that does
+not run its own tree's launcher by a resolved path, a hook called by a
+relative path, a binary under `libexec/` or `scripts/`, and a release
+workflow without its signing or notice step. The macOS smoke job runs the
+fetched executable with the quarantine attribute set and fails when it does
+not start within the time the job names (`--first-run-bound`).
+[`install-record.md`](install-record.md) records a plain install on a real
+machine, which `scripts/check-install-record.sh` holds to naming its machine
+and date.
 
 The unchanged-since-install shortcut trusts the data home: anyone able to
 write there (or to point `PLANWRIGHT_CORE_HOME` or `CLAUDE_PLUGIN_DATA`
@@ -105,7 +190,8 @@ overrides all three.
   NOTICE of the bundled licences.
 
 A version whose pin says `version none`, or whose release has no assets, fails
-closed at first use. For a marketplace install that includes the time between
+closed at first use when no older verified copy runs in its place (a hook off
+the safety list skips instead). For a marketplace install that includes the time between
 the publish step moving the `release` branch, once the GitHub Release exists,
 and the assets' upload, when a plugin update already carries the new version;
 for a writer install from a checkout of `main` it starts at the release PR's
@@ -136,11 +222,15 @@ libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright" <verb> "$@"
 ```
 
+A hook shim cannot take this form as it stands: its `|| exit 69` would let
+the call proceed when `libexec/` does not resolve, where every other hook
+failure denies. The hook's move into the core settles its shim's form.
+
 ## Testing against a local release
 
 `PLANWRIGHT_CORE_FIXTURE_RELEASE=<dir>` serves a local fixture release, honoured
 only beside the test-only opt-in `PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only` and
-announced with a warning on stderr: `<dir>`
+announced with a warning on stderr (the quiet session-start fetch excepted): `<dir>`
 holds the assets, their attestation bundle `planwright-<version>.sigstore.json`,
 a `release.sha256` standing in for the committed pin, and an
 executable `attest-verify` standing in for the attestation check (called as
@@ -148,5 +238,6 @@ executable `attest-verify` standing in for the attestation check (called as
 install jobs use it with assets built from the pull request's head
 (`scripts/core-install-smoke.sh`); `tests/test-core-launcher.sh` uses it for
 the refusal cases. Beside the same opt-in,
-`PLANWRIGHT_CORE_FIXTURE_BOUND=<seconds>` sets every wall-clock bound to
-`<seconds>`, for the timeout cases.
+`PLANWRIGHT_CORE_FIXTURE_BOUND=<seconds>` sets the lock wait, the download,
+the attestation check and the version run to `<seconds>`, for the timeout
+cases; the opt-in alone drops the pause between fetch retries.

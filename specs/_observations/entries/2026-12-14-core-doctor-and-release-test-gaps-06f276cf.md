@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core test gaps left after core-rewrite task 6: the doctor forge-rules exit status needs a seam to test the exit-1 path; the push verb lacks tests for a non-spec publish intent, a gate-list release row, and the release live path beyond the happy path.

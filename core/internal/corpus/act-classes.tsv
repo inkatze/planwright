@@ -31,6 +31,7 @@ tower	flip	-	the porcelain flip is the ready_flip_policy policy
 tower	rewrite	-	local rewrite of unpushed commits is the unpushed_rewrite policy
 tower	stash-write	-	a local stash is the tower tier's own refusal
 tower	worktree	-	a local worktree is the tower tier's own refusal
+tower	harness	-	a profile-floor deny the tower guard has no act for; the harness's own permission rule holds it
 worker	floor	rows	the class mixes human-gate acts with writes outside the worktree; each row is judged below
 mission-control	merge	merge	merging a PR is a human gate
 mission-control	mcp-flip	dropped	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later

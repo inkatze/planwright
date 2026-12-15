@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core: the transport check refuses any GIT_* variable outside its allow-list, so an operator shell that exports one (GIT_DUET_GLOBAL is set in this host session) refuses every push verb call and the Go kickoff publish port. Settle before the kickoff shim swap: allow-list it, or name the variable and the unset in the refusal the operator sees.

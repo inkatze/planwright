@@ -127,7 +127,7 @@ highest of their codes, so a malformed slice (5) is never reported as a
 mere difference (1).
 `judge` reads one non-negative decimal per line from each file.
 
-The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
+The shell suite runs `check` (`tests/test-core-compare-slices.sh`), on the same runner
 for both sides in the same run, wherever the suite runs: on each platform
 `.github/workflows/ci.yml` runs it on, under the conditions that file sets
 (macOS, for one, only on a push to `main`, never on a pull request). A
@@ -135,15 +135,20 @@ slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
-A core side reached through `libexec/planwright` finds no executable in the
-hermetic suite: the launcher fetches and verifies a released core on first use
-(see [delivery.md](delivery.md)), which the suite cannot. A slice whose core
-side needs the executable is therefore run by its own test: the test builds
-the core, installs it in a staged tree the way the launcher does, and runs
-`check --root` on that tree with the data home in the slice's `pass`. The
-shadow hook's slice is run this way by `tests/test-core-shadow-hook.sh`, and
-is kept with that test's fixtures, since under `core/compare/` the
-repository's own `check` would run it with no executable to time (see
+A core side reached through `libexec/planwright` cannot fetch a released core
+in the hermetic suite (see [delivery.md](delivery.md)), so
+`tests/test-core-compare-slices.sh` builds the core from the tree for the host
+and stages it as the launcher's test-only fixture release
+(`tests/lib/core-fixture-release.sh`), then runs `check` over this
+repository's slices. A slice reaching the core that way names
+`PLANWRIGHT_CORE_FIXTURE_OPT_IN`, `PLANWRIGHT_CORE_FIXTURE_RELEASE` and
+`PLANWRIGHT_CORE_HOME` in its `pass`. The build needs the pinned Go, which
+`mise` installs wherever the suite runs.
+
+The shadow hook's slice is not under `core/compare/`: its own test,
+`tests/test-core-shadow-hook.sh`, builds the core, installs it in a staged
+tree the way the launcher does, and runs `check --root` on that tree and its
+own fixtures, with the data home in the slice's `pass` (see
 [shadow-hook.md](shadow-hook.md)).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
