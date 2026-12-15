@@ -479,7 +479,14 @@ func (c *call) offWrite(ctx context.Context) int {
 	if rc == exitOK {
 		path := strings.TrimSuffix(out.String(), "\n")
 		if filepath.Dir(path) != filepath.Join(c.cache(), f["--run"]) || !recordName.MatchString(filepath.Base(path)) {
-			return c.fail(exitFailed, fmt.Errorf("the shell body printed %q, no record of run %s", path, f["--run"]))
+			err := fmt.Errorf("the shell body printed %q, no record of run %s", path, f["--run"])
+			// A record it wrote elsewhere in the cache carries the start it
+			// was handed.
+			if dir := filepath.Dir(path); filepath.Dir(dir) == c.cache() && runID.MatchString(filepath.Base(dir)) &&
+				recordName.MatchString(filepath.Base(path)) && unlinked(dir) == nil {
+				err = errors.Join(err, setAside(dir, filepath.Base(path)))
+			}
+			return c.fail(exitFailed, err)
 		}
 		body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
 		if err == nil {
