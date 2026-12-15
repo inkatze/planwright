@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] follow-up flight: the built-in --staged reader in scripts/inception-secret-screen.sh lists with --diff-filter=ACM and no --no-renames, so a renamed-and-edited or type-changed file is never read; the gitleaks arm already uses --no-renames --diff-filter=ACMRT (pre-existing; security zone, needs human direction)

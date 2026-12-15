@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] follow-up flight: scripts/inception-secret-screen.sh never passes --ignore-gitleaks-allow, so a gitleaks:allow comment on a secret line passes the screen in both --staged and path mode (pre-existing; found by the polish of flight mc-planwright-worker-d470b656; security zone, needs human direction)
