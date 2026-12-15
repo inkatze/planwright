@@ -35,7 +35,7 @@ next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
 # The steps named forged, mislabelled and stray stand for a body that writes
 # what the machine must not take: a record of another type, a record under
 # another kind's name, and a file it never prints. phantom prints a record it
-# never wrote.
+# never wrote, and elsewhere one it wrote into a run the machine does not hold.
 record() {
   type=step name=step-$point
   case $step in
@@ -44,6 +44,7 @@ record() {
       printf '%s\t%s\tisolated\t-\n' "$outcome" "$dir/$seq-$name.rec"
       return
       ;;
+    elsewhere) dir=$wt/.claude/steps/999999; mkdir -p "$dir" ;;
     forged) type=supersede name=fix-$point ;;
     mislabelled) type=completion ;;
     stray)
@@ -242,5 +243,15 @@ func TestAPrintedRecordTheBodyNeverWroteFails(t *testing.T) {
 	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "phantom")
 	if rc == exitOK || !strings.Contains(errw, "001-step-pre-ci.rec") {
 		t.Errorf("a printed record never written: exit %d, %q", rc, errw)
+	}
+}
+
+func TestAPrintedRecordOfAnUnheldRunIsRefused(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	f.resolve(run, "pre-ci", command("elsewhere"))
+	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "elsewhere")
+	if rc != exitRefused || !strings.Contains(errw, "run 999999, which the machine does not hold") {
+		t.Errorf("a printed record of an unheld run: exit %d, %q", rc, errw)
 	}
 }

@@ -25,13 +25,29 @@ func TestTheBodyWritesWhereTheCoreJudges(t *testing.T) {
 		t.Fatalf("the store's records: %+v, %v", sr, err)
 	}
 	c := &call{Recorder: &Recorder{Env: []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*", "HOME=/h"}}}
-	env := c.gitEnv()
-	for _, want := range []string{"HOME=/h", "GIT_ALLOW_PROTOCOL=none", "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_KEY_0=core.fsmonitor"} {
-		if !slices.Contains(env, want) {
-			t.Errorf("the core's git environment lacks %s: %v", want, env)
-		}
+	want := []string{
+		"HOME=/h",
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none",
+		"GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=core.hooksPath", "GIT_CONFIG_VALUE_1=/dev/null",
+		"GIT_CONFIG_KEY_2=protocol.allow", "GIT_CONFIG_VALUE_2=never",
 	}
-	if slices.Contains(env, "GIT_CONFIG_KEY_0=safe.directory") {
-		t.Errorf("the caller's git settings reached the core's git: %v", env)
+	if env := c.gitEnv(); !slices.Equal(env, want) {
+		t.Errorf("the core's git environment:\n got %v\nwant %v", env, want)
+	}
+}
+
+// The body loses only what would point its git at another repository.
+func TestTheBodyKeepsAllButTheGitLocation(t *testing.T) {
+	t.Parallel()
+	c := &call{Recorder: &Recorder{Env: []string{
+		"GIT_DIR=/o/.git", "GIT_WORK_TREE=/o", "GIT_INDEX_FILE=/o/index", "GIT_COMMON_DIR=/o/.git",
+		"GIT_OBJECT_DIRECTORY=/o/objects", "GIT_ALTERNATE_OBJECT_DIRECTORIES=/o/alt",
+		"HOME=/h", "GIT_CONFIG_COUNT=1", "GIT_DIRECTORY_OF_NOTHING=x",
+	}}}
+	want := []string{"HOME=/h", "GIT_CONFIG_COUNT=1", "GIT_DIRECTORY_OF_NOTHING=x"}
+	if env := c.bodyEnv(); !slices.Equal(env, want) {
+		t.Errorf("the body's environment:\n got %v\nwant %v", env, want)
 	}
 }

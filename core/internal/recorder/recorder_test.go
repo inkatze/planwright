@@ -554,8 +554,9 @@ func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
 		other: epoch.Add(time.Hour),
 		// Written in the tick the call began, on a coarse clock.
 		filepath.Join(f.runDir(run), "003-step-pre-ci.rec"): epoch,
-		// Dated past the reconcile itself: no call wrote it.
-		filepath.Join(f.runDir(run), "004-step-pre-ci.rec"): time.Date(9000, 1, 1, 0, 0, 0, 0, time.UTC),
+		// Dated past the reconcile itself: no call wrote it. A date past 2262
+		// overflows the nanoseconds Chtimes sets and lands in the past.
+		filepath.Join(f.runDir(run), "004-step-pre-ci.rec"): time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 	for path, at := range files {
 		if filepath.Ext(path) == ".rec" {
@@ -565,6 +566,9 @@ func TestReconcileLeavesWhatAnotherCallJustWrote(t *testing.T) {
 		}
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
+		}
+		if info, err := os.Lstat(path); err != nil || !info.ModTime().Equal(at) {
+			t.Fatalf("%s is not dated %s: %v %v", path, at, info, err)
 		}
 	}
 	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt, since: epoch}
