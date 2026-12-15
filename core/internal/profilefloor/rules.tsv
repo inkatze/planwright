@@ -1,9 +1,9 @@
 # The floor's acts as permission rules every shipped settings profile carries,
-# as a deny or an ask rule, so no hook defect can loosen them (REQ-D1.3). One
-# rule a line: `<floor kind><TAB><rule>`, where `<rule> | <rule>` names
-# alternatives a profile carries one of, the broader one holding the narrower's
-# act. planwright profile-floor fails a profile under config/ that lacks one,
-# or that also allows it.
+# as a deny or an ask rule, so no hook defect can loosen them. One rule a
+# line: `<floor kind><TAB><rule>`, where `<rule> | <rule>` names alternatives
+# a profile carries one of, the broader one holding the narrower's act. The
+# profilefloor package's tests fail a profile under config/ that lacks one, or
+# that also allows it.
 #
 # A deletion is held by its option spellings alone, `--de` being the shortest
 # prefix git takes for `--delete`: a `:<branch>` refspec cannot be told from a

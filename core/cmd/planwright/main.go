@@ -68,7 +68,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | verb | verbs-live | kickoff-publish | doctor")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | verb | verbs-live | pre-push-check | kickoff-publish | doctor")
 		return exitUsage
 	}
 	switch args[0] {
