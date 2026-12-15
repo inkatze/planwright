@@ -104,6 +104,7 @@ func TestAProtectedOrForeignDestinationIsRefused(t *testing.T) {
 		"refs/heads/release/2":                   {Kind: verb.ByVerb, Name: verb.PRWrite},
 		"refs/heads/" + spec:                     {Kind: verb.ByVerb, Name: verb.KickoffPublish},
 		"refs/heads/planwright/demo/amendment-2": {Kind: verb.ByVerb, Name: verb.KickoffPublish},
+		"refs/heads/planwright/demo/spec-rework": {Kind: verb.BySession, Name: call.HeadlessWorker},
 		"refs/heads/planwright/demo/task-2":      {Kind: verb.BySession, Name: call.HeadlessWorker},
 		"refs/heads/topic":                       {Kind: verb.BySession, Name: call.HeadlessWorker},
 		"refs/notes/commits":                     {Kind: verb.ByVerb, Name: verb.Push},

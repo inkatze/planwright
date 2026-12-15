@@ -133,7 +133,7 @@ func rewrites(u Update, descends Ancestry) bool {
 func foreign(row *call.Session, v, name string) *verb.Refusal {
 	switch {
 	case verb.SpecBranch(name):
-		return verb.Refuse(v, verb.ByVerb, verb.KickoffPublish, "%s is a spec branch, which only the kickoff publish pushes, and only as its own", name)
+		return verb.SpecRefusal(v, name, "%s is a spec branch, which no unit session pushes", name)
 	case verb.Protected(row, name):
 		return verb.Refuse(v, verb.ByVerb, verb.PRWrite, "%s is protected: a change reaches it through a pull request", name)
 	case row.Branch == "" || name != row.Branch:

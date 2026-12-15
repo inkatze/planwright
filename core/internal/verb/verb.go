@@ -261,6 +261,22 @@ var (
 	botLogin   = regexp.MustCompile(`\[bot\]$`)
 )
 
+var kickoffBranch = regexp.MustCompile(`^planwright/[a-z0-9][a-z0-9-]*/(?:spec|amendment-[0-9]+)$`)
+
+// KickoffBranch reports whether the kickoff publish pushes b: a spec's
+// sign-off branch or a numbered amendment branch. A refusal names the
+// publish as its path only for such a branch.
+func KickoffBranch(b string) bool { return kickoffBranch.MatchString(b) }
+
+// SpecRefusal refuses a push to the spec branch b, naming the kickoff publish
+// when it takes b and otherwise the session the branch belongs to.
+func SpecRefusal(v, b, format string, args ...any) *Refusal {
+	if KickoffBranch(b) {
+		return Refuse(v, ByVerb, KickoffPublish, format, args...)
+	}
+	return Refuse(v, BySession, call.HeadlessWorker, format, args...)
+}
+
 // SpecBranch reports whether b is a spec's sign-off, rework or amendment
 // branch, as scripts/policy-guard.sh reads one: the floor's planwright/*/spec,
 // or an amendment-* or spec-rework* branch outside the flight namespace, in
@@ -364,7 +380,7 @@ func Validate(row *call.Session, a Args) *Refusal {
 func ownBranch(row *call.Session, v, b string) *Refusal {
 	switch {
 	case SpecBranch(b):
-		return Refuse(v, ByVerb, KickoffPublish, "%s is a spec branch, which only the kickoff publish pushes", b)
+		return SpecRefusal(v, b, "%s is a spec branch, which no unit session pushes", b)
 	case Protected(row, b):
 		return Refuse(v, ByVerb, PRWrite, "%s is protected: a change reaches it through a pull request", b)
 	case row.Branch == "" || b != row.Branch:
