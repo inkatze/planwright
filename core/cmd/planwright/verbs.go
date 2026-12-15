@@ -92,28 +92,38 @@ func doctorCmd(ctx context.Context, args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, usage)
 		return exitUsage
 	}
-	doctorForgeRules(ctx, forge.NewGH(gh), rs, out)
+	if doctorForgeRules(ctx, forge.NewGH(gh), rs, out) {
+		return exitFailed
+	}
 	return exitOK
 }
 
 // doctorForgeRules prints each repository whose default branch lacks one of
 // the holds the forge keeps (a direct push, a force-push, a deletion), or
-// whose rules cannot be read; a repository holding all three prints nothing.
-func doctorForgeRules(ctx context.Context, f forge.Forge, rs []string, out io.Writer) {
+// whose rules cannot be read, as forge-rules, the repository, the branch ("-"
+// when unread), missing or unreadable, and the holds or the error. A
+// repository holding all three prints nothing. It reports whether it printed.
+func doctorForgeRules(ctx context.Context, f forge.Forge, rs []string, out io.Writer) bool {
+	found := false
 	for _, r := range rs {
 		branch, err := f.DefaultBranch(ctx, r)
 		var rules forge.Rules
-		if err == nil {
+		if err != nil {
+			branch = "-"
+		} else {
 			rules, err = f.Rules(ctx, r, branch)
 		}
-		if err != nil {
-			fmt.Fprintf(out, "forge-rules\t%s\tunreadable\t%s\n", r, oneLine(err.Error()))
+		switch missing := rules.Missing(); {
+		case err != nil:
+			fmt.Fprintf(out, "forge-rules\t%s\t%s\tunreadable\t%s\n", r, branch, oneLine(err.Error()))
+		case len(missing) > 0:
+			fmt.Fprintf(out, "forge-rules\t%s\t%s\tmissing\t%s\n", r, branch, strings.Join(missing, ", "))
+		default:
 			continue
 		}
-		if missing := rules.Missing(); len(missing) > 0 {
-			fmt.Fprintf(out, "forge-rules\t%s\t%s\tmissing\t%s\n", r, branch, strings.Join(missing, ", "))
-		}
+		found = true
 	}
+	return found
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

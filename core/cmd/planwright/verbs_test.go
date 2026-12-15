@@ -109,12 +109,16 @@ func (f fakeRules) DefaultBranch(_ context.Context, repo string) (string, error)
 }
 
 func (f fakeRules) Rules(_ context.Context, repo, _ string) (forge.Rules, error) {
+	if repo == "o/norules" {
+		return forge.Rules{}, errUnreadable
+	}
 	return f.rules[repo], nil
 }
 
 // REQ-D1.11: the doctor prints each repository whose default branch lacks one
 // of the three holds, or whose rules cannot be read, and nothing for one
-// holding all three.
+// holding all three. Every line has the same fields, and a line printed is a
+// finding.
 func TestTheDoctorPrintsARepositoryMissingAForgeHold(t *testing.T) {
 	all := forge.Rules{DirectPush: true, ForcePush: true, Deletion: true}
 	f := fakeRules{
@@ -127,20 +131,32 @@ func TestTheDoctorPrintsARepositoryMissingAForgeHold(t *testing.T) {
 		bad: map[string]bool{"o/unread": true},
 	}
 	var out bytes.Buffer
-	doctorForgeRules(t.Context(), f, []string{"o/held", "o/nopush", "o/noforce", "o/nodel", "o/unread"}, &out)
+	if !doctorForgeRules(t.Context(), f, []string{"o/held", "o/nopush", "o/noforce", "o/nodel", "o/unread", "o/norules"}, &out) {
+		t.Error("the doctor found nothing")
+	}
 	got := out.String()
 	for _, want := range []string{
 		"forge-rules\to/nopush\tmain\tmissing\ta direct push\n",
 		"forge-rules\to/noforce\tmain\tmissing\ta force-push\n",
 		"forge-rules\to/nodel\tmain\tmissing\ta deletion\n",
-		"forge-rules\to/unread\tunreadable\t",
+		"forge-rules\to/unread\t-\tunreadable\t",
+		"forge-rules\to/norules\tmain\tunreadable\t",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the doctor does not print %q:\n%s", want, got)
 		}
 	}
+	for line := range strings.SplitSeq(strings.TrimSuffix(got, "\n"), "\n") {
+		if n := len(strings.Split(line, "\t")); n != 5 {
+			t.Errorf("%q has %d fields, want 5", line, n)
+		}
+	}
 	if strings.Contains(got, "o/held") {
 		t.Errorf("the doctor prints a repository holding all three:\n%s", got)
+	}
+	out.Reset()
+	if doctorForgeRules(t.Context(), f, []string{"o/held"}, &out) || out.Len() > 0 {
+		t.Errorf("a repository holding all three is a finding: %q", out.String())
 	}
 }
 

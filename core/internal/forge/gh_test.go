@@ -22,14 +22,20 @@ type sent struct {
 // fake answers each request by the first key its words contain, and keeps
 // what it was sent.
 type fake struct {
-	answers map[string]string
-	fail    map[string]bool
-	sent    []sent
+	answers  map[string]string
+	fail     map[string]bool
+	notFound map[string]bool
+	sent     []sent
 }
 
 func (f *fake) run(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
 	line := strings.Join(args, " ")
 	f.sent = append(f.sent, sent{line, string(stdin)})
+	for k := range f.notFound {
+		if strings.Contains(line, k) {
+			return nil, errors.New("gh: exit status 1: gh: Branch not protected (HTTP 404)")
+		}
+	}
 	for k := range f.fail {
 		if strings.Contains(line, k) {
 			return nil, errors.New("exit status 1")
@@ -214,12 +220,19 @@ func TestTheRulesOnABranchAreRead(t *testing.T) {
 	} {
 		f := &fake{answers: map[string]string{"rules/branches/main": c.rules, "branches/main/protection": c.protection}}
 		if c.protection == "" {
-			f.fail = map[string]bool{"/protection": true}
+			f.notFound = map[string]bool{"/protection": true}
 		}
 		r, err := NewGH(f.run).Rules(t.Context(), repo, "main")
 		if err != nil || !reflect.DeepEqual(r.Missing(), c.missing) {
 			t.Errorf("%s: missing %v, %v", name, r.Missing(), err)
 		}
+	}
+
+	// A branch with no protection adds nothing; one whose protection cannot
+	// be read is unreadable, never missing.
+	f = &fake{answers: map[string]string{"rules/branches/main": `[]`}, fail: map[string]bool{"/protection": true}}
+	if _, err := NewGH(f.run).Rules(t.Context(), repo, "main"); err == nil {
+		t.Error("a protection that cannot be read was taken as none")
 	}
 
 	// Rules that cannot be read are an error, never a pass.

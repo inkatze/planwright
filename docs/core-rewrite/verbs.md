@@ -62,4 +62,4 @@ configuration.
 - `planwright doctor forge-rules --repo <owner/name>...` prints each
   repository whose default branch lacks a direct-push, force-push or deletion
   hold on the forge, or whose rules cannot be read; a repository holding all
-  three prints nothing.
+  three prints nothing. It exits 1 when it printed a line.

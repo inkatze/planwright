@@ -242,8 +242,8 @@ func (g *GH) DefaultBranch(ctx context.Context, repo string) (string, error) {
 }
 
 // Rules reads the holds on a branch: the rules that apply to it, and where
-// those do not hold all three, the branch's own protection. A protection that
-// cannot be read adds nothing.
+// those do not hold all three, the branch's own protection. A branch with no
+// protection adds nothing; one whose protection cannot be read is an error.
 func (g *GH) Rules(ctx context.Context, repo, branch string) (Rules, error) {
 	if err := words(repoName, repo, refName, branch); err != nil {
 		return Rules{}, err
@@ -277,13 +277,21 @@ func (g *GH) Rules(ctx context.Context, repo, branch string) (Rules, error) {
 			Enabled bool `json:"enabled"`
 		} `json:"allow_deletions"`
 	}
-	if err := g.get(ctx, &p, "api", "repos/"+repo+"/branches/"+branch+"/protection"); err == nil {
+	err := g.get(ctx, &p, "api", "repos/"+repo+"/branches/"+branch+"/protection")
+	switch {
+	case err == nil:
 		r.DirectPush = r.DirectPush || p.Reviews != nil
 		r.ForcePush = r.ForcePush || (p.Force != nil && !p.Force.Enabled)
 		r.Deletion = r.Deletion || (p.Deletions != nil && !p.Deletions.Enabled)
+	case !notFound(err):
+		return Rules{}, fmt.Errorf("reading the branch's protection: %w", err)
 	}
 	return r, nil
 }
+
+// notFound reports the forge answering that what was asked for does not
+// exist, as gh prints it.
+func notFound(err error) bool { return strings.Contains(err.Error(), "(HTTP 404)") }
 
 // OpenPull opens a draft pull request.
 func (g *GH) OpenPull(ctx context.Context, repo, head, base, title, body string) error {
