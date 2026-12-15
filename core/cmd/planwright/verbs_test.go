@@ -273,22 +273,34 @@ func TestTheKickoffGitEnvironmentDropsConfigVariables(t *testing.T) {
 }
 
 // The operator's home is the user database's entry for the account, never
-// $HOME: with no entry there is none, and git's user file then counts as
-// the call's.
+// $HOME: with no entry, or an empty one, there is none, and the publish
+// refuses naming the user database rather than any setting.
 func TestTheOperatorsHomeIsTheUserDatabases(t *testing.T) {
 	t.Setenv("HOME", "/call/home")
-	if got := homeOf(func(string) (*user.User, error) { return nil, errors.New("no entry") }); got != "" {
-		t.Errorf("no entry gave the home %q", got)
+	if got, err := homeOf(func(string) (*user.User, error) { return nil, errors.New("no entry") }); got != "" || err == nil {
+		t.Errorf("no entry gave the home %q, %v", got, err)
+	}
+	if got, err := homeOf(func(string) (*user.User, error) { return &user.User{}, nil }); got != "" || err == nil {
+		t.Errorf("an entry with no home gave %q, %v", got, err)
 	}
 	asked := ""
-	if got := homeOf(func(uid string) (*user.User, error) {
+	if got, err := homeOf(func(uid string) (*user.User, error) {
 		asked = uid
 		return &user.User{HomeDir: "/home/op"}, nil
-	}); got != "/home/op" {
-		t.Errorf("the entry's home read as %q", got)
+	}); got != "/home/op" || err != nil {
+		t.Errorf("the entry's home read as %q, %v", got, err)
 	}
 	if want := strconv.Itoa(os.Getuid()); asked != want {
 		t.Errorf("the database was asked for uid %q, want the account's %q", asked, want)
+	}
+
+	home := forgeWorld(t)
+	dir, origin := pair(t, "planwright/demo/spec")
+	onForge(t, home, dir, origin, forgeURL)
+	operatorHome = func() (string, error) { return "", errors.New("no entry") }
+	rc, errs := kickoff(t, dir, "", "demo")
+	if rc == exitOK || !strings.Contains(errs, "user database") {
+		t.Errorf("a publish with no home in the user database: %d, %s", rc, errs)
 	}
 }
 
@@ -314,7 +326,7 @@ func forgeWorld(t *testing.T) string {
 		}
 	}
 	was, wasCheck := operatorHome, selfCheck
-	operatorHome = func() string { return home }
+	operatorHome = func() (string, error) { return home, nil }
 	bin := compile(t, "")
 	selfCheck = func() ([]string, error) { return []string{bin, "pre-push-check"}, nil }
 	t.Cleanup(func() { operatorHome, selfCheck = was, wasCheck })

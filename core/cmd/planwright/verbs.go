@@ -147,7 +147,7 @@ var specName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // operatorHome is the account's home from the user database: $HOME is the
 // call's, and a call that repoints it makes git's user file its own.
-var operatorHome = func() string { return homeOf(user.LookupId) }
+var operatorHome = func() (string, error) { return homeOf(user.LookupId) }
 
 // selfCheck is the core's own pre-push check, as this executable runs it.
 var selfCheck = func() ([]string, error) {
@@ -157,12 +157,16 @@ var selfCheck = func() ([]string, error) {
 
 // homeOf reads the account's home by its uid. user.Current would fall back
 // to $HOME for an account the database lacks; with no entry there is none.
-func homeOf(lookup func(uid string) (*user.User, error)) string {
-	u, err := lookup(strconv.Itoa(os.Getuid()))
+func homeOf(lookup func(uid string) (*user.User, error)) (string, error) {
+	uid := strconv.Itoa(os.Getuid())
+	u, err := lookup(uid)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return u.HomeDir
+	if u.HomeDir == "" {
+		return "", fmt.Errorf("the entry for uid %s has no home", uid)
+	}
+	return u.HomeDir, nil
 }
 
 // gitEnv is git's environment for the kickoff publish: no variable that
@@ -245,7 +249,11 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 			return die("amendment %s's kickoff for %s pushes only %s%s, and this checkout is on '%s'; check that branch out and run %s", n, spec, amendment, n, current, form)
 		}
 	}
-	repo, url, refused := kickoffRemote(ctx, env)
+	home, err := operatorHome()
+	if err != nil {
+		return die("the operator's home cannot be read from the user database (%v), so git's user file cannot be told from the call's; the publish runs once the account has an entry there", err)
+	}
+	repo, url, refused := kickoffRemote(ctx, env, home)
 	if refused != "" {
 		return die("%s", refused)
 	}
@@ -269,7 +277,7 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 	row := &call.Session{ID: "kickoff-" + spec, Type: call.HeadlessWorker, Repo: repo, Branch: current}
 	in := push.Intent{Verb: verb.KickoffPublish, Branch: current, Head: head}
 	err = act.GitPusher("", env, check, out, errw)(ctx, "origin", ref+":"+ref,
-		act.Check{Row: row, Intent: in, URL: url, Remote: "origin", Home: operatorHome()})
+		act.Check{Row: row, Intent: in, URL: url, Remote: "origin", Home: home})
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -287,7 +295,7 @@ const forgeHost = "github.com"
 // the repository, the worktree, the call or its environment redirects the
 // push, origin names a repository on the forge's host, and git pushes to it
 // at one URL. It returns that repository and URL, or why the push is refused.
-func kickoffRemote(ctx context.Context, env []string) (repo, pushURL, refused string) {
+func kickoffRemote(ctx context.Context, env []string, home string) (repo, pushURL, refused string) {
 	cmd := exec.CommandContext(ctx, "git", "config", "--list", "--show-scope", "--show-origin", "-z")
 	cmd.Env = env
 	b, err := cmd.Output()
@@ -303,7 +311,7 @@ func kickoffRemote(ctx context.Context, env []string) (repo, pushURL, refused st
 		k, v, _ := strings.Cut(kv, "=")
 		vars[k] = v
 	}
-	if refusal := push.Transport("kickoff-publish", "origin", settings, push.Env{Vars: vars, Home: operatorHome()}); refusal != nil {
+	if refusal := push.Transport("kickoff-publish", "origin", settings, push.Env{Vars: vars, Home: home}); refusal != nil {
 		return "", "", refusal.Reason
 	}
 	url := ""
