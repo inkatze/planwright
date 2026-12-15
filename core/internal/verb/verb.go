@@ -316,7 +316,7 @@ func Validate(row *call.Session, a Args) *Refusal {
 		// It names a spec; the branch it publishes is read where it runs.
 		return nil
 	}
-	if row.Repo == "" || a.Get(Repo) != row.Repo {
+	if row.Repo == "" || !strings.EqualFold(a.Get(Repo), row.Repo) {
 		return elsewhere(v, "repository")
 	}
 	switch v {

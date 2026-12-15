@@ -52,6 +52,7 @@ func TestSessionRowKeepsItsRepositoryAndRelease(t *testing.T) {
 	for _, bad := range []Session{
 		{ID: "x", Type: "headless-worker", Repo: "acme"},
 		{ID: "x", Type: "headless-worker", Repo: "acme/widgets\n"},
+		{ID: "x", Type: "headless-worker", Repo: "acme/widgets.git"},
 		{ID: "x", Type: "headless-worker", Release: "v1.4.0"},
 		{ID: "x", Type: "headless-worker", Release: "1.4"},
 	} {

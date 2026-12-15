@@ -80,6 +80,15 @@ func TestAWellFormedCallFromItsOwnSessionPasses(t *testing.T) {
 			t.Errorf("%s: refused: %v", v, r)
 		}
 	}
+	// The forge names a repository case-insensitively, as every other layer
+	// compares it.
+	a, r := Parse(Push, []string{"--repo", "ACME/Widgets", "--branch", "planwright/demo/task-1"})
+	if r != nil {
+		t.Fatal(r)
+	}
+	if r := Validate(worker(), a); r != nil {
+		t.Errorf("the row's repository in another case: %v", r)
+	}
 }
 
 // REQ-D1.11: arguments outside a verb's fixed schema are refused, and the

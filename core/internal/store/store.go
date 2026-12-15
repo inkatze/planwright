@@ -28,6 +28,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/redact"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 const (
@@ -38,12 +39,8 @@ const (
 // policyKey is the knob name grammar planwright's config resolver accepts.
 var policyKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// A session row's forge repository, as owner/name, and the version a release
-// worker's row names.
-var (
-	sessionRepo    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
-	sessionRelease = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
-)
+// sessionRelease is the version a release worker's row names.
+var sessionRelease = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
 // The errors a store reports for its own refusals.
 var (
@@ -552,7 +549,7 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 	if r.Policy == nil {
 		policy = []byte("{}")
 	}
-	if (r.Repo != "" && !sessionRepo.MatchString(r.Repo)) || (r.Release != "" && !sessionRelease.MatchString(r.Release)) {
+	if (r.Repo != "" && !verb.WellFormed(verb.Repo, r.Repo)) || (r.Release != "" && !sessionRelease.MatchString(r.Release)) {
 		return errors.New("store: a session row's repository is owner/name and its release a version")
 	}
 	at := s.clock.Now().Unix()
