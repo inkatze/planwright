@@ -1550,6 +1550,7 @@ guard_mkdir() {
 # the policy drops both write arms, so neither approves a write with no log.
 REC_POLICY=''
 REC_UNIT=''
+REC_SPEC=''
 REC_WT=''
 REC_BASE=''
 REC_BASE_MERGE=''
@@ -1596,7 +1597,8 @@ rec_policy_norm() {
 
 session_record_load() {
   local p=${PLANWRIGHT_WORKER_SESSION_RECORD:-} line k v seen=' ' dup=' ' size dir
-  local policy='' unit='' wt='' base='' bm='' sr='' ah='' log='' mt='' lh='' cc=''
+  local policy='' unit='' wt='' base='' bm='' sr='' ah='' log='' mt='' lh='' cc='' sb=''
+  local re_sb='^planwright/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9.-]*$'
   case $p in
     /?*) ;;
     *) return 0 ;;
@@ -1626,8 +1628,15 @@ session_record_load() {
       mise_task_edit) mt=$v ;;
       lefthook_edit) lh=$v ;;
       check_commands) cc=$v ;;
+      spec_branch) sb=$v ;;
     esac
   done <"$p"
+  case $dup in *" spec_branch "*) sb='' ;; esac
+  [[ $sb =~ $re_sb ]] || sb=''
+  case $sb in
+    planwright/flight/* | *..* | *.lock | *.) sb='' ;;
+  esac
+  rec_unit_branch_ok "$sb" && sb=''
   case $dup in *" policy "*) policy='' ;; esac
   case $dup in *" unit_branch "*) unit='' ;; esac
   case $dup in *" worktree_root "*) wt='' ;; esac
@@ -1733,6 +1742,7 @@ session_record_load() {
   REC_POLICY=''
   [ -z "$log" ] || REC_POLICY=$(rec_policy_norm "$policy")
   REC_UNIT=$unit
+  REC_SPEC=$sb
   REC_WT=$wt
   REC_BASE=$base
   REC_BASE_MERGE=$bm
@@ -3336,6 +3346,38 @@ own_tree_ok() {
   [ "$head" = "refs/heads/$REC_UNIT" ]
 }
 
+# spec_tree_ok: as own_tree_ok, with a spec PR branch the launch names checked
+# out instead: the record's spec_branch, or the one a kickoff-<spec> scope
+# names (policy-guard.sh's kickoff_scope_names). An amendment kickoff's scope
+# is not read: telling it from another spec's needs the spec root. Sets
+# SPEC_SIGNOFF for a sign-off branch.
+spec_tree_ok() {
+  local top head b rest spec name
+  SPEC_SIGNOFF=0
+  [ -n "$REC_WT" ] || return 1
+  top=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null) || return 1
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$REC_WT" ] || return 1
+  head=$(git -C "$REC_WT" symbolic-ref -q HEAD 2>/dev/null) || return 1
+  b=${head#refs/heads/}
+  [ "$b" != "$head" ] && [ -n "$b" ] || return 1
+  if [ -z "$REC_SPEC" ] || [ "$b" != "$REC_SPEC" ]; then
+    case $b in planwright/?*/?*) ;; *) return 1 ;; esac
+    rest=${b#planwright/}
+    spec=${rest%%/*}
+    name=${rest#*/}
+    case $spec in [!a-z0-9]* | *[!a-z0-9-]* | flight) return 1 ;; esac
+    [ "${#spec}" -le 64 ] && [ "${PLANWRIGHT_WORKER_SCOPE:-}" = "kickoff-$spec" ] || return 1
+    case $name in
+      spec | spec-rework) ;;
+      amendment-[0-9]*)
+        case ${name#amendment-} in *[!0-9]*) return 1 ;; esac
+        ;;
+      *) return 1 ;;
+    esac
+  fi
+  [ "${b##*/}" != spec ] || SPEC_SIGNOFF=1
+}
+
 # base_tip: the commit the recorded PR base's remote-tracking ref holds, when
 # no local branch or tag of the same name would shadow it.
 base_tip() {
@@ -3347,18 +3389,22 @@ base_tip() {
 }
 
 # base_merge_ok <subidx>: the worker's merge of its own PR base into its own
-# unit branch, or the abort of one. worker_base_merge carries it under every
+# unit branch or launch-named spec branch, or the abort of one. worker_base_merge carries it under every
 # worker_self_approval value, since it is that knob's grant; it still needs
 # the audit log every write arm needs, and nothing but the session's own
 # worktree, branch and recorded base. The abort is a lone `--abort`, with no
 # merge in progress (git refuses it, changing nothing) or one of that base.
+# A sign-off branch keeps policy-guard.sh's narrower `git merge [--no-edit] <base>`.
 base_merge_ok() {
-  local i=$(($1 + 1)) a src='' expect='' tip mh
+  local i=$(($1 + 1)) a src='' expect='' tip mh SPEC_SIGNOFF=0
   [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
-  own_tree_ok || return 1
+  own_tree_ok || spec_tree_ok || return 1
   tip=$(base_tip) || return 1
-  if [ "${cw[i]-}" = --abort ]; then
+  if [ "$SPEC_SIGNOFF" = 1 ]; then
+    [ "${cw[i]-}" != --no-edit ] || i=$((i + 1))
+    [ $((i + 1)) -eq "$cwn" ] && [ "${cw[i]}" = "$REC_BASE" ] || return 1
+  elif [ "${cw[i]-}" = --abort ]; then
     [ $((i + 1)) -eq "$cwn" ] || return 1
     if mh=$(git -C "$REC_WT" rev-parse --verify -q MERGE_HEAD 2>/dev/null); then
       [ "$mh" = "$tip" ] || return 1

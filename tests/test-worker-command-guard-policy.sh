@@ -23,9 +23,9 @@ OUT_DIR=$CORPUS_OUTSIDE
 STATE=$CORPUS_BOX/state
 GIT_ISO=("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1")
 
-# under <record>: the hook reads this record from here on.
+# under <record> [<scope>]: the hook reads this record, and that launch scope, from here on.
 under() {
-  HOOK_ENV=("${GIT_ISO[@]}" "PLANWRIGHT_WORKER_SESSION_RECORD=$1")
+  HOOK_ENV=("${GIT_ISO[@]}" "PLANWRIGHT_WORKER_SESSION_RECORD=$1" ${2:+"PLANWRIGHT_WORKER_SCOPE=$2"})
 }
 # record_with <name> <policy> [<field=value>...]: a copy of the
 # both-arms record with the policy replaced and the named fields replaced or
@@ -321,6 +321,43 @@ for c in "LEFTHOOK_EXCLUDE=lint git merge --no-edit origin/main" \
   "git merge -X ours --no-edit origin/main"; do
   assert_defer "fleet near miss: $c" "$c" Bash "$WT"
 done
+
+echo "### The base merge on a spec branch the launch names"
+corpus_git switch -q -c planwright/demo/amendment-2
+under "$(record_with sb-amend scratch spec_branch=planwright/demo/amendment-2)"
+for c in "git merge --no-ff --no-commit origin/main" "mise exec -- git merge --no-edit origin/main" "git merge --abort"; do
+  assert_allow "spec branch (record): $c" "$c" Bash "$WT"
+done
+for c in "git merge --no-edit origin/other" "git merge -X theirs origin/main" "git merge -s ours origin/main"; do
+  assert_defer "spec branch (record) near miss: $c" "$c" Bash "$WT"
+done
+assert_defer "spec branch (record): from another checkout" "git merge --no-edit origin/main" Bash "$CORPUS_BOX/main"
+under "$(record_with sb-kick scratch)" kickoff-demo
+assert_allow "spec branch (kickoff scope): the base merge" "git merge --no-edit origin/main" Bash "$WT"
+# An amendment kickoff's scope also reads as another spec's kickoff scope, which only
+# the policy guard's spec-root lookup tells apart, so it keeps the prompt.
+under "$(record_with sb-kick-a scratch)" kickoff-demo-a2
+assert_defer "spec branch: an amendment kickoff's scope" "git merge --no-edit origin/main" Bash "$WT"
+under "$(record_with sb-signoff-other scratch spec_branch=planwright/demo/spec)"
+assert_defer "spec branch: a record naming another spec branch" "git merge --no-edit origin/main" Bash "$WT"
+corpus_git switch -q -c planwright/demo/spec
+under "$(record_with sb-signoff scratch spec_branch=planwright/demo/spec)"
+for c in "git merge origin/main" "git merge --no-edit origin/main" "mise exec -- git merge --no-edit origin/main"; do
+  assert_allow "sign-off branch (record): $c" "$c" Bash "$WT"
+done
+for c in "git merge --no-commit origin/main" "git merge --no-ff origin/main" "git merge -m x origin/main" \
+  "git merge --abort" "git merge --no-edit origin/other"; do
+  assert_defer "sign-off branch (record) near miss: $c" "$c" Bash "$WT"
+done
+under "$(record_with sb-kick scratch)" kickoff-demo
+assert_allow "sign-off branch (kickoff scope): the catalog sign-off's spelling" \
+  "mise exec -- git merge --no-edit origin/main" Bash "$WT"
+assert_defer "sign-off branch (kickoff scope): --no-commit" "git merge --no-commit origin/main" Bash "$WT"
+under "$(record_with sb-kick-other scratch)" kickoff-other
+assert_defer "sign-off branch: another spec's kickoff scope" "git merge --no-edit origin/main" Bash "$WT"
+under "$(record_with sb-noscope scratch)"
+assert_defer "sign-off branch: no record field and no scope" "git merge --no-edit origin/main" Bash "$WT"
+corpus_git switch -q "$CORPUS_UNIT_BRANCH"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
