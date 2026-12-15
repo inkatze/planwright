@@ -25,6 +25,7 @@ type fake struct {
 	answers  map[string]string
 	fail     map[string]bool
 	notFound map[string]bool
+	hidden   map[string]bool
 	sent     []sent
 }
 
@@ -34,6 +35,11 @@ func (f *fake) run(_ context.Context, stdin []byte, args ...string) ([]byte, err
 	for k := range f.notFound {
 		if strings.Contains(line, k) {
 			return nil, errors.New("gh: exit status 1: gh: Branch not protected (HTTP 404)")
+		}
+	}
+	for k := range f.hidden {
+		if strings.Contains(line, k) {
+			return nil, errors.New("gh: exit status 1: gh: Not Found (HTTP 404)")
 		}
 	}
 	for k := range f.fail {
@@ -233,6 +239,11 @@ func TestTheRulesOnABranchAreRead(t *testing.T) {
 	f = &fake{answers: map[string]string{"rules/branches/main": `[]`}, fail: map[string]bool{"/protection": true}}
 	if _, err := NewGH(f.run).Rules(t.Context(), repo, "main"); err == nil {
 		t.Error("a protection that cannot be read was taken as none")
+	}
+	// The forge also answers 404 to a token that may not read protection.
+	f = &fake{answers: map[string]string{"rules/branches/main": `[]`}, hidden: map[string]bool{"/protection": true}}
+	if _, err := NewGH(f.run).Rules(t.Context(), repo, "main"); err == nil {
+		t.Error("a protection hidden from the token was taken as none")
 	}
 
 	// Rules that cannot be read are an error, never a pass.

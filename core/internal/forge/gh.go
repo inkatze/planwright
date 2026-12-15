@@ -283,15 +283,18 @@ func (g *GH) Rules(ctx context.Context, repo, branch string) (Rules, error) {
 		r.DirectPush = r.DirectPush || p.Reviews != nil
 		r.ForcePush = r.ForcePush || (p.Force != nil && !p.Force.Enabled)
 		r.Deletion = r.Deletion || (p.Deletions != nil && !p.Deletions.Enabled)
-	case !notFound(err):
+	case !unprotected(err):
 		return Rules{}, fmt.Errorf("reading the branch's protection: %w", err)
 	}
 	return r, nil
 }
 
-// notFound reports the forge answering that what was asked for does not
-// exist, as gh prints it.
-func notFound(err error) bool { return strings.Contains(err.Error(), "(HTTP 404)") }
+// unprotected reports the forge answering that a branch has no protection.
+// Its plain 404 is no such answer: it also hides protection from a token
+// that may not read it.
+func unprotected(err error) bool {
+	return strings.Contains(err.Error(), "Branch not protected (HTTP 404)")
+}
 
 // OpenPull opens a draft pull request.
 func (g *GH) OpenPull(ctx context.Context, repo, head, base, title, body string) error {
