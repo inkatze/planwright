@@ -146,8 +146,10 @@ func (r *Runner) done(err error) error {
 	return nil
 }
 
-// pushed reads a push's outcome: the push check's own refusal is the verb's,
-// and any other failure is an act that did not complete.
+// pushed reads a push's outcome: the pusher's refusal before git starts is
+// the verb's, and any other failure is an act that did not complete. That
+// includes a refusal by the pre-push check, which stops git and reaches here
+// as git's failure.
 func (r *Runner) pushed(err error) (*verb.Refusal, error) {
 	if refused, ok := errors.AsType[*RefusedError](err); ok {
 		return refused.Refusal, nil
