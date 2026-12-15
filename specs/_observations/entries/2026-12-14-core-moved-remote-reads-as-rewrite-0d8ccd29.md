@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core: push.rewrites counts ancestry it cannot read as a rewrite, and git merge-base --is-ancestor exits 128 when the forge branch tip is absent locally. A spec branch someone else advanced (Update branch on the PR) is then refused as a rewrite or delete, where a fetch-and-merge is the fix; check the object exists first and say the branch moved.
