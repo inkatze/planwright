@@ -513,8 +513,33 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
           ' "$work/probe.json" >"$work/probe.read" 2>/dev/null || : >"$work/probe.read"
         fi
       fi
-      awk -F '\t' 'FILENAME == ARGV[1] { read[$0] = 1; next } !($2 in read)' \
-        "$work/probe.read" "$work/staged.list" >"$work/staged.unread" || exit 2
+      # The canary is plain text, but the staged scan reads git diff, which
+      # shows none of a blob it takes for binary, or of one whose diff
+      # attribute turns it off or names a driver that may convert it. So a
+      # name is read only when git diff counts its lines and no diff
+      # attribute applies to it; a check that fails vouches for no name.
+      : >"$work/staged.text"
+      if [ -s "$work/probe.read" ]; then
+        {
+          git -c core.quotePath=true diff --cached --numstat --no-renames --no-relative \
+            --diff-filter=ACMRT >"$work/staged.num" \
+            && cut -f 2 "$work/staged.list" \
+            | git -c core.quotePath=true check-attr --stdin diff >"$work/staged.attr" \
+            && awk -F '\t' -v sfx=': diff: unspecified' '
+              FILENAME == ARGV[1] {
+                n = length($0) - length(sfx)
+                if (n > 0 && substr($0, n + 1) == sfx) plain[substr($0, 1, n)] = 1
+                next
+              }
+              $1 != "-" && ($3 in plain) { print $3 }
+            ' "$work/staged.attr" "$work/staged.num" >"$work/staged.text"
+        } 2>/dev/null || : >"$work/staged.text"
+      fi
+      awk -F '\t' '
+        FILENAME == ARGV[1] { read[$0] = 1; next }
+        FILENAME == ARGV[2] { text[$0] = 1; next }
+        !(($2 in read) && ($2 in text))
+      ' "$work/probe.read" "$work/staged.text" "$work/staged.list" >"$work/staged.unread" || exit 2
       if [ -s "$work/staged.unread" ]; then
         sc="$work/staged-copies"
         # not-a-lock: scratch directories inside this run's own mktemp directory

@@ -104,7 +104,7 @@ named_rule() {
 out=$(mktemp)
 n=0
 flag() { # flag <content-file> <reported-name>
-  for ln in $(grep -n -e 'BEGIN RSA PRIVATE KEY' "$1" | cut -d: -f1) $(named_rule "$1" "$2"); do
+  for ln in $(grep -a -n -e 'BEGIN RSA PRIVATE KEY' "$1" | cut -d: -f1) $(named_rule "$1" "$2"); do
     [ "$n" -eq 0 ] || printf ',\n' >>"$out"
     printf ' {\n  "RuleID": "private-key",\n  "StartLine": %s,\n  "File": "%s"\n }' "$ln" "$2" >>"$out"
     n=$((n + 1))
@@ -114,6 +114,10 @@ if [ "$staged" -eq 1 ]; then
   blob=$(mktemp)
   for f in $(git diff --cached --name-only); do
     skipped_name "$f" && continue
+    # The staged scan reads git diff, which shows no text for a binary blob
+    # or one its diff attribute turns off or converts.
+    case $(git diff --cached --numstat -- "$f") in -*) continue ;; esac
+    case $(git check-attr diff -- "$f") in *": diff: unspecified") ;; *) continue ;; esac
     git show ":$f" >"$blob" || exit 1
     flag "$blob" "$f"
   done
@@ -273,6 +277,22 @@ for arm in $arms; do
   fi
   assert_eq "$arm: a key staged in an alternate index exits 1" "1" "$rc"
   assert_eq "$arm: the alternate index is unchanged" "$before" "$(cksum <"$r/.git/alt-index")"
+
+  # --- staged files git diff shows no text for ------------------------------
+  r="$tmp/$arm-binary-repo"
+  new_repo "$r"
+  { printf 'x\000\n' && key; } >"$r/nul.md"
+  key >"$r/nodiff.md"
+  key >"$r/conv.md"
+  printf 'nodiff.md -diff\nconv.md diff=blank\n' >"$r/.gitattributes"
+  git -C "$r" config diff.blank.textconv 'sed d'
+  git -C "$r" add -A
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: staged keys git diff shows no text for exit 1" "1" "$rc"
+  assert_not_contains "$arm: the binary-staged keys are redacted" "$pk_body" "$out"
+  for name in nul.md nodiff.md conv.md; do
+    assert_contains "$arm: the staged finding names $name" "$name:" "$out"
+  done
 done
 
 # --- a replace ref on a staged blob ------------------------------------------
