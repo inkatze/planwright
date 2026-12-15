@@ -21,7 +21,7 @@
 #   unverified<TAB><run>:<point>:<seq><TAB><step><TAB><why>
 # unverified: events unreachable, unreadable, without timestamps or Skill/Agent
 # calls, or no session launched in the worktree (no floor; no call shown absent).
-# Stderr: a residual-scan notice when a record names no known session.
+# Stderr: a residual-scan notice when the own and named sessions leave a record unmatched.
 # Exit 0 no fault, 1 a fault, 2 usage, 4 the records cannot be read.
 set -u
 LC_ALL=C
@@ -89,9 +89,10 @@ index_sessions() {
   done
 }
 
-# claims: one `<session><TAB><start>` line per in-session skill record judged
-# here and not skipped, the only records a session launched elsewhere can vouch
-# for (the fix-round floor rests on the worktree's own sessions).
+# claims: one `<id><TAB><session><TAB><start>` line per in-session skill record
+# judged here and not skipped, the only records a session launched elsewhere
+# can vouch for (the fix-round floor rests on the worktree's own sessions); the
+# id is the judge's.
 claims() {
   awk -F '\t' -v RUNS="$runs" '
     function flush(   n, parts, b) {
@@ -101,7 +102,7 @@ claims() {
       if (b !~ /^[0-9][0-9][0-9]-step-[a-z][a-z-]*\.rec$/ || F["type"] != "step") return
       if (RUNS != "" && index(" " RUNS " ", " " parts[n - 1] " ") == 0) return
       if (F["kind"] == "skill" && F["hosting"] == "in-session" && F["outcome"] != "skipped")
-        print F["session"] "\t" F["start"]
+        print parts[n - 1] ":" substr(b, 10, length(b) - 13) ":" substr(b, 1, 3) "\t" F["session"] "\t" F["start"]
     }
     $1 == "record" { flush(); inrec = 1; path = $2; split("", F); next }
     $0 == "" { flush(); next }
@@ -110,15 +111,32 @@ claims() {
 }
 
 # plan_sessions: from the index and the claims, print `own<TAB><file>` per
-# session launched in the worktree, `named<TAB><file>` per session a claim names
-# (by stream-json directory or harness session id), and, when a claim names no
-# session the index holds, `since<TAB><touch -t stamp><TAB><stamp>`: an hour
-# before its earliest start. A session that holds a call at or after a start
-# was written after it, so one last written before every such start cannot
-# vouch for any; the hour absorbs clock and write lag.
+# session launched in the worktree and `named<TAB><file>` per other session a
+# claim names (by stream-json directory or harness session id).
 plan_sessions() {
   # Through the environment: -v would read a backslash in the path as an escape.
-  WT=$worktree awk -F '\t' "$date_awk"'
+  WT=$worktree awk -F '\t' '
+    FILENAME == ARGV[1] {
+      if ($2 == ENVIRON["WT"]) { print "own\t" $1; own[$1] = 1 }
+      base = $1; sub(/\/events\.jsonl$/, "", base); sub(/.*\//, "", base)
+      file[base] = file[base] SUBSEP $1
+      if ($3 != "") file[$3] = file[$3] SUBSEP $1
+      next
+    }
+    $2 != "" && ($2 in file) {
+      n = split(substr(file[$2], 2), f, SUBSEP)
+      for (i = 1; i <= n; i++) if (!(f[i] in own) && !(f[i] in seen)) { seen[f[i]] = 1; print "named\t" f[i] }
+    }' "$work/index" "$work/claims"
+}
+
+# since_stamp <verdicts>: for the claims the first judgement left unmatched (a
+# verdict on its Skill call or Agent span, or unverified), print `<touch -t
+# stamp><TAB><stamp>`, an hour before their earliest start, or nothing. A
+# session that holds a call at or after a start was written after it, so one
+# last written before every such start cannot vouch for any; the hour absorbs
+# clock and write lag.
+since_stamp() {
+  awk -F '\t' "$date_awk"'
     function civil(z,   era, doe, yoe, doy, mp, d, m) {
       z += 719468
       era = int(z / 146097); doe = z - era * 146097
@@ -130,29 +148,20 @@ plan_sessions() {
       cy = yoe + era * 400 + (m <= 2); cm = m; cd = d
     }
     FILENAME == ARGV[1] {
-      if ($2 == ENVIRON["WT"]) { print "own\t" $1; own[$1] = 1 }
-      base = $1; sub(/\/events\.jsonl$/, "", base); sub(/.*\//, "", base)
-      file[base] = file[base] SUBSEP $1
-      if ($3 != "") file[$3] = file[$3] SUBSEP $1
+      if ($1 == "unverified" || ($1 == "fault" && $4 ~ /^(start|recorded) /)) miss[$2] = 1
       next
     }
-    {
-      if ($1 != "" && ($1 in file)) {
-        n = split(substr(file[$1], 2), f, SUBSEP)
-        for (i = 1; i <= n; i++) if (!(f[i] in own) && !(f[i] in seen)) { seen[f[i]] = 1; print "named\t" f[i] }
-        next
-      }
-      # A start of another shape matches no call, so it needs no session.
-      if ($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ && (earliest == "" || $2 < earliest)) earliest = $2
-    }
+    # A start of another shape matches no call, so it needs no session.
+    ($1 in miss) && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ \
+      && (earliest == "" || $3 < earliest) { earliest = $3 }
     END {
       if (earliest == "") exit
       t = epoch(earliest) - 3600
       sod = t % 86400
       civil((t - sod) / 86400)
       h = int(sod / 3600); mi = int(sod % 3600 / 60); sc = sod % 60
-      printf "since\t%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", cy, cm, cd, h, mi, sc, cy, cm, cd, h, mi, sc
-    }' "$work/index" "$work/claims"
+      printf "%04d%02d%02d%02d%02d.%02d\t%04d-%02d-%02dT%02d:%02d:%02dZ\n", cy, cm, cd, h, mi, sc, cy, cm, cd, h, mi, sc
+    }' "$1" "$work/claims"
 }
 
 # names_worktree <file>...: print each file whose events name this worktree's
@@ -166,12 +175,27 @@ names_worktree() {
   return 0
 }
 
+# naming <list>: print each events file of the list whose events name this
+# worktree's path, in batched greps (a fork per session costs seconds on a host
+# with many).
+naming() {
+  exec 3<"$1"
+  set --
+  while IFS= read -r f <&3; do
+    set -- "$@" "$f"
+    if [ $# -ge 200 ]; then
+      names_worktree "$@"
+      set --
+    fi
+  done
+  exec 3<&-
+  [ $# -eq 0 ] || names_worktree "$@"
+}
+
 # residual_scan <root> <touch -t stamp> <iso stamp>: print the events file of
 # every session written since the stamp (every session, when touch cannot set
-# it) that $work/files does not hold, and say on stderr how many and since when.
-# Records that name no known session are vouched for by whichever session names
-# the worktree, so this searches those written since the run's earliest such
-# start, at low priority.
+# it) that is neither the worktree's own nor already named, and say on stderr
+# how many and since when.
 residual_scan() {
   if TZ=UTC0 touch -t "$2" "$work/since"; then
     nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
@@ -181,43 +205,32 @@ residual_scan() {
     nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -print >"$work/recent" 2>/dev/null
     rs_bound="unbounded, since $3 could not be set as a file time"
   fi
-  awk 'FILENAME == ARGV[1] { own[$0] = 1; next } !($0 in own)' "$work/files" "$work/recent" >"$work/residual"
-  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records that name no known session\n' \
+  awk 'FILENAME != ARGV[3] { seen[$0] = 1; next } !($0 in seen)' "$work/files" "$work/candidates" "$work/recent" \
+    >"$work/residual"
+  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records no named session vouches for\n' \
     "$(awk 'END { print NR }' "$work/residual")" "$rs_bound" >&2
   cat "$work/residual"
 }
 
 # find_sessions: write the own sessions' events files to $work/files and the
-# named ones' (the claims' sessions, then the residual scan's, each naming the
-# worktree's path and launched elsewhere) to $work/named.
+# claims' sessions launched elsewhere that name the worktree's path to
+# $work/named.
 find_sessions() {
   : >"$work/files"
   : >"$work/named"
+  : >"$work/candidates"
   root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
   [ -d "$root/streamjson" ] || return 0
   index_sessions "$root" >"$work/index"
   claims >"$work/claims"
   plan_sessions >"$work/plan"
-  : >"$work/candidates"
-  # The plan lists every own line before its one since line.
-  while IFS=$TAB read -r kind arg since_iso; do
+  while IFS=$TAB read -r kind f; do
     case $kind in
-      own) printf '%s\n' "$arg" >>"$work/files" ;;
-      named) printf '%s\n' "$arg" >>"$work/candidates" ;;
-      since) residual_scan "$root" "$arg" "$since_iso" >>"$work/candidates" ;;
+      own) printf '%s\n' "$f" >>"$work/files" ;;
+      named) printf '%s\n' "$f" >>"$work/candidates" ;;
     esac
   done <"$work/plan"
-  # Batched greps (a fork per session costs seconds on a host with many).
-  sort -u "$work/candidates" >"$work/unique" || return 0
-  set --
-  while IFS= read -r f; do
-    set -- "$@" "$f"
-    if [ $# -ge 200 ]; then
-      names_worktree "$@"
-      set --
-    fi
-  done <"$work/unique" >"$work/named"
-  [ $# -eq 0 ] || names_worktree "$@" >>"$work/named"
+  naming "$work/candidates" >"$work/named"
 }
 
 # events_rows <firsts: true|false> <source> [<file>...]: the rows of events read
@@ -243,60 +256,66 @@ events_rows() {
           + ((.input.skill? // "") | tostring | gsub("[\t\n\r]"; " ")) + "\t" + $src)' "$@"
 }
 
-: >"$work/events.tsv"
-have_events=0 why='the session events are not reachable' have_own=0
-find_sessions
-if [ -s "$work/files" ] || [ -s "$work/named" ]; then
-  if [ -z "$(command -v jq)" ]; then
-    why='jq is not installed, so the session events cannot be read'
-  else
-    ok=1
-    if [ -s "$work/files" ]; then
-      set --
-      while IFS= read -r f; do set -- "$@" "$f"; done <"$work/files"
-      events_rows true own "$@" >>"$work/events.tsv" || ok=0
-    fi
-    # Only the lines that can make a call row are parsed: a long hub session
-    # that names the worktree is megabytes of other events. The harness writes
-    # compact JSON, which these patterns assume.
-    while [ "$ok" -eq 1 ] && IFS= read -r f; do
-      grep -aF -e '"name":"Skill"' -e '"name":"Agent"' -e '"name":"Task"' -- "$f" 2>/dev/null \
-        | events_rows false "$f" >>"$work/events.tsv" || ok=0
-    done <"$work/named"
-    if [ "$ok" -eq 0 ]; then
-      why='the session events cannot be parsed'
-    elif [ -s "$work/events.tsv" ]; then
-      have_events=1
-    elif [ -s "$work/files" ]; then
-      why='the session events carry no timestamps'
+# read_events: $work/events.tsv from the own and named sessions' events, and
+# have_events, have_own, why and why_own.
+read_events() {
+  : >"$work/events.tsv"
+  have_events=0 why='the session events are not reachable' have_own=0
+  if [ -s "$work/files" ] || [ -s "$work/named" ]; then
+    if [ -z "$(command -v jq)" ]; then
+      why='jq is not installed, so the session events cannot be read'
     else
-      why='no session that names the worktree holds a timestamped Skill or Agent call'
+      ok=1
+      if [ -s "$work/files" ]; then
+        set --
+        while IFS= read -r f; do set -- "$@" "$f"; done <"$work/files"
+        events_rows true own "$@" >>"$work/events.tsv" || ok=0
+      fi
+      # Only the lines that can make a call row are parsed: a long hub session
+      # that names the worktree is megabytes of other events. The harness writes
+      # compact JSON, which these patterns assume.
+      while [ "$ok" -eq 1 ] && IFS= read -r f; do
+        grep -aF -e '"name":"Skill"' -e '"name":"Agent"' -e '"name":"Task"' -- "$f" 2>/dev/null \
+          | events_rows false "$f" >>"$work/events.tsv" || ok=0
+      done <"$work/named"
+      if [ "$ok" -eq 0 ]; then
+        why='the session events cannot be parsed'
+      elif [ -s "$work/events.tsv" ]; then
+        have_events=1
+      elif [ -s "$work/files" ]; then
+        why='the session events carry no timestamps'
+      else
+        why='no session that names the worktree holds a timestamped Skill or Agent call'
+      fi
     fi
   fi
-fi
-# The fix-round floor, and the proof that a call is absent, rest on the
-# worktree's own sessions alone. A fix-round record alone takes no residual
-# scan, so it is told the reason from the own sessions, not from the others.
-why_own=$why
-nolaunch='no session was launched in the worktree, so no floor can be set and no call shown absent'
-if [ "$have_events" -eq 0 ]; then
-  # The archive was read (an index exists) and holds no session of the
-  # worktree, whatever became of the sessions that only name it.
-  if [ -f "$work/index" ] && [ ! -s "$work/files" ]; then
-    why_own=$nolaunch
-  fi
-else
-  if grep -q '^first' "$work/events.tsv"; then
-    have_own=1
-  elif [ -s "$work/files" ]; then
-    why_own='the session events carry no timestamps'
+  # The fix-round floor, and the proof that a call is absent, rest on the
+  # worktree's own sessions alone. A fix-round prompt record takes no residual
+  # scan, so it is told the reason from the own sessions, not from the others.
+  why_own=$why
+  nolaunch='no session was launched in the worktree, so no floor can be set and no call shown absent'
+  if [ "$have_events" -eq 0 ]; then
+    # The archive was read (an index exists) and holds no session of the
+    # worktree, whatever became of the sessions that only name it.
+    if [ -f "$work/index" ] && [ ! -s "$work/files" ]; then
+      why_own=$nolaunch
+    fi
   else
-    why_own=$nolaunch
+    if grep -q '^first' "$work/events.tsv"; then
+      have_own=1
+    elif [ -s "$work/files" ]; then
+      why_own='the session events carry no timestamps'
+    else
+      why_own=$nolaunch
+    fi
   fi
-fi
+}
 
-hint='; a misdated start is corrected, not re-recorded, with step-record.sh supersede (cite the session event)'
-awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" "$date_awk"'
+# judge: the verdict lines for the records against $work/events.tsv; exit 1 on
+# a fault.
+judge() {
+  hint='; a misdated start is corrected, not re-recorded, with step-record.sh supersede (cite the session event)'
+  awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" "$date_awk"'
   function absdiff(a, b) { a = epoch(a) - epoch(b); return a < 0 ? -a : a }
   function skill_name(t,   w, n) {
     sub(/^\//, "", t); split(t, w, " "); t = w[1]
@@ -378,3 +397,28 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
   inrec { k = $1; if (!(k in F)) F[k] = substr($0, length(k) + 2) }
   END { flush(); exit bad ? 1 : 0 }
 ' "$work/events.tsv" "$records"
+}
+
+# Two phases: the records are judged against the own and named sessions first,
+# and only the claims that leaves unmatched send the residual scan into the
+# archive, bounded by their starts. More sessions can only match more calls,
+# so the second judgement is the one a read of the whole archive would give.
+find_sessions
+read_events
+judge >"$work/verdicts"
+rc=$?
+[ "$rc" -le 1 ] || exit 4
+if [ -s "$work/claims" ] && since_stamp "$work/verdicts" >"$work/since-stamp" && [ -s "$work/since-stamp" ]; then
+  IFS=$TAB read -r stamp iso <"$work/since-stamp"
+  residual_scan "$root" "$stamp" "$iso" >"$work/more"
+  naming "$work/more" >"$work/more-named"
+  if [ -s "$work/more-named" ]; then
+    cat "$work/more-named" >>"$work/named"
+    read_events
+    judge >"$work/verdicts"
+    rc=$?
+    [ "$rc" -le 1 ] || exit 4
+  fi
+fi
+cat "$work/verdicts"
+exit "$rc"

@@ -781,7 +781,7 @@ fresh
 catalog "$POLISH"
 config 'steps_convergence: [polish]'
 archive 3
-# The bound is an hour before the record's start (10:00:11).
+# The bound is an hour before the misdated record's start (10:00:13).
 edge bound-before 202611040859.59
 edge bound-after 202611040900.30
 session 2026-11-04T10:00:00
@@ -797,13 +797,23 @@ verdict $? "beside a retired archive naming the worktree, the run's own session 
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 grep -qF "$own_dir/events.jsonl" "$tmp/reads.log" && archive_unread
 verdict $? "the run's own session is read and no retired session is opened" "$(cat "$tmp/reads.log")"
-grep -q '^step-events-audit: residual scan .*niced.*since 2026-11-04T09:00:11Z' "$tmp/audit.err"
-verdict $? "a record naming no session takes a residual scan that names itself, its bound and its niceness" \
+! grep -q 'residual scan' "$tmp/audit.err" && ! grep -qF "/bound-after$n/" "$tmp/reads.log"
+verdict $? "a record its own session already vouches for takes no residual scan" \
+  "$(cat "$tmp/audit.err" "$tmp/reads.log")"
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*polish Skill call.*nearest call at 2026-11-04T10:00:11Z" \
+  && archive_unread
+verdict $? "a misdated start keeps its fault, the archive unread" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+grep -q '^step-events-audit: residual scan .*niced.*since 2026-11-04T09:00:13Z' "$tmp/audit.err"
+verdict $? "a record no named session vouches for takes a residual scan that names itself, its bound and its niceness" \
   "$(cat "$tmp/audit.err")"
 grep -qF "/bound-after$n/events.jsonl" "$tmp/reads.log" && ! grep -qF "/bound-before$n/" "$tmp/reads.log"
 verdict $? "the scan opens a session written just after its bound and not one written just before" \
   "$(cat "$tmp/reads.log")"
-TZ=UTC0 touch -t 202611040900.11 "$tmp/bound" || fail "fixture: the bound's time"
+TZ=UTC0 touch -t 202611040900.13 "$tmp/bound" || fail "fixture: the bound's time"
 want=$(find "$tmp/fleet/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$tmp/bound" ! -path "$own_dir/*" | wc -l)
 want=$((want + 0))
 grep -q "residual scan (niced) of $want sessions" "$tmp/audit.err"
@@ -815,18 +825,11 @@ printf '#!/bin/sh\nexit 1\n' >"$notouch/touch"
 chmod +x "$notouch/touch"
 : >"$tmp/reads.log"
 PATH="$notouch:$shim:$PATH" audit --through convergence
-[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit" \
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*nearest call at 2026-11-04T10:00:11Z" \
   && grep -q '^step-events-audit: residual scan .*unbounded' "$tmp/audit.err" \
   && grep -qF "/bound-before$n/events.jsonl" "$tmp/reads.log"
 verdict $? "a bound that cannot be set as a file time scans the whole archive, says so, and keeps the verdict" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
-r=$(sr new-run)
-srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:00:47Z
-done_at "$r" convergence
-shimmed_audit --through convergence
-[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*polish Skill call.*nearest call at 2026-11-04T10:00:11Z" \
-  && archive_unread
-verdict $? "a misdated start keeps its fault, the archive unread" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
 
 # A record naming its session by stream-json name or by harness session id is
 # judged against that session with no residual scan.
@@ -857,13 +860,38 @@ for who in "$reviewer" c0ffee00-0000-4000-8000-000000000001; do
   archive_unread && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
   verdict $? "and no other session is opened for it ($who)" "$(cat "$tmp/reads.log" "$tmp/audit.err")"
 done
+# A record naming the wrong session still passes on the session that holds its
+# call: what the named session leaves unmatched goes to the residual scan.
+n=$((n + 1))
+wt=$wta
+session 2026-11-04T10:20:00
+names_b "cd $wtb; ls"
+call 2026-11-04T10:40:11 Skill planwright:polish
+call 2026-11-04T10:40:20 Agent
+holder=$sdir
+wt=$wtb
+r=$(sr new-run)
+sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+  --backend in-session --session "$reviewer" --start 2026-11-04T10:40:11Z --end 2026-11-04T10:40:47Z --outcome passed \
+  >"$tmp/srec.out" 2>&1 || fail "fixture: the misnamed record: $(cat "$tmp/srec.out")"
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err" \
+  && grep -qF "$holder/events.jsonl" "$tmp/reads.log" && archive_unread
+verdict $? "a record naming the wrong session passes on the one holding its call, found by the residual scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
 # A session named by a record must still name the worktree, as one found by
 # the scan must.
 printf '{"type":"user","timestamp":"2026-11-04T10:20:00.100Z","message":{"content":"go"}}\n' >"$tmp/fleet/streamjson/$reviewer/events.jsonl"
 printf '{"type":"assistant","timestamp":"2026-11-04T10:30:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"polish"}}]}}\n' >>"$tmp/fleet/streamjson/$reviewer/events.jsonl"
+r=$(sr new-run)
+sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+  --backend in-session --session "$reviewer" --start 2026-11-04T10:30:11Z --end 2026-11-04T10:30:47Z --outcome passed \
+  >"$tmp/srec.out" 2>&1 || fail "fixture: the named record: $(cat "$tmp/srec.out")"
+done_at "$r" convergence
 shimmed_audit --through convergence
 [ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: " "$tmp/audit" && archive_unread \
-  && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
+  && grep -q 'residual scan' "$tmp/audit.err"
 verdict $? "a named session whose events never name the worktree does not vouch for its records" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
 # A record naming a session the archive does not hold takes the residual scan.
