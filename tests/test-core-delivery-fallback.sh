@@ -469,6 +469,40 @@ run_l "$t" "$tmp/h6" "$tmp/r6" --core-fetch --session-start
 wait_for 10 test -r "$tmp/h6/1.2.3/$plat/planwright.sha256" \
   || fail "session start over a half install did not fetch again ($(attempts "$tmp/r6") attempts)"
 
+# --- REQ-B1.12: the fetch runs in the process holding its lock, so stopping
+# a repair stops its fetch, releasing the lock and leaving no work behind;
+# while a fetch is live, session start starts no second one, and its log
+# keeps what earlier fetches wrote.
+t="$tmp/t6l"
+new_tree "$t" 1.2.3
+new_release "$tmp/r6l" 1.2.3
+: >"$tmp/r6l/attest-wait"
+PLANWRIGHT_CORE_HOME="$tmp/h6l" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r6l" \
+  "$t/libexec/planwright" --core-fetch </dev/null >"$tmp/out6l" 2>"$tmp/err6l" &
+repair=$!
+wait_for 10 test -e "$tmp/r6l/attest.log" || fail "lock holder: the repair never reached its attestation check"
+printf 'an earlier fetch\n' >"$tmp/h6l/.session-fetch.log"
+run_l "$t" "$tmp/h6l" "$tmp/r6l" --core-fetch --session-start
+[ "$rc" = 0 ] || fail "session start beside a live fetch: exit $rc: $(cat "$tmp/err")"
+sleep 1
+[ "$(cat "$tmp/h6l/.session-fetch.log")" = 'an earlier fetch' ] \
+  || fail "session start beside a live fetch started another, or cut its log: $(cat "$tmp/h6l/.session-fetch.log")"
+kill -TERM "$repair"
+wait "$repair"
+leftover() {
+  for d in "$tmp/h6l"/.fetch.??????; do
+    [ -e "$d" ] && return 0
+  done
+  return 1
+}
+wait_for 5 eval '! leftover' || fail "lock holder: a stopped repair left its fetch running or its work behind"
+[ ! -e "$tmp/h6l/.fetch.lock" ] || fail "lock holder: a stopped repair left its lock behind"
+rm "$tmp/r6l/attest-wait"
+run_l "$t" "$tmp/h6l" "$tmp/r6l" --core-fetch --session-start
+wait_for 10 test -r "$tmp/h6l/1.2.3/$plat/planwright.sha256" || fail "lock holder: the next session start did not fetch"
+grep -q '^an earlier fetch$' "$tmp/h6l/.session-fetch.log" \
+  || fail "session start cut the log it appends to: $(cat "$tmp/h6l/.session-fetch.log")"
+
 # --- REQ-B1.12: the SessionStart hook's own command starts the same fetch,
 # returns 0 and prints nothing, even when the launcher cannot run at all.
 grep -qF '/scripts/core-fetch.sh session-start' "$REPO_ROOT/hooks/hooks.json" \

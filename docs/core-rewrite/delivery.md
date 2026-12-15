@@ -56,9 +56,12 @@ the attestation check and the version run each stop at a wall-clock bound.
 
 Each session start runs `scripts/core-fetch.sh session-start`. When the
 installed plugin version's executable is not in the data home, it starts the
-fetch behind the session (`libexec/planwright --core-fetch`, its output in
-`.session-fetch.log` in the data home) and returns at once; the session
-starts without waiting, and a failure says nothing then. This fetch step,
+fetch behind the session (`libexec/planwright --core-fetch`, its output
+appended to `.session-fetch.log` in the data home) and returns at once; the
+session starts without waiting, and a failure says nothing then. While
+another fetch holds the fetch lock, it starts none. The process holding the
+lock runs the fetch itself, so stopping it stops the fetch and frees the
+lock. This fetch step,
 and the repair command below, tries a failed fetch or verification again
 `core_fetch_retries` times, and the whole step, its retries included, ends at
 `core_fetch_time_bound`; a verb's first-use fetch is tried once. Run

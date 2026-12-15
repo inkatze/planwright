@@ -280,19 +280,20 @@ printable() {
 }
 
 # check_version <executable>: its --version must name this manifest's
-# version.
+# version; otherwise fa_fail.
 check_version() {
-  bounded "$version_bound" "$1" --version >"$work/version.log" 2>&1 \
-    || die "$1 failed to report its version: $(printable "$(cat "$work/version.log")"); refusing it"
+  bounded "$(within "$version_bound")" "$1" --version >"$work/version.log" 2>&1 \
+    || fa_fail "$1 failed to report its version: $(printable "$(cat "$work/version.log")"); refusing it" || return
   got=$(cat "$work/version.log")
   [ "$got" = "planwright $version" ] \
-    || die "$1 reports '$(printable "$got")' but the installed plugin is $version; refusing it"
+    || fa_fail "$1 reports '$(printable "$got")' but the installed plugin is $version; refusing it"
 }
 
 # hash_file <file> <fail>: set sum to its SHA-256, refusing through <fail>
-# (die or refuse) a missing hasher, a failed one, and output that is no
-# SHA-256. The file is read from stdin, so its name never reaches the
-# hasher's output, which escapes a name holding a backslash or newline.
+# (refuse, which exits, or fa_fail, after which it returns 1) a missing
+# hasher, a failed one, and output that is no SHA-256. The file is read from
+# stdin, so its name never reaches the hasher's output, which escapes a name
+# holding a backslash or newline.
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
     hasher=sha256sum
@@ -302,14 +303,21 @@ hash_file() {
     hasher='openssl dgst -sha256'
   else
     "$2" "no SHA-256 tool (sha256sum, shasum or openssl) is on PATH, so $1 cannot be verified"
+    return 1
   fi
   # shellcheck disable=SC2086 # the hasher's command words
-  sum=$($hasher <"$1") || "$2" "$hasher failed on $1"
+  sum=$($hasher <"$1") || {
+    "$2" "$hasher failed on $1"
+    return 1
+  }
   case $hasher in
     openssl*) sum=${sum##* } ;;
     *) sum=${sum%% *} ;;
   esac
-  is_sha256 "$sum" || "$2" "$hasher printed no SHA-256 for $1"
+  is_sha256 "$sum" || {
+    "$2" "$hasher printed no SHA-256 for $1"
+    return 1
+  }
 }
 
 fixture=''
@@ -410,7 +418,12 @@ cleanup() {
   work=''
 }
 
-fetch() {
+# fetch_lock [<deadline>]: take the fetch lock in this process, so stopping
+# it stops the fetch, waiting up to wait_bound or until <deadline> (epoch
+# seconds) when sooner. Its traps release the lock and stop a bounded step on
+# any exit. Returns 1, the lock released, when another fetch installed the
+# copy meanwhile.
+fetch_lock() {
   old_umask=$(umask)
   umask 077
   mkdir -p "$home" || die "cannot create the data home $home"
@@ -425,6 +438,7 @@ fetch() {
   # A holder downloads and verifies over the network, so a waiter keeps
   # trying until a wall-clock deadline, whatever the host's sleep granularity.
   deadline=$(($(date +%s) + wait_bound))
+  [ -z "${1-}" ] || [ "$1" -ge "$deadline" ] || deadline=$1
   while :; do
     lock_rc=0
     pw_lock_acquire "$home/.fetch.lock" 50 || lock_rc=$?
@@ -437,18 +451,58 @@ fetch() {
   esac
   # Another first use may have finished while this one waited.
   if installed; then
-    pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
-    return 0
+    fetch_unlock
+    return 1
   fi
+}
+
+fetch_unlock() {
+  pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
+  trap - EXIT INT TERM HUP
+}
+
+# fa_fail <reason>: say why this fetch attempt failed; returns 1, so a step
+# writes `|| fa_fail ... || return` and its caller may try again.
+fa_fail() {
+  printf '%s\n' "$me: $*" >&2
+  return 1
+}
+
+# within <bound>: <bound>, or the seconds left of this attempt when fewer
+# (at least 1).
+within() {
+  w_left=$((fa_end - $(date +%s)))
+  [ "$w_left" -ge 1 ] || w_left=1
+  [ "$w_left" -lt "$1" ] || w_left=$1
+  printf '%s\n' "$w_left"
+}
+
+# fetch_attempt <seconds>: one download, verification and install, run in
+# the process holding the fetch lock (fetch_lock), each network or executable
+# step held to its own bound and to <seconds> in all. A failure says why,
+# leaves nothing installed and returns 1.
+fetch_attempt() {
+  fa_end=$(($(date +%s) + $1))
   # Holding the lock, no other fetch is live: anything left is a killed one.
   rm -rf "$home"/.fetch.??????
-  work=$(mktemp -d "$home/.fetch.XXXXXX") || die "cannot create a fetch directory under $home"
+  work=$(mktemp -d "$home/.fetch.XXXXXX") || {
+    work=''
+    fa_fail "cannot create a fetch directory under $home"
+    return
+  }
+  fetch_steps || {
+    cleanup
+    return 1
+  }
+  cleanup
+}
 
+fetch_steps() {
   if [ -n "$fixture" ]; then
     cp "$fixture/$asset" "$fixture/$bundle" "$work/" 2>"$work/fetch.log" \
-      || die "the fixture release holds no $asset or $bundle: $(printable "$(cat "$work/fetch.log")")"
+      || fa_fail "the fixture release holds no $asset or $bundle: $(printable "$(cat "$work/fetch.log")")" || return
   else
-    command -v gh >/dev/null 2>&1 || die "gh is needed to fetch $asset and is not on PATH"
+    command -v gh >/dev/null 2>&1 || fa_fail "gh is needed to fetch $asset and is not on PATH" || return
     repo=${repo#https://github.com/}
     repo=${repo%.git}
     case $repo in
@@ -460,50 +514,51 @@ fetch() {
     # name this repository.
     dl_repo=$repo
     [ -z "$mirror" ] || dl_repo=$mirror
-    bounded "$download_bound" gh release download "v$version" --repo "$dl_repo" --dir "$work" \
+    bounded "$(within "$download_bound")" gh release download "v$version" --repo "$dl_repo" --dir "$work" \
       --pattern "$asset" --pattern "$bundle" >"$work/fetch.log" 2>&1 \
-      || die "cannot download $asset from release v$version of $dl_repo: $(printable "$(tail -n 3 "$work/fetch.log")")"
+      || fa_fail "cannot download $asset from release v$version of $dl_repo: $(printable "$(tail -n 3 "$work/fetch.log")")" || return
   fi
   for f in "$asset" "$bundle"; do
-    [ -f "$work/$f" ] || die "the release v$version holds no $f"
+    [ -f "$work/$f" ] || fa_fail "the release v$version holds no $f" || return
   done
 
-  hash_file "$work/$asset" die
-  [ "$sum" = "$want" ] || die "$asset does not match the checksum pinned in $pin; refusing it"
+  hash_file "$work/$asset" fa_fail || return
+  [ "$sum" = "$want" ] || fa_fail "$asset does not match the checksum pinned in $pin; refusing it" || return
 
   if [ -n "$fixture" ]; then
-    bounded "$attest_bound" "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
-      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
+    bounded "$(within "$attest_bound")" "$fixture/attest-verify" "$work/$asset" "$work/$bundle" >"$work/attest.log" 2>&1 \
+      || fa_fail "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")" || return
   else
     # Signed by release-assets.yml as run for this version's tag, from that
     # tag's source, on a GitHub-hosted runner: nothing else this repository
     # can sign stands in for it.
-    bounded "$attest_bound" gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
+    bounded "$(within "$attest_bound")" gh attestation verify "$work/$asset" --bundle "$work/$bundle" --repo "$repo" \
       --cert-identity "https://github.com/$repo/.github/workflows/release-assets.yml@refs/tags/v$version" \
       --source-ref "refs/tags/v$version" --deny-self-hosted-runners >"$work/attest.log" 2>&1 \
-      || die "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")"
+      || fa_fail "the provenance attestation of $asset did not verify: $(printable "$(tail -n 3 "$work/attest.log")")" || return
   fi
 
-  chmod 755 "$work/$asset" || die "cannot mark $asset executable"
+  chmod 755 "$work/$asset" || fa_fail "cannot mark $asset executable" || return
   # Verified above, so a download quarantine is no longer a question to ask.
   if [ "$os" = darwin ] && command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$work/$asset" >/dev/null 2>&1 || :
   fi
-  check_version "$work/$asset"
-  size=$(wc -c <"$work/$asset") || die "cannot measure $asset"
+  check_version "$work/$asset" || return
+  size=$(wc -c <"$work/$asset") || fa_fail "cannot measure $asset" || return
   # The record is written after the asset, so an unchanged executable is
   # never newer than it.
   printf '%s\n%s\nsource %s\n' "$want" "$((size))" "$source_kind" >"$work/planwright.sha256" \
-    || die "cannot record the checksum of $asset"
-  mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
+    || fa_fail "cannot record the checksum of $asset" || return
+  mkdir -p "$home/$version/$os-$arch" || fa_fail "cannot create $home/$version/$os-$arch" || return
   # The record last, any earlier one removed first: installed() wants both,
   # so a half-done install reads as none, and a record never stands beside
   # an executable it was not written for.
   rm -f "$exe.sha256"
-  mv "$work/$asset" "$exe" || die "cannot install $exe"
+  mv "$work/$asset" "$exe" || fa_fail "cannot install $exe" || return
   mv "$work/planwright.sha256" "$exe.sha256" || {
     rm -f "$exe"
-    die "cannot install $exe.sha256"
+    fa_fail "cannot install $exe.sha256"
+    return
   }
   # The newest superseded verified copy stays for one more install: a session
   # started before this one may still be running it.
@@ -513,8 +568,14 @@ fetch() {
     [ "${d##*/}" != "$older" ] || continue
     valid_version "${d##*/}" && superseded "${d##*/}" && rm -rf "$d"
   done
-  cleanup
-  pw_lock_release "$home/.fetch.lock" || die "cannot release the fetch lock $home/.fetch.lock"
+  return 0
+}
+
+# fetch: a verb's first-use fetch, one attempt.
+fetch() {
+  fetch_lock || return 0
+  fetch_attempt $((download_bound + attest_bound + version_bound)) || exit "$reserved"
+  fetch_unlock
 }
 
 restore_caller_env() {
@@ -652,6 +713,7 @@ fetch_with_retries() {
   [ "${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" != test-only ] || fr_pause=0
   fr_all=$((fr_retries + 1))
   fr_deadline=$(($(date +%s) + fr_bound))
+  fetch_lock "$fr_deadline" || return 0
   fr_n=0
   while :; do
     fr_n=$((fr_n + 1))
@@ -659,9 +721,10 @@ fetch_with_retries() {
     [ "$fr_left" -gt 0 ] \
       || die "the fetch reached its time bound (core_fetch_time_bound, ${fr_bound}s) after $((fr_n - 1)) attempt(s)"
     printf '%s\n' "$me: fetching $asset, attempt $fr_n of $fr_all" >&2
-    fr_rc=0
-    bounded "$fr_left" fetch || fr_rc=$?
-    [ "$fr_rc" != 0 ] || return 0
+    if fetch_attempt "$fr_left"; then
+      fetch_unlock
+      return 0
+    fi
     [ "$fr_n" -lt "$fr_all" ] || die "the fetch failed after $fr_n attempt(s)"
     fr_left=$((fr_deadline - $(date +%s)))
     [ "$fr_left" -gt "$fr_pause" ] || continue
@@ -685,7 +748,12 @@ core_fetch() {
     umask 077
     mkdir -p "$home" || exit 0
     umask "$old_umask"
-    nohup "$root/libexec/planwright" --core-fetch </dev/null >"$home/.session-fetch.log" 2>&1 &
+    # One try at the lock: a live holder is a fetch already running.
+    # shellcheck source=scripts/lock-lib.sh
+    . "$root/scripts/lock-lib.sh" 2>/dev/null || exit 0
+    pw_lock_try "$home/.fetch.lock" || exit 0
+    pw_lock_release "$home/.fetch.lock" || exit 0
+    nohup "$root/libexec/planwright" --core-fetch </dev/null >>"$home/.session-fetch.log" 2>&1 &
     exit 0
   fi
   [ $# -eq 0 ] || die "usage: $me --core-fetch [--session-start]"
