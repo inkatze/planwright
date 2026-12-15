@@ -2643,6 +2643,24 @@ assert_eq "a peer link landed on the freed aside name" "yes" "$([ -e "$tmp/hkpee
 assert_eq "the release that freed the name reports done" "release=0" "$out"
 assert_eq "and leaves the peer's link on it alone" "1" "$(sg_left 'hk-peer.lock#taken#*')"
 rm -rf "$tmp"/hk-peer.lock* "$tmp/hkpeer.mark"
+# A moved-aside link that will not read is kept, says so for what it is rather
+# than as a path taken again, and is finished by the next release.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-aside.lock >/dev/null || exit 9
+  readlink() {
+    case $* in *"#taken#"*) [ ! -e ./hkaside.mark ] || return 1 ;; esac
+    command readlink "$@"
+  }
+  : >./hkaside.mark
+  pw_lock_release ./hk-aside.lock 2>./hkaside.err
+  printf "release=%s " "$?"
+  rm -f ./hkaside.mark
+  pw_lock_release ./hk-aside.lock 2>/dev/null
+  printf "again=%s\n" "$?"')"
+assert_eq "an unread aside is kept, then finished by the next release" "release=2 again=0" "$out"
+assert_eq "and the first release says the aside would not read" "1" "$(grep -c 'would not read' "$tmp/hkaside.err")"
+assert_eq "and nothing is left behind" "0" "$(sg_left 'hk-aside.lock*')"
+rm -rf "$tmp"/hk-aside.lock* "$tmp/hkaside.err"
 
 if [ "$failures" -eq 0 ]; then
   echo "All lock-lib tests passed."
