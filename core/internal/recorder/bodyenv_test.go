@@ -1,10 +1,29 @@
 package recorder
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
+
+// The body the core hands a call over to for good gets the same environment
+// as one it runs and reads back.
+func TestTheReplacedBodyGetsTheScrubbedEnvironment(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	f.rec.Env = append(slices.Clone(f.env), "GIT_DIR=/elsewhere/.git", "GIT_WORK_TREE=/elsewhere")
+	var got []string
+	f.rec.Replace = func(_ string, _, env []string) error {
+		got = env
+		return errors.New("stopped here")
+	}
+	f.run(StepRecord, "list")
+	if got == nil || slices.ContainsFunc(got, func(e string) bool { return strings.HasPrefix(e, "GIT_DIR=") || strings.HasPrefix(e, "GIT_WORK_TREE=") }) {
+		t.Errorf("the replaced body's environment: %v", got)
+	}
+}
 
 // The retained body writes where the core judges: whatever repository the
 // caller's GIT_* variables point at, the record is the located worktree's.

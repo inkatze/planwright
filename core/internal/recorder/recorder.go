@@ -229,7 +229,7 @@ func (c *call) replace(ctx context.Context) int {
 		return c.child(ctx, c.body(), c.args, c.Out)
 	}
 	path := c.body()
-	err := c.Replace(path, append([]string{path}, c.args...), c.Env)
+	err := c.Replace(path, append([]string{path}, c.args...), c.bodyEnv())
 	return c.fail(exitFailed, fmt.Errorf("cannot run %s: %w", path, err))
 }
 
