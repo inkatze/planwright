@@ -800,6 +800,14 @@ verdict $? "the run's own session is read and no retired session is opened" "$(c
 ! grep -q 'residual scan' "$tmp/audit.err" && ! grep -qF "/bound-after$n/" "$tmp/reads.log"
 verdict $? "a record its own session already vouches for takes no residual scan" \
   "$(cat "$tmp/audit.err" "$tmp/reads.log")"
+call 2026-11-04T10:05:07 Skill planwright:polish
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:05:07Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "recorded passed, but .*no Agent tool call" && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "an Agent-span fault on a start its own session vouches for takes no residual scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 r=$(sr new-run)
 srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:00:47Z
 done_at "$r" convergence

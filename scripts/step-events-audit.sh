@@ -130,7 +130,7 @@ plan_sessions() {
 }
 
 # since_stamp <verdicts>: for the claims the first judgement left unmatched (a
-# verdict on its Skill call or Agent span, or unverified), print `<touch -t
+# fault on its Skill call, or unverified), print `<touch -t
 # stamp><TAB><stamp>`, an hour before their earliest start, or nothing. A
 # session that holds a call at or after a start was written after it, so one
 # last written before every such start cannot vouch for any; the hour absorbs
@@ -148,7 +148,10 @@ since_stamp() {
       cy = yoe + era * 400 + (m <= 2); cm = m; cd = d
     }
     FILENAME == ARGV[1] {
-      if ($1 == "unverified" || ($1 == "fault" && $4 ~ /^(start|recorded) /)) miss[$2] = 1
+      # An Agent-span fault on a matched start counts only the sessions holding
+      # that Skill call, and a fix-round floor rests on the own sessions, so
+      # neither can be changed by a scan.
+      if ($1 == "unverified" || ($1 == "fault" && $4 ~ /^start [^ ]+ is not the second /)) miss[$2] = 1
       next
     }
     # A start of another shape matches no call, so it needs no session.
@@ -207,7 +210,7 @@ residual_scan() {
   fi
   awk 'FILENAME != ARGV[3] { seen[$0] = 1; next } !($0 in seen)' "$work/files" "$work/candidates" "$work/recent" \
     >"$work/residual"
-  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records no named session vouches for\n' \
+  printf 'step-events-audit: residual scan (niced) of %s sessions %s, for records the own and named sessions leave unmatched\n' \
     "$(awk 'END { print NR }' "$work/residual")" "$rs_bound" >&2
   cat "$work/residual"
 }
