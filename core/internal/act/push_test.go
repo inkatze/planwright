@@ -219,6 +219,22 @@ func TestARedirectInTheRepositoryRefusesThePush(t *testing.T) {
 	}
 }
 
+// A runner missing the pusher or the forge refuses the verbs that need it as
+// unreadable, rather than failing inside the act.
+func TestARunnerWithoutItsSourcesRefuses(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	w.commit("a.txt", "a\n")
+	r := w.runner(workerRow(), &fakeForge{})
+	r.Push = nil
+	refusal, err := r.Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own})
+	wantRefused(t, "no pusher", refusal, err)
+	r = runner(t, workerRow(), nil, nil)
+	r.Forge = nil
+	refusal, err = run(t, r, verb.PRWrite, "--repo", repoArg, "--pr", "7", "--title", "feat: y")
+	wantRefused(t, "no forge", refusal, err)
+}
+
 // The 2026-11-27 bypasses: whatever a push command says, the pre-push check
 // judges the refs git resolved, so none moves a protected or foreign branch.
 var bypasses = []string{

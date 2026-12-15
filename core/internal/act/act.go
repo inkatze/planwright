@@ -82,6 +82,9 @@ func (r *Runner) Run(ctx context.Context, name string, argv []string) (*verb.Ref
 	if refusal := verb.Validate(r.Row, a); refusal != nil {
 		return refusal, nil
 	}
+	if err := r.lacks(a); err != nil {
+		return unreadable(name, err), nil
+	}
 	switch name {
 	case verb.Push:
 		if a.Has(verb.Tag) {
@@ -110,6 +113,23 @@ func (r *Runner) Run(ctx context.Context, name string, argv []string) (*verb.Ref
 		}))
 	}
 	return verb.Refuse(name, verb.ByVerb, name, "the verb has no act"), nil
+}
+
+var (
+	errNoForge  = errors.New("the forge cannot be reached")
+	errNoPusher = errors.New("the session cannot push")
+)
+
+// lacks names a source the call's act needs that the runner does not have.
+func (r *Runner) lacks(a verb.Args) error {
+	pushes := a.Verb == verb.Push || a.Verb == verb.KickoffPublish
+	switch {
+	case pushes && r.Push == nil:
+		return errNoPusher
+	case r.Forge == nil && (!pushes || a.Has(verb.Tag) || a.Verb == verb.KickoffPublish):
+		return errNoForge
+	}
+	return nil
 }
 
 func (r *Runner) done(err error) error {
