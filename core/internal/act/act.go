@@ -58,6 +58,8 @@ type Runner struct {
 	ReadFile func(path string) ([]byte, error)
 	// Remote is the remote a push goes to.
 	Remote string
+	// Host is the forge's host, which the remote's URL must name.
+	Host string
 }
 
 // ErrAct is an act the verb passed that the forge or git did not complete.

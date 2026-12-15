@@ -134,30 +134,30 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 }
 
 // Names reports whether a remote's URL is the forge repository repo, as
-// owner/name: the whole path of a URL or of an scp-style address, or the end
-// of a local path.
-func Names(remoteURL, repo string) bool {
-	if repo == "" || helperURL.MatchString(remoteURL) {
+// owner/name, on the forge's host: the whole path of a URL or of an
+// scp-style address on that host. A local path names no forge repository.
+func Names(remoteURL, host, repo string) bool {
+	if repo == "" || host == "" || helperURL.MatchString(remoteURL) {
 		return false
 	}
-	p := remoteURL
+	var at, p string
 	switch {
 	case strings.Contains(remoteURL, "://"):
 		u, err := url.Parse(remoteURL)
-		if err != nil || u.Host == "" {
+		if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") {
 			return false
 		}
-		p = strings.TrimPrefix(u.Path, "/")
-	case strings.HasPrefix(remoteURL, "/"):
-		p = strings.TrimSuffix(strings.TrimSuffix(p, "/"), ".git")
-		return strings.HasSuffix(strings.ToLower(p), "/"+strings.ToLower(repo))
+		at, p = u.Hostname(), strings.TrimPrefix(u.Path, "/")
 	default:
-		host, rest, ok := strings.Cut(remoteURL, ":")
-		if !ok || host == "" || strings.Contains(host, "/") {
+		h, rest, ok := strings.Cut(remoteURL, ":")
+		if !ok || strings.Contains(h, "/") {
 			return false
 		}
-		p = rest
+		if _, after, found := strings.Cut(h, "@"); found {
+			h = after
+		}
+		at, p = h, rest
 	}
 	p = strings.TrimSuffix(strings.TrimSuffix(p, "/"), ".git")
-	return strings.EqualFold(p, repo)
+	return strings.EqualFold(at, host) && strings.EqualFold(p, repo)
 }

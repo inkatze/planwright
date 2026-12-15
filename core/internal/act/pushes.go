@@ -34,7 +34,7 @@ func (r *Runner) remote(v string) *verb.Refusal {
 			url = s.Value
 		}
 	}
-	if !push.Names(url, r.Row.Repo) {
+	if !push.Names(url, r.Host, r.Row.Repo) {
 		return verb.Refuse(v, verb.BySession, call.HeadlessWorker, "the remote %s is not the repository this session's row names", r.Remote)
 	}
 	return nil

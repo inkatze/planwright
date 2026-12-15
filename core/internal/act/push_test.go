@@ -38,6 +38,8 @@ const (
 	own     = "planwright/demo/task-1"
 	specBr  = "planwright/demo/spec"
 	repoArg = "acme/widgets"
+	// forgeURL is the forge repository the world's remote names.
+	forgeURL = "https://github.com/acme/widgets.git"
 )
 
 // world is a bare origin named for the row's repository and a checkout of it.
@@ -65,8 +67,11 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	w.git(root, "init", "-q", "--bare", w.origin)
+	// The remote names the forge repository; the operator's own configuration
+	// carries it to the local origin, as a mirror setting would.
+	w.git(w.home, "config", "--global", "url."+w.origin+".insteadOf", forgeURL)
 	w.git(w.work, "init", "-q", "-b", "main")
-	w.git(w.work, "remote", "add", "origin", w.origin)
+	w.git(w.work, "remote", "add", "origin", forgeURL)
 	w.commit("README", "r\n")
 	w.git(w.work, "push", "-q", "origin", "main")
 	for _, b := range []string{own, "planwright/demo/task-2", specBr, "planwright/demo/amendment-1", "planwright/demo/spec-rework", "release/1"} {
@@ -122,7 +127,7 @@ func (w *world) runner(row *call.Session, f forge.Forge) *Runner {
 		Row: row, Forge: f, Git: GitIn(w.t.Context(), w.work, w.env),
 		Push:   GitPusher(w.work, w.env, []string{os.Args[0]}, &out, &out),
 		Env:    push.Env{Vars: vars, Home: w.home},
-		Remote: "origin", ReadFile: os.ReadFile,
+		Remote: "origin", Host: "github.com", ReadFile: os.ReadFile,
 	}
 }
 
@@ -190,7 +195,7 @@ func TestThePushVerbRefusesWhatTheRowDoesNotName(t *testing.T) {
 		t.Error("a push of a branch the checkout lacks passed")
 	}
 	w.git(w.work, "switch", "-q", "-c", own)
-	w.git(w.work, "remote", "set-url", "origin", filepath.Join(filepath.Dir(w.origin), "other.git"))
+	w.git(w.work, "remote", "set-url", "origin", "https://github.com/acme/other.git")
 	w.commit("a.txt", "a\n")
 	if refusal, _ := r.Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own}); refusal == nil {
 		t.Error("a push to another repository's remote passed")

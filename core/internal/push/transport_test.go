@@ -164,28 +164,40 @@ func TestARedirectFromTheEnvironmentIsRefused(t *testing.T) {
 	}
 }
 
-// The remote the push goes to is the repository the session's row names.
+// The remote the push goes to is the repository the session's row names, on
+// the forge's own host: a local path, or another host serving the same path,
+// is not it.
 func TestTheRemoteIsTheRowsRepository(t *testing.T) {
 	for url, want := range map[string]bool{
-		"git@github.com:acme/widgets.git":       true,
-		"git@github.com:acme/widgets":           true,
-		"https://github.com/acme/widgets.git":   true,
-		"https://github.com/Acme/Widgets/":      true,
-		"ssh://git@github.com/acme/widgets.git": true,
-		"work:acme/widgets.git":                 true,
-		"/srv/git/acme/widgets.git":             true,
-		"git@github.com:acme/widgets-fork.git":  false,
-		"git@github.com:evil/widgets.git":       false,
-		"git@github.com:evil/acme/widgets.git":  false,
-		"https://github.com/acme/widgets.git/x": false,
-		"acme/widgets":                          false,
-		"":                                      false,
+		"git@github.com:acme/widgets.git":              true,
+		"git@github.com:acme/widgets":                  true,
+		"https://github.com/acme/widgets.git":          true,
+		"https://github.com/Acme/Widgets/":             true,
+		"ssh://git@github.com/acme/widgets.git":        true,
+		"ssh://git@GitHub.com:22/acme/widgets.git":     true,
+		"https://token@github.com/acme/widgets.git":    true,
+		"work:acme/widgets.git":                        false,
+		"/srv/git/acme/widgets.git":                    false,
+		"file:///srv/git/acme/widgets.git":             false,
+		"./acme/widgets.git":                           false,
+		"https://evil.example/acme/widgets.git":        false,
+		"git@evil.example:acme/widgets.git":            false,
+		"https://github.com.evil.example/acme/widgets": false,
+		"git@github.com:acme/widgets-fork.git":         false,
+		"git@github.com:evil/widgets.git":              false,
+		"git@github.com:evil/acme/widgets.git":         false,
+		"https://github.com/acme/widgets.git/x":        false,
+		"acme/widgets":                                 false,
+		"":                                             false,
 	} {
-		if got := Names(url, "acme/widgets"); got != want {
+		if got := Names(url, "github.com", "acme/widgets"); got != want {
 			t.Errorf("%q: %v", url, got)
 		}
 	}
-	if Names("git@github.com:acme/widgets.git", "") {
+	if Names("git@github.com:acme/widgets.git", "github.com", "") {
 		t.Error("a row with no repository named a remote")
+	}
+	if Names("git@github.com:acme/widgets.git", "", "acme/widgets") {
+		t.Error("a remote was named with no forge host to hold it to")
 	}
 }
