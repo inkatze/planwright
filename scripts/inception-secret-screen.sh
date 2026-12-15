@@ -200,8 +200,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # directory, with its path in the same place under <names>. gitleaks scans
   # a directory under its own names and skips one its default allowlist
   # covers (node_modules/, an .svg, package-lock.json and more) as readily as
-  # leading bytes; the copy carries neither. Names reach find's children as
-  # arguments, for the reasons the built-in walk below gives.
+  # leading bytes; the copy carries neither. Rules keyed on the name (a .tf
+  # password, a .p12) need the name, and the directory's own scan skips a
+  # file behind a marker before they run, so each copy is also linked under
+  # the file's own name, in a directory of its own. Names reach find's
+  # children as arguments, for the reasons the built-in walk below gives.
   copy_tree() {
     # not-a-lock: scratch directories inside this run's own mktemp directory
     mkdir "$2" "$3" || return 1
@@ -214,9 +217,19 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       # not-a-lock: a scratch directory inside the parent run'"'"'s own one
       mkdir "$names/${b##*/}" || exit 1
       i=0
+      own=
+      for f do
+        i=$((i + 1))
+        own="$own n$i"
+      done
+      # not-a-lock: scratch directories inside the parent run'"'"'s own one
+      (cd "$b" && mkdir $own) || exit 1
+      i=0
       for f do
         i=$((i + 1))
         cat -- "$lead" "$f" >"$b/$i.txt" || exit 1
+        ln "$b/$i.txt" "$b/n$i/${f##*/}" 2>/dev/null \
+          || cp -- "$b/$i.txt" "$b/n$i/${f##*/}" || exit 1
         printf "%s" "$f" >"$names/${b##*/}/$i" || exit 1
       done' "$2" "$lead" "$3" {} + 2>/dev/null
   }
@@ -383,15 +396,20 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     [ "$strc" -eq 1 ] || return "$strc"
     if [ -f "$1.json" ] && [ ! -L "$1.json" ]; then
-      # `<batch>/<n><TAB><line><TAB><rule>` per finding; the lead-in is the
-      # copy's first two lines.
+      # `<batch>/<n><TAB><line><TAB><rule>` per finding, once for a copy and
+      # its own-name link; the lead-in is the copy's first two lines.
       awk '
         /^[ \t]*"RuleID":/ { r = $0; sub(/^[^:]*:[ \t]*"/, "", r); sub(/".*$/, "", r) }
         /^[ \t]*"StartLine":/ { l = $0; gsub(/[^0-9]/, "", l) }
         /^[ \t]*"File":/ {
+          k = ""
           if (match($0, /\/b\.[A-Za-z0-9]+\/[0-9]+\.txt"/)) {
-            print substr($0, RSTART + 1, RLENGTH - 6) "\t" (l == "" ? "?" : l - 2) "\t" r
+            k = substr($0, RSTART + 1, RLENGTH - 6)
+          } else if (match($0, /\/b\.[A-Za-z0-9]+\/n[0-9]+\//)) {
+            k = substr($0, RSTART + 1, RLENGTH - 2); sub(/\/n/, "/", k)
           }
+          v = k "\t" (l == "" ? "?" : l - 2) "\t" r
+          if (k != "" && !(v in seen)) { seen[v] = 1; print v }
           r = ""; l = ""
         }
       ' "$1.json" >"$1.hits" 2>/dev/null || : >"$1.hits"

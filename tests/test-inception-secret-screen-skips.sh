@@ -95,10 +95,16 @@ sniffed() {
   [ "$(tail -c +32770 "$1" | head -c 5)" = CD001 ] && return 0
   return 1
 }
+# The one name-keyed rule modelled: a password assignment counts in a .tf.
+named_rule() {
+  case $2 in
+    *.tf) grep -n -e 'password = "' "$1" | cut -d: -f1 ;;
+  esac
+}
 out=$(mktemp)
 n=0
 flag() { # flag <content-file> <reported-name>
-  for ln in $(grep -n -e 'BEGIN RSA PRIVATE KEY' "$1" | cut -d: -f1); do
+  for ln in $(grep -n -e 'BEGIN RSA PRIVATE KEY' "$1" | cut -d: -f1) $(named_rule "$1" "$2"); do
     [ "$n" -eq 0 ] || printf ',\n' >>"$out"
     printf ' {\n  "RuleID": "private-key",\n  "StartLine": %s,\n  "File": "%s"\n }' "$ln" "$2" >>"$out"
     n=$((n + 1))
@@ -200,6 +206,17 @@ for arm in $arms; do
   assert_eq "$arm: clean text behind format markers, as files, exits 0" "0" "$rc"
   screen "$arm" "$c"
   assert_eq "$arm: clean text behind format markers, in a directory, exits 0" "0" "$rc"
+
+  # --- a rule keyed on the name, behind a format marker, in a directory -----
+  # A password only a rule keyed on the .tf name flags, too plain for any
+  # content-only rule; tar's marker keeps gitleaks off the file itself.
+  d="$tmp/$arm-named"
+  mkdir -p "$d/infra"
+  { head -c 257 /dev/zero | tr '\0' 'a' && printf 'ustar\nadministrator_login_password = "%s"\n' "aabbcc""ddeeff"; } >"$d/infra/main.tf"
+  screen "$arm" "$d"
+  assert_eq "$arm: a name-keyed password behind a marker in a directory exits 1" "1" "$rc"
+  assert_not_contains "$arm: the name-keyed password is redacted" "aabbcc""ddeeff" "$out"
+  assert_contains "$arm: the name-keyed finding names the file" "/infra/main.tf:" "$out"
 done
 
 if [ "$failures" -ne 0 ]; then
