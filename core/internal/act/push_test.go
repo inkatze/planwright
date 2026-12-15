@@ -228,6 +228,25 @@ func TestARedirectInTheRepositoryRefusesThePush(t *testing.T) {
 	}
 }
 
+// A remote git would push to at more than one URL is refused, by that cause,
+// before anything is sent.
+func TestARemoteWithSeveralPushURLsIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	w.commit("a.txt", "a\n")
+	w.git(w.home, "config", "--global", "--add", "remote.origin.pushurl", forgeURL)
+	w.git(w.home, "config", "--global", "--add", "remote.origin.pushurl", "https://github.com/acme/other.git")
+	before := w.refs()
+	refusal, err := w.runner(workerRow(), &fakeForge{}).Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own})
+	wantRefused(t, "two push URLs", refusal, err)
+	if refusal == nil || !strings.Contains(refusal.Reason, "at 2 URLs") {
+		t.Errorf("the refusal does not name the cause: %v", refusal)
+	}
+	if after := w.refs(); !maps.Equal(before, after) {
+		t.Error("a refused push moved the forge")
+	}
+}
+
 // A runner missing the pusher or the forge refuses the verbs that need it as
 // unreadable, rather than failing inside the act.
 func TestARunnerWithoutItsSourcesRefuses(t *testing.T) {

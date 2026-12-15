@@ -38,11 +38,15 @@ func (r *Runner) remote(v string) (string, *verb.Refusal) {
 	if !push.Names(url, r.Host, r.Row.Repo) {
 		return "", verb.Refuse(v, verb.BySession, call.HeadlessWorker, "the remote %s is not the repository this session's row names", r.Remote)
 	}
-	resolved, err := r.Git("", "remote", "get-url", "--push", r.Remote)
+	resolved, err := r.Git("", "remote", "get-url", "--push", "--all", r.Remote)
 	if err != nil {
 		return "", unreadable(v, err)
 	}
-	return strings.TrimSpace(resolved), nil
+	urls := strings.Fields(resolved)
+	if len(urls) != 1 {
+		return "", verb.Refuse(v, verb.ByVerb, v, "git would push to the remote %s at %d URLs; the same verb pushes once it has exactly one", r.Remote, len(urls))
+	}
+	return urls[0], nil
 }
 
 var errNoGit = errors.New("the session's checkout cannot be read")
