@@ -321,16 +321,19 @@ if [ -n "${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" ]; then
   [ "${1-} ${2-}" = "--core-fetch --session-start" ] \
     || printf '%s\n' "$me: WARNING: using the test-only fixture release $fixture in place of the committed pin and the provenance attestation" >&2
   pin=$fixture/release.sha256
+  source_kind=fixture
 else
   pin=$root/core/release.sha256
+  source_kind=release
 fi
 
 # read_pin: set want to this asset's pinned SHA-256, or pin_err to why the
 # pin names none and return 1. The pin is read on every run of this
 # version's copy, not only at a fetch: an installed executable runs only while
 # its recorded checksum is the one this tree pins, so one fetched from another
-# release, or from a fixture release into a home a real run later uses, is
-# refused rather than run.
+# release is refused rather than run. An older copy has no pin to meet; the
+# source its record names (check_copy) keeps a fixture install from running
+# for a run using the published release.
 read_pin() {
   pin_err='' want=''
   [ -r "$pin" ] || {
@@ -490,7 +493,8 @@ fetch() {
   size=$(wc -c <"$work/$asset") || die "cannot measure $asset"
   # The record is written after the asset, so an unchanged executable is
   # never newer than it.
-  printf '%s\n%s\n' "$want" "$((size))" >"$work/planwright.sha256" || die "cannot record the checksum of $asset"
+  printf '%s\n%s\nsource %s\n' "$want" "$((size))" "$source_kind" >"$work/planwright.sha256" \
+    || die "cannot record the checksum of $asset"
   mkdir -p "$home/$version/$os-$arch" || die "cannot create $home/$version/$os-$arch"
   # The record last, any earlier one removed first: installed() wants both,
   # so a half-done install reads as none, and a record never stands beside
@@ -524,14 +528,15 @@ restore_caller_env() {
 
 # check_copy <exe> <want> <dir>: hold an installed copy to its record, and the
 # record to <want> when one is given (this version's pin; an older copy's
-# record is the marker its own fetch wrote once it verified). Refuses through
-# refuse, naming <dir> to remove.
+# record is the marker its own fetch wrote once it verified) and to this
+# run's source. Refuses through refuse, naming <dir> to remove.
 check_copy() {
   run_exe=$1
-  stored='' size=''
+  stored='' size='' prov=''
   {
     IFS= read -r stored
     IFS= read -r size
+    IFS= read -r prov
   } <"$1.sha256" || [ -n "$stored" ] || refuse "cannot read $1.sha256"
   if [ -n "$2" ]; then
     [ "$stored" = "$2" ] \
@@ -539,6 +544,8 @@ check_copy() {
   else
     is_sha256 "$stored" || refuse "$1.sha256 records no SHA-256; refusing it (remove $3 to fetch it again)"
   fi
+  [ "$prov" = "source $source_kind" ] \
+    || refuse "$1.sha256 names the source '$(printable "${prov#source }")', not this run's $source_kind; refusing it (remove $3 to fetch it again)"
   # Hashing costs every call; an executable not modified since its record was
   # written, at the recorded size, keeps the hash checked then. A record with
   # no size (an older install) or a failed look is hashed in full.
@@ -560,8 +567,8 @@ check_copy() {
 }
 
 # last_verified: set older to the newest version this install supersedes
-# whose copy for this platform carries its verification record. Never a
-# newer one: that belongs to another install.
+# whose copy for this platform carries its verification record, naming this
+# run's source. Never a newer one: that belongs to another install.
 last_verified() {
   older=''
   for lv_d in "$home"/*; do
@@ -570,6 +577,7 @@ last_verified() {
     valid_version "$lv_v" || continue
     superseded "$lv_v" || continue
     [ -x "$lv_d/$os-$arch/planwright" ] && [ -r "$lv_d/$os-$arch/planwright.sha256" ] || continue
+    [ "$(sed -n 3p "$lv_d/$os-$arch/planwright.sha256")" = "source $source_kind" ] || continue
     if [ -z "$older" ] || older_than "$older" "$lv_v"; then
       older=$lv_v
     fi

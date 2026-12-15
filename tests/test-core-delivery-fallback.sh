@@ -373,6 +373,37 @@ PATH="$tmp/fakebin:$PATH" STDIN=$tmp/payload run_l "$t" "$tmp/h4e" "$tmp/r4d" ho
 PATH="$tmp/fakebin:$PATH" STDIN=$tmp/payload run_l "$t" "$tmp/h4e" "$tmp/r4d" hook guarded
 [ "$rc" = 2 ] || fail "unsupported platform: a listed hook exited $rc, want 2"
 
+# --- REQ-B1.17: a copy's record names where it was fetched from, and a copy
+# runs only for a run fetching from the same kind of source. An older copy a
+# fixture release installed never runs for a run using the published release,
+# nor does one whose record names no source; this version's copy with a
+# rewritten source is refused.
+install_old "$tmp/h4f"
+t="$tmp/t4f"
+new_tree "$t" 1.2.3
+[ "$(sed -n 3p "$tmp/h4f/1.2.2/$plat/planwright.sha256")" = "source fixture" ] \
+  || fail "provenance: a fixture install's record names no fixture source: $(cat "$tmp/h4f/1.2.2/$plat/planwright.sha256")"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4f" '' hook unlisted
+grep -q 'core 1.2.2 ran' "$tmp/out" && fail "provenance: a fixture-installed older copy ran for a published-release run"
+[ "$rc" = 0 ] && grep -q '"systemMessage":"planwright: no verified copy' "$tmp/out" \
+  || fail "provenance: a fixture-installed older copy did not read as no copy ($rc): $(cat "$tmp/out") $(cat "$tmp/err")"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4f" "$tmp/old-rel" hook unlisted
+grep -q 'core 1.2.2 ran' "$tmp/out" || fail "provenance: a fixture-installed older copy did not run for a fixture run ($rc): $(cat "$tmp/err")"
+sed -n 1,2p "$tmp/h4f/1.2.2/$plat/planwright.sha256" >"$tmp/rec"
+mv "$tmp/rec" "$tmp/h4f/1.2.2/$plat/planwright.sha256"
+STDIN=$tmp/payload run_l "$t" "$tmp/h4f" "$tmp/old-rel" hook unlisted
+grep -q 'core 1.2.2 ran' "$tmp/out" && fail "provenance: an older copy whose record names no source ran"
+[ "$rc" = 0 ] || fail "provenance: an older copy with no source did not read as no copy ($rc): $(cat "$tmp/err")"
+new_release "$tmp/r4f" 1.2.3
+run_l "$t" "$tmp/h4g" "$tmp/r4f" --version
+[ "$rc" = 0 ] || fail "provenance: installing 1.2.3: exit $rc: $(cat "$tmp/err")"
+sed 's/^source fixture$/source release/' "$tmp/h4g/1.2.3/$plat/planwright.sha256" >"$tmp/rec"
+mv "$tmp/rec" "$tmp/h4g/1.2.3/$plat/planwright.sha256"
+run_l "$t" "$tmp/h4g" "$tmp/r4f" status
+[ "$rc" = 69 ] && grep -q 'source' "$tmp/err" \
+  || fail "provenance: this version's copy with a rewritten source was not refused ($rc): $(cat "$tmp/err")"
+grep -q 'core 1.2.3 ran' "$tmp/out" && fail "provenance: this version's copy with a rewritten source ran"
+
 # --- REQ-B1.18: a present, verified executable that fails to decide (it
 # crashes, errors, or runs past the time limit) yields a deny, not a skip; its
 # own deny and its answer pass through.

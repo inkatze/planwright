@@ -27,11 +27,14 @@ use for a plugin version, with no older verified copy to run instead
    source, on a GitHub-hosted runner;
 5. runs the asset's `--version` and requires the manifest's version;
 6. moves it into the plugin's data home, keyed by version and platform, with
-   its verified SHA-256 stored beside it, and removes versions older than
-   this one (a newer one belongs to another install).
+   a record beside it holding its verified SHA-256 and its source (the
+   published release, or the test-only fixture release), and removes
+   versions older than this one (a newer one belongs to another install).
 
 Every later call requires the stored SHA-256 to be the one the pin names, so
-an executable from another release or a test fixture never runs, and hashes
+an executable from another release never runs, and the stored source to be
+the one this run fetches from, so a fixture install never runs for a run
+using the published release, nor the other way round. It hashes
 the executable against it again unless it is unchanged since its install (no
 newer modification time than the record, the same size). Step 5 is not
 repeated, since a record matching the pin already names this version's asset.
@@ -64,7 +67,9 @@ A fetched copy replaces the one in use only after it verifies: the new
 version's directory is written, and the older ones pruned, only by an
 install that passed every check. Until then, while this version's copy is
 missing, every call runs the last verified copy of an older version (its
-record, written once it verified, is the marker), and each session start
+record, written once it verified, is the marker; a record naming another
+source, or none, as one an older launcher wrote, does not count), and each
+session start
 warns naming both versions. A newer version's copy never runs: it belongs to
 another install. An older copy writes no store a newer one migrated; the
 store refuses it. A copy that fails its record never runs, older or not.
