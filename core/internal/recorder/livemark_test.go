@@ -36,6 +36,51 @@ func TestThePostVerbMarkIsPastTheBodysWrites(t *testing.T) {
 	}
 }
 
+// A record another call writes while this one reconciles is that call's,
+// even when the filesystem's clock has moved past the reconcile's first
+// reading.
+func TestAWriteDuringTheReconcileIsAnotherCalls(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"))
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+	later := f.must(StepRecord, "new-run")
+	if err := os.WriteFile(filepath.Join(f.runDir(run), "001-step-pre-ci.rec"), []byte("edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
+	if err := c.mark(); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(later, "001-step-pre-ci.rec")
+	c.putFile = func(name string, body []byte) error {
+		for {
+			at, err := c.fsNow()
+			if err != nil {
+				return err
+			}
+			if at.After(c.until) {
+				break
+			}
+		}
+		if err := c.dir.WriteFile(other, []byte("type\tstep\n"), 0o600); err != nil {
+			return err
+		}
+		return put(c.dir, name, body)
+	}
+	if err := c.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.dir.Lstat(other); err != nil {
+		t.Errorf("another call's record written during the reconcile was set aside: %v", err)
+	}
+}
+
 // The live mark is found wherever the call stands in a worktree the machine
 // decided in: a --worktree relative to the call's directory, a directory
 // reached through a link, and one below a planted .git.

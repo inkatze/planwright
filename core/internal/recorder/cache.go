@@ -288,7 +288,20 @@ const tickTries = 1 << 20
 // than the reconcile reading it: an entry dated past that no call wrote.
 func (c *call) newer(name string) bool {
 	info, err := c.dir.Lstat(name)
-	return err == nil && !c.since.IsZero() && !info.ModTime().Before(c.since) && !info.ModTime().After(c.until)
+	if err != nil || c.since.IsZero() || info.ModTime().Before(c.since) {
+		return false
+	}
+	if !info.ModTime().After(c.until) {
+		return true
+	}
+	// Written while the reconcile ran, or dated ahead: only a fresh reading
+	// tells them apart.
+	now, err := c.fsNow()
+	if err != nil {
+		return false
+	}
+	c.until = now
+	return !info.ModTime().After(now)
 }
 
 // setAside renames an entry of a cache directory so no reader takes it for a
