@@ -1253,6 +1253,12 @@ EOF
   fi
   : >"$cl_tmp/steps"
   cl_wt=$4
+  # The step readers below run from inside the worktree, so a relative one
+  # is resolved here, against the caller's directory.
+  case $cl_wt in
+    '' | /*) ;;
+    *) cl_wt=$(cd -P -- "$cl_wt" && pwd -P) || mc_fail "no worktree at $(sanitize_printable "$4")" ;;
+  esac
   cl_branch=$(awk -F '\t' '$1 == "branch" { print $2; exit }' "$cl_tmp/pr")
   cl_baseref=$(awk -F '\t' '$1 == "base" { print $2; exit }' "$cl_tmp/pr")
   cl_unaud=''

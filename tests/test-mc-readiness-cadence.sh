@@ -110,6 +110,12 @@ has "and is collected as skipped" "step${tab}polish${tab}skipped${tab}$head"
 hasnt "and is never collected as passed" "step${tab}polish${tab}passed${tab}$head"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree "$tmp/feature-wt"
 case $OUT in *"fail${tab}cadence${tab}pre-ci"*) fail "readiness refuses the not-applicable skip as a cadence gap: $OUT" ;; *) ok "readiness names no cadence gap for the not-applicable skip" ;; esac
+MC_ENV_CWD=$tmp PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree feature-wt
+case $OUT$ERR in
+  *"fail${tab}cadence"* | *"cannot be read"*) fail "a --worktree relative to the caller is read elsewhere: $OUT$ERR" ;;
+  *"${tab}"*) ok "a --worktree relative to the caller is audited there" ;;
+  *) fail "readiness with a relative --worktree printed nothing: $ERR" ;;
+esac
 # A worktree ahead with the head's records incomplete still fails readiness.
 git -C "$tmp/feature-wt" checkout -q --detach "$head" && git -C "$tmp/feature-wt" checkout -q -B feature
 rm -rf "$tmp/feature-wt/.claude/steps"
