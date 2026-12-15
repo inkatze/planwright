@@ -1222,6 +1222,17 @@ EOF
   return 1
 }
 
+# branch_left_alone <path>: the unit branch's HEAD holds <path> exactly as the
+# trusted commit does (both absent included), so a merge with the base runs
+# that version or the base's, never one only the branch wrote.
+branch_left_alone() {
+  local a b
+  trusted_rev "$REC_WT" || return 1
+  a=$(git_plain -C "$REC_WT" rev-parse -q --verify "$TRUSTED_REV_OUT:$1" 2>/dev/null)
+  b=$(git_plain -C "$REC_WT" rev-parse -q --verify "HEAD:$1" 2>/dev/null)
+  [ "$a" = "$b" ]
+}
+
 # bound_call_ok <index>: the base-sync script call whose path is word <index>
 # of the current simple command, BOUND_KIND set, keeps to the session's own
 # worktree: run from it on its unit branch, a sync target (its one
@@ -1245,7 +1256,10 @@ bound_call_ok() {
     if [ -n "$expect" ]; then
       case $expect in
         task) [[ $a =~ ^[a-z][a-z0-9:_-]{0,63}$ ]] || return 1 ;;
-        test) [[ $a =~ ^tests/test-[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.sh$ ]] || return 1 ;;
+        test)
+          [[ $a =~ ^tests/test-[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.sh$ ]] || return 1
+          branch_left_alone "$a" || return 1
+          ;;
         host) [[ $a =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$ ]] || return 1 ;;
         timeout) [[ $a =~ ^[1-9][0-9]{0,4}$ ]] || return 1 ;;
       esac

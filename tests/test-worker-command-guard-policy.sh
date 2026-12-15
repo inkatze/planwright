@@ -263,6 +263,16 @@ assert_defer "merge test: a host read as an ssh option" "$MERGE_TEST --check --h
 assert_defer "merge test: run from another checkout" "$MERGE_TEST --check" Bash "$CORPUS_BOX/main"
 assert_defer "merge test: an unexpanded word" "$MERGE_TEST --task \$TASK" Bash "$WT"
 
+echo "### The base-sync scripts: the polish forks, fail closed"
+# Z1: a test file the branch added or changed runs only behind a prompt.
+printf 'exit 0\n' >"$WT/tests/test-evil.sh"
+corpus_git add tests/test-evil.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m evil
+assert_defer "Z1: a test file only the unit branch holds" "$MERGE_TEST --test tests/test-evil.sh" Bash "$WT"
+assert_defer "Z1: and offloaded" "$MERGE_TEST --test tests/test-evil.sh --host offload-1" Bash "$WT"
+assert_allow "Z1: a test file the branch leaves alone" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+corpus_git reset -q --hard HEAD~1
+
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
 corpus_git switch -q other
