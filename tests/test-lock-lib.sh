@@ -2643,6 +2643,28 @@ assert_eq "a peer link landed on the freed aside name" "yes" "$([ -e "$tmp/hkpee
 assert_eq "the release that freed the name reports done" "release=0" "$out"
 assert_eq "and leaves the peer's link on it alone" "1" "$(sg_left 'hk-peer.lock#taken#*')"
 rm -rf "$tmp"/hk-peer.lock* "$tmp/hkpeer.mark"
+# Nor is a failed rm asked again over a link it cannot read: that link may be
+# a peer's, so the release keeps the hold and the next one finishes it.
+out="$(run_sh x 'cd "$1" || exit 9
+  pw_lock_acquire ./hk-rmread.lock >/dev/null || exit 9
+  rm() {
+    case $* in *"#taken#"*)
+      if [ ! -e ./hkrm.done ]; then : >./hkrm.done; : >./hkrm.mark; return 1; fi ;;
+    esac
+    command rm "$@"
+  }
+  readlink() {
+    case $* in *"#taken#"*) [ ! -e ./hkrm.mark ] || return 1 ;; esac
+    command readlink "$@"
+  }
+  pw_lock_release ./hk-rmread.lock 2>/dev/null
+  printf "release=%s " "$?"
+  command rm -f ./hkrm.mark
+  pw_lock_release ./hk-rmread.lock 2>/dev/null
+  printf "again=%s\n" "$?"')"
+assert_eq "a failed rm over an unread link keeps the hold for the next release" "release=2 again=0" "$out"
+assert_eq "and nothing is left once it is finished" "0" "$(sg_left 'hk-rmread.lock*')"
+rm -rf "$tmp"/hk-rmread.lock* "$tmp/hkrm.done" "$tmp/hkrm.mark"
 # A moved-aside link that will not read is kept, says so for what it is rather
 # than as a path taken again, and is finished by the next release.
 out="$(run_sh x 'cd "$1" || exit 9

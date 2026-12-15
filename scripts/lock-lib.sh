@@ -381,6 +381,7 @@ _pw_lock_unlink() {
     case $? in
       0) [ "$_pw_lock_read_out" = "$2" ] || return 0 ;;
       1) return 0 ;;
+      *) return 1 ;;
     esac
     _pwun_try=$((_pwun_try + 1))
   done
