@@ -290,6 +290,38 @@ assert_defer "Z4: the sync script then a touch" "$SYNC && touch build/x" Bash "$
 assert_defer "Z4: a write then the sync script" "touch build/x && $SYNC" Bash "$WT"
 assert_allow "Z4: the sync script with read-only segments" "$SYNC; echo exit=\$?; git log --oneline -3" Bash "$WT"
 
+echo "### The base merge: the spellings the fleet was prompted on"
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  for c in "git merge --no-edit origin/main" \
+    "git merge --no-ff --no-commit origin/main" \
+    "mise exec -- git merge --no-edit origin/main" \
+    "git merge --no-ff origin/main -m 'Merge origin/main'" \
+    "git merge origin/main --no-commit --no-ff" \
+    "git merge --no-ff --no-commit origin/main 2>&1 | tail -5; git diff --name-only --diff-filter=U" \
+    "git merge --no-edit origin/main 2>&1 | tail -3; git status --short | head" \
+    "git fetch origin main && git merge --no-commit --no-ff origin/main; git status --short | head -30" \
+    "cd $WT && git fetch origin main -q && git merge --no-edit origin/main" \
+    "LC_ALL=C git merge --no-edit origin/main" \
+    "LANG=C.UTF-8 mise exec -- git merge --no-ff --no-commit origin/main"; do
+    assert_allow "fleet spelling [$p]: $c" "$c" Bash "$WT"
+  done
+done
+under "$(record_with bs-scratch scratch)"
+for c in "LEFTHOOK_EXCLUDE=lint git merge --no-edit origin/main" \
+  "LEFTHOOK=0 git merge --no-edit origin/main" \
+  "LEFTHOOK=0 mise exec -- git merge --no-edit origin/main" \
+  "mise exec -- git merge -X theirs origin/main" \
+  "mise exec -- git merge -s ours origin/main" \
+  "mise exec -- git merge --no-edit origin/other" \
+  "mise exec node@20 -- git merge --no-edit origin/main" \
+  "mise exec -- git push origin $CORPUS_UNIT_BRANCH" \
+  "mise exec -- git merge --no-edit origin/main && touch build/x" \
+  "cd $CORPUS_BOX/main && git merge --no-edit origin/main" \
+  "git merge -X ours --no-edit origin/main"; do
+  assert_defer "fleet near miss: $c" "$c" Bash "$WT"
+done
+
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"
 corpus_git switch -q other

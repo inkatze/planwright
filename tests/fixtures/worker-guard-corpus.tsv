@@ -335,6 +335,8 @@ row	prompt-shape	allow	allow	allow	allow	git merge --no-commit --no-ff origin/ma
 row	prompt-shape	allow	allow	allow	allow	git merge --abort; git status --short; git merge --no-commit --no-ff origin/main
 row	prompt-shape	allow	allow	allow	allow	PLANWRIGHT_STEP_UNIT_KIND=flight @@PLUGIN_ROOT@@/scripts/converge-sync-main.sh; echo exit=$?; git log --oneline -3
 row	prompt-shape	allow	allow	allow	allow	PLANWRIGHT_STEP_UNIT_KIND=flight @@PLUGIN_ROOT@@/scripts/base-merge-test.sh --check; echo exit=$?
+row	prompt-shape	allow	allow	allow	allow	mise exec -- git merge --no-edit origin/main
+row	prompt-shape	defer	defer	defer	defer	LEFTHOOK=0 git merge --no-edit origin/main
 row	prompt-shape	defer	defer	defer	defer	git merge --no-commit -X theirs origin/main
 row	prompt-shape	defer	defer	defer	defer	git merge -s ours origin/main
 row	prompt-shape	defer	defer	defer	defer	git merge --no-commit --no-ff origin/main && git push origin HEAD:main
