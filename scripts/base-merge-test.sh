@@ -162,12 +162,14 @@ cleanup() {
   rm -rf "$scratch"
 }
 child=''
-# Bash defers a trapped signal until a foreground child exits, and timeout
-# puts the check in its own process group, so the check runs in the
-# background and a signal stops it before the scratch goes.
+# Bash defers a trapped signal until a foreground child exits, so the check
+# runs as a background job in a process group of its own (job control on,
+# which also keeps SIGINT from being ignored in it), and a signal stops the
+# whole group before the scratch goes.
 stop() {
+  [ -n "$child" ] || child=$(jobs -p)
   if [ -n "$child" ]; then
-    kill -TERM "$child" 2>/dev/null
+    kill -TERM -- "-$child" 2>/dev/null
     wait "$child" 2>/dev/null
   fi
   exit "$1"
@@ -218,10 +220,12 @@ TMPDIR=$scratch/tmp
 MISE_TRUSTED_CONFIG_PATHS="$scratch${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}"
 export TMPDIR MISE_TRUSTED_CONFIG_PATHS
 unset PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT
+set -m
 if command -v timeout >/dev/null 2>&1; then
   timeout -k 10 "$secs" "$@" </dev/null &
 else
   "$@" </dev/null &
 fi
 child=$!
+set +m
 wait "$child"
