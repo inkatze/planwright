@@ -479,6 +479,36 @@ func TestThePrePushCheckReadsTheSettingsAgain(t *testing.T) {
 	}
 }
 
+// The pusher's own look at the settings comes before git connects; one
+// written after it is caught by the pre-push check before the refs are sent.
+func TestThePrePushCheckRefusesASettingWrittenAfterThePushersLook(t *testing.T) {
+	dir, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "absent"))
+	git := GitIn(t.Context(), dir, os.Environ())
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "/r"}} {
+		if _, err := git("", args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := filepath.Join(dir, "context.json")
+	if err := os.WriteFile(ctx, []byte(`{"row":{"id":"s","type":"headless-worker","branch":"b"},"intent":{"Verb":"push","Branch":"b"},"url":"/r","remote":"origin","home":"`+home+`","hooks":"`+dir+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := []string{"origin", "/r"}
+	if err := PrePush(t.Context(), ctx, at, strings.NewReader(""), git, os.Stdout, os.Stderr); err != nil {
+		t.Fatalf("an empty push with no setting written: %v", err)
+	}
+	if _, err := git("", "config", "credential.helper", "!printf 'password=x\\n'"); err != nil {
+		t.Fatal(err)
+	}
+	err := PrePush(t.Context(), ctx, at, strings.NewReader(""), git, os.Stdout, os.Stderr)
+	if _, ok := errors.AsType[*RefusedError](err); !ok {
+		t.Errorf("a credential helper written after the pusher's look: %v", err)
+	}
+}
+
 func TestAPusherThatCannotStartFails(t *testing.T) {
 	p := GitPusher(filepath.Join(t.TempDir(), "absent"), os.Environ(), []string{"true"}, os.Stdout, os.Stderr)
 	if err := p(t.Context(), "origin", "refs/heads/x:refs/heads/x", Check{}); err == nil {
