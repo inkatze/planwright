@@ -496,8 +496,8 @@ prints one warning naming the cause and runs unpooled rather than failing.
 A suite run from a fleet worker inherits that worker's fleet home, which is the
 operator's real one, so a case that dispatches or registers a worker without
 pinning a home of its own writes the operator's registry. The runner gives every
-test file a sentinel fleet home (`PLANWRIGHT_FLEET_STATE_DIR`, and
-`CLAUDE_PLUGIN_DATA` and `CLAUDE_DIR` when they are set) and fails a file that has created anything
+test file a sentinel fleet home (`PLANWRIGHT_FLEET_STATE_DIR` and `CLAUDE_DIR`,
+and `CLAUDE_PLUGIN_DATA` when it is set) and fails a file that has created anything
 there by the time it exits. Pin a fixture home per case with `fleet_home_pin` from
 [`tests/lib/hermetic-env.sh`](../tests/lib/hermetic-env.sh), whose
 `fleet_home_leaked` also lets a suite run on its own check that it left the
@@ -525,6 +525,14 @@ is a PID from `dead_owner_pid`
 token, never a PID the test spawned and reaped. `check:test-hermeticity`
 fails each shape; a line it flags wrongly takes a
 `# hermetic-exempt: <reason>` comment.
+
+A case that hides an object by deleting its loose file turns the fixture's
+automatic maintenance off with `eager_maintenance_off` and arms the fixture
+with `eager_maintenance_arm`
+([`tests/lib/eager-maintenance.sh`](../tests/lib/eager-maintenance.sh)) under
+a `GIT_CONFIG_GLOBAL` the suite owns. Git packs loose objects on a rare run
+only, so without the off switch the case tests nothing on that run; armed, a
+fixture missing the off switch fails on every run instead.
 
 ### No test runs the real claude CLI
 
