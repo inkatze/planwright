@@ -134,6 +134,7 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 slow=$(cat "$tmp/slow.pid" 2>/dev/null)
+[ -n "$slow" ] || fail "the slow command never started"
 kill -TERM "$hpid"
 for _ in $(seq 100); do
   kill -0 "$hpid" 2>/dev/null || break
@@ -145,7 +146,9 @@ if kill -0 "$hpid" 2>/dev/null; then
 fi
 wait "$hpid"
 assert_eq "a TERM ends the helper with 143" 143 "$?"
-if [ -n "$slow" ] && kill -0 "$slow" 2>/dev/null; then
+if [ -z "$slow" ]; then
+  :
+elif kill -0 "$slow" 2>/dev/null; then
   fail "the running command outlived the helper"
   kill -KILL "$slow" 2>/dev/null
 else
@@ -157,6 +160,7 @@ echo "### another worktree's missing directory keeps its entry"
 git -C "$main" worktree add -q -b planwright/flight/away-0123abcd "$tmp/away" main
 mv "$tmp/away" "$tmp/away-moved"
 run "$wt" "$REC" --test tests/test-both.sh
+assert_eq "the run beside a missing sibling passes" 0 "$CODE"
 assert_has "its worktree entry survives the run" "worktree $tmp/away" "$(git -C "$main" worktree list --porcelain)"
 mv "$tmp/away-moved" "$tmp/away"
 
