@@ -113,6 +113,9 @@ func restamp(body []byte, set map[string]string) []byte {
 // recordFiles reads the record files of a run directory in sequence order.
 // A missing directory holds none.
 func recordFiles(dir string) (map[string][]byte, []string, error) {
+	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, nil, fmt.Errorf("%w: %s is a link; the record cache is never reached through one", steps.ErrUnreadable, dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil

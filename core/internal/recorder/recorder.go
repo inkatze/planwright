@@ -230,28 +230,37 @@ func status(err error) int {
 	return exit.ExitCode()
 }
 
-// locate finds the worktree the call names: its --worktree, else the git
-// work tree the call runs in.
+// locate finds the worktree of the call: the git work tree it runs in, which
+// a --worktree may name but never replace. Its record cache is refused when
+// reached through a link, which could carry the core's writes anywhere.
 func (c *call) locate(ctx context.Context) error {
-	var dir string
-	if len(c.lead) == 2 {
-		dir = c.lead[1]
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(c.Dir, dir)
-		}
-	} else {
-		top, err := c.gitIn(ctx, c.Dir, "rev-parse", "--show-toplevel")
-		if err != nil {
-			return errors.New("--worktree: not given and not inside a git work tree")
-		}
-		dir = top
+	top, err := c.gitIn(ctx, c.Dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return errors.New("--worktree: not inside a git work tree")
 	}
-	dir, err := filepath.EvalSymlinks(dir)
+	dir, err := filepath.EvalSymlinks(top)
 	if err != nil {
 		return errors.New("--worktree: not a directory")
 	}
+	if len(c.lead) == 2 {
+		given := c.lead[1]
+		if !filepath.IsAbs(given) {
+			given = filepath.Join(c.Dir, given)
+		}
+		if given, err = filepath.EvalSymlinks(given); err != nil {
+			return errors.New("--worktree: not a directory")
+		}
+		if given != dir {
+			return fmt.Errorf("--worktree: %s is not the work tree the call runs in", c.lead[1])
+		}
+	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return errors.New("--worktree: not a directory")
+	}
+	for _, p := range []string{filepath.Join(dir, ".claude"), filepath.Join(dir, ".claude", "steps")} {
+		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a link; the record cache is never reached through one", p)
+		}
 	}
 	gitDir, err := c.gitIn(ctx, dir, "rev-parse", "--absolute-git-dir")
 	if err != nil {

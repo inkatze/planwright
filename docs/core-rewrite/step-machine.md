@@ -70,6 +70,9 @@ The store holds every record, and the record cache under
 - the machine judges each write first; the shell body then writes the record
   file as it always did, and the core stores it with its own stamps in place;
 - `supersede` is refused: a stored record is never rewritten;
+- a call works only on the cache of the git work tree it runs in: a
+  `--worktree` naming any other is refused, and so is a `.claude`, `steps` or
+  run directory reached through a link;
 - a record file the store does not hold, a recorder run outside the core
   included, is renamed `.foreign-<name>` so no reader takes it, and a stored
   record's file that was edited is restored;

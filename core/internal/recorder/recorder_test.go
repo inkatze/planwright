@@ -660,6 +660,45 @@ func TestTheCoreReadsTheWorktreesOwnGit(t *testing.T) {
 	}
 }
 
+// A call works on the cache of the work tree it runs in, and on no cache
+// reached through a link: --worktree may only name that work tree, and a
+// linked .claude, steps or run directory is refused.
+func TestACallWritesOnlyItsOwnWorktreesCache(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	other := build(t, repoRoot(t))
+	f.refused([]string{"--worktree", "not the work tree"}, StepRecord, "--worktree", other.wt, "list")
+	sub := filepath.Join(f.wt, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.rec.Dir = sub
+	f.must(StepRecord, "--worktree", f.wt, "list")
+	f.rec.Dir = f.wt
+
+	away := filepath.Join(other.wt, "away")
+	if err := os.MkdirAll(filepath.Join(away, "steps", run), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	steps := filepath.Join(f.wt, ".claude", "steps")
+	for _, link := range []struct{ path, target string }{
+		{filepath.Join(steps, run), filepath.Join(away, "steps", run)},
+		{steps, filepath.Join(away, "steps")},
+		{filepath.Join(f.wt, ".claude"), away},
+	} {
+		if err := os.RemoveAll(link.path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(link.target, link.path); err != nil {
+			t.Fatal(err)
+		}
+		rc, out, errw := f.run(StepRecord, "list", "--run", run)
+		if rc == exitOK || !strings.Contains(errw, "link") {
+			t.Errorf("a linked %s: exit %d, %q%q", link.path, rc, out, errw)
+		}
+	}
+}
+
 func TestACallThatCannotBeAnswered(t *testing.T) {
 	t.Parallel()
 	f := build(t, repoRoot(t))
@@ -671,9 +710,10 @@ func TestACallThatCannotBeAnswered(t *testing.T) {
 	f.goLive()
 	f.rec.Dir = filepath.Dir(f.wt)
 	f.refused([]string{"not inside a git work tree"}, StepRecord, "new-run")
+	f.refused([]string{"not inside a git work tree"}, StepRecord, "--worktree", f.wt, "new-run")
+	f.rec.Dir = f.wt
 	f.refused([]string{"not a directory"}, StepRecord, "--worktree", filepath.Join(f.wt, "missing"), "new-run")
 	// A store that cannot be opened leaves the switch unread: the body answers.
-	f.rec.Dir = f.wt
 	f.rec.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
 	if run := f.must(StepRecord, "new-run"); run != "000001" {
 		t.Errorf("the body's run is %s", run)
