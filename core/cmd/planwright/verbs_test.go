@@ -257,6 +257,19 @@ func TestTheKickoffPublishHoldsTheBranchAndScope(t *testing.T) {
 	}
 }
 
+// The publish's git environment carries no variable that points git at
+// other configuration, a numbered GIT_CONFIG pair included.
+func TestTheKickoffGitEnvironmentDropsConfigVariables(t *testing.T) {
+	for _, k := range []string{"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_12", "GIT_DIR"} {
+		t.Setenv(k, "x")
+	}
+	for _, kv := range gitEnv() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_") || k == "GIT_CONFIG_COUNT" || k == "GIT_DIR" {
+			t.Errorf("the publish's environment carries %s", k)
+		}
+	}
+}
+
 const forgeURL = "https://github.com/acme/widgets.git"
 
 // forgeWorld is a hermetic git whose user file is the operator's own, and a

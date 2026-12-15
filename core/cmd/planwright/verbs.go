@@ -168,7 +168,9 @@ func gitEnv() []string {
 	}
 	var env []string
 	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); !drop[k] {
+		k, _, _ := strings.Cut(kv, "=")
+		numbered := strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_")
+		if !drop[k] && !numbered {
 			env = append(env, kv)
 		}
 	}
