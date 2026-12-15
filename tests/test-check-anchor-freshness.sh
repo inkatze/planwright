@@ -787,6 +787,8 @@ off_branch
 run_guard "$f13"
 assert_rc "with no amendment branch the draft does not park" 1
 assert_lacks "no park off the amendment branch" "known-parked"
+assert_has "the refusal names the draft and the branch it parks on" \
+  "open draft amendment \"Amendment 2 (DRAFT, not signed)\" parks it only on planwright/amending/amendment-<n>"
 run_guard "$f13" --mismatches
 assert_has "--mismatches reports the drift off the amendment branch" "$("$ANCHOR" "$f13/amending")"
 for ref in planwright/amending/task-1 planwright/other/amendment-2 \

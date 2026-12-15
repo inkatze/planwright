@@ -563,13 +563,20 @@ for dir in "$@"; do
           say_ok "$name" "anchor $recorded"
         else
           mm_parked=$parked
+          mm_draft=no
           mm_reason=
-          if [ "$parked" = no ] && on_amendment_branch "$name" \
+          mm_hint=
+          if [ "$parked" = no ] \
             && fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
             && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
             && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
-            mm_parked=yes
-            mm_reason="anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off"
+            if on_amendment_branch "$name"; then
+              mm_parked=yes
+              mm_draft=yes
+              mm_reason="anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off"
+            else
+              mm_hint="; the brief's open draft amendment \"$(spec_parse_printable "$draft_head")\" parks it only on planwright/$name/amendment-<n>"
+            fi
           fi
           # --mismatches is the validator's view: an unparked stale anchor as
           # `recorded<TAB>recomputed`, the same two values the table prints,
@@ -578,12 +585,12 @@ for dir in "$@"; do
             if [ "$mm_parked" = no ]; then
               printf '%s\t%s\n' \
                 "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
-            elif [ -n "$mm_reason" ]; then
+            elif [ "$mm_draft" = yes ]; then
               printf 'draft-parked\t%s\n' "$(spec_parse_printable "$draft_head")"
             fi
           fi
           report_recompute "$name" "$mm_parked" \
-            "anchor mismatch: recorded $recorded, recomputed $got" "$mm_reason"
+            "anchor mismatch: recorded $recorded, recomputed $got$mm_hint" "$mm_reason"
         fi
         ;;
       3)
