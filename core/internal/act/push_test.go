@@ -315,7 +315,7 @@ func TestNoPushSpellingMovesAProtectedOrForeignBranch(t *testing.T) {
 	w.git(w.work, "switch", "-q", own)
 	// Install the check as the push verb does, for a push of the unit branch.
 	tmp := t.TempDir()
-	hc := `{"row":{"id":"s-1","type":"headless-worker","repo":"acme/widgets","branch":"` + own + `"},"intent":{"Verb":"push","Branch":"` + own + `","Head":"` + head + `"},"url":"` + w.origin + `","hooks":"` + filepath.Join(w.work, ".git", "hooks") + `"}`
+	hc := `{"row":{"id":"s-1","type":"headless-worker","repo":"acme/widgets","branch":"` + own + `"},"intent":{"Verb":"push","Branch":"` + own + `","Head":"` + head + `"},"url":"` + w.origin + `","remote":"origin","home":"` + w.home + `","hooks":"` + filepath.Join(w.work, ".git", "hooks") + `"}`
 	if err := os.WriteFile(filepath.Join(tmp, "context.json"), []byte(hc), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -367,8 +367,16 @@ func TestNoPushSpellingMovesAProtectedOrForeignBranch(t *testing.T) {
 }
 
 func TestThePrePushCheckFailsClosed(t *testing.T) {
-	dir := t.TempDir()
+	dir, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "absent"))
 	git := GitIn(t.Context(), dir, os.Environ())
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "/r"}} {
+		if _, err := git("", args...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := PrePush(t.Context(), filepath.Join(dir, "none.json"), nil, strings.NewReader(""), git, os.Stdout, os.Stderr); err == nil {
 		t.Error("a missing context passed")
 	}
@@ -380,7 +388,7 @@ func TestThePrePushCheckFailsClosed(t *testing.T) {
 		t.Error("an unreadable context passed")
 	}
 	good := filepath.Join(dir, "good.json")
-	if err := os.WriteFile(good, []byte(`{"row":{"id":"s","type":"headless-worker","branch":"b"},"intent":{"Verb":"push","Branch":"b"},"url":"/r","hooks":"`+dir+`"}`), 0o600); err != nil {
+	if err := os.WriteFile(good, []byte(`{"row":{"id":"s","type":"headless-worker","branch":"b"},"intent":{"Verb":"push","Branch":"b"},"url":"/r","remote":"origin","home":"`+home+`","hooks":"`+dir+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	at := []string{"origin", "/r"}
@@ -414,15 +422,38 @@ func TestThePrePushCheckHoldsGitsResolvedURL(t *testing.T) {
 	in := push.Intent{Verb: verb.Push, Branch: own, Head: head}
 	p := w.runner(workerRow(), &fakeForge{}).Push
 	for name, url := range map[string]string{"another URL": "https://github.com/evil/widgets.git", "no URL": ""} {
-		if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: url}); err == nil {
+		if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: url, Remote: "origin", Home: w.home}); err == nil {
 			t.Errorf("a push checked against %s passed", name)
 		}
 	}
 	if after := w.refs(); after["refs/heads/"+own] != before["refs/heads/"+own] {
 		t.Error("a refused push moved the branch")
 	}
-	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: w.origin}); err != nil {
+	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: w.origin, Remote: "origin", Home: w.home}); err != nil {
 		t.Errorf("a push to the URL git resolves: %v", err)
+	}
+}
+
+// A redirecting setting written after the verb's check and before git pushes
+// is caught by the pre-push check, which reads the settings again.
+func TestThePrePushCheckReadsTheSettingsAgain(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	head := w.commit("a.txt", "a\n")
+	in := push.Intent{Verb: verb.Push, Branch: own, Head: head}
+	p := w.runner(workerRow(), &fakeForge{}).Push
+	c := Check{Row: workerRow(), Intent: in, URL: w.origin, Remote: "origin", Home: w.home}
+	w.git(w.work, "config", "credential.helper", "!printf 'password=x\\n'")
+	before := w.refs()
+	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, c); err == nil {
+		t.Error("a push with a credential helper written after the check passed")
+	}
+	if after := w.refs(); !maps.Equal(before, after) {
+		t.Error("the refused push moved the forge")
+	}
+	w.git(w.work, "config", "--unset", "credential.helper")
+	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, c); err != nil {
+		t.Errorf("the push once the setting is gone: %v", err)
 	}
 }
 

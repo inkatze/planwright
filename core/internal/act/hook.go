@@ -77,6 +77,29 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 	}
 }
 
+// settingsAgain holds the settings git pushes under to the transport check
+// once more, so one written after the verb's check is caught. The call's
+// environment was judged by the verb; the hook's is git's own, so only the
+// variables that choose which files git reads are taken from it.
+func settingsAgain(git push.Git, c Check) *verb.Refusal {
+	v := c.Intent.Verb
+	out, err := git("", "config", "--list", "--show-scope", "--show-origin", "-z")
+	if err != nil {
+		return unreadable(v, err)
+	}
+	settings, err := push.ParseSettings(out)
+	if err != nil {
+		return unreadable(v, err)
+	}
+	vars := map[string]string{}
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"} {
+		if val, ok := os.LookupEnv(k); ok {
+			vars[k] = val
+		}
+	}
+	return push.Transport(v, c.Remote, settings, push.Env{Vars: vars, Home: c.Home})
+}
+
 // RefusedError is the pre-push check's refusal, which stops the push.
 type RefusedError struct{ Refusal *verb.Refusal }
 
@@ -102,6 +125,9 @@ func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader
 		}
 		return &RefusedError{Refusal: verb.Refuse(hc.Intent.Verb, verb.ByVerb, hc.Intent.Verb,
 			"git resolved the push to %q, not the URL the verb checked; the same verb pushes once the remote is unchanged", got)}
+	}
+	if refusal := settingsAgain(git, hc.Check); refusal != nil {
+		return &RefusedError{Refusal: refusal}
 	}
 	input, err := io.ReadAll(stdin)
 	if err != nil {

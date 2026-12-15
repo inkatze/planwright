@@ -41,6 +41,10 @@ type Check struct {
 	Intent push.Intent   `json:"intent"`
 	// URL is the push URL the verb checked, as git resolves it.
 	URL string `json:"url"`
+	// Remote and Home let the check read the remote's settings again: the
+	// remote pushed to, and the operator's home the transport check trusts.
+	Remote string `json:"remote"`
+	Home   string `json:"home"`
 }
 
 // Runner holds everything a verb reads or writes. A nil field is a source the
