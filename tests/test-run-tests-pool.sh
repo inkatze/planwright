@@ -408,6 +408,7 @@ signal_case() {
 # whether that token's process still runs, and what the run printed.
 leak_report() {
   for lr_name in "$1"/pool/slot-*; do
+    [ -L "$lr_name" ] || [ -e "$lr_name" ] || continue
     lr_token="$(readlink "$lr_name" 2>/dev/null)"
     lr_pid=${lr_token%%-*}
     lr_state="holder $lr_pid gone"
