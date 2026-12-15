@@ -748,11 +748,15 @@ core_fetch() {
     umask 077
     mkdir -p "$home" || exit 0
     umask "$old_umask"
-    # One try at the lock: a live holder is a fetch already running.
+    # One try at the lock: a live holder is a fetch already running. Any other
+    # lock error is left to the fetch, which says why in the log.
+    [ -r "$root/scripts/lock-lib.sh" ] || exit 0
     # shellcheck source=scripts/lock-lib.sh
     . "$root/scripts/lock-lib.sh" 2>/dev/null || exit 0
-    pw_lock_try "$home/.fetch.lock" || exit 0
-    pw_lock_release "$home/.fetch.lock" || exit 0
+    ss_rc=0
+    pw_lock_try "$home/.fetch.lock" 2>/dev/null || ss_rc=$?
+    [ "$ss_rc" != 1 ] || exit 0
+    [ "$ss_rc" != 0 ] || pw_lock_release "$home/.fetch.lock" || exit 0
     nohup "$root/libexec/planwright" --core-fetch </dev/null >>"$home/.session-fetch.log" 2>&1 &
     exit 0
   fi

@@ -502,6 +502,14 @@ run_l "$t" "$tmp/h6l" "$tmp/r6l" --core-fetch --session-start
 wait_for 10 test -r "$tmp/h6l/1.2.3/$plat/planwright.sha256" || fail "lock holder: the next session start did not fetch"
 grep -q '^an earlier fetch$' "$tmp/h6l/.session-fetch.log" \
   || fail "session start cut the log it appends to: $(cat "$tmp/h6l/.session-fetch.log")"
+# ...and a lock it cannot take for a reason other than a live holder still
+# reaches the log, through the fetch it starts.
+mkdir -p "$tmp/h6e"
+: >"$tmp/h6e/.fetch.lock"
+run_l "$t" "$tmp/h6e" "$tmp/r6l" --core-fetch --session-start
+[ "$rc" = 0 ] || fail "session start over a broken lock: exit $rc: $(cat "$tmp/err")"
+wait_for 10 grep -qs 'lock error' "$tmp/h6e/.session-fetch.log" \
+  || fail "session start over a broken lock left no trace in its log"
 
 # --- REQ-B1.12: the SessionStart hook's own command starts the same fetch,
 # returns 0 and prints nothing, even when the launcher cannot run at all.
