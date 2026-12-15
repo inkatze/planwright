@@ -585,8 +585,11 @@ fetch_settings() {
   fs_get=$root/scripts/config-get.sh
   fs_mirror=origin
   if [ -x "$fs_get" ]; then
+    # Where the core downloads from is never a cloned repository's choice, so
+    # the repository's tracked layer is skipped; the operator's layers count.
     # shell-config-pin: the session's repository is the one meant, as for every knob above
-    fs_mirror=$(PLANWRIGHT_CONFIG_DEFAULTS=$root/config/defaults.yml "$fs_get" core_mirror) || fs_mirror=origin
+    fs_mirror=$(PLANWRIGHT_CONFIG_DEFAULTS=$root/config/defaults.yml "$fs_get" --layers core_mirror \
+      | awk -F '\t' '$1 != "repo-tracked" { v = $2 } END { if (v == "") exit 1; print v }') || fs_mirror=origin
   fi
   case $fs_mirror in
     '' | origin) mirror='' ;;

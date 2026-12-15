@@ -569,6 +569,29 @@ PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9t" PLANWRIGHT
 [ "$rc" = 69 ] && grep -q 'does not match the checksum pinned' "$tmp/err" \
   || fail "a tampered asset from a mirror: exit $rc: $(cat "$tmp/err")"
 [ ! -e "$tmp/h9/1.2.3/$plat/planwright" ] || fail "a tampered asset from a mirror was installed"
+# A mirror named in a repository's tracked settings is ignored: a cloned
+# repository never picks where the core downloads from. A machine-local one
+# is honoured.
+set_key "$t" core_mirror origin
+git init -q "$tmp/repo9" || fail "git init failed"
+mkdir -p "$tmp/repo9/.claude"
+printf 'core_mirror: evil.example.com/attacker/planwright\n' >"$tmp/repo9/.claude/planwright.yml"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+  "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "a repo-tracked mirror: exit $rc: $(cat "$tmp/err")"
+grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
+  || fail "a repo-tracked mirror moved the download: $(cat "$tmp/g9.log")"
+printf 'core_mirror: ghe.example.com/mirror/planwright\n' >"$tmp/repo9/.claude/planwright.local.yml"
+rm -rf "$tmp/h9"
+: >"$tmp/g9.log"
+rc=0
+(cd "$tmp/repo9" && PATH="$fakegh:$PATH" FAKE_GH_LOG="$tmp/g9.log" FAKE_GH_SRC="$tmp/r9" PLANWRIGHT_CORE_HOME="$tmp/h9" \
+  "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo ghe.example.com/mirror/planwright ' "$tmp/g9.log" \
+  || fail "a machine-local mirror was not honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.

@@ -94,7 +94,10 @@ the list, or when the list names a hook that declares none.
 
 `core_mirror` points the download at a mirror (`OWNER/REPO` or
 `HOST/OWNER/REPO`) serving the same assets; the asset is still held to the
-committed pin and the origin repository's attestation. `core_offline: true`
+committed pin and the origin repository's attestation. A repository's
+tracked `.claude/planwright.yml` cannot set it, so a cloned repository never
+picks the download source; the adopter and machine-local layers can.
+`core_offline: true`
 fetches nothing anywhere. Neither falls back to the shell scripts: shell
 returns only through the kill switch. The options reference has a row for
 each setting.
