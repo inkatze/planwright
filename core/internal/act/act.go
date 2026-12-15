@@ -224,7 +224,7 @@ func (r *Runner) prWrite(ctx context.Context, a verb.Args) (*verb.Refusal, error
 	if a.Has(verb.RemoveLabel) {
 		e.Remove = []string{a.Get(verb.RemoveLabel)}
 	}
-	if r.Row.Release != "" && a.Get(verb.Pull) != r.Row.PR {
+	if r.Row.Release != "" {
 		if refusal := r.releaseRelabel(ctx, a); refusal != nil {
 			return refusal, nil
 		}

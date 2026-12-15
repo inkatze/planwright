@@ -310,6 +310,14 @@ func TestThePullRequestWriteVerb(t *testing.T) {
 	if len(f.acts) != 1 {
 		t.Errorf("acts %q", f.acts)
 	}
+
+	owner := releaser()
+	owner.PR = "13"
+	refusal, err = run(t, runner(t, owner, f, nil), verb.PRWrite, "--repo", repoArg, "--pr", "13", "--add-label", "automerge")
+	wantRefused(t, "a release worker's own pull request", refusal, err)
+	if len(f.acts) != 1 {
+		t.Errorf("acts %q", f.acts)
+	}
 }
 
 func TestTheFlipMergeAndRecordVerbs(t *testing.T) {
