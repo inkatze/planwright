@@ -84,8 +84,12 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 	}
 }
 
-// envLookup reads a variable from an environment list.
+// envLookup reads a variable from an environment list. A nil list is the
+// process's own, as exec reads it.
 func envLookup(env []string) func(string) (string, bool) {
+	if env == nil {
+		return os.LookupEnv
+	}
 	return func(k string) (string, bool) {
 		val, ok := "", false
 		for _, kv := range env {

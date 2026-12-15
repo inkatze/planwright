@@ -509,6 +509,29 @@ func TestThePrePushCheckRefusesASettingWrittenAfterThePushersLook(t *testing.T) 
 	}
 }
 
+// A pusher given no environment runs git in the process's own, as exec does,
+// so its settings check reads that environment's home: the operator's own
+// settings there refuse nothing.
+func TestAPusherWithNoEnvironmentReadsTheProcesss(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	head := w.commit("a.txt", "a\n")
+	for _, kv := range w.env {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	var out bytes.Buffer
+	p := GitPusher(w.work, nil, []string{os.Args[0]}, &out, &out)
+	in := push.Intent{Verb: verb.Push, Branch: own, Head: head}
+	c := Check{Row: workerRow(), Intent: in, URL: w.origin, Remote: "origin", Home: w.home}
+	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, c); err != nil {
+		t.Errorf("a push with no environment of its own: %v: %s", err, out.String())
+	}
+	if w.refs()["refs/heads/"+own] != head {
+		t.Error("the push did not reach the remote")
+	}
+}
+
 func TestAPusherThatCannotStartFails(t *testing.T) {
 	p := GitPusher(filepath.Join(t.TempDir(), "absent"), os.Environ(), []string{"true"}, os.Stdout, os.Stderr)
 	if err := p(t.Context(), "origin", "refs/heads/x:refs/heads/x", Check{}); err == nil {
