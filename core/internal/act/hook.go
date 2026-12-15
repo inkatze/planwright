@@ -95,6 +95,14 @@ func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader
 	if err := json.Unmarshal(b, &hc); err != nil {
 		return fmt.Errorf("the push's context cannot be read: %w", err)
 	}
+	if len(args) < 2 || hc.URL == "" || args[1] != hc.URL {
+		got := ""
+		if len(args) >= 2 {
+			got = args[1]
+		}
+		return &RefusedError{Refusal: verb.Refuse(hc.Intent.Verb, verb.ByVerb, hc.Intent.Verb,
+			"git resolved the push to %q, not the URL the verb checked; the same verb pushes once the remote is unchanged", got)}
+	}
 	input, err := io.ReadAll(stdin)
 	if err != nil {
 		return err

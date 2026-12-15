@@ -39,6 +39,8 @@ type Pusher func(ctx context.Context, remote, refspec string, check Check) error
 type Check struct {
 	Row    *call.Session `json:"row"`
 	Intent push.Intent   `json:"intent"`
+	// URL is the push URL the verb checked, as git resolves it.
+	URL string `json:"url"`
 }
 
 // Runner holds everything a verb reads or writes. A nil field is a source the

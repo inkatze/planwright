@@ -61,14 +61,14 @@ func TestThePrePushCheckCommandJudgesTheResolvedRefs(t *testing.T) {
 	in := push.Intent{Verb: "push", Branch: "planwright/demo/task-1", Head: head}
 	var out, errw bytes.Buffer
 	p := act.GitPusher(dir, nil, []string{bin, "pre-push-check"}, &out, &errw)
-	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/planwright/demo/task-1", act.Check{Row: row, Intent: in}); err != nil {
+	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/planwright/demo/task-1", act.Check{Row: row, Intent: in, URL: origin}); err != nil {
 		t.Fatalf("the unit's own branch was refused: %v\n%s", err, errw.String())
 	}
 	if !onOrigin(t, origin, "refs/heads/planwright/demo/task-1") {
 		t.Error("the unit's own branch did not reach the remote")
 	}
 	errw.Reset()
-	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/main", act.Check{Row: row, Intent: in}); err == nil {
+	if err := p(t.Context(), "origin", "refs/heads/planwright/demo/task-1:refs/heads/main", act.Check{Row: row, Intent: in, URL: origin}); err == nil {
 		t.Fatal("a push git resolves onto main passed the check")
 	}
 	if onOrigin(t, origin, "refs/heads/main") {

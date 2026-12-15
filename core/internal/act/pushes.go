@@ -12,21 +12,22 @@ import (
 )
 
 // remote reads the push's remote: its settings, held to the transport check,
-// and its URL, held to the row's repository.
-func (r *Runner) remote(v string) *verb.Refusal {
+// and its URL, held to the row's repository. It returns the push URL git
+// resolves, which the pre-push check holds git's own to.
+func (r *Runner) remote(v string) (string, *verb.Refusal) {
 	if r.Git == nil {
-		return unreadable(v, errNoGit)
+		return "", unreadable(v, errNoGit)
 	}
 	out, err := r.Git("", "config", "--list", "--show-scope", "--show-origin", "-z")
 	if err != nil {
-		return unreadable(v, err)
+		return "", unreadable(v, err)
 	}
 	settings, err := push.ParseSettings(out)
 	if err != nil {
-		return unreadable(v, err)
+		return "", unreadable(v, err)
 	}
 	if refusal := push.Transport(v, r.Remote, settings, r.Env); refusal != nil {
-		return refusal
+		return "", refusal
 	}
 	url := ""
 	for _, s := range settings {
@@ -35,9 +36,13 @@ func (r *Runner) remote(v string) *verb.Refusal {
 		}
 	}
 	if !push.Names(url, r.Host, r.Row.Repo) {
-		return verb.Refuse(v, verb.BySession, call.HeadlessWorker, "the remote %s is not the repository this session's row names", r.Remote)
+		return "", verb.Refuse(v, verb.BySession, call.HeadlessWorker, "the remote %s is not the repository this session's row names", r.Remote)
 	}
-	return nil
+	resolved, err := r.Git("", "remote", "get-url", "--push", r.Remote)
+	if err != nil {
+		return "", unreadable(v, err)
+	}
+	return strings.TrimSpace(resolved), nil
 }
 
 var errNoGit = errors.New("the session's checkout cannot be read")
@@ -52,7 +57,8 @@ func (r *Runner) object(ref string) string {
 }
 
 func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
-	if refusal := r.remote(a.Verb); refusal != nil {
+	url, refusal := r.remote(a.Verb)
+	if refusal != nil {
 		return refusal, nil
 	}
 	b := a.Get(verb.Branch)
@@ -61,11 +67,12 @@ func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, er
 		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no branch %s to push", b), nil
 	}
 	in := push.Intent{Verb: verb.Push, Branch: b, Head: head}
-	return nil, r.done(r.Push(ctx, r.Remote, "refs/heads/"+b+":refs/heads/"+b, Check{Row: r.Row, Intent: in}))
+	return nil, r.done(r.Push(ctx, r.Remote, "refs/heads/"+b+":refs/heads/"+b, Check{Row: r.Row, Intent: in, URL: url}))
 }
 
 func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
-	if refusal := r.remote(a.Verb); refusal != nil {
+	url, refusal := r.remote(a.Verb)
+	if refusal != nil {
 		return refusal, nil
 	}
 	t := a.Get(verb.Tag)
@@ -77,7 +84,7 @@ func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return refusal, nil
 	}
 	in := push.Intent{Verb: verb.Push, Tag: t, Head: object}
-	return nil, r.done(r.Push(ctx, r.Remote, "refs/tags/"+t+":refs/tags/"+t, Check{Row: r.Row, Intent: in}))
+	return nil, r.done(r.Push(ctx, r.Remote, "refs/tags/"+t+":refs/tags/"+t, Check{Row: r.Row, Intent: in, URL: url}))
 }
 
 // SpecDir is the folder of a spec's files, relative to the repository's root.
@@ -124,7 +131,8 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 	if err != nil {
 		return verb.Refuse(v, verb.ByVerb, v, "%v", err), nil
 	}
-	if refusal := r.remote(v); refusal != nil {
+	url, refusal := r.remote(v)
+	if refusal != nil {
 		return refusal, nil
 	}
 	head := r.object("refs/heads/" + b + "^{commit}")
@@ -134,7 +142,7 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		if refusal := r.approved(ctx, a, Approval{Act: v, Target: b, Commit: head}); refusal != nil {
 			return refusal, nil
 		}
-		return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in}))
+		return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in, URL: url}))
 	}
 	forgeHead, err := r.lsRemote(b)
 	if err != nil {
@@ -169,5 +177,5 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return nil, nil //nolint:nilnil // no refusal and nothing failed: the forge already holds the head
 	}
 	in.Remote = forgeHead
-	return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in}))
+	return nil, r.done(r.Push(ctx, r.Remote, refspec, Check{Row: r.Row, Intent: in, URL: url}))
 }

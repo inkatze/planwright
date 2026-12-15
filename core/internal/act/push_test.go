@@ -327,25 +327,49 @@ func TestThePrePushCheckFailsClosed(t *testing.T) {
 		t.Error("an unreadable context passed")
 	}
 	good := filepath.Join(dir, "good.json")
-	if err := os.WriteFile(good, []byte(`{"row":{"id":"s","type":"headless-worker","branch":"b"},"intent":{"Verb":"push","Branch":"b"},"hooks":"`+dir+`"}`), 0o600); err != nil {
+	if err := os.WriteFile(good, []byte(`{"row":{"id":"s","type":"headless-worker","branch":"b"},"intent":{"Verb":"push","Branch":"b"},"url":"/r","hooks":"`+dir+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := PrePush(t.Context(), good, nil, strings.NewReader("not an update\n"), git, os.Stdout, os.Stderr); err == nil {
+	at := []string{"origin", "/r"}
+	if err := PrePush(t.Context(), good, at, strings.NewReader("not an update\n"), git, os.Stdout, os.Stderr); err == nil {
 		t.Error("input that is no ref update passed")
 	}
 	sha := strings.Repeat("a", 40)
-	err := PrePush(t.Context(), good, nil, strings.NewReader("refs/heads/b "+sha+" refs/heads/main "+push.Zero+"\n"), git, os.Stdout, os.Stderr)
+	err := PrePush(t.Context(), good, at, strings.NewReader("refs/heads/b "+sha+" refs/heads/main "+push.Zero+"\n"), git, os.Stdout, os.Stderr)
 	var refused *RefusedError
 	if !errors.As(err, &refused) || refused.Error() == "" {
 		t.Errorf("a push to main: %v", err)
 	}
 	// An update whose ancestry git cannot read counts as a rewrite.
-	err = PrePush(t.Context(), good, nil, strings.NewReader("refs/heads/b "+sha+" refs/heads/b "+strings.Repeat("b", 40)+"\n"), git, os.Stdout, os.Stderr)
+	err = PrePush(t.Context(), good, at, strings.NewReader("refs/heads/b "+sha+" refs/heads/b "+strings.Repeat("b", 40)+"\n"), git, os.Stdout, os.Stderr)
 	if !errors.As(err, &refused) {
 		t.Errorf("an update of unreadable ancestry: %v", err)
 	}
-	if err := PrePush(t.Context(), good, nil, strings.NewReader(""), git, os.Stdout, os.Stderr); err != nil {
+	if err := PrePush(t.Context(), good, at, strings.NewReader(""), git, os.Stdout, os.Stderr); err != nil {
 		t.Errorf("an empty push: %v", err)
+	}
+}
+
+// The pre-push check holds the location git resolved for the push to the URL
+// the verb checked, so a setting changed between the check and the push, or a
+// redirect the check does not name, sends nothing elsewhere.
+func TestThePrePushCheckHoldsGitsResolvedURL(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	head := w.commit("a.txt", "a\n")
+	before := w.refs()
+	in := push.Intent{Verb: verb.Push, Branch: own, Head: head}
+	p := w.runner(workerRow(), &fakeForge{}).Push
+	for name, url := range map[string]string{"another URL": "https://github.com/evil/widgets.git", "no URL": ""} {
+		if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: url}); err == nil {
+			t.Errorf("a push checked against %s passed", name)
+		}
+	}
+	if after := w.refs(); after["refs/heads/"+own] != before["refs/heads/"+own] {
+		t.Error("a refused push moved the branch")
+	}
+	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, Check{Row: workerRow(), Intent: in, URL: w.origin}); err != nil {
+		t.Errorf("a push to the URL git resolves: %v", err)
 	}
 }
 
