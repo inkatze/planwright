@@ -155,6 +155,13 @@ func TestThePushVerbPushesTheUnitsOwnBranch(t *testing.T) {
 			t.Errorf("%s moved", ref)
 		}
 	}
+	// The push writes nothing to the checkout's configuration, which its
+	// worktrees share.
+	upstream := exec.CommandContext(t.Context(), "git", "config", "--local", "--get", "branch."+own+".remote")
+	upstream.Dir = w.work
+	if out, err := upstream.Output(); err == nil {
+		t.Errorf("the push set an upstream: %s", out)
+	}
 	// The repository's own pre-push hook still runs, after the check.
 	hooks := filepath.Join(w.work, ".git", "hooks")
 	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\necho no >&2\nexit 1\n"), 0o700); err != nil {

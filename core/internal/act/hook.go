@@ -71,7 +71,7 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 		if err := os.WriteFile(filepath.Join(tmp, "pre-push"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the hook must be executable, by its owner alone
 			return err
 		}
-		cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+tmp, "push", "-u", "--end-of-options", remote, refspec) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
+		cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+tmp, "push", "--end-of-options", remote, refspec) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, errw
 		return cmd.Run()
 	}
