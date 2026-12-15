@@ -87,7 +87,7 @@ func (r *Runner) pushBranch(ctx context.Context, a verb.Args) (*verb.Refusal, er
 		return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the checkout has no branch %s to push", b), nil
 	}
 	in := push.Intent{Verb: verb.Push, Branch: b, Head: head}
-	return nil, r.done(r.Push(ctx, r.Remote, "refs/heads/"+b+":refs/heads/"+b, r.check(in, url)))
+	return r.pushed(r.Push(ctx, r.Remote, "refs/heads/"+b+":refs/heads/"+b, r.check(in, url)))
 }
 
 func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
@@ -111,7 +111,7 @@ func (r *Runner) pushTag(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return refusal, nil
 	}
 	in := push.Intent{Verb: verb.Push, Tag: t, Head: object}
-	return nil, r.done(r.Push(ctx, r.Remote, "refs/tags/"+t+":refs/tags/"+t, r.check(in, url)))
+	return r.pushed(r.Push(ctx, r.Remote, "refs/tags/"+t+":refs/tags/"+t, r.check(in, url)))
 }
 
 // SpecDir is the folder of a spec's files, relative to the repository's root.
@@ -175,7 +175,7 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		if refusal := r.approved(ctx, a, Approval{Act: v, Target: b, Commit: head}); refusal != nil {
 			return refusal, nil
 		}
-		return nil, r.done(r.Push(ctx, r.Remote, refspec, r.check(in, url)))
+		return r.pushed(r.Push(ctx, r.Remote, refspec, r.check(in, url)))
 	}
 	forgeHead, err := r.lsRemote(b)
 	if err != nil {
@@ -210,5 +210,5 @@ func (r *Runner) publish(ctx context.Context, a verb.Args) (*verb.Refusal, error
 		return nil, nil //nolint:nilnil // no refusal and nothing failed: the forge already holds the head
 	}
 	in.Remote = forgeHead
-	return nil, r.done(r.Push(ctx, r.Remote, refspec, r.check(in, url)))
+	return r.pushed(r.Push(ctx, r.Remote, refspec, r.check(in, url)))
 }

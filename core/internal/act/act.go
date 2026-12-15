@@ -32,7 +32,8 @@ type Approvals interface {
 }
 
 // Pusher runs one push of the repository's refspec to its remote, with the
-// pre-push check judging the refs git resolves against check.
+// pre-push check judging the refs git resolves against check. A refusal of
+// its own, before git starts, is a *RefusedError.
 type Pusher func(ctx context.Context, remote, refspec string, check Check) error
 
 // Check is what the pre-push check holds a push to.
@@ -143,6 +144,15 @@ func (r *Runner) done(err error) error {
 		return fmt.Errorf("%w: %w", ErrAct, err)
 	}
 	return nil
+}
+
+// pushed reads a push's outcome: the push check's own refusal is the verb's,
+// and any other failure is an act that did not complete.
+func (r *Runner) pushed(err error) (*verb.Refusal, error) {
+	if refused, ok := errors.AsType[*RefusedError](err); ok {
+		return refused.Refusal, nil
+	}
+	return nil, r.done(err)
 }
 
 // unreadable refuses an act whose facts the verb could not read: the same

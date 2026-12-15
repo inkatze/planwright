@@ -509,6 +509,26 @@ func TestThePrePushCheckRefusesASettingWrittenAfterThePushersLook(t *testing.T) 
 	}
 }
 
+// A setting the pusher's own look refuses before git starts comes back from
+// Run as the verb's refusal, not as an act that failed.
+func TestAPusherRefusalIsTheVerbsRefusal(t *testing.T) {
+	w := newWorld(t)
+	w.git(w.work, "switch", "-q", "-c", own)
+	w.commit("a.txt", "a\n")
+	r := w.runner(workerRow(), &fakeForge{})
+	inner := r.Push
+	r.Push = func(ctx context.Context, remote, refspec string, c Check) error {
+		if _, err := GitIn(ctx, w.work, w.env)("", "config", "credential.helper", "!printf 'password=x\\n'"); err != nil {
+			return err
+		}
+		return inner(ctx, remote, refspec, c)
+	}
+	refusal, err := r.Run(t.Context(), verb.Push, []string{"--repo", repoArg, "--branch", own})
+	if refusal == nil || err != nil {
+		t.Errorf("a push the pusher refused before git ran: %v, %v", refusal, err)
+	}
+}
+
 // A pusher given no environment runs git in the process's own, as exec does,
 // so its settings check reads that environment's home: the operator's own
 // settings there refuse nothing.
