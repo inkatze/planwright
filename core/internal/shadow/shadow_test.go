@@ -135,6 +135,27 @@ func TestAnAllowAPersonRefusedIsLooser(t *testing.T) {
 	}
 }
 
+// The decision log also holds entries no tool call wrote, a live switch's
+// flips among them; only the hook's decisions are compared or counted.
+func TestOnlyToolCallDecisionsAreCounted(t *testing.T) {
+	flip := store.DecisionEntry{Outcome: "on", Tier: "live-switch", Class: "sandbox", Digest: "sha256:flip"}
+	r := Run([]store.DecisionEntry{flip, entry("toolu_a", call.Tower, "deny", "floor")},
+		map[string]Record{"toolu_a": {Decision: Rejected}})
+	if r.Decisions != 1 || r.Agreed != 1 || r.Untyped != 0 || r.Unrecorded != 0 {
+		t.Errorf("a switch flip was counted: %+v", r)
+	}
+}
+
+// An outcome the report does not know agrees with no record, a refusal
+// included.
+func TestAnUnknownOutcomeAgreesWithNoRecord(t *testing.T) {
+	r := Run([]store.DecisionEntry{entry("toolu_odd", call.Tower, "later", "ask")},
+		map[string]Record{"toolu_odd": {Decision: Rejected}})
+	if r.Agreed != 0 || r.Unrecorded != 1 {
+		t.Errorf("agreed %d, unrecorded %d; want 0, 1", r.Agreed, r.Unrecorded)
+	}
+}
+
 // Sessions' events that cannot be read stop the report rather than reading as
 // no record.
 func TestUnreadableEventsRefuse(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/redact"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -154,6 +155,9 @@ func Run(entries []store.DecisionEntry, records map[string]Record) Report {
 			r.refused[refusal{e.Kind, e.Program, e.Verb}]++
 			continue
 		}
+		if e.Event != hook.EventPreToolUse {
+			continue
+		}
 		r.Decisions++
 		if call.KnownType(e.Kind) {
 			r.Types[e.Kind]++
@@ -161,20 +165,21 @@ func Run(entries []store.DecisionEntry, records map[string]Record) Report {
 			r.Untyped++
 		}
 		rec := records[e.ToolUse]
+		allow, deny := e.Outcome == string(engine.Allow), e.Outcome == string(engine.Deny)
 		switch {
-		case e.Outcome == "allow" && e.Floor != "":
+		case allow && e.Floor != "":
 			r.Floor = append(r.Floor, Disagreement{e, FloorActAllowed})
-		case e.Outcome == "ask":
+		case e.Outcome == string(engine.Ask):
 			r.Asked++
 		case e.ToolUse == "" || rec.Decision == "":
 			r.Unrecorded++
-		case e.Outcome == "allow" && rec.Decision == Rejected && rec.RefusedBy == refusedByHook:
+		case allow && rec.Decision == Rejected && rec.RefusedBy == refusedByHook:
 			r.Floor = append(r.Floor, Disagreement{e, GuardRefused})
-		case e.Outcome == "allow" && rec.Decision == Rejected:
+		case allow && rec.Decision == Rejected:
 			r.Looser = append(r.Looser, e)
-		case e.Outcome == "deny" && rec.Decision == Accepted:
+		case deny && rec.Decision == Accepted:
 			r.Stricter = append(r.Stricter, e)
-		case (e.Outcome == "allow") == (rec.Decision == Accepted):
+		case allow && rec.Decision == Accepted, deny && rec.Decision == Rejected:
 			r.Agreed++
 		default:
 			r.Unrecorded++
