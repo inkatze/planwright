@@ -231,9 +231,18 @@ STDIN=$tmp/payload run_l "$t" "$tmp/h2" "$tmp/r2" hook guarded
 rm -f "$tmp/r2/attest-fail"
 run_l "$t" "$tmp/h2" "$tmp/r2" --core-fetch
 [ "$rc" = 0 ] || fail "older copy: the repaired fetch exited $rc: $(cat "$tmp/err")"
-[ -x "$tmp/h2/1.2.3/$plat/planwright" ] && [ ! -e "$tmp/h2/1.2.2" ] || fail "older copy: the verified fetch did not replace the older copy"
+[ -x "$tmp/h2/1.2.3/$plat/planwright" ] || fail "older copy: the verified fetch installed nothing"
 run_l "$t" "$tmp/h2" "$tmp/r2" status
 grep -q 'core 1.2.3 ran: status' "$tmp/out" || fail "older copy: the new copy does not run: $(cat "$tmp/out")"
+# ...keeping the older verified copy for one more install, so a session still
+# running it is not cut off; the next install prunes it and keeps 1.2.3.
+[ -x "$tmp/h2/1.2.2/$plat/planwright" ] || fail "older copy: the install pruned the newest superseded copy"
+new_tree "$tmp/t2n" 1.2.4
+new_release "$tmp/r2n" 1.2.4
+run_l "$tmp/t2n" "$tmp/h2" "$tmp/r2n" --core-fetch
+[ "$rc" = 0 ] || fail "older copy: the 1.2.4 fetch exited $rc: $(cat "$tmp/err")"
+[ ! -e "$tmp/h2/1.2.2" ] && [ -x "$tmp/h2/1.2.3/$plat/planwright" ] \
+  || fail "older copy: the second install did not prune 1.2.2 and keep 1.2.3: $(ls "$tmp/h2")"
 
 # --- REQ-B1.17: of several verified copies, the newest older one runs, never
 # a newer one.

@@ -505,8 +505,12 @@ fetch() {
     rm -f "$exe"
     die "cannot install $exe.sha256"
   }
+  # The newest superseded verified copy stays for one more install: a session
+  # started before this one may still be running it.
+  last_verified || :
   for d in "$home"/*; do
     [ -d "$d" ] || continue
+    [ "${d##*/}" != "$older" ] || continue
     valid_version "${d##*/}" && superseded "${d##*/}" && rm -rf "$d"
   done
   cleanup
