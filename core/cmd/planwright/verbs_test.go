@@ -317,6 +317,21 @@ func TestTheKickoffPublishRefusesABranchWithNoCommit(t *testing.T) {
 	}
 }
 
+// A push URL holding a space is one URL, so the publish pushes to it.
+func TestTheKickoffPublishPushesToAURLWithASpace(t *testing.T) {
+	home := forgeWorld(t)
+	dir, _ := pair(t, "planwright/demo/spec")
+	spaced := filepath.Join(t.TempDir(), "my origin.git")
+	gitT(t, dir, "init", "-q", "--bare", spaced)
+	onForge(t, home, dir, spaced, forgeURL)
+	if rc, errs := kickoff(t, dir, "", "demo"); rc != exitOK {
+		t.Fatalf("exited %d: %s", rc, errs)
+	}
+	if !onOrigin(t, spaced, "refs/heads/planwright/demo/spec") {
+		t.Error("the publish did not reach the remote")
+	}
+}
+
 const forgeURL = "https://github.com/acme/widgets.git"
 
 // forgeWorld is a hermetic git whose user file is the operator's own, and a
