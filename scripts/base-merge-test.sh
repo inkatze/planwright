@@ -13,7 +13,8 @@
 # Prints `base-merge-test<TAB>merged|conflict<TAB><head><TAB><base><TAB><merge
 # commit or conflicted paths>`, then the command's output.
 # Exit: the command's status; 2 usage or a call from outside the recorded
-# worktree or branch; 3 environment; 4 fetch failed; 5 conflict.
+# worktree or branch; 3 environment, or a merge failing with no conflict; 4
+# fetch failed; 5 conflict.
 set -u
 unset CDPATH
 LC_ALL=C
