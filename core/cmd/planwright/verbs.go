@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/act"
@@ -145,8 +146,12 @@ var specName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // operatorHome is the account's home from the user database: $HOME is the
 // call's, and a call that repoints it makes git's user file its own.
-var operatorHome = func() string {
-	u, err := user.Current()
+var operatorHome = func() string { return homeOf(user.LookupId) }
+
+// homeOf reads the account's home by its uid. user.Current would fall back
+// to $HOME for an account the database lacks; with no entry there is none.
+func homeOf(lookup func(uid string) (*user.User, error)) string {
+	u, err := lookup(strconv.Itoa(os.Getuid()))
 	if err != nil {
 		return ""
 	}

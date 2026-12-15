@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -267,6 +268,19 @@ func TestTheKickoffGitEnvironmentDropsConfigVariables(t *testing.T) {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_") || k == "GIT_CONFIG_COUNT" || k == "GIT_DIR" {
 			t.Errorf("the publish's environment carries %s", k)
 		}
+	}
+}
+
+// The operator's home is the user database's entry for the account, never
+// $HOME: with no entry there is none, and git's user file then counts as
+// the call's.
+func TestTheOperatorsHomeIsTheUserDatabases(t *testing.T) {
+	t.Setenv("HOME", "/call/home")
+	if got := homeOf(func(string) (*user.User, error) { return nil, errors.New("no entry") }); got != "" {
+		t.Errorf("no entry gave the home %q", got)
+	}
+	if got := homeOf(func(string) (*user.User, error) { return &user.User{HomeDir: "/home/op"}, nil }); got != "/home/op" {
+		t.Errorf("the entry's home read as %q", got)
 	}
 }
 
