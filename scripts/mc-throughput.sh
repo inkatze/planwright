@@ -609,13 +609,13 @@ EOF
   [ -z "$ms_out" ] || printf '%s' "$ms_out"
 }
 
-# step_rows <worktree> <branch>: <step><TAB><seconds><TAB><branch><TAB>
-# <seconds inside the window><TAB><record identity> per step record of
-# <worktree>'s cache that ended inside the window, read through
-# scripts/step-record.sh, the cache's one reader.
+# step_rows <worktree> <branch> [<reader>]: <step><TAB><seconds><TAB>
+# <branch><TAB><seconds inside the window><TAB><record identity> per step
+# record of <worktree>'s cache that ended inside the window, read through
+# <reader>, by default scripts/step-record.sh, the cache's one reader.
 step_rows() {
   # The core refuses a --worktree other than the work tree the call runs in.
-  sr_list=$(cd -- "$1" && /bin/sh "$script_dir/step-record.sh" --worktree "$1" list --effective 2>/dev/null </dev/null) || return 1
+  sr_list=$(cd -- "$1" && /bin/sh "$script_dir/${3:-step-record.sh}" --worktree "$1" list --effective 2>/dev/null </dev/null) || return 1
   printf '%s\n' "$sr_list" | B=$2 SINCE=$SINCE awk -F '\t' "$ISO_AWK"'
     # A branch name may carry C1 control bytes git allows; they never reach
     # a terminal or the store.
@@ -730,7 +730,9 @@ EOF
         st_n=$((st_n + 1))
         continue
       fi
-      st_out=$(step_rows "${st_d%/.claude/steps}" "$st_branch") || {
+      # A reclaimed copy is no work tree, so the core, which reads only the
+      # work tree it runs in, refuses it; its files are read as written.
+      st_out=$(step_rows "${st_d%/.claude/steps}" "$st_branch" step-record-shell.sh) || {
         [ -d "$st_d" ] || continue
         unknown steps "cannot read the step records of $st_d"
         return 0
