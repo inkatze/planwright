@@ -2683,6 +2683,11 @@ assert_eq "an unread aside is kept, then finished by the next release" "release=
 assert_eq "and the first release says the aside would not read" "1" "$(grep -c 'would not read' "$tmp/hkaside.err")"
 assert_eq "and nothing is left behind" "0" "$(sg_left 'hk-aside.lock*')"
 rm -rf "$tmp"/hk-aside.lock* "$tmp/hkaside.err"
+# One already gone is reported as gone, never as kept.
+run_sh x '_pw_lock_restore_or_keep "$1/hk-gone.aside" "$1/hk-gone.lock"' >/dev/null 2>"$tmp/hkgone.err"
+assert_eq "a restore whose aside is gone says so" "1" "$(grep -c 'was gone' "$tmp/hkgone.err")"
+assert_eq "and claims to keep nothing" "0" "$(grep -c 'kept' "$tmp/hkgone.err")"
+rm -f "$tmp/hkgone.err"
 
 if [ "$failures" -eq 0 ]; then
   echo "All lock-lib tests passed."

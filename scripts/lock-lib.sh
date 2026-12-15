@@ -881,11 +881,16 @@ _pw_lock_link() {
 _pw_lock_restore_or_keep() {
   _pwk2_aside=$1
   _pwk2_path=$2
-  _pw_lock_read "$_pwk2_aside" || :
+  _pwk2_rc=0
+  _pw_lock_read "$_pwk2_aside" || _pwk2_rc=$?
   _pwk2_back=$_pw_lock_read_out
   if [ -n "$_pwk2_back" ] && _pw_lock_link "$_pwk2_back" "$_pwk2_path"; then
     _pw_lock_unlink "$_pwk2_aside" "$_pwk2_back" || :
     return 0
+  fi
+  if [ "$_pwk2_rc" -eq 1 ]; then
+    printf '%s\n' "lock-lib: a displaced lock was gone from $_pwk2_aside before it could be put back at $_pwk2_path" >&2
+    return 1
   fi
   if [ -z "$_pwk2_back" ]; then
     printf '%s\n' "lock-lib: a displaced lock at $_pwk2_aside would not read, so it was not put back at $_pwk2_path; it is kept there rather than deleted" >&2
