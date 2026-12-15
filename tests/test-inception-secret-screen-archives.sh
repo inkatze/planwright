@@ -756,6 +756,7 @@ chmod 755 "$oldstub/gitleaks"
 out="$(PATH="$oldstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$src/clean.md" 2>&1)"
 assert_eq "old gitleaks: a build without --ignore-gitleaks-allow is refused (exit 2)" "2" "$?"
 assert_contains "old gitleaks: the refusal names the version needed" "gitleaks 8.18.1 or later" "$out"
+assert_not_contains "old gitleaks: the version refusal stops there" "gitleaks could not run its self-check" "$out"
 # A build that has the flag but whose self-check fails for another reason is
 # refused without blaming its version.
 brokestub="$tmp/brokestub"
