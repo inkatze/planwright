@@ -306,10 +306,7 @@ func forgeWorld(t *testing.T) string {
 	// empty, it still refuses.
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		l := strings.ToLower(k)
-		if (strings.HasPrefix(k, "GIT_") && k != "GIT_CONFIG_NOSYSTEM") || (strings.HasSuffix(l, "_proxy") && l != "no_proxy") ||
-			strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || strings.HasPrefix(k, "SSH_ASKPASS") ||
-			strings.HasPrefix(k, "SSL_CERT_") || k == "CURL_CA_BUNDLE" {
+		if k != "GIT_CONFIG_NOSYSTEM" && (strings.HasPrefix(k, "GIT_") || push.RedirectingVar(k)) {
 			t.Setenv(k, "")
 			if err := os.Unsetenv(k); err != nil {
 				t.Fatal(err)

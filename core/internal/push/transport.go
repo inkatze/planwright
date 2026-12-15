@@ -117,16 +117,17 @@ var gitVars = map[string]bool{
 	"GIT_EDITOR": true, "GIT_PAGER": true, "GIT_OPTIONAL_LOCKS": true,
 }
 
-// otherVars change how git or the programs it runs reach a remote, load code
-// or trust a certificate.
+// otherVars change how git or the programs it runs reach a remote, load code,
+// trust a certificate or record session keys.
 var otherVars = map[string]bool{
 	"SSH_ASKPASS": true, "SSH_ASKPASS_REQUIRE": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "CURL_CA_BUNDLE": true,
+	"SSLKEYLOGFILE": true, "OPENSSL_CONF": true, "OPENSSL_ENGINES": true, "OPENSSL_MODULES": true, "GCONV_PATH": true,
 }
 
-// redirectingVar reports a variable that may change how a push is made: any
+// RedirectingVar reports a variable that may change how a push is made: any
 // git variable outside gitVars, any proxy variable but no_proxy, a dynamic
 // loader's, and otherVars.
-func redirectingVar(name string) bool {
+func RedirectingVar(name string) bool {
 	if strings.HasPrefix(name, "GIT_") {
 		return !gitVars[name]
 	}
@@ -147,7 +148,7 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 	names := slices.Sorted(maps.Keys(env.Vars))
 	for _, name := range names {
 		// Set but empty still counts: git reads some by presence alone.
-		if redirectingVar(name) {
+		if RedirectingVar(name) {
 			return refuse("the call's environment sets %s, which may redirect the push or change how it is made", name)
 		}
 	}
