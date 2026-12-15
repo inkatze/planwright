@@ -280,6 +280,10 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 		if refusal != nil {
 			return refusal, nil
 		}
+		var list []map[string]any
+		if json.Unmarshal([]byte(text), &list) != nil {
+			return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the comments file is not a list of review comments"), nil
+		}
 		comments = json.RawMessage(text)
 	}
 	if n != r.Row.PR {

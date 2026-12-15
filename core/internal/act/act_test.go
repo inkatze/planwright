@@ -197,6 +197,31 @@ func TestTheReviewVerb(t *testing.T) {
 	wantRefused(t, "a pull request the forge cannot read", refusal, err)
 }
 
+// A person's pull request takes a review with comments on the record for the
+// body and comments together; comments that are not a list are refused before
+// the record is spent.
+func TestAReviewWithCommentsOnAPersonsPullRequest(t *testing.T) {
+	f := &fakeForge{pulls: map[string]forge.Pull{"9": {Number: "9", Author: "octocat"}}}
+	good, bad := `[{"path":"a","line":1,"body":"x"}]`, `{"path":"a"}`
+	recs := records{
+		"a-1": {ID: "a-1", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00" + bad)},
+		"a-2": {ID: "a-2", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00" + good)},
+	}
+	r := &Runner{Row: workerRow(), Forge: f, Approvals: recs,
+		ReadFile: files(t, map[string]string{"body": "the body", "good": good, "bad": bad})}
+	refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "bad", "--approval", "a-1")
+	wantRefused(t, "comments that are not a list", refusal, err)
+	if _, kept := recs["a-1"]; !kept {
+		t.Error("a refused review spent its record")
+	}
+	if refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "good", "--approval", "a-2"); refusal != nil || err != nil {
+		t.Errorf("with the record: %v, %v", refusal, err)
+	}
+	if len(f.acts) != 1 || !strings.HasPrefix(f.acts[0], "review 9 the body [") {
+		t.Errorf("acts %q", f.acts)
+	}
+}
+
 func TestTheMessageAndReplyVerbs(t *testing.T) {
 	f := &fakeForge{thread: &forge.Thread{Repo: repoArg, Pull: "7"}}
 	recs := records{
