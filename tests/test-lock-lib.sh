@@ -2633,7 +2633,8 @@ out="$(run_sh x 'cd "$1" || exit 9
     case $* in *"#taken#"*)
       if [ ! -e ./hkpeer.mark ]; then
         : >./hkpeer.mark
-        command ln -s peer-token "$2"
+        for rm_path; do :; done
+        command ln -s peer-token "$rm_path"
       fi ;;
     esac
   }

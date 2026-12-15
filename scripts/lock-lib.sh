@@ -376,7 +376,7 @@ _pw_lock_read() {
 _pw_lock_unlink() {
   _pwun_try=0
   while [ "$_pwun_try" -lt 3 ]; do
-    ! rm -f "$1" 2>/dev/null || return 0
+    ! rm -f -- "$1" 2>/dev/null || return 0
     _pw_lock_read "$1"
     case $? in
       0) [ "$_pw_lock_read_out" = "$2" ] || return 0 ;;
