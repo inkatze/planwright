@@ -8,7 +8,7 @@
 # against that session's stream-json events.jsonl: one whose `cwd` is the
 # worktree, or one launched elsewhere whose events name its path (it vouches for
 # a Skill start and the Agent calls of the session holding that Skill call,
-# never the fix-round floor; find_sessions picks which are read). Faults:
+# never the fix-round floor; find_sessions and residual_scan pick them). Faults:
 #   - an in-session skill step starts on the second of its Skill tool call;
 #   - a polish or self-review recorded passed or applied has an Agent tool
 #     call inside its span;
