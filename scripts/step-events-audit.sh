@@ -270,34 +270,37 @@ named_rows() {
   done <"$1"
 }
 
+# events_why: have_events, or why, from the rows read into $work/events.tsv.
+events_why() {
+  if [ -s "$work/events.tsv" ]; then
+    have_events=1
+  elif [ -s "$work/files" ]; then
+    why='the session events carry no timestamps'
+  else
+    why='no session that names the worktree holds a timestamped Skill or Agent call'
+  fi
+}
+
 # read_events: $work/events.tsv from the own and named sessions' events, and
 # have_events, have_own, why, why_own and unreadable (jq is missing or failed,
 # so more sessions cannot change a verdict).
 read_events() {
   : >"$work/events.tsv"
   have_events=0 why='the session events are not reachable' have_own=0 unreadable=0
-  [ -n "$(command -v jq)" ] || unreadable=1
-  if [ -s "$work/files" ] || [ -s "$work/named" ]; then
-    if [ "$unreadable" -eq 1 ]; then
-      why='jq is not installed, so the session events cannot be read'
+  if [ -z "$(command -v jq)" ]; then
+    unreadable=1 why='jq is not installed, so the session events cannot be read'
+  elif [ -s "$work/files" ] || [ -s "$work/named" ]; then
+    ok=1
+    if [ -s "$work/files" ]; then
+      set --
+      while IFS= read -r f; do set -- "$@" "$f"; done <"$work/files"
+      events_rows true own "$@" >>"$work/events.tsv" || ok=0
+    fi
+    [ "$ok" -eq 0 ] || named_rows "$work/named" >>"$work/events.tsv" || ok=0
+    if [ "$ok" -eq 0 ]; then
+      unreadable=1 why='the session events cannot be parsed'
     else
-      ok=1
-      if [ -s "$work/files" ]; then
-        set --
-        while IFS= read -r f; do set -- "$@" "$f"; done <"$work/files"
-        events_rows true own "$@" >>"$work/events.tsv" || ok=0
-      fi
-      [ "$ok" -eq 0 ] || named_rows "$work/named" >>"$work/events.tsv" || ok=0
-      [ "$ok" -eq 1 ] || unreadable=1
-      if [ "$ok" -eq 0 ]; then
-        why='the session events cannot be parsed'
-      elif [ -s "$work/events.tsv" ]; then
-        have_events=1
-      elif [ -s "$work/files" ]; then
-        why='the session events carry no timestamps'
-      else
-        why='no session that names the worktree holds a timestamped Skill or Agent call'
-      fi
+      events_why
     fi
   fi
   # The fix-round floor, and the proof that a call is absent, rest on the
@@ -428,11 +431,7 @@ if [ "$unreadable" -eq 0 ] && [ -s "$work/claims" ] && since_stamp "$work/verdic
   residual_scan "$root" "$stamp" "$iso" >"$work/more"
   naming "$work/more" >"$work/more-named"
   if [ -s "$work/more-named" ] && named_rows "$work/more-named" >>"$work/events.tsv"; then
-    if [ -s "$work/events.tsv" ]; then
-      have_events=1
-    elif [ ! -s "$work/files" ]; then
-      why='no session that names the worktree holds a timestamped Skill or Agent call'
-    fi
+    events_why
     judge >"$work/verdicts"
     rc=$?
     [ "$rc" -le 1 ] || exit 4
