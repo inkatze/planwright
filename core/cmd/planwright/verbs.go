@@ -279,9 +279,12 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 	err = act.GitPusher("", env, check, out, errw)(ctx, "origin", ref+":"+ref,
 		act.Check{Row: row, Intent: in, URL: url, Remote: "origin", Home: home})
 	var exit *exec.ExitError
+	var stopped *act.RefusedError
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &stopped):
+		return die("%s", stopped.Refusal.Reason)
 	case errors.As(err, &exit) && exit.ExitCode() > 0:
 		return exit.ExitCode()
 	}

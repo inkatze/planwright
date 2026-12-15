@@ -42,7 +42,8 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 // GitPusher pushes from dir, with a pre-push hook of its own that runs check
 // (the core's pre-push check: a command and its leading arguments, to which
 // the context file and git's own hook arguments are added) and then the
-// repository's own pre-push hook. Git's output goes to out and errw.
+// repository's own pre-push hook, after holding the settings to the
+// transport check just before git starts. Git's output goes to out and errw.
 func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 	return func(ctx context.Context, remote, refspec string, c Check) error {
 		git := GitIn(ctx, dir, env)
@@ -72,17 +73,34 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 		if err := os.WriteFile(filepath.Join(tmp, "pre-push"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the hook must be executable, by its owner alone
 			return err
 		}
+		// git uses the settings to connect and authenticate before any hook
+		// runs, so they are held to the check once more as late as can be.
+		if refusal := settingsAgain(git, c, envLookup(env)); refusal != nil {
+			return &RefusedError{Refusal: refusal}
+		}
 		cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+tmp, "push", "--end-of-options", remote, refspec) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, errw
 		return cmd.Run()
 	}
 }
 
+// envLookup reads a variable from an environment list.
+func envLookup(env []string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		val, ok := "", false
+		for _, kv := range env {
+			if name, v, found := strings.Cut(kv, "="); found && name == k {
+				val, ok = v, true
+			}
+		}
+		return val, ok
+	}
+}
+
 // settingsAgain holds the settings git pushes under to the transport check
-// once more, so one written after the verb's check is caught. The call's
-// environment was judged by the verb; the hook's is git's own, so only the
-// variables that choose which files git reads are taken from it.
-func settingsAgain(git push.Git, c Check) *verb.Refusal {
+// once more. The call's environment was judged by the verb, so only the
+// variables that choose which files git reads are taken from lookup.
+func settingsAgain(git push.Git, c Check, lookup func(string) (string, bool)) *verb.Refusal {
 	v := c.Intent.Verb
 	out, err := git("", "config", "--list", "--show-scope", "--show-origin", "-z")
 	if err != nil {
@@ -94,21 +112,23 @@ func settingsAgain(git push.Git, c Check) *verb.Refusal {
 	}
 	vars := map[string]string{}
 	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"} {
-		if val, ok := os.LookupEnv(k); ok {
+		if val, ok := lookup(k); ok {
 			vars[k] = val
 		}
 	}
 	return push.Transport(v, c.Remote, settings, push.Env{Vars: vars, Home: c.Home})
 }
 
-// RefusedError is the pre-push check's refusal, which stops the push.
+// RefusedError is the push's own check refusing it, before git runs or in
+// the pre-push check, which stops the push.
 type RefusedError struct{ Refusal *verb.Refusal }
 
 func (e *RefusedError) Error() string { return e.Refusal.String() }
 
 // PrePush is the core's pre-push check: it holds the URL git resolved to the
 // one the verb checked and the remote's settings to the transport check
-// again, reads the refs git resolved for the push from stdin and holds them
+// again (which stops the ref send, not a connection git already made under
+// them), reads the refs git resolved for the push from stdin and holds them
 // to the context, and runs the repository's own pre-push hook with the same
 // arguments and input. git runs in the pushing checkout.
 func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader, git push.Git, out, errw io.Writer) error {
@@ -128,7 +148,9 @@ func PrePush(ctx context.Context, ctxFile string, args []string, stdin io.Reader
 		return &RefusedError{Refusal: verb.Refuse(hc.Intent.Verb, verb.ByVerb, hc.Intent.Verb,
 			"git resolved the push to %q, not the URL the verb checked; the same verb pushes once the remote is unchanged", got)}
 	}
-	if refusal := settingsAgain(git, hc.Check); refusal != nil {
+	// By now git has connected under the settings; a setting written since
+	// the pusher's own look is caught here only before the refs are sent.
+	if refusal := settingsAgain(git, hc.Check, os.LookupEnv); refusal != nil {
 		return &RefusedError{Refusal: refusal}
 	}
 	input, err := io.ReadAll(stdin)

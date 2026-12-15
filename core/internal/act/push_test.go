@@ -454,8 +454,9 @@ func TestThePrePushCheckHoldsGitsResolvedURL(t *testing.T) {
 	}
 }
 
-// A redirecting setting written after the verb's check and before git pushes
-// is caught by the pre-push check, which reads the settings again.
+// A redirecting setting written after the verb's check is caught before git
+// starts the push, which would already use it to connect; the pre-push check
+// reads the settings once more, for one written after that.
 func TestThePrePushCheckReadsTheSettingsAgain(t *testing.T) {
 	w := newWorld(t)
 	w.git(w.work, "switch", "-q", "-c", own)
@@ -465,8 +466,9 @@ func TestThePrePushCheckReadsTheSettingsAgain(t *testing.T) {
 	c := Check{Row: workerRow(), Intent: in, URL: w.origin, Remote: "origin", Home: w.home}
 	w.git(w.work, "config", "credential.helper", "!printf 'password=x\\n'")
 	before := w.refs()
-	if err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, c); err == nil {
-		t.Error("a push with a credential helper written after the check passed")
+	err := p(t.Context(), "origin", "refs/heads/"+own+":refs/heads/"+own, c)
+	if _, ok := errors.AsType[*RefusedError](err); !ok {
+		t.Errorf("a push with a credential helper written after the check was not refused before git ran: %v", err)
 	}
 	if after := w.refs(); !maps.Equal(before, after) {
 		t.Error("the refused push moved the forge")
