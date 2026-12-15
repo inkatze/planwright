@@ -68,5 +68,11 @@ for BODY in "$REPO_ROOT/scripts/step-record-shell.sh" "$REPO_ROOT/scripts/step-r
   one assert_defer "$b: new-run, under a timeout" "timeout 60 $BODY new-run"
   one assert_defer "$b: behind a step-context prefix" "PLANWRIGHT_STEP_WORKTREE=$WT $BODY new-run"
 done
+# The runner's own verbs pass through its shim, so these rows fail only if
+# the body itself is not refused.
+BODY=$REPO_ROOT/scripts/step-run-shell.sh
+each assert_defer "step-run-shell.sh: resolve" "$BODY resolve --run 000001 pre-pr --unattended"
+each assert_defer "step-run-shell.sh: audit" "$BODY audit --through pre-pr"
+each assert_defer "step-run-shell.sh: begin" "$BODY begin --run 000001 --point pre-ci --step x --owner 123"
 
 finish_suite worker-command-guard-stepcache-handtimed
