@@ -140,7 +140,7 @@ func TestTheCallCarriesOnlyWhatAPushMay(t *testing.T) {
 		"GIT_TRACE2_EVENT", "GIT_NEW_THING", "GIT_DIR", "Http_Proxy", "HTTP_PROXY",
 		"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
 		"DYLD_LIBRARY_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "SSLKEYLOGFILE",
-		"OPENSSL_CONF", "OPENSSL_ENGINES", "OPENSSL_MODULES", "GCONV_PATH",
+		"OPENSSL_CONF", "OPENSSL_ENGINES", "OPENSSL_MODULES", "GCONV_PATH", "GNUTLS_SYSTEM_PRIORITY_FILE",
 	} {
 		vars := map[string]string{"HOME": home, name: "x"}
 		if r := Transport(verb.Push, "origin", []Setting{origin()}, Env{Home: home, Vars: vars}); r == nil {

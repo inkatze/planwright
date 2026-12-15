@@ -122,6 +122,7 @@ var gitVars = map[string]bool{
 var otherVars = map[string]bool{
 	"SSH_ASKPASS": true, "SSH_ASKPASS_REQUIRE": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "CURL_CA_BUNDLE": true,
 	"SSLKEYLOGFILE": true, "OPENSSL_CONF": true, "OPENSSL_ENGINES": true, "OPENSSL_MODULES": true, "GCONV_PATH": true,
+	"GNUTLS_SYSTEM_PRIORITY_FILE": true,
 }
 
 // RedirectingVar reports a variable that may change how a push is made: any
