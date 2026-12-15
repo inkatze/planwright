@@ -480,10 +480,11 @@ func (c *call) offWrite(ctx context.Context) int {
 		}
 		body, err := os.ReadFile(path) //nolint:gosec // G304: a record file of the call's own run, checked above.
 		if err == nil {
-			err = put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
+			err = c.put(path, restamp(body, stampsOf(record{Type: "step"}, st, end)))
 		}
 		if err != nil {
-			return c.fail(exitFailed, err)
+			// Unstamped, the record carries the start the body was handed.
+			return c.fail(exitFailed, errors.Join(err, setAside(filepath.Dir(path), filepath.Base(path))))
 		}
 		if began {
 			_ = c.st.DropStepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])

@@ -161,6 +161,14 @@ func (c *call) runDirs() ([]string, error) {
 	return runs, nil
 }
 
+// put writes a record file through the call's writer.
+func (c *call) put(path string, body []byte) error {
+	if c.putFile != nil {
+		return c.putFile(path, body)
+	}
+	return put(path, body)
+}
+
 // put writes a file whole or not at all.
 func put(path string, body []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".core-*")

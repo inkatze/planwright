@@ -72,6 +72,9 @@ type Recorder struct {
 	// Replace replaces this process with a retained body, as execve does.
 	// Without it the body runs as a child.
 	Replace func(path string, argv, env []string) error
+
+	// putFile writes a record file; a test replaces it to make it fail.
+	putFile func(path string, body []byte) error
 }
 
 // call is one invocation of a script.

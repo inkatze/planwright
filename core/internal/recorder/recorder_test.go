@@ -627,6 +627,25 @@ func TestStampsLeftToTheCoreBeforeTheSwitchTurnsOn(t *testing.T) {
 	}
 }
 
+// A record the core cannot stamp after the body wrote it carries the start
+// the body was handed, which is no reading: it is set aside, not left.
+func TestARecordTheCoreCannotStampIsSetAside(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	run := f.must(StepRecord, "new-run")
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.rec.putFile = func(string, []byte) error { return errors.New("disk full") }
+	if rc, _, errw := f.run(StepRecord, write(run, "pre-ci", "lint", "passed")...); rc != exitFailed || !strings.Contains(errw, "disk full") {
+		t.Errorf("a write the core cannot stamp: exit %d, %q", rc, errw)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(run), "001-step-pre-ci.rec")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the unstamped record stands: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.runDir(run), foreign+"001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the unstamped record was not set aside: %v", err)
+	}
+}
+
 // The body's check of a caller's start is passed by a start off its clock by
 // more than its tolerance, off a whole minute both ways.
 func TestTheStartHandedToTheBody(t *testing.T) {
