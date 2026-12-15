@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # base-merge-test.sh — run one check on the unit's head merged with its base,
 # in a throwaway worktree under $TMPDIR (hooks off), or on an offload host
-# through fleet-remote.sh compute with --host. Never pushes; never touches the
-# unit's branch or worktree. A merge spelled by hand cannot be bound to the
-# session and prompts; this is the one shape the worker guard approves.
+# through fleet-remote.sh compute with --host. Pushes nothing to origin; never
+# touches the unit's branch or worktree. A hand-spelled merge cannot be bound
+# to the session and prompts; this is the one shape the worker guard approves.
 #
 # Head and base come from the session record, never an argument; with no
 # record, the current branch and origin's default branch.

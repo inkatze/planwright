@@ -478,7 +478,8 @@ covers:
   which builds the head merged with the base in a throwaway worktree under the
   session's scratch root, or ships it to an offload host through
   `scripts/fleet-remote.sh compute`, runs that one command there, and pushes
-  nothing. It reads the head and the base from the session record, never
+  nothing to origin (`--host` ships the merge to the offload host's clone
+  under a hidden ref, as every offloaded run does). It reads the head and the base from the session record, never
   from an argument.
 
 Each needs a session record naming the unit branch, the worktree and the PR
