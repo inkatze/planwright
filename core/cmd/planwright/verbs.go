@@ -250,9 +250,12 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 		return die("%s", refused)
 	}
 	ref := "refs/heads/" + current
-	head, err := act.GitIn(ctx, "", env)("", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
-	if err != nil {
-		return die("the branch %s has no commit to publish: %v", current, err)
+	head, err := act.Object(act.GitIn(ctx, "", env), ref+"^{commit}")
+	switch {
+	case err != nil:
+		return die("the branch %s cannot be read: %v", current, err)
+	case head == "":
+		return die("the branch %s has no commit to publish", current)
 	}
 	check, err := selfCheck()
 	if err != nil {
@@ -264,7 +267,7 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 	// through remote.origin.push, which can carry an amendment branch onto
 	// the spec branch.
 	row := &call.Session{ID: "kickoff-" + spec, Type: call.HeadlessWorker, Repo: repo, Branch: current}
-	in := push.Intent{Verb: verb.KickoffPublish, Branch: current, Head: strings.TrimSpace(head)}
+	in := push.Intent{Verb: verb.KickoffPublish, Branch: current, Head: head}
 	err = act.GitPusher("", env, check, out, errw)(ctx, "origin", ref+":"+ref,
 		act.Check{Row: row, Intent: in, URL: url, Remote: "origin", Home: operatorHome()})
 	var exit *exec.ExitError

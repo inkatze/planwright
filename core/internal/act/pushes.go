@@ -57,10 +57,12 @@ func (r *Runner) check(in push.Intent, url string) Check {
 
 var errNoGit = errors.New("the session's checkout cannot be read")
 
-// object resolves a ref to its object name, "" when the repository lacks it
+func (r *Runner) object(ref string) (string, error) { return Object(r.Git, ref) }
+
+// Object resolves a ref to its object name, "" when the repository lacks it
 // (git's exit 1); any other failure is an error.
-func (r *Runner) object(ref string) (string, error) {
-	out, err := r.Git("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+func Object(git push.Git, ref string) (string, error) {
+	out, err := git("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:

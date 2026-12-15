@@ -257,14 +257,12 @@ func TestAnObjectGitCannotReadIsAnError(t *testing.T) {
 		return exec.CommandContext(t.Context(), "sh", "-c", "exit "+code).Run()
 	}
 	for code, wantErr := range map[string]bool{"1": false, "128": true} {
-		r := &Runner{Git: func(string, ...string) (string, error) { return "", exitWith(code) }}
-		got, err := r.object("refs/heads/x")
+		got, err := Object(func(string, ...string) (string, error) { return "", exitWith(code) }, "refs/heads/x")
 		if got != "" || (err != nil) != wantErr {
 			t.Errorf("git exiting %s: %q, %v", code, got, err)
 		}
 	}
-	r := &Runner{Git: func(string, ...string) (string, error) { return "", errors.New("git could not start") }}
-	if _, err := r.object("refs/heads/x"); err == nil {
+	if _, err := Object(func(string, ...string) (string, error) { return "", errors.New("git could not start") }, "refs/heads/x"); err == nil {
 		t.Error("git that could not start read as a missing ref")
 	}
 }
