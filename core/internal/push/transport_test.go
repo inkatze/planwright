@@ -58,6 +58,16 @@ var redirects = map[string]Setting{
 	"a proxy for one URL":    {Key: "http.https://github.com/.proxy", Value: "http://evil.example"},
 	"a proxy for the remote": {Key: "remote.origin.proxy", Value: "http://evil.example"},
 	"a replaced receiver":    {Key: "remote.origin.receivepack", Value: "/tmp/receive"},
+	"a replaced uploader":    {Key: "remote.origin.uploadpack", Value: "/tmp/upload"},
+	"an askpass program":     {Key: "core.askpass", Value: "/tmp/askpass"},
+	"a credential helper":    {Key: "credential.helper", Value: "!/tmp/helper"},
+	"a helper for one URL":   {Key: "credential.https://github.com.helper", Value: "!/tmp/helper"},
+	"no certificate check":   {Key: "http.sslverify", Value: "false"},
+	"no check for one URL":   {Key: "http.https://github.com/.sslverify", Value: "false"},
+	"another certificate":    {Key: "http.sslcainfo", Value: "/tmp/ca.pem"},
+	"an extra header":        {Key: "http.extraheader", Value: "Authorization: x"},
+	"a header for one URL":   {Key: "http.https://github.com/.extraheader", Value: "Authorization: x"},
+	"an ssh variant":         {Key: "ssh.variant", Value: "simple"},
 }
 
 func at(scope, where string, s Setting) Setting {
@@ -121,7 +131,10 @@ func TestARedirectFromTheRepositoryOrTheCallIsRefused(t *testing.T) {
 // REQ-D1.15: the call's environment redirects too, and one that repoints the
 // user's or the system's configuration makes that file the call's.
 func TestARedirectFromTheEnvironmentIsRefused(t *testing.T) {
-	for _, name := range []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND"} {
+	for _, name := range []string{
+		"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_ASKPASS",
+		"GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy",
+	} {
 		env := Env{Home: home, Vars: map[string]string{"HOME": home, name: "/tmp/x"}}
 		r := Transport(verb.Push, "origin", []Setting{origin()}, env)
 		if r == nil {

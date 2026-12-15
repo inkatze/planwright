@@ -79,6 +79,8 @@ func redirecting(remote string, s Setting) string {
 			return "sends the push through a proxy"
 		case "receivepack":
 			return "replaces the program that receives the push"
+		case "uploadpack":
+			return "replaces the program that serves the remote's refs"
 		case "url":
 			if helperURL.MatchString(s.Value) {
 				return "hands the push to a remote helper"
@@ -95,8 +97,23 @@ func redirecting(remote string, s Setting) string {
 		return "sends the push through a proxy"
 	case strings.HasPrefix(s.Key, "url.") && (strings.HasSuffix(s.Key, ".insteadof") || strings.HasSuffix(s.Key, ".pushinsteadof")):
 		return "rewrites the remote's URL"
+	case s.Key == "core.askpass" || s.Key == "ssh.variant":
+		return "replaces how the push authenticates"
+	case strings.HasPrefix(s.Key, "credential."):
+		return "hands the push's credentials to a helper"
+	case strings.HasPrefix(s.Key, "http.") && (strings.Contains(s.Key, ".ssl") || strings.HasSuffix(s.Key, ".extraheader")):
+		return "changes how the push's connection is verified or what it sends"
 	}
 	return ""
+}
+
+// redirectingEnv names the variables that replace a push's transport, its
+// git programs, its credentials or its certificate check; a proxy variable
+// counts in either case.
+var redirectingEnv = []string{
+	"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_ASKPASS",
+	"GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH",
+	"http_proxy", "https_proxy", "all_proxy",
 }
 
 // Transport refuses a push to remote whose transport a setting redirects,
@@ -108,9 +125,14 @@ func Transport(v, remote string, settings []Setting, env Env) *verb.Refusal {
 	refuse := func(format string, args ...any) *verb.Refusal {
 		return verb.Refuse(v, verb.ByVerb, v, format+"; the same verb pushes once it is gone", args...)
 	}
-	for _, name := range []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND"} {
-		if env.Vars[name] != "" {
-			return refuse("the call's environment sets %s, which replaces the push's transport", name)
+	for name, value := range env.Vars {
+		if value == "" {
+			continue
+		}
+		for _, r := range redirectingEnv {
+			if name == r || (strings.HasSuffix(r, "_proxy") && strings.EqualFold(name, r)) {
+				return refuse("the call's environment sets %s, which redirects the push or replaces how it is made", name)
+			}
 		}
 	}
 	urls, called := 0, false
