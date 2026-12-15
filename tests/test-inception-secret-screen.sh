@@ -539,8 +539,9 @@ PATH="$cfgstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/cle
 scans=$(grep -e '--no-banner' "$tmp/gl-args.log" | grep -c -v planwright-canary)
 named=$(grep -e '--no-banner' "$tmp/gl-args.log" | grep -c -F -e "--config $REPO_ROOT/config/inception-gitleaks.toml")
 # A clean file is scanned twice (its plain-name copy, then under its own name),
-# and the staged run once.
-assert_eq "gitleaks config: every scan ran" "3" "$scans"
+# and the staged run twice: the staged scan, then the staged files' copies,
+# since this stub writes no report to vouch for any name it read.
+assert_eq "gitleaks config: every scan ran" "4" "$scans"
 scans=$(grep -c -e '--no-banner' "$tmp/gl-args.log")
 assert_eq "gitleaks config: every scan names planwright's config" "$scans" "$named"
 
@@ -729,7 +730,9 @@ assert_contains "folded run: the leak before the missing path is still reported"
 (cd "$repo" && PATH="$fastgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
 rc=$?
 assert_eq "folded run: a clean staged scan exits 0" "0" "$rc"
-assert_eq "folded run: a staged scan costs two gitleaks starts" "2" \
+# The fold, the staged scan, the probe for the names it skips and, since this
+# stub's probe reports no name, a run over every staged file's copy.
+assert_eq "folded run: a staged scan costs four gitleaks starts" "4" \
   "$(wc -l <"$FASTGL_LOG" | tr -d ' ')"
 
 # The fold is trusted only when its report names the canary. Anything else
@@ -878,7 +881,9 @@ EOF
   : >"$tmp/wrapgl.log"
   (cd "$repo" && PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
   assert_eq "real gitleaks: a clean staged scan exits 0" "0" "$?"
-  assert_eq "real gitleaks: a staged scan costs two starts" "2" \
+  # The fold, the staged scan and the probe for the names it skips; every
+  # staged name is one gitleaks reads, so no copy is screened.
+  assert_eq "real gitleaks: a staged scan costs three starts" "3" \
     "$(wc -l <"$tmp/wrapgl.log" | tr -d ' ')"
 else
   echo "ok: fold against real gitleaks skipped (gitleaks absent)"

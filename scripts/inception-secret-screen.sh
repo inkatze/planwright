@@ -453,6 +453,77 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     srrc=0
     # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
     gitleaks_run $gl_git --staged --no-banner --redact || srrc=$?
+    if [ "$srrc" -eq 0 ]; then
+      # The staged scan skips a file whose name gitleaks' default allowlist
+      # covers (node_modules/, an .svg, package-lock.json and more) and reads
+      # none of it. gitleaks itself is asked which staged names it skips: a
+      # scratch repository stages the canary under every one of them, and a
+      # name whose canary goes unreported has its staged blob screened as a
+      # lead-in copy, under a plain name. A probe that fails, or a report laid
+      # out otherwise, vouches for no name, so every staged file is copied;
+      # so does a gitleaks the fold did not show writing a report, which is
+      # not asked.
+      #
+      # One `<id><TAB><path>` per entry, the path as git quotes it. A
+      # submodule (mode 160000) records a commit id and holds no content.
+      git -c core.quotePath=true diff --cached --raw --no-abbrev --no-renames --no-relative \
+        --diff-filter=ACMRT >"$work/staged.raw" || exit 2
+      awk -F '\t' '{ split($1, m, " "); if (m[2] != "160000") print m[4] "\t" $2 }' \
+        "$work/staged.raw" >"$work/staged.list" || exit 2
+      : >"$work/probe.read"
+      if [ -s "$work/staged.list" ] && [ "$gl_fast" -eq 1 ]; then
+        # The probe's git runs must reach the scratch repository alone: an
+        # inherited GIT_INDEX_FILE (a hook gets one) would have update-index
+        # write the caller's index.
+        pvars=$(git rev-parse --local-env-vars) || pvars=
+        (
+          unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+          for pv in $pvars; do
+            unset "$pv"
+          done
+          git init -q "$work/probe" && cd "$work/probe" || exit 2
+          pid=$(git hash-object -w "$fold/planwright-canary.pem") || exit 2
+          awk -F '\t' -v id="$pid" '{ print "100644 " id "\t" $2 }' "$work/staged.list" \
+            | git update-index --index-info || exit 2
+          # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
+          gitleaks $gl_git --staged --no-banner --redact --config "$gl_config" \
+            --report-format json --report-path "$work/probe.json" >"$work/probe.out" 2>&1
+          exit 0
+        ) || :
+        # A name is read when the canary's key rule fired under it. A name
+        # the report escapes (a backslash in it) is not compared, so it is
+        # copied.
+        if [ -f "$work/probe.json" ] && [ ! -L "$work/probe.json" ]; then
+          awk '
+            /^[ \t]*"RuleID":/ { r = $0; sub(/^[^:]*:[ \t]*"/, "", r); sub(/".*$/, "", r) }
+            /^[ \t]*"File":/ {
+              f = $0; sub(/^[^:]*:[ \t]*"/, "", f); sub(/",?[ \t]*$/, "", f)
+              if (r == "private-key" && index(f, "\\") == 0) print f
+              r = ""
+            }
+          ' "$work/probe.json" >"$work/probe.read" 2>/dev/null || : >"$work/probe.read"
+        fi
+      fi
+      awk -F '\t' 'FILENAME == ARGV[1] { read[$0] = 1; next } !($2 in read)' \
+        "$work/probe.read" "$work/staged.list" >"$work/staged.unread" || exit 2
+      if [ -s "$work/staged.unread" ]; then
+        sc="$work/staged-copies"
+        # not-a-lock: scratch directories inside this run's own mktemp directory
+        mkdir "$sc" "$sc.names" "$sc/b.staged" "$sc.names/b.staged" || exit 2
+        sn=0
+        s_tab=$(printf '\t')
+        while IFS=$s_tab read -r s_id s_path; do
+          sn=$((sn + 1))
+          if ! { cat -- "$lead" && git cat-file blob "$s_id"; } >"$sc/b.staged/$sn.txt" 2>/dev/null; then
+            printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$s_path" '(unprintable path)'); refusing to pass it unscreened" >&2
+            exit 2
+          fi
+          printf '%s' "$s_path" >"$sc.names/b.staged/$sn" || exit 2
+        done <"$work/staged.unread"
+        screen_tree "$sc" "$sc.names" || srrc=$?
+      fi
+    fi
     case $srrc in
       0) exit 0 ;;
       1)

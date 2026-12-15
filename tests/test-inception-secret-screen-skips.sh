@@ -149,6 +149,24 @@ screen() {
   fi
 }
 
+# staged_screen <arm> <repo> — screen a repository's index; sets rc and out.
+staged_screen() {
+  rc=0
+  if [ "$1" = stub ]; then
+    out="$(cd "$2" && PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$?
+  else
+    out="$(cd "$2" && PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$?
+  fi
+}
+
+# new_repo <dir> — an empty git repository with an identity.
+new_repo() {
+  git init -q "$1" || exit 1
+  git -C "$1" config user.email fixture@example.invalid
+  git -C "$1" config user.name Fixture
+  git -C "$1" config commit.gpgsign false
+}
+
 for arm in $arms; do
   # --- names gitleaks' default allowlist covers, in a directory -------------
   # One directory holds every name: each finding names its file, so each name
@@ -217,6 +235,44 @@ for arm in $arms; do
   assert_eq "$arm: a name-keyed password behind a marker in a directory exits 1" "1" "$rc"
   assert_not_contains "$arm: the name-keyed password is redacted" "aabbcc""ddeeff" "$out"
   assert_contains "$arm: the name-keyed finding names the file" "/infra/main.tf:" "$out"
+
+  # --- names gitleaks' default allowlist covers, staged ---------------------
+  r="$tmp/$arm-names-repo"
+  new_repo "$r"
+  for name in $names; do
+    mkdir -p "$r/$(dirname "$name")"
+    key >"$r/$name"
+  done
+  plain >"$r/readme.md"
+  git -C "$r" add -A
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: staged keys under allowlisted names exit 1" "1" "$rc"
+  assert_not_contains "$arm: the staged keys are redacted" "$pk_body" "$out"
+  for name in $names; do
+    assert_contains "$arm: the staged finding names $name" "$name:" "$out"
+  done
+  for name in $names; do
+    plain >"$r/$name"
+  done
+  git -C "$r" add -A
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: clean staged files under allowlisted names exit 0" "0" "$rc"
+
+  # The probe stages under a scratch repository of its own; an inherited
+  # GIT_INDEX_FILE must not lead it to write the caller's index instead.
+  r="$tmp/$arm-altindex"
+  new_repo "$r"
+  key >"$r/logo.svg"
+  GIT_INDEX_FILE="$r/.git/alt-index" git -C "$r" add logo.svg
+  before=$(cksum <"$r/.git/alt-index")
+  rc=0
+  if [ "$arm" = stub ]; then
+    out="$(cd "$r" && GIT_INDEX_FILE="$r/.git/alt-index" PATH="$stub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$?
+  else
+    out="$(cd "$r" && GIT_INDEX_FILE="$r/.git/alt-index" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged 2>&1)" || rc=$?
+  fi
+  assert_eq "$arm: a key staged in an alternate index exits 1" "1" "$rc"
+  assert_eq "$arm: the alternate index is unchanged" "$before" "$(cksum <"$r/.git/alt-index")"
 done
 
 if [ "$failures" -ne 0 ]; then
