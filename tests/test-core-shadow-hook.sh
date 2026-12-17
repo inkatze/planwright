@@ -207,6 +207,27 @@ for ev in pretooluse permissiondenied; do
 done
 [ "$(cat "$tmp/working.root")" = "$(cd -P "$t" && pwd -P)" ] || fail "the executable was not given the entry's own tree as its root"
 
+# --- REQ-E1.11: the one answer passed on is the core's one-line refusal at
+# PreToolUse, which returns a question to its session; the same line at
+# another event, or with more than one line, is not.
+t=$tmp/returning
+new_tree "$t"
+deny='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"rewrite it: two asks"}}'
+cat >"$tmp/returning-exe" <<EOF
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' '$deny'
+[ ! -r "$tmp/returning.extra" ] || cat "$tmp/returning.extra"
+EOF
+install "$t" "$tmp/returning-home" "$tmp/returning-exe"
+run_w "$t" "$tmp/returning-home" pretooluse
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "$deny" ] || fail "a returned question: exit $rc, stdout '$(cat "$tmp/out")', want the refusal"
+run_w "$t" "$tmp/returning-home" permissiondenied
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal at the denial event reached stdout: $(cat "$tmp/out")"
+printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"allow"}}' >"$tmp/returning.extra"
+run_w "$t" "$tmp/returning-home" pretooluse
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal followed by an allow reached stdout: $(cat "$tmp/out")"
+
 # --- an event the entry does not know runs nothing and refuses nothing.
 rm -f "$tmp/working.args"
 for ev in '' posttooluse 'pretooluse extra'; do

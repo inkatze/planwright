@@ -19,6 +19,9 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -47,19 +50,24 @@ const (
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
+// registered are the slices whose live switches the mechanism holds.
+var registered = []liveswitch.Slice{
+	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
+}
+
 // hookCmd runs one harness hook event: it decides and logs, and prints no
-// decision. Every failure exits exitFailed, usage errors included: the
-// harness reads exit 2 from a hook as a refusal of the tool call, and a
-// shadow hook refuses nothing.
-func hookCmd(ctx context.Context, args []string, clk clock.Clock, errw io.Writer) int {
-	if err := runHook(ctx, args, clk); err != nil {
+// decision but the live question check's return of a question. Every failure
+// exits exitFailed, usage errors included: the harness reads exit 2 from a
+// hook as a refusal of the tool call, and a shadow hook refuses nothing.
+func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
+	if err := runHook(ctx, args, clk, out); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
 		return exitFailed
 	}
 	return exitOK
 }
 
-func runHook(ctx context.Context, args []string, clk clock.Clock) error {
+func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(hookUsage)
 	}
@@ -93,11 +101,58 @@ func runHook(ctx context.Context, args []string, clk clock.Clock) error {
 		},
 	}
 	if event == "pretooluse" {
+		if h.Questions, err = questions(clk, limit, *root, s); err != nil {
+			return errors.Join(err, s.Close())
+		}
+		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
 	return errors.Join(err, s.Close())
+}
+
+// questions is the question check over the store's live switch: its rules
+// read from root within the hook's time limit, and the must-allow set read
+// only when a refused question needs it.
+func questions(clk clock.Clock, limit time.Duration, root string, s *store.Store) (*corehook.Questions, error) {
+	m, err := liveswitch.New(s, liveswitch.Options{
+		Slices:      registered,
+		Window:      liveswitch.ConfigWindow(root),
+		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
+		MustAllow:   func() error { return mustAllowPasses(root) },
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &corehook.Questions{
+		Rules: func(ctx context.Context) (question.Rules, error) {
+			bounded, stop := within(ctx, clk, limit)
+			defer stop()
+			return question.Load(bounded, root)
+		},
+		Switch: m,
+		MustAllow: func(c call.Call) bool {
+			cases, _, err := mustallow.Load()
+			return err == nil && mustallow.Holds(cases, c)
+		},
+	}, nil
+}
+
+// mustAllowPasses runs the must-allow check over the engine as built.
+func mustAllowPasses(root string) error {
+	e, fixtures, err := build(root)
+	if err != nil {
+		return err
+	}
+	cases, _, err := mustallow.Load()
+	if err != nil {
+		return err
+	}
+	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
+		return errors.New(why)
+	}
+	return nil
 }
 
 // openStore opens the store at dir, or the installed executable's own when

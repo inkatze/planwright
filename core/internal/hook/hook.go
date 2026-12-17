@@ -1,11 +1,14 @@
 // Package hook is what the core does at a harness hook event while it runs in
 // shadow: it decides the call and logs the decision, and answers the harness
-// nothing, so no session's permission outcome changes.
+// nothing, so no session's permission outcome changes. The one answer it
+// gives is the question check's, returning a question bound for the operator
+// to its session, and only once that check's live switch is on.
 package hook
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +19,8 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/redact"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -29,6 +34,14 @@ const (
 // TierHarness is the tier of an entry recording a refusal the harness made,
 // not the engine.
 const TierHarness = "harness"
+
+// EventQuestion is the event of the question check's entry, written beside
+// the engine's entry for the same call. The shadow report, which compares
+// the engine with the shell guards, does not read it.
+const EventQuestion = "question"
+
+// TierQuestion is the tier of the question check's entry.
+const TierQuestion = "question-check"
 
 // MaxPayload is the most bytes of a hook payload that are read. A longer one
 // is cut there, which leaves it unreadable.
@@ -53,6 +66,29 @@ type Hook struct {
 	Getenv func(string) string
 	// Resolve says where a path a call writes really lands; nil resolves none.
 	Resolve func(string) (string, bool)
+	// Questions is the check a question bound for the operator passes; nil
+	// checks none.
+	Questions *Questions
+	// Out takes the hook's answer to the harness; nil answers nothing.
+	Out io.Writer
+}
+
+// Questions is the question check as the hook runs it.
+type Questions struct {
+	// Rules reads the rules the check applies.
+	Rules func(context.Context) (question.Rules, error)
+	// Switch is the check's live switch.
+	Switch Switch
+	// MustAllow reports whether the must-allow set holds the call; nil holds
+	// none.
+	MustAllow func(call.Call) bool
+}
+
+// Switch is what the hook asks of a slice's live switch.
+type Switch interface {
+	Rebase(ctx context.Context, slice, version string) error
+	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
+	Live(ctx context.Context, slice, program string) bool
 }
 
 // Read reads a payload up to MaxPayload.
@@ -121,7 +157,82 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	return h.Store.LogDecision(ctx, j.entry)
+	err := h.Store.LogDecision(ctx, j.entry)
+	if j.call.Tool == question.Tool && h.Questions != nil {
+		err = errors.Join(err, h.ask(ctx, j))
+	}
+	return err
+}
+
+// ask runs the question check on a question bound for the operator: logged
+// always, held only while the check's switch is live, and then returned to
+// its session with the reasons.
+func (h *Hook) ask(ctx context.Context, j judged) error {
+	q := h.Questions
+	e := j.entry
+	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
+	program := ""
+	if j.row != nil {
+		program = j.row.Program
+	}
+	var errs []error
+	var v question.Verdict
+	// A check whose version did not reach the switch holds nothing on what it
+	// read, save that a live check that cannot read its rules shows no
+	// question unchecked.
+	var holds bool
+	rules, unread := q.Rules(ctx)
+	switch {
+	case unread != nil:
+		errs = append(errs, unread)
+		v.Reasons = []string{"the question check cannot read its rules: " + unread.Error()}
+		e.Outcome, holds = string(engine.Ask), true
+	default:
+		v = rules.Check(j.call.Input)
+		e.Outcome = string(engine.Allow)
+		if v.Refused() {
+			e.Outcome = string(engine.Deny)
+		}
+		err := q.Switch.Rebase(ctx, question.Slice, rules.Digest)
+		holds = err == nil
+		if err == nil {
+			err = q.observe(ctx, j.call, e.Kind, v)
+		}
+		errs = append(errs, err)
+	}
+	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
+	errs = append(errs, h.Store.LogDecision(ctx, e))
+	if v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program) {
+		errs = append(errs, returned(h.Out, v.Reasons))
+	}
+	return errors.Join(errs...)
+}
+
+// observe adds the verdict to the check's shadow record: unclean only when it
+// refused a question the must-allow set holds.
+func (q *Questions) observe(ctx context.Context, c call.Call, kind string, v question.Verdict) error {
+	differs := ""
+	if v.Refused() && q.MustAllow != nil && q.MustAllow(c) {
+		differs = liveswitch.MustAllowRefusal
+	}
+	if !call.KnownType(kind) {
+		kind = ""
+	}
+	return q.Switch.Observe(ctx, question.Slice, liveswitch.Observation{SessionType: kind, Differs: differs})
+}
+
+// returned answers the harness with the question refused, the reasons going
+// back to the session that asked it.
+func returned(w io.Writer, reasons []string) error {
+	type output struct {
+		Event    string `json:"hookEventName"`
+		Decision string `json:"permissionDecision"`
+		Reason   string `json:"permissionDecisionReason"`
+	}
+	return json.NewEncoder(w).Encode(struct {
+		Out output `json:"hookSpecificOutput"`
+	}{output{"PreToolUse", "deny", "planwright's question check returned this question for you to rewrite before the operator sees it: " +
+		clip(strings.Join(reasons, "; "), maxReason)}})
 }
 
 // PermissionDenied records the harness refusing a core verb the engine

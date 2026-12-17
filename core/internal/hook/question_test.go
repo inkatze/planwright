@@ -1,0 +1,341 @@
+package hook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// rulesOf is the check applying the given rules, as the block would name it.
+func rulesOf(t *testing.T, ids ...string) question.Rules {
+	t.Helper()
+	var lines []string
+	for _, id := range ids {
+		lines = append(lines, strings.Join([]string{"rule", id, "Selectors with recommendations", "test", question.CodeHome, "f", "c"}, "\t"))
+	}
+	r, err := question.FromEntries(strings.Join(lines, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+var allRules = []string{question.NoIdentifiers, question.NoSectionTags, question.OneAsk, question.OptionConsequence}
+
+// fakeSwitch records what the hook tells the live switch.
+type fakeSwitch struct {
+	live     bool
+	versions []string
+	seen     []liveswitch.Observation
+}
+
+func (f *fakeSwitch) Rebase(_ context.Context, slice, version string) error {
+	if slice != question.Slice {
+		return errors.New("wrong slice")
+	}
+	f.versions = append(f.versions, version)
+	return nil
+}
+
+func (f *fakeSwitch) Observe(_ context.Context, slice string, o liveswitch.Observation) error {
+	if slice != question.Slice {
+		return errors.New("wrong slice")
+	}
+	f.seen = append(f.seen, o)
+	return nil
+}
+
+func (f *fakeSwitch) Live(context.Context, string, string) bool { return f.live }
+
+// questionCall is a question call whose options conform, asking q.
+func questionCall(t *testing.T, q string) []byte {
+	t.Helper()
+	return payload(t, map[string]any{
+		"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": question.Tool, "tool_use_id": "toolu_q",
+		"tool_input": map[string]any{"questions": []any{map[string]any{
+			"question": q, "header": "Pick", "multiSelect": false,
+			"options": []any{
+				map[string]any{"label": "Keep the order", "description": "Nothing moves; it does not shorten the wait."},
+				map[string]any{"label": "Run it first", "description": "The release starts sooner, but only when the runner is free."},
+			},
+		}}},
+	})
+}
+
+const goodQuestion = "Which job should run first tonight?"
+
+func questionEntries(t *testing.T, s *store.Store) []store.DecisionEntry {
+	t.Helper()
+	var out []store.DecisionEntry
+	for _, e := range logged(t, s) {
+		if e.Event == EventQuestion {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+type asked struct {
+	*Hook
+	sw  *fakeSwitch
+	out *bytes.Buffer
+}
+
+func newAsked(t *testing.T, vars map[string]string, rules question.Rules, mustAllow bool) asked {
+	t.Helper()
+	sw := &fakeSwitch{}
+	out := &bytes.Buffer{}
+	h := &Hook{Store: open(t), Decide: floorOnly(), Getenv: env(vars), Out: out, Questions: &Questions{
+		Rules:     func(context.Context) (question.Rules, error) { return rules, nil },
+		Switch:    sw,
+		MustAllow: func(call.Call) bool { return mustAllow },
+	}}
+	return asked{h, sw, out}
+}
+
+// REQ-E1.11: with the live switch off, a failing question is logged with its
+// reasons and not held: the hook answers the harness nothing.
+func TestAFailingQuestionInShadowIsLoggedNotHeld(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	in := questionCall(t, "Does REQ-E1.11 hold? Or not?")
+	if err := a.PreToolUse(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if a.out.Len() != 0 {
+		t.Errorf("a question was held with the switch off: %s", a.out)
+	}
+	es := questionEntries(t, a.Store)
+	if len(es) != 1 {
+		t.Fatalf("logged %d question entries, want 1", len(es))
+	}
+	e := es[0]
+	if e.Outcome != "deny" || e.Tier != TierQuestion || e.Class != question.Slice || e.ToolUse != "toolu_q" ||
+		!strings.Contains(e.Reason, question.NoIdentifiers) || !strings.Contains(e.Reason, question.OneAsk) {
+		t.Errorf("the question logged %+v", e)
+	}
+	if len(logged(t, a.Store)) != 2 {
+		t.Error("the engine's own entry for the call is not beside the question's")
+	}
+	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != "" || len(a.sw.versions) != 1 || a.sw.versions[0] != rulesOf(t, allRules...).Digest {
+		t.Errorf("the switch saw %+v under versions %v", a.sw.seen, a.sw.versions)
+	}
+}
+
+// REQ-E1.11: once live, a failing question is returned to its session with
+// the reason, and a conforming one passes untouched.
+func TestALiveCheckReturnsAFailingQuestion(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.sw.live = true
+	if err := a.PreToolUse(context.Background(), questionCall(t, "[Risks] "+goodQuestion)); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Out struct {
+			Event    string `json:"hookEventName"`
+			Decision string `json:"permissionDecision"`
+			Reason   string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(a.out.Bytes(), &got); err != nil {
+		t.Fatalf("the answer %q is not one JSON object: %v", a.out, err)
+	}
+	if got.Out.Event != "PreToolUse" || got.Out.Decision != "deny" || !strings.Contains(got.Out.Reason, question.NoSectionTags) ||
+		!strings.Contains(got.Out.Reason, "[Risks]") || !strings.Contains(got.Out.Reason, "rewrite") {
+		t.Errorf("the answer %+v does not return the question with its reason", got.Out)
+	}
+	a.out.Reset()
+	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
+		t.Fatal(err)
+	}
+	if a.out.Len() != 0 {
+		t.Errorf("a conforming question was held: %s", a.out)
+	}
+	if es := questionEntries(t, a.Store); len(es) != 2 || es[1].Outcome != "allow" || es[1].Reason != "" {
+		t.Errorf("the conforming question logged %+v", es)
+	}
+}
+
+// REQ-E1.11: a question a launched session asks, which mission control
+// relays to the operator, is checked like a selector question.
+func TestARelayedQuestionIsCheckedLikeASelector(t *testing.T) {
+	for _, typ := range []string{call.HeadlessWorker, call.TmuxSession, call.MissionControl} {
+		t.Run(typ, func(t *testing.T) {
+			vars := map[string]string{"PLANWRIGHT_FLEET_STATE_DIR": t.TempDir()}
+			maps.Copy(vars, profiles[typ].env)
+			if typ == call.MissionControl {
+				// Mission control is marked by its fleet mark; the profile's
+				// environment alone reads as a headless worker.
+				s := open(t)
+				if err := s.PutSession(context.Background(), store.Session{ID: sid, Type: call.MissionControl, Program: "planwright"}); err != nil {
+					t.Fatal(err)
+				}
+				a := newAsked(t, vars, rulesOf(t, allRules...), false)
+				a.Store = s
+				a.sw.live = true
+				check(t, a, typ)
+				return
+			}
+			a := newAsked(t, vars, rulesOf(t, allRules...), false)
+			a.sw.live = true
+			check(t, a, typ)
+		})
+	}
+}
+
+func check(t *testing.T, a asked, typ string) {
+	t.Helper()
+	if err := a.PreToolUse(context.Background(), questionCall(t, "Is D-33 settled?")); err != nil {
+		t.Fatal(err)
+	}
+	es := questionEntries(t, a.Store)
+	if len(es) != 1 || es[0].Kind != typ || es[0].Outcome != "deny" {
+		t.Errorf("the %s question logged %+v", typ, es)
+	}
+	if !strings.Contains(a.out.String(), "deny") {
+		t.Errorf("the %s question was not returned", typ)
+	}
+	if len(a.sw.seen) != 1 || a.sw.seen[0].SessionType != typ {
+		t.Errorf("the switch saw %+v", a.sw.seen)
+	}
+}
+
+// A refused question the must-allow set holds is the window's one unclean
+// result.
+func TestARefusedMustAllowQuestionIsUnclean(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), true)
+	if err := a.PreToolUse(context.Background(), questionCall(t, "Is D-33 settled?")); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != liveswitch.MustAllowRefusal {
+		t.Errorf("the switch saw %+v, want a must-allow refusal", a.sw.seen)
+	}
+	b := newAsked(t, nil, rulesOf(t, allRules...), true)
+	if err := b.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.sw.seen) != 1 || b.sw.seen[0].Differs != "" {
+		t.Errorf("a passing question the set holds was unclean: %+v", b.sw.seen)
+	}
+}
+
+// Only a question is checked.
+func TestOtherToolsAreNotQuestions(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.sw.live = true
+	in := payload(t, map[string]any{"session_id": sid, "tool_name": "Bash", "tool_input": map[string]any{"command": "echo 'Is D-33 settled? Or not?'"}})
+	if err := a.PreToolUse(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if len(questionEntries(t, a.Store)) != 0 || a.out.Len() != 0 || len(a.sw.seen) != 0 {
+		t.Error("a shell call was checked as a question")
+	}
+}
+
+// A check that cannot read its rules logs why and, while live, returns the
+// question rather than show it unchecked; in shadow it holds nothing.
+func TestUnreadableRules(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		a := newAsked(t, nil, question.Rules{}, false)
+		a.Questions.Rules = func(context.Context) (question.Rules, error) { return question.Rules{}, errors.New("no rule file") }
+		a.sw.live = live
+		err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion))
+		if err == nil || !strings.Contains(err.Error(), "no rule file") {
+			t.Errorf("live=%v: the error %v does not name the unreadable rules", live, err)
+		}
+		es := questionEntries(t, a.Store)
+		if len(es) != 1 || es[0].Outcome != "ask" || !strings.Contains(es[0].Reason, "cannot read its rules") {
+			t.Errorf("live=%v: logged %+v", live, es)
+		}
+		if held := a.out.Len() != 0; held != live {
+			t.Errorf("live=%v: held=%v", live, held)
+		}
+		if len(a.sw.versions) != 0 || len(a.sw.seen) != 0 {
+			t.Errorf("live=%v: an unread check was recorded on the switch", live)
+		}
+	}
+}
+
+// mechanism is the live switch as the executable registers the check.
+func mechanism(t *testing.T, s *store.Store) *liveswitch.Mechanism {
+	t.Helper()
+	m, err := liveswitch.New(s, liveswitch.Options{
+		Slices:      []liveswitch.Slice{{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath}},
+		Window:      func(context.Context, string) (time.Duration, error) { return 72 * time.Hour, nil },
+		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
+		MustAllow:   func() error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// REQ-E1.11, REQ-H1.5: over the real switch, a question is held only once the
+// core turned the switch on after a clean window, and a change to the rule
+// block changes the verdict and returns the check to shadow.
+func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
+	clk := clock.NewFake(epoch)
+	s, err := store.Open(context.Background(), store.Options{Dir: t.TempDir() + "/core", BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	m := mechanism(t, s)
+	rules := rulesOf(t, allRules...)
+	out := &bytes.Buffer{}
+	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil), Out: out, Questions: &Questions{
+		Rules:  func(context.Context) (question.Rules, error) { return rules, nil },
+		Switch: m,
+	}}
+	twoAsks := questionCall(t, "Should the slow job run first? Or should it wait?")
+	run := func() {
+		t.Helper()
+		out.Reset()
+		if err := h.PreToolUse(context.Background(), twoAsks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	clk.Advance(72*time.Hour - time.Second)
+	if _, err := m.Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if out.Len() != 0 {
+		t.Fatal("a question was held before the window closed")
+	}
+	clk.Advance(time.Second)
+	if _, err := m.Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if !strings.Contains(out.String(), question.OneAsk) {
+		t.Fatalf("the live check did not return two asks: %q", out)
+	}
+	rules = rulesOf(t, question.NoIdentifiers, question.NoSectionTags, question.OptionConsequence)
+	run()
+	if out.Len() != 0 {
+		t.Errorf("two asks were held after the block dropped the rule: %q", out)
+	}
+	if m.Live(context.Background(), question.Slice, "") {
+		t.Error("a changed check stayed live")
+	}
+	es, err := s.Decisions(context.Background(), epoch, clk.Now().Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := es[len(es)-1]; last.Event != EventQuestion || last.Outcome != "allow" {
+		t.Errorf("the changed check's verdict logged %+v", last)
+	}
+}
