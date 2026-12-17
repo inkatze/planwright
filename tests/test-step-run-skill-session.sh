@@ -217,6 +217,15 @@ rc=$?
 # planted between that check and the link, which no test reaches.
 verdict $? "a symlink at the claim refuses end before anything is linked into it" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$cl"
+r=$(sr new-run)
+srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
+pf="$wt/.claude/steps/$r/runner-pending-convergence-tidy"
+printf 'state\tnone\nkind\tprompt\n' >"$pf"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 4 ] && grep -qF "remove $pf" "$tmp/err" && [ -f "$pf" ] && [ -z "$(step_recs "$r" convergence)" ]
+verdict $? "a leftover prompt-kind pending begin names itself for removal by hand" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$pf"
 
 # --- only an in-session skill row takes begin and end --------------------------
 fresh
