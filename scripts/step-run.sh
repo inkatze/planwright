@@ -111,7 +111,9 @@
 #           judges the outcome against the head move and the events audit the
 #           start against the Skill call. The claim is spent whether or not
 #           the record is written; a begin whose session died is closed with
-#           end --outcome failed. --exit and --timed-out are a command's,
+#           end --outcome failed. Begin and end both refuse while the claim
+#           exists; one a killed end left is removed by hand once no end of
+#           the step runs. --exit and --timed-out are a command's,
 #           --outcome a skill's. A prompt step, or a skill hosted isolated
 #           whose session could not be spawned, keeps the hand-written record.
 # audit     read-only: compare the configured cadence with the records, so a
@@ -205,8 +207,8 @@
 # succeeded · 1 the step failed or halted (its record written) · 2 usage, a
 # refused argument, a row that is not a resolved step of the verb's hosting
 # and kind (nothing recorded or taken), a skill record step-record.sh refused
-# (its begin spent), a skill end whose begin is claimed already (nothing
-# spent), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
+# (its begin spent), a skill begin or end while the step's begin is claimed
+# (nothing spent), a misspelled PLANWRIGHT_STEP_* name on any verb but resolve, an
 # exported context that disagrees with git on any verb but audit, or a broken
 # install missing step-context.sh · 4 a record, state, or slot operation failed (a release that fails
 # after the record is written included) · 128+n a signal stopped `command`.

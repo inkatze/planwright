@@ -70,9 +70,10 @@ queued forks) with the head moved since begin is `applied`, unmoved `passed`;
 a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
 `halted`; every other safety stop, the iteration cap or one the parent set
 included, is `failed`. A refused `end` spends the begin once it has claimed
-it (step-record.sh refused the record): its message goes into the handoff,
-and the step is not ended again. An `end` refused for its arguments, before
-the claim, is corrected and run again. The point's completion record
+it (the record refused or unwritten): its message goes into the handoff, and
+the step is not ended again. One refused before the claim
+spends nothing: wrong arguments are corrected and run again; a claim already
+held goes into the handoff with its path. The point's completion record
 stays the parent's.
 
 ## Pre-flight
