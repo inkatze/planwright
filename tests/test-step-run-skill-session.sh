@@ -198,12 +198,13 @@ printf 'held\n' >"$cl"
 srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
 rc=$?
 [ "$rc" -eq 2 ] && [ -z "$(step_recs "$r" convergence)" ] && grep -q 'is claimed' "$tmp/err" \
-  && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && [ "$(cat "$cl")" = held ]
+  && grep -qF "$cl" "$tmp/err" && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && [ "$(cat "$cl")" = held ]
 verdict $? "end refuses a begin another end has claimed, spending and storing nothing" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy"
 srun begin --run "$r" --point convergence --step tidy >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && grep -q 'is claimed' "$tmp/err"
+[ "$rc" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && grep -q 'is claimed' "$tmp/err" \
+  && grep -qF "$cl" "$tmp/err"
 verdict $? "begin refuses while a leftover claim would block its end" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$cl"
 srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
