@@ -49,6 +49,12 @@ func TestTheCacheStaysTheOneTheCallOpened(t *testing.T) {
 	defer func() { _ = c.dir.Close() }()
 	cache := filepath.Join(f.wt, ".claude", "steps")
 	away := t.TempDir()
+	// A mark's file is removed as soon as it is read, so only a directory
+	// nothing can be created in shows that no mark went through the link.
+	if err := os.Chmod(away, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(away, 0o700) })
 	if err := os.Rename(cache, cache+".real"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +82,26 @@ func TestTheCacheStaysTheOneTheCallOpened(t *testing.T) {
 	}
 	if err := c.put(filepath.Join("000009", "001-step-pre-ci.rec"), nil); err == nil || !strings.Contains(err.Error(), "link") {
 		t.Errorf("a put into a linked run directory: %v", err)
+	}
+}
+
+// With no record cache yet, an off begin names no run there and a stamp-free
+// off write is the body's to answer.
+func TestAnOffCallWithNoCache(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	if _, err := os.Lstat(filepath.Join(f.wt, ".claude", "steps")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the fixture already has a cache: %v", err)
+	}
+	f.refused([]string{"--run: no such run"}, StepRecord, "begin", "--run", "000001", "--point", "pre-ci", "--step", "lint")
+	replaced := false
+	f.rec.Replace = func(string, []string, []string) error {
+		replaced = true
+		return errors.New("stopped here")
+	}
+	f.run(StepRecord, write("000001", "pre-ci", "lint", "passed")...)
+	if !replaced {
+		t.Error("a stamp-free write with no cache was not handed to the body")
 	}
 }
 

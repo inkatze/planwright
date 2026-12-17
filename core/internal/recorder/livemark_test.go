@@ -59,7 +59,10 @@ func TestAWriteDuringTheReconcileIsAnotherCalls(t *testing.T) {
 	}
 	other := filepath.Join(later, "001-step-pre-ci.rec")
 	c.putFile = func(name string, body []byte) error {
-		for {
+		for i := 0; ; i++ {
+			if i == tickTries {
+				return errors.New("the filesystem's clock did not move")
+			}
 			at, err := c.fsNow()
 			if err != nil {
 				return err
