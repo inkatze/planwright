@@ -213,7 +213,9 @@ ln -s "$tmp/claimdir" "$cl"
 srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
 rc=$?
 [ "$rc" -eq 2 ] && [ -z "$(ls "$tmp/claimdir")" ] && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
-verdict $? "a symlink at the claim is never followed into a directory" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+# The check before the link refuses this; `ln -n` covers only a symlink
+# planted between that check and the link, which no test reaches.
+verdict $? "a symlink at the claim refuses end before anything is linked into it" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$cl"
 
 # --- only an in-session skill row takes begin and end --------------------------
