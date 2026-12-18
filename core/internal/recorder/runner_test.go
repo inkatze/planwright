@@ -312,6 +312,9 @@ func TestARecordPlantedInAReplacedCacheIsSetAside(t *testing.T) {
 	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 0 {
 		t.Errorf("the store took a planted record: %+v, %v", sr, err)
 	}
+	if _, err := os.Lstat(filepath.Join(f.wt, ".claude", "steps", liveMark)); err != nil {
+		t.Errorf("the replaced cache lost the live mark: %v", err)
+	}
 }
 
 // A body that swaps the worktree for a link to another checkout fails the

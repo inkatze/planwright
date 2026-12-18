@@ -60,6 +60,9 @@ func (c *call) live(ctx context.Context) int {
 		c.dir = nil
 		_, rerr := c.cacheRoot()
 		if rerr == nil {
+			rerr = c.markLive()
+		}
+		if rerr == nil {
 			rerr = c.markPast()
 		}
 		if rerr == nil {
