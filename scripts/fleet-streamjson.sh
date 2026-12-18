@@ -5422,6 +5422,8 @@ pending_probe() {
     if pp_now=$(now_epoch 2>/dev/null) && [ "$pp_deadline" -gt "$pp_bound" ]; then
       pp_left=$((pp_deadline - pp_now))
       [ "$pp_left" -ge 1 ] || pp_left=1
+      # A clock stepped back between reads must not stretch a probe.
+      [ "$pp_left" -le "$pp_bound" ] || pp_left=$pp_bound
     fi
     input_unread "$pp_dir" "$pp_left" &
     pp_jobs="$pp_jobs $!/$pp_w"

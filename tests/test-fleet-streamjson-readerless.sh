@@ -460,4 +460,36 @@ grep -q 'sjr13' "$tmp/r13.err" && grep -q 'could not probe' "$tmp/r13.err" \
 release_writer
 echo "ok: r13 a worker directory that takes no probe marker is reported"
 
+# ---------------------------------------------------------------------------
+# r14: a probe never waits longer than the bound, even when the clock steps
+#      back between reads.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r14bin"
+# Each `date +%s` reads 100s earlier than the last.
+cat >"$tmp/r14bin/date" <<EOF
+#!/bin/sh
+case \${1:-} in
+  +%s)
+    n=\$(cat "$tmp/r14.n" 2>/dev/null || printf 2000000000)
+    printf '%s\n' "\$((n - 100))" >"$tmp/r14.n"
+    printf '%s\n' "\$n"
+    ;;
+  *) exec $(command -v date) "\$@" ;;
+esac
+EOF
+chmod +x "$tmp/r14bin/date"
+home="$tmp/h14"
+for r14_w in sjr14a sjr14b; do
+  w=$(stub_worker "$home" "$r14_w")
+  make_readerless "$w/in.fifo"
+  release_writer
+done
+start=$(date +%s)
+bounded "$tmp/r14.out" "$tmp/r14.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" \
+  "PATH=$tmp/r14bin:$PATH" -- pending
+took=$(($(date +%s) - start))
+[ "$bounded_rc" = 0 ] || fail "r14: pending must exit 0 under a clock stepping back, got $bounded_rc"
+[ "$took" -le 10 ] || fail "r14: a probe outlived its 3s bound under a clock stepping back (${took}s)"
+echo "ok: r14 a probe never outlives the bound"
+
 assert_nothing_left_running
