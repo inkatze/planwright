@@ -15,6 +15,8 @@
 #       whole frame: only the open is bounded, never the write.
 #   r6: the knob is resolved once, before the journal lock (once per `pending`
 #       run), with the resolver's stderr silenced.
+#   r7: the open marker lives in the worker's own directory, so a TMPDIR that
+#       cannot take it does not fail the answer.
 #
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
@@ -285,5 +287,23 @@ grep -q '^-- input pipe has no reader' "$tmp/r6p.out" || fail "r6: pending must 
 [ "$(wc -l <"$tmp/r6p.count" | tr -d ' ')" = 1 ] || fail "r6: a pending run must resolve the knob once, got $(wc -l <"$tmp/r6p.count")"
 release_writer
 echo "ok: r6 the knob is resolved once, before the lock, its stderr silenced"
+
+# ---------------------------------------------------------------------------
+# r7: the open marker is the worker directory's scratch, not TMPDIR's.
+# ---------------------------------------------------------------------------
+home="$tmp/h7"
+w=$(stub_worker "$home" sjr7)
+start_reader "$w/in.fifo" "$tmp/r7.got"
+hold_writer "$w/in.fifo"
+bounded "$tmp/r7.out" "$tmp/r7.err" senv "$home" "$tmp" "$knob" "TMPDIR=$tmp/absent" -- answer sjr7 "$req_perm" --allow
+[ "$bounded_rc" = 0 ] || fail "r7: an answer must not need TMPDIR, got $bounded_rc: $(cat "$tmp/r7.err")"
+grep -qx "answered sjr7 $req_perm" "$tmp/r7.out" || fail "r7: the answer must report answered, got: $(cat "$tmp/r7.out")"
+release_writer
+wait "$reader_pid" 2>/dev/null
+set +f
+for r7_f in "$w"/.frame.*; do
+  [ ! -e "$r7_f" ] || fail "r7: the answer left scratch behind: $r7_f"
+done
+echo "ok: r7 the open marker lives in the worker's directory and is cleared"
 
 assert_nothing_left_running

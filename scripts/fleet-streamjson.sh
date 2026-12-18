@@ -1109,7 +1109,8 @@ input_write_bound() {
 # giving up on the open after <secs>, then copy the frame through it; an empty
 # <frame-file> writes nothing, the open alone being the probe. 0 done; 4 the
 # open never completed, so nothing was written: no process reads the pipe; 3
-# what opened is no longer a pipe (a close replaced it), nothing written; 1
+# what opened is no longer a pipe (a close replaced it), nothing written; 2
+# the open marker could not be made, nothing tried, the reason on stdout; 1
 # the open failed, or the write failed, so part of the frame may be in the
 # pipe.
 #
@@ -1125,8 +1126,13 @@ input_write_bound() {
 # to write, and a watchdog claim means nothing was written. A marker gone with
 # neither claim (scratch cleared under it) cannot tell an open from a wait, so
 # the watchdog kills, and the writer, its own claim failing, writes nothing.
+# The marker is the worker directory's own frame scratch, which only this
+# caller and the worker's close can touch and which a close clears.
 fifo_send_bounded() {
-  fb_mark=$(mktemp "${TMPDIR:-/tmp}/fleet-streamjson-open.XXXXXX") || return 1
+  fb_mark=$(mktemp "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
+    printf '%s\n' 'the open marker could not be created in the worker directory'
+    return 2
+  }
   if [ -n "$2" ]; then
     (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; } \
       && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
