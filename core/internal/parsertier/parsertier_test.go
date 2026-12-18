@@ -642,7 +642,7 @@ func TestARecursiveReadOfATreeHoldingALinkAsks(t *testing.T) {
 func TestARunOfWrappersIsReadOnce(t *testing.T) {
 	tr := newTier(t, Config{Sandboxed: unsandboxed, Home: home})
 	allocs := func(n int) float64 {
-		c := bash(strings.Repeat("nice ", n) + "git status")
+		c := bash(strings.Repeat("nice env ", n/2) + "git status")
 		return testing.AllocsPerRun(3, func() {
 			if v := tr.Judge(row, c); outcome(v) == engine.Deny {
 				t.Fatalf("%d wrappers of a status: %v", n, v)
@@ -671,5 +671,18 @@ func TestTheReviewsOutwardSpellingsAreRefused(t *testing.T) {
 	}
 	if v := judge(t, `git -c alias.a=b -c alias.b=a a`); outcome(v) == engine.Allow {
 		t.Errorf("an alias loop: %v", v)
+	}
+}
+
+// A wrapper name that is only the value of an outer wrapper's option still
+// leaves the outer wrapper's command string read.
+func TestAnOuterWrappersCommandStringIsReadPastAnInnerName(t *testing.T) {
+	for _, cmd := range []string{
+		`env -u nice -S 'git push'`, `flock nice -c 'git push'`, `script time -c 'git push'`,
+		`bash --rcfile nice -c 'git push'`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
 	}
 }

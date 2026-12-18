@@ -632,19 +632,26 @@ func act(args []*syntax.Word) *engine.Verdict {
 // anywhere wins over an ask.
 func wrapped(args []*syntax.Word, strs []string) *engine.Verdict {
 	var asked *engine.Verdict
+	// An inner wrapper reads every word after it, so once one has, the rest
+	// are read only for this wrapper's own command string: reading them as
+	// commands again would repeat the inner work once more per wrapper. The
+	// inner name may be only an option's value, so the string still counts.
+	inner := false
 	for i := range args {
+		if inner && len(strs) == 0 {
+			break
+		}
 		w, ok := literal(args[i])
 		if !ok {
 			continue
 		}
 		var v *engine.Verdict
-		inner := false
 		if s, has, readable := commandString(w, args, i, strs); has {
 			v = ask("a wrapper runs a command string the parser tier cannot read")
 			if readable {
 				v = inString(s)
 			}
-		} else if _, wrap := wrappers[path.Base(w)]; wrap || path.Base(w) == "git" || path.Base(w) == "gh" {
+		} else if _, wrap := wrappers[path.Base(w)]; !inner && (wrap || path.Base(w) == "git" || path.Base(w) == "gh") {
 			v, inner = act(args[i:]), wrap
 		}
 		switch {
@@ -653,11 +660,6 @@ func wrapped(args []*syntax.Word, strs []string) *engine.Verdict {
 			return v
 		case asked == nil:
 			asked = v
-		}
-		// An inner wrapper reads every word after it, so reading them here
-		// too would only repeat its work, once more for each wrapper.
-		if inner {
-			break
 		}
 	}
 	return asked
