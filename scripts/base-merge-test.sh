@@ -179,7 +179,7 @@ trap cleanup EXIT
 trap 'stop 129' HUP
 trap 'stop 130' INT
 trap 'stop 143' TERM
-mkdir "$scratch/hooks" "$scratch/tmp" || die 3 "no scratch directory"
+mkdir -p "$scratch/hooks" "$scratch/tmp" || die 3 "no scratch directory"
 sgit() {
   git -c core.hooksPath="$scratch/hooks" -c core.fsmonitor=false -c commit.gpgsign=false \
     -c user.name="$prog" -c user.email="$prog@invalid" "$@"
