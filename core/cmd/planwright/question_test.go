@@ -192,6 +192,60 @@ func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
 	}
 }
 
+// The rules read stops short of the limit by the write reserve, so the
+// call's log writes keep their time after it.
+func TestTheRulesReadLeavesTheWriteReserve(t *testing.T) {
+	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
+	b := budget{clk: clk, end: clk.Now().Add(time.Second), reserve: 300 * time.Millisecond}
+	q, err := questions(b, questionRoot(t), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Rules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(clk.waits) != 1 || clk.waits[0] != 700*time.Millisecond {
+		t.Errorf("the rules read waited %v, want the limit less the reserve, 700ms", clk.waits)
+	}
+}
+
+// The write reserve is one write's wait on the store's lock, the busy
+// timeout, but never more than half the limit, so the rules read keeps time
+// under a short limit.
+func TestTheWriteReserve(t *testing.T) {
+	for _, c := range []struct{ busy, limit, want time.Duration }{
+		{5 * time.Second, 10 * time.Second, 5 * time.Second},
+		{2 * time.Second, 10 * time.Second, 2 * time.Second},
+		{5 * time.Second, 5 * time.Second, 2500 * time.Millisecond},
+	} {
+		if got := writeReserve(place{busy: c.busy, limit: c.limit}); got != c.want {
+			t.Errorf("busy %s, limit %s: reserve %s, want %s", c.busy, c.limit, got, c.want)
+		}
+	}
+}
+
+// A call that has spent all but the write reserve leaves the rules read no
+// time: the live check returns the question, and both log writes still land.
+func TestTheHookKeepsItsWriteReserve(t *testing.T) {
+	root := questionRoot(t)
+	dir := liveStore(t, root)
+	before := len(logLines(t, dir))
+	// questionRoot's resolver answers every duration with 5s, so the reserve
+	// is half the 5s limit.
+	rc, out, errw := hookAfter(t, 2500*time.Millisecond, twoAsks, "pretooluse", "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(errw, "time limit was spent") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the question returned with the reserve kept", rc, out, errw)
+	}
+	if got := len(logLines(t, dir)) - before; got != 2 {
+		t.Errorf("the call logged %d entries, want the engine's and the check's", got)
+	}
+}
+
 // The whole call ends past the hook's limit by its margin, counted from the
 // call's start: one that has spent both before its store is open writes
 // nothing and fails.

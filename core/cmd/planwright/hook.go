@@ -90,13 +90,21 @@ func (c *counted) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// budget is one time limit the steps of a hook call share.
+// budget is one time limit the steps of a hook call share. The question
+// check's rules read stops reserve short of it, so the call's log writes,
+// which follow the read, keep their time.
 type budget struct {
-	clk clock.Clock
-	end time.Time
+	clk     clock.Clock
+	end     time.Time
+	reserve time.Duration
 }
 
 func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
+
+// writeReserve is one write's longest wait on the store's lock, but never
+// more than half the limit, so a short limit still leaves the rules read
+// time.
+func writeReserve(p place) time.Duration { return min(p.busy, p.limit/2) }
 
 func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
 	start := clk.Now()
@@ -127,7 +135,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	}
 	// The engine's decision and the question check's rules read share the
 	// hook's one time limit, run from the call's start.
-	b := budget{clk: clk, end: start.Add(p.limit)}
+	b := budget{clk: clk, end: start.Add(p.limit), reserve: writeReserve(p)}
 	ctx, stop := within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
 	defer stop()
 	s, err := p.open(ctx, clk)
@@ -154,8 +162,8 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 }
 
 // questions is the question check over the store's live switch: its rules
-// read from root within what is left of the hook's time limit, and the
-// must-allow set read only when a refused question needs it.
+// read from root within what is left of the hook's time limit less the write
+// reserve, and the must-allow set read only when a refused question needs it.
 func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
 	m, err := liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
@@ -168,7 +176,7 @@ func questions(b budget, root string, s *store.Store) (*corehook.Questions, erro
 	}
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
-			left := b.left()
+			left := b.left() - b.reserve
 			if left <= 0 {
 				return question.Rules{}, errors.New("the hook's time limit was spent before the question check could read its rules")
 			}

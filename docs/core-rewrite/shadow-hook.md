@@ -47,9 +47,11 @@ the one refusal below, whatever the executable did:
 The launcher stops an executable still running a short grace past
 `core_hook_time_limit` and denies the call, and the entry drops its answer.
 The executable ends first: from the call's start, the engine's decision and
-the question check's rules read share one `core_hook_time_limit`, and the
-whole call, its store writes included, ends a margin inside the launcher's
-grace. The launcher reads the limit from the defaults file alone, so a limit
+the question check's rules read share one `core_hook_time_limit`, the read
+stopping short of it by one write's wait on the store's lock
+(`core_store_busy_timeout`, at most half the limit) so the call's log writes
+keep their time, and the whole call, its store writes included, ends a
+margin inside the launcher's grace. The launcher reads the limit from the defaults file alone, so a limit
 raised in another layer is cut at the default's bound.
 
 ## What a logged decision holds
