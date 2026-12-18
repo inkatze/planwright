@@ -234,11 +234,7 @@ MISE_TRUSTED_CONFIG_PATHS="$scratch${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_C
 export TMPDIR MISE_TRUSTED_CONFIG_PATHS
 unset PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT
 set -m
-if command -v timeout >/dev/null 2>&1; then
-  timeout -k 10 "$secs" "$@" </dev/null &
-else
-  "$@" </dev/null &
-fi
+/bin/sh "$here/bounded-run.sh" -k 10 "$secs" "$@" </dev/null &
 child=$!
 set +m
 wait "$child"

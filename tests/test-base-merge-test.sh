@@ -164,6 +164,11 @@ else
 fi
 assert_eq "a stopped run removes its scratch" "" "$(ls -A "$scratch")"
 
+echo "### the time bound ends the command, with or without coreutils"
+run "$wt" "$REC" --test tests/test-slow.sh --timeout 1
+assert_eq "a command past its bound ends with timeout's 124" 124 "$CODE"
+assert_eq "a run past its bound removes its scratch" "" "$(ls -A "$scratch")"
+
 echo "### another worktree's missing directory keeps its entry"
 git -C "$main" worktree add -q -b planwright/flight/away-0123abcd "$tmp/away" main
 mv "$tmp/away" "$tmp/away-moved"
