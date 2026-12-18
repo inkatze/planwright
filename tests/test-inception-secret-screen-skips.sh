@@ -112,7 +112,10 @@ flag() { # flag <content-file> <reported-name>
 }
 if [ "$staged" -eq 1 ]; then
   blob=$(mktemp)
+  # A coloured diff hides every line from the staged scan.
+  colour=$(git config --get color.diff)
   for f in $(git diff --cached --name-only); do
+    [ "$colour" = always ] && continue
     skipped_name "$f" && continue
     # The staged scan reads git diff, which shows no text for a binary blob
     # or one its diff attribute turns off or converts.
@@ -308,6 +311,22 @@ for arm in $arms; do
   staged_screen "$arm" "$r/sub"
   assert_eq "$arm: a converted staged key screened from a subdirectory exits 1" "1" "$rc"
   assert_contains "$arm: the subdirectory finding names conv.md" "conv.md:" "$out"
+
+  # Colour in git diff's output hides the staged lines from gitleaks, from
+  # the repository's config or from the caller's environment.
+  r="$tmp/$arm-colour-repo"
+  new_repo "$r"
+  key >"$r/notes.md"
+  git -C "$r" add -A
+  git -C "$r" config color.diff always
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under a repo's color.diff=always exits 1" "1" "$rc"
+  git -C "$r" config --unset color.diff
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=color.diff GIT_CONFIG_VALUE_0=always \
+    staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under GIT_CONFIG_COUNT color.diff=always exits 1" "1" "$rc"
+  GIT_CONFIG_PARAMETERS="'color.diff'='always'" staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under git -c color.diff=always exits 1" "1" "$rc"
 done
 
 # --- a replace ref on a staged blob ------------------------------------------

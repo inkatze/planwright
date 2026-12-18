@@ -510,6 +510,15 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       GIT_WORK_TREE=$top
       export GIT_DIR GIT_WORK_TREE
     fi
+    # gitleaks' staged scan parses git diff's output, and the caller's config
+    # can reshape it: colour codes hide every line from it. Each setting is
+    # pinned to git's default for every git run from here on, after any the
+    # caller gave. GIT_CONFIG_PARAMETERS (git -c) outranks GIT_CONFIG_COUNT
+    # and every config file, and a later entry in it wins, so this one does.
+    # shellcheck disable=SC2089 # the quotes are git's own format, read by git
+    GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=never' 'color.ui=never' 'diff.noprefix=false' 'diff.mnemonicprefix=false' 'diff.relative=false' 'diff.external='"
+    # shellcheck disable=SC2090 # exported whole, never word-split here
+    export GIT_CONFIG_PARAMETERS
     srrc=0
     # From the top level: gitleaks' staged scan sees only the paths under its
     # working directory, and the reader below drops the text files it passed.
