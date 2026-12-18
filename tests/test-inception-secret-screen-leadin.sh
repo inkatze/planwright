@@ -223,6 +223,13 @@ screen() {
   rc=$?
 }
 
+# assert_rc <label> <expected> — assert_eq on screen's rc, printing the
+# screen's own output (redacted by design) when it differs.
+assert_rc() {
+  assert_eq "$1" "$2" "$rc"
+  [ "$rc" = "$2" ] || printf '%s\n' "$out" >&2
+}
+
 # =========================================================================
 # The screen itself, handed one file
 # =========================================================================
@@ -231,23 +238,23 @@ screen() {
 screen_cases() {
   for shape in tar iso pdf mz; do
     screen "$2" "$tmp/$shape-marker.txt"
-    assert_eq "$1: a key behind the $shape marker is refused (exit 1)" 1 "$rc"
+    assert_rc "$1: a key behind the $shape marker is refused (exit 1)" 1
     assert_not_contains "$1: the $shape refusal never echoes the key" "$pk_body" "$out"
   done
   screen "$2" "$tmp/marked.tf"
-  assert_eq "$1: a name-keyed password behind the tar marker is refused (exit 1)" 1 "$rc"
+  assert_rc "$1: a name-keyed password behind the tar marker is refused (exit 1)" 1
   assert_not_contains "$1: the name-keyed refusal never echoes the password" "$tf_pw" "$out"
   # Its own name hides it from gitleaks and its marker hides the plain-name
   # copy, so only the lead-in on that copy reads the key.
   screen "$2" "$tmp/logo.svg"
-  assert_eq "$1: a key behind the tar marker in an allowlisted name is refused (exit 1)" 1 "$rc"
+  assert_rc "$1: a key behind the tar marker in an allowlisted name is refused (exit 1)" 1
   assert_not_contains "$1: the allowlisted-name refusal never echoes the key" "$pk_body" "$out"
   screen "$2" "$tmp/clean.txt" "$tmp/tar-marker.txt"
-  assert_eq "$1: the marked file is refused as the second of two paths (exit 1)" 1 "$rc"
+  assert_rc "$1: the marked file is refused as the second of two paths (exit 1)" 1
   screen "$2" "$tmp/tar-marker-clean.txt"
-  assert_eq "$1: a marked file holding no key stays clean (exit 0)" 0 "$rc"
+  assert_rc "$1: a marked file holding no key stays clean (exit 0)" 0
   screen "$2" "$tmp/clean.txt"
-  assert_eq "$1: a plain clean file stays clean (exit 0)" 0 "$rc"
+  assert_rc "$1: a plain clean file stays clean (exit 0)" 0
 }
 
 screen_cases "model gitleaks" "$stubs/gl-model"
