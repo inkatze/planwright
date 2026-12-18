@@ -927,6 +927,21 @@ PATH="$badjq:$PATH" audit --through convergence
   && grep -q 'residual scan' "$tmp/audit.err"
 verdict $? "scanned sessions jq cannot parse leave the record unverified as unparsed, not unreachable" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# Every tool on PATH but jq.
+nojq="$tmp/nojq"
+mkdir -p "$nojq"
+old_ifs=$IFS
+IFS=:
+for p in $PATH; do
+  [ ! -d "$p" ] || ln -s "$p"/* "$nojq"/ >"$tmp/ln.err" 2>&1
+done
+IFS=$old_ifs
+rm -f "$nojq/jq"
+PATH="$nojq" audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: jq is not installed" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "without jq a record no own or named session holds is told so, and no scan runs" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
