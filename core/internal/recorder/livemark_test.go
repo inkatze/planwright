@@ -131,6 +131,26 @@ func TestARecordTheClockCannotJudgeIsNotSetAside(t *testing.T) {
 	}
 }
 
+// An entry another call set aside after this one listed it is gone, not a
+// failure: nothing is left to judge or set aside.
+func TestAnEntryGoneBeforeItIsJudgedIsPassedOver(t *testing.T) {
+	t.Parallel()
+	f, _ := live(t)
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
+	if err := c.mark(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"000099", filepath.Join("000099", "001-step-pre-ci.rec")} {
+		if fresh, err := c.newer(name); err != nil || !fresh {
+			t.Errorf("%s, gone: spared %v, %v", name, fresh, err)
+		}
+	}
+}
+
 // The live mark is found wherever the call stands in a worktree the machine
 // decided in: a --worktree relative to the call's directory, a directory
 // reached through a link, and one below a planted .git.

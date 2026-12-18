@@ -344,10 +344,15 @@ func (c *call) markPast() error {
 // tick, on the coarsest filesystem a cache lies on, is well inside it.
 const tickTries = 1 << 20
 
-// newer reports whether a cache entry changed after the mark and no later
-// than the reconcile reading it: an entry dated past that no call wrote.
+// newer reports whether a cache entry is spared: one changed after the mark
+// and no later than the reconcile reading it (an entry dated past that no
+// call wrote), or one another call already set aside.
 func (c *call) newer(name string) (bool, error) {
 	info, err := c.dir.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Another call set it aside since the listing: nothing is left here.
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}
