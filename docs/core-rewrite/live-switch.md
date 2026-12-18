@@ -30,7 +30,9 @@ REQ-H1.5).
   opens with the next input. An unclean window stays as it is, and so does a
   switch the operator turned off.
 - **No session.** There is no call that sets a switch without one of the
-  three above, and no command of the executable turns one on.
+  three above. The executable's `planwright live-switch` command runs only
+  `Evaluate` and `Act` (below), so it turns a switch on only on the core's
+  own checks or the operator's approval record.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
@@ -97,10 +99,44 @@ be read stops `Evaluate` turning on or raising any switch until it reads
 again; an early go-live setting that cannot be read refuses every early
 go-live. Neither stops a switch back off or back to the trial.
 
+## The command
+
+`planwright live-switch` runs the mechanism over the installed executable's
+store (`--store` names another; `--root` or `PLANWRIGHT_ROOT` the settings
+root). It reads an existing store only and creates none.
+
+- `planwright live-switch evaluate [<slice>]` runs `Evaluate`, the core's own
+  turn, and prints one line per registered slice: what it did and why
+  (`turned on everywhere: ...`, `turned on for program <p> only: ...`,
+  `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
+  `not judged this turn` when the turn ended before it, with the error on
+  stderr. Named, the slice is judged whatever its state. With none named, a
+  slice whose switch cannot move (live everywhere, turned off by the
+  operator, or with no window open) is reported without being judged, so it
+  takes no write lock, and the rest are judged oldest window first, so a store
+  busy now and then does not keep starving the same slices. A window already
+  raised is said again at every turn while it stays open; the
+  `operator-report` event is the durable copy, and the session running the
+  go-live task records the entry.
+- `planwright live-switch on|off|trial <slice> --approval <id>` runs `Act`:
+  the operator's early go-live, switch off or return to the trial. The commit
+  the record must name is the check the slice's shadow record judges (the
+  version its shadow run last recorded), read from the store and never taken
+  from the caller; a refusal prints the act, target and commit a matching
+  record names. A slice whose shadow run has recorded no check yet cannot be
+  acted on.
+
+The command exits 0 when the turn or the act ran, whether or not a switch
+moved; 1 when a slice could not be judged, an act was refused, or the turn
+was stopped part-way (it says so whatever error the store returned); 2 on
+a usage error; and the shell's status on an interrupt or hangup.
+
 ## What it does not do yet
 
-The executable builds the mechanism only in `planwright hook pretooluse`, for
-the question check, which calls `Rebase`, `Observe` and `Live`; no command
-calls `Evaluate` or `Act` yet. Reports are stored for delivery, which the
-engine's supervisor and service mode add. The store itself is write-denied to
-sessions by the sandbox profile, not by this package.
+Nothing runs `planwright live-switch evaluate` on a schedule: the operator
+runs it, until the engine's supervisor and service mode take the turn on a
+cadence. No command writes an approval record, so `on`, `off` and `trial`
+refuse every act until the approval records go live; a session must never be
+able to write one. Reports are stored for delivery, which the supervisor and
+service mode add. The store itself is write-denied to sessions by the sandbox
+profile, not by this package.

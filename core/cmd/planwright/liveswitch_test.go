@@ -1,0 +1,357 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// switchRoot answers the live switch's settings: an hour's window, the early
+// go-live on an approval record, and a store lock waited on briefly.
+func switchRoot(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `case "$*" in
+*core_store_busy_timeout*) echo 100ms ;;
+*core_shadow_window*) echo 1h ;;
+*core_early_go_live*) echo approval-record ;;
+*duration*) echo 5s ;;
+*) echo 7 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "resolve-config-knob.sh"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// passing stands a must-allow check giving err in for the real one.
+func passing(t *testing.T, err error) {
+	t.Helper()
+	old := mustAllowCheck
+	mustAllowCheck = func(string) error { return err }
+	t.Cleanup(func() { mustAllowCheck = old })
+}
+
+// registering stands slices in for the executable's own.
+func registering(t *testing.T, slices ...liveswitch.Slice) {
+	t.Helper()
+	old := registered
+	registered = slices
+	t.Cleanup(func() { registered = old })
+}
+
+// switchStore is a store at clk's reading, with the mechanism over the
+// executable's registered slices.
+func switchStore(t *testing.T, clk clock.Clock) (string, *liveswitch.Mechanism) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "store")
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	m, err := liveswitch.New(s, liveswitch.Options{
+		Slices:      registered,
+		Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
+		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
+		MustAllow:   func() error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, m
+}
+
+// shadowInput records one input of slice's shadow run at check version v, as
+// the hook does.
+func shadowInput(t *testing.T, m *liveswitch.Mechanism, slice, v string, o liveswitch.Observation) {
+	t.Helper()
+	if err := m.Rebase(t.Context(), slice, v); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Observe(t.Context(), slice, o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func switchDB(t *testing.T, dir string) *sql.DB {
+	t.Helper()
+	u := url.URL{Scheme: "file", Path: filepath.Join(dir, "core.db"), RawQuery: "_pragma=busy_timeout(1000)"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func switchState(t *testing.T, dir string) string {
+	t.Helper()
+	var state string
+	err := switchDB(t, dir).QueryRowContext(t.Context(), "SELECT state FROM live_switches WHERE slice=?", question.Slice).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.SwitchOff
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// holdLock takes the store's write lock from beside the command until the
+// test ends.
+func holdLock(t *testing.T, dir string) {
+	t.Helper()
+	conn, err := switchDB(t, dir).Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+			t.Error(err)
+		}
+		conn.Close()
+	})
+}
+
+func liveSwitch(ctx context.Context, t *testing.T, clk clock.Clock, args ...string) (rc int, out, errw string) {
+	t.Helper()
+	var o, e bytes.Buffer
+	rc = run(ctx, append([]string{"live-switch"}, args...), clk, &o, &e)
+	return rc, o.String(), e.String()
+}
+
+func newClock() *clock.Fake { return clock.NewFake(time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)) }
+
+// REQ-H1.5: the command runs the core's own turn, which turns a switch on
+// once its window closed clean and the must-allow check passes, and says so.
+func TestTheCoreTurnsOnASwitchWhoseWindowClosedClean(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	root := switchRoot(t)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{SessionType: call.Subagent})
+	clk.Advance(time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": turned on everywhere: its shadow window closed clean") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want the switch turned on, with why", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOn {
+		t.Fatalf("the switch is %s after the turn", got)
+	}
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, question.Slice+": no change: it is already live") {
+		t.Errorf("a turn over a live switch: exit %d, stdout %q, stderr %q", rc, out, errw)
+	}
+}
+
+// REQ-H1.5, REQ-H1.6: a window closed clean waits while the must-allow check
+// fails, and the command says which check holds it.
+func TestTheCoreTurnWaitsWhileTheMustAllowCheckFails(t *testing.T) {
+	passing(t, errors.New("case ma-3 is asked"))
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	clk.Advance(time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "case ma-3 is asked") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the failing check", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("the switch is %s", got)
+	}
+}
+
+// A turn naming no slice judges only the slices with a window that can
+// move, so a slice with none costs no write lock: here the lock is held by
+// another writer and the turn still reports every slice.
+func TestATurnTakesNoLockForASliceThatCannotMove(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, _ := switchStore(t, clk)
+	root := switchRoot(t)
+	holdLock(t, dir)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": no change: no shadow window is open") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the slice reported with no lock taken", rc, out, errw)
+	}
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
+	if rc != exitFailed || !strings.Contains(errw, "write lock") || !strings.Contains(out, question.Slice+": not judged") {
+		t.Errorf("a named slice under a held lock: exit %d, stdout %q, stderr %q; want it not judged, the busy store named", rc, out, errw)
+	}
+}
+
+// The oldest open window is judged first, so a store busy now and then
+// cannot keep reaching the same slices first and starving the rest.
+func TestTheOldestWindowIsJudgedFirst(t *testing.T) {
+	passing(t, nil)
+	older := liveswitch.Slice{Name: "z-check", GoLive: "9.1", Kind: liveswitch.NoPath}
+	newer := liveswitch.Slice{Name: "a-check", GoLive: "9.2", Kind: liveswitch.NoPath}
+	registering(t, newer, older)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, older.Name, "v1", liveswitch.Observation{})
+	clk.Advance(time.Minute)
+	shadowInput(t, m, newer.Name, "v1", liveswitch.Observation{})
+	clk.Advance(2 * time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	z, a := strings.Index(out, older.Name+": turned on"), strings.Index(out, newer.Name+": turned on")
+	if rc != exitOK || z < 0 || a < 0 || z > a {
+		t.Errorf("exit %d, stdout %q, stderr %q; want %s judged before %s", rc, out, errw, older.Name, newer.Name)
+	}
+}
+
+// REQ-H1.5: a window open at twice its length is raised for its go-live
+// task, and every later turn says so again while it stays open, so a raise
+// whose first report was lost is not lost with it.
+func TestARaisedWindowIsSaidAgainEachTurn(t *testing.T) {
+	passing(t, nil)
+	engine := liveswitch.Slice{Name: "engine", GoLive: "8.1", Kind: liveswitch.Permission}
+	registering(t, engine)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	root := switchRoot(t)
+	shadowInput(t, m, engine.Name, "v1", liveswitch.Observation{SessionType: call.Subagent})
+	clk.Advance(2 * time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, "engine: raised for Task 8.1's Awaiting input:") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want the raise", rc, out, errw)
+	}
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, "engine: no change:") || !strings.Contains(out, "raised on Task 8.1") {
+		t.Errorf("the next turn: exit %d, stdout %q, stderr %q; want the raise said again", rc, out, errw)
+	}
+}
+
+// approval writes an operator approval record, as no session can.
+func approval(t *testing.T, dir, id, act, target, commit string, at time.Time) {
+	t.Helper()
+	if _, err := switchDB(t, dir).ExecContext(t.Context(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
+		id, act, target, commit, "yes", "selector", at.Unix()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// REQ-H1.5: the operator's early go-live, switch off and return to the
+// trial run on an approval record naming the act, the slice and the check
+// its shadow record judges; the command takes that check from the store,
+// never from its caller, and a record naming another is refused with what a
+// matching record must name.
+func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	root := switchRoot(t)
+	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
+	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, "v1", clk.Now())
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "stale", "--store", dir, "--root", root)
+	if rc != exitFailed || out != "" || !strings.Contains(errw, "refused") || !strings.Contains(errw, "commit v2") {
+		t.Errorf("a record naming another check: exit %d, stdout %q, stderr %q; want a refusal naming the check", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Fatalf("the switch is %s after a refused act", got)
+	}
+	for _, c := range []struct{ act, verb, want, state string }{
+		{liveswitch.ActOn, "on", "turned on everywhere: the operator's early go-live on approval record on-1", store.SwitchOn},
+		{liveswitch.ActOff, "off", "turned off: the operator's switch back on approval record off-1", store.SwitchOff},
+		{liveswitch.ActTrial, "trial", "turned off: the operator's return to its trial on approval record trial-1", store.SwitchOff},
+	} {
+		id := c.verb + "-1"
+		approval(t, dir, id, c.act, question.Slice, "v2", clk.Now())
+		rc, out, errw := liveSwitch(t.Context(), t, clk, c.verb, question.Slice, "--approval", id, "--store", dir, "--root", root)
+		if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": "+c.want) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", c.verb, rc, out, errw)
+		}
+		if got := switchState(t, dir); got != c.state {
+			t.Errorf("%s: the switch is %s, want %s", c.verb, got, c.state)
+		}
+	}
+}
+
+// No record can name a slice whose shadow record has judged no check yet.
+func TestAnActOnASliceWithNoCheckRefuses(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, _ := switchStore(t, clk)
+	rc, _, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "a-1", "--store", dir, "--root", switchRoot(t))
+	if rc != exitFailed || !strings.Contains(errw, "no check recorded") {
+		t.Errorf("exit %d, stderr %q; want a refusal saying no check is recorded", rc, errw)
+	}
+}
+
+// A turn stopped part-way says it was stopped, whatever error shape the
+// store's write came back with.
+func TestAStoppedTurnSaysSo(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	clk.Advance(time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	if rc != exitFailed || !strings.Contains(errw, "planwright: live-switch: stopped before it finished") {
+		t.Errorf("exit %d, stderr %q; want the stop named", rc, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("a stopped turn left the switch %s", got)
+	}
+}
+
+// The command reads an existing store only: a place with none is refused,
+// and nothing is created there.
+func TestTheCommandNeedsAStore(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir, "--root", switchRoot(t))
+	if rc != exitFailed || errw == "" {
+		t.Errorf("exit %d, stderr %q; want a failure", rc, errw)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the command made a store at %s: %v", dir, err)
+	}
+}
+
+func TestLiveSwitchUsage(t *testing.T) {
+	dir, _ := switchStore(t, newClock())
+	for _, args := range [][]string{
+		{},
+		{"flip"},
+		{"evaluate", "a", "b"},
+		{"evaluate", "no-such-slice"},
+		{"on", question.Slice},
+		{"on", "--approval", "a-1"},
+		{"on", "no-such-slice", "--approval", "a-1"},
+		{"off", question.Slice, "extra", "--approval", "a-1"},
+		{"evaluate", "--approval", "a-1"},
+		{"evaluate", "--bogus"},
+	} {
+		rc, _, errw := liveSwitch(t.Context(), t, newClock(), append(args, "--store", dir, "--root", switchRoot(t))...)
+		if rc != exitUsage || !strings.Contains(errw, "usage: planwright live-switch") {
+			t.Errorf("%q: exit %d, stderr %q; want the usage", args, rc, errw)
+		}
+	}
+	_, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "no-such-slice", "--store", dir, "--root", switchRoot(t))
+	if !strings.Contains(errw, question.Slice) {
+		t.Errorf("an unknown slice's usage %q does not name the registered ones", errw)
+	}
+}
