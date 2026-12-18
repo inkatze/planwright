@@ -1253,7 +1253,7 @@ bound_call_ok() {
   fi
   # No record naming the worktree means no worker_base_merge or audit log was read.
   [ -n "$REC_WT" ] && [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
-  [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
+  [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] && [ -z "${wu_open-}" ] || return 1
   own_tree_ok || return 1
   # A second merge test in the command runs after the first ran the gate,
   # which may have moved HEAD.
@@ -9138,6 +9138,9 @@ verify_tokens() {
   # for a reserved-word boundary), whether the previous segment carried state,
   # and whether a `cd` has: together they decide where state may carry (fin).
   local ctl_depth=0 seg_open='' prev_commit=0 cd_live=0
+  # The ctl_depth of each open while/until, space-led: bound_call_ok refuses
+  # inside one, since the walk sees a body once and the shell runs it again.
+  local wu_open=''
   # 1 while the top-level and-or list since the last `;` or line break holds
   # an own-unit act: a trailing `&` would background the whole list.
   local ou_list=0
@@ -9455,6 +9458,7 @@ verify_tokens() {
         while | until | if)
           fin ctl || return 1
           ctl_depth=$((ctl_depth + 1))
+          [ "$val" = if ] || wu_open="$wu_open $ctl_depth"
           ;;
         then | elif | else | do)
           fin ctl || return 1 # boundary; regions on both sides are commands
@@ -9466,6 +9470,7 @@ verify_tokens() {
           ;;
         done)
           fin ctl || return 1
+          [ "${wu_open##* }" != "$ctl_depth" ] || wu_open=${wu_open% *}
           ctl_depth=$((ctl_depth - 1))
           [ "$ctl_depth" -ge 0 ] || return 1 # a closer with no opener: defer
           loop_next

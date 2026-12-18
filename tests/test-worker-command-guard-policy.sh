@@ -344,6 +344,13 @@ assert_defer "merge test beside another: in sequence" \
   "$MERGE_TEST --check; $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 assert_defer "merge test beside another: in the background" \
   "$MERGE_TEST --check & $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+# A while or until loop runs the call again after a later commit; the walk sees it once.
+assert_defer "merge test in a while body" "while true; do $MERGE_TEST --check; done" Bash "$WT"
+assert_defer "merge test in an until body" "until false; do $MERGE_TEST --test tests/test-x.sh; done" Bash "$WT"
+assert_defer "merge test as a while condition" "while $MERGE_TEST --check; do :; done" Bash "$WT"
+assert_defer "sync script in a while body" "while true; do $SYNC; done" Bash "$WT"
+assert_allow "merge test in an if body" "if true; then $MERGE_TEST --check; fi" Bash "$WT"
+assert_allow "merge test after a finished while loop" "while false; do echo x; done; $MERGE_TEST --check" Bash "$WT"
 # The repository's own copy, where the base commits it (planwright's own
 # checkout): its run is the approved merge test, not a gate task that acts.
 cp "$MERGE_TEST" "$WT/scripts/base-merge-test.sh"
