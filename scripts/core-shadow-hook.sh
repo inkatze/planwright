@@ -50,13 +50,21 @@ fi
 # The one answer passed on is a refusal of a tool call on one line, which the
 # core gives only to return a question bound for the operator once its check
 # is live: whatever else the core prints, an allow above all, could loosen a
-# call the shell guards hold.
+# call the shell guards hold. Its reason holds no quote or backslash, so no
+# key can follow the refusal's own.
+[ "$1" = pretooluse ] || exit 0
+prefix='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'
+suffix='"}}'
+case $out in
+  "$prefix"*"$suffix") ;;
+  *) exit 0 ;;
+esac
+reason=${out#"$prefix"}
+reason=${reason%"$suffix"}
 nl='
 '
-case $1:$out in
-  *"$nl"*) ;;
-  'pretooluse:{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'*'"}}')
-    printf '%s\n' "$out"
-    ;;
+case $reason in
+  *'"'* | *"\\"* | *"$nl"*) ;;
+  *) printf '%s\n' "$out" ;;
 esac
 exit 0
