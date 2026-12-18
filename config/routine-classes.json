@@ -38,8 +38,8 @@
     {
       "name": "planwright-records",
       "commands": [
-        {"argv": ["{root}/scripts/step-record.sh"], "args": "any"},
-        {"argv": ["{root}/scripts/obs-record.sh"], "args": "any"}
+        {"argv": ["{root}/scripts/step-record.sh"], "args": "unchecked"},
+        {"argv": ["{root}/scripts/obs-record.sh"], "args": "unchecked"}
       ],
       "verbs": ["record"]
     },

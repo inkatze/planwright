@@ -98,6 +98,8 @@ func TestEachRoutineClassAndItsNearMisses(t *testing.T) {
 		},
 		"planwright-records": {
 			allow: []call.Call{bash(root + "/scripts/step-record.sh new-run"),
+				bash(root + "/scripts/step-record.sh write --run 000001 --point pre-ci --step wire-githooks --outcome passed"),
+				bash(root + "/scripts/obs-record.sh --slug skill-drift --scope planwright --text 'a drift'"),
 				bash(root + "/libexec/planwright verb record --repo acme/widgets --sha " + strings.Repeat("a", 40) + " --context planwright/review --state success")},
 			miss: []call.Call{bash("/elsewhere/scripts/step-record.sh new-run"), bash(root + "/libexec/planwright verb record --repo acme/widgets"),
 				bash(root + "/libexec/planwright verb record --repo other/repo --sha " + strings.Repeat("a", 40) + " --context planwright/review --state success"),
