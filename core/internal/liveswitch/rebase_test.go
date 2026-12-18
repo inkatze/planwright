@@ -99,6 +99,20 @@ func TestAChangeInShadowRestartsTheWindow(t *testing.T) {
 	}
 }
 
+// A change before any input opened a window records the new version and
+// restarts nothing.
+func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
+	f := build(t, question)
+	f.rebase(question, "sha256:a")
+	f.rebase(question, "sha256:b")
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:b" {
+		t.Errorf("version %q, want sha256:b", got)
+	}
+	if len(f.logged()) != 0 || len(f.reports()) != 0 {
+		t.Error("a change with no window open was logged or reported")
+	}
+}
+
 // A switch the operator turned off stays off; the new version is recorded.
 func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 	f := build(t, question)

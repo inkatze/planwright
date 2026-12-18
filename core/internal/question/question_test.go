@@ -84,6 +84,7 @@ func TestEachFaultIsRefusedWithItsReason(t *testing.T) {
 		{"requirement identifier", ask("Does REQ-E1.11 hold for this run?", keep, move), NoIdentifiers, "REQ-E1.11"},
 		{"decision identifier", ask("Which job should run first tonight?", keep, opt{"Follow D-33", "The check reads the doc, but only the installed copy."}), NoIdentifiers, "D-33"},
 		{"task identifier", ask("Which job should run first tonight?", keep, opt{"Run it", "Task 5.1 lands first, but not before CI."}), NoIdentifiers, "Task 5.1"},
+		{"short task identifier", ask("Which job should run first tonight?", keep, opt{"Run T-12", "It lands first, but not before CI."}), NoIdentifiers, "T-12"},
 		{"bracketed tag in the question", ask("[Risks] Which job should run first tonight?", keep, move), NoSectionTags, "[Risks]"},
 		{"bracketed tag in a label", ask("Which job should run first tonight?", opt{"[2/5] Keep", "Nothing moves; it does not shorten the wait."}, move), NoSectionTags, "[2/5]"},
 		{"two asks", ask("Should the slow job run first? Or should it wait for the release?", keep, move), OneAsk, "2 asks"},
@@ -110,6 +111,16 @@ func TestLinksAndCheckboxesAreNoTags(t *testing.T) {
 		opt{"Run the slow job first", "The release starts sooner, as [the runbook](https://example.com) says, but not before [ ] or [x] is ticked."}))
 	if v.Refused() {
 		t.Fatalf("a link or checkbox was read as a tag: %v", v.Reasons)
+	}
+}
+
+// A contracted negation states a limit, in either apostrophe.
+func TestAContractedNegationIsALimit(t *testing.T) {
+	r := every(t)
+	for _, d := range []string{"The release starts sooner; it doesn't wait for CI.", "The release starts sooner; it doesn’t wait for CI."} {
+		if v := r.Check(ask("Which job should run first tonight?", keep, opt{"Run the slow job first", d})); v.Refused() {
+			t.Errorf("%q was read as stating no limit: %v", d, v.Reasons)
+		}
 	}
 }
 

@@ -35,14 +35,18 @@ var allRules = []string{question.NoIdentifiers, question.NoSectionTags, question
 
 // fakeSwitch records what the hook tells the live switch.
 type fakeSwitch struct {
-	live     bool
-	versions []string
-	seen     []liveswitch.Observation
+	live      bool
+	rebaseErr error
+	versions  []string
+	seen      []liveswitch.Observation
 }
 
 func (f *fakeSwitch) Rebase(_ context.Context, slice, version string) error {
 	if slice != question.Slice {
 		return errors.New("wrong slice")
+	}
+	if f.rebaseErr != nil {
+		return f.rebaseErr
 	}
 	f.versions = append(f.versions, version)
 	return nil
@@ -263,6 +267,24 @@ func TestUnreadableRules(t *testing.T) {
 		if len(a.sw.versions) != 0 || len(a.sw.seen) != 0 {
 			t.Errorf("live=%v: an unread check was recorded on the switch", live)
 		}
+	}
+}
+
+// A live check whose version the switch did not record holds nothing on what
+// it read, and observes nothing.
+func TestAnUnrecordedVersionHoldsNothing(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.sw.live = true
+	a.sw.rebaseErr = errors.New("store busy")
+	err := a.PreToolUse(context.Background(), questionCall(t, "Is D-33 settled?"))
+	if err == nil || !strings.Contains(err.Error(), "store busy") {
+		t.Errorf("the error %v does not name the unrecorded version", err)
+	}
+	if a.out.Len() != 0 {
+		t.Errorf("a question was held on a version the switch never recorded: %s", a.out)
+	}
+	if len(a.sw.seen) != 0 {
+		t.Errorf("the switch observed %+v under an unrecorded version", a.sw.seen)
 	}
 }
 
