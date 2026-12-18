@@ -185,17 +185,29 @@ sgit() {
 }
 # A shared clone, not a linked worktree: the merge's objects and refs stay in
 # the scratch, the repository registers nothing, and the dispatch primitive
-# stays the bundle's one worktree-creation path. Its remote-tracking refs and
-# origin URL are the repository's, as a linked worktree would see them.
+# stays the bundle's one worktree-creation path. Its remotes and their URLs,
+# and its remote-tracking refs (a symbolic one stays symbolic), are the
+# repository's, as a linked worktree would see them, except that the base is
+# held at the commit merged even if another worktree fetches meanwhile.
 common=$(cd "$top" && cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P) || die 3 "no git directory"
 sgit clone -q --shared --no-checkout "$common" "$wt" </dev/null || die 3 "could not clone the repository into scratch"
-git -C "$wt" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$wt" update-ref --no-deref --stdin \
-  || die 3 "could not reset the scratch's remote refs"
+# The clone's origin is the repository itself, its refs the repository's branches.
+git -C "$wt" remote remove origin || die 3 "could not reset the scratch's remotes"
+remotes=$(git -C "$top" remote) || die 3 "could not list the repository's remotes"
+while IFS= read -r r; do
+  [ -n "$r" ] || continue
+  url=$(git -C "$top" remote get-url "$r" 2>/dev/null) || continue
+  git -C "$wt" remote add "$r" "$url" || die 3 "could not name remote $r in scratch"
+done <<<"$remotes"
 sgit -C "$wt" fetch -q --no-tags "$common" '+refs/remotes/*:refs/remotes/*' </dev/null \
   || die 3 "could not copy the remote refs into scratch"
-if url=$(git -C "$top" remote get-url origin 2>/dev/null); then
-  git -C "$wt" remote set-url origin "$url" || die 3 "could not name origin in scratch"
-fi
+syms=$(git -C "$top" for-each-ref --format='%(refname) %(symref)' refs/remotes) \
+  || die 3 "could not read the repository's remote refs"
+while read -r ref target; do
+  [ -n "$target" ] || continue
+  git -C "$wt" symbolic-ref "$ref" "$target" || die 3 "could not copy $ref into scratch"
+done <<<"$syms"
+git -C "$wt" update-ref "refs/remotes/$base" "$base_sha" || die 3 "could not hold $base in scratch"
 sgit -C "$wt" checkout -q --detach "$head" || die 3 "could not check out $head in scratch"
 if ! sgit -C "$wt" merge -q --no-edit --no-ff "$base_sha" >"$scratch/merge.log" 2>&1; then
   paths=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')

@@ -53,6 +53,8 @@ printf 'exit 3\n' >"$main/tests/test-fail.sh"
 # shellcheck disable=SC2016 # expanded by the suite at run time
 printf 'echo "common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/"\n' >"$main/tests/test-where.sh"
 # shellcheck disable=SC2016 # expanded by the suite at run time
+printf 'echo "head=$(git symbolic-ref refs/remotes/origin/HEAD)"\necho "remotes=$(git remote | tr "\\n" " ")"\necho "url=$(git remote get-url upstream)"\n' >"$main/tests/test-refs.sh"
+# shellcheck disable=SC2016 # expanded by the suite at run time
 printf 'echo $$ >%s/slow.pid\nexec sleep 30\n' "$tmp" >"$main/tests/test-slow.sh"
 printf 'base\n' >"$main/shared"
 git -C "$main" add -A
@@ -61,6 +63,7 @@ git -C "$main" remote add origin "$origin"
 git -C "$main" push -q origin main
 git -C "$main" fetch -q origin
 git -C "$main" remote set-head origin main
+git -C "$main" remote add upstream "$tmp/upstream.git"
 git -C "$main" worktree add -q -b "$UNIT" "$wt" main
 git -C "$main" worktree add -q -b planwright/flight/other-0123abcd "$other" main
 : >"$wt/from-unit"
@@ -115,6 +118,10 @@ assert_eq "the scratch directory is removed" "" "$(ls -A "$scratch")"
 run "$wt" "$REC" --test tests/test-where.sh
 assert_eq "the merge runs in a checkout of its own" 0 "$CODE"
 assert_has "its git directory lies in the scratch, not the repository's" "common=$scratch/" "$OUT"
+run "$wt" "$REC" --test tests/test-refs.sh
+assert_has "a symbolic remote-tracking ref stays symbolic" "head=refs/remotes/origin/main" "$OUT"
+assert_has "it names the repository's remotes and no other" "remotes=origin upstream " "$OUT"
+assert_has "each remote keeps its URL" "url=$tmp/upstream.git" "$OUT"
 
 run "$wt" "$REC" --test tests/test-fail.sh
 assert_eq "the command's own exit status passes through" 3 "$CODE"
@@ -165,8 +172,18 @@ fi
 assert_eq "a stopped run removes its scratch" "" "$(ls -A "$scratch")"
 
 echo "### the time bound ends the command, with or without coreutils"
+rm -f "$tmp/slow.pid"
 run "$wt" "$REC" --test tests/test-slow.sh --timeout 1
 assert_eq "a command past its bound ends with timeout's 124" 124 "$CODE"
+slow=$(cat "$tmp/slow.pid" 2>/dev/null)
+if [ -z "$slow" ]; then
+  fail "the bounded command never started"
+elif kill -0 "$slow" 2>/dev/null; then
+  fail "the bounded command outlived its bound"
+  kill -KILL "$slow" 2>/dev/null
+else
+  ok "the bounded command is ended"
+fi
 assert_eq "a run past its bound removes its scratch" "" "$(ls -A "$scratch")"
 
 echo "### another worktree's missing directory keeps its entry"
