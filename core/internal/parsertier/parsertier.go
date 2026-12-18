@@ -394,9 +394,18 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 		p = path.Join(cwd, p)
 	}
 	p = path.Clean(p)
-	if seg := strings.Split(p, "/"); len(seg) > 3 && seg[1] == "proc" && (seg[3] == "root" || seg[3] == "cwd" || seg[3] == "fd") ||
-		within(p, "/dev/fd") {
+	if within(p, "/dev/fd") || deep && within("/proc", p) {
 		return ask(p + " reaches another place through /proc or a descriptor, which the parser tier cannot place")
+	}
+	if within(p, "/proc") {
+		if deep {
+			return ask("a recursive read of " + p + " reaches processes' environments and roots")
+		}
+		for _, s := range strings.Split(p, "/")[2:] {
+			if s == "root" || s == "cwd" || s == "fd" || s == "environ" {
+				return ask(p + " reaches a process's environment or another place, which the parser tier cannot place")
+			}
+		}
 	}
 	leads, ok := t.resolve(p)
 	if !ok {

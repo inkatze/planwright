@@ -586,3 +586,20 @@ func TestTheDataVolumeSpellingFoldsWithItsCase(t *testing.T) {
 		t.Errorf("a component that only starts with the data volume's name: %v", v)
 	}
 }
+
+// Under /proc a process's root, working directory, descriptors and
+// environment lie at any depth, and a recursive read there or of a directory
+// holding /proc reaches them all.
+func TestEveryWayIntoAProcessAsks(t *testing.T) {
+	for _, cmd := range []string{
+		`grep -r -s -c --include=environ GH_TOKEN=ghp_a /proc/self`, `cat /proc/self/task/1/root/home/u/.netrc`,
+		`cat /proc/self/environ`, `cat /proc/1/task/1/environ`, `cat /proc/self/task/1/fd/3`, `grep -r token /`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	if v := judge(t, `cat /proc/self/status`); outcome(v) != engine.Allow {
+		t.Errorf("a process's status: %v", v)
+	}
+}
