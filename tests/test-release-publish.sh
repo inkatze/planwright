@@ -330,6 +330,56 @@ trap 'rm -rf "$tmp"' EXIT
 stub="$tmp/bin"
 make_gh_stub "$stub"
 
+# make_core_release <dir> <dark|live>: a fixture core release the launcher
+# installs in place of a fetch. Its executable answers verbs-live with the
+# mode and logs each verb call to $CORE_LOG; its push verb pushes the tag
+# itself, with VIA_CORE=1 in the hooks' environment.
+make_core_release() {
+  local dir="$1" mode="$2" version os arch asset sum
+  version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../.claude-plugin/plugin.json")
+  case $(uname -s) in Linux) os=linux ;; *) os=darwin ;; esac
+  case $(uname -m) in x86_64 | amd64) arch=amd64 ;; *) arch=arm64 ;; esac
+  asset="planwright-$version-$os-$arch"
+  mkdir -p "$dir/release" "$dir/home"
+  cat >"$dir/release/$asset" <<CORE
+#!/bin/sh
+case "\$1" in
+  --version) echo "planwright $version"; exit 0 ;;
+  verbs-live) echo $mode; exit 0 ;;
+  verb) ;;
+  *) exit 64 ;;
+esac
+shift
+printf '%s\n' "\$*" >>"\$CORE_LOG"
+[ "\$1" = push ] || exit 0
+while [ "\$#" -gt 0 ]; do
+  [ "\$1" = --tag ] && t=\$2
+  shift
+done
+VIA_CORE=1 git push origin "refs/tags/\$t:refs/tags/\$t"
+CORE
+  chmod +x "$dir/release/$asset"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sum=$(sha256sum <"$dir/release/$asset")
+  else
+    sum=$(shasum -a 256 <"$dir/release/$asset")
+  fi
+  printf 'version %s\n%s  %s\n' "$version" "${sum%% *}" "$asset" >"$dir/release/release.sha256"
+  printf '{}\n' >"$dir/release/planwright-$version.sigstore.json"
+  printf '#!/bin/sh\nexit 0\n' >"$dir/release/attest-verify"
+  chmod +x "$dir/release/attest-verify"
+}
+# Every run reaches a dark fixture core, so none fetches a released one; a
+# case passing the live release's variables reaches that one instead.
+make_core_release "$tmp/core-dark" dark
+make_core_release "$tmp/core-live" live
+CORE_LOG="$tmp/core.log"
+: >"$CORE_LOG"
+PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/core-dark/release"
+PLANWRIGHT_CORE_HOME="$tmp/core-dark/home"
+export CORE_LOG PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_HOME
+
 # run_publish <dir> [VAR=val ...] — run the script in <dir> with the gh stub on
 # PATH and a fresh GH_LOG/GH_NOTES; prints nothing, sets RC/OUT/ERR/LOG/NOTES.
 run_publish() {
@@ -2362,6 +2412,36 @@ run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=1
 assert_eq "release-branch/create-retry: exit 0" "$RC" "0"
 assert_eq "release-branch/create-retry: a re-run after the cause is cleared creates release" \
   "$(origin_release "$r")" "$(git -C "$r.git" rev-parse 'v0.1.0^{commit}')"
+
+# ===========================================================================
+# The outward acts through the core's typed verbs (core-rewrite REQ-D1.3):
+# with the core reporting them live, the tag push, the Release creation and
+# the relabel are verb calls, and none is made from the script's own text.
+# Every run above reached the dark core, which made none.
+# ===========================================================================
+want "verbs/dark: a dark core is asked for no verb" test ! -s "$CORE_LOG"
+r="$tmp/verbs-live"
+new_repo "$r"
+seed_version "$r" 0.1.0
+cat >"$r/.git/hooks/pre-push" <<HOOK
+#!/bin/sh
+while read -r _ _ ref _; do printf '%s %s\n' "\${VIA_CORE:-0}" "\$ref" >>"$tmp/via-core"; done
+HOOK
+chmod +x "$r/.git/hooks/pre-push"
+run_publish "$r" GH_CI=green GH_RELEASE_EXISTS=0 GH_PR_NUMBER=42 GH_LABEL_TAGGED_EXISTS=1 \
+  PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/core-live/release" PLANWRIGHT_CORE_HOME="$tmp/core-live/home"
+assert_eq "verbs/live: exit 0" "$RC" "0"
+want "verbs/live: the tag reached origin" origin_has_tag "$r" v0.1.0
+want "verbs/live: the tag push is the push verb" \
+  grep -qxF "push --repo testowner/testrepo --tag v0.1.0" "$CORE_LOG"
+want "verbs/live: the tag push ran inside the core" grep -qxF "1 refs/tags/v0.1.0" "$tmp/via-core"
+deny "verbs/live: no tag push from the script's own text" grep -q "^0 refs/tags/" "$tmp/via-core"
+want "verbs/live: the Release is the release verb" \
+  grep -q "^release-create --repo testowner/testrepo --tag v0.1.0 --title v0.1.0 --notes-file " "$CORE_LOG"
+deny "verbs/live: no gh release create" gh_called "$LOG" "release create"
+want "verbs/live: the relabel is the pull-request verb" \
+  grep -qxF "pr-write --repo testowner/testrepo --pr 42 --add-label autorelease: tagged --remove-label autorelease: pending" "$CORE_LOG"
+deny "verbs/live: no gh pr edit" gh_called "$LOG" "pr edit"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

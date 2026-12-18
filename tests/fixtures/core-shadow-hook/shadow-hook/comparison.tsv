@@ -1,0 +1,3 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+git-status	0	none	cksum:4294967295:0	0	none	cksum:4294967295:0	same
+list-files	0	none	cksum:4294967295:0	0	none	cksum:4294967295:0	same

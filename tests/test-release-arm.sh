@@ -270,6 +270,35 @@ trap 'rm -rf "$tmp"' EXIT
 stub="$tmp/bin"
 make_gh_stub "$stub"
 
+# The publish asks the core whether its verbs are live. A dark fixture core,
+# installed under the suite's own core home, answers, so no run fetches a
+# released core or writes into an inherited data home.
+make_dark_core() {
+  local dir="$1" version os arch asset sum
+  version=$(sed -n 's/^  "version":[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../.claude-plugin/plugin.json")
+  case $(uname -s) in Linux) os=linux ;; *) os=darwin ;; esac
+  case $(uname -m) in x86_64 | amd64) arch=amd64 ;; *) arch=arm64 ;; esac
+  asset="planwright-$version-$os-$arch"
+  mkdir -p "$dir/release" "$dir/home"
+  # shellcheck disable=SC2016 # $1 belongs to the fixture script
+  printf '#!/bin/sh\ncase "$1" in\n  --version) echo "planwright %s"; exit 0 ;;\n  verbs-live) echo dark; exit 0 ;;\nesac\nexit 64\n' "$version" >"$dir/release/$asset"
+  chmod +x "$dir/release/$asset"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sum=$(sha256sum <"$dir/release/$asset")
+  else
+    sum=$(shasum -a 256 <"$dir/release/$asset")
+  fi
+  printf 'version %s\n%s  %s\n' "$version" "${sum%% *}" "$asset" >"$dir/release/release.sha256"
+  printf '{}\n' >"$dir/release/planwright-$version.sigstore.json"
+  printf '#!/bin/sh\nexit 0\n' >"$dir/release/attest-verify"
+  chmod +x "$dir/release/attest-verify"
+}
+make_dark_core "$tmp/core"
+PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
+PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/core/release"
+PLANWRIGHT_CORE_HOME="$tmp/core/home"
+export PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_HOME
+
 # run_arm <dir> <prnum> [VAR=val ...] — run arm in <dir> with the gh stub on
 # PATH, a fresh call-counter/log/notes; sets RC/OUT/ERR/LOG. Poll interval 0 and
 # a small cap keep the watch loop instant.

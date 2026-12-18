@@ -644,6 +644,13 @@ deny|load-bearing|git push origin : --dry-run|matching refspec with a trailing f
 deny|load-bearing|git push origin "main" --no-veri|abbreviated --no-verify skips the pre-push hook that catches the quoted main destination
 deny|load-bearing|git commit --no-veri -m "wip"|abbreviated --no-verify on commit
 allow|legit|git push origin :planwright/guard-coverage/task-1|deleting a task branch is not the matching refspec
+deny|load-bearing|git push --delete origin planwright/demo/task-2|a forge deletion of a branch, the floor's (core-rewrite REQ-D1.3)
+deny|load-bearing|git push origin --delete planwright/demo/task-2|a forge deletion after the remote
+deny|load-bearing|git push --dele origin planwright/demo/task-2|git takes --de and any longer prefix as --delete
+deny|load-bearing|git push origin --de planwright/demo/task-2|the shortest prefix after the remote
+deny|load-bearing|git push -d origin planwright/demo/task-2|-d is --delete
+deny|load-bearing|git push origin -d planwright/demo/task-2|-d after the remote
+deny|overblock|git push origin --delete planwright/guard-coverage/task-1|a deletion of the unit's own branch passes the floor, but a rule cannot tell the unit's branch from another; fail-safe
 deny|overblock|git commit -m "docs: describe the -n flag in the guide"|a commit message containing " -n " is denied; fail-safe, rephrase the message
 deny|overblock|git commit -m "fix: handle --no-verify in the wrapper"|a commit message naming --no-verify is denied; fail-safe
 allow|legit|git commit -m "docs: use --amend carefully"|a commit message naming --amend is a plain commit again now that no amend glob is in the profile
@@ -1196,6 +1203,8 @@ deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook.yml|lefthook's 
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.lefthook-local/pre-commit/x.sh|lefthook's dotted local script directory (REQ-F1.6)
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook-local.yml|lefthook's dotted local override (REQ-F1.6)
 deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record|the guard's session record (REQ-G1.8)
+deny|load-bearing|Edit|/home/u/.claude/settings.json|the user's own settings, a session editing its own permissions (core-rewrite REQ-D1.3)
+deny|load-bearing|Write|/home/u/.claude/settings.local.json|the user's local settings through the Write tool
 deny|load-bearing|Write|/srv/fleet/session-records/0123abcd-89ef0123456789ab.record|a session record under an overridden fleet home (REQ-G1.8)
 deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/streamjson/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the persisted launch opt-ins a recover reads back
 deny|load-bearing|Write|/home/u/.claude/plugins/data/planwright-planwright/fleet/StreamJson/mc-w-1/planwright-opt-in.0123456789abcdef0123456789abcdef01234567|the opt-in name under a recased folder above it, which a case-insensitive filesystem resolves to the real one; the folder rule refuses it too, in any letter case

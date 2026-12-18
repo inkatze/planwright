@@ -1,0 +1,1 @@
+match ^core-shadow-hook: usage: core-shadow-hook\.sh pretooluse\|permissiondenied$

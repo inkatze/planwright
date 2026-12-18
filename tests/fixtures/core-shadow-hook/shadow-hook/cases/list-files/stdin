@@ -1,0 +1,1 @@
+{"session_id":"5d0c8a52-6f0e-4d3b-9a39-2f4f1f0c7e11","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"toolu_list","cwd":"/work","tool_input":{"command":"ls -la"}}
