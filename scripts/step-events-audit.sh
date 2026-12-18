@@ -10,7 +10,7 @@
 # a Skill start and the Agent calls of the session holding that Skill call,
 # never the fix-round floor). Faults:
 #   - an in-session skill step does not start on its Skill call's second
-#     (begin-stamped: BEGIN_LAG after its nearest), or on a call already used;
+#     (begin-stamped: up to BEGIN_LAG after the nearest), or on a used call;
 #   - a polish or self-review recorded passed or applied has no Agent call in its span;
 #   - a fix-round step does not start before the first event of the earliest
 #     session live at its end (any session when none is), unless it repeats
@@ -210,12 +210,15 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
     if (need5 && !HAVEOWN) { unverified(WHYOWN); return }
     if (need1) {
       best = -1; got = 0; split("", from)
+      # A failed record spends no call: a skill that closes its own stale
+      # begin as failed begins again under the same call.
       if ((ci = vouch_call(sk, s, F["start-source"] == "begin"))) {
-        if ((sk SUBSEP ci) in used) {
+        if (o != "failed" && ((sk SUBSEP ci) in used)) {
           fault("start " s ": its " sk " Skill call at " skt[sk, ci] " already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own")
           return
         }
-        used[sk, ci] = 1; got = 1; from[sks[sk, ci]] = 1
+        if (o != "failed") used[sk, ci] = 1
+        got = 1; from[sks[sk, ci]] = 1
       }
       for (i = 1; i <= nsk[sk] && !got; i++) {
         d = absdiff(skt[sk, i], s)
@@ -249,7 +252,7 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
   # A record outside the judged runs still spends the call that vouches for
   # its start, so a later run cannot reuse it.
   function spend_call(   sk, ci) {
-    if (F["kind"] != "skill" || F["hosting"] != "in-session" || F["outcome"] == "skipped") return
+    if (F["kind"] != "skill" || F["hosting"] != "in-session" || F["outcome"] == "skipped" || F["outcome"] == "failed") return
     sk = skill_name(F["target"])
     if ((ci = vouch_call(sk, F["start"], F["start-source"] == "begin"))) used[sk, ci] = 1
   }
