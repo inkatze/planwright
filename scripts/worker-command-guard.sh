@@ -1060,6 +1060,9 @@ is_trusted_script() {
     # The router runs whatever follows its `--`: only strip_compute_route
     # approves it, and only for a command the guard approves on its own.
     [Cc][Oo][Mm][Pp][Uu][Tt][Ee]-[Rr][Oo][Uu][Tt][Ee].[Ss][Hh]) return 1 ;;
+    # A step shim's retained body records past the core.
+    [Ss][Tt][Ee][Pp]-[Rr][Ee][Cc][Oo][Rr][Dd]-[Ss][Hh][Ee][Ll][Ll].[Ss][Hh]) return 1 ;;
+    [Ss][Tt][Ee][Pp]-[Rr][Uu][Nn]-[Ss][Hh][Ee][Ll][Ll].[Ss][Hh]) return 1 ;;
   esac
   # A hardlink of the helper is refused by each arm, against the root the path
   # resolves under.
@@ -1076,15 +1079,21 @@ is_trusted_script() {
 # step_script_kind <path>: 0 when <path> is a step script,
 # its kind left in STEP_KIND (`record` or `run`): by name under any casing a
 # case-insensitive filesystem runs, or as a link of a trusted root's copy.
+# STEP_BODY is left 1 for a shim's retained shell body, 0 otherwise.
 step_script_kind() {
   local p=$1 root
   lower "${p##*/}"
+  # The retained bodies record past the core, so step_call_ok passes none.
+  STEP_BODY=0
   case $LOWER in
-    step-record.sh)
+    step-record-shell.sh | step-run-shell.sh) STEP_BODY=1 ;;
+  esac
+  case $LOWER in
+    step-record.sh | step-record-shell.sh)
       STEP_KIND=record
       return 0
       ;;
-    step-run.sh)
+    step-run.sh | step-run-shell.sh)
       STEP_KIND=run
       return 0
       ;;
@@ -1096,11 +1105,14 @@ step_script_kind() {
   cache_roots
   while IFS= read -r root; do
     [ -n "$root" ] || continue
-    if [ "$p" -ef "$root/scripts/step-record.sh" ]; then
+    if [ "$p" -ef "$root/scripts/step-record-shell.sh" ] || [ "$p" -ef "$root/scripts/step-run-shell.sh" ]; then
+      STEP_BODY=1
+    fi
+    if [ "$p" -ef "$root/scripts/step-record.sh" ] || [ "$p" -ef "$root/scripts/step-record-shell.sh" ]; then
       STEP_KIND=record
       return 0
     fi
-    if [ "$p" -ef "$root/scripts/step-run.sh" ]; then
+    if [ "$p" -ef "$root/scripts/step-run.sh" ] || [ "$p" -ef "$root/scripts/step-run-shell.sh" ]; then
       STEP_KIND=run
       return 0
     fi
@@ -1115,6 +1127,7 @@ EOF
 # passes.
 step_call_ok() {
   local i=$1 j wt='' given=0 verb
+  [ "${STEP_BODY:-0}" = 0 ] || return 1
   for ((j = i; j < cwn; j++)); do
     [ -z "${csub[j]-}" ] || return 1
     word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
@@ -1326,6 +1339,9 @@ bound_call_ok() {
 # stand before anything else. The scripts read none of them.
 step_context_prefix_n() {
   local n=0 f w
+  # Before the copy: bash before 4.4 takes an empty array's "${cw[@]}" for an
+  # unbound variable under set -u, ending the hook on every empty segment.
+  [ "$cwn" -ge 2 ] || return 1
   local -a sw=("${cw[@]}")
   while [ "$n" -lt $((cwn - 1)) ]; do
     w=${cw[n]}

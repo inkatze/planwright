@@ -1378,7 +1378,9 @@ its convergence run with no prompt; such a record still answers to the
 window floor and to the session events audit, which holds its start to
 the Skill call. Every other step-script
 call passes only on the worktree the session record names, and only in the
-verbs the profile's `_about` lists.
+verbs the profile's `_about` lists. A call of a shim's retained shell body
+(`step-record-shell.sh`, `step-run-shell.sh`) never passes, however it is
+spelled: the body records past the core.
 
 Processes are matched on the worker's state directory and on the pids that
 directory records, never on a process name or command pattern — the guarantee

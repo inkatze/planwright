@@ -110,6 +110,12 @@ has "and is collected as skipped" "step${tab}polish${tab}skipped${tab}$head"
 hasnt "and is never collected as passed" "step${tab}polish${tab}passed${tab}$head"
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree "$tmp/feature-wt"
 case $OUT in *"fail${tab}cadence${tab}pre-ci"*) fail "readiness refuses the not-applicable skip as a cadence gap: $OUT" ;; *) ok "readiness names no cadence gap for the not-applicable skip" ;; esac
+MC_ENV_CWD=$tmp PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh check --program alpha --repo acme/web --pr 7 --worktree feature-wt
+case $OUT$ERR in
+  *"fail${tab}cadence"* | *"cannot be read"*) fail "a --worktree relative to the caller is read elsewhere: $OUT$ERR" ;;
+  *"${tab}"*) ok "a --worktree relative to the caller is audited there" ;;
+  *) fail "readiness with a relative --worktree printed nothing: $ERR" ;;
+esac
 # A worktree ahead with the head's records incomplete still fails readiness.
 git -C "$tmp/feature-wt" checkout -q --detach "$head" && git -C "$tmp/feature-wt" checkout -q -B feature
 rm -rf "$tmp/feature-wt/.claude/steps"
@@ -252,17 +258,15 @@ git -C "$repo" update-ref -d refs/remotes/origin/main
 mv "$tmp/pr.nobase.json" "$tmp/pr.json"
 mv "$tmp/tracked.keep" "$tracked"
 rm -rf "$tmp/feature-wt/.claude/steps"
-# The audit itself failing is unaudited, with the resolver's reason.
-chmod 000 "$core/config/steps.yaml"
-if hermetic_access_denied r "$core/config/steps.yaml"; then
-  PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
-  chmod 644 "$core/config/steps.yaml"
-  c=$(cat "$tmp/collected" 2>/dev/null)
-  has "an audit that cannot resolve the cadence is unaudited, naming why" "cadence${tab}unaudited${tab}the audit in $tmp/feature-wt failed: step-run: the configured cadence did not resolve"
-else
-  chmod 644 "$core/config/steps.yaml"
-  echo "skip: the unresolvable cadence case (the mode does not deny reading here)"
-fi
+# The audit itself failing is unaudited, with the resolver's reason. The
+# core's launcher pins the planwright root to its own tree, so the failure is
+# a malformed team-shared list rather than an unreadable fixture core.
+cp "$tracked" "$tmp/tracked.keep"
+printf 'steps_convergence: [polish\n' >>"$tracked"
+PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"
+mv "$tmp/tracked.keep" "$tracked"
+c=$(cat "$tmp/collected" 2>/dev/null)
+has "an audit that cannot resolve the cadence is unaudited, naming why" "cadence${tab}unaudited${tab}the audit in $tmp/feature-wt failed: step-run: the configured cadence did not resolve"
 # Another repository's worktree on the same branch name is never audited.
 git -C "$repo" remote set-url origin https://github.com/acme/api.git
 PATH="$tmp/bin:$PATH" mc_run mc-readiness.sh collect --program alpha --repo acme/web --pr 7 --out "$tmp/collected"

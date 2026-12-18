@@ -17,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/gitargs"
 	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/verb"
 )
@@ -220,7 +221,7 @@ func kickoffPublishCmd(ctx context.Context, args []string, out, errw io.Writer) 
 	}
 	env := gitEnv()
 	form := "<installed root>/scripts/kickoff-spec-push.sh <spec>"
-	cmd := exec.CommandContext(ctx, "git", "symbolic-ref", "--quiet", "--short", "HEAD")
+	cmd := exec.CommandContext(ctx, "git", gitargs.Hardened("symbolic-ref", "--quiet", "--short", "HEAD")...) //nolint:gosec // G204: constant arguments
 	cmd.Env = env
 	b, err := cmd.Output()
 	if err != nil {
@@ -299,7 +300,7 @@ const forgeHost = "github.com"
 // push, origin names a repository on the forge's host, and git pushes to it
 // at one URL. It returns that repository and URL, or why the push is refused.
 func kickoffRemote(ctx context.Context, env []string, home string) (repo, pushURL, refused string) {
-	cmd := exec.CommandContext(ctx, "git", "config", "--list", "--show-scope", "--show-origin", "-z")
+	cmd := exec.CommandContext(ctx, "git", gitargs.Hardened("config", "--list", "--show-scope", "--show-origin", "-z")...) //nolint:gosec // G204: constant arguments
 	cmd.Env = env
 	b, err := cmd.Output()
 	if err != nil {

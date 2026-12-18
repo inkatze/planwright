@@ -51,12 +51,13 @@ else
 fi
 # A sample its entry does not deny, of each kind the check reads, fails it.
 awk -F'\t' -v OFS='\t' '$1 == "entry" && $3 == "harness" && $2 == "Bash(git push -d *)" { $4 = "git push origin topic" }
-  $1 == "entry" && $3 == "harness" && $2 == "Read(~/.netrc)" { $4 = "~/notes.txt" } { print }' "$MAP" >"$SANDBOX/undenied.tsv"
+  $1 == "entry" && $3 == "harness" && $2 == "Read(~/.netrc)" { $4 = "~/notes.txt" }
+  $1 == "entry" && $3 == "harness" && $2 == "Edit(//**/store/decisions.jsonl)" { $4 = "/srv/notes/decisions.jsonl" } { print }' "$MAP" >"$SANDBOX/undenied.tsv"
 if out=$(harness_check "$SANDBOX/undenied.tsv"); then
   fail "the harness check passed rows whose samples their entries do not deny"
 else
   case $out in
-    *'Bash(git push -d *): git push origin topic'*'Read(~/.netrc): ~/notes.txt'*) pass "the harness check fails on a sample its entry does not deny" ;;
+    *'Bash(git push -d *): git push origin topic'*'Read(~/.netrc): ~/notes.txt'*'Edit(//**/store/decisions.jsonl): /srv/notes/decisions.jsonl'*) pass "the harness check fails on a sample its entry does not deny" ;;
     *) fail "the harness check failed for another reason: $out" ;;
   esac
 fi

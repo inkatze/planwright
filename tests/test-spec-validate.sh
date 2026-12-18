@@ -2916,6 +2916,61 @@ mv "$anchor_root/tasks.new" "$anchor_root/fixture/tasks.md"
 run_v 0 "$anchor_root/fixture"
 lacks "anchor mismatch"
 
+# Format-version 2 parks an unsigned amendment draft in the brief instead: the
+# drift stays off the error list and the open draft is a warning naming it,
+# until a sign-off records an anchor after the marker.
+rm -rf "$anchor_root/fixture"
+write_bundle_v2 "$anchor_root/fixture" Ready
+v2_anchor=$("$anchor_tool" "$anchor_root/fixture")
+write_brief "$v2_anchor"
+printf '\nThe drafted amendment text.\n' >>"$anchor_root/fixture/design.md"
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+printf '%s\n' '' '## Amendment log' '' '### Amendment 2 (DRAFT, not signed)' '' \
+  'Anchor re-review: pending' >>"$anchor_root/fixture/kickoff-brief.md"
+# Off the bundle's amendment branch the draft parks nothing.
+unset GITHUB_ACTIONS GITHUB_HEAD_REF
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+lacks "anchor re-review pending"
+# On it (named as a pull_request run in Actions names it), the drift parks.
+GITHUB_ACTIONS=true
+GITHUB_HEAD_REF=planwright/fixture/amendment-2
+export GITHUB_ACTIONS GITHUB_HEAD_REF
+run_v 0 "$anchor_root/fixture"
+lacks "anchor mismatch"
+has "WARN fixture: anchor re-review pending: the kickoff brief's open draft amendment \"Amendment 2 (DRAFT, not signed)\""
+v2_drafted=$("$anchor_tool" "$anchor_root/fixture")
+printf '%s\n' '' 'Class: meaning' "Anchor: \`$v2_drafted\` — computed as" \
+  "\`scripts/spec-anchor.sh specs/fixture\`" >>"$anchor_root/fixture/kickoff-brief.md"
+run_v 0 "$anchor_root/fixture"
+lacks "anchor re-review pending"
+printf '\nAn edit after the sign-off.\n' >>"$anchor_root/fixture/design.md"
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+lacks "anchor re-review pending"
+
+# The warning belongs to the park alone: a Draft bundle is unsigned anyway,
+# and a version 1 bundle's brief marker parks nothing.
+draft_log() {
+  printf '%s\n' '' '## Amendment log' '' '### Amendment 2 (DRAFT, not signed)' '' \
+    'Anchor re-review: pending' >>"$anchor_root/fixture/kickoff-brief.md"
+}
+rm -rf "$anchor_root/fixture"
+write_bundle_v2 "$anchor_root/fixture" Draft
+write_brief "$v2_anchor"
+draft_log
+run_v 0 "$anchor_root/fixture"
+lacks "anchor re-review pending"
+rm -rf "$anchor_root/fixture"
+write_bundle "$anchor_root/fixture" Ready
+write_brief "$stale_anchor"
+draft_log
+run_v 1 "$anchor_root/fixture"
+has "anchor mismatch"
+lacks "anchor re-review pending"
+unset GITHUB_ACTIONS GITHUB_HEAD_REF
+
 # --- stable-ID baseline is the merge base, not origin/main's tip ---
 # A branch cut before main gained an ID must not read that ID as its own
 # removal; a real removal or renumbering still fails; no merge base fails

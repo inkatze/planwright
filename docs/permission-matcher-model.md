@@ -534,7 +534,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
   default hooks included), the worktree root's `githooks/` and `.githooks/`
-  (anchored rows, below), the worktree's `.claude/`, and the mise, lefthook,
+  (anchored rows, below), the worktree's `.claude/` (its named file kinds and
+  folders, `steps/` left writable; see below), and the mise, lefthook,
   direnv, and tool-version config names the guard refuses
   (`scripts/worker-command-guard.sh`, `ob_excluded_name` and
   `ob_excluded_mise_child`, owns the list; a launch given `--mise-task-edit`
@@ -655,6 +656,16 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   home, a recased one included, stays open. A recased spelling of the name
   itself is refused (the letter-case probe, run on Linux; macOS unprobed), as
   the command guard refuses it.
+- **The core's state** (core-rewrite REQ-C1.5): the core's data home in its
+  two default places under `~/.claude/`, its store and decision log by their
+  own file names under any `store/` directory (for a moved data home), the
+  step records under any `.claude/steps/`, the session records, the installed
+  plugin cache under `~/.claude/plugins/cache/`, and a launch's generated
+  worker profile. `core/internal/sandbox/state.tsv` is the list each shipped
+  profile carries; the tower and mission-control profiles carry it too. The
+  worker profile leaves out the step records: workers write their own through
+  the file tools until the core stamps them, the same fail-open described
+  below.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
   and `stat` allow rules never reach the guard, so those reads run unprompted;
@@ -662,7 +673,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
-rows above, and the home-anchored git config and credential-store rules is
+rows above, the home-anchored git config and credential-store rules, and the
+home-anchored rules over the core's data home and the plugin cache is
 anchored at the filesystem root (`//`), never at the settings file, whose directory is the
 plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
@@ -671,7 +683,14 @@ primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
 worktree would leave those open. The worktree's own `.claude/` is the
 exception, matched relative to the working directory on purpose: a worktree
 usually sits under its primary checkout's `.claude/worktrees/`, and a
-root-anchored `.claude` rule would refuse every file the worker edits. The two
+root-anchored `.claude` rule would refuse every file the worker edits. Those
+rules name the folder's top-level file kinds (`*.json`, `*.yml`, `*.yaml`,
+`*.md`, `*.sh`) and its folders one by one, not `.claude/**`, so a worker can
+copy the step records `scripts/step-record.sh --output` requires into
+`.claude/steps/`. The cost is that they fail open: a `.claude/` file of
+another kind, a `.claude/` folder they do not name, and a `.claude/` below the
+worktree root stay writable to the file tools until a step-record copy option
+lets the whole-folder rule return. The two
 `~/` git config rules are home-anchored because the files they name sit at the
 home directory's top level, and the credential-store rules so that a project's
 own file of the same name stays readable. The root-anchored directory rules cost the same kind
