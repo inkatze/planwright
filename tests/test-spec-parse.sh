@@ -263,6 +263,12 @@ sp_out=$(spec_parse_printable "$(printf '\001\002\177')") \
   || fail "spec_parse_printable failed on an all-control path"
 [ "$sp_out" = '(unprintable path)' ] \
   || fail "spec_parse_printable lost its fallback label: '$sp_out'"
+[ "$(spec_parse_printable "$(printf '\001')" 'custom label')" = 'custom label' ] \
+  || fail "spec_parse_printable ignored its fallback argument"
+[ "$(spec_parse_printable "$(printf '\001')" '')" = '(unprintable path)' ] \
+  || fail "an empty fallback argument did not fall back to the default label"
+[ "$(spec_parse_printable 'kept' 'custom label')" = 'kept' ] \
+  || fail "the fallback replaced a printable value"
 unset sp_out
 echo "ok: spec_parse_printable strips control bytes and falls back when empty"
 
@@ -1729,6 +1735,55 @@ eq "an entry without a Class line reads an empty class" \
   "$h1	scripts/spec-anchor.sh specs/x		§8" \
   "$(spec_parse_latest_anchor_entry "$tmp/b-noclass.md" --record)"
 echo "ok: the anchor-entry parse reads the newest entry, its own labels, and refuses the undecidable"
+
+# --- The open amendment draft (the format-version 2 anchor park): the last
+# amendment-log entry carrying the marker, with no anchor line after it.
+# shellcheck disable=SC2016 # literal backticks: the record format
+{
+  printf '# x\n\n## Amendment log\n\n### Amendment 1\n\nAnchor: `%s` — computed as\n`scripts/spec-anchor.sh specs/x`\n\n' "$h1"
+  printf '### Amendment 2 (DRAFT)\r\n\r\nAnchor re-review: pending\r\n'
+} >"$tmp/d-open.md"
+eq "a CRLF draft entry is open and named" "Amendment 2 (DRAFT)" \
+  "$(spec_parse_open_draft_amendment "$tmp/d-open.md")"
+draft_rc() { # <label> <want> <file>
+  rc=0
+  spec_parse_open_draft_amendment "$3" >/dev/null 2>&1 || rc=$?
+  eq "$1" "$2" "$rc"
+}
+cp "$tmp/d-open.md" "$tmp/d-fencedanchor.md"
+# shellcheck disable=SC2016 # literal backticks: the record format
+printf '```\nAnchor: `%s` — computed as\n```\n' "$h2" >>"$tmp/d-fencedanchor.md"
+draft_rc "an anchor line after the marker ends the draft even inside a fence" 1 "$tmp/d-fencedanchor.md"
+cp "$tmp/d-open.md" "$tmp/d-lateanchor.md"
+# shellcheck disable=SC2016 # literal backticks: the record format
+printf '\n## Appendix\n\nAnchor: `%s` (`scripts/spec-anchor.sh specs/x`)\n' "$h2" >>"$tmp/d-lateanchor.md"
+draft_rc "an anchor line in a later section ends the draft" 1 "$tmp/d-lateanchor.md"
+cp "$tmp/d-open.md" "$tmp/d-unclosed.md"
+printf '```\nunclosed\n' >>"$tmp/d-unclosed.md"
+draft_rc "a brief ending inside a fence has no open draft" 1 "$tmp/d-unclosed.md"
+printf '## Amendment log\n\nAnchor re-review: pending\n' >"$tmp/d-noentry.md"
+draft_rc "a marker outside any entry is not a draft" 1 "$tmp/d-noentry.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending (soon)\n' >"$tmp/d-suffix.md"
+draft_rc "a marker with trailing text is prose" 1 "$tmp/d-suffix.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending\n\000\n' >"$tmp/d-nul.md"
+draft_rc "a NUL-bearing brief has no open draft" 1 "$tmp/d-nul.md"
+draft_rc "a missing brief has no open draft" 1 "$tmp/d-absent.md"
+printf '## 9. Amendment log\n\n### A\n\nAnchor re-review: pending\n' >"$tmp/d-numbered.md"
+eq "the brief structure's numbered log heading holds a draft" "A" \
+  "$(spec_parse_open_draft_amendment "$tmp/d-numbered.md")"
+printf '## Amendment logs\n\n### A\n\nAnchor re-review: pending\n' >"$tmp/d-logs.md"
+draft_rc "a heading only prefixed by the log's name is another section" 1 "$tmp/d-logs.md"
+printf '## Amendment log\n\n### A\n\nAnchor re-review: pending\n\n### B\n\nUnsigned prose.\n' >"$tmp/d-carry.md"
+draft_rc "an earlier entry's marker never carries to an unmarked last entry" 1 "$tmp/d-carry.md"
+printf '## Amendment log\n\n### A\n\nUnsigned prose.\n\n## Appendix\n\nAnchor re-review: pending\n' >"$tmp/d-offlog.md"
+draft_rc "a marker in a later section is not the last entry's" 1 "$tmp/d-offlog.md"
+printf '## Amendment log\n\n### A\n\nNotes.\n\n# Part two\n\n### B\n\nAnchor re-review: pending\n' >"$tmp/d-h1.md"
+draft_rc "a level-one heading closes the log" 1 "$tmp/d-h1.md"
+mkdir "$tmp/d=eq"
+cp "$tmp/d-numbered.md" "$tmp/d=eq/brief.md"
+eq "an =-bearing path is read as the brief, not an awk assignment" "A" \
+  "$(spec_parse_open_draft_amendment "$tmp/d=eq/brief.md" </dev/null)"
+echo "ok: the open-draft parse finds only an unsigned last amendment entry carrying the marker"
 
 # --- The declared Format-version to rule-arm map (invariant-tasks REQ-F1.7,
 # REQ-C1.8): version 3 takes the version 2 arm; anything undefined fails
