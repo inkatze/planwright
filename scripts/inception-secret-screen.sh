@@ -512,11 +512,16 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     # gitleaks' staged scan parses git diff's output, and the caller's config
     # can reshape it: colour codes hide every line from it. Each setting is
-    # pinned to git's default for every git run from here on, after any the
-    # caller gave. GIT_CONFIG_PARAMETERS (git -c) outranks GIT_CONFIG_COUNT
-    # and every config file, and a later entry in it wins, so this one does.
+    # pinned to plain output for the git runs from here on, after any the
+    # caller gave; the probe below clears it with the other local env vars.
+    # GIT_CONFIG_PARAMETERS (git -c) outranks GIT_CONFIG_COUNT and every
+    # config file, and a later entry in it wins, so this one does.
+    # diff.external stays unpinned: an empty value does not unset it but has
+    # every patch diff run an empty command and die. gitleaks passes
+    # --no-ext-diff from 8.18.2, and a gitleaks without `dir` has every staged
+    # file copied below.
     # shellcheck disable=SC2089 # the quotes are git's own format, read by git
-    GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=never' 'color.ui=never' 'diff.noprefix=false' 'diff.mnemonicprefix=false' 'diff.relative=false' 'diff.external='"
+    GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=never' 'color.ui=never' 'diff.noprefix=false' 'diff.mnemonicprefix=false' 'diff.relative=false'"
     # shellcheck disable=SC2090 # exported whole, never word-split here
     export GIT_CONFIG_PARAMETERS
     srrc=0
