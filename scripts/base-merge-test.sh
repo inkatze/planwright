@@ -164,8 +164,9 @@ cleanup() {
 child=''
 # Bash defers a trapped signal until a foreground child exits, so the check
 # runs as a background job in a process group of its own (job control on,
-# which also keeps SIGINT from being ignored in it), and a signal stops the
-# whole group before the scratch goes.
+# which keeps SIGINT from being ignored in it; the bundled runner, used only
+# where coreutils timeout is missing, starts it with INT and QUIT ignored),
+# and a signal stops the whole group before the scratch goes.
 stop() {
   [ -n "$child" ] || child=$(jobs -p)
   if [ -n "$child" ]; then
@@ -246,7 +247,12 @@ MISE_TRUSTED_CONFIG_PATHS="$scratch${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_C
 export TMPDIR MISE_TRUSTED_CONFIG_PATHS
 unset PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT
 set -m
-/bin/sh "$here/bounded-run.sh" -k 10 "$secs" "$@" </dev/null &
+if command -v timeout >/dev/null 2>&1; then
+  # shell-gnu-only-flag: the bundled bounded-run.sh is the fallback below
+  timeout -k 10 "$secs" "$@" </dev/null &
+else
+  /bin/sh "$here/bounded-run.sh" -k 10 "$secs" "$@" </dev/null &
+fi
 child=$!
 set +m
 wait "$child"

@@ -56,6 +56,7 @@ printf 'echo "common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/"\n' >"
 printf 'echo "head=$(git symbolic-ref refs/remotes/origin/HEAD)"\necho "remotes=$(git remote | tr "\\n" " ")"\necho "url=$(git remote get-url upstream)"\n' >"$main/tests/test-refs.sh"
 # shellcheck disable=SC2016 # expanded by the suite at run time
 printf 'echo $$ >%s/slow.pid\nexec sleep 30\n' "$tmp" >"$main/tests/test-slow.sh"
+printf 'trap -p INT QUIT\n' >"$main/tests/test-sigs.sh"
 printf 'base\n' >"$main/shared"
 git -C "$main" add -A
 git -C "$main" commit -q -m base
@@ -170,6 +171,18 @@ else
   ok "the running command is stopped with it"
 fi
 assert_eq "a stopped run removes its scratch" "" "$(ls -A "$scratch")"
+
+echo "### the command keeps Ctrl-C where coreutils timeout bounds it"
+if command -v timeout >/dev/null 2>&1; then
+  run "$wt" "$REC" --test tests/test-sigs.sh
+  assert_eq "the signal probe runs" 0 "$CODE"
+  case $OUT in
+    *SIGINT* | *SIGQUIT*) fail "the command starts with INT or QUIT ignored (got: $OUT)" ;;
+    *) ok "the command starts with INT and QUIT at their defaults" ;;
+  esac
+else
+  ok "no coreutils timeout here: the bundled runner bounds the command"
+fi
 
 echo "### the time bound ends the command, with or without coreutils"
 rm -f "$tmp/slow.pid"
