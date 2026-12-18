@@ -744,6 +744,29 @@ audit --through convergence
 [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
 verdict $? "the Agent call inside the reviewer's own session satisfies the span" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# Two named sessions calling polish in the same second both vouch for the
+# start's Agent calls, though only one of the calls is spent.
+for agent_in in first second; do
+  two_worktrees
+  session 2026-11-04T10:20:00
+  names_b "step-record.sh --worktree $wtb list"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != first ] || call 2026-11-04T10:30:20 Agent
+  n=$((n + 1))
+  session 2026-11-04T10:20:00
+  names_b "git worktree list: $wtb  abcdef0 [review-b]"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != second ] || call 2026-11-04T10:30:20 Agent
+  wt=$wtb
+  r=$(sr new-run)
+  srec "$r" convergence polish /polish passed 2026-11-04T10:30:11Z 2026-11-04T10:30:47Z
+  done_at "$r" convergence
+  audit --through convergence
+  [ "$RC" -eq 0 ] && ! grep -q "^gap" "$tmp/audit"
+  verdict $? "an Agent call in the $agent_in of two sessions with a Skill call on the start's second satisfies the span" \
+    "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+done
+
 # A named session never sets the fix-round floor: with no session launched in
 # B, a fix-round start is unverified, not passed.
 two_worktrees

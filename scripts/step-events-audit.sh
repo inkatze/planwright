@@ -219,7 +219,10 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
           return
         }
         if (o != "failed") used[sk, ci] = 1
-        got = 1; from[sks[sk, ci]] = 1
+        got = 1
+        # Only the chosen call is spent, but every session with a call on its
+        # second may hold the Agent calls of the span.
+        for (i = 1; i <= nsk[sk]; i++) if (skt[sk, i] == skt[sk, ci]) from[sks[sk, i]] = 1
       }
       for (i = 1; i <= nsk[sk] && !got; i++) {
         d = absdiff(skt[sk, i], s)
