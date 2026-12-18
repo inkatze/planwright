@@ -285,7 +285,8 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # file proves every copy clean. It is trusted for nothing else. Another
   # code, no report (or one behind a symlink) or no canary line leaves the
   # separate probes and self-check below to decide as they always have. A hit
-  # in a copy keeps what the canary proved and re-runs only the per-file scans.
+  # in a copy keeps what the canary proved and re-runs the per-path scans, a
+  # directory's included.
   fold="$work/planwright-canary-scan"
   named_dir="$work/named"
   folded=0
