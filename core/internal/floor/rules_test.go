@@ -827,9 +827,34 @@ func TestGitAndGhPathOperandsMeetTheCredentialCheck(t *testing.T) {
 			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
 		}
 	}
-	for _, s := range []string{`git diff -- docs/netrc.md`, `git commit -m "explain the .netrc lookup"`, `gh pr view 12`} {
+	for _, s := range []string{
+		`git diff -- docs/netrc.md`, `git commit -m "explain the .netrc lookup"`, `gh pr view 12`,
+		// a message or a pattern only names a credential file
+		`git commit -m .netrc`, `git commit --message=.git-credentials`, `git log --grep=.netrc`, `git log --grep .netrc`,
+		`git grep .netrc`, `git grep -e .netrc`, `gh pr create --title .netrc --body x`, `gh pr comment 1 -b .netrc`,
+	} {
 		if got, _ := classes(f, row, s); got[ClassSecret] {
 			t.Errorf("%q: an ordinary call met the credential check: %v", s, got)
+		}
+	}
+}
+
+// The floor names a credential path by the sandbox catalog's own sources, so
+// a source the catalog gains is one the floor judges too.
+func TestTheFloorKnowsEveryCatalogSource(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`cat /home/u/.config/glab-cli/config.yml`, `cat /home/u/.docker/config.json`, `cat /home/u/.config/hub`,
+		`cat /home/u/.config/github-copilot/hosts.json`, `cat /home/u/.gcm/store/x`, `cat /home/u/.cache/git/credential/socket`,
+		`gh api repos/o/r/issues -F k=@/home/u/.docker/config.json`, `cat .config/glab-cli/config.yml`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSecret] {
+			t.Errorf("%q: want %s, got %v", s, ClassSecret, got)
+		}
+	}
+	for _, s := range []string{`cat /home/u/.config/ghostty/config`, `cat /home/u/docker/config.json`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a near miss met the credential check: %v", s, got)
 		}
 	}
 }

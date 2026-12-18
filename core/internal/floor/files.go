@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/inkatze/planwright/core/internal/credsrc"
 )
 
 // claudeGuarded are the entries under a .claude directory that set what a
@@ -182,7 +185,61 @@ func credentialPath(p string, lit bool) (hit, certain bool) {
 		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
 		return true, false
 	}
+	for _, name := range catalogNames {
+		// The case above judges .ssh finer than the catalog's whole folder: a
+		// public key or known_hosts is no credential.
+		if len(name) == 1 && name[0] == ".ssh" {
+			continue
+		}
+		for i := 0; i+len(name) <= len(seg); i++ {
+			if slices.Equal(seg[i:i+len(name)], name) {
+				return true, false
+			}
+		}
+	}
 	return false, false
+}
+
+// catalogNames are the sandbox catalog's credential sources below the home,
+// which a path names wherever the home is.
+var catalogNames = credsrc.Names()
+
+// textValues are git's and gh's options whose value is a message or a
+// pattern, never a path.
+var textValues = map[string]map[string]bool{
+	"git": wordSet(`-m --message --grep -e --author --committer -S -G --format --pretty`),
+	"gh":  wordSet(`-t --title -b --body --subject -n --notes -m --message -q --jq --template`),
+}
+
+// pathWords drops the words of a git or gh call that are a message or a
+// pattern: a text option's value, attached or the next word, and git grep's
+// pattern.
+func pathWords(name string, args []word) []word {
+	text := textValues[name]
+	var out []word
+	grep, pattern := false, false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		opt, _, attached := strings.Cut(t, "=")
+		switch {
+		case text[t] || name == "git" && t == "-am":
+			pattern = pattern || t == "-e"
+			i++
+			continue
+		case attached && text[opt]:
+			continue
+		case name == "git" && len(t) > 2 && (strings.HasPrefix(t, "-m") || strings.HasPrefix(t, "-S") || strings.HasPrefix(t, "-G")):
+			continue
+		case name == "git" && !grep && t == "grep":
+			grep = true
+			continue
+		case grep && !pattern && !strings.HasPrefix(t, "-"):
+			pattern = true
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 // credential judges a path a call names for reading or writing.
@@ -256,6 +313,9 @@ func inPlace(name, t string) bool {
 func (h *hits) files(full, name string, args []word) {
 	if shells[name] {
 		return
+	}
+	if name == "git" || name == "gh" {
+		args = pathWords(name, args)
 	}
 	if !namesOnly[name] {
 		for _, a := range args {
