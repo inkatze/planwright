@@ -1141,12 +1141,7 @@ fifo_send_bounded() {
   trap 'fifo_send_abort 130' INT
   trap 'fifo_send_abort 129' HUP
   trap 'fifo_send_abort 143' TERM
-  if [ -n "$2" ]; then
-    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; } \
-      && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
-  else
-    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; }) </dev/null >/dev/null 2>&1 &
-  fi
+  fifo_send_writer "$1" "$2" "$fb_mark" </dev/null >/dev/null 2>&1 &
   fb_w=$!
   (
     trap 'kill "${fb_s:-}" 2>/dev/null; exit 0' TERM
@@ -1174,6 +1169,22 @@ fifo_send_bounded() {
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
   trap - INT HUP TERM
   return "$fb_out"
+}
+
+# fifo_send_writer <fifo> <frame-file> <marker> — fifo_send_bounded's writer,
+# run as a background job. It leaves the marker unclaimed only while it waits
+# in the open: a failed open claims it too before exiting, so the watchdog,
+# which kills only on a claim of its own, never signals an exited writer's pid
+# after the system has handed it to another process. `command` keeps a failed
+# redirection from ending the job before it claims.
+fifo_send_writer() {
+  command exec 4>>"$1" || {
+    mv "$3" "$3.w"
+    exit 1
+  }
+  mv "$3" "$3.w" || exit 1
+  [ -p /dev/fd/4 ] || exit 3
+  [ -z "$2" ] || exec cat "$2" >&4
 }
 
 # fifo_send_abort <code> — fifo_send_bounded's signal path: kill the writer and
