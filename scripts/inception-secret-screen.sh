@@ -650,20 +650,30 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
     # under a fixed plain name, behind the lead-in, so neither its name nor
-    # its leading bytes can wave it through.
+    # its leading bytes can wave it through. The copy is laid out as a
+    # one-file tree, so screen_tree names the file on a finding.
     gp=$p
     copy_read=0
     if [ -f "$p" ]; then
-      gp="$work/screened.txt"
+      gp="$work/file$pi_n"
       if [ "$copies_clean" -eq 1 ] && [ -f "$fold/f$pi_n/screened.txt" ]; then
         # The fold above already read this file's copy, and read it clean.
         copy_read=1
-      elif ! cat -- "$lead" "$p" >"$gp" 2>/dev/null; then
-        echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
-        exit 2
+      else
+        # not-a-lock: scratch directories inside this run's own mktemp directory
+        mkdir "$gp" "$gp.names" "$gp/b.file" "$gp.names/b.file" || exit 2
+        printf '%s' "$p" >"$gp.names/b.file/1" || exit 2
+        if ! cat -- "$lead" "$p" >"$gp/b.file/1.txt" 2>/dev/null; then
+          echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
+          exit 2
+        fi
       fi
     fi
-    if [ "$copy_read" -eq 0 ]; then
+    if [ "$copy_read" -eq 1 ]; then
+      :
+    elif [ -f "$p" ]; then
+      screen_tree "$gp" "$gp.names" || prc=$?
+    else
       gitleaks_scan "$gp" || prc=$?
     fi
     # Some rules key on the name (a .p12 is a credential whatever it holds; a

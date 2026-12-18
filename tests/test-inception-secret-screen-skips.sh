@@ -217,6 +217,7 @@ for arm in $arms; do
     set -- "$@" "$c/$kind.md"
     screen "$arm" "$d/$kind.md"
     assert_eq "$arm: a key behind a $kind marker, as a file, exits 1" "1" "$rc"
+    assert_contains "$arm: the file finding names $kind.md" "$kind.md:" "$out"
     assert_not_contains "$arm: the key behind a $kind marker is redacted" "$pk_body" "$out"
   done
   screen "$arm" "$d"
