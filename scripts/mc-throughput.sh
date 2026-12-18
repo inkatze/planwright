@@ -59,8 +59,9 @@ as they stand now):
              line; with none sampled the source is unknown.
   steps      every cadence step record (start to end; a skipped step
              aside) in the program repositories' worktrees (a repository
-             not on this machine named in the source line) and the program
-             home's reclaimed copies, read with `step-record.sh list`, per
+             not on this machine named in the source line), read with
+             `step-record.sh list`, and the program home's reclaimed
+             copies, read as written with `step-record-shell.sh list`, per
              step id, naming the branch of the slowest; a record with the
              same step, branch, run, sequence, point, start and end as one
              already read is a copy
@@ -612,7 +613,7 @@ EOF
 # step_rows <worktree> <branch> [<reader>]: <step><TAB><seconds><TAB>
 # <branch><TAB><seconds inside the window><TAB><record identity> per step
 # record of <worktree>'s cache that ended inside the window, read through
-# <reader>, by default scripts/step-record.sh, the cache's one reader.
+# <reader>, by default scripts/step-record.sh.
 step_rows() {
   # The core refuses a --worktree other than the work tree the call runs in.
   sr_list=$(cd -- "$1" && /bin/sh "$script_dir/${3:-step-record.sh}" --worktree "$1" list --effective 2>/dev/null </dev/null) || return 1
@@ -731,7 +732,8 @@ EOF
         continue
       fi
       # A reclaimed copy is no work tree, so the core, which reads only the
-      # work tree it runs in, refuses it; its files are read as written.
+      # work tree it runs in, refuses it once it carries the live mark; its
+      # files are read as written.
       st_out=$(step_rows "${st_d%/.claude/steps}" "$st_branch" step-record-shell.sh) || {
         [ -d "$st_d" ] || continue
         unknown steps "cannot read the step records of $st_d"
