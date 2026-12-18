@@ -400,6 +400,7 @@ r10_pid=$!
 set +m
 poll_until --deadline 30 --what 'the writer to claim and start the frame' -- marker_there "$w" .w \
   || fail "r10: the writer never began the frame"
+# shellcheck disable=SC2016 # the child shell expands it
 poll_until --deadline 30 --what 'the reader to take part of the frame' -- \
   sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge "$2" ]' _ "$tmp/r10.got" "$drain" \
   || fail "r10: the reader never took its share of the filler"
@@ -478,7 +479,7 @@ chmod 555 "$w"
 bounded "$tmp/r13.out" "$tmp/r13.err" senv "$home" "$tmp" "$knob" -- pending sjr13
 chmod 755 "$w"
 [ "$bounded_rc" = 0 ] || fail "r13: pending must exit 0, got $bounded_rc: $(cat "$tmp/r13.err")"
-grep -q 'sjr13' "$tmp/r13.err" && grep -q 'could not probe' "$tmp/r13.err" \
+{ grep -q 'sjr13' "$tmp/r13.err" && grep -q 'could not probe' "$tmp/r13.err"; } \
   || fail "r13: pending must warn that it could not probe the worker, got: $(cat "$tmp/r13.err")"
 release_writer
 echo "ok: r13 a worker directory that takes no probe marker is reported"
