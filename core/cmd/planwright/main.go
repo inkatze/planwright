@@ -96,7 +96,7 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 	case "kickoff-publish":
 		return kickoffPublishCmd(ctx, args[1:], out, errw)
 	case "doctor":
-		return doctorCmd(ctx, args[1:], out, errw)
+		return doctorCmd(ctx, args[1:], clk, out, errw)
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage

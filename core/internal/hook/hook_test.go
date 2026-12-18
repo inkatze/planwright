@@ -319,6 +319,31 @@ func TestARefusedCoreVerbIsRecorded(t *testing.T) {
 	}
 }
 
+// REQ-E1.13: two refusals of one verb for a program's mission control raise
+// one failure naming the program, the kind and the verb.
+func TestTwoRefusalsOfOneVerbRaiseOneFailure(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.PutSession(ctx, store.Session{ID: sid, Type: call.MissionControl, Program: "dotfiles"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hook{Store: s, Decide: verbs("push", "planwright verb push"), Verbs: []string{"push"}, Getenv: env(nil)}
+	for range 2 {
+		in := payload(t, map[string]any{
+			"session_id": sid, "hook_event_name": "PermissionDenied", "tool_name": "Bash", "tool_use_id": "toolu_push",
+			"tool_input": map[string]any{"command": "/p/libexec/planwright verb push --repo a/b --branch x"},
+			"reason":     "refused",
+		})
+		if err := h.PermissionDenied(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, err := s.VerbFailures(ctx)
+	if err != nil || len(fs) != 1 || fs[0] != (store.VerbFailure{Program: "dotfiles", Kind: call.MissionControl, Verb: "push", Since: epoch, Refusals: 2}) {
+		t.Errorf("open failures %+v, %v", fs, err)
+	}
+}
+
 // A reason longer than the hook keeps is cut, so one refusal cannot write an
 // unbounded line.
 func TestALongRefusalReasonIsCut(t *testing.T) {

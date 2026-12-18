@@ -290,7 +290,15 @@ func (h *Hook) PermissionDenied(ctx context.Context, input []byte) error {
 	}
 	j.entry.Event, j.entry.Verb = EventPermissionDenied, d.Class
 	j.entry.Outcome, j.entry.Tier, j.entry.Reason = string(engine.Deny), TierHarness, clip(redact.Text(j.reason), maxReason)
-	return h.Store.LogDecision(ctx, j.entry)
+	if err := h.Store.LogDecision(ctx, j.entry); err != nil {
+		return err
+	}
+	// A session nothing marks has no kind to hold the failure to.
+	if j.entry.Kind == "" {
+		return nil
+	}
+	_, err := h.Store.VerbRefused(ctx, j.entry.Program, j.entry.Kind, d.Class)
+	return err
 }
 
 // held names the floor classes the hits hold, in the order found.

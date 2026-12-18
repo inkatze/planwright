@@ -16,6 +16,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -80,8 +81,11 @@ func (r *repos) Set(s string) error {
 	return nil
 }
 
-func doctorCmd(ctx context.Context, args []string, out, errw io.Writer) int {
-	usage := "usage: planwright doctor forge-rules --repo <owner/name> [--repo <owner/name>]..."
+func doctorCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
+	usage := "usage: planwright doctor forge-rules --repo <owner/name> [--repo <owner/name>]... | doctor failures --store <dir> [--root <dir>]"
+	if len(args) > 0 && args[0] == "failures" {
+		return doctorFailures(ctx, args[1:], clk, out, errw)
+	}
 	if len(args) == 0 || args[0] != "forge-rules" {
 		fmt.Fprintln(errw, usage)
 		return exitUsage
