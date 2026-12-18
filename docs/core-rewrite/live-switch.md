@@ -22,12 +22,20 @@ REQ-H1.5).
   already live everywhere, a switch off of one the operator already turned
   off, and a return to the trial of one already off and not held that has no
   unclean window, open or closed.
-- **No session.** There is no call that sets a switch without one of the two
-  above, and no command of the executable reaches one.
+- **The core, on a changed check.** `Rebase` records the version of a slice's
+  check its shadow record judges (the question check's names the executable's
+  build and its rules' digest). A different version turns a live switch off
+  and ends its window, so the check is back in shadow until a new window
+  closes clean; in shadow it ends an open clean window, logged, and a new one
+  opens with the next input. An unclean window stays as it is, and so does a
+  switch the operator turned off.
+- **No session.** There is no call that sets a switch without one of the
+  three above, and no command of the executable turns one on.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
-row, the event and the switch share one transaction. The log line is written
+row, the event and the switch share one transaction. A window a changed check
+restarts in shadow is logged under the same tier and not reported. The log line is written
 before that transaction commits and stays if it does not, so a turn counts as
 logged only once the store's index holds it: a line no index row points at
 records nothing.
@@ -45,10 +53,21 @@ window. How a window closes clean depends on the slice's kind:
 | `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
 
 A window opens only with an input, so one that saw nothing never closes. An
-unclean window stays unclean: the operator's return to the trial starts a new
-one. A window still open at twice its length is raised once, as an
-Awaiting-input entry for the slice's go-live task; `Evaluate` returns the
-entry and reports it, and the session running that task records it.
+unclean window stays unclean, through a changed check in shadow too: the
+operator's return to the trial starts a new one. A changed check on a live
+switch, one the operator turned on early over an unclean window included,
+ends that window with the switch, so a new window closing clean can turn it
+back on. A window still open at twice its
+length is raised once, as an Awaiting-input entry for the slice's go-live
+task; `Evaluate` returns the entry and reports it, and the session running
+that task records it.
+
+During an upgrade, sessions on the old and new plugin versions share one
+store but run their own build and read their own rule block, so each
+alternation is a changed check: a live switch turns off, and a window in
+shadow keeps restarting. The direction is safe (back to shadow), though the
+log is noisy; it settles once the old sessions end, and the check then needs
+a full clean window to go live again.
 
 ## Two steps
 
@@ -80,7 +99,8 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-Nothing in the executable builds the mechanism: the first slice wires it to
-the store and to a command. Reports are stored for delivery, which the
+The executable builds the mechanism only in `planwright hook pretooluse`, for
+the question check, which calls `Rebase`, `Observe` and `Live`; no command
+calls `Evaluate` or `Act` yet. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.

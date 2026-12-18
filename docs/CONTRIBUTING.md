@@ -205,7 +205,8 @@ mise run check      # the full local equivalent of the CI gate
 - the live switch every such slice merges behind, off until the core turns it
   on, described in [core-rewrite/live-switch.md](core-rewrite/live-switch.md);
 - the shadow hook, which logs what the core would decide at every tool call
-  and answers nothing, and the report over its log, described in
+  and answers nothing but the live question check's return of a question,
+  and the report over its log, described in
   [core-rewrite/shadow-hook.md](core-rewrite/shadow-hook.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
