@@ -1204,19 +1204,25 @@ fifo_send_bounded() {
 # the kill (fifo_send_writer_lost), so the watchdog's kill, which follows a
 # claim of its own, finds the writer alive. Its one kill without a claim, on a
 # cleared marker, can still race a writer leaving its exit flag and exiting: a
-# window of a few instructions, accepted. `command` keeps a failed redirection
-# from ending the job before it claims.
+# window of a few instructions, accepted.
+#
+# The pipe is opened by the group's redirection, which a failed open skips
+# without ending the job; never `command exec`, after which bash 3.2 (macOS
+# /bin/sh) spins forever on this job's `exit`.
 fifo_send_writer() {
-  command exec 4>>"$1" || {
+  fw_opened=''
+  {
+    fw_opened=1
     mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
-    exit 1
-  }
+    # Claimed: from here the frame goes out whole, so a signal to the caller's
+    # group cannot cut it short.
+    trap '' INT HUP TERM QUIT
+    [ -p /dev/fd/4 ] || exit 3
+    [ -z "$2" ] || exec cat "$2" >&4
+  } 4>>"$1"
+  [ -z "$fw_opened" ] || exit 0
   mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
-  # Claimed: from here the frame goes out whole, so a signal to the caller's
-  # group cannot cut it short.
-  trap '' INT HUP TERM QUIT
-  [ -p /dev/fd/4 ] || exit 3
-  [ -z "$2" ] || exec cat "$2" >&4
+  exit 1
 }
 
 # fifo_send_writer_lost <marker> <secs> — the writer lost the claim. Taken by
