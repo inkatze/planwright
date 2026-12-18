@@ -1131,3 +1131,21 @@ func TestAClusterHoldingAValueKeepsTheNextPath(t *testing.T) {
 		}
 	}
 }
+
+func TestAMessageOptionIsOnlyForTheSubcommandsThatTakeOne(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git am -sm /home/u/.git-credentials`, `git am -m /home/u/.git-credentials`,
+		`git grep --no-index -em x /home/u/.git-credentials`, `git grep -epat /home/u/.netrc`,
+		`git grep -f/home/u/.netrc x`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`git commit -sm .netrc`, `git tag -m .netrc v1`, `git merge -m .git-credentials topic`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a message met the credential check: %v", s, got)
+		}
+	}
+}

@@ -207,16 +207,21 @@ var catalogNames = credsrc.Names()
 // textValues are git's and gh's options whose value is a message or a
 // pattern, never a path.
 var textValues = map[string]map[string]bool{
-	"git": wordSet(`-m --message --grep --author --committer --format --pretty`),
+	"git": wordSet(`--grep --author --committer --format --pretty`),
 	"gh":  wordSet(`-t --title -b --body --subject -n --notes -m --message -q --jq --template`),
 }
 
-// gitPatterns are git's pattern options, text only for the subcommands that
-// search with them; elsewhere the same letters take no value.
+// gitPatterns are git's message and pattern options, text only for the
+// subcommands that take them; elsewhere the same letters take no value (git
+// am's -m among them), so the next word stays a path.
 var gitPatterns = map[string]map[string]bool{
 	"log": wordSet(`-S -G`), "show": wordSet(`-S -G`), "diff": wordSet(`-S -G`), "whatchanged": wordSet(`-S -G`),
-	"grep": wordSet(`-e`),
+	"grep":   wordSet(`-e`),
+	"commit": gitMessage, "tag": gitMessage, "merge": gitMessage, "notes": gitMessage, "stash": gitMessage,
+	"commit-tree": gitMessage,
 }
+
+var gitMessage = wordSet(`-m --message`)
 
 // messageCluster reports a clustered short-option word whose last letter is
 // -m after only flags that take no value, as in -sm, so the next word is the
@@ -260,7 +265,7 @@ func pathWords(name string, args []word) []word {
 		text := func(o string) bool { return textValues[name][o] || name == "git" && gitPatterns[sub][o] }
 		opt, _, attached := strings.Cut(t, "=")
 		switch {
-		case text(t) || name == "git" && messageCluster(t):
+		case text(t) || name == "git" && gitPatterns[sub]["-m"] && messageCluster(t):
 			pattern = pattern || t == "-e"
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1].text, "-") {
 				i++
@@ -270,11 +275,19 @@ func pathWords(name string, args []word) []word {
 			continue
 		case name == "git" && len(t) > 2 && (strings.HasPrefix(t, "-m") || strings.HasPrefix(t, "-S") || strings.HasPrefix(t, "-G")):
 			continue
-		case sub == "grep" && (t == "-f" || t == "--file"):
+		case sub == "grep" && t == "-f":
 			pattern = true
 			if i+1 < len(args) {
 				out = append(out, args[i+1])
 				i++
+			}
+			continue
+		// An attached -e pattern or -f file means no operand is the pattern;
+		// the attached file is a path.
+		case sub == "grep" && len(t) > 2 && (strings.HasPrefix(t, "-e") || strings.HasPrefix(t, "-f")):
+			pattern = true
+			if t[1] == 'f' {
+				out = append(out, word{text: t[2:], lit: args[i].lit})
 			}
 			continue
 		case sub == "grep" && !pattern && !strings.HasPrefix(t, "-"):
