@@ -373,15 +373,23 @@ func (c *call) newer(name string) (bool, error) {
 }
 
 // setAside renames an entry of a cache directory so no reader takes it for a
-// record or a run, keeping what it held.
+// record or a run, keeping what it held. An entry gone by the rename was set
+// aside by another call first, so it is already aside.
 func setAside(r *os.Root, dir, name string) error {
+	from := filepath.Join(dir, name)
 	for i := 0; ; i++ {
 		to := filepath.Join(dir, foreign+name)
 		if i > 0 {
 			to += "." + strconv.Itoa(i)
 		}
 		if _, err := r.Lstat(to); errors.Is(err, fs.ErrNotExist) {
-			return r.Rename(filepath.Join(dir, name), to)
+			err = r.Rename(from, to)
+			if errors.Is(err, fs.ErrNotExist) {
+				if _, lerr := r.Lstat(from); errors.Is(lerr, fs.ErrNotExist) {
+					return nil
+				}
+			}
+			return err
 		} else if err != nil {
 			return err
 		}

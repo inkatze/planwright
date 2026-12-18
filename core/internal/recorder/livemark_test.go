@@ -151,6 +151,44 @@ func TestAnEntryGoneBeforeItIsJudgedIsPassedOver(t *testing.T) {
 	}
 }
 
+// An entry another call set aside between this call's judging it and its own
+// set-aside is already aside, not a failure; any other rename failure still
+// fails.
+func TestAnEntryAnotherCallSetAsideFirstIsLeftAside(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	name := "001-step-pre-ci.rec"
+	if err := os.WriteFile(filepath.Join(dir, foreign+name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAside(r, ".", name); err != nil {
+		t.Errorf("an entry already set aside by another call: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("the set-aside left more than the other call's copy: %v", entries)
+	}
+
+	held := filepath.Join(dir, "held")
+	if err := os.Mkdir(held, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(held, name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(held, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o700) })
+	if err := setAside(r, "held", name); err == nil {
+		t.Error("a rename the directory refuses did not fail")
+	}
+}
+
 // The live mark is found wherever the call stands in a worktree the machine
 // decided in: a --worktree relative to the call's directory, a directory
 // reached through a link, and one below a planted .git.
