@@ -418,9 +418,10 @@ judge() {
 # and only the claims the first judgement leaves unmatched send the residual
 # scan into the archive, bounded by their starts. More sessions can only match
 # more calls, so for those claims and every session written inside that bound
-# the second judgement is the one a read of the whole archive would give. The scan adds
-# only call rows, never an own session's, so have_own and why_own stand; a
-# failed read of its sessions leaves the first judgement standing.
+# the second judgement is the one a read of the whole archive would give. The
+# scan adds only call rows, never an own session's, so have_own and why_own
+# stand; a failed read of its sessions adds none of their rows, and tells a
+# record left without events that they cannot be parsed.
 find_sessions
 read_events
 judge >"$work/verdicts"
@@ -431,8 +432,13 @@ if [ "$unreadable" -eq 0 ] && [ -s "$work/claims" ] && since_stamp "$work/verdic
   IFS=$TAB read -r stamp iso <"$work/since-stamp"
   residual_scan "$root" "$stamp" "$iso" >"$work/more"
   naming "$work/more" >"$work/more-named"
-  if [ -s "$work/more-named" ] && named_rows "$work/more-named" >>"$work/events.tsv"; then
-    events_why
+  if [ -s "$work/more-named" ]; then
+    if named_rows "$work/more-named" >"$work/more.tsv"; then
+      cat "$work/more.tsv" >>"$work/events.tsv"
+      events_why
+    else
+      why='the session events cannot be parsed'
+    fi
     judge >"$work/verdicts"
     rc=$?
     [ "$rc" -le 1 ] || exit 4

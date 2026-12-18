@@ -922,6 +922,11 @@ shimmed_audit --through convergence
 grep -q 'residual scan' "$tmp/audit.err" && grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && archive_unread
 verdict $? "a record naming a session the archive does not hold takes the residual scan" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+PATH="$badjq:$PATH" audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: the session events cannot be parsed" "$tmp/audit" \
+  && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "scanned sessions jq cannot parse leave the record unverified as unparsed, not unreachable" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
