@@ -1,1 +1,0 @@
-- 2026-12-14 [planwright] follow-up flight: the comment above the fixed first line the venture push screen writes (scripts/inception-venture.sh) credits that line with defeating gitleaks format sniffing; the secret screen now prepends its own lead-in, and the line never reached the tar or ISO marker offsets, so the comment is stale (pre-existing prose)
