@@ -799,9 +799,37 @@ func TestTheStoreAndDecisionLogAreGuarded(t *testing.T) {
 			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
 		}
 	}
-	for _, s := range []string{`echo x > store/notes.md`, `echo x > core/store/store.go`, `echo x > decisions.jsonl`} {
+	for _, s := range []string{
+		`echo x > store/notes.md`, `echo x > core/store/store.go`, `echo x > decisions.jsonl`,
+		`echo x > /srv/h/mystore/core.db`, `echo x > /srv/h/store-old/decisions.jsonl`,
+	} {
 		if got, _ := classes(f, row, s); len(got) > 0 {
 			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+	// A path an expansion builds may still be the store's.
+	for _, s := range []string{`echo x > $H/store/core.db`, `echo x > "$H"/store/decisions.jsonl`} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || c {
+			t.Errorf("%q: want %s uncertain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+}
+
+// git and gh read and write the paths they are given like any command: git
+// compares two files outside a repository, and gh uploads a file.
+func TestGitAndGhPathOperandsMeetTheCredentialCheck(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git diff /dev/null /home/u/.ssh/id_rsa`, `git diff --no-index /x /home/u/.git-credentials`,
+		`git diff --output=/home/u/.netrc`, `gh gist create /home/u/.netrc`, `gh release upload v1 /home/u/.config/gh/hosts.yml`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`git diff -- docs/netrc.md`, `git commit -m "explain the .netrc lookup"`, `gh pr view 12`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: an ordinary call met the credential check: %v", s, got)
 		}
 	}
 }

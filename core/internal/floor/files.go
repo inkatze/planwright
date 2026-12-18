@@ -254,7 +254,7 @@ func inPlace(name, t string) bool {
 
 // files judges the paths a command names.
 func (h *hits) files(full, name string, args []word) {
-	if name == "git" || name == "gh" || shells[name] {
+	if shells[name] {
 		return
 	}
 	if !namesOnly[name] {
@@ -267,6 +267,11 @@ func (h *hits) files(full, name string, args []word) {
 			}
 			h.credential(word{t, a.lit}, name)
 		}
+	}
+	// git's and gh's own writes are their verbs', judged elsewhere; only the
+	// paths they read or upload meet the check above.
+	if name == "git" || name == "gh" {
+		return
 	}
 	if readers[name] && !strings.Contains(full, "/") {
 		return
