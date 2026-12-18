@@ -46,6 +46,19 @@ func TestAProfileMissingAStateRuleFailsTheCheck(t *testing.T) {
 	if got := CheckState("p", []byte(`{"permissions":{"deny":["Edit(//**/streamjson/**)"],"allow":["Edit(//**/streamjson/*/worker-settings.json)"]}}`), either); len(got) != 1 {
 		t.Errorf("a profile allowing one alternative: %q", got)
 	}
+	// Keys are read as the harness reads them, exactly: a list under another
+	// letter case holds nothing.
+	for name, text := range map[string]string{
+		"a deny list in another case":         `{"permissions":{"Deny":["Edit(~/.claude/plugins/data/*/core/**)","Edit(//**/.claude/steps/**)"]}}`,
+		"a permissions block in another case": `{"Permissions":{"deny":["Edit(~/.claude/plugins/data/*/core/**)","Edit(//**/.claude/steps/**)"]}}`,
+	} {
+		if got := CheckState("p", []byte(text), stateFixture); len(got) == 0 {
+			t.Errorf("%s: no finding", name)
+		}
+	}
+	if got := CheckState("p", []byte(`{"permissions":{"deny":["Edit(~/.claude/plugins/data/*/core/**)","Edit(//**/.claude/steps/**)"],"Allow":["Edit(//**/.claude/steps/**)"]}}`), stateFixture); len(got) != 0 {
+		t.Errorf("an allow list in another case is no list the harness reads: %q", got)
+	}
 	for name, text := range map[string]string{"not JSON": "{", "no permissions": `{"hooks":{}}`} {
 		if got := CheckState("p", []byte(text), stateFixture); len(got) != 1 {
 			t.Errorf("%s: %q", name, got)

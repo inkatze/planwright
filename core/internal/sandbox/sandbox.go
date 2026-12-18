@@ -48,12 +48,18 @@ type Session struct {
 	Scratch           string
 	// CoreHome is the core's data home, which holds the store.
 	CoreHome string
-	// Siblings are the git directories of the repository's other worktrees
-	// at launch, none of which the session may write.
-	Siblings []string
+	// Siblings are the repository's other worktrees at launch, none of whose
+	// git directories the session may write.
+	Siblings []Sibling
 	// ConfigEnv holds the launch's values of the variables that move a forge
 	// credential source (those credsrc.Movers lists), each set one.
 	ConfigEnv map[string]string
+}
+
+// Sibling is another worktree of the session's repository: its working tree
+// and its own git directory.
+type Sibling struct {
+	GitDir, Worktree string
 }
 
 // TierName names what decides a session's shell commands.
@@ -149,7 +155,9 @@ func writes(s Session) (allow, deny []string) {
 		git = append(git, filepath.Join(s.GitDir, "config.worktree"), filepath.Join(s.GitDir, "commondir"),
 			filepath.Join(s.GitDir, "gitdir"))
 	}
-	git = append(git, s.Siblings...)
+	for _, sib := range s.Siblings {
+		git = append(git, sib.GitDir)
+	}
 	state := []string{filepath.Join(s.Worktree, ".claude", "steps"), s.CoreHome}
 	if s.Kind == MissionControl {
 		return []string{s.Scratch}, append([]string{s.Worktree, s.CommonDir}, append(git, state...)...)
@@ -214,12 +222,18 @@ func (s Session) check() error {
 			return fmt.Errorf("sandbox: the %s %q is not a plain absolute path", name, p)
 		}
 	}
-	for _, p := range s.Siblings {
-		switch {
+	for _, sib := range s.Siblings {
+		switch p := sib.GitDir; {
 		case !plain(p):
 			return fmt.Errorf("sandbox: the sibling git directory %q is not a plain absolute path", p)
 		case within(s.GitDir, p):
 			return fmt.Errorf("sandbox: the sibling git directory %s holds the session's own %s", p, s.GitDir)
+		case !plain(sib.Worktree):
+			return fmt.Errorf("sandbox: the sibling worktree %q is not a plain absolute path", sib.Worktree)
+		// Inside the session's worktree a sibling's files and its .git pointer
+		// would be writable.
+		case within(sib.Worktree, s.Worktree):
+			return fmt.Errorf("sandbox: the sibling worktree %s lies inside the session's worktree %s", sib.Worktree, s.Worktree)
 		}
 	}
 	// A writable directory holding the home writes the session's own
@@ -282,10 +296,7 @@ func Check(profile []byte, s Session, h Host) []string {
 	if k, ok := repeatedKey(profile); ok {
 		add("the key %q is repeated, so readers may disagree on its value", k)
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(profile, &top); err == nil {
-		out = append(out, unknownKeys("sandbox", top["sandbox"], sandboxShape)...)
-	}
+	out = append(out, unknownKeys("", profile, profileShape)...)
 	is := func(b *bool, want bool) bool { return b != nil && *b == want }
 	if !is(sbx.Enabled, true) {
 		add("sandbox.enabled is not true")
@@ -369,6 +380,12 @@ var sandboxShape = shape{
 	"network":          {"allowAllUnixSockets": nil, "allowUnixSockets": nil},
 }
 
+// profileShape is every key a launch's profile fragment holds.
+var profileShape = shape{
+	"sandbox":     sandboxShape,
+	"permissions": {"allow": nil, "deny": nil, "ask": nil},
+}
+
 // unknownKeys lists each key under at that its shape does not name.
 func unknownKeys(at string, raw json.RawMessage, s shape) []string {
 	var arr []json.RawMessage
@@ -385,12 +402,16 @@ func unknownKeys(at string, raw json.RawMessage, s shape) []string {
 	}
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(obj)) {
+		name := k
+		if at != "" {
+			name = at + "." + k
+		}
 		sub, ok := s[k]
 		switch {
 		case !ok:
-			out = append(out, fmt.Sprintf("%s.%s is not a key the profile check knows", at, k))
+			out = append(out, name+" is not a key the profile check knows")
 		case sub != nil:
-			out = append(out, unknownKeys(at+"."+k, obj[k], sub)...)
+			out = append(out, unknownKeys(name, obj[k], sub)...)
 		}
 	}
 	return out

@@ -66,21 +66,23 @@ func StateRules() []StateRule {
 // CheckState holds one profile to the rules: each is a deny rule there, not
 // an ask, which a session's own yes would pass, and none is also allowed.
 func CheckState(name string, settings []byte, rules []StateRule) []string {
-	var s struct {
-		Permissions *struct {
-			Deny  []string `json:"deny"`
-			Allow []string `json:"allow"`
-		} `json:"permissions"`
-	}
-	if err := json.Unmarshal(settings, &s); err != nil || s.Permissions == nil {
+	// Keys are read exactly, as the harness reads them; Go's decoding into a
+	// struct would also take a key in another letter case.
+	var top, perms map[string]json.RawMessage
+	if err := json.Unmarshal(settings, &top); err != nil || json.Unmarshal(top["permissions"], &perms) != nil || perms == nil {
 		return []string{name + ": the profile is not settings with a permissions block"}
+	}
+	var deny, allow []string
+	if json.Unmarshal(perms["deny"], &deny) != nil && perms["deny"] != nil ||
+		json.Unmarshal(perms["allow"], &allow) != nil && perms["allow"] != nil {
+		return []string{name + ": the profile's permission lists are not lists of rules"}
 	}
 	var out []string
 	for _, r := range rules {
 		held, allowed := false, false
 		for _, a := range r.alternatives() {
-			held = held || slices.Contains(s.Permissions.Deny, a)
-			allowed = allowed || slices.Contains(s.Permissions.Allow, a)
+			held = held || slices.Contains(deny, a)
+			allowed = allowed || slices.Contains(allow, a)
 		}
 		switch {
 		case !held:

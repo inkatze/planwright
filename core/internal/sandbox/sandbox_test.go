@@ -14,7 +14,7 @@ var (
 	worker = Session{
 		Kind: Worker, Home: "/home/w", Worktree: "/repo/.claude/worktrees/t7", GitDir: "/repo/.git/worktrees/t7",
 		CommonDir: "/repo/.git", Scratch: "/tmp/scratch.t7", CoreHome: "/home/w/.claude/plugins/data/planwright-planwright/core",
-		Siblings: []string{"/repo/.git/worktrees/t8"},
+		Siblings: []Sibling{{GitDir: "/repo/.git/worktrees/t8", Worktree: "/repo/.claude/worktrees/t8"}},
 	}
 	mc = Session{
 		Kind: MissionControl, Home: "/home/w", Worktree: "/repo", GitDir: "/repo/.git", CommonDir: "/repo/.git",
@@ -195,6 +195,17 @@ func TestTheCheckFailsEachLoosening(t *testing.T) {
 		"an unknown network key": {func(m map[string]any) {
 			obj(sb(m)["network"])["allowedDomains"] = []any{"*"}
 		}, "allowedDomains"},
+		"an unknown filesystem key": {func(m map[string]any) { fs(m)["allowRead"] = []any{"/home/w"} }, "allowRead"},
+		"a sandbox key in another case at the top": {func(m map[string]any) {
+			m["Sandbox"] = map[string]any{"enabled": false}
+		}, "Sandbox"},
+		"a permissions key in another case at the top": {func(m map[string]any) {
+			m["Permissions"] = map[string]any{"allow": []any{"Edit(//**)"}}
+		}, "Permissions"},
+		"a deny key in another case": {func(m map[string]any) {
+			obj(m["permissions"])["Deny"] = []any{}
+		}, "Deny"},
+		"an unknown top-level key": {func(m map[string]any) { m["hooks"] = map[string]any{} }, "hooks"},
 		"an unknown credential entry key": {func(m map[string]any) {
 			obj(list(obj(sb(m)["credentials"])["files"])[0])["Mode"] = "allow"
 		}, "Mode"},
@@ -214,6 +225,36 @@ func TestTheCheckFailsEachLoosening(t *testing.T) {
 	}
 	if got := Check([]byte(twice), worker, capable); !mentions(got, `"enabled"`) {
 		t.Errorf("a repeated key: %q", got)
+	}
+	for doc, want := range map[string]string{
+		`{"a":{"b":1},"c":1,"c":2}`:   "c",
+		`{"a":[{"b":1}],"c":1,"c":2}`: "c",
+		`{"a":{"b":1,"b":2}}`:         "b",
+		`{"a":[{"b":1},{"b":2}]}`:     "",
+		`{"a":{"b":1},"b":2}`:         "",
+	} {
+		if k, ok := repeatedKey([]byte(doc)); k != want || ok != (want != "") {
+			t.Errorf("%s: repeated %q %v, want %q", doc, k, ok, want)
+		}
+	}
+}
+
+// A sibling worktree inside the session's worktree would be writable through
+// it, its .git pointer included: such a layout is refused.
+func TestASiblingWorktreeInsideTheSessionsIsRefused(t *testing.T) {
+	primary := Session{Kind: Worker, Home: "/home/w", Worktree: "/repo", GitDir: "/repo/.git", CommonDir: "/repo/.git",
+		Scratch: "/tmp/scratch.p", CoreHome: worker.CoreHome,
+		Siblings: []Sibling{{GitDir: "/repo/.git/worktrees/t7", Worktree: "/repo/.claude/worktrees/t7"}}}
+	if _, err := Render(primary, capable); err == nil {
+		t.Error("a primary checkout holding a sibling worktree was rendered")
+	}
+	primary.Siblings[0].Worktree = "/elsewhere/t7"
+	if _, err := Render(primary, capable); err != nil {
+		t.Errorf("a sibling worktree outside the checkout: %v", err)
+	}
+	primary.Siblings[0].Worktree = "relative"
+	if _, err := Render(primary, capable); err == nil {
+		t.Error("a sibling worktree that is no plain path was rendered")
 	}
 }
 
@@ -362,9 +403,9 @@ func TestRenderRefusesASessionItCannotPlace(t *testing.T) {
 		"a scratch in the records": {Kind: Worker, Home: "/h", Worktree: "/r", GitDir: "/r/.git", CommonDir: "/r/.git",
 			Scratch: "/r/.claude/steps/x", CoreHome: "/c"},
 		"a sibling holding the worker's git directory": {Kind: Worker, Home: "/h", Worktree: "/w", GitDir: "/r/.git/worktrees/w",
-			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []string{"/r/.git/worktrees"}},
+			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []Sibling{{GitDir: "/r/.git/worktrees", Worktree: "/x"}}},
 		"a sibling that is no plain path": {Kind: Worker, Home: "/h", Worktree: "/w", GitDir: "/r/.git/worktrees/w",
-			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []string{"/r/.git/worktrees/*"}},
+			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []Sibling{{GitDir: "/r/.git/worktrees/*", Worktree: "/x"}}},
 	} {
 		if _, err := Render(s, capable); err == nil {
 			t.Errorf("%s was rendered", name)
