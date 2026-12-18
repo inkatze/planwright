@@ -44,10 +44,13 @@ the one refusal below, whatever the executable did:
   An older installed executable that does not know the `hook` verb exits 2,
   which the harness would read as a refusal of the call.
 
-The hook's `timeout` in `hooks.json` stays above the executable's bound on a
-whole call, its store writes included, so a slow call is the core's to end.
-Within it, the engine's decision and the question check's rules read share
-one `core_hook_time_limit`.
+The launcher stops an executable still running a short grace past
+`core_hook_time_limit` and denies the call, and the entry drops its answer.
+The executable ends first: from the call's start, the engine's decision and
+the question check's rules read share one `core_hook_time_limit`, and the
+whole call, its store writes included, ends a margin inside the launcher's
+grace. The launcher reads the limit from the defaults file alone, so a limit
+raised in another layer is cut at the default's bound.
 
 ## What a logged decision holds
 
