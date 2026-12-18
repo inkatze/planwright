@@ -238,11 +238,14 @@ usage() {
   sed -n '/^# Usage:/,/^#   --run/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
   exit 2
 }
+# shown <path>: the path with its control bytes stripped, for a message; the
+# worktree's own path may carry them.
+shown() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177'; }
 # claim_absent: refuse while a claim of the step exists. An end killed past
 # its EXIT trap leaves one behind, and every later end would fail to claim.
 claim_absent() {
   [ ! -e "$CLAIMED" ] && [ ! -L "$CLAIMED" ] \
-    || die 2 "the begin for $STEP at $CTX_POINT is claimed ($CLAIMED): another end holds it, or one that was killed left it; remove it once no end of the step is running"
+    || die 2 "the begin for $STEP at $CTX_POINT is claimed ($(shown "$CLAIMED")): another end holds it, or one that was killed left it; remove it once no end of the step is running"
 }
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 is_run() { [[ $1 =~ ^[0-9]{6}$ ]]; }
@@ -956,7 +959,7 @@ finish() {
     ${REFIRE_ARGS[@]+"${REFIRE_ARGS[@]}"})
   rc=$?
   if [ "${REC_KIND:-command}" != command ]; then
-    rm -f "$CLAIMED" || die 4 "cannot remove the claimed begin $CLAIMED"
+    rm -f "$CLAIMED" || die 4 "cannot remove the claimed begin $(shown "$CLAIMED")"
     CLAIM_HELD=''
     [ "$rc" -ne 2 ] || die 2 "step-record.sh refused the $STEP record (above); the begin is spent, so the step is begun again or recorded by hand"
   fi
@@ -1205,11 +1208,11 @@ cmd_end() {
         die 2 "the begin for $STEP at $CTX_POINT could not be claimed ($(sed -n 1p "$work/ln.err" | tr -d '\000-\010\013-\037\177')); another end may hold it"
       fi
       CLAIM_HELD=yes
-      [ -f "$CLAIMED" ] && [ ! -L "$CLAIMED" ] || die 4 "the claimed begin $CLAIMED is not a regular file"
-      rm -f "$PENDING" || die 4 "cannot spend the pending begin $PENDING"
+      [ -f "$CLAIMED" ] && [ ! -L "$CLAIMED" ] || die 4 "the claimed begin $(shown "$CLAIMED") is not a regular file"
+      rm -f "$PENDING" || die 4 "cannot spend the pending begin $(shown "$PENDING")"
       state_file=$CLAIMED
       ;;
-    *) die 4 "the pending begin for $STEP names no step kind this script records; record the step by hand and remove $PENDING" ;;
+    *) die 4 "the pending begin for $STEP names no step kind this script records; record the step by hand and remove $(shown "$PENDING")" ;;
   esac
   while IFS=$TAB read -r k v; do
     case $k in

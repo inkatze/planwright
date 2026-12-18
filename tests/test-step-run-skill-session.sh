@@ -236,6 +236,29 @@ rc=$?
 verdict $? "a pending begin of a kind end does not record names itself for removal by hand" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$pf"
 
+# --- a refusal naming a claim or pending path prints no control bytes ----------
+esc=$(printf '\033')
+fresh
+mv "$wt" "$tmp/wt-esc${esc}[31m"
+wt="$tmp/wt-esc${esc}[31m"
+catalog "tidy|kind: skill|target: tidy|hosting: in-session|args: --nested"
+config 'steps_convergence: [tidy]'
+r=$(sr new-run)
+srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
+srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+printf 'held\n' >"$wt/.claude/steps/$r/runner-claimed-convergence-tidy"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && grep -q 'is claimed' "$tmp/err" && ! grep -q "$esc" "$tmp/err" \
+  && grep -qF "wt-esc[31m/.claude/steps/$r/runner-claimed-convergence-tidy" "$tmp/err"
+verdict $? "a claim refusal strips control bytes from the claim's path" "rc=$rc err=$(od -c "$tmp/err" | head -5)"
+rm -f "$wt/.claude/steps/$r/runner-claimed-convergence-tidy"
+printf 'state\tnone\nkind\tprompt\n' >"$wt/.claude/steps/$r/runner-pending-convergence-tidy"
+srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/runner-pending-convergence-tidy" "$tmp/err"
+verdict $? "so does the refusal naming a pending begin of an unrecorded kind" "rc=$rc err=$(od -c "$tmp/err" | head -5)"
+
 # --- only an in-session skill row takes begin and end --------------------------
 fresh
 catalog "deep|kind: skill|target: deep|hosting: isolated|args: --nested" \
