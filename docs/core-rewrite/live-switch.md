@@ -54,16 +54,17 @@ window. How a window closes clean depends on the slice's kind:
 
 A window opens only with an input, so one that saw nothing never closes. An
 unclean window stays unclean, through a changed check too: the operator's
-return to the trial starts a new one.
+return to the trial starts a new one. A window still open at twice its
+length is raised once, as an Awaiting-input entry for the slice's go-live
+task; `Evaluate` returns the entry and reports it, and the session running
+that task records it.
 
 During an upgrade, sessions on the old and new plugin versions share one
 store but run their own build and read their own rule block, so each
 alternation is a changed check: a live switch turns off, and a window in
 shadow keeps restarting. The direction is safe (back to shadow), though the
 log is noisy; it settles once the old sessions end, and the check then needs
-a full clean window to go live again. A window still open at twice its length is raised once, as an
-Awaiting-input entry for the slice's go-live task; `Evaluate` returns the
-entry and reports it, and the session running that task records it.
+a full clean window to go live again.
 
 ## Two steps
 

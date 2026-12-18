@@ -113,7 +113,6 @@ func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
 	}
 }
 
-// A switch the operator turned off stays off; the new version is recorded.
 // REQ-H1.5: an unclean window stays unclean through a changed check; only
 // the operator's return to the trial clears it.
 func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
@@ -138,6 +137,7 @@ func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
 	}
 }
 
+// A switch the operator turned off stays off; the new version is recorded.
 func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 	f := build(t, question)
 	f.liveOn(question, "sha256:a")
