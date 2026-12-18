@@ -691,7 +691,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       fi
       gitleaks_scan "$np" || prc=$?
     fi
-    # A directory the line above scanned under its own names, unreadable files
+    # A directory gitleaks_scan read under its own names, unreadable files
     # refused, is read again as copies, unless the fold read them clean.
     if [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ]; then
       if ! copy_tree "$p" "$work/tree$pi_n" "$work/tree$pi_n.names"; then
