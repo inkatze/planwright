@@ -292,7 +292,13 @@ Usage:
       operator's to bypass
   mc-readiness.sh check --program <p> --repo <owner/name> --pr <n>
                         [--worktree <dir>]
-      collect, then walk, printing the walk
+      collect, then walk, printing the walk. With --worktree, the core's
+      readiness computation (docs/core-rewrite/readiness.md) is asked from
+      that checkout too, with the walk's check and cadence results. While its
+      switch is off it changes nothing. Once live, a not-ready verdict turns
+      the walk not-ready with fail<TAB>core<TAB><why>, a call that cannot run
+      in a checkout it decided in before does the same, and each defect it
+      reports follows as defect<TAB><name><TAB><detail>
   mc-readiness.sh record --program <p> --repo <owner/name> --pr <n>
                          --head <sha> --kind smoke|walk|screenshot
                          --ref <ref> --judgment ok|error|missing
@@ -1409,6 +1415,63 @@ EOF
   } | mc_clean_text | mc_write "$5" || mc_fail "cannot write $(sanitize_printable "$5")"
 }
 
+# core_readiness <walk> <evidence>: the core's readiness computation, asked
+# from the worktree with the walk's results on the fields both judge; prints
+# fail<TAB>core<TAB><why> when the pull request is not ready by it, and a
+# defect<TAB><name><TAB><detail> line per defect it reports. While the core has never
+# decided in that checkout (no mark under its git directory) it is asked
+# without fetching the core and only a live verdict counts; once it has, a call
+# that cannot run is a refusal. With no worktree there is no checkout to
+# judge from, so it is not asked.
+core_readiness() {
+  [ -n "$worktree" ] || return 0
+  cr_launcher="$script_dir/../libexec/planwright"
+  [ -x "$cr_launcher" ] || return 0
+  cr_head=$(awk -F '\t' 'NR == 1 { print $2; exit }' "$(operand "$1")")
+  mc_valid_sha "$cr_head" || return 0
+  cr_common=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cr_common=''
+  cr_mark=0
+  [ -z "$cr_common" ] || [ ! -e "$cr_common/planwright-core/readiness-live" ] || cr_mark=1
+  # The bot review is this walk's own rule, so it is no check failure here; a
+  # spec-only head and a review still due have no cadence the core judges.
+  cr_ci=pass
+  ! grep -q "^fail$(printf '\t')check$(printf '\t')" "$1" || cr_ci=fail
+  cr_cadence=pass
+  if grep -q "^fail$(printf '\t')cadence$(printf '\t')" "$1" || grep -q "^request-review$(printf '\t')" "$1" \
+    || grep -qx "scope$(printf '\t')spec-only$(printf '\t')$cr_head" "$2"; then
+    cr_cadence=''
+  fi
+  if [ -n "$cr_cadence" ]; then
+    set -- --field "cadence=$cr_cadence" --field "ci=$cr_ci"
+  else
+    set -- --field "ci=$cr_ci"
+  fi
+  cr_rc=0
+  if [ "$cr_mark" = 1 ]; then
+    cr_out=$(cd "$worktree" && "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
+  else
+    cr_out=$(cd "$worktree" && PLANWRIGHT_CORE_NO_FETCH=1 "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
+  fi
+  cr_first=$(printf '%s\n' "$cr_out" | sed -n 1p)
+  if [ "$cr_rc" = 0 ] && [ "$cr_first" = "switch$(printf '\t')off" ]; then
+    return 0
+  fi
+  if [ "$cr_rc" != 0 ] || [ "$cr_first" != "switch$(printf '\t')live" ]; then
+    [ "$cr_mark" = 0 ] || printf 'fail\tcore\t%s\n' 'the core readiness computation decided in this checkout before and could not run now'
+    return 0
+  fi
+  printf '%s\n' "$cr_out" | awk -F '\t' -v h="$cr_head" '
+    $1 == "verdict" && !seen { seen = 1; word = $2; at = $4 }
+    $1 == "cond" && $3 == "fail" { c = c (c == "" ? "" : ", ") $2 }
+    $1 == "defect" && NF >= 3 { d[++nd] = "defect\t" $2 "\t" $3 }
+    END {
+      if (!seen) print "fail\tcore\tthe core gave no verdict"
+      else if (at != h) print "fail\tcore\tthe core judged another head than " substr(h, 1, 12)
+      else if (word != "ready") print "fail\tcore\tthe core judged " substr(h, 1, 12) " not ready: " (c == "" ? "no condition named" : c)
+      for (i = 1; i <= nd; i++) print d[i]
+    }' | mc_clean_text
+}
+
 case $verb in
   walk)
     [ -n "$evidence" ] || usage
@@ -1454,8 +1517,20 @@ case $verb in
     rc=0
     conditions_for "$program" "$work/evidence" "$work/conditions" || rc=1
     [ "$rc" -ne 0 ] || {
-      walk "$work/evidence" "$work/conditions"
+      walk "$work/evidence" "$work/conditions" >"$work/walk"
       rc=$?
+      if [ "$rc" = 1 ]; then
+        cat "$work/walk"
+      else
+        core_readiness "$work/walk" "$work/evidence" >"$work/core"
+        if ! grep -q "^fail$(printf '\t')" "$work/core"; then
+          cat "$work/walk" "$work/core"
+        else
+          awk -F '\t' 'NR == 1 { print "not-ready\t" $2; next } $1 == "fail" { print }' "$(operand "$work/walk")"
+          cat "$work/core"
+          rc=4
+        fi
+      fi
     }
     rm -rf "$work"
     exit "$rc"
