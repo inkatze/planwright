@@ -5,6 +5,11 @@ package reviewloop
 
 import (
 	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/liveswitch"
@@ -110,30 +115,211 @@ const (
 	RunGates
 )
 
-// Classes is the lens sets a review of files takes.
-func Classes(files []string) []string { return nil }
+// proseExt are the extensions of prose, which the spec lens set reviews.
+var proseExt = map[string]bool{".md": true, ".markdown": true, ".mdx": true, ".rst": true, ".adoc": true, ".txt": true}
 
-// Scope is the range whose changed files the next pass reviews.
-func Scope(l *Loop, head string) (from, to string) { return "", "" }
+// outcomeWord is the shape of an outcome the skill names for its own stop.
+var outcomeWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
-// Begin decides the next pass at head, files being the diff of Scope's range.
+func refuse(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, args...))
+}
+
+// Classes is the lens sets a review of files takes: the spec set for prose,
+// the code set for anything else, in that order, none for no file.
+func Classes(files []string) []string {
+	var code, spec bool
+	for _, f := range files {
+		if proseExt[strings.ToLower(path.Ext(f))] {
+			spec = true
+		} else {
+			code = true
+		}
+	}
+	var out []string
+	if code {
+		out = append(out, ClassCode)
+	}
+	if spec {
+		out = append(out, ClassSpec)
+	}
+	return out
+}
+
+// Scope is the range whose changed files the next pass reviews: the branch
+// for the first pass, and for every pass the replaced rule decides; under
+// the new rule, a later pass reviews only the range the previous pass moved.
+func Scope(l *Loop, head string) (from, to string) {
+	if !l.Live || len(l.Passes) == 0 {
+		return l.Base, head
+	}
+	last := l.Passes[len(l.Passes)-1]
+	return last.StartHead, last.EndHead
+}
+
+func (l *Loop) open() *Pass {
+	if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
+		return &l.Passes[n-1]
+	}
+	return nil
+}
+
+// Begin decides the next pass at head, files being the diff of Scope's
+// range: a pass to run, or the loop's end with its outcome recorded.
 func Begin(l *Loop, cfg Config, now time.Time, head string, files []string) (Decision, error) {
-	return Decision{}, ErrRefused
+	if l.Outcome != "" {
+		return Decision{}, refuse("the loop ended (%s); no further pass runs", l.Outcome)
+	}
+	if l.open() != nil {
+		return Decision{}, refuse("pass %d is under way; end it first", len(l.Passes))
+	}
+	if l.Live && (cfg.Cap < 1 || cfg.Budget <= 0) {
+		return Decision{}, refuse("the round cap and the wall-clock budget must both be set")
+	}
+	if outcome := stopBefore(l, cfg, now, files); outcome != "" {
+		l.Outcome, l.Ended = outcome, now
+		return Decision{Stop: true, Outcome: outcome}, nil
+	}
+	files = slices.Clone(files)
+	slices.Sort(files)
+	files = slices.Compact(files)
+	p := Pass{StartHead: head, Began: now, Files: files, Classes: Classes(files)}
+	l.Passes = append(l.Passes, p)
+	return Decision{Pass: len(l.Passes), Files: p.Files, Classes: p.Classes}, nil
 }
 
-// Next says what ending the pass under way at head takes.
-func Next(l *Loop, head string) (Action, error) { return Close, ErrRefused }
+// stopBefore is the outcome that ends the loop before its next pass, or
+// empty when that pass runs.
+func stopBefore(l *Loop, cfg Config, now time.Time, files []string) string {
+	n := len(l.Passes)
+	if !l.Live {
+		switch {
+		case n > 0 && l.Passes[n-1].New == 0:
+			return OutcomeConverged
+		case n >= ReplacedCap:
+			return OutcomeCap
+		}
+		return ""
+	}
+	switch {
+	case n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead, len(files) == 0:
+		return OutcomeConverged
+	case n >= cfg.Cap:
+		return OutcomeCap
+	case now.Sub(l.Started) >= cfg.Budget:
+		return OutcomeBudget
+	}
+	return ""
+}
 
-// RecordGate adds a gate run to the pass under way.
-func RecordGate(l *Loop, g GateRun) error { return ErrRefused }
+// Next says what ending the pass under way at head takes: the gates, once
+// the pass has moved the head and they have not passed there, or the close.
+// A gate that failed at head refuses until a fix moves the head.
+func Next(l *Loop, head string) (Action, error) {
+	p := l.open()
+	if p == nil {
+		return Close, refuse("no pass is under way")
+	}
+	if !l.Live || l.Gate == "" || head == p.StartHead {
+		return Close, nil
+	}
+	if n := len(p.Gates); n > 0 && p.Gates[n-1].Head == head {
+		if p.Gates[n-1].Exit != 0 {
+			return Close, fmt.Errorf("%w (%s, exit %d): put it right, commit the fix and end the pass again", ErrGateFailed, head, p.Gates[n-1].Exit)
+		}
+		return Close, nil
+	}
+	return RunGates, nil
+}
 
-// End closes the pass under way at head.
+// RecordGate adds a gate run to the pass under way, only when one was due
+// at its head.
+func RecordGate(l *Loop, g GateRun) error {
+	if a, err := Next(l, g.Head); err != nil || a != RunGates {
+		return refuse("no gate is due at %s", g.Head)
+	}
+	p := l.open()
+	p.Gates = append(p.Gates, g)
+	return nil
+}
+
+// End closes the pass under way at head, once Next allows it, with the new
+// dispositions the session counted and the files the pass's commits changed.
 func End(l *Loop, now time.Time, head string, newFound int, changed []string) error {
-	return ErrRefused
+	a, err := Next(l, head)
+	if err != nil {
+		return err
+	}
+	if a != Close {
+		return refuse("the gates have not run at %s", head)
+	}
+	if newFound < 0 {
+		return refuse("a count of new dispositions is never negative")
+	}
+	closePass(l.open(), now, head, newFound, changed)
+	return nil
 }
 
-// Finish ends the loop on the skill's own stop.
-func Finish(l *Loop, now time.Time, head, outcome string) error { return ErrRefused }
+func closePass(p *Pass, now time.Time, head string, newFound int, changed []string) {
+	changed = slices.Clone(changed)
+	slices.Sort(changed)
+	p.EndHead, p.Ended, p.New, p.Changed = head, now, newFound, slices.Compact(changed)
+}
 
-// Shadow judges a loop the replaced rule ran against the new rule.
-func Shadow(l Loop, cfg Config) (differs string, judged bool) { return "", false }
+// Finish ends the loop on the skill's own stop (a safety condition), named
+// by a word that is none of the core's own outcomes; a pass under way ends
+// at head.
+func Finish(l *Loop, now time.Time, head, outcome string) error {
+	if l.Outcome != "" {
+		return refuse("the loop ended (%s)", l.Outcome)
+	}
+	if !outcomeWord.MatchString(outcome) || outcome == OutcomeConverged || outcome == OutcomeCap || outcome == OutcomeBudget {
+		return refuse("%q cannot name the skill's own stop", outcome)
+	}
+	if p := l.open(); p != nil {
+		closePass(p, now, head, p.New, nil)
+	}
+	l.Outcome, l.Ended = outcome, now
+	return nil
+}
+
+// Shadow judges a finished loop the replaced rule ran against where the new
+// rule, under cfg, would have ended it: on the head it ends at, and on
+// whether each later pass's fixes lay in the files the pass before changed,
+// the only files the new rule would have had it review. A loop still
+// running, one the new rule decided, or limits not set are not judged.
+func Shadow(l Loop, cfg Config) (differs string, judged bool) {
+	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
+		return "", false
+	}
+	stop := len(l.Passes)
+	for i, p := range l.Passes {
+		files := p.Files
+		if i > 0 {
+			files = l.Passes[i-1].Changed
+		}
+		if i >= cfg.Cap || p.Began.Sub(l.Started) >= cfg.Budget || len(files) == 0 {
+			stop = i
+			break
+		}
+		if p.StartHead == p.EndHead {
+			stop = i + 1
+			break
+		}
+	}
+	end := l.Passes[0].StartHead
+	if stop > 0 {
+		end = l.Passes[stop-1].EndHead
+	}
+	if end != l.Passes[len(l.Passes)-1].EndHead {
+		return FieldEndHead, true
+	}
+	for i := 1; i < stop; i++ {
+		for _, f := range l.Passes[i].Changed {
+			if !slices.Contains(l.Passes[i-1].Changed, f) {
+				return FieldScope, true
+			}
+		}
+	}
+	return "", true
+}
