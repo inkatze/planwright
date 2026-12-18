@@ -87,12 +87,21 @@ marker_there() {
   sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
 }
 
-# fill_pipe — one 16 KiB filler line through the held write end: it fits the
-# smallest pipe buffer (macOS starts at 16 KiB) without blocking this shell,
-# and with a 64 KiB frame behind it overruns a 64 KiB one.
-filler=16384
+# fill_pipe — fill the pipe through the held write end, whatever its capacity
+# on this host (or however far its writer grows it): `yes` writes until it
+# blocks on a full buffer, then is killed. Its last `j` line may be cut short,
+# so a frame behind it starts on that line.
 fill_pipe() {
-  printf '%s\n' "$(head -c $((filler - 1)) /dev/zero | tr '\0' j)" >&8
+  yes j >&8 &
+  fp_pid=$!
+  sleep 1
+  kill "$fp_pid" 2>/dev/null
+  wait "$fp_pid" 2>/dev/null
+}
+# frame_whole <got> — the reader got exactly one frame, whole and
+# newline-terminated, after the filler.
+frame_whole() {
+  [ "$(grep -c '{' "$1")" = 1 ] && tail -n 1 "$1" | sed 's/^j*//' | jq -e . >"$tmp/fw.jq" 2>&1
 }
 
 # ---------------------------------------------------------------------------
@@ -209,7 +218,7 @@ home="$tmp/h5"
 w=$(stub_worker "$home" sjr5)
 big=$(head -c 65400 /dev/zero | tr '\0' a)
 printf '{"behavior":"allow","updatedInput":{"file_path":"/x/y.txt","content":"%s"}}\n' "$big" >"$tmp/r5.resp"
-sh -c 'sleep 3; exec cat' <"$w/in.fifo" >"$tmp/r5.got" 8>&- &
+sh -c 'sleep 4; exec cat' <"$w/in.fifo" >"$tmp/r5.got" 8>&- &
 reader_pid=$!
 hold_writer "$w/in.fifo"
 # The filler and the frame together overrun the pipe, so the answer's write
@@ -232,15 +241,14 @@ bounded "$tmp/r5.out" "$tmp/r5.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r5bin
 took=$(($(date +%s) - start))
 [ "$bounded_rc" = 0 ] || fail "r5: an answer to an open but slow reader must land, got $bounded_rc: $(cat "$tmp/r5.err")"
 # The answer must have waited on the reader past its 1s bound: one that
-# returned at once found the filler already drained (a host whose pipe could
-# not take it whole) and proved nothing.
+# returned at once met a pipe with room for the frame and proved nothing.
 [ "$took" -ge 2 ] || fail "r5: the answer did not wait on the reader (${took}s): the case was not exercised"
 grep -qx "answered sjr5 $req_perm" "$tmp/r5.out" || fail "r5: the answer must report answered, got: $(cat "$tmp/r5.out")"
 release_writer
 wait "$reader_pid" 2>/dev/null
-[ "$(wc -l <"$tmp/r5.got" | tr -d ' ')" = 2 ] || fail "r5: the filler and exactly one whole frame line must reach the reader"
-tail -n 1 "$tmp/r5.got" | jq -e --arg id "$req_perm" '.response.request_id == $id' >"$tmp/r5.jq" 2>&1 \
-  || fail "r5: the frame that reached the reader is not one whole control_response"
+frame_whole "$tmp/r5.got" || fail "r5: exactly one whole frame must reach the reader after the filler"
+tail -n 1 "$tmp/r5.got" | sed 's/^j*//' | jq -e --arg id "$req_perm" '.response.request_id == $id' >"$tmp/r5.jq" 2>&1 \
+  || fail "r5: the frame that reached the reader is not the answer's control_response"
 echo "ok: r5 only the open is bounded: a slow reader still gets the whole frame"
 
 # ---------------------------------------------------------------------------
@@ -367,9 +375,8 @@ echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 # whole_or_none <got> — the reader got the filler and then either nothing or
 # one whole frame: never a frame cut short.
 whole_or_none() {
-  wn_lines=$(wc -l <"$1" | tr -d ' ')
-  [ "$(wc -c <"$1" | tr -d ' ')" -gt "$filler" ] || return 0
-  [ "$wn_lines" = 2 ] && tail -n 1 "$1" | jq -e . >"$tmp/wn.jq" 2>&1
+  grep -q '{' "$1" || return 0
+  frame_whole "$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -378,10 +385,10 @@ whole_or_none() {
 # ---------------------------------------------------------------------------
 home="$tmp/h10"
 w=$(stub_worker "$home" sjr10)
-# The reader drains only the filler, then pauses: the frame, larger than the
-# pipe, fills the buffer and waits mid-frame, so a kill leaves part of it in
-# the pipe.
-sh -c 'sleep 2; dd bs=1 count="$1" 2>/dev/null; sleep 5; exec cat' _ "$filler" \
+# The reader drains 16 KiB of the filler, then pauses: the frame takes the
+# freed room and waits mid-frame, so a kill leaves part of it in the pipe.
+drain=16384
+sh -c 'sleep 2; dd bs=1 count="$1" 2>/dev/null; sleep 5; exec cat' _ "$drain" \
   <"$w/in.fifo" >"$tmp/r10.got" 8>&- &
 reader_pid=$!
 hold_writer "$w/in.fifo"
@@ -394,8 +401,8 @@ set +m
 poll_until --deadline 30 --what 'the writer to claim and start the frame' -- marker_there "$w" .w \
   || fail "r10: the writer never began the frame"
 poll_until --deadline 30 --what 'the reader to take part of the frame' -- \
-  sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge "$2" ]' _ "$tmp/r10.got" "$filler" \
-  || fail "r10: the reader never took the filler"
+  sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge "$2" ]' _ "$tmp/r10.got" "$drain" \
+  || fail "r10: the reader never took its share of the filler"
 sleep 1
 kill -TERM -- "-$r10_pid" 2>/dev/null
 poll_until --deadline 30 --what 'the signalled answer to exit' -- sh -c "! kill -0 $r10_pid 2>/dev/null" \
