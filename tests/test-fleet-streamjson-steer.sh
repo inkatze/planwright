@@ -382,9 +382,9 @@ PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>
 exec 3>"$sv_dir/in.fifo"
 cat "$sv_init" >&3 2>/dev/null &
 [ -p "$1/in.fifo" ] || return 3
-fifo_send_bounded "$1/in.fifo" "$2" "$(input_write_bound)"
+fifo_send_bounded "$1/in.fifo" "$2" "$3"
 [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
-fifo_send_bounded "$1/in.fifo" '' "$(input_write_bound)"
+(fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
 scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* *.lock#* *.broken.*'
 LINES
 )
