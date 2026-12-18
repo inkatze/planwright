@@ -193,8 +193,8 @@ for arm in $arms; do
   assert_eq "$arm: clean files under allowlisted names in a directory exit 0" "0" "$rc"
 
   # --- leading bytes gitleaks takes for another format ----------------------
-  # Each kind is its own file, in one directory beside the others. A file is
-  # screened on its own, since a finding in file mode does not name its file.
+  # Each kind is its own file, in one directory beside the others. Each file
+  # is screened alone and then the directory, and each finding names its file.
   d="$tmp/$arm-sniff"
   c="$tmp/$arm-sniff-clean"
   mkdir -p "$d" "$c"
