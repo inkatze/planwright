@@ -1205,7 +1205,7 @@ cmd_end() {
       # a symlink at the claim from being followed into a directory.
       claim_absent
       if ! ln -n "$PENDING" "$CLAIMED" 2>"$work/ln.err"; then
-        die 2 "the begin for $STEP at $CTX_POINT could not be claimed ($(sed -n 1p "$work/ln.err" | tr -d '\000-\010\013-\037\177')); another end may hold it"
+        die 2 "the begin for $STEP at $CTX_POINT could not be claimed ($(shown "$(sed -n 1p "$work/ln.err")")); another end may hold it"
       fi
       CLAIM_HELD=yes
       [ -f "$CLAIMED" ] && [ ! -L "$CLAIMED" ] || die 4 "the claimed begin $(shown "$CLAIMED") is not a regular file"
