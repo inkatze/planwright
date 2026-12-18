@@ -106,7 +106,9 @@ when that is larger: the core's hook path starts more processes than the
 shell guard, so CPU contention on a shared runner slows it more than the
 shell's own spread shows. A case judged slower is measured again, and fails
 only when each of three measurements is slower, since a burst of load on a
-shared runner lands on one measurement and a slower core on every one. The
+shared runner lands on one measurement and a slower core on every one
+(`PLANWRIGHT_CORE_COMPARE_MEASUREMENTS`, a whole number from 1 to 9, sets
+the count). The
 floor and the repeat depart from REQ-H1.8's bound, recorded as an
 observation for the spec to ratify. A run that times out, or whose exit code
 differs from the shell's first run, fails the case, since its time would
@@ -168,7 +170,8 @@ own fixtures, with the data home in the slice's `pass` (see
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an
-invalid `PLANWRIGHT_CORE_COMPARE_TIMEOUT` among them), a side that cannot be
+invalid `PLANWRIGHT_CORE_COMPARE_TIMEOUT` or
+`PLANWRIGHT_CORE_COMPARE_MEASUREMENTS` among them), a side that cannot be
 started, any other failure of the harness itself (its scratch work, its runner
 or tools, or writing `comparison.tsv` into the slice directory), or no perl,
 or one missing `Time::HiRes` with a monotonic clock, `POSIX` or `File::Path`;

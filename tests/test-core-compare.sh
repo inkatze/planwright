@@ -32,6 +32,10 @@ fail() {
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=bad /bin/bash -c \
   '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ]' _ "$here" \
   || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_TIMEOUT"
+# shellcheck disable=SC2016 # expanded by the inner shell
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=bad /bin/bash -c \
+  '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_MEASUREMENTS+set}" ]' _ "$here" \
+  || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_MEASUREMENTS"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
@@ -423,7 +427,7 @@ fi
 # --- the speed check, measured on this runner: a fixture hook slower than
 # its shell original fails, and one whose status differs fails without being
 # judged on its time. A faster one passes under check below.
-hook_slice "$r" slow "$original" "sleep 0.05; $original"
+hook_slice "$r" slow "$original" "sleep 0.02; $original"
 run_h speed --root "$r" "$r/core/compare/slow"
 [ "$rc" = 1 ] || fail "speed, slower hook: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'slow/words	.*slower' "$tmp/out" || fail "speed, slower hook: no slower row: $(cat "$tmp/out")"
@@ -435,8 +439,8 @@ grep -q 'slow/words	.*slower' "$tmp/out" || fail "speed, slower hook: no slower 
 : >"$tmp/burst.shell"
 # Both sides count their calls, so they differ only in the first
 # measurement's sleep (its warm-up and timed runs: the first 22 calls).
-hook_slice "$r" burst "echo >>'$tmp/burst.shell'; [ \$((\$(wc -l <'$tmp/burst.shell'))) -gt 0 ] || sleep 0.05; $original" \
-  "echo >>'$tmp/burst.calls'; [ \$((\$(wc -l <'$tmp/burst.calls'))) -gt 22 ] || sleep 0.05; $original"
+hook_slice "$r" burst "echo >>'$tmp/burst.shell'; [ \$((\$(wc -l <'$tmp/burst.shell'))) -gt 0 ] || sleep 0.02; $original" \
+  "echo >>'$tmp/burst.calls'; [ \$((\$(wc -l <'$tmp/burst.calls'))) -gt 22 ] || sleep 0.02; $original"
 run_h speed --root "$r" "$r/core/compare/burst"
 [ "$rc" = 0 ] || fail "speed, a core slower on its first measurement alone: exit $rc: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'burst/words	.*slower' "$tmp/out" || fail "speed, a burst: the first measurement was not judged slower: $(cat "$tmp/out")"
@@ -486,7 +490,7 @@ grep -q 'status differs' "$tmp/err" || fail "speed, a core failing on its warm-u
 # slice; a slow script slice is never timed.
 cr=$tmp/check
 slice "$cr" same script "$original" "$original"
-hook_slice "$cr" fast "sleep 0.05; $original" "$original"
+hook_slice "$cr" fast "sleep 0.02; $original" "$original"
 slice "$cr" slowscript script "$original" "sleep 0.05; $original"
 for s in same fast slowscript; do
   run_h record --root "$cr" "$cr/core/compare/$s"
@@ -497,11 +501,12 @@ run_h check --root "$cr"
 grep -q '3 slice(s)' "$tmp/out" || fail "check, passing slices: no count: $(cat "$tmp/out")"
 grep -q 'fast/words	.*faster' "$tmp/out" || fail "check: the hook slice was not timed: $(cat "$tmp/out")"
 grep -q 'slowscript/' "$tmp/out" && fail "check: a script slice was timed: $(cat "$tmp/out")"
-put "$cr/fx/fast/core.sh" "sleep 0.05; $original"
+put "$cr/fx/fast/core.sh" "sleep 0.02; $original"
 put "$cr/fx/fast/shell.sh" "$original"
-run_h check --root "$cr"
+# One measurement is enough to see check fail on it, and keeps the suite short.
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=1 run_h check --root "$cr"
 [ "$rc" = 1 ] || fail "check, a slower hook slice: exit $rc, want 1"
-grep -q 'fast/words	.*slower' "$tmp/out" || fail "check, a slower hook slice: no slower row: $(cat "$tmp/out")"
+[ "$(grep -c 'fast/words	.*slower' "$tmp/out")" = 1 ] || fail "check, a slower hook slice: not one slower row: $(cat "$tmp/out")"
 rm -r "$cr/core/compare/fast"
 printf 'stale\n' >"$cr/core/compare/same/comparison.tsv"
 mkdir -p "$cr/core/compare/aaa-stray/cases/x"
@@ -624,6 +629,13 @@ for t in 0 01 abc -1 100000 ''; do
 done
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=99999 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
 [ "$rc" = 0 ] || fail "timeout 99999: exit $rc, want 0: $(cat "$tmp/err")"
+# --- so must the measurement count, of one digit.
+for m in 0 01 abc -1 10 ''; do
+  PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=$m run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+  [ "$rc" = 5 ] || fail "measurements $m: exit $rc, want 5"
+done
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=9 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+[ "$rc" = 0 ] || fail "measurements 9: exit $rc, want 0: $(cat "$tmp/err")"
 run_h record --root "$r" "$tmp/shell.ms"
 [ "$rc" = 5 ] || fail "record, a slice argument that is no directory: exit $rc, want 5"
 

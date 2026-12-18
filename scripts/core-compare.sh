@@ -25,7 +25,7 @@ runs=21
 floor_pct=25
 # How many measurements a case judged slower gets in all: a burst of load on
 # a shared runner lands on one measurement, a slower core on every one.
-measurements=3
+measurements=${PLANWRIGHT_CORE_COMPARE_MEASUREMENTS-3}
 # Only an unset bound defaults; a set but empty one is refused below.
 timeout_s=${PLANWRIGHT_CORE_COMPARE_TIMEOUT-60}
 
@@ -44,8 +44,8 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
   speed    time each case on both sides, interleaved, and fail when the
            core's median exceeds the shell median by more than the shell
            samples' interquartile range or 25% of the shell median, whichever
-           is larger, on each of three measurements (a case judged slower is
-           measured again, at most twice)
+           is larger, on each of its measurements (a case judged slower is
+           measured again, up to PLANWRIGHT_CORE_COMPARE_MEASUREMENTS in all)
   check    compare every slice under <root>/core/compare/, and speed each
            hook slice whose comparison passed
   judge    the speed verdict on one measurement, over two files of
@@ -55,11 +55,13 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
 repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
 whole number of seconds, at most five digits and without a leading zero
 (60 when unset; a set but empty value is refused); the first run past it ends
-the case.
+the case. PLANWRIGHT_CORE_COMPARE_MEASUREMENTS is how many measurements a
+case judged slower gets in all, a whole number from 1 to 9 (3 when unset).
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
 or a slower core; 2 usage; 5 an unreadable or malformed input (an invalid
-PLANWRIGHT_CORE_COMPARE_TIMEOUT included), a side that cannot be started, any
+PLANWRIGHT_CORE_COMPARE_TIMEOUT or PLANWRIGHT_CORE_COMPARE_MEASUREMENTS
+included), a side that cannot be started, any
 other failure of the harness itself (writing comparison.tsv included), or no
 usable perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
@@ -687,6 +689,10 @@ case $timeout_s in
   '' | 0* | *[!0-9]* | ??????*)
     fail_closed "PLANWRIGHT_CORE_COMPARE_TIMEOUT must be a positive whole number of seconds, at most five digits"
     ;;
+esac
+case $measurements in
+  [1-9]) ;;
+  *) fail_closed "PLANWRIGHT_CORE_COMPARE_MEASUREMENTS must be a whole number from 1 to 9" ;;
 esac
 
 partial=''
