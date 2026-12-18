@@ -948,6 +948,41 @@ PATH="$nojq" audit --through convergence
 verdict $? "without jq a record no own or named session holds is told so, and no scan runs" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# A scanned session jq reads only partway adds none of its rows.
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:05 Skill planwright:execute-task
+pdir="$tmp/fleet/streamjson/partial$n"
+mkdir -p "$pdir"
+printf '%s\n' "$tmp/elsewhere" >"$pdir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:03.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$pdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$pdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:20.700Z","message":{"content":[{"type":"tool_use","name":"Agent","input":{}}]}}\n' >>"$pdir/events.jsonl"
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a session elsewhere holding the call passes the record through the scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+halfjq="$tmp/halfjq"
+mkdir -p "$halfjq"
+realjq=$(command -v jq) || fail "fixture: no jq"
+cat >"$halfjq/jq" <<EOF
+#!/bin/sh
+"$realjq" "\$@"
+st=\$?
+for a in "\$@"; do case \$a in "$pdir/events.jsonl") exit 3 ;; esac; done
+exit \$st
+EOF
+chmod +x "$halfjq/jq"
+PATH="$halfjq:$PATH" audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z is not the second" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "the rows a failed read of a scanned session printed are not judged" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1
