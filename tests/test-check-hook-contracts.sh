@@ -134,6 +134,10 @@ assert_eq "Notification own keys" \
   "message,notification_type,title" "$(own_keys Notification)"
 assert_eq "PermissionRequest own keys" \
   "permission_suggestions,tool_input,tool_name" "$(own_keys PermissionRequest)"
+# From the published hooks reference, not a payload construction site: see
+# the fixture README.
+assert_eq "PermissionDenied own keys" \
+  "reason,tool_input,tool_name,tool_use_id" "$(own_keys PermissionDenied)"
 # Read out of 2.1.271 / 2.1.272 / 2.1.273 (tower-comms Task 2): the shared
 # envelope now also carries agent_type on every event, so it is pinned here as
 # this event's own key the way SessionStart's already is.

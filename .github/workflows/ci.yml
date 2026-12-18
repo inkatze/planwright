@@ -139,6 +139,12 @@ jobs:
           PLANWRIGHT_CORE_PIN_BUILD: ${{ startsWith(github.head_ref, 'release-please--') && 'status' || '' }}
         run: mise run check:non-test
 
+      # The core's placement guard, the safety-hook list and the install
+      # record (docs/core-rewrite/delivery.md).
+      - run: /bin/sh scripts/check-core-placement.sh
+      - run: /bin/sh scripts/check-safety-hooks.sh
+      - run: /bin/sh scripts/check-install-record.sh
+
       # A release PR's core pin is judged by the `core-pin` status
       # release-please.yml's pin-check job posts on its head, and must be green
       # there: a stale pin that merges leaves a version nothing can tag. The
@@ -716,7 +722,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           PATH="$RUNNER_TEMP/allow-bin:/usr/bin:/bin:/usr/sbin:/sbin"
-          /bin/sh scripts/core-install-smoke.sh "$RUNNER_TEMP/core-release"
+          /bin/sh scripts/core-install-smoke.sh --first-run-bound 60 "$RUNNER_TEMP/core-release"
 
   # musl, dash as /bin/sh, and busybox for every other tool, in a stock
   # Alpine container pinned by digest, with an init so orphaned fixtures are

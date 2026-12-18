@@ -73,6 +73,10 @@ CREATE TABLE shadow_tallies (
   differs TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (window, session_type, differs)
 ) STRICT;
 `, `
+ALTER TABLE sessions ADD COLUMN repo TEXT;
+ALTER TABLE sessions ADD COLUMN release TEXT;
+ALTER TABLE approvals ADD COLUMN text_sha TEXT;
+`, `
 DROP TABLE step_records;
 CREATE TABLE step_caches (worktree TEXT PRIMARY KEY, adopted INTEGER NOT NULL) STRICT;
 CREATE TABLE step_units (

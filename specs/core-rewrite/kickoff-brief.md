@@ -535,6 +535,44 @@ Recorded while building; not part of the signed register above.
   the rest is listed as a follow-up in the pull request, which opens on
   targeted tests with no further full review round.
 
+### Execution findings (Task 6)
+
+Recorded while building; not part of the signed register above.
+
+- **Security pass.** The classes the diff touches are subprocess
+  construction (git, gh, the generated pre-push hook), untrusted input (verb
+  words, git's pre-push refs, git configuration listings, forge answers),
+  path handling (the hook's context file and hooks directory) and approval
+  records. Every verb word is held to a fixed form before it reaches a
+  command, and forge identifiers are checked again before a request is
+  built. The generated hook quotes each word and lives in a fresh private
+  directory; git resolves the repository's own hooks directory, so a
+  `core.hooksPath` is honoured. The push is judged on the refs git resolves,
+  so an option swallowed into a refspec, a brace or glob expansion, or a
+  `remote.<name>.push` mapping cannot carry a push past the check. An
+  approval record is matched and spent in one store transaction; one spent
+  on an act that then fails stays spent, the conservative side. No secret,
+  credential or host name is written to any record.
+- **Dark until live.** No session has a row until the core is live, no store
+  location is set until Task 7, and no approval record is written until
+  Task 13. The verbs, the push check and the approval reader are exercised
+  on fixtures; the command line reads a verb call and refuses it as dark,
+  and the shell paths keep their behaviour.
+- **The kickoff shim.** The core's kickoff publish is a port of the shell
+  script with the same messages and exit codes, and the side-by-side
+  comparison is committed. The comparison guide asks that the suite pass on
+  every platform before the shim replaces the script, and the macOS suite
+  runs only on main, so the script stays the kickoff's path and becomes a
+  shim in a follow-up once the macOS run on main passes.
+- **Message and review approvals are floor acts.** An approval record for a
+  message or a review of another person's pull request is not a gate-list
+  act, so a refusal for lacking one carries the floor's message kind rather
+  than an approval path.
+- **Release worker.** A release worker is a headless worker whose launch
+  record names the release version; the push verb pushes a tag, and the
+  release verb creates the release, only for that session and that version,
+  read against a merged release pull request on the forge at the call.
+
 ## Sign-off
 
 ### Lens review

@@ -204,6 +204,9 @@ mise run check      # the full local equivalent of the CI gate
   [core-rewrite/comparison.md](core-rewrite/comparison.md);
 - the live switch every such slice merges behind, off until the core turns it
   on, described in [core-rewrite/live-switch.md](core-rewrite/live-switch.md);
+- the shadow hook, which logs what the core would decide at every tool call
+  and answers nothing, and the report over its log, described in
+  [core-rewrite/shadow-hook.md](core-rewrite/shadow-hook.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
   `check:bootstrap-supersession` (the bootstrap bundle's superseded shell

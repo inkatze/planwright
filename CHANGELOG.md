@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.93.0](https://github.com/inkatze/planwright/compare/v0.92.0...v0.93.0) (2026-12-16)
+
+
+### Features
+
+* **core:** finish delivering the core executable ([#1275](https://github.com/inkatze/planwright/issues/1275)) ([64ab1a5](https://github.com/inkatze/planwright/commit/64ab1a58a1a7ca31880c178e852fcecf82cbf341))
+* **core:** one live switch every slice merges behind (core-rewrite task 1.5) ([#1265](https://github.com/inkatze/planwright/issues/1265)) ([2ce0d61](https://github.com/inkatze/planwright/commit/2ce0d619650f19f0dfc7e916e48dcb18d30e5a9a))
+* **core:** the core logs what it would decide at every tool call, beside the shell guards ([#1276](https://github.com/inkatze/planwright/issues/1276)) ([bb0b93f](https://github.com/inkatze/planwright/commit/bb0b93f9d3faf48d183b7bd0b25416756f9bcfc0))
+* **core:** typed verbs for outward acts and the resolved-ref push check ([#1277](https://github.com/inkatze/planwright/issues/1277)) ([33c5157](https://github.com/inkatze/planwright/commit/33c5157dc6d8c7c18fd67488d60d129bd08b0a6f))
+
+
+### Bug Fixes
+
+* a cancelled decision-log write can no longer cut another writer's line ([#1269](https://github.com/inkatze/planwright/issues/1269)) ([71cdd32](https://github.com/inkatze/planwright/commit/71cdd32d6e17ca45e3499889b715c7d05908a31e))
+* **core:** pin Go 1.27.5 so the vulnerability scan passes (GO-2026-7038) ([#1274](https://github.com/inkatze/planwright/issues/1274)) ([3c8297c](https://github.com/inkatze/planwright/commit/3c8297c82ea80fd34d82d8823a1e470495ba0008))
+* **core:** stop a tracked case variant of the machine-local file from picking the core mirror ([#1280](https://github.com/inkatze/planwright/issues/1280)) ([1f7ccc2](https://github.com/inkatze/planwright/commit/1f7ccc2bfdd37d7eb6ee65ba6db0e360bd7430e9))
+* **inception:** a plain-folder save stopped by a silent screen says to check the install ([#1268](https://github.com/inkatze/planwright/issues/1268)) ([485d3f2](https://github.com/inkatze/planwright/commit/485d3f245a3a61e8d0bd8e6d813711be682bc065))
+* **inception:** find a key inside an uncompressed archive when gitleaks is installed ([#1266](https://github.com/inkatze/planwright/issues/1266)) ([f5b78f7](https://github.com/inkatze/planwright/commit/f5b78f7d3199343be749f76f436ce7c3bc4dca53))
+* **lock-lib:** keep a hold whose release lost a helper; add pool leak diagnostics ([#1282](https://github.com/inkatze/planwright/issues/1282)) ([1fcf122](https://github.com/inkatze/planwright/commit/1fcf1220d658eaaf31797a08808e48e2300356a0))
+* **mission-control:** a runner upgrade restarts watcher loops still running the old install ([#1272](https://github.com/inkatze/planwright/issues/1272)) ([7576588](https://github.com/inkatze/planwright/commit/7576588a3df3eb7537f55fad02e974fb995439df))
+* **tests:** expect launcher paths under the physical temp dir in the core launcher and shadow-hook tests ([#1281](https://github.com/inkatze/planwright/issues/1281)) ([6937b87](https://github.com/inkatze/planwright/commit/6937b8727b502011e962a4ecb62bb2087eda6394))
+* **tests:** expect the core-delivery repair path under the physical temp dir ([#1279](https://github.com/inkatze/planwright/issues/1279)) ([fb35397](https://github.com/inkatze/planwright/commit/fb3539725f6cd45407a2aa3bdca72daf0d4d03fd))
+* the credential Read denies cover the account file's copies and recased paths ([#1270](https://github.com/inkatze/planwright/issues/1270)) ([e7335ec](https://github.com/inkatze/planwright/commit/e7335ec2df282be023c95a8636fa7dc413ab3886))
+
 ## [0.92.0](https://github.com/inkatze/planwright/compare/v0.91.0...v0.92.0) (2026-12-09)
 
 

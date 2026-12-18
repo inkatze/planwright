@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core: the kickoff publish port (cmd/planwright kickoffRemote) and act Runner.remote each read the push URL and require exactly one; the two copies can drift. Fold them into one helper in push when the kickoff port is wired to the shell script.
