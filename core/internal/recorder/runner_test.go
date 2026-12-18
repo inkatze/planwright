@@ -37,7 +37,8 @@ next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
 # another kind's name, and a file it never prints. phantom prints a record it
 # never wrote, and elsewhere one it wrote into a run the machine does not hold.
 # interleaved stands for another call writing into run 000002 while this
-# call's verb runs.
+# call's verb runs, and replant for a body that moves the cache aside and
+# plants records in a new one.
 record() {
   type=step name=step-$point
   case $step in
@@ -49,6 +50,12 @@ record() {
     elsewhere) dir=$wt/.claude/steps/999999; mkdir -p "$dir" ;;
     interleaved)
       printf 'type\tstep\nrun\t000002\npoint\t%s\nstep\tlint\noutcome\tpassed\n' "$point" >"$wt/.claude/steps/000002/001-step-$point.rec"
+      ;;
+    replant)
+      mv "$wt/.claude/steps" "$wt/.claude/steps.aside"
+      mkdir -p "$dir"
+      printf 'type\tstep\nrun\t%s\npoint\t%s\nstep\tlint\noutcome\tpassed\n' "$run" "$point" >"$dir/001-step-$point.rec"
+      return
       ;;
     forged) type=supersede name=fix-$point ;;
     mislabelled) type=completion ;;
@@ -277,6 +284,27 @@ func TestARecordWrittenDuringTheVerbIntoAnotherRunIsSetAside(t *testing.T) {
 	}
 	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 1 {
 		t.Errorf("the call's own records: %+v, %v", sr, err)
+	}
+}
+
+// A body that moves the cache aside and plants records in a new one fails
+// the call, and what it planted is set aside, never taken.
+func TestARecordPlantedInAReplacedCacheIsSetAside(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	f.resolve(run, "pre-ci", command("replant"))
+	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "replant")
+	if rc == exitOK || !strings.Contains(errw, "was replaced") {
+		t.Errorf("a call whose cache was replaced: exit %d, %q", rc, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(f.runDir(run), "001-step-pre-ci.rec")); !os.IsNotExist(err) {
+		t.Errorf("the planted record stands: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(f.runDir(run), foreign+"001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the planted record was not set aside: %v", err)
+	}
+	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 0 {
+		t.Errorf("the store took a planted record: %+v, %v", sr, err)
 	}
 }
 

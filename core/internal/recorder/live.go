@@ -45,6 +45,21 @@ func (c *call) live(ctx context.Context) int {
 		return c.fail(exitFailed, err)
 	}
 	rc := c.liveVerb(ctx)
+	if err := c.sameCache(); err != nil {
+		// What stands at the cache's path now is reconciled like any other
+		// cache, so the records planted in it are set aside, and the call
+		// fails.
+		_ = c.dir.Close()
+		c.dir = nil
+		_, rerr := c.cacheRoot()
+		if rerr == nil {
+			rerr = c.markPast()
+		}
+		if rerr == nil {
+			rerr = c.reconcile(ctx)
+		}
+		return c.fail(exitFailed, errors.Join(err, rerr))
+	}
 	// The reconcile spares only what changed between this mark and itself.
 	// The mark waits for the next filesystem tick, so what the verb's own
 	// body wrote and the machine did not take falls before it and is set
@@ -537,6 +552,9 @@ func (c *call) offWrite(ctx context.Context) int {
 	if rc != exitOK {
 		_, _ = c.Out.Write(out.Bytes())
 		return rc
+	}
+	if err := c.sameCache(); err != nil {
+		return c.fail(exitFailed, err)
 	}
 	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end); err != nil {
 		return c.fail(exitFailed, err)

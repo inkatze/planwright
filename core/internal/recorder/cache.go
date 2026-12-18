@@ -154,6 +154,32 @@ func (c *call) cacheRoot() (*os.Root, error) {
 	return r, nil
 }
 
+// sameCache refuses a cache path that no longer leads, through real
+// directories, to the cache the call opened: a body that moved the cache
+// aside and made another in its place must not have that one go unread.
+func (c *call) sameCache() error {
+	path := c.cache()
+	var now os.FileInfo
+	for _, p := range []string{filepath.Dir(path), path} {
+		info, err := os.Lstat(p)
+		if err != nil {
+			return fmt.Errorf("%w: %w", steps.ErrUnreadable, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: %s became a link or no directory while the call ran", steps.ErrUnreadable, p)
+		}
+		now = info
+	}
+	opened, err := c.dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(opened, now) {
+		return fmt.Errorf("%w: %s was replaced while the call ran; nothing in it was taken", steps.ErrUnreadable, path)
+	}
+	return nil
+}
+
 // recordFiles reads the record files of a run directory of the cache in
 // sequence order. A missing directory holds none.
 func recordFiles(r *os.Root, run string) (map[string][]byte, []string, error) {
@@ -298,7 +324,10 @@ const tickTries = 1 << 20
 // than the reconcile reading it: an entry dated past that no call wrote.
 func (c *call) newer(name string) (bool, error) {
 	info, err := c.dir.Lstat(name)
-	if err != nil || c.since.IsZero() || info.ModTime().Before(c.since) {
+	if err != nil {
+		return false, err
+	}
+	if c.since.IsZero() || info.ModTime().Before(c.since) {
 		return false, nil
 	}
 	if !info.ModTime().After(c.until) {
