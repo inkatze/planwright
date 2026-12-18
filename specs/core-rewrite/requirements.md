@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-18
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1483,7 +1483,8 @@ guard mechanism while keeping its outcomes (D-16).
   bundle takes no further amendment until every task of it has merged,
   except a safety fix that cannot wait, which the operator judges (D-45).
 - 2026-12-18: Amendment 7, declared by the operator under D-45's freeze,
-  drafted and walked (the record is in `kickoff-brief.md`'s amendment log).
+  walked and signed off (the record is in `kickoff-brief.md`'s amendment
+  log; signing lifts the freeze for this amendment only).
   New REQ-H1.11 (a slice's shadow window restarts when its own code or its
   rules change, not on a release that leaves both alone) and design D-48,
   with a pointer from D-33; new Task 5.3 builds it, and Task 5.2 waits on

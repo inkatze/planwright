@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-18
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1696,8 +1696,10 @@ slice does. At the walk the operator confirmed it over the other three
 ("A: fingerprint of its own source (Recommended)"), kept the hook that feeds
 the check out of it ("No, hook doesn't count (Recommended)"), and accepted
 the restart at the switch-over over one-time carry-over code (hub,
-2026-12-18). The embedding, the file rule and the switch-over's upgrade
-overlap were settled by the walk's lens review.
+2026-12-18). The embedding and the file rule came from the walk's lens
+review; so did the switch-over's upgrade overlap, which the operator was
+shown as a change from that answer and accepted at sign-off ("Sign off
+(Recommended)", hub, 2026-12-18).
 
 ## Cross-cutting concerns
 

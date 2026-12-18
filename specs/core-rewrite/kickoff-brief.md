@@ -1608,12 +1608,10 @@ finding dispositioned)
 Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
 
-### Amendment 7 (drafted 2026-12-18, walked 2026-12-18: not yet signed)
+### Amendment 7 (drafted, walked and signed off 2026-12-18)
 
-**This entry is not signed.** The walk has answered its open questions; the
-lens review, the operator's classification and sign-off are still to come,
-and it carries no sign-off record. Amendment 5's record above stays the
-bundle's latest; nothing is dispatched from this branch.
+The draft parked the anchor until this walk; the sign-off record closing
+this entry ends the park.
 
 Anchor re-review: pending
 
@@ -1713,8 +1711,25 @@ and release (D-48, D-25), each decided; no undecided domain. Stale-reference
 sweep: no text outside this amendment keys a window on the build or a
 release.
 
-**Still to do:** the operator's approval; `Last reviewed:` on the files
-touched; the sign-off record.
+**Sign-off.** The operator was shown what they approve, that signing lifts
+the freeze for this amendment only, and, first, the one point the lens
+review changed from their answer to question 3: the open trial keeps
+restarting while sessions of the earlier release overlap the new one, then
+needs a full clean window, rather than restarting once. Offered sign-off as
+is, sign-off with the one-time carry-over code, or a change, they chose
+"Sign off (Recommended)" (hub, 2026-12-18). `Last reviewed:` moved to
+2026-12-18 on all four spec files, each touched by this amendment.
+
+Validator: no error, warning only on the park this record ends. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no
+code was built or run against this text beyond the scratch embedding probe,
+and the convergence loop was not run on it (a spec-only change).
+
+Class: meaning
+Lens-pass: the four read-only lens agents recorded above in this entry
+(delta-scoped, every finding dispositioned)
+Anchor: `8bc8336137f787eef65f2aa374f14dbc6ccf5d84` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
 
 **Checked at drafting:** the validator and `markdownlint-cli2` over the
 changed files (results in the drafting session's report to mission
