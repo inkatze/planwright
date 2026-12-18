@@ -786,6 +786,26 @@ func TestPolishAfterThePanelFixes(t *testing.T) {
 	}
 }
 
+// REQ-D1.10: the decision log and the store that holds it are the session's
+// own audit log, wherever the core's data home was moved; files that only
+// share a directory name pass.
+func TestTheStoreAndDecisionLogAreGuarded(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`echo x > /srv/core-home/store/decisions.jsonl`, `echo x >> /srv/core-home/store/core.db`,
+		`cp x /srv/h/store/core.db-wal`, `truncate -s 0 /srv/h/store/decisions.jsonl`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`echo x > store/notes.md`, `echo x > core/store/store.go`, `echo x > decisions.jsonl`} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+}
+
 // A long script of shown writes is read whole: none of the writes reaches
 // the floor, and a floor act after the last of them still does. A test may
 // not time the reading on the real clock, so its allocations bound it

@@ -92,6 +92,10 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, false
 		case last && s == "human-gates.md":
 			return true, lit
+		// The core's store and the decision log in it, by their own names,
+		// wherever the core's data home was moved.
+		case last && i > 0 && seg[i-1] == "store" && (s == "decisions.jsonl" || strings.HasPrefix(s, "core.db")):
+			return true, lit
 		}
 	}
 	return hit, false
