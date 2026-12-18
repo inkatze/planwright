@@ -100,7 +100,9 @@ bounded "$tmp/r1.out" "$tmp/r1.err" senv "$home" "$tmp" "$knob" -- answer sjr1 "
 took=$(($(date +%s) - start))
 [ "$bounded_rc" != hung ] || fail "r1: answer blocked on a readerless input pipe"
 [ "$bounded_rc" = 4 ] || fail "r1: answer must exit 4 on a readerless pipe, got $bounded_rc: $(cat "$tmp/r1.err")"
-[ "$took" -le 15 ] || fail "r1: answer took ${took}s against a 1s bound"
+# Well under the core default of 10s, so a knob that stopped reaching the
+# resolver fails here rather than passing on the default.
+[ "$took" -le 8 ] || fail "r1: answer took ${took}s against a 1s bound"
 { grep -q 'sjr1' "$tmp/r1.err" && grep -q 'input pipe has no reader' "$tmp/r1.err"; } \
   || fail "r1: the message must name the worker and the readerless pipe, got: $(cat "$tmp/r1.err")"
 [ ! -s "$tmp/r1.out" ] || fail "r1: a failed answer must print nothing on stdout, got: $(cat "$tmp/r1.out")"
