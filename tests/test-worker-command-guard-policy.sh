@@ -309,6 +309,10 @@ assert_defer "merge test after an act: a commit, ;" "git commit -qam x; $MERGE_T
 assert_defer "merge test after an act: an add and a commit" \
   "git add tests/test-x.sh && git commit -qm x && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 assert_defer "merge test after an act: a repository script" "bash tests/ok.sh && $MERGE_TEST --check" Bash "$WT"
+assert_defer "merge test after an act: a fetch" "git fetch origin && $MERGE_TEST --check" Bash "$WT"
+assert_defer "merge test after an act: the sync script" "$SYNC && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a base merge" \
+  "git merge --no-edit origin/main && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 
 echo "### The base merge: the spellings the fleet was prompted on"
 for p in "${POLICIES[@]}"; do
