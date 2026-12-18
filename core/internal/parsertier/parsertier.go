@@ -635,13 +635,14 @@ func wrapped(args []*syntax.Word, strs []string) *engine.Verdict {
 			continue
 		}
 		var v *engine.Verdict
+		inner := false
 		if s, has, readable := commandString(w, args, i, strs); has {
 			v = ask("a wrapper runs a command string the parser tier cannot read")
 			if readable {
 				v = inString(s)
 			}
 		} else if _, wrap := wrappers[path.Base(w)]; wrap || path.Base(w) == "git" || path.Base(w) == "gh" {
-			v = act(args[i:])
+			v, inner = act(args[i:]), wrap
 		}
 		switch {
 		case v == nil:
@@ -649,6 +650,11 @@ func wrapped(args []*syntax.Word, strs []string) *engine.Verdict {
 			return v
 		case asked == nil:
 			asked = v
+		}
+		// An inner wrapper reads every word after it, so reading them here
+		// too would only repeat its work, once more for each wrapper.
+		if inner {
+			break
 		}
 	}
 	return asked

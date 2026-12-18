@@ -635,3 +635,21 @@ func TestARecursiveReadOfATreeHoldingALinkAsks(t *testing.T) {
 		t.Error("a tree that does not exist holds no link")
 	}
 }
+
+// A run of wrappers is read in time that grows with its length, not
+// doubling with each wrapper. A test may not time it on the real clock, so
+// allocations bound it: twice the wrappers cost about twice as many.
+func TestARunOfWrappersIsReadOnce(t *testing.T) {
+	tr := newTier(t, Config{Sandboxed: unsandboxed, Home: home})
+	allocs := func(n int) float64 {
+		c := bash(strings.Repeat("nice ", n) + "git status")
+		return testing.AllocsPerRun(3, func() {
+			if v := tr.Judge(row, c); outcome(v) == engine.Deny {
+				t.Fatalf("%d wrappers of a status: %v", n, v)
+			}
+		})
+	}
+	if short, long := allocs(8), allocs(16); long > 4*short {
+		t.Errorf("16 wrappers cost %.0f allocations against %.0f for 8", long, short)
+	}
+}
