@@ -795,7 +795,8 @@ for ref in planwright/amending/task-1 planwright/other/amendment-2 \
   planwright/amending/amendment-2x planwright/amending/amendment- \
   planwright/amending/spec planwright/amending-x/amendment-2 \
   planwright/amendingx/amendment-2 planwright/amend/amendment-2 \
-  planwright/amending/amendment-2/y planwright/amending/amendment-2/3; do
+  planwright/amending/amendment-2/y planwright/amending/amendment-2/3 \
+  xplanwright/amending/amendment-2 team/amending/amendment-2; do
   on_branch "$ref"
   run_guard "$f13"
   assert_rc "the draft does not park on $ref" 1
@@ -937,6 +938,18 @@ case $OUT in
   *"$esc"*) fail "the draft-park notice echoed a raw ESC byte from the entry heading" ;;
   *) ;;
 esac
+run_guard "$f13e" --mismatches
+case $OUT in
+  *"$esc"*) fail "--mismatches echoed a raw ESC byte from the entry heading" ;;
+  *) ;;
+esac
+off_branch
+run_guard "$f13e"
+assert_rc "an escaped heading off its amendment branch is still refused" 1
+case $OUT in
+  *"$esc"*) fail "the off-branch refusal echoed a raw ESC byte from the entry heading" ;;
+  *) ;;
+esac
 # A heading with nothing printable is named as an untitled entry.
 f13t="$tmp/f13t/specs"
 drafted_v2 "$f13t" untitled
@@ -1015,6 +1028,13 @@ git -C "$q13" checkout -q -b planwright/amended/amendment-2
 RC=0
 OUT=$(cd "$r13" && GIT_DIR="$q13/.git" /bin/sh "$GUARD" "$r13/specs" 2>&1) || RC=$?
 assert_rc "an inherited GIT_DIR on an amendment branch does not park a task branch" 1
+# A bundle outside git has no branch, whatever repository the guard runs from.
+f13x="$tmp/f13x/specs"
+drafted_v2 "$f13x" amended
+draft_entry "$f13x" amended
+RC=0
+OUT=$(cd "$q13" && /bin/sh "$GUARD" "$f13x" 2>&1) || RC=$?
+assert_rc "a bundle outside git does not read the working directory's branch" 1
 on_branch planwright/amended/amendment-2
 RC=0
 OUT=$(cd "$r13" && /bin/sh "$GUARD" 2>&1) || RC=$?
