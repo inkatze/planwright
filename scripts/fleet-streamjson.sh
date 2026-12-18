@@ -1158,8 +1158,12 @@ fifo_send_bounded() {
   # dash reports a killed child on stderr as `Killed`; the verdict says it.
   wait "$fb_w" 2>/dev/null
   fb_rc=$?
+  # A reaped pid can be handed to another process: the signal path must not
+  # reach it.
+  fb_w=''
   kill "$fb_d" 2>/dev/null
   wait "$fb_d" 2>/dev/null
+  fb_d=''
   fb_out=1
   [ ! -e "$fb_mark.t" ] || fb_out=4
   if [ "$fb_out" != 4 ]; then
