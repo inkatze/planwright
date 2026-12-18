@@ -354,8 +354,8 @@ fleet_hung_heartbeat_seconds: 900
 # answer or a steer) may take before it is given up: a pipe nothing reads
 # blocks its opener, which holds the worker's journal lock. Once open, the
 # frame is written whole. A healthy worker's pipe opens at once, so the bound
-# only decides how soon a readerless pipe is reported; `pending` waits the
-# same bound to flag one.
+# only decides how soon a readerless pipe is reported; `pending` probes every
+# worker at once, waiting at most the same bound in all.
 fleet_input_write_timeout_seconds: 10
 
 # Crash-loop backoff (REQ-A1.4, D-3): the first relaunch delay in seconds;

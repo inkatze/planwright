@@ -1,24 +1,8 @@
 #!/bin/bash
 # Tests for a worker whose input pipe has no reader: the supervisor still holds
 # its write end and both recorded processes are alive, but nothing reads the
-# pipe, so opening it for writing blocks.
-#
-#   r1: `answer` gives up within fleet_input_write_timeout_seconds, exits 4
-#       naming the worker and "input pipe has no reader", leaves the request
-#       pending and the journal lock free; once a reader is back, a second
-#       answer lands.
-#   r2: `pending` flags the readerless worker under each request header, and
-#       does not flag a worker whose pipe is read.
-#   r3: an answer to a worker whose pipe is read lands as before.
-#   r4: `steer` gives up the same way, exit 4, nothing written.
-#   r5: a reader that holds the pipe open but drains it late still gets the
-#       whole frame: only the open is bounded, never the write.
-#   r6: the knob is resolved once, before the journal lock (once per `pending`
-#       run), with the resolver's stderr silenced.
-#   r7: the open marker lives in the worker's own directory, so a TMPDIR that
-#       cannot take it does not fail the answer.
-#   r8: an interrupt while the writer waits on the open kills the writer, so
-#       no frame lands after the caller is gone.
+# pipe, so opening it for writing blocks. Each case's banner states what it
+# checks.
 #
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
@@ -340,5 +324,24 @@ wait "$reader_pid" 2>/dev/null
 [ ! -s "$tmp/r8.got" ] || fail "r8: a frame landed after the caller was interrupted: $(cat "$tmp/r8.got")"
 [ "$(journal_reads "$w")" = pending ] || fail "r8: the request must stay pending, journal reads: $(journal_reads "$w")"
 echo "ok: r8 an interrupt takes the waiting writer down with the caller"
+
+# ---------------------------------------------------------------------------
+# r9: pending probes every readerless worker at once, under one deadline.
+# ---------------------------------------------------------------------------
+home="$tmp/h9"
+printf 'fleet_input_write_timeout_seconds: 3\n' >"$tmp/local3.yml"
+for r9_w in sjr9a sjr9b sjr9c; do
+  w=$(stub_worker "$home" "$r9_w")
+  make_readerless "$w/in.fifo"
+  release_writer
+done
+start=$(date +%s)
+bounded "$tmp/r9.out" "$tmp/r9.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" -- pending
+took=$(($(date +%s) - start))
+[ "$bounded_rc" = 0 ] || fail "r9: pending must exit 0, got $bounded_rc: $(cat "$tmp/r9.err")"
+[ "$(grep -c '^-- input pipe has no reader' "$tmp/r9.out")" = 3 ] || fail "r9: pending must flag all three workers, got: $(cat "$tmp/r9.out")"
+# Probed one after another the three would take at least 9s.
+[ "$took" -le 7 ] || fail "r9: pending took ${took}s over three 3s probes: they ran one after another"
+echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 
 assert_nothing_left_running

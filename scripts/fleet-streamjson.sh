@@ -460,7 +460,8 @@
 #       fleet_input_write_timeout_seconds gets a `-- input pipe has no reader`
 #       line under each header instead, since an answer cannot reach it; the
 #       probe opens the pipe for writing and closes it with nothing written,
-#       and only once the capture is newer than the supervisor's pid file.
+#       and only once the capture is newer than the supervisor's pid file;
+#       every worker is probed at once, under one deadline.
 #       Request content is untrusted: control bytes are stripped and the
 #       prefixes keep it from forging a header. A named worker with no runtime
 #       dir, or a journal or worker dir that cannot be read, is exit 2. Never
@@ -5316,13 +5317,48 @@ pending_worker() {
   ! worker_dead "$2" || pw_dead=1
   pw_unread=0
   if [ "$pw_dead" != 1 ]; then
-    [ -n "${pd_bound:-}" ] || pd_bound=$(input_write_bound)
-    ! input_unread "$2" "$pd_bound" || pw_unread=1
+    case ${pd_unread:-} in
+      *" $1 "*) pw_unread=1 ;;
+    esac
   fi
   pw_owner=$(worker_owner "$1")
   printf '%s\n' "$pw_ids" | while IFS= read -r pw_id; do
     valid_reqid "$pw_id" || continue
     pending_show "$1" "$2" "$pw_id" "$pw_dead" "$pw_owner" "$pw_unread"
+  done
+}
+
+# pending_probe <root> <worker>... — probe the input pipe of every listed
+# worker that has a pending request and is not dead, all at once, each probe
+# bounded by what is left of one deadline the knob sets, so wedged workers cost
+# one bound in all rather than one each. Sets pd_unread to the flagged names,
+# space-delimited. A worker whose journal cannot be read is left unprobed for
+# pending_worker to report.
+pending_probe() {
+  pp_root=$1
+  shift
+  pp_jobs='' pp_deadline=''
+  pd_unread=' '
+  for pp_w in "$@"; do
+    pp_dir="$pp_root/streamjson/$pp_w"
+    pp_ids=$(journal_pending_ids "$pp_dir" 2>/dev/null) || continue
+    [ -n "$pp_ids" ] || continue
+    ! worker_dead "$pp_dir" || continue
+    if [ -z "$pp_deadline" ]; then
+      pp_bound=$(input_write_bound)
+      pp_deadline=$(now_epoch 2>/dev/null) || pp_deadline=0
+      pp_deadline=$((pp_deadline + pp_bound))
+    fi
+    pp_left=$pp_bound
+    if pp_now=$(now_epoch 2>/dev/null) && [ "$pp_deadline" -gt "$pp_bound" ]; then
+      pp_left=$((pp_deadline - pp_now))
+      [ "$pp_left" -ge 1 ] || pp_left=1
+    fi
+    input_unread "$pp_dir" "$pp_left" &
+    pp_jobs="$pp_jobs $!/$pp_w"
+  done
+  for pp_j in $pp_jobs; do
+    ! wait "${pp_j%%/*}" || pd_unread="$pd_unread${pp_j#*/} "
   done
 }
 
@@ -5348,17 +5384,18 @@ cmd_pending() {
       [ -d "$pd_dir" ] || continue
       pd_w=${pd_dir##*/}
       valid_field "$pd_w" || continue
-      pending_worker "$pd_w" "$pd_dir" || pd_rc=2
+      set -- "$@" "$pd_w"
     done
     set -f
-    exit "$pd_rc"
+  else
+    for pd_w in "$@"; do
+      [ -d "$pd_root/streamjson/$pd_w" ] || {
+        printf '%s\n' "$me: no stream-json worker $pd_w" >&2
+        exit 2
+      }
+    done
   fi
-  for pd_w in "$@"; do
-    [ -d "$pd_root/streamjson/$pd_w" ] || {
-      printf '%s\n' "$me: no stream-json worker $pd_w" >&2
-      exit 2
-    }
-  done
+  pending_probe "$pd_root" "$@"
   for pd_w in "$@"; do
     pending_worker "$pd_w" "$pd_root/streamjson/$pd_w" || pd_rc=2
   done
