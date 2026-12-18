@@ -23,9 +23,27 @@ func bash(cmd string) call.Call {
 	return call.Call{Tool: "Bash", Input: b, Cwd: "/w"}
 }
 
+const home = "/home/u"
+
+func newTier(t *testing.T, cfg Config) engine.Tier {
+	t.Helper()
+	tr, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
 func judge(t *testing.T, cmd string) *engine.Verdict {
 	t.Helper()
-	return New(unsandboxed).Judge(row, bash(cmd))
+	return newTier(t, Config{Sandboxed: unsandboxed, Home: home}).Judge(row, bash(cmd))
+}
+
+func judgeIn(t *testing.T, cwd, cmd string) *engine.Verdict {
+	t.Helper()
+	c := bash(cmd)
+	c.Cwd = cwd
+	return newTier(t, Config{Sandboxed: unsandboxed, Home: home}).Judge(row, c)
 }
 
 func outcome(v *engine.Verdict) engine.Outcome {
@@ -156,18 +174,19 @@ func TestAnOutwardActInShellTextIsRefused(t *testing.T) {
 }
 
 func TestOnlyAnUnsandboxedShellCallIsJudged(t *testing.T) {
-	sandboxed := New(func(*call.Session) bool { return true })
+	sandboxed := newTier(t, Config{Sandboxed: func(*call.Session) bool { return true }, Home: home})
 	if v := sandboxed.Judge(row, bash("rm -rf /")); v != nil {
 		t.Errorf("a sandboxed session's call: %v", v)
 	}
-	if v := New(unsandboxed).Judge(row, call.Call{Tool: "Read", Input: json.RawMessage(`{"file_path":"/w/x"}`)}); v != nil {
+	tr := newTier(t, Config{Sandboxed: unsandboxed, Home: home})
+	if v := tr.Judge(row, call.Call{Tool: "Read", Input: json.RawMessage(`{"file_path":"/w/x"}`)}); v != nil {
 		t.Errorf("a file tool's call: %v", v)
 	}
 	for name, in := range map[string]string{
 		"no command": `{}`, "a command that is no string": `{"command":1}`, "not JSON": `{`, "an empty command": `{"command":""}`,
 		"no parse": `{"command":"if then"}`,
 	} {
-		if v := New(unsandboxed).Judge(row, call.Call{Tool: "Bash", Input: json.RawMessage(in)}); outcome(v) != engine.Ask {
+		if v := tr.Judge(row, call.Call{Tool: "Bash", Input: json.RawMessage(in)}); outcome(v) != engine.Ask {
 			t.Errorf("%s: %v", name, v)
 		}
 	}
@@ -186,7 +205,7 @@ func TestOnlyAnUnsandboxedShellCallIsJudged(t *testing.T) {
 // The floor stays first: a floor act is denied with the parser tier behind
 // it, and an ordinary read passes to the parser tier's allow.
 func TestTheFloorStillDecidesFirst(t *testing.T) {
-	e := engine.New(engine.FloorTier(floor.New()), New(unsandboxed))
+	e := engine.New(engine.FloorTier(floor.New()), newTier(t, Config{Sandboxed: unsandboxed, Home: home}))
 	if d := e.Decide(row, bash("git push --force origin main")); d.Outcome != engine.Deny || d.Tier != engine.TierFloor {
 		t.Errorf("a forced push to main: %+v", d)
 	}
@@ -217,6 +236,168 @@ func TestTheAllowListParses(t *testing.T) {
 	} {
 		if _, err := parseAllow(text); err == nil {
 			t.Errorf("%s was read", name)
+		}
+	}
+}
+
+func TestTheTierRefusesAConfigurationItCannotPlace(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"no sandbox reading":        {Home: home},
+		"no home":                   {Sandboxed: unsandboxed},
+		"a relative home":           {Sandboxed: unsandboxed, Home: "home/u"},
+		"a moved directory unknown": {Sandboxed: unsandboxed, Home: home, ConfigEnv: map[string]string{"HOME": "/x"}},
+		"a relative moved directory": {Sandboxed: unsandboxed, Home: home,
+			ConfigEnv: map[string]string{"GH_CONFIG_DIR": "gh"}},
+	} {
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s: a tier was built", name)
+		}
+	}
+}
+
+// An option git takes an optional value for never takes the next word: that
+// word is judged on its own, as an option or an operand.
+func TestAnOptionalValueIsNeverTheNextWord(t *testing.T) {
+	for _, cmd := range []string{
+		`git diff -U --output=/p`, `git diff --unified --output=/p`, `git show --format --output=/p`,
+		`git log --pretty --output=/p`, `git status -u --output=/p`, `git status --untracked-files --output=/p`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	for _, cmd := range []string{
+		`git diff -U5`, `git diff --unified=5`, `git diff -U`, `git show --format=%H`, `git log --pretty=oneline`,
+		`git status -uno`, `git status --untracked-files=no`, `git status -u no`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Allow {
+			t.Errorf("%q: %v, want allow", cmd, v)
+		}
+	}
+}
+
+// uniq's second operand is a file it writes.
+func TestUniqIsNotOnTheList(t *testing.T) {
+	for _, cmd := range []string{`uniq a /home/u/.bashrc`, `uniq -c a`} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+}
+
+// git compares two files outside any repository on its own: an absolute or
+// climbing operand, or any operand from outside the worktree, asks.
+func TestAGitOperandOutsideTheWorktreeAsks(t *testing.T) {
+	for _, cmd := range []string{
+		`git diff /dev/null /home/u/.ssh/id_rsa`, `git diff ../x`, `git log -- ../../etc`, `git show HEAD -- /etc/passwd`,
+		`git diff --stat a/../../b`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	for _, cwd := range []string{"/home/u", "", "/wx"} {
+		if v := judgeIn(t, cwd, `git diff a b`); outcome(v) != engine.Ask {
+			t.Errorf("git diff a b from %q: %v, want ask", cwd, v)
+		}
+	}
+	for _, cmd := range []string{`git log main..HEAD`, `git diff origin/main...HEAD`, `git diff -- a/b.go`, `git status`} {
+		if v := judge(t, cmd); outcome(v) != engine.Allow {
+			t.Errorf("%q: %v, want allow", cmd, v)
+		}
+	}
+	if v := judgeIn(t, "/w/sub", `git diff a b`); outcome(v) != engine.Allow {
+		t.Errorf("git diff a b from inside the worktree: %v", v)
+	}
+}
+
+// A read at or under a credential source the sandbox catalog names asks, as
+// does a recursive read of a directory holding one.
+func TestACredentialSourceReadAsks(t *testing.T) {
+	for _, cmd := range []string{
+		`cat /home/u/.config/glab-cli/config.yml`, `cat /home/u/.docker/config.json`, `ls /home/u/.ssh`,
+		`cat /home/u/.config/github-copilot/hosts.json`, `cat < /home/u/.config/hub`,
+		`grep -r token /home/u`, `grep -rn token /home`, `grep -R token /`, `ls -R /home/u/.config`,
+		`diff -r /home/u/.config x`, `grep -r -e token /home/u/.config`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	for _, cmd := range []string{`grep -r token`, `grep -r token .`, `ls -R`, `cat .netrc`, `cat .config/gh/hosts.yml`} {
+		if v := judgeIn(t, home, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q from the home: %v, want ask", cmd, v)
+		}
+	}
+	moved := newTier(t, Config{Sandboxed: unsandboxed, Home: home, ConfigEnv: map[string]string{"GH_CONFIG_DIR": "/opt/gh"}})
+	if v := moved.Judge(row, bash(`cat /opt/gh/hosts.yml`)); outcome(v) != engine.Ask {
+		t.Errorf("a read of the moved gh directory: %v", v)
+	}
+	for _, cmd := range []string{
+		`grep -r token src`, `cat /home/u/notes.txt`, `grep -rn .ssh src`, `ls /home/u`, `grep -e .netrc README.md`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Allow {
+			t.Errorf("%q: %v, want allow", cmd, v)
+		}
+	}
+	if v := judgeIn(t, "", `cat README.md`); outcome(v) != engine.Ask {
+		t.Errorf("a relative read with no working directory: %v", v)
+	}
+}
+
+// gh's repository is OWNER/REPO: a host or a URL sends the forge token to
+// another server.
+func TestGhNamesOnlyARepositoryOnTheForge(t *testing.T) {
+	for _, cmd := range []string{
+		`gh pr view 1 -R ghe.example.com/o/r`, `gh pr view 1 --repo=ghe.example.com/o/r`, `gh pr list -R o`,
+		`gh pr view https://ghe.example.com/o/r/pull/1`, `gh issue view git@ghe.example.com:o/r`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	for _, cmd := range []string{`gh pr list -R o/r`, `gh pr view 1 --repo=o/r`, `gh pr view feature/x/y`} {
+		if v := judge(t, cmd); outcome(v) != engine.Allow {
+			t.Errorf("%q: %v, want allow", cmd, v)
+		}
+	}
+}
+
+// An outward act behind a path, a wrapper, a repository option or an
+// attached field is still refused.
+func TestAWrappedOutwardActIsRefused(t *testing.T) {
+	for _, cmd := range []string{
+		`/usr/bin/git push`, `env git push`, `env A=1 git push`, `env -u X git push`, `command git push`,
+		`timeout 10 git push`, `timeout -s KILL 10 git push`, `xargs git push`, `xargs -n 1 git push`,
+		`xargs -I{} git push`, `nice -n 5 gh pr merge 1`, `sudo -u x git push`, `nohup git push`,
+		`env timeout 5 git push`, `/usr/local/bin/gh pr merge 1`, `gh pr --repo o/r create`, `gh pr -R o/r merge 1`,
+		`gh api -ftitle=x repos/o/r/issues`, `gh api -Fx=1 repos/o/r/issues`,
+		`gh api --method=POST x`, `gh api -XPATCH x`, `gh api --field=a=b x`, `gh api --raw-field a=b x`,
+		`gh api --input f x`,
+		// inside a subshell, a block, a substitution and a later pipe part
+		`(git push)`, `{ git push; }`, `echo $(git push)`, "echo `gh pr merge 1`", `ls | (gh pr ready 1)`,
+		`cat <(git push)`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
+	}
+	for _, cmd := range []string{`gh api -X $M x`, `gh api $P`, `gh api --method=GET x`, `env $X git push`} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+}
+
+// Every part of a list or a pipe is judged: an allowed first part does not
+// carry the rest.
+func TestEveryPartOfAListIsJudged(t *testing.T) {
+	for _, cmd := range []string{
+		`ls; rm -rf build`, `ls && rm -rf build`, `ls || rm -rf build`, `ls | xargs rm`, `ls && cat a > out`,
+		`cat a >&out`, `ls | tee out`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
 		}
 	}
 }

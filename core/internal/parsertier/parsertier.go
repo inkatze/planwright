@@ -1,20 +1,24 @@
 // Package parsertier is the engine's parser tier: on a host with no sandbox it
 // parses a shell call into a syntax tree and allows it only when every word it
 // judges is literal after quote removal and the allow-list names each command
-// and option. Anything it cannot read that far asks. An outward act in shell
-// text is refused, not parsed: the core's typed verbs perform those.
+// and option. Anything it cannot read that far asks, as does a read that
+// reaches a forge credential source. An outward act in shell text is refused,
+// not parsed: the core's typed verbs perform those.
 package parsertier
 
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/verb"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -33,12 +37,36 @@ const (
 type tier struct {
 	allow     allowed
 	sandboxed func(*call.Session) bool
+	// creds are the credential files and sockets the sandbox would hide.
+	creds []string
 }
 
-// New builds the tier. sandboxed reports whether a session's shell runs under
-// the host's sandbox, where this tier gives no opinion.
-func New(sandboxed func(*call.Session) bool) engine.Tier {
-	return tier{allow: allowList(), sandboxed: sandboxed}
+// Config is what the tier needs of its host.
+type Config struct {
+	// Sandboxed reports whether a session's shell runs under the host's
+	// sandbox, where this tier gives no opinion.
+	Sandboxed func(*call.Session) bool
+	// Home is the sessions' home, under which the credential sources lie.
+	Home string
+	// ConfigEnv holds the values of the variables that move a credential
+	// directory, as the sandbox profile reads them.
+	ConfigEnv map[string]string
+}
+
+// New builds the tier, refusing a configuration that cannot tell a sandboxed
+// session or place the credential sources.
+func New(cfg Config) (engine.Tier, error) {
+	if cfg.Sandboxed == nil {
+		return nil, errors.New("parsertier: no way to tell a sandboxed session")
+	}
+	if !path.IsAbs(cfg.Home) || path.Clean(cfg.Home) != cfg.Home {
+		return nil, fmt.Errorf("parsertier: the home %q is not a clean absolute path", cfg.Home)
+	}
+	creds, err := sandbox.CredentialFiles(cfg.Home, cfg.ConfigEnv)
+	if err != nil {
+		return nil, err
+	}
+	return tier{allow: allowList(), sandboxed: cfg.Sandboxed, creds: creds}, nil
 }
 
 func (tier) Name() engine.TierName { return engine.TierParser }
@@ -47,10 +75,14 @@ func ask(reason string) *engine.Verdict {
 	return &engine.Verdict{Outcome: engine.Ask, Class: ClassUnknown, Reason: reason}
 }
 
+// place is where a call runs: the session's worktree and the call's
+// working directory.
+type place struct{ worktree, cwd string }
+
 // Judge decides one shell call. Any other tool's call, or a call from a
 // sandboxed session, gets no opinion.
 func (t tier) Judge(row *call.Session, c call.Call) *engine.Verdict {
-	if c.Tool != "Bash" || t.sandboxed == nil || t.sandboxed(row) {
+	if c.Tool != "Bash" || t.sandboxed(row) {
 		return nil
 	}
 	var in struct {
@@ -66,9 +98,13 @@ func (t tier) Judge(row *call.Session, c call.Call) *engine.Verdict {
 	if len(f.Stmts) == 0 {
 		return ask("the command runs nothing the parser tier reads")
 	}
+	at := place{cwd: c.Cwd}
+	if row != nil {
+		at.worktree = row.Worktree
+	}
 	var first *engine.Verdict
 	for _, s := range f.Stmts {
-		v := t.stmt(s)
+		v := t.stmt(s, at)
 		if v.Outcome == engine.Deny {
 			return v
 		}
@@ -81,7 +117,7 @@ func (t tier) Judge(row *call.Session, c call.Call) *engine.Verdict {
 
 // stmt judges one statement: an outward act anywhere in it refuses the whole,
 // and otherwise each command and redirection must be one the tier allows.
-func (t tier) stmt(s *syntax.Stmt) *engine.Verdict {
+func (t tier) stmt(s *syntax.Stmt, at place) *engine.Verdict {
 	switch {
 	case s.Negated, s.Background, s.Coprocess:
 		return ask("the statement is negated, backgrounded or a coprocess, which the parser tier does not read")
@@ -124,13 +160,13 @@ func (t tier) stmt(s *syntax.Stmt) *engine.Verdict {
 			return ask("a piped or listed command is negated, backgrounded or a coprocess")
 		}
 		for _, r := range st.Redirs {
-			if v := redirect(r); v != nil {
+			if v := t.redirect(r, at); v != nil {
 				return v
 			}
 		}
 	}
 	for _, c := range calls {
-		if v := t.command(c); v != nil {
+		if v := t.command(c, at); v != nil {
 			return v
 		}
 	}
@@ -141,15 +177,16 @@ func (t tier) stmt(s *syntax.Stmt) *engine.Verdict {
 // redirect judges a redirection: reading a literal file and duplicating a
 // descriptor pass; a here-document, a write or a target that is not literal
 // asks.
-func redirect(r *syntax.Redirect) *engine.Verdict {
+func (t tier) redirect(r *syntax.Redirect, at place) *engine.Verdict {
 	switch r.Op {
 	case syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc:
 		return ask("the command feeds a here-document, which the parser tier does not judge")
 	case syntax.RdrIn:
-		if _, ok := literal(r.Word); !ok {
+		w, ok := literal(r.Word)
+		if !ok {
 			return ask("a redirection target is not literal")
 		}
-		return nil
+		return t.credentialRead(w, false, at.cwd)
 	case syntax.DplOut, syntax.DplIn:
 		if w, ok := literal(r.Word); ok && (w == "-" || strings.Trim(w, "0123456789") == "" && w != "") {
 			return nil
@@ -161,8 +198,9 @@ func redirect(r *syntax.Redirect) *engine.Verdict {
 	return ask("the command redirects output to a file, a write the parser tier does not judge")
 }
 
-// command judges one simple command against the allow-list.
-func (t tier) command(c *syntax.CallExpr) *engine.Verdict {
+// command judges one simple command against the allow-list, then its
+// operands.
+func (t tier) command(c *syntax.CallExpr, at place) *engine.Verdict {
 	if len(c.Assigns) > 0 {
 		return ask("the command sets a variable, which can change what it runs")
 	}
@@ -198,32 +236,122 @@ func (t tier) command(c *syntax.CallExpr) *engine.Verdict {
 	if e == nil {
 		return ask("the allow-list does not name " + strings.Join(words[:min(len(words), 3)], " "))
 	}
+	r := read{cmd: name, values: map[string][]string{}}
 	rest := words[1+len(e.sub):]
+	options := true
 	for i := 0; i < len(rest); i++ {
 		w := rest[i]
 		switch {
+		case !options || w == "-" || !strings.HasPrefix(w, "-"):
+			r.operands = append(r.operands, w)
+			continue
 		case w == "--":
-			return nil
-		case !strings.HasPrefix(w, "-") || w == "-":
+			options = false
 			continue
 		}
-		takes, ok := e.opts[w]
-		if ok && takes {
+		opt, value, consumes, ok := e.option(w)
+		if !ok {
+			return ask("the allow-list does not name the option " + w + " for " + strings.Join(append([]string{name}, e.sub...), " "))
+		}
+		if consumes {
 			if i+1 >= len(rest) {
 				return ask("the option " + w + " has no value")
 			}
 			i++
-			continue
+			value = rest[i]
 		}
-		if ok {
-			continue
+		r.flags = append(r.flags, opt)
+		r.values[opt] = append(r.values[opt], value)
+	}
+	return t.operands(r, at)
+}
+
+// read is one allowed command's words, sorted: its options, each option's
+// values, and its operands.
+type read struct {
+	cmd      string
+	flags    []string
+	values   map[string][]string
+	operands []string
+}
+
+// ownerRepo is gh's OWNER/REPO with no host part.
+var ownerRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// recursive are the short options that make a command read a whole tree.
+var recursive = map[string]string{"grep": "rR", "ls": "R", "diff": "r"}
+
+// operands judges what an allowed command reads: gh only from the one forge,
+// git only inside the worktree, and nothing at or holding a credential
+// source.
+func (t tier) operands(r read, at place) *engine.Verdict {
+	if r.cmd == "gh" {
+		for _, repo := range append(r.values["-R"], r.values["--repo"]...) {
+			if !ownerRepo.MatchString(repo) {
+				return ask("gh's repository " + repo + " is not OWNER/REPO, and a host would send the forge token elsewhere")
+			}
 		}
-		if n, _, eq := strings.Cut(w, "="); eq && strings.HasPrefix(n, "--") && e.opts[n] {
-			continue
+		for _, o := range r.operands {
+			if strings.Contains(o, "://") || strings.Contains(o, "@") {
+				return ask("gh is given a URL or a host, which may send the forge token elsewhere")
+			}
 		}
-		return ask("the allow-list does not name the option " + w + " for " + strings.Join(append([]string{name}, e.sub...), " "))
+		return nil
+	}
+	if r.cmd == "git" {
+		inside := path.IsAbs(at.cwd) && path.IsAbs(at.worktree) && within(path.Clean(at.cwd), path.Clean(at.worktree))
+		for _, o := range r.operands {
+			switch {
+			case path.IsAbs(o) || slices.Contains(strings.Split(o, "/"), ".."):
+				return ask("git's operand " + o + " is absolute or climbs, and git compares files outside a repository on its own")
+			case !inside:
+				return ask("git runs outside the session's worktree, where it compares any two files it is given")
+			}
+		}
+	}
+	paths := r.operands
+	if r.cmd == "grep" && len(r.values["-e"]) == 0 && len(paths) > 0 {
+		paths = paths[1:]
+	}
+	deep := false
+	for _, f := range r.flags {
+		deep = deep || !strings.HasPrefix(f, "--") && strings.ContainsAny(f[1:], recursive[r.cmd])
+	}
+	if deep && len(paths) == 0 {
+		paths = []string{"."}
+	}
+	for _, p := range paths {
+		if v := t.credentialRead(p, deep, at.cwd); v != nil {
+			return v
+		}
 	}
 	return nil
+}
+
+// credentialRead asks for a path at or under a credential source, or, read
+// recursively, one holding a source.
+func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
+	if !path.IsAbs(p) {
+		if !path.IsAbs(cwd) {
+			return ask("the call has no working directory to place the relative path " + p)
+		}
+		p = path.Join(cwd, p)
+	}
+	p = path.Clean(p)
+	for _, src := range t.creds {
+		switch {
+		case within(p, src):
+			return ask(p + " is at or under " + src + ", a forge credential source the sandbox would hide")
+		case deep && within(src, p):
+			return ask("a recursive read of " + p + " reaches " + src + ", a forge credential source the sandbox would hide")
+		}
+	}
+	return nil
+}
+
+// within reports whether p is dir or lies under it.
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
 }
 
 // literal is a word's text after quote removal, or false when any part of it
@@ -337,22 +465,88 @@ func refuse(act, v string) *engine.Verdict {
 // gitValued are git's global options that take the next word as a value.
 var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
 
-// outward finds an outward act in a command: a push or mail from git, a
-// write from gh. It reads past words it cannot read only where they cannot
-// be the act's own words, and asks where they could be.
+// wrappers run the command that follows them, each mapped to its short
+// options that take the next word as a value.
+var wrappers = map[string]string{
+	"env": "uCS", "command": "", "builtin": "", "exec": "a", "nohup": "", "nice": "n", "timeout": "sk",
+	"xargs": "IdEnLPsa", "sudo": "ugCDhprtTU", "doas": "uC", "stdbuf": "ioe", "ionice": "cnp", "setsid": "",
+	"time": "fo", "chronic": "",
+}
+
+// unwrap finds where the command a chain of wrappers runs begins: past each
+// wrapper's options, env's assignments and timeout's duration.
+func unwrap(args []*syntax.Word) int {
+	i := 0
+	for i < len(args) {
+		name, ok := literal(args[i])
+		if !ok {
+			return i
+		}
+		base := path.Base(name)
+		valued, wrap := wrappers[base]
+		if !wrap {
+			return i
+		}
+		i++
+		duration := base == "timeout"
+	words:
+		for i < len(args) {
+			raw := leadingText(args[i])
+			switch {
+			case raw == "--":
+				i++
+				break words
+			case strings.HasPrefix(raw, "-"):
+				if len(raw) == 2 && strings.ContainsRune(valued, rune(raw[1])) {
+					i++
+				}
+				i++
+				continue
+			}
+			w, ok := literal(args[i])
+			switch {
+			case ok && base == "env" && strings.Contains(w, "="):
+				i++
+			case ok && duration:
+				duration = false
+				i++
+			default:
+				break words
+			}
+		}
+	}
+	return i
+}
+
+// leadingText is a word's first part as written when that part is plain
+// text, so an option word reads as one whatever follows it.
+func leadingText(w *syntax.Word) string {
+	if len(w.Parts) > 0 {
+		if l, ok := w.Parts[0].(*syntax.Lit); ok {
+			return l.Value
+		}
+	}
+	return ""
+}
+
+// outward finds an outward act in a command, behind any wrapper or path: a
+// push or mail from git, a write from gh. It reads past words it cannot read
+// only where they cannot be the act's own words, and asks where they could
+// be.
 func outward(c *syntax.CallExpr) *engine.Verdict {
-	if len(c.Args) == 0 {
+	start := unwrap(c.Args)
+	if start >= len(c.Args) {
 		return nil
 	}
-	name, ok := literal(c.Args[0])
+	args := c.Args[start:]
+	name, ok := literal(args[0])
 	if !ok {
 		return nil
 	}
-	word := func(i int) (string, bool) { return literal(c.Args[i]) }
-	switch name {
+	switch path.Base(name) {
 	case "git":
-		for i := 1; i < len(c.Args); i++ {
-			w, ok := word(i)
+		for i := 1; i < len(args); i++ {
+			w, ok := literal(args[i])
 			switch {
 			case !ok:
 				return ask("git's subcommand is not literal, so the parser tier cannot tell whether it pushes")
@@ -367,37 +561,56 @@ func outward(c *syntax.CallExpr) *engine.Verdict {
 			}
 		}
 	case "gh":
-		if len(c.Args) < 3 {
-			return nil
-		}
-		group, ok1 := word(1)
-		act, ok2 := word(2)
-		if !ok1 || !ok2 {
+		return ghAct(args)
+	}
+	return nil
+}
+
+// ghAct reads gh's group and act wherever its repository option sits.
+func ghAct(args []*syntax.Word) *engine.Verdict {
+	var words []string
+	api := 0
+	for i := 1; i < len(args) && len(words) < 2; i++ {
+		w, ok := literal(args[i])
+		switch {
+		case !ok:
 			return ask("gh's subcommand is not literal, so the parser tier cannot tell whether it writes")
+		case w == "-R" || w == "--repo":
+			i++
+			continue
+		case strings.HasPrefix(w, "--repo=") || strings.HasPrefix(w, "-R"):
+			continue
 		}
-		if v, out := outwardActs["gh "+group+" "+act]; out {
-			return refuse("gh "+group+" "+act, v)
+		words = append(words, w)
+		if len(words) == 1 {
+			api = i + 1
 		}
-		if group == "api" {
-			return ghAPI(c)
-		}
+	}
+	if len(words) < 2 {
+		return nil
+	}
+	if v, out := outwardActs["gh "+words[0]+" "+words[1]]; out {
+		return refuse("gh "+words[0]+" "+words[1], v)
+	}
+	if words[0] == "api" {
+		return ghAPI(args[api:])
 	}
 	return nil
 }
 
 // ghAPI refuses a gh api call that writes: a method other than GET, or a
 // field or input, which makes it a POST.
-func ghAPI(c *syntax.CallExpr) *engine.Verdict {
-	for i := 2; i < len(c.Args); i++ {
-		w, ok := literal(c.Args[i])
+func ghAPI(args []*syntax.Word) *engine.Verdict {
+	for i := range args {
+		w, ok := literal(args[i])
 		if !ok {
 			return ask("a gh api argument is not literal, so the parser tier cannot tell whether it writes")
 		}
 		method := ""
 		switch {
 		case w == "-X" || w == "--method":
-			if i+1 < len(c.Args) {
-				method, ok = literal(c.Args[i+1])
+			if i+1 < len(args) {
+				method, ok = literal(args[i+1])
 				if !ok {
 					return ask("gh api's method is not literal")
 				}
@@ -406,8 +619,8 @@ func ghAPI(c *syntax.CallExpr) *engine.Verdict {
 			method = strings.TrimPrefix(w, "--method=")
 		case strings.HasPrefix(w, "-X") && len(w) > 2:
 			method = w[2:]
-		case slices.Contains([]string{"-f", "-F", "--field", "--raw-field", "--input"}, w),
-			strings.HasPrefix(w, "--field="), strings.HasPrefix(w, "--raw-field="), strings.HasPrefix(w, "--input="):
+		case strings.HasPrefix(w, "-f"), strings.HasPrefix(w, "-F"),
+			strings.HasPrefix(w, "--field"), strings.HasPrefix(w, "--raw-field"), strings.HasPrefix(w, "--input"):
 			return refuse("gh api with a field", "")
 		}
 		if method != "" && !strings.EqualFold(method, "GET") {
@@ -417,18 +630,50 @@ func ghAPI(c *syntax.CallExpr) *engine.Verdict {
 	return nil
 }
 
+// valueKind is how an allow-list option takes a value.
+type valueKind int
+
+const (
+	// none takes no value.
+	none valueKind = iota
+	// next takes the next word, or a long option's after `=`.
+	next
+	// attached takes a value only in its own word (`--opt=v`, `-Ov`): the
+	// command reads the value as optional, so it never takes the next word.
+	attached
+)
+
 // entry is one allow-list line: the subcommand words and the options, each
-// marked when it takes a value.
+// with how it takes a value.
 type entry struct {
 	sub  []string
-	opts map[string]bool
+	opts map[string]valueKind
+}
+
+// option reads one option word: its name, any value in the word itself, and
+// whether its value is the next word.
+func (e *entry) option(w string) (name, value string, consumes, ok bool) {
+	if k, ok := e.opts[w]; ok {
+		return w, "", k == next, true
+	}
+	if n, v, eq := strings.Cut(w, "="); eq && strings.HasPrefix(n, "--") {
+		if k, ok := e.opts[n]; ok && k != none {
+			return n, v, false, true
+		}
+	}
+	if len(w) > 2 && w[1] != '-' {
+		if k, ok := e.opts[w[:2]]; ok && k == attached {
+			return w[:2], w[2:], false, true
+		}
+	}
+	return "", "", false, false
 }
 
 type allowed map[string][]entry
 
 var (
 	wordShape   = regexp.MustCompile(`^[a-z][a-z0-9._-]*$`)
-	optionShape = regexp.MustCompile(`^--?[A-Za-z0-9][A-Za-z0-9-]*:?$`)
+	optionShape = regexp.MustCompile(`^--?[A-Za-z0-9][A-Za-z0-9-]*[:=]?$`)
 )
 
 func parseAllow(text string) (allowed, error) {
@@ -445,7 +690,7 @@ func parseAllow(text string) (allowed, error) {
 		if !wordShape.MatchString(cols[0]) {
 			return nil, bad("the command is malformed")
 		}
-		e := entry{opts: map[string]bool{}}
+		e := entry{opts: map[string]valueKind{}}
 		if cols[1] != "-" {
 			e.sub = strings.Split(cols[1], " ")
 			for _, s := range e.sub {
@@ -459,8 +704,14 @@ func parseAllow(text string) (allowed, error) {
 				if !optionShape.MatchString(o) {
 					return nil, bad(fmt.Sprintf("the option %q is malformed", o))
 				}
-				name, takes := strings.CutSuffix(o, ":")
-				e.opts[name] = takes
+				switch {
+				case strings.HasSuffix(o, ":"):
+					e.opts[strings.TrimSuffix(o, ":")] = next
+				case strings.HasSuffix(o, "="):
+					e.opts[strings.TrimSuffix(o, "=")] = attached
+				default:
+					e.opts[o] = none
+				}
 			}
 		}
 		for _, prev := range out[cols[0]] {
