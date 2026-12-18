@@ -608,7 +608,7 @@ fi
 #    A construct 3.2 parses can still fail when it runs: bash before 4.4 takes
 #    "${a[@]}" of an empty array for an unbound variable under set -u, which
 #    killed the guard on every command holding an empty segment (a loop or an
-#    if body, a line break, a trailing `;`) on macOS while Linux stayed green.
+#    if body, a blank line, a trailing `;`) on macOS while Linux stayed green.
 #    The image has no jq, so a stub answers the guard's one payload read; it
 #    reads the payload as the command and fails any other jq call, which the
 #    guard turns into a deferral these cases would catch.
@@ -648,7 +648,8 @@ for guard_bash in bash /bin/bash; do
   guard_allows "$guard_bash" "a while loop" 'while true; do echo hi; done'
   guard_allows "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
   guard_allows "$guard_bash" "a trailing ;" 'echo a;'
-  guard_allows "$guard_bash" "a line break" "$(printf 'echo a\necho b')"
+  guard_allows "$guard_bash" "an if body" 'if true; then echo a; fi'
+  guard_allows "$guard_bash" "a blank line" "$(printf 'echo a\n\necho b')"
 done
 
 if [ "$failures" -ne 0 ]; then
