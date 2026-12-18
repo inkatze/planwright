@@ -122,9 +122,10 @@
 # supported awk (one-true-awk, gawk, mawk, busybox) though not literally
 # POSIX. Matches and emitted bytes do not vary by the caller's host locale.
 
-# spec_parse_printable <value> — strip C0 + DEL + C1 bytes (echo-safety.sh's
-# canonical range) so a path is safe to echo on stderr, falling back to
-# `(unprintable path)` when nothing printable survives. The lib cannot source
+# spec_parse_printable <value> [<fallback>] — strip C0 + DEL + C1 bytes
+# (echo-safety.sh's canonical range) so a path is safe to echo on stderr,
+# falling back to <fallback>, `(unprintable path)` by default, when nothing
+# printable survives. The lib cannot source
 # echo-safety.sh itself (a sourced POSIX-sh file cannot portably locate its
 # siblings), so this is a deliberate inline copy of the sanitize_printable byte
 # range, spawned only on error paths.
@@ -135,7 +136,7 @@
 # would be one more thing to keep in step (REQ-B1.6c).
 spec_parse_printable() {
   spec_parse__p=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177\200-\237')
-  [ -n "$spec_parse__p" ] || spec_parse__p='(unprintable path)'
+  [ -n "$spec_parse__p" ] || spec_parse__p=${2:-(unprintable path)}
   printf '%s' "$spec_parse__p"
 }
 

@@ -937,6 +937,15 @@ case $OUT in
   *"$esc"*) fail "the draft-park notice echoed a raw ESC byte from the entry heading" ;;
   *) ;;
 esac
+# A heading with nothing printable is named as an untitled entry.
+f13t="$tmp/f13t/specs"
+drafted_v2 "$f13t" untitled
+printf '%s\n' '' '### ' '' 'Anchor re-review: pending' >>"$f13t/untitled/kickoff-brief.md"
+on_amendment untitled
+run_guard "$f13t"
+assert_rc "an untitled draft entry still parks" 0
+assert_has "the notice names an untitled draft entry as such" \
+  'open draft amendment "(untitled entry)"'
 off_branch
 
 # 13j. In a repository, the same guard both the pre-commit mirror and CI run

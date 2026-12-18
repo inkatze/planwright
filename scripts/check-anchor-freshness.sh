@@ -572,12 +572,13 @@ for dir in "$@"; do
             && fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
             && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
             && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
+            draft_head=$(spec_parse_printable "$draft_head" '(untitled entry)')
             if on_amendment_branch "$name"; then
               mm_parked=yes
               mm_draft=yes
-              mm_reason="anchor re-review pending: open draft amendment \"$(spec_parse_printable "$draft_head")\" in the brief, until its sign-off"
+              mm_reason="anchor re-review pending: open draft amendment \"$draft_head\" in the brief, until its sign-off"
             else
-              mm_hint="; the brief's open draft amendment \"$(spec_parse_printable "$draft_head")\" parks it only on planwright/$name/amendment-<n>"
+              mm_hint="; the brief's open draft amendment \"$draft_head\" parks it only on planwright/$name/amendment-<n>"
             fi
           fi
           # --mismatches is the validator's view: an unparked stale anchor as
@@ -588,7 +589,7 @@ for dir in "$@"; do
               printf '%s\t%s\n' \
                 "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
             elif [ "$mm_draft" = yes ]; then
-              printf 'draft-parked\t%s\n' "$(spec_parse_printable "$draft_head")"
+              printf 'draft-parked\t%s\n' "$draft_head"
             fi
           fi
           report_recompute "$name" "$mm_parked" \
