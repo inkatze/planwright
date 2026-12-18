@@ -37,13 +37,17 @@ the one refusal below, whatever the executable did:
   proceeds.
 - It drops whatever the executable prints on stdout, so no decision can reach
   the harness, except a single line holding a `PreToolUse` refusal printed by
-  an executable that exited 0: the question check's return of a question.
+  an executable that exited 0: the question check's return of a question. The
+  line must be exactly the refusal's fixed opening, a reason holding no quote
+  or backslash, and its fixed close, so no key can follow the refusal's own.
 - Any failure goes to stderr with its exit code, and the entry still exits 0.
   An older installed executable that does not know the `hook` verb exits 2,
   which the harness would read as a refusal of the call.
 
-The hook's `timeout` in `hooks.json` stays above the `core_hook_time_limit`
-setting, so a slow decision is the core's to end, by asking.
+The hook's `timeout` in `hooks.json` stays above the executable's bound on a
+whole call, its store writes included, so a slow call is the core's to end.
+Within it, the engine's decision and the question check's rules read share
+one `core_hook_time_limit`.
 
 ## What a logged decision holds
 
@@ -88,14 +92,20 @@ root through `scripts/rule-block.sh`, so a change to the block changes the
 check. Its entry sits beside the engine's for the same call, with event
 `question`, tier and class `question-check`, outcome `allow` or `deny`, and
 the reasons a refused question is returned with. A check that cannot read its
-rules logs an `ask` naming why. The report does not count these entries.
+rules logs an `ask` naming why, and while live returns every question. A block
+naming a rule this build has no judge for is judged by the rules it knows, the
+unknown one named in the entry, and keeps the check in shadow: it holds
+nothing and feeds no window. The report does not count these entries.
 
 The check is logged always and holds a question only while its live switch is
-on. Each question records the digest of the rules it was judged by as the
-switch's version; a different digest returns the check to shadow
+on. Each question records the executable's build and the digest of the rules
+it was judged by as the switch's version; a different version, a new release
+or a changed block, returns the check to shadow
 ([live-switch.md](live-switch.md)). Once live, a refused question is answered
 with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
-never shown to the operator.
+never shown to the operator. Once that answer is written the executable exits
+0 whatever else failed in the call, naming the failure on stderr, so the
+entry passes the answer on.
 
 ## A call the harness refused
 

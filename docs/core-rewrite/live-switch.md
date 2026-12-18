@@ -23,10 +23,12 @@ REQ-H1.5).
   off, and a return to the trial of one already off and not held that has no
   unclean window, open or closed.
 - **The core, on a changed check.** `Rebase` records the version of a slice's
-  check its shadow record judges. A different version turns a live switch off
+  check its shadow record judges (the question check's names the executable's
+  build and its rules' digest). A different version turns a live switch off
   and ends its window, so the check is back in shadow until a new window
-  closes clean; in shadow it ends an open window, logged, and a new one opens
-  with the next input. A switch the operator turned off stays off.
+  closes clean; in shadow it ends an open clean window, logged, and a new one
+  opens with the next input. An unclean window stays as it is, and so does a
+  switch the operator turned off.
 - **No session.** There is no call that sets a switch without one of the
   three above, and no command of the executable turns one on.
 
@@ -51,8 +53,15 @@ window. How a window closes clean depends on the slice's kind:
 | `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
 
 A window opens only with an input, so one that saw nothing never closes. An
-unclean window stays unclean: the operator's return to the trial starts a new
-one. A window still open at twice its length is raised once, as an
+unclean window stays unclean, through a changed check too: the operator's
+return to the trial starts a new one.
+
+During an upgrade, sessions on the old and new plugin versions share one
+store but run their own build and read their own rule block, so each
+alternation is a changed check: a live switch turns off, and a window in
+shadow keeps restarting. The direction is safe (back to shadow), though the
+log is noisy; it settles once the old sessions end, and the check then needs
+a full clean window to go live again. A window still open at twice its length is raised once, as an
 Awaiting-input entry for the slice's go-live task; `Evaluate` returns the
 entry and reports it, and the session running that task records it.
 
