@@ -2241,9 +2241,9 @@ cmd_regenerate() {
     run=$LATEST
   fi
   command -v git >/dev/null 2>&1 || die 1 "git is not on PATH"
-  git -C "$worktree" rev-parse --verify --quiet "$base^{commit}" >/dev/null \
+  git_wt rev-parse --verify --quiet "$base^{commit}" >/dev/null \
     || die 1 "--base: cannot resolve $(sanitize_printable "$base" '(unprintable)') to a commit"
-  git -C "$worktree" rev-parse --verify --quiet "$rhead^{commit}" >/dev/null \
+  git_wt rev-parse --verify --quiet "$rhead^{commit}" >/dev/null \
     || die 1 "--head: cannot resolve $(sanitize_printable "$rhead" '(unprintable)') to a commit"
 
   # One git read for the whole range. Each commit opens with a marker line
@@ -2254,7 +2254,7 @@ cmd_regenerate() {
   nonce=$(od -An -N12 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
   [ -n "$nonce" ] || nonce="$$-$(date +%s)"
   marker="@@planwright-commit-$nonce@@"
-  git -C "$worktree" -c core.abbrev=7 log --topo-order --reverse \
+  git_wt -c core.abbrev=7 log --topo-order --reverse \
     --format="$marker%n%H%n%h%n%P%n%s%n%(trailers:key=Planwright-Sign-Off,valueonly,unfold,separator=%x20)%n%(trailers:key=Planwright-Sign-Off-Rejected,valueonly,unfold,separator=%x20)%n%b" \
     "$base..$rhead" -- >"$work/log" 2>/dev/null \
     || die 1 "--base/--head: git cannot read the range"
@@ -2736,7 +2736,7 @@ command -v iconv >/dev/null 2>&1 || die 1 "iconv is not on PATH"
 check_dir "$worktree/.claude"
 check_dir "$cache"
 if command -v git >/dev/null 2>&1 && [ -d "$cache" ]; then
-  tracked=$(git -C "$worktree" ls-files -- .claude/steps 2>/dev/null) || tracked=''
+  tracked=$(git_wt ls-files -- .claude/steps 2>/dev/null) || tracked=''
   [ -z "$tracked" ] || die 1 "git tracks the record cache; refusing it"
 fi
 

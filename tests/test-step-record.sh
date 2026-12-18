@@ -1782,6 +1782,21 @@ GIT_DIR="$wt/.git" GIT_WORK_TREE="$wt" "$SR" --worktree "$wd" write --completion
 verdict_of $? "a defaulted write under an inherited GIT_WORK_TREE succeeds" "rc!=0: $(cat "$tmp/wd.err")"
 cat "$wd/.claude/steps/$rw/"*-done-pre-ci.rec 2>/dev/null | grep -Fxq "head${TAB}$WD_HEAD2"
 verdict "an inherited GIT_WORK_TREE does not redirect the --head default" "completion head is not the worktree's own"
+# The retained body, reached without the core that scrubs a caller's git
+# variables, still reads the worktree's own repository: an inherited GIT_DIR
+# naming one that tracks a record cache neither refuses this one nor hides
+# the worktree's commits from regenerate.
+other="$tmp/other-repo"
+git init -q "$other"
+mkdir -p "$other/.claude/steps"
+: >"$other/.claude/steps/kept"
+git -C "$other" add .claude/steps/kept
+git -C "$other" -c user.name=t -c user.email=t@t commit -q -m "chore: track a cache"
+GIT_DIR="$other/.git" /bin/sh "$repo_root/scripts/step-record-shell.sh" --worktree "$wd" list >/dev/null 2>"$tmp/wd.err"
+verdict_of $? "an inherited GIT_DIR does not make the worktree's cache read as tracked" "$(cat "$tmp/wd.err")"
+GIT_DIR="$other/.git" /bin/sh "$repo_root/scripts/step-record-shell.sh" --worktree "$wd" regenerate \
+  --base "$WD_HEAD" --head "$WD_HEAD2" --checklist-only >/dev/null 2>"$tmp/wd.err"
+verdict_of $? "an inherited GIT_DIR does not hide the worktree's commits from regenerate" "$(cat "$tmp/wd.err")"
 
 # status: an omitted --head is the current HEAD, the completion naming it found.
 rs=$(srd new-run)
