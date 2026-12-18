@@ -118,6 +118,22 @@ func (s *Store) SwitchState(ctx context.Context, slice string) (string, error) {
 	return state, busy(err)
 }
 
+// ReadSwitch reads a switch with its open window, in one read that takes no
+// write lock: what it returns can be stale by the time a write acts on it.
+func (s *Store) ReadSwitch(ctx context.Context, slice string) (Switch, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Switch{}, busy(err)
+	}
+	// It only read, so the rollback ends it and its error says nothing.
+	defer func() { _ = tx.Rollback() }()
+	sw, _, err := readSwitch(ctx, tx, slice)
+	if err != nil {
+		return Switch{}, busy(err)
+	}
+	return sw, nil
+}
+
 // ObserveShadow counts one input in the slice's open shadow window, opening
 // one when there is none. A switch that is on, or that the operator turned
 // off, takes no record.
