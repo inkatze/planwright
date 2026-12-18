@@ -764,6 +764,18 @@ added later; for Tasks 7 and
 8 at least one decision from
 every session type) and its clean close under REQ-H1.5's rule (manual).
 
+### REQ-H1.11 — A window restarts on its slice's own code or rules, not on a release [test]
+
+Two fixture builds that differ only outside the question check's own code
+(another package changed, another version string) judge one version: with
+sessions of both builds observing in turn, an open clean window keeps its
+opening and its observations, a closed clean window stays closed, and a live
+switch stays live. A fixture build that changes one file of the check's own
+code, a comment included, ends an open clean window, a new one opening at the
+next input, and turns a live switch off; an unclean window stays unclean. A
+test file added to or changed in the check's package leaves the digest as it
+was.
+
 ### REQ-H1.3 — Kill switch [test]
 
 The switch, thrown on an operator approval record, returns a fixture session

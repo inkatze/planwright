@@ -730,6 +730,8 @@ its window closes again. Plain wording stays the session's, since no rule can
 judge it. With the blocks ship one command printing the installed version and
 a digest per doctrine doc, and an event on a planwright update naming the
 docs that changed, the signal a program uses to re-check its own rules.
+*(Amended at amendment 7, drafted 2026-12-18: what a changed check is,
+D-48.)*
 
 **Alternatives considered:**
 - Neither. Rejected because: the operator said the core doctrines get lost and
@@ -1638,6 +1640,44 @@ its successor. They accepted it (hub, 2026-12-04: "Accept
 (Recommended)").
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
+
+### D-48: A slice's window keys on its own code and rules, not on the build (N, the operator's answer at amendment 7; says what D-33's changed check is)
+
+**Decision:** The version a slice's shadow record judges is a digest over
+the slice's own code, the source files its live-switch registration names
+with test files left out, computed when the executable is built, together
+with the digest of the rules it reads where it reads any (REQ-H1.11). A
+release that leaves both alone is the same check: its window carries on and
+its switch stays as it was. A change to either is D-33's changed check. The
+question check names its own package, `core/internal/question`; what the
+shared rule-block parser hands it is already in its rules' digest. Not
+counted: code the slice imports, code that calls it (the hook that feeds it
+questions), and the Go toolchain. A change there that should restart a
+trial does so through the operator's return to the trial (REQ-H1.5), or by
+moving that code into the slice's own files.
+
+**Alternatives considered:**
+- The executable's build, as Task 5.1 built it. Rejected because: releases
+  come every few days, as often as the question check's 3-day window, so it
+  may never close, and a release that leaves the check alone restarts it.
+- The slice's files plus every package of this module they import. Rejected
+  because: the question check imports none today, so it adds nothing yet,
+  and a later slice built on shared packages (the store, the call parser)
+  would restart on most releases, the cost the operator turned down.
+- A version the slice declares by hand, bumped when its behaviour changes,
+  with a check that its files never change without a bump. Rejected
+  because: it saves a restart only on an edit that changes nothing, such as
+  a comment, at the price of a judgment a session can get wrong, and its own
+  check is the digest again.
+- A digest of the compiled package. Rejected because: compiled output
+  changes with the Go toolchain, the platform and the build flags, so a
+  toolchain bump restarts every window, and a built executable carries no
+  per-package object code to hash.
+
+**Chosen because:** the operator chose it ("Only its own code
+(Recommended)", through the hub, 2026-12-18), and a source digest computed
+at build cannot drift from the files it covers and changes only when the
+slice does.
 
 ## Cross-cutting concerns
 

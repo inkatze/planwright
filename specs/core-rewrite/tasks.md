@@ -375,10 +375,30 @@ working time; a go-live task's calendar time is also its shadow window
   it would have returned; the check live after a clean closed window; the
   slice report.
 - **Done when:** the shadow record shows a clean closed window at the slice's
-  configured length; the must-allow set passes (Task 1.2); once it decides
+  configured length, judged on the check's own code and rules (REQ-H1.11),
+  so a release between its opening and its close that changed neither did
+  not restart it; the must-allow set passes (Task 1.2); once it decides
   live, its slice report is recorded (REQ-G1.9).
-- **Dependencies:** Task 5.1, Task 1.2
-- **Citations:** D-25, D-33 · REQ-E1.11, REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Dependencies:** Task 5.1, Task 1.2, Task 5.3
+- **Citations:** D-25, D-33, D-48 · REQ-E1.11, REQ-G1.9, REQ-H1.5, REQ-H1.6,
+  REQ-H1.11
+- **Estimated effort:** half day
+
+### Task 5.3 — A slice's window keys on its own code
+
+- **Deliverables:** The live-switch mechanism judging each slice on the
+  digest of its own code, the source files its registration names with test
+  files left out, computed when the executable is built, together with its
+  rules' digest where it reads rules, in place of the executable's build;
+  the question check registered with its own package; the live-switch doc's
+  account of a changed check following.
+- **Done when:** REQ-H1.11's fixtures pass: a build that changes nothing of
+  the check's code or rules keeps an open clean window, a closed one and a
+  live switch as they were, with sessions of both builds observing; one that
+  changes a file of its code ends an open clean window and turns a live
+  switch off; a test file changes nothing; no session's outcome changed.
+- **Dependencies:** Task 1.5, Task 5.1
+- **Citations:** D-48, D-25, D-33 · REQ-H1.5, REQ-H1.11
 - **Estimated effort:** half day
 
 ### Task 6 — Typed verbs for outward acts and the resolved-ref push check

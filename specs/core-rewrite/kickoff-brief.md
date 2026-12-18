@@ -1607,3 +1607,72 @@ Lens-pass: the read-only lens agents recorded above in this entry
 finding dispositioned)
 Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 7 (DRAFT, drafted 2026-12-18: awaiting its walk, not signed)
+
+**This entry is a draft.** No walk has opened, no lens pass has run, the
+operator has classified nothing and signed nothing, and it carries no
+sign-off record. Amendment 5's record above stays the bundle's latest;
+nothing is dispatched from this branch.
+
+Anchor re-review: pending
+
+Human-declared: on 2026-12-18 the operator, asked through the hub whether
+the question check's trial should restart on every release or only when the
+check changes, chose "Only its own code (Recommended)". Today the core judges
+the check on the executable's build and its rules' digest
+(`core/internal/hook`'s `CheckVersion`, `docs/core-rewrite/live-switch.md`),
+so every release restarts its 3-day window, and releases have come every
+few days. Task 5.2 is parked on that (its 2026-12-18 note, on its own
+branch). No signed text named the build: D-33 and Task 5.1 say only that a
+changed check returns to shadow. Mission control walks this on its own, not
+batched with amendment 6, since Task 5.2 waits on it; the freeze (D-45) is
+the operator's to keep or lift for it.
+
+**Scope of the draft.** New REQ-H1.11 (what restarts a window: the slice's
+own code or its rules; a release that leaves both alone does not), new
+design D-48 (how the core computes the code's identity, with the options
+weighed), new Task 5.3 building it, Task 5.2's Done-when and Dependencies
+following, a pointer from D-33, and REQ-H1.11's test entry. No requirement
+is superseded and no merged task changes. The new IDs sit past amendment
+6's draft (REQ-H1.10, D-46, D-47, Tasks 1.7, 1.8, 6.1). The go-live command
+that runs `Evaluate` and `Act` is a separate flight and is not drafted here.
+
+**Open questions** for the walk, each with the drafted answer the text holds
+now:
+
+1. *What the slice's own code is, and its identity.* Drafted: the source
+   files the slice's registration names, test files left out, hashed when
+   the executable is built; the question check names its own package. D-48
+   weighs the others: adding the module packages it imports (nothing more
+   today, frequent restarts for later slices), a version bumped by hand (a
+   judgment a session can get wrong), and the compiled package (changes with
+   every toolchain bump).
+2. *Code outside the slice's files.* Drafted: the hook that feeds the check
+   its questions, shared code it imports and the Go toolchain do not
+   restart a window; a change there that should restart one uses the
+   operator's return to the trial, or moves into the slice's files. Should
+   the hook's feeding code count as the check's own?
+3. *The switch-over.* The first release carrying Task 5.3 records a version
+   in the new form, so the window open then restarts once. Drafted: accept
+   that one restart. The other reading carries the window over when its
+   rules' digest matches and the check's package is unchanged since the
+   release that opened it.
+4. *Where the code lands.* Drafted: its own Task 5.3, ahead of Task 5.2,
+   since Task 5.2's own pull request cannot carry it (that merge marks it
+   complete before any window closes). Should it ride the go-live command's
+   flight instead?
+5. *Task 1.1's deferred direction*, gated on "core-rewrite's next amendment
+   is signed off": this amendment does not carry it. Drafted: it waits for
+   amendment 6; should its gate name amendment 6?
+
+**Still to do at the walk:** the pre-flight and its freshness comparison;
+the operator's classification (a new requirement, decision and task, which
+spec-format counts as a change of meaning); the lens review pass and the
+disposition of its findings; the stale-reference sweep; `Last reviewed:` on
+the files touched; the sign-off record.
+
+**Checked at drafting:** the validator and `markdownlint-cli2` over the
+changed files (results in the drafting session's report to mission
+control). Not checked: no lens agent read this text, no code was built or
+run against it, and the test suite was not run.
