@@ -1,0 +1,7 @@
+--worktree
+.
+command
+--run
+000001
+--point
+pre-ci

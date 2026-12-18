@@ -1253,6 +1253,12 @@ EOF
   fi
   : >"$cl_tmp/steps"
   cl_wt=$4
+  # The step readers below run from inside the worktree, so a relative one
+  # is resolved here, against the caller's directory.
+  case $cl_wt in
+    '' | /*) ;;
+    *) cl_wt=$(cd -P -- "$cl_wt" && pwd -P) || mc_fail "no worktree at $(sanitize_printable "$4")" ;;
+  esac
   cl_branch=$(awk -F '\t' '$1 == "branch" { print $2; exit }' "$cl_tmp/pr")
   cl_baseref=$(awk -F '\t' '$1 == "base" { print $2; exit }' "$cl_tmp/pr")
   cl_unaud=''
@@ -1307,7 +1313,8 @@ EOF
     fi
   fi
   if [ -n "$cl_wt" ]; then
-    (mc_untrusted_git_env "$cl_wt" && unset PLANWRIGHT_REPO_ROOT PLANWRIGHT_REPO_ROOT_CHECKED \
+    # The core refuses a --worktree other than the work tree the call runs in.
+    (cd -- "$cl_wt" && mc_untrusted_git_env "$cl_wt" && unset PLANWRIGHT_REPO_ROOT PLANWRIGHT_REPO_ROOT_CHECKED \
       && /bin/bash "$script_dir/step-run.sh" --worktree "$cl_wt" audit --through post-pr --head "$cl_head" ${cl_base[@]+"${cl_base[@]}"}) \
       >"$cl_tmp/audit" 2>"$cl_tmp/err"
     case $? in
@@ -1325,7 +1332,7 @@ EOF
   [ -z "$cl_unaud" ] || printf 'cadence\tunaudited\t%s\n' "$cl_unaud" >"$cl_tmp/cadence"
   if [ -n "$cl_wt" ]; then
     # The worktree is a worker's, so its git configuration runs nothing here.
-    if ! (mc_untrusted_git_env "$cl_wt" && /bin/bash "$script_dir/step-record.sh" --worktree "$cl_wt" list) >"$cl_tmp/records" 2>"$cl_tmp/err"; then
+    if ! (cd -- "$cl_wt" && mc_untrusted_git_env "$cl_wt" && /bin/bash "$script_dir/step-record.sh" --worktree "$cl_wt" list) >"$cl_tmp/records" 2>"$cl_tmp/err"; then
       [ -z "$4" ] || mc_fail "the step records of $(sanitize_printable "$cl_wt") cannot be read"
       # A discovered worktree that cannot be read is a gap, never a crash.
       : >"$cl_tmp/records"

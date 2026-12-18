@@ -34,6 +34,14 @@
 #     unpaired out-of-flow edit is still an error there, since the park says
 #     "this anchor awaits a re-review", not "edits to this bundle need no
 #     record".
+#   * Format-version 2 and 3 hold no such bullet (Awaiting input takes task
+#     references only), so there the park is an unsigned amendment draft: the
+#     brief's last amendment-log entry carrying `Anchor re-review: pending`
+#     with no anchor line after it (spec_parse_open_draft_amendment). It is
+#     narrower still: a clean mismatch only, since a draft moves content and
+#     nothing else, and only on the bundle's own amendment branch, so a task
+#     branch carrying the marker still fails CI before any ready flip or
+#     merge gate sees it. The next anchor record, its sign-off, ends it.
 #
 # Execution safety (REQ-D1.5). A recorded command is DATA. It is matched
 # against the sanctioned grammar and the tool is then invoked with a parsed,
@@ -46,8 +54,10 @@
 # Usage: check-anchor-freshness.sh [--baseline <ref>] [--mismatches] [<specs-root>]
 #   --mismatches   one bundle's recompute arm only, for spec-validate.sh:
 #                  prints `recorded<TAB>recomputed` for an unparked stale
-#                  anchor and nothing else; <specs-root> may then be a single
-#                  bundle directory (any directory holding requirements.md).
+#                  anchor, `draft-parked<TAB><entry heading>` for one an open
+#                  amendment draft parks, and nothing else; <specs-root> may
+#                  then be a single bundle directory (any directory holding
+#                  requirements.md).
 #   <specs-root>   defaults to the spec root the working directory resolves
 #                  (scripts/resolve-root.sh spec; the CI entry point).
 #   --baseline     the pairing check's comparison ref; defaults to origin/main
@@ -151,6 +161,44 @@ specs_root=$(cd "$specs_root" && pwd -P) || exit 2
 # corpus in no working tree has none.
 tree_root=$(cd "$specs_root" && /bin/sh "$script_dir/resolve-root.sh" repo --checkout 2>/dev/null) \
   || tree_root=""
+
+# The branch the checked tree stands for, which scopes the draft park, read on
+# first use. A git hook exports GIT_DIR and its kin for the repository that is
+# committing, which may not be the checked tree, so they are cleared for the
+# read. Only a detached or git-less tree falls to the Actions head ref: a
+# pull_request run checks out a detached merge commit of the PR's head branch.
+checked_branch=
+checked_branch_read=0
+read_checked_branch() {
+  checked_branch_read=1
+  checked_branch=
+  if [ -n "$tree_root" ] \
+    && cb_ref=$(
+      unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
+        GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+      git -C "$tree_root" symbolic-ref --quiet HEAD 2>/dev/null
+    ); then
+    case $cb_ref in
+      refs/heads/?*) checked_branch=${cb_ref#refs/heads/} ;;
+    esac
+  elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+    checked_branch=${GITHUB_HEAD_REF:-}
+  fi
+}
+
+# on_amendment_branch <bundle> — the checked tree is that bundle's own
+# amendment branch, planwright/<bundle>/amendment-<digits>. The bundle name is
+# already screened to the identifier grammar, so it is glob-free here.
+on_amendment_branch() {
+  [ "$checked_branch_read" -eq 1 ] || read_checked_branch
+  case $checked_branch in
+    "planwright/$1/amendment-"*) ;;
+    *) return 1 ;;
+  esac
+  case ${checked_branch#"planwright/$1/amendment-"} in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
 
 # `--baseline` screen (REQ-D1.5). A ref reaches `git` as a single argument and
 # is never interpolated, but a value that begins with `-` would still be read
@@ -384,12 +432,12 @@ say_error() {
   record ERROR "$1" "$2"
 }
 
-# report_recompute <bundle> <parked> <detail> — a recompute failure is a
-# known-parked notice on a parked bundle (its gate stays failed closed until
-# the re-review signs off; REQ-D1.1) and an error otherwise.
+# report_recompute <bundle> <parked> <detail> [<park reason>] — a recompute
+# failure is a known-parked notice on a parked bundle (its gate stays failed
+# closed until the re-review signs off; REQ-D1.1) and an error otherwise.
 report_recompute() {
   if [ "$2" = yes ]; then
-    say_notice "$1" "known-parked (anchor re-review pending): $3"
+    say_notice "$1" "known-parked (${4:-anchor re-review pending}): $3"
   else
     say_error "$1" "$3"
   fi
@@ -518,14 +566,36 @@ for dir in "$@"; do
         if [ "$recorded" = "$got" ]; then
           say_ok "$name" "anchor $recorded"
         else
-          # --mismatches is the validator's view: only an unparked stale anchor,
-          # as `recorded<TAB>recomputed`, the same two values the table prints.
-          if [ "$mismatch_only" -eq 1 ]; then
-            [ "$parked" = yes ] || printf '%s\t%s\n' \
-              "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
+          mm_parked=$parked
+          mm_draft=no
+          mm_reason=
+          mm_hint=
+          if [ "$parked" = no ] \
+            && fv=$(spec_parse_header_value "$dir/requirements.md" Format-version 2>/dev/null) \
+            && [ "$(spec_parse_format_arm "$fv" 2>/dev/null)" = 2 ] \
+            && draft_head=$(spec_parse_open_draft_amendment "$brief" 2>/dev/null); then
+            draft_head=$(spec_parse_printable "$draft_head" '(untitled entry)')
+            if on_amendment_branch "$name"; then
+              mm_parked=yes
+              mm_draft=yes
+              mm_reason="anchor re-review pending: open draft amendment \"$draft_head\" in the brief, until its sign-off"
+            else
+              mm_hint="; the brief's open draft amendment \"$draft_head\" parks it only on planwright/$name/amendment-<n>"
+            fi
           fi
-          report_recompute "$name" "$parked" \
-            "anchor mismatch: recorded $recorded, recomputed $got"
+          # --mismatches is the validator's view: an unparked stale anchor as
+          # `recorded<TAB>recomputed`, the same two values the table prints,
+          # and a draft-parked one as `draft-parked<TAB><entry heading>`.
+          if [ "$mismatch_only" -eq 1 ]; then
+            if [ "$mm_parked" = no ]; then
+              printf '%s\t%s\n' \
+                "$(spec_parse_printable "$recorded")" "$(spec_parse_printable "$got")"
+            elif [ "$mm_draft" = yes ]; then
+              printf 'draft-parked\t%s\n' "$draft_head"
+            fi
+          fi
+          report_recompute "$name" "$mm_parked" \
+            "anchor mismatch: recorded $recorded, recomputed $got$mm_hint" "$mm_reason"
         fi
         ;;
       3)

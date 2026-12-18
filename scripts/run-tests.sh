@@ -97,7 +97,9 @@
 # Exit:  0 all pass · 1 any test failed or lost · 2 usage or environment
 #        error (bad suite dir, mktemp or self-path resolution failure, a
 #        timing report that cannot be persisted, the scratch directory gone,
-#        unwritable or unsearchable mid-run) · 128+signal a cancelled run.
+#        unwritable or unsearchable mid-run, the core not building: the
+#        runner stages it with `go`, so go must be on PATH) · 128+signal a
+#        cancelled run.
 #
 # Cancel: INT, TERM or HUP to the runner ends the run and takes its whole
 # worker tree with it (dispatcher, workers, files and what they started); the
@@ -126,7 +128,8 @@
 #                                  (default: <repo-root>/config/
 #                                  test-time-budget.yml)
 #   the variables tests/lib/hermetic-env.sh lists
-#                                  pinned per file: the cleared ones unset, the
+#                                  pinned per file: the cleared ones unset (the
+#                                  armed ones then set to the staged core), the
 #                                  fleet home's chain (PLANWRIGHT_FLEET_STATE_DIR
 #                                  and CLAUDE_DIR, and CLAUDE_PLUGIN_DATA when
 #                                  set) replaced by a sentinel home; a file that
@@ -143,6 +146,10 @@
 #                                  is cleared, whatever PLANWRIGHT_TEST_PIN_ENV
 #   SPEC_WALKTHROUGH_DOT_TIMEOUT   exported to every test (default 60 here:
 #                                  suite load headroom; caller value wins)
+#   PLANWRIGHT_TEST_CORE_RELEASE   a core fixture release already staged by
+#   PLANWRIGHT_TEST_CORE_HOME      scripts/stage-core-release.sh, and the core
+#                                  home its shims install into; unset, the
+#                                  runner stages one from this tree per run
 #   PLANWRIGHT_TEST_IN_POOLED_FILE internal: the mark a pooled worker gives
 #                                  its test file; a runner that sees it runs
 #                                  unpooled
@@ -977,6 +984,18 @@ trap 'cancel_run 2' INT
 trap 'cancel_run 15' TERM
 trap 'cancel_run 1' HUP
 export PLANWRIGHT_TEST_LOG_DIR="$log_dir"
+
+# The shims exec the core, so every file runs the core built from this tree,
+# staged once as a fixture release (tests/lib/hermetic-env.sh arms it). A
+# caller that already staged one keeps it.
+if [ -z "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
+  if ! /bin/sh "$repo_root/scripts/stage-core-release.sh" "$log_dir/core-release" >"$log_dir/core-release.log" 2>&1; then
+    echo "run-tests: the core did not build, so no shim can run: $(tail -n 5 "$log_dir/core-release.log")" >&2
+    exit 2
+  fi
+  mkdir "$log_dir/core-home" || exit 2 # not-a-lock: a fresh per-run directory
+  export PLANWRIGHT_TEST_CORE_RELEASE="$log_dir/core-release" PLANWRIGHT_TEST_CORE_HOME="$log_dir/core-home"
+fi
 
 clock="$(probe_clock)"
 export PLANWRIGHT_TEST_CLOCK="$clock"

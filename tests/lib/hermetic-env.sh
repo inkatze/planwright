@@ -4,9 +4,9 @@
 # never executed). An inherited root, overlay, fleet-home or session variable
 # decides what code under test reads, so the test passes or fails on the host.
 #
-# Sourcing clears the cleared variables. The pinned ones (the fleet home's
-# chain) stay, since clearing them would fall through to the operator's home;
-# a suite that writes fleet state pins them per case with fleet_home_pin.
+# Sourcing clears the cleared variables, then sets hermetic_env_armed's. The
+# pinned ones (the fleet home's chain) stay, since clearing them would reach
+# the operator's home; a suite writing fleet state pins them with fleet_home_pin.
 # scripts/run-tests.sh pins the same list per file and
 # scripts/check-test-hermeticity.sh checks suites against it: add a variable
 # here, never in a suite. _hermetic_env_defer=1 before sourcing skips clearing.
@@ -42,6 +42,7 @@ hermetic_env_cleared='
   PLANWRIGHT_CORE_FIXTURE_RELEASE
   PLANWRIGHT_CORE_FIXTURE_OPT_IN
   PLANWRIGHT_CORE_FIXTURE_BOUND
+  PLANWRIGHT_CORE_STORE
   PLANWRIGHT_CORE_DIST
   PLANWRIGHT_CORE_PIN_BUILD
   PLANWRIGHT_CORE_COMPARE_TIMEOUT
@@ -95,9 +96,27 @@ hermetic_env_names() {
   done
 }
 
+# The runner's own core release (scripts/stage-core-release.sh, built from
+# the tree under test) is armed again after the clear, so a shim runs that
+# build and never a release fetched from elsewhere: these cleared variables
+# then hold the runner's values, never the caller's.
+hermetic_env_armed='
+  PLANWRIGHT_CORE_FIXTURE_RELEASE
+  PLANWRIGHT_CORE_FIXTURE_OPT_IN
+  PLANWRIGHT_CORE_HOME
+'
+
 hermetic_env_clear() {
   for _he_v in $hermetic_env_cleared; do
     unset "$_he_v"
+  done
+  [ -n "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ] && [ -n "${PLANWRIGHT_TEST_CORE_HOME:-}" ] || return 0
+  for _he_v in $hermetic_env_armed; do
+    case $_he_v in
+      PLANWRIGHT_CORE_FIXTURE_RELEASE) export "$_he_v=$PLANWRIGHT_TEST_CORE_RELEASE" ;;
+      PLANWRIGHT_CORE_FIXTURE_OPT_IN) export "$_he_v=test-only" ;;
+      PLANWRIGHT_CORE_HOME) export "$_he_v=$PLANWRIGHT_TEST_CORE_HOME" ;;
+    esac
   done
 }
 

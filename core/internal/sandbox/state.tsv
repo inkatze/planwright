@@ -1,0 +1,22 @@
+# What a session's file tools may never write: the core's store, the step
+# record files, the decision log, the policy data and the settings profiles.
+# One rule a line: `<what><TAB><rule>`, where `<rule> | <rule>` names
+# alternatives a profile carries one of, the broader one holding the
+# narrower's paths. Every shipped settings profile carries each as a deny
+# rule, and the sandbox profile carries them too; the sandbox package's tests
+# fail a profile under config/ that lacks one or allows it. Records are
+# written only through the core's verbs, which run outside the session.
+#
+# The store lives in the core's data home: the plugin's data directory, or the
+# launcher's fallback under ~/.claude/planwright. A home moved elsewhere is
+# held by the store's own file names, which no project's files share. The
+# installed plugin holds the policy data and the settings profiles a launch
+# reads; a launch's own generated profile lives in its fleet state folder.
+store	Edit(~/.claude/plugins/data/*/core/**)
+store	Edit(~/.claude/planwright/*/core/**)
+store	Edit(//**/store/core.db*)
+decision-log	Edit(//**/store/decisions.jsonl)
+records	Edit(//**/.claude/steps/**)
+records	Edit(//**/session-records/*.record)
+policy	Edit(~/.claude/plugins/cache/**)
+settings	Edit(//**/streamjson/*/worker-settings.json) | Edit(//**/streamjson/**)

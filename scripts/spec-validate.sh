@@ -1279,7 +1279,9 @@ lexical_parent() {
 # The recompute is the guard's own, reached through its --mismatches mode, so
 # the recorded and recomputed values are the ones `mise run check` prints. A
 # Draft, a terminal bundle, a parked one and a bundle with no recorded anchor
-# print nothing there, so they stay as they were.
+# print nothing there, so they stay as they were, except a mismatch the guard
+# parked for an open amendment draft, which is a warning naming the entry so
+# a parked draft never hides.
 anchor_findings() {
   afdir=$1
   [ -f "$script_dir/check-anchor-freshness.sh" ] || return 0
@@ -1293,6 +1295,11 @@ anchor_findings() {
   [ -n "$afout" ] || return 0
   afrec=${afout%%	*}
   afgot=${afout#*	}
+  if [ "$afrec" = draft-parked ]; then
+    printf 'soft\tanchor re-review pending: the kickoff brief'"'"'s open draft amendment "%s" parks the stale anchor on this amendment branch until its sign-off records an anchor\n' \
+      "$(sanitize_printable "$afgot" "(unprintable)")" >>"$fnd"
+    return 0
+  fi
   printf 'gap\tanchor mismatch: recorded %s, recomputed %s (the kickoff brief'"'"'s anchor no longer matches the bundle: re-anchor per /spec-kickoff, or restore the anchored content)\n' \
     "$afrec" "$afgot" >>"$fnd"
 }

@@ -2032,7 +2032,7 @@ long=$(printf 'a%.0s' $(seq 1 64))
 cat_entry "$tracked_cat" s-long "kind: skill" "target: $long"
 printf 'steps_pre_pr: [s-long]\n' >"$tracked_cfg"
 capture pre-pr --unattended
-wmax=$(sed -n 's/^TEXT_MAX=\([0-9]*\).*/\1/p' "$repo_root/scripts/step-record.sh")
+wmax=$(sed -n 's/^TEXT_MAX=\([0-9]*\).*/\1/p' "$repo_root/scripts/step-record-shell.sh")
 wline=$(printf '%s\n' "$ERR" | grep "refuse: step 's-long'")
 wlen=$(printf '%s\n' "$wline" | awk '{ print length($0) }')
 # The root list's length is the fixture TMPDIR's (a long per-user directory on

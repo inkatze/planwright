@@ -180,9 +180,15 @@ run hold --vendor sample-cli --unit spec-a:task-1 --step panel --reason "quota" 
 # A push that finishes after a resume and a new hold never records the old
 # hold over the new one: a stub notify parks the first push until released.
 new_home late-push
-stub="$tmp/stub-scripts"
-rm -rf "$stub"
-cp -R "$repo_root/scripts" "$stub"
+# The copy is a planwright root, since step-record.sh is a shim the launcher
+# beside its scripts serves, reading the root's manifest, config and pin.
+stub="$tmp/stub-root/scripts"
+rm -rf "$tmp/stub-root"
+mkdir -p "$tmp/stub-root/core"
+for d in scripts libexec config .claude-plugin; do
+  cp -R "$repo_root/$d" "$tmp/stub-root/$d"
+done
+cp "$repo_root/core/release.sha256" "$tmp/stub-root/core/"
 cat >"$stub/fleet-attention.sh" <<'STUB'
 #!/bin/sh
 n=0

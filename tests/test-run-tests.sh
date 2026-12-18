@@ -517,8 +517,13 @@ case $cleared in
   *[A-Z]*) ;;
   *) assert "the library yields its cleared variables" 0 1 ;;
 esac
+# shellcheck disable=SC2016
+armed=$(_hermetic_env_defer=1 /bin/bash -c '. "$1/tests/lib/hermetic-env.sh"; printf "%s " $hermetic_env_armed' _ "$REPO_ROOT")
+# An armed variable holds the runner's own core release, never the caller's.
 {
   printf '#!/bin/bash\nfor v in %s; do\n' "$cleared"
+  # shellcheck disable=SC2016 # the generated file expands these, not this one
+  printf '  case " %s " in *" $v "*) eval "[ \\"\\${$v-}\\" != /decoy ]" || { printf "inherited %%s\\n" "$v"; exit 1; }; continue ;; esac\n' "$armed"
   # shellcheck disable=SC2016 # the generated file expands these, not this one
   printf '  eval "[ -z \\"\\${$v+set}\\" ]" || { printf "inherited %%s\\n" "$v"; exit 1; }\ndone\n'
 } >"$tmp/cleared/test-cleared.sh"

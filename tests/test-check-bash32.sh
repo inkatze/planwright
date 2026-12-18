@@ -603,6 +603,55 @@ else
   printf 'skip: no git repository; the tree cases run under mise run check\n'
 fi
 
+# ---------------------------------------------------------------------------
+# 8. The worker command guard runs, not just parses, under the bash on PATH.
+#    A construct 3.2 parses can still fail when it runs: bash before 4.4 takes
+#    "${a[@]}" of an empty array for an unbound variable under set -u, which
+#    killed the guard on every command holding an empty segment (a loop or an
+#    if body, a blank line, a trailing `;`) on macOS while Linux stayed green.
+#    The image has no jq, so a stub answers the guard's one payload read; it
+#    reads the payload as the command and fails any other jq call, which the
+#    guard turns into a deferral these cases would catch.
+# ---------------------------------------------------------------------------
+GUARD="$REPO_ROOT/scripts/worker-command-guard.sh"
+mkdir -p "$tmp/jq-stub" || exit 1
+cat >"$tmp/jq-stub/jq" <<'STUB'
+#!/bin/sh
+case " $* " in
+  *' -j -s '*) ;;
+  *) exit 1 ;;
+esac
+printf 'Bash\000'
+cat
+printf '\000absent\000\000ok\000Bash(git push --force:*)\000\000'
+STUB
+chmod +x "$tmp/jq-stub/jq" || exit 1
+guard_allows() {
+  # guard_allows <bash> <description> <command>: the guard, run by <bash>,
+  # exits 0 and approves the command.
+  _v="$("$1" -c 'printf "%s" "$BASH_VERSION"' 2>/dev/null)"
+  _out="$(printf '%s' "$3" | env -u PLANWRIGHT_WORKER_SESSION_RECORD PATH="$tmp/jq-stub:$PATH" \
+    "$1" "$GUARD" 2>"$tmp/guard-err")"
+  _rc=$?
+  if [ "$_rc" -eq 0 ]; then
+    assert_contains "the guard approves $2 under $1 $_v" "$_out" '"permissionDecision":"allow"'
+  else
+    fail "the guard exits 0 on $2 under $1 $_v (got $_rc): $(cat "$tmp/guard-err")"
+  fi
+}
+# The guard's test harness runs /bin/bash, macOS's 3.2; the CI image's 3.2 is
+# the one on PATH.
+for guard_bash in bash /bin/bash; do
+  [ "$guard_bash" = bash ] || [ -x "$guard_bash" ] || continue
+  guard_allows "$guard_bash" "a plain echo (control)" 'echo a'
+  guard_allows "$guard_bash" "a for loop" 'for f in a b c; do echo $f; done'
+  guard_allows "$guard_bash" "a while loop" 'while true; do echo hi; done'
+  guard_allows "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
+  guard_allows "$guard_bash" "a trailing ;" 'echo a;'
+  guard_allows "$guard_bash" "an if body" 'if true; then echo a; fi'
+  guard_allows "$guard_bash" "a blank line" "$(printf 'echo a\n\necho b')"
+done
+
 if [ "$failures" -ne 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1

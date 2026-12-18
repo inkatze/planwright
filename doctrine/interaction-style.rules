@@ -1,10 +1,10 @@
 # The rules of interaction-style.md, each with the code that refuses its
 # violation or the open gap naming the code that should; the form is
 # mechanical-enforcement.md's *Rule blocks*. No skill loads this file at
-# session start. The operator-bound question check, once built, is to read the
-# `selector-` rules from the installed copy of this file, so that a change here
-# changes the check. Whether
-# wording is plain stays the session's: no script can judge it.
+# session start. The operator-bound question check applies exactly the rules
+# whose test arm names its code home, read from the installed copy of this
+# file, so that a change here changes the check. Whether wording is plain
+# stays the session's: no script can judge it.
 
 exempt: The three disciplines
 why: a heading over the three disciplines; each is its own rule below
@@ -65,22 +65,26 @@ gap: *(Open gap: code home a turn-shape invariant of the turn-shape grader, run 
 rule: selector-no-identifiers
 at: Selectors with recommendations
 checks: a question's text, option labels and option descriptions hold no requirement, decision or task identifier
-gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by the section.)*
+test: core/internal/question/question.go
+fixture: core/internal/question/question_test.go
 
 rule: selector-no-section-tags
 at: Selectors with recommendations
 checks: a question's text, option labels and option descriptions hold no bracketed section tag
-gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by the section.)*
+test: core/internal/question/question.go
+fixture: core/internal/question/question_test.go
 
 rule: selector-one-ask
 at: Selectors with recommendations
 checks: a question holds one ask
-gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by the section.)*
+test: core/internal/question/question.go
+fixture: core/internal/question/question_test.go
 
 rule: selector-option-consequence
 at: Selectors with recommendations
 checks: every option states its consequence and what it does not protect against
-gap: *(Open gap: code home the question check in `planwright hook pretooluse`, reading this rule; held today by the section.)*
+test: core/internal/question/question.go
+fixture: core/internal/question/question_test.go
 
 rule: selector-confirmation-shape
 at: Selectors with recommendations
