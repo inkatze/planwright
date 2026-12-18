@@ -4,7 +4,7 @@
 # scripts/core-dist.sh (--out on the release pull request, --pin
 # locally) and checked by scripts/check-core-pin.sh; never edit it by hand.
 version 0.94.0
-0f618ee4ccd355a8a31f4f825346c451bc84ddbf7a9522f343f8a489fdc091a3  planwright-0.94.0-linux-amd64
-811b931721ab6cb54b6cde0245207f7534499b37cbacfab847506caae194ad5a  planwright-0.94.0-linux-arm64
-edc36948218e1860faa524aac9c073fa792a8761e7cc2809d469102e60dee4c4  planwright-0.94.0-darwin-amd64
-724d45adaaa4d2474c72878cddddd8c734e26cb10f4405fa8348941e4f2901ab  planwright-0.94.0-darwin-arm64
+b045514b734ed77545682e2785fa4c9c0a380342630db50c1ff7c139c696e60e  planwright-0.94.0-linux-amd64
+636e1a6943f29d3be715b1eb68241cb86ed2e41579570b827eb63156497be48a  planwright-0.94.0-linux-arm64
+5073bf77f3a71a4a0ed2febc46c33d17419ada0aebcc975a48a822da60330625  planwright-0.94.0-darwin-amd64
+e22deca98a970ea3c8fcbc7b0126203ba65c1087624abe77fa097cce036dc9a2  planwright-0.94.0-darwin-arm64
