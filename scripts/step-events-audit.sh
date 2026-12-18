@@ -10,7 +10,7 @@
 # a Skill start and the Agent calls of the session holding that Skill call,
 # never the fix-round floor). Faults:
 #   - an in-session skill step does not start on its Skill call's second
-#     (begin-stamped: up to BEGIN_LAG after the nearest), or on a used call;
+#     (begin-stamped: up to BEGIN_LAG after it), or, unless failed, on a used call;
 #   - a polish or self-review recorded passed or applied has no Agent call in its span;
 #   - a fix-round step does not start before the first event of the earliest
 #     session live at its end (any session when none is), unless it repeats
