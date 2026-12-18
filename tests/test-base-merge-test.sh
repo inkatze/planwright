@@ -51,6 +51,8 @@ mkdir -p "$main/tests"
 printf '[ -f from-main ] && [ -f from-unit ] && echo "both in $(pwd -P)"\n' >"$main/tests/test-both.sh"
 printf 'exit 3\n' >"$main/tests/test-fail.sh"
 # shellcheck disable=SC2016 # expanded by the suite at run time
+printf 'echo "common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/"\n' >"$main/tests/test-where.sh"
+# shellcheck disable=SC2016 # expanded by the suite at run time
 printf 'echo $$ >%s/slow.pid\nexec sleep 30\n' "$tmp" >"$main/tests/test-slow.sh"
 printf 'base\n' >"$main/shared"
 git -C "$main" add -A
@@ -107,6 +109,12 @@ assert_eq "the unit worktree is unchanged" "" "$(git -C "$wt" status --porcelain
 assert_eq "nothing reached origin" "$origin_refs" "$(git -C "$origin" for-each-ref)"
 assert_eq "the scratch worktree is gone from the repository" "$worktrees" "$(git -C "$main" worktree list --porcelain)"
 assert_eq "the scratch directory is removed" "" "$(ls -A "$scratch")"
+
+# A linked worktree would share the repository's git directory and register
+# itself in it; the bundle's one worktree-creation path is the dispatch primitive.
+run "$wt" "$REC" --test tests/test-where.sh
+assert_eq "the merge runs in a checkout of its own" 0 "$CODE"
+assert_has "its git directory lies in the scratch, not the repository's" "common=$scratch/" "$OUT"
 
 run "$wt" "$REC" --test tests/test-fail.sh
 assert_eq "the command's own exit status passes through" 3 "$CODE"

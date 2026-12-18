@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # base-merge-test.sh — run one check on the unit's head merged with its base,
-# in a throwaway worktree under $TMPDIR (hooks off), or on an offload host
+# in a throwaway shared clone under $TMPDIR (hooks off), or on an offload host
 # through fleet-remote.sh compute with --host. Pushes nothing to origin; never
 # touches the unit's branch or worktree. A hand-spelled merge cannot be bound
 # to the session and prompts; this is the one shape the worker guard approves.
@@ -159,7 +159,6 @@ base_sha=$(git -C "$top" rev-parse --verify -q "refs/remotes/$base^{commit}") ||
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/$prog.XXXXXX") || die 3 "no scratch directory"
 wt=$scratch/wt
 cleanup() {
-  git -C "$top" worktree remove --force "$wt" >/dev/null 2>&1
   rm -rf "$scratch"
 }
 child=''
@@ -184,7 +183,20 @@ sgit() {
   git -c core.hooksPath="$scratch/hooks" -c core.fsmonitor=false -c commit.gpgsign=false \
     -c user.name="$prog" -c user.email="$prog@invalid" "$@"
 }
-sgit -C "$top" worktree add -q --detach "$wt" "$head" || die 3 "could not check out $head in scratch"
+# A shared clone, not a linked worktree: the merge's objects and refs stay in
+# the scratch, the repository registers nothing, and the dispatch primitive
+# stays the bundle's one worktree-creation path. Its remote-tracking refs and
+# origin URL are the repository's, as a linked worktree would see them.
+common=$(cd "$top" && cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P) || die 3 "no git directory"
+sgit clone -q --shared --no-checkout "$common" "$wt" </dev/null || die 3 "could not clone the repository into scratch"
+git -C "$wt" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$wt" update-ref --no-deref --stdin \
+  || die 3 "could not reset the scratch's remote refs"
+sgit -C "$wt" fetch -q --no-tags "$common" '+refs/remotes/*:refs/remotes/*' </dev/null \
+  || die 3 "could not copy the remote refs into scratch"
+if url=$(git -C "$top" remote get-url origin 2>/dev/null); then
+  git -C "$wt" remote set-url origin "$url" || die 3 "could not name origin in scratch"
+fi
+sgit -C "$wt" checkout -q --detach "$head" || die 3 "could not check out $head in scratch"
 if ! sgit -C "$wt" merge -q --no-edit --no-ff "$base_sha" >"$scratch/merge.log" 2>&1; then
   paths=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
   if [ -z "$paths" ]; then

@@ -481,7 +481,7 @@ covers:
   target, when given, inside the recorded worktree;
 - `scripts/base-merge-test.sh` (`--check`, `--task <name>` or `--test
   tests/test-<name>.sh`, optionally `--host <alias>` and `--timeout <secs>`),
-  which builds the head merged with the base in a throwaway worktree under the
+  which builds the head merged with the base in a throwaway clone under the
   session's scratch root, or ships it to an offload host through
   `scripts/fleet-remote.sh compute`, runs that one command there, and pushes
   nothing to origin (`--host` ships the merge to the offload host's clone
