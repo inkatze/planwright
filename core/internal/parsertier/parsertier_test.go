@@ -701,6 +701,22 @@ func TestTheReviewsOutwardSpellingsAreRefused(t *testing.T) {
 	}
 }
 
+// A shell's -c is a flag: the command string is the first operand after the
+// options, wherever the c sits in a cluster.
+func TestAShellsCommandStringIsItsFirstOperand(t *testing.T) {
+	for _, cmd := range []string{
+		`sh -ce 'git push'`, `bash -cx 'git push'`, `bash -c -e 'git push'`, `bash -c -- 'git push'`,
+		`bash -eo pipefail -c 'git push'`, `bash -O extglob -c 'gh pr merge 1'`, `zsh -xc 'git push' name`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
+	}
+	if v := judge(t, `bash -c "$cmd"`); outcome(v) == engine.Allow {
+		t.Errorf("a command string the tier cannot read: %v", v)
+	}
+}
+
 // git's --attr-source takes the next word, which is then not the subcommand.
 func TestAnAttrSourceValueIsNoSubcommand(t *testing.T) {
 	for _, cmd := range []string{`git --attr-source HEAD push`, `git -c 'alias.p=--attr-source HEAD push' p`} {

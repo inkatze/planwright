@@ -612,7 +612,53 @@ var wrappers = map[string][]string{
 	"timeout": nil, "xargs": nil, "sudo": nil, "doas": nil, "stdbuf": nil, "ionice": nil, "setsid": nil,
 	"time": nil, "chronic": nil, "taskset": nil, "chrt": nil, "unbuffer": nil,
 	"flock": {"-c", "--command"}, "script": {"-c", "--command"},
-	"sh": {"-c"}, "bash": {"-c"}, "zsh": {"-c"}, "dash": {"-c"}, "ksh": {"-c"},
+	"sh": nil, "bash": nil, "zsh": nil, "dash": nil, "ksh": nil,
+}
+
+// shells read -c as a flag rather than an option with a value; shellString
+// reads their command string.
+var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
+
+// shellString finds an outward act in the command string a shell runs: with
+// c among its short options, the first operand after them. A word it cannot
+// read before that operand could be the -c, so it asks.
+func shellString(args []*syntax.Word) *engine.Verdict {
+	c, i := false, 0
+	for ; i < len(args); i++ {
+		w, ok := literal(args[i])
+		if !ok {
+			return ask("a shell is given a word the parser tier cannot read")
+		}
+		if w == "--" || w == "-" {
+			i++
+			break
+		}
+		if len(w) < 2 || w[0] != '-' && w[0] != '+' {
+			break
+		}
+		if strings.HasPrefix(w, "--") {
+			if w == "--rcfile" || w == "--init-file" {
+				i++
+			}
+			continue
+		}
+		c = c || w[0] == '-' && strings.ContainsRune(w[1:], 'c')
+		// -o and -O name a shell option in the next word.
+		if last := w[len(w)-1]; last == 'o' || last == 'O' {
+			i++
+		}
+	}
+	switch {
+	case !c:
+		return nil
+	case i >= len(args):
+		return ask("a shell's -c has no command string")
+	}
+	s, ok := literal(args[i])
+	if !ok {
+		return ask("a shell runs a command string the parser tier cannot read")
+	}
+	return inString(s)
 }
 
 // outward finds an outward act in a command, behind any path or wrapper: a
@@ -629,6 +675,16 @@ func act(args []*syntax.Word) *engine.Verdict {
 		return nil
 	}
 	base := path.Base(name)
+	if shells[base] {
+		v := shellString(args[1:])
+		if v != nil && v.Outcome == engine.Deny {
+			return v
+		}
+		if w := wrapped(args[1:], nil); w != nil && (v == nil || w.Outcome == engine.Deny) {
+			return w
+		}
+		return v
+	}
 	if strs, wrap := wrappers[base]; wrap {
 		return wrapped(args[1:], strs)
 	}
