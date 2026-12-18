@@ -174,7 +174,8 @@
 # attention item naming it: never a silent drop, never a silent re-apply to
 # a different request. An answer whose frame fails frame_check writes nothing
 # and leaves the request pending (exit 2), so a corrected answer can land. So
-# does one whose worker is alive but no longer reads its input pipe: the write
+# does one whose worker is alive but whose input pipe no process holds open
+# for reading: the write
 # is given up after fleet_input_write_timeout_seconds, the lock released, exit
 # 4, rather than blocking with the lock held and every later answer refused.
 #
@@ -5167,7 +5168,8 @@ pending_render() {
     }'
 }
 
-# pending_show <worker> <dir> <id> — print one request: the header, then its
+# pending_show <worker> <dir> <id> [<dead> <owner> <unread>] — print one
+# request (<dead> and <unread> are 1 to add their notice): the header, then its
 # `-- ` notices (unreadable, ambiguous, ends early, fields cut, content cut)
 # and a Bash request's other fields on one `+ ` line, then every content line
 # behind a `| ` prefix.

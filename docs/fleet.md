@@ -1055,13 +1055,16 @@ request row it raised (a failure item stays), and prints
 worker is in flight, the scan neither settles nor escalates it, leaving its
 requests to a later scan. `answer` delivers the
 operator's recorded answer as the control_response. A worker that is alive
-but no longer reads its input pipe would block that write, with the worker's
-journal lock held and every later answer refused as lock-busy, so the write is
+but in which no process still holds its input pipe open for reading would
+block that write's open, with the worker's journal lock held and every later
+answer refused as lock-busy, so the write is
 given up after `fleet_input_write_timeout_seconds`: exit 4, a
 message naming the worker and "input pipe has no reader", nothing written, the
 lock released and the request still pending. The remedy is a `relaunch` of the
 worker, whose resumed session asks the request again. A `steer` gives up the
-same way. `recover` resumes a
+same way. Until the bound runs out the lock stays held, so another `answer` or
+`steer` to that worker in the meantime waits out the lock's own budget (about
+5 seconds) and is refused as lock-busy. `recover` resumes a
 crashed worker's session via `--resume`, first restoring a mission-control
 launcher worker's registry row from the copy its launch kept (refusing, exit 3,
 where the row is gone and no copy covers it); `status` surfaces completion and
@@ -1536,7 +1539,9 @@ mission-control session: workers are short-lived, so new scope and each new
 review round go to a fresh worker carrying a handover brief. `--retask
 <reason>` delivers it anyway and logs the override once delivered (an
 override that could not be logged is refused, exit 2);
-`scripts/retask-guard.sh --help` holds the rule.
+`scripts/retask-guard.sh --help` holds the rule. A steer to a worker whose
+input pipe no process holds open for reading is exit 4 with nothing written,
+as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
 event-stream capture (`events.jsonl`, plus its stderr log, session id,
