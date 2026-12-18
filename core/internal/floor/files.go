@@ -218,6 +218,22 @@ var gitPatterns = map[string]map[string]bool{
 	"grep": wordSet(`-e`),
 }
 
+// messageCluster reports a clustered short-option word whose last letter is
+// -m after only flags that take no value, as in -sm, so the next word is the
+// message. A cluster holding a value-taking letter (-tm, or -mam whose
+// message is attached) is not one: the next word stays a path.
+func messageCluster(t string) bool {
+	if len(t) < 3 || t[0] != '-' || !strings.HasSuffix(t, "m") {
+		return false
+	}
+	for _, r := range t[1 : len(t)-1] {
+		if !strings.ContainsRune("asvqneiopz", r) {
+			return false
+		}
+	}
+	return true
+}
+
 // gitGlobalValued are git's global options that take the next word, which
 // is then not the subcommand.
 var gitGlobalValued = wordSet(`-C -c --git-dir --work-tree --namespace --super-prefix --config-env`)
@@ -244,7 +260,7 @@ func pathWords(name string, args []word) []word {
 		text := func(o string) bool { return textValues[name][o] || name == "git" && gitPatterns[sub][o] }
 		opt, _, attached := strings.Cut(t, "=")
 		switch {
-		case text(t) || name == "git" && t == "-am":
+		case text(t) || name == "git" && messageCluster(t):
 			pattern = pattern || t == "-e"
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1].text, "-") {
 				i++

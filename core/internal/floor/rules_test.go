@@ -1110,3 +1110,24 @@ func TestATextOptionSwallowsNoPath(t *testing.T) {
 		}
 	}
 }
+
+func TestAClusterEndingInMTakesTheMessage(t *testing.T) {
+	f := New()
+	for _, s := range []string{`git commit -sm .netrc`, `git commit -asm .git-credentials`, `git commit -vm .netrc`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a message met the credential check: %v", s, got)
+		}
+	}
+	if got, c := classes(f, row, `git commit -sm msg /home/u/.netrc`); !got[ClassSecret] || !c {
+		t.Errorf("a path after the message must still meet the check: %v certain %v", got, c)
+	}
+}
+
+func TestAClusterHoldingAValueKeepsTheNextPath(t *testing.T) {
+	f := New()
+	for _, s := range []string{`git commit -mam /home/u/.netrc`, `git commit -tm /home/u/.netrc`, `git commit -um /home/u/.netrc`} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+}
