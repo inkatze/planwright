@@ -93,7 +93,7 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	case err == nil:
 		return exitOK
 	case ctx.Err() != nil:
-		// Judged by the turn's own context, never by the error's shape: a
+		// Judged by the caller's context, never by the error's shape: a
 		// write cut short can come back as another error than the cancel.
 		fmt.Fprintln(errw, prefix, "stopped before it finished:", err)
 		return exitFailed
@@ -203,8 +203,9 @@ func coreTurn(ctx context.Context, clk clock.Clock, root, dir string, named []st
 
 // movable splits the registered slices into those a turn judges, the oldest
 // window first, and those whose switch it cannot move, with why. The second
-// take no write lock, and judging the oldest window first keeps a store busy
-// now and then from starving the slices judged last.
+// take no write lock, and judging the oldest window first means a window
+// opened later never delays one that has waited longer when a busy store ends
+// the turn early.
 func movable(ctx context.Context, s *store.Store) ([]string, map[string]string, error) {
 	type open struct {
 		name   string

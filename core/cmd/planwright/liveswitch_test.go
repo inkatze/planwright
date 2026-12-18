@@ -201,8 +201,8 @@ func TestATurnTakesNoLockForASliceThatCannotMove(t *testing.T) {
 	}
 }
 
-// The oldest open window is judged first, so a store busy now and then
-// cannot keep reaching the same slices first and starving the rest.
+// The oldest open window is judged first, so a window opened later never
+// delays one that has waited longer when a busy store ends the turn early.
 func TestTheOldestWindowIsJudgedFirst(t *testing.T) {
 	passing(t, nil)
 	older := liveswitch.Slice{Name: "z-check", GoLive: "9.1", Kind: liveswitch.NoPath}
@@ -333,8 +333,8 @@ func TestAStoppedTurnSaysSo(t *testing.T) {
 	}
 }
 
-// The command reads an existing store only: a place with none is refused,
-// and nothing is created there.
+// The command opens only a store that already exists: a place with none is
+// refused, and nothing is created there.
 func TestTheCommandNeedsAStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
 	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir, "--root", switchRoot(t))
