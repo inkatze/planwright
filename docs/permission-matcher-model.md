@@ -492,8 +492,8 @@ covers:
 
 Each needs `worker_base_merge: allow`, a session record naming the worktree,
 the PR base and the branch (`unit_branch` or `spec_branch`, unless a
-`kickoff-<spec>` scope names it), and a usable audit-log home; it runs only from the
-recorded worktree's top level with that branch checked out, at the command's top
+`kickoff-<spec>` scope names it), and a usable audit-log home; it runs only from
+inside the recorded worktree with that branch checked out, at the command's top
 level (not inside `fish -c` or a substitution), and is audited as
 `base-merge` (the scripts as `read-only`, like every installed planwright
 script). The two scripts may follow step-context assignments
