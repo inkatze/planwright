@@ -586,7 +586,7 @@ func refuse(act, v string) *engine.Verdict {
 }
 
 // gitValued are git's global options that take the next word as a value.
-var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
+var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
 
 // wrappers run a command they are given. Their own syntax varies (a
 // duration, a mask, a lock file, options with and without values), so the

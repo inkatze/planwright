@@ -674,6 +674,15 @@ func TestTheReviewsOutwardSpellingsAreRefused(t *testing.T) {
 	}
 }
 
+// git's --attr-source takes the next word, which is then not the subcommand.
+func TestAnAttrSourceValueIsNoSubcommand(t *testing.T) {
+	for _, cmd := range []string{`git --attr-source HEAD push`, `git -c 'alias.p=--attr-source HEAD push' p`} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
+	}
+}
+
 // A wrapper name that is only the value of an outer wrapper's option still
 // leaves the outer wrapper's command string read.
 func TestAnOuterWrappersCommandStringIsReadPastAnInnerName(t *testing.T) {

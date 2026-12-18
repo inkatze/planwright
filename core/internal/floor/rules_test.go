@@ -1132,6 +1132,14 @@ func TestAClusterHoldingAValueKeepsTheNextPath(t *testing.T) {
 	}
 }
 
+func TestAnAttrSourceValueIsNoSubcommand(t *testing.T) {
+	f := New()
+	s := `git --attr-source log commit -S /home/u/.netrc`
+	if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+		t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+	}
+}
+
 func TestAMessageOptionIsOnlyForTheSubcommandsThatTakeOne(t *testing.T) {
 	f := New()
 	for _, s := range []string{

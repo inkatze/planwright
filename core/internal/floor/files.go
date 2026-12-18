@@ -241,7 +241,7 @@ func messageCluster(t string) bool {
 
 // gitGlobalValued are git's global options that take the next word, which
 // is then not the subcommand.
-var gitGlobalValued = wordSet(`-C -c --git-dir --work-tree --namespace --super-prefix --config-env`)
+var gitGlobalValued = wordSet(`-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source`)
 
 // pathWords drops the words of a git or gh call that are a message or a
 // pattern: a text option's value, attached or the next word unless that word
