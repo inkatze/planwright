@@ -108,17 +108,45 @@ audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a begin-stamped start seconds after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:31Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:31Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another begin-stamped record"
+verdict $? "a Skill call vouches for one begin-stamped start, not a second one in a later run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# beg_fresh: a worktree whose one polish Skill call no record has used yet.
+beg_fresh() {
+  fresh
+  catalog "$POLISH"
+  config 'steps_convergence: [polish]'
+  session 2026-11-04T10:00:00
+  call 2026-11-04T10:00:11 Skill planwright:polish
+  call 2026-11-04T10:05:20 Agent
+}
+beg_fresh
+call 2026-11-04T10:02:00 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:01:00Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:02:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two begin-stamped starts each vouched by their own nearest Skill call pass" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
 brec "$r" 2026-11-04T10:05:11Z
 done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a begin-stamped start exactly the lag after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
 r=$(sr new-run)
 brec "$r" 2026-11-04T10:05:12Z
 done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:05:12Z .*polish Skill call nor within 300s after one"
 verdict $? "a begin-stamped start past the lag after its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
 r=$(sr new-run)
 brec "$r" 2026-11-04T10:00:09Z
 done_at "$r" convergence
