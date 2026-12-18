@@ -74,8 +74,11 @@ it (the record refused or unwritten): its message goes into the handoff, and
 the step is not ended again. One refused before the claim
 spends nothing: wrong arguments are corrected and run again; any other such
 refusal (a claim already held, no pending begin) goes into the handoff with
-its message and any path it names. A refused `begin` goes into the handoff
-the same way, and the run goes on unrecorded, with no `end`. The point's completion record
+its message and any path it names. A `begin` refused for wrong arguments is
+corrected and run again; one refused for a pending begin closes it with
+`end --outcome failed` and begins again; any other refused `begin` goes into
+the handoff, the run going on with no `end`, for the parent to record the
+step from that handoff. The point's completion record
 stays the parent's.
 
 ## Pre-flight
