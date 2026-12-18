@@ -308,14 +308,15 @@ func (r Report) Print(w io.Writer) {
 		if d.Looser {
 			kind = "looser"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", kind, field(d.Worker), field(d.ID), field(d.Call.Tool), d.Decision.Tier, d.Decision.Class)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", kind, Cell(d.Worker), Cell(d.ID), Cell(d.Call.Tool), d.Decision.Tier, d.Decision.Class)
 	}
 }
 
-// field prints a name the recording supplied: redacted like the calls, and
-// quoted when it holds a tab, a newline, an escape, another unprintable
-// character or bytes that are not UTF-8, so it can neither forge a row nor reach the terminal raw.
-func field(s string) string {
+// Cell prints a name a recording or a log supplied as one cell of a
+// tab-separated report row: redacted like the calls, and quoted when it holds
+// a tab, a newline, an escape, another unprintable character or bytes that
+// are not UTF-8, so it can neither forge a row nor reach the terminal raw.
+func Cell(s string) string {
 	s = redact.Text(s)
 	if !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 		return strconv.Quote(s)

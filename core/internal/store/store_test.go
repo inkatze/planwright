@@ -135,6 +135,8 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 // the store refuses to write it, naming both versions.
 func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	o := options(t)
+	// Room for every snapshot, so the one this test adds is not trimmed away.
+	o.Snapshots = len(migrations) + 1
 	s := open(t, o)
 	if err := s.PutRule(context.Background(), "r-1", "kept"); err != nil {
 		t.Fatal(err)
@@ -1089,5 +1091,104 @@ func TestASubMillisecondBusyTimeoutRefuses(t *testing.T) {
 	if s, err := Open(context.Background(), o); err == nil {
 		s.Close()
 		t.Error("a busy timeout under a millisecond was accepted")
+	}
+}
+
+// REQ-D1.1: the decisions of a window are read back whole, by the index, in
+// the order they were logged, with every field an entry carries.
+func TestDecisionsAreReadBackThroughTheIndex(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	first := DecisionEntry{Session: "a", Kind: "tower", Event: "pretooluse", Tool: "Bash", ToolUse: "toolu_1",
+		Program: "planwright", Outcome: "deny", Tier: "floor", Class: "merge", Reason: "a merge", Digest: "sha256:1", Floor: "merge"}
+	if err := s.LogDecision(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	// A part line a failed write left is no entry and hides none.
+	f, err := os.OpenFile(filepath.Join(o.Dir, logName), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"at":"torn`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	fake(s).Advance(time.Hour)
+	second := DecisionEntry{Session: "b", Event: "permission-denied", Verb: "push", Outcome: "deny", Tier: "harness", Digest: "sha256:2"}
+	if err := s.LogDecision(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Decisions(ctx, epoch.Add(-time.Minute), epoch.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.At, second.At = epoch.Format(time.RFC3339), epoch.Add(time.Hour).Format(time.RFC3339)
+	if len(got) != 2 || got[0] != first || got[1] != second {
+		t.Errorf("read back %+v, want %+v then %+v", got, first, second)
+	}
+	// The window takes its start and leaves out its end.
+	got, err = s.Decisions(ctx, epoch.Add(time.Hour), epoch.Add(2*time.Hour))
+	if err != nil || len(got) != 1 || got[0].Session != "b" {
+		t.Errorf("the later window read %+v, %v", got, err)
+	}
+	if got, err := s.Decisions(ctx, epoch, epoch.Add(time.Hour)); err != nil || len(got) != 1 || got[0].Session != "a" {
+		t.Errorf("the earlier window read %+v, %v", got, err)
+	}
+	if _, err := s.Decisions(ctx, epoch, epoch); err == nil {
+		t.Error("an empty window was read")
+	}
+}
+
+// An index row whose line is gone or is not an entry is an error, never a
+// decision left out.
+func TestAnIndexedDecisionWithNoLineRefuses(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	ctx := context.Background()
+	if err := s.LogDecision(ctx, DecisionEntry{Session: "a", Outcome: "ask", Tier: "ask", Digest: "sha256:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Dir, logName), []byte("not an entry\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Decisions(ctx, epoch.Add(-time.Minute), epoch.Add(time.Minute)); err == nil {
+		t.Errorf("a log that lost its line read as %+v", got)
+	}
+}
+
+// A place is a store only once its database file is there, and asking makes
+// nothing.
+func TestPresentNamesOnlyAStoreThatIsThere(t *testing.T) {
+	o := options(t)
+	if err := Present(o.Dir); err == nil {
+		t.Error("a place with no store read as one")
+	}
+	open(t, o)
+	if err := Present(o.Dir); err != nil {
+		t.Errorf("an opened store read as absent: %v", err)
+	}
+	odd := t.TempDir()
+	if err := os.Mkdir(filepath.Join(odd, dbName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Present(odd); err == nil {
+		t.Error("a directory in the database's place read as a store")
+	}
+}
+
+// REQ-B1.9: the session the harness names is read without a store row.
+func TestSessionIDIsTheHarnessOwn(t *testing.T) {
+	if id, err := SessionID([]byte(`{"session_id":"mine","tool_input":{"session_id":"theirs"}}`)); err != nil || id != "mine" {
+		t.Errorf("read %q, %v", id, err)
+	}
+	for name, hook := range map[string]string{
+		"no session":           `{"tool_input":{"session_id":"mine"}}`,
+		"a duplicated session": `{"session_id":"nobody","session_id":"mine"}`,
+		"not JSON":             `session_id=mine`,
+	} {
+		if id, err := SessionID([]byte(hook)); err == nil {
+			t.Errorf("%s read as %q", name, id)
+		}
 	}
 }

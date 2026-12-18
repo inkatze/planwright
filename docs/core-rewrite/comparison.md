@@ -7,7 +7,9 @@ one harness, `scripts/core-compare.sh`, over cases the slice records.
 
 ## A slice's recorded cases
 
-Each slice keeps one directory, `core/compare/<slice>/`:
+Each slice keeps one directory, `core/compare/<slice>/` (or, for a slice
+whose core side needs the executable, one with its own test's fixtures; see
+below):
 
 ```text
 core/compare/<slice>/
@@ -125,7 +127,7 @@ highest of their codes, so a malformed slice (5) is never reported as a
 mere difference (1).
 `judge` reads one non-negative decimal per line from each file.
 
-The shell suite runs `check` (`tests/test-core-compare.sh`), on the same runner
+The shell suite runs `check` (`tests/test-core-compare-slices.sh`), on the same runner
 for both sides in the same run, wherever the suite runs: on each platform
 `.github/workflows/ci.yml` runs it on, under the conditions that file sets
 (macOS, for one, only on a push to `main`, never on a pull request). A
@@ -133,13 +135,21 @@ slice's core side must therefore run in the shell suite on each platform, and
 each platform's suite needs perl with `Time::HiRes` (its monotonic clock),
 `POSIX` and `File::Path` (all core modules).
 
-A core side reached through `libexec/planwright` does not start in the hermetic
-suite as things stand: the launcher fetches and verifies a released core on
-first use (see [delivery.md](delivery.md)), which the suite cannot. The first
-slice task sets that up, for example by staging a fixture release whose
-variables the slice's `pass` names, or by making the test job depend on the
-built core; until a slice exists there is nothing to run, and `check` passes
-with zero slices.
+A core side reached through `libexec/planwright` cannot fetch a released core
+in the hermetic suite (see [delivery.md](delivery.md)), so
+`tests/test-core-compare-slices.sh` builds the core from the tree for the host
+and stages it as the launcher's test-only fixture release
+(`tests/lib/core-fixture-release.sh`), then runs `check` over this
+repository's slices. A slice reaching the core that way names
+`PLANWRIGHT_CORE_FIXTURE_OPT_IN`, `PLANWRIGHT_CORE_FIXTURE_RELEASE` and
+`PLANWRIGHT_CORE_HOME` in its `pass`. The build needs the pinned Go, which
+`mise` installs wherever the suite runs.
+
+The shadow hook's slice is not under `core/compare/`: its own test,
+`tests/test-core-shadow-hook.sh`, builds the core, installs it in a staged
+tree the way the launcher does, and runs `check --root` on that tree and its
+own fixtures, with the data home in the slice's `pass` (see
+[shadow-hook.md](shadow-hook.md)).
 
 Exit codes: 0 pass; 1 a difference, a timeout, a stale or missing comparison
 file, or a slower core; 2 usage; 5 an unreadable or malformed input (an
@@ -151,8 +161,10 @@ or one missing `Time::HiRes` with a monotonic clock, `POSIX` or `File::Path`;
 
 ## What a slice does
 
-1. Record its cases under `core/compare/<slice>/`, covering every documented
-   exit code and the entry point's usual calls.
+1. Record its cases under `core/compare/<slice>/` (a slice whose core side
+   needs the executable: with its own test's fixtures), covering every
+   documented exit code and the entry point's usual calls.
 2. Run `record`, review `comparison.tsv` (every row `same`) and commit it.
-3. Let the suite's `check` pass on every platform before the shim replaces the
-   body. Removing the shell original stays a human-directed step.
+3. Let the suite's `check` (or, for a slice kept with its test, that test)
+   pass on every platform before the shim replaces the body. Removing the
+   shell original stays a human-directed step.
