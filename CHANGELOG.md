@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.94.0](https://github.com/inkatze/planwright/compare/v0.93.0...v0.94.0) (2026-12-18)
+
+
+### Features
+
+* **core:** check every question bound for the operator before it is shown ([#1283](https://github.com/inkatze/planwright/issues/1283)) ([78a9829](https://github.com/inkatze/planwright/commit/78a9829561c15f40faa766163dc90236f6c9146f))
+* **spec-format:** an unsigned amendment draft can commit on its own amendment branch ([#1289](https://github.com/inkatze/planwright/issues/1289)) ([ab6921b](https://github.com/inkatze/planwright/commit/ab6921b9af00816cc24f8ca10e21c4b611c176ce))
+* workers sync with their base and test the merge without a prompt ([#1287](https://github.com/inkatze/planwright/issues/1287)) ([3722466](https://github.com/inkatze/planwright/commit/37224669b9be11a04dbfb4b98ab2a434409c2562))
+
+
+### Bug Fixes
+
+* **guard:** stop the worker guard crashing on loops under macOS bash 3.2 ([#1290](https://github.com/inkatze/planwright/issues/1290)) ([ebce857](https://github.com/inkatze/planwright/commit/ebce857c014a18987eedfeb230de66498da23335))
+* **worker-settings:** let workers write step records under .claude/steps ([#1286](https://github.com/inkatze/planwright/issues/1286)) ([5442a69](https://github.com/inkatze/planwright/commit/5442a6983e6ee8bb488e11a65f3941d4e64b998f))
+
 ## [0.93.0](https://github.com/inkatze/planwright/compare/v0.92.0...v0.93.0) (2026-12-16)
 
 
