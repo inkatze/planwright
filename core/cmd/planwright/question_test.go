@@ -1,14 +1,18 @@
 package main
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/clock"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
@@ -107,38 +111,90 @@ func TestAWrittenReturnExitsCleanly(t *testing.T) {
 	}
 }
 
-// The hook's whole call ends below the harness's timeout for it, and the
-// question check's rules read takes only what the engine left of the limit.
+// slowInput is a hook's standard input that spends spent on clk before it
+// is read, as a slow start of the call would.
+type slowInput struct {
+	clk   *clock.Fake
+	spent time.Duration
+	r     io.Reader
+}
+
+func (s *slowInput) Read(p []byte) (int, error) {
+	if s.spent > 0 {
+		s.clk.Advance(s.spent)
+		s.spent = 0
+	}
+	return s.r.Read(p)
+}
+
+// hookAfter runs one hook verb on its own clock, spent passing before the
+// call has read its input.
+func hookAfter(t *testing.T, spent time.Duration, input string, args ...string) (rc int, out, errw string) {
+	t.Helper()
+	clk := clock.NewFake(fixed.Now())
+	old := stdin
+	stdin = &slowInput{clk: clk, spent: spent, r: strings.NewReader(input)}
+	defer func() { stdin = old }()
+	var o, e bytes.Buffer
+	rc = run(t.Context(), append([]string{"hook"}, args...), clk, &o, &e)
+	return rc, o.String(), e.String()
+}
+
+// The hook's time limit runs from the call's start, not from its store being
+// open: a call that spent the limit before then leaves the question check no
+// time to read its rules, and the live check returns the question.
+func TestTheHookLimitRunsFromTheCallsStart(t *testing.T) {
+	root := questionRoot(t)
+	dir := liveStore(t, root)
+	// questionRoot's resolver answers every duration, the hook's limit
+	// included, with 5s.
+	rc, out, errw := hookAfter(t, 5*time.Second, twoAsks, "pretooluse", "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(errw, "time limit was spent") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the question returned on a spent limit", rc, out, errw)
+	}
+}
+
+// The whole call ends past the hook's limit by its margin, counted from the
+// call's start: one that has spent both before its store is open writes
+// nothing and fails.
+func TestTheWholeCallEndsAtItsBound(t *testing.T) {
+	root := questionRoot(t)
+	dir := liveStore(t, root)
+	rc, out, _ := hookAfter(t, 5*time.Second+callMargin, twoAsks, "pretooluse", "--store", dir, "--root", root)
+	if rc != exitFailed || out != "" {
+		t.Errorf("exit %d, stdout %q; want a failed call that wrote nothing", rc, out)
+	}
+}
+
+// The whole call's bound sits under the launcher's: the launcher kills the
+// core a grace past the same core_hook_time_limit setting, and a killed call's
+// answer is dropped, so the call must end inside that grace. The question
+// check's rules read takes only what the engine left of the limit.
 func TestOneDeadlineForTheHookCall(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(repo(t), "hooks", "hooks.json"))
+	b, err := os.ReadFile(filepath.Join(repo(t), "libexec", "planwright"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reg struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
-			} `json:"hooks"`
-		} `json:"hooks"`
+	launcher := string(b)
+	if !strings.Contains(launcher, "/^core_hook_time_limit:/") {
+		t.Error("the launcher's hook bound does not read core_hook_time_limit")
 	}
-	if err := json.Unmarshal(b, &reg); err != nil {
+	m := regexp.MustCompile(`rc_limit=\$\(\(rc_limit \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
+	if m == nil {
+		t.Fatal("the launcher's grace past the hook's limit was not found")
+	}
+	grace, err := strconv.Atoi(m[1])
+	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, group := range reg.Hooks["PreToolUse"] {
-		for _, h := range group.Hooks {
-			if strings.Contains(h.Command, "core-shadow-hook.sh") {
-				found = true
-				if time.Duration(h.Timeout)*time.Second <= callLimit {
-					t.Errorf("the harness gives the hook %ds, not more than its call limit %s", h.Timeout, callLimit)
-				}
-			}
-		}
+	if callMargin <= 0 || callMargin >= time.Duration(grace)*time.Second {
+		t.Errorf("the call ends %s past the hook's limit, not inside the launcher's %ds grace", callMargin, grace)
 	}
-	if !found {
-		t.Fatal("hooks.json registers no shadow hook at PreToolUse")
-	}
+}
+
+// The question check's rules read takes only what the engine left of the
+// hook's limit.
+func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
 	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)

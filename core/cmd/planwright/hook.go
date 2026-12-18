@@ -46,10 +46,11 @@ const (
 	// settingsLimit bounds the round of the resolver a hook pays when it has
 	// no snapshot to read.
 	settingsLimit = 5 * time.Second
-	// callLimit bounds a whole hook call, its store writes included. It stays
-	// below the timeout hooks/hooks.json gives the shadow hook, so the call
-	// ends on its own terms and never on the harness's kill.
-	callLimit = 25 * time.Second
+	// callMargin is how far past the hook's time limit, both counted from the
+	// call's start, the whole call ends, its store writes included. It stays
+	// inside the grace libexec/planwright gives the core past the same
+	// setting before it kills the call and drops its answer.
+	callMargin = time.Second
 )
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
@@ -98,8 +99,7 @@ type budget struct {
 func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
 
 func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
-	ctx, stop := within(ctx, clk, callLimit)
-	defer stop()
+	start := clk.Now()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
 	}
@@ -121,13 +121,19 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
-	s, limit, err := openStore(ctx, clk, *root, *dir)
+	p, err := readPlace(ctx, clk, *root, *dir)
 	if err != nil {
 		return err
 	}
 	// The engine's decision and the question check's rules read share the
-	// hook's one time limit.
-	b := budget{clk: clk, end: clk.Now().Add(limit)}
+	// hook's one time limit, run from the call's start.
+	b := budget{clk: clk, end: start.Add(p.limit)}
+	ctx, stop := within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
+	defer stop()
+	s, err := p.open(ctx, clk)
+	if err != nil {
+		return err
+	}
 	e := engine.New(engine.FloorTier(floor.New()))
 	h := &corehook.Hook{
 		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
@@ -195,23 +201,44 @@ func mustAllowPasses(root string) error {
 	return nil
 }
 
+// place is a store's directory and the settings root's layers give it, the
+// hook's time limit among them.
+type place struct {
+	dir         string
+	busy, limit time.Duration
+	keep        int
+}
+
 // openStore opens the store at dir, or the installed executable's own when
-// dir is empty, with the settings root's layers give it, and returns the
-// hook's time limit with it.
-func openStore(ctx context.Context, clk clock.Clock, root, dir string) (*store.Store, time.Duration, error) {
+// dir is empty, with the settings root's layers give it.
+func openStore(ctx context.Context, clk clock.Clock, root, dir string) (*store.Store, error) {
+	p, err := readPlace(ctx, clk, root, dir)
+	if err != nil {
+		return nil, err
+	}
+	return p.open(ctx, clk)
+}
+
+func (p place) open(ctx context.Context, clk clock.Clock) (*store.Store, error) {
+	return store.Open(ctx, store.Options{Dir: p.dir, BusyTimeout: p.busy, Snapshots: p.keep, Clock: clk})
+}
+
+// readPlace reads the settings of the store at dir, or of the installed
+// executable's own when dir is empty.
+func readPlace(ctx context.Context, clk clock.Clock, root, dir string) (place, error) {
 	if root == "" {
-		return nil, 0, errNoRoot
+		return place{}, errNoRoot
 	}
 	if dir == "" {
 		var err error
 		if dir, err = installedStore(); err != nil {
-			return nil, 0, err
+			return place{}, err
 		}
 	}
 	// The settings snapshot is kept inside the store's directory, so the
 	// place is checked before anything is written there.
 	if err := store.Admits(dir); err != nil {
-		return nil, 0, err
+		return place{}, err
 	}
 	bounded, stop := within(ctx, clk, settingsLimit)
 	settings, err := knobs.Snapshot(bounded, clk, knobs.SnapshotOptions{
@@ -219,29 +246,30 @@ func openStore(ctx context.Context, clk clock.Clock, root, dir string) (*store.S
 	})
 	stop()
 	if err != nil {
-		return nil, 0, err
+		return place{}, err
 	}
-	busy, err := knobs.ParseDuration(settings["core_store_busy_timeout"])
-	if err != nil {
-		return nil, 0, err
+	p := place{dir: dir}
+	if p.busy, err = knobs.ParseDuration(settings["core_store_busy_timeout"]); err != nil {
+		return place{}, err
 	}
-	limit, err := knobs.ParseDuration(settings["core_hook_time_limit"])
-	if err != nil {
-		return nil, 0, err
+	if p.limit, err = knobs.ParseDuration(settings["core_hook_time_limit"]); err != nil {
+		return place{}, err
 	}
-	keep, err := strconv.Atoi(settings["core_snapshot_keep"])
-	if err != nil {
-		return nil, 0, err
+	if p.keep, err = strconv.Atoi(settings["core_snapshot_keep"]); err != nil {
+		return place{}, err
 	}
-	s, err := store.Open(ctx, store.Options{Dir: dir, BusyTimeout: busy, Snapshots: keep, Clock: clk})
-	return s, limit, err
+	return p, nil
 }
 
-// within returns ctx cancelled once limit has passed on clk. The core takes
-// its time from clk alone, so the bound is kept there and not by a context
-// deadline.
+// within returns ctx cancelled once limit has passed on clk, at once when no
+// time is left. The core takes its time from clk alone, so the bound is kept
+// there and not by a context deadline.
 func within(ctx context.Context, clk clock.Clock, limit time.Duration) (context.Context, context.CancelFunc) {
 	bounded, cancel := context.WithCancel(ctx)
+	if limit <= 0 {
+		cancel()
+		return bounded, cancel
+	}
 	expired := clk.After(limit)
 	go func() {
 		select {
@@ -357,7 +385,7 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 	if err := store.Present(*dir); err != nil {
 		return fail(err)
 	}
-	s, _, err := openStore(ctx, clk, *root, *dir)
+	s, err := openStore(ctx, clk, *root, *dir)
 	if err != nil {
 		return fail(err)
 	}
