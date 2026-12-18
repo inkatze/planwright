@@ -324,7 +324,7 @@ attempt's `log`:
 
 After CI passes, resolve the `convergence` point (*Points* step 1), then **sync
 `main`** once (REQ-B1.1, REQ-B1.4, D-4), an empty list
-included: run `${CLAUDE_PLUGIN_ROOT}/scripts/converge-sync-main.sh`; a non-zero exit halts the
+included: run `scripts/converge-sync-main.sh`; a non-zero exit halts the
 unit, parking a `park` record's text; a `resolve` or `repair` record's text
 overrides. `--need <reason>` records a stale test or needed `main` change. The sync
 changes the head a later ready-flip lands on, never who flips.
