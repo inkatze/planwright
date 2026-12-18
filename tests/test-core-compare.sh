@@ -359,10 +359,11 @@ grep -q '^words	143	none	.*	143	none	.*	same$' "$r/core/compare/killed/compariso
   || fail "record, a core ended by TERM: wrong row: $(cat "$r/core/compare/killed/comparison.tsv")"
 
 # --- the speed judgement: fail only when the core's median exceeds the
-# shell median by more than the shell samples' interquartile range.
-printf '%s\n' 10 10 11 12 14 >"$tmp/shell.ms"
-printf '%s\n' 12 13 13 13 13 >"$tmp/within.ms"
-printf '%s\n' 13 14 14 14 15 >"$tmp/beyond.ms"
+# shell median by more than the shell samples' interquartile range, here
+# wider than the floor (median 11, spread 4).
+printf '%s\n' 8 10 11 14 16 >"$tmp/shell.ms"
+printf '%s\n' 14 15 15 15 16 >"$tmp/within.ms"
+printf '%s\n' 15 16 16 16 17 >"$tmp/beyond.ms"
 printf '%s\n' 5 5 6 6 6 >"$tmp/faster.ms"
 run_h judge "$tmp/shell.ms" "$tmp/within.ms"
 [ "$rc" = 0 ] || fail "judge, core within the spread: exit $rc: $(cat "$tmp/out" "$tmp/err")"
@@ -374,33 +375,35 @@ run_h judge "$tmp/shell.ms" "$tmp/faster.ms"
 [ "$rc" = 0 ] || fail "judge, faster core: exit $rc: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'faster' "$tmp/out" || fail "judge, faster core: no verdict: $(cat "$tmp/out")"
 # An even count: the median averages the middle pair and a quartile rank
-# falling on a whole number takes that sample (median 11.5, spread 2).
-printf '%s\n' 13 10 12 11 >"$tmp/shell4.ms"
-printf '%s\n' 13 14 >"$tmp/edge.ms"
-printf '%s\n' 14 14 >"$tmp/over.ms"
+# falling on a whole number takes that sample (median 11.5, spread 5).
+printf '%s\n' 15 8 13 10 >"$tmp/shell4.ms"
+printf '%s\n' 16 17 >"$tmp/edge.ms"
+printf '%s\n' 17 17 >"$tmp/over.ms"
 run_h judge "$tmp/shell4.ms" "$tmp/edge.ms"
 [ "$rc" = 0 ] || fail "judge, even count at the limit: exit $rc: $(cat "$tmp/out" "$tmp/err")"
-grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	allowed	2.000	within' "$tmp/out" \
+grep -q 'shell-median	11.500	shell-spread	5.000	core-median	16.500	allowed	5.000	within' "$tmp/out" \
   || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
 run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
 [ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
-# A core median exactly at the limit is within it, whatever the float sum.
+# A core median exactly at the limit (here the floor, 0.7 + 0.175) is within
+# it, whatever the float sum.
 printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
-printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
+printf '%s\n' 0.875 0.875 0.875 0.875 >"$tmp/atlimit.ms"
 run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
 [ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
-# A shell spread narrower than the floor, 5% of the shell median, gives way to
-# it: a quiet runner's spread is narrower than the noise between two runs.
+# A shell spread narrower than the floor, 25% of the shell median, gives way
+# to it: a runner's spread is narrower than what load shifts between the two
+# sides.
 printf '%s\n' 100 100 100 100 101 >"$tmp/tight.ms"
-printf '%s\n' 104 105 105 105 106 >"$tmp/atfloor.ms"
-printf '%s\n' 105 106 106 106 107 >"$tmp/pastfloor.ms"
+printf '%s\n' 124 125 125 125 126 >"$tmp/atfloor.ms"
+printf '%s\n' 125 126 126 126 127 >"$tmp/pastfloor.ms"
 run_h judge "$tmp/tight.ms" "$tmp/atfloor.ms"
 [ "$rc" = 0 ] || fail "judge, core at the floor past a tight spread: exit $rc: $(cat "$tmp/out")"
-grep -q 'shell-median	100.000	shell-spread	0.000	core-median	105.000	allowed	5.000	within' "$tmp/out" \
+grep -q 'shell-median	100.000	shell-spread	0.000	core-median	125.000	allowed	25.000	within' "$tmp/out" \
   || fail "judge, core at the floor: wrong row: $(cat "$tmp/out")"
 run_h judge "$tmp/tight.ms" "$tmp/pastfloor.ms"
 [ "$rc" = 1 ] || fail "judge, core past the floor: exit $rc, want 1: $(cat "$tmp/out")"
-grep -q 'allowed	5.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
+grep -q 'allowed	25.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
 for bad in x -1 1e3 .5 ''; do
   printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
   run_h judge "$tmp/shell.ms" "$tmp/bad.ms"

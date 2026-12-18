@@ -18,9 +18,11 @@ me=core-compare
 # The speed check's fixed run count per side, after one discarded warm-up.
 runs=21
 # The least excess a core median is allowed, as a percentage of the shell
-# median: a quiet runner's interquartile range is narrower than the noise
-# between two measurements, so the range alone failed an unchanged core.
-floor_pct=5
+# median. The core's hook path starts more processes than the shell guard, so
+# CPU contention on a shared runner slows it more: an unchanged core measured
+# up to a quarter slower under load while the shell's interquartile range
+# stayed far narrower, so the range alone failed it.
+floor_pct=25
 # How many measurements a case judged slower gets in all: a burst of load on
 # a shared runner lands on one measurement, a slower core on every one.
 measurements=3
@@ -41,7 +43,7 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
            regenerate identically, with no case differing
   speed    time each case on both sides, interleaved, and fail when the
            core's median exceeds the shell median by more than the shell
-           samples' interquartile range or 5% of the shell median, whichever
+           samples' interquartile range or 25% of the shell median, whichever
            is larger, on each of three measurements (a case judged slower is
            measured again, at most twice)
   check    compare every slice under <root>/core/compare/, and speed each
