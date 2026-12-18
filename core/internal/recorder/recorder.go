@@ -10,7 +10,7 @@
 // record cache in the worktree is its export, the core stamps each record's
 // times from its own clock and its heads from git, and a record file the
 // store does not hold is set aside unless it was written between the call's
-// last mark and its reconcile, which belongs to another call.
+// last mark and its reconcile: such a record is another call's.
 package recorder
 
 import (
@@ -73,8 +73,8 @@ type Recorder struct {
 	Err io.Writer
 	// Store opens the store and Switch builds the live-switch mechanism over
 	// it. A store or switch that cannot be read, ErrNoStore included, reads
-	// as off, except in a worktree the machine has decided in, where the call
-	// is refused.
+	// as off, except in a worktree the machine has decided in, or any
+	// directory below one, where the call is refused.
 	Store  func(context.Context) (*store.Store, error)
 	Switch func(*store.Store) (*liveswitch.Mechanism, error)
 	// Replace replaces this process with a retained body, as execve does.
@@ -158,9 +158,10 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 // liveMark is left in a worktree's record cache by its first live call.
 const liveMark = ".core-live"
 
-// wasLive reports whether the machine has decided in the call's worktree,
-// found without git: in the directory the call names, or runs in, links
-// followed, or any above it. A .git on the way is never taken as the top,
+// wasLive reports whether the machine has decided in the call's worktree or
+// in any directory above it, a worktree nested under a decided checkout
+// included, found without git: in the directory the call names, or runs in,
+// links followed, or any above it. A .git on the way is never taken as the top,
 // since a body could plant one.
 func (c *call) wasLive() bool {
 	dir := c.Dir

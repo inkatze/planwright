@@ -92,7 +92,9 @@ The store holds every record, and the record cache under
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a
   store or switch the core cannot read, or a build that keeps no store,
-  fails the call in that worktree rather than handing it to the shell body.
+  fails the call in that worktree, or in any directory below it (a worktree
+  nested under a decided checkout included), rather than handing it to the
+  shell body.
 
 ## Where the store is
 
@@ -100,7 +102,8 @@ A release executable keeps its store beside its installed versions in the
 data home ([delivery](delivery.md)), so no setting a session controls moves
 it. Any other build has no store unless a test names one with
 `PLANWRIGHT_CORE_STORE`; with no store the switch reads off, and in a
-worktree the machine has decided in the call fails instead.
+worktree the machine has decided in, or any directory below one, the call
+fails instead.
 
 ## What it does not do yet
 

@@ -75,7 +75,7 @@ func (c *call) live(ctx context.Context) int {
 }
 
 // markLive leaves the mark that makes a store unreadable later a refusal in
-// this worktree.
+// this worktree and in any directory below it.
 func (c *call) markLive() error {
 	if _, err := c.dir.Lstat(liveMark); err == nil {
 		return nil
