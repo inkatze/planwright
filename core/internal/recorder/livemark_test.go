@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -81,6 +82,52 @@ func TestAWriteDuringTheReconcileIsAnotherCalls(t *testing.T) {
 	}
 	if _, err := c.dir.Lstat(other); err != nil {
 		t.Errorf("another call's record written during the reconcile was set aside: %v", err)
+	}
+}
+
+// A record dated past the reconcile's reading with no fresh reading to judge
+// it by fails the reconcile; it is not set aside as this call's leftover.
+func TestARecordTheClockCannotJudgeIsNotSetAside(t *testing.T) {
+	t.Parallel()
+	f, run := live(t)
+	f.resolve(run, "pre-ci", command("lint"))
+	f.must(StepRecord, "begin", "--run", run, "--point", "pre-ci", "--step", "lint")
+	f.must(StepRecord, write(run, "pre-ci", "lint", "passed")...)
+	later := f.must(StepRecord, "new-run")
+	if err := os.WriteFile(filepath.Join(f.runDir(run), "001-step-pre-ci.rec"), []byte("edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &call{Recorder: f.rec, st: f.st, worktree: f.wt}
+	if _, err := c.cacheRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.dir.Close() }()
+	if err := c.mark(); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(f.wt, ".claude", "steps")
+	t.Cleanup(func() { _ = os.Chmod(cache, 0o700) })
+	other := filepath.Join(later, "001-step-pre-ci.rec")
+	ahead := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.putFile = func(name string, body []byte) error {
+		if err := c.dir.WriteFile(other, []byte("type\tstep\n"), 0o600); err != nil {
+			return err
+		}
+		if err := os.Chtimes(filepath.Join(cache, other), ahead, ahead); err != nil {
+			return err
+		}
+		// The clock's reading makes a file in the cache, which can no longer
+		// take one.
+		if err := os.Chmod(cache, 0o500); err != nil {
+			return err
+		}
+		return put(c.dir, name, body)
+	}
+	if err := c.reconcile(t.Context()); err == nil {
+		t.Error("a reconcile with no reading to judge a record by succeeded")
+	}
+	if _, err := c.dir.Lstat(other); err != nil {
+		t.Errorf("a record the clock could not judge was set aside: %v", err)
 	}
 }
 

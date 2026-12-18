@@ -286,22 +286,22 @@ const tickTries = 1 << 20
 
 // newer reports whether a cache entry changed after the mark and no later
 // than the reconcile reading it: an entry dated past that no call wrote.
-func (c *call) newer(name string) bool {
+func (c *call) newer(name string) (bool, error) {
 	info, err := c.dir.Lstat(name)
 	if err != nil || c.since.IsZero() || info.ModTime().Before(c.since) {
-		return false
+		return false, nil
 	}
 	if !info.ModTime().After(c.until) {
-		return true
+		return true, nil
 	}
 	// Written while the reconcile ran, or dated ahead: only a fresh reading
-	// tells them apart.
+	// tells them apart, and with none another call's record is not set aside.
 	now, err := c.fsNow()
 	if err != nil {
-		return false
+		return false, err
 	}
 	c.until = now
-	return !info.ModTime().After(now)
+	return !info.ModTime().After(now), nil
 }
 
 // setAside renames an entry of a cache directory so no reader takes it for a
@@ -346,7 +346,12 @@ func (c *call) reconcile(ctx context.Context) error {
 		return err
 	}
 	for _, d := range dirs {
-		if stored[d] || c.newer(d) {
+		if stored[d] {
+			continue
+		}
+		if fresh, err := c.newer(d); err != nil {
+			return err
+		} else if fresh {
 			continue
 		}
 		// A run directory with no record yet is one new-run just made.
@@ -379,7 +384,14 @@ func (c *call) export(r store.StepRun) error {
 		}
 	}
 	for _, name := range names {
-		if !held[name] && !c.newer(filepath.Join(r.Run, name)) {
+		if held[name] {
+			continue
+		}
+		fresh, err := c.newer(filepath.Join(r.Run, name))
+		if err != nil {
+			return err
+		}
+		if !fresh {
 			if err := setAside(c.dir, r.Run, name); err != nil {
 				return err
 			}
