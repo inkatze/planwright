@@ -9101,8 +9101,8 @@ verify_known_simple() {
 # scratch), is neither; any other plugin script keeps the act from being
 # approved, since it may write.
 ou_script_kind() {
-  # The merge test writes only its own scratch; main keeps it from sharing a
-  # command with any act (BM_TEST). Checked first: the repository's own copy
+  # The merge test moves no branch the guard reads; main keeps it from sharing
+  # a command with any act (BM_TEST). Checked first: the repository's own copy
   # is the same approved call, not a gate task that acts.
   if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
     return 0
