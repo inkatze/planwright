@@ -59,7 +59,6 @@ func TestAnEarlyGoLiveRefusedByItsSettingNamesNoRecord(t *testing.T) {
 	clk := newClock()
 	dir, m := switchStore(t, clk)
 	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
-	approval(t, dir, "on-1", liveswitch.ActOn, question.Slice, "v1", clk.Now())
 	root := switchRootWith(t, "*core_early_go_live*) echo off ;;\n")
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "on-1", "--store", dir, "--root", root)
 	if rc != exitFailed || out != "" || !strings.Contains(errw, "core_early_go_live") || strings.Contains(errw, "an approval record for this act") {
