@@ -603,6 +603,47 @@ else
   printf 'skip: no git repository; the tree cases run under mise run check\n'
 fi
 
+# ---------------------------------------------------------------------------
+# 8. The worker command guard runs, not just parses, under the bash on PATH.
+#    A construct 3.2 parses can still fail when it runs: bash before 4.4 takes
+#    "${a[@]}" of an empty array for an unbound variable under set -u, which
+#    killed the guard on every command holding an empty segment (a loop or an
+#    if body, a line break, a trailing `;`) on macOS while Linux stayed green.
+#    The image has no jq, so a stub answers the guard's one payload read; it
+#    reads the payload as the command and fails any other jq call, which the
+#    guard turns into a deferral these cases would catch.
+# ---------------------------------------------------------------------------
+GUARD="$REPO_ROOT/scripts/worker-command-guard.sh"
+mkdir -p "$tmp/jq-stub" || exit 1
+cat >"$tmp/jq-stub/jq" <<'STUB'
+#!/bin/sh
+case " $* " in
+  *' -j -s '*) ;;
+  *) exit 1 ;;
+esac
+printf 'Bash\000'
+cat
+printf '\000absent\000\000ok\000Bash(git push --force:*)\000\000'
+STUB
+chmod +x "$tmp/jq-stub/jq" || exit 1
+guard_allows() {
+  # guard_allows <description> <command>: the guard exits 0 and approves it.
+  _out="$(printf '%s' "$2" | env -u PLANWRIGHT_WORKER_SESSION_RECORD PATH="$tmp/jq-stub:$PATH" \
+    bash "$GUARD" 2>"$tmp/guard-err")"
+  _rc=$?
+  if [ "$_rc" -eq 0 ]; then
+    assert_contains "the guard approves $1 under bash ${host_version:-?}" "$_out" '"permissionDecision":"allow"'
+  else
+    fail "the guard exits 0 on $1 under bash ${host_version:-?} (got $_rc): $(cat "$tmp/guard-err")"
+  fi
+}
+guard_allows "a plain echo (control)" 'echo a'
+guard_allows "a for loop" 'for f in a b c; do echo $f; done'
+guard_allows "a while loop" 'while true; do echo hi; done'
+guard_allows "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
+guard_allows "a trailing ;" 'echo a;'
+guard_allows "a line break" "$(printf 'echo a\necho b')"
+
 if [ "$failures" -ne 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1
