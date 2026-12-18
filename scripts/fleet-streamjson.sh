@@ -1178,7 +1178,12 @@ fifo_send_bounded() {
   if [ "$fb_out" != 4 ]; then
     case $fb_rc in
       0) fb_out=0 ;;
-      3) fb_out=3 ;;
+      3 | 5) fb_out=3 ;;
+      *)
+        # No claim on record, so a close cleared the scratch while the writer
+        # waited on the open: the channel is gone and nothing was written.
+        [ "$fb_rc" -le 128 ] || [ -e "$fb_mark.w" ] || fb_out=3
+        ;;
     esac
   fi
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
