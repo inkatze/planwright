@@ -1230,6 +1230,12 @@ frame_send() {
 # once the capture is newer than the supervisor's pid file: before the
 # supervisor opens its own write end at startup, a probe's close would be the
 # last writer's, and the worker would read end-of-file.
+#
+# Accepted residual: the gate compares wall-clock mtimes, so a clock stepped
+# backwards across a relaunch, or a relaunch landing between the gate and the
+# open, can still let a probe's close hand a starting worker end-of-file. Both
+# need a relaunch inside one probe's window; closing them would take a marker
+# the supervisor writes once it holds its write end.
 input_unread() {
   pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
   [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1

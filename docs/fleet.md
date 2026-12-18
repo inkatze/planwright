@@ -1158,8 +1158,11 @@ deadline the knob sets, so several wedged workers cost one bound, not one
 each. The probe opens the pipe for writing and
 closes it with nothing written, and runs only once the worker's capture is
 newer than its supervisor's pid file: earlier, the supervisor may not yet hold
-its own write end, and the probe's close would end the worker's input. The
-request text is the worker's, so
+its own write end, and the probe's close would end the worker's input. That
+gate compares wall-clock times, so a clock stepped backwards across a
+relaunch, or a relaunch landing mid-probe, can still end a starting worker's
+input; this is an accepted residual, since both need a relaunch inside one
+probe. The request text is the worker's, so
 it is treated as untrusted: control bytes are stripped (C1 bytes too, which
 mangles some non-ASCII punctuation, the same trade the script's echo
 sanitizer makes), a tool name that had to be altered carries a `:sanitized`
