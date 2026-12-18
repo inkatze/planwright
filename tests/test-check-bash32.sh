@@ -627,22 +627,29 @@ printf '\000absent\000\000ok\000Bash(git push --force:*)\000\000'
 STUB
 chmod +x "$tmp/jq-stub/jq" || exit 1
 guard_allows() {
-  # guard_allows <description> <command>: the guard exits 0 and approves it.
-  _out="$(printf '%s' "$2" | env -u PLANWRIGHT_WORKER_SESSION_RECORD PATH="$tmp/jq-stub:$PATH" \
-    bash "$GUARD" 2>"$tmp/guard-err")"
+  # guard_allows <bash> <description> <command>: the guard, run by <bash>,
+  # exits 0 and approves the command.
+  _v="$("$1" -c 'printf "%s" "$BASH_VERSION"' 2>/dev/null)"
+  _out="$(printf '%s' "$3" | env -u PLANWRIGHT_WORKER_SESSION_RECORD PATH="$tmp/jq-stub:$PATH" \
+    "$1" "$GUARD" 2>"$tmp/guard-err")"
   _rc=$?
   if [ "$_rc" -eq 0 ]; then
-    assert_contains "the guard approves $1 under bash ${host_version:-?}" "$_out" '"permissionDecision":"allow"'
+    assert_contains "the guard approves $2 under $1 $_v" "$_out" '"permissionDecision":"allow"'
   else
-    fail "the guard exits 0 on $1 under bash ${host_version:-?} (got $_rc): $(cat "$tmp/guard-err")"
+    fail "the guard exits 0 on $2 under $1 $_v (got $_rc): $(cat "$tmp/guard-err")"
   fi
 }
-guard_allows "a plain echo (control)" 'echo a'
-guard_allows "a for loop" 'for f in a b c; do echo $f; done'
-guard_allows "a while loop" 'while true; do echo hi; done'
-guard_allows "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
-guard_allows "a trailing ;" 'echo a;'
-guard_allows "a line break" "$(printf 'echo a\necho b')"
+# The guard's test harness runs /bin/bash, macOS's 3.2; the CI image's 3.2 is
+# the one on PATH.
+for guard_bash in bash /bin/bash; do
+  [ "$guard_bash" = bash ] || [ -x "$guard_bash" ] || continue
+  guard_allows "$guard_bash" "a plain echo (control)" 'echo a'
+  guard_allows "$guard_bash" "a for loop" 'for f in a b c; do echo $f; done'
+  guard_allows "$guard_bash" "a while loop" 'while true; do echo hi; done'
+  guard_allows "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
+  guard_allows "$guard_bash" "a trailing ;" 'echo a;'
+  guard_allows "$guard_bash" "a line break" "$(printf 'echo a\necho b')"
+done
 
 if [ "$failures" -ne 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
