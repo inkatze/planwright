@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] core push transport trusts operator-scope git config (pushInsteadOf, pushurl in the global and system files) as the operator own settings; only the exactly-one-push-URL rule bounds it. Whether operator-scope rewrites should be refused too is an operator security call.

@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] scripts/release-publish.sh writes its release notes file under $TMPDIR, a path another local user or process could pre-create; dormant until the core release verb (core-rewrite tasks 7 and 8) takes it over, which should write through a mktemp directory.

@@ -72,6 +72,10 @@ CREATE TABLE shadow_tallies (
   window INTEGER NOT NULL REFERENCES shadow_windows(id), session_type TEXT NOT NULL,
   differs TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (window, session_type, differs)
 ) STRICT;
+`, `
+ALTER TABLE sessions ADD COLUMN repo TEXT;
+ALTER TABLE sessions ADD COLUMN release TEXT;
+ALTER TABLE approvals ADD COLUMN text_sha TEXT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

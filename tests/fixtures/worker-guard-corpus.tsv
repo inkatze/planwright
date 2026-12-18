@@ -262,7 +262,7 @@ row	own-branch	defer	allow	defer	allow	git mv f h
 row	own-branch	defer	allow	defer	allow	git restore f
 row	own-branch	defer	allow	defer	allow	git checkout -- f
 row	own-branch	defer	allow	defer	allow	git commit -F build/msg.txt
-row	own-branch	defer	allow	defer	allow	git merge origin/main
+row	own-branch	allow	allow	allow	allow	git merge origin/main
 # flags, links, sources, and refs the arm refuses
 row	own-branch	defer	defer	defer	defer	cp -l f g
 row	own-branch	defer	defer	defer	defer	cp -a f g
@@ -330,6 +330,19 @@ row	prompt-shape	defer	defer	defer	defer	git fetch origin --upload-pack=x
 row	prompt-shape	defer	defer	defer	defer	git fetch --server-option=x origin
 row	prompt-shape	defer	defer	defer	defer	git -c protocol.ext.allow=always fetch origin
 row	prompt-shape	defer	defer	defer	defer	git fetch --config core.sshCommand=x origin
+# the base sync: worker_base_merge allow carries it under every policy value
+row	prompt-shape	allow	allow	allow	allow	git merge --no-commit --no-ff origin/main
+row	prompt-shape	allow	allow	allow	allow	git merge --abort; git status --short; git merge --no-commit --no-ff origin/main
+row	prompt-shape	allow	allow	allow	allow	PLANWRIGHT_STEP_UNIT_KIND=flight @@PLUGIN_ROOT@@/scripts/converge-sync-main.sh; echo exit=$?; git log --oneline -3
+row	prompt-shape	allow	allow	allow	allow	PLANWRIGHT_STEP_UNIT_KIND=flight @@PLUGIN_ROOT@@/scripts/base-merge-test.sh --check; echo exit=$?
+row	prompt-shape	allow	allow	allow	allow	mise exec -- git merge --no-edit origin/main
+row	prompt-shape	defer	defer	defer	defer	LEFTHOOK=0 git merge --no-edit origin/main
+row	prompt-shape	defer	defer	defer	defer	git merge --no-commit -X theirs origin/main
+row	prompt-shape	defer	defer	defer	defer	git merge -s ours origin/main
+row	prompt-shape	defer	defer	defer	defer	git merge --no-commit --no-ff origin/main && git push origin HEAD:main
+row	prompt-shape	defer	defer	defer	defer	@@PLUGIN_ROOT@@/scripts/converge-sync-main.sh @@OUTSIDE@@
+row	prompt-shape	defer	defer	defer	defer	GIT_SSH_COMMAND='ssh -o BatchMode=yes' @@PLUGIN_ROOT@@/scripts/converge-sync-main.sh
+row	prompt-shape	defer	defer	defer	defer	ssh offload-host -- 'bash -lc "cd /workspace && git checkout -q -f HEAD && git merge -q --no-edit origin/main"'
 
 # --- scratch: writes inside the scratch root, never executing from it ---
 row	scratch	defer	defer	allow	allow	mkdir -p $TMPDIR/work

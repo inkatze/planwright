@@ -2178,7 +2178,7 @@ attention store (the flight sweep below, to the derived flight index), and a
 session behaves identically whether they fire or not.
 That is true of every event planwright registers — `PreToolUse`, `PostToolUse`,
 `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `Notification`,
-`PermissionRequest`, `UserPromptSubmit`, `WorktreeRemove`. Some of them *can*
+`PermissionRequest`, `PermissionDenied`, `UserPromptSubmit`, `WorktreeRemove`. Some of them *can*
 block, but only if a handler explicitly says so; a quiet handler changes
 nothing. The `PreToolUse` heartbeat (`scripts/hook-heartbeat.sh`) is quiet
 too, but its absence is not: a stream-json worker whose heartbeat never fires
