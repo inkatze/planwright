@@ -73,8 +73,8 @@
 # this script left, while both knobs still allow it, and only with conflicted
 # paths changed: the fetched commit and the index's other merged entries are
 # recorded in the git dir at the conflict and checked again at the commit.
-# `--commit-merge` commits only a clean merge of the fetched base's tip that
-# the worker made, while `worker_base_merge` allows it.
+# `--commit-merge` commits only a clean merge of the fetched base's tip in
+# progress that no resolve-mode sync left, while `worker_base_merge` allows it.
 #
 # Usage: converge-sync-main.sh [--need <reason>] [--base <branch>] [<repo-dir>]
 #                                                (default: the current directory)
