@@ -69,10 +69,12 @@
 # decides a conflict: `halt` aborts as below; `resolve` leaves the conflicted
 # merge for the worker, and `--commit-resolution` then commits it stamped with
 # the sign-off trailer and a `Base-merge resolution:` body line the checklist
-# renders as the PR-body flag. Only the merge this script left is committed,
-# while both knobs still allow it, and only with conflicted paths changed: the
-# fetched commit and the index's other merged entries are recorded in the git
-# dir at the conflict and checked again at the commit.
+# renders as the PR-body flag. `--commit-resolution` commits only the merge
+# this script left, while both knobs still allow it, and only with conflicted
+# paths changed: the fetched commit and the index's other merged entries are
+# recorded in the git dir at the conflict and checked again at the commit.
+# `--commit-merge` commits only a clean merge of the fetched base's tip that
+# the worker made, while `worker_base_merge` allows it.
 #
 # Usage: converge-sync-main.sh [--need <reason>] [--base <branch>] [<repo-dir>]
 #                                                (default: the current directory)
