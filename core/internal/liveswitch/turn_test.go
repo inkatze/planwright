@@ -104,6 +104,11 @@ func TestEvaluateSaysWhyEachSwitchWaits(t *testing.T) {
 			f.see(engine, "", sessionTypes[1:]...)
 			f.clk.Advance(4 * day)
 		}, []string{"opened " + opened, "no decision yet from " + sessionTypes[0]}},
+		{"types unseen and unclean", engine, func(f *fixture) {
+			f.see(engine, FloorDisagreement, sessionTypes[1])
+			f.see(engine, "", sessionTypes[2:]...)
+			f.clk.Advance(4 * day)
+		}, []string{"no decision yet from " + sessionTypes[0], "unclean", FloorDisagreement, "return to its trial"}},
 		{"raised", engine, func(f *fixture) {
 			f.see(engine, "", sessionTypes[1:]...)
 			f.clk.Advance(6 * day)

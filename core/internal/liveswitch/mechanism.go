@@ -308,13 +308,19 @@ func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, must
 	}
 	if unseen := unseenTypes(s, w); len(unseen) > 0 {
 		types := strings.Join(unseen, ", ")
+		// Waiting on the missing types would be in vain on an unclean window.
+		also := ""
+		if !clean(w) {
+			also = fmt.Sprintf("; it is also unclean (an input differed on %s), and only the operator's return to its trial clears that",
+				strings.Join(differences(w), ", "))
+		}
 		switch {
 		case w.Raised:
-			return nil, nil, nil, fmt.Sprintf("%s is still open past twice its length and was raised on Task %s: it holds no decision from %s",
-				opened, s.GoLive, types)
+			return nil, nil, nil, fmt.Sprintf("%s is still open past twice its length and was raised on Task %s: it holds no decision from %s%s",
+				opened, s.GoLive, types, also)
 		case age-length < length:
-			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s",
-				opened, types, w.Opened.Add(2*length).Format(time.RFC3339))
+			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s%s",
+				opened, types, w.Opened.Add(2*length).Format(time.RFC3339), also)
 		}
 		e := &Entry{Slice: s.Name, Task: s.GoLive, Text: fmt.Sprintf(
 			"the %s slice's shadow window, opened %s, is still open at twice its configured length (%s): it holds no decision from %s",
