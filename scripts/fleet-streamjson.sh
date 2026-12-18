@@ -1184,14 +1184,26 @@ fifo_send_writer() {
     exit 1
   }
   mv "$3" "$3.w" || exit 1
+  # Claimed: from here the frame goes out whole, so a signal to the caller's
+  # group cannot cut it short.
+  trap '' INT HUP TERM
   [ -p /dev/fd/4 ] || exit 3
   [ -z "$2" ] || exec cat "$2" >&4
 }
 
-# fifo_send_abort <code> — fifo_send_bounded's signal path: kill the writer and
-# stop the watchdog, clear the marker, exit <code>.
+# fifo_send_abort <code> — fifo_send_bounded's signal path, which claims the
+# marker first, as the watchdog does: on a win the writer has written nothing
+# and is killed; on a loss it has begun the frame, which is let finish, since a
+# frame cut short would run into the next. Then it stops the watchdog, clears
+# the marker and exits <code>.
 fifo_send_abort() {
-  [ -z "$fb_w" ] || kill -KILL "$fb_w" 2>/dev/null
+  if [ -n "$fb_w" ]; then
+    if mv "$fb_mark" "$fb_mark.t" 2>/dev/null; then
+      kill -KILL "$fb_w" 2>/dev/null
+    else
+      wait "$fb_w" 2>/dev/null
+    fi
+  fi
   [ -z "$fb_d" ] || kill "$fb_d" 2>/dev/null
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
   exit "$1"

@@ -344,4 +344,54 @@ took=$(($(date +%s) - start))
 [ "$took" -le 7 ] || fail "r9: pending took ${took}s over three 3s probes: they ran one after another"
 echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 
+# r10-r14 reuse r5's large response, its dd `cat` shim and r8's 60s knob.
+# fill_pipe — fill a 64 KiB pipe buffer through the held write end with one line.
+fill_pipe() {
+  printf '%s\n' "$(head -c 65535 /dev/zero | tr '\0' j)" >&8
+}
+# marker_there <dir> <suffix> — a send's open marker (with <suffix>) exists.
+marker_there() {
+  sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
+}
+# whole_or_none <got> — the reader got the filler and then either nothing or
+# one whole frame: never a frame cut short.
+whole_or_none() {
+  wn_lines=$(wc -l <"$1" | tr -d ' ')
+  [ "$(wc -c <"$1" | tr -d ' ')" -gt 65536 ] || return 0
+  [ "$wn_lines" = 2 ] && tail -n 1 "$1" | jq -e . >"$tmp/wn.jq" 2>&1
+}
+
+# ---------------------------------------------------------------------------
+# r10: a signal to the caller's group while the writer is mid-frame never cuts
+#      the frame short.
+# ---------------------------------------------------------------------------
+home="$tmp/h10"
+w=$(stub_worker "$home" sjr10)
+# The reader drains only the filler, then pauses: the writer fills the freed
+# buffer with all but the frame's last block and waits there, so a kill
+# leaves part of the frame in the pipe.
+sh -c 'sleep 2; dd bs=1 count=65536 2>/dev/null; sleep 5; exec cat' <"$w/in.fifo" >"$tmp/r10.got" 8>&- &
+reader_pid=$!
+hold_writer "$w/in.fifo"
+fill_pipe
+set -m
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  answer sjr10 "$req_perm" --response-file "$tmp/r5.resp" >"$tmp/r10.out" 2>"$tmp/r10.err" 8>&- &
+r10_pid=$!
+set +m
+poll_until --deadline 30 --what 'the writer to claim and start the frame' -- marker_there "$w" .w \
+  || fail "r10: the writer never began the frame"
+poll_until --deadline 30 --what 'the reader to take part of the frame' -- \
+  sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge 65536 ]' _ "$tmp/r10.got" \
+  || fail "r10: the reader never took the filler"
+sleep 1
+kill -TERM -- "-$r10_pid" 2>/dev/null
+poll_until --deadline 30 --what 'the signalled answer to exit' -- sh -c "! kill -0 $r10_pid 2>/dev/null" \
+  || fail "r10: the signalled answer did not exit"
+wait "$r10_pid" 2>/dev/null
+release_writer
+wait "$reader_pid" 2>/dev/null
+whole_or_none "$tmp/r10.got" || fail "r10: a signal mid-frame left a frame cut short in the pipe"
+echo "ok: r10 a signal mid-frame lets the frame finish whole"
+
 assert_nothing_left_running
