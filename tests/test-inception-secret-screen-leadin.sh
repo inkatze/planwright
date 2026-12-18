@@ -62,6 +62,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # A private HOME and git identity, as the venture suite sets them: no operator
 # config, hook or signing setup reaches the scratch repositories below.
+host_home=$HOME
 export HOME="$tmp/home"
 mkdir -p "$HOME" "$tmp/remotes"
 export TMPDIR="$tmp"
@@ -273,7 +274,16 @@ for s in 0 1 2 3 4; do
 done
 
 if command -v gitleaks >/dev/null 2>&1; then
-  screen_cases "host gitleaks" ""
+  # A version manager's shim (mise's, say) looks up the trust it recorded
+  # under the caller's HOME, and under the private one above it refuses to
+  # start, which reads as a finding: only the clean cases would notice.
+  mkdir -p "$stubs/host-gl"
+  cat >"$stubs/host-gl/gitleaks" <<EOF
+#!/bin/sh
+HOME='$host_home' exec '$(command -v gitleaks)' "\$@"
+EOF
+  chmod +x "$stubs/host-gl/gitleaks"
+  screen_cases "host gitleaks" "$stubs/host-gl"
 else
   echo "ok: host gitleaks absent, its screen cases skipped"
 fi
