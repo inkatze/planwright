@@ -996,7 +996,9 @@ fi
 
 # Where merge-tree predicted the merge, it runs the strategy merge-tree uses:
 # pull.twohead or the branch's mergeOptions would otherwise make another
-# tree, and the keep would "restore" a valid merge to the prediction.
+# tree, and the keep would "restore" a valid merge to the prediction. Every
+# option the branch's mergeOptions sets is cleared for that merge,
+# --verify-signatures included; merge.verifySignatures still applies.
 merge_cfg=() merge_strategy=()
 if [ -n "$expected" ]; then
   merge_strategy=(-s ort)
