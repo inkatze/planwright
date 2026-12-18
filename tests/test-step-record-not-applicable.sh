@@ -78,8 +78,11 @@ _err=$(sr write --run "$r" --point convergence --step other --kind command --tar
 verdict $? "write refuses the code on a step that ran" "a passed step took the code: $_err"
 
 # --- lookup and status: a skip, never a pass ----------------------------------
-sr lookup resume --run "$r" --point convergence >"$tmp/lookup" 2>&1
-[ $? -eq 3 ] && [ ! -s "$tmp/lookup" ]
+sr lookup resume --run "$r" --point convergence >"$tmp/lookup.raw" 2>&1
+_rc=$?
+# The launcher names the test-only core it runs; that line is not lookup's.
+grep -v '^planwright: WARNING: using the test-only fixture release ' "$tmp/lookup.raw" >"$tmp/lookup"
+[ "$_rc" -eq 3 ] && [ ! -s "$tmp/lookup" ]
 verdict $? "a resume lookup stands on no not-applicable skip (it is no passed or applied record)" \
   "lookup printed: $(cat "$tmp/lookup")"
 
