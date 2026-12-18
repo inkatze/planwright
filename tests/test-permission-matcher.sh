@@ -1203,6 +1203,12 @@ deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook.yml|lefthook's 
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.lefthook-local/pre-commit/x.sh|lefthook's dotted local script directory (REQ-F1.6)
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook-local.yml|lefthook's dotted local override (REQ-F1.6)
 deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record|the guard's session record (REQ-G1.8)
+deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/core/0.93.0/linux-amd64/planwright|the core's data home: its executable, store and settings snapshot (core-rewrite REQ-C1.5)
+deny|load-bearing|Write|/home/u/.claude/planwright/planwright/core/store/snapshots/1.db|the core's fallback data home (core-rewrite REQ-C1.5)
+deny|load-bearing|Write|/srv/core-home/store/core.db-wal|the store's database under a moved data home, held by its own name (core-rewrite REQ-C1.5)
+deny|load-bearing|Edit|/srv/core-home/store/decisions.jsonl|the decision log under a moved data home (core-rewrite REQ-C1.5)
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w2/.claude/steps/000001/001-step-convergence.rec|another worktree's step records (core-rewrite REQ-C1.5)
+deny|load-bearing|Edit|/home/u/.claude/plugins/cache/planwright/planwright/0.93.0/config/worker-settings.json|the installed plugin: its policy data and settings profiles (core-rewrite REQ-C1.5)
 deny|load-bearing|Edit|/home/u/.claude/settings.json|the user's own settings, a session editing its own permissions (core-rewrite REQ-D1.3)
 deny|load-bearing|Write|/home/u/.claude/settings.local.json|the user's local settings through the Write tool
 deny|load-bearing|Write|/srv/fleet/session-records/0123abcd-89ef0123456789ab.record|a session record under an overridden fleet home (REQ-G1.8)
