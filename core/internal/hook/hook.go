@@ -82,6 +82,9 @@ type Questions struct {
 	// MustAllow reports whether the must-allow set holds the call; nil holds
 	// none.
 	MustAllow func(call.Call) bool
+	// Build names the executable's build, whose judges the check runs: a new
+	// build is a changed check.
+	Build string
 }
 
 // Switch is what the hook asks of a slice's live switch.
@@ -193,12 +196,20 @@ func (h *Hook) ask(ctx context.Context, j judged) error {
 		if v.Refused() {
 			e.Outcome = string(engine.Deny)
 		}
-		err := q.Switch.Rebase(ctx, question.Slice, rules.Digest)
-		holds = err == nil
-		if err == nil {
+		err := q.Switch.Rebase(ctx, question.Slice, q.version(rules))
+		// A block naming a rule this build cannot judge is a changed check
+		// with no window of its own: it holds nothing and records nothing in
+		// shadow, so it can never go live on rules it does not apply.
+		known := len(rules.Unknown) == 0
+		holds = err == nil && known
+		if holds {
 			err = q.observe(ctx, j.call, e.Kind, v)
 		}
 		errs = append(errs, err)
+		if !known {
+			v.Reasons = append([]string{"rules this build cannot judge, so the check stays in shadow: " +
+				strings.Join(rules.Unknown, ", ")}, v.Reasons...)
+		}
 	}
 	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
 	errs = append(errs, h.Store.LogDecision(ctx, e))
@@ -206,6 +217,14 @@ func (h *Hook) ask(ctx context.Context, j judged) error {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
 	return errors.Join(errs...)
+}
+
+func (q *Questions) version(r question.Rules) string { return CheckVersion(q.Build, r) }
+
+// CheckVersion is the question check as its shadow record judges it: the
+// build whose judges run and the rules the block names them for.
+func CheckVersion(build string, r question.Rules) string {
+	return "build " + build + "; rules " + r.Digest
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it
@@ -222,17 +241,39 @@ func (q *Questions) observe(ctx context.Context, c call.Call, kind string, v que
 }
 
 // returned answers the harness with the question refused, the reasons going
-// back to the session that asked it.
+// back to the session that asked it. The reason is written so that its JSON
+// string holds no quote and no backslash: the shadow-hook entry passes on only
+// such an answer, which no added key can turn into an allow.
 func returned(w io.Writer, reasons []string) error {
 	type output struct {
 		Event    string `json:"hookEventName"`
 		Decision string `json:"permissionDecision"`
 		Reason   string `json:"permissionDecisionReason"`
 	}
-	return json.NewEncoder(w).Encode(struct {
+	reason := "planwright's question check returned this question for you to rewrite before the operator sees it: " +
+		strings.Join(reasons, "; ")
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(struct {
 		Out output `json:"hookSpecificOutput"`
-	}{output{"PreToolUse", "deny", "planwright's question check returned this question for you to rewrite before the operator sees it: " +
-		clip(strings.Join(reasons, "; "), maxReason)}})
+	}{output{"PreToolUse", "deny", clip(unescaped(reason), maxReason)}})
+}
+
+// unescaped is s with every character the JSON encoder would escape replaced:
+// quotes and backslashes by look-alikes, line separators and control
+// characters by spaces, invalid bytes dropped.
+func unescaped(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '"':
+			return '\''
+		case r == '\\':
+			return '/'
+		case r < 0x20, r == 0x7f, r == '\u2028', r == '\u2029':
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
 }
 
 // PermissionDenied records the harness refusing a core verb the engine

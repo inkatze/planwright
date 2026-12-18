@@ -131,7 +131,7 @@ func TestAFailingQuestionInShadowIsLoggedNotHeld(t *testing.T) {
 	if len(logged(t, a.Store)) != 2 {
 		t.Error("the engine's own entry for the call is not beside the question's")
 	}
-	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != "" || len(a.sw.versions) != 1 || a.sw.versions[0] != rulesOf(t, allRules...).Digest {
+	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != "" || len(a.sw.versions) != 1 || !strings.HasSuffix(a.sw.versions[0], rulesOf(t, allRules...).Digest) {
 		t.Errorf("the switch saw %+v under versions %v", a.sw.seen, a.sw.versions)
 	}
 }
@@ -359,5 +359,70 @@ func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 	}
 	if last := es[len(es)-1]; last.Event != EventQuestion || last.Outcome != "allow" {
 		t.Errorf("the changed check's verdict logged %+v", last)
+	}
+}
+
+// REQ-H1.5: a new build is a changed check: the version the switch records
+// names the build beside the rules, so a changed judge drops back to shadow.
+func TestANewBuildIsAChangedCheck(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.Questions.Build = "1.0.0 abc"
+	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
+		t.Fatal(err)
+	}
+	a.Questions.Build = "1.0.1 def"
+	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.sw.versions) != 2 || a.sw.versions[0] == a.sw.versions[1] || !strings.Contains(a.sw.versions[1], "1.0.1 def") {
+		t.Errorf("versions %q do not tell the builds apart", a.sw.versions)
+	}
+}
+
+// A block naming a rule this build cannot judge keeps the check in shadow:
+// the known rules are judged and logged with the unknown one named, nothing
+// is held though the switch reads live, and nothing feeds the window.
+func TestAnUnknownRuleKeepsTheCheckInShadow(t *testing.T) {
+	line := func(id string) string {
+		return strings.Join([]string{"rule", id, "Selectors with recommendations", "test", question.CodeHome, "f", "c"}, "\t")
+	}
+	r, err := question.FromEntries(line(question.OneAsk) + "\n" + line("selector-from-the-future"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAsked(t, nil, r, false)
+	a.sw.live = true
+	if err := a.PreToolUse(context.Background(), questionCall(t, "Should the slow job run first? Or should it wait?")); err != nil {
+		t.Fatal(err)
+	}
+	if a.out.Len() != 0 {
+		t.Errorf("a check with an unknown rule held a question: %s", a.out)
+	}
+	if len(a.sw.versions) != 1 || len(a.sw.seen) != 0 {
+		t.Errorf("versions %v, observations %+v; want the version recorded and nothing observed", a.sw.versions, a.sw.seen)
+	}
+	es := questionEntries(t, a.Store)
+	if len(es) != 1 || es[0].Outcome != "deny" || !strings.Contains(es[0].Reason, "selector-from-the-future") ||
+		!strings.Contains(es[0].Reason, question.OneAsk) {
+		t.Errorf("logged %+v; want the known rule's refusal and the unknown rule named", es)
+	}
+}
+
+// The returned reason's JSON string holds no quote and no backslash, whatever
+// the question carried, so the shadow-hook entry can tell it from a line that
+// adds keys.
+func TestTheReturnedReasonNeedsNoEscape(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.sw.live = true
+	q := "[a \"quoted\\\" <tag>\u2028 line\x01] Which job should run first tonight?"
+	if err := a.PreToolUse(context.Background(), questionCall(t, q)); err != nil {
+		t.Fatal(err)
+	}
+	line := strings.TrimSuffix(a.out.String(), "\n")
+	const prefix = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"`
+	rest, ok := strings.CutPrefix(line, prefix)
+	rest, ok2 := strings.CutSuffix(rest, `"}}`)
+	if !ok || !ok2 || strings.ContainsAny(rest, "\"\\\n") || !strings.Contains(rest, question.NoSectionTags) {
+		t.Errorf("the answer %q is not the one-line refusal with a plain reason", line)
 	}
 }

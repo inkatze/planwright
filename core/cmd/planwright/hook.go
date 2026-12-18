@@ -46,6 +46,10 @@ const (
 	// settingsLimit bounds the round of the resolver a hook pays when it has
 	// no snapshot to read.
 	settingsLimit = 5 * time.Second
+	// callLimit bounds a whole hook call, its store writes included. It stays
+	// below the timeout hooks/hooks.json gives the shadow hook, so the call
+	// ends on its own terms and never on the harness's kill.
+	callLimit = 25 * time.Second
 )
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
@@ -56,18 +60,46 @@ var registered = []liveswitch.Slice{
 }
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
-// decision but the live question check's return of a question. Every failure
-// exits exitFailed, usage errors included: the harness reads exit 2 from a
-// hook as a refusal of the tool call, and a shadow hook refuses nothing.
+// decision but the live question check's return of a question. A failure
+// must refuse nothing, so it exits exitFailed, usage errors included, never
+// the 2 the harness reads as a refusal. Once a question's return is written
+// the call exits exitOK whatever failed beside it, the failure on stderr:
+// the shadow-hook entry drops the answer of a call that did not exit cleanly,
+// and the question would be shown unchecked.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
-	if err := runHook(ctx, args, clk, out); err != nil {
+	answer := &counted{w: out}
+	if err := runHook(ctx, args, clk, answer); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
-		return exitFailed
+		if answer.n == 0 {
+			return exitFailed
+		}
 	}
 	return exitOK
 }
 
+// counted counts the bytes written through it.
+type counted struct {
+	w io.Writer
+	n int
+}
+
+func (c *counted) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += n
+	return n, err
+}
+
+// budget is one time limit the steps of a hook call share.
+type budget struct {
+	clk clock.Clock
+	end time.Time
+}
+
+func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
+
 func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
+	ctx, stop := within(ctx, clk, callLimit)
+	defer stop()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
 	}
@@ -93,15 +125,18 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
+	// The engine's decision and the question check's rules read share the
+	// hook's one time limit.
+	b := budget{clk: clk, end: clk.Now().Add(limit)}
 	e := engine.New(engine.FloorTier(floor.New()))
 	h := &corehook.Hook{
 		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision {
-			return e.DecideWithin(ctx, clk, limit, row, c)
+			return e.DecideWithin(ctx, clk, b.left(), row, c)
 		},
 	}
 	if event == "pretooluse" {
-		if h.Questions, err = questions(clk, limit, *root, s); err != nil {
+		if h.Questions, err = questions(b, *root, s); err != nil {
 			return errors.Join(err, s.Close())
 		}
 		h.Out = out
@@ -113,9 +148,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 }
 
 // questions is the question check over the store's live switch: its rules
-// read from root within the hook's time limit, and the must-allow set read
-// only when a refused question needs it.
-func questions(clk clock.Clock, limit time.Duration, root string, s *store.Store) (*corehook.Questions, error) {
+// read from root within what is left of the hook's time limit, and the
+// must-allow set read only when a refused question needs it.
+func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
 	m, err := liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
@@ -127,11 +162,16 @@ func questions(clk clock.Clock, limit time.Duration, root string, s *store.Store
 	}
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
-			bounded, stop := within(ctx, clk, limit)
+			left := b.left()
+			if left <= 0 {
+				return question.Rules{}, errors.New("the hook's time limit was spent before the question check could read its rules")
+			}
+			bounded, stop := within(ctx, b.clk, left)
 			defer stop()
 			return question.Load(bounded, root)
 		},
 		Switch: m,
+		Build:  version + " " + revision(),
 		MustAllow: func(c call.Call) bool {
 			cases, _, err := mustallow.Load()
 			return err == nil && mustallow.Holds(cases, c)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -57,6 +59,17 @@ func TestTheQuestionCheckIsDarkWhenMerged(t *testing.T) {
 // failing question to its session on stdout.
 func TestALiveQuestionCheckAnswersTheHarness(t *testing.T) {
 	root := questionRoot(t)
+	dir := liveStore(t, root)
+	rc, out, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root)
+	if rc != exitOK || errw != "" || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(out, question.OneAsk) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the question returned", rc, out, errw)
+	}
+}
+
+// liveStore is a store whose question check the core turned on, at the
+// version this build records for root's rules.
+func liveStore(t *testing.T, root string) string {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	if rc, _, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
@@ -69,15 +82,74 @@ func TestALiveQuestionCheckAnswersTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	v := corehook.CheckVersion(version+" "+revision(), rules)
 	err = s.UpdateSwitch(t.Context(), question.Slice, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
-		return &store.SwitchWrite{State: store.SwitchOn, Version: rules.Digest}, nil
+		return &store.SwitchWrite{State: store.SwitchOn, Version: v}, nil
 	})
 	if err = errors.Join(err, s.Close()); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// REQ-E1.11: once a question's return is written the call exits cleanly,
+// whatever failed beside it, so the entry passes the return on: here a live
+// check whose rule block is gone returns every question.
+func TestAWrittenReturnExitsCleanly(t *testing.T) {
+	root := questionRoot(t)
+	dir := liveStore(t, root)
+	if err := os.Remove(filepath.Join(root, question.RulesFile)); err != nil {
+		t.Fatal(err)
+	}
 	rc, out, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root)
-	if rc != exitOK || errw != "" || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(out, question.OneAsk) {
-		t.Errorf("exit %d, stdout %q, stderr %q; want the question returned", rc, out, errw)
+	if rc != exitOK || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(errw, "interaction-style.rules") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want a clean exit, the return, and the failure on stderr", rc, out, errw)
+	}
+}
+
+// The hook's whole call ends below the harness's timeout for it, and the
+// question check's rules read takes only what the engine left of the limit.
+func TestOneDeadlineForTheHookCall(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repo(t), "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+				Timeout int    `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(b, &reg); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, group := range reg.Hooks["PreToolUse"] {
+		for _, h := range group.Hooks {
+			if strings.Contains(h.Command, "core-shadow-hook.sh") {
+				found = true
+				if time.Duration(h.Timeout)*time.Second <= callLimit {
+					t.Errorf("the harness gives the hook %ds, not more than its call limit %s", h.Timeout, callLimit)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("hooks.json registers no shadow hook at PreToolUse")
+	}
+	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	q, err := questions(budget{clk: fixed, end: fixed.Now()}, questionRoot(t), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Rules(t.Context()); err == nil || !strings.Contains(err.Error(), "time limit was spent") {
+		t.Errorf("a rules read with no time left got %v", err)
 	}
 }
 

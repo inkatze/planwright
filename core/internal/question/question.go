@@ -82,8 +82,11 @@ type Option struct {
 // Rules are the rules the block names this check for, and their digest: what
 // the check was, so a changed check can be told from the one a window judged.
 type Rules struct {
-	ids    []string
-	Digest string
+	ids []string
+	// Unknown lists the rules the block names this check for that this build
+	// has no judge for, sorted. They count toward the digest.
+	Unknown []string
+	Digest  string
 }
 
 // IDs lists the rules applied, sorted.
@@ -99,8 +102,9 @@ type Verdict struct {
 func (v Verdict) Refused() bool { return len(v.Reasons) > 0 }
 
 // FromEntries reads the rules from `rule-block.sh entries` output: every rule
-// whose test arm names CodeHome. One the check has no judge for is an error,
-// since the check could not apply what the block says it applies.
+// whose test arm names CodeHome. One this build has no judge for (a block
+// newer than the executable) is listed in Unknown and judged by none; the
+// caller keeps such a check in shadow.
 func FromEntries(out string) (Rules, error) {
 	checks := map[string]string{}
 	for n, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -112,19 +116,25 @@ func FromEntries(out string) (Rules, error) {
 			return Rules{}, fmt.Errorf("question: rule block line %d is not an entry", n+1)
 		case f[3] != "test" || f[4] != CodeHome:
 			continue
-		case judges[f[1]] == nil:
-			return Rules{}, fmt.Errorf("question: the rule block names this check for %s, which it cannot judge", f[1])
 		}
 		checks[f[1]] = f[6]
 	}
 	r := Rules{}
 	sum := sha256.New()
 	for id := range checks {
-		r.ids = append(r.ids, id)
+		if judges[id] == nil {
+			r.Unknown = append(r.Unknown, id)
+		} else {
+			r.ids = append(r.ids, id)
+		}
 	}
 	slices.Sort(r.ids)
+	slices.Sort(r.Unknown)
 	for _, id := range r.ids {
 		fmt.Fprintf(sum, "%s\t%s\n", id, checks[id])
+	}
+	for _, id := range r.Unknown {
+		fmt.Fprintf(sum, "unknown\t%s\t%s\n", id, checks[id])
 	}
 	r.Digest = "sha256:" + hex.EncodeToString(sum.Sum(nil))
 	return r, nil

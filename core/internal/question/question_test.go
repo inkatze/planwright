@@ -206,10 +206,24 @@ func TestTheDigestFollowsTheRules(t *testing.T) {
 }
 
 // A rule the block names this check for and that no judge here knows is
-// refused at load: the check cannot apply its rules.
-func TestARuleWithNoJudgeIsRefused(t *testing.T) {
-	if _, err := FromEntries(entry("selector-something-new", "something")); err == nil {
-		t.Error("a rule with no judge loaded")
+// listed as unknown, the known rules still judged, and the digest moves.
+func TestARuleWithNoJudgeIsListedUnknown(t *testing.T) {
+	r, err := FromEntries(entry(OneAsk, "one ask") + "\n" + entry("selector-something-new", "something"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(r.Unknown, " ") != "selector-something-new" || strings.Join(r.IDs(), " ") != OneAsk {
+		t.Errorf("unknown %v, judged %v", r.Unknown, r.IDs())
+	}
+	if !r.Check(ask("Should the slow job run first? Or should it wait?", keep, move)).Refused() {
+		t.Error("a known rule was not judged beside an unknown one")
+	}
+	known, err := FromEntries(entry(OneAsk, "one ask"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if known.Digest == r.Digest {
+		t.Error("an unknown rule left the digest unchanged")
 	}
 	if _, err := FromEntries("rule\tbroken"); err == nil {
 		t.Error("a short entry line loaded")
