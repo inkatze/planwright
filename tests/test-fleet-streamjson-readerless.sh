@@ -445,18 +445,17 @@ home="$tmp/h12"
 w=$(stub_worker "$home" sjr12)
 make_readerless "$w/in.fifo"
 printf 'fleet_input_write_timeout_seconds: 3\n' >"$tmp/local3.yml"
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" -- answer sjr12 "$req_perm" --allow \
-  >"$tmp/r12.out" 2>"$tmp/r12.err" 8>&- &
-r12_pid=$!
-poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
-  || fail "r12: the answer never reached the open"
 set +f
-rm -f "$w"/.frame.open.*
-poll_until --deadline 30 --what 'the answer to give up' -- sh -c "! kill -0 $r12_pid 2>/dev/null" \
-  || fail "r12: the answer hung once its marker was cleared"
-wait "$r12_pid"
-r12_rc=$?
-[ "$r12_rc" = 3 ] || fail "r12: a cleared marker must read as the channel gone (3), got $r12_rc: $(cat "$tmp/r12.err")"
+(
+  poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
+    && rm -f "$w"/.frame.open.*
+) 8>&- &
+r12_clear=$!
+bounded "$tmp/r12.out" "$tmp/r12.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" -- \
+  answer sjr12 "$req_perm" --allow
+wait "$r12_clear" || fail "r12: the answer never reached the open"
+[ "$bounded_rc" != hung ] || fail "r12: the answer hung once its marker was cleared; left: $(ls -a "$w")"
+[ "$bounded_rc" = 3 ] || fail "r12: a cleared marker must read as the channel gone (3), got $bounded_rc: $(cat "$tmp/r12.err")"
 # The verdict reaches the operator through the attention store.
 ! grep -rq 'stdin failed' "$home" || fail "r12: nothing was written, so no write may be reported failed"
 grep -rq "channel for worker sjr12 is dead" "$home" || fail "r12: the attention item must name the channel gone"
