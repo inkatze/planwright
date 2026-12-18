@@ -15,6 +15,8 @@
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
 # write end as a supervisor does. Runs standalone under /bin/bash (bash 3.2).
+unset CDPATH
+
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-streamjson-fixture.sh
 . "$here/lib/fleet-streamjson-fixture.sh" || exit 1
