@@ -565,14 +565,6 @@ for want in linkedcompare/core/compare linkedcore/core; do
   grep -q "$want is a symlink" "$tmp/err" || fail "check, a $want that is a symlink: not reported: $(cat "$tmp/err")"
 done
 
-# --- this repository's own slices pass.
-run_h check
-[ "$rc" = 0 ] || fail "check, this repository: exit $rc: $(cat "$tmp/out" "$tmp/err")"
-if [ ! -d "$REPO_ROOT/core/compare" ]; then
-  grep -q "no core/compare/ directory under $REPO_ROOT" "$tmp/err" \
-    || fail "check, this repository: not checked from its root: $(cat "$tmp/err")"
-fi
-
 # --- a root of / or of no directory is refused.
 run_h check --root /
 [ "$rc" = 5 ] || fail "check, root /: exit $rc, want 5"

@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] Nothing checks that the Go pin in mise.toml ([tools] go) and the go directive in core/go.mod agree: they move together today only because both are edited by hand, and check:go-mod covers tidiness, not the version. A drift would let local and CI builds run a toolchain other than the one the module declares. Noticed while reviewing the Go 1.27.5 pin bump.

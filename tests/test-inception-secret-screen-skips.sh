@@ -75,7 +75,7 @@ while [ "$#" -gt 0 ]; do
     --staged) staged=1 ;;
     --exit-code) code=$2; shift ;;
     --report-path) report=$2; shift ;;
-    --config | --report-format | --source) shift ;;
+    --config | --report-format | --source | --gitleaks-ignore-path) shift ;;
     --*) ;;
     *) src=$1 ;;
   esac

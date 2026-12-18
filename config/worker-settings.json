@@ -206,7 +206,17 @@
       "mcp__github__merge_pull_request",
       "mcp__github__push_files",
       "mcp__github__create_or_update_file",
-      "mcp__github__delete_file"
+      "mcp__github__delete_file",
+      "mcp__*__merge_pull_request",
+      "mcp__*__send_message",
+      "mcp__*__*_send_message",
+      "mcp__*__reply",
+      "mcp__*__forward",
+      "Bash(git push --de*)",
+      "Bash(git push * --de*)",
+      "Bash(git push -d *)",
+      "Bash(git push * -d *)",
+      "Edit(~/.claude/settings*.json)"
     ]
   },
   "hooks": {

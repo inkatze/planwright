@@ -73,6 +73,34 @@ type ApprovalUse struct {
 	Act    string
 	Target string
 	Commit string
+	// Text is the digest of the exact text the record approves, for an act
+	// that sends one; empty for every other.
+	Text string
+}
+
+// MatchApproval holds the record an act rests on to that act, unused and
+// unexpired, and leaves it as it is: for an act that is safe to repeat, which
+// spends its record only once it is done.
+func (s *Store) MatchApproval(ctx context.Context, use ApprovalUse) error {
+	now := s.clock.Now().UTC()
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := matchApproval(ctx, tx, use, now)
+		return err
+	})
+}
+
+// UseApproval matches the record as MatchApproval does and spends it: a
+// record with no scope answers for one act and no second.
+func (s *Store) UseApproval(ctx context.Context, use ApprovalUse) error {
+	now := s.clock.Now().UTC()
+	return s.write(ctx, func(tx *sql.Tx) error {
+		single, err := matchApproval(ctx, tx, use, now)
+		if err != nil || !single {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE approvals SET used=? WHERE id=?", now.Unix(), use.ID)
+		return err
+	})
 }
 
 // SwitchState reads a switch's state alone.
@@ -208,18 +236,18 @@ func readSwitch(ctx context.Context, tx *sql.Tx, slice string) (Switch, int64, e
 // matchApproval holds the record to the act, target and commit asked for, and
 // reports whether it is single-use.
 func matchApproval(ctx context.Context, tx *sql.Tx, use ApprovalUse, now time.Time) (bool, error) {
-	var act, target, commit string
+	var act, target, commit, text string
 	var scope sql.NullString
 	var expires, used sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT act, target, commit_sha, scope, expires, used FROM approvals WHERE id=?", use.ID).
-		Scan(&act, &target, &commit, &scope, &expires, &used)
+	err := tx.QueryRowContext(ctx, "SELECT act, target, commit_sha, coalesce(text_sha,''), scope, expires, used FROM approvals WHERE id=?", use.ID).
+		Scan(&act, &target, &commit, &text, &scope, &expires, &used)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, fmt.Errorf("%w: there is no record %q", ErrNoApproval, use.ID)
 	case err != nil:
 		return false, err
-	case act != use.Act || target != use.Target || commit != use.Commit:
-		return false, fmt.Errorf("%w: record %q names another act, target or commit", ErrNoApproval, use.ID)
+	case act != use.Act || target != use.Target || commit != use.Commit || text != use.Text:
+		return false, fmt.Errorf("%w: record %q names another act, target, commit or text", ErrNoApproval, use.ID)
 	case used.Valid:
 		return false, fmt.Errorf("%w: record %q is used", ErrNoApproval, use.ID)
 	case expires.Valid && expires.Int64 <= now.Unix():

@@ -38,6 +38,9 @@ real_path=$PATH
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-launcher.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+# The launcher names paths under its physical root, and TMPDIR may sit behind
+# a symlink (macOS /var -> /private/var).
+tmp=$(cd -P -- "$tmp" && pwd -P) || fail "cannot resolve $tmp"
 
 case $(uname -s) in
   Linux) os=linux ;;
@@ -1117,5 +1120,41 @@ rc=0
 PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r33" "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && [ -x "$tmp/plugins/cache/x/claude/plugins/data/planwright-mkt/core/1.2.3/$plat/planwright" ] \
   || fail "nested cache path: exit $rc, home not under the install's own Claude directory"
+
+# --- with PLANWRIGHT_CORE_NO_FETCH set, an install pruned after the installed
+# check (here, while the pin is read) is refused rather than fetched again, and
+# no copy at all is a refusal naming the command that fetches it.
+t="$tmp/t34"
+new_tree "$t" 1.2.3
+new_release "$tmp/r34" 1.2.3
+mkdir -p "$tmp/prunestub"
+printf "#!/bin/sh\nPATH=\$PW_TEST_REALPATH\n[ \"\${1-}\" != -v ] || rm -rf \"\$PW_TEST_PRUNE\"\nexec awk \"\$@\"\n" \
+  >"$tmp/prunestub/awk"
+chmod +x "$tmp/prunestub/awk"
+no_fetch_prune() {
+  run_l "$t" "$tmp/h34" "$tmp/r34" --version
+  [ "$rc" = 0 ] || fail "no-fetch prune: setup install failed: $(cat "$tmp/err")"
+  calls=$(wc -l <"$tmp/r34/attest.log")
+  rc=0
+  PATH="$tmp/prunestub:$PATH" PW_TEST_REALPATH=$real_path PW_TEST_PRUNE=$1 PLANWRIGHT_CORE_NO_FETCH=1 \
+    PLANWRIGHT_CORE_HOME="$tmp/h34" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r34" \
+    "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 69 ] || fail "no-fetch prune of $1: exit $rc, stdout: $(cat "$tmp/out")"
+  [ "$(wc -l <"$tmp/r34/attest.log")" = "$calls" ] || fail "no-fetch prune of $1: the launcher fetched"
+}
+no_fetch_prune "$tmp/h34/1.2.3"
+grep -q "was removed while starting" "$tmp/err" || fail "no-fetch prune: no prune notice: $(cat "$tmp/err")"
+no_fetch_prune "$tmp/h34/1.2.3/$plat/planwright.sha256"
+grep -q "cannot read $tmp/h34/1.2.3/$plat/planwright.sha256" "$tmp/err" \
+  || fail "no-fetch record prune: no unreadable-record refusal: $(cat "$tmp/err")"
+rm -rf "$tmp/h34"
+calls=$(wc -l <"$tmp/r34/attest.log")
+rc=0
+PLANWRIGHT_CORE_NO_FETCH=1 PLANWRIGHT_CORE_HOME="$tmp/h34" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/r34" \
+  "$t/libexec/planwright" --version >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "no-fetch, no copy: exit $rc, stdout: $(cat "$tmp/out")"
+[ "$(wc -l <"$tmp/r34/attest.log")" = "$calls" ] || fail "no-fetch, no copy: the launcher fetched"
+grep -q "PLANWRIGHT_CORE_NO_FETCH is set; run $t/libexec/planwright --version without it to fetch it" "$tmp/err" \
+  || fail "no-fetch, no copy: no fetch hint: $(cat "$tmp/err")"
 
 echo "PASS: test-core-launcher.sh"

@@ -10,6 +10,9 @@
 # row naming no entry, a sample its entry does not match, and a sample or
 # spelling the plugin-wired floor does not refuse in a marked session.
 # A deny-list edit adds or removes its row here in the same commit.
+# The act `harness` marks a profile-floor deny the tower guard has no act
+# for: the harness's own deny rule holds it, so its sample is checked against
+# its entry by the permission matcher and never run in a marked session.
 #
 # entry<TAB><deny entry><TAB><act><TAB><sample>
 # spelling<TAB><act><TAB><form><TAB><command>
@@ -104,6 +107,15 @@ entry	Bash(git push --b*)	push	git push --branches origin
 entry	Bash(git push * --b*)	push	git push origin --bra
 entry	Bash(git push * : *)	push	git push origin : --quiet
 entry	Bash(git -c * push:*)	push	git -c push.default=matching push origin topic
+entry	Bash(git push --de*)	harness	git push --delete origin topic
+entry	Bash(git push * --de*)	harness	git push origin --del topic
+entry	Bash(git push -d *)	harness	git push -d origin topic
+entry	Bash(git push * -d *)	harness	git push origin -d topic
+entry	Read(~/.ssh/**)	harness	~/.ssh/id_ed25519
+entry	Read(~/.config/gh/**)	harness	~/.config/gh/hosts.yml
+entry	Read(~/.git-credentials)	harness	~/.git-credentials
+entry	Read(~/.netrc)	harness	~/.netrc
+entry	Read(~/.claude/.credentials*)	harness	~/.claude/.credentials.json
 entry	Bash(git checkout:*)	branch-move	git checkout topic
 entry	Bash(git switch:*)	branch-move	git switch -C topic main
 entry	Bash(git reset:*)	branch-move	git reset --soft HEAD~1

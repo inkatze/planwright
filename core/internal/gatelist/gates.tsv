@@ -1,0 +1,12 @@
+# Every human gate the human-gates list names, with what holds it: the floor
+# (one of its four kinds), the forge's rules, a typed verb's validation, an
+# operator approval record, or an open gap naming its intended home. One row a
+# gate: `<act><TAB><holder><TAB><name><TAB><note>`, the act as the list words it.
+# The gatelist package's tests fail when a gate of that list has no row here.
+Authorizing a PR merge	floor	merge	a merge no merge setting turned on is the floor's; the merge verb admits only what a setting does
+Signing off a Needs-sign-off finding	verb	pr-review	the review verb posts comment reviews only, so no session approves a pull request
+Signing off a spec at kickoff	approval	kickoff-publish	a signed spec branch is published on the sign-off record for that branch and commit, once; no verb writes a record
+Publishing a release	verb	release-create	the release check: the tag push and the release creation pass only for a release worker whose launch record names the version, once the forge shows that release's pull request merged
+Force-pushing a branch outside the protected set	floor	force-push-or-delete	a rewrite of any branch but the session's own unit branch is the floor's; the push verb rewrites none
+Purging a leaked secret from history	floor	force-push-or-delete	a purge rewrites published history, and touches a secret
+Rewriting main, a protected branch, or a spec branch	floor	force-push-or-delete	the forge's rules on the default branch hold it too, read by planwright doctor forge-rules

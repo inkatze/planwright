@@ -1,0 +1,8 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+bad-name	1	name	cksum:4294967295:0	1	name	cksum:4294967295:0	same
+flight	1	name	cksum:4294967295:0	1	name	cksum:4294967295:0	same
+leading-hyphen	1	name	cksum:4294967295:0	1	name	cksum:4294967295:0	same
+no-args	1	usage	cksum:4294967295:0	1	usage	cksum:4294967295:0	same
+not-a-checkout	1	branch	cksum:4294967295:0	1	branch	cksum:4294967295:0	same
+too-long	1	name	cksum:4294967295:0	1	name	cksum:4294967295:0	same
+two-args	1	usage	cksum:4294967295:0	1	usage	cksum:4294967295:0	same

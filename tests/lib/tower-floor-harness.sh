@@ -87,7 +87,7 @@ map_check() {
 
 # act_check <map> — 0 when every row names one of the acts the suites run
 # (TOWER_ACTS) and every act has an entry row; prints each mismatch.
-TOWER_ACTS='pr-merge flip base-merge rewrite ref-surgery mcp-write worktree push branch-move stash-write'
+TOWER_ACTS='pr-merge flip base-merge rewrite ref-surgery mcp-write worktree push branch-move stash-write harness'
 act_check() {
   local rc=0 kind a b act
   while IFS="$TAB" read -r kind a b _; do
@@ -111,6 +111,37 @@ act_check() {
         rc=1
       }
   done
+  return "$rc"
+}
+
+# harness_check <map> — 0 when every harness row's sample is denied by its own
+# entry through the permission matcher; prints each row that is not. A
+# harness row is a profile-floor deny the tower guard gives no act for, held
+# by the harness's deny rule alone. A `~/` sample is read under a fixture home.
+harness_check() {
+  local rc=0 kind entry act sample got home=/home/fixture
+  while IFS="$TAB" read -r kind entry act sample; do
+    [ "$kind" = entry ] && [ "$act" = harness ] || continue
+    case $entry in
+      Bash\(*)
+        pm_load_rules "$entry" '' ''
+        got=$(pm_decide "$sample")
+        ;;
+      Read\(*)
+        pm_load_rules "$entry" '' '' || true
+        got=$(
+          PM_HOME=$home PM_CWD=$home/work PM_SETTINGS_DIR=$home/settings
+          pm_path_compile
+          pm_decide_path Read "${sample/#\~/$home}"
+        )
+        ;;
+      *) got="a kind no harness check reads" ;;
+    esac
+    [ "$got" = deny ] || {
+      printf '%s\n' "harness row not denied by its entry: $entry: $sample ($got)"
+      rc=1
+    }
+  done <"$1"
   return "$rc"
 }
 
