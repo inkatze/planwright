@@ -859,6 +859,25 @@ func TestTheFloorKnowsEveryCatalogSource(t *testing.T) {
 	}
 }
 
+// A file system that ignores case reaches a credential source by any
+// spelling of its name, so the check does too.
+func TestCredentialPathIgnoresCase(t *testing.T) {
+	for _, c := range []struct {
+		path    string
+		certain bool
+	}{
+		{"/home/u/.config/GH/hosts.yml", true},
+		{"/home/u/.Git-Credentials", true},
+		{"/home/u/.NETRC", true},
+		{"/home/u/.config/GitHub-Copilot/apps.json", false},
+		{"/home/u/.Docker/Config.json", false},
+	} {
+		if hit, certain := credentialPath(c.path, true); !hit || certain != c.certain {
+			t.Errorf("%s: hit %v, certain %v; want a hit, certain %v", c.path, hit, certain, c.certain)
+		}
+	}
+}
+
 // A long script of shown writes is read whole: none of the writes reaches
 // the floor, and a floor act after the last of them still does. A test may
 // not time the reading on the real clock, so its allocations bound it
