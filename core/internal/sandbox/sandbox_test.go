@@ -258,6 +258,20 @@ func TestASiblingWorktreeInsideTheSessionsIsRefused(t *testing.T) {
 	}
 }
 
+// Mission control may not write its checkout, so a sibling worktree inside it
+// stays unwritable and the launch is not refused for it.
+func TestMissionControlRendersBesideANestedSibling(t *testing.T) {
+	s := mc
+	s.Siblings = []Sibling{{GitDir: "/repo/.git/worktrees/t7", Worktree: "/repo/.claude/worktrees/t7"}}
+	b, err := Render(s, capable)
+	if err != nil {
+		t.Fatalf("mission control beside a nested sibling: %v", err)
+	}
+	if f := Check(b, s, capable); len(f) != 0 {
+		t.Errorf("the profile fails its own check: %v", f)
+	}
+}
+
 // A primary checkout's .git is its shared git directory, which its commits
 // write: only a linked worktree's .git file is denied.
 func TestAPrimaryCheckoutKeepsItsGitDirectoryWritable(t *testing.T) {

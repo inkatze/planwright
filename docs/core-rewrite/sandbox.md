@@ -24,8 +24,11 @@ data home) and the host's capability row:
   its commits write, so it stays writable). Every other worktree's git
   directory, as the launch lists them, is denied too, as are the step records
   under `.claude/steps` and the core's data home. A worktree the launch lists
-  inside the session's own is refused, since the session could write its
-  `.git` pointer.
+  inside a worker's own is refused, since the worker could write its `.git`
+  pointer; mission control writes no worktree, so it is not refused. The
+  launch passes resolved paths, compared as text, so a linked or aliased
+  spelling of a worktree is not caught, and a worktree made after launch is
+  not in the list.
 - **Submodules are not held.** A session can write a submodule's `.git` file
   to point at a git directory anywhere it writes, so the profile cannot deny
   every submodule configuration. The core's own git runs instead with

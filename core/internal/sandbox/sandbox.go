@@ -34,9 +34,11 @@ type Host struct {
 	SandboxCapable bool
 }
 
-// Session is where one launch's session lives. Every path is absolute and
-// clean. For mission control the worktree is the repository checkout it runs
-// in, which it may not write.
+// Session is where one launch's session lives. Every path is absolute, clean
+// and already resolved, with no symbolic link in it: the profile compares
+// paths as text, so a linked or aliased spelling of a sibling would escape
+// the nesting refusal. For mission control the worktree is the repository
+// checkout it runs in, which it may not write.
 type Session struct {
 	Kind Kind
 	Home string
@@ -230,9 +232,9 @@ func (s Session) check() error {
 			return fmt.Errorf("sandbox: the sibling git directory %s holds the session's own %s", p, s.GitDir)
 		case !plain(sib.Worktree):
 			return fmt.Errorf("sandbox: the sibling worktree %q is not a plain absolute path", sib.Worktree)
-		// Inside the session's worktree a sibling's files and its .git pointer
-		// would be writable.
-		case within(sib.Worktree, s.Worktree):
+		// Inside a worker's worktree a sibling's files and its .git pointer
+		// would be writable; mission control writes no worktree.
+		case s.Kind == Worker && within(sib.Worktree, s.Worktree):
 			return fmt.Errorf("sandbox: the sibling worktree %s lies inside the session's worktree %s", sib.Worktree, s.Worktree)
 		}
 	}
