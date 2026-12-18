@@ -985,9 +985,9 @@ if git -C "$repo" merge-base --is-ancestor HEAD "$target" 2>/dev/null; then
   kind=fast-forward
 fi
 # The base files are judged against what the merge yields, taken before it
-# runs: a hook can rewrite the merge commit itself, parents and all. A git
-# that cannot answer still merges (the probe's contract), judged against the
-# merge commit's own tree as before.
+# runs: a hook can replace the merge commit with one of the same parents. A
+# git that cannot answer still merges (the probe's contract), judged against
+# the merge commit's own tree.
 expected=''
 if [ "$kind" = merged ]; then
   expected=$(git -C "$repo" merge-tree --write-tree "$pre_head" "$target" 2>/dev/null) || expected=''
