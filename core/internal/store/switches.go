@@ -49,6 +49,9 @@ type Switch struct {
 	Held bool
 	// Reported says the first step's slice report is recorded.
 	Reported bool
+	// Version is the slice's check as its shadow record judges it; empty
+	// until one is recorded.
+	Version string
 	// Window is nil when no window is open.
 	Window *Window
 }
@@ -58,6 +61,8 @@ type SwitchWrite struct {
 	State    string
 	Held     bool
 	Reported bool
+	// Version, when set, replaces the recorded one; empty keeps it.
+	Version string
 	// EndWindow closes the open window for good; Raise marks it raised.
 	EndWindow bool
 	Raise     bool
@@ -161,9 +166,11 @@ func (s *Store) UpdateSwitch(ctx context.Context, slice string, use *ApprovalUse
 		if err != nil || w == nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO live_switches (slice, state, held, reported, at) VALUES (?,?,?,?,?)
+		version := sql.NullString{String: w.Version, Valid: w.Version != ""}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO live_switches (slice, state, held, reported, version, at) VALUES (?,?,?,?,?,?)
 			ON CONFLICT (slice) DO UPDATE SET state=excluded.state, held=excluded.held, reported=excluded.reported,
-			at=excluded.at`, slice, w.State, w.Held, w.Reported, now.Unix()); err != nil {
+			version=coalesce(excluded.version, live_switches.version), at=excluded.at`,
+			slice, w.State, w.Held, w.Reported, version, now.Unix()); err != nil {
 			return err
 		}
 		mark := ""
@@ -201,8 +208,8 @@ func (s *Store) UpdateSwitch(ctx context.Context, slice string, use *ApprovalUse
 // readSwitch reads a switch with its open window, whose id it also returns.
 func readSwitch(ctx context.Context, tx *sql.Tx, slice string) (Switch, int64, error) {
 	sw := Switch{State: SwitchOff}
-	err := tx.QueryRowContext(ctx, "SELECT state, held, reported FROM live_switches WHERE slice=?", slice).
-		Scan(&sw.State, &sw.Held, &sw.Reported)
+	err := tx.QueryRowContext(ctx, "SELECT state, held, reported, coalesce(version,'') FROM live_switches WHERE slice=?", slice).
+		Scan(&sw.State, &sw.Held, &sw.Reported, &sw.Version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sw, 0, err
 	}

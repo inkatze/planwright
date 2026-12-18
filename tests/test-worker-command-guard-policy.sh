@@ -23,9 +23,9 @@ OUT_DIR=$CORPUS_OUTSIDE
 STATE=$CORPUS_BOX/state
 GIT_ISO=("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1")
 
-# under <record>: the hook reads this record from here on.
+# under <record> [<scope>]: the hook reads this record, and that launch scope, from here on.
 under() {
-  HOOK_ENV=("${GIT_ISO[@]}" "PLANWRIGHT_WORKER_SESSION_RECORD=$1")
+  HOOK_ENV=("${GIT_ISO[@]}" "PLANWRIGHT_WORKER_SESSION_RECORD=$1" ${2:+"PLANWRIGHT_WORKER_SCOPE=$2"})
 }
 # record_with <name> <policy> [<field=value>...]: a copy of the
 # both-arms record with the policy replaced and the named fields replaced or
@@ -134,6 +134,336 @@ assert_allow "F1.3: the recorded PR base is what the merge must name" "git merge
 assert_defer "F1.3: and nothing else" "git merge origin/main" Bash "$WT"
 under "$(record_with ob-stacked own-branch stack_base=origin/feat/base)"
 assert_defer "F1.3: a stacked base the record names still prompts here" "git merge origin/feat/base" Bash "$WT"
+
+echo "### The base sync: worker_base_merge allow carries it under every policy value"
+GITDIR=$(corpus_git rev-parse --absolute-git-dir)
+BASE_TIP=$(corpus_git rev-parse origin/main)
+# A commit of its own: origin/other and origin/main share the sandbox's one commit.
+OTHER_TIP=$(corpus_git -c user.name=corpus -c user.email=corpus@example.invalid commit-tree -m other 'HEAD^{tree}')
+SYNC=$REPO_ROOT/scripts/converge-sync-main.sh
+MERGE_TEST=$REPO_ROOT/scripts/base-merge-test.sh
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_allow "base sync [$p]: git merge of the PR base" "git merge origin/main" Bash "$WT"
+  assert_allow "base sync [$p]: git merge --no-commit --no-ff of the PR base" \
+    "git merge --no-commit --no-ff origin/main" Bash "$WT"
+  assert_allow "base sync [$p]: git merge --abort with no merge in progress" "git merge --abort" Bash "$WT"
+  printf '%s\n' "$BASE_TIP" >"$GITDIR/MERGE_HEAD"
+  assert_allow "base sync [$p]: git merge --abort of a base merge in progress" "git merge --abort" Bash "$WT"
+  rm -f "$GITDIR/MERGE_HEAD"
+  assert_allow "base sync [$p]: the abort-then-merge chain workers run" \
+    "git merge --abort; git status --short; git merge --no-commit --no-ff origin/main" Bash "$WT"
+  assert_allow "base sync [$p]: the sync script by its literal installed path" "$SYNC" Bash "$WT"
+  assert_allow "base sync [$p]: the sync script with a need, quoted" "'$SYNC' --need 'stale test'" Bash "$WT"
+  assert_allow "base sync [$p]: the sync script naming its own worktree" "$SYNC $WT" Bash "$WT"
+  assert_allow "base sync [$p]: the sync script through bash" "bash $SYNC" Bash "$WT"
+done
+
+echo "### The base sync: near misses keep their verdict"
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_defer "base sync [$p]: another ref" "git merge --no-commit --no-ff origin/other" Bash "$WT"
+  assert_defer "base sync [$p]: a local branch" "git merge --no-commit --no-ff other" Bash "$WT"
+  assert_defer "base sync [$p]: FETCH_HEAD" "git merge --no-commit --no-ff FETCH_HEAD" Bash "$WT"
+  assert_defer "base sync [$p]: -X theirs" "git merge --no-commit -X theirs origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: -Xours" "git merge -Xours origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: --strategy-option" "git merge --strategy-option=ours origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: -s ours" "git merge --no-commit -s ours origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: --strategy=ours" "git merge --strategy=ours origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: --no-verify" "git merge --no-verify origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: --squash" "git merge --squash origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: --continue" "git merge --continue" Bash "$WT"
+  assert_defer "base sync [$p]: --quit" "git merge --quit" Bash "$WT"
+  assert_defer "base sync [$p]: --abort with another word" "git merge --abort origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: a merge carrying a push" \
+    "git merge --no-commit --no-ff origin/main && git push origin $CORPUS_UNIT_BRANCH" Bash "$WT"
+  assert_defer "base sync [$p]: a merge and a push of main" \
+    "git merge origin/main; git push origin HEAD:main" Bash "$WT"
+  assert_defer "base sync [$p]: git -C into the worktree" \
+    "git -C $WT merge --no-commit --no-ff origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: a git config prefix" "git -c merge.ff=true merge origin/main" Bash "$WT"
+  assert_defer "base sync [$p]: from another worktree of the repository" \
+    "git merge --no-commit --no-ff origin/main" Bash "$CORPUS_BOX/main"
+  assert_defer "base sync [$p]: the abort from another worktree" "git merge --abort" Bash "$CORPUS_BOX/main"
+  printf '%s\n' "$OTHER_TIP" >"$GITDIR/MERGE_HEAD"
+  assert_defer "base sync [$p]: the abort of a merge of another ref" "git merge --abort" Bash "$WT"
+  rm -f "$GITDIR/MERGE_HEAD"
+  assert_defer "base sync [$p]: the sync script aimed at another checkout" "$SYNC $CORPUS_BOX/main" Bash "$WT"
+  assert_defer "base sync [$p]: the sync script run from another checkout" "$SYNC" Bash "$CORPUS_BOX/main"
+  assert_defer "base sync [$p]: the sync script aimed at another repository" "bash $SYNC $CORPUS_BOX/other" Bash "$WT"
+  assert_defer "base sync [$p]: the sync script with two targets" "$SYNC $WT $WT" Bash "$WT"
+  assert_defer "base sync [$p]: the sync script with an ssh-command prefix" \
+    "GIT_SSH_COMMAND='ssh -o BatchMode=yes' $SYNC" Bash "$WT"
+  assert_defer "base sync [$p]: the sync script through an unexpanded root" \
+    "\$CLAUDE_PLUGIN_ROOT/scripts/converge-sync-main.sh" Bash "$WT"
+done
+under "$(record_with bs-deny scratch worker_base_merge=deny)"
+assert_defer "base sync: worker_base_merge deny keeps the merge prompting" \
+  "git merge --no-commit --no-ff origin/main" Bash "$WT"
+assert_defer "base sync: worker_base_merge deny keeps the abort prompting" "git merge --abort" Bash "$WT"
+under "$(record_with bs-nolog scratch audit_log_home=)"
+assert_defer "base sync: no audit-log home, no base merge" "git merge --no-commit --no-ff origin/main" Bash "$WT"
+under "$(record_with bs-nobase scratch pr_base=)"
+assert_defer "base sync: no PR base recorded, no base merge" "git merge --no-commit --no-ff origin/main" Bash "$WT"
+under "$(record_with bs-scratch scratch)"
+corpus_git switch -q other
+assert_defer "base sync: off the unit branch, no merge" "git merge --no-commit --no-ff origin/main" Bash "$WT"
+assert_defer "base sync: off the unit branch, no abort" "git merge --abort" Bash "$WT"
+assert_defer "base sync: off the unit branch, no sync script" "$SYNC" Bash "$WT"
+assert_defer "base sync: off the unit branch, no merge test" "$MERGE_TEST --check" Bash "$WT"
+corpus_git switch -q "$CORPUS_UNIT_BRANCH"
+
+echo "### The base sync: the spellings that prompted at work"
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_allow "base sync [$p]: the sync script behind a step-context prefix, a read-only trailer after" \
+    "PLANWRIGHT_STEP_UNIT_KIND=flight $SYNC; echo exit=\$?; git log --oneline -3" Bash "$WT"
+done
+under "$(record_with bs-scratch scratch)"
+assert_allow "base sync: every step-context field the runner exports" \
+  "PLANWRIGHT_STEP_UNIT_KIND=flight PLANWRIGHT_STEP_SPEC= PLANWRIGHT_STEP_TASK_IDS= PLANWRIGHT_STEP_WORKTREE=$WT $SYNC && git status --short" Bash "$WT"
+assert_defer "base sync: a GIT_ prefix" "GIT_DIR=.git $SYNC" Bash "$WT"
+assert_defer "base sync: a PATH prefix" "PATH=/usr/bin $SYNC" Bash "$WT"
+assert_defer "base sync: an LD_ prefix" "LD_PRELOAD=x.so $SYNC" Bash "$WT"
+assert_defer "base sync: a step-context prefix then a GIT_ one" "PLANWRIGHT_STEP_UNIT_KIND=flight GIT_DIR=.git $SYNC" Bash "$WT"
+assert_defer "base sync: a step-context name outside the fields" "PLANWRIGHT_STEP_ROOT=x $SYNC" Bash "$WT"
+assert_defer "base sync: a unit kind outside the grammar" "PLANWRIGHT_STEP_UNIT_KIND=evil $SYNC" Bash "$WT"
+assert_defer "base sync: a step worktree elsewhere" "PLANWRIGHT_STEP_WORKTREE=$CORPUS_BOX/main $SYNC" Bash "$WT"
+assert_defer "base sync: an expanded step-context value" "PLANWRIGHT_STEP_SPEC=\$HOME $SYNC" Bash "$WT"
+assert_defer "base sync: a step-context prefix on another command" "PLANWRIGHT_STEP_UNIT_KIND=flight git status" Bash "$WT"
+assert_defer "base sync: a trailer that writes outside" \
+  "PLANWRIGHT_STEP_UNIT_KIND=flight $SYNC; echo exit=\$? > $OUT_DIR/x" Bash "$WT"
+assert_defer "base sync: a trailer that pushes" \
+  "PLANWRIGHT_STEP_UNIT_KIND=flight $SYNC; git push origin $CORPUS_UNIT_BRANCH" Bash "$WT"
+assert_defer "base sync: the raw offload freshness merge over ssh" \
+  "ssh offload-host -- 'flock /tmp/checks.lock bash -lc \"cd /workspace && git fetch -q origin $CORPUS_UNIT_BRANCH main && git checkout -q -f $BASE_TIP && git -c user.name=offload-check -c user.email=offload-check@invalid merge -q --no-edit FETCH_HEAD~0 origin/main 2>&1; git fetch -q origin main && git -c user.name=offload-check -c user.email=offload-check@invalid merge -q --no-edit FETCH_HEAD && git log -1 --format=%H%n%P && git rev-parse HEAD^{tree} && pnpm install --frozen-lockfile >/tmp/install.log 2>&1; pnpm tsc -b lib && pnpm vitest run spec\"'" Bash "$WT"
+assert_defer "base sync: a detached checkout and merge in the worktree" \
+  "git checkout -q -f $BASE_TIP && git merge -q --no-edit origin/main" Bash "$WT"
+
+echo "### The base-merge test helper: bound to the session record"
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_allow "merge test [$p]: the check task" "$MERGE_TEST --check" Bash "$WT"
+  assert_allow "merge test [$p]: one test file" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+  assert_allow "merge test [$p]: a task offloaded, with a timeout" \
+    "$MERGE_TEST --task lint --host offload-1 --timeout 900" Bash "$WT"
+  assert_allow "merge test [$p]: behind a step-context prefix, a read-only trailer after" \
+    "PLANWRIGHT_STEP_UNIT_KIND=flight $MERGE_TEST --check; echo exit=\$?" Bash "$WT"
+  assert_allow "merge test [$p]: its usage" "$MERGE_TEST --help" Bash "$WT"
+done
+under "$(record_with bs-scratch scratch)"
+assert_defer "merge test: no command kind" "$MERGE_TEST" Bash "$WT"
+assert_defer "merge test: two command kinds" "$MERGE_TEST --check --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test: a positional target" "$MERGE_TEST --check $CORPUS_BOX/main" Bash "$WT"
+assert_defer "merge test: a head given as an argument" "$MERGE_TEST --check --head $BASE_TIP" Bash "$WT"
+assert_defer "merge test: a test outside tests/" "$MERGE_TEST --test /tmp/x.sh" Bash "$WT"
+assert_defer "merge test: a test path climbing out" "$MERGE_TEST --test tests/../x.sh" Bash "$WT"
+assert_defer "merge test: a task name with a separator" "$MERGE_TEST --task 'a;b'" Bash "$WT"
+assert_defer "merge test: a host read as an ssh option" "$MERGE_TEST --check --host -oProxyCommand=x" Bash "$WT"
+assert_defer "merge test: run from another checkout" "$MERGE_TEST --check" Bash "$CORPUS_BOX/main"
+assert_defer "merge test: an unexpanded word" "$MERGE_TEST --task \$TASK" Bash "$WT"
+
+echo "### The base-sync scripts: the polish forks, fail closed"
+# Z1: a test file the branch added or changed runs only behind a prompt.
+printf 'exit 0\n' >"$WT/tests/test-evil.sh"
+corpus_git add tests/test-evil.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m evil
+assert_defer "Z1: a test file only the unit branch holds" "$MERGE_TEST --test tests/test-evil.sh" Bash "$WT"
+assert_defer "Z1: and offloaded" "$MERGE_TEST --test tests/test-evil.sh --host offload-1" Bash "$WT"
+assert_allow "Z1: a test file the branch leaves alone" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+corpus_git reset -q --hard HEAD~1
+# Z1, a file the base holds: make the base hold it, then edit it on the branch.
+printf 'exit 0\n' >"$WT/tests/test-held.sh"
+corpus_git add tests/test-held.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m held
+corpus_git update-ref refs/remotes/origin/main HEAD
+assert_allow "Z1: a test file the base holds, left alone" "$MERGE_TEST --test tests/test-held.sh" Bash "$WT"
+printf 'exit 1\n' >"$WT/tests/test-held.sh"
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -am edit
+assert_defer "Z1: a test file the base holds, edited on the branch" "$MERGE_TEST --test tests/test-held.sh" Bash "$WT"
+corpus_git update-ref refs/remotes/origin/main "$BASE_TIP"
+corpus_git reset -q --hard HEAD~2
+# Z2: worker_base_merge deny, or no audit log, keeps both scripts prompting.
+under "$(record_with bs-deny scratch worker_base_merge=deny)"
+assert_defer "Z2: the sync script under worker_base_merge deny" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test under worker_base_merge deny" "$MERGE_TEST --check" Bash "$WT"
+under "$(record_with bs-nolog scratch audit_log_home=)"
+assert_defer "Z2: the sync script with no audit log" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no audit log" "$MERGE_TEST --check" Bash "$WT"
+# No record naming the worktree leaves worker_base_merge and the audit log unread.
+under "$STATE/absent.record"
+assert_defer "Z2: the sync script with no session record" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no session record" "$MERGE_TEST --check" Bash "$WT"
+assert_allow "Z2: the merge test's usage with no session record" "$MERGE_TEST --help" Bash "$WT"
+under "$(record_with bs-nowt scratch worktree_root=)"
+assert_defer "Z2: the sync script with no recorded worktree" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no recorded worktree" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+# Z3: only at the command's top level.
+under "$(record_with bs-scratch scratch)"
+assert_defer "Z3: the sync script inside fish -c" "fish -c '$SYNC'" Bash "$WT"
+assert_defer "Z3: the merge test inside fish -c" "fish -c '$MERGE_TEST --check'" Bash "$WT"
+# Z4: the sync merges, so a write after it could follow a symlink it brought in.
+under "$OB"
+assert_defer "Z4: the sync script then a write-redirect" "$SYNC; echo x > build/out.txt" Bash "$WT"
+assert_defer "Z4: the sync script then a touch" "$SYNC && touch build/x" Bash "$WT"
+assert_defer "Z4: a write then the sync script" "touch build/x && $SYNC" Bash "$WT"
+assert_defer "Z4: the sync script then a repository script" "$SYNC && bash tests/ok.sh" Bash "$WT"
+assert_allow "Z4: the sync script with read-only segments" "$SYNC; echo exit=\$?; git log --oneline -3" Bash "$WT"
+# A commit earlier in the command changes HEAD after the guard read it, so the
+# merge test's untouched-test-file check would read the old tree.
+assert_allow "merge test after an act: the commit alone passes the own-branch arm" "git commit -qam x" Bash "$WT"
+assert_defer "merge test after an act: a commit, &&" "git commit -qam x && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a commit, ;" "git commit -qam x; $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: an add and a commit" \
+  "git add tests/test-x.sh && git commit -qm x && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a repository script" "bash tests/ok.sh && $MERGE_TEST --check" Bash "$WT"
+assert_defer "merge test after an act: a fetch" "git fetch origin && $MERGE_TEST --check" Bash "$WT"
+assert_defer "merge test after an act: the sync script" "$SYNC && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test after an act: a base merge" \
+  "git merge --no-edit origin/main && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+# An act anywhere in the command can land before the test reads HEAD: run
+# beside it, after it in a loop, or after it in sequence.
+assert_defer "merge test beside an act: a commit in the background" \
+  "$MERGE_TEST --test tests/test-x.sh & git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit in a pipeline" \
+  "$MERGE_TEST --test tests/test-x.sh | git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit in a |& pipeline" \
+  "$MERGE_TEST --test tests/test-x.sh |& git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit later in a loop" \
+  "while true; do $MERGE_TEST --test tests/test-x.sh; git commit -qam x; done" Bash "$WT"
+assert_defer "merge test before an act: a commit after it" \
+  "$MERGE_TEST --test tests/test-x.sh && git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: an own-unit push after it" \
+  "$MERGE_TEST --check; git push origin $CORPUS_UNIT_BRANCH" Bash "$WT"
+assert_defer "merge test beside an act: an own-unit push before it" \
+  "git push origin $CORPUS_UNIT_BRANCH && $MERGE_TEST --check" Bash "$WT"
+assert_allow "merge test with read-only segments after it" \
+  "$MERGE_TEST --test tests/test-x.sh; echo exit=\$?; git status --short" Bash "$WT"
+# The first test runs the gate, which could commit before the second reads HEAD.
+assert_defer "merge test beside another: in sequence" \
+  "$MERGE_TEST --check; $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test beside another: in the background" \
+  "$MERGE_TEST --check & $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+# A while or until loop runs the call again after a later commit; the walk sees it once.
+assert_defer "merge test in a while body" "while true; do $MERGE_TEST --check; done" Bash "$WT"
+assert_defer "merge test in an until body" "until false; do $MERGE_TEST --test tests/test-x.sh; done" Bash "$WT"
+assert_defer "merge test as a while condition" "while $MERGE_TEST --check; do :; done" Bash "$WT"
+assert_defer "sync script in a while body" "while true; do $SYNC; done" Bash "$WT"
+assert_allow "merge test in an if body" "if true; then $MERGE_TEST --check; fi" Bash "$WT"
+assert_allow "merge test after a finished while loop" "while false; do echo x; done; $MERGE_TEST --check" Bash "$WT"
+# The repository's own copy, where the base commits it (planwright's own
+# checkout): its run is the approved merge test, not a gate task that acts.
+cp "$MERGE_TEST" "$WT/scripts/base-merge-test.sh"
+corpus_git add scripts/base-merge-test.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m merge-test
+corpus_git update-ref refs/remotes/origin/main HEAD
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_allow "merge test [$p]: the repository's copy, repo-relative, alone" \
+    "scripts/base-merge-test.sh --check" Bash "$WT"
+done
+under "$OB"
+assert_allow "merge test: the repository's copy by absolute path" \
+  "$WT/scripts/base-merge-test.sh --test tests/test-x.sh" Bash "$WT"
+assert_allow "merge test: the repository's copy through bash" "bash scripts/base-merge-test.sh --check" Bash "$WT"
+assert_defer "merge test: the repository's copy beside a commit" \
+  "scripts/base-merge-test.sh --check && git commit -qam x" Bash "$WT"
+assert_defer "merge test: the repository's copy after a commit" \
+  "git commit -qam x; scripts/base-merge-test.sh --check" Bash "$WT"
+corpus_git update-ref refs/remotes/origin/main "$BASE_TIP"
+corpus_git reset -q --hard HEAD~1
+
+echo "### The base merge: the spellings the fleet was prompted on"
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  for c in "git merge --no-edit origin/main" \
+    "git merge --no-ff --no-commit origin/main" \
+    "mise exec -- git merge --no-edit origin/main" \
+    "git merge --no-ff origin/main -m 'Merge origin/main'" \
+    "git merge origin/main --no-commit --no-ff" \
+    "git merge --no-ff --no-commit origin/main 2>&1 | tail -5; git diff --name-only --diff-filter=U" \
+    "git merge --no-edit origin/main 2>&1 | tail -3; git status --short | head" \
+    "git fetch origin main && git merge --no-commit --no-ff origin/main; git status --short | head -30" \
+    "cd $WT && git fetch origin main -q && git merge --no-edit origin/main" \
+    "LC_ALL=C git merge --no-edit origin/main" \
+    "LANG=C.UTF-8 mise exec -- git merge --no-ff --no-commit origin/main"; do
+    assert_allow "fleet spelling [$p]: $c" "$c" Bash "$WT"
+  done
+done
+under "$(record_with bs-scratch scratch)"
+for c in "LEFTHOOK_EXCLUDE=lint git merge --no-edit origin/main" \
+  "LEFTHOOK=0 git merge --no-edit origin/main" \
+  "LEFTHOOK=0 mise exec -- git merge --no-edit origin/main" \
+  "mise exec -- git merge -X theirs origin/main" \
+  "mise exec -- git merge -s ours origin/main" \
+  "mise exec -- git merge --no-edit origin/other" \
+  "mise exec node@20 -- git merge --no-edit origin/main" \
+  "mise exec node@20 git merge --no-edit origin/main" \
+  "mise exec --env=x git merge --no-edit origin/main" \
+  "mise exec -- git fetch origin" \
+  "mise exec -- git push origin $CORPUS_UNIT_BRANCH" \
+  "mise exec -- git merge --no-edit origin/main && touch build/x" \
+  "cd $CORPUS_BOX/main && git merge --no-edit origin/main" \
+  "git merge -X ours --no-edit origin/main"; do
+  assert_defer "fleet near miss: $c" "$c" Bash "$WT"
+done
+
+echo "### The base merge on a spec branch the launch names"
+corpus_git switch -q -c planwright/demo/amendment-2
+under "$(record_with sb-amend scratch spec_branch=planwright/demo/amendment-2)"
+for c in "git merge --no-ff --no-commit origin/main" "mise exec -- git merge --no-edit origin/main" "git merge --abort"; do
+  assert_allow "spec branch (record): $c" "$c" Bash "$WT"
+done
+for c in "git merge --no-edit origin/other" "git merge -X theirs origin/main" "git merge -s ours origin/main"; do
+  assert_defer "spec branch (record) near miss: $c" "$c" Bash "$WT"
+done
+assert_defer "spec branch (record): from another checkout" "git merge --no-edit origin/main" Bash "$CORPUS_BOX/main"
+under "$(record_with sb-kick scratch)" kickoff-demo
+assert_allow "spec branch (kickoff scope): the base merge" "git merge --no-edit origin/main" Bash "$WT"
+# An amendment kickoff's scope also reads as another spec's kickoff scope, which only
+# the policy guard's spec-root lookup tells apart, so it keeps the prompt.
+under "$(record_with sb-kick-a scratch)" kickoff-demo-a2
+assert_defer "spec branch: an amendment kickoff's scope" "git merge --no-edit origin/main" Bash "$WT"
+under "$(record_with sb-signoff-other scratch spec_branch=planwright/demo/spec)"
+assert_defer "spec branch: a record naming another spec branch" "git merge --no-edit origin/main" Bash "$WT"
+corpus_git switch -q -c planwright/demo/spec
+under "$(record_with sb-signoff scratch spec_branch=planwright/demo/spec)"
+for c in "git merge origin/main" "git merge --no-edit origin/main" "mise exec -- git merge --no-edit origin/main"; do
+  assert_allow "sign-off branch (record): $c" "$c" Bash "$WT"
+done
+for c in "git merge --no-commit origin/main" "git merge --no-ff origin/main" "git merge -m x origin/main" \
+  "git merge --abort" "git merge --no-edit origin/other"; do
+  assert_defer "sign-off branch (record) near miss: $c" "$c" Bash "$WT"
+done
+under "$(record_with sb-kick scratch)" kickoff-demo
+assert_allow "sign-off branch (kickoff scope): the catalog sign-off's spelling" \
+  "mise exec -- git merge --no-edit origin/main" Bash "$WT"
+assert_defer "sign-off branch (kickoff scope): --no-commit" "git merge --no-commit origin/main" Bash "$WT"
+under "$(record_with sb-kick-other scratch)" kickoff-other
+assert_defer "sign-off branch: another spec's kickoff scope" "git merge --no-edit origin/main" Bash "$WT"
+under "$(record_with sb-noscope scratch)"
+assert_defer "sign-off branch: no record field and no scope" "git merge --no-edit origin/main" Bash "$WT"
+# The record's spec_branch names only a spec PR branch, once.
+corpus_git switch -q planwright/demo/amendment-2
+f=$(record_with sb-dup scratch spec_branch=planwright/demo/amendment-2)
+printf 'spec_branch=planwright/demo/amendment-2\n' >>"$f"
+under "$f"
+assert_defer "spec branch: a record giving spec_branch twice" "git merge --no-edit origin/main" Bash "$WT"
+for b in planwright/flight/spec planwright/demo/task-2 feature/x; do
+  corpus_git switch -q -c "$b"
+  under "$(record_with "sb-bad-${b//\//-}" scratch spec_branch="$b")"
+  assert_defer "spec branch: a record naming $b" "git merge --no-edit origin/main" Bash "$WT"
+done
+# A kickoff scope names only its spec's spec PR branches.
+corpus_git switch -q planwright/flight/spec
+under "$(record_with sb-kick-flight scratch)" kickoff-flight
+assert_defer "spec branch: kickoff-flight on planwright/flight/spec" "git merge --no-edit origin/main" Bash "$WT"
+for b in planwright/demo/feature planwright/demo/amendment-2x; do
+  corpus_git switch -q -c "$b"
+  under "$(record_with sb-kick scratch)" kickoff-demo
+  assert_defer "spec branch: kickoff-demo on $b" "git merge --no-edit origin/main" Bash "$WT"
+done
+corpus_git switch -q "$CORPUS_UNIT_BRANCH"
 
 echo "### REQ-G1.8 — the unit branch is the record's, not the checkout's"
 under "$OB"

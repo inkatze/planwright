@@ -1,0 +1,1 @@
+- 2026-12-14 [planwright] Follow-up flight: spec_parse_printable in scripts/spec-parse.sh strips bytes 0x80-0x9f as C1 controls, which also removes UTF-8 continuation bytes, so a brief heading with an em dash reaches diagnostics as a broken sequence (the guard notice and the validator draft-parked warning among them). Pre-existing, cosmetic, outside the draft-park branch.

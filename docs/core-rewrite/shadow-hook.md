@@ -4,7 +4,10 @@ While the core's decision engine is being built, it runs beside the shell
 guards and decides nothing: at every tool call it works out what it would
 answer, writes that to its decision log, and says nothing to the harness. The
 shell guards still decide every call, so no session's permission outcome
-changes. The log is what a later go-live is judged on (core-rewrite REQ-H1.5).
+changes, save one: once the question check's live switch is on, a question
+bound for the operator that fails the check is returned to its session (see
+[The question check](#the-question-check)). The log is what a later go-live
+is judged on (core-rewrite REQ-H1.5).
 
 ## Where it is registered
 
@@ -23,8 +26,8 @@ their own and must not register it a second time
 ## What the entry script does
 
 `core-shadow-hook.sh <event>` hands the hook payload to
-`libexec/planwright hook <event>` and then exits 0 with nothing on stdout,
-whatever the executable did:
+`libexec/planwright hook <event>` and then exits 0, with nothing on stdout but
+the one refusal below, whatever the executable did:
 
 - It runs the launcher with `PLANWRIGHT_CORE_NO_FETCH` set, so a tool call
   never waits on a download. Until a verified executable is installed (the
@@ -33,17 +36,28 @@ whatever the executable did:
   `libexec/planwright --version` (see [delivery.md](delivery.md)), and
   proceeds.
 - It drops whatever the executable prints on stdout, so no decision can reach
-  the harness.
+  the harness, except a single line holding a `PreToolUse` refusal printed by
+  an executable that exited 0: the question check's return of a question. The
+  line must be exactly the refusal's fixed opening, a reason holding no quote
+  or backslash, and its fixed close, so no key can follow the refusal's own.
 - Any failure goes to stderr with its exit code, and the entry still exits 0.
   An older installed executable that does not know the `hook` verb exits 2,
   which the harness would read as a refusal of the call.
 
-The hook's `timeout` in `hooks.json` stays above the `core_hook_time_limit`
-setting, so a slow decision is the core's to end, by asking.
+The launcher stops an executable still running a short grace past
+`core_hook_time_limit` and denies the call, and the entry drops its answer.
+The executable ends first: from the call's start, the engine's decision and
+the question check's rules read share one `core_hook_time_limit`, the read
+stopping short of it by one write's wait on the store's lock
+(`core_store_busy_timeout`, at most half the limit) so the call's log writes
+keep their time, and the whole call, its store writes included, ends a
+margin inside the launcher's grace. The launcher reads the limit from the defaults file alone, so a limit
+raised in another layer is cut at the default's bound.
 
 ## What a logged decision holds
 
-Each call adds one line to `decisions.jsonl` in the store, indexed by the
+Each call adds one line to `decisions.jsonl` in the store (a question call
+adds a second, below), indexed by the
 store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
@@ -71,6 +85,32 @@ engine asks about.
 
 A payload that cannot be read, or is longer than the hook reads, is logged as
 an ask of class `unreadable`.
+
+## The question check
+
+An `AskUserQuestion` call, the selector a session asks the operator through
+or mission control relays, also passes the question check
+(`core/internal/question`, core-rewrite REQ-E1.11). It applies the rules of
+`doctrine/interaction-style.rules` whose test arm names
+`core/internal/question/question.go`, read from the installed planwright
+root through `scripts/rule-block.sh`, so a change to the block changes the
+check. Its entry sits beside the engine's for the same call, with event
+`question`, tier and class `question-check`, outcome `allow` or `deny`, and
+the reasons a refused question is returned with. A check that cannot read its
+rules logs an `ask` naming why, and while live returns every question. A block
+naming a rule this build has no judge for is judged by the rules it knows, the
+unknown one named in the entry, and keeps the check in shadow: it holds
+nothing and feeds no window. The report does not count these entries.
+
+The check is logged always and holds a question only while its live switch is
+on. Each question records the executable's build and the digest of the rules
+it was judged by as the switch's version; a different version, a new release
+or a changed block, returns the check to shadow
+([live-switch.md](live-switch.md)). Once live, a refused question is answered
+with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
+never shown to the operator. Once that answer is written the executable exits
+0 whatever else failed in the call, naming the failure on stderr, so the
+entry passes the answer on.
 
 ## A call the harness refused
 

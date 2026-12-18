@@ -205,7 +205,8 @@ mise run check      # the full local equivalent of the CI gate
 - the live switch every such slice merges behind, off until the core turns it
   on, described in [core-rewrite/live-switch.md](core-rewrite/live-switch.md);
 - the shadow hook, which logs what the core would decide at every tool call
-  and answers nothing, and the report over its log, described in
+  and answers nothing but the live question check's return of a question,
+  and the report over its log, described in
   [core-rewrite/shadow-hook.md](core-rewrite/shadow-hook.md);
 - the auditability guards: `check:auditable-tokens` (the security-posture
   "Stay auditable" line keeps every duty of its shell-era wording) and
@@ -628,7 +629,11 @@ bundles whole and the two agree; `mise run check` is the answer either way.
 If the guard reports an anchor mismatch on a bundle you edited, the remedy
 depends on the edit: an expression-only one takes the dated `## Changelog`
 entry plus a marked `Class: expression-only` self-re-anchor entry in the same
-commit; a meaning-class one goes back through `/spec-kickoff`. An entry
+commit; a meaning-class one goes back through `/spec-kickoff`, and its draft
+commits before that walk only parked: the `Anchor re-review: pending` brief
+entry in a format-version 2 or 3 bundle (honoured on its
+`planwright/<spec>/amendment-<n>` branch alone), the `tasks.md` bullet in version 1
+(*The amendment ritual* in `doctrine/spec-format.md`). An entry
 recorded before the 2026-07-26 header-`**Status:**` exclusion (or with the
 interim whole-file form) mismatches over content nobody edited and takes the
 one-time self-re-anchor described in `doctrine/spec-format.md`.

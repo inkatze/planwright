@@ -892,7 +892,11 @@ write_brief() {
    once, \`$(sh_quote "$brief_root/scripts/converge-sync-main.sh")\`, before its first step;
    any non-zero exit parks the flight (\`point\`), its partial record carrying
    the reason it printed and any merge it left in progress for the operator
-   to finish or abort. Its steps are the flight's convergence."
+   to finish or abort. Its steps are the flight's convergence. To test the
+   head merged with \`main\` without merging it (\`--host <alias>\` runs it on
+   an offload host), run
+   \`$(sh_quote "$brief_root/scripts/base-merge-test.sh")\` \`--check\`, \`--task <name>\`
+   or \`--test tests/test-<name>.sh\`, never a merge spelled by hand."
   else
     _conv_item="3. \`convergence\`: after CI is green. Resolve the point. This flight has no
    \`origin\` remote, so the \`main\` sync is not run: complete the point with

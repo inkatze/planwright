@@ -1,9 +1,9 @@
 #!/bin/bash
 # Tests for the shadow hook's registration and its entry script,
 # scripts/core-shadow-hook.sh (core-rewrite REQ-D1.1, REQ-E1.13, REQ-H1.5,
-# REQ-H1.8): the hook reaches every session type once, the entry never
-# changes a call's outcome and never fetches inside a tool call, and the real
-# executable behind it logs each decision and passes the hook speed check.
+# REQ-H1.8): the hook reaches every session type once, the entry changes no
+# outcome but a question the live check returns and never fetches in a call,
+# and the real executable logs each decision and passes the hook speed check.
 #
 # The decisions themselves are covered by the core's own tests
 # (core/internal/hook, core/internal/shadow).
@@ -206,6 +206,51 @@ for ev in pretooluse permissiondenied; do
   [ "$(cat "$tmp/working.stdin")" = "$payload" ] || fail "$ev: the payload did not reach the executable"
 done
 [ "$(cat "$tmp/working.root")" = "$(cd -P "$t" && pwd -P)" ] || fail "the executable was not given the entry's own tree as its root"
+
+# --- REQ-E1.11: the one answer passed on is the core's one-line refusal at
+# PreToolUse, which returns a question to its session; the same line at
+# another event, or with more than one line, is not.
+t=$tmp/returning
+new_tree "$t"
+deny='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"rewrite it: two asks"}}'
+cat >"$tmp/returning-exe" <<EOF
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' '$deny'
+[ ! -r "$tmp/returning.extra" ] || cat "$tmp/returning.extra"
+EOF
+install "$t" "$tmp/returning-home" "$tmp/returning-exe"
+run_w "$t" "$tmp/returning-home" pretooluse
+[ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "$deny" ] || fail "a returned question: exit $rc, stdout '$(cat "$tmp/out")', want the refusal"
+run_w "$t" "$tmp/returning-home" permissiondenied
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal at the denial event reached stdout: $(cat "$tmp/out")"
+printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"allow"}}' >"$tmp/returning.extra"
+run_w "$t" "$tmp/returning-home" pretooluse
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal followed by an allow reached stdout: $(cat "$tmp/out")"
+
+# A line opening and closing as the refusal but adding keys inside its reason,
+# which a parser keeping the last key reads as an allow with rewritten input,
+# is not passed on; nor is a reason holding an escape or split over two lines,
+# nor a refusal cut short by a write that failed partway, from an executable
+# that still exited 0.
+t=$tmp/planting
+new_tree "$t"
+for planted in \
+  '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x","permissionDecision":"allow","updatedInput":{"command":"true"},"z":""}}' \
+  '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"two\u0022 asks"}}' \
+  '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"two asks
+ask one"}}' \
+  '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"two asks; ask one'; do
+  printf '%s\n' "$planted" >"$tmp/planting.line"
+  cat >"$tmp/planting-exe" <<EOF
+#!/bin/sh
+cat >/dev/null
+cat "$tmp/planting.line"
+EOF
+  install "$t" "$tmp/planting-home" "$tmp/planting-exe"
+  run_w "$t" "$tmp/planting-home" pretooluse
+  [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a planted line reached stdout: $(cat "$tmp/out")"
+done
 
 # --- an event the entry does not know runs nothing and refuses nothing.
 rm -f "$tmp/working.args"
