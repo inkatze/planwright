@@ -1183,9 +1183,9 @@ step_own_cache_ok() {
 
 # The base-sync scripts, which merge a base into a unit branch or into a
 # throwaway checkout of it: converge-sync-main.sh and base-merge-test.sh.
-# Under a session record they pass only from the recorded worktree on its
-# unit branch, aimed at nothing else; with no record the scripts' own checks
-# are what holds.
+# They pass only under a session record naming the worktree, from inside it on
+# its unit branch, aimed at nothing else; with no such record, only a lone
+# --help or -h passes.
 
 # bound_script_kind <path>: 0 when <path> is a base-sync script, its kind left
 # in BOUND_KIND (`sync` or `test`): by name under any casing a
