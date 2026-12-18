@@ -532,7 +532,8 @@ CLAIM_HELD=''
 cleanup() {
   release_slot || printf 'step-run: warning: the slot of pool %s could not be released\n' "$ROW_POOL" >&2
   # A claim this end took and did not finish is spent with it.
-  [ -z "$CLAIM_HELD" ] || rm -f "$CLAIMED"
+  [ -z "$CLAIM_HELD" ] || rm -f "$CLAIMED" 2>"$work/rm.err" \
+    || printf 'step-run: warning: the claim %s could not be removed (%s)\n' "$(shown "$CLAIMED")" "$(shown "$(sed -n 1p "$work/rm.err")")" >&2
   [ -z "$work" ] || rm -rf "$work"
 }
 trap cleanup EXIT
@@ -959,7 +960,7 @@ finish() {
     ${REFIRE_ARGS[@]+"${REFIRE_ARGS[@]}"})
   rc=$?
   if [ "${REC_KIND:-command}" != command ]; then
-    rm -f "$CLAIMED" || die 4 "cannot remove the claimed begin $(shown "$CLAIMED")"
+    rm -f "$CLAIMED" 2>"$work/rm.err" || die 4 "cannot remove the claimed begin $(shown "$CLAIMED") ($(shown "$(sed -n 1p "$work/rm.err")"))"
     CLAIM_HELD=''
     [ "$rc" -ne 2 ] || die 2 "step-record.sh refused the $STEP record (above); the begin is spent, so the step is begun again or recorded by hand"
   fi
@@ -1209,7 +1210,7 @@ cmd_end() {
       fi
       CLAIM_HELD=yes
       [ -f "$CLAIMED" ] && [ ! -L "$CLAIMED" ] || die 4 "the claimed begin $(shown "$CLAIMED") is not a regular file"
-      rm -f "$PENDING" || die 4 "cannot spend the pending begin $(shown "$PENDING")"
+      rm -f "$PENDING" 2>"$work/rm.err" || die 4 "cannot spend the pending begin $(shown "$PENDING") ($(shown "$(sed -n 1p "$work/rm.err")"))"
       state_file=$CLAIMED
       ;;
     *) die 4 "the pending begin for $STEP names no step kind this script records; record the step by hand and remove $(shown "$PENDING")" ;;

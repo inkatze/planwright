@@ -258,6 +258,32 @@ srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out"
 rc=$?
 [ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/runner-pending-convergence-tidy" "$tmp/err"
 verdict $? "so does the refusal naming a pending begin of an unrecorded kind" "rc=$rc err=$(od -c "$tmp/err" | head -5)"
+# An rm that cannot remove the pending begin, or then the claim, prints its
+# own error naming the raw path, as a real one does.
+rm -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy"
+mkdir -p "$tmp/rmstub"
+real_rm=$(command -v rm)
+rm_stub() { # <file-name pattern the stub refuses to remove>
+  cat >"$tmp/rmstub/rm" <<STUB
+#!/bin/sh
+for a in "\$@"; do
+  case \$a in *$1*) printf "rm: cannot remove '%s': Operation not permitted\\n" "\$a" >&2; exit 1 ;; esac
+done
+exec "$real_rm" "\$@"
+STUB
+  chmod +x "$tmp/rmstub/rm"
+}
+for pat in runner-pending- runner-claimed-; do
+  rm_stub "$pat"
+  srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+  PATH="$tmp/rmstub:$PATH" srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+  rc=$?
+  [ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/$pat" "$tmp/err"
+  verdict $? "an rm refusing the $pat file prints no control bytes" "rc=$rc err=$(od -c "$tmp/err" | head -8)"
+  "$real_rm" -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" "$wt/.claude/steps/$r/runner-claimed-convergence-tidy"
+  r=$(sr new-run)
+  srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
+done
 
 # --- only an in-session skill row takes begin and end --------------------------
 fresh
