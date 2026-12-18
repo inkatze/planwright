@@ -1145,14 +1145,16 @@ fifo_send_bounded() {
   trap 'fb_sig=129' HUP
   trap 'fb_sig=143' TERM
   trap 'fb_sig=131' QUIT
-  fifo_send_writer "$1" "$2" "$fb_mark" </dev/null >/dev/null 2>&1 &
+  fifo_send_writer "$1" "$2" "$fb_mark" "$3" </dev/null >/dev/null 2>&1 &
   fb_w=$!
   (
     trap 'kill "${fb_s:-}" 2>/dev/null; exit 0' TERM
     sleep "$3" &
     fb_s=$!
     wait "$fb_s" || exit 0
-    if mv "$fb_mark" "$fb_mark.t" || [ ! -e "$fb_mark.w" ]; then
+    if mv "$fb_mark" "$fb_mark.t"; then
+      kill -KILL "$fb_w"
+    elif [ ! -e "$fb_mark.w" ] && [ ! -e "$fb_mark.x" ]; then
       kill -KILL "$fb_w"
     fi
   ) </dev/null >/dev/null 2>&1 &
@@ -1179,7 +1181,7 @@ fifo_send_bounded() {
       3) fb_out=3 ;;
     esac
   fi
-  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
   trap - INT HUP TERM QUIT
   return "$fb_out"
 }
@@ -1192,10 +1194,10 @@ fifo_send_bounded() {
 # redirection from ending the job before it claims.
 fifo_send_writer() {
   command exec 4>>"$1" || {
-    mv "$3" "$3.w"
+    mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
     exit 1
   }
-  mv "$3" "$3.w" || exit 1
+  mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
   # Claimed: from here the frame goes out whole, so a signal to the caller's
   # group cannot cut it short.
   trap '' INT HUP TERM QUIT
@@ -1203,21 +1205,36 @@ fifo_send_writer() {
   [ -z "$2" ] || exec cat "$2" >&4
 }
 
+# fifo_send_writer_lost <marker> <secs> — the writer lost the claim. Taken by
+# the watchdog or the signal path (`.t`), a kill is on its way: the writer
+# waits for it, so it lands on this process and never on a pid the system
+# has reused. Gone with no claim (a close cleared the scratch), it leaves `.x`
+# to say it exited, then exits 5 with nothing written.
+fifo_send_writer_lost() {
+  [ ! -e "$1.t" ] || exec sleep "$2"
+  : >"$1.x"
+  exit 5
+}
+
 # fifo_send_abort <code> — fifo_send_bounded's signal path, which claims the
 # marker first, as the watchdog does: on a win the writer has written nothing
 # and is killed; on a loss it has begun the frame, which is let finish, since a
-# frame cut short would run into the next. Then it stops the watchdog, clears
-# the marker and exits <code>.
+# frame cut short would run into the next. With neither (the watchdog claimed
+# first, or a close cleared the marker) nothing was written and the writer is
+# killed. The writer is this shell's unreaped child, so its pid is still its
+# own. Then it stops the watchdog, clears the marker and exits <code>.
 fifo_send_abort() {
   if [ -n "$fb_w" ]; then
     if mv "$fb_mark" "$fb_mark.t" 2>/dev/null; then
       kill -KILL "$fb_w" 2>/dev/null
-    else
+    elif [ -e "$fb_mark.w" ]; then
       wait "$fb_w" 2>/dev/null
+    else
+      kill -KILL "$fb_w" 2>/dev/null
     fi
   fi
   [ -z "$fb_d" ] || kill "$fb_d" 2>/dev/null
-  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
   exit "$1"
 }
 
