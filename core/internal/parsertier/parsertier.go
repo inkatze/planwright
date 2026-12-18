@@ -426,22 +426,15 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 		p = path.Join(cwd, p)
 	}
 	p = path.Clean(p)
-	if within(p, "/dev/fd") || deep && within("/proc", p) {
-		return ask(p + " reaches another place through /proc or a descriptor, which the parser tier cannot place")
-	}
-	if within(p, "/proc") {
-		if deep {
-			return ask("a recursive read of " + p + " reaches processes' environments and roots")
-		}
-		for _, s := range strings.Split(p, "/")[2:] {
-			if s == "root" || s == "cwd" || s == "fd" || s == "environ" {
-				return ask(p + " reaches a process's environment or another place, which the parser tier cannot place")
-			}
-		}
+	if v := intoProcess(p, deep); v != nil {
+		return v
 	}
 	leads, ok := t.resolve(p)
 	if !ok {
 		return ask("the links on " + p + " cannot be resolved, so the parser tier cannot tell where it leads")
+	}
+	if v := intoProcess(path.Clean(leads), deep); v != nil {
+		return v
 	}
 	if deep && t.links(path.Clean(leads)) {
 		return ask("a recursive read of " + p + " follows links inside it, which the parser tier cannot place")
@@ -463,6 +456,27 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 			case deep && within(src, cand):
 				return ask("a recursive read of " + p + " reaches " + src + ", a forge credential source the sandbox would hide")
 			}
+		}
+	}
+	return nil
+}
+
+// intoProcess asks for a clean path that reaches into a process: a
+// descriptor, a process's environment, or its root, working directory or
+// descriptors, which lead anywhere.
+func intoProcess(p string, deep bool) *engine.Verdict {
+	if within(p, "/dev/fd") || deep && within("/proc", p) {
+		return ask(p + " reaches another place through /proc or a descriptor, which the parser tier cannot place")
+	}
+	if !within(p, "/proc") {
+		return nil
+	}
+	if deep {
+		return ask("a recursive read of " + p + " reaches processes' environments and roots")
+	}
+	for _, s := range strings.Split(p, "/")[2:] {
+		if s == "root" || s == "cwd" || s == "fd" || s == "environ" {
+			return ask(p + " reaches a process's environment or another place, which the parser tier cannot place")
 		}
 	}
 	return nil

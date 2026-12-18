@@ -604,6 +604,33 @@ func TestEveryWayIntoAProcessAsks(t *testing.T) {
 	}
 }
 
+// A link into /proc meets the same checks where it leads.
+func TestALinkIntoAProcessAsks(t *testing.T) {
+	linked := newTier(t, Config{Sandboxed: unsandboxed, Home: home, Resolve: func(p string) (string, bool) {
+		switch p {
+		case "/w/e":
+			return "/proc/self/environ", true
+		case "/w/r":
+			return "/proc/self/root/home/u/.netrc", true
+		case "/w/d":
+			return "/dev/fd/3", true
+		case "/w/p":
+			return "/proc/self", true
+		case "/w/s":
+			return "/proc/self/status", true
+		}
+		return p, true
+	}})
+	for _, cmd := range []string{`cat /w/e`, `cat r`, `cat /w/d`, `grep -r x /w/p`} {
+		if v := linked.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	if v := linked.Judge(row, bash(`cat /w/s`)); outcome(v) != engine.Allow {
+		t.Errorf("a link to a process's status: %v", v)
+	}
+}
+
 // A recursive read follows links inside the tree it reads, which the tier
 // cannot place, so a tree holding a link asks.
 func TestARecursiveReadOfATreeHoldingALinkAsks(t *testing.T) {
