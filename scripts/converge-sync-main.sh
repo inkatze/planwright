@@ -1000,9 +1000,7 @@ fi
 merge_cfg=() merge_strategy=()
 if [ -n "$expected" ]; then
   merge_strategy=(-s ort)
-  if cur_branch=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null); then
-    merge_cfg=(-c "branch.$cur_branch.mergeOptions=")
-  fi
+  merge_cfg=(-c "branch.$branch.mergeOptions=")
 fi
 
 # `--no-edit` so a tty-attached run never blocks on an editor (D-4).
