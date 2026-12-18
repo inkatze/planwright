@@ -505,9 +505,9 @@ Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
 `-s`/`--strategy`, `--squash`, `--no-verify`, `--continue`, `--quit`, a second
 source, any other ref (another branch, a local branch, `FETCH_HEAD`, a stacked
 base), `git -C` or `git -c` before the merge, a merge from another worktree
-or off the unit branch and any spec PR branch the launch names, a merge in the same command as a push or a file
-write, an assignment before the merge or the scripts other than those above
-(`LEFTHOOK=0`, `LEFTHOOK_EXCLUDE`, `GIT_SSH_COMMAND`, `GIT_*`, `PATH`,
+or off the unit branch and any spec PR branch the launch names, a merge in the
+same command as a push or a file write, an assignment before the merge or the
+scripts other than those above (`LEFTHOOK=0`, `LEFTHOOK_EXCLUDE`, `GIT_SSH_COMMAND`, `GIT_*`, `PATH`,
 `LD_*`), `mise exec` naming a tool, an amendment kickoff's
 `kickoff-<spec>-a<n>` scope (only the policy guard's spec-root lookup tells it
 from another spec's kickoff scope), a `cd <dir>;` before the merge (the
