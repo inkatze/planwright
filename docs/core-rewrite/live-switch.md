@@ -53,8 +53,11 @@ window. How a window closes clean depends on the slice's kind:
 | `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
 
 A window opens only with an input, so one that saw nothing never closes. An
-unclean window stays unclean, through a changed check too: the operator's
-return to the trial starts a new one. A window still open at twice its
+unclean window stays unclean, through a changed check in shadow too: the
+operator's return to the trial starts a new one. A changed check on a live
+switch, one the operator turned on early over an unclean window included,
+ends that window with the switch, so a new window closing clean can turn it
+back on. A window still open at twice its
 length is raised once, as an Awaiting-input entry for the slice's go-live
 task; `Evaluate` returns the entry and reports it, and the session running
 that task records it.
