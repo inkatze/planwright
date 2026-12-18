@@ -95,8 +95,8 @@ defaults in the [options reference](../options-reference.md):
 `core_shadow_window_sandbox_profile`, `core_shadow_window_engine`,
 `core_shadow_window_after_engine`, `core_shadow_window` (the question check
 and any slice added later) and `core_early_go_live`. A window length that cannot
-be read stops `Evaluate` turning on or raising any switch until it reads
-again; an early go-live setting that cannot be read refuses every early
+be read stops an `Evaluate` turn judging a slice keyed on it from turning on
+or raising any switch, until it reads again; an early go-live setting that cannot be read refuses every early
 go-live. Neither stops a switch back off or back to the trial.
 
 ## The command
