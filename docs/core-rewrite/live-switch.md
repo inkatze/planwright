@@ -127,7 +127,10 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   version its shadow run last recorded), read from the store and never taken
   from the caller; a refusal because no record matches prints the act, target
   and commit a matching record names. A slice whose shadow run has recorded
-  no check yet cannot be acted on.
+  no check yet cannot be acted on. An act that ran prints one line for the
+  slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
+  or `now off: ...`, since a switch back off or a return to the trial can
+  leave a switch that was already off.
 
 The command exits 0 when the turn or the act ran, whether or not a switch
 moved; 1 when a slice could not be judged or an act was refused, a busy

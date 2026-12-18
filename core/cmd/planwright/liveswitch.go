@@ -232,10 +232,14 @@ func movable(ctx context.Context, s *store.Store) ([]string, map[string]string, 
 	return names, idle, nil
 }
 
-// flipped says what a flip did and why.
+// flipped says what a flip did and why. A flip to off says the switch is now
+// off, never that it was turned off: a switch back off or a return to the
+// trial can leave a switch that was already off.
 func flipped(f liveswitch.Flip) string {
 	what := "turned " + f.To
 	switch {
+	case f.To == store.SwitchOff:
+		what = "now off"
 	case f.To == store.SwitchOn && f.Program != "":
 		what += " for program " + f.Program + " only"
 	case f.To == store.SwitchOn:

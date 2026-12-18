@@ -274,8 +274,8 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 	}
 	for _, c := range []struct{ act, verb, want, state string }{
 		{liveswitch.ActOn, "on", "turned on everywhere: the operator's early go-live on approval record on-1", store.SwitchOn},
-		{liveswitch.ActOff, "off", "turned off: the operator's switch back on approval record off-1", store.SwitchOff},
-		{liveswitch.ActTrial, "trial", "turned off: the operator's return to its trial on approval record trial-1", store.SwitchOff},
+		{liveswitch.ActOff, "off", "now off: the operator's switch back on approval record off-1", store.SwitchOff},
+		{liveswitch.ActTrial, "trial", "now off: the operator's return to its trial on approval record trial-1", store.SwitchOff},
 	} {
 		id := c.verb + "-1"
 		approval(t, dir, id, c.act, question.Slice, "v2", clk.Now())
