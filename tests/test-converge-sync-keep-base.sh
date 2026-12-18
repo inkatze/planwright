@@ -540,6 +540,26 @@ k10() {
   echo "ok k10: a tab in a restored path is a space in the kept record and trailer"
 }
 
+# ---------------------------------------------------------------------------
+# A base file whose name holds a newline, left rewritten by the
+# pre-merge-commit autofix, is restored like any other.
+# ---------------------------------------------------------------------------
+k11() {
+  fixture k11
+  set_knobs
+  git -C "$T/worker" config core.hooksPath "$ZHOOKS"
+  nl="new
+line.fmt"
+  advance_main "$nl" "from main, lower case"
+  run_sync "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k11: the sync failed ($RC): $ERR"
+  [ "$(blob "$T/worker" "HEAD:$nl")" = "$(blob "$T/worker" "origin/main:$nl")" ] \
+    || fail "k11: the newline-named file was not committed as main has it"
+  [ -z "$(gitc "$T/worker" status --porcelain --untracked-files=no)" ] \
+    || fail "k11: the hook's rewrite of the newline-named file is left behind: $(gitc "$T/worker" status --porcelain)"
+  echo "ok k11: a newline in a base file's name does not stop its restore"
+}
+
 k0
 k1
 k1b
@@ -552,4 +572,5 @@ k7
 k8
 k9
 k10
+k11
 echo "all converge-sync keep-base tests passed"

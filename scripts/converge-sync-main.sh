@@ -545,6 +545,13 @@ entry_of() {
     | tr '\0' '\n' | awk -F '\t' 'NR == 1 { split($1, a, " "); print a[1], a[3] }'
 }
 
+# listed <file> <path> — whether the file of NUL-terminated paths holds it.
+listed() {
+  local p
+  while IFS= read -r -d '' p; do [ "$p" != "$2" ] || return 0; done <"$1"
+  return 1
+}
+
 # keep_fail <message> <err-file> — park 13 with the message and git's first
 # error line, if any.
 keep_fail() {
@@ -625,13 +632,13 @@ keep_base() {
   while IFS= read -r -d '' path; do
     he=$(entry_of HEAD "$path")
     [ -n "$he" ] && [ "$he" = "$(entry_of "$base" "$path")" ] && [ "$he" = "$(entry_of "$expected" "$path")" ] || continue
-    if [ -s "$before" ] && tr '\0' '\n' <"$before" | grep -Fxq -- "$path"; then
+    if [ -s "$before" ] && listed "$before" "$path"; then
       ie=$(git -C "$repo" --literal-pathspecs ls-files -s -z -- "$path" 2>/dev/null | tr '\0' '\n' | awk -F '\t' 'NR == 1 { split($1, a, " "); print a[1], a[2] }')
       [ "$ie" = "$he" ] || printf '%s\0' "$path" >>"$scratch/unstage"
       continue
     fi
     printf '%s\0' "$path" >>"$scratch/restore"
-  done < <(tr '\0' '\n' <"$scratch/dirty" | sort -u | tr '\n' '\0')
+  done < <(sort -zu <"$scratch/dirty")
   if [ -s "$scratch/restore" ] \
     && ! git -C "$repo" --literal-pathspecs checkout -q HEAD --pathspec-from-file="$scratch/restore" --pathspec-file-nul 2>"$scratch/err"; then
     keep_fail "the hooks left files the base brought rewritten in the working tree ($(path_list "$(tr '\0' '\n' <"$scratch/restore")")), and they could not be restored from HEAD; check them out from HEAD by hand" "$scratch/err"
