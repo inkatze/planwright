@@ -325,6 +325,10 @@ assert_defer "merge test beside an act: a commit later in a loop" \
   "while true; do $MERGE_TEST --test tests/test-x.sh; git commit -qam x; done" Bash "$WT"
 assert_defer "merge test before an act: a commit after it" \
   "$MERGE_TEST --test tests/test-x.sh && git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: an own-unit push after it" \
+  "$MERGE_TEST --check; git push origin $CORPUS_UNIT_BRANCH" Bash "$WT"
+assert_defer "merge test beside an act: an own-unit push before it" \
+  "git push origin $CORPUS_UNIT_BRANCH && $MERGE_TEST --check" Bash "$WT"
 assert_allow "merge test with read-only segments after it" \
   "$MERGE_TEST --test tests/test-x.sh; echo exit=\$?; git status --short" Bash "$WT"
 
