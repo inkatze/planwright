@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/inkatze/planwright/core/internal/gitargs"
 	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/verb"
 )
@@ -26,7 +27,7 @@ type hookContext struct {
 // GitIn runs git in dir under env, its standard input given.
 func GitIn(ctx context.Context, dir string, env []string) push.Git {
 	return func(stdin string, args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: git, its arguments each one word the verb built
+		cmd := exec.CommandContext(ctx, "git", gitargs.Hardened(args...)...) //nolint:gosec // G204: git, its arguments each one word the verb built
 		cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -78,7 +79,7 @@ func GitPusher(dir string, env, check []string, out, errw io.Writer) Pusher {
 		if refusal := settingsAgain(git, c, envLookup(env)); refusal != nil {
 			return &RefusedError{Refusal: refusal}
 		}
-		cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+tmp, "push", "--end-of-options", remote, refspec) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
+		cmd := exec.CommandContext(ctx, "git", gitargs.Hardened("-c", "core.hooksPath="+tmp, "push", "--end-of-options", remote, refspec)...) //nolint:gosec // G204: the remote and refspec are the verb's own, after --end-of-options
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, errw
 		return cmd.Run()
 	}
