@@ -81,8 +81,8 @@ rule.
 
 ## Registering a slice
 
-A slice's code task adds a `liveswitch.Slice` to the list the mechanism is
-built with: its name, its go-live task, its kind, the fields it is compared
+A slice's code task declares a `liveswitch.Slice`, which its go-live task
+adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
@@ -138,6 +138,11 @@ store named on stderr; 2 on a usage error; and the shell's status on an
 interrupt or hangup.
 
 ## What it does not do yet
+
+Besides `planwright live-switch`, the executable builds the mechanism in
+`planwright hook pretooluse`, for the question check, which calls `Rebase`,
+`Observe` and `Live`, and in the step recorders, which ask `Live` on every
+call ([the step machine](step-machine.md)).
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

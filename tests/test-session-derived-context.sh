@@ -306,7 +306,8 @@ verdict $? "an inherited GIT_DIR does not change the derived branch" "rc $HRC en
 # Only the verbs that derive need step-context.sh: an install missing it still reads.
 lone="$tmp/lone"
 mkdir -p "$lone"
-cp "$SR" "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$lone/"
+cp "$repo_root/scripts/step-record-shell.sh" "$lone/step-record.sh"
+cp "$repo_root/scripts/echo-safety.sh" "$repo_root/scripts/lock-lib.sh" "$lone/"
 bare_ctx /bin/sh "$lone/step-record.sh" --worktree "$wt" list --run "$r" >"$tmp/out" 2>"$tmp/err"
 verdict $? "step-record.sh list runs without step-context.sh" "err: $(cat "$tmp/err")"
 bare_ctx /bin/sh "$lone/step-record.sh" --worktree "$wt" new-run >"$tmp/out" 2>"$tmp/err"

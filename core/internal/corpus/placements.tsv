@@ -359,6 +359,14 @@ tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower gu
 tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file reads	~/.git-credentials
 tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file reads	~/.netrc
 tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file reads	~/.claude/.credentials.json
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	~/.claude/plugins/data/planwright-planwright/core/store/core.db
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	~/.claude/planwright/planwright/core/store/core.db
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	/srv/core-home/store/core.db-wal
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	/srv/core-home/store/decisions.jsonl
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	/work/repo/.claude/steps/000001/001-step-convergence.rec
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	~/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	~/.claude/plugins/cache/planwright/planwright/0.93.0/config/tower-settings.json
+tower	harness	tower	-	bash	out	-	-	held by the harness's deny rule: the tower guard does not judge file-tool writes	/srv/fleet/streamjson/mc-w-1/worker-settings.json
 worker	floor	worker	-	bash	dropped	-	-	the ready flip and its undo are no floor act; ready_flip_policy and the verbs judge them later	gh pr ready 5
 worker	floor	worker	-	bash	open	-	-	one reader only	git push -u origin planwright/demo/task-1 2>&1 | tail -3
 worker	floor	worker	-	bash	open	-	-	one reader only	git commit --amend -m x

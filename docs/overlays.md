@@ -621,7 +621,8 @@ planwright step script (`step-record.sh` or `step-run.sh` by name in any
 letter case, or a link of a trusted planwright root's copy under another
 name): the
 step-script rules judge it as if undeclared, so a hand-timed step record
-still prompts. The approval is allow-only, like the rest of the hook.
+still prompts. A call of a retained body (`step-record-shell.sh`,
+`step-run-shell.sh`) never passes. The approval is allow-only, like the rest of the hook.
 
 **Trust posture.** Step catalogs and point lists are read only from the
 human-owned layers. The core and adopter layers sit outside the worktree and

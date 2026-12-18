@@ -1,0 +1,27 @@
+type	step
+run	000001
+seq	001
+point	pre-ci
+step	lint
+kind	command
+target	scripts/lint.sh
+hosting	in-session
+backend	in-session
+session	
+head	0123456789abcdef0123456789abcdef01234567
+end-head	0123456789abcdef0123456789abcdef01234567
+start	2026-01-05T12:00:07Z
+end	2026-01-05T12:01:15Z
+start-source	
+outcome	passed
+output	
+skip-code	
+skip-reason	
+degraded	
+stands-on	
+pool	
+wait	
+unpooled	
+fingerprint	
+args-digest	
+refire-of	

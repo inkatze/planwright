@@ -64,6 +64,10 @@ var (
 // (scripts/core-dist.sh stamps it with -X); no caller can set it.
 var release string
 
+// Release reports whether this executable is a release build, the only kind
+// that opens the operator's store.
+func Release() bool { return release == "true" }
+
 // Session is a stored session row.
 type Session = call.Session
 

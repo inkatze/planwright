@@ -140,11 +140,20 @@ done
 # shellcheck disable=SC2016
 decoys=$(/bin/bash -c '. "$1/lib/hermetic-env.sh"; for v in $hermetic_env_cleared $hermetic_env_pinned; do printf "%s=/decoy " "$v"; done' _ "$here")
 # shellcheck disable=SC2086,SC2016
-out=$(env $decoys /bin/bash -c '. "$1/lib/hermetic-env.sh"; for v in $hermetic_env_cleared; do eval "[ -z \"\${$v+set}\" ]" || printf "kept %s\n" "$v"; done; for v in $hermetic_env_pinned; do eval "[ -n \"\${$v+set}\" ]" || printf "cleared %s\n" "$v"; done' _ "$here")
+out=$(env -u PLANWRIGHT_TEST_CORE_RELEASE -u PLANWRIGHT_TEST_CORE_HOME $decoys /bin/bash -c '. "$1/lib/hermetic-env.sh"; for v in $hermetic_env_cleared; do eval "[ -z \"\${$v+set}\" ]" || printf "kept %s\n" "$v"; done; for v in $hermetic_env_pinned; do eval "[ -n \"\${$v+set}\" ]" || printf "cleared %s\n" "$v"; done' _ "$here")
 if [ -z "$out" ]; then
   pass "sourcing clears every cleared variable and leaves the pinned ones"
 else
   fail "sourcing got the list wrong: $out"
+fi
+# With the runner's staged core named, the armed variables hold its values
+# after the clear, never the caller's.
+# shellcheck disable=SC2086,SC2016
+out=$(env $decoys PLANWRIGHT_TEST_CORE_RELEASE=/staged PLANWRIGHT_TEST_CORE_HOME=/staged-home /bin/bash -c '. "$1/lib/hermetic-env.sh"; printf "%s|%s|%s" "${PLANWRIGHT_CORE_FIXTURE_RELEASE-unset}" "${PLANWRIGHT_CORE_FIXTURE_OPT_IN-unset}" "${PLANWRIGHT_CORE_HOME-unset}"' _ "$here")
+if [ "$out" = "/staged|test-only|/staged-home" ]; then
+  pass "sourcing arms the runner's staged core in place of the caller's"
+else
+  fail "the armed variables after sourcing: '$out'"
 fi
 # shellcheck disable=SC2086,SC2016
 out=$(env $decoys /bin/bash -c '_hermetic_env_defer=1; . "$1/lib/hermetic-env.sh"; printf "%s" "${PLANWRIGHT_ROOT-unset}"' _ "$here")
