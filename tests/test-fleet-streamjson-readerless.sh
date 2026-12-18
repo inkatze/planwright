@@ -533,8 +533,7 @@ chmod +x "$tmp/r15bin/mktemp"
 home="$tmp/h15"
 w=$(stub_worker "$home" sjr15)
 bounded "$tmp/r15.out" "$tmp/r15.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r15bin:$PATH" \
-  "R15_FIFO=$w/in.fifo" "SHELLOPTS=xtrace" "PS4=+\$\$ " -- answer sjr15 "$req_perm" --allow
-[ "$bounded_rc" = 3 ] || { ls -la "$w"; ps -axo pid,ppid,stat,command | grep -v grep | grep -i 'sjr15\|frame\|sleep\|cat'; tail -80 "$tmp/r15.err"; }
+  "R15_FIFO=$w/in.fifo" -- answer sjr15 "$req_perm" --allow
 [ "$bounded_rc" = 3 ] || fail "r15: a pipe swapped for a plain file before the open must read as the channel dead, got $bounded_rc: $(cat "$tmp/r15.out")"
 [ ! -s "$w/in.fifo" ] || fail "r15: nothing may be written into the plain file"
 echo "ok: r15 the writer refuses a plain file swapped in before its open"
@@ -570,5 +569,24 @@ bounded "$tmp/r16.out" "$tmp/r16.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONF
 [ "$(grep -c '^-- input pipe has no reader' "$tmp/r16.out")" = 3 ] \
   || fail "r16: probes past the deadline must still flag their workers, got: $(cat "$tmp/r16.out")"
 echo "ok: r16 probes past the shared deadline keep a 1s floor"
+
+# ---------------------------------------------------------------------------
+# r17: a pipe the writer cannot open ends the answer at once, the lock freed
+#      and the open marker cleared.
+# ---------------------------------------------------------------------------
+if [ "$(id -u)" = 0 ]; then
+  echo "ok: r17 skipped: root opens a mode-000 pipe"
+else
+  home="$tmp/h17"
+  w=$(stub_worker "$home" sjr17)
+  chmod 000 "$w/in.fifo"
+  bounded "$tmp/r17.out" "$tmp/r17.err" senv "$home" "$tmp" "$knob" -- answer sjr17 "$req_perm" --allow
+  chmod 600 "$w/in.fifo"
+  [ "$bounded_rc" != hung ] || fail "r17: an answer whose pipe cannot be opened hung"
+  [ "$bounded_rc" != 0 ] || fail "r17: an answer whose pipe cannot be opened must fail"
+  lock_free "$w" || fail "r17: the journal lock was left held"
+  [ -z "$(find "$w" -name '.frame.open.*')" ] || fail "r17: the open marker was left behind"
+  echo "ok: r17 a pipe the writer cannot open ends the answer"
+fi
 
 assert_nothing_left_running
