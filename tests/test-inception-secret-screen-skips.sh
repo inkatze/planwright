@@ -293,6 +293,20 @@ for arm in $arms; do
   for name in nul.md nodiff.md conv.md; do
     assert_contains "$arm: the staged finding names $name" "$name:" "$out"
   done
+
+  # An anchored attribute only matches from the top level, so a screen run
+  # from a subdirectory must look it up there.
+  r="$tmp/$arm-subdir-attr-repo"
+  new_repo "$r"
+  mkdir "$r/sub"
+  : >"$r/sub/keep"
+  key >"$r/conv.md"
+  printf '/conv.md diff=blank\n' >"$r/.gitattributes"
+  git -C "$r" config diff.blank.textconv 'sed d'
+  git -C "$r" add -A
+  staged_screen "$arm" "$r/sub"
+  assert_eq "$arm: a converted staged key screened from a subdirectory exits 1" "1" "$rc"
+  assert_contains "$arm: the subdirectory finding names conv.md" "conv.md:" "$out"
 done
 
 # --- a replace ref on a staged blob ------------------------------------------
