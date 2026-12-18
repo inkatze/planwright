@@ -13,6 +13,8 @@
 #   r4: `steer` gives up the same way, exit 4, nothing written.
 #   r5: a reader that holds the pipe open but drains it late still gets the
 #       whole frame: only the open is bounded, never the write.
+#   r6: the knob is resolved once, before the journal lock (once per `pending`
+#       run), with the resolver's stderr silenced.
 #
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
@@ -230,5 +232,58 @@ wait "$reader_pid" 2>/dev/null
 tail -n 1 "$tmp/r5.got" | jq -e --arg id "$req_perm" '.response.request_id == $id' >"$tmp/r5.jq" 2>&1 \
   || fail "r5: the frame that reached the reader is not one whole control_response"
 echo "ok: r5 only the open is bounded: a slow reader still gets the whole frame"
+
+# ---------------------------------------------------------------------------
+# r6: the knob is resolved before the journal lock, once per call and once per
+#     pending run, and the resolver's stderr is silenced. A resolver wrapper
+#     counts its calls, writes to stderr, and swaps the pipe for a plain file:
+#     resolved between the pipe check and the open, the answer would land in
+#     that file and report answered.
+# ---------------------------------------------------------------------------
+z2="$tmp/z2"
+mkdir -p "$z2/scripts"
+for z2_f in "$here/../scripts"/* "$here/../scripts"/.[!.]*; do
+  [ -e "$z2_f" ] || continue
+  ln -s "$z2_f" "$z2/scripts/${z2_f##*/}"
+done
+ln -s "$here/../config" "$z2/config"
+rm -f "$z2/scripts/resolve-config-knob.sh"
+cat >"$z2/scripts/resolve-config-knob.sh" <<EOF
+#!/bin/sh
+case " \$* " in
+  *' fleet_input_write_timeout_seconds '*)
+    printf 'x\n' >>"\$Z2_COUNT"
+    printf 'resolver-noise\n' >&2
+    if [ -n "\${Z2_SWAP:-}" ]; then rm -f "\$Z2_SWAP"; : >"\$Z2_SWAP"; fi
+    ;;
+esac
+exec /bin/sh "$here/../scripts/resolve-config-knob.sh" "\$@"
+EOF
+home="$tmp/h6"
+w=$(stub_worker "$home" sjr6)
+SJ="$z2/scripts/fleet-streamjson.sh" bounded "$tmp/r6.out" "$tmp/r6.err" senv "$home" "$tmp" "$knob" \
+  "Z2_COUNT=$tmp/r6.count" "Z2_SWAP=$w/in.fifo" -- answer sjr6 "$req_perm" --allow
+[ "$bounded_rc" != 0 ] || fail "r6: an answer whose pipe became a plain file must not report delivered, got: $(cat "$tmp/r6.out")"
+[ "$bounded_rc" = 3 ] || fail "r6: the answer must find the channel dead, got $bounded_rc: $(cat "$tmp/r6.err")"
+[ ! -s "$w/in.fifo" ] || fail "r6: nothing may be written into the plain file"
+! grep -q 'resolver-noise' "$tmp/r6.err" || fail "r6: the resolver's stderr must be silenced, got: $(cat "$tmp/r6.err")"
+[ "$(wc -l <"$tmp/r6.count" | tr -d ' ')" = 1 ] || fail "r6: answer must resolve the knob once, got $(wc -l <"$tmp/r6.count")"
+
+home="$tmp/h6p"
+for r6_w in sjr6a sjr6b; do
+  w=$(stub_worker "$home" "$r6_w")
+  make_readerless "$w/in.fifo"
+  release_writer
+done
+w=$(stub_worker "$home" sjr6c)
+make_readerless "$w/in.fifo"
+SJ="$z2/scripts/fleet-streamjson.sh" bounded "$tmp/r6p.out" "$tmp/r6p.err" senv "$home" "$tmp" "$knob" \
+  "Z2_COUNT=$tmp/r6p.count" -- pending
+[ "$bounded_rc" = 0 ] || fail "r6: pending must exit 0, got $bounded_rc: $(cat "$tmp/r6p.err")"
+grep -q '^-- input pipe has no reader' "$tmp/r6p.out" || fail "r6: pending must still flag the readerless worker, got: $(cat "$tmp/r6p.out")"
+! grep -q 'resolver-noise' "$tmp/r6p.err" || fail "r6: pending must silence the resolver's stderr, got: $(cat "$tmp/r6p.err")"
+[ "$(wc -l <"$tmp/r6p.count" | tr -d ' ')" = 1 ] || fail "r6: a pending run must resolve the knob once, got $(wc -l <"$tmp/r6p.count")"
+release_writer
+echo "ok: r6 the knob is resolved once, before the lock, its stderr silenced"
 
 assert_nothing_left_running

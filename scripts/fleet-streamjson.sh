@@ -1093,10 +1093,14 @@ is_permission_result() {
 }
 
 # input_write_bound — fleet_input_write_timeout_seconds: how long the open of
-# a worker's input pipe may take before it is given up.
+# a worker's input pipe may take before it is given up. Resolved before the
+# journal lock is taken, never under it: the resolver is a shell-out the lock
+# must not wait on, and between frame_send's pipe check and its open it would
+# widen the window in which a close replaces the pipe. Its warnings stay off
+# the verb's stderr: any value it refuses reads as the default.
 input_write_bound() {
   iw_v=$(/bin/sh "$script_dir/resolve-config-knob.sh" --key fleet_input_write_timeout_seconds \
-    --type posint --fallback 10 </dev/null) || iw_v=''
+    --type posint --fallback 10 </dev/null 2>/dev/null) || iw_v=''
   valid_posnum "$iw_v" || iw_v=10
   printf '%s\n' "$iw_v"
 }
@@ -1104,7 +1108,8 @@ input_write_bound() {
 # fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing,
 # giving up on the open after <secs>, then copy the frame through it; an empty
 # <frame-file> writes nothing, the open alone being the probe. 0 done; 4 the
-# open never completed, so nothing was written: no process reads the pipe; 1
+# open never completed, so nothing was written: no process reads the pipe; 3
+# what opened is no longer a pipe (a close replaced it), nothing written; 1
 # the open failed, or the write failed, so part of the frame may be in the
 # pipe.
 #
@@ -1123,9 +1128,10 @@ input_write_bound() {
 fifo_send_bounded() {
   fb_mark=$(mktemp "${TMPDIR:-/tmp}/fleet-streamjson-open.XXXXXX") || return 1
   if [ -n "$2" ]; then
-    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
+    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; } \
+      && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
   else
-    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w") </dev/null >/dev/null 2>&1 &
+    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; }) </dev/null >/dev/null 2>&1 &
   fi
   fb_w=$!
   (
@@ -1144,24 +1150,33 @@ fifo_send_bounded() {
   wait "$fb_d" 2>/dev/null
   fb_out=1
   [ ! -e "$fb_mark.t" ] || fb_out=4
-  [ "$fb_out" = 4 ] || [ "$fb_rc" != 0 ] || fb_out=0
+  if [ "$fb_out" != 4 ]; then
+    case $fb_rc in
+      0) fb_out=0 ;;
+      3) fb_out=3 ;;
+    esac
+  fi
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
   return "$fb_out"
 }
 
-# frame_send <dir> <frame-file> — the one writer into a live worker's stdin,
-# for every frame composed after launch (build_initial_msg checks the launch
-# frame). The caller holds the journal lock, so two writers never interleave.
-# Exit 0 written; 2 the frame is refused, its reason on stdout; 3 the channel
-# is dead; 4 the pipe has no reader, nothing written; 1 the write itself
-# failed. Only 0 and 1 can have written anything.
+# frame_send <dir> <frame-file> <secs> — the one writer into a live worker's
+# stdin, the open bounded at <secs> (input_write_bound, which the caller
+# resolves before it takes the lock), for every frame composed after launch
+# (build_initial_msg checks the launch frame). The caller holds the journal
+# lock, so two writers never interleave. Exit 0 written; 2 the frame is
+# refused, its reason on stdout; 3 the channel is dead; 4 the pipe has no
+# reader, nothing written; 1 the write itself failed. Only 0 and 1 can have
+# written anything.
 #
 # The frame is judged first so the liveness probe sits next to the open it
 # guards: a fifo with no reader blocks its opener, so a dead supervisor or
 # worker must become a verdict, never a wait. A worker that dies between the
 # probe and the open, or lives on with its stdin closed, meets the open's
 # bound instead. The `-p` test is also what keeps `>>` from creating a regular
-# file where a close just removed the fifo.
+# file where a close just removed the fifo; a close landing between the test
+# and the open still can, so the writer checks what it opened and refuses a
+# regular file (3) before writing to it.
 frame_send() {
   frame_check "$2" || return 2
   fs_sup=$(cat "$1/supervisor.pid" 2>/dev/null) || fs_sup=''
@@ -1169,18 +1184,19 @@ frame_send() {
   valid_posnum "$fs_sup" && pidfile_live "$1" supervisor.pid || return 3
   valid_posnum "$fs_wrk" && pidfile_live "$1" worker.pid || return 3
   [ -p "$1/in.fifo" ] || return 3
-  fifo_send_bounded "$1/in.fifo" "$2" "$(input_write_bound)"
+  fifo_send_bounded "$1/in.fifo" "$2" "$3"
 }
 
-# input_unread <dir> — true when the worker and its supervisor are alive and
-# nothing reads the worker's input pipe within the write bound. Probed only
+# input_unread <dir> <secs> — true when the worker and its supervisor are
+# alive and nothing opens the worker's input pipe for reading within <secs>
+# (input_write_bound, resolved once per `pending` run). Probed only
 # once the capture is newer than the supervisor's pid file: before the
 # supervisor opens its own write end at startup, a probe's close would be the
 # last writer's, and the worker would read end-of-file.
 input_unread() {
   pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
   [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
-  fifo_send_bounded "$1/in.fifo" '' "$(input_write_bound)"
+  fifo_send_bounded "$1/in.fifo" '' "$2"
   [ $? = 4 ]
 }
 
@@ -3571,6 +3587,7 @@ cmd_answer() {
     fi
   fi
 
+  bound=$(input_write_bound)
   journal_lock "$dir" || exit 2
   state=$(journal_state "$dir" "$req")
   short=$(printf '%s' "$req" | cut -c1-8)
@@ -3636,7 +3653,7 @@ cmd_answer() {
     exit 2
   fi
   trap '' PIPE
-  why=$(frame_send "$dir" "$frame")
+  why=$(frame_send "$dir" "$frame" "$bound")
   sent=$?
   rm -f "$frame"
   case $sent in
@@ -3877,6 +3894,7 @@ cmd_steer() {
       ;;
   esac
 
+  st_bound=$(input_write_bound)
   journal_lock "$dir" || {
     rm -f "$st_snap"
     exit 2
@@ -3929,7 +3947,7 @@ cmd_steer() {
     mv -f "$dir/result" "$st_prev" 2>/dev/null || st_prev=''
   fi
   trap '' PIPE
-  st_why=$(frame_send "$dir" "$st_frame")
+  st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
   rm -f "$st_frame"
   if [ -n "$st_prev" ]; then
@@ -5261,7 +5279,10 @@ pending_worker() {
   pw_dead=0
   ! worker_dead "$2" || pw_dead=1
   pw_unread=0
-  [ "$pw_dead" = 1 ] || ! input_unread "$2" || pw_unread=1
+  if [ "$pw_dead" != 1 ]; then
+    [ -n "${pd_bound:-}" ] || pd_bound=$(input_write_bound)
+    ! input_unread "$2" "$pd_bound" || pw_unread=1
+  fi
   pw_owner=$(worker_owner "$1")
   printf '%s\n' "$pw_ids" | while IFS= read -r pw_id; do
     valid_reqid "$pw_id" || continue
