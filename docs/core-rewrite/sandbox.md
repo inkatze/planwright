@@ -18,17 +18,29 @@ data home) and the host's capability row:
   repository and git directory being denied, so it has no repository write.
   Inside those, whatever a git running outside the sandbox later reads as
   configuration or as a pointer stays unwritable: the hooks directory, both
-  config files and both `config.worktree` files, the submodule git
-  directories, the worktree's `commondir` and `gitdir` pointers and its `.git`
-  entry (a primary checkout's `.git` is the shared git directory its commits
-  write, so it stays writable). Every other worktree's git directory, as the
-  launch lists them, is denied too, as are the step records under
-  `.claude/steps` and the core's data home.
+  config files and both `config.worktree` files, the shared git directory's
+  `modules` directory, the worktree's `commondir` and `gitdir` pointers and
+  its `.git` entry (a primary checkout's `.git` is the shared git directory
+  its commits write, so it stays writable). Every other worktree's git
+  directory, as the launch lists them, is denied too, as are the step records
+  under `.claude/steps` and the core's data home. A worktree the launch lists
+  inside the session's own is refused, since the session could write its
+  `.git` pointer.
+- **Submodules are not held.** A session can write a submodule's `.git` file
+  to point at a git directory anywhere it writes, so the profile cannot deny
+  every submodule configuration. The core's own git runs instead with
+  `core.fsmonitor` off and submodules ignored, so no such setting runs a
+  command through it. Any other git run outside the sandbox in that checkout
+  (the operator's own included) still reads them.
 - **Credentials.** Every forge credential source in
-  `core/internal/sandbox/credentials.tsv` is denied: configuration files,
-  credential-helper stores and caches, agent sockets and token variables. A
-  launch whose environment moves gh's, glab's or the XDG configuration
-  directory hides the directory it moved to as well. The catalog holds forge
+  `core/internal/credsrc/credentials.tsv` is denied: configuration files,
+  credential-helper stores and caches, agent sockets and token variables. The
+  sandbox, the parser tier and the floor read that one catalog. A launch
+  whose environment moves a credential home (gh's, glab's or hub's
+  configuration, Git Credential Manager's plaintext store, Docker's
+  configuration, or the XDG configuration or cache directory) hides where it
+  moved to as well, and a variable the catalog does not know refuses the
+  launch. The catalog holds forge
   credentials only; a secret no forge reads stays readable through it, and the
   worker profile's Read deny rules are what hold those. No Unix socket is
   opened to the sandbox, which keeps a credential helper or an agent behind
@@ -42,9 +54,10 @@ data home) and the host's capability row:
   admission carries the line that says so.
 
 `Check` holds any profile to what its launch needs and names each loosening;
-its tests fail a rendered profile with any one of them. It reads keys exactly
-as written, so a key in another letter case, a key it does not know and a key
-given twice are each a finding, not a setting it reads past.
+its tests fail a rendered profile with any one of them. It walks the profile
+from its root and reads keys exactly as written at every level, so a key in
+another letter case, a key it does not know and a key given twice are each a
+finding, not a setting it reads past.
 
 ## The core's state, write-denied
 
@@ -62,7 +75,9 @@ hook executable among it) is closed to the file tools, as the sandbox's write
 deny closes it to the shell. The shipped profiles cannot name a home moved at
 launch, so for them a moved home is held only by the store's file names.
 The floor also guards the store's and the decision log's files by name, so a
-shell write to them is a floor act wherever the data home was moved. Records
+shell write to them is a floor act wherever the data home was moved. It holds
+git's and gh's path operands to its credential check, which knows every
+catalog source by name, and passes over message and pattern values. Records
 are written through the core's verbs, which run outside the session.
 
 ## The parser tier
@@ -77,20 +92,28 @@ file asks. An option whose value the command reads as optional takes it only
 in its own word, so the next word is judged on its own. The allow-list holds
 only commands that read: a build, a test run, a task runner and a commit each
 run files the session could have written, so they ask where no sandbox holds
-them.
+them. gh's `--jq` is not allowed: its expression can read the environment,
+token variables included.
 
 What an allowed command reads is judged too. A path at or under a forge
-credential source the profile would hide, or a recursive read of a directory
-holding one, asks. git's operands must stay inside the session's worktree
-(git compares any two files outside a repository on its own), and gh names a
-repository only as `OWNER/REPO` and takes no URL or host, which would send
-the forge token elsewhere.
+credential source the profile would hide, or a read of a directory holding
+one (a recursive flag, or `diff` on a directory, which reads one level down),
+asks. Symbolic links are followed before the comparison; a link the tier
+cannot resolve, and `/proc`'s `root`, `cwd` and `fd` links, ask. On macOS
+the comparison ignores letter case, as its file system does. Commands that
+read no file (`echo`, `basename`, `dirname`, `pwd`) are not path-checked.
+git's operands must stay inside the session's worktree (git compares any two
+files outside a repository on its own), and gh names a repository only as
+`OWNER/REPO` and takes no URL or host, which would send the forge token
+elsewhere.
 
 An outward act in shell text (a push, a pull-request or issue write, a
 release, a forge API write) is refused, not parsed, behind a path, a wrapper
-such as `env`, `timeout` or `xargs`, or gh's repository option alike. The
-refusal names the typed verb that performs it, or says that no typed verb
-performs it from a session.
+such as `env`, `timeout` or `xargs`, a wrapper's command string, a git alias
+set with `-c`, or gh's repository option alike. The tier reads past words it
+cannot judge to find one, and a refusal anywhere in the call wins over an
+earlier ask. The refusal names the typed verb that performs it, or says that
+no typed verb performs it from a session.
 
 ## What the go-live run records
 
