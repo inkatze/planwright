@@ -82,6 +82,11 @@ journal_reads() {
   awk -F'\t' -v id="$req_perm" '$1 == id { print $4 }' "$1/journal"
 }
 
+# marker_there <dir> <suffix> — a send's open marker (with <suffix>) exists.
+marker_there() {
+  sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
+}
+
 # ---------------------------------------------------------------------------
 # r1: a readerless pipe ends the answer within the bound, lock free, request
 #     pending; the next answer lands once a reader is back.
@@ -213,9 +218,15 @@ esac
 exec $(command -v cat) "\$@"
 EOF
 chmod +x "$tmp/r5bin/cat"
+start=$(date +%s)
 bounded "$tmp/r5.out" "$tmp/r5.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r5bin:$PATH" -- \
   answer sjr5 "$req_perm" --response-file "$tmp/r5.resp"
+took=$(($(date +%s) - start))
 [ "$bounded_rc" = 0 ] || fail "r5: an answer to an open but slow reader must land, got $bounded_rc: $(cat "$tmp/r5.err")"
+# The answer must have waited on the reader past its 1s bound: one that
+# returned at once found the filler already drained (a host whose pipe could
+# not take it whole) and proved nothing.
+[ "$took" -ge 2 ] || fail "r5: the answer did not wait on the reader (${took}s): the case was not exercised"
 grep -qx "answered sjr5 $req_perm" "$tmp/r5.out" || fail "r5: the answer must report answered, got: $(cat "$tmp/r5.out")"
 release_writer
 wait "$reader_pid" 2>/dev/null
@@ -310,9 +321,8 @@ senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr8 "$
   >"$tmp/r8.out" 2>"$tmp/r8.err" 8>&- &
 r8_pid=$!
 set +m
-poll_until --deadline 30 --what 'the answer to take the journal lock' -- test -L "$w/journal.lock" \
-  || fail "r8: the answer never took the journal lock"
-sleep 1
+poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
+  || fail "r8: the answer never reached the open"
 kill -INT -- "-$r8_pid" 2>/dev/null
 poll_until --deadline 30 --what 'the interrupted answer to exit' -- sh -c "! kill -0 $r8_pid 2>/dev/null" \
   || fail "r8: the interrupted answer did not exit"
@@ -329,29 +339,26 @@ echo "ok: r8 an interrupt takes the waiting writer down with the caller"
 # r9: pending probes every readerless worker at once, under one deadline.
 # ---------------------------------------------------------------------------
 home="$tmp/h9"
-printf 'fleet_input_write_timeout_seconds: 3\n' >"$tmp/local3.yml"
+printf 'fleet_input_write_timeout_seconds: 5\n' >"$tmp/local5.yml"
 for r9_w in sjr9a sjr9b sjr9c; do
   w=$(stub_worker "$home" "$r9_w")
   make_readerless "$w/in.fifo"
   release_writer
 done
 start=$(date +%s)
-bounded "$tmp/r9.out" "$tmp/r9.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" -- pending
+bounded "$tmp/r9.out" "$tmp/r9.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local5.yml" -- pending
 took=$(($(date +%s) - start))
 [ "$bounded_rc" = 0 ] || fail "r9: pending must exit 0, got $bounded_rc: $(cat "$tmp/r9.err")"
 [ "$(grep -c '^-- input pipe has no reader' "$tmp/r9.out")" = 3 ] || fail "r9: pending must flag all three workers, got: $(cat "$tmp/r9.out")"
-# Probed one after another the three would take at least 9s.
-[ "$took" -le 7 ] || fail "r9: pending took ${took}s over three 3s probes: they ran one after another"
+# Probed one after another the three would take at least 15s; in parallel,
+# one bound plus setup, held under two bounds for a loaded host.
+[ "$took" -lt 10 ] || fail "r9: pending took ${took}s over three 5s probes: they ran one after another"
 echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 
 # r10-r14 reuse r5's large response, its dd `cat` shim and r8's 60s knob.
 # fill_pipe — fill a 64 KiB pipe buffer through the held write end with one line.
 fill_pipe() {
   printf '%s\n' "$(head -c 65535 /dev/zero | tr '\0' j)" >&8
-}
-# marker_there <dir> <suffix> — a send's open marker (with <suffix>) exists.
-marker_there() {
-  sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
 }
 # whole_or_none <got> — the reader got the filler and then either nothing or
 # one whole frame: never a frame cut short.
@@ -491,5 +498,60 @@ took=$(($(date +%s) - start))
 [ "$bounded_rc" = 0 ] || fail "r14: pending must exit 0 under a clock stepping back, got $bounded_rc"
 [ "$took" -le 10 ] || fail "r14: a probe outlived its 3s bound under a clock stepping back (${took}s)"
 echo "ok: r14 a probe never outlives the bound"
+
+# ---------------------------------------------------------------------------
+# r15: what the writer opened is checked: a pipe replaced by a plain file
+#      between the pipe check and the open is refused, nothing written.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r15bin"
+# The swap rides the open marker's mktemp, which runs after frame_send's pipe
+# check and before the writer's open.
+cat >"$tmp/r15bin/mktemp" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'.frame.open.'*) rm -f "\$R15_FIFO"; : >"\$R15_FIFO" ;;
+esac
+exec $(command -v mktemp) "\$@"
+EOF
+chmod +x "$tmp/r15bin/mktemp"
+home="$tmp/h15"
+w=$(stub_worker "$home" sjr15)
+bounded "$tmp/r15.out" "$tmp/r15.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r15bin:$PATH" \
+  "R15_FIFO=$w/in.fifo" -- answer sjr15 "$req_perm" --allow
+[ "$bounded_rc" = 3 ] || fail "r15: a pipe swapped for a plain file before the open must read as the channel dead, got $bounded_rc: $(cat "$tmp/r15.out")"
+[ ! -s "$w/in.fifo" ] || fail "r15: nothing may be written into the plain file"
+echo "ok: r15 the writer refuses a plain file swapped in before its open"
+
+# ---------------------------------------------------------------------------
+# r16: probes started after the shared deadline still get a floor of 1s and
+#      still flag their workers.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r16bin"
+# Each `date +%s` reads 100s later than the last, so every probe after the
+# first starts past the deadline.
+cat >"$tmp/r16bin/date" <<EOF
+#!/bin/sh
+case \${1:-} in
+  +%s)
+    n=\$(cat "$tmp/r16.n" 2>/dev/null || printf 2000000000)
+    printf '%s\n' "\$((n + 100))" >"$tmp/r16.n"
+    printf '%s\n' "\$n"
+    ;;
+  *) exec $(command -v date) "\$@" ;;
+esac
+EOF
+chmod +x "$tmp/r16bin/date"
+home="$tmp/h16"
+for r16_w in sjr16a sjr16b sjr16c; do
+  w=$(stub_worker "$home" "$r16_w")
+  make_readerless "$w/in.fifo"
+  release_writer
+done
+bounded "$tmp/r16.out" "$tmp/r16.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" \
+  "PATH=$tmp/r16bin:$PATH" -- pending
+[ "$bounded_rc" = 0 ] || fail "r16: pending must exit 0, got $bounded_rc: $(cat "$tmp/r16.err")"
+[ "$(grep -c '^-- input pipe has no reader' "$tmp/r16.out")" = 3 ] \
+  || fail "r16: probes past the deadline must still flag their workers, got: $(cat "$tmp/r16.out")"
+echo "ok: r16 probes past the shared deadline keep a 1s floor"
 
 assert_nothing_left_running
