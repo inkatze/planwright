@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 // Outcome is what a decision does with a call.
@@ -44,6 +45,8 @@ type Decision struct {
 	Reason  string   `json:"reason"`
 	Owner   string   `json:"owner,omitempty"`
 	Digest  string   `json:"digest"`
+	// Path is where a refusal outside the floor sends the act instead.
+	Path *verb.Path `json:"path,omitempty"`
 }
 
 // Verdict is one tier's answer; a tier with no opinion returns nil.
@@ -51,6 +54,7 @@ type Verdict struct {
 	Outcome Outcome
 	Class   string
 	Reason  string
+	Path    *verb.Path
 }
 
 // Tier judges one call. The row may be nil for the floor only.

@@ -150,6 +150,9 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 	if row != nil {
 		j.entry.Program = row.Program
 	}
+	if p := j.decision.Path; p != nil {
+		j.entry.Path = string(p.Kind) + ":" + p.Name
+	}
 	return j
 }
 

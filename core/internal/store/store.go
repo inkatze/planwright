@@ -703,7 +703,10 @@ type DecisionEntry struct {
 	Tier    string `json:"tier"`
 	Class   string `json:"class,omitempty"`
 	Reason  string `json:"reason,omitempty"`
-	Digest  string `json:"digest"`
+	// Path is where a refusal outside the floor sends the act instead, as
+	// kind:name.
+	Path   string `json:"path,omitempty"`
+	Digest string `json:"digest"`
 	// Floor names the floor acts an allowed call holds: a floor disagreement.
 	Floor string `json:"floor,omitempty"`
 }

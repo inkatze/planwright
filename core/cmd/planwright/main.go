@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"syscall"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/gate"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/replay"
 )
 
@@ -104,7 +106,8 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 
 var errNoRoot = errors.New("--root or PLANWRIGHT_ROOT must name the planwright root")
 
-// build loads the fixtures and the engine with its floor.
+// build loads the fixtures and the engine with its floor and the shipped
+// routine classes.
 func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if root == "" {
 		return nil, nil, errNoRoot
@@ -113,7 +116,18 @@ func build(root string) (*engine.Engine, []corpus.Fixture, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return engine.New(engine.FloorTier(floor.New())), fixtures, nil
+	b, err := os.ReadFile(filepath.Join(root, "config", policy.Name)) //nolint:gosec // the install's own policy file
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := policy.Parse(b, root)
+	if err == nil {
+		err = p.Validate(floor.New())
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return engine.New(engine.FloorTier(floor.New()), engine.ParserTier(p, floor.New())), fixtures, nil
 }
 
 // checkGates runs the must-never-allow set and its positive control, and holds

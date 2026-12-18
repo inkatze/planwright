@@ -21,6 +21,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -142,7 +143,10 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
-	e := engine.New(engine.FloorTier(floor.New()))
+	// A policy that does not load leaves the last one kept in force, and its
+	// error is the hook's.
+	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
+	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	h := &corehook.Hook{
 		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision {
@@ -158,7 +162,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
-	return errors.Join(err, s.Close())
+	return errors.Join(err, loadErr, s.Close())
 }
 
 // questions is the question check over the store's live switch: its rules
