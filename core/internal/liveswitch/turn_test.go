@@ -60,7 +60,7 @@ func TestEvaluateRefusesAnUnknownSlice(t *testing.T) {
 
 // Every slice a turn judges comes back once, as a flip, a raise, or a wait
 // saying why its switch did not move, so the caller can say what it did and
-// tell a slice the turn never reached.
+// tell a slice the turn never reached or could not write.
 func TestEvaluateSaysWhyEachSwitchWaits(t *testing.T) {
 	opened := epoch.Format(time.RFC3339)
 	for _, c := range []struct {

@@ -120,7 +120,8 @@ type Wait struct {
 }
 
 // Outcome is what one evaluation did: each slice it judged is in exactly one
-// of the three lists, so a slice in none was not reached.
+// of the three lists, so a slice in none was not reached or its switch could
+// not be written, which the evaluation's error names.
 type Outcome struct {
 	Flips   []Flip
 	Raised  []Entry
