@@ -589,6 +589,38 @@ EOF
   echo "ok k12: a post-merge hook's amend of a base file is put back"
 }
 
+# ---------------------------------------------------------------------------
+# Under --commit-resolution, a worker's unstaged edit to a file named like one
+# line of a base path holding a newline does not stand in for that path, so
+# the hook's rewrite of it is restored, not only unstaged.
+# ---------------------------------------------------------------------------
+k13() {
+  fixture k13
+  set_knobs 'worker_merge_conflict_policy: resolve'
+  git -C "$T/worker" config core.hooksPath "$ZHOOKS"
+  nl="new
+line.fmt"
+  printf 'worker file\n' >"$T/worker/new"
+  printf 'worker side\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" add new shared.txt
+  gitc "$T/worker" commit -q -m "feat: worker edits shared.txt and adds new"
+  printf 'main side\n' >"$T/seed/shared.txt"
+  advance_main "$nl" "from main, lower case"
+  run_sync "$T/worker"
+  [ "$RC" -eq 8 ] || fail "k13: expected the conflict left for resolution (8), got $RC: $ERR"
+  printf 'resolved\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" add shared.txt
+  printf 'worker scribble\n' >>"$T/worker/new"
+  run_sync --commit-resolution demo/1 "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k13: the resolution commit failed ($RC): $ERR"
+  [ "$(blob "$T/worker" "HEAD:$nl")" = "$(blob "$T/worker" "origin/main:$nl")" ] \
+    || fail "k13: the newline-named file was not committed as main has it"
+  [ "$(cat "$T/worker/$nl")" = "from main, lower case" ] \
+    || fail "k13: the hook's rewrite of the newline-named file is left in the working tree: $(cat "$T/worker/$nl")"
+  ! gitc "$T/worker" diff --quiet -- new || fail "k13: the worker's unstaged edit to new is gone"
+  echo "ok k13: an unstaged file named like one line of a newline path does not stop its restore"
+}
+
 k0
 k1
 k1b
@@ -603,4 +635,5 @@ k9
 k10
 k11
 k12
+k13
 echo "all converge-sync keep-base tests passed"
