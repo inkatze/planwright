@@ -621,6 +621,31 @@ line.fmt"
   echo "ok k13: an unstaged file named like one line of a newline path does not stop its restore"
 }
 
+# ---------------------------------------------------------------------------
+# A configured merge strategy (pull.twohead, or the branch's mergeOptions)
+# does not steer the sync's merge away from what merge-tree predicts, so the
+# merge brings main's files and nothing is "put back" over a valid merge.
+# ---------------------------------------------------------------------------
+k14() {
+  for how in twohead mergeoptions; do
+    fixture "k14-$how"
+    set_knobs
+    case $how in
+      twohead) git -C "$T/worker" config pull.twohead ours ;;
+      mergeoptions) git -C "$T/worker" config branch.planwright/demo/task-1.mergeOptions '-s ours' ;;
+    esac
+    advance_main main.txt "plain"
+    run_sync "$T/worker"
+    [ "$RC" -eq 0 ] || fail "k14 ($how): the sync failed ($RC): $ERR"
+    [ "$(blob "$T/worker" HEAD:main.txt)" = "$(blob "$T/worker" origin/main:main.txt)" ] \
+      || fail "k14 ($how): the merge did not bring main.txt"
+    [ -z "$(rec "$OUT" kept)" ] || fail "k14 ($how): a kept record over a valid merge: $OUT"
+    ! gitc "$T/worker" log -1 --format=%B | grep -q '^Planwright-Base-Kept:' \
+      || fail "k14 ($how): a false Planwright-Base-Kept trailer: $(gitc "$T/worker" log -1 --format=%B)"
+  done
+  echo "ok k14: a configured strategy does not turn the sync's merge into a false keep"
+}
+
 k0
 k1
 k1b
@@ -636,4 +661,5 @@ k10
 k11
 k12
 k13
+k14
 echo "all converge-sync keep-base tests passed"

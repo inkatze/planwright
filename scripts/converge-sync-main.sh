@@ -994,11 +994,23 @@ if [ "$kind" = merged ]; then
   expected=${expected%%$'\n'*}
 fi
 
+# Where merge-tree predicted the merge, it runs the strategy merge-tree uses:
+# pull.twohead or the branch's mergeOptions would otherwise make another
+# tree, and the keep would "restore" a valid merge to the prediction.
+merge_cfg=() merge_strategy=()
+if [ -n "$expected" ]; then
+  merge_strategy=(-s ort)
+  if cur_branch=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null); then
+    merge_cfg=(-c "branch.$cur_branch.mergeOptions=")
+  fi
+fi
+
 # `--no-edit` so a tty-attached run never blocks on an editor (D-4).
 # `-c merge.ff=true` pins the default at the call site: an ambient
 # `merge.ff=only` would otherwise refuse every real merge, and `merge.ff=false`
 # would manufacture a merge commit for a fast-forward that needs none.
-merge_err=$(hook_git -C "$repo" -c merge.ff=true merge --no-edit FETCH_HEAD 2>&1 >/dev/null) || {
+merge_err=$(hook_git -C "$repo" -c merge.ff=true ${merge_cfg[@]+"${merge_cfg[@]}"} merge --no-edit \
+  ${merge_strategy[@]+"${merge_strategy[@]}"} FETCH_HEAD 2>&1 >/dev/null) || {
   # `diff --diff-filter=U`, not `ls-files --unmerged`: it prints one path per
   # line already deduplicated across the three stages, so a path containing a
   # space survives into the message intact instead of being cut at the first
