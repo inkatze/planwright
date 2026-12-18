@@ -173,9 +173,11 @@ read_checked_branch() {
   checked_branch_read=1
   checked_branch=
   if [ -n "$tree_root" ] \
-    && cb_ref=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
-      GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-    git -C "$tree_root" symbolic-ref --quiet HEAD 2>/dev/null); then
+    && cb_ref=$(
+      unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
+        GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+      git -C "$tree_root" symbolic-ref --quiet HEAD 2>/dev/null
+    ); then
     case $cb_ref in
       refs/heads/?*) checked_branch=${cb_ref#refs/heads/} ;;
     esac
