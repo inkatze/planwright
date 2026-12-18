@@ -443,7 +443,7 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 		return w, nil
 	})
 	if errors.Is(err, store.ErrNoApproval) {
-		return Flip{}, refused("%v", err)
+		return Flip{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	if err != nil {
 		return Flip{}, err

@@ -265,8 +265,9 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
 	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, "v1", clk.Now())
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "stale", "--store", dir, "--root", root)
-	if rc != exitFailed || out != "" || !strings.Contains(errw, "refused") || !strings.Contains(errw, "commit v2") {
-		t.Errorf("a record naming another check: exit %d, stdout %q, stderr %q; want a refusal naming the check", rc, out, errw)
+	hint := "an approval record for this act names act " + liveswitch.ActOn + ", target " + question.Slice + " and commit v2"
+	if rc != exitFailed || out != "" || !strings.Contains(errw, "refused") || !strings.Contains(errw, hint) {
+		t.Errorf("a record naming another check: exit %d, stdout %q, stderr %q; want a refusal saying %q", rc, out, errw, hint)
 	}
 	if got := switchState(t, dir); got != store.SwitchOff {
 		t.Fatalf("the switch is %s after a refused act", got)
@@ -285,6 +286,20 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 		if got := switchState(t, dir); got != c.state {
 			t.Errorf("%s: the switch is %s, want %s", c.verb, got, c.state)
 		}
+	}
+}
+
+// A refusal the record did not cause (here an act that would change
+// nothing) says why, and never sends the operator after another record.
+func TestARefusalOnItsOwnRulesNamesNoRecord(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
+	approval(t, dir, "trial-1", liveswitch.ActTrial, question.Slice, "v2", clk.Now())
+	rc, _, errw := liveSwitch(t.Context(), t, clk, "trial", question.Slice, "--approval", "trial-1", "--store", dir, "--root", switchRoot(t))
+	if rc != exitFailed || !strings.Contains(errw, "already in its trial") || strings.Contains(errw, "an approval record for this act") {
+		t.Errorf("exit %d, stderr %q; want the refusal's own reason and no record hint", rc, errw)
 	}
 }
 

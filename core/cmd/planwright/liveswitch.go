@@ -265,7 +265,7 @@ func operatorAct(ctx context.Context, clk clock.Clock, root, dir string, r lives
 		return fmt.Errorf("slice %s has no check recorded yet, so no approval record can name one; its shadow run records one with its next input", r.Slice)
 	}
 	f, err := m.Act(ctx, r)
-	if errors.Is(err, liveswitch.ErrRefused) {
+	if errors.Is(err, store.ErrNoApproval) {
 		return fmt.Errorf("%w\nan approval record for this act names act %s, target %s and commit %s", err, r.Act, r.Slice, r.Commit)
 	}
 	if err != nil {
