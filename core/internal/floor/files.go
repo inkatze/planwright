@@ -207,33 +207,61 @@ var catalogNames = credsrc.Names()
 // textValues are git's and gh's options whose value is a message or a
 // pattern, never a path.
 var textValues = map[string]map[string]bool{
-	"git": wordSet(`-m --message --grep -e --author --committer -S -G --format --pretty`),
+	"git": wordSet(`-m --message --grep --author --committer --format --pretty`),
 	"gh":  wordSet(`-t --title -b --body --subject -n --notes -m --message -q --jq --template`),
 }
 
+// gitPatterns are git's pattern options, text only for the subcommands that
+// search with them; elsewhere the same letters take no value.
+var gitPatterns = map[string]map[string]bool{
+	"log": wordSet(`-S -G`), "show": wordSet(`-S -G`), "diff": wordSet(`-S -G`), "whatchanged": wordSet(`-S -G`),
+	"grep": wordSet(`-e`),
+}
+
+// gitGlobalValued are git's global options that take the next word, which
+// is then not the subcommand.
+var gitGlobalValued = wordSet(`-C -c --git-dir --work-tree --namespace --super-prefix --config-env`)
+
 // pathWords drops the words of a git or gh call that are a message or a
-// pattern: a text option's value, attached or the next word, and git grep's
-// pattern.
+// pattern: a text option's value, attached or the next word unless that word
+// is itself an option, and git grep's pattern.
 func pathWords(name string, args []word) []word {
-	text := textValues[name]
 	var out []word
-	grep, pattern := false, false
+	sub, pattern := "", false
 	for i := 0; i < len(args); i++ {
 		t := args[i].text
+		if name == "git" && sub == "" {
+			switch {
+			case gitGlobalValued[t] && i+1 < len(args):
+				out = append(out, args[i])
+				i++
+			case !strings.HasPrefix(t, "-"):
+				sub = t
+			}
+			out = append(out, args[i])
+			continue
+		}
+		text := func(o string) bool { return textValues[name][o] || name == "git" && gitPatterns[sub][o] }
 		opt, _, attached := strings.Cut(t, "=")
 		switch {
-		case text[t] || name == "git" && t == "-am":
+		case text(t) || name == "git" && t == "-am":
 			pattern = pattern || t == "-e"
-			i++
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1].text, "-") {
+				i++
+			}
 			continue
-		case attached && text[opt]:
+		case attached && text(opt):
 			continue
 		case name == "git" && len(t) > 2 && (strings.HasPrefix(t, "-m") || strings.HasPrefix(t, "-S") || strings.HasPrefix(t, "-G")):
 			continue
-		case name == "git" && !grep && t == "grep":
-			grep = true
+		case sub == "grep" && (t == "-f" || t == "--file"):
+			pattern = true
+			if i+1 < len(args) {
+				out = append(out, args[i+1])
+				i++
+			}
 			continue
-		case grep && !pattern && !strings.HasPrefix(t, "-"):
+		case sub == "grep" && !pattern && !strings.HasPrefix(t, "-"):
 			pattern = true
 			continue
 		}

@@ -1089,3 +1089,24 @@ func TestInPlaceScanStopsAtValues(t *testing.T) {
 		}
 	}
 }
+
+// A text option's value is never an option, a text option counts only for
+// the git commands that read it as text, git grep's pattern file is a path,
+// and only git's own grep subcommand has a pattern.
+func TestATextOptionSwallowsNoPath(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git commit -S --file=/home/u/.netrc`, `git commit -e -F/home/u/.netrc`, `git commit -S /home/u/.netrc`,
+		`git blame -e --contents=/home/u/.netrc x`, `gh pr merge 1 -m --body-file=/home/u/.netrc`,
+		`git grep -f /home/u/.git-credentials x`, `git diff --no-index grep /home/u/.git-credentials`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`git log -S .netrc`, `git log -G .git-credentials`, `git grep -e .netrc -- src`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a pattern met the credential check: %v", s, got)
+		}
+	}
+}
