@@ -79,8 +79,8 @@ rule.
 
 ## Registering a slice
 
-A slice's code task adds a `liveswitch.Slice` to the list the mechanism is
-built with: its name, its go-live task, its kind, the fields it is compared
+A slice's code task declares a `liveswitch.Slice`, which its go-live task
+adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
@@ -102,8 +102,8 @@ go-live. Neither stops a switch back off or back to the trial.
 The executable builds the mechanism in two places: `planwright hook
 pretooluse`, for the question check, which calls `Rebase`, `Observe` and
 `Live`; and the step recorders, which ask `Live` on every call ([the step
-machine](step-machine.md)). No command calls `Evaluate` or `Act` yet, so no
-switch turns on outside a test until a go-live task wires that turn. Reports
-are stored for delivery, which the
+machine](step-machine.md)). No command calls `Evaluate` or `Act` yet: the
+first slice's go-live task wires them to a command, so no switch turns on
+outside a test until then. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.

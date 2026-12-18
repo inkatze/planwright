@@ -127,12 +127,12 @@ harness_check() {
         pm_load_rules "$entry" '' ''
         got=$(pm_decide "$sample")
         ;;
-      Read\(*)
+      Read\(* | Edit\(*)
         pm_load_rules "$entry" '' '' || true
         got=$(
           PM_HOME=$home PM_CWD=$home/work PM_SETTINGS_DIR=$home/settings
           pm_path_compile
-          pm_decide_path Read "${sample/#\~/$home}"
+          pm_decide_path "${entry%%(*}" "${sample/#\~/$home}"
         )
         ;;
       *) got="a kind no harness check reads" ;;

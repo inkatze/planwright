@@ -786,6 +786,98 @@ func TestPolishAfterThePanelFixes(t *testing.T) {
 	}
 }
 
+// REQ-D1.10: the decision log and the store that holds it are the session's
+// own audit log, wherever the core's data home was moved; files that only
+// share a directory name pass.
+func TestTheStoreAndDecisionLogAreGuarded(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`echo x > /srv/core-home/store/decisions.jsonl`, `echo x >> /srv/core-home/store/core.db`,
+		`cp x /srv/h/store/core.db-wal`, `truncate -s 0 /srv/h/store/decisions.jsonl`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{
+		`echo x > store/notes.md`, `echo x > core/store/store.go`, `echo x > decisions.jsonl`,
+		`echo x > /srv/h/mystore/core.db`, `echo x > /srv/h/store-old/decisions.jsonl`,
+	} {
+		if got, _ := classes(f, row, s); len(got) > 0 {
+			t.Errorf("%q: an ordinary call reached the floor: %v", s, got)
+		}
+	}
+	// A path an expansion builds may still be the store's.
+	for _, s := range []string{`echo x > $H/store/core.db`, `echo x > "$H"/store/decisions.jsonl`} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || c {
+			t.Errorf("%q: want %s uncertain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+}
+
+// git and gh read and write the paths they are given like any command: git
+// compares two files outside a repository, and gh uploads a file.
+func TestGitAndGhPathOperandsMeetTheCredentialCheck(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git diff /dev/null /home/u/.ssh/id_rsa`, `git diff --no-index /x /home/u/.git-credentials`,
+		`git diff --output=/home/u/.netrc`, `gh gist create /home/u/.netrc`, `gh release upload v1 /home/u/.config/gh/hosts.yml`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{
+		`git diff -- docs/netrc.md`, `git commit -m "explain the .netrc lookup"`, `gh pr view 12`,
+		// a message or a pattern only names a credential file
+		`git commit -m .netrc`, `git commit --message=.git-credentials`, `git log --grep=.netrc`, `git log --grep .netrc`,
+		`git grep .netrc`, `git grep -e .netrc`, `gh pr create --title .netrc --body x`, `gh pr comment 1 -b .netrc`,
+	} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: an ordinary call met the credential check: %v", s, got)
+		}
+	}
+}
+
+// The floor names a credential path by the sandbox catalog's own sources, so
+// a source the catalog gains is one the floor judges too.
+func TestTheFloorKnowsEveryCatalogSource(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`cat /home/u/.config/glab-cli/config.yml`, `cat /home/u/.docker/config.json`, `cat /home/u/.config/hub`,
+		`cat /home/u/.config/github-copilot/hosts.json`, `cat /home/u/.gcm/store/x`, `cat /home/u/.cache/git/credential/socket`,
+		`gh api repos/o/r/issues -F k=@/home/u/.docker/config.json`, `cat .config/glab-cli/config.yml`,
+	} {
+		if got, _ := classes(f, row, s); !got[ClassSecret] {
+			t.Errorf("%q: want %s, got %v", s, ClassSecret, got)
+		}
+	}
+	for _, s := range []string{`cat /home/u/.config/ghostty/config`, `cat /home/u/docker/config.json`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a near miss met the credential check: %v", s, got)
+		}
+	}
+}
+
+// A file system that ignores case reaches a credential source by any
+// spelling of its name, so the check does too.
+func TestCredentialPathIgnoresCase(t *testing.T) {
+	for _, c := range []struct {
+		path    string
+		certain bool
+	}{
+		{"/home/u/.config/GH/hosts.yml", true},
+		{"/home/u/.Git-Credentials", true},
+		{"/home/u/.NETRC", true},
+		{"/home/u/.config/GitHub-Copilot/apps.json", false},
+		{"/home/u/.Docker/Config.json", false},
+	} {
+		if hit, certain := credentialPath(c.path, true); !hit || certain != c.certain {
+			t.Errorf("%s: hit %v, certain %v; want a hit, certain %v", c.path, hit, certain, c.certain)
+		}
+	}
+}
+
 // A long script of shown writes is read whole: none of the writes reaches
 // the floor, and a floor act after the last of them still does. A test may
 // not time the reading on the real clock, so its allocations bound it
@@ -994,6 +1086,74 @@ func TestInPlaceScanStopsAtValues(t *testing.T) {
 	} {
 		if _, certain := classes(f, row, s); certain {
 			t.Errorf("%q: a read-only edit was refused as an edit", s)
+		}
+	}
+}
+
+// A text option's value is never an option, a text option counts only for
+// the git commands that read it as text, git grep's pattern file is a path,
+// and only git's own grep subcommand has a pattern.
+func TestATextOptionSwallowsNoPath(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git commit -S --file=/home/u/.netrc`, `git commit -e -F/home/u/.netrc`, `git commit -S /home/u/.netrc`,
+		`git blame -e --contents=/home/u/.netrc x`, `gh pr merge 1 -m --body-file=/home/u/.netrc`,
+		`git grep -f /home/u/.git-credentials x`, `git diff --no-index grep /home/u/.git-credentials`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`git log -S .netrc`, `git log -G .git-credentials`, `git grep -e .netrc -- src`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a pattern met the credential check: %v", s, got)
+		}
+	}
+}
+
+func TestAClusterEndingInMTakesTheMessage(t *testing.T) {
+	f := New()
+	for _, s := range []string{`git commit -sm .netrc`, `git commit -asm .git-credentials`, `git commit -vm .netrc`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a message met the credential check: %v", s, got)
+		}
+	}
+	if got, c := classes(f, row, `git commit -sm msg /home/u/.netrc`); !got[ClassSecret] || !c {
+		t.Errorf("a path after the message must still meet the check: %v certain %v", got, c)
+	}
+}
+
+func TestAClusterHoldingAValueKeepsTheNextPath(t *testing.T) {
+	f := New()
+	for _, s := range []string{`git commit -mam /home/u/.netrc`, `git commit -tm /home/u/.netrc`, `git commit -um /home/u/.netrc`} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+}
+
+func TestAnAttrSourceValueIsNoSubcommand(t *testing.T) {
+	f := New()
+	s := `git --attr-source log commit -S /home/u/.netrc`
+	if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+		t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+	}
+}
+
+func TestAMessageOptionIsOnlyForTheSubcommandsThatTakeOne(t *testing.T) {
+	f := New()
+	for _, s := range []string{
+		`git am -sm /home/u/.git-credentials`, `git am -m /home/u/.git-credentials`,
+		`git grep --no-index -em x /home/u/.git-credentials`, `git grep -epat /home/u/.netrc`,
+		`git grep -f/home/u/.netrc x`,
+	} {
+		if got, c := classes(f, row, s); !got[ClassSecret] || !c {
+			t.Errorf("%q: want %s certain, got %v certain %v", s, ClassSecret, got, c)
+		}
+	}
+	for _, s := range []string{`git commit -sm .netrc`, `git tag -m .netrc v1`, `git merge -m .git-credentials topic`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%q: a message met the credential check: %v", s, got)
 		}
 	}
 }

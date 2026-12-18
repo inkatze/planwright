@@ -573,6 +573,52 @@ Recorded while building; not part of the signed register above.
   release verb creates the release, only for that session and that version,
   read against a merged release pull request on the forge at the call.
 
+### Execution findings (Task 7)
+
+Recorded while building; not part of the signed register above.
+
+- **Research.** Triggers: a version-sensitive harness API (Claude Code's
+  sandbox settings) and a security-touching pattern. Scoped to the settings
+  this task renders, per proportionality. Sources, current docs read on
+  2026-12-17: Claude Code's sandboxing, sandbox setup, sandbox reference,
+  settings reference and permissions pages (code.claude.com/docs). Findings:
+  the keys are `sandbox.enabled`, `autoAllowBashIfSandboxed` (off by default
+  since 2.1.324, so the profile sets it), `allowUnsandboxedCommands`,
+  `failIfUnavailable`, `excludedCommands`, `filesystem.allowWrite` and
+  `denyWrite`, `credentials.files` and `credentials.envVars` with a deny mode,
+  and `network.allowAllUnixSockets` and `allowUnixSockets`. Linux takes only a
+  trailing `/**` wildcard in write lists, so the profile names plain absolute
+  paths; an `allowWrite` path that does not yet exist has no effect on Linux;
+  the default credential hiding covers neither environment variables nor an
+  operating-system keychain, so the profile lists each variable and the
+  keychain is a host result. File-tool rules are enforced outside the sandbox
+  and an `Edit` rule also closes `Write`. Alternative weighed: rendering the
+  profile from a committed JSON template; declined, since every write path is
+  per launch and a template would duplicate the credential catalog.
+- **Security pass.** The classes the diff touches are path handling (the
+  profile's paths), untrusted input (shell text the parser tier reads) and
+  authorization (what a session may write or run). Every rendered path must
+  be absolute, clean and free of glob, tilde, expansion and control
+  characters, and no writable directory may hold the session's home. The
+  parser tier fails closed: an unparsable call, an unknown construct, any word
+  not literal after quote removal (escapes, ANSI-C quotes and tildes
+  included), a here-document, a write through a redirection and every command
+  or option the allow-list does not name ask; an outward act is found even
+  inside a substitution or a subshell and refused. The allow-list holds only
+  reading commands, and reads of credential files stay the floor's. No secret,
+  credential or host name is written to any committed file.
+- **Where the store lives.** The store is fixed at the core's data home
+  (`<data home>/store`, holding `core.db` and `decisions.jsonl`). The shipped
+  profiles write-deny the data home's two default places and the store's own
+  file names, and the floor guards those names for a shell write wherever the
+  home was moved. A home moved by `PLANWRIGHT_CORE_HOME` is held by the file
+  names alone.
+- **Dark until live.** No launch reads the profile while its switch is off,
+  and the parser tier is not in the hook's engine; Task 7.1 wires both. The
+  step recorder still runs as a shell script, so under the live profile it is
+  refused its record files until the recorder runs through the core; the
+  must-allow set at go-live is where that shows.
+
 ## Sign-off
 
 ### Lens review

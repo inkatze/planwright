@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/inkatze/planwright/core/internal/credsrc"
 )
 
 // claudeGuarded are the entries under a .claude directory that set what a
@@ -92,6 +95,10 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 			return true, false
 		case last && s == "human-gates.md":
 			return true, lit
+		// The core's store and the decision log in it, by their own names,
+		// wherever the core's data home was moved.
+		case last && i > 0 && seg[i-1] == "store" && (s == "decisions.jsonl" || strings.HasPrefix(s, "core.db")):
+			return true, lit
 		}
 	}
 	return hit, false
@@ -178,7 +185,118 @@ func credentialPath(p string, lit bool) (hit, certain bool) {
 		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
 		return true, false
 	}
+	for _, name := range catalogNames {
+		// The case above judges .ssh finer than the catalog's whole folder: a
+		// public key or known_hosts is no credential.
+		if len(name) == 1 && name[0] == ".ssh" {
+			continue
+		}
+		for i := 0; i+len(name) <= len(seg); i++ {
+			if slices.Equal(seg[i:i+len(name)], name) {
+				return true, false
+			}
+		}
+	}
 	return false, false
+}
+
+// catalogNames are the sandbox catalog's credential sources below the home,
+// which a path names wherever the home is.
+var catalogNames = credsrc.Names()
+
+// textValues are git's and gh's options whose value is a message or a
+// pattern, never a path.
+var textValues = map[string]map[string]bool{
+	"git": wordSet(`--grep --author --committer --format --pretty`),
+	"gh":  wordSet(`-t --title -b --body --subject -n --notes -m --message -q --jq --template`),
+}
+
+// gitPatterns are git's message and pattern options, text only for the
+// subcommands that take them; elsewhere the same letters take no value (git
+// am's -m among them), so the next word stays a path.
+var gitPatterns = map[string]map[string]bool{
+	"log": wordSet(`-S -G`), "show": wordSet(`-S -G`), "diff": wordSet(`-S -G`), "whatchanged": wordSet(`-S -G`),
+	"grep":   wordSet(`-e`),
+	"commit": gitMessage, "tag": gitMessage, "merge": gitMessage, "notes": gitMessage, "stash": gitMessage,
+	"commit-tree": gitMessage,
+}
+
+var gitMessage = wordSet(`-m --message`)
+
+// messageCluster reports a clustered short-option word whose last letter is
+// -m after only flags that take no value, as in -sm, so the next word is the
+// message. A cluster holding a value-taking letter (-tm, or -mam whose
+// message is attached) is not one: the next word stays a path.
+func messageCluster(t string) bool {
+	if len(t) < 3 || t[0] != '-' || !strings.HasSuffix(t, "m") {
+		return false
+	}
+	for _, r := range t[1 : len(t)-1] {
+		if !strings.ContainsRune("asvqneiopz", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// gitGlobalValued are git's global options that take the next word, which
+// is then not the subcommand.
+var gitGlobalValued = wordSet(`-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source`)
+
+// pathWords drops the words of a git or gh call that are a message or a
+// pattern: a text option's value, attached or the next word unless that word
+// is itself an option, and git grep's pattern.
+func pathWords(name string, args []word) []word {
+	var out []word
+	sub, pattern := "", false
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		if name == "git" && sub == "" {
+			switch {
+			case gitGlobalValued[t] && i+1 < len(args):
+				out = append(out, args[i])
+				i++
+			case !strings.HasPrefix(t, "-"):
+				sub = t
+			}
+			out = append(out, args[i])
+			continue
+		}
+		text := func(o string) bool { return textValues[name][o] || name == "git" && gitPatterns[sub][o] }
+		opt, _, attached := strings.Cut(t, "=")
+		switch {
+		case text(t) || name == "git" && gitPatterns[sub]["-m"] && messageCluster(t):
+			pattern = pattern || t == "-e"
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1].text, "-") {
+				i++
+			}
+			continue
+		case attached && text(opt):
+			continue
+		case name == "git" && len(t) > 2 && (strings.HasPrefix(t, "-m") || strings.HasPrefix(t, "-S") || strings.HasPrefix(t, "-G")):
+			continue
+		case sub == "grep" && t == "-f":
+			pattern = true
+			if i+1 < len(args) {
+				out = append(out, args[i+1])
+				i++
+			}
+			continue
+		// An attached -e pattern or -f file means no operand is the pattern;
+		// the attached file is a path.
+		case sub == "grep" && len(t) > 2 && (strings.HasPrefix(t, "-e") || strings.HasPrefix(t, "-f")):
+			pattern = true
+			if t[1] == 'f' {
+				out = append(out, word{text: t[2:], lit: args[i].lit})
+			}
+			continue
+		case sub == "grep" && !pattern && !strings.HasPrefix(t, "-"):
+			pattern = true
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 // credential judges a path a call names for reading or writing.
@@ -250,8 +368,11 @@ func inPlace(name, t string) bool {
 
 // files judges the paths a command names.
 func (h *hits) files(full, name string, args []word) {
-	if name == "git" || name == "gh" || shells[name] {
+	if shells[name] {
 		return
+	}
+	if name == "git" || name == "gh" {
+		args = pathWords(name, args)
 	}
 	if !namesOnly[name] {
 		for _, a := range args {
@@ -263,6 +384,11 @@ func (h *hits) files(full, name string, args []word) {
 			}
 			h.credential(word{t, a.lit}, name)
 		}
+	}
+	// git's and gh's own writes are their verbs', judged elsewhere; only the
+	// paths they read or upload meet the check above.
+	if name == "git" || name == "gh" {
+		return
 	}
 	if readers[name] && !strings.Contains(full, "/") {
 		return

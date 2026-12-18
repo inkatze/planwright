@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/gitargs"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -351,7 +352,7 @@ func (c *call) locate(ctx context.Context) error {
 // could point git at another repository, and the heads the core stamps are
 // the worktree's own.
 func (c *call) gitIn(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: git by name, with arguments this package fixes.
+	cmd := exec.CommandContext(ctx, "git", gitargs.Hardened(args...)...) //nolint:gosec // G204: git by name, with arguments this package fixes.
 	cmd.Dir = dir
 	cmd.Env = c.gitEnv()
 	out, err := cmd.Output()
