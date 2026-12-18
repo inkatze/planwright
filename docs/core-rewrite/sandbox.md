@@ -43,6 +43,8 @@ moved home, by the store's own file names), the step records, the installed
 plugin's policy data and settings profiles, and a launch's generated profile.
 Every shipped settings profile under `config/` carries each, and so does the
 rendered sandbox profile; a test fails a profile missing one or allowing it.
+The shipped profiles' rules are not behind the live switch: they hold every
+session's file tools as soon as they merge.
 The floor also guards the store's and the decision log's files by name, so a
 shell write to them is a floor act wherever the data home was moved. Records
 are written through the core's verbs, which run outside the session.
@@ -59,7 +61,8 @@ file asks. The allow-list holds only commands that read: a build, a test run,
 a task runner and a commit each run files the session could have written, so
 they ask where no sandbox holds them. An outward act in shell text (a push, a
 pull-request or issue write, a release, a forge API write) is refused, not
-parsed, and the refusal names the typed verb that performs it.
+parsed, and the refusal names the typed verb that performs it, or says that
+no typed verb performs it from a session.
 
 ## What the go-live run records
 

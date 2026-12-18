@@ -60,8 +60,8 @@ rule.
 
 ## Registering a slice
 
-A slice's code task adds a `liveswitch.Slice` to the list the mechanism is
-built with: its name, its go-live task, its kind, the fields it is compared
+A slice's code task declares a `liveswitch.Slice`, which its go-live task
+adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
@@ -80,7 +80,7 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-Nothing in the executable builds the mechanism: the first slice wires it to
-the store and to a command. Reports are stored for delivery, which the
+Nothing in the executable builds the mechanism: the first slice's go-live
+task wires it to the store and to a command. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.

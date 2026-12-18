@@ -587,6 +587,13 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   home, a recased one included, stays open. A recased spelling of the name
   itself is refused (the letter-case probe, run on Linux; macOS unprobed), as
   the command guard refuses it.
+- **The core's state** (core-rewrite REQ-C1.5): the core's data home in its
+  two default places under `~/.claude/`, its store and decision log by their
+  own file names under any `store/` directory (for a moved data home), the
+  step records under any `.claude/steps/`, the session records, the installed
+  plugin cache under `~/.claude/plugins/cache/`, and a launch's generated
+  worker profile. `core/internal/sandbox/state.tsv` is the list each shipped
+  profile carries; the tower and mission-control profiles carry it too.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
   and `stat` allow rules never reach the guard, so those reads run unprompted;
@@ -594,7 +601,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   decides, are a recorded follow-up.
 
 Every rule except the worktree's `.claude/`, the two anchored hooks-directory
-rows above, and the home-anchored git config and credential-store rules is
+rows above, the home-anchored git config and credential-store rules, and the
+home-anchored rules over the core's data home and the plugin cache is
 anchored at the filesystem root (`//`), never at the settings file, whose directory is the
 plugin's `config/` (M10). Root-anchoring matters because
 mise and direnv read the config of every directory above the one they run in: a
