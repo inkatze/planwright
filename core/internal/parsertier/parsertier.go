@@ -382,6 +382,11 @@ func (t tier) operands(r read, at place) *engine.Verdict {
 // credentialRead asks for a path at or under a credential source, or, read
 // recursively, one holding a source.
 func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
+	// The kernel climbs from where a link leads, which cleaning the path as
+	// text would hide.
+	if slices.Contains(strings.Split(p, "/"), "..") {
+		return ask(p + " climbs with .., and a link before the climb can send it anywhere")
+	}
 	if !path.IsAbs(p) {
 		if !path.IsAbs(cwd) {
 			return ask("the call has no working directory to place the relative path " + p)

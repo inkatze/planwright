@@ -552,3 +552,19 @@ func TestEverySpellingOfAnOutwardActIsRefused(t *testing.T) {
 		t.Errorf("words that only name a push: %v", v)
 	}
 }
+
+// A climb after a link leaves from where the link leads, not from the link's
+// own directory, so a path that climbs asks.
+func TestAClimbAfterALinkAsks(t *testing.T) {
+	linked := newTier(t, Config{Sandboxed: unsandboxed, Home: home, Resolve: func(p string) (string, bool) {
+		if r, ok := strings.CutPrefix(p, "/w/b"); ok {
+			return "/home/u/.docker/buildx" + r, true
+		}
+		return p, true
+	}})
+	for _, cmd := range []string{`cat b/../config.json`, `cat /w/b/../config.json`, `diff a b/..`} {
+		if v := linked.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+}
