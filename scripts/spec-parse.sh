@@ -123,12 +123,11 @@
 # POSIX. Matches and emitted bytes do not vary by the caller's host locale.
 
 # spec_parse_printable <value> [<fallback>] — strip C0 + DEL + C1 bytes
-# (echo-safety.sh's canonical range) so a path is safe to echo on stderr,
+# (echo-safety.sh's canonical range) so a parsed value is safe to echo,
 # falling back to <fallback>, `(unprintable path)` by default, when nothing
-# printable survives. The lib cannot source
-# echo-safety.sh itself (a sourced POSIX-sh file cannot portably locate its
-# siblings), so this is a deliberate inline copy of the sanitize_printable byte
-# range, spawned only on error paths.
+# printable survives. The lib cannot source echo-safety.sh itself (a sourced
+# POSIX-sh file cannot portably locate its siblings), so this is a deliberate
+# inline copy of the sanitize_printable byte range.
 #
 # Exported rather than lib-internal because a caller that adds context to a
 # refusal needs the same byte range: spec-anchor.sh names which of the three
