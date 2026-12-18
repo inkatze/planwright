@@ -119,12 +119,33 @@ await_mid_frame() {
   sleep 1
 }
 
-# await_exit <pid> <case> — the backgrounded verb exited; its code in exit_rc.
-await_exit() {
-  poll_until --deadline 30 --what 'the signalled verb to exit' -- sh -c "! kill -0 $1 2>/dev/null" \
-    || fail "$2: the signalled verb did not exit"
-  wait "$1" 2>/dev/null
-  exit_rc=$?
+# spawn_verb <case> <senv-args...> — run the verb in a process group of its
+# own, as a terminal runs a job, so a group signal reaches it the way ^C does,
+# and only it. The job's shell outlives the signal (bash 3.2's would die of it
+# while the verb still runs) and keeps the verb's own exit code in
+# <case>.rc; the job's pid, its group's id, in verb_job.
+spawn_verb() {
+  sv_case=$1
+  shift
+  set -m
+  (
+    trap ':' INT HUP TERM QUIT
+    senv "$@" >"$tmp/$sv_case.out" 2>"$tmp/$sv_case.err" 8>&-
+    printf '%s\n' "$?" >"$tmp/$sv_case.rc"
+  ) &
+  verb_job=$!
+  set +m
+}
+
+# await_verb <case> — the spawned verb exited; its code in exit_rc.
+await_verb() {
+  if ! poll_until --deadline 30 --what 'the signalled verb to exit' -- test -s "$tmp/$1.rc"; then
+    kill -KILL -- "-$verb_job" 2>/dev/null
+    wait "$verb_job" 2>/dev/null
+    fail "$1: the signalled verb did not exit"
+  fi
+  wait "$verb_job" 2>/dev/null
+  exit_rc=$(cat "$tmp/$1.rc")
 }
 
 # fill_pipe — fill the pipe through the held write end, whatever its capacity
@@ -370,19 +391,11 @@ home="$tmp/h8"
 w=$(stub_worker "$home" sjr8)
 make_readerless "$w/in.fifo"
 printf 'fleet_input_write_timeout_seconds: 60\n' >"$tmp/local60.yml"
-# Job control puts the verb in a process group of its own, so the interrupt
-# reaches it the way a terminal's ^C does, and only it.
-set -m
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr8 "$req_perm" --allow \
-  >"$tmp/r8.out" 2>"$tmp/r8.err" 8>&- &
-r8_pid=$!
-set +m
+spawn_verb r8 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr8 "$req_perm" --allow
 poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
   || fail "r8: the answer never reached the open"
-kill -INT -- "-$r8_pid" 2>/dev/null
-poll_until --deadline 30 --what 'the interrupted answer to exit' -- sh -c "! kill -0 $r8_pid 2>/dev/null" \
-  || fail "r8: the interrupted answer did not exit"
-wait "$r8_pid" 2>/dev/null
+kill -INT -- "-$verb_job" 2>/dev/null
+await_verb r8
 start_reader "$w/in.fifo" "$tmp/r8.got"
 sleep 2
 release_writer
@@ -423,14 +436,11 @@ w=$(stub_worker "$home" sjr10)
 # The frame takes the room the reader frees and waits mid-frame, so a kill
 # would leave part of it in the pipe.
 start_mid_frame "$w" r10
-set -m
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
-  answer sjr10 "$req_perm" --response-file "$tmp/r5.resp" >"$tmp/r10.out" 2>"$tmp/r10.err" 8>&- &
-r10_pid=$!
-set +m
+spawn_verb r10 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  answer sjr10 "$req_perm" --response-file "$tmp/r5.resp"
 await_mid_frame "$w" r10
-kill -TERM -- "-$r10_pid" 2>/dev/null
-await_exit "$r10_pid" r10
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb r10
 release_writer
 wait "$reader_pid" 2>/dev/null
 # The writer had claimed, so the frame must arrive, and whole.
@@ -448,17 +458,11 @@ echo "ok: r10 a signal mid-frame lets the frame finish whole and records it answ
 home="$tmp/h11"
 w=$(stub_worker "$home" sjr11)
 make_readerless "$w/in.fifo"
-set -m
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr11 "$req_perm" --allow \
-  >"$tmp/r11.out" 2>"$tmp/r11.err" 8>&- &
-r11_pid=$!
-set +m
+spawn_verb r11 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr11 "$req_perm" --allow
 poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
   || fail "r11: the answer never reached the open"
-kill -QUIT -- "-$r11_pid" 2>/dev/null
-poll_until --deadline 30 --what 'the quit answer to exit' -- sh -c "! kill -0 $r11_pid 2>/dev/null" \
-  || fail "r11: the quit answer did not exit"
-wait "$r11_pid" 2>/dev/null
+kill -QUIT -- "-$verb_job" 2>/dev/null
+await_verb r11
 start_reader "$w/in.fifo" "$tmp/r11.got"
 sleep 2
 release_writer
@@ -632,13 +636,12 @@ fi
 home="$tmp/h18"
 w=$(stub_worker "$home" sjr18)
 start_mid_frame "$w" r18
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
-  answer sjr18 "$req_perm" --response-file "$tmp/r5.resp" >"$tmp/r18.out" 2>"$tmp/r18.err" 8>&- &
-r18_pid=$!
+spawn_verb r18 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  answer sjr18 "$req_perm" --response-file "$tmp/r5.resp"
 await_mid_frame "$w" r18
 r18_verb=$(verb_pid "$w") || fail "r18: the answer holds no journal lock mid-frame"
 kill -TERM "$r18_verb"
-await_exit "$r18_pid" r18
+await_verb r18
 release_writer
 wait "$reader_pid" 2>/dev/null
 frame_whole "$tmp/r18.got" || fail "r18: the claimed frame must finish whole"
@@ -656,14 +659,11 @@ w=$(stub_worker "$home" sjr19)
 printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
 head -c 60000 /dev/zero | tr '\0' a >"$tmp/r19.msg"
 start_mid_frame "$w" r19
-set -m
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
-  steer sjr19 --message-file "$tmp/r19.msg" >"$tmp/r19.out" 2>"$tmp/r19.err" 8>&- &
-r19_pid=$!
-set +m
+spawn_verb r19 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  steer sjr19 --message-file "$tmp/r19.msg"
 await_mid_frame "$w" r19
-kill -TERM -- "-$r19_pid" 2>/dev/null
-await_exit "$r19_pid" r19
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb r19
 release_writer
 wait "$reader_pid" 2>/dev/null
 frame_whole "$tmp/r19.got" || fail "r19: the claimed steer frame must finish whole"
@@ -682,15 +682,11 @@ w=$(stub_worker "$home" sjr20)
 printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
 cp "$w/result" "$tmp/r20.result"
 make_readerless "$w/in.fifo"
-set -m
-senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- steer sjr20 --message-file "$tmp/steer4" \
-  >"$tmp/r20.out" 2>"$tmp/r20.err" 8>&- &
-r20_pid=$!
-set +m
+spawn_verb r20 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- steer sjr20 --message-file "$tmp/steer4"
 poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
   || fail "r20: the steer never reached the open"
-kill -INT -- "-$r20_pid" 2>/dev/null
-await_exit "$r20_pid" r20
+kill -INT -- "-$verb_job" 2>/dev/null
+await_verb r20
 release_writer
 cmp -s "$w/result" "$tmp/r20.result" || fail "r20: an undelivered steer must put the previous result back"
 [ ! -e "$w/.result.steer" ] || fail "r20: an undelivered steer must leave no set-aside result"
@@ -721,15 +717,11 @@ chmod +x "$tmp/r21bin/mktemp"
 home="$tmp/h21"
 w=$(stub_worker "$home" sjr21)
 make_readerless "$w/in.fifo"
-set -m
-senv "$home" "$tmp" "$knob" "PATH=$tmp/r21bin:$PATH" -- answer sjr21 "$req_perm" --allow \
-  >"$tmp/r21.out" 2>"$tmp/r21.err" 8>&- &
-r21_pid=$!
-set +m
+spawn_verb r21 "$home" "$tmp" "$knob" "PATH=$tmp/r21bin:$PATH" -- answer sjr21 "$req_perm" --allow
 poll_until --deadline 30 --what 'the open marker' -- marker_there "$w" '' \
   || fail "r21: the answer never made its open marker"
-kill -TERM -- "-$r21_pid" 2>/dev/null
-await_exit "$r21_pid" r21
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb r21
 release_writer
 no_marker_left "$w" || fail "r21: a signal during the marker's mktemp leaked it: $(find "$w" -name '.frame.open.*')"
 [ "$(journal_reads "$w")" = pending ] || fail "r21: the request must stay pending, journal reads: $(journal_reads "$w")"
@@ -758,21 +750,11 @@ chmod +x "$tmp/r22bin/mv"
 home="$tmp/h22"
 w=$(stub_worker "$home" sjr22)
 make_readerless "$w/in.fifo"
-set -m
-senv "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22 "$req_perm" --allow \
-  >"$tmp/r22.out" 2>"$tmp/r22.err" 8>&- &
-r22_pid=$!
-set +m
+spawn_verb r22 "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22 "$req_perm" --allow
 poll_until --deadline 30 --what 'the watchdog to claim the marker' -- marker_there "$w" .t \
   || fail "r22: the watchdog never claimed the marker"
-kill -INT -- "-$r22_pid" 2>/dev/null
-if ! poll_until --deadline 30 --what 'the interrupted answer to exit' -- sh -c "! kill -0 $r22_pid 2>/dev/null"; then
-  kill -KILL -- "-$r22_pid" 2>/dev/null
-  wait "$r22_pid" 2>/dev/null
-  fail "r22: the answer hung after an interrupt between the watchdog's claim and its kill"
-fi
-wait "$r22_pid" 2>/dev/null
-exit_rc=$?
+kill -INT -- "-$verb_job" 2>/dev/null
+await_verb r22
 release_writer
 [ "$(journal_reads "$w")" = pending ] || fail "r22: the request must stay pending, journal reads: $(journal_reads "$w")"
 [ "$exit_rc" = 130 ] || fail "r22: the interrupted answer must exit 130, got $exit_rc: $(cat "$tmp/r22.err")"
