@@ -30,7 +30,9 @@ REQ-H1.5).
   opens with the next input. An unclean window stays as it is, and so does a
   switch the operator turned off.
 - **No session.** There is no call that sets a switch without one of the
-  three above, and no command of the executable turns one on.
+  three above. The executable's `planwright live-switch` command runs only
+  `Evaluate` and `Act` (below), so it turns a switch on only on the core's
+  own checks or the operator's approval record.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
@@ -93,19 +95,61 @@ defaults in the [options reference](../options-reference.md):
 `core_shadow_window_sandbox_profile`, `core_shadow_window_engine`,
 `core_shadow_window_after_engine`, `core_shadow_window` (the question check
 and any slice added later) and `core_early_go_live`. A window length that cannot
-be read stops `Evaluate` turning on or raising any switch until it reads
-again; an early go-live setting that cannot be read refuses every early
+be read stops an `Evaluate` turn judging a slice keyed on it from turning on
+or raising any switch, until it reads again; an early go-live setting that cannot be read refuses every early
 go-live. Neither stops a switch back off or back to the trial.
+
+## The command
+
+`planwright live-switch` runs the mechanism over the installed executable's
+store (`--store` names another; `--root` or `PLANWRIGHT_ROOT` the settings
+root). It opens only a store that already exists and never creates one; like
+the hook, it migrates an older store and keeps its settings snapshot there.
+
+- `planwright live-switch evaluate [<slice>]` runs `Evaluate`, the core's own
+  turn, and prints one line for the slice named, or for every registered
+  slice when none is: what it did and why (`turned on everywhere: ...`,
+  `turned on for program <p> only: ...`,
+  `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
+  `not judged this turn` when the turn ended before it or its switch could
+  not be written, the error on stderr saying which. Named, the slice is
+  judged whatever its state. With none named, a slice whose switch cannot
+  move (live everywhere, turned off by the operator, or with no window open)
+  is reported without being judged, so it takes no write lock, and the rest
+  are judged oldest window first, so a window opened later never delays one
+  that has waited longer when a busy store ends the turn early. A window
+  already raised is said again at every turn while it stays open; the
+  `operator-report` event is the durable copy, and the session running the
+  go-live task records the entry.
+- `planwright live-switch on|off|trial <slice> --approval <id>` runs `Act`:
+  the operator's early go-live, switch off or return to the trial. The commit
+  the record must name is the check the slice's shadow record judges (the
+  version its shadow run last recorded), read from the store and never taken
+  from the caller; a refusal because no record matches prints the act, target
+  and commit a matching record names. A slice whose shadow run has recorded
+  no check yet cannot be acted on. An act that ran prints one line for the
+  slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
+  or `now off: ...`, since a switch back off or a return to the trial can
+  leave a switch that was already off.
+
+The command exits 0 when the turn or the act ran, whether or not a switch
+moved; 1 when a slice could not be judged or an act was refused, a busy
+store named on stderr; 2 on a usage error; and the shell's status on an
+interrupt or hangup.
 
 ## What it does not do yet
 
-The executable builds the mechanism in three places: `planwright hook
-pretooluse`, for the question check and the engine's own slice (`engine`,
-go-live task 8.1, window `core_shadow_window_engine`), which call `Rebase`,
-`Observe` and `Live`; `planwright guard`, which asks the engine slice's
-`Live`; and the step recorders, which ask `Live` on every call ([the step
-machine](step-machine.md)). No command calls `Evaluate` or `Act` yet: the
-first slice's go-live task wires them to a command, so no switch turns on
-outside a test until then. Reports are stored for delivery, which the
-engine's supervisor and service mode add. The store itself is write-denied to
-sessions by the sandbox profile, not by this package.
+Besides `planwright live-switch`, the executable builds the mechanism in
+`planwright hook pretooluse`, for the question check and the engine's own
+slice (`engine`, go-live task 8.1, window `core_shadow_window_engine`), which
+call `Rebase`, `Observe` and `Live`; in `planwright guard`, which asks the
+engine slice's `Live`; and in the step recorders, which ask `Live` on every
+call ([the step machine](step-machine.md)).
+
+Nothing runs `planwright live-switch evaluate` on a schedule: the operator
+runs it, until the engine's supervisor and service mode take the turn on a
+cadence. No command writes an approval record, so `on`, `off` and `trial`
+refuse every act until the approval records go live; a session must never be
+able to write one. Reports are stored for delivery, which the supervisor and
+service mode add. The store itself is write-denied to sessions by the sandbox
+profile, not by this package.

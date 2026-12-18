@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-18
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -730,6 +730,8 @@ its window closes again. Plain wording stays the session's, since no rule can
 judge it. With the blocks ship one command printing the installed version and
 a digest per doctrine doc, and an event on a planwright update naming the
 docs that changed, the signal a program uses to re-check its own rules.
+*(Amended at amendment 7, drafted 2026-12-18: what a changed check is,
+D-48.)*
 
 **Alternatives considered:**
 - Neither. Rejected because: the operator said the core doctrines get lost and
@@ -1638,6 +1640,66 @@ its successor. They accepted it (hub, 2026-12-04: "Accept
 (Recommended)").
 An amendment is declared by the operator, so the freeze is theirs to keep
 or lift.
+
+### D-48: A slice's window keys on its own code and rules, not on the build (N, the operator's answer at amendment 7; says what D-33's changed check is)
+
+**Decision:** The version a slice's shadow record judges is a digest over
+the slice's own code, together with the digest of the rules it reads where
+it reads any (REQ-H1.11). A release that leaves both alone is the same
+check: its window carries on and its switch stays as it was. A change to
+either is D-33's changed check.
+
+- *Its own code.* The registration (`liveswitch.Slice`, which gains the
+  field) names the slice's package. The digest covers every file directly in
+  that package's directory except `*_test.go` files and `testdata/`, whatever
+  their build constraints, taken as each file's name relative to the package
+  and its bytes, in sorted order, so builds from different checkouts and for
+  different platforms agree.
+- *Derived by every build.* The package embeds its own files and exports
+  their digest, so release, development and test builds all carry it with no
+  generate step and nothing to keep by hand.
+- *The question check* registers its own package, `core/internal/question`.
+  The rule block it reads is covered by its rules' digest; the parser that
+  reads it is not counted.
+- *Not counted:* code the slice imports, code that calls it (the hook that
+  feeds it questions), and the Go toolchain. A change there that should
+  restart a trial does so through the operator's return to the trial
+  (REQ-H1.5), or by moving that code into the slice's own package.
+- *The switch-over.* The first release carrying it records each slice's
+  version in the new form, so a window open then restarts. As at any
+  upgrade (the live-switch doc), it keeps restarting while sessions of the
+  earlier release still observe it, and settles once they end, after which
+  the check needs a full clean window. No one-time code carries it over.
+
+**Alternatives considered:**
+- The executable's build, as Task 5.1 built it. Rejected because: releases
+  come about as often as the question check's window is long (REQ-H1.5), so
+  it may never close, and a release that leaves the check alone restarts it.
+- The slice's files plus every package of this module they import. Rejected
+  because: the question check imports none today, so it adds nothing yet,
+  and a later slice built on shared packages (the store, the call parser)
+  would restart on most releases, the cost the operator turned down.
+- A version the slice declares by hand, bumped when its behaviour changes,
+  with a check that its files never change without a bump. Rejected
+  because: it saves a restart only on an edit that changes nothing, such as
+  a comment, at the price of a judgment a session can get wrong, and its own
+  check is the digest again.
+- A digest of the compiled package. Rejected because: compiled output
+  changes with the Go toolchain, the platform and the build flags, so a
+  toolchain bump restarts every window, and a built executable carries no
+  per-package object code to hash.
+
+**Chosen because:** the operator chose it ("Only its own code
+(Recommended)", through the hub, 2026-12-18), and a source digest computed
+at build cannot drift from the files it covers and changes only when the
+slice does. At the walk the operator confirmed it over the other three
+("A: fingerprint of its own source (Recommended)"), kept the hook that feeds
+the check out of it ("No, hook doesn't count (Recommended)"), and accepted
+the restart at the switch-over over one-time carry-over code (hub,
+2026-12-18). The embedding and the file rule came from the walk's lens
+review; so did the switch-over's upgrade overlap, which the operator was
+shown as a change from that answer and accepted at sign-off ("Sign off
+(Recommended)", hub, 2026-12-18).
 
 ## Cross-cutting concerns
 

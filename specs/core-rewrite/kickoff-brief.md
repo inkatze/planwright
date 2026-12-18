@@ -1653,3 +1653,131 @@ Lens-pass: the read-only lens agents recorded above in this entry
 finding dispositioned)
 Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 7 (drafted, walked and signed off 2026-12-18)
+
+The draft parked the anchor until this walk; the sign-off record closing
+this entry ends the park.
+
+Anchor re-review: pending
+
+Human-declared: on 2026-12-18 the operator, asked through the hub whether
+the question check's trial should restart on every release or only when the
+check changes, chose "Only its own code (Recommended)". Today the core judges
+the check on the executable's build and its rules' digest
+(`core/internal/hook`'s `CheckVersion`, `docs/core-rewrite/live-switch.md`),
+so every release restarts its 3-day window, and releases have come every
+few days. Task 5.2 is parked on that (its 2026-12-18 note, on its own
+branch). No signed text named the build: D-33 and Task 5.1 say only that a
+changed check returns to shadow. Mission control walks this on its own, not
+batched with amendment 6, since Task 5.2 waits on it; the freeze (D-45) is
+the operator's to keep or lift for it.
+
+**Scope of the draft.** New REQ-H1.11 (what restarts a window: the slice's
+own code or its rules; a release that leaves both alone does not), new
+design D-48 (how the core computes the code's identity, with the options
+weighed), new Task 5.3 building it, Task 5.2's Done-when and Dependencies
+following, a pointer from D-33, and REQ-H1.11's test entry. No requirement
+is superseded and no merged task changes. The new IDs sit past amendment
+6's draft (REQ-H1.10, D-46, D-47, Tasks 1.7, 1.8, 6.1). The go-live command
+that runs `Evaluate` and `Act` is a separate flight and is not drafted here.
+
+**The walk** (delta-scoped amendment walk, 2026-12-18, each question put
+to the operator alone through mission control and the hub, their words
+quoted). Pre-flight: the bundle is Active (format version 2, stored Ready);
+the validator found no error, warning only that this draft parks the
+anchor; the freshness comparison differed from amendment 5's anchor by this
+draft alone.
+
+1. *What the slice's own code is, and its identity.* Asked: a fingerprint
+   of the check's own source files, tests left out, computed at build; or
+   adding the planwright code it borrows; a hand-bumped version; or the
+   compiled code. Answer: "A: fingerprint of its own source (Recommended)".
+   The draft stands (D-48).
+2. *Code outside the slice's files.* Asked whether an edit to the hook that
+   hands the check its questions should restart the trial. Answer: "No,
+   hook doesn't count (Recommended)". The draft stands: a change there that
+   should restart one uses the operator's return to the trial, or moves
+   into the slice's files.
+3. *The switch-over.* Asked whether the open trial may restart once when the
+   fingerprint first ships, or be carried over by one-time code. The hub's
+   first relay joined it with an unrelated item and answered "Both yes
+   (Recommended)"; that was not taken as an answer until mission control
+   confirmed the operator had seen this point on its own line ("accept the
+   one-time trial restart when the fingerprint ships (at most 3 days, once)
+   instead of extra one-off bridge code"). Accepted; D-48 now says so, so
+   Task 5.3 builds no carry-over.
+4. *Where the code lands.* Asked (rewritten at mission control's steer, since
+   the go-live command's flight is nearly done and in review) whether it
+   ships as its own pull request or widens that flight's. Answer: "Own small
+   PR (Recommended)". The draft's Task 5.3 stands, ahead of Task 5.2; the
+   trial clock starts when it merges, without waiting on the go-live flight.
+5. *Task 1.1's deferred direction.* The first relay's wording ("point the
+   reminder at the next change") could read as leaving the gate as written,
+   so it was asked again with amendment 6 named. Answer: "wait for
+   amendment 6". Edit: the deferred entry in `tasks.md` and its gate now
+   name amendment 6.
+
+**Freeze.** Amendment 5 froze the bundle against further amendment until
+every task merged, the freeze being the operator's to keep or lift (D-45).
+The operator declared this amendment through the hub; signing it lifts the
+freeze for this amendment only, and the approval summary says so.
+
+**Classification.** Asked whether the amendment changes meaning or only
+wording, the operator chose "Meaning, run review (Recommended)".
+
+**Landing beside amendment 6.** Both drafts edit the end of `design.md`, the
+requirements Changelog, the brief's amendment log and the deferred Task 1.1
+entry, which amendment 6's draft removes because it records that direction
+itself. Whichever lands second takes the other's text on merge: amendment
+6's removal of the entry wins over this gate edit, and records and
+Changelog lines go back into number and date order.
+
+**Lens review** (delta-scoped, four read-only lens agents in the foreground,
+each told the operator's answers were settled): correctness against the
+code, cross-file consistency and stale references, testability and
+coverage, delete-or-simplify. No blocking finding stood after validation;
+every finding below was checked against the code before it was applied.
+
+| Lens | Covered | Findings applied | Declined |
+| --- | --- | --- | --- |
+| Correctness vs the code | `core/internal/hook`, `liveswitch`, `question`, the build scripts, the live-switch and shadow-hook docs | switch-over restarts through the upgrade overlap, not once; the registration field is new; how every build carries the digest; a changed check also ends a closed clean window, so REQ-H1.11 points at the mechanism instead of restating it; both docs in Task 5.3 | none |
+| Cross-file consistency | citations, test pairing, IDs against amendment 6's draft, stale text | Changelog line stale and incomplete; the freeze named; landing order beside amendment 6 recorded; file-or-package wording made one | none |
+| Testability and coverage | REQ-H1.11's SHALLs against Task 5.3 and its test entry | fixtures for a rules-only change, an operator-held switch, an added or removed file, `testdata/`, two checkouts at different paths, the release build path, and a development build matching a release build; the file rule pinned (D-48) | a build-failure rule for a registration naming no files: the embedded digest is in the package itself, so there is no path to name wrongly |
+| Delete or simplify | REQ-H1.11, D-48, Tasks 5.2 and 5.3, the test entry | REQ-H1.11 split and its restated mechanics replaced by a pointer; a copied window length replaced by REQ-H1.5; the parser sentence reworded; Task 5.2 and 5.3 Done-when lines point at REQ-H1.11 and its fixtures | none |
+
+How every build carries the digest was settled in D-48 as the package
+embedding its own files, checked in a scratch module with the Go toolchain
+this repository pins (a package can embed its own source files). Check
+items within the pass. Altitude: no trigger in the Sources, not applicable.
+Ship-gate: the amendment names no out-of-band fix. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements. Decision-domains: the delta crosses configuration
+and release (D-48, D-25), each decided; no undecided domain. Stale-reference
+sweep: no text outside this amendment keys a window on the build or a
+release.
+
+**Sign-off.** The operator was shown what they approve, that signing lifts
+the freeze for this amendment only, and, first, the one point the lens
+review changed from their answer to question 3: the open trial keeps
+restarting while sessions of the earlier release overlap the new one, then
+needs a full clean window, rather than restarting once. Offered sign-off as
+is, sign-off with the one-time carry-over code, or a change, they chose
+"Sign off (Recommended)" (hub, 2026-12-18). `Last reviewed:` moved to
+2026-12-18 on all four spec files, each touched by this amendment.
+
+Validator: no error, warning only on the park this record ends. Lint:
+`markdownlint-cli2` over the bundle and brief, no issue. Not checked: no
+code was built or run against this text beyond the scratch embedding probe,
+and the convergence loop was not run on it (a spec-only change).
+
+Class: meaning
+Lens-pass: the four read-only lens agents recorded above in this entry
+(delta-scoped, every finding dispositioned)
+Anchor: `8bc8336137f787eef65f2aa374f14dbc6ccf5d84` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+**Checked at drafting:** the validator and `markdownlint-cli2` over the
+changed files (results in the drafting session's report to mission
+control). Not checked: no lens agent read this text, no code was built or
+run against it, and the test suite was not run.

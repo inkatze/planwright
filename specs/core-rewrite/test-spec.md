@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-18
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -763,6 +763,23 @@ length, by default 3 days for Task 7 and for Task 8, each on its own record,
 added later; for Tasks 7 and
 8 at least one decision from
 every session type) and its clean close under REQ-H1.5's rule (manual).
+
+### REQ-H1.11 — A window restarts on its slice's own code or rules, not on a release [test]
+
+Each fixture is an executable built from a source tree by the build path the
+release uses. Two fixture builds from checkouts at different paths that
+differ only outside the question check's own package (another package
+changed, another version string) judge one version: with sessions of both
+builds observing in turn, an open clean window keeps its opening and its
+observations, a closed clean window stays closed, and a live switch stays
+live. A fixture build that changes one file of the check's package, a
+comment included, or adds or removes one, ends an open clean window, a new
+one opening at the next input, and turns a live switch off; so does a
+changed rule block with the code unchanged. An unclean window stays
+unclean, and a switch the operator turned off stays off. A test file or a
+`testdata/` file added to or changed in the check's package leaves the
+digest as it was. A development build and a release build of one tree
+record the same version.
 
 ### REQ-H1.3 — Kill switch [test]
 
