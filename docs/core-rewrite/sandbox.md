@@ -101,8 +101,12 @@ token variables included.
 What an allowed command reads is judged too. A path at or under a forge
 credential source the profile would hide, or a read of a directory holding
 one at any depth (a recursive flag, or `diff` on a directory),
-asks. Symbolic links are followed before the comparison; a link the tier
-cannot resolve, and `/proc`'s `root`, `cwd` and `fd` links, ask. On macOS
+asks. Symbolic links are followed before the comparison, and a recursive
+read of a tree holding a link asks. A link the tier cannot resolve asks, as
+does a path with a `..` segment. A read into a process asks, whether typed
+or reached through a link: `/dev/fd`, a process's `root`, `cwd`, `fd` or
+`environ` at any depth under `/proc`, and any recursive read of or into
+`/proc`. On macOS
 the comparison ignores letter case, as its file system does. Commands that
 read no file (`echo`, `basename`, `dirname`, `pwd`) are not path-checked.
 git's operands must stay inside the session's worktree (git compares any two
