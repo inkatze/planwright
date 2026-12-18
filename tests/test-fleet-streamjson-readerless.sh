@@ -372,12 +372,6 @@ took=$(($(date +%s) - start))
 echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 
 # r10-r14 reuse r5's large response, its dd `cat` shim and r8's 60s knob.
-# whole_or_none <got> — the reader got the filler and then either nothing or
-# one whole frame: never a frame cut short.
-whole_or_none() {
-  grep -q '{' "$1" || return 0
-  frame_whole "$1"
-}
 
 # ---------------------------------------------------------------------------
 # r10: a signal to the caller's group while the writer is mid-frame never cuts
@@ -411,7 +405,8 @@ poll_until --deadline 30 --what 'the signalled answer to exit' -- sh -c "! kill 
 wait "$r10_pid" 2>/dev/null
 release_writer
 wait "$reader_pid" 2>/dev/null
-whole_or_none "$tmp/r10.got" || fail "r10: a signal mid-frame left a frame cut short in the pipe"
+# The writer had claimed, so the frame must arrive, and whole.
+frame_whole "$tmp/r10.got" || fail "r10: a signal mid-frame must let the claimed frame finish whole"
 echo "ok: r10 a signal mid-frame lets the frame finish whole"
 
 # ---------------------------------------------------------------------------
