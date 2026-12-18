@@ -212,10 +212,18 @@ mkdir "$tmp/claimdir"
 ln -s "$tmp/claimdir" "$cl"
 srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 2 ] && [ -z "$(ls "$tmp/claimdir")" ] && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
+[ "$rc" -eq 2 ] && [ -z "$(ls "$tmp/claimdir")" ] && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] \
+  && grep -q 'is claimed' "$tmp/err" && grep -qF "$cl" "$tmp/err"
 # The check before the link refuses this; `ln -n` covers only a symlink
 # planted between that check and the link, which no test reaches.
 verdict $? "a symlink at the claim refuses end before anything is linked into it" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+rm -f "$cl" "$wt/.claude/steps/$r/runner-pending-convergence-tidy"
+ln -s "$tmp/no-such-claim" "$cl"
+srun begin --run "$r" --point convergence --step tidy >"$tmp/out" 2>"$tmp/err"
+rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ] && grep -q 'is claimed' "$tmp/err" \
+  && grep -qF "$cl" "$tmp/err"
+verdict $? "begin refuses a dangling symlink at the claim" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$cl"
 r=$(sr new-run)
 srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
@@ -223,8 +231,9 @@ pf="$wt/.claude/steps/$r/runner-pending-convergence-tidy"
 printf 'state\tnone\nkind\tprompt\n' >"$pf"
 srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
 rc=$?
-[ "$rc" -eq 4 ] && grep -qF "remove $pf" "$tmp/err" && [ -f "$pf" ] && [ -z "$(step_recs "$r" convergence)" ]
-verdict $? "a leftover prompt-kind pending begin names itself for removal by hand" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
+[ "$rc" -eq 4 ] && grep -qF "remove $pf" "$tmp/err" && [ -f "$pf" ] && [ -z "$(step_recs "$r" convergence)" ] \
+  && [ ! -e "$wt/.claude/steps/$r/runner-claimed-convergence-tidy" ]
+verdict $? "a pending begin of a kind end does not record names itself for removal by hand" "rc=$rc out=$(cat "$tmp/out" "$tmp/err")"
 rm -f "$pf"
 
 # --- only an in-session skill row takes begin and end --------------------------
