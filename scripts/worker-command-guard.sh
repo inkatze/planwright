@@ -1255,7 +1255,12 @@ bound_call_ok() {
   [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
   own_tree_ok || return 1
-  [ "$BOUND_KIND" != test ] || BM_TEST=1
+  # A second merge test in the command runs after the first ran the gate,
+  # which may have moved HEAD.
+  if [ "$BOUND_KIND" = test ]; then
+    [ "$BM_TEST" = 0 ] || return 1
+    BM_TEST=1
+  fi
   for ((j = i + 1; j < cwn; j++)); do
     a=${cw[j]}
     if [ -n "$expect" ]; then

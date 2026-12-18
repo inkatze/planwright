@@ -331,6 +331,11 @@ assert_defer "merge test beside an act: an own-unit push before it" \
   "git push origin $CORPUS_UNIT_BRANCH && $MERGE_TEST --check" Bash "$WT"
 assert_allow "merge test with read-only segments after it" \
   "$MERGE_TEST --test tests/test-x.sh; echo exit=\$?; git status --short" Bash "$WT"
+# The first test runs the gate, which could commit before the second reads HEAD.
+assert_defer "merge test beside another: in sequence" \
+  "$MERGE_TEST --check; $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+assert_defer "merge test beside another: in the background" \
+  "$MERGE_TEST --check & $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 # The repository's own copy, where the base commits it (planwright's own
 # checkout): its run is the approved merge test, not a gate task that acts.
 cp "$MERGE_TEST" "$WT/scripts/base-merge-test.sh"
