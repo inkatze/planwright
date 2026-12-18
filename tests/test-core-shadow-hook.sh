@@ -2,9 +2,8 @@
 # Tests for the shadow hook's registration and its entry script,
 # scripts/core-shadow-hook.sh (core-rewrite REQ-D1.1, REQ-E1.13, REQ-H1.5,
 # REQ-H1.8): the hook reaches every session type once, the entry changes no
-# call's outcome save a question the live question check returns, never
-# fetches inside a tool call, and the real
-# executable behind it logs each decision and passes the hook speed check.
+# outcome but a question the live check returns and never fetches in a call,
+# and the real executable logs each decision and passes the hook speed check.
 #
 # The decisions themselves are covered by the core's own tests
 # (core/internal/hook, core/internal/shadow).
