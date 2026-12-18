@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -156,6 +157,16 @@ func launched(t *testing.T) *store.Store {
 	return s
 }
 
+// spent is a clock on which every wait has already passed, so stop kills the
+// group straight after its polite signal.
+type spent struct{ *clock.Fake }
+
+func (s spent) After(time.Duration) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	c <- s.Now()
+	return c
+}
+
 // start runs the fixture in mode as w1, its items announced on the channel.
 func start(t *testing.T, s *store.Store, mode string, frames func([]byte)) (*Worker, <-chan store.Item) {
 	t.Helper()
@@ -167,7 +178,7 @@ func start(t *testing.T, s *store.Store, mode string, frames func([]byte)) (*Wor
 	w, err := Start(t.Context(), Options{
 		Claude: self, Env: append(os.Environ(), fixtureEnv+"="+mode), Session: "w1",
 		Items: s, Routing: store.Routing{Hub: "hub", Timer: time.Hour, Redeliver: time.Minute},
-		Grace: 200 * time.Millisecond, OnItem: func(it store.Item) { items <- it }, OnFrame: frames,
+		Grace: time.Second, Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { items <- it }, OnFrame: frames,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -224,28 +235,26 @@ func TestStopEndsTheWholeGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pid := range got {
-		if !gone(pid) {
-			t.Errorf("process %d of the worker's group outlived stop", pid)
-		}
+		gone(pid)
 	}
 }
 
-// gone reports whether pid has ended: no such process, or one only its
-// parent's reaping is left to clear.
-func gone(pid int) bool {
-	for range 100 {
+// gone waits until pid has ended: no such process, or one only its parent's
+// reaping is left to clear. A process that never ends hangs the test rather
+// than fail it: a test bounds no wait on the real clock.
+func gone(pid int) {
+	for {
 		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return true
+			return
 		}
 		if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
 			s := string(b)
 			if f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:]); len(f) > 0 && f[0] == "Z" {
-				return true
+				return
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		runtime.Gosched()
 	}
-	return false
 }
 
 // REQ-F1.6: what ended a worker's turn is an item for its owner, whole with

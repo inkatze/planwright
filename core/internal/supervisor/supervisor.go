@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -39,9 +40,10 @@ type Options struct {
 	Session string
 	Items   Items
 	Routing store.Routing
-	// Grace is how long stop waits after the polite signal before it kills
-	// the group.
+	// Grace is how long stop waits, on Clock, after the polite signal before
+	// it kills the group.
 	Grace time.Duration
+	Clock clock.Clock
 	// OnItem and OnFrame, when set, see each item stored and each line the
 	// worker writes.
 	OnItem  func(store.Item)
@@ -72,8 +74,8 @@ func Start(ctx context.Context, o Options) (*Worker, error) {
 	switch {
 	case !filepath.IsAbs(o.Claude):
 		return nil, fmt.Errorf("supervisor: claude must be named by its absolute path, not %q", o.Claude)
-	case o.Session == "" || o.Items == nil:
-		return nil, errors.New("supervisor: a worker needs its session id and a store for its items")
+	case o.Session == "" || o.Items == nil || o.Clock == nil:
+		return nil, errors.New("supervisor: a worker needs its session id, a store for its items and a clock")
 	}
 	// The worker outlives the call that starts it: Stop ends it, and ends its
 	// whole group, which a cancelled context would not.
@@ -244,7 +246,7 @@ func (w *Worker) Stop() error {
 		errs := []error{signal(syscall.SIGTERM)}
 		select {
 		case <-w.done:
-		case <-time.After(w.o.Grace):
+		case <-w.o.Clock.After(w.o.Grace):
 		}
 		errs = append(errs, signal(syscall.SIGKILL))
 		<-w.done
