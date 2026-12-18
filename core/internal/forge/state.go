@@ -1,0 +1,46 @@
+package forge
+
+import "time"
+
+// Check states as State reports them: a run that has not finished is
+// Pending whatever the forge calls it, and a finished one carries the
+// forge's conclusion.
+const (
+	CheckSuccess = "SUCCESS"
+	CheckNeutral = "NEUTRAL"
+	CheckSkipped = "SKIPPED"
+	CheckPending = "PENDING"
+)
+
+// CheckRun is one run of a check, or one commit status, on a commit.
+type CheckRun struct {
+	Name string
+	// Workflow names the workflow a check run belongs to; empty for a
+	// commit status.
+	Workflow string
+	State    string
+	// At is when the run started, or the status was set; zero when the
+	// forge did not say.
+	At time.Time
+}
+
+// CommitState is one commit of a pull request as the forge has it.
+type CommitState struct {
+	SHA    string
+	Checks []CheckRun
+	// Paths are the files the commit changes against its first parent,
+	// read only once PathsRead says so.
+	Paths     []string
+	PathsRead bool
+}
+
+// State is a pull request's current state on the forge: what it changes, its
+// commits oldest first and the checks on each. Whole is false when any part
+// of it could not be read entire, and Why then says which.
+type State struct {
+	Pull
+	Paths   []string
+	Commits []CommitState
+	Whole   bool
+	Why     string
+}

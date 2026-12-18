@@ -1,0 +1,204 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/readiness"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const (
+	readyHead = "c000000000000000000000000000000000000000"
+	branch12  = "planwright/core-rewrite/task-12"
+)
+
+type pullFixture struct{ red bool }
+
+func (p *pullFixture) State(context.Context, string, string) (forge.State, error) {
+	state := forge.CheckSuccess
+	if p.red {
+		state = "FAILURE"
+	}
+	return forge.State{
+		Number: "7", Open: true, Draft: true, Head: branch12, HeadSHA: readyHead,
+		Paths:   []string{"core/x.go"},
+		Commits: []forge.CommitState{{SHA: readyHead, Checks: []forge.CheckRun{{Name: "test", Workflow: "ci", State: state}}}},
+		Whole:   true,
+	}, nil
+}
+
+func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, error) { return nil, nil }
+
+// readinessFixture is a git checkout with a session row and a run converged
+// on the fixture pull request's head, in a store only this test names.
+func readinessFixture(t *testing.T) (dir, storeDir string, pull *pullFixture, clk *clock.Fake) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Join(base, "wt")
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	storeDir = filepath.Join(base, "core")
+	clk = clock.NewFake(time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.PutSession(t.Context(), call.Session{ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.OpenStepRun(t.Context(), store.StepUnit{Worktree: dir, Branch: branch12, Kind: "task"}, "000001", store.StepLive); err != nil {
+		t.Fatal(err)
+	}
+	err = st.UpdateStepRun(t.Context(), dir, "000001", func(r *store.StepRun) error {
+		r.Records = []store.StepRecord{{Seq: 1, Name: "001-done-convergence.rec", Point: "convergence",
+			Body: []byte("type\tcompletion\npoint\tconvergence\nhead\t" + readyHead + "\n")}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", repo(t))
+	t.Setenv(storeOverride, storeDir)
+	t.Chdir(dir)
+	pull = &pullFixture{}
+	was := readinessForge
+	readinessForge = func() readiness.Reader { return pull }
+	t.Cleanup(func() { readinessForge = was })
+	return dir, storeDir, pull, clk
+}
+
+func readinessRun(t *testing.T, clk clock.Clock, args ...string) (rc int, stdout, stderr string) {
+	t.Helper()
+	var out, errw bytes.Buffer
+	rc = run(t.Context(), append([]string{"readiness"}, args...), clk, &out, &errw)
+	return rc, out.String(), errw.String()
+}
+
+func TestTheReadinessCallsAreChecked(t *testing.T) {
+	_, _, _, clk := readinessFixture(t)
+	for _, args := range [][]string{
+		nil,
+		{"flip"},
+		{"verdict"},
+		{"verdict", "--repo", "acme", "--pr", "7"},
+		{"verdict", "--repo", "acme/widgets", "--pr", "07"},
+		{"verdict", "--repo", "acme/widgets", "--pr", "7", "extra"},
+		{"verdict", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "verdict=pass"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=green"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass", "--field", "ci=fail"},
+	} {
+		if rc, _, errw := readinessRun(t, clk, args...); rc != exitUsage || !strings.Contains(errw, "usage") {
+			t.Errorf("%q: exit %d, %q", args, rc, errw)
+		}
+	}
+}
+
+// The verdict is computed whatever the switch says, with the settings of the
+// session the checkout's row names.
+func TestTheVerdictIsPrinted(t *testing.T) {
+	_, _, pull, clk := readinessFixture(t)
+	rc, out, errw := readinessRun(t, clk, "verdict", "--repo", "acme/widgets", "--pr", "7")
+	if rc != exitOK || !strings.HasPrefix(out, "verdict\tready\tspec-task\t"+readyHead+"\n") || !strings.Contains(out, "cond\tcadence\tpass\t") {
+		t.Errorf("ready: exit %d, %q, %q", rc, out, errw)
+	}
+	pull.red = true
+	if rc, out, _ := readinessRun(t, clk, "verdict", "--repo", "acme/widgets", "--pr", "7"); rc != exitNotReady || !strings.Contains(out, "cond\tci\tfail\tchecks failing: test") {
+		t.Errorf("red: exit %d, %q", rc, out)
+	}
+	t.Chdir(t.TempDir())
+	if rc, _, errw := readinessRun(t, clk, "verdict", "--repo", "acme/widgets", "--pr", "7"); rc != exitFailed || !strings.Contains(errw, "git checkout") {
+		t.Errorf("outside a checkout: exit %d, %q", rc, errw)
+	}
+}
+
+func shadowSeen(t *testing.T, storeDir string, clk clock.Clock) (seen int, differs []string) {
+	t.Helper()
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	err = st.UpdateSwitch(t.Context(), readiness.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		if sw.Window != nil {
+			for _, tl := range sw.Window.Tallies {
+				seen += int(tl.Seen)
+				if tl.Differs != "" {
+					differs = append(differs, tl.Differs)
+				}
+			}
+		}
+		return nil, nil //nolint:nilnil // no write leaves the switch as it is
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seen, differs
+}
+
+// core-rewrite REQ-H1.5: with the switch off a judgement changes nothing the
+// caller sees; it only feeds the slice's shadow window.
+func TestOffAJudgementOnlyFeedsTheShadow(t *testing.T) {
+	_, storeDir, _, clk := readinessFixture(t)
+	for _, f := range []string{"cadence=pass", "cadence=fail"} {
+		rc, out, errw := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass", "--field", f)
+		if rc != exitOK || out != "switch\toff\n" || errw != "" {
+			t.Errorf("%s: exit %d, %q, %q", f, rc, out, errw)
+		}
+	}
+	if seen, differs := shadowSeen(t, storeDir, clk); seen != 2 || len(differs) != 1 || differs[0] != "cadence" {
+		t.Errorf("the shadow window saw %d, differing on %q", seen, differs)
+	}
+	t.Setenv(storeOverride, "")
+	if rc, out, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("no store: exit %d, %q", rc, out)
+	}
+}
+
+// Live, the core's verdict decides; once it has decided in a checkout, a core
+// that cannot answer there is read as not ready, never as off.
+func TestLiveTheVerdictDecidesAndAFailureIsNotReady(t *testing.T) {
+	dir, storeDir, pull, clk := readinessFixture(t)
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.UpdateSwitch(t.Context(), readiness.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: store.SwitchOn}, nil
+	})
+	st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, out, errw := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=fail")
+	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tready\t") {
+		t.Errorf("live: exit %d, %q, %q", rc, out, errw)
+	}
+	pull.red = true
+	if rc, out, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7"); rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") {
+		t.Errorf("live and red: exit %d, %q", rc, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", liveMark)); err != nil {
+		t.Errorf("no mark was left: %v", err)
+	}
+	t.Setenv(storeOverride, "")
+	rc, out, errw = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "cond\tcore\tfail\t") || errw == "" {
+		t.Errorf("a store that cannot be read after a live judgement: exit %d, %q, %q", rc, out, errw)
+	}
+}

@@ -1,0 +1,261 @@
+package forge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+)
+
+// The most a single read of the query below returns of each list. A list
+// whose count is past its cap was cut short.
+const (
+	commitCap = 100
+	suiteCap  = 50
+	runCap    = 100
+)
+
+const stateQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+headRefOid
+commits(last:100){totalCount nodes{commit{oid
+status{contexts{context state createdAt}}
+checkSuites(first:50){totalCount nodes{workflowRun{workflow{name}} checkRuns(first:100){totalCount nodes{name status conclusion startedAt}}}}
+}}}}}}`
+
+type stateAnswer struct {
+	Data struct {
+		Repository *struct {
+			PullRequest *struct {
+				HeadRefOid string `json:"headRefOid"`
+				Commits    struct {
+					TotalCount int `json:"totalCount"`
+					Nodes      []struct {
+						Commit struct {
+							OID    string `json:"oid"`
+							Status *struct {
+								Contexts []struct {
+									Context   string  `json:"context"`
+									State     string  `json:"state"`
+									CreatedAt *string `json:"createdAt"`
+								} `json:"contexts"`
+							} `json:"status"`
+							CheckSuites struct {
+								TotalCount int `json:"totalCount"`
+								Nodes      []struct {
+									WorkflowRun *struct {
+										Workflow struct {
+											Name string `json:"name"`
+										} `json:"workflow"`
+									} `json:"workflowRun"`
+									CheckRuns struct {
+										TotalCount int `json:"totalCount"`
+										Nodes      []struct {
+											Name       string  `json:"name"`
+											Status     string  `json:"status"`
+											Conclusion *string `json:"conclusion"`
+											StartedAt  *string `json:"startedAt"`
+										} `json:"nodes"`
+									} `json:"checkRuns"`
+								} `json:"nodes"`
+							} `json:"checkSuites"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	} `json:"data"`
+}
+
+type fileJSON struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename"`
+}
+
+// pages decodes the JSON values gh --paginate prints back to back, one a
+// page, handing each to each.
+func pages(out []byte, each func(json.RawMessage) error) error {
+	dec := json.NewDecoder(bytes.NewReader(out))
+	n := 0
+	for {
+		var page json.RawMessage
+		err := dec.Decode(&page)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("forge: the forge's answer could not be read: %w", err)
+		}
+		if err := each(page); err != nil {
+			return err
+		}
+		n++
+	}
+	if n == 0 {
+		return errors.New("forge: the forge's answer is empty")
+	}
+	return nil
+}
+
+func (g *GH) paginated(ctx context.Context, each func(json.RawMessage) error, path string) error {
+	out, err := g.run(ctx, nil, "api", "--paginate", path)
+	if err != nil {
+		return fmt.Errorf("forge: the forge could not be read: %w", err)
+	}
+	return pages(out, each)
+}
+
+func filePaths(fs []fileJSON) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.Filename)
+		if f.PreviousFilename != "" {
+			out = append(out, f.PreviousFilename)
+		}
+	}
+	return out
+}
+
+func forgeTime(s *string) time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, *s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// checkState is a check run's state as State reports it.
+func checkState(status string, conclusion *string) string {
+	if status != "COMPLETED" || conclusion == nil || *conclusion == "" {
+		return CheckPending
+	}
+	return strings.ToUpper(*conclusion)
+}
+
+// statusState is a commit status's state as State reports it.
+func statusState(s string) string {
+	switch s = strings.ToUpper(s); s {
+	case "PENDING", "EXPECTED":
+		return CheckPending
+	}
+	return s
+}
+
+// State reads a pull request's current state: the pull request, the files
+// its diff changes (a rename's source among them), and its newest commits
+// with the checks on each. A list read short, or a head that moved between
+// the reads, leaves the state not whole and says why; the files each commit
+// changes are left to CommitPaths.
+func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
+	if err := words(repoName, repo, number, n); err != nil {
+		return State{}, err
+	}
+	var pj struct {
+		pullJSON
+		ChangedFiles int `json:"changed_files"`
+	}
+	if err := g.get(ctx, &pj, "api", "repos/"+repo+"/pulls/"+n); err != nil {
+		return State{}, err
+	}
+	p, err := pj.pull()
+	if err != nil {
+		return State{}, err
+	}
+	if p.Number != n {
+		return State{}, errors.New("forge: the forge answered for another pull request")
+	}
+	st := State{Pull: p, Whole: true}
+	short := func(why string) {
+		if st.Whole {
+			st.Whole, st.Why = false, why
+		}
+	}
+	entries := 0
+	err = g.paginated(ctx, func(page json.RawMessage) error {
+		var fs []fileJSON
+		if err := json.Unmarshal(page, &fs); err != nil {
+			return fmt.Errorf("forge: the file list could not be read: %w", err)
+		}
+		entries += len(fs)
+		st.Paths = append(st.Paths, filePaths(fs)...)
+		return nil
+	}, "repos/"+repo+"/pulls/"+n+"/files?per_page=100")
+	if err != nil {
+		return State{}, err
+	}
+	if entries != pj.ChangedFiles {
+		short(fmt.Sprintf("the file list holds %d entries, the forge counts %d", entries, pj.ChangedFiles))
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	var gq stateAnswer
+	if err := g.get(ctx, &gq, "api", "graphql", "-f", "query="+stateQuery, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+n); err != nil {
+		return State{}, err
+	}
+	if gq.Data.Repository == nil || gq.Data.Repository.PullRequest == nil {
+		return State{}, errors.New("forge: the forge's answer names no pull request")
+	}
+	pr := gq.Data.Repository.PullRequest
+	if pr.HeadRefOid != p.HeadSHA {
+		short("the head moved between the reads")
+	}
+	if pr.Commits.TotalCount != len(pr.Commits.Nodes) || len(pr.Commits.Nodes) > commitCap {
+		short(fmt.Sprintf("the pull request has %d commits, %d were read", pr.Commits.TotalCount, len(pr.Commits.Nodes)))
+	}
+	for _, node := range pr.Commits.Nodes {
+		c := node.Commit
+		cs := CommitState{SHA: c.OID}
+		if c.Status != nil {
+			for _, x := range c.Status.Contexts {
+				cs.Checks = append(cs.Checks, CheckRun{Name: x.Context, State: statusState(x.State), At: forgeTime(x.CreatedAt)})
+			}
+		}
+		suites := c.CheckSuites
+		if suites.TotalCount != len(suites.Nodes) || len(suites.Nodes) > suiteCap {
+			short(fmt.Sprintf("commit %s has %d check suites, %d were read", c.OID, suites.TotalCount, len(suites.Nodes)))
+		}
+		for _, s := range suites.Nodes {
+			wf := ""
+			if s.WorkflowRun != nil {
+				wf = s.WorkflowRun.Workflow.Name
+			}
+			if s.CheckRuns.TotalCount != len(s.CheckRuns.Nodes) || len(s.CheckRuns.Nodes) > runCap {
+				short(fmt.Sprintf("a suite on commit %s has %d check runs, %d were read", c.OID, s.CheckRuns.TotalCount, len(s.CheckRuns.Nodes)))
+			}
+			for _, r := range s.CheckRuns.Nodes {
+				cs.Checks = append(cs.Checks, CheckRun{Name: r.Name, Workflow: wf, State: checkState(r.Status, r.Conclusion), At: forgeTime(r.StartedAt)})
+			}
+		}
+		st.Commits = append(st.Commits, cs)
+	}
+	return st, nil
+}
+
+// CommitPaths reads the files one commit changes against its first parent,
+// a rename's source among them.
+func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error) {
+	if err := words(repoName, repo, objectName, sha); err != nil {
+		return nil, err
+	}
+	var paths []string
+	err := g.paginated(ctx, func(page json.RawMessage) error {
+		var c struct {
+			SHA   string     `json:"sha"`
+			Files []fileJSON `json:"files"`
+		}
+		if err := json.Unmarshal(page, &c); err != nil {
+			return fmt.Errorf("forge: the commit could not be read: %w", err)
+		}
+		if c.SHA != sha {
+			return errors.New("forge: the forge answered for another commit")
+		}
+		paths = append(paths, filePaths(c.Files)...)
+		return nil
+	}, "repos/"+repo+"/commits/"+sha)
+	return paths, err
+}

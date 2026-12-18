@@ -99,10 +99,12 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-The executable builds the mechanism in two places: `planwright hook
+The executable builds the mechanism in three places: `planwright hook
 pretooluse`, for the question check, which calls `Rebase`, `Observe` and
-`Live`; and the step recorders, which ask `Live` on every call ([the step
-machine](step-machine.md)). No command calls `Evaluate` or `Act` yet: the
+`Live`; the step recorders, which ask `Live` on every call ([the step
+machine](step-machine.md)); and `planwright readiness judge`, which asks
+`Live` and calls `Observe` while the switch is off
+([readiness](readiness.md)). No command calls `Evaluate` or `Act` yet: the
 first slice's go-live task wires them to a command, so no switch turns on
 outside a test until then. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to

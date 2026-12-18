@@ -31,6 +31,18 @@ var (
 // resolve asks the shared resolver for one setting, refusing every degraded
 // or missing value.
 func resolve(ctx context.Context, root, key, kind string, typeArgs ...string) (string, error) {
+	return resolveAt(ctx, root, layers{}, key, kind, typeArgs...)
+}
+
+// layers says where a lookup reads the repository's layers from: the
+// checkout at dir when it is set, else the working directory's; none leaves
+// them out, reading the core and adopter layers alone.
+type layers struct {
+	dir  string
+	none bool
+}
+
+func resolveAt(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (string, error) {
 	if !keyShape.MatchString(key) {
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
@@ -38,6 +50,10 @@ func resolve(ctx context.Context, root, key, kind string, typeArgs ...string) (s
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
 	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
 	cmd.Env = environment(root)
+	cmd.Dir = at.dir
+	if at.none {
+		cmd.Env = append(cmd.Env, "PLANWRIGHT_REPO_ROOT=none", "PLANWRIGHT_LOCAL_CONFIG=")
+	}
 	// The resolver runs in its own process group, which a cancel kills whole,
 	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
 	// reaches only this process, which decides what an interrupt means. A
@@ -143,6 +159,24 @@ func posInt(key, v string) (int, error) {
 		return 0, fmt.Errorf("setting %s is not a positive integer", key)
 	}
 	return n, nil
+}
+
+// ListIn reads a list setting as a session working in dir reads it, every
+// layer's entries joined so no layer drops another's: the repository's layers
+// are those of the checkout at dir, whatever the caller's own directory.
+func ListIn(ctx context.Context, root, dir, key string) ([]string, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("setting %s: %q is not an absolute directory", key, dir)
+	}
+	v, err := resolveAt(ctx, root, layers{dir: dir}, key, "globlist", "--union")
+	return strings.Fields(v), err
+}
+
+// BaseList reads a list setting from the core and adopter layers alone, so
+// nothing in a checkout a session can edit changes it.
+func BaseList(ctx context.Context, root, key string) ([]string, error) {
+	v, err := resolveAt(ctx, root, layers{none: true}, key, "globlist")
+	return strings.Fields(v), err
 }
 
 // Choice reads a setting that takes one of values.

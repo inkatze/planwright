@@ -1,0 +1,188 @@
+package readiness
+
+import (
+	"context"
+	"errors"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// maxPathReads bounds how many commits one judgement reads the files of; a
+// commit past it stays unread, which no condition takes for a pass.
+const maxPathReads = 50
+
+// Reader is the forge as the computation reads it.
+type Reader interface {
+	State(ctx context.Context, repo, n string) (forge.State, error)
+	CommitPaths(ctx context.Context, repo, sha string) ([]string, error)
+}
+
+// Records is the store as the computation reads it.
+type Records interface {
+	SessionAt(ctx context.Context, worktree string) (*call.Session, error)
+	StepRunsOnBranch(ctx context.Context, branch string) ([]store.StepRun, error)
+	FlipApprovals(ctx context.Context, target string) ([]store.FlipApproval, error)
+}
+
+// Switch is the slice's live switch.
+type Switch interface {
+	Live(ctx context.Context, slice, program string) bool
+	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
+}
+
+// Judge computes verdicts for the session working in a worktree.
+type Judge struct {
+	Forge    Reader
+	Store    Records
+	Switch   Switch
+	Settings func(ctx context.Context, row *call.Session) (Config, error)
+}
+
+// Read gathers one pull request's input: its current state on the forge,
+// the store's step runs of its head branch and the approval records for its
+// ready flip, and the files of the commits a condition needs.
+func Read(ctx context.Context, f Reader, r Records, repo, n string, cfg Config) (Input, error) {
+	st, err := f.State(ctx, repo, n)
+	if err != nil {
+		return Input{}, err
+	}
+	runs, err := r.StepRunsOnBranch(ctx, st.Head)
+	if err != nil {
+		return Input{}, err
+	}
+	approvals, err := r.FlipApprovals(ctx, repo+"#"+n)
+	if err != nil {
+		return Input{}, err
+	}
+	in := Input{Kind: KindOf(st.Head), State: st, Runs: runs, Config: cfg}
+	for _, a := range approvals {
+		in.Approvals = append(in.Approvals, Approval{ID: a.ID, Commit: a.Commit})
+	}
+	fillPaths(ctx, f, repo, &in, anchor(in))
+	return in, nil
+}
+
+// anchor is the earliest commit a record of the store's runs, or a billed
+// hosted review, names: the conditions judge only the commits after it.
+// It is -1 when none does.
+func anchor(in Input) int {
+	pos := map[string]int{}
+	for i, c := range in.State.Commits {
+		pos[c.SHA] = i
+	}
+	first := -1
+	take := func(i int) {
+		if first < 0 || i < first {
+			first = i
+		}
+	}
+	for _, run := range in.Runs {
+		for _, r := range run.Records {
+			if rec, ok := readRecord(r); ok {
+				if i, in := pos[rec.Head]; in {
+					take(i)
+				}
+			}
+		}
+	}
+	if len(in.Config.HostedReviewChecks) > 0 {
+		for i, c := range in.State.Commits {
+			for _, r := range c.Checks {
+				if r.State != forge.CheckSkipped && (matchesAny(in.Config.HostedReviewChecks, r.Name) || matchesAny(in.Config.HostedReviewChecks, checkKey(r))) {
+					take(i)
+				}
+			}
+		}
+	}
+	return first
+}
+
+// fillPaths reads the files of each commit after from, at most maxPathReads
+// of them; one that cannot be read stays unread.
+func fillPaths(ctx context.Context, f Reader, repo string, in *Input, from int) {
+	if from < 0 {
+		return
+	}
+	reads := 0
+	for i := from + 1; i < len(in.State.Commits) && reads < maxPathReads; i++ {
+		c := &in.State.Commits[i]
+		if c.PathsRead {
+			continue
+		}
+		reads++
+		if paths, err := f.CommitPaths(ctx, repo, c.SHA); err == nil {
+			c.Paths, c.PathsRead = paths, true
+		}
+	}
+}
+
+func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) (Verdict, error) {
+	cfg, err := j.Settings(ctx, row)
+	if err != nil {
+		return Verdict{}, err
+	}
+	in, err := Read(ctx, j.Forge, j.Store, repo, n, cfg)
+	if err != nil {
+		return Verdict{}, err
+	}
+	return Compute(in), nil
+}
+
+// Verdict computes the verdict for a pull request, whatever the switch says,
+// with the settings of the session working in worktree.
+func (j *Judge) Verdict(ctx context.Context, worktree, repo, n string) (Verdict, error) {
+	row, err := j.Store.SessionAt(ctx, worktree)
+	if err != nil {
+		return Verdict{}, err
+	}
+	if row == nil {
+		return Verdict{}, ErrNoRow
+	}
+	return j.compute(ctx, row, repo, n)
+}
+
+// failedVerdict is the verdict of a computation that could not run.
+func failedVerdict(err error) Verdict {
+	return Verdict{Kind: Other, Conditions: []Condition{{Name: "core", Detail: "the readiness computation could not run: " + oneLine(err.Error())}}}
+}
+
+// Judge is the call a shell path makes with its own results on the compared
+// fields. While the switch is off for the session's program it decides
+// nothing: the call is observed for the slice's shadow window and an empty
+// verdict comes back, and one with no session row or no field is not judged.
+// Live, the core's verdict comes back, and one it cannot compute is not
+// ready.
+func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[string]bool) (bool, Verdict, error) {
+	row, rerr := j.Store.SessionAt(ctx, worktree)
+	program := ""
+	if row != nil {
+		program = row.Program
+	}
+	if !j.Switch.Live(ctx, Slice.Name, program) {
+		if rerr != nil || row == nil || len(shell) == 0 {
+			return false, Verdict{}, rerr
+		}
+		v, err := j.compute(ctx, row, repo, n)
+		if err != nil {
+			return false, Verdict{}, err
+		}
+		return false, Verdict{}, j.Switch.Observe(ctx, Slice.Name, liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
+	}
+	if rerr == nil && row == nil {
+		rerr = ErrNoRow
+	}
+	if rerr != nil {
+		return true, failedVerdict(rerr), rerr
+	}
+	v, err := j.compute(ctx, row, repo, n)
+	if err != nil {
+		return true, failedVerdict(err), err
+	}
+	return true, v, nil
+}
+
+// ErrUnjudged is a shell field the slice does not compare.
+var ErrUnjudged = errors.New("readiness: the shadow compares only the fields ci and cadence")
