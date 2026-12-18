@@ -1326,6 +1326,9 @@ bound_call_ok() {
 # stand before anything else. The scripts read none of them.
 step_context_prefix_n() {
   local n=0 f w
+  # Before the copy: bash before 4.4 takes an empty array's "${cw[@]}" for an
+  # unbound variable under set -u, ending the hook on every empty segment.
+  [ "$cwn" -ge 2 ] || return 1
   local -a sw=("${cw[@]}")
   while [ "$n" -lt $((cwn - 1)) ]; do
     w=${cw[n]}
