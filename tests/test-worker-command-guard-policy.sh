@@ -290,6 +290,14 @@ assert_defer "Z2: the merge test under worker_base_merge deny" "$MERGE_TEST --ch
 under "$(record_with bs-nolog scratch audit_log_home=)"
 assert_defer "Z2: the sync script with no audit log" "$SYNC" Bash "$WT"
 assert_defer "Z2: the merge test with no audit log" "$MERGE_TEST --check" Bash "$WT"
+# No record naming the worktree leaves worker_base_merge and the audit log unread.
+under "$STATE/absent.record"
+assert_defer "Z2: the sync script with no session record" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no session record" "$MERGE_TEST --check" Bash "$WT"
+assert_allow "Z2: the merge test's usage with no session record" "$MERGE_TEST --help" Bash "$WT"
+under "$(record_with bs-nowt scratch worktree_root=)"
+assert_defer "Z2: the sync script with no recorded worktree" "$SYNC" Bash "$WT"
+assert_defer "Z2: the merge test with no recorded worktree" "$MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 # Z3: only at the command's top level.
 under "$(record_with bs-scratch scratch)"
 assert_defer "Z3: the sync script inside fish -c" "fish -c '$SYNC'" Bash "$WT"

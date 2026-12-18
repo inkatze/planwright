@@ -1242,7 +1242,6 @@ branch_left_alone() {
 # prints usage.
 bound_call_ok() {
   local i=$1 j a expect='' ends=0 target='' top kind=0
-  [ -n "$REC_WT" ] || return 0
   for ((j = i + 1; j < cwn; j++)); do
     [ -z "${csub[j]-}" ] || return 1
     word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
@@ -1252,7 +1251,8 @@ bound_call_ok() {
       --help | -h) return 0 ;;
     esac
   fi
-  [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
+  # No record naming the worktree means no worker_base_merge or audit log was read.
+  [ -n "$REC_WT" ] && [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
   own_tree_ok || return 1
   # A second merge test in the command runs after the first ran the gate,
