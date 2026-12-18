@@ -404,7 +404,10 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 	}
 	for _, cand := range []string{p, path.Clean(leads)} {
 		if t.foldCase {
-			cand = strings.ToLower(strings.TrimPrefix(cand, "/System/Volumes/Data"))
+			cand = strings.ToLower(cand)
+			if within(cand, dataVolume) {
+				cand = "/" + strings.TrimPrefix(strings.TrimPrefix(cand, dataVolume), "/")
+			}
 		}
 		for _, src := range t.creds {
 			if t.foldCase {
@@ -420,6 +423,9 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 	}
 	return nil
 }
+
+// dataVolume is where macOS's firmlinks lead, in folded case.
+const dataVolume = "/system/volumes/data"
 
 // within reports whether p is dir or lies under it.
 func within(p, dir string) bool {

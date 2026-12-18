@@ -568,3 +568,21 @@ func TestAClimbAfterALinkAsks(t *testing.T) {
 		}
 	}
 }
+
+// On a case-insensitive host the data volume's spelling is folded with the
+// rest of the path, and only a whole leading component is dropped.
+func TestTheDataVolumeSpellingFoldsWithItsCase(t *testing.T) {
+	folded, ok := newTier(t, Config{Sandboxed: unsandboxed, Home: home}).(tier)
+	if !ok {
+		t.Fatal("the tier is not this package's")
+	}
+	folded.foldCase = true
+	for _, cmd := range []string{`cat /system/volumes/data/home/u/.netrc`, `cat /SYSTEM/Volumes/DATA/home/u/.git-credentials`} {
+		if v := folded.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q on a case-insensitive host: %v, want ask", cmd, v)
+		}
+	}
+	if v := folded.Judge(row, bash(`cat /System/Volumes/Datastore/home/u/.netrc`)); outcome(v) != engine.Allow {
+		t.Errorf("a component that only starts with the data volume's name: %v", v)
+	}
+}
