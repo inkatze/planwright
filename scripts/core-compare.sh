@@ -178,6 +178,9 @@ for my $i (0 .. $#argv) {
     my $s = do { local $/; <$f> };
     close $f;
     $s = "" unless defined $s;
+    # The launcher announces a test-only fixture release on every call; the
+    # line belongs to the run, never to either side.
+    $s =~ s/^planwright: WARNING: using the test-only fixture release [^\n]* in place of the committed pin and the provenance attestation\n//mg if $p =~ /\.err$/;
     $s =~ s/\Q$cwd\E/\@CWD\@/g;
     $s =~ s/\Q$home\E/\@HOME\@/g;
     $s =~ s/\Q$root\E/\@ROOT\@/g;

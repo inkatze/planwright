@@ -480,7 +480,7 @@ done
 # shellcheck disable=SC2016 # the stub's own $1 must stay literal
 printf '#!/bin/sh\ncase $1 in --check-env) echo "resolve-steps: broken install" >&2; exit 5 ;; esac\nexec "%s" "$@"\n' "$repo_root/scripts/resolve-steps.sh" >"$broken/resolve-steps.sh"
 chmod +x "$broken/resolve-steps.sh"
-env_run "$broken/step-run.sh" --worktree "$wt" audit --through convergence >"$tmp/audit" 2>"$tmp/audit.err"
+env_run "$broken/step-run-shell.sh" --worktree "$wt" audit --through convergence >"$tmp/audit" 2>"$tmp/audit.err"
 RC=$?
 [ "$RC" -eq 1 ] && ! grep -q 'broken install' "$tmp/audit.err"
 verdict $? "a sibling that exits 5 on --check-env is not reported as a bad name" "rc $RC: $(cat "$tmp/audit.err")"

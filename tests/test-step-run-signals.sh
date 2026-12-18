@@ -69,7 +69,7 @@ while [ ! -s "$tmp/grand.pid" ] && [ "$i" -lt 100 ]; do
   sleep 0.1
   i=$((i + 1))
 done
-runner=$(pgrep -f "step-run.sh --worktree $wt command" | head -n 1)
+runner=$(pgrep -f "step-run-shell.sh --worktree $wt command" | head -n 1)
 kill -TERM "$runner"
 wait "$bg"
 rc=$?

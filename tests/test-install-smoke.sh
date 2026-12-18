@@ -114,8 +114,10 @@ smoke --modes writer --source "$bad_src" --entry scripts/uses-posix.sh
 expect "an installer invoking python fails under the allowlist" 1 $?
 says "the installer failure names the writer" "writer mode: scripts/install.sh failed under the allowlist PATH"
 
-# The named entry point through the real writer install.
-smoke --modes writer
+# The named entry point through the real writer install. Its shim execs the
+# core, built from the tree with the host's own go, so the stub toolchain is
+# left off this run's PATH; the exercise itself still runs narrowed.
+sh "$SMOKE" --modes writer >"$TMP/out" 2>&1
 rc=$?
 expect "the writer mode runs scripts/step-record.sh under the allowlist" 0 "$rc"
 [ "$rc" -eq 0 ] || cat "$TMP/out" >&2

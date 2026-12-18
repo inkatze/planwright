@@ -41,7 +41,7 @@
 #                          takes, so concurrent sweeps close a worker once
 #   scripts/halt-note.sh   the per-bundle lock a halt note's rewrite of a
 #                          store's tasks.md holds, so concurrent halts all land
-#   scripts/step-record.sh   the record-cache lock that run ids and records
+#   scripts/step-record-shell.sh   the record-cache lock that run ids and records
 #                          are issued under
 #   scripts/orchestrate-lock.sh   the per-spec orchestration lock
 #   scripts/fleet-state.sh        the fleet state registry and its counters

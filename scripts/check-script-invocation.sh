@@ -741,14 +741,25 @@ CSI_ROOT="$root/" CSI_SCRIPTS="$work/scripts" CSI_DOCS="$work/docs" \
     list = ENVIRON["CSI_SCRIPTS"]
     while ((r = (getline f < list)) > 0) {
       first = ""
+      second = ""
       if ((getline first < f) < 0) fatal("cannot read " f)
+      if ((getline second < f) < 0) fatal("cannot read " f)
       close(f)
       sub(/\r$/, "", first)
+      sub(/\r$/, "", second)
       if (first !~ /^#!/) continue
       shebanged++
       name = f
       sub(/.*\//, "", name)
       spath[name] = f
+      # A core shim (check-core-shims.sh) has no header of its own; while its
+      # shell body is retained, that body states the calls it takes.
+      if (second ~ /^# planwright-core-shim: /) {
+        body = f
+        sub(/\.sh$/, "-shell.sh", body)
+        if ((getline probe < body) > 0) spath[name] = body
+        close(body)
+      }
       if (first ~ /^#!(.*[\/ \t])?bash([ \t]|$)/) {
         bash[name] = 1
         nbash++

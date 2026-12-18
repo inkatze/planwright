@@ -1,0 +1,14 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+args-digest	0	none	cksum:2463466201:65	0	none	cksum:2463466201:65	same
+excerpt	0	none	cksum:3602377339:18	0	none	cksum:3602377339:18	same
+excerpt-missing	2	refused	cksum:4294967295:0	2	refused	cksum:4294967295:0	same
+fingerprint-no-paths	2	usage	cksum:4294967295:0	2	usage	cksum:4294967295:0	same
+heads-run	3	none	cksum:4294967295:0	3	none	cksum:4294967295:0	same
+help	2	usage	cksum:4294967295:0	2	usage	cksum:4294967295:0	same
+list	0	none	cksum:3416950800:616	0	none	cksum:3416950800:616	same
+list-bad-run	2	refused	cksum:4294967295:0	2	refused	cksum:4294967295:0	same
+list-run	0	none	cksum:3416950800:616	0	none	cksum:3416950800:616	same
+new-run-outside-git	2	not-a-worktree	cksum:4294967295:0	2	not-a-worktree	cksum:4294967295:0	same
+no-args	2	usage	cksum:4294967295:0	2	usage	cksum:4294967295:0	same
+render-run	0	none	cksum:3678534371:398	0	none	cksum:3678534371:398	same
+unknown-verb	2	not-a-worktree	cksum:4294967295:0	2	not-a-worktree	cksum:4294967295:0	same
