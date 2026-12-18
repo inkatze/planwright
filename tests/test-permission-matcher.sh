@@ -1161,6 +1161,33 @@ deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/githooks/pre-push|a repo-
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.githooks/pre-commit|the dotted hooks-directory convention (REQ-F1.6)
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.claude/settings.json|the worktree's .claude/ (REQ-F1.6)
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/settings.local.json|the worktree's .claude/ through the Write tool (REQ-F1.6)
+deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.claude/approvals.yml|a .claude/ YAML file
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/x.yaml|a .claude/ file under the long YAML extension
+deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.claude/CLAUDE.md|a .claude/ Markdown file, instructions the session loads
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/statusline.sh|a .claude/ script Claude Code runs
+deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.claude/catalogs/steps.yaml|the repo-tracked catalogs overlay
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/catalogs.local/steps.yaml|the machine-local catalogs overlay
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/backups.local/x.zip|the worktree's local-only backups folder
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/orchestrate.local/x|the orchestrator's machine-local state
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/doctrine.local/validation-rigor.md|any other machine-local .claude/ folder
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/worktrees/w2/x|a nested worktrees folder
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/commands/x.md|project slash commands
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/agents/x.md|project subagent definitions
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/skills/x/SKILL.md|project skills
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/hooks/pre.sh|project hook scripts
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/allocation-petition|the allocation petition, which only its script writes
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/plugins/x/plugin.json|project plugins
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/planwright/x|a planwright folder under .claude/
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/rules/x.md|project rules the session loads
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/classifiers/x.md|Claude Approvals classifiers
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/output-styles/x.md|project output styles
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/doctrine/validation-rigor.md|the repo-tracked doctrine overlay
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/cards/x.md|the repo-tracked discipline cards
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/walkthroughs/s/index.html|generated walkthroughs, written by their script
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/review-handoff.stage/x|the review handoff bundle and its staging folders
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/relay/x|worker relay scratch
+allow|legit|Write|/work/repo/.claude/worktrees/w1/.claude/steps/000001/001-done-pre-pr.rec|step records, which step-record.sh --output requires under .claude/steps/
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/.claude/steps/000001/out/x.log|captured step output below a run folder
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/mise.toml|mise config runs commands (REQ-F1.6)
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/sub/mise.toml|a nested mise config (REQ-F1.6)
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/mise.local.toml|machine-local mise config (REQ-F1.6)

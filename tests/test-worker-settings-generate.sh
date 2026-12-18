@@ -220,7 +220,7 @@ fi
 for r in 'Edit(//**/mise.toml)' 'Edit(//**/.mise.toml)' 'Edit(//**/mise-tasks/**)' 'Edit(//**/.mise-tasks/**)' \
   'Edit(//**/lefthook-local.*)' 'Edit(//**/.lefthook/**)' 'Edit(//**/.lefthook.*)' 'Edit(//**/.lefthook-local/**)' \
   'Edit(//**/.lefthook-local.*)' 'Edit(githooks/**/*)' 'Edit(.githooks/**/*)' 'Edit(//**/.git/**)' \
-  'Edit(.claude/**)' 'Edit(//**/planwright-opt-in.*)' 'Edit(//**/streamjson/**)'; do
+  'Edit(.claude/*.json)' 'Edit(.claude/hooks/**)' 'Edit(//**/planwright-opt-in.*)' 'Edit(//**/streamjson/**)'; do
   jq -e --arg r "$r" '.permissions.deny | index($r)' "$LH_OUT" >/dev/null 2>&1 && ok "lefthook: kept: $r" || fail "lefthook: dropped: $r"
 done
 lh_rest=$(jq -c '[.permissions.deny[] | select(. != "Edit(//**/lefthook/**)" and . != "Edit(//**/lefthook.*)")]' "$PROFILE")
