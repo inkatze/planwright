@@ -22,12 +22,18 @@ REQ-H1.5).
   already live everywhere, a switch off of one the operator already turned
   off, and a return to the trial of one already off and not held that has no
   unclean window, open or closed.
-- **No session.** There is no call that sets a switch without one of the two
-  above, and no command of the executable reaches one.
+- **The core, on a changed check.** `Rebase` records the version of a slice's
+  check its shadow record judges. A different version turns a live switch off
+  and ends its window, so the check is back in shadow until a new window
+  closes clean; in shadow it ends an open window, logged, and a new one opens
+  with the next input. A switch the operator turned off stays off.
+- **No session.** There is no call that sets a switch without one of the
+  three above, and no command of the executable turns one on.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
-row, the event and the switch share one transaction. The log line is written
+row, the event and the switch share one transaction. A window a changed check
+restarts in shadow is logged under the same tier and not reported. The log line is written
 before that transaction commits and stays if it does not, so a turn counts as
 logged only once the store's index holds it: a line no index row points at
 records nothing.
@@ -80,7 +86,8 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-Nothing in the executable builds the mechanism: the first slice wires it to
-the store and to a command. Reports are stored for delivery, which the
+The executable builds the mechanism only in `planwright hook pretooluse`, for
+the question check, which calls `Rebase`, `Observe` and `Live`; no command
+calls `Evaluate` or `Act` yet. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.

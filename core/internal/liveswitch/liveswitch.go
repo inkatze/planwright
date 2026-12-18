@@ -1,8 +1,9 @@
 // Package liveswitch is the one mechanism every slice's live switch goes
 // through. A switch is off when its slice merges. The core turns it on itself,
 // once the slice's shadow window has closed clean and the must-allow set
-// passes; the operator alone moves it otherwise, on an approval record. No
-// call here sets a switch on a session's say-so.
+// passes, and back off when the slice's check changes; the operator alone
+// moves it otherwise, on an approval record. No call here sets a switch on a
+// session's say-so.
 package liveswitch
 
 import (
