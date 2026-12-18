@@ -10,7 +10,7 @@
 # a Skill start and the Agent calls of the session holding that Skill call,
 # never the fix-round floor). Faults:
 #   - an in-session skill step does not start on its Skill call's second
-#     (nor, if begin-stamped, up to BEGIN_LAG after its nearest call, unspent);
+#     (begin-stamped: BEGIN_LAG after its nearest), or on a call already used;
 #   - a polish or self-review recorded passed or applied has no Agent call in its span;
 #   - a fix-round step does not start before the first event of the earliest
 #     session live at its end (any session when none is), unless it repeats
@@ -185,6 +185,16 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
       if ((d = epoch(s) - epoch(skt[sk, i])) >= 0 && d <= BEGIN_LAG + 0 && (!bi || d < bd)) { bd = d; bi = i }
     return bi
   }
+  # vouch_call <skill> <start> <begin-stamped>: the Skill call that vouches
+  # for a start, nearest_call for a begin-stamped one, else one on its second
+  # (an unused one first), or 0.
+  function vouch_call(sk, s, b,   i, ci) {
+    if (b) return nearest_call(sk, s)
+    ci = 0
+    for (i = 1; i <= nsk[sk]; i++)
+      if (skt[sk, i] == s && (!ci || ((sk SUBSEP ci) in used))) ci = i
+    return ci
+  }
   function judge(   sk, o, near, d, best, i, got, span, s, e, floor, ci) {
     o = F["outcome"]
     sk = F["kind"] == "skill" ? skill_name(F["target"]) : ""
@@ -200,15 +210,13 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
     if (need5 && !HAVEOWN) { unverified(WHYOWN); return }
     if (need1) {
       best = -1; got = 0; split("", from)
-      if (F["start-source"] == "begin" && (ci = nearest_call(sk, s))) {
+      if ((ci = vouch_call(sk, s, F["start-source"] == "begin"))) {
         if ((sk SUBSEP ci) in used) {
-          fault("start " s ": its nearest " sk " Skill call at " skt[sk, ci] " already vouched for another begin-stamped record" HINT)
+          fault("start " s ": its " sk " Skill call at " skt[sk, ci] " already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own")
           return
         }
         used[sk, ci] = 1; got = 1; from[sks[sk, ci]] = 1
       }
-      for (i = 1; i <= nsk[sk] && F["start-source"] != "begin"; i++)
-        if (skt[sk, i] == s) { got = 1; from[sks[sk, i]] = 1 }
       for (i = 1; i <= nsk[sk] && !got; i++) {
         d = absdiff(skt[sk, i], s)
         if (best < 0 || d < best) { best = d; near = skt[sk, i] }
@@ -238,12 +246,12 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
   function note_start(run) {
     if (!((F["step"] SUBSEP F["start"]) in rstart)) rstart[F["step"] SUBSEP F["start"]] = run
   }
-  # A record outside the judged runs still spends the call its begin-stamped
-  # start trails, so a later run cannot reuse it.
+  # A record outside the judged runs still spends the call that vouches for
+  # its start, so a later run cannot reuse it.
   function spend_call(   sk, ci) {
-    if (F["start-source"] != "begin" || F["kind"] != "skill" || F["hosting"] != "in-session" || F["outcome"] == "skipped") return
+    if (F["kind"] != "skill" || F["hosting"] != "in-session" || F["outcome"] == "skipped") return
     sk = skill_name(F["target"])
-    if ((ci = nearest_call(sk, F["start"]))) used[sk, ci] = 1
+    if ((ci = vouch_call(sk, F["start"], F["start-source"] == "begin"))) used[sk, ci] = 1
   }
   function flush(   n, parts, b) {
     if (!inrec) return

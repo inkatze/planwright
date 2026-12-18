@@ -112,7 +112,7 @@ r=$(sr new-run)
 brec "$r" 2026-11-04T10:00:31Z
 done_at "$r" convergence
 audit --through convergence
-[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:31Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another begin-stamped record"
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:31Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
 verdict $? "a Skill call vouches for one begin-stamped start, not a second one in a later run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 # beg_fresh: a worktree whose one polish Skill call no record has used yet.
 beg_fresh() {
@@ -141,8 +141,28 @@ brec "$r" 2026-11-04T10:00:19Z
 brec "$r" 2026-11-04T10:00:40Z polish-b
 done_at "$r" convergence
 audit --through convergence
-[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:40Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another begin-stamped record"
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:40Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
 verdict $? "two judged begin-stamped records cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+! grep -q 'already vouched.*supersede' "$tmp/audit"
+verdict $? "and the shared-call fault does not send the record to a supersede" "$(cat "$tmp/audit")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "a hand-written start on a call a begin-stamped record used is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written starts on one Skill call's second are a fault for the second" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 beg_fresh
 r=$(sr new-run)
 brec "$r" 2026-11-04T10:05:11Z
@@ -315,8 +335,9 @@ audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "no Agent tool call between 2026-11-04T10:00:11Z and 2026-11-04T10:01:00Z"
 verdict $? "a polish passed with no Agent call inside its span is a fault naming the span" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+call 2026-11-04T10:00:41 Skill polish
 r=$(sr new-run)
-srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:02:00Z
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:41Z 2026-11-04T10:02:00Z
 done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 0 ]
