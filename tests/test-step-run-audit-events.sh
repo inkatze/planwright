@@ -898,6 +898,8 @@ shimmed_audit --through convergence
   && grep -qF "$holder/events.jsonl" "$tmp/reads.log" && archive_unread
 verdict $? "a record naming the wrong session passes on the one holding its call, found by the residual scan" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+[ "$(grep -cF "$tmp/fleet/streamjson/$reviewer/events.jsonl" "$tmp/reads.log")" -eq 3 ]
+verdict $? "the scan leaves out the session the record names, already read" "$(cat "$tmp/reads.log")"
 # A session named by a record must still name the worktree, as one found by
 # the scan must.
 printf '{"type":"user","timestamp":"2026-11-04T10:20:00.100Z","message":{"content":"go"}}\n' >"$tmp/fleet/streamjson/$reviewer/events.jsonl"
