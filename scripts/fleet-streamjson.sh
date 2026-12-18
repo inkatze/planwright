@@ -5400,7 +5400,9 @@ pending_worker() {
 # bounded by what is left of one deadline the knob sets, so wedged workers cost
 # one bound in all rather than one each. Sets pd_unread to the flagged names,
 # space-delimited. A worker whose journal cannot be read is left unprobed for
-# pending_worker to report.
+# pending_worker to report. Accepted residual: the probes are background jobs,
+# where dash ignores INT and QUIT for good, so a ^C on pending leaves them to
+# run out their bound; they write nothing and clear their own markers.
 pending_probe() {
   pp_root=$1
   shift

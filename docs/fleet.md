@@ -1155,7 +1155,9 @@ for reading within `fleet_input_write_timeout_seconds` gets a
 `-- input pipe has no reader` line under each header instead, so the state
 shows before an answer is tried. Every worker is probed at once, under one
 deadline the knob sets, so several wedged workers cost one bound, not one
-each. The probe opens the pipe for writing and
+each. The probes run as background jobs, which ignore ^C under dash, so an
+interrupted `pending` leaves them to run out the bound; they write nothing and
+clear their own markers. The probe opens the pipe for writing and
 closes it with nothing written, and runs only once the worker's capture is
 newer than its supervisor's pid file: earlier, the supervisor may not yet hold
 its own write end, and the probe's close would end the worker's input. That
