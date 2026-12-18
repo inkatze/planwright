@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/inkatze/planwright/core/internal/call"
 )
 
 // Launch is the launch record a session's row is written from: the session
@@ -227,4 +230,29 @@ func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 		return errors.Join(err, fmt.Errorf("store: session %q has no row to retire", id))
 	}
 	return nil
+}
+
+// Place says what a messaging call's addressee is: the operator, an attended
+// session, or another live session, by its id or a held mission-control name
+// as RoleOwner spells it. "" is an addressee the core cannot place.
+func (s *Store) Place(ctx context.Context, name string) (string, error) {
+	if name == Operator {
+		return call.TargetOperator, nil
+	}
+	id := name
+	if program, ok := strings.CutPrefix(name, rolePrefix); ok {
+		h, err := holderOf(ctx, s.db, program)
+		if err != nil || h == "" {
+			return "", err
+		}
+		id = h
+	}
+	m, err := memberOf(ctx, s.db, id)
+	switch {
+	case err != nil || !m.live():
+		return "", err
+	case m.attended:
+		return call.TargetAttended, nil
+	}
+	return call.TargetSession, nil
 }

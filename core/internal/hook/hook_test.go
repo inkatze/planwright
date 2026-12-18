@@ -548,3 +548,41 @@ func TestAnUnreadableDenialWritesNothing(t *testing.T) {
 		t.Errorf("an unreadable denial wrote %+v", es)
 	}
 }
+
+// REQ-E1.17: a call to the harness's messaging tool aimed at an attended
+// session, or to its notification tool, is refused by the engine; one to a
+// launched session is not.
+func TestMessagingToolsAimedAtAPersonAreRefused(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.RegisterSelf(ctx, store.Session{ID: "pane", Type: call.MissionControl, Program: "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchSession(ctx, store.Session{ID: sid, Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{Launcher: "pane"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchSession(ctx, store.Session{ID: "peer", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{Launcher: "pane"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil)}
+	for _, c := range []struct {
+		tool string
+		in   map[string]any
+		want engine.Outcome
+	}{
+		{"SendMessage", map[string]any{"to": "pane", "message": "a relay"}, engine.Deny},
+		{"SendMessage", map[string]any{"to": "operator", "message": "a relay"}, engine.Deny},
+		{"PushNotification", map[string]any{"message": "done"}, engine.Deny},
+		{"SendMessage", map[string]any{"to": "peer", "message": "a steer"}, engine.Ask},
+	} {
+		in := payload(t, map[string]any{"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": c.tool, "tool_input": c.in})
+		if err := h.PreToolUse(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		es := logged(t, s)
+		e := es[len(es)-1]
+		if e.Outcome != string(c.want) || (c.want == engine.Deny && (e.Tier != string(engine.TierFloor) || e.Class != "message")) {
+			t.Errorf("%s %v: %+v, want %s", c.tool, c.in, e, c.want)
+		}
+	}
+}

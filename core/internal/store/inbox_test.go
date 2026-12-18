@@ -598,3 +598,20 @@ func TestInboxRefusesUnknownKindsAndSources(t *testing.T) {
 		t.Error("Record stored a message, which only Send places")
 	}
 }
+
+// REQ-E1.17: the hook places a messaging call's addressee from the store.
+func TestPlacingAnAddressee(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	p.attended("pane", "mission-control")
+	p.worker("w", "alpha", "pane")
+	p.mc("mc-beta", "beta")
+	for name, want := range map[string]string{
+		"pane": "attended", "w": "session", Operator: "operator", RoleOwner("alpha"): "attended",
+		RoleOwner("beta"): "session", "nobody": "", RoleOwner("gamma"): "",
+	} {
+		if got, err := s.Place(t.Context(), name); err != nil || got != want {
+			t.Errorf("%s placed as %q (%v), want %q", name, got, err, want)
+		}
+	}
+}

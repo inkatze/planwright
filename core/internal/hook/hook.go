@@ -138,6 +138,9 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		resolve = func(string) (string, bool) { return "", false }
 	}
 	c = floor.Resolve(c, resolve)
+	if c.Tool == floor.MessageTool {
+		c.Targets = h.place(ctx, c.Input)
+	}
 	j := judged{row: row, call: c, decision: h.Decide(row, c), reason: p.Reason}
 	j.entry = store.DecisionEntry{
 		Session: label(id), Kind: h.kind(row, id, p.AgentID), Tool: label(p.Tool), ToolUse: label(p.ToolUse),
@@ -148,6 +151,19 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		j.entry.Program = row.Program
 	}
 	return j
+}
+
+// place places each addressee of a messaging call through the store. One it
+// cannot place, or a store it cannot read, is left out, which the floor asks
+// about.
+func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]string {
+	targets := map[string]string{}
+	for _, to := range floor.Addressees(input) {
+		if t, err := h.Store.Place(ctx, to); err == nil && t != "" {
+			targets[to] = t
+		}
+	}
+	return targets
 }
 
 // PreToolUse decides one tool call and logs the decision.
