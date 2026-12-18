@@ -845,7 +845,8 @@ mkdir -p "$badjq"
 printf '#!/bin/sh\nexit 2\n' >"$badjq/jq"
 chmod +x "$badjq/jq"
 PATH="$badjq:$PATH" audit --through convergence
-grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*cannot be parsed" "$tmp/audit" && ! grep -q 'residual scan' "$tmp/audit.err"
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*cannot be parsed" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
 verdict $? "events jq cannot parse leave the record unverified and send no scan into the archive" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
