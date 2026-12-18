@@ -276,7 +276,7 @@ STUB
 for pat in runner-pending- runner-claimed-; do
   rm_stub "$pat"
   srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
-  PATH="$tmp/rmstub:$PATH" srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err"
+  (PATH="$tmp/rmstub:$PATH" srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err")
   rc=$?
   [ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/$pat" "$tmp/err"
   verdict $? "an rm refusing the $pat file prints no control bytes" "rc=$rc err=$(od -c "$tmp/err" | head -8)"
