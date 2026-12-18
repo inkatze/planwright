@@ -263,6 +263,12 @@ sp_out=$(spec_parse_printable "$(printf '\001\002\177')") \
   || fail "spec_parse_printable failed on an all-control path"
 [ "$sp_out" = '(unprintable path)' ] \
   || fail "spec_parse_printable lost its fallback label: '$sp_out'"
+[ "$(spec_parse_printable "$(printf '\001')" 'custom label')" = 'custom label' ] \
+  || fail "spec_parse_printable ignored its fallback argument"
+[ "$(spec_parse_printable "$(printf '\001')" '')" = '(unprintable path)' ] \
+  || fail "an empty fallback argument did not fall back to the default label"
+[ "$(spec_parse_printable 'kept' 'custom label')" = 'kept' ] \
+  || fail "the fallback replaced a printable value"
 unset sp_out
 echo "ok: spec_parse_printable strips control bytes and falls back when empty"
 
