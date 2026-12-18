@@ -113,7 +113,7 @@ func FuzzField(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		out := field(s)
+		out := Cell(s)
 		if !utf8.ValidString(out) || strings.IndexFunc(out, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 			t.Fatalf("%q printed as %q", s, out)
 		}

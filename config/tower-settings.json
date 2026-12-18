@@ -11,7 +11,13 @@
       "Write"
     ],
     "ask": [
-      "Bash(*tower-force-push*)"
+      "Bash(*tower-force-push*)",
+      "mcp__*__send_message",
+      "mcp__*__*_send_message",
+      "mcp__*__reply",
+      "mcp__*__forward",
+      "Edit(~/.claude/settings*.json)",
+      "Edit(.claude/settings*.json)"
     ],
     "deny": [
       "Bash(gh pr merge:*)",
@@ -152,7 +158,16 @@
       "Bash(git stash clear:*)",
       "Bash(git stash branch:*)",
       "Bash(git stash create:*)",
-      "Bash(git stash store:*)"
+      "Bash(git stash store:*)",
+      "Bash(git push --de*)",
+      "Bash(git push * --de*)",
+      "Bash(git push -d *)",
+      "Bash(git push * -d *)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.git-credentials)",
+      "Read(~/.netrc)",
+      "Read(~/.claude/.credentials*)"
     ]
   },
   "hooks": {

@@ -192,23 +192,24 @@ else
   fail "hermetic_env_names printed a wrong list: $out"
 fi
 
-# 7. The runner's sentinel arms: the override always, the other arms only when
-#    set; a write under any arm is detected, and an untouched home is not.
+# 7. The runner's sentinel arms: the override and the claude dir always, plugin
+#    data only when set; a write under any arm is detected, and an untouched
+#    home is not.
 # shellcheck disable=SC2016
-out=$(env -u CLAUDE_DIR CLAUDE_PLUGIN_DATA=/real PLANWRIGHT_FLEET_STATE_DIR=/real \
-  /bin/bash -c '. "$1/lib/hermetic-env.sh"; hermetic_env_sentinel "$2/s"; printf "%s|%s|%s" "$PLANWRIGHT_FLEET_STATE_DIR" "$CLAUDE_PLUGIN_DATA" "${CLAUDE_DIR-unset}"' _ "$here" "$tmp")
-if [ "$out" = "$tmp/s/fleet|$tmp/s/plugin-data|unset" ]; then
-  pass "the sentinel pins the override always and the other arms only when set"
+out=$(CLAUDE_DIR=/real CLAUDE_PLUGIN_DATA=/real PLANWRIGHT_FLEET_STATE_DIR=/real \
+  /bin/bash -c '. "$1/lib/hermetic-env.sh"; hermetic_env_sentinel "$2/s"; printf "%s|%s|%s" "$PLANWRIGHT_FLEET_STATE_DIR" "$CLAUDE_PLUGIN_DATA" "$CLAUDE_DIR"' _ "$here" "$tmp")
+if [ "$out" = "$tmp/s/fleet|$tmp/s/plugin-data|$tmp/s/claude" ]; then
+  pass "the sentinel redirects every arm that was set"
 else
   fail "the sentinel pinned the wrong arms: $out"
 fi
 # shellcheck disable=SC2016
 out=$(env -u PLANWRIGHT_FLEET_STATE_DIR -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR \
-  /bin/bash -c '. "$1/lib/hermetic-env.sh"; hermetic_env_sentinel "$2/s0"; printf "%s" "$PLANWRIGHT_FLEET_STATE_DIR"' _ "$here" "$tmp")
-if [ "$out" = "$tmp/s0/fleet" ]; then
-  pass "the sentinel pins the override even when it was unset"
+  /bin/bash -c '. "$1/lib/hermetic-env.sh"; hermetic_env_sentinel "$2/s0"; printf "%s|%s|%s" "$PLANWRIGHT_FLEET_STATE_DIR" "${CLAUDE_PLUGIN_DATA-unset}" "${CLAUDE_DIR-unset}"' _ "$here" "$tmp")
+if [ "$out" = "$tmp/s0/fleet|unset|$tmp/s0/claude" ]; then
+  pass "the sentinel pins the override and the claude dir even when unset, and leaves unset plugin data unset"
 else
-  fail "an unset override was not pinned: $out"
+  fail "the sentinel pinned the wrong arms from an unset environment: $out"
 fi
 for arm in fleet plugin-data claude; do
   mkdir -p "$tmp/w-$arm/$arm"

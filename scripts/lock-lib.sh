@@ -342,6 +342,52 @@ _pw_lock_require_readlink() {
   return 0
 }
 
+# _pw_lock_read <path> — set _pw_lock_read_out to what the link at <path>
+# names. 0 read, 1 no link there, 2 a link stands that would not read.
+#
+# A FAILED readlink IS NOT AN ANSWER. It is a child process, and whatever
+# signals a whole process tree (a test runner cancelling its workers) can kill
+# it mid-release with nothing printed. Read as "some other token", that drops a
+# hold whose link is still on disk. So a failure is asked again while the link
+# still stands, and a link that still will not read is reported as unread,
+# never as somebody else's.
+_pw_lock_read() {
+  _pw_lock_read_out=''
+  _pwrd_try=0
+  while [ "$_pwrd_try" -lt 3 ]; do
+    if _pw_lock_read_out=$(readlink "$1" 2>/dev/null); then
+      return 0
+    fi
+    _pw_lock_read_out=''
+    [ -L "$1" ] || return 1
+    _pwrd_try=$((_pwrd_try + 1))
+  done
+  return 2
+}
+
+# _pw_lock_unlink <path> <token> — remove the link at <path>, asking again
+# while it still stands and still carries <token>, for the reason
+# _pw_lock_read gives. 0 gone, 1 still there.
+#
+# Only a failed rm is retried, and only over the token's own link: once an rm
+# has succeeded the name is free, and a sibling sharing this pid and sequence
+# can derive it and move another holder's live link onto it before the next
+# look. Removing that would delete the only copy of a hold somebody is in.
+_pw_lock_unlink() {
+  _pwun_try=0
+  while [ "$_pwun_try" -lt 3 ]; do
+    ! rm -f -- "$1" 2>/dev/null || return 0
+    _pw_lock_read "$1"
+    case $? in
+      0) [ "$_pw_lock_read_out" = "$2" ] || return 0 ;;
+      1) return 0 ;;
+      *) return 1 ;;
+    esac
+    _pwun_try=$((_pwun_try + 1))
+  done
+  return 1
+}
+
 # _pw_lock_lookup <path> — set _pw_lock_depth/_pw_lock_token from the registry.
 # 0 this shell holds <path>, 1 it does not.
 _pw_lock_lookup() {
@@ -835,10 +881,20 @@ _pw_lock_link() {
 _pw_lock_restore_or_keep() {
   _pwk2_aside=$1
   _pwk2_path=$2
-  _pwk2_back=$(readlink "$_pwk2_aside" 2>/dev/null) || _pwk2_back=''
+  _pwk2_rc=0
+  _pw_lock_read "$_pwk2_aside" || _pwk2_rc=$?
+  _pwk2_back=$_pw_lock_read_out
   if [ -n "$_pwk2_back" ] && _pw_lock_link "$_pwk2_back" "$_pwk2_path"; then
-    rm -f "$_pwk2_aside" 2>/dev/null || :
+    _pw_lock_unlink "$_pwk2_aside" "$_pwk2_back" || :
     return 0
+  fi
+  if [ "$_pwk2_rc" -eq 1 ]; then
+    printf '%s\n' "lock-lib: a displaced lock was gone from $_pwk2_aside before it could be put back at $_pwk2_path" >&2
+    return 1
+  fi
+  if [ -z "$_pwk2_back" ]; then
+    printf '%s\n' "lock-lib: a displaced lock at $_pwk2_aside would not read, so it was not put back at $_pwk2_path; it is kept there rather than deleted" >&2
+    return 1
   fi
   printf '%s\n' "lock-lib: $_pwk2_path was taken again before a displaced lock could be put back; the displaced lock is kept at $_pwk2_aside rather than deleted" >&2
   return 1
@@ -1328,8 +1384,9 @@ _pw_lock_aside_drop() {
 }
 
 # _pw_lock_aside_find <lock> <token> — set _pw_lock_aside_out to the aside this
-# shell moved <token>'s link onto and has not yet removed. 0 found, 1 none. It
-# must sit beside <lock> under the taken kind and still carry the token.
+# shell moved <token>'s link onto and has not yet removed. 0 found, 1 none, 2 a
+# recorded aside stands that would not read. It must sit beside <lock> under
+# the taken kind and still carry the token.
 _pw_lock_aside_find() {
   _pw_lock_aside_out=''
   _pwaf_rest=$PW_LOCK_ASIDES
@@ -1341,10 +1398,16 @@ _pw_lock_aside_find() {
     _pwaf_path=${_pwaf_line#* }
     case $_pwaf_path in
       "$1#taken#"*)
-        if [ -L "$_pwaf_path" ] && [ "$(readlink "$_pwaf_path" 2>/dev/null)" = "$2" ]; then
-          _pw_lock_aside_out=$_pwaf_path
-          return 0
-        fi
+        _pw_lock_read "$_pwaf_path"
+        case $? in
+          0)
+            if [ "$_pw_lock_read_out" = "$2" ]; then
+              _pw_lock_aside_out=$_pwaf_path
+              return 0
+            fi
+            ;;
+          2) return 2 ;;
+        esac
         ;;
     esac
   done
@@ -1380,7 +1443,9 @@ _pw_lock_aside_find() {
 _pw_lock_take_link() {
   _pwm_lock=$1
   _pwm_token=$2
-  if [ "$(readlink "$_pwm_lock" 2>/dev/null)" != "$_pwm_token" ]; then
+  _pw_lock_read "$_pwm_lock"
+  [ "$?" -ne 2 ] || return 2
+  if [ "$_pw_lock_read_out" != "$_pwm_token" ]; then
     # A signal can land after this shell moved its own link aside and before it
     # removed it, and a handler that releases re-enters here: the lock path no
     # longer holds the token, but the aside still does. Finishing that removal
@@ -1391,30 +1456,55 @@ _pw_lock_take_link() {
     # releasing an older hold first has already overwritten) and never from a
     # scan of the directory (a sibling subshell shares this token and its
     # in-flight aside is not ours to finish).
-    if _pw_lock_aside_find "$_pwm_lock" "$_pwm_token"; then
-      rm -f "$_pw_lock_aside_out" 2>/dev/null || return 2
-      _pw_lock_aside_drop "$_pwm_token"
-      _pw_lock_forget "$_pwm_lock" "$_pwm_token"
-      return 0
-    fi
+    _pw_lock_aside_find "$_pwm_lock" "$_pwm_token"
+    case $? in
+      0)
+        _pw_lock_unlink "$_pw_lock_aside_out" "$_pwm_token" || return 2
+        _pw_lock_aside_drop "$_pwm_token"
+        _pw_lock_forget "$_pwm_lock" "$_pwm_token"
+        return 0
+        ;;
+      2) return 2 ;;
+    esac
     _pw_lock_aside_drop "$_pwm_token"
     _pw_lock_forget "$_pwm_lock" "$_pwm_token"
     return 1
   fi
-  _pwm_rc=0
-  _pw_lock_displace "$_pwm_lock" taken "$_pwm_token" note || _pwm_rc=$?
-  if [ "$_pwm_rc" -ne 0 ]; then
+  # A move that failed with our link still in place had its mv killed (see
+  # _pw_lock_read): it is tried again, and one that never lands leaves the hold
+  # on disk, which is not "not this token's".
+  _pwm_try=0
+  while :; do
+    _pwm_rc=0
+    _pw_lock_displace "$_pwm_lock" taken "$_pwm_token" note || _pwm_rc=$?
+    [ "$_pwm_rc" -ne 0 ] || break
     _pw_lock_aside_drop "$_pwm_token"
-    return "$_pwm_rc"
-  fi
+    [ "$_pwm_rc" -eq 1 ] || return "$_pwm_rc"
+    _pw_lock_read "$_pwm_lock"
+    case $? in
+      0) [ "$_pw_lock_read_out" = "$_pwm_token" ] || return 1 ;;
+      1) return 1 ;;
+      *) return 2 ;;
+    esac
+    _pwm_try=$((_pwm_try + 1))
+    [ "$_pwm_try" -lt 3 ] || return 2
+  done
   _pwm_taken=$_pw_lock_displaced
-  if [ "$(readlink "$_pwm_taken" 2>/dev/null)" != "$_pwm_token" ]; then
+  _pw_lock_read "$_pwm_taken"
+  if [ "$?" -eq 2 ]; then
+    # Unconfirmed, so it goes back where it came from and the hold is kept for
+    # the next attempt; a restore that cannot land keeps it under the aside
+    # name, which is still on this shell's list for that attempt to finish.
+    ! _pw_lock_restore_or_keep "$_pwm_taken" "$_pwm_lock" || _pw_lock_aside_drop "$_pwm_token"
+    return 2
+  fi
+  if [ "$_pw_lock_read_out" != "$_pwm_token" ]; then
     _pw_lock_restore_or_keep "$_pwm_taken" "$_pwm_lock" || :
     _pw_lock_aside_drop "$_pwm_token"
     _pw_lock_forget "$_pwm_lock" "$_pwm_token"
     return 1
   fi
-  rm -f "$_pwm_taken" 2>/dev/null || return 2
+  _pw_lock_unlink "$_pwm_taken" "$_pwm_token" || return 2
   _pw_lock_aside_drop "$_pwm_token"
   _pw_lock_forget "$_pwm_lock" "$_pwm_token"
   return 0

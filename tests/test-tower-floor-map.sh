@@ -43,6 +43,23 @@ else
     *) fail "the act check failed for another reason: $out" ;;
   esac
 fi
+echo "# the profile-floor denies the tower guard gives no act for are held by the harness's deny rule"
+if out=$(harness_check "$MAP"); then
+  pass "every harness row's sample is denied by its own entry"
+else
+  fail "a harness row's sample is not denied by its entry: $out"
+fi
+# A sample its entry does not deny, of each kind the check reads, fails it.
+awk -F'\t' -v OFS='\t' '$1 == "entry" && $3 == "harness" && $2 == "Bash(git push -d *)" { $4 = "git push origin topic" }
+  $1 == "entry" && $3 == "harness" && $2 == "Read(~/.netrc)" { $4 = "~/notes.txt" } { print }' "$MAP" >"$SANDBOX/undenied.tsv"
+if out=$(harness_check "$SANDBOX/undenied.tsv"); then
+  fail "the harness check passed rows whose samples their entries do not deny"
+else
+  case $out in
+    *'Bash(git push -d *): git push origin topic'*'Read(~/.netrc): ~/notes.txt'*) pass "the harness check fails on a sample its entry does not deny" ;;
+    *) fail "the harness check failed for another reason: $out" ;;
+  esac
+fi
 echo "# tightening only: the frozen pre-bundle deny list is a subset of the shipped one (REQ-D1.4)"
 FROZEN="$REPO_ROOT/tests/fixtures/tower-deny-list-pre-bundle.txt"
 subset_check() { # <profile> — prints each frozen entry the profile lacks

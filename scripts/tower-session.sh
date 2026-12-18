@@ -9,6 +9,10 @@
 # tier in exactly the sessions marked as towers and defers everywhere else.
 # The profile launch stays a second, additional layer; both only deny.
 #
+# The guard holds floor-kind gates, so it is on the safety-hook list
+# (check-safety-hooks.sh):
+# planwright-floor-gate: tower-guard merge force-push-or-delete secret-or-self-edit
+#
 # Usage (as hooks/hooks.json wires it):
 #   tower-session.sh guard bash    PreToolUse on Bash.
 #   tower-session.sh guard mcp     PreToolUse on the GitHub MCP write tools.

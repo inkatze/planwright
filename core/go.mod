@@ -1,6 +1,6 @@
 module github.com/inkatze/planwright/core
 
-go 1.27.4
+go 1.27.5
 
 require (
 	modernc.org/sqlite v1.64.0
