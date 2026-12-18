@@ -674,7 +674,9 @@ the exact line
 Anchor re-review: pending
 ```
 
-and no `Anchor:` line follows that entry's heading. While it stands on the
+and no `Anchor:` line follows that entry's heading, fenced or not (the
+anchor walk reads fenced anchor lines too, so the park never outlives a
+record it reads as the sign-off). While it stands on the
 bundle's own amendment branch, the guard reports the mismatch as a
 known-parked notice naming the entry, and the validator warns that the
 draft is open. The park is deliberately narrow:
