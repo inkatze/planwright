@@ -86,6 +86,46 @@ journal_reads() {
 marker_there() {
   sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
 }
+no_marker_left() {
+  [ -z "$(find "$1" -name '.frame.open.*')" ]
+}
+
+# verb_pid <dir> — the pid of the verb holding the worker's journal lock: the
+# lock's target is its owner token, `<pid>-<epoch>-<seq>`.
+verb_pid() {
+  vp_tok=$(readlink "$1/journal.lock") || return 1
+  printf '%s\n' "${vp_tok%%-*}"
+}
+
+# start_mid_frame <dir> <case> — r10's slow reader: it drains 16 KiB of the
+# filler, then pauses, so a large frame waits mid-write. Its pid in reader_pid.
+start_mid_frame() {
+  sh -c 'sleep 2; dd bs=1 count=16384 2>/dev/null; sleep 5; exec cat' \
+    <"$1/in.fifo" >"$tmp/$2.got" 8>&- &
+  reader_pid=$!
+  hold_writer "$1/in.fifo"
+  fill_pipe
+}
+
+# await_mid_frame <dir> <case> — the writer has claimed and the reader has
+# taken its share, so the frame is part-way into the pipe.
+await_mid_frame() {
+  poll_until --deadline 30 --what 'the writer to claim and start the frame' -- marker_there "$1" .w \
+    || fail "$2: the writer never began the frame"
+  # shellcheck disable=SC2016 # the child shell expands it
+  poll_until --deadline 30 --what 'the reader to take part of the frame' -- \
+    sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge 16384 ]' _ "$tmp/$2.got" \
+    || fail "$2: the reader never took its share of the filler"
+  sleep 1
+}
+
+# await_exit <pid> <case> — the backgrounded verb exited; its code in exit_rc.
+await_exit() {
+  poll_until --deadline 30 --what 'the signalled verb to exit' -- sh -c "! kill -0 $1 2>/dev/null" \
+    || fail "$2: the signalled verb did not exit"
+  wait "$1" 2>/dev/null
+  exit_rc=$?
+}
 
 # fill_pipe — fill the pipe through the held write end, whatever its capacity
 # on this host (or however far its writer grows it): `yes` writes until it
@@ -349,6 +389,7 @@ release_writer
 wait "$reader_pid" 2>/dev/null
 [ ! -s "$tmp/r8.got" ] || fail "r8: a frame landed after the caller was interrupted: $(cat "$tmp/r8.got")"
 [ "$(journal_reads "$w")" = pending ] || fail "r8: the request must stay pending, journal reads: $(journal_reads "$w")"
+no_marker_left "$w" || fail "r8: the interrupted answer left its open marker: $(find "$w" -name '.frame.open.*')"
 echo "ok: r8 an interrupt takes the waiting writer down with the caller"
 
 # ---------------------------------------------------------------------------
@@ -379,35 +420,27 @@ echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 # ---------------------------------------------------------------------------
 home="$tmp/h10"
 w=$(stub_worker "$home" sjr10)
-# The reader drains 16 KiB of the filler, then pauses: the frame takes the
-# freed room and waits mid-frame, so a kill leaves part of it in the pipe.
-drain=16384
-sh -c 'sleep 2; dd bs=1 count="$1" 2>/dev/null; sleep 5; exec cat' _ "$drain" \
-  <"$w/in.fifo" >"$tmp/r10.got" 8>&- &
-reader_pid=$!
-hold_writer "$w/in.fifo"
-fill_pipe
+# The frame takes the room the reader frees and waits mid-frame, so a kill
+# would leave part of it in the pipe.
+start_mid_frame "$w" r10
 set -m
 senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
   answer sjr10 "$req_perm" --response-file "$tmp/r5.resp" >"$tmp/r10.out" 2>"$tmp/r10.err" 8>&- &
 r10_pid=$!
 set +m
-poll_until --deadline 30 --what 'the writer to claim and start the frame' -- marker_there "$w" .w \
-  || fail "r10: the writer never began the frame"
-# shellcheck disable=SC2016 # the child shell expands it
-poll_until --deadline 30 --what 'the reader to take part of the frame' -- \
-  sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge "$2" ]' _ "$tmp/r10.got" "$drain" \
-  || fail "r10: the reader never took its share of the filler"
-sleep 1
+await_mid_frame "$w" r10
 kill -TERM -- "-$r10_pid" 2>/dev/null
-poll_until --deadline 30 --what 'the signalled answer to exit' -- sh -c "! kill -0 $r10_pid 2>/dev/null" \
-  || fail "r10: the signalled answer did not exit"
-wait "$r10_pid" 2>/dev/null
+await_exit "$r10_pid" r10
 release_writer
 wait "$reader_pid" 2>/dev/null
 # The writer had claimed, so the frame must arrive, and whole.
 frame_whole "$tmp/r10.got" || fail "r10: a signal mid-frame must let the claimed frame finish whole"
-echo "ok: r10 a signal mid-frame lets the frame finish whole"
+# Delivered, so the request reads answered: left pending, a second answer
+# would deliver a duplicate. The signal still ends the verb.
+[ "$(journal_reads "$w")" = answered ] || fail "r10: a delivered answer must read answered, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 143 ] || fail "r10: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r10.err")"
+lock_free "$w" || fail "r10: the journal lock was left held"
+echo "ok: r10 a signal mid-frame lets the frame finish whole and records it answered"
 
 # ---------------------------------------------------------------------------
 # r11: SIGQUIT while the writer waits on the open takes the writer down too.
@@ -431,6 +464,7 @@ sleep 2
 release_writer
 wait "$reader_pid" 2>/dev/null
 [ ! -s "$tmp/r11.got" ] || fail "r11: a frame landed after the caller quit: $(cat "$tmp/r11.got")"
+no_marker_left "$w" || fail "r11: the quit answer left its open marker: $(find "$w" -name '.frame.open.*')"
 echo "ok: r11 SIGQUIT takes the waiting writer down with the caller"
 
 # ---------------------------------------------------------------------------
@@ -588,5 +622,160 @@ else
   [ -z "$(find "$w" -name '.frame.open.*')" ] || fail "r17: the open marker was left behind"
   echo "ok: r17 a pipe the writer cannot open ends the answer"
 fi
+
+# ---------------------------------------------------------------------------
+# r18: a signal to the answering verb alone, mid-frame, still records the
+#      delivered answer before the verb exits on it.
+# ---------------------------------------------------------------------------
+home="$tmp/h18"
+w=$(stub_worker "$home" sjr18)
+start_mid_frame "$w" r18
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  answer sjr18 "$req_perm" --response-file "$tmp/r5.resp" >"$tmp/r18.out" 2>"$tmp/r18.err" 8>&- &
+r18_pid=$!
+await_mid_frame "$w" r18
+r18_verb=$(verb_pid "$w") || fail "r18: the answer holds no journal lock mid-frame"
+kill -TERM "$r18_verb"
+await_exit "$r18_pid" r18
+release_writer
+wait "$reader_pid" 2>/dev/null
+frame_whole "$tmp/r18.got" || fail "r18: the claimed frame must finish whole"
+[ "$(journal_reads "$w")" = answered ] || fail "r18: a delivered answer must read answered, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 143 ] || fail "r18: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r18.err")"
+lock_free "$w" || fail "r18: the journal lock was left held"
+echo "ok: r18 a signal to the verb alone mid-frame records the answer, then exits"
+
+# ---------------------------------------------------------------------------
+# r19: a signal mid-frame lets a steer finish, keep its receipt and retire the
+#      previous turn's result.
+# ---------------------------------------------------------------------------
+home="$tmp/h19"
+w=$(stub_worker "$home" sjr19)
+printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
+head -c 60000 /dev/zero | tr '\0' a >"$tmp/r19.msg"
+start_mid_frame "$w" r19
+set -m
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+  steer sjr19 --message-file "$tmp/r19.msg" >"$tmp/r19.out" 2>"$tmp/r19.err" 8>&- &
+r19_pid=$!
+set +m
+await_mid_frame "$w" r19
+kill -TERM -- "-$r19_pid" 2>/dev/null
+await_exit "$r19_pid" r19
+release_writer
+wait "$reader_pid" 2>/dev/null
+frame_whole "$tmp/r19.got" || fail "r19: the claimed steer frame must finish whole"
+[ -s "$w/steers" ] || fail "r19: a delivered steer must keep its receipt"
+[ -z "$(find "$w" -name '*result*')" ] || fail "r19: a delivered steer must retire the previous result, left: $(find "$w" -name '*result*')"
+[ "$exit_rc" = 143 ] || fail "r19: the signalled steer must exit 143, got $exit_rc: $(cat "$tmp/r19.err")"
+lock_free "$w" || fail "r19: the journal lock was left held"
+echo "ok: r19 a signal mid-frame lets a steer finish with its receipt"
+
+# ---------------------------------------------------------------------------
+# r20: an interrupt while a steer waits on the open puts the previous turn's
+#      result back: nothing was delivered.
+# ---------------------------------------------------------------------------
+home="$tmp/h20"
+w=$(stub_worker "$home" sjr20)
+printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
+cp "$w/result" "$tmp/r20.result"
+make_readerless "$w/in.fifo"
+set -m
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- steer sjr20 --message-file "$tmp/steer4" \
+  >"$tmp/r20.out" 2>"$tmp/r20.err" 8>&- &
+r20_pid=$!
+set +m
+poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
+  || fail "r20: the steer never reached the open"
+kill -INT -- "-$r20_pid" 2>/dev/null
+await_exit "$r20_pid" r20
+release_writer
+cmp -s "$w/result" "$tmp/r20.result" || fail "r20: an undelivered steer must put the previous result back"
+[ ! -e "$w/.result.steer" ] || fail "r20: an undelivered steer must leave no set-aside result"
+[ ! -e "$w/steers" ] || fail "r20: an undelivered steer must leave no receipt"
+[ "$exit_rc" = 130 ] || fail "r20: the interrupted steer must exit 130, got $exit_rc: $(cat "$tmp/r20.err")"
+no_marker_left "$w" || fail "r20: the interrupted steer left its open marker"
+lock_free "$w" || fail "r20: the journal lock was left held"
+echo "ok: r20 an interrupted steer that wrote nothing keeps the previous result"
+
+# ---------------------------------------------------------------------------
+# r21: a signal while the open marker is being made clears the marker.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r21bin"
+# The marker is made, then the shim holds on, deaf to signals, so the signal
+# lands while the send waits on mktemp.
+cat >"$tmp/r21bin/mktemp" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'.frame.open.'*)
+    trap '' INT HUP TERM QUIT
+    $(command -v mktemp) "\$@" || exit 1
+    exec sleep 3
+    ;;
+esac
+exec $(command -v mktemp) "\$@"
+EOF
+chmod +x "$tmp/r21bin/mktemp"
+home="$tmp/h21"
+w=$(stub_worker "$home" sjr21)
+make_readerless "$w/in.fifo"
+set -m
+senv "$home" "$tmp" "$knob" "PATH=$tmp/r21bin:$PATH" -- answer sjr21 "$req_perm" --allow \
+  >"$tmp/r21.out" 2>"$tmp/r21.err" 8>&- &
+r21_pid=$!
+set +m
+poll_until --deadline 30 --what 'the open marker' -- marker_there "$w" '' \
+  || fail "r21: the answer never made its open marker"
+kill -TERM -- "-$r21_pid" 2>/dev/null
+await_exit "$r21_pid" r21
+release_writer
+no_marker_left "$w" || fail "r21: a signal during the marker's mktemp leaked it: $(find "$w" -name '.frame.open.*')"
+[ "$(journal_reads "$w")" = pending ] || fail "r21: the request must stay pending, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 143 ] || fail "r21: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r21.err")"
+lock_free "$w" || fail "r21: the journal lock was left held"
+echo "ok: r21 a signal while the open marker is made clears it"
+
+# ---------------------------------------------------------------------------
+# r22: an interrupt between the watchdog's claim and its kill still ends the
+#      answer: the abort lets the watchdog finish the kill it claimed.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r22bin"
+# A claim of the marker as timed out holds on after the rename, so the
+# interrupt lands between the watchdog's claim and its kill.
+cat >"$tmp/r22bin/mv" <<EOF
+#!/bin/sh
+$(command -v mv) "\$@" || exit
+case "\$2" in
+  */.frame.open.*.t)
+    trap '' INT HUP TERM QUIT
+    exec sleep 3
+    ;;
+esac
+EOF
+chmod +x "$tmp/r22bin/mv"
+home="$tmp/h22"
+w=$(stub_worker "$home" sjr22)
+make_readerless "$w/in.fifo"
+set -m
+senv "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22 "$req_perm" --allow \
+  >"$tmp/r22.out" 2>"$tmp/r22.err" 8>&- &
+r22_pid=$!
+set +m
+poll_until --deadline 30 --what 'the watchdog to claim the marker' -- marker_there "$w" .t \
+  || fail "r22: the watchdog never claimed the marker"
+kill -INT -- "-$r22_pid" 2>/dev/null
+if ! poll_until --deadline 30 --what 'the interrupted answer to exit' -- sh -c "! kill -0 $r22_pid 2>/dev/null"; then
+  kill -KILL -- "-$r22_pid" 2>/dev/null
+  wait "$r22_pid" 2>/dev/null
+  fail "r22: the answer hung after an interrupt between the watchdog's claim and its kill"
+fi
+wait "$r22_pid" 2>/dev/null
+exit_rc=$?
+release_writer
+[ "$(journal_reads "$w")" = pending ] || fail "r22: the request must stay pending, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 130 ] || fail "r22: the interrupted answer must exit 130, got $exit_rc: $(cat "$tmp/r22.err")"
+no_marker_left "$w" || fail "r22: the interrupted answer left its open marker"
+lock_free "$w" || fail "r22: the journal lock was left held"
+echo "ok: r22 an interrupt between the watchdog's claim and its kill ends the answer"
 
 assert_nothing_left_running
