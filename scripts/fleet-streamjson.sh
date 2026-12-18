@@ -1113,7 +1113,8 @@ input_write_bound() {
 # giving up on the open after <secs>, then copy the frame through it; an empty
 # <frame-file> writes nothing, the open alone being the probe. 0 done; 4 the
 # open never completed, so nothing was written: no process reads the pipe; 3
-# what opened is no longer a pipe (a close replaced it), nothing written; 2
+# what opened is no longer a pipe (a close replaced it), or a close cleared
+# the open marker while the open waited, nothing written; 2
 # the open marker could not be made, nothing tried, the reason on stdout; 1
 # the open failed, or the write failed, so part of the frame may be in the
 # pipe.
@@ -1189,7 +1190,7 @@ fifo_send_bounded() {
       *)
         # No claim on record, so a close cleared the scratch while the writer
         # waited on the open: the channel is gone and nothing was written.
-        [ "$fb_rc" -le 128 ] || [ -e "$fb_mark.w" ] || fb_out=3
+        [ "$fb_rc" -le 128 ] || [ -e "$fb_mark" ] || [ -e "$fb_mark.w" ] || fb_out=3
         ;;
     esac
   fi
@@ -1266,7 +1267,8 @@ fifo_send_abort() {
 # refused, or the open marker could not be made, nothing written, the reason
 # on stdout; 3 the channel is dead; 4 the pipe has no
 # reader, nothing written; 1 the write itself failed. Only 0 and 1 can have
-# written anything.
+# written anything, but for fifo_send_bounded's accepted residual: a close
+# clearing a claimed writer's scratch mid-frame reads as 3.
 #
 # The frame is judged first so the liveness probe sits next to the open it
 # guards: a fifo with no reader blocks its opener, so a dead supervisor or
