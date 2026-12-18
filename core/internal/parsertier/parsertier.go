@@ -394,7 +394,8 @@ func (t tier) operands(r read, at place) *engine.Verdict {
 		paths = paths[1:]
 	}
 	// diff prints a file only one side of two directories has in full, so a
-	// directory operand is read as deep as the files directly inside it.
+	// directory operand is judged as read at any depth: plain diff reaches
+	// only the files directly inside it, and the wider ask is the safe side.
 	deep := r.cmd == "diff"
 	for _, f := range r.flags {
 		deep = deep || !strings.HasPrefix(f, "--") && strings.ContainsAny(f[1:], recursive[r.cmd])
