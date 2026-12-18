@@ -160,17 +160,19 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	err := h.Store.LogDecision(ctx, j.entry)
-	if j.call.Tool == question.Tool && h.Questions != nil {
-		err = errors.Join(err, h.ask(ctx, j))
+	if j.call.Tool != question.Tool || h.Questions == nil {
+		return h.Store.LogDecision(ctx, j.entry)
 	}
-	return err
+	// A question's return is written before anything is logged, so a log
+	// write that outlives the call's bound cannot cost it.
+	asked, err := h.ask(ctx, j)
+	return errors.Join(err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
 }
 
-// ask runs the question check on a question bound for the operator: logged
-// always, held only while the check's switch is live, and then returned to
-// its session with the reasons.
-func (h *Hook) ask(ctx context.Context, j judged) error {
+// ask runs the question check on a question bound for the operator, held
+// only while the check's switch is live and then returned to its session
+// with the reasons, and gives the entry that logs it.
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -212,11 +214,10 @@ func (h *Hook) ask(ctx context.Context, j judged) error {
 		}
 	}
 	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
-	errs = append(errs, h.Store.LogDecision(ctx, e))
 	if v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program) {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return errors.Join(errs...)
+	return e, errors.Join(errs...)
 }
 
 func (q *Questions) version(r question.Rules) string { return CheckVersion(q.Build, r) }

@@ -60,7 +60,9 @@ func (f *fakeSwitch) Observe(_ context.Context, slice string, o liveswitch.Obser
 	return nil
 }
 
-func (f *fakeSwitch) Live(context.Context, string, string) bool { return f.live }
+// Live reads off once the call's context is done, as the real switch does
+// when it cannot read the store.
+func (f *fakeSwitch) Live(ctx context.Context, _, _ string) bool { return f.live && ctx.Err() == nil }
 
 // questionCall is a question call whose options conform, asking q.
 func questionCall(t *testing.T, q string) []byte {
@@ -359,6 +361,54 @@ func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 	}
 	if last := es[len(es)-1]; last.Event != EventQuestion || last.Outcome != "allow" {
 		t.Errorf("the changed check's verdict logged %+v", last)
+	}
+}
+
+// spendingClock, once armed, spends the call's bound the first time the
+// store reads it, which in a hook call is as its first decision-log write
+// starts.
+type spendingClock struct {
+	clock.Clock
+	armed *bool
+	spend context.CancelFunc
+}
+
+func (c spendingClock) Now() time.Time {
+	if *c.armed {
+		c.spend()
+	}
+	return c.Clock.Now()
+}
+
+// REQ-E1.11: a live check's return is written before anything is logged, so
+// a decision-log write that outlives the call's bound cannot cost it; the
+// failed writes are still reported.
+func TestALogWritePastTheBoundKeepsTheReturn(t *testing.T) {
+	ctx, spend := context.WithCancel(context.Background())
+	defer spend()
+	armed := false
+	s, err := store.Open(context.Background(), store.Options{
+		Dir: t.TempDir() + "/core", BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
+		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: spend},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	sw := &fakeSwitch{live: true}
+	out := &bytes.Buffer{}
+	rules := rulesOf(t, allRules...)
+	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil), Out: out, Questions: &Questions{
+		Rules:  func(context.Context) (question.Rules, error) { return rules, nil },
+		Switch: sw,
+	}}
+	armed = true
+	err = h.PreToolUse(ctx, questionCall(t, "Should the slow job run first? Or should it wait?"))
+	if !strings.Contains(out.String(), question.OneAsk) {
+		t.Errorf("the return was lost to a late log write: %q", out)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("the failed log write was not reported: %v", err)
 	}
 }
 
