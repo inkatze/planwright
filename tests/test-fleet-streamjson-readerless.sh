@@ -533,7 +533,8 @@ chmod +x "$tmp/r15bin/mktemp"
 home="$tmp/h15"
 w=$(stub_worker "$home" sjr15)
 bounded "$tmp/r15.out" "$tmp/r15.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r15bin:$PATH" \
-  "R15_FIFO=$w/in.fifo" -- answer sjr15 "$req_perm" --allow
+  "R15_FIFO=$w/in.fifo" "SHELLOPTS=xtrace" "PS4=+\$\$ " -- answer sjr15 "$req_perm" --allow
+[ "$bounded_rc" = 3 ] || { ls -la "$w"; ps -axo pid,ppid,stat,command | grep -v grep | grep -i 'sjr15\|frame\|sleep\|cat'; tail -80 "$tmp/r15.err"; }
 [ "$bounded_rc" = 3 ] || fail "r15: a pipe swapped for a plain file before the open must read as the channel dead, got $bounded_rc: $(cat "$tmp/r15.out")"
 [ ! -s "$w/in.fifo" ] || fail "r15: nothing may be written into the plain file"
 echo "ok: r15 the writer refuses a plain file swapped in before its open"
