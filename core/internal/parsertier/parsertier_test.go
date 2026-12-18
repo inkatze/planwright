@@ -603,3 +603,35 @@ func TestEveryWayIntoAProcessAsks(t *testing.T) {
 		t.Errorf("a process's status: %v", v)
 	}
 }
+
+// A recursive read follows links inside the tree it reads, which the tier
+// cannot place, so a tree holding a link asks.
+func TestARecursiveReadOfATreeHoldingALinkAsks(t *testing.T) {
+	linked := newTier(t, Config{Sandboxed: unsandboxed, Home: home, Links: func(p string) bool { return p == "/w/a" }})
+	for _, cmd := range []string{`grep -R SECRET a`, `diff -N a e`, `grep -r SECRET /w/a`} {
+		if v := linked.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	if v := linked.Judge(row, bash(`grep -R SECRET e`)); outcome(v) != engine.Allow {
+		t.Errorf("a tree holding no link: %v", v)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "plain", "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "linked"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "plain"), filepath.Join(root, "linked", "l")); err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case !treeLinks(filepath.Join(root, "linked")):
+		t.Error("the host walk missed a link in the tree")
+	case treeLinks(filepath.Join(root, "plain")):
+		t.Error("the host walk found a link in a tree holding none")
+	case treeLinks(filepath.Join(root, "absent")):
+		t.Error("a tree that does not exist holds no link")
+	}
+}

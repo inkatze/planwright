@@ -44,6 +44,7 @@ type tier struct {
 	// creds are the credential files and sockets the sandbox would hide.
 	creds   []string
 	resolve func(string) (string, bool)
+	links   func(string) bool
 	// foldCase compares paths in any letter case, as a case-insensitive
 	// volume (macOS's default) opens them.
 	foldCase bool
@@ -62,6 +63,33 @@ type Config struct {
 	// Resolve gives where a path leads once its links are followed, or false
 	// when it cannot tell; nil follows them on the host.
 	Resolve func(string) (string, bool)
+	// Links reports whether a tree may hold a link a recursive read would
+	// follow; nil walks the host's tree.
+	Links func(string) bool
+}
+
+// walkBound is how many entries treeLinks reads before it stops looking and
+// reports that the tree may hold a link.
+const walkBound = 10000
+
+// treeLinks walks a tree on the host and reports whether it may hold a link:
+// one it finds, an entry it cannot read, or more entries than it reads. A
+// tree that does not exist holds none.
+func treeLinks(root string) bool {
+	if _, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	seen, linked := 0, false
+	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		seen++
+		switch {
+		case err != nil, seen > walkBound, d.Type()&fs.ModeSymlink != 0:
+			linked = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return linked || err != nil
 }
 
 // New builds the tier, refusing a configuration that cannot tell a sandboxed
@@ -77,9 +105,12 @@ func New(cfg Config) (engine.Tier, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolve := cfg.Resolve
+	resolve, links := cfg.Resolve, cfg.Links
 	if resolve == nil {
 		resolve = followLinks
+	}
+	if links == nil {
+		links = treeLinks
 	}
 	// A source reached through a link of its own is named by where it leads
 	// as well.
@@ -88,7 +119,7 @@ func New(cfg Config) (engine.Tier, error) {
 			creds = append(creds, r)
 		}
 	}
-	return tier{allow: allowList(), sandboxed: cfg.Sandboxed, creds: creds, resolve: resolve,
+	return tier{allow: allowList(), sandboxed: cfg.Sandboxed, creds: creds, resolve: resolve, links: links,
 		foldCase: runtime.GOOS == "darwin"}, nil
 }
 
@@ -410,6 +441,9 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 	leads, ok := t.resolve(p)
 	if !ok {
 		return ask("the links on " + p + " cannot be resolved, so the parser tier cannot tell where it leads")
+	}
+	if deep && t.links(path.Clean(leads)) {
+		return ask("a recursive read of " + p + " follows links inside it, which the parser tier cannot place")
 	}
 	for _, cand := range []string{p, path.Clean(leads)} {
 		if t.foldCase {
