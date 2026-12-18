@@ -173,7 +173,7 @@ fi
 assert_eq "a stopped run removes its scratch" "" "$(ls -A "$scratch")"
 
 echo "### the command keeps Ctrl-C where coreutils timeout bounds it"
-if command -v timeout >/dev/null 2>&1; then
+if timeout --version >/dev/null 2>&1; then
   run "$wt" "$REC" --test tests/test-sigs.sh
   assert_eq "the signal probe runs" 0 "$CODE"
   case $OUT in
