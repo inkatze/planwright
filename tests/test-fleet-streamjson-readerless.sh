@@ -17,6 +17,8 @@
 #       run), with the resolver's stderr silenced.
 #   r7: the open marker lives in the worker's own directory, so a TMPDIR that
 #       cannot take it does not fail the answer.
+#   r8: an interrupt while the writer waits on the open kills the writer, so
+#       no frame lands after the caller is gone.
 #
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
@@ -308,5 +310,35 @@ for r7_f in "$w"/.frame.*; do
   [ ! -e "$r7_f" ] || fail "r7: the answer left scratch behind: $r7_f"
 done
 echo "ok: r7 the open marker lives in the worker's directory and is cleared"
+
+# ---------------------------------------------------------------------------
+# r8: an interrupt while the writer waits on the open takes the writer down
+#     with the caller: a reader arriving afterwards gets nothing.
+# ---------------------------------------------------------------------------
+home="$tmp/h8"
+w=$(stub_worker "$home" sjr8)
+make_readerless "$w/in.fifo"
+printf 'fleet_input_write_timeout_seconds: 60\n' >"$tmp/local60.yml"
+# Job control puts the verb in a process group of its own, so the interrupt
+# reaches it the way a terminal's ^C does, and only it.
+set -m
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr8 "$req_perm" --allow \
+  >"$tmp/r8.out" 2>"$tmp/r8.err" 8>&- &
+r8_pid=$!
+set +m
+poll_until --deadline 30 --what 'the answer to take the journal lock' -- test -L "$w/journal.lock" \
+  || fail "r8: the answer never took the journal lock"
+sleep 1
+kill -INT -- "-$r8_pid" 2>/dev/null
+poll_until --deadline 30 --what 'the interrupted answer to exit' -- sh -c "! kill -0 $r8_pid 2>/dev/null" \
+  || fail "r8: the interrupted answer did not exit"
+wait "$r8_pid" 2>/dev/null
+start_reader "$w/in.fifo" "$tmp/r8.got"
+sleep 2
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ ! -s "$tmp/r8.got" ] || fail "r8: a frame landed after the caller was interrupted: $(cat "$tmp/r8.got")"
+[ "$(journal_reads "$w")" = pending ] || fail "r8: the request must stay pending, journal reads: $(journal_reads "$w")"
+echo "ok: r8 an interrupt takes the waiting writer down with the caller"
 
 assert_nothing_left_running

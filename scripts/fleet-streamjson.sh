@@ -1133,6 +1133,14 @@ fifo_send_bounded() {
     printf '%s\n' 'the open marker could not be created in the worker directory'
     return 2
   }
+  # A shell ignores SIGINT in its background jobs, so a ^C would end the caller,
+  # release its lock and leave the writer to deliver the frame afterwards, with
+  # the request still pending. Interrupted, this takes both jobs down first.
+  # Callers run it in a subshell, so the reset below touches no trap of theirs.
+  fb_w='' fb_d=''
+  trap 'fifo_send_abort 130' INT
+  trap 'fifo_send_abort 129' HUP
+  trap 'fifo_send_abort 143' TERM
   if [ -n "$2" ]; then
     (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && { [ -p /dev/fd/4 ] || exit 3; } \
       && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
@@ -1164,7 +1172,17 @@ fifo_send_bounded() {
     esac
   fi
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
+  trap - INT HUP TERM
   return "$fb_out"
+}
+
+# fifo_send_abort <code> — fifo_send_bounded's signal path: kill the writer and
+# stop the watchdog, clear the marker, exit <code>.
+fifo_send_abort() {
+  [ -z "$fb_w" ] || kill -KILL "$fb_w" 2>/dev/null
+  [ -z "$fb_d" ] || kill "$fb_d" 2>/dev/null
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
+  exit "$1"
 }
 
 # frame_send <dir> <frame-file> <secs> — the one writer into a live worker's
@@ -1203,7 +1221,7 @@ frame_send() {
 input_unread() {
   pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
   [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
-  fifo_send_bounded "$1/in.fifo" '' "$2"
+  (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
   [ $? = 4 ]
 }
 
