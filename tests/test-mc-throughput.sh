@@ -197,6 +197,10 @@ rsteps="$mchome/reclaimed/repo/feature/.claude/steps"
 mkdir -p "$rsteps/000001" "$mchome/reclaimed/repo/old/feature/.claude/steps/000001"
 cp "$steps/000001/002-step-convergence.rec" "$rsteps/000001/"
 rec "$mchome/reclaimed/repo/old/feature/.claude/steps/000001/002-step-convergence.rec" audit 2026-11-01T10:00:00Z 2026-11-01T10:30:00Z passed 000001 002
+# A copy reclaimed from a live worktree carries the live mark, which makes
+# the core refuse it; a reclaimed copy is no work tree, so it is read as
+# written.
+: >"$mchome/reclaimed/repo/old/feature/.claude/steps/.core-live"
 chmod 700 "$rsteps" "$mchome/reclaimed/repo/old/feature/.claude/steps"
 
 # ---------------------------------------------------------------------------

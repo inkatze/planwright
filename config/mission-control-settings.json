@@ -168,6 +168,14 @@
       "Read(~/.git-credentials)",
       "Read(~/.netrc)",
       "Read(~/.claude/.credentials*)",
+      "Edit(~/.claude/plugins/data/*/core/**)",
+      "Edit(~/.claude/planwright/*/core/**)",
+      "Edit(//**/store/core.db*)",
+      "Edit(//**/store/decisions.jsonl)",
+      "Edit(//**/.claude/steps/**)",
+      "Edit(//**/session-records/*.record)",
+      "Edit(~/.claude/plugins/cache/**)",
+      "Edit(//**/streamjson/*/worker-settings.json)",
       "mcp__*__create_branch"
     ]
   },

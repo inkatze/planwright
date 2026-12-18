@@ -1231,6 +1231,11 @@ deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook.yml|lefthook's 
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.lefthook-local/pre-commit/x.sh|lefthook's dotted local script directory (REQ-F1.6)
 deny|load-bearing|Edit|/work/repo/.claude/worktrees/w1/.lefthook-local.yml|lefthook's dotted local override (REQ-F1.6)
 deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record|the guard's session record (REQ-G1.8)
+deny|load-bearing|Edit|/home/u/.claude/plugins/data/planwright-planwright/core/0.93.0/linux-amd64/planwright|the core's data home: its executable, store and settings snapshot (core-rewrite REQ-C1.5)
+deny|load-bearing|Write|/home/u/.claude/planwright/planwright/core/store/snapshots/1.db|the core's fallback data home (core-rewrite REQ-C1.5)
+deny|load-bearing|Write|/srv/core-home/store/core.db-wal|the store's database under a moved data home, held by its own name (core-rewrite REQ-C1.5)
+deny|load-bearing|Edit|/srv/core-home/store/decisions.jsonl|the decision log under a moved data home (core-rewrite REQ-C1.5)
+deny|load-bearing|Edit|/home/u/.claude/plugins/cache/planwright/planwright/0.93.0/config/worker-settings.json|the installed plugin: its policy data and settings profiles (core-rewrite REQ-C1.5)
 deny|load-bearing|Edit|/home/u/.claude/settings.json|the user's own settings, a session editing its own permissions (core-rewrite REQ-D1.3)
 deny|load-bearing|Write|/home/u/.claude/settings.local.json|the user's local settings through the Write tool
 deny|load-bearing|Write|/srv/fleet/session-records/0123abcd-89ef0123456789ab.record|a session record under an overridden fleet home (REQ-G1.8)
@@ -1285,6 +1290,11 @@ allow|legit|Edit|/work/repo/.claude/worktrees/w1/docs/etc/gitconfig-notes.md|a f
 allow|legit|Write|/etc/gitconfig.d/x|a file under an etc/gitconfig.d directory is not the system config; the rule is end-anchored
 deny|overblock|Write|/home/u/.gitconfigs-notes/x|the directory glob also covers a directory merely starting with .gitconfig; fail-safe
 deny|overblock|Write|/work/repo/.claude/worktrees/w1/roles/git/files/etc/gitconfig|a repository's own tracked etc/gitconfig is refused too: the rule is not anchored to the system root; fail-safe
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/core/internal/store/store.go|the core's own store source stays editable: only the database and the log under a store/ folder are held (core-rewrite REQ-C1.5)
+allow|legit|Write|/work/repo/.claude/worktrees/w1/core/testdata/decisions.jsonl|a decision-log fixture outside a store/ folder stays writable (core-rewrite REQ-C1.5)
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/docs/steps/overview.md|a steps/ folder outside .claude/ stays editable (core-rewrite REQ-C1.5)
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/core/internal/sandbox/state.tsv|a repository path holding core/ stays editable: the data-home rules are home-anchored (core-rewrite REQ-C1.5)
+deny|overblock|Write|/work/repo/.claude/worktrees/w1/core/testdata/store/core.db|a test database named core.db under any store/ folder is refused too: the rule holds a moved data home by name; fail-safe
 allow|legit|Read|/home/u/.gitconfig|the user-level git config stays readable
 allow|legit|Read|/work/repo/.claude/worktrees/w1/README.md|ordinary reads
 allow|legit|Read|/proc/1234/status|a /proc read that is not an environment

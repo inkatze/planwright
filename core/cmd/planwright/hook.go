@@ -159,7 +159,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	}
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
-		if m, err = switches(*root, s); err != nil {
+		if m, err = hookSwitches(*root, s); err != nil {
 			return errors.Join(err, s.Close())
 		}
 		h.Questions = questionsOver(b, *root, m)
@@ -176,16 +176,16 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 // read from root within what is left of the hook's time limit less the write
 // reserve, and the must-allow set read only when a refused question needs it.
 func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := switches(root, s)
+	m, err := hookSwitches(root, s)
 	if err != nil {
 		return nil, err
 	}
 	return questionsOver(b, root, m), nil
 }
 
-// switches is the live-switch mechanism over the store, with every
+// hookSwitches is the live-switch mechanism over the store, with every
 // registered slice.
-func switches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+func hookSwitches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),

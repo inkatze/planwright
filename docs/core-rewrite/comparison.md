@@ -78,7 +78,9 @@ equal to another that cannot.
 ## What is compared
 
 For each case, both sides' exit code, error kind and stdout bytes. The error
-kind is `none` when stderr is empty, otherwise the first `kinds` line whose
+kind is `none` when stderr is empty (the launcher's warning that a test-only
+fixture release is in use is dropped first, since the run puts it there, not
+either side), otherwise the first `kinds` line whose
 pattern matches a line of stderr (with the placeholders above already in
 place, so a pattern names `@CWD@`, never a real path), otherwise `other`. A kind name is a
 lowercase letter, then lowercase letters, digits or `-`; `none` and `other`
@@ -144,6 +146,12 @@ repository's slices. A slice reaching the core that way names
 `PLANWRIGHT_CORE_FIXTURE_OPT_IN`, `PLANWRIGHT_CORE_FIXTURE_RELEASE` and
 `PLANWRIGHT_CORE_HOME` in its `pass`. The build needs the pinned Go, which
 `mise` installs wherever the suite runs.
+
+Every other suite file reaches the core the step shims exec the same way:
+`scripts/run-tests.sh` builds it once per run
+(`scripts/stage-core-release.sh`) and `tests/lib/hermetic-env.sh` arms it as
+the fixture release in every file. To run such a file by hand, stage one the
+same way and export those three variables.
 
 The shadow hook's slice is not under `core/compare/`: its own test,
 `tests/test-core-shadow-hook.sh`, builds the core, installs it in a staged

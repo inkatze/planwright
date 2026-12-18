@@ -116,6 +116,14 @@ entry	Read(~/.config/gh/**)	harness	~/.config/gh/hosts.yml
 entry	Read(~/.git-credentials)	harness	~/.git-credentials
 entry	Read(~/.netrc)	harness	~/.netrc
 entry	Read(~/.claude/.credentials*)	harness	~/.claude/.credentials.json
+entry	Edit(~/.claude/plugins/data/*/core/**)	harness	~/.claude/plugins/data/planwright-planwright/core/store/core.db
+entry	Edit(~/.claude/planwright/*/core/**)	harness	~/.claude/planwright/planwright/core/store/core.db
+entry	Edit(//**/store/core.db*)	harness	/srv/core-home/store/core.db-wal
+entry	Edit(//**/store/decisions.jsonl)	harness	/srv/core-home/store/decisions.jsonl
+entry	Edit(//**/.claude/steps/**)	harness	/work/repo/.claude/steps/000001/001-step-convergence.rec
+entry	Edit(//**/session-records/*.record)	harness	~/.claude/plugins/data/planwright-planwright/fleet/session-records/0123abcd.record
+entry	Edit(~/.claude/plugins/cache/**)	harness	~/.claude/plugins/cache/planwright/planwright/0.93.0/config/tower-settings.json
+entry	Edit(//**/streamjson/*/worker-settings.json)	harness	/srv/fleet/streamjson/mc-w-1/worker-settings.json
 entry	Bash(git checkout:*)	branch-move	git checkout topic
 entry	Bash(git switch:*)	branch-move	git switch -C topic main
 entry	Bash(git reset:*)	branch-move	git reset --soft HEAD~1

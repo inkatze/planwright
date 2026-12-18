@@ -142,7 +142,7 @@ func logGuard(ctx context.Context, clk clock.Clock, root, dir, name string, inpu
 	defer s.Close()
 	routine, loadErr := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(p.dir)))
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
-	m, err := switches(root, s)
+	m, err := hookSwitches(root, s)
 	if err != nil {
 		return a, errors.Join(loadErr, err)
 	}

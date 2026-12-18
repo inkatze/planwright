@@ -527,6 +527,21 @@ assert_contains "the usage finding is named" "$out" "skills/usage/SKILL.md:$u_li
 assert_contains "the sh finding is named" "$out" "shebang names bash"
 assert_contains "the second line's usage finding is named" "$out" "skills/usage/SKILL.md:$((u_line + 1)): scripts/bash-tool.sh: flag '--nope'"
 
+# A core shim is checked against its retained shell body's header, and with
+# no body left it has no header at all.
+uvariant cshim 'Run `scripts/core-tool.sh run --id <id>`.' 'Run `scripts/core-tool.sh run --nope`.'
+printf '#!/bin/sh\n# planwright-core-shim: core-tool\nexec true\n' >"$tmp/cshim/scripts/core-tool.sh"
+printf '#!/bin/bash\n# Usage:\n#   core-tool.sh run --id <id>\n:\n' >"$tmp/cshim/scripts/core-tool-shell.sh"
+out="$("$CHECKER" --repo-root "$tmp/cshim" 2>&1)"
+assert "a core shim's call is checked against its body's header" 1 $?
+assert_not_contains "the conforming call through the shim passes" "$out" "SKILL.md:$u_line:"
+assert_contains "the nonconforming call through the shim is named" "$out" "SKILL.md:$((u_line + 1)): scripts/core-tool.sh: flag '--nope'"
+rm -f "$tmp/cshim/scripts/core-tool-shell.sh"
+out="$("$CHECKER" --repo-root "$tmp/cshim" 2>&1)"
+assert "a core shim with no body left fails" 1 $?
+assert_contains "the bodiless shim has no header" "$out" "SKILL.md:$u_line: scripts/core-tool.sh: has no usage header"
+rm -rf "$tmp/cshim"
+
 if [ "$failures" -gt 0 ]; then
   echo "test-check-script-invocation: $failures failure(s)" >&2
   exit 1

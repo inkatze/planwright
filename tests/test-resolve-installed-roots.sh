@@ -179,6 +179,8 @@ for copy in "$old_copy" "$new_copy"; do
     mission-control-launch.sh fleet-launch-profile.sh; do
     cp "$REPO_ROOT/scripts/$f" "$copy/scripts/"
   done
+  # A copy with no libexec/ cannot run the shim, so it holds the body.
+  cp "$REPO_ROOT/scripts/step-record-shell.sh" "$copy/scripts/step-record.sh"
   mkdir -p "$copy/config"
   cp "$REPO_ROOT/config/worker-settings.json" "$copy/config/"
   cp "$REPO_ROOT/doctrine/plugin-script-invocation.md" "$copy/doctrine/"

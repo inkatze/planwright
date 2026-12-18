@@ -24,7 +24,9 @@
 # contract, from the root of a read-only copy of the tree (every top-level
 # entry but .git, .claude, and tests), with a clean environment: PATH kept,
 # HOME and TMPDIR fresh and empty per run, LC_ALL=C, git confined to the copy,
-# and the run bounded by scripts/bounded-run.sh. A fixture is chosen to be
+# and the run bounded by scripts/bounded-run.sh. A core shim gets the tree's
+# own core, staged once as a test-only fixture release, since a clean
+# environment could only fetch the published one. A fixture is chosen to be
 # deterministic and to change nothing: a usage-error or help path, or a hook
 # fed a recorded payload. Nothing outside the copy and the sandbox is written.
 #
@@ -159,6 +161,25 @@ while IFS= read -r ep; do
   valid_path "$ep" || fail_closed "the partition names an entry point outside the path grammar"
 done <"$work/entry-points"
 
+# A core shim runs the core, which a clean environment could only fetch. The
+# tree's own core is staged once as a test-only fixture release (the suite's
+# when it staged one) and the runs get it, so a shim is judged on the code
+# it ships with.
+core_release='' core_home='' core_opt_in=''
+while IFS= read -r ep; do
+  [ -f "$repo_root/$ep" ] || continue
+  grep -q '^#[[:space:]]*planwright-core-shim:' "$repo_root/$ep" || continue
+  if [ -n "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
+    core_release=$PLANWRIGHT_TEST_CORE_RELEASE
+  elif [ -r "$repo_root/scripts/stage-core-release.sh" ]; then
+    /bin/sh "$repo_root/scripts/stage-core-release.sh" "$work/core-release" >"$work/core-release.log" 2>&1 \
+      || fail_closed "the core did not build for the core shims: $(tail -n 3 "$work/core-release.log")"
+    core_release=$work/core-release
+  fi
+  [ -z "$core_release" ] || core_home=$work/core-home core_opt_in=test-only
+  break
+done <"$work/entry-points"
+
 # make_sandbox <dir>: a read-only copy of the tree in <dir>/tree.
 make_sandbox() {
   mkdir -p -- "$1/tree" || return 1
@@ -194,6 +215,8 @@ run_ep() {
     cd "$sb/tree" || exit 5
     env -i PATH="$PATH" HOME="$rh/home" TMPDIR="$rh/tmp" LC_ALL=C \
       GIT_CEILING_DIRECTORIES="$sb" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+      PLANWRIGHT_CORE_FIXTURE_RELEASE="$core_release" PLANWRIGHT_CORE_FIXTURE_OPT_IN="$core_opt_in" \
+      PLANWRIGHT_CORE_HOME="$core_home" \
       /bin/sh "$bounded" -k 5 "$run_bound" "./$ep" "$@" <"$inf" >"$o.out" 2>"$o.err"
     printf '%s\n' "$?" >"$o.rc"
   ) || return 5

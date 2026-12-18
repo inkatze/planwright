@@ -1,0 +1,48 @@
+# The parser tier's allow-list: the commands a session on a host with no
+# sandbox may run without a prompt, each with the options it may take. One
+# command a line: `<command><TAB><subcommands or -><TAB><options>`, where the
+# subcommands are the words that must follow the command, in order, and the
+# options are separated by spaces. An option ending in `:` takes a value, as
+# the next word or, for a long option, after `=`. An option ending in `=`
+# takes its value only in its own word (`--opt=v`, `-Ov`): the command reads
+# that value as optional, so the next word is never its value and is judged
+# on its own. Any other word is an operand. Every word is literal after quote
+# removal, or the call asks.
+#
+# Only commands that read: none here runs a program, a hook or a file the
+# session could have written (a build, a test run, a task runner and a commit
+# all do), so each of those asks where no sandbox holds it. A command whose
+# operands can make it write (git branch, git tag, git remote, uniq) is left
+# out, as is gh's --jq, whose filter reads the process environment and the
+# tokens in it.
+cat	-	-n -b -s -A -v -E -T
+ls	-	-l -a -A -1 -R -h -d -t -r -S -F -la -al -lh -lah -ltr
+head	-	-n: -c:
+tail	-	-n: -c:
+wc	-	-l -c -w -m
+grep	-	-n -r -R -i -E -F -l -L -c -v -w -h -H -o -q -s -x -rn -rl -ri -rni -in -e: -A: -B: -C: -m: --include: --exclude: --exclude-dir:
+diff	-	-u -r -q -N
+sort	-	-u -n -r -k: -t:
+cut	-	-d: -f: -c:
+pwd	-
+echo	-	-n
+basename	-
+dirname	-
+realpath	-	-e -m -s
+git	status	--short -s -b --branch --porcelain --untracked-files= -u= --ignored
+git	diff	--stat --numstat --shortstat --name-only --name-status --cached --staged --check --no-color --no-ext-diff --no-textconv -U= --unified= --merge-base
+git	log	--oneline -n: --max-count: --format= --pretty= --stat --graph --decorate --no-decorate -p --no-color --no-ext-diff --first-parent --reverse --since: --until: --author: --grep:
+git	show	--stat --name-only --name-status --format= --pretty= --no-patch -s --no-color --no-ext-diff --no-textconv
+git	rev-parse	--abbrev-ref --show-toplevel --git-dir --git-common-dir --absolute-git-dir --verify --short -q
+git	ls-files	--others --exclude-standard -m -d -c -s --cached --modified --deleted --error-unmatch
+git	merge-base	--is-ancestor --fork-point
+git	cat-file	-t -s -e -p
+git	worktree list	--porcelain
+gh	pr view	--json: -R: --repo: --comments
+gh	pr list	--json: -R: --repo: --state: --limit: -L: --author: --head: --base:
+gh	pr diff	-R: --repo: --name-only
+gh	pr checks	-R: --repo: --json:
+gh	issue view	--json: -R: --repo: --comments
+gh	issue list	--json: -R: --repo: --state: --limit: -L: --label:
+gh	run view	--json: -R: --repo: --log-failed
+gh	run list	--json: -R: --repo: --limit: -L: --branch:

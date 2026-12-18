@@ -236,8 +236,8 @@ pending-cleanup|scripts/run-tests.sh|Task 8|over the error threshold when the gu
 pending-cleanup|scripts/seed-purged-identifiers.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|scripts/sign-off-checklist.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|scripts/step-pool.sh|Task 8|over the error threshold when the guard landed
-pending-cleanup|scripts/step-record.sh|Task 8|over the error threshold when the guard landed
-pending-cleanup|scripts/step-run.sh|Task 8|over the error threshold when the guard landed
+pending-cleanup|scripts/step-record-shell.sh|Task 8|over the error threshold when the guard landed
+pending-cleanup|scripts/step-run-shell.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|scripts/substrate-attribute.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|scripts/substrate-baseline.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|scripts/substrate-partition.sh|Task 8|over the error threshold when the guard landed

@@ -120,7 +120,7 @@ func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	m, err := switches(root, s)
+	m, err := hookSwitches(root, s)
 	if err != nil {
 		t.Fatal(err)
 	}
