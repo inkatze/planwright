@@ -692,8 +692,11 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       gitleaks_scan "$np" || prc=$?
     fi
     # A directory gitleaks_scan read under its own names, unreadable files
-    # refused, is read again as copies, unless the fold read them clean.
-    if [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ]; then
+    # refused, is read again as copies, unless the fold read them clean. The
+    # fold's own copies serve when it finished copying every path.
+    if [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ] && [ "$folded" -eq 1 ]; then
+      screen_tree "$fold/d$pi_n" "$work/fold-names-d$pi_n" || prc=$?
+    elif [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ]; then
       if ! copy_tree "$p" "$work/tree$pi_n" "$work/tree$pi_n.names"; then
         printf '%s\n' "inception-secret-screen: cannot copy the files under $(sanitize_printable "$p" '(unprintable path)'); refusing to pass them unscreened" >&2
         exit 2
