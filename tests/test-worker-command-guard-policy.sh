@@ -331,6 +331,27 @@ assert_defer "merge test beside an act: an own-unit push before it" \
   "git push origin $CORPUS_UNIT_BRANCH && $MERGE_TEST --check" Bash "$WT"
 assert_allow "merge test with read-only segments after it" \
   "$MERGE_TEST --test tests/test-x.sh; echo exit=\$?; git status --short" Bash "$WT"
+# The repository's own copy, where the base commits it (planwright's own
+# checkout): its run is the approved merge test, not a gate task that acts.
+cp "$MERGE_TEST" "$WT/scripts/base-merge-test.sh"
+corpus_git add scripts/base-merge-test.sh
+corpus_git -c user.name=corpus -c user.email=corpus@example.invalid -c commit.gpgsign=false commit -q -m merge-test
+corpus_git update-ref refs/remotes/origin/main HEAD
+for p in "${POLICIES[@]}"; do
+  under "$(record_with "bs-${p// /-}" "$p")"
+  assert_allow "merge test [$p]: the repository's copy, repo-relative, alone" \
+    "scripts/base-merge-test.sh --check" Bash "$WT"
+done
+under "$OB"
+assert_allow "merge test: the repository's copy by absolute path" \
+  "$WT/scripts/base-merge-test.sh --test tests/test-x.sh" Bash "$WT"
+assert_allow "merge test: the repository's copy through bash" "bash scripts/base-merge-test.sh --check" Bash "$WT"
+assert_defer "merge test: the repository's copy beside a commit" \
+  "scripts/base-merge-test.sh --check && git commit -qam x" Bash "$WT"
+assert_defer "merge test: the repository's copy after a commit" \
+  "git commit -qam x; scripts/base-merge-test.sh --check" Bash "$WT"
+corpus_git update-ref refs/remotes/origin/main "$BASE_TIP"
+corpus_git reset -q --hard HEAD~1
 
 echo "### The base merge: the spellings the fleet was prompted on"
 for p in "${POLICIES[@]}"; do

@@ -9096,6 +9096,12 @@ verify_known_simple() {
 # scratch), is neither; any other plugin script keeps the act from being
 # approved, since it may write.
 ou_script_kind() {
+  # The merge test writes only its own scratch; main keeps it from sharing a
+  # command with any act (BM_TEST). Checked first: the repository's own copy
+  # is the same approved call, not a gate task that acts.
+  if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
+    return 0
+  fi
   if is_repo_script "$1" "$HOOK_CWD"; then
     OU_PARTNER=1
     RUN_SEEN=1
@@ -9104,11 +9110,6 @@ ou_script_kind() {
   case $1 in
     */step-run.sh | */step-record.sh | */resolve-steps.sh) return 0 ;;
   esac
-  # The merge test writes only its own scratch; main keeps it from sharing a
-  # command with any act (BM_TEST).
-  if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
-    return 0
-  fi
   ARM_ACT=1
 }
 
