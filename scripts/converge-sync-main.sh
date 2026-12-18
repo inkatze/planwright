@@ -91,7 +91,8 @@
 # BASE CONTENT KEPT. Every merge commit this script makes or commits (its own,
 # a resolution, a --commit-merge) carries each file whose merge result is the
 # base's own version (one the branch did not also change) exactly as the base
-# has it, though the repository's commit hooks still run: see keep_base.
+# has it, though the repository's commit hooks still run, or parks (13) with
+# the commit as the hooks left it: see keep_base.
 #
 # Output: tagged TSV records on stdout, a record's message (where it has one)
 # last and meant for a human:
