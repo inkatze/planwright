@@ -102,6 +102,13 @@ func TestWithTheSwitchOffNoLaunchGetsTheProfile(t *testing.T) {
 	if b, ok, err := ForLaunch(context.Background(), nil, Slice.Program, worker, capable); ok || b != nil || err == nil {
 		t.Errorf("no switch to read: %s, %v, %v", b, ok, err)
 	}
+	// With the switch on, a session the profile cannot place gives no profile.
+	always := func(context.Context, string, string) bool { return true }
+	unplaced := worker
+	unplaced.Scratch = "relative"
+	if b, ok, err := ForLaunch(context.Background(), always, Slice.Program, unplaced, capable); ok || b != nil || err == nil {
+		t.Errorf("a session it cannot place: %s, %v, %v", b, ok, err)
+	}
 }
 
 // REQ-H1.5: the switch refuses to turn on with no closed window, or with a

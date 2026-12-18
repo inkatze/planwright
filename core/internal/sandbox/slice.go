@@ -9,7 +9,7 @@ import (
 
 // Slice is the profile's live switch: off when merged, turned on by the core
 // once the profile's own shadow window closes clean, on its one program
-// first and then everywhere (Task 7.1).
+// first and then everywhere.
 var Slice = liveswitch.Slice{
 	Name:      "sandbox-profile",
 	GoLive:    "7.1",

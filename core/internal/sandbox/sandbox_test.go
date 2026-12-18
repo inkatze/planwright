@@ -12,6 +12,7 @@ var (
 	worker = Session{
 		Kind: Worker, Home: "/home/w", Worktree: "/repo/.claude/worktrees/t7", GitDir: "/repo/.git/worktrees/t7",
 		CommonDir: "/repo/.git", Scratch: "/tmp/scratch.t7", CoreHome: "/home/w/.claude/plugins/data/planwright-planwright/core",
+		Siblings: []string{"/repo/.git/worktrees/t8"},
 	}
 	mc = Session{
 		Kind: MissionControl, Home: "/home/w", Worktree: "/repo", GitDir: "/repo/.git", CommonDir: "/repo/.git",
@@ -96,9 +97,18 @@ func TestTheWorkerWritesOnlyItsWorktreeScratchAndSharedGitDirectory(t *testing.T
 	for _, p := range []string{
 		"/repo/.git/hooks", "/repo/.git/config", "/repo/.git/worktrees/t7/config.worktree",
 		"/repo/.claude/worktrees/t7/.git", "/repo/.claude/worktrees/t7/.claude/steps", worker.CoreHome,
+		// git's own pointers and every configuration an unsandboxed git reads,
+		// and every other worktree's admin directory
+		"/repo/.git/worktrees/t7/commondir", "/repo/.git/worktrees/t7/gitdir", "/repo/.git/config.worktree",
+		"/repo/.git/modules", "/repo/.git/worktrees/t8",
 	} {
 		if !slices.Contains(deny, p) {
 			t.Errorf("denyWrite lacks %s: %q", p, deny)
+		}
+	}
+	for _, p := range deny {
+		if within(worker.GitDir, p) {
+			t.Errorf("denyWrite %s holds the worker's own git directory, which its commits write", p)
 		}
 	}
 	if sb(m)["autoAllowBashIfSandboxed"] != true || sb(m)["allowUnsandboxedCommands"] != false ||
@@ -117,7 +127,9 @@ func TestMissionControlWritesNoRepository(t *testing.T) {
 		t.Errorf("allowWrite %q, want only the scratch", got)
 	}
 	deny := strs(fs(m)["denyWrite"])
-	for _, p := range []string{mc.Worktree, mc.CommonDir} {
+	for _, p := range []string{
+		mc.Worktree, mc.CommonDir, "/repo/.git/hooks", "/repo/.git/config", "/repo/.claude/steps", mc.CoreHome,
+	} {
 		if !slices.Contains(deny, p) {
 			t.Errorf("denyWrite lacks the repository's %s: %q", p, deny)
 		}
@@ -162,6 +174,28 @@ func TestTheCheckFailsEachLoosening(t *testing.T) {
 			obj(m["permissions"])["allow"] = []any{"Edit(//**/.claude/steps/**)"}
 		}, "also allowed"},
 		"not settings": {func(m map[string]any) { m["sandbox"] = "on" }, "sandbox"},
+		"git's commondir pointer writable": {func(m map[string]any) {
+			fs(m)["denyWrite"] = remove(fs(m)["denyWrite"], "/repo/.git/worktrees/t7/commondir")
+		}, "/repo/.git/worktrees/t7/commondir"},
+		"a sibling worktree's git directory writable": {func(m map[string]any) {
+			fs(m)["denyWrite"] = remove(fs(m)["denyWrite"], "/repo/.git/worktrees/t8")
+		}, "/repo/.git/worktrees/t8"},
+		"the submodules writable": {func(m map[string]any) {
+			fs(m)["denyWrite"] = remove(fs(m)["denyWrite"], "/repo/.git/modules")
+		}, "/repo/.git/modules"},
+		"the moved core home's rule dropped": {func(m map[string]any) {
+			obj(m["permissions"])["deny"] = remove(obj(m["permissions"])["deny"], "Edit(/"+worker.CoreHome+"/**)")
+		}, "Edit(/" + worker.CoreHome + "/**)"},
+		// The harness reads keys as written: a key in another case, or one the
+		// check does not know, is a setting the check cannot vouch for.
+		"a key in another case":  {func(m map[string]any) { sb(m)["AllowUnsandboxedCommands"] = true }, "AllowUnsandboxedCommands"},
+		"an unknown sandbox key": {func(m map[string]any) { sb(m)["enableWeakerNestedSandbox"] = true }, "enableWeakerNestedSandbox"},
+		"an unknown network key": {func(m map[string]any) {
+			obj(sb(m)["network"])["allowedDomains"] = []any{"*"}
+		}, "allowedDomains"},
+		"an unknown credential entry key": {func(m map[string]any) {
+			obj(list(obj(sb(m)["credentials"])["files"])[0])["Mode"] = "allow"
+		}, "Mode"},
 	} {
 		got := Check(edit(t, base, c.f), worker, capable)
 		if !mentions(got, c.part) {
@@ -170,6 +204,72 @@ func TestTheCheckFailsEachLoosening(t *testing.T) {
 	}
 	if got := Check([]byte("{"), worker, capable); len(got) != 1 {
 		t.Errorf("a profile that is not JSON: %q", got)
+	}
+	// A repeated key: Go keeps the last, and another reader may keep the first.
+	twice := strings.Replace(string(base), `"enabled": true`, `"enabled": false, "enabled": true`, 1)
+	if twice == string(base) {
+		t.Fatal("the rendered profile has no enabled key to repeat")
+	}
+	if got := Check([]byte(twice), worker, capable); !mentions(got, `"enabled"`) {
+		t.Errorf("a repeated key: %q", got)
+	}
+}
+
+// A primary checkout's .git is its shared git directory, which its commits
+// write: only a linked worktree's .git file is denied.
+func TestAPrimaryCheckoutKeepsItsGitDirectoryWritable(t *testing.T) {
+	primary := Session{Kind: Worker, Home: "/home/w", Worktree: "/repo", GitDir: "/repo/.git", CommonDir: "/repo/.git",
+		Scratch: "/tmp/scratch.p", CoreHome: worker.CoreHome}
+	var m map[string]any
+	b := render(t, primary, capable)
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if deny := strs(fs(m)["denyWrite"]); slices.Contains(deny, "/repo/.git") {
+		t.Errorf("a primary checkout's git directory is denied: %q", deny)
+	}
+	if got := Check(b, primary, capable); len(got) != 0 {
+		t.Errorf("a primary checkout's profile: %q", got)
+	}
+}
+
+// A launch whose environment moves a forge credential directory hides the
+// directory it moved to.
+func TestAMovedCredentialDirectoryIsHidden(t *testing.T) {
+	moved := worker
+	moved.ConfigEnv = map[string]string{"GH_CONFIG_DIR": "/opt/gh", "GLAB_CONFIG_DIR": "/opt/glab", "XDG_CONFIG_HOME": "/x/cfg"}
+	b := render(t, moved, capable)
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, e := range list(obj(sb(m)["credentials"])["files"]) {
+		s, _ := obj(e)["path"].(string)
+		files = append(files, s)
+	}
+	for _, p := range []string{"/opt/gh", "/opt/glab", "/x/cfg/gh", "/x/cfg/glab-cli", "/x/cfg/git/credentials", "/home/w/.config/gh"} {
+		if !slices.Contains(files, p) {
+			t.Errorf("the profile does not hide %s: %q", p, files)
+		}
+	}
+	if got := Check(b, moved, capable); len(got) != 0 {
+		t.Errorf("the moved profile: %q", got)
+	}
+	if got := Check(render(t, worker, capable), moved, capable); !mentions(got, "/opt/gh") {
+		t.Errorf("a profile that does not follow the move: %q", got)
+	}
+	for name, env := range map[string]map[string]string{
+		"a relative directory":        {"GH_CONFIG_DIR": "gh"},
+		"the root":                    {"XDG_CONFIG_HOME": "/"},
+		"a glob":                      {"GH_CONFIG_DIR": "/opt/*"},
+		"a variable it does not know": {"HOME": "/elsewhere"},
+	} {
+		s := worker
+		s.ConfigEnv = env
+		if _, err := Render(s, capable); err == nil {
+			t.Errorf("%s was rendered", name)
+		}
 	}
 }
 
@@ -190,12 +290,14 @@ func TestEveryCredentialSourceIsDenied(t *testing.T) {
 			t.Errorf("the catalog names no %s", k)
 		}
 	}
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"} {
+	for _, name := range []string{
+		"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "HOMEBREW_GITHUB_API_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN",
+	} {
 		if !slices.Contains(sources, Source{Env, name}) {
 			t.Errorf("the catalog lacks the variable %s", name)
 		}
 	}
-	for _, p := range []string{"~/.config/gh", "~/.git-credentials", "~/.ssh"} {
+	for _, p := range []string{"~/.config/gh", "~/.git-credentials", "~/.ssh", "~/.config/github-copilot", "~/.docker/config.json"} {
 		if !slices.Contains(sources, Source{File, p}) {
 			t.Errorf("the catalog lacks %s", p)
 		}
@@ -233,10 +335,15 @@ func TestEveryCredentialSourceIsDenied(t *testing.T) {
 	for name, text := range map[string]string{
 		"an unknown kind": "token\tX\n", "no tab": "env GH_TOKEN\n", "a relative file": "file\t.netrc\n",
 		"a third column": "env\tX\ty\n", "a bad variable": "env\tA-B\n", "a home-relative variable": "env\t~/x\n",
+		"a dot segment": "file\t~/./x\n", "a trailing slash": "file\t~/x/\n", "an empty segment": "file\t~//x\n",
+		"a climb": "file\t~/x/../y\n",
 	} {
 		if _, err := parseSources(text); err == nil {
 			t.Errorf("%s was read", name)
 		}
+	}
+	if got := (Source{File, "~/.config/gh"}).rendered("/"); got != "/.config/gh" {
+		t.Errorf("a source under the root home renders %s", got)
 	}
 }
 
@@ -277,6 +384,20 @@ func TestRenderRefusesASessionItCannotPlace(t *testing.T) {
 		"a newline in a path":  {Kind: Worker, Home: "/h", Worktree: "/r\n", GitDir: "/r/.git", CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c"},
 		"a parent of the home": {Kind: Worker, Home: "/h/u", Worktree: "/h", GitDir: "/r/.git", CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c"},
 		"a relative home":      {Kind: Worker, Home: "h", Worktree: "/r", GitDir: "/r/.git", CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c"},
+		"a shared git directory holding the home": {Kind: Worker, Home: "/home/w", Worktree: "/r", GitDir: "/home/.git", CommonDir: "/home",
+			Scratch: "/s", CoreHome: "/c"},
+		"the root as shared git directory": {Kind: Worker, Home: "/h", Worktree: "/r", GitDir: "/r/.git", CommonDir: "/",
+			Scratch: "/s", CoreHome: "/c"},
+		"a scratch in mission control's checkout": {Kind: MissionControl, Home: "/h", Worktree: "/r", GitDir: "/r/.git",
+			CommonDir: "/r/.git", Scratch: "/r/tmp", CoreHome: "/c"},
+		"a scratch in the core home": {Kind: Worker, Home: "/h", Worktree: "/r", GitDir: "/r/.git", CommonDir: "/r/.git",
+			Scratch: "/c/tmp", CoreHome: "/c"},
+		"a scratch in the records": {Kind: Worker, Home: "/h", Worktree: "/r", GitDir: "/r/.git", CommonDir: "/r/.git",
+			Scratch: "/r/.claude/steps/x", CoreHome: "/c"},
+		"a sibling holding the worker's git directory": {Kind: Worker, Home: "/h", Worktree: "/w", GitDir: "/r/.git/worktrees/w",
+			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []string{"/r/.git/worktrees"}},
+		"a sibling that is no plain path": {Kind: Worker, Home: "/h", Worktree: "/w", GitDir: "/r/.git/worktrees/w",
+			CommonDir: "/r/.git", Scratch: "/s", CoreHome: "/c", Siblings: []string{"/r/.git/worktrees/*"}},
 	} {
 		if _, err := Render(s, capable); err == nil {
 			t.Errorf("%s was rendered", name)

@@ -7,9 +7,11 @@
 package sandbox
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,6 +46,13 @@ type Session struct {
 	Scratch           string
 	// CoreHome is the core's data home, which holds the store.
 	CoreHome string
+	// Siblings are the git directories of the repository's other worktrees
+	// at launch, none of which the session may write.
+	Siblings []string
+	// ConfigEnv holds the launch's values of the variables that move a forge
+	// credential directory (GH_CONFIG_DIR, GLAB_CONFIG_DIR, XDG_CONFIG_HOME),
+	// each set one.
+	ConfigEnv map[string]string
 }
 
 // TierName names what decides a session's shell commands.
@@ -128,18 +137,33 @@ type Permissions struct {
 const denied = "deny"
 
 // writes is where a session of the kind may write, and what inside that
-// stays unwritable.
+// stays unwritable: whatever an unsandboxed git later reads as configuration
+// or as a pointer to another git directory, and every other worktree's.
 func writes(s Session) (allow, deny []string) {
-	git := []string{filepath.Join(s.CommonDir, "hooks"), filepath.Join(s.CommonDir, "config")}
-	if s.GitDir != s.CommonDir {
-		git = append(git, filepath.Join(s.GitDir, "config.worktree"))
+	git := []string{
+		filepath.Join(s.CommonDir, "hooks"), filepath.Join(s.CommonDir, "config"),
+		filepath.Join(s.CommonDir, "config.worktree"), filepath.Join(s.CommonDir, "modules"),
 	}
+	if s.GitDir != s.CommonDir {
+		git = append(git, filepath.Join(s.GitDir, "config.worktree"), filepath.Join(s.GitDir, "commondir"),
+			filepath.Join(s.GitDir, "gitdir"))
+	}
+	git = append(git, s.Siblings...)
 	state := []string{filepath.Join(s.Worktree, ".claude", "steps"), s.CoreHome}
 	if s.Kind == MissionControl {
 		return []string{s.Scratch}, append([]string{s.Worktree, s.CommonDir}, append(git, state...)...)
 	}
-	return []string{s.Worktree, s.Scratch, s.CommonDir},
-		append(append(git, filepath.Join(s.Worktree, ".git")), state...)
+	// A primary checkout's .git is the shared git directory its commits write.
+	if dotGit := filepath.Join(s.Worktree, ".git"); dotGit != s.CommonDir {
+		git = append(git, dotGit)
+	}
+	return []string{s.Worktree, s.Scratch, s.CommonDir}, append(git, state...)
+}
+
+// coreHomeRule is the file-tool deny rule over the launch's own core data
+// home, wherever it was moved: the store and the hook executable both.
+func coreHomeRule(s Session) StateRule {
+	return StateRule{What: "core data home", Rule: "Edit(/" + s.CoreHome + "/**)"}
 }
 
 // Render builds one launch's profile. failIfUnavailable follows the host's
@@ -149,20 +173,25 @@ func Render(s Session, h Host) ([]byte, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
+	files, err := CredentialFiles(s.Home, s.ConfigEnv)
+	if err != nil {
+		return nil, err
+	}
 	allow, deny := writes(s)
 	p := Profile{Sandbox: Settings{
 		Enabled: true, AutoAllowBashIfSandboxed: true, FailIfUnavailable: h.SandboxCapable,
 		ExcludedCommands: []string{}, Filesystem: Filesystem{AllowWrite: allow, DenyWrite: deny},
 		Credentials: Credentials{Files: []Hidden{}, EnvVars: []Hidden{}},
 	}}
+	for _, f := range files {
+		p.Sandbox.Credentials.Files = append(p.Sandbox.Credentials.Files, Hidden{Path: f, Mode: denied})
+	}
 	for _, src := range Sources() {
 		if src.Kind == Env {
 			p.Sandbox.Credentials.EnvVars = append(p.Sandbox.Credentials.EnvVars, Hidden{Name: src.Value, Mode: denied})
-		} else {
-			p.Sandbox.Credentials.Files = append(p.Sandbox.Credentials.Files, Hidden{Path: src.rendered(s.Home), Mode: denied})
 		}
 	}
-	for _, r := range StateRules() {
+	for _, r := range append(StateRules(), coreHomeRule(s)) {
 		p.Permissions.Deny = append(p.Permissions.Deny, r.alternatives()[0])
 	}
 	return json.MarshalIndent(p, "", "  ")
@@ -180,19 +209,35 @@ func (s Session) check() error {
 		"home": s.Home, "worktree": s.Worktree, "git directory": s.GitDir, "shared git directory": s.CommonDir,
 		"scratch": s.Scratch, "core data home": s.CoreHome,
 	} {
-		if !plainPath.MatchString(p) || filepath.Clean(p) != p {
+		if !plain(p) {
 			return fmt.Errorf("sandbox: the %s %q is not a plain absolute path", name, p)
+		}
+	}
+	for _, p := range s.Siblings {
+		switch {
+		case !plain(p):
+			return fmt.Errorf("sandbox: the sibling git directory %q is not a plain absolute path", p)
+		case within(s.GitDir, p):
+			return fmt.Errorf("sandbox: the sibling git directory %s holds the session's own %s", p, s.GitDir)
 		}
 	}
 	// A writable directory holding the home writes the session's own
 	// settings and every credential file.
-	for name, p := range map[string]string{"worktree": s.Worktree, "scratch": s.Scratch} {
+	for name, p := range map[string]string{"worktree": s.Worktree, "scratch": s.Scratch, "shared git directory": s.CommonDir} {
 		if p == "/" || within(s.Home, p) {
 			return fmt.Errorf("sandbox: the %s %s holds the home %s", name, p, s.Home)
 		}
 	}
+	_, deny := writes(s)
+	for _, d := range deny {
+		if within(s.Scratch, d) {
+			return fmt.Errorf("sandbox: the scratch %s lies in %s, which the session may not write", s.Scratch, d)
+		}
+	}
 	return nil
 }
+
+func plain(p string) bool { return plainPath.MatchString(p) && filepath.Clean(p) == p }
 
 // within reports whether p is dir or lies under it.
 func within(p, dir string) bool {
@@ -231,6 +276,15 @@ func Check(profile []byte, s Session, h Host) []string {
 	sbx := raw.Sandbox
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	// Go matches a key in any case and keeps the last of a repeated one; the
+	// harness reads neither so, so the check reads only keys as it knows them.
+	if k, ok := repeatedKey(profile); ok {
+		add("the key %q is repeated, so readers may disagree on its value", k)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(profile, &top); err == nil {
+		out = append(out, unknownKeys("sandbox", top["sandbox"], sandboxShape)...)
+	}
 	is := func(b *bool, want bool) bool { return b != nil && *b == want }
 	if !is(sbx.Enabled, true) {
 		add("sandbox.enabled is not true")
@@ -263,7 +317,7 @@ func Check(profile []byte, s Session, h Host) []string {
 			}
 		}
 	}
-	out = append(out, checkCredentials(sbx.Credentials, s.Home)...)
+	out = append(out, checkCredentials(sbx.Credentials, s)...)
 	if n := sbx.Network; n != nil {
 		if n.AllowAllUnixSockets {
 			add("sandbox.network.allowAllUnixSockets opens every local socket, an agent's or a credential helper's among them")
@@ -272,22 +326,118 @@ func Check(profile []byte, s Session, h Host) []string {
 			add("sandbox.network.allowUnixSockets opens %q", n.AllowUnixSockets)
 		}
 	}
-	return append(out, CheckState("the profile", profile, StateRules())...)
+	return append(out, CheckState("the profile", profile, append(StateRules(), coreHomeRule(s)))...)
 }
 
-func checkCredentials(c *Credentials, home string) []string {
+func checkCredentials(c *Credentials, s Session) []string {
 	if c == nil {
 		return []string{"sandbox.credentials is missing, so no forge credential source is hidden"}
 	}
+	files, err := CredentialFiles(s.Home, s.ConfigEnv)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	hides := func(list []Hidden, want string, field func(Hidden) string) bool {
+		return slices.ContainsFunc(list, func(h Hidden) bool { return field(h) == want && h.Mode == denied })
+	}
 	var out []string
-	for _, src := range Sources() {
-		want, list, field := src.rendered(home), c.Files, func(h Hidden) string { return h.Path }
-		if src.Kind == Env {
-			list, field = c.EnvVars, func(h Hidden) string { return h.Name }
+	for _, f := range files {
+		if !hides(c.Files, f, func(h Hidden) string { return h.Path }) {
+			out = append(out, "sandbox.credentials does not deny the path "+f)
 		}
-		if !slices.ContainsFunc(list, func(h Hidden) bool { return field(h) == want && h.Mode == denied }) {
-			out = append(out, fmt.Sprintf("sandbox.credentials does not deny the %s %s", src.Kind, want))
+	}
+	for _, src := range Sources() {
+		if src.Kind == Env && !hides(c.EnvVars, src.Value, func(h Hidden) string { return h.Name }) {
+			out = append(out, "sandbox.credentials does not deny the env "+src.Value)
 		}
 	}
 	return out
+}
+
+// shape is the keys an object may hold, each with the shape of its value: nil
+// for a value with no keys of its own. An array's elements take its shape.
+type shape map[string]shape
+
+var hiddenShape = shape{"path": nil, "name": nil, "mode": nil}
+
+var sandboxShape = shape{
+	"enabled": nil, "autoAllowBashIfSandboxed": nil, "allowUnsandboxedCommands": nil, "failIfUnavailable": nil,
+	"excludedCommands": nil,
+	"filesystem":       {"allowWrite": nil, "denyWrite": nil, "denyRead": nil, "disabled": nil},
+	"credentials":      {"files": hiddenShape, "envVars": hiddenShape},
+	"network":          {"allowAllUnixSockets": nil, "allowUnixSockets": nil},
+}
+
+// unknownKeys lists each key under at that its shape does not name.
+func unknownKeys(at string, raw json.RawMessage, s shape) []string {
+	var arr []json.RawMessage
+	if json.Unmarshal(raw, &arr) == nil {
+		var out []string
+		for i, e := range arr {
+			out = append(out, unknownKeys(fmt.Sprintf("%s[%d]", at, i), e, s)...)
+		}
+		return out
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return nil
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
+		sub, ok := s[k]
+		switch {
+		case !ok:
+			out = append(out, fmt.Sprintf("%s.%s is not a key the profile check knows", at, k))
+		case sub != nil:
+			out = append(out, unknownKeys(at+"."+k, obj[k], sub)...)
+		}
+	}
+	return out
+}
+
+// repeatedKey finds a key one object of the document holds twice.
+func repeatedKey(doc []byte) (string, bool) {
+	type frame struct {
+		keys    map[string]bool
+		wantKey bool
+	}
+	d := json.NewDecoder(bytes.NewReader(doc))
+	var stack []*frame // nil for an array
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return "", false
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		if delim, ok := tok.(json.Delim); ok {
+			switch delim {
+			case '{':
+				stack = append(stack, &frame{keys: map[string]bool{}, wantKey: true})
+			case '[':
+				stack = append(stack, nil)
+			default:
+				stack = stack[:len(stack)-1]
+				if len(stack) > 0 && stack[len(stack)-1] != nil {
+					stack[len(stack)-1].wantKey = true
+				}
+			}
+			continue
+		}
+		if top == nil {
+			continue
+		}
+		if !top.wantKey {
+			top.wantKey = true
+			continue
+		}
+		k, _ := tok.(string)
+		if top.keys[k] {
+			return k, true
+		}
+		top.keys[k] = true
+		top.wantKey = false
+	}
 }

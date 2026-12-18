@@ -66,15 +66,25 @@ func TestTheStateRulesNameEachThingWriteDenied(t *testing.T) {
 			t.Errorf("no rule write-denies the %s", what)
 		}
 	}
-	for name, text := range map[string]string{
+	// Each bad line sits in an otherwise whole catalog, so only the line fails.
+	var whole strings.Builder
+	for _, what := range stateKinds {
+		whole.WriteString(what + "\tEdit(x)\n")
+	}
+	if _, err := parseState(whole.String()); err != nil {
+		t.Fatalf("a whole catalog: %v", err)
+	}
+	for name, line := range map[string]string{
 		"an unknown thing": "audit\tEdit(x)\n", "no rule": "store\t\n", "no tab": "store Edit(x)\n",
 		"a third column": "store\tEdit(x)\ty\n", "a read rule": "store\tRead(x)\n",
 		"an empty alternative": "store\tEdit(x) | \n", "a read alternative": "store\tEdit(x) | Read(x)\n",
-		"a thing with no rule": "store\tEdit(x)\n",
 	} {
-		if _, err := parseState(text); err == nil {
+		if _, err := parseState(whole.String() + line); err == nil {
 			t.Errorf("%s was read", name)
 		}
+	}
+	if _, err := parseState("store\tEdit(x)\n"); err == nil {
+		t.Error("a catalog holding only the store was read")
 	}
 }
 

@@ -3,7 +3,10 @@ package sandbox
 import (
 	_ "embed"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +35,48 @@ func (s Source) rendered(home string) string {
 	if s.Kind == Env {
 		return s.Value
 	}
-	return home + strings.TrimPrefix(s.Value, "~")
+	return filepath.Join(home, strings.TrimPrefix(s.Value, "~/"))
+}
+
+// movers are the variables that move a forge credential directory: each of
+// the first two names the directory, and XDG_CONFIG_HOME moves every source
+// under ~/.config.
+var movers = []string{"GH_CONFIG_DIR", "GLAB_CONFIG_DIR", "XDG_CONFIG_HOME"}
+
+// CredentialFiles is every credential file and socket a launch hides: the
+// catalog's under home, and wherever env, the launch's values of the
+// variables that move one, moved them.
+func CredentialFiles(home string, env map[string]string) ([]string, error) {
+	sources := Sources()
+	var out []string
+	add := func(p string) {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, src := range sources {
+		if src.Kind != Env {
+			add(src.rendered(home))
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		v := env[k]
+		switch {
+		case !slices.Contains(movers, k):
+			return nil, fmt.Errorf("sandbox: %s does not move a forge credential directory", k)
+		case !plain(v) || v == "/":
+			return nil, fmt.Errorf("sandbox: %s=%q is not a plain absolute directory below the root", k, v)
+		case k != "XDG_CONFIG_HOME":
+			add(v)
+			continue
+		}
+		for _, src := range sources {
+			if rest, ok := strings.CutPrefix(src.Value, "~/.config/"); ok && src.Kind != Env {
+				add(filepath.Join(v, rest))
+			}
+		}
+	}
+	return out, nil
 }
 
 var (
@@ -50,7 +94,9 @@ func parseSources(text string) ([]Source, error) {
 		bad := !ok || strings.Contains(value, "\t")
 		switch SourceKind(kind) {
 		case File, Socket:
-			bad = bad || !homePath.MatchString(value) || strings.Contains(value, "..")
+			rest := strings.TrimPrefix(value, "~/")
+			bad = bad || !homePath.MatchString(value) || strings.Contains(value, "..") ||
+				filepath.IsAbs(rest) || filepath.Clean(rest) != rest
 		case Env:
 			bad = bad || !varName.MatchString(value)
 		default:
