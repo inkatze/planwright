@@ -15,7 +15,7 @@
 #   - a fix-round step does not start before the first event of the earliest
 #     session live at its end (any session when none is), unless it repeats
 #     the start of an earlier run's record of the same step;
-#   - a polish recorded passed ended on its start head (record alone).
+#   - a polish recorded passed ended on another head than its start's (record alone).
 #
 # Output:
 #   fault<TAB><run>:<point>:<seq><TAB><step><TAB><message>
