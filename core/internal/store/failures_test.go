@@ -66,7 +66,7 @@ func TestARefusedVerbIsRaisedOnceUntilItSucceedsForItsKind(t *testing.T) {
 	if its := s.failureItems(t); len(its) != 2 {
 		t.Errorf("failure items after a second spell: %d", len(its))
 	}
-	if raised, _ := s.VerbRefused(ctx, "tecpan", "mission-control", "push"); !raised {
+	if raised, _ := s.VerbRefused(ctx, "beta", "mission-control", "push"); !raised {
 		t.Error("another program's refusal was not raised on its own")
 	}
 }
