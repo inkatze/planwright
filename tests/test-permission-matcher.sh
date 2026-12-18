@@ -1263,6 +1263,11 @@ allow|legit|Edit|/work/repo/.claude/worktrees/w1/docs/etc/gitconfig-notes.md|a f
 allow|legit|Write|/etc/gitconfig.d/x|a file under an etc/gitconfig.d directory is not the system config; the rule is end-anchored
 deny|overblock|Write|/home/u/.gitconfigs-notes/x|the directory glob also covers a directory merely starting with .gitconfig; fail-safe
 deny|overblock|Write|/work/repo/.claude/worktrees/w1/roles/git/files/etc/gitconfig|a repository's own tracked etc/gitconfig is refused too: the rule is not anchored to the system root; fail-safe
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/core/internal/store/store.go|the core's own store source stays editable: only the database and the log under a store/ folder are held (core-rewrite REQ-C1.5)
+allow|legit|Write|/work/repo/.claude/worktrees/w1/core/testdata/decisions.jsonl|a decision-log fixture outside a store/ folder stays writable (core-rewrite REQ-C1.5)
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/docs/steps/overview.md|a steps/ folder outside .claude/ stays editable (core-rewrite REQ-C1.5)
+allow|legit|Edit|/work/repo/.claude/worktrees/w1/core/internal/sandbox/state.tsv|a repository path holding core/ stays editable: the data-home rules are home-anchored (core-rewrite REQ-C1.5)
+deny|overblock|Write|/work/repo/.claude/worktrees/w1/core/testdata/store/core.db|a test database named core.db under any store/ folder is refused too: the rule holds a moved data home by name; fail-safe
 allow|legit|Read|/home/u/.gitconfig|the user-level git config stays readable
 allow|legit|Read|/work/repo/.claude/worktrees/w1/README.md|ordinary reads
 allow|legit|Read|/proc/1234/status|a /proc read that is not an environment
