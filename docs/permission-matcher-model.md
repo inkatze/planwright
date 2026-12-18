@@ -533,7 +533,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
   default hooks included), the worktree root's `githooks/` and `.githooks/`
-  (anchored rows, below), the worktree's `.claude/`, and the mise, lefthook,
+  (anchored rows, below), the worktree's `.claude/` (its named file kinds and
+  folders, `steps/` left writable; see below), and the mise, lefthook,
   direnv, and tool-version config names the guard refuses
   (`scripts/worker-command-guard.sh`, `ob_excluded_name` and
   `ob_excluded_mise_child`, owns the list; a launch given `--mise-task-edit`
@@ -670,7 +671,14 @@ primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
 worktree would leave those open. The worktree's own `.claude/` is the
 exception, matched relative to the working directory on purpose: a worktree
 usually sits under its primary checkout's `.claude/worktrees/`, and a
-root-anchored `.claude` rule would refuse every file the worker edits. The two
+root-anchored `.claude` rule would refuse every file the worker edits. Those
+rules name the folder's top-level file kinds (`*.json`, `*.yml`, `*.yaml`,
+`*.md`, `*.sh`) and its folders one by one, not `.claude/**`, so a worker can
+copy the step records `scripts/step-record.sh --output` requires into
+`.claude/steps/`. The cost is that they fail open: a `.claude/` file of
+another kind, a `.claude/` folder they do not name, and a `.claude/` below the
+worktree root stay writable to the file tools until a step-record copy option
+lets the whole-folder rule return. The two
 `~/` git config rules are home-anchored because the files they name sit at the
 home directory's top level, and the credential-store rules so that a project's
 own file of the same name stays readable. The root-anchored directory rules cost the same kind
