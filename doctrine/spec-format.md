@@ -666,8 +666,9 @@ anchor still records the signed text, so the standing freshness guard
 (`scripts/check-anchor-freshness.sh`, run by `mise run check` and by the
 pre-commit mirror) would refuse the draft's commit. In a format-version 2
 or 3 bundle the draft parks that mismatch with its own amendment-log entry:
-the last `###` entry under `## Amendment log` carries, at column 0 and
-outside a fence, the exact line
+the last `###` entry under `## Amendment log` (or the brief structure's
+numbered `## 9. Amendment log`) carries, at column 0 and outside a fence,
+the exact line
 
 ```markdown
 Anchor re-review: pending
