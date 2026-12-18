@@ -107,9 +107,20 @@ func TestEachFaultIsRefusedWithItsReason(t *testing.T) {
 // A markdown link and a checkbox are no section tags.
 func TestLinksAndCheckboxesAreNoTags(t *testing.T) {
 	v := every(t).Check(ask("Which job should run first tonight?", keep,
-		opt{"Run the slow job first", "The release starts sooner, as [the runbook](https://example.com) says, but not before [ ] is ticked."}))
+		opt{"Run the slow job first", "The release starts sooner, as [the runbook](https://example.com) says, but not before [ ] or [x] is ticked."}))
 	if v.Refused() {
 		t.Fatalf("a link or checkbox was read as a tag: %v", v.Reasons)
+	}
+}
+
+// A question mark inside a link's query is no ask; a full-width one is.
+func TestAsksAreSentenceEnds(t *testing.T) {
+	r := every(t)
+	if v := r.Check(ask("Should the job at https://example.com/run?id=7 run first?", keep, move)); v.Refused() {
+		t.Errorf("a link's query was counted as an ask: %v", v.Reasons)
+	}
+	if v := r.Check(ask("Should the slow job run first？ Or should it wait？", keep, move)); !v.Refused() {
+		t.Error("two full-width asks passed")
 	}
 }
 

@@ -56,12 +56,15 @@ var judges = map[string]func(q Question, at string) []string{
 var (
 	identifier = regexp.MustCompile(`\bREQ-[A-Z]+[0-9]*(?:\.[0-9]+)*\b|\bD-[0-9]+\b|\b[Tt]ask [0-9]+(?:\.[0-9]+)?\b|\bT-[0-9]+\b`)
 	// A tag is bracketed text holding a letter or digit and not opening a
-	// markdown link; a checkbox holds neither.
-	tag = regexp.MustCompile(`\[[^\[\]\n]*[A-Za-z0-9][^\[\]\n]*\](\()?`)
+	// markdown link; a checkbox, empty or ticked, is none.
+	tag      = regexp.MustCompile(`\[[^\[\]\n]*[A-Za-z0-9][^\[\]\n]*\](\()?`)
+	checkbox = regexp.MustCompile(`^\[[xX]\]$`)
 	// A limit is what an option does not do or protect against, or where it
 	// stops: a negation or a bound.
 	limit = regexp.MustCompile(`(?i)\b(?:not|no|never|none|nothing|only|unless|except|without|cannot|but|until|still|limit|limits|limited)\b|n['’]t\b`)
-	asks  = regexp.MustCompile(`\?+`)
+	// An ask ends a sentence: a question mark run a letter or digit follows
+	// is a link's query.
+	asks = regexp.MustCompile(`[?？]+(?:$|[^\p{L}\p{N}])`)
 )
 
 // Question is one question of a call, as far as the check reads it.
@@ -215,7 +218,7 @@ func noSectionTags(q Question, at string) []string {
 	var out []string
 	for _, t := range texts(q) {
 		for _, m := range tag.FindAllStringSubmatch(t[1], -1) {
-			if m[1] != "" {
+			if m[1] != "" || checkbox.MatchString(m[0]) {
 				continue
 			}
 			out = append(out, fmt.Sprintf("%s%s holds the bracketed tag %q; drop it", at, t[0], m[0]))
