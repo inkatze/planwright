@@ -476,3 +476,24 @@ func TestTheReturnedReasonNeedsNoEscape(t *testing.T) {
 		t.Errorf("the answer %q is not the one-line refusal with a plain reason", line)
 	}
 }
+
+// A reason carrying raw text unquoted, as an unreadable rules error does,
+// still needs no escape: control characters, line separators and invalid
+// bytes reach the answer as plain text.
+func TestARawReasonNeedsNoEscape(t *testing.T) {
+	a := newAsked(t, nil, question.Rules{}, false)
+	a.Questions.Rules = func(context.Context) (question.Rules, error) {
+		return question.Rules{}, errors.New("first line\nsecond \x01 \u2028 \xff \"q\" \\ end")
+	}
+	a.sw.live = true
+	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err == nil {
+		t.Fatal("an unreadable rules error was not reported")
+	}
+	line := strings.TrimSuffix(a.out.String(), "\n")
+	const prefix = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"`
+	rest, ok := strings.CutPrefix(line, prefix)
+	rest, ok2 := strings.CutSuffix(rest, `"}}`)
+	if !ok || !ok2 || strings.ContainsAny(rest, "\"\\\n") || !strings.Contains(rest, "second") {
+		t.Errorf("the answer %q is not the one-line refusal with a plain reason", line)
+	}
+}

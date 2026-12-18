@@ -108,7 +108,7 @@ func TestEachFaultIsRefusedWithItsReason(t *testing.T) {
 // A markdown link and a checkbox are no section tags.
 func TestLinksAndCheckboxesAreNoTags(t *testing.T) {
 	v := every(t).Check(ask("Which job should run first tonight?", keep,
-		opt{"Run the slow job first", "The release starts sooner, as [the runbook](https://example.com) says, but not before [ ] or [x] is ticked."}))
+		opt{"Run the slow job first", "The release starts sooner, as [the runbook](https://example.com) says, but not before [ ], [x] or [X] is ticked."}))
 	if v.Refused() {
 		t.Fatalf("a link or checkbox was read as a tag: %v", v.Reasons)
 	}
@@ -130,11 +130,10 @@ func TestAsksAreSentenceEnds(t *testing.T) {
 	if v := r.Check(ask("Should the job at https://example.com/run?id=7 run first?", keep, move)); v.Refused() {
 		t.Errorf("a link's query was counted as an ask: %v", v.Reasons)
 	}
-	if v := r.Check(ask("Should the slow job run first？ Or should it wait？", keep, move)); !v.Refused() {
-		t.Error("two full-width asks passed")
-	}
-	if v := r.Check(ask("どちらにしますか？今すぐ進めますか？", keep, move)); !v.Refused() {
-		t.Error("two full-width asks with no space between them passed")
+	for _, q := range []string{"Should the slow job run first？ Or should it wait？", "どちらにしますか？今すぐ進めますか？"} {
+		if v := r.Check(ask(q, keep, move)); !strings.Contains(strings.Join(v.Reasons, "; "), OneAsk) {
+			t.Errorf("%q was not refused as two asks: %v", q, v.Reasons)
+		}
 	}
 }
 

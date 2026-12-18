@@ -152,6 +152,44 @@ func TestTheHookLimitRunsFromTheCallsStart(t *testing.T) {
 	if rc != exitOK || !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(errw, "time limit was spent") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want the question returned on a spent limit", rc, out, errw)
 	}
+	// The engine's decision shares the same limit, so it is not reached.
+	if lines := logLines(t, dir); len(lines) < 2 || !strings.Contains(lines[len(lines)-2], `"class":"time-limit"`) {
+		t.Errorf("the engine's entry on a spent limit is not its time-limit ask: %v", lines)
+	}
+}
+
+// waitsClock is a fake clock that records every wait asked of it.
+type waitsClock struct {
+	*clock.Fake
+	waits []time.Duration
+}
+
+func (c *waitsClock) After(d time.Duration) <-chan time.Time {
+	c.waits = append(c.waits, d)
+	return c.Fake.After(d)
+}
+
+// The rules read is bounded by what is left of the hook's limit, not by a
+// fresh one.
+func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
+	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
+	b := budget{clk: clk, end: clk.Now().Add(time.Second)}
+	clk.Advance(400 * time.Millisecond)
+	q, err := questions(b, questionRoot(t), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Rules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(clk.waits) != 1 || clk.waits[0] != 600*time.Millisecond {
+		t.Errorf("the rules read waited %v, want what was left of the limit, 600ms", clk.waits)
+	}
 }
 
 // The whole call ends past the hook's limit by its margin, counted from the
@@ -176,7 +214,7 @@ func TestOneDeadlineForTheHookCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	launcher := string(b)
-	if !strings.Contains(launcher, "/^core_hook_time_limit:/") {
+	if !strings.Contains(launcher, "/^core_hook_time_limit:/") || !strings.Contains(launcher, "rc_limit=$(hook_limit)") {
 		t.Error("the launcher's hook bound does not read core_hook_time_limit")
 	}
 	m := regexp.MustCompile(`rc_limit=\$\(\(rc_limit \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
