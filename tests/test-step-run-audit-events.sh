@@ -763,6 +763,7 @@ archive() {
     printf '%s\n' "$tmp/elsewhere$i" >"$d/cwd"
     printf '{"type":"assistant","timestamp":"2026-10-01T09:00:00.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$d/events.jsonl"
     TZ=UTC0 touch -t 202610010900 "$d/events.jsonl" || fail "fixture: the retired session's time"
+    # hermetic-exempt: archive_unread's read log detects a touch; the mode only adds a fault where it binds
     chmod 000 "$d/events.jsonl"
   done
 }
