@@ -143,9 +143,9 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 // Rebase records the version of the slice's check its shadow record judges.
 // The first version is recorded as it is. A different one is a changed
 // check, which drops back to shadow until its window closes again: a live
-// switch turns off, logged and reported, and an open window ends, logged, a
-// new one opening with the next input. A switch the operator turned off stays
-// off.
+// switch turns off, logged and reported, and an open clean window ends,
+// logged, a new one opening with the next input. An unclean window and a
+// switch the operator turned off stay as they are.
 func (m *Mechanism) Rebase(ctx context.Context, slice, version string) error {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -166,7 +166,9 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, version string) error {
 				Cause: "its check changed, so it is back in shadow until a new window closes clean"})
 			w.EndWindow, w.Version = true, version
 			return w, nil
-		case sw.Window == nil:
+		case sw.Window == nil, !clean(sw.Window):
+			// An unclean window stays unclean: only the operator's return
+			// to the trial clears it.
 			return keep, nil
 		}
 		keep.EndWindow = true

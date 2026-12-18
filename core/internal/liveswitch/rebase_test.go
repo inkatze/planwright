@@ -114,6 +114,30 @@ func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
 }
 
 // A switch the operator turned off stays off; the new version is recorded.
+// REQ-H1.5: an unclean window stays unclean through a changed check; only
+// the operator's return to the trial clears it.
+func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
+	f := build(t, question)
+	f.rebase(question, "sha256:a")
+	f.see(question, MustAllowRefusal)
+	f.rebase(question, "sha256:b")
+	if got := f.one("SELECT count(*) FROM shadow_windows WHERE slice='question-check' AND ended IS NULL"); got != "1" {
+		t.Fatalf("%s open windows after the change, want the unclean one kept", got)
+	}
+	f.see(question, "")
+	f.clk.Advance(2 * windows[WindowDefault])
+	f.eval()
+	if f.live(question, "") {
+		t.Error("a changed check cleared an unclean window and went live")
+	}
+	if len(f.logged()) != 0 {
+		t.Error("keeping an unclean window was logged as a restart")
+	}
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:b" {
+		t.Errorf("version %q, want sha256:b recorded", got)
+	}
+}
+
 func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 	f := build(t, question)
 	f.liveOn(question, "sha256:a")
