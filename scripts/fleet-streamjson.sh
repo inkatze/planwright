@@ -1142,6 +1142,7 @@ fifo_send_bounded() {
   trap 'fifo_send_abort 130' INT
   trap 'fifo_send_abort 129' HUP
   trap 'fifo_send_abort 143' TERM
+  trap 'fifo_send_abort 131' QUIT
   fifo_send_writer "$1" "$2" "$fb_mark" </dev/null >/dev/null 2>&1 &
   fb_w=$!
   (
@@ -1168,7 +1169,7 @@ fifo_send_bounded() {
     esac
   fi
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
-  trap - INT HUP TERM
+  trap - INT HUP TERM QUIT
   return "$fb_out"
 }
 
@@ -1186,7 +1187,7 @@ fifo_send_writer() {
   mv "$3" "$3.w" || exit 1
   # Claimed: from here the frame goes out whole, so a signal to the caller's
   # group cannot cut it short.
-  trap '' INT HUP TERM
+  trap '' INT HUP TERM QUIT
   [ -p /dev/fd/4 ] || exit 3
   [ -z "$2" ] || exec cat "$2" >&4
 }

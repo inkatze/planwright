@@ -394,4 +394,28 @@ wait "$reader_pid" 2>/dev/null
 whole_or_none "$tmp/r10.got" || fail "r10: a signal mid-frame left a frame cut short in the pipe"
 echo "ok: r10 a signal mid-frame lets the frame finish whole"
 
+# ---------------------------------------------------------------------------
+# r11: SIGQUIT while the writer waits on the open takes the writer down too.
+# ---------------------------------------------------------------------------
+home="$tmp/h11"
+w=$(stub_worker "$home" sjr11)
+make_readerless "$w/in.fifo"
+set -m
+senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- answer sjr11 "$req_perm" --allow \
+  >"$tmp/r11.out" 2>"$tmp/r11.err" 8>&- &
+r11_pid=$!
+set +m
+poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
+  || fail "r11: the answer never reached the open"
+kill -QUIT -- "-$r11_pid" 2>/dev/null
+poll_until --deadline 30 --what 'the quit answer to exit' -- sh -c "! kill -0 $r11_pid 2>/dev/null" \
+  || fail "r11: the quit answer did not exit"
+wait "$r11_pid" 2>/dev/null
+start_reader "$w/in.fifo" "$tmp/r11.got"
+sleep 2
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ ! -s "$tmp/r11.got" ] || fail "r11: a frame landed after the caller quit: $(cat "$tmp/r11.got")"
+echo "ok: r11 SIGQUIT takes the waiting writer down with the caller"
+
 assert_nothing_left_running
