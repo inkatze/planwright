@@ -252,9 +252,11 @@ k4() {
   before=$(gitc "$T/worker" rev-parse HEAD)
   GIT_AUTHOR_DATE='2001-02-03T04:05:06Z'
   export GIT_AUTHOR_DATE
-  run_sync --commit-merge "$T/worker"
+  mkdir -p "$SANDBOX/k4-tmp"
+  TMPDIR="$SANDBOX/k4-tmp" run_sync --commit-merge "$T/worker"
   unset GIT_AUTHOR_DATE
   [ "$RC" -eq 0 ] || fail "k4: --commit-merge failed ($RC): $ERR"
+  [ -z "$(ls -A "$SANDBOX/k4-tmp")" ] || fail "k4: the keep left scratch behind: $(ls -A "$SANDBOX/k4-tmp")"
   [ "$(rec "$OUT" sync)" = merged ] || fail "k4: expected sync merged: $OUT"
   assert_kept k4
   [ -s "$T/worker/.git/commit-msg-ran" ] || fail "k4: the commit-msg hook did not run"
@@ -311,7 +313,49 @@ k5() {
   run_sync --commit-merge --commit-resolution demo/1 "$T/worker"
   [ "$RC" -eq 2 ] || fail "k5: --commit-merge with --commit-resolution should exit 2, got $RC: $ERR"
   case $ERR in *exclusive*) ;; *) fail "k5: the usage refusal does not name the exclusive flags: $ERR" ;; esac
-  echo "ok k5: --commit-merge refuses a missing, padded, foreign, or stale merge, and --commit-resolution beside it"
+
+  # refused_kept <case> <reason text> — exit 11 naming the reason, the head
+  # unmoved, and the merge still in progress.
+  refused_kept() {
+    [ "$RC" -eq 11 ] || fail "k5: $1 should exit 11, got $RC: $ERR"
+    case $ERR in *"$2"*) ;; *) fail "k5: the refusal of $1 does not say so: $ERR" ;; esac
+    [ "$(gitc "$T/worker" rev-parse HEAD)" = "$before" ] || fail "k5: a refused $1 moved the head"
+    [ -n "$(gitc "$T/worker" rev-parse -q --verify MERGE_HEAD)" ] || fail "k5: the refusal of $1 ended the merge"
+  }
+
+  # An octopus merge of the base tip and another commit.
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main side >/dev/null 2>&1
+  run_sync --commit-merge "$T/worker"
+  refused_kept 'an octopus merge' 'joins more than one commit'
+  gitc "$T/worker" merge --abort
+
+  # The clean merge of the base tip, under worker_base_merge: deny.
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null 2>&1
+  set_knobs 'worker_base_merge: deny'
+  run_sync --commit-merge "$T/worker"
+  refused_kept 'a merge under deny' 'worker_base_merge is deny'
+  set_knobs
+
+  # The same merge beside an unstaged change.
+  printf 'unstaged\n' >>"$T/worker/shared.txt"
+  run_sync --commit-merge "$T/worker"
+  refused_kept 'a merge beside an unstaged change' 'unstaged changes'
+  gitc "$T/worker" merge --abort
+  gitc "$T/worker" checkout -q -- shared.txt
+
+  # A conflicted merge of the base tip.
+  printf 'worker side\n' >"$T/worker/shared.txt"
+  gitc "$T/worker" commit -q -am "feat: worker edits shared.txt"
+  before=$(gitc "$T/worker" rev-parse HEAD)
+  printf 'main side\n' >"$T/seed/shared.txt"
+  advance_main main3.txt "third"
+  gitc "$T/worker" fetch -q origin main
+  ! gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null 2>&1 \
+    || fail "k5: the fixture's conflicting merge went through"
+  run_sync --commit-merge "$T/worker"
+  refused_kept 'a conflicted merge' 'the merge has conflicts'
+  gitc "$T/worker" merge --abort
+  echo "ok k5: --commit-merge refuses a missing, padded, foreign, stale, octopus, denied, unstaged-beside, or conflicted merge, and --commit-resolution beside it"
 }
 
 # ---------------------------------------------------------------------------
@@ -329,8 +373,13 @@ k6() {
   [ "$RC" -eq 8 ] || fail "k6: expected the conflict left for resolution (8), got $RC: $ERR"
   printf 'resolved\n' >"$T/worker/shared.txt"
   gitc "$T/worker" add shared.txt
-  run_sync --commit-resolution demo/1 "$T/worker"
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 11 ] || fail "k6: --commit-merge on a resolve-mode merge should exit 11, got $RC: $ERR"
+  case $ERR in *'commit it with --commit-resolution'*) ;; *) fail "k6: the refusal does not name --commit-resolution: $ERR" ;; esac
+  mkdir -p "$SANDBOX/k6-tmp"
+  TMPDIR="$SANDBOX/k6-tmp" run_sync --commit-resolution demo/1 "$T/worker"
   [ "$RC" -eq 0 ] || fail "k6: the resolution commit failed ($RC): $ERR"
+  [ -z "$(ls -A "$SANDBOX/k6-tmp")" ] || fail "k6: the resolution left scratch behind: $(ls -A "$SANDBOX/k6-tmp")"
   [ "$(gitc "$T/worker" show HEAD:shared.txt)" = resolved ] || fail "k6: the resolution did not stand"
   assert_kept k6
   gitc "$T/worker" log -1 --format=%B | grep -q '^Planwright-Sign-Off:' \
@@ -420,7 +469,7 @@ EOF
   run_sync --commit-merge "$T/worker"
   [ "$RC" -eq 13 ] || fail "k9: a hook moving HEAD past the merge should exit 13, got $RC: $ERR"
   case $(rec "$OUT" park) in base-keep-failed) ;; *) fail "k9: no base-keep-failed park record: $OUT" ;; esac
-  case $OUT in *'moved HEAD past'*) ;; *) fail "k9: the park does not say a hook moved HEAD: $OUT" ;; esac
+  case $OUT in *'is not a merge with a base parent'*) ;; *) fail "k9: the park does not say HEAD is no longer the merge: $OUT" ;; esac
   echo "ok k9: a refused commit leaves the merge (12), a moved HEAD parks (13)"
 
   # A hook swapping HEAD for a merge on the same first parent but another
@@ -442,9 +491,7 @@ EOF
   advance_main main.fmt "from main, lower case"
   gitc "$T/worker" fetch -q origin main
   gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
-  RC=0
-  OUT=$("$SYNC" --commit-merge "$T/worker" 2>"$SANDBOX/err") || RC=$?
-  ERR=$(cat "$SANDBOX/err")
+  run_sync --commit-merge "$T/worker"
   [ "$RC" -eq 13 ] || fail "k9c: a hook swapping the merge's base parent should exit 13, got $RC: $ERR"
   case $OUT in *'is not the merge of'*) ;; *) fail "k9c: the park does not name the swapped merge: $OUT" ;; esac
   echo "ok k9c: a merge of another base commit parks (13)"
