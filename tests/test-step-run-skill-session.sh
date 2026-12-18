@@ -273,17 +273,46 @@ exec "$real_rm" "\$@"
 STUB
   chmod +x "$tmp/rmstub/rm"
 }
-for pat in runner-pending- runner-claimed-; do
+# stubbed_end <stub dir>: end the step with the stub dir first in PATH, in a
+# subshell so the PATH assignment cannot outlive the call.
+stubbed_end() {
+  (PATH="$1:$PATH" srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err")
+}
+for pat in runner-pending- runner-claimed- runner-; do
   rm_stub "$pat"
   srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
-  (PATH="$tmp/rmstub:$PATH" srun end --run "$r" --point convergence --step tidy --outcome failed >"$tmp/out" 2>"$tmp/err")
+  stubbed_end "$tmp/rmstub"
   rc=$?
-  [ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/$pat" "$tmp/err"
-  verdict $? "an rm refusing the $pat file prints no control bytes" "rc=$rc err=$(od -c "$tmp/err" | head -8)"
+  [ "$rc" -eq 4 ] && ! grep -q "$esc" "$tmp/err" && grep -qF "wt-esc[31m/.claude/steps/$r/$pat" "$tmp/err" \
+    && grep -q 'Operation not permitted' "$tmp/err"
+  verdict $? "an rm refusing the $pat file prints its error with no control bytes" "rc=$rc err=$(od -c "$tmp/err" | head -8)"
+  case $pat in
+    runner-)
+      grep -q 'cannot spend the pending begin' "$tmp/err" \
+        && grep -qF "warning: the claim $tmp/wt-esc[31m/.claude/steps/$r/runner-claimed-convergence-tidy could not be removed" "$tmp/err"
+      verdict $? "and the claim left behind at exit is a warning with no control bytes" "err=$(cat "$tmp/err")"
+      ;;
+  esac
   "$real_rm" -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" "$wt/.claude/steps/$r/runner-claimed-convergence-tidy"
   r=$(sr new-run)
   srun resolve --run "$r" convergence --unattended >/dev/null 2>"$tmp/err"
 done
+# An ln that cannot take the claim: its error joins the refusal, stripped.
+mkdir -p "$tmp/lnstub"
+cat >"$tmp/lnstub/ln" <<'STUB'
+#!/bin/sh
+for a in "$@"; do last=$a; done
+printf "ln: failed to create hard link '%s': Operation not permitted\n" "$last" >&2
+exit 1
+STUB
+chmod +x "$tmp/lnstub/ln"
+srun begin --run "$r" --point convergence --step tidy >/dev/null 2>"$tmp/err"
+stubbed_end "$tmp/lnstub"
+rc=$?
+[ "$rc" -eq 2 ] && grep -q 'could not be claimed' "$tmp/err" && grep -q 'Operation not permitted' "$tmp/err" \
+  && ! grep -q "$esc" "$tmp/err" && [ -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy" ]
+verdict $? "a claim ln refuses is a refusal carrying ln's error with no control bytes, the begin kept" "rc=$rc err=$(od -c "$tmp/err" | head -8)"
+"$real_rm" -f "$wt/.claude/steps/$r/runner-pending-convergence-tidy"
 
 # --- only an in-session skill row takes begin and end --------------------------
 fresh

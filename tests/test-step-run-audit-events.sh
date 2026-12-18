@@ -164,6 +164,37 @@ done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*already vouched for another step record"
 verdict $? "two hand-written starts on one Skill call's second are a fault for the second" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+grep -q 'already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own' "$tmp/audit"
+verdict $? "the shared-call fault names its own remedy" "$(cat "$tmp/audit")"
+beg_fresh
+catalog "$POLISH" 'polish-b|kind: skill|target: polish|args: --nested'
+config 'steps_convergence: [polish, polish-b]'
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+srec "$r" convergence polish-b /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "polish-b: start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written records in one run cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two hand-written starts on it, the unused one taken" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:25Z polish failed
+done_at "$r" convergence
+audit --through convergence
+! grep -q 'already vouched' "$tmp/audit"
+verdict $? "a failed record judged after a passing one on the same call is no shared-call fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 beg_fresh
 r=$(sr new-run)
 brec "$r" 2026-11-04T10:00:15Z polish failed
