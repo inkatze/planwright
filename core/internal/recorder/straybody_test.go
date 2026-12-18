@@ -34,6 +34,41 @@ case " $* " in
 esac
 `
 
+// replantBody stands in for a step-record body that writes its record, then
+// puts a copy of the cache in the cache's place.
+const replantBody = `#!/bin/sh
+wt=$(git rev-parse --show-toplevel) || exit 2
+case " $* " in
+  *" write "*)
+    steps=$wt/.claude/steps
+    printf 'type\tstep\npoint\tpre-ci\nstep\tlint\nstart\tplaceholder\noutcome\tpassed\n' >"$steps/000001/001-step-pre-ci.rec"
+    cp -a "$steps" "$wt/.claude/steps.new" && mv "$steps" "$wt/.claude/steps.aside" && mv "$wt/.claude/steps.new" "$steps"
+    printf '%s\n' "$steps/000001/001-step-pre-ci.rec"
+    ;;
+esac
+`
+
+// An off write whose body replaced the cache fails rather than stamping the
+// record in the cache it opened, which no reader reaches any more.
+func TestAnOffWriteIntoAReplacedCacheFails(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "step-record-shell.sh"), []byte(replantBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := build(t, root)
+	if err := os.MkdirAll(f.runDir("000001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.must(StepRecord, "begin", "--run", "000001", "--point", "pre-ci", "--step", "lint")
+	if rc, _, errw := f.run(StepRecord, write("000001", "pre-ci", "lint", "passed")...); rc != exitFailed || !strings.Contains(errw, "was replaced") {
+		t.Errorf("an off write whose cache was replaced: exit %d, %q", rc, errw)
+	}
+}
+
 // An off write never sets aside through a run directory the body swapped
 // for a link.
 func TestAnOffWriteSetsNothingAsideThroughALink(t *testing.T) {
