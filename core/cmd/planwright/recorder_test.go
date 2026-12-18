@@ -21,7 +21,7 @@ import (
 func TestWhereTheStoreIs(t *testing.T) {
 	platform := runtime.GOOS + "-" + runtime.GOARCH
 	home := filepath.Join(t.TempDir(), "core")
-	if got, err := installedStore(filepath.Join(home, version, platform, "planwright")); err != nil || got != filepath.Join(home, "store") {
+	if got, err := releaseStore(filepath.Join(home, version, platform, "planwright")); err != nil || got != filepath.Join(home, "store") {
 		t.Errorf("an installed executable's store: %q, %v", got, err)
 	}
 	for _, exe := range []string{
@@ -29,7 +29,7 @@ func TestWhereTheStoreIs(t *testing.T) {
 		filepath.Join(home, version, "plan9-mips", "planwright"),
 		filepath.Join(home, "planwright"),
 	} {
-		if _, err := installedStore(exe); !errors.Is(err, recorder.ErrNoStore) {
+		if _, err := releaseStore(exe); !errors.Is(err, recorder.ErrNoStore) {
 			t.Errorf("%s has a store: %v", exe, err)
 		}
 	}
@@ -37,7 +37,7 @@ func TestWhereTheStoreIs(t *testing.T) {
 	if _, err := storeDir(); !errors.Is(err, recorder.ErrNoStore) {
 		t.Errorf("a build that is no release has a store of its own: %v", err)
 	}
-	if _, err := openStore(t.Context(), clock.NewFake(time.Unix(1, 0))); !errors.Is(err, recorder.ErrNoStore) {
+	if _, err := openRecorderStore(t.Context(), clock.NewFake(time.Unix(1, 0))); !errors.Is(err, recorder.ErrNoStore) {
 		t.Errorf("a store opened with nowhere to keep it: %v", err)
 	}
 	t.Setenv(storeOverride, "/somewhere")

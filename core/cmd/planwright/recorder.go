@@ -58,11 +58,11 @@ func storeDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return installedStore(exe)
+	return releaseStore(exe)
 }
 
-// installedStore is the store of a release executable at exe.
-func installedStore(exe string) (string, error) {
+// releaseStore is the store of a release executable at exe.
+func releaseStore(exe string) (string, error) {
 	platform := filepath.Dir(exe)
 	if filepath.Base(platform) != runtime.GOOS+"-"+runtime.GOARCH || filepath.Base(filepath.Dir(platform)) != version {
 		return "", errNoStore
@@ -70,7 +70,7 @@ func installedStore(exe string) (string, error) {
 	return filepath.Join(filepath.Dir(filepath.Dir(platform)), "store"), nil
 }
 
-func openStore(ctx context.Context, clk clock.Clock) (*store.Store, error) {
+func openRecorderStore(ctx context.Context, clk clock.Clock) (*store.Store, error) {
 	dir, err := storeDir()
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func recorderCmd(ctx context.Context, script string, args []string, clk clock.Cl
 	r := &recorder.Recorder{
 		Clock: clk, BodyClock: bodyClock, Root: root, Dir: dir, Env: os.Environ(),
 		In: os.Stdin, Out: out, Err: errw,
-		Store:   func(ctx context.Context) (*store.Store, error) { return openStore(ctx, clk) },
+		Store:   func(ctx context.Context) (*store.Store, error) { return openRecorderStore(ctx, clk) },
 		Switch:  switches(root),
 		Replace: replaceProcess,
 	}
