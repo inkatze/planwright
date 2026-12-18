@@ -441,7 +441,6 @@ echo "ok: r11 SIGQUIT takes the waiting writer down with the caller"
 # r12: a close that clears the worker's scratch while the answer waits on the
 #      open reads as a channel gone (exit 3), never as a failed write.
 # ---------------------------------------------------------------------------
-set -x
 home="$tmp/h12"
 w=$(stub_worker "$home" sjr12)
 make_readerless "$w/in.fifo"
@@ -457,9 +456,14 @@ bounded "$tmp/r12.out" "$tmp/r12.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONF
 wait "$r12_clear" || fail "r12: the answer never reached the open"
 [ "$bounded_rc" != hung ] || fail "r12: the answer hung once its marker was cleared; left: $(ls -a "$w")"
 [ "$bounded_rc" = 3 ] || fail "r12: a cleared marker must read as the channel gone (3), got $bounded_rc: $(cat "$tmp/r12.err")"
-# The verdict reaches the operator through the attention store.
-! grep -rq 'stdin failed' "$home" || fail "r12: nothing was written, so no write may be reported failed"
-grep -rq "channel for worker sjr12 is dead" "$home" || fail "r12: the attention item must name the channel gone"
+# The verdict reaches the operator through the attention store. Regular files
+# only: a recursive grep would open the worker's pipe and block on it (BSD
+# grep does).
+store_says() {
+  find "$home" -type f -exec grep -l "$1" {} + >"$tmp/r12.hits" 2>&1
+}
+! store_says 'stdin failed' || fail "r12: nothing was written, so no write may be reported failed"
+store_says "channel for worker sjr12 is dead" || fail "r12: the attention item must name the channel gone"
 release_writer
 echo "ok: r12 scratch cleared during the open reads as the channel gone"
 
