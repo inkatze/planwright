@@ -113,6 +113,16 @@ func restamp(body []byte, set map[string]string) []byte {
 	return out.Bytes()
 }
 
+// makeCache creates the record cache inside the worktree, refusing a link on
+// the way that leads out of it.
+func (c *call) makeCache() error {
+	wt, err := os.OpenRoot(c.worktree)
+	if err != nil {
+		return err
+	}
+	return errors.Join(wt.MkdirAll(filepath.Join(".claude", "steps"), 0o700), wt.Close())
+}
+
 // cacheRoot opens the call's record cache once, refusing one reached through
 // a link. Every later read, write and rename in the cache goes through it,
 // so a body that swaps a directory for a link after this cannot move them

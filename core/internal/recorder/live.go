@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,7 +26,7 @@ func (c *call) live(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
-	if err := os.MkdirAll(c.cache(), 0o700); err != nil {
+	if err := c.makeCache(); err != nil {
 		return c.fail(exitFailed, err)
 	}
 	if _, err := c.cacheRoot(); err != nil {

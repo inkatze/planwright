@@ -85,6 +85,24 @@ func TestTheCacheStaysTheOneTheCallOpened(t *testing.T) {
 	}
 }
 
+// The record cache is never made through a link leading out of the
+// worktree, one swapped in after the call located the worktree included.
+func TestTheCacheIsNeverMadeThroughALink(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	away := t.TempDir()
+	if err := os.Symlink(away, filepath.Join(f.wt, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	c := &call{Recorder: f.rec, worktree: f.wt}
+	if err := c.makeCache(); err == nil {
+		t.Error("the cache was made through a link")
+	}
+	if entries, _ := os.ReadDir(away); len(entries) != 0 {
+		t.Errorf("the cache was made outside the worktree: %v", entries)
+	}
+}
+
 // With no record cache yet, an off begin names no run there and a stamp-free
 // off write is the body's to answer.
 func TestAnOffCallWithNoCache(t *testing.T) {
