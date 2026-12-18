@@ -1009,8 +1009,7 @@ fi
 # `-c merge.ff=true` pins the default at the call site: an ambient
 # `merge.ff=only` would otherwise refuse every real merge, and `merge.ff=false`
 # would manufacture a merge commit for a fast-forward that needs none.
-merge_err=$(hook_git -C "$repo" -c merge.ff=true ${merge_cfg[@]+"${merge_cfg[@]}"} merge --no-edit \
-  ${merge_strategy[@]+"${merge_strategy[@]}"} FETCH_HEAD 2>&1 >/dev/null) || {
+merge_err=$(hook_git -C "$repo" -c merge.ff=true ${merge_cfg[@]+"${merge_cfg[@]}"} merge --no-edit ${merge_strategy[@]+"${merge_strategy[@]}"} FETCH_HEAD 2>&1 >/dev/null) || {
   # `diff --diff-filter=U`, not `ls-files --unmerged`: it prints one path per
   # line already deduplicated across the three stages, so a path containing a
   # space survives into the message intact instead of being cut at the first
