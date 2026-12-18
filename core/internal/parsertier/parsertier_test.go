@@ -2,6 +2,8 @@ package parsertier
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,8 +27,14 @@ func bash(cmd string) call.Call {
 
 const home = "/home/u"
 
+// asWritten resolves no link, so a test's paths need not exist on the host.
+func asWritten(p string) (string, bool) { return p, true }
+
 func newTier(t *testing.T, cfg Config) engine.Tier {
 	t.Helper()
+	if cfg.Resolve == nil {
+		cfg.Resolve = asWritten
+	}
 	tr, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +256,8 @@ func TestTheTierRefusesAConfigurationItCannotPlace(t *testing.T) {
 		"a moved directory unknown": {Sandboxed: unsandboxed, Home: home, ConfigEnv: map[string]string{"HOME": "/x"}},
 		"a relative moved directory": {Sandboxed: unsandboxed, Home: home,
 			ConfigEnv: map[string]string{"GH_CONFIG_DIR": "gh"}},
+		"an unclean home":        {Sandboxed: unsandboxed, Home: "/home/u/"},
+		"a home with a dot part": {Sandboxed: unsandboxed, Home: "/home/./u"},
 	} {
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: a tier was built", name)
@@ -382,7 +392,10 @@ func TestAWrappedOutwardActIsRefused(t *testing.T) {
 			t.Errorf("%q: %v, want an outward deny", cmd, v)
 		}
 	}
-	for _, cmd := range []string{`gh api -X $M x`, `gh api $P`, `gh api --method=GET x`, `env $X git push`} {
+	if v := judge(t, `env $X git push`); outcome(v) != engine.Deny {
+		t.Errorf("a push behind a word the tier cannot read: %v", v)
+	}
+	for _, cmd := range []string{`gh api -X $M x`, `gh api $P`, `gh api --method=GET x`} {
 		if v := judge(t, cmd); outcome(v) != engine.Ask {
 			t.Errorf("%q: %v, want ask", cmd, v)
 		}
@@ -399,5 +412,143 @@ func TestEveryPartOfAListIsJudged(t *testing.T) {
 		if v := judge(t, cmd); outcome(v) != engine.Ask {
 			t.Errorf("%q: %v, want ask", cmd, v)
 		}
+	}
+}
+
+// diff prints a file only one side has in full, so a directory operand holding
+// a credential source asks, recursive or not.
+func TestDiffOfADirectoryHoldingACredentialAsks(t *testing.T) {
+	for _, cmd := range []string{`diff -N /home/u /var/empty`, `diff -N /w /home/u/.docker`, `diff /home/u x`} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	if v := judge(t, `diff -u a b`); outcome(v) != engine.Allow {
+		t.Errorf("a diff of two files in the worktree: %v", v)
+	}
+}
+
+// gh's --jq reads the process environment, token variables included.
+func TestGhJqIsNotOnTheList(t *testing.T) {
+	for _, cmd := range []string{`gh pr list --json number --jq env.GH_TOKEN`, `gh pr view 1 --json title --jq .title`} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+}
+
+// A path that reaches a source through /proc, a link, a firmlink or another
+// letter case asks too.
+func TestACredentialReachedAnotherWayAsks(t *testing.T) {
+	for _, cmd := range []string{
+		`cat /proc/self/root/home/u/.docker/config.json`, `cat /proc/1/cwd/x`, `cat /proc/self/root/etc/hostname`,
+		`cat /dev/fd/3`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Ask {
+			t.Errorf("%q: %v, want ask", cmd, v)
+		}
+	}
+	linked := newTier(t, Config{Sandboxed: unsandboxed, Home: home, Resolve: func(p string) (string, bool) {
+		switch {
+		case strings.HasPrefix(p, "/w/link"):
+			return "/home/u/.config/gh" + strings.TrimPrefix(p, "/w/link"), true
+		case strings.HasPrefix(p, "/w/loop"):
+			return "", false
+		}
+		return p, true
+	}})
+	for _, cmd := range []string{`cat link/hosts.yml`, `cat /w/link/hosts.yml`, `cat loop/x`} {
+		if v := linked.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q through a link: %v, want ask", cmd, v)
+		}
+	}
+	if v := linked.Judge(row, bash(`cat README.md`)); outcome(v) != engine.Allow {
+		t.Errorf("a read through no link: %v", v)
+	}
+	folded, ok := newTier(t, Config{Sandboxed: unsandboxed, Home: home}).(tier)
+	if !ok {
+		t.Fatal("the tier is not this package's")
+	}
+	folded.foldCase = true
+	for _, cmd := range []string{`cat /home/u/.Docker/config.json`, `cat /System/Volumes/Data/home/u/.netrc`} {
+		if v := folded.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+			t.Errorf("%q on a case-insensitive host: %v, want ask", cmd, v)
+		}
+	}
+	if v := judge(t, `cat /home/u/.Docker/config.json`); outcome(v) != engine.Allow {
+		t.Errorf("another letter case on a case-sensitive host is another file: %v", v)
+	}
+}
+
+// The tier's own resolver follows a real link on the host.
+func TestTheDefaultResolverFollowsALink(t *testing.T) {
+	root := t.TempDir()
+	h, w := filepath.Join(root, "home"), filepath.Join(root, "w")
+	for _, d := range []string{filepath.Join(h, ".config", "gh"), w} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(h, ".config", "gh"), filepath.Join(w, "link")); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := New(Config{Sandboxed: unsandboxed, Home: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &call.Session{ID: "s-1", Type: call.HeadlessWorker, Worktree: w}
+	c := bash(`cat link/hosts.yml`)
+	c.Cwd = w
+	if v := tr.Judge(r, c); outcome(v) != engine.Ask {
+		t.Errorf("a read through a real link: %v", v)
+	}
+	c = bash(`cat notes/plain.txt`)
+	c.Cwd = w
+	if v := tr.Judge(r, c); outcome(v) != engine.Allow {
+		t.Errorf("a read of a path that does not exist yet: %v", v)
+	}
+}
+
+// A command that never reads its operands needs no directory to place them.
+func TestACommandThatReadsNothingNeedsNoDirectory(t *testing.T) {
+	for _, cmd := range []string{`echo hello`, `basename a/b`, `dirname a/b`, `pwd`} {
+		if v := judgeIn(t, "", cmd); outcome(v) != engine.Allow {
+			t.Errorf("%q with no working directory: %v, want allow", cmd, v)
+		}
+	}
+}
+
+// An outward act behind any wrapper spelling, a gh alias, a combined gh api
+// flag or a git alias is refused, and a refusal anywhere in the command wins
+// over an ask before it.
+func TestEverySpellingOfAnOutwardActIsRefused(t *testing.T) {
+	for _, cmd := range []string{
+		// long wrapper options and command strings
+		`timeout --signal KILL 10 git push`, `nice --adjustment 5 git push`, `env --unset X git push`,
+		`xargs --max-args 1 git push`, `sudo --user x git push`, `env -S 'git push'`,
+		`env --split-string='git push origin x'`, `flock -c 'git push' /tmp/l`, `script -c 'git push' /dev/null`,
+		// wrappers each spelled once
+		`builtin git push`, `exec git push`, `doas git push`, `stdbuf -oL git push`, `ionice -c 3 git push`,
+		`setsid git push`, `/usr/bin/time git push`, `chronic git push`, `taskset -c 0 git push`,
+		`taskset 0x1 git push`, `chrt -f 10 git push`, `flock /tmp/l git push`, `unbuffer git push`,
+		// gh's spellings
+		`gh pr new --title x`, `gh api -iX POST x`, `gh api -if k=v x`, `gh --repo=o/r pr merge 1`, `gh -Ro/r pr merge 1`,
+		// git aliases
+		`git -c alias.p=push p origin x`, `git -c 'alias.p=!git push' p`,
+		// an ask earlier in the command
+		`git "$X" log | git push origin x`, `cat $F; git push origin x`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
+	}
+	if v := judge(t, `git -c 'alias.p=!sh x.sh' p`); outcome(v) != engine.Ask {
+		t.Errorf("a shell alias the tier cannot read: %v", v)
+	}
+	if v := judge(t, `env -S $CMD`); outcome(v) != engine.Ask {
+		t.Errorf("a command string that is not literal: %v", v)
+	}
+	if v := judge(t, `echo git push`); outcome(v) != engine.Allow {
+		t.Errorf("words that only name a push: %v", v)
 	}
 }

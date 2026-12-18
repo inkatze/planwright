@@ -11,8 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -38,7 +42,11 @@ type tier struct {
 	allow     allowed
 	sandboxed func(*call.Session) bool
 	// creds are the credential files and sockets the sandbox would hide.
-	creds []string
+	creds   []string
+	resolve func(string) (string, bool)
+	// foldCase compares paths in any letter case, as a case-insensitive
+	// volume (macOS's default) opens them.
+	foldCase bool
 }
 
 // Config is what the tier needs of its host.
@@ -51,6 +59,9 @@ type Config struct {
 	// ConfigEnv holds the values of the variables that move a credential
 	// directory, as the sandbox profile reads them.
 	ConfigEnv map[string]string
+	// Resolve gives where a path leads once its links are followed, or false
+	// when it cannot tell; nil follows them on the host.
+	Resolve func(string) (string, bool)
 }
 
 // New builds the tier, refusing a configuration that cannot tell a sandboxed
@@ -66,7 +77,46 @@ func New(cfg Config) (engine.Tier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return tier{allow: allowList(), sandboxed: cfg.Sandboxed, creds: creds}, nil
+	resolve := cfg.Resolve
+	if resolve == nil {
+		resolve = followLinks
+	}
+	// A source reached through a link of its own is named by where it leads
+	// as well.
+	for _, c := range slices.Clone(creds) {
+		if r, ok := resolve(c); ok && !slices.Contains(creds, r) {
+			creds = append(creds, r)
+		}
+	}
+	return tier{allow: allowList(), sandboxed: cfg.Sandboxed, creds: creds, resolve: resolve,
+		foldCase: runtime.GOOS == "darwin"}, nil
+}
+
+// followLinks resolves a path's links on the host. The part of the path that
+// does not exist yet holds no link; a part it cannot read leaves it unresolved.
+func followLinks(p string) (string, bool) {
+	var rest []string
+	cur := p
+	for {
+		_, err := os.Lstat(cur)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", false
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		cur = parent
+	}
+	r, err := filepath.EvalSymlinks(cur)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(append([]string{r}, rest...)...), true
 }
 
 func (tier) Name() engine.TierName { return engine.TierParser }
@@ -142,14 +192,7 @@ func (t tier) stmt(s *syntax.Stmt, at place) *engine.Verdict {
 	stmts := flatten(s)
 	// An outward act is found even inside a construct the tier does not read,
 	// a substitution or a subshell among them.
-	var found *engine.Verdict
-	syntax.Walk(s, func(n syntax.Node) bool {
-		if c, ok := n.(*syntax.CallExpr); ok && found == nil {
-			found = outward(c)
-		}
-		return found == nil
-	})
-	if found != nil {
+	if found := acts(s); found != nil {
 		return found
 	}
 	if other {
@@ -281,6 +324,9 @@ var ownerRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // recursive are the short options that make a command read a whole tree.
 var recursive = map[string]string{"grep": "rR", "ls": "R", "diff": "r"}
 
+// readsNothing are the allowed commands that never open their operands.
+var readsNothing = map[string]bool{"echo": true, "basename": true, "dirname": true, "pwd": true}
+
 // operands judges what an allowed command reads: gh only from the one forge,
 // git only inside the worktree, and nothing at or holding a credential
 // source.
@@ -309,11 +355,16 @@ func (t tier) operands(r read, at place) *engine.Verdict {
 			}
 		}
 	}
+	if readsNothing[r.cmd] {
+		return nil
+	}
 	paths := r.operands
 	if r.cmd == "grep" && len(r.values["-e"]) == 0 && len(paths) > 0 {
 		paths = paths[1:]
 	}
-	deep := false
+	// diff prints a file only one side of two directories has in full, so a
+	// directory operand is read as deep as the files directly inside it.
+	deep := r.cmd == "diff"
 	for _, f := range r.flags {
 		deep = deep || !strings.HasPrefix(f, "--") && strings.ContainsAny(f[1:], recursive[r.cmd])
 	}
@@ -338,12 +389,28 @@ func (t tier) credentialRead(p string, deep bool, cwd string) *engine.Verdict {
 		p = path.Join(cwd, p)
 	}
 	p = path.Clean(p)
-	for _, src := range t.creds {
-		switch {
-		case within(p, src):
-			return ask(p + " is at or under " + src + ", a forge credential source the sandbox would hide")
-		case deep && within(src, p):
-			return ask("a recursive read of " + p + " reaches " + src + ", a forge credential source the sandbox would hide")
+	if seg := strings.Split(p, "/"); len(seg) > 3 && seg[1] == "proc" && (seg[3] == "root" || seg[3] == "cwd" || seg[3] == "fd") ||
+		within(p, "/dev/fd") {
+		return ask(p + " reaches another place through /proc or a descriptor, which the parser tier cannot place")
+	}
+	leads, ok := t.resolve(p)
+	if !ok {
+		return ask("the links on " + p + " cannot be resolved, so the parser tier cannot tell where it leads")
+	}
+	for _, cand := range []string{p, path.Clean(leads)} {
+		if t.foldCase {
+			cand = strings.ToLower(strings.TrimPrefix(cand, "/System/Volumes/Data"))
+		}
+		for _, src := range t.creds {
+			if t.foldCase {
+				src = strings.ToLower(src)
+			}
+			switch {
+			case within(cand, src):
+				return ask(p + " is at or under " + src + ", a forge credential source the sandbox would hide")
+			case deep && within(src, cand):
+				return ask("a recursive read of " + p + " reaches " + src + ", a forge credential source the sandbox would hide")
+			}
 		}
 	}
 	return nil
@@ -433,7 +500,7 @@ func inDouble(v string) string {
 // performs it; an empty verb is an act no verb performs from a session.
 var outwardActs = map[string]string{
 	"git push": verb.Push, "git send-email": "",
-	"gh pr create": verb.PRWrite, "gh pr edit": verb.PRWrite, "gh pr close": verb.PRWrite, "gh pr reopen": verb.PRWrite,
+	"gh pr create": verb.PRWrite, "gh pr new": verb.PRWrite, "gh pr edit": verb.PRWrite, "gh pr close": verb.PRWrite, "gh pr reopen": verb.PRWrite,
 	"gh pr ready": verb.ReadyFlip, "gh pr merge": verb.MergeAdmit, "gh pr review": verb.PRReview,
 	"gh pr comment": verb.Message, "gh issue comment": verb.Message,
 	"gh issue create": "", "gh issue edit": "", "gh issue close": "", "gh issue reopen": "",
@@ -465,103 +532,187 @@ func refuse(act, v string) *engine.Verdict {
 // gitValued are git's global options that take the next word as a value.
 var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
 
-// wrappers run the command that follows them, each mapped to its short
-// options that take the next word as a value.
-var wrappers = map[string]string{
-	"env": "uCS", "command": "", "builtin": "", "exec": "a", "nohup": "", "nice": "n", "timeout": "sk",
-	"xargs": "IdEnLPsa", "sudo": "ugCDhprtTU", "doas": "uC", "stdbuf": "ioe", "ionice": "cnp", "setsid": "",
-	"time": "fo", "chronic": "",
+// wrappers run a command they are given. Their own syntax varies (a
+// duration, a mask, a lock file, options with and without values), so the
+// tier does not parse it: any later word naming git, gh or another wrapper
+// is read as the command it runs. Each maps to its options whose value is a
+// command string it runs.
+var wrappers = map[string][]string{
+	"env": {"-S", "--split-string"}, "command": nil, "builtin": nil, "exec": nil, "nohup": nil, "nice": nil,
+	"timeout": nil, "xargs": nil, "sudo": nil, "doas": nil, "stdbuf": nil, "ionice": nil, "setsid": nil,
+	"time": nil, "chronic": nil, "taskset": nil, "chrt": nil, "unbuffer": nil,
+	"flock": {"-c", "--command"}, "script": {"-c", "--command"},
 }
 
-// unwrap finds where the command a chain of wrappers runs begins: past each
-// wrapper's options, env's assignments and timeout's duration.
-func unwrap(args []*syntax.Word) int {
-	i := 0
-	for i < len(args) {
-		name, ok := literal(args[i])
-		if !ok {
-			return i
-		}
-		base := path.Base(name)
-		valued, wrap := wrappers[base]
-		if !wrap {
-			return i
-		}
-		i++
-		duration := base == "timeout"
-	words:
-		for i < len(args) {
-			raw := leadingText(args[i])
-			switch {
-			case raw == "--":
-				i++
-				break words
-			case strings.HasPrefix(raw, "-"):
-				if len(raw) == 2 && strings.ContainsRune(valued, rune(raw[1])) {
-					i++
-				}
-				i++
-				continue
-			}
-			w, ok := literal(args[i])
-			switch {
-			case ok && base == "env" && strings.Contains(w, "="):
-				i++
-			case ok && duration:
-				duration = false
-				i++
-			default:
-				break words
-			}
-		}
-	}
-	return i
-}
+// outward finds an outward act in a command, behind any path or wrapper: a
+// push or mail from git, a write from gh. It asks where a word it cannot read
+// could be the act's own.
+func outward(c *syntax.CallExpr) *engine.Verdict { return act(c.Args) }
 
-// leadingText is a word's first part as written when that part is plain
-// text, so an option word reads as one whatever follows it.
-func leadingText(w *syntax.Word) string {
-	if len(w.Parts) > 0 {
-		if l, ok := w.Parts[0].(*syntax.Lit); ok {
-			return l.Value
-		}
-	}
-	return ""
-}
-
-// outward finds an outward act in a command, behind any wrapper or path: a
-// push or mail from git, a write from gh. It reads past words it cannot read
-// only where they cannot be the act's own words, and asks where they could
-// be.
-func outward(c *syntax.CallExpr) *engine.Verdict {
-	start := unwrap(c.Args)
-	if start >= len(c.Args) {
+func act(args []*syntax.Word) *engine.Verdict {
+	if len(args) == 0 {
 		return nil
 	}
-	args := c.Args[start:]
 	name, ok := literal(args[0])
 	if !ok {
 		return nil
 	}
-	switch path.Base(name) {
+	base := path.Base(name)
+	if strs, wrap := wrappers[base]; wrap {
+		return wrapped(args[1:], strs)
+	}
+	switch base {
 	case "git":
-		for i := 1; i < len(args); i++ {
-			w, ok := literal(args[i])
-			switch {
-			case !ok:
-				return ask("git's subcommand is not literal, so the parser tier cannot tell whether it pushes")
-			case slices.Contains(gitValued, w):
-				i++
-			case strings.HasPrefix(w, "-"):
-			default:
-				if v, out := outwardActs["git "+w]; out {
-					return refuse("git "+w, v)
-				}
-				return nil
-			}
-		}
+		return gitAct(args)
 	case "gh":
 		return ghAct(args)
+	}
+	return nil
+}
+
+// wrapped reads what a wrapper runs: a command string one of its options
+// gives, and every later word naming git, gh or a wrapper. A refusal
+// anywhere wins over an ask.
+func wrapped(args []*syntax.Word, strs []string) *engine.Verdict {
+	var asked *engine.Verdict
+	for i := range args {
+		w, ok := literal(args[i])
+		if !ok {
+			continue
+		}
+		var v *engine.Verdict
+		if s, has, readable := commandString(w, args, i, strs); has {
+			v = ask("a wrapper runs a command string the parser tier cannot read")
+			if readable {
+				v = inString(s)
+			}
+		} else if _, wrap := wrappers[path.Base(w)]; wrap || path.Base(w) == "git" || path.Base(w) == "gh" {
+			v = act(args[i:])
+		}
+		switch {
+		case v == nil:
+		case v.Outcome == engine.Deny:
+			return v
+		case asked == nil:
+			asked = v
+		}
+	}
+	return asked
+}
+
+// commandString reads the command string a wrapper option at args[i] gives:
+// whether w is such an option, and whether its value is literal.
+func commandString(w string, args []*syntax.Word, i int, strs []string) (s string, has, readable bool) {
+	for _, o := range strs {
+		long := strings.HasPrefix(o, "--")
+		switch {
+		case w == o:
+			if i+1 >= len(args) {
+				return "", true, false
+			}
+			s, ok := literal(args[i+1])
+			return s, true, ok
+		case long && strings.HasPrefix(w, o+"="):
+			return w[len(o)+1:], true, true
+		case !long && len(w) > len(o) && strings.HasPrefix(w, o):
+			return w[len(o):], true, true
+		}
+	}
+	return "", false, false
+}
+
+// inString finds an outward act in a command string a wrapper or an alias
+// runs.
+func inString(s string) *engine.Verdict {
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s), "")
+	if err != nil {
+		return ask("a command string does not parse as shell")
+	}
+	return acts(f)
+}
+
+// acts finds an outward act anywhere under n, a substitution or a subshell
+// among the places: the first refusal, or else the first ask.
+func acts(n syntax.Node) *engine.Verdict {
+	var denied, asked *engine.Verdict
+	syntax.Walk(n, func(n syntax.Node) bool {
+		if c, ok := n.(*syntax.CallExpr); ok {
+			switch v := outward(c); {
+			case v == nil:
+			case v.Outcome == engine.Deny:
+				denied = v
+			case asked == nil:
+				asked = v
+			}
+		}
+		return denied == nil
+	})
+	if denied != nil {
+		return denied
+	}
+	return asked
+}
+
+// gitAct reads git's subcommand past its global options, following an alias
+// a -c option defines.
+func gitAct(args []*syntax.Word) *engine.Verdict {
+	aliases, unread := map[string]string{}, map[string]bool{}
+	setting := func(opt, v string) {
+		key, val, _ := strings.Cut(v, "=")
+		name, ok := strings.CutPrefix(strings.ToLower(key), "alias.")
+		switch {
+		case !ok:
+		case opt == "-c":
+			aliases[name] = val
+		default:
+			unread[name] = true
+		}
+	}
+	for i := 1; i < len(args); i++ {
+		w, ok := literal(args[i])
+		switch {
+		case !ok:
+			return ask("git's subcommand is not literal, so the parser tier cannot tell whether it pushes")
+		case w == "-c" || w == "--config-env":
+			if i+1 < len(args) {
+				if v, ok := literal(args[i+1]); ok {
+					setting(w, v)
+				}
+			}
+			i++
+		case strings.HasPrefix(w, "--config-env="):
+			setting("--config-env", strings.TrimPrefix(w, "--config-env="))
+		case slices.Contains(gitValued, w):
+			i++
+		case strings.HasPrefix(w, "-"):
+		default:
+			if v, out := outwardActs["git "+w]; out {
+				return refuse("git "+w, v)
+			}
+			if a, ok := aliases[strings.ToLower(w)]; ok {
+				return gitAlias(w, a)
+			}
+			if unread[strings.ToLower(w)] {
+				return ask("git's alias " + w + " comes from the environment, which the parser tier does not read")
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// gitAlias judges what a git alias runs.
+func gitAlias(name, val string) *engine.Verdict {
+	if s, ok := strings.CutPrefix(val, "!"); ok {
+		if v := inString(s); v != nil && v.Outcome == engine.Deny {
+			return v
+		}
+		return ask("git's alias " + name + " runs a shell command the parser tier does not judge")
+	}
+	if f := strings.Fields(val); len(f) > 0 {
+		if v, out := outwardActs["git "+f[0]]; out {
+			return refuse("git "+name+", an alias of git "+f[0], v)
+		}
 	}
 	return nil
 }
@@ -617,11 +768,28 @@ func ghAPI(args []*syntax.Word) *engine.Verdict {
 			}
 		case strings.HasPrefix(w, "--method="):
 			method = strings.TrimPrefix(w, "--method=")
-		case strings.HasPrefix(w, "-X") && len(w) > 2:
-			method = w[2:]
-		case strings.HasPrefix(w, "-f"), strings.HasPrefix(w, "-F"),
-			strings.HasPrefix(w, "--field"), strings.HasPrefix(w, "--raw-field"), strings.HasPrefix(w, "--input"):
+		case strings.HasPrefix(w, "--field"), strings.HasPrefix(w, "--raw-field"), strings.HasPrefix(w, "--input"):
 			return refuse("gh api with a field", "")
+		case strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--"):
+			// A short group: -i takes no value, and any other flag takes the
+			// rest of the word, or the next word, as its value.
+			for j := 1; j < len(w); j++ {
+				switch w[j] {
+				case 'i':
+					continue
+				case 'f', 'F':
+					return refuse("gh api with a field", "")
+				case 'X':
+					if j+1 < len(w) {
+						method = w[j+1:]
+					} else if i+1 < len(args) {
+						if method, ok = literal(args[i+1]); !ok {
+							return ask("gh api's method is not literal")
+						}
+					}
+				}
+				break
+			}
 		}
 		if method != "" && !strings.EqualFold(method, "GET") {
 			return refuse("gh api "+method, "")

@@ -13,7 +13,8 @@
 # session could have written (a build, a test run, a task runner and a commit
 # all do), so each of those asks where no sandbox holds it. A command whose
 # operands can make it write (git branch, git tag, git remote, uniq) is left
-# out.
+# out, as is gh's --jq, whose filter reads the process environment and the
+# tokens in it.
 cat	-	-n -b -s -A -v -E -T
 ls	-	-l -a -A -1 -R -h -d -t -r -S -F -la -al -lh -lah -ltr
 head	-	-n: -c:
@@ -37,11 +38,11 @@ git	ls-files	--others --exclude-standard -m -d -c -s --cached --modified --delet
 git	merge-base	--is-ancestor --fork-point
 git	cat-file	-t -s -e -p
 git	worktree list	--porcelain
-gh	pr view	--json: --jq: -R: --repo: --comments
-gh	pr list	--json: --jq: -R: --repo: --state: --limit: -L: --author: --head: --base:
+gh	pr view	--json: -R: --repo: --comments
+gh	pr list	--json: -R: --repo: --state: --limit: -L: --author: --head: --base:
 gh	pr diff	-R: --repo: --name-only
-gh	pr checks	-R: --repo: --json: --jq:
-gh	issue view	--json: --jq: -R: --repo: --comments
-gh	issue list	--json: --jq: -R: --repo: --state: --limit: -L: --label:
-gh	run view	--json: --jq: -R: --repo: --log-failed
-gh	run list	--json: --jq: -R: --repo: --limit: -L: --branch:
+gh	pr checks	-R: --repo: --json:
+gh	issue view	--json: -R: --repo: --comments
+gh	issue list	--json: -R: --repo: --state: --limit: -L: --label:
+gh	run view	--json: -R: --repo: --log-failed
+gh	run list	--json: -R: --repo: --limit: -L: --branch:
