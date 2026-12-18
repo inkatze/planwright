@@ -592,7 +592,7 @@ keep_base() {
     n=$((n + 1))
   done <"$scratch/diff"
   if [ "$n" -gt 0 ]; then
-    shown=$(path_list "$names")
+    shown=$(path_list "$names" | tr '\t' ' ')
     shown=${shown% }
     if ! (
       cd -- "$repo" || exit 1

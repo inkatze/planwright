@@ -76,6 +76,23 @@ exit 0
 EOF
 chmod +x "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit" "$HOOKS/commit-msg"
 
+# The same autofix reading NUL-separated names, so a path holding a tab or a
+# newline (which git quotes in a plain name list) is rewritten too.
+ZHOOKS="$SANDBOX/zhooks"
+mkdir -p "$ZHOOKS"
+cat >"$ZHOOKS/pre-commit" <<'EOF'
+#!/bin/bash
+git diff --cached --name-only -z --diff-filter=ACM | while IFS= read -r -d '' f; do
+  case $f in
+    *.fmt)
+      tr 'a-z' 'A-Z' <"$f" >"$f.fix" && mv "$f.fix" "$f" && git add -- "$f" || exit 1
+      ;;
+  esac
+done
+EOF
+cp "$ZHOOKS/pre-commit" "$ZHOOKS/pre-merge-commit"
+chmod +x "$ZHOOKS/pre-commit" "$ZHOOKS/pre-merge-commit"
+
 # fixture <name> — a bare origin with `main`, a seed clone to push from
 # (hook-free, as another team's already-landed history is), and a worker
 # clone on a task branch whose own commits run the fixture hooks. The worker
@@ -497,6 +514,32 @@ EOF
   echo "ok k9c: a merge of another base commit parks (13)"
 }
 
+# ---------------------------------------------------------------------------
+# A restored path holding a tab is named with a space in the kept record and
+# the trailer, so neither gains a field.
+# ---------------------------------------------------------------------------
+k10() {
+  fixture k10
+  set_knobs
+  git -C "$T/worker" config core.hooksPath "$ZHOOKS"
+  advance_main "tab${TAB}name.fmt" "from main, lower case"
+  gitc "$T/worker" fetch -q origin main
+  gitc "$T/worker" merge -q --no-commit --no-ff origin/main >/dev/null
+  run_sync --commit-merge "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k10: --commit-merge failed ($RC): $ERR"
+  [ "$(blob "$T/worker" "HEAD:tab${TAB}name.fmt")" = "$(blob "$T/worker" "origin/main:tab${TAB}name.fmt")" ] \
+    || fail "k10: the tab-named file was not committed as main has it"
+  [ "$(printf '%s\n' "$OUT" | awk -F"$TAB" '$1 == "kept" { print NF; exit }')" = 3 ] \
+    || fail "k10: the kept record does not hold three fields: $OUT"
+  case $(rec_text "$OUT" kept) in
+    *'tab name.fmt'*) ;;
+    *) fail "k10: the kept record does not name the path with a space: $OUT" ;;
+  esac
+  ! gitc "$T/worker" log -1 --format=%B | grep '^Planwright-Base-Kept:' | grep -q "$TAB" \
+    || fail "k10: the trailer carries a raw tab: $(gitc "$T/worker" log -1 --format=%B)"
+  echo "ok k10: a tab in a restored path is a space in the kept record and trailer"
+}
+
 k0
 k1
 k1b
@@ -508,4 +551,5 @@ k6
 k7
 k8
 k9
+k10
 echo "all converge-sync keep-base tests passed"
