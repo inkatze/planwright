@@ -11,22 +11,23 @@ import (
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
-// worker gives the store at dir a worker's row, as its launch would.
-func worker(t *testing.T, dir, id string) {
+// worker gives the store at dir the fixture worker's row, as its launch
+// would.
+func worker(t *testing.T, dir string) {
 	t.Helper()
 	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.PutSession(t.Context(), store.Session{ID: id, Type: call.HeadlessWorker, Program: "alpha",
+	if err := s.PutSession(t.Context(), store.Session{ID: workerID, Type: call.HeadlessWorker, Program: "alpha",
 		Branch: "planwright/alpha/task-1", Worktree: "/w/unit"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func payload(id, tool, input string) string {
-	return `{"session_id":"` + id + `","hook_event_name":"PreToolUse","tool_name":"` + tool + `","tool_use_id":"toolu_1","cwd":"/w/unit","tool_input":` + input + `}`
+func payload(tool, input string) string {
+	return `{"session_id":"` + workerID + `","hook_event_name":"PreToolUse","tool_name":"` + tool + `","tool_use_id":"toolu_1","cwd":"/w/unit","tool_input":` + input + `}`
 }
 
 const workerID = "6c1c7e0e-5b1e-4f0e-9a51-6f3c2a8f1d10"
@@ -35,8 +36,8 @@ const workerID = "6c1c7e0e-5b1e-4f0e-9a51-6f3c2a8f1d10"
 // hook, in shadow, still answers the harness nothing.
 func TestARoutineCallIsAllowedAndLogged(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
-	worker(t, dir, workerID)
-	rc, out, errw := hook(t, payload(workerID, "Bash", `{"command":"git status --short"}`), "pretooluse", "--store", dir, "--root", settingsRoot(t))
+	worker(t, dir)
+	rc, out, errw := hook(t, payload("Bash", `{"command":"git status --short"}`), "pretooluse", "--store", dir, "--root", settingsRoot(t))
 	if rc != exitOK || out != "" || errw != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", rc, out, errw)
 	}
@@ -55,9 +56,9 @@ func TestARoutineCallIsAllowedAndLogged(t *testing.T) {
 // refused with its path, the asking session's kind, in the log.
 func TestAQuestionRefusalLogsItsPath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
-	worker(t, dir, workerID)
+	worker(t, dir)
 	ask := `{"questions":[{"question":"May I run ` + "`mise run test`" + `?","header":"Tests","multiSelect":false,"options":[{"label":"Yes","description":"runs the tests"},{"label":"No","description":"skips them"}]}]}`
-	rc, _, errw := hook(t, payload(workerID, "AskUserQuestion", ask), "pretooluse", "--store", dir, "--root", questionRoot(t))
+	rc, _, errw := hook(t, payload("AskUserQuestion", ask), "pretooluse", "--store", dir, "--root", questionRoot(t))
 	if rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}
@@ -73,9 +74,9 @@ func TestAQuestionRefusalLogsItsPath(t *testing.T) {
 func TestABadOperatorPolicyKeepsThePreviousOne(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "store")
-	worker(t, dir, workerID)
+	worker(t, dir)
 	root := settingsRoot(t)
-	gitStatus := payload(workerID, "Bash", `{"command":"git status --short"}`)
+	gitStatus := payload("Bash", `{"command":"git status --short"}`)
 	if rc, _, errw := hook(t, gitStatus, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}

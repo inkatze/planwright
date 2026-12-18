@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | hook | shadow | verb | verbs-live | pre-push-check | kickoff-publish | doctor")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | hook | shadow | verb | verbs-live | pre-push-check | kickoff-publish | doctor | kill-switch | guard")
 		return exitUsage
 	}
 	switch args[0] {
@@ -97,6 +97,10 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return prePushCheckCmd(ctx, args[1:], out, errw)
 	case "kickoff-publish":
 		return kickoffPublishCmd(ctx, args[1:], out, errw)
+	case "kill-switch":
+		return killSwitchCmd(ctx, args[1:], clk, out, errw)
+	case "guard":
+		return guardCmd(ctx, args[1:], clk, out, errw)
 	case "doctor":
 		return doctorCmd(ctx, args[1:], clk, out, errw)
 	}

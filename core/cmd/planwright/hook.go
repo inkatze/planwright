@@ -59,7 +59,11 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // registered are the slices whose live switches the mechanism holds.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
+	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine},
 }
+
+// engineGoLive is the task that turns the engine's switch on.
+const engineGoLive = "8.1"
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
 // decision but the live question check's return of a question. A failure
@@ -154,9 +158,12 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		},
 	}
 	if event == "pretooluse" {
-		if h.Questions, err = questions(b, *root, s); err != nil {
+		var m *liveswitch.Mechanism
+		if m, err = switches(*root, s); err != nil {
 			return errors.Join(err, s.Close())
 		}
+		h.Questions = questionsOver(b, *root, m)
+		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
@@ -169,15 +176,26 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 // read from root within what is left of the hook's time limit less the write
 // reserve, and the must-allow set read only when a refused question needs it.
 func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := liveswitch.New(s, liveswitch.Options{
+	m, err := switches(root, s)
+	if err != nil {
+		return nil, err
+	}
+	return questionsOver(b, root, m), nil
+}
+
+// switches is the live-switch mechanism over the store, with every
+// registered slice.
+func switches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 		MustAllow:   func() error { return mustAllowPasses(root) },
 	})
-	if err != nil {
-		return nil, err
-	}
+}
+
+// questionsOver is the question check over the mechanism m.
+func questionsOver(b budget, root string, m *liveswitch.Mechanism) *corehook.Questions {
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
 			left := b.left() - b.reserve
@@ -194,7 +212,7 @@ func questions(b budget, root string, s *store.Store) (*corehook.Questions, erro
 			cases, _, err := mustallow.Load()
 			return err == nil && mustallow.Holds(cases, c)
 		},
-	}, nil
+	}
 }
 
 // mustAllowPasses runs the must-allow check over the engine as built.
