@@ -37,8 +37,9 @@ next() { seq=$(printf '%03d' $(($(find "$dir" -name '[0-9]*.rec' | wc -l) + 1)))
 # another kind's name, and a file it never prints. phantom prints a record it
 # never wrote, and elsewhere one it wrote into a run the machine does not hold.
 # interleaved stands for another call writing into run 000002 while this
-# call's verb runs, and replant for a body that moves the cache aside and
-# plants records in a new one.
+# call's verb runs, replant for a body that moves the cache aside and
+# plants records in a new one, and swapworktree for one that puts a link to
+# another checkout in the worktree's place.
 record() {
   type=step name=step-$point
   case $step in
@@ -55,6 +56,11 @@ record() {
       mv "$wt/.claude/steps" "$wt/.claude/steps.aside"
       mkdir -p "$dir"
       printf 'type\tstep\nrun\t%s\npoint\t%s\nstep\tlint\noutcome\tpassed\n' "$run" "$point" >"$dir/001-step-$point.rec"
+      return
+      ;;
+    swapworktree)
+      mv "$wt" "$wt.real"
+      ln -s "$wt.victim" "$wt"
       return
       ;;
     forged) type=supersede name=fix-$point ;;
@@ -305,6 +311,37 @@ func TestARecordPlantedInAReplacedCacheIsSetAside(t *testing.T) {
 	}
 	if sr, err := f.st.StepRun(t.Context(), f.wt, run); err != nil || len(sr.Records) != 0 {
 		t.Errorf("the store took a planted record: %+v, %v", sr, err)
+	}
+}
+
+// A body that swaps the worktree for a link to another checkout fails the
+// call, and nothing in that checkout's cache is touched.
+func TestAWorktreeSwappedForALinkLeavesTheOtherCacheAlone(t *testing.T) {
+	t.Parallel()
+	f, run := runner(t)
+	victim := filepath.Join(f.wt+".victim", ".claude", "steps", "777777")
+	if err := os.MkdirAll(victim, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(victim, "001-step-pre-ci.rec"), []byte("type\tstep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.resolve(run, "pre-ci", command("swapworktree"))
+	rc, _, errw := f.run(StepRun, "--worktree", f.wt, "command", "--run", run, "--point", "pre-ci", "--step", "swapworktree")
+	if rc != exitFailed || !strings.Contains(errw, "was replaced while the call ran; nothing there was touched") {
+		t.Errorf("a call whose worktree was swapped: exit %d, %q", rc, errw)
+	}
+	entries, err := os.ReadDir(filepath.Dir(victim))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), foreign) {
+			t.Errorf("the other checkout's cache was touched: %s", e.Name())
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(victim, "001-step-pre-ci.rec")); err != nil {
+		t.Errorf("the other checkout's record moved: %v", err)
 	}
 }
 

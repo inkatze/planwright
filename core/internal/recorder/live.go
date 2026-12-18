@@ -26,6 +26,9 @@ func (c *call) live(ctx context.Context) int {
 	if err := c.locate(ctx); err != nil {
 		return c.fail(exitRefused, err)
 	}
+	if err := c.holdTree(); err != nil {
+		return c.fail(exitRefused, err)
+	}
 	if err := c.makeCache(); err != nil {
 		return c.fail(exitFailed, err)
 	}
@@ -48,7 +51,11 @@ func (c *call) live(ctx context.Context) int {
 	if err := c.sameCache(); err != nil {
 		// What stands at the cache's path now is reconciled like any other
 		// cache, so the records planted in it are set aside, and the call
-		// fails.
+		// fails. A worktree that is no longer the one the call found is left
+		// as it stands.
+		if terr := c.sameTree(); terr != nil {
+			return c.fail(exitFailed, errors.Join(err, terr))
+		}
 		_ = c.dir.Close()
 		c.dir = nil
 		_, rerr := c.cacheRoot()

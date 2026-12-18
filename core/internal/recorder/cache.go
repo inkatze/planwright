@@ -180,6 +180,30 @@ func (c *call) sameCache() error {
 	return nil
 }
 
+// holdTree remembers which directory the worktree is before a body runs.
+func (c *call) holdTree() error {
+	info, err := os.Lstat(c.worktree)
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%w: the worktree %s is no directory", steps.ErrUnreadable, c.worktree)
+	}
+	c.tree = info
+	return err
+}
+
+// sameTree refuses a worktree path that no longer names the directory
+// holdTree found: what stands there now belongs to no one this call may
+// touch.
+func (c *call) sameTree() error {
+	info, err := os.Lstat(c.worktree)
+	if err != nil {
+		return fmt.Errorf("%w: %w", steps.ErrUnreadable, err)
+	}
+	if c.tree == nil || !os.SameFile(c.tree, info) {
+		return fmt.Errorf("%w: the worktree %s was replaced while the call ran; nothing there was touched", steps.ErrUnreadable, c.worktree)
+	}
+	return nil
+}
+
 // recordFiles reads the record files of a run directory of the cache in
 // sequence order. A missing directory holds none.
 func recordFiles(r *os.Root, run string) (map[string][]byte, []string, error) {

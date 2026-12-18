@@ -110,6 +110,9 @@ type call struct {
 	// changed cache entry is another call's: from the call's last mark to
 	// the reconcile reading the entry.
 	since, until time.Time
+	// tree is the worktree directory as the call found it before any body
+	// ran.
+	tree os.FileInfo
 }
 
 // Run answers one call of a script and returns its exit code.
