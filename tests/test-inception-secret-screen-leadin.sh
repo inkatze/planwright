@@ -92,8 +92,8 @@ stubs="$tmp/stubs"
 mkdir -p "$stubs/gl-model" "$stubs/tools"
 
 # A model of gitleaks as the screen drives it, from probes of 8.30.0: `dir`
-# skips a file carrying a binary format's marker where gitleaks looks for one
-# and flags a private-key header in any other, and a password assignment in a
+# skips a file its default path allowlist covers (an .svg) or carrying a
+# binary format's marker where gitleaks looks for one, and flags a private-key header in any other, and a password assignment in a
 # file named .tf; a staged scan passes. Each start is logged beside it, so a
 # case can show the stub ran.
 # The screen cases run against it, so they hold on a host without gitleaks,
@@ -123,6 +123,7 @@ at() { dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null; }
 [ -z "$report" ] || : >"$report"
 hit=0
 for f in $(find "$target" -type f); do
+  case $f in *.svg) continue ;; esac
   [ "$(at "$f" 257 5)" = ustar ] && continue
   [ "$(at "$f" 32769 5)" = CD001 ] && continue
   case $(at "$f" 0 4) in %PDF | MZ*) continue ;; esac
@@ -196,6 +197,7 @@ hide_key_in_brief() {
 }
 
 marked_line 257 ustar >"$tmp/tar-marker.txt"
+cp "$tmp/tar-marker.txt" "$tmp/logo.svg"
 marked_line 32769 CD001 >"$tmp/iso-marker.txt"
 printf '%%PDF-1.4 notes\n%s\n' "$pk_line" >"$tmp/pdf-marker.txt"
 printf 'MZ notes\n%s\n' "$pk_line" >"$tmp/mz-marker.txt"
@@ -235,6 +237,11 @@ screen_cases() {
   screen "$2" "$tmp/marked.tf"
   assert_eq "$1: a name-keyed password behind the tar marker is refused (exit 1)" 1 "$rc"
   assert_not_contains "$1: the name-keyed refusal never echoes the password" "$tf_pw" "$out"
+  # Its own name hides it from gitleaks and its marker hides the plain-name
+  # copy, so only the lead-in on that copy reads the key.
+  screen "$2" "$tmp/logo.svg"
+  assert_eq "$1: a key behind the tar marker in an allowlisted name is refused (exit 1)" 1 "$rc"
+  assert_not_contains "$1: the allowlisted-name refusal never echoes the key" "$pk_body" "$out"
   screen "$2" "$tmp/clean.txt" "$tmp/tar-marker.txt"
   assert_eq "$1: the marked file is refused as the second of two paths (exit 1)" 1 "$rc"
   screen "$2" "$tmp/tar-marker-clean.txt"
