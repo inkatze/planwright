@@ -1057,10 +1057,12 @@ requests to a later scan. `answer` delivers the
 operator's recorded answer as the control_response. A worker that is alive
 but in which no process still holds its input pipe open for reading would
 block that write's open, with the worker's journal lock held and every later
-answer refused as lock-busy, so the write is
+answer refused as lock-busy, so the open is
 given up after `fleet_input_write_timeout_seconds`: exit 4, a
 message naming the worker and "input pipe has no reader", nothing written, the
-lock released and the request still pending. The remedy is a `relaunch` of the
+lock released and the request still pending. Only the open is bounded: once a
+reader holds the pipe, the frame is written whole however slowly it drains,
+since a frame cut short would run into the next one. The remedy is a `relaunch` of the
 worker, whose resumed session asks the request again. A `steer` gives up the
 same way. Until the bound runs out the lock stays held, so another `answer` or
 `steer` to that worker in the meantime waits out the lock's own budget (about

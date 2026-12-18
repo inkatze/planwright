@@ -175,9 +175,10 @@
 # a different request. An answer whose frame fails frame_check writes nothing
 # and leaves the request pending (exit 2), so a corrected answer can land. So
 # does one whose worker is alive but whose input pipe no process holds open
-# for reading: the write
+# for reading: the open
 # is given up after fleet_input_write_timeout_seconds, the lock released, exit
 # 4, rather than blocking with the lock held and every later answer refused.
+# Once open, the frame is written whole, never cut short.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
@@ -1091,7 +1092,7 @@ is_permission_result() {
     }'
 }
 
-# input_write_bound — fleet_input_write_timeout_seconds: how long a write into
+# input_write_bound — fleet_input_write_timeout_seconds: how long the open of
 # a worker's input pipe may take before it is given up.
 input_write_bound() {
   iw_v=$(/bin/sh "$script_dir/resolve-config-knob.sh" --key fleet_input_write_timeout_seconds \
@@ -1100,45 +1101,52 @@ input_write_bound() {
   printf '%s\n' "$iw_v"
 }
 
-# fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing and
-# copy the frame through it, giving up after <secs>; an empty <frame-file>
-# writes nothing, the open alone being the probe. 0 done; 4 the open never
-# completed, so nothing was written: no process reads the pipe; 1 the open
-# failed, or the write failed or was cut short, so part of the frame may be in
-# the pipe.
+# fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing,
+# giving up on the open after <secs>, then copy the frame through it; an empty
+# <frame-file> writes nothing, the open alone being the probe. 0 done; 4 the
+# open never completed, so nothing was written: no process reads the pipe; 1
+# the open failed, or the write failed, so part of the frame may be in the
+# pipe.
 #
 # Opening a fifo with no reader blocks, and the supervisor's own held write end
 # is no reader, so a worker that stopped reading its stdin would otherwise hold
-# the caller, and the journal lock it holds, forever. The writer runs in the
-# background under a watchdog that kills it at the bound. It removes the marker
-# once its open returns, which tells a pipe nobody reads (safe to retry) from a
-# write cut short, and it execs cat so the kill reaches the process blocked in
-# the write rather than a shell that would leave it behind to finish later.
+# the caller, and the journal lock it holds, forever. Only the open is bounded:
+# a write cut short would leave a frame missing its newline, which runs into
+# the next frame and corrupts both, so once open the copy waits on the reader
+# as any write does. The writer runs in the background under a watchdog, and
+# the two race to claim the marker by renaming it: the writer once its open
+# returns, before it writes a byte, the watchdog at the bound, before it kills.
+# Exactly one rename wins, so the watchdog never kills a writer that has begun
+# to write, and a watchdog claim means nothing was written. A marker gone with
+# neither claim (scratch cleared under it) cannot tell an open from a wait, so
+# the watchdog kills, and the writer, its own claim failing, writes nothing.
 fifo_send_bounded() {
   fb_mark=$(mktemp "${TMPDIR:-/tmp}/fleet-streamjson-open.XXXXXX") || return 1
   if [ -n "$2" ]; then
-    (exec 4>>"$1" && rm -f "$fb_mark" && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
+    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w" && exec cat "$2" >&4) </dev/null >/dev/null 2>&1 &
   else
-    (exec 4>>"$1" && rm -f "$fb_mark") </dev/null >/dev/null 2>&1 &
+    (exec 4>>"$1" && mv "$fb_mark" "$fb_mark.w") </dev/null >/dev/null 2>&1 &
   fi
   fb_w=$!
   (
     trap 'kill "${fb_s:-}" 2>/dev/null; exit 0' TERM
     sleep "$3" &
     fb_s=$!
-    wait "$fb_s" && kill -KILL "$fb_w" 2>/dev/null
+    wait "$fb_s" || exit 0
+    if mv "$fb_mark" "$fb_mark.t" || [ ! -e "$fb_mark.w" ]; then
+      kill -KILL "$fb_w"
+    fi
   ) </dev/null >/dev/null 2>&1 &
   fb_d=$!
   wait "$fb_w"
   fb_rc=$?
   kill "$fb_d" 2>/dev/null
   wait "$fb_d" 2>/dev/null
-  fb_open=1
-  [ ! -e "$fb_mark" ] || fb_open=0
-  rm -f "$fb_mark"
-  [ "$fb_rc" != 0 ] || return 0
-  [ "$fb_open" = 1 ] || [ "$fb_rc" -le 128 ] || return 4
-  return 1
+  fb_out=1
+  [ ! -e "$fb_mark.t" ] || fb_out=4
+  [ "$fb_out" = 4 ] || [ "$fb_rc" != 0 ] || fb_out=0
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t"
+  return "$fb_out"
 }
 
 # frame_send <dir> <frame-file> — the one writer into a live worker's stdin,
@@ -1151,7 +1159,7 @@ fifo_send_bounded() {
 # The frame is judged first so the liveness probe sits next to the open it
 # guards: a fifo with no reader blocks its opener, so a dead supervisor or
 # worker must become a verdict, never a wait. A worker that dies between the
-# probe and the open, or lives on with its stdin closed, meets the write's
+# probe and the open, or lives on with its stdin closed, meets the open's
 # bound instead. The `-p` test is also what keeps `>>` from creating a regular
 # file where a close just removed the fifo.
 frame_send() {

@@ -11,6 +11,8 @@
 #       does not flag a worker whose pipe is read.
 #   r3: an answer to a worker whose pipe is read lands as before.
 #   r4: `steer` gives up the same way, exit 4, nothing written.
+#   r5: a reader that holds the pipe open but drains it late still gets the
+#       whole frame: only the open is bounded, never the write.
 #
 # Hermetic: stub workers built by hand (no worker is launched), this suite's
 # shell standing in for the supervisor and worker pids and holding the pipe's
@@ -192,5 +194,41 @@ bounded "$tmp/r4.out" "$tmp/r4.err" senv "$home" "$tmp" "$knob" -- steer sjr4 --
 lock_free "$w" || fail "r4: the journal lock must be free after the bound"
 release_writer
 echo "ok: r4 a readerless input pipe ends a steer within the bound, nothing written"
+
+# ---------------------------------------------------------------------------
+# r5: a reader that holds the pipe open but drains it only after the bound
+#     still gets the whole frame, once, newline-terminated.
+# ---------------------------------------------------------------------------
+home="$tmp/h5"
+w=$(stub_worker "$home" sjr5)
+big=$(head -c 65400 /dev/zero | tr '\0' a)
+printf '{"behavior":"allow","updatedInput":{"file_path":"/x/y.txt","content":"%s"}}\n' "$big" >"$tmp/r5.resp"
+sh -c 'sleep 3; exec cat' <"$w/in.fifo" >"$tmp/r5.got" 8>&- &
+reader_pid=$!
+hold_writer "$w/in.fifo"
+# Fill a 64 KiB pipe buffer with one line first, so the answer's write has to
+# wait on the reader. A `cat` that splices (uutils) grows the pipe instead of
+# waiting, so the frame copy goes through plain dd writes, which wait on any
+# host; every other `cat` call is the real one.
+printf '%s\n' "$(head -c 65535 /dev/zero | tr '\0' j)" >&8
+mkdir -p "$tmp/r5bin"
+cat >"$tmp/r5bin/cat" <<EOF
+#!/bin/sh
+case \${1:-} in
+  */.frame.*) exec dd if="\$1" bs=4096 2>/dev/null ;;
+esac
+exec $(command -v cat) "\$@"
+EOF
+chmod +x "$tmp/r5bin/cat"
+bounded "$tmp/r5.out" "$tmp/r5.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r5bin:$PATH" -- \
+  answer sjr5 "$req_perm" --response-file "$tmp/r5.resp"
+[ "$bounded_rc" = 0 ] || fail "r5: an answer to an open but slow reader must land, got $bounded_rc: $(cat "$tmp/r5.err")"
+grep -qx "answered sjr5 $req_perm" "$tmp/r5.out" || fail "r5: the answer must report answered, got: $(cat "$tmp/r5.out")"
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ "$(wc -l <"$tmp/r5.got" | tr -d ' ')" = 2 ] || fail "r5: the filler and exactly one whole frame line must reach the reader"
+tail -n 1 "$tmp/r5.got" | jq -e --arg id "$req_perm" '.response.request_id == $id' >"$tmp/r5.jq" 2>&1 \
+  || fail "r5: the frame that reached the reader is not one whole control_response"
+echo "ok: r5 only the open is bounded: a slow reader still gets the whole frame"
 
 assert_nothing_left_running
