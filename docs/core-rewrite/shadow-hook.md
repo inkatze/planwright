@@ -1,13 +1,14 @@
 # The shadow hook
 
-While the core's decision engine is being built, it runs beside the shell
+While the core's decision engine is in shadow, it runs beside the shell
 guards and decides nothing: at every tool call it works out what it would
 answer, writes that to its decision log, and says nothing to the harness. The
 shell guards still decide every call, so no session's permission outcome
 changes, save one: once the question check's live switch is on, a question
 bound for the operator that fails the check is returned to its session (see
 [The question check](#the-question-check)). The log is what a later go-live
-is judged on (core-rewrite REQ-H1.5).
+is judged on (core-rewrite REQ-H1.5), and the engine answers only once its own
+live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch)).
 
 ## Where it is registered
 
@@ -111,6 +112,61 @@ with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
 never shown to the operator. Once that answer is written the executable exits
 0 whatever else failed in the call, naming the failure on stderr, so the
 entry passes the answer on.
+
+## Routine classes
+
+The engine allows with no prompt the calls a routine class names: read-only
+`git` and `gh`, writes landing in the session's worktree or scratch
+directory, planwright's own record scripts and record verb, the project's
+checks run from its worktree, replies on a thread only automated reviewers
+have posted in, and questions to the operator (core-rewrite REQ-E1.1). The
+classes are data, in `config/routine-classes.json`; a `routine-classes.json`
+in the core's data home (the directory holding its store) replaces it whole,
+which is how an operator tunes them without a code change.
+
+The floor judges every call first, so no class can allow one of its acts. A
+class entry the floor holds or may hold is refused when the file loads, and a
+file that does not load (malformed, or naming a floor act) leaves the last
+good policy, kept in the store, in force; the hook call then fails with the
+reason on stderr, still deciding and logging under the kept policy. A shell
+call matches only as literal words, commands joined by `&&` or newlines, with
+no expansion, redirect, assignment or pipe, and every command in it must
+match. An allowed call is logged with tier `parser` and the class as its
+class.
+
+The same tier returns to its session a question bound for the operator that
+holds a command (a fenced block, or a code span that reads as a command with
+an argument) the floor does not hold for the asking session: the session can
+run it itself. The refusal carries its path, `session:<kind>`, as every
+engine refusal outside the floor does (core-rewrite REQ-D1.16).
+
+## The engine's switch and the kill switch
+
+The engine is a slice of its own, `engine`, with a `permission` switch that is
+off when merged ([live-switch.md](live-switch.md)). Every decision from a
+session of a known type goes into its shadow record, an allow of a floor act
+marking the window unclean, and the version it records is the build and the
+routine policy's digest, so a policy edit returns the engine to shadow. Once
+the switch is on for a session's program the hook answers the harness with
+the engine's decision, allow, deny or ask; a question the question check
+returns is answered in its place. The entry script still passes on only a
+one-line refusal, so until its go-live task widens that, only the engine's
+denials reach the harness.
+
+The kill switch returns every session to the shell path in one act
+(core-rewrite REQ-H1.3): `planwright kill-switch throw --approval <record>
+--commit <sha>` throws it, and `reset` returns it, each only on an operator
+approval record naming that act, target `core` and the commit; `status`
+prints it. Thrown, the engine stays in shadow whatever its switch says and
+the floor still denies in the log. A kill switch that cannot be read counts
+as thrown.
+
+`planwright guard <name> -- <command>` runs a shell guard on the hook payload
+and logs its answer beside the engine's for the same call, with tier
+`shell-guard` and the guard's name as class. While the engine is live the
+guard only logs and blocks nothing (core-rewrite REQ-D1.13); in shadow, with
+the kill switch thrown, or when the core cannot log, the guard's own answer
+is passed on. No hook routes a guard through it yet.
 
 ## A call the harness refused
 

@@ -99,8 +99,9 @@ go-live. Neither stops a switch back off or back to the trial.
 
 ## What it does not do yet
 
-The executable builds the mechanism only in `planwright hook pretooluse`, for
-the question check, which calls `Rebase`, `Observe` and `Live`; no command
-calls `Evaluate` or `Act` yet. Reports are stored for delivery, which the
+The executable builds the mechanism only in `planwright hook pretooluse`
+and `planwright guard`, for the question check and the engine's own slice
+(`engine`, go-live task 8.1, window `core_shadow_window_engine`), which call
+`Rebase`, `Observe` and `Live`; no command calls `Evaluate` or `Act` yet. Reports are stored for delivery, which the
 engine's supervisor and service mode add. The store itself is write-denied to
 sessions by the sandbox profile, not by this package.
