@@ -380,7 +380,7 @@ printf '%s\n' 13 14 >"$tmp/edge.ms"
 printf '%s\n' 14 14 >"$tmp/over.ms"
 run_h judge "$tmp/shell4.ms" "$tmp/edge.ms"
 [ "$rc" = 0 ] || fail "judge, even count at the limit: exit $rc: $(cat "$tmp/out" "$tmp/err")"
-grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	within' "$tmp/out" \
+grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	allowed	2.000	within' "$tmp/out" \
   || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
 run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
 [ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
@@ -389,6 +389,18 @@ printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
 printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
 run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
 [ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
+# A shell spread narrower than the floor, 5% of the shell median, gives way to
+# it: a quiet runner's spread is narrower than the noise between two runs.
+printf '%s\n' 100 100 100 100 101 >"$tmp/tight.ms"
+printf '%s\n' 104 105 105 105 106 >"$tmp/atfloor.ms"
+printf '%s\n' 105 106 106 106 107 >"$tmp/pastfloor.ms"
+run_h judge "$tmp/tight.ms" "$tmp/atfloor.ms"
+[ "$rc" = 0 ] || fail "judge, core at the floor past a tight spread: exit $rc: $(cat "$tmp/out")"
+grep -q 'shell-median	100.000	shell-spread	0.000	core-median	105.000	allowed	5.000	within' "$tmp/out" \
+  || fail "judge, core at the floor: wrong row: $(cat "$tmp/out")"
+run_h judge "$tmp/tight.ms" "$tmp/pastfloor.ms"
+[ "$rc" = 1 ] || fail "judge, core past the floor: exit $rc, want 1: $(cat "$tmp/out")"
+grep -q 'allowed	5.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
 for bad in x -1 1e3 .5 ''; do
   printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
   run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
@@ -412,13 +424,30 @@ hook_slice "$r" slow "$original" "sleep 0.05; $original"
 run_h speed --root "$r" "$r/core/compare/slow"
 [ "$rc" = 1 ] || fail "speed, slower hook: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'slow/words	.*slower' "$tmp/out" || fail "speed, slower hook: no slower row: $(cat "$tmp/out")"
+# A case judged slower is measured again, three measurements in all, and
+# fails only when each one is slower: a burst of load on a shared runner lands
+# on one measurement, a slower core on every one.
+[ "$(grep -c 'slow/words	.*slower' "$tmp/out")" = 3 ] || fail "speed, slower hook: not judged slower three times: $(cat "$tmp/out")"
+: >"$tmp/burst.calls"
+: >"$tmp/burst.shell"
+# Both sides count their calls, so they differ only in the first
+# measurement's sleep (its warm-up and timed runs: the first 22 calls).
+hook_slice "$r" burst "echo >>'$tmp/burst.shell'; [ \$((\$(wc -l <'$tmp/burst.shell'))) -gt 0 ] || sleep 0.05; $original" \
+  "echo >>'$tmp/burst.calls'; [ \$((\$(wc -l <'$tmp/burst.calls'))) -gt 22 ] || sleep 0.05; $original"
+run_h speed --root "$r" "$r/core/compare/burst"
+[ "$rc" = 0 ] || fail "speed, a core slower on its first measurement alone: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'burst/words	.*slower' "$tmp/out" || fail "speed, a burst: the first measurement was not judged slower: $(cat "$tmp/out")"
+grep -Eq 'burst/words	.*	(within|faster)$' "$tmp/out" || fail "speed, a burst: no passing measurement: $(cat "$tmp/out")"
+grep -q 'burst/words: slower on measurement 1 of 3, measuring again' "$tmp/err" \
+  || fail "speed, a burst: the measuring again was not said: $(cat "$tmp/err")"
 hook_slice "$r" broken "$original" 'exit 1'
 run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
 grep -q 'broken/words' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
 # Each side runs the fixed run count plus the one warm-up, the two sides in
-# turns; the verdict on two equal sides is noise, so only the order is checked.
+# turns; the verdict on two equal sides is noise, so only the order is
+# checked, a measurement taken again repeating it whole.
 hook_slice "$r" count "echo s >>'$tmp/order'; $original" "echo c >>'$tmp/order'; $original"
 run_h speed --root "$r" "$r/core/compare/count"
 want_order=''
@@ -428,7 +457,10 @@ while [ "$i" -lt 22 ]; do
   i=$((i + 1))
 done
 got_order=$(tr -d '\n' <"$tmp/order")
-[ "$got_order" = "$want_order" ] || fail "speed: the sides did not run 22 times each in turns: $got_order"
+case $got_order in
+  "$want_order" | "$want_order$want_order" | "$want_order$want_order$want_order") ;;
+  *) fail "speed: the sides did not run 22 times each in turns: $got_order" ;;
+esac
 # A core that fails only after its first call is caught too.
 hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; : >'$tmp/flaky.ran'; $original"
 run_h speed --root "$r" "$r/core/compare/flaky"
