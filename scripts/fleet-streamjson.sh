@@ -1150,7 +1150,8 @@ fifo_send_bounded() {
     fi
   ) </dev/null >/dev/null 2>&1 &
   fb_d=$!
-  wait "$fb_w"
+  # dash reports a killed child on stderr as `Killed`; the verdict says it.
+  wait "$fb_w" 2>/dev/null
   fb_rc=$?
   kill "$fb_d" 2>/dev/null
   wait "$fb_d" 2>/dev/null

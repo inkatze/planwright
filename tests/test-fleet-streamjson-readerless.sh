@@ -114,6 +114,7 @@ took=$(($(date +%s) - start))
 { grep -q 'sjr1' "$tmp/r1.err" && grep -q 'input pipe has no reader' "$tmp/r1.err"; } \
   || fail "r1: the message must name the worker and the readerless pipe, got: $(cat "$tmp/r1.err")"
 [ ! -s "$tmp/r1.out" ] || fail "r1: a failed answer must print nothing on stdout, got: $(cat "$tmp/r1.out")"
+! grep -q 'Killed' "$tmp/r1.err" || fail "r1: the reaped writer must not leave a shell 'Killed' line, got: $(cat "$tmp/r1.err")"
 lock_free "$w" || fail "r1: the journal lock must be free after the bound"
 [ "$(journal_reads "$w")" = pending ] || fail "r1: the request must stay pending, journal reads: $(journal_reads "$w")"
 
@@ -139,6 +140,7 @@ bounded "$tmp/r2.out" "$tmp/r2.err" senv "$home" "$tmp" "$knob" -- pending sjr2
 [ "$bounded_rc" = 0 ] || fail "r2: pending must exit 0, got $bounded_rc: $(cat "$tmp/r2.err")"
 grep -qx "== sjr2 $req_perm Write" "$tmp/r2.out" || fail "r2: the request header is missing, got: $(cat "$tmp/r2.out")"
 grep -q '^-- input pipe has no reader' "$tmp/r2.out" || fail "r2: pending must flag the readerless pipe, got: $(cat "$tmp/r2.out")"
+[ ! -s "$tmp/r2.err" ] || fail "r2: pending must print nothing on stderr, got: $(cat "$tmp/r2.err")"
 lock_free "$w" || fail "r2: pending must take no lock"
 release_writer
 
@@ -195,6 +197,7 @@ bounded "$tmp/r4.out" "$tmp/r4.err" senv "$home" "$tmp" "$knob" -- steer sjr4 --
 { grep -q 'sjr4' "$tmp/r4.err" && grep -q 'input pipe has no reader' "$tmp/r4.err"; } \
   || fail "r4: the message must name the worker and the readerless pipe, got: $(cat "$tmp/r4.err")"
 [ ! -e "$w/steers" ] || fail "r4: an undelivered steer must leave no receipt"
+! grep -q 'Killed' "$tmp/r4.err" || fail "r4: the reaped writer must not leave a shell 'Killed' line, got: $(cat "$tmp/r4.err")"
 lock_free "$w" || fail "r4: the journal lock must be free after the bound"
 release_writer
 echo "ok: r4 a readerless input pipe ends a steer within the bound, nothing written"
