@@ -560,6 +560,35 @@ line.fmt"
   echo "ok k11: a newline in a base file's name does not stop its restore"
 }
 
+# ---------------------------------------------------------------------------
+# A post-merge hook amending the sync's merge (same parents, a base file
+# rewritten) is caught: the base side is judged against what the merge
+# yields, not against the head the hooks left.
+# ---------------------------------------------------------------------------
+k12() {
+  fixture k12
+  set_knobs
+  mkdir -p "$SANDBOX/hooks-amender"
+  cp "$HOOKS/pre-commit" "$HOOKS/pre-merge-commit" "$HOOKS/commit-msg" "$SANDBOX/hooks-amender/"
+  cat >"$SANDBOX/hooks-amender/post-merge" <<'EOF'
+#!/bin/sh
+m="$(git rev-parse --git-dir)/amended"
+[ -e "$m" ] && exit 0
+: >"$m"
+tr 'a-z' 'A-Z' <main.fmt >main.fmt.fix && mv main.fmt.fix main.fmt && git add main.fmt || exit 1
+new=$(git commit-tree -p HEAD^1 -p HEAD^2 -m "Merge, amended by a hook" "$(git write-tree)") || exit 1
+git update-ref HEAD "$new"
+EOF
+  chmod +x "$SANDBOX/hooks-amender/post-merge"
+  git -C "$T/worker" config core.hooksPath "$SANDBOX/hooks-amender"
+  advance_main main.fmt "from main, lower case"
+  run_sync "$T/worker"
+  [ "$RC" -eq 0 ] || fail "k12: the sync failed ($RC): $ERR"
+  [ -e "$T/worker/.git/amended" ] || fail "k12: the fixture's post-merge hook did not run"
+  assert_kept k12
+  echo "ok k12: a post-merge hook's amend of a base file is put back"
+}
+
 k0
 k1
 k1b
@@ -573,4 +602,5 @@ k8
 k9
 k10
 k11
+k12
 echo "all converge-sync keep-base tests passed"

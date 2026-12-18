@@ -984,6 +984,15 @@ pre_head=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}') \
 if git -C "$repo" merge-base --is-ancestor HEAD "$target" 2>/dev/null; then
   kind=fast-forward
 fi
+# The base files are judged against what the merge yields, taken before it
+# runs: a hook can rewrite the merge commit itself, parents and all. A git
+# that cannot answer still merges (the probe's contract), judged against the
+# merge commit's own tree as before.
+expected=''
+if [ "$kind" = merged ]; then
+  expected=$(git -C "$repo" merge-tree --write-tree "$pre_head" "$target" 2>/dev/null) || expected=''
+  expected=${expected%%$'\n'*}
+fi
 
 # `--no-edit` so a tty-attached run never blocks on an editor (D-4).
 # `-c merge.ff=true` pins the default at the call site: an ambient
@@ -1025,9 +1034,10 @@ merge_err=$(hook_git -C "$repo" -c merge.ff=true merge --no-edit FETCH_HEAD 2>&1
   park 6 merge-failed "the ${base_ref} merge was refused for a non-conflict reason: $(printf '%s' "$merge_err" | tr '\n' ' ' | scrub)"
 }
 
-# git's own merge commit is the tree the merge made, whatever a
-# pre-merge-commit hook staged, so only the hooks' leftovers need restoring.
-[ "$kind" != merged ] || keep_base "$pre_head" "$(git -C "$repo" rev-parse 'HEAD^{tree}')" /dev/null "$target"
+if [ "$kind" = merged ]; then
+  [ -n "$expected" ] || expected=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+  keep_base "$pre_head" "$expected" /dev/null "$target"
+fi
 
 head=$(git -C "$repo" rev-parse HEAD)
 printf 'sync\t%s\t%s\n' "$kind" "$head"
