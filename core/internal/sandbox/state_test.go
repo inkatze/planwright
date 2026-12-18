@@ -3,6 +3,7 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -134,6 +135,31 @@ func TestEveryProfileUnderConfigIsHeldToTheState(t *testing.T) {
 		if !strings.HasPrefix(line, "b-settings.json: ") {
 			t.Errorf("a finding for another profile: %s", line)
 		}
+	}
+}
+
+// The worker profile alone leaves the step records open to the file tools;
+// every other rule still holds it, and every other profile keeps that one.
+func TestOnlyTheWorkerProfileLeavesStepRecordsOpen(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storeOnly := `{"permissions":{"deny":["Edit(~/.claude/plugins/data/*/core/**)"]}}`
+	for _, name := range []string{"worker-settings.json", "tower-settings.json"} {
+		if err := os.WriteFile(filepath.Join(root, "config", name), []byte(storeOnly), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := CheckStateDir(root, stateFixture)
+	if err != nil || len(got) != 1 || !strings.HasPrefix(got[0], "tower-settings.json: no deny rule Edit(//**/.claude/steps/**)") {
+		t.Errorf("%q, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config", "worker-settings.json"), []byte(`{"permissions":{"deny":[]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := CheckStateDir(root, stateFixture); !slices.Contains(got, "worker-settings.json: no deny rule Edit(~/.claude/plugins/data/*/core/**) (the store)") {
+		t.Errorf("the worker profile left the store open: %q", got)
 	}
 }
 

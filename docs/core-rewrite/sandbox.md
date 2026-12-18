@@ -70,6 +70,9 @@ moved home, by the store's own file names), the step records, the installed
 plugin's policy data and settings profiles, and a launch's generated profile.
 Every shipped settings profile under `config/` carries each, and so does the
 rendered sandbox profile; a test fails a profile missing one or allowing it.
+The worker profile alone leaves out the step records: workers write their
+own through the file tools until the core stamps them, and the deny returns
+then.
 The shipped profiles' rules are not behind the live switch: they hold every
 session's file tools as soon as they merge.
 The rendered profile also carries a rule over the launch's own resolved data

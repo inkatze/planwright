@@ -161,7 +161,6 @@
       "Edit(~/.claude/planwright/*/core/**)",
       "Edit(//**/store/core.db*)",
       "Edit(//**/store/decisions.jsonl)",
-      "Edit(//**/.claude/steps/**)",
       "Edit(~/.claude/plugins/cache/**)",
       "Edit(//**/planwright-opt-in.*)",
       "Edit(//**/streamjson/**)",

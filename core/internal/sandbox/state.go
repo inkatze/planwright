@@ -94,6 +94,11 @@ func CheckState(name string, settings []byte, rules []StateRule) []string {
 	return out
 }
 
+// stateExempt are the rules a shipped profile does not carry. Workers write
+// their own step records through the file tools until the core stamps them,
+// so the worker profile leaves them open; restore the deny then.
+var stateExempt = map[string]string{"worker-settings.json": "Edit(//**/.claude/steps/**)"}
+
 // CheckStateDir checks every shipped profile: each `*-settings.json` under the
 // repository's config directory. A repository shipping none is a finding.
 func CheckStateDir(root string, rules []StateRule) ([]string, error) {
@@ -111,7 +116,9 @@ func CheckStateDir(root string, rules []StateRule) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, CheckState(filepath.Base(p), text, rules)...)
+		name := filepath.Base(p)
+		held := slices.DeleteFunc(slices.Clone(rules), func(r StateRule) bool { return r.Rule == stateExempt[name] })
+		out = append(out, CheckState(name, text, held)...)
 	}
 	return out, nil
 }

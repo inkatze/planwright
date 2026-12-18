@@ -661,7 +661,10 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
   step records under any `.claude/steps/`, the session records, the installed
   plugin cache under `~/.claude/plugins/cache/`, and a launch's generated
   worker profile. `core/internal/sandbox/state.tsv` is the list each shipped
-  profile carries; the tower and mission-control profiles carry it too.
+  profile carries; the tower and mission-control profiles carry it too. The
+  worker profile leaves out the step records: workers write their own through
+  the file tools until the core stamps them, the same fail-open described
+  below.
 - **What these rules do not cover:** the other secret locations the command
   guard defers (`/etc/shadow`, `/dev/fd`). The file tools and the static `ls`
   and `stat` allow rules never reach the guard, so those reads run unprompted;
