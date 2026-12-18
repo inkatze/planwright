@@ -557,8 +557,9 @@ var outwardActs = map[string]string{
 	"gh pr create": verb.PRWrite, "gh pr new": verb.PRWrite, "gh pr edit": verb.PRWrite, "gh pr close": verb.PRWrite, "gh pr reopen": verb.PRWrite,
 	"gh pr ready": verb.ReadyFlip, "gh pr merge": verb.MergeAdmit, "gh pr review": verb.PRReview,
 	"gh pr comment": verb.Message, "gh issue comment": verb.Message,
-	"gh issue create": "", "gh issue edit": "", "gh issue close": "", "gh issue reopen": "",
-	"gh release create": verb.ReleaseCreate, "gh release edit": "", "gh release upload": "", "gh release delete": "",
+	"gh issue create": "", "gh issue new": "", "gh issue edit": "", "gh issue close": "", "gh issue reopen": "",
+	"gh release create": verb.ReleaseCreate, "gh release new": verb.ReleaseCreate, "gh release edit": "",
+	"gh release upload": "", "gh release delete": "",
 }
 
 // VerbsNamed lists the verbs an outward refusal names, sorted.
@@ -596,6 +597,7 @@ var wrappers = map[string][]string{
 	"timeout": nil, "xargs": nil, "sudo": nil, "doas": nil, "stdbuf": nil, "ionice": nil, "setsid": nil,
 	"time": nil, "chronic": nil, "taskset": nil, "chrt": nil, "unbuffer": nil,
 	"flock": {"-c", "--command"}, "script": {"-c", "--command"},
+	"sh": {"-c"}, "bash": {"-c"}, "zsh": {"-c"}, "dash": {"-c"}, "ksh": {"-c"},
 }
 
 // outward finds an outward act in a command, behind any path or wrapper: a
@@ -676,6 +678,18 @@ func commandString(w string, args []*syntax.Word, i int, strs []string) (s strin
 			return w[len(o)+1:], true, true
 		case !long && len(w) > len(o) && strings.HasPrefix(w, o):
 			return w[len(o):], true, true
+		// Clustered with other short options, the letter takes the rest of the
+		// word, or the next word when it ends the cluster.
+		case !long && !strings.HasPrefix(w, "--") && strings.HasPrefix(w, "-") && strings.IndexByte(w[2:], o[1]) >= 0:
+			k := 2 + strings.IndexByte(w[2:], o[1])
+			if k+1 < len(w) {
+				return w[k+1:], true, true
+			}
+			if i+1 >= len(args) {
+				return "", true, false
+			}
+			s, ok := literal(args[i+1])
+			return s, true, ok
 		}
 	}
 	return "", false, false
@@ -750,7 +764,7 @@ func gitAct(args []*syntax.Word) *engine.Verdict {
 				return refuse("git "+w, v)
 			}
 			if a, ok := aliases[strings.ToLower(w)]; ok {
-				return gitAlias(w, a)
+				return gitAlias(w, a, aliases, 0)
 			}
 			if unread[strings.ToLower(w)] {
 				return ask("git's alias " + w + " comes from the environment, which the parser tier does not read")
@@ -761,18 +775,36 @@ func gitAct(args []*syntax.Word) *engine.Verdict {
 	return nil
 }
 
-// gitAlias judges what a git alias runs.
-func gitAlias(name, val string) *engine.Verdict {
+// aliasDepth is how many aliases deep the tier follows a chain before it asks.
+const aliasDepth = 8
+
+// gitAlias judges what a git alias runs: past any global options it leads
+// with, and through any alias it names in turn.
+func gitAlias(name, val string, aliases map[string]string, depth int) *engine.Verdict {
 	if s, ok := strings.CutPrefix(val, "!"); ok {
 		if v := inString(s); v != nil && v.Outcome == engine.Deny {
 			return v
 		}
 		return ask("git's alias " + name + " runs a shell command the parser tier does not judge")
 	}
-	if f := strings.Fields(val); len(f) > 0 {
-		if v, out := outwardActs["git "+f[0]]; out {
-			return refuse("git "+name+", an alias of git "+f[0], v)
+	f := strings.Fields(val)
+	for len(f) > 0 && strings.HasPrefix(f[0], "-") {
+		if slices.Contains(gitValued, f[0]) && len(f) > 1 {
+			f = f[1:]
 		}
+		f = f[1:]
+	}
+	if len(f) == 0 {
+		return nil
+	}
+	if v, out := outwardActs["git "+f[0]]; out {
+		return refuse("git "+name+", an alias of git "+f[0], v)
+	}
+	if next, ok := aliases[strings.ToLower(f[0])]; ok {
+		if depth >= aliasDepth {
+			return ask("git's alias " + name + " leads through more aliases than the parser tier follows")
+		}
+		return gitAlias(f[0], next, aliases, depth+1)
 	}
 	return nil
 }

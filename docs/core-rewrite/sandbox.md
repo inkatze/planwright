@@ -109,11 +109,15 @@ elsewhere.
 
 An outward act in shell text (a push, a pull-request or issue write, a
 release, a forge API write) is refused, not parsed, behind a path, a wrapper
-such as `env`, `timeout` or `xargs`, a wrapper's command string, a git alias
-set with `-c`, or gh's repository option alike. The tier reads past words it
+such as `env`, `timeout` or `xargs`, a wrapper's or a shell's command
+string, a git alias set with `-c` (through other aliases and leading global
+options), or gh's repository option alike. The tier reads past words it
 cannot judge to find one, and a refusal anywhere in the call wins over an
 earlier ask. The refusal names the typed verb that performs it, or says that
-no typed verb performs it from a session.
+no typed verb performs it from a session. A spelling the tier does not read
+asks rather than being refused: a command git runs for each submodule, on
+each rebased commit or in a bisect, `hub` and `glab`, and a `-c` value that
+is not literal.
 
 ## What the go-live run records
 

@@ -653,3 +653,23 @@ func TestARunOfWrappersIsReadOnce(t *testing.T) {
 		t.Errorf("16 wrappers cost %.0f allocations against %.0f for 8", long, short)
 	}
 }
+
+// The spellings a later review found are refused too: a command-string
+// option clustered with others, a shell's command string, an alias led by a
+// global option or reached through another alias, and gh's other create
+// aliases.
+func TestTheReviewsOutwardSpellingsAreRefused(t *testing.T) {
+	for _, cmd := range []string{
+		`env -iS 'git push'`, `script -qc 'git push' /dev/null`, `flock -xc 'git push' /tmp/l`,
+		`bash -c 'git push'`, `sh -c 'gh pr merge 1'`, `zsh -c 'git push origin x'`,
+		`git -c 'alias.p=--no-pager push' p`, `git -c alias.a=push -c alias.b=a b`,
+		`gh issue new --title x`, `gh release new v1`,
+	} {
+		if v := judge(t, cmd); outcome(v) != engine.Deny || v.Class != ClassOutward {
+			t.Errorf("%q: %v, want an outward deny", cmd, v)
+		}
+	}
+	if v := judge(t, `git -c alias.a=b -c alias.b=a a`); outcome(v) == engine.Allow {
+		t.Errorf("an alias loop: %v", v)
+	}
+}
