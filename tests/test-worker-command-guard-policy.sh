@@ -313,6 +313,20 @@ assert_defer "merge test after an act: a fetch" "git fetch origin && $MERGE_TEST
 assert_defer "merge test after an act: the sync script" "$SYNC && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
 assert_defer "merge test after an act: a base merge" \
   "git merge --no-edit origin/main && $MERGE_TEST --test tests/test-x.sh" Bash "$WT"
+# An act anywhere in the command can land before the test reads HEAD: run
+# beside it, after it in a loop, or after it in sequence.
+assert_defer "merge test beside an act: a commit in the background" \
+  "$MERGE_TEST --test tests/test-x.sh & git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit in a pipeline" \
+  "$MERGE_TEST --test tests/test-x.sh | git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit in a |& pipeline" \
+  "$MERGE_TEST --test tests/test-x.sh |& git commit -qam x" Bash "$WT"
+assert_defer "merge test beside an act: a commit later in a loop" \
+  "while true; do $MERGE_TEST --test tests/test-x.sh; git commit -qam x; done" Bash "$WT"
+assert_defer "merge test before an act: a commit after it" \
+  "$MERGE_TEST --test tests/test-x.sh && git commit -qam x" Bash "$WT"
+assert_allow "merge test with read-only segments after it" \
+  "$MERGE_TEST --test tests/test-x.sh; echo exit=\$?; git status --short" Bash "$WT"
 
 echo "### The base merge: the spellings the fleet was prompted on"
 for p in "${POLICIES[@]}"; do

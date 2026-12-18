@@ -185,6 +185,8 @@ OU_SEG=0
 # plugin script other than an installed step script or the step resolver ran
 # (main reads it).
 ARM_ACT=0
+# 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
+BM_TEST=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
 OU_PARTNER=0
@@ -1253,12 +1255,7 @@ bound_call_ok() {
   [ "$REC_BASE_MERGE" = allow ] && [ -n "$REC_AUDIT_LOG" ] || return 1
   [ "$IN_SUBST" = 0 ] && [ "$HOOK_DEPTH" -eq 0 ] || return 1
   own_tree_ok || return 1
-  # The tree is read as it is now (branch_left_alone included), so an earlier
-  # act or repository run in this command could change what the test runs.
-  # An own-branch add or commit leaves ARM_ACT unset (ob_git_partner).
-  if [ "$BOUND_KIND" = test ]; then
-    [ "$ARM_ACT" = 0 ] && [ "$RUN_SEEN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$OB_TOUCH" = 0 ] || return 1
-  fi
+  [ "$BOUND_KIND" != test ] || BM_TEST=1
   for ((j = i + 1; j < cwn; j++)); do
     a=${cw[j]}
     if [ -n "$expect" ]; then
@@ -9107,6 +9104,11 @@ ou_script_kind() {
   case $1 in
     */step-run.sh | */step-record.sh | */resolve-steps.sh) return 0 ;;
   esac
+  # The merge test writes only its own scratch; main keeps it from sharing a
+  # command with any act (BM_TEST).
+  if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
+    return 0
+  fi
   ARM_ACT=1
 }
 
@@ -9692,9 +9694,18 @@ main() {
   OU_EXP_NAMES=''
   ARM_ACT=0
   SCANNED=0
+  BM_TEST=0
 
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
+  # The merge test reads the tree as it is when it runs (branch_left_alone
+  # included), and an act anywhere in the command (before it, beside it, in a
+  # loop) can land first. An own-branch add or commit leaves ARM_ACT unset
+  # (ob_git_partner), hence the audit flags too.
+  [ "$BM_TEST" = 0 ] || {
+    [ "$ARM_ACT" = 0 ] && [ "$RUN_SEEN" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$AUDIT_OB" = 0 ] \
+      && [ "$AUDIT_SC" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
+  } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
   # the step resolver, and the partners verify_tokens places before it (git
