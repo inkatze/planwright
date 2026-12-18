@@ -441,6 +441,7 @@ echo "ok: r11 SIGQUIT takes the waiting writer down with the caller"
 # r12: a close that clears the worker's scratch while the answer waits on the
 #      open reads as a channel gone (exit 3), never as a failed write.
 # ---------------------------------------------------------------------------
+set -x
 home="$tmp/h12"
 w=$(stub_worker "$home" sjr12)
 make_readerless "$w/in.fifo"
