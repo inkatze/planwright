@@ -133,6 +133,9 @@ func TestAsksAreSentenceEnds(t *testing.T) {
 	if v := r.Check(ask("Should the slow job run first？ Or should it wait？", keep, move)); !v.Refused() {
 		t.Error("two full-width asks passed")
 	}
+	if v := r.Check(ask("どちらにしますか？今すぐ進めますか？", keep, move)); !v.Refused() {
+		t.Error("two full-width asks with no space between them passed")
+	}
 }
 
 // REQ-E1.11: a question the check cannot parse is refused, never shown.

@@ -62,9 +62,10 @@ var (
 	// A limit is what an option does not do or protect against, or where it
 	// stops: a negation or a bound.
 	limit = regexp.MustCompile(`(?i)\b(?:not|no|never|none|nothing|only|unless|except|without|cannot|but|until|still|limit|limits|limited)\b|n['’]t\b`)
-	// An ask ends a sentence: a question mark run a letter or digit follows
-	// is a link's query.
-	asks = regexp.MustCompile(`[?？]+(?:$|[^\p{L}\p{N}])`)
+	// An ask ends a sentence: an ASCII question mark run a letter or digit
+	// follows is a link's query. A full-width one never is, and the next
+	// sentence often follows it with no space.
+	asks = regexp.MustCompile(`[?？]*？[?？]*|\?+(?:$|[^\p{L}\p{N}])`)
 )
 
 // Question is one question of a call, as far as the check reads it.
