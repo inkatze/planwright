@@ -444,4 +444,20 @@ grep -rq "channel for worker sjr12 is dead" "$home" || fail "r12: the attention 
 release_writer
 echo "ok: r12 scratch cleared during the open reads as the channel gone"
 
+# ---------------------------------------------------------------------------
+# r13: a worker directory that takes no marker is reported, not silently
+#      left unflagged.
+# ---------------------------------------------------------------------------
+home="$tmp/h13"
+w=$(stub_worker "$home" sjr13)
+make_readerless "$w/in.fifo"
+chmod 555 "$w"
+bounded "$tmp/r13.out" "$tmp/r13.err" senv "$home" "$tmp" "$knob" -- pending sjr13
+chmod 755 "$w"
+[ "$bounded_rc" = 0 ] || fail "r13: pending must exit 0, got $bounded_rc: $(cat "$tmp/r13.err")"
+grep -q 'sjr13' "$tmp/r13.err" && grep -q 'could not probe' "$tmp/r13.err" \
+  || fail "r13: pending must warn that it could not probe the worker, got: $(cat "$tmp/r13.err")"
+release_writer
+echo "ok: r13 a worker directory that takes no probe marker is reported"
+
 assert_nothing_left_running

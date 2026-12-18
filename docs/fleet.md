@@ -1168,7 +1168,10 @@ mangles some non-ASCII punctuation, the same trade the script's echo
 sanitizer makes), a tool name that had to be altered carries a `:sanitized`
 suffix, and because every content line carries the prefix, a command
 containing a line that starts with `==` cannot pass for another request. The
-verb only reads. It never writes, answers, locks, or re-queues anything; a named
+verb answers, locks and re-queues nothing, and writes only its probe's own
+open marker in each probed worker's directory, scratch that the probe removes
+and a close clears. A worker directory that takes no marker is left unprobed,
+with a warning on stderr naming the worker. A named
 worker with no runtime directory, or a journal it cannot read, is exit 2
 rather than an empty list. The shipped tower profile approves it through
 the tower command guard like any planwright script, provided the tower calls it

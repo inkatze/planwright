@@ -464,8 +464,11 @@
 #       every worker is probed at once, under one deadline.
 #       Request content is untrusted: control bytes are stripped and the
 #       prefixes keep it from forging a header. A named worker with no runtime
-#       dir, or a journal or worker dir that cannot be read, is exit 2. Never
-#       writes, answers, locks, or re-queues anything.
+#       dir, or a journal or worker dir that cannot be read, is exit 2.
+#       Answers, locks and re-queues nothing; writes only the probe's own
+#       open marker (`.frame.open.*` scratch, removed after) in each probed
+#       worker dir. A dir that takes no marker is left unprobed, with a
+#       warning on stderr naming the worker.
 #
 # Exit codes: 0 success; 2 usage error, refused hostile input, a launch,
 #   recover or relaunch asked for in bare or safe mode, or a
@@ -1254,7 +1257,8 @@ fifo_send_abort() {
 # resolves before it takes the lock), for every frame composed after launch
 # (build_initial_msg checks the launch frame). The caller holds the journal
 # lock, so two writers never interleave. Exit 0 written; 2 the frame is
-# refused, its reason on stdout; 3 the channel is dead; 4 the pipe has no
+# refused, or the open marker could not be made, nothing written, the reason
+# on stdout; 3 the channel is dead; 4 the pipe has no
 # reader, nothing written; 1 the write itself failed. Only 0 and 1 can have
 # written anything.
 #
@@ -1276,9 +1280,10 @@ frame_send() {
   fifo_send_bounded "$1/in.fifo" "$2" "$3"
 }
 
-# input_unread <dir> <secs> — true when the worker and its supervisor are
-# alive and nothing opens the worker's input pipe for reading within <secs>
-# (input_write_bound, resolved once per `pending` run). Probed only
+# input_unread <dir> <secs> — 0 when the worker and its supervisor are alive
+# and nothing opens the worker's input pipe for reading within <secs>
+# (input_write_bound, resolved once per `pending` run); 2 when the worker dir
+# took no open marker, so nothing was probed; 1 otherwise. Probed only
 # once the capture is newer than the supervisor's pid file: before the
 # supervisor opens its own write end at startup, a probe's close would be the
 # last writer's, and the worker would read end-of-file.
@@ -1292,7 +1297,11 @@ input_unread() {
   pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
   [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
   (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
-  [ $? = 4 ]
+  case $? in
+    4) return 0 ;;
+    2) return 2 ;;
+  esac
+  return 1
 }
 
 # --- attention coupling (D-5: the store IS the decision queue) --------------
@@ -5416,7 +5425,11 @@ pending_probe() {
     pp_jobs="$pp_jobs $!/$pp_w"
   done
   for pp_j in $pp_jobs; do
-    ! wait "${pp_j%%/*}" || pd_unread="$pd_unread${pp_j#*/} "
+    wait "${pp_j%%/*}"
+    case $? in
+      0) pd_unread="$pd_unread${pp_j#*/} " ;;
+      2) printf '%s\n' "$me: could not probe the input pipe of worker ${pp_j#*/}: its directory took no probe marker" >&2 ;;
+    esac
   done
 }
 
