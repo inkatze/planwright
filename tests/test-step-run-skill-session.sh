@@ -300,7 +300,7 @@ grep -q 'scripts/step-run.sh begin --run <run>' "$polish" \
   && ! grep -q -- '--degraded' "$polish" \
   && grep -q "The point's completion record" "$polish"
 verdict $? "/polish --step-run records itself through begin and end, a capped run failed" "polish text"
-grep -q '/polish --step-run <run>` itself' "$repo_root/skills/execute-task/SKILL.md"
+grep -q '/polish --nested --step-run <run>` itself' "$repo_root/skills/execute-task/SKILL.md"
 verdict $? "/execute-task hands /polish the run instead of writing its record by hand" "execute-task text"
 
 [ "$failures" -eq 0 ] || {

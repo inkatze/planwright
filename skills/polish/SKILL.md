@@ -72,8 +72,10 @@ a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
 included, is `failed`. A refused `end` spends the begin once it has claimed
 it (the record refused or unwritten): its message goes into the handoff, and
 the step is not ended again. One refused before the claim
-spends nothing: wrong arguments are corrected and run again; a claim already
-held goes into the handoff with its path. The point's completion record
+spends nothing: wrong arguments are corrected and run again; any other such
+refusal (a claim already held, no pending begin) goes into the handoff with
+its message and any path it names. A refused `begin` goes into the handoff
+the same way, and the run goes on unrecorded, with no `end`. The point's completion record
 stays the parent's.
 
 ## Pre-flight
