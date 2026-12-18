@@ -491,8 +491,9 @@ out=$(PATH="$tmp/bin-harvest:$PATH" "$CYCLE" harvest "$hv" 2>&1)
 rc=$?
 # Redacted and recorded (0) or refused (1) both keep the key out; the
 # gitleaks arm's report names no line redact_secrets can use, so it refuses.
-assert_eq "$arm, review harvest: a comment carrying a key is redacted or refused" 1 \
-  "$(case $rc in (0 | 1) echo 1 ;; esac)"
+kept_out=0
+case $rc in 0 | 1) kept_out=1 ;; esac
+assert_eq "$arm, review harvest: a comment carrying a key is redacted or refused" 1 "$kept_out"
 assert_contains "$arm, review harvest: the outcome says why" "credential" "$out"
 assert_not_contains "$arm, review harvest: the key never reaches the ledger" "$pk_body" "$(cat "$hv/feedback/ledger.md")"
 assert_not_contains "$arm, review harvest: no commit carries the key" "$pk_body" "$(git -C "$hv" log -p --all)"
