@@ -177,12 +177,13 @@ awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v 
   function fault(msg) { print "fault\t" id "\t" F["step"] "\t" msg; bad = 1 }
   function unverified(why) { print "unverified\t" id "\t" F["step"] "\t" why }
   # nearest_call <skill> <start>: the Skill call a begin-stamped start trails,
-  # the latest at or before it within BEGIN_LAG, or 0. It ignores whether the
-  # call is used: the callers of vouch_call decide that, as for any start.
+  # the latest at or before it within BEGIN_LAG (among calls of that second,
+  # an unused one first), or 0. The callers of vouch_call judge a used one.
   function nearest_call(sk, s,   i, d, bd, bi) {
     bi = 0
     for (i = 1; i <= nsk[sk]; i++)
-      if ((d = epoch(s) - epoch(skt[sk, i])) >= 0 && d <= BEGIN_LAG + 0 && (!bi || d < bd)) { bd = d; bi = i }
+      if ((d = epoch(s) - epoch(skt[sk, i])) >= 0 && d <= BEGIN_LAG + 0 \
+        && (!bi || d < bd || (d == bd && ((sk SUBSEP bi) in used) && !((sk SUBSEP i) in used)))) { bd = d; bi = i }
     return bi
   }
   # vouch_call <skill> <start> <begin-stamped>: the Skill call that vouches

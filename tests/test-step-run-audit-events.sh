@@ -196,6 +196,16 @@ audit --through convergence
 ! grep -q 'already vouched' "$tmp/audit"
 verdict $? "a failed record judged after a passing one on the same call is no shared-call fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:20Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two begin-stamped starts, the unused one taken on the tie" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
 r=$(sr new-run)
 brec "$r" 2026-11-04T10:00:15Z polish failed
 brec "$r" 2026-11-04T10:00:19Z
