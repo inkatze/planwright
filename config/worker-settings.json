@@ -110,6 +110,7 @@
       "Edit(.claude/agents/**)",
       "Edit(.claude/skills/**)",
       "Edit(.claude/hooks/**)",
+      "Edit(.claude/workflows/**)",
       "Edit(.claude/*.sh)",
       "Edit(.claude/*.local/**)",
       "Edit(.claude/allocation-petition*)",

@@ -1175,6 +1175,7 @@ deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/commands/x.md|pr
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/agents/x.md|project subagent definitions
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/skills/x/SKILL.md|project skills
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/hooks/pre.sh|project hook scripts
+deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/workflows/x.js|project workflow scripts another session runs
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/allocation-petition|the allocation petition, which only its script writes
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/plugins/x/plugin.json|project plugins
 deny|load-bearing|Write|/work/repo/.claude/worktrees/w1/.claude/planwright/x|a planwright folder under .claude/
