@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestACancelledReadSwitchReadsNothing(t *testing.T) {
 	s := open(t, options(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.ReadSwitch(ctx, "question-check"); err == nil {
-		t.Error("a cancelled read returned a switch")
+	if got, err := s.ReadSwitch(ctx, "question-check"); !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, Switch{}) {
+		t.Errorf("a cancelled read returned %+v, %v; want nothing and the cancel", got, err)
 	}
 }

@@ -103,7 +103,7 @@ func TestEvaluateSaysWhyEachSwitchWaits(t *testing.T) {
 		{"types unseen", engine, func(f *fixture) {
 			f.see(engine, "", sessionTypes[1:]...)
 			f.clk.Advance(4 * day)
-		}, []string{"opened " + opened, "no decision yet from " + sessionTypes[0]}},
+		}, []string{"opened " + opened, "no decision yet from " + sessionTypes[0], "raised if it still holds none at " + epoch.Add(6*day).Format(time.RFC3339)}},
 		{"types unseen and unclean", engine, func(f *fixture) {
 			f.see(engine, FloorDisagreement, sessionTypes[1])
 			f.see(engine, "", sessionTypes[2:]...)
@@ -149,5 +149,62 @@ func TestAFlipOrARaiseIsNoWait(t *testing.T) {
 	}
 	if !slices.Equal(judged, []string{engine.Name, question.Name}) {
 		t.Errorf("the next turn's waits name %v; want both slices in name order", judged)
+	}
+}
+
+// Slices named are judged in the order named, so a caller choosing the order
+// decides which a busy store leaves unjudged.
+func TestEvaluateJudgesInTheOrderNamed(t *testing.T) {
+	for _, order := range [][]string{{sessions.Name, question.Name}, {question.Name, sessions.Name}} {
+		f := build(t, question, sessions)
+		f.see(question, "")
+		f.see(sessions, "")
+		f.clk.Advance(3 * day)
+		out, err := f.Evaluate(context.Background(), order...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, fl := range out.Flips {
+			got = append(got, fl.Slice)
+		}
+		if !slices.Equal(got, order) {
+			t.Errorf("named %v, judged %v", order, got)
+		}
+	}
+}
+
+// A slice named twice is judged once, so it lands in one list only.
+func TestARepeatedNameIsJudgedOnce(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.clk.Advance(3 * day)
+	out, err := f.Evaluate(context.Background(), question.Name, question.Name)
+	if err != nil || len(out.Flips) != 1 || len(out.Waiting) != 0 {
+		t.Errorf("got %+v, %v; want one flip and no wait", out, err)
+	}
+}
+
+// An unclean window still short of its length says it is unclean, never when
+// it closes: it can no longer close clean.
+func TestAnUncleanWindowStillOpenSaysSo(t *testing.T) {
+	f := build(t, question)
+	f.see(question, MustAllowRefusal)
+	f.clk.Advance(day)
+	out := f.eval()
+	if len(out.Waiting) != 1 || !strings.Contains(out.Waiting[0].Why, "unclean") || strings.Contains(out.Waiting[0].Why, "closes no earlier") {
+		t.Errorf("got %+v; want an unclean wait with no closing time", out)
+	}
+}
+
+// Each way a window's inputs differed is named once, however many session
+// types saw it.
+func TestADifferenceIsNamedOnce(t *testing.T) {
+	f := build(t, engine)
+	f.see(engine, FloorDisagreement, sessionTypes...)
+	f.clk.Advance(4 * day)
+	out := f.eval()
+	if len(out.Waiting) != 1 || strings.Count(out.Waiting[0].Why, FloorDisagreement) != 1 {
+		t.Errorf("got %+v; want %q named once", out, FloorDisagreement)
 	}
 }
