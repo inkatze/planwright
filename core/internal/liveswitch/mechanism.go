@@ -140,6 +140,46 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	return m.st.ObserveShadow(ctx, s.Name, o.SessionType, o.Differs)
 }
 
+// Rebase records the version of the slice's check its shadow record judges.
+// The first version is recorded as it is. A different one is a changed
+// check, which drops back to shadow until its window closes again: a live
+// switch turns off, logged and reported, and an open clean window ends,
+// logged, a new one opening with the next input. An unclean window and a
+// switch the operator turned off stay as they are.
+func (m *Mechanism) Rebase(ctx context.Context, slice, version string) error {
+	s, err := m.slice(slice)
+	if err != nil {
+		return err
+	}
+	if version == "" {
+		return fmt.Errorf("liveswitch: slice %s: an empty version", s.Name)
+	}
+	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		keep := &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Version: version}
+		switch {
+		case sw.Version == version:
+			return nil, nil
+		case sw.Version == "", sw.Held:
+			return keep, nil
+		case sw.State != store.SwitchOff:
+			w, _ := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
+				Cause: "its check changed, so it is back in shadow until a new window closes clean"})
+			w.EndWindow, w.Version = true, version
+			return w, nil
+		case sw.Window == nil, !clean(sw.Window):
+			// An unclean window stays unclean: only the operator's return
+			// to the trial clears it.
+			return keep, nil
+		}
+		keep.EndWindow = true
+		text := fmt.Sprintf("slice %s's check changed while in shadow: its window restarts with its next input", s.Name)
+		sum := sha256.Sum256([]byte(s.Name + "\x00" + version))
+		keep.Log = &store.DecisionEntry{Outcome: store.SwitchOff, Tier: Tier, Class: s.Name, Reason: text,
+			Digest: "sha256:" + hex.EncodeToString(sum[:])}
+		return keep, nil
+	})
+}
+
 // RecordReport records the slice report of a two-step switch's first step,
 // which its second step waits for.
 func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {

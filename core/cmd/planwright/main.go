@@ -90,7 +90,7 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 	case "workflow-steps":
 		return workflowStepsCmd(args[1:], out, errw)
 	case "hook":
-		return hookCmd(ctx, args[1:], clk, errw)
+		return hookCmd(ctx, args[1:], clk, out, errw)
 	case "shadow":
 		return shadowCmd(ctx, args[1:], clk, out, errw)
 	case "verb":

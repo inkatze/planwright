@@ -77,6 +77,8 @@ ALTER TABLE sessions ADD COLUMN repo TEXT;
 ALTER TABLE sessions ADD COLUMN release TEXT;
 ALTER TABLE approvals ADD COLUMN text_sha TEXT;
 `, `
+ALTER TABLE live_switches ADD COLUMN version TEXT;
+`, `
 DROP TABLE step_records;
 CREATE TABLE step_caches (worktree TEXT PRIMARY KEY, adopted INTEGER NOT NULL) STRICT;
 CREATE TABLE step_units (

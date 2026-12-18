@@ -24,6 +24,10 @@
 #                               the kickoff brief's most recent anchor entry,
 #                               shared by the standing freshness guard and the
 #                               meta step's dispatch gate
+#   spec_parse_open_draft_amendment
+#                               the brief's open, unsigned amendment draft: the
+#                               format-version 2 and 3 anchor park, read by
+#                               the freshness guard
 #   spec_parse_format_arm       the declared Format-version to rule-arm map
 #                               every version-keyed script selects through
 #   spec_parse_repository_map   each task block's version 3 `Repository:`
@@ -118,12 +122,12 @@
 # supported awk (one-true-awk, gawk, mawk, busybox) though not literally
 # POSIX. Matches and emitted bytes do not vary by the caller's host locale.
 
-# spec_parse_printable <value> — strip C0 + DEL + C1 bytes (echo-safety.sh's
-# canonical range) so a path is safe to echo on stderr, falling back to
-# `(unprintable path)` when nothing printable survives. The lib cannot source
-# echo-safety.sh itself (a sourced POSIX-sh file cannot portably locate its
-# siblings), so this is a deliberate inline copy of the sanitize_printable byte
-# range, spawned only on error paths.
+# spec_parse_printable <value> [<fallback>] — strip C0 + DEL + C1 bytes
+# (echo-safety.sh's canonical range) so a parsed value is safe to echo,
+# falling back to <fallback>, `(unprintable path)` by default, when nothing
+# printable survives. The lib cannot source echo-safety.sh itself (a sourced
+# POSIX-sh file cannot portably locate its siblings), so this is a deliberate
+# inline copy of the sanitize_printable byte range.
 #
 # Exported rather than lib-internal because a caller that adds context to a
 # refusal needs the same byte range: spec-anchor.sh names which of the three
@@ -131,7 +135,7 @@
 # would be one more thing to keep in step (REQ-B1.6c).
 spec_parse_printable() {
   spec_parse__p=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177\200-\237')
-  [ -n "$spec_parse__p" ] || spec_parse__p='(unprintable path)'
+  [ -n "$spec_parse__p" ] || spec_parse__p=${2:-(unprintable path)}
   printf '%s' "$spec_parse__p"
 }
 
@@ -926,6 +930,41 @@ spec_parse_latest_anchor_entry() {
       else printf "%s\t%s\n", best_hash, best_cmd
     }
   ' "$1"
+}
+
+# spec_parse_open_draft_amendment <brief> — print the heading text (raw: a
+# caller sanitizes it) of the brief's open amendment draft and succeed, when
+# the last `###` entry under `## Amendment log` (or the brief structure's
+# numbered `## 9. Amendment log`) carries the column-0 line
+# `Anchor re-review: pending` outside a fence and no `Anchor:` line follows
+# that entry's heading anywhere in the brief (doctrine/spec-format.md, *The
+# amendment ritual*). Exit 1 otherwise, including a missing, unreadable or
+# NUL-bearing brief and one ending inside an open fence.
+#
+# Every doubt reads as "no draft" because the answer only ever relaxes a
+# check. For the same reason an `Anchor:` line counts even inside a fence:
+# the anchor walk above reads fenced anchor lines too, and the park must
+# never outlive a record that walk would read as the sign-off.
+spec_parse_open_draft_amendment() {
+  if [ "$#" -ne 1 ]; then
+    printf '%s\n' "spec-parse: usage: spec_parse_open_draft_amendment <brief>" >&2
+    return 2
+  fi
+  spec_parse__readable "$1" || return 1
+  spec_parse__nul_screen "$1" || return 1
+  LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^Anchor:/ { signed = 1 }
+    /^```/ { fence = !fence; next }
+    fence { next }
+    /^##? / { in_log = ($0 ~ /^## ([0-9]+\. )?Amendment log[ \t]*$/); in_entry = 0; next }
+    in_log && /^### / { head = substr($0, 5); in_entry = 1; marked = 0; signed = 0; next }
+    in_entry && /^Anchor re-review: pending[ \t]*$/ { marked = 1 }
+    END {
+      if (fence || !marked || signed) exit 1
+      print head
+    }
+  ' <"$1"
 }
 
 # --- The line-80 grammar (Task 8; REQ-B1.5 · D-4) ----------------------------

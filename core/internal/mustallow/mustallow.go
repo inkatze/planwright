@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -168,6 +169,19 @@ func parseCase(line string) (Case, error) {
 	}
 	c.Call = floor.Resolve(in, func(p string) (string, bool) { return p, true })
 	return c, nil
+}
+
+// Holds reports whether the set holds the call: a case of the same tool whose
+// input is the same JSON value.
+func Holds(cases []Case, c call.Call) bool {
+	var want any
+	if json.Unmarshal(c.Input, &want) != nil {
+		return false
+	}
+	return slices.ContainsFunc(cases, func(k Case) bool {
+		var got any
+		return k.Call.Tool == c.Tool && json.Unmarshal(k.Call.Input, &got) == nil && reflect.DeepEqual(got, want)
+	})
 }
 
 // input builds the call. A Bash input is the command, or a JSON string for a

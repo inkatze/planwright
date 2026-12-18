@@ -455,6 +455,73 @@ its merge, pull, rebase, and amend-family denies, since no value grants the
 tower a merge or a rewrite; the global-option spellings it never carried are
 refused there by the policy guard, which is wired into the tower profile too.
 
+## The worker's base sync, approved without a prompt
+
+A worker's merge of its own PR base into its own unit branch is not a
+reserved act, and under `worker_base_merge: allow` the worker command guard
+(`scripts/worker-command-guard.sh`) approves it under every
+`worker_self_approval` value, the default `scratch` and the empty list
+included, so no hub or operator answer is ever needed for it. The grant
+covers:
+
+- `git merge [--no-commit] [--no-ff|--ff|--ff-only] [--no-edit] [-m <msg>] <base>`,
+  where `<base>` is the session record's `pr_base` exactly, its
+  remote-tracking ref not shadowed by a local branch or tag of that name;
+- a lone `git merge --abort`, when no merge is in progress or the one in
+  progress is of that base's tip; an abort before a merge in the same command
+  (`git merge --abort; git status --short; git merge --no-commit --no-ff
+  origin/main`) passes too;
+- either of those behind `mise exec --` (git hooks need mise's tools) or the
+  routine wrappers `strip_routine_wrappers` drops (a locale or Elixir test
+  assignment such as `LC_ALL=C`, and `nice`), and on a spec PR branch the
+  launch names (the record's `spec_branch`, or a `kickoff-<spec>` scope's
+  branch) as on the unit branch, except that a sign-off branch
+  (`planwright/<spec>/spec`) takes only `git merge [--no-edit] <base>`;
+- `scripts/converge-sync-main.sh` by its literal installed path, its one
+  target, when given, inside the recorded worktree;
+- `scripts/base-merge-test.sh` (`--check`, `--task <name>` or `--test
+  tests/test-<name>.sh`, optionally `--host <alias>` and `--timeout <secs>`),
+  which builds the head merged with the base in a throwaway clone under the
+  session's scratch root, or ships it to an offload host through
+  `scripts/fleet-remote.sh compute`, runs that one command there, and pushes
+  nothing to origin (`--host` ships the merge to the offload host's clone
+  under a hidden ref, as every `fleet-remote.sh compute` run does). It reads
+  the head and the base from the session record, never from an argument, and
+  runs a `--test` file only when the branch has not changed it since its merge
+  base with the PR base.
+
+Each needs `worker_base_merge: allow`, a session record naming the worktree,
+the PR base and the branch (`unit_branch` or `spec_branch`, unless a
+`kickoff-<spec>` scope names it), and a usable audit-log home; it runs only from
+inside the recorded worktree with that branch checked out, at the command's top
+level (not inside `fish -c` or a substitution), and is audited as
+`base-merge` (the scripts as `read-only`, like every installed planwright
+script). The two scripts may follow step-context assignments
+(`PLANWRIGHT_STEP_<field>=<value>`, each a field and value the step resolver
+renders), and any command may carry read-only segments after them
+(`; echo exit=$?; git log --oneline -3`).
+
+Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
+`-s`/`--strategy`, `--squash`, `--no-verify`, `--continue`, `--quit`, a second
+source, any other ref (another branch, a local branch, `FETCH_HEAD`, a stacked
+base), `git -C` or `git -c` before the merge, a merge from another worktree
+or off the unit branch and any spec PR branch the launch names, a merge in the
+same command as a push or a file write, an assignment before the merge or the
+scripts other than those above (`LEFTHOOK=0`, `LEFTHOOK_EXCLUDE`, `GIT_SSH_COMMAND`, `GIT_*`, `PATH`,
+`LD_*`), `mise exec` naming a tool, an amendment kickoff's
+`kickoff-<spec>-a<n>` scope (only the policy guard's spec-root lookup tells it
+from another spec's kickoff scope), a `cd <dir>;` before the merge (the
+general `cd` rule; `cd <worktree> &&` passes), a script target outside the
+worktree, a root spelled through `$CLAUDE_PLUGIN_ROOT` or `$PLANWRIGHT_ROOT`
+(the guard cannot know what the shell expands it to, so skills hand the
+literal path through Claude Code's `${CLAUDE_PLUGIN_ROOT}` substitution), and
+a merge spelled by hand on another host (`ssh <host> -- '... git checkout -f
+<sha> && git merge ...'`), which no session record can bind: that is what
+`base-merge-test.sh --host` replaces. Committing a conflicted base merge's
+resolution stays `converge-sync-main.sh --commit-resolution`'s, under
+`worker_merge_conflict_policy: resolve`. `worker_base_merge: deny` keeps every
+one of these prompting, and the policy guard's own refusals stand unchanged.
+
 ## What the path rules close
 
 The worker profile allows the `Read`, `Edit`, and `Write` tools everywhere, and
@@ -466,7 +533,8 @@ gets a `Read(...)` deny, as does one folder the guard does not name:
 - **Execution-bearing paths** (worker-permission-ergonomics REQ-F1.6): `.git`
   wherever it sits (the worktree's `.git` entry and the common git directory,
   default hooks included), the worktree root's `githooks/` and `.githooks/`
-  (anchored rows, below), the worktree's `.claude/`, and the mise, lefthook,
+  (anchored rows, below), the worktree's `.claude/` (its named file kinds and
+  folders, `steps/` left writable; see below), and the mise, lefthook,
   direnv, and tool-version config names the guard refuses
   (`scripts/worker-command-guard.sh`, `ob_excluded_name` and
   `ob_excluded_mise_child`, owns the list; a launch given `--mise-task-edit`
@@ -603,7 +671,14 @@ primary's `mise.toml` and `mise.local.toml`, and a rule relative to the
 worktree would leave those open. The worktree's own `.claude/` is the
 exception, matched relative to the working directory on purpose: a worktree
 usually sits under its primary checkout's `.claude/worktrees/`, and a
-root-anchored `.claude` rule would refuse every file the worker edits. The two
+root-anchored `.claude` rule would refuse every file the worker edits. Those
+rules name the folder's top-level file kinds (`*.json`, `*.yml`, `*.yaml`,
+`*.md`, `*.sh`) and its folders one by one, not `.claude/**`, so a worker can
+copy the step records `scripts/step-record.sh --output` requires into
+`.claude/steps/`. The cost is that they fail open: a `.claude/` file of
+another kind, a `.claude/` folder they do not name, and a `.claude/` below the
+worktree root stay writable to the file tools until a step-record copy option
+lets the whole-folder rule return. The two
 `~/` git config rules are home-anchored because the files they name sit at the
 home directory's top level, and the credential-store rules so that a project's
 own file of the same name stays readable. The root-anchored directory rules cost the same kind
