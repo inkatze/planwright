@@ -1153,6 +1153,10 @@ fifo_send_bounded() {
   fb_w='' fb_d='' fb_sig='' fb_rc=''
   signals_record fb_sig
   fb_mark=$(mktemp "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
+    # bash 3.2 runs the substitution in a subshell of its own, which a signal
+    # ends with a failing status after mktemp has made and named the marker.
+    [ -z "$fb_mark" ] || rm -f "$fb_mark"
+    [ -z "$fb_sig" ] || exit "$fb_sig"
     trap - INT HUP TERM QUIT
     printf '%s\n' 'the open marker could not be created in the worker directory'
     return 2
