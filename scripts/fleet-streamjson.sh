@@ -1123,22 +1123,26 @@ input_write_bound() {
 # as any write does. The writer runs in the background under a watchdog, and
 # the two race to claim the marker by renaming it: the writer once its open
 # returns, before it writes a byte, the watchdog at the bound, before it kills.
-# Exactly one rename wins, so the watchdog never kills a writer that has begun
-# to write, and a watchdog claim means nothing was written. A marker gone with
-# neither claim (scratch cleared under it) cannot tell an open from a wait, so
-# the watchdog kills, and the writer, its own claim failing, writes nothing.
-# The marker is the worker directory's own frame scratch, which only this
-# caller and the worker's close can touch and which a close clears.
+# Exactly one rename wins, and a watchdog claim means nothing was written. A
+# marker a close clears leaves neither claim possible: the watchdog then kills
+# a writer that has not left its exit flag, so it does not wait on the open
+# forever (3, the channel gone). A close that also clears a claimed writer's
+# `.w` mid-frame would be killed the same way and misread as 3: an accepted
+# residual, since a close ends the channel anyway. The marker is the worker
+# directory's own frame scratch, which a close clears.
 fifo_send_bounded() {
   fb_mark=$(mktemp "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
     printf '%s\n' 'the open marker could not be created in the worker directory'
     return 2
   }
-  # A shell ignores SIGINT in its background jobs, so a ^C would end the caller,
-  # release its lock and leave the writer to deliver the frame afterwards, with
-  # the request still pending. Interrupted, this takes both jobs down first.
-  # Callers run it in a subshell, so the reset below touches no trap of theirs.
-  # While the two jobs are spawned a signal is only recorded: acting before
+  # A shell ignores SIGINT and SIGQUIT in its background jobs, so a ^C would end
+  # the caller, release its lock and leave the writer to deliver the frame
+  # afterwards, with the request still pending. Signalled, this kills a writer
+  # that has not begun the frame and lets one that has finish it (see
+  # fifo_send_abort). Where this runs as a background job itself (pending's
+  # probes), dash ignores INT and QUIT there for good, and the traps for them
+  # never fire. Callers run it in a subshell, so the reset below touches no
+  # trap of theirs. While the two jobs are spawned a signal is only recorded: acting before
   # both pids are known would orphan one of them. It is acted on once they are.
   fb_w='' fb_d='' fb_sig=''
   trap 'fb_sig=130' INT
@@ -1191,12 +1195,14 @@ fifo_send_bounded() {
   return "$fb_out"
 }
 
-# fifo_send_writer <fifo> <frame-file> <marker> — fifo_send_bounded's writer,
-# run as a background job. It leaves the marker unclaimed only while it waits
-# in the open: a failed open claims it too before exiting, so the watchdog,
-# which kills only on a claim of its own, never signals an exited writer's pid
-# after the system has handed it to another process. `command` keeps a failed
-# redirection from ending the job before it claims.
+# fifo_send_writer <fifo> <frame-file> <marker> <secs> — fifo_send_bounded's
+# writer, run as a background job. It leaves the marker unclaimed only while it
+# waits in the open: a failed open claims it too, and a lost claim waits for
+# the kill (fifo_send_writer_lost), so the watchdog's kill, which follows a
+# claim of its own, finds the writer alive. Its one kill without a claim, on a
+# cleared marker, can still race a writer leaving its exit flag and exiting: a
+# window of a few instructions, accepted. `command` keeps a failed redirection
+# from ending the job before it claims.
 fifo_send_writer() {
   command exec 4>>"$1" || {
     mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
