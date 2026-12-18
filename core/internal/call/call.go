@@ -53,6 +53,8 @@ type Session struct {
 	PR        string   `json:"pr,omitempty"`
 	Worktree  string   `json:"worktree,omitempty"`
 	Protected []string `json:"protected,omitempty"`
+	// Scratch is the scratch directory the session's launch record gave it.
+	Scratch string `json:"scratch,omitempty"`
 	// Repo is the forge repository the session works in, as owner/name.
 	Repo string `json:"repo,omitempty"`
 	// Release is the version a release worker's launch record names; empty

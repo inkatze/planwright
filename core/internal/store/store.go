@@ -613,9 +613,10 @@ func (s *Store) Session(ctx context.Context, id string) (*Session, error) {
 	var r Session
 	var protected, policy string
 	err := s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,'')
-		FROM sessions WHERE id=? AND state='live'`, id).
-		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release)
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,''),
+		coalesce(scratch,'') FROM sessions WHERE id=? AND state='live'`, id).
+		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release,
+			&r.Scratch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // no row is the engine's "no-row" input, not a failure
 	}
