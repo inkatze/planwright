@@ -180,7 +180,7 @@ func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
 	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
 	b := budget{clk: clk, end: clk.Now().Add(time.Second)}
 	clk.Advance(400 * time.Millisecond)
-	q, err := questions(b, questionRoot(t), s)
+	q, err := questionsOf(b, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestTheRulesReadLeavesTheWriteReserve(t *testing.T) {
 	defer s.Close()
 	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
 	b := budget{clk: clk, end: clk.Now().Add(time.Second), reserve: 300 * time.Millisecond}
-	q, err := questions(b, questionRoot(t), s)
+	q, err := questionsOf(b, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	q, err := questions(budget{clk: fixed, end: fixed.Now()}, questionRoot(t), s)
+	q, err := questionsOf(budget{clk: fixed, end: fixed.Now()}, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}

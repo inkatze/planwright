@@ -22,6 +22,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/redact"
+	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -42,6 +43,14 @@ const EventQuestion = "question"
 
 // TierQuestion is the tier of the question check's entry.
 const TierQuestion = "question-check"
+
+// EventSandbox is the event of the sandbox profile's shadow entry, written
+// beside the engine's for a call the profile has a rule for, and TierSandbox
+// its tier. The shadow report does not read it.
+const (
+	EventSandbox = "sandbox"
+	TierSandbox  = "sandbox-profile"
+)
 
 // MaxPayload is the most bytes of a hook payload that are read. A longer one
 // is cut there, which leaves it unreadable.
@@ -71,6 +80,21 @@ type Hook struct {
 	Questions *Questions
 	// Out takes the hook's answer to the harness; nil answers nothing.
 	Out io.Writer
+	// Profile is the sandbox profile's shadow run; nil runs none.
+	Profile *Profile
+}
+
+// Profile is the sandbox profile's shadow run: it logs what the profile
+// would do with a call and feeds the profile's window, and answers the
+// harness nothing whatever the profile's switch says.
+type Profile struct {
+	Switch Switch
+	// Build names the executable's build, whose profile code is judged: a
+	// new build is a changed check.
+	Build string
+	// Layout reads where a session of kind k working in cwd lives, as far as
+	// it can be read; the home and the core's data home are its to fill.
+	Layout func(k sandbox.Kind, cwd string) sandbox.Session
 }
 
 // Questions is the question check as the hook runs it.
@@ -160,13 +184,48 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	if j.call.Tool != question.Tool || h.Questions == nil {
-		return h.Store.LogDecision(ctx, j.entry)
+	if j.call.Tool == question.Tool && h.Questions != nil {
+		// A question's return is written before anything is logged, so a log
+		// write that outlives the call's bound cannot cost it.
+		asked, err := h.ask(ctx, j)
+		return errors.Join(err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
 	}
-	// A question's return is written before anything is logged, so a log
-	// write that outlives the call's bound cannot cost it.
-	asked, err := h.ask(ctx, j)
-	return errors.Join(err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
+	err := h.Store.LogDecision(ctx, j.entry)
+	if h.Profile != nil && sandbox.Judges(j.call.Tool) {
+		err = errors.Join(err, h.shadowProfile(ctx, j))
+	}
+	return err
+}
+
+// shadowProfile logs what the sandbox profile would do with the call and
+// adds it to the profile's window. The profile running a shell call the
+// floor holds is a floor disagreement, though its hidden credentials would
+// make an outward act fail: the window judges the profile's decision, not
+// what the OS would leave of the act.
+func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
+	p := h.Profile
+	e := j.entry
+	e.Event, e.Tier, e.Class, e.Floor = EventSandbox, TierSandbox, sandbox.Slice.Name, ""
+	var s sandbox.Session
+	if kind, ok := sandbox.Covers(e.Kind); ok && p.Layout != nil {
+		s = p.Layout(kind, j.call.Cwd)
+		s.Kind = kind
+	}
+	v := sandbox.Judge(s, j.call)
+	e.Outcome, e.Reason = string(v.Outcome), clip(v.Reason, maxReason)
+	differs := ""
+	if v.Outcome == sandbox.Allow {
+		if e.Floor = held(floor.New().Classify(j.row, j.call)); e.Floor != "" {
+			differs = liveswitch.FloorDisagreement
+		}
+	}
+	var err error
+	if call.KnownType(e.Kind) {
+		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, "build "+p.Build); err == nil {
+			err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
+		}
+	}
+	return errors.Join(err, h.Store.LogDecision(ctx, e))
 }
 
 // ask runs the question check on a question bound for the operator, held
