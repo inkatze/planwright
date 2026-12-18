@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/inkatze/planwright/core/internal/credsrc"
 )
 
 // Kind is the kind of session a profile is for.
@@ -50,8 +52,7 @@ type Session struct {
 	// at launch, none of which the session may write.
 	Siblings []string
 	// ConfigEnv holds the launch's values of the variables that move a forge
-	// credential directory (GH_CONFIG_DIR, GLAB_CONFIG_DIR, XDG_CONFIG_HOME),
-	// each set one.
+	// credential source (those credsrc.Movers lists), each set one.
 	ConfigEnv map[string]string
 }
 
@@ -173,7 +174,7 @@ func Render(s Session, h Host) ([]byte, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	files, err := CredentialFiles(s.Home, s.ConfigEnv)
+	files, err := credsrc.Files(s.Home, s.ConfigEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +187,8 @@ func Render(s Session, h Host) ([]byte, error) {
 	for _, f := range files {
 		p.Sandbox.Credentials.Files = append(p.Sandbox.Credentials.Files, Hidden{Path: f, Mode: denied})
 	}
-	for _, src := range Sources() {
-		if src.Kind == Env {
+	for _, src := range credsrc.Sources() {
+		if src.Kind == credsrc.Env {
 			p.Sandbox.Credentials.EnvVars = append(p.Sandbox.Credentials.EnvVars, Hidden{Name: src.Value, Mode: denied})
 		}
 	}
@@ -333,7 +334,7 @@ func checkCredentials(c *Credentials, s Session) []string {
 	if c == nil {
 		return []string{"sandbox.credentials is missing, so no forge credential source is hidden"}
 	}
-	files, err := CredentialFiles(s.Home, s.ConfigEnv)
+	files, err := credsrc.Files(s.Home, s.ConfigEnv)
 	if err != nil {
 		return []string{err.Error()}
 	}
@@ -346,8 +347,8 @@ func checkCredentials(c *Credentials, s Session) []string {
 			out = append(out, "sandbox.credentials does not deny the path "+f)
 		}
 	}
-	for _, src := range Sources() {
-		if src.Kind == Env && !hides(c.EnvVars, src.Value, func(h Hidden) string { return h.Name }) {
+	for _, src := range credsrc.Sources() {
+		if src.Kind == credsrc.Env && !hides(c.EnvVars, src.Value, func(h Hidden) string { return h.Name }) {
 			out = append(out, "sandbox.credentials does not deny the env "+src.Value)
 		}
 	}

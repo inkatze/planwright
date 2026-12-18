@@ -17,8 +17,8 @@ import (
 	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/credsrc"
 	"github.com/inkatze/planwright/core/internal/engine"
-	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/verb"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -62,7 +62,7 @@ func New(cfg Config) (engine.Tier, error) {
 	if !path.IsAbs(cfg.Home) || path.Clean(cfg.Home) != cfg.Home {
 		return nil, fmt.Errorf("parsertier: the home %q is not a clean absolute path", cfg.Home)
 	}
-	creds, err := sandbox.CredentialFiles(cfg.Home, cfg.ConfigEnv)
+	creds, err := credsrc.Files(cfg.Home, cfg.ConfigEnv)
 	if err != nil {
 		return nil, err
 	}

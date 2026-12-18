@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inkatze/planwright/core/internal/credsrc"
 )
 
 var (
@@ -280,70 +282,35 @@ func remove(v any, p string) []any {
 // REQ-D1.5: every forge credential source the catalog names (config files,
 // agent sockets, credential helpers, token variables) is denied.
 func TestEveryCredentialSourceIsDenied(t *testing.T) {
-	sources := Sources()
-	kinds := map[SourceKind]bool{}
-	for _, s := range sources {
-		kinds[s.Kind] = true
-	}
-	for _, k := range []SourceKind{File, Socket, Env} {
-		if !kinds[k] {
-			t.Errorf("the catalog names no %s", k)
-		}
-	}
-	for _, name := range []string{
-		"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "HOMEBREW_GITHUB_API_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN",
-	} {
-		if !slices.Contains(sources, Source{Env, name}) {
-			t.Errorf("the catalog lacks the variable %s", name)
-		}
-	}
-	for _, p := range []string{"~/.config/gh", "~/.git-credentials", "~/.ssh", "~/.config/github-copilot", "~/.docker/config.json"} {
-		if !slices.Contains(sources, Source{File, p}) {
-			t.Errorf("the catalog lacks %s", p)
-		}
-	}
 	base := render(t, worker, capable)
-	for _, s := range sources {
+	for _, s := range credsrc.Sources() {
 		key, field := "files", "path"
-		if s.Kind == Env {
+		if s.Kind == credsrc.Env {
 			key, field = "envVars", "name"
 		}
 		got := Check(edit(t, base, func(m map[string]any) {
 			cred := obj(sb(m)["credentials"])
 			var kept []any
 			for _, e := range list(cred[key]) {
-				if obj(e)[field] != s.rendered(worker.Home) {
+				if obj(e)[field] != s.Rendered(worker.Home) {
 					kept = append(kept, e)
 				}
 			}
 			cred[key] = kept
 		}), worker, capable)
-		if !mentions(got, s.rendered(worker.Home)) {
+		if !mentions(got, s.Rendered(worker.Home)) {
 			t.Errorf("a profile without %s %s: %q", s.Kind, s.Value, got)
 		}
 		allowed := Check(edit(t, base, func(m map[string]any) {
 			for _, e := range list(obj(sb(m)["credentials"])[key]) {
-				if obj(e)[field] == s.rendered(worker.Home) {
+				if obj(e)[field] == s.Rendered(worker.Home) {
 					obj(e)["mode"] = "allow"
 				}
 			}
 		}), worker, capable)
-		if !mentions(allowed, s.rendered(worker.Home)) {
+		if !mentions(allowed, s.Rendered(worker.Home)) {
 			t.Errorf("a profile leaving %s readable: %q", s.Value, allowed)
 		}
-	}
-	for name, text := range map[string]string{
-		"an unknown kind": "token\tX\n", "no tab": "env GH_TOKEN\n", "a relative file": "file\t.netrc\n",
-		"a third column": "env\tX\ty\n", "a bad variable": "env\tA-B\n", "a home-relative variable": "env\t~/x\n",
-		"a dot segment": "file\t~/./x\n", "a trailing slash": "file\t~/x/\n", "an empty segment": "file\t~//x\n",
-		"a climb": "file\t~/x/../y\n",
-	} {
-		if _, err := parseSources(text); err == nil {
-			t.Errorf("%s was read", name)
-		}
-	}
-	if got := (Source{File, "~/.config/gh"}).rendered("/"); got != "/.config/gh" {
-		t.Errorf("a source under the root home renders %s", got)
 	}
 }
 
