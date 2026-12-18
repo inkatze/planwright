@@ -23,12 +23,18 @@ import (
 // go-live on an approval record, and a store lock waited on briefly.
 func switchRoot(t *testing.T) string {
 	t.Helper()
+	return switchRootWith(t, "")
+}
+
+// switchRootWith is switchRoot with cases, each a sh case arm, answered first.
+func switchRootWith(t *testing.T, cases string) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body := `case "$*" in
-*core_store_busy_timeout*) echo 100ms ;;
+` + cases + `*core_store_busy_timeout*) echo 100ms ;;
 *core_shadow_window*) echo 1h ;;
 *core_early_go_live*) echo approval-record ;;
 *duration*) echo 5s ;;

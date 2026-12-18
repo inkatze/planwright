@@ -116,6 +116,14 @@ func TestEvaluateSaysWhyEachSwitchWaits(t *testing.T) {
 				f.t.Fatalf("the window was not raised: %+v", out)
 			}
 		}, []string{"twice its length", "raised on Task 8.1", sessionTypes[0]}},
+		{"raised and unclean", engine, func(f *fixture) {
+			f.see(engine, FloorDisagreement, sessionTypes[1])
+			f.see(engine, "", sessionTypes[2:]...)
+			f.clk.Advance(6 * day)
+			if out := f.eval(); len(out.Raised) != 1 {
+				f.t.Fatalf("the window was not raised: %+v", out)
+			}
+		}, []string{"raised on Task 8.1", sessionTypes[0], "also unclean", FloorDisagreement, "return to its trial"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := build(t, c.slice)

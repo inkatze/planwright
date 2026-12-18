@@ -34,6 +34,42 @@ func TestATurnStoppedAtItsWriteSaysSo(t *testing.T) {
 	}
 }
 
+// A window length that cannot be read judges no slice keyed on it: each is
+// said not judged, and the setting named on stderr.
+func TestAnUnreadableWindowLengthJudgesNothing(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	clk.Advance(time.Hour)
+	root := switchRootWith(t, "*core_shadow_window*) exit 1 ;;\n")
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	if rc != exitFailed || !strings.Contains(out, question.Slice+": not judged this turn") || !strings.Contains(errw, "setting core_shadow_window") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the slice not judged and the setting named", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("the switch is %s", got)
+	}
+}
+
+// An early go-live refused before any record is read, here by its setting,
+// says why and never sends the operator after a record.
+func TestAnEarlyGoLiveRefusedByItsSettingNamesNoRecord(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	approval(t, dir, "on-1", liveswitch.ActOn, question.Slice, "v1", clk.Now())
+	root := switchRootWith(t, "*core_early_go_live*) echo off ;;\n")
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "on-1", "--store", dir, "--root", root)
+	if rc != exitFailed || out != "" || !strings.Contains(errw, "core_early_go_live") || strings.Contains(errw, "an approval record for this act") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the setting's refusal and no record hint", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("the switch is %s after a refused act", got)
+	}
+}
+
 // Each usage error says what was wrong as well as the usage.
 func TestEachUsageErrorSaysWhy(t *testing.T) {
 	dir, _ := switchStore(t, newClock())
