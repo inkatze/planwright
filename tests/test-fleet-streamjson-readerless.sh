@@ -501,21 +501,22 @@ echo "ok: r12 scratch cleared during the open reads as the channel gone"
 # r13: a worker directory that takes no marker is reported, not silently
 #      left unflagged.
 # ---------------------------------------------------------------------------
-if [ "$(id -u)" = 0 ]; then
-  echo "ok: r13 skipped: root writes into a mode-555 directory"
-else
-  home="$tmp/h13"
-  w=$(stub_worker "$home" sjr13)
-  make_readerless "$w/in.fifo"
-  chmod 555 "$w"
+home="$tmp/h13"
+w=$(stub_worker "$home" sjr13)
+make_readerless "$w/in.fifo"
+chmod 555 "$w"
+if hermetic_access_denied w "$w"; then
   bounded "$tmp/r13.out" "$tmp/r13.err" senv "$home" "$tmp" "$knob" -- pending sjr13
   chmod 755 "$w"
   [ "$bounded_rc" = 0 ] || fail "r13: pending must exit 0, got $bounded_rc: $(cat "$tmp/r13.err")"
   { grep -q 'sjr13' "$tmp/r13.err" && grep -q 'could not probe' "$tmp/r13.err"; } \
     || fail "r13: pending must warn that it could not probe the worker, got: $(cat "$tmp/r13.err")"
-  release_writer
   echo "ok: r13 a worker directory that takes no probe marker is reported"
+else
+  chmod 755 "$w"
+  echo "ok: r13 skipped: this user writes into a mode-555 directory"
 fi
+release_writer
 
 # ---------------------------------------------------------------------------
 # r14: a probe never waits longer than the bound, even when the clock steps
@@ -608,19 +609,20 @@ echo "ok: r16 probes past the shared deadline keep a 1s floor"
 # r17: a pipe the writer cannot open ends the answer at once, the lock freed
 #      and the open marker cleared.
 # ---------------------------------------------------------------------------
-if [ "$(id -u)" = 0 ]; then
-  echo "ok: r17 skipped: root opens a mode-000 pipe"
-else
-  home="$tmp/h17"
-  w=$(stub_worker "$home" sjr17)
-  chmod 000 "$w/in.fifo"
+home="$tmp/h17"
+w=$(stub_worker "$home" sjr17)
+chmod 000 "$w/in.fifo"
+if hermetic_access_denied w "$w/in.fifo"; then
   bounded "$tmp/r17.out" "$tmp/r17.err" senv "$home" "$tmp" "$knob" -- answer sjr17 "$req_perm" --allow
   chmod 600 "$w/in.fifo"
   [ "$bounded_rc" != hung ] || fail "r17: an answer whose pipe cannot be opened hung"
   [ "$bounded_rc" != 0 ] || fail "r17: an answer whose pipe cannot be opened must fail"
   lock_free "$w" || fail "r17: the journal lock was left held"
-  [ -z "$(find "$w" -name '.frame.open.*')" ] || fail "r17: the open marker was left behind"
+  no_marker_left "$w" || fail "r17: the open marker was left behind"
   echo "ok: r17 a pipe the writer cannot open ends the answer"
+else
+  chmod 600 "$w/in.fifo"
+  echo "ok: r17 skipped: this user opens a mode-000 pipe"
 fi
 
 # ---------------------------------------------------------------------------
