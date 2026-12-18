@@ -1138,11 +1138,13 @@ fifo_send_bounded() {
   # release its lock and leave the writer to deliver the frame afterwards, with
   # the request still pending. Interrupted, this takes both jobs down first.
   # Callers run it in a subshell, so the reset below touches no trap of theirs.
-  fb_w='' fb_d=''
-  trap 'fifo_send_abort 130' INT
-  trap 'fifo_send_abort 129' HUP
-  trap 'fifo_send_abort 143' TERM
-  trap 'fifo_send_abort 131' QUIT
+  # While the two jobs are spawned a signal is only recorded: acting before
+  # both pids are known would orphan one of them. It is acted on once they are.
+  fb_w='' fb_d='' fb_sig=''
+  trap 'fb_sig=130' INT
+  trap 'fb_sig=129' HUP
+  trap 'fb_sig=143' TERM
+  trap 'fb_sig=131' QUIT
   fifo_send_writer "$1" "$2" "$fb_mark" </dev/null >/dev/null 2>&1 &
   fb_w=$!
   (
@@ -1155,6 +1157,11 @@ fifo_send_bounded() {
     fi
   ) </dev/null >/dev/null 2>&1 &
   fb_d=$!
+  trap 'fifo_send_abort 130' INT
+  trap 'fifo_send_abort 129' HUP
+  trap 'fifo_send_abort 143' TERM
+  trap 'fifo_send_abort 131' QUIT
+  [ -z "$fb_sig" ] || fifo_send_abort "$fb_sig"
   # dash reports a killed child on stderr as `Killed`; the verdict says it.
   wait "$fb_w" 2>/dev/null
   fb_rc=$?
