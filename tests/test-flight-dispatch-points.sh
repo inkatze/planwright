@@ -151,6 +151,8 @@ grep -v '^[[:space:]]*#' "$ROOT/scripts/flight-dispatch.sh" | grep -q 'skill ste
 # --- 3 + 4. the pr home: main sync, post-pr, the after-post-pr sequence ------
 printf '%s\n' "$b" | grep -qF "'$ROOT/scripts/converge-sync-main.sh'" \
   || fail "a flight with a remote must run the convergence main sync"
+printf '%s\n' "$b" | grep -qF "'$ROOT/scripts/base-merge-test.sh'" \
+  || fail "a flight with a remote must test its head merged with main through the helper, not a merge spelled by hand"
 printf '%s\n' "$b" | grep -q 'main sync not run' && fail "a flight with a remote must not record the sync as not run"
 post=$(printf '%s\n' "$b" | awk '/^Now the draft PR exists/ {on=1} on')
 [ -n "$post" ] || fail "the pr-home landing must fire post-pr once the draft PR exists"
