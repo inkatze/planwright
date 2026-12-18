@@ -201,7 +201,7 @@ naming() {
 # it) that is neither the worktree's own nor already named, and say on stderr
 # how many and since when.
 residual_scan() {
-  # shell-dash-operand: $2 is -t's option argument, never an operand, so a leading - cannot become an option
+  # shell-dash-operand: $2 is since_stamp's digits-only stamp, never dash-led; a stamp touch rejects falls back to the unbounded scan below
   if TZ=UTC0 touch -t "$2" -- "$work/since"; then
     nice -n 10 find "$1/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$work/since" -print \
       >"$work/recent" 2>/dev/null
