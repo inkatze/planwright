@@ -114,8 +114,12 @@ if [ "$staged" -eq 1 ]; then
   blob=$(mktemp)
   # A coloured diff hides every line from the staged scan.
   colour=$(git config --get color.diff)
+  # A textconv on the default driver converts every file without a diff
+  # attribute, and the one modelled converts it to nothing.
+  conv=$(git config --get diff.default.textconv)
   for f in $(git diff --cached --name-only); do
     [ "$colour" = always ] && continue
+    [ -n "$conv" ] && continue
     skipped_name "$f" && continue
     # The staged scan reads git diff, which shows no text for a binary blob
     # or one its diff attribute turns off or converts.
@@ -327,6 +331,29 @@ for arm in $arms; do
   assert_eq "$arm: a staged key under GIT_CONFIG_COUNT color.diff=always exits 1" "1" "$rc"
   GIT_CONFIG_PARAMETERS="'color.diff'='always'" staged_screen "$arm" "$r"
   assert_eq "$arm: a staged key under git -c color.diff=always exits 1" "1" "$rc"
+
+  # A textconv on the default driver reaches every file without a diff
+  # attribute, so git diff shows gitleaks' staged scan converted text, or
+  # nothing at all, in place of the staged bytes.
+  r="$tmp/$arm-textconv-repo"
+  new_repo "$r"
+  key >"$r/notes.md"
+  git -C "$r" add -A
+  git -C "$r" config diff.default.textconv 'sed d'
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under a repo's diff.default.textconv exits 1" "1" "$rc"
+  assert_contains "$arm: the textconv finding names notes.md" "notes.md:" "$out"
+  git -C "$r" config --unset diff.default.textconv
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.default.textconv GIT_CONFIG_VALUE_0=false \
+    staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under GIT_CONFIG_COUNT diff.default.textconv exits 1" "1" "$rc"
+  GIT_CONFIG_PARAMETERS="'diff.default.textconv'='sed d'" staged_screen "$arm" "$r"
+  assert_eq "$arm: a staged key under git -c diff.default.textconv exits 1" "1" "$rc"
+  plain >"$r/notes.md"
+  git -C "$r" add -A
+  git -C "$r" config diff.default.textconv 'sed d'
+  staged_screen "$arm" "$r"
+  assert_eq "$arm: a clean staged file under diff.default.textconv exits 0" "0" "$rc"
 done
 
 # --- a replace ref on a staged blob ------------------------------------------

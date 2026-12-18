@@ -550,7 +550,17 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       awk -F '\t' '{ split($1, m, " "); if (m[2] != "160000") print m[4] "\t" $2 }' \
         "$work/staged.raw" >"$work/staged.list" || exit 2
       : >"$work/probe.read"
-      if [ -s "$work/staged.list" ] && [ "$gl_fast" -eq 1 ]; then
+      # A textconv on the default driver (diff.default.textconv) converts
+      # every file no diff attribute names, so gitleaks read converted text,
+      # or nothing, in place of the staged bytes, while --numstat and
+      # check-attr below still call the file plain. It cannot be pinned off
+      # here: gitleaks runs its own git diff, out of reach of --no-textconv,
+      # and an empty value has git run an empty command and die. So any
+      # textconv the caller's config sets, or a config read that fails,
+      # vouches for no name, and every staged file is copied.
+      tcrc=0
+      git config --get-regexp '^diff\..*\.textconv$' >/dev/null 2>&1 || tcrc=$?
+      if [ -s "$work/staged.list" ] && [ "$gl_fast" -eq 1 ] && [ "$tcrc" -eq 1 ]; then
         # The probe's git runs must reach the scratch repository alone: an
         # inherited GIT_INDEX_FILE (a hook gets one) would have update-index
         # write the caller's index.
