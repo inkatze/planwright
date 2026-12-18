@@ -1608,12 +1608,12 @@ finding dispositioned)
 Anchor: `535c87d6590ac1ceaa5800e531c04d6f7f755b49` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
 
-### Amendment 7 (DRAFT, drafted 2026-12-18: awaiting its walk, not signed)
+### Amendment 7 (drafted 2026-12-18, walked 2026-12-18: not yet signed)
 
-**This entry is a draft.** No walk has opened, no lens pass has run, the
-operator has classified nothing and signed nothing, and it carries no
-sign-off record. Amendment 5's record above stays the bundle's latest;
-nothing is dispatched from this branch.
+**This entry is not signed.** The walk has answered its open questions; the
+lens review, the operator's classification and sign-off are still to come,
+and it carries no sign-off record. Amendment 5's record above stays the
+bundle's latest; nothing is dispatched from this branch.
 
 Anchor re-review: pending
 
@@ -1638,39 +1638,83 @@ is superseded and no merged task changes. The new IDs sit past amendment
 6's draft (REQ-H1.10, D-46, D-47, Tasks 1.7, 1.8, 6.1). The go-live command
 that runs `Evaluate` and `Act` is a separate flight and is not drafted here.
 
-**Open questions** for the walk, each with the drafted answer the text holds
-now:
+**The walk** (delta-scoped amendment walk, 2026-12-18, each question put
+to the operator alone through mission control and the hub, their words
+quoted). Pre-flight: the bundle is Active (format version 2, stored Ready);
+the validator found no error, warning only that this draft parks the
+anchor; the freshness comparison differed from amendment 5's anchor by this
+draft alone.
 
-1. *What the slice's own code is, and its identity.* Drafted: the source
-   files the slice's registration names, test files left out, hashed when
-   the executable is built; the question check names its own package. D-48
-   weighs the others: adding the module packages it imports (nothing more
-   today, frequent restarts for later slices), a version bumped by hand (a
-   judgment a session can get wrong), and the compiled package (changes with
-   every toolchain bump).
-2. *Code outside the slice's files.* Drafted: the hook that feeds the check
-   its questions, shared code it imports and the Go toolchain do not
-   restart a window; a change there that should restart one uses the
-   operator's return to the trial, or moves into the slice's files. Should
-   the hook's feeding code count as the check's own?
-3. *The switch-over.* The first release carrying Task 5.3 records a version
-   in the new form, so the window open then restarts once. Drafted: accept
-   that one restart. The other reading carries the window over when its
-   rules' digest matches and the check's package is unchanged since the
-   release that opened it.
-4. *Where the code lands.* Drafted: its own Task 5.3, ahead of Task 5.2,
-   since Task 5.2's own pull request cannot carry it (that merge marks it
-   complete before any window closes). Should it ride the go-live command's
-   flight instead?
-5. *Task 1.1's deferred direction*, gated on "core-rewrite's next amendment
-   is signed off": this amendment does not carry it. Drafted: it waits for
-   amendment 6; should its gate name amendment 6?
+1. *What the slice's own code is, and its identity.* Asked: a fingerprint
+   of the check's own source files, tests left out, computed at build; or
+   adding the planwright code it borrows; a hand-bumped version; or the
+   compiled code. Answer: "A: fingerprint of its own source (Recommended)".
+   The draft stands (D-48).
+2. *Code outside the slice's files.* Asked whether an edit to the hook that
+   hands the check its questions should restart the trial. Answer: "No,
+   hook doesn't count (Recommended)". The draft stands: a change there that
+   should restart one uses the operator's return to the trial, or moves
+   into the slice's files.
+3. *The switch-over.* Asked whether the open trial may restart once when the
+   fingerprint first ships, or be carried over by one-time code. The hub's
+   first relay joined it with an unrelated item and answered "Both yes
+   (Recommended)"; that was not taken as an answer until mission control
+   confirmed the operator had seen this point on its own line ("accept the
+   one-time trial restart when the fingerprint ships (at most 3 days, once)
+   instead of extra one-off bridge code"). Accepted; D-48 now says so, so
+   Task 5.3 builds no carry-over.
+4. *Where the code lands.* Asked (rewritten at mission control's steer, since
+   the go-live command's flight is nearly done and in review) whether it
+   ships as its own pull request or widens that flight's. Answer: "Own small
+   PR (Recommended)". The draft's Task 5.3 stands, ahead of Task 5.2; the
+   trial clock starts when it merges, without waiting on the go-live flight.
+5. *Task 1.1's deferred direction.* The first relay's wording ("point the
+   reminder at the next change") could read as leaving the gate as written,
+   so it was asked again with amendment 6 named. Answer: "wait for
+   amendment 6". Edit: the deferred entry in `tasks.md` and its gate now
+   name amendment 6.
 
-**Still to do at the walk:** the pre-flight and its freshness comparison;
-the operator's classification (a new requirement, decision and task, which
-spec-format counts as a change of meaning); the lens review pass and the
-disposition of its findings; the stale-reference sweep; `Last reviewed:` on
-the files touched; the sign-off record.
+**Freeze.** Amendment 5 froze the bundle against further amendment until
+every task merged, the freeze being the operator's to keep or lift (D-45).
+The operator declared this amendment through the hub; signing it lifts the
+freeze for this amendment only, and the approval summary says so.
+
+**Classification.** Asked whether the amendment changes meaning or only
+wording, the operator chose "Meaning, run review (Recommended)".
+
+**Landing beside amendment 6.** Both drafts edit the end of `design.md`, the
+requirements Changelog, the brief's amendment log and the deferred Task 1.1
+entry, which amendment 6's draft removes because it records that direction
+itself. Whichever lands second takes the other's text on merge: amendment
+6's removal of the entry wins over this gate edit, and records and
+Changelog lines go back into number and date order.
+
+**Lens review** (delta-scoped, four read-only lens agents in the foreground,
+each told the operator's answers were settled): correctness against the
+code, cross-file consistency and stale references, testability and
+coverage, delete-or-simplify. No blocking finding stood after validation;
+every finding below was checked against the code before it was applied.
+
+| Lens | Covered | Findings applied | Declined |
+| --- | --- | --- | --- |
+| Correctness vs the code | `core/internal/hook`, `liveswitch`, `question`, the build scripts, the live-switch and shadow-hook docs | switch-over restarts through the upgrade overlap, not once; the registration field is new; how every build carries the digest; a changed check also ends a closed clean window, so REQ-H1.11 points at the mechanism instead of restating it; both docs in Task 5.3 | none |
+| Cross-file consistency | citations, test pairing, IDs against amendment 6's draft, stale text | Changelog line stale and incomplete; the freeze named; landing order beside amendment 6 recorded; file-or-package wording made one | none |
+| Testability and coverage | REQ-H1.11's SHALLs against Task 5.3 and its test entry | fixtures for a rules-only change, an operator-held switch, an added or removed file, `testdata/`, two checkouts at different paths, the release build path, and a development build matching a release build; the file rule pinned (D-48) | a build-failure rule for a registration naming no files: the embedded digest is in the package itself, so there is no path to name wrongly |
+| Delete or simplify | REQ-H1.11, D-48, Tasks 5.2 and 5.3, the test entry | REQ-H1.11 split and its restated mechanics replaced by a pointer; a copied window length replaced by REQ-H1.5; the parser sentence reworded; Task 5.2 and 5.3 Done-when lines point at REQ-H1.11 and its fixtures | none |
+
+How every build carries the digest was settled in D-48 as the package
+embedding its own files, checked in a scratch module with the Go toolchain
+this repository pins (a package can embed its own source files). Check
+items within the pass. Altitude: no trigger in the Sources, not applicable.
+Ship-gate: the amendment names no out-of-band fix. Enforcement:
+`scripts/enforcement-lens.sh specs/core-rewrite` flags none of this
+amendment's requirements. Decision-domains: the delta crosses configuration
+and release (D-48, D-25), each decided; no undecided domain. Stale-reference
+sweep: no text outside this amendment keys a window on the build or a
+release.
+
+**Still to do:** the operator's approval; `Last reviewed:` on the files
+touched; the sign-off record.
 
 **Checked at drafting:** the validator and `markdownlint-cli2` over the
 changed files (results in the drafting session's report to mission

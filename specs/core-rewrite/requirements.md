@@ -1292,15 +1292,15 @@ guard mechanism while keeping its outcomes (D-16).
 - **REQ-H1.11** The version of a slice's check its shadow record judges SHALL
   be the digest of the slice's own code together with, for a slice that reads
   rules, the digest of those rules, and never the executable's build. A
-  slice's own code is the source files its live-switch registration names,
-  test files left out, and its digest SHALL be computed from those files when
-  the executable is built, never kept by hand. A different version is a
-  changed check: it turns a live switch off and ends its window, and in shadow
-  it ends an open clean window, a new one opening with the next input; an
-  unclean window, and a switch the operator turned off, stay as they are. A
-  release that changes neither the slice's code nor its rules SHALL leave its
-  window, open or closed, and its switch as they were, whichever release's
-  sessions observe it.
+  slice's own code is the files of the package its live-switch registration
+  names, test files left out, and its digest SHALL be derived from those files
+  by every build, never kept by hand.
+
+  A different version is a changed check, with the consequences D-33 and the
+  live-switch mechanism give it (Task 1.5). A release that changes neither the
+  slice's code nor its rules SHALL leave its window, open or closed, and its
+  switch as they were, whichever release's sessions observe it, except the
+  first release recording versions in this form (D-48).
   *(Cites: D-48, D-25, D-33.)*
 - **REQ-H1.3** The core SHALL ship a kill switch that returns every session to
   the shell path in one act, and the kill switch SHALL never loosen the floor.
@@ -1482,11 +1482,13 @@ guard mechanism while keeping its outcomes (D-16).
   added. After this amendment signs, this
   bundle takes no further amendment until every task of it has merged,
   except a safety fix that cannot wait, which the operator judges (D-45).
-- 2026-12-18: Amendment 7, drafted and not yet walked or signed (the draft
-  record is in `kickoff-brief.md`'s amendment log). New REQ-H1.11 (a slice's
-  shadow window restarts when its own code or its rules change, not on a
-  release that leaves both alone) and design D-48; new Task 5.3 builds it,
-  and Task 5.2 waits on it. No requirement is superseded.
+- 2026-12-18: Amendment 7, declared by the operator under D-45's freeze,
+  drafted and walked (the record is in `kickoff-brief.md`'s amendment log).
+  New REQ-H1.11 (a slice's shadow window restarts when its own code or its
+  rules change, not on a release that leaves both alone) and design D-48,
+  with a pointer from D-33; new Task 5.3 builds it, and Task 5.2 waits on
+  it. The deferred Task 1.1 entry's gate now names amendment 6. No
+  requirement is superseded.
 
 ## Sources
 
