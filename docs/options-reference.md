@@ -306,6 +306,8 @@ parses zero keys).
 | `core_shadow_window_after_engine` | `1d` | The same for each slice built after the engine (service mode, the store's session path, the step state machine, readiness, approvals and the ledger, review loops, and CI rounds, the usage ladder and model tiers). A duration. | `core/internal/liveswitch` |
 | `core_shadow_window` | `3d` | The same for the question check and for any slice added later that names no setting of its own. A duration. | `core/internal/liveswitch` |
 | `core_early_go_live` | `approval-record` | How the operator may switch a slice live before its shadow window closes: `approval-record` (on an approval record naming the slice, the must-allow check still passing) or `off` (no slice goes live before its window closes). Switching a slice back off or back to its trial does not depend on it. | `core/internal/liveswitch` |
+| `review_loop_round_cap` | `10` | The most passes a review loop runs once its rule is live; reaching it ends the loop with the outcome `cap` instead of another pass. A positive integer. | `core/cmd/planwright` (`review-loop`) |
+| `review_loop_budget` | `2h` | The wall-clock time, from the loop's start on the core's clock, after which a live review loop begins no further pass, ending with the outcome `budget`. A duration. | `core/cmd/planwright` (`review-loop`) |
 
 ## Inception settings outside the config layers
 
