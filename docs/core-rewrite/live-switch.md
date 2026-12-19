@@ -140,9 +140,12 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-`planwright hook pretooluse`, for the question check, which calls `Rebase`,
-`Observe` and `Live`, and in the step recorders, which ask `Live` on every
-call ([the step machine](step-machine.md)).
+three places: `planwright hook pretooluse`, for the question check, which
+calls `Rebase`, `Observe` and `Live`, and for the sandbox profile's shadow,
+which calls `Rebase` and `Observe` only ([shadow-hook.md](shadow-hook.md));
+the step recorders, which ask `Live` on every call ([the step
+machine](step-machine.md)); and `planwright sandbox profile`, the launch path
+that asks the profile's `Live` ([sandbox.md](sandbox.md)).
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

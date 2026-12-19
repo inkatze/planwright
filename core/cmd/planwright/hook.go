@@ -22,6 +22,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -55,9 +56,11 @@ const (
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
-// registered are the slices whose live switches the mechanism holds.
+// registered are the slices whose live switches the mechanism holds. The
+// hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
+	sandbox.Slice,
 }
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
@@ -150,9 +153,12 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		},
 	}
 	if event == "pretooluse" {
-		if h.Questions, err = questions(b, *root, s); err != nil {
+		var m *liveswitch.Mechanism
+		if m, err = hookSwitches(*root, s); err != nil {
 			return errors.Join(err, s.Close())
 		}
+		h.Questions = questions(b, *root, m)
+		h.Profile = &corehook.Profile{Switch: m, Build: version + " " + revision(), Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
@@ -161,19 +167,48 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	return errors.Join(err, s.Close())
 }
 
-// questions is the question check over the store's live switch: its rules
-// read from root within what is left of the hook's time limit less the write
-// reserve, and the must-allow set read only when a refused question needs it.
-func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := liveswitch.New(s, liveswitch.Options{
+// hookSwitches is the live-switch mechanism over the store with every slice
+// the hook holds.
+func hookSwitches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 		MustAllow:   func() error { return mustAllowPasses(root) },
 	})
-	if err != nil {
-		return nil, err
+}
+
+// profileLayout reads a session's layout for the profile's shadow: its
+// repository's from the working directory, the home, and the core's data
+// home, which holds the store at dir. Its scratch is not known here.
+func profileLayout(dir string, home func() (string, error)) func(sandbox.Kind, string) sandbox.Session {
+	return func(k sandbox.Kind, cwd string) sandbox.Session {
+		s := sandbox.Session{}
+		if filepath.IsAbs(cwd) {
+			s = sandbox.DiscoverGitDirs(cwd)
+		}
+		// Discover's paths are resolved, so these are too, as a launch
+		// resolves them, or a linked home would match nothing.
+		s.Kind, s.CoreHome = k, landed(filepath.Dir(dir))
+		if h, err := home(); err == nil && filepath.IsAbs(h) {
+			s.Home = landed(h)
+		}
+		return s
 	}
+}
+
+// landed is p through its links, or p as given where it cannot be followed.
+func landed(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// questions is the question check over the store's live switch: its rules
+// read from root within what is left of the hook's time limit less the write
+// reserve, and the must-allow set read only when a refused question needs it.
+func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questions {
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
 			left := b.left() - b.reserve
@@ -190,7 +225,7 @@ func questions(b budget, root string, s *store.Store) (*corehook.Questions, erro
 			cases, _, err := mustallow.Load()
 			return err == nil && mustallow.Holds(cases, c)
 		},
-	}, nil
+	}
 }
 
 // mustAllowPasses runs the must-allow check over the engine as built.

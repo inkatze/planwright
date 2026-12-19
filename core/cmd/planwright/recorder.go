@@ -108,7 +108,12 @@ func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 }
 
 // recorderCmd answers a call of scripts/step-record.sh or scripts/step-run.sh.
+// With the record spool named, a step-record call is a sandboxed session's
+// and goes to the broker beside it, never written here.
 func recorderCmd(ctx context.Context, script string, args []string, clk clock.Clock, out, errw io.Writer) int {
+	if spool := os.Getenv(recordSpool); spool != "" && script == recorder.StepRecord {
+		return recordRequest(ctx, spool, args, out, errw)
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(errw, "%s.sh: %v\n", script, err)

@@ -57,7 +57,8 @@ raised in another layer is cut at the default's bound.
 ## What a logged decision holds
 
 Each call adds one line to `decisions.jsonl` in the store (a question call
-adds a second, below), indexed by the
+adds a second, below, and so does a shell or file-tool call, the sandbox
+profile's `sandbox` entry), indexed by the
 store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
@@ -111,6 +112,41 @@ with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
 never shown to the operator. Once that answer is written the executable exits
 0 whatever else failed in the call, naming the failure on stderr, so the
 entry passes the answer on.
+
+## The sandbox profile's shadow
+
+A shell call, and a call of a file tool (`Write`, `Edit`, `MultiEdit`,
+`NotebookEdit`), also gets the sandbox profile's would-be decision
+([sandbox.md](sandbox.md)), logged beside the engine's entry with event
+`sandbox`, tier and class `sandbox-profile`. The profile's switch is never
+asked here and nothing reaches the harness: this is its shadow record, which
+Task 7.1's go-live waits on.
+
+- **Who it covers.** A headless worker, a tmux session and a subagent are
+  judged under the worker's profile (a subagent runs in its parent's process,
+  and the worker's is the kind that writes most); a mission control under
+  its own. A tower launches under none, so its calls are logged `none`.
+- **A shell call** of a covered session is `allow`: the profile runs it in
+  the sandbox with no prompt. A write the OS would refuse inside it (one the
+  deny list holds, or outside where the kind writes) is named in the reason,
+  never taken as the call refused, since the rest of the command still runs.
+  The hook reads the session's repository from the files git keeps, without
+  running git; the session's scratch is not known there, so a write outside
+  the worktree is named refused only when the deny list holds it.
+- **A file-tool write** the profile's rules over the core's state hold is
+  `deny`; any other is `none`, left to the session's settings.
+- **The window.** Each call of a session of a known type adds one input to
+  the profile's window. The profile is a `permission` slice, so its window is
+  unclean when it would have allowed a floor act: a shell call it allows
+  whose floor check names any kind, the entry's `floor` field naming it. A
+  floor act the hidden credentials would make fail still counts: the window
+  judges what the profile allows, not what the OS would leave of the act.
+  The check's version is the executable's build, so each release restarts an
+  open clean window. A session of no known type is logged and feeds no
+  window.
+
+The shadow report reads only the engine's entries, so these neither add to
+its counts nor fail it.
 
 ## A call the harness refused
 
