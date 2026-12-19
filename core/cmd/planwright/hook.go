@@ -139,7 +139,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	// The engine's decision and the question check's rules read share the
 	// hook's one time limit, run from the call's start.
 	b := budget{clk: clk, end: start.Add(p.limit), reserve: writeReserve(p)}
-	ctx, stop := within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
+	ctx, stop := clock.Within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
 	defer stop()
 	s, err := p.open(ctx, clk)
 	if err != nil {
@@ -215,7 +215,7 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 			if left <= 0 {
 				return question.Rules{}, errors.New("the hook's time limit was spent before the question check could read its rules")
 			}
-			bounded, stop := within(ctx, b.clk, left)
+			bounded, stop := clock.Within(ctx, b.clk, left)
 			defer stop()
 			return question.Load(bounded, root)
 		},
@@ -283,7 +283,7 @@ func readPlace(ctx context.Context, clk clock.Clock, root, dir string) (place, e
 	if err := store.Admits(dir); err != nil {
 		return place{}, err
 	}
-	bounded, stop := within(ctx, clk, settingsLimit)
+	bounded, stop := clock.Within(ctx, clk, settingsLimit)
 	settings, err := knobs.Snapshot(bounded, clk, knobs.SnapshotOptions{
 		Root: root, Dir: filepath.Join(dir, "settings"), Scope: scope(), TTL: settingsLifetime, Keys: hookSettings,
 	})
@@ -302,26 +302,6 @@ func readPlace(ctx context.Context, clk clock.Clock, root, dir string) (place, e
 		return place{}, err
 	}
 	return p, nil
-}
-
-// within returns ctx cancelled once limit has passed on clk, at once when no
-// time is left. The core takes its time from clk alone, so the bound is kept
-// there and not by a context deadline.
-func within(ctx context.Context, clk clock.Clock, limit time.Duration) (context.Context, context.CancelFunc) {
-	bounded, cancel := context.WithCancel(ctx)
-	if limit <= 0 {
-		cancel()
-		return bounded, cancel
-	}
-	expired := clk.After(limit)
-	go func() {
-		select {
-		case <-expired:
-			cancel()
-		case <-bounded.Done():
-		}
-	}()
-	return bounded, cancel
 }
 
 // installedStore is the store beside the executable the launcher installed:
