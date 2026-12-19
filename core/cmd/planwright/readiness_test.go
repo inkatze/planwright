@@ -69,7 +69,7 @@ func readinessFixture(t *testing.T) (dir, storeDir string, pull *pullFixture, cl
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := st.PutSession(t.Context(), call.Session{ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: dir}); err != nil {
+	if err := st.PutSession(t.Context(), call.Session{ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: dir, Repo: "acme/widgets", Branch: branch12}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.OpenStepRun(t.Context(), store.StepUnit{Worktree: dir, Branch: branch12, Kind: "task"}, "000001", store.StepLive); err != nil {

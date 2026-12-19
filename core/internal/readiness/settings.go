@@ -9,6 +9,10 @@ import (
 	"github.com/inkatze/planwright/core/internal/knobs"
 )
 
+// ErrNotItsPull is a session row asked to judge a pull request that is not
+// its own: another repository or head branch, or a row naming neither.
+var ErrNotItsPull = errors.New("readiness: the session row at the worktree is not the pull request's: its repository or branch differs or is unnamed")
+
 // ErrNoRow is a computation asked for with no session row to read its
 // settings from.
 var ErrNoRow = errors.New("readiness: no session row names a worktree to read the settings from")

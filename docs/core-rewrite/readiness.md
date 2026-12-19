@@ -70,7 +70,9 @@ machine-local file and any overlay variable the caller's environment carries
 are never read: a session could otherwise drop its own approval requirement
 with an uncommitted edit. A base layer that cannot be read is no verdict,
 never an empty list. A checkout with no live session row is not judged in the
-shadow, and is not ready once the switch is live.
+shadow, and is not ready once the switch is live. Neither is one whose row's
+repository or branch is not the pull request's, or is not named: a row is
+judged only for its own pull request.
 
 ## Callers
 

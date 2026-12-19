@@ -101,7 +101,7 @@ func fixtures(branch string) (*forgeFixture, *storeFixture, *switchFixture, *Jud
 		f.paths[c.SHA] = c.Paths
 	}
 	s := &storeFixture{
-		rows:      map[string]*call.Session{"/wt": {ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: "/wt"}},
+		rows:      map[string]*call.Session{"/wt": {ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: "/wt", Repo: "acme/widgets", Branch: branch}},
 		runs:      map[string][]store.StepRun{branch: in.Runs},
 		approvals: map[string][]store.FlipApproval{},
 	}
@@ -346,5 +346,33 @@ func TestAnUnreadableSwitchIsUnknownNotOff(t *testing.T) {
 	s.fail = errors.New("busy")
 	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live != SwitchUnknown || v.Ready {
 		t.Errorf("an unreadable row, the switch off: live %v, %+v, %v", live, v, err)
+	}
+}
+
+// A worktree's row is judged only for its own pull request: a row naming
+// another repository or branch, or none, is refused, never judged with its
+// settings and records.
+func TestARowIsJudgedOnlyForItsOwnPullRequest(t *testing.T) {
+	for name, mutate := range map[string]func(*call.Session){
+		"another repository":    func(r *call.Session) { r.Repo = "acme/other" },
+		"another branch":        func(r *call.Session) { r.Branch = "planwright/flight/other" },
+		"no repository":         func(r *call.Session) { r.Repo = "" },
+		"no branch":             func(r *call.Session) { r.Branch = "" },
+		"the repository's case": func(r *call.Session) { r.Repo = "Acme/Widgets" },
+	} {
+		_, s, sw, j := fixtures("planwright/flight/fix-x")
+		mutate(s.rows["/wt"])
+		_, verr := j.Verdict(t.Context(), "/wt", "acme/widgets", "7")
+		sw.live = true
+		live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil)
+		if name == "the repository's case" {
+			if verr != nil || err != nil || !v.Ready {
+				t.Errorf("%s: %v; live %v, %+v, %v", name, verr, live, v, err)
+			}
+			continue
+		}
+		if !errors.Is(verr, ErrNotItsPull) || !errors.Is(err, ErrNotItsPull) || live != SwitchLive || v.Ready || !v.failed("core") {
+			t.Errorf("%s: %v; live %v, %+v, %v", name, verr, live, v, err)
+		}
 	}
 }

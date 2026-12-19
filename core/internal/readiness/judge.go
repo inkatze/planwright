@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/forge"
@@ -131,6 +132,9 @@ func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) 
 	st, err := j.Forge.State(ctx, repo, n)
 	if err != nil {
 		return Verdict{}, err
+	}
+	if row.Repo == "" || row.Branch == "" || !strings.EqualFold(row.Repo, repo) || row.Branch != st.Head {
+		return Verdict{}, ErrNotItsPull
 	}
 	layer, err := j.Forge.SettingsLayer(ctx, repo, st.Base)
 	if err != nil {
