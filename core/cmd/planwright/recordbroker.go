@@ -183,6 +183,7 @@ func runRecord(ctx context.Context, clk clock.Clock, c broker.Call) broker.Respo
 		In: bytes.NewReader(nil), Out: &out, Err: &errw,
 		Store:  func(ctx context.Context) (*store.Store, error) { return openRecorderStore(ctx, clk) },
 		Switch: switches(os.Getenv("PLANWRIGHT_ROOT")),
+		Group:  true,
 	}
 	code := r.Run(ctx, recorder.StepRecord, c.Args)
 	return broker.Response{Stdout: out.Bytes(), Stderr: errw.Bytes(), Code: code}

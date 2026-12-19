@@ -81,6 +81,10 @@ type Recorder struct {
 	// Replace replaces this process with a retained body, as execve does.
 	// Without it the body runs as a child.
 	Replace func(path string, argv, env []string) error
+	// Group runs a child body in a process group of its own, ended whole
+	// when the call's context ends, so nothing the body started outlives a
+	// bounded call.
+	Group bool
 
 	// putFile writes a record file; a test replaces it to make it fail.
 	putFile func(path string, body []byte) error
@@ -265,6 +269,10 @@ func (c *call) child(ctx context.Context, path string, args []string, stdout io.
 	// A body may leave a helper behind holding its streams; what the body
 	// itself wrote is read by then, and the helper is not waited for.
 	cmd.WaitDelay = leftBehind
+	if c.Group {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
 	// Caught from before the start, so a signal arriving as the body starts
 	// reaches it rather than ending the recorder alone.
 	sig := make(chan os.Signal, 1)

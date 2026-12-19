@@ -459,3 +459,37 @@ func TestACancelledCallTakesItsRequestBack(t *testing.T) {
 		t.Errorf("the spool holds %v after the call stopped waiting", left)
 	}
 }
+
+// Each call runs under its request's deadline, so a stalled body holds the
+// broker no longer than its caller waits.
+func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	want := time.Now().Add(time.Hour).Round(time.Second)
+	got := make(chan time.Time, 1)
+	go func() {
+		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(c context.Context, _ Call) Response {
+			d, _ := c.Deadline()
+			got <- d
+			return Response{}
+		})
+	}()
+	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(t, spool, strings.Repeat("9", 32), string(b))
+	select {
+	case d := <-got:
+		if !d.Equal(want) {
+			t.Errorf("the call ran until %v, want its request's %v", d, want)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the request was not run")
+	}
+}

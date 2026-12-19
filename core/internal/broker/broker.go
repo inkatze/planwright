@@ -332,7 +332,11 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 		}
 		return Response{Stderr: []byte("step-record.sh: " + err.Error() + "\n"), Code: ExitRefused}
 	}
-	return run(ctx, c)
+	// The call ends when its caller stops waiting: a body stalled on a file
+	// the session planted holds the serial broker no longer than that.
+	bounded, cancel := context.WithDeadline(ctx, r.Deadline)
+	defer cancel()
+	return run(bounded, c)
 }
 
 // openRegular opens a regular file under root, never through a link at its
