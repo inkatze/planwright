@@ -31,7 +31,8 @@ an input. The conditions, in order:
 - **ci**: the head's latest run of each check passed (success, neutral or
   skipped), with at least one success. A re-run supersedes the runs before
   it, but a check whose latest run in another suite failed (a push's run
-  beside a pull request's, of one workflow) is failing. The statuses
+  beside a pull request's, of one workflow), a cancelled or stale run
+  included, is failing. The statuses
   planwright posts on the head it flips are left out, and so are the checks
   `ready_base_state_checks` names, since they describe the base.
 - **cadence**: the newest run, in any worktree the branch was worked in, with

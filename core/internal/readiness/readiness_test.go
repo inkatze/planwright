@@ -311,6 +311,14 @@ func TestTheChecksMustBeGreen(t *testing.T) {
 			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
 			{Name: "test", Workflow: "ci", Suite: 1, State: "FAILURE", At: at(1)},
 		}, false, "failing: test"},
+		"a cancelled run in another suite counts as failing": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", Suite: 1, State: "CANCELLED", At: at(1)},
+			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
+		}, false, "failing: test"},
+		"a stale run in another suite counts as failing": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", Suite: 1, State: "STALE", At: at(1)},
+			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
+		}, false, "failing: test"},
 		"a suite's own re-run still clears its failure": {[]forge.CheckRun{
 			{Name: "test", Workflow: "ci", Suite: 1, State: "FAILURE", At: at(1)},
 			{Name: "test", Workflow: "ci", Suite: 1, State: forge.CheckSuccess, At: at(3)},
