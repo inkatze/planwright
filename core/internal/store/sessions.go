@@ -163,6 +163,9 @@ func (s *Store) Handover(ctx context.Context, predecessor, successor string) err
 		if !pred.live() || !succ.live() || predecessor == successor {
 			return fmt.Errorf("store: a handover needs two live sessions, %q and %q", predecessor, successor)
 		}
+		if pred.holds != "" && succ.holds != "" && pred.holds != succ.holds {
+			return fmt.Errorf("store: %q holds %s's mission-control name and %q holds %s's; a session holds one", predecessor, pred.holds, successor, succ.holds)
+		}
 		at := s.clock.Now().Unix()
 		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=?", at, predecessor); err != nil {
 			return err

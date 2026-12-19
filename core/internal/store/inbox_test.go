@@ -585,6 +585,25 @@ func TestAnItemForTheRoleFollowsTheName(t *testing.T) {
 	}
 }
 
+// A session holds one program's mission-control name, so a handover to a
+// session holding another program's is refused, both names kept where they
+// were.
+func TestAHandoverBetweenTwoProgramsHoldersIsRefused(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	p.mc("mc-a", "alpha")
+	p.mc("mc-b", "beta")
+	if err := s.Handover(ctx, "mc-a", "mc-b"); err == nil {
+		t.Error("a handover between two programs' holders was accepted")
+	}
+	for program, want := range map[string]string{"alpha": "mc-a", "beta": "mc-b"} {
+		if got, err := s.Holder(ctx, program); err != nil || got != want {
+			t.Errorf("%s's name is held by %q (%v), want %q", program, got, err, want)
+		}
+	}
+}
+
 func TestInboxRefusesUnknownKindsAndSources(t *testing.T) {
 	s := open(t, options(t))
 	ctx := context.Background()
