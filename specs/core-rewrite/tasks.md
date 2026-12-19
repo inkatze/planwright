@@ -1137,55 +1137,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 12** — point `convergence`, step `polish` (re-convergence over the
-  applied trust-boundary fixes), halted again on the hard-disqualifier zone
-  screen: every remaining finding touches the readiness verdict's trust
-  boundary. Test and prose fixes outside the zone stay on the branch. Each
-  item waits on direction, with the recommended fix or the choice:
-  1. A session row that cannot be read while the switch's state reads off
-     is judged unknown, so the mark refuses after the switch was turned back
-     off (fails closed). Fix: have `Deciding` give the state, and read a
-     failed row as unknown only when the state is per-program.
-  2. Under a per-program switch, a worktree whose row is absent reads as
-     off and the mark is ignored. Fix: read it as unknown.
-  3. A fork's pull request whose head branch shares the row's branch name
-     passes the own-pull-request check, since the forge state carries no
-     head repository. Fix: read the head's repository and require it to be
-     the pull request's.
-  4. The pull request's author picks its base, so a branch they push with a
-     relaxed `.claude/planwright.yml` can be made the settings layer.
-     Choose: read the layer from the default branch, or require the base to
-     be the one the session row records, or accept it.
-  5. A 404 from the contents read is taken as no repository layer, which a
-     token without contents access also gets. Choose: confirm the ref is
-     readable before trusting a 404, or keep it and document it.
-  6. The judge deadline starts after the checkout lookup's `git` call.
-     Fix: start it first.
-  7. An error other than not-exist reading the mark (an unsearchable
-     `planwright-core/`) reads as no mark on both sides. Fix: treat only
-     not-exist as no mark, and refuse in the shell when the directory
-     exists but cannot be searched.
-  8. The mark's directory can be swapped for a link between its check and
-     the mark's creation (low impact). Fix: create the mark relative to a
-     directory handle opened without following links.
-  9. Fork 1 as implemented: the `not audited` match is unanchored (the
-     walk's real failure "the configured cadence was not audited at" also
-     matches) and one such line drops the field even beside a real gap;
-     `ready-flip.sh` sends `cadence=fail` for unreadable step records where
-     `mc-readiness.sh` sends none. Choose: anchor on the line's `not audited:`
-     prefix and send fail whenever any cadence failure is not one, aligning
-     the callers, or keep the literal match.
-  10. Fork 2 as implemented: a cancelled or stale run in another suite
-      counts as failing, so a cancelled duplicate pins a check red. Choose:
-      leave cancelled and stale runs out, or keep counting them.
-  11. Settings are fetched from the forge even when the row carries both
-      keys, and the layer is written once per key. Fix: fetch only for a
-      key the row lacks, and write the layer once.
-  12. Stale wording in zone files: `ErrNoRow`'s message still speaks of
-      reading settings from the worktree, `ErrNotItsPull`'s comment says "a
-      row naming neither" for either, the `liveMark` and `judged` comments
-      blur off and unknown, and two `mc-readiness.sh` comment lines were
-      left unwrapped. Fix: reword to the code.
 
 ## Deferred
 
