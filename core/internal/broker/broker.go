@@ -76,6 +76,10 @@ var verbs = []string{
 	"heads", "untrue", "args-digest", "excerpt",
 }
 
+// worktreeless are the record verbs that read no worktree, which the body
+// refuses a --worktree for.
+var worktreeless = []string{"excerpt", "args-digest"}
+
 var (
 	stepName = regexp.MustCompile(`^PLANWRIGHT_STEP_[A-Z][A-Z_]*$`)
 	idShape  = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -104,10 +108,15 @@ func Accept(r Request, sc Scope, tmp string) (Call, error) {
 		}
 		args = args[2:]
 	}
-	// The call runs on the worktree as resolved here, never re-resolved by
-	// the body from a path the session can swap for a link meanwhile.
-	args = append([]string{"--worktree", sc.Worktree}, args...)
-	at := 2
+	at := 0
+	if len(args) == 0 || !slices.Contains(worktreeless, args[0]) {
+		// The call runs on the worktree as resolved here, never re-resolved
+		// by the body from a path the session can swap for a link meanwhile.
+		args = append([]string{"--worktree", sc.Worktree}, args...)
+		at = 2
+	} else if len(r.Args) > 0 && r.Args[0] == "--worktree" {
+		return Call{}, refused("%s reads no worktree, so it takes no --worktree", args[0])
+	}
 	if at >= len(args) || !slices.Contains(verbs, args[at]) {
 		if at < len(args) && args[at] == "status" {
 			return Call{}, refused("status posts to the forge, which a sandboxed session does not reach")

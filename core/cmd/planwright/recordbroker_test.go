@@ -166,3 +166,20 @@ func TestTheBrokerKeepsAnIgnoredSignalIgnored(t *testing.T) {
 		t.Errorf("the broker would handle %v", got)
 	}
 }
+
+// The verbs that read no worktree run through the broker too: an excerpt of
+// a file in the session's worktree comes back as the body prints it.
+func TestABrokeredExcerptRuns(t *testing.T) {
+	b := newBroker(t)
+	b.serve(t)
+	t.Setenv(recordSpool, b.spool)
+	if err := os.WriteFile(filepath.Join(b.wt, "out.txt"), []byte("the test output\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"excerpt", "out.txt"}, {"args-digest", "a b"}} {
+		var out, errw bytes.Buffer
+		if rc := run(t.Context(), append([]string{"step-record"}, args...), fixed, &out, &errw); rc != exitOK || out.Len() == 0 {
+			t.Errorf("brokered %s: exit %d, %q, %q", args[0], rc, out.String(), errw.String())
+		}
+	}
+}

@@ -144,6 +144,7 @@ func TestWhatTheBrokerRefuses(t *testing.T) {
 		"a path variable":          {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PATH": "/tmp"}},
 		"another worktree's steps": {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_WORKTREE": sc.Scratch}},
 		"a NUL in an argument":     {Args: []string{"list", "--run", "0\x001"}, Cwd: sc.Worktree},
+		"excerpt with a worktree":  {Args: []string{"--worktree", sc.Worktree, "excerpt", "out.txt"}, Cwd: sc.Worktree},
 		"a newline in a variable":  {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_BRANCH": "a\nb"}},
 	} {
 		if _, err := accept(t, r, sc); !errors.Is(err, ErrRefused) {
@@ -229,7 +230,7 @@ func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 		t.Errorf("the copy holds %q (%v)", b, err)
 	}
 	c, err = Accept(Request{Args: []string{"excerpt", filepath.Join(sc.Worktree, "out.txt")}, Cwd: sc.Worktree}, sc, t.TempDir())
-	if err != nil || strings.HasPrefix(c.Args[3], sc.Worktree) {
+	if err != nil || strings.HasPrefix(c.Args[1], sc.Worktree) {
 		t.Errorf("excerpt's operand was passed as %v (%v)", c.Args, err)
 	}
 }
