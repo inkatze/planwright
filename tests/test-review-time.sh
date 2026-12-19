@@ -100,12 +100,16 @@ if [ "$(id -u)" -ne 0 ]; then
       *s.jsonl*) ok "names the unreadable transcript" ;;
       *) fail "names the unreadable transcript (got '$err')" ;;
     esac
+  else
+    ok "an unreadable transcript (skipped: this user reads a mode-000 file)"
   fi
   cp "$proj/s1.jsonl" "$T/unlisted/s.jsonl"
   chmod 300 "$T/unlisted"
   if hermetic_access_denied r "$T/unlisted"; then
     sh "$TIME" --transcripts "$T/unlisted" >/dev/null 2>&1
     assert_exit "an unlistable directory" 2 $?
+  else
+    ok "an unlistable directory (skipped: this user lists a mode-300 directory)"
   fi
   chmod 700 "$T/unlisted"
 fi
