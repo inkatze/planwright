@@ -1190,6 +1190,27 @@ audit --through convergence
 verdict $? "a begin-stamped start whose nearest own call is spent is vouched by a nearer call the scan finds" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# A begin-stamped start whose own call's session shows no Agent call in its
+# span takes the residual scan, where a nearer call's session holds one.
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T09:59:00
+call 2026-11-04T10:00:00 Skill planwright:polish
+adir="$tmp/fleet/streamjson/agents$n"
+mkdir -p "$adir"
+printf '%s\n' "$tmp/elsewhere" >"$adir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:02:50.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$adir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:03:00.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$adir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:04:00.700Z","message":{"content":[{"type":"tool_use","name":"Agent","input":{}}]}}\n' >>"$adir/events.jsonl"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:03:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q 'no Agent tool call' "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a begin-stamped start's Agent-span fault takes the scan, where a nearer call's session holds the Agent call" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1

@@ -89,10 +89,10 @@ index_sessions() {
   done
 }
 
-# claims: one `<id><TAB><session><TAB><start>` line per in-session skill record
-# judged here and not skipped, the only records a session launched elsewhere
-# can vouch for (the fix-round floor rests on the worktree's own sessions); the
-# id is the judge's.
+# claims: one `<id><TAB><session><TAB><start><TAB><start source>` line per
+# in-session skill record judged here and not skipped, the only records a
+# session launched elsewhere can vouch for (the fix-round floor rests on the
+# worktree's own sessions); the id is the judge's.
 claims() {
   awk -F '\t' -v RUNS="$runs" '
     function flush(   n, parts, b) {
@@ -102,7 +102,7 @@ claims() {
       if (b !~ /^[0-9][0-9][0-9]-step-[a-z][a-z-]*\.rec$/ || F["type"] != "step") return
       if (RUNS != "" && index(" " RUNS " ", " " parts[n - 1] " ") == 0) return
       if (F["kind"] == "skill" && F["hosting"] == "in-session" && F["outcome"] != "skipped")
-        print parts[n - 1] ":" substr(b, 10, length(b) - 13) ":" substr(b, 1, 3) "\t" F["session"] "\t" F["start"]
+        print parts[n - 1] ":" substr(b, 10, length(b) - 13) ":" substr(b, 1, 3) "\t" F["session"] "\t" F["start"] "\t" F["start-source"]
     }
     $1 == "record" { flush(); inrec = 1; path = $2; split("", F); next }
     $0 == "" { flush(); next }
@@ -130,8 +130,9 @@ plan_sessions() {
 }
 
 # since_stamp <verdicts>: for the claims the first judgement left unmatched (a
-# fault on its Skill call, missing or already spent, or unverified), print `<touch -t
-# stamp><TAB><stamp>`, an hour before their earliest start, or nothing. The
+# fault on its Skill call, missing or already spent, an Agent-span fault on a
+# begin-stamped start, or unverified), print `<touch -t stamp><TAB><stamp>`,
+# an hour before their earliest start, or nothing. The
 # call that vouches for a start falls on its second, or up to BEGIN_LAG before
 # a begin-stamped one, and its session was written no earlier, so one last
 # written before every such call cannot vouch for any; the hour covers
@@ -150,17 +151,19 @@ since_stamp() {
     }
     FILENAME == ARGV[1] {
       # A fix-round floor rests on the own sessions, and an Agent-span fault on
-      # a matched start counts only the sessions holding that Skill call, so a
-      # scan settles one only if a second session made the same call in the
-      # same second: not worth an archive read. A start whose call another
-      # record spent is unmatched: a begin-stamped one may trail a nearer,
-      # unused call held only by a session the scan finds.
+      # a start matched on its second counts only the sessions holding that
+      # Skill call, so a scan settles one only if a second session made the
+      # same call in the same second: not worth an archive read. A
+      # begin-stamped start binds to its nearest call, so a session the scan
+      # finds may hold a nearer call: one that is unused where the own call was
+      # spent, or whose session holds the Agent calls of the span.
       if ($1 == "unverified" || ($1 == "fault" && ($4 ~ /^start [^ ]+ is not the second / \
         || $4 ~ /^start [^ ]+: its [^ ]+ Skill call at [^ ]+ already vouched /))) miss[$2] = 1
+      else if ($1 == "fault" && $4 ~ /^recorded [^ ]+, but the session events show no Agent tool call /) span[$2] = 1
       next
     }
     # A start of another shape matches no call, so it needs no session.
-    ($1 in miss) && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ \
+    (($1 in miss) || (($1 in span) && $4 == "begin")) && $3 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ \
       && (earliest == "" || $3 < earliest) { earliest = $3 }
     END {
       if (earliest == "") exit
