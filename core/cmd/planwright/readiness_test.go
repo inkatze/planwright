@@ -39,6 +39,8 @@ func (p *pullFixture) State(context.Context, string, string) (forge.State, error
 
 func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, error) { return nil, nil }
 
+func (*pullFixture) SettingsLayer(context.Context, string, string) ([]byte, error) { return nil, nil }
+
 // readinessFixture is a git checkout with a session row and a run converged
 // on the fixture pull request's head, in a store only this test names.
 func readinessFixture(t *testing.T) (dir, storeDir string, pull *pullFixture, clk *clock.Fake) {

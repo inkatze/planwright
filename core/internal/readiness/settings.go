@@ -22,10 +22,12 @@ const (
 
 // Settings reads a repository's readiness settings for the session whose row
 // is given: a value the row carries stands, and every other is read from the
-// layers of the checkout the row names, never from the caller's directory or
-// inherited environment. The base-state checks come from the core and
-// adopter layers alone, and a failed read of them excludes nothing.
-func Settings(ctx context.Context, root string, row *call.Session) (Config, error) {
+// core and adopter layers and layer, the repository layer the pull request's
+// base ref commits. The judged worktree is never read: its session could
+// drop its own approval requirement with an uncommitted edit. The
+// base-state checks come from the core and adopter layers alone, and a
+// failed read of them excludes nothing.
+func Settings(ctx context.Context, root string, row *call.Session, layer []byte) (Config, error) {
 	if row == nil || row.Worktree == "" {
 		return Config{}, ErrNoRow
 	}
@@ -33,7 +35,7 @@ func Settings(ctx context.Context, root string, row *call.Session) (Config, erro
 		if v, ok := row.Policy[key]; ok {
 			return strings.Fields(v), nil
 		}
-		return knobs.ListIn(ctx, root, row.Worktree, key)
+		return knobs.ListCommitted(ctx, root, layer, key)
 	}
 	var cfg Config
 	var err error

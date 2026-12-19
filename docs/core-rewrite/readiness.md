@@ -62,11 +62,15 @@ neither set no pull request is judged differently.
   each glob matched against both a check's bare name and its
   `<workflow>/<check>` (a commit status by its context).
 
-They are read for the session's own program. A value on the session's row
-wins. Otherwise the configuration resolves from the session's worktree, with
-its own repository root, never from an overlay variable the caller's
-environment carries. A checkout with no live session row is not judged in
-the shadow, and is not ready once the switch is live.
+They are read for the session's own program. A value on the session's row,
+resolved at its launch, wins. Otherwise each list joins the core and adopter
+layers with the repository layer (`.claude/planwright.yml`) as the pull
+request's base ref commits it, read from the forge. The judged worktree, its
+machine-local file and any overlay variable the caller's environment carries
+are never read: a session could otherwise drop its own approval requirement
+with an uncommitted edit. A base layer that cannot be read is no verdict,
+never an empty list. A checkout with no live session row is not judged in the
+shadow, and is not ready once the switch is live.
 
 ## Callers
 

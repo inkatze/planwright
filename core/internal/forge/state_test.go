@@ -178,3 +178,35 @@ func TestACommitsFilesAreRead(t *testing.T) {
 		t.Error("a name that is no commit was asked about")
 	}
 }
+
+// The repository's settings layer is read as the ref commits it; a ref that
+// commits none reads as nil, and any other failure is an error.
+func TestTheSettingsLayerIsReadAsARefCommitsIt(t *testing.T) {
+	f := &fake{answers: map[string]string{"contents/.claude/planwright.yml": "operator_facing_paths: docs/*\n"}}
+	g := NewGH(f.run)
+	body, err := g.SettingsLayer(t.Context(), repo, "release/2026")
+	if err != nil || string(body) != "operator_facing_paths: docs/*\n" {
+		t.Errorf("%q, %v", body, err)
+	}
+	if got := f.last().args; got != "api -H Accept: application/vnd.github.raw+json repos/acme/widgets/contents/.claude/planwright.yml?ref=release%2F2026" {
+		t.Errorf("asked %q", got)
+	}
+	f.answers["contents/.claude/planwright.yml"] = ""
+	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body == nil || len(body) != 0 {
+		t.Errorf("an empty committed file: %q, %v", body, err)
+	}
+	f.hidden = map[string]bool{"contents/": true}
+	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body != nil {
+		t.Errorf("a ref committing none: %q, %v", body, err)
+	}
+	f.hidden, f.fail = nil, map[string]bool{"contents/": true}
+	if _, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+		t.Error("a failed read was read as no layer")
+	}
+	f.fail = nil
+	for _, ref := range []string{"", "../main", "-x"} {
+		if _, err := g.SettingsLayer(t.Context(), repo, ref); err == nil {
+			t.Errorf("ref %q was asked about", ref)
+		}
+	}
+}

@@ -18,6 +18,7 @@ const maxPathReads = 50
 type Reader interface {
 	State(ctx context.Context, repo, n string) (forge.State, error)
 	CommitPaths(ctx context.Context, repo, sha string) ([]string, error)
+	SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error)
 }
 
 // Records is the store as the computation reads it.
@@ -38,17 +39,13 @@ type Judge struct {
 	Forge    Reader
 	Store    Records
 	Switch   Switch
-	Settings func(ctx context.Context, row *call.Session) (Config, error)
+	Settings func(ctx context.Context, row *call.Session, layer []byte) (Config, error)
 }
 
-// Read gathers one pull request's input: its current state on the forge,
-// the store's step runs of its head branch and the approval records for its
-// ready flip, and the files of the commits a condition needs.
-func Read(ctx context.Context, f Reader, r Records, repo, n string, cfg Config) (Input, error) {
-	st, err := f.State(ctx, repo, n)
-	if err != nil {
-		return Input{}, err
-	}
+// Read gathers one pull request's input from st, its current state on the
+// forge: the store's step runs of its head branch and the approval records
+// for its ready flip, and the files of the commits a condition needs.
+func Read(ctx context.Context, f Reader, r Records, repo, n string, st forge.State, cfg Config) (Input, error) {
 	runs, err := r.StepRunsOnBranch(ctx, st.Head)
 	if err != nil {
 		return Input{}, err
@@ -120,11 +117,19 @@ func fillPaths(ctx context.Context, f Reader, repo string, in *Input, from int) 
 }
 
 func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) (Verdict, error) {
-	cfg, err := j.Settings(ctx, row)
+	st, err := j.Forge.State(ctx, repo, n)
 	if err != nil {
 		return Verdict{}, err
 	}
-	in, err := Read(ctx, j.Forge, j.Store, repo, n, cfg)
+	layer, err := j.Forge.SettingsLayer(ctx, repo, st.Base)
+	if err != nil {
+		return Verdict{}, err
+	}
+	cfg, err := j.Settings(ctx, row, layer)
+	if err != nil {
+		return Verdict{}, err
+	}
+	in, err := Read(ctx, j.Forge, j.Store, repo, n, st, cfg)
 	if err != nil {
 		return Verdict{}, err
 	}

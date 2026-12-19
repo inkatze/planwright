@@ -35,11 +35,12 @@ func resolve(ctx context.Context, root, key, kind string, typeArgs ...string) (s
 }
 
 // layers says where a lookup reads the repository's layers from: the
-// checkout at dir when it is set, else the working directory's; none leaves
-// them out, reading the core and adopter layers alone.
+// working directory's checkout, unless none leaves them out, reading the core
+// and adopter layers alone, or repo names a directory holding the one
+// repository-tracked layer to read beside them.
 type layers struct {
-	dir  string
 	none bool
+	repo string
 }
 
 func resolveAt(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (string, error) {
@@ -50,9 +51,14 @@ func resolveAt(ctx context.Context, root string, at layers, key, kind string, ty
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
 	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
 	cmd.Env = environment(root)
-	cmd.Dir = at.dir
-	if at.none {
+	switch {
+	case at.none:
 		cmd.Env = append(cmd.Env, "PLANWRIGHT_REPO_ROOT=none", "PLANWRIGHT_LOCAL_CONFIG=")
+	case at.repo != "":
+		// Pinned as already checked: the directory is no git checkout, and
+		// its machine-local file never exists.
+		cmd.Dir = at.repo
+		cmd.Env = append(cmd.Env, "PLANWRIGHT_REPO_ROOT="+at.repo, "PLANWRIGHT_REPO_ROOT_CHECKED="+at.repo, "PLANWRIGHT_LOCAL_CONFIG=")
 	}
 	// The resolver runs in its own process group, which a cancel kills whole,
 	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
@@ -161,14 +167,27 @@ func posInt(key, v string) (int, error) {
 	return n, nil
 }
 
-// ListIn reads a list setting as a session working in dir reads it, every
-// layer's entries joined so no layer drops another's: the repository's layers
-// are those of the checkout at dir, whatever the caller's own directory.
-func ListIn(ctx context.Context, root, dir, key string) ([]string, error) {
-	if !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("setting %s: %q is not an absolute directory", key, dir)
+// ListCommitted reads a list setting from the core and adopter layers and
+// layer, a repository-tracked settings file as a ref commits it, every
+// layer's entries joined so no layer drops another's. No checkout's working
+// tree or machine-local file is read; a nil layer is a ref committing none.
+func ListCommitted(ctx context.Context, root string, layer []byte, key string) ([]string, error) {
+	if layer == nil {
+		v, err := resolveAt(ctx, root, layers{none: true}, key, "globlist", "--union")
+		return strings.Fields(v), err
 	}
-	v, err := resolveAt(ctx, root, layers{dir: dir}, key, "globlist", "--union")
+	dir, err := os.MkdirTemp("", "planwright-layer-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "planwright.yml"), layer, 0o600); err != nil {
+		return nil, err
+	}
+	v, err := resolveAt(ctx, root, layers{repo: dir}, key, "globlist", "--union")
 	return strings.Fields(v), err
 }
 
