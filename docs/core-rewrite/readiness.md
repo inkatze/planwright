@@ -31,9 +31,9 @@ an input. The conditions, in order:
 - **ci**: the head's latest run of each check passed (success, neutral or
   skipped), with at least one success. A re-run supersedes the runs before
   it, but a check whose latest run in another suite failed (a push's run
-  beside a pull request's, of one workflow) is failing. The statuses planwright posts on the
-  head it flips are left out, and so are the checks `ready_base_state_checks`
-  names, since they describe the base.
+  beside a pull request's, of one workflow) is failing. The statuses
+  planwright posts on the head it flips are left out, and so are the checks
+  `ready_base_state_checks` names, since they describe the base.
 - **cadence**: the newest run, in any worktree the branch was worked in, with
   a `convergence` completion on a head in the pull request has no halted or
   failed step at `convergence` or `post-pr`. Every commit after the head of
@@ -94,25 +94,27 @@ shell on each field it was given, prints `switch<TAB>off` and changes
 nothing. The callers never bar the launcher from fetching the core, whatever
 `PLANWRIGHT_CORE_NO_FETCH` they inherited: it fetches only when no verified
 core is on the host, the one case the store, and a live switch in it, could
-not otherwise be read. With the core still missing or failing and no mark,
-the caller goes on as before.
+not otherwise be read, so a call on such a host first waits on that fetch,
+bounded by `core_fetch_time_bound`. With the core still missing or failing
+and no mark, the caller goes on as before.
 
 Once the switch is live, `judge` prints `switch<TAB>live` and the verdict;
 one it cannot compute is not ready, with a single failing `core` condition
-naming why. A `judge` call is bounded by a fixed deadline, in shadow too, and
-one that passes it is a computation that could not run.
-Its first live answer leaves a mark at
+naming why. A `judge` call is bounded by a fixed deadline once the core is
+running, in shadow too, and one that passes it is a computation that could
+not run. Its first live answer leaves a mark at
 `<git common dir>/planwright-core/readiness-live`. From then on, a call in
 that checkout that cannot tell the switch's state (the store or the switch
-cannot be read, or the core cannot run) is a not-ready answer rather than a
-silent fallback. A switch read as off is off, mark or none, so turning it
-back off is honoured. The core and both callers read any entry at the mark's
-path, a dangling link included, as the mark. The core creates it exclusively
-and never through a link, and warns when it cannot. The callers then add the verdict to their own: `ready-flip.sh` as
+cannot be read, the session's row cannot be read while the switch is not on
+everywhere, or the core cannot run) is a not-ready answer rather than a
+silent fallback. A switch read as off, its session's row read too, is off,
+mark or none, so turning it back off is honoured. The core and both callers
+read any entry at the mark's path, a dangling link included, as the mark.
+The core creates it exclusively and never through a link, and warns when it
+cannot. The callers then add the verdict to their own: `ready-flip.sh` as
 the `core-readiness` predicate, its defects reported on stderr and never in
 the record, `mc-readiness.sh` as `fail<TAB>core<TAB><why>` and `defect`
-lines. Neither drops a check of its
-own.
+lines. Neither drops a check of its own.
 
 ## The live switch
 
