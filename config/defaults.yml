@@ -1398,3 +1398,7 @@ core_shadow_window: 3d
 # How the operator may switch a slice live before its window closes:
 # approval-record (on a record naming the slice) or off (never).
 core_early_go_live: approval-record
+# Whether a worker or mission-control launch asks the core for the sandbox
+# profile: on or off. On, a launch the profile's live switch covers runs
+# under it beside a record broker; off, no launch asks.
+core_sandbox_launch: "off"

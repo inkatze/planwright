@@ -3286,6 +3286,47 @@ cmd_launch() {
     fi
   fi
 
+  # The sandbox profile (scripts/sandbox-launch.sh): off unless the
+  # core_sandbox_launch setting and the profile's live switch are both on for
+  # this launch. Under it the launch's settings are swapped for the merged
+  # ones, and the session runs beside the record broker that writes the step
+  # records its sandbox denies it. A spool inherited from a launching session
+  # is never this one's.
+  unset PLANWRIGHT_RECORD_SPOOL
+  case $profile in
+    worker | mission-control)
+      sbx_rc=0
+      sbx_out=$(/bin/sh "$script_dir/sandbox-launch.sh" --kind "$profile" --worktree "$PWD" --scratch "${scratch_root:-}" \
+        --settings "$launch_settings" --state "$dir" </dev/null) || sbx_rc=$?
+      case $sbx_rc in
+        0)
+          sbx_settings=$(printf '%s\n' "$sbx_out" | awk -F '\t' '$1 == "settings" { print $2; exit }')
+          sbx_spool=$(printf '%s\n' "$sbx_out" | awk -F '\t' '$1 == "spool" { print $2; exit }')
+          sbx_n=$# sbx_next=0
+          for sbx_a in "$@"; do
+            if [ "$sbx_next" = 1 ]; then
+              sbx_a=$sbx_settings
+              sbx_next=0
+            fi
+            [ "$sbx_a" != --settings ] || sbx_next=1
+            set -- "$@" "$sbx_a"
+          done
+          shift "$sbx_n"
+          PLANWRIGHT_RECORD_SPOOL=$sbx_spool
+          export PLANWRIGHT_RECORD_SPOOL
+          set -- "$script_dir/../libexec/planwright" record-broker --spool "$sbx_spool" --worktree "$PWD" \
+            --scratch "$scratch_root" -- "$@"
+          ;;
+        3) ;;
+        *)
+          rm -f "$init_msg"
+          printf '%s\n' "$me: refusing to launch $worker: the sandbox profile applies to it and its launch under the profile was refused" >&2
+          exit 7
+          ;;
+      esac
+      ;;
+  esac
+
   if [ "$foreground" = 1 ]; then
     # This process becomes the supervisor, so it is its own death handle; the
     # record has to land before supervise blocks.

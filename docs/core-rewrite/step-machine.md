@@ -110,3 +110,6 @@ fails instead.
 Nothing runs the switch's `Evaluate` outside a test, so the machine does not
 decide anywhere yet: Task 11.1 owns its shadow record and its go-live. The
 audit and render verbs, and the record format itself, stay the shell body's.
+A session launched under the sandbox profile reaches the recorder through the
+record broker ([the sandbox profile](sandbox.md#the-launch)), so the records
+are written outside its sandbox.

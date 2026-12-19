@@ -1286,6 +1286,70 @@ done
 echo "ok: c9p --profile pins a shipped fragment by kind and a recover keeps it (mission-control REQ-G1.1)"
 
 # ---------------------------------------------------------------------------
+# c9s: the sandbox profile's launch hook. When scripts/sandbox-launch.sh admits
+#     a worker or mission-control launch, the session starts beside the record
+#     broker, under the merged settings, with the broker's spool exported; when
+#     it says the profile does not apply, the launch is unchanged and an
+#     inherited spool is dropped; when it refuses, nothing starts. A tower
+#     never asks.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/sbx/libexec" "$rec/sbx"
+cp -R "$here/../scripts" "$tmp/sbx/scripts"
+cp -R "$here/../config" "$tmp/sbx/config"
+cat >"$tmp/sbx/scripts/sandbox-launch.sh" <<'EOF'
+printf '%s\n' "$*" >"$SBX_REC/asked"
+[ "$SBX_RC" = 0 ] || exit "$SBX_RC"
+printf 'settings\t%s\n' "$SBX_REC/merged.json"
+printf 'spool\t%s\n' "$SBX_REC/spool"
+printf 'admitted\tsandbox\tstub\n'
+EOF
+cat >"$tmp/sbx/libexec/planwright" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >"$SBX_REC/broker"
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+EOF
+chmod +x "$tmp/sbx/libexec/planwright"
+sbx_launch() {
+  rm -f "$rec/sbx/asked" "$rec/sbx/broker"
+  : >"$rec/argv"
+  : >"$rec/env"
+  sbx_rc=0
+  env "${env_scrub[@]}" PLANWRIGHT_FLEET_STATE_DIR="$home" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/scratch-base" \
+    PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude" SHIM_RECORD_DIR="$rec" SHIM_EVENTS="$ev" SBX_REC="$rec/sbx" SBX_RC="$1" \
+    PLANWRIGHT_RECORD_SPOOL="$tmp/inherited-spool" /bin/sh "$tmp/sbx/scripts/fleet-streamjson.sh" \
+    launch "sjw9s-$2-$1" mission-control:3 --prompt-file "$tmp/prompt9" --profile "$2" --foreground \
+    >"$tmp/sbx.out" 2>"$tmp/sbx.err" || sbx_rc=$?
+}
+for kind in worker mission-control; do
+  sbx_launch 0 "$kind"
+  [ "$sbx_rc" -eq 0 ] || fail "c9s: an admitted $kind launch failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+  grep -q -- "--kind $kind " "$rec/sbx/asked" || fail "c9s: the $kind launch asked as $(cat "$rec/sbx/asked")"
+  grep -q "^record-broker --spool $rec/sbx/spool --worktree [^ ]* --scratch [^ ]* -- " "$rec/sbx/broker" \
+    || fail "c9s: an admitted $kind launch did not start beside the broker: $(cat "$rec/sbx/broker" 2>&1)"
+  grep -q -- "--settings $rec/sbx/merged.json " "$rec/argv" \
+    || fail "c9s: an admitted $kind launch kept its settings: $(cat "$rec/argv")"
+  grep -qx "record_spool=$rec/sbx/spool" "$rec/env" \
+    || fail "c9s: an admitted $kind launch did not export its spool: $(grep '^record_spool=' "$rec/env")"
+done
+sbx_launch 3 worker
+[ "$sbx_rc" -eq 0 ] || fail "c9s: a launch the profile does not cover failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+[ -s "$rec/sbx/asked" ] || fail "c9s: a worker launch did not ask"
+[ ! -e "$rec/sbx/broker" ] || fail "c9s: a launch the profile does not cover started a broker"
+grep -q -- "--settings $rec/sbx/merged.json" "$rec/argv" && fail "c9s: a launch the profile does not cover took the merged settings"
+grep -qx 'record_spool=<unset>' "$rec/env" \
+  || fail "c9s: a launch the profile does not cover kept an inherited spool: $(grep '^record_spool=' "$rec/env")"
+sbx_launch 1 worker
+[ "$sbx_rc" -eq 7 ] || fail "c9s: a refused launch must exit 7, got $sbx_rc"
+[ ! -s "$rec/argv" ] || fail "c9s: a refused launch started the session"
+grep -q 'sandbox profile' "$tmp/sbx.err" || fail "c9s: a refused launch did not say why: $(cat "$tmp/sbx.err")"
+sbx_launch 0 tower
+[ "$sbx_rc" -eq 0 ] || fail "c9s: a tower launch failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+[ ! -e "$rec/sbx/asked" ] || fail "c9s: a tower launch asked about the sandbox profile"
+echo "ok: c9s a launch the sandbox profile admits starts beside the record broker; others are unchanged or refused"
+
+# ---------------------------------------------------------------------------
 # c39 (custom-spec-location REQ-E1.7): the spec-root hand-off. A worker whose
 #     work repository keeps its spec root outside it (here a plain store) gets
 #     that root as PLANWRIGHT_WORKER_SPEC_ROOT; a worker whose root is in its

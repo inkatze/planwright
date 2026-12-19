@@ -129,14 +129,47 @@ asks rather than being refused: a command git runs for each submodule, on
 each rebased commit or in a bisect, `hub` and `glab`, and a `-c` value that
 is not literal.
 
+## The launch
+
+A worker or mission-control launch (`scripts/fleet-streamjson.sh`) asks
+`scripts/sandbox-launch.sh` whether it runs under the profile. That is off
+unless the `core_sandbox_launch` setting is on, and with the setting on it is
+the core that decides: `planwright sandbox profile` reads the profile's live
+switch for the launch's program (from mission control's tower id) and exits 3,
+changing nothing, unless the switch covers it. A covered launch is laid out
+from its worktree (which must be the top of a work tree), checked with
+`Check`, probed where the host can sandbox (a bubblewrap or `sandbox-exec`
+run of `true`), merged into
+the launch's settings and admitted with `Admit`; each admission or refusal is
+logged with the profile's digest. A refused launch does not start. A tower is
+never put under the profile.
+
+A covered session's step records are written outside its sandbox. The launch
+starts the session beside `planwright record-broker`, which runs outside it
+and serves a spool directory in the session's scratch; the session's
+`planwright step-record` finds the spool in `PLANWRIGHT_RECORD_SPOOL` and
+writes a request there instead of touching the records. The broker checks
+every request before it runs it: the working directory and any `--worktree`
+are the session's worktree, the verb is one of the recorder's local verbs
+(`status`, which posts to the forge with the operator's credentials, is
+refused), only `PLANWRIGHT_STEP_*` variables pass, and an excerpt file is
+copied in from the worktree or the scratch without following a link. The
+spool is the transport because the sandbox opens no socket.
+
+## Until a launch is covered
+
+The hook logs what the profile would allow or refuse for every shell and
+file-tool call ([the shadow hook](shadow-hook.md)), so the profile's shadow
+window can close before any launch runs under it.
+
 ## What the go-live run records
 
 Task 7.1's measured run records the host results these packages cannot show
 from fixtures: an OS-level refusal of a write outside the worktree, of a write
 to the store or a record file and of mission control's repository write; a
 shell push finding no credential; and every toolchain command that failed
-inside the sandbox. Two limits are known now. An operating-system keychain the
-host's sandbox cannot hide is reported there, not listed in the catalog. And
-today's step recorder runs as a shell script inside the session, so once the
-profile is live it is refused its record files until it runs through the
-core; the must-allow set at go-live catches that.
+inside the sandbox. Known limits: an operating-system keychain the host's
+sandbox cannot hide is reported there, not listed in the catalog. `step-run`
+is not brokered, so its own read of the store fails inside the sandbox once
+the step machine is live. Whether the core's executable runs from a data home
+the sandbox makes read-only is shown by that run, not by fixtures.

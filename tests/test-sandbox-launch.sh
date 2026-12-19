@@ -1,0 +1,120 @@
+#!/bin/bash
+# Tests for scripts/sandbox-launch.sh — a worker or mission-control launch
+# runs under the sandbox profile only when core_sandbox_launch is on and the
+# core says the profile's switch covers it (core-rewrite Task 7.1's launch
+# path, merged off).
+#
+# Each case stages a tree holding the script under test, a resolver stub
+# answering the setting, and a core stub recording its arguments.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-sandbox-launch.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+REPO_ROOT=$(cd "$here/.." && pwd)
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-sandbox-launch.XXXXXX") || fail "mktemp -d failed"
+[ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
+trap 'rm -rf "$tmp"' EXIT
+
+tree="$tmp/tree"
+mkdir -p "$tree/scripts" "$tree/libexec" "$tmp/wt" "$tmp/scratch" "$tmp/state"
+cp "$REPO_ROOT/scripts/sandbox-launch.sh" "$tree/scripts/"
+# The setting's value comes from SANDBOX_TEST_SETTING; unset reads off.
+cat >"$tree/scripts/resolve-config-knob.sh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "${SANDBOX_TEST_SETTING:-off}"
+EOF
+# The core records its arguments and exits SANDBOX_TEST_CORE, writing the
+# --out file on 0.
+cat >"$tree/libexec/planwright" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" >"$SANDBOX_TEST_ARGS"
+rc=${SANDBOX_TEST_CORE:-0}
+if [ "$rc" = 0 ]; then
+  while [ $# -gt 0 ]; do
+    [ "$1" = --out ] && printf '{}\n' >"$2"
+    shift
+  done
+  printf 'admitted\tsandbox\tthe session runs under the host'"'"'s sandbox\n'
+fi
+exit "$rc"
+EOF
+chmod +x "$tree/scripts/sandbox-launch.sh" "$tree/scripts/resolve-config-knob.sh" "$tree/libexec/planwright"
+export SANDBOX_TEST_ARGS="$tmp/args"
+
+run_l() {
+  rc=0
+  rm -f "$SANDBOX_TEST_ARGS"
+  "$tree/scripts/sandbox-launch.sh" --kind "${KIND:-worker}" --worktree "$tmp/wt" --scratch "${SCRATCH-$tmp/scratch}" \
+    --settings "$tmp/base.json" --state "$tmp/state" >"$tmp/out" 2>"$tmp/err" </dev/null || rc=$?
+}
+
+# As merged, the setting is off: no launch asks the core, and nothing is
+# written.
+unset SANDBOX_TEST_SETTING
+run_l
+[ "$rc" = 3 ] || fail "setting off: exit $rc, want 3"
+[ ! -e "$SANDBOX_TEST_ARGS" ] || fail "setting off: the core was asked"
+[ ! -s "$tmp/out" ] || fail "setting off: printed $(cat "$tmp/out")"
+echo "ok: with the setting off no launch asks the core"
+
+export SANDBOX_TEST_SETTING=on
+
+# On, with the profile's switch off for the launch, the launch runs as before.
+SANDBOX_TEST_CORE=3 run_l
+[ "$rc" = 3 ] || fail "switch off: exit $rc, want 3"
+[ ! -e "$tmp/scratch/record-spool" ] || fail "switch off: a spool was made"
+echo "ok: a launch the switch does not cover runs as before"
+
+# On and covered: the merged settings and a fresh owner-only spool.
+mkdir -p "$tmp/scratch/record-spool"
+: >"$tmp/scratch/record-spool/stale.req"
+PLANWRIGHT_TOWER_ID=mission-control:planwright SANDBOX_TEST_CORE=0 run_l
+[ "$rc" = 0 ] || fail "covered: exit $rc: $(cat "$tmp/err")"
+grep -qx "settings	$tmp/state/sandbox-settings.json" "$tmp/out" || fail "covered: no settings line in $(cat "$tmp/out")"
+grep -qx "spool	$tmp/scratch/record-spool" "$tmp/out" || fail "covered: no spool line in $(cat "$tmp/out")"
+grep -q '^admitted	sandbox	' "$tmp/out" || fail "covered: the admission is not passed on"
+[ -d "$tmp/scratch/record-spool" ] && [ ! -e "$tmp/scratch/record-spool/stale.req" ] || fail "covered: the spool is not fresh"
+case $(ls -ld "$tmp/scratch/record-spool") in drwx------*) ;; *) fail "covered: the spool is not owner-only" ;; esac
+grep -qx -- planwright "$SANDBOX_TEST_ARGS" || fail "covered: the program was not passed: $(cat "$SANDBOX_TEST_ARGS")"
+grep -qx -- worker "$SANDBOX_TEST_ARGS" || fail "covered: the kind was not passed"
+echo "ok: a covered launch gets the merged settings and a fresh spool"
+
+# A launch no mission control made names no program.
+SANDBOX_TEST_CORE=0 run_l
+[ "$rc" = 0 ] || fail "no program: exit $rc"
+awk 'p { print; exit } $0 == "--program" { p = 1 }' "$SANDBOX_TEST_ARGS" | grep -qx '' || fail "no program: one was passed"
+echo "ok: a launch outside mission control names no program"
+
+# A refusal by the core refuses the launch, and leaves no spool.
+rm -rf "$tmp/scratch/record-spool"
+SANDBOX_TEST_CORE=1 run_l
+[ "$rc" = 1 ] || fail "refused: exit $rc, want 1"
+[ ! -e "$tmp/scratch/record-spool" ] || fail "refused: a spool was made"
+echo "ok: a launch the core refuses is refused"
+
+# On with no scratch root, the profile has nowhere to put the session's
+# temporary files: refused before the core is asked.
+SCRATCH='' SANDBOX_TEST_CORE=0 run_l
+[ "$rc" = 1 ] || fail "no scratch: exit $rc, want 1"
+[ ! -e "$SANDBOX_TEST_ARGS" ] || fail "no scratch: the core was asked"
+echo "ok: a launch with no scratch is refused"
+
+# A tower is never put under the profile.
+KIND=tower run_l
+[ "$rc" = 2 ] || fail "tower: exit $rc, want usage"
+echo "ok: a tower's launch is a usage error"
+
+echo "all sandbox-launch tests passed"
