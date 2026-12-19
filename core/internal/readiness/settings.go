@@ -18,6 +18,9 @@ var ErrNotItsPull = errors.New("readiness: the session row at the worktree is no
 // settings from.
 var ErrNoRow = errors.New("readiness: no session row names a worktree to read the settings from")
 
+// Layer reads the repository layer a ref commits, nil when it commits none.
+type Layer func(ctx context.Context) ([]byte, error)
+
 // The settings a repository's readiness reads.
 const (
 	OperatorFacingKey = "operator_facing_paths"
@@ -27,29 +30,38 @@ const (
 
 // Settings reads a repository's readiness settings for the session whose row
 // is given: a value the row carries stands, and every other is read from the
-// core and adopter layers and layer, the repository layer the pull request's
-// base ref commits. The judged worktree is never read: its session could
-// drop its own approval requirement with an uncommitted edit. The
-// base-state checks come from the core and adopter layers alone, and a
-// failed read of them excludes nothing.
-func Settings(ctx context.Context, root string, row *call.Session, layer []byte) (Config, error) {
+// core and adopter layers and the repository layer the pull request's base
+// ref commits, which layer reads only when a value is not on the row. The
+// judged worktree is never read: its session could drop its own approval
+// requirement with an uncommitted edit. The base-state checks come from the
+// core and adopter layers alone, and a failed read of them excludes nothing.
+func Settings(ctx context.Context, root string, row *call.Session, layer Layer) (Config, error) {
 	if row == nil || row.Worktree == "" {
 		return Config{}, ErrNoRow
 	}
-	list := func(key string) ([]string, error) {
-		if v, ok := row.Policy[key]; ok {
-			return strings.Fields(v), nil
+	var lacking []string
+	for _, key := range []string{OperatorFacingKey, HostedReviewKey} {
+		if _, ok := row.Policy[key]; !ok {
+			lacking = append(lacking, key)
 		}
-		return knobs.ListCommitted(ctx, root, layer, key)
 	}
-	var cfg Config
-	var err error
-	if cfg.OperatorFacingPaths, err = list(OperatorFacingKey); err != nil {
-		return Config{}, err
+	read := map[string][]string{}
+	if len(lacking) > 0 {
+		committed, err := layer(ctx)
+		if err != nil {
+			return Config{}, err
+		}
+		if read, err = knobs.ListsCommitted(ctx, root, committed, lacking...); err != nil {
+			return Config{}, err
+		}
 	}
-	if cfg.HostedReviewChecks, err = list(HostedReviewKey); err != nil {
-		return Config{}, err
+	list := func(key string) []string {
+		if v, ok := row.Policy[key]; ok {
+			return strings.Fields(v)
+		}
+		return read[key]
 	}
+	cfg := Config{OperatorFacingPaths: list(OperatorFacingKey), HostedReviewChecks: list(HostedReviewKey)}
 	if base, err := knobs.BaseList(ctx, root, BaseStateKey); err == nil {
 		cfg.ExcludedChecks = base
 	}

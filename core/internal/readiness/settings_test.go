@@ -44,8 +44,13 @@ func checkout(t *testing.T, list string) string {
 }
 
 // committed is a repository layer as the base ref holds it.
-func committed(list string) []byte {
-	return []byte("operator_facing_paths: " + list + "\nhosted_review_checks: PR-Agent\n")
+func committed(list string) Layer {
+	return held([]byte("operator_facing_paths: " + list + "\nhosted_review_checks: PR-Agent\n"))
+}
+
+// held is a layer already read.
+func held(b []byte) Layer {
+	return func(context.Context) ([]byte, error) { return b, nil }
 }
 
 // core-rewrite REQ-C1.8: a session reads its own program's settings, whatever
@@ -94,7 +99,7 @@ func TestTheJudgedWorktreeCannotChooseItsSettings(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(cfg.OperatorFacingPaths, []string{"skills/*"}) {
 		t.Errorf("the worktree's edit was read: %+v, %v", cfg, err)
 	}
-	cfg, err = Settings(t.Context(), root, row, nil)
+	cfg, err = Settings(t.Context(), root, row, held(nil))
 	if err != nil || len(cfg.OperatorFacingPaths) != 0 || len(cfg.HostedReviewChecks) != 0 {
 		t.Errorf("no committed layer: %+v, %v", cfg, err)
 	}
@@ -111,13 +116,43 @@ func TestTheRowsOwnValuesStand(t *testing.T) {
 		t.Errorf("the row's value: %+v, %v", cfg, err)
 	}
 	for _, r := range []*call.Session{nil, {ID: "w", Type: call.HeadlessWorker}} {
-		if _, err := Settings(t.Context(), root, r, nil); !errors.Is(err, ErrNoRow) {
+		if _, err := Settings(t.Context(), root, r, held(nil)); !errors.Is(err, ErrNoRow) {
 			t.Errorf("row %+v: %v", r, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Settings(ctx, root, row, nil); err == nil {
+	if _, err := Settings(ctx, root, row, held(nil)); err == nil {
 		t.Error("a cancelled read gave settings")
+	}
+}
+
+// The layer is read from the forge only for a key the row does not carry,
+// once whatever the number of such keys, and one that cannot be read fails.
+func TestTheLayerIsReadOnlyForAKeyTheRowLacks(t *testing.T) {
+	root := planwright(t)
+	reads := 0
+	counted := func(context.Context) ([]byte, error) {
+		reads++
+		return []byte("operator_facing_paths: skills/*\nhosted_review_checks: PR-Agent\n"), nil
+	}
+	both := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: "/wt",
+		Policy: map[string]string{OperatorFacingKey: "docs/*", HostedReviewKey: "cubic"}}
+	if cfg, err := Settings(t.Context(), root, both, counted); err != nil || reads != 0 || !reflect.DeepEqual(cfg.HostedReviewChecks, []string{"cubic"}) {
+		t.Errorf("the row carries both: %+v, %v, %d reads", cfg, err, reads)
+	}
+	one := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: "/wt", Policy: map[string]string{OperatorFacingKey: "docs/*"}}
+	if cfg, err := Settings(t.Context(), root, one, counted); err != nil || reads != 1 || !reflect.DeepEqual(cfg.HostedReviewChecks, []string{"PR-Agent"}) ||
+		!reflect.DeepEqual(cfg.OperatorFacingPaths, []string{"docs/*"}) {
+		t.Errorf("the row lacks one: %+v, %v, %d reads", cfg, err, reads)
+	}
+	reads = 0
+	none := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: "/wt"}
+	if _, err := Settings(t.Context(), root, none, counted); err != nil || reads != 1 {
+		t.Errorf("the row lacks both: %v, %d reads", err, reads)
+	}
+	down := func(context.Context) ([]byte, error) { return nil, errors.New("down") }
+	if _, err := Settings(t.Context(), root, none, down); err == nil {
+		t.Error("a layer that cannot be read gave settings")
 	}
 }

@@ -129,7 +129,7 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 		return fail(err)
 	}
 	j := &readiness.Judge{Forge: readinessForge(), Store: st, Switch: mech,
-		Settings: func(ctx context.Context, row *call.Session, layer []byte) (readiness.Config, error) {
+		Settings: func(ctx context.Context, row *call.Session, layer readiness.Layer) (readiness.Config, error) {
 			return readiness.Settings(ctx, root, row, layer)
 		}}
 	if mode == "judge" {

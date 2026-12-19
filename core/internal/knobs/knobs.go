@@ -167,28 +167,35 @@ func posInt(key, v string) (int, error) {
 	return n, nil
 }
 
-// ListCommitted reads a list setting from the core and adopter layers and
+// ListsCommitted reads list settings from the core and adopter layers and
 // layer, a repository-tracked settings file as a ref commits it, every
 // layer's entries joined so no layer drops another's. No checkout's working
 // tree or machine-local file is read; a nil layer is a ref committing none.
-func ListCommitted(ctx context.Context, root string, layer []byte, key string) ([]string, error) {
-	if layer == nil {
-		v, err := resolveAt(ctx, root, layers{none: true}, key, "globlist", "--union")
-		return strings.Fields(v), err
+func ListsCommitted(ctx context.Context, root string, layer []byte, keys ...string) (map[string][]string, error) {
+	at := layers{none: true}
+	if layer != nil {
+		dir, err := os.MkdirTemp("", "planwright-layer-")
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".claude", "planwright.yml"), layer, 0o600); err != nil {
+			return nil, err
+		}
+		at = layers{repo: dir}
 	}
-	dir, err := os.MkdirTemp("", "planwright-layer-")
-	if err != nil {
-		return nil, err
+	lists := make(map[string][]string, len(keys))
+	for _, key := range keys {
+		v, err := resolveAt(ctx, root, at, key, "globlist", "--union")
+		if err != nil {
+			return nil, err
+		}
+		lists[key] = strings.Fields(v)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".claude", "planwright.yml"), layer, 0o600); err != nil {
-		return nil, err
-	}
-	v, err := resolveAt(ctx, root, layers{repo: dir}, key, "globlist", "--union")
-	return strings.Fields(v), err
+	return lists, nil
 }
 
 // BaseList reads a list setting from the core and adopter layers alone, so

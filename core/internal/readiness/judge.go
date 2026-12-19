@@ -52,7 +52,7 @@ type Judge struct {
 	Forge    Reader
 	Store    Records
 	Switch   Switch
-	Settings func(ctx context.Context, row *call.Session, layer []byte) (Config, error)
+	Settings func(ctx context.Context, row *call.Session, layer Layer) (Config, error)
 }
 
 // Read gathers one pull request's input from st, its current state on the
@@ -137,10 +137,7 @@ func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) 
 	if row.Repo == "" || row.Branch == "" || !strings.EqualFold(row.Repo, repo) || row.Branch != st.Head || !strings.EqualFold(st.HeadRepo, repo) {
 		return Verdict{}, ErrNotItsPull
 	}
-	layer, err := j.Forge.SettingsLayer(ctx, repo, st.Base)
-	if err != nil {
-		return Verdict{}, err
-	}
+	layer := func(ctx context.Context) ([]byte, error) { return j.Forge.SettingsLayer(ctx, repo, st.Base) }
 	cfg, err := j.Settings(ctx, row, layer)
 	if err != nil {
 		return Verdict{}, err

@@ -15,18 +15,20 @@ import (
 
 // forgeFixture is the forge's current state, read afresh at each call.
 type forgeFixture struct {
-	state     forge.State
-	paths     map[string][]string
-	pathsOf   []string
-	fail      error
-	layers    map[string][]byte
-	layerFail error
+	state      forge.State
+	paths      map[string][]string
+	pathsOf    []string
+	fail       error
+	layers     map[string][]byte
+	layerFail  error
+	layerReads int
 }
 
 func (f *forgeFixture) SettingsLayer(_ context.Context, repo, ref string) ([]byte, error) {
 	if repo != "acme/widgets" {
 		return nil, errors.New("another repository")
 	}
+	f.layerReads++
 	return f.layers[ref], f.layerFail
 }
 
@@ -115,7 +117,7 @@ func fixtures(branch string) (*forgeFixture, *storeFixture, *switchFixture, *Jud
 		approvals: map[string][]store.FlipApproval{},
 	}
 	sw := &switchFixture{}
-	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, []byte) (Config, error) { return Config{}, nil }}
+	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, Layer) (Config, error) { return Config{}, nil }}
 	return f, s, sw, j
 }
 
@@ -181,7 +183,7 @@ func TestOnlyTheCommitsAJudgementNeedsAreRead(t *testing.T) {
 	if !reflect.DeepEqual(f.pathsOf, []string{headB, headC}) {
 		t.Errorf("read %q", f.pathsOf)
 	}
-	j.Settings = func(context.Context, *call.Session, []byte) (Config, error) {
+	j.Settings = func(context.Context, *call.Session, Layer) (Config, error) {
 		return Config{HostedReviewChecks: []string{"PR-Agent"}}, nil
 	}
 	s.runs["planwright/flight/fix-x"] = nil
@@ -223,7 +225,7 @@ func (c countingReader) CommitPaths(context.Context, string, string) ([]string, 
 // pull request's ready flip naming its head is read.
 func TestTheFlipsApprovalRecordIsReadFromTheStore(t *testing.T) {
 	_, s, _, j := fixtures("planwright/flight/fix-x")
-	j.Settings = func(context.Context, *call.Session, []byte) (Config, error) {
+	j.Settings = func(context.Context, *call.Session, Layer) (Config, error) {
 		return Config{OperatorFacingPaths: []string{"docs/*"}}, nil
 	}
 	if v, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); err != nil || v.Ready {
@@ -304,7 +306,7 @@ func TestLiveTheVerdictDecidesAndFailsClosed(t *testing.T) {
 // verdict is not ready; off, nothing is observed.
 func TestUnreadableSettingsAreNeverEmptySettings(t *testing.T) {
 	_, _, sw, j := fixtures("planwright/flight/fix-x")
-	j.Settings = func(context.Context, *call.Session, []byte) (Config, error) {
+	j.Settings = func(context.Context, *call.Session, Layer) (Config, error) {
 		return Config{}, errors.New("resolver failed")
 	}
 	sw.live = true
@@ -325,9 +327,10 @@ func TestTheSettingsReadTheBaseRefsCommittedLayer(t *testing.T) {
 	f.state.Base = "release/2026"
 	f.layers = map[string][]byte{"release/2026": []byte("operator_facing_paths: docs/*\n")}
 	var got []byte
-	j.Settings = func(_ context.Context, _ *call.Session, layer []byte) (Config, error) {
-		got = layer
-		return Config{}, nil
+	j.Settings = func(ctx context.Context, _ *call.Session, layer Layer) (Config, error) {
+		var err error
+		got, err = layer(ctx)
+		return Config{}, err
 	}
 	if _, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); err != nil || string(got) != "operator_facing_paths: docs/*\n" {
 		t.Errorf("read %q, %v", got, err)
@@ -336,6 +339,11 @@ func TestTheSettingsReadTheBaseRefsCommittedLayer(t *testing.T) {
 	sw.live = true
 	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 		t.Errorf("an unreadable layer: live %v, %+v, %v", live, v, err)
+	}
+	f, _, _, j = fixtures("planwright/flight/fix-x")
+	f.layerFail = errors.New("down")
+	if v, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); err != nil || !v.Ready || f.layerReads != 0 {
+		t.Errorf("settings that never ask for the layer: %+v, %v, %d reads", v, err, f.layerReads)
 	}
 }
 
