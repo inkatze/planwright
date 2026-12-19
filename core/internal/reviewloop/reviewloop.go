@@ -148,13 +148,13 @@ func Classes(files []string) []string {
 
 // Scope is the range whose changed files the next pass reviews: the branch
 // for the first pass, and for every pass the replaced rule decides; under
-// the new rule, a later pass reviews only the range the previous pass moved.
+// the new rule, a later pass reviews only the range the previous pass moved
+// and any commit made since it ended.
 func Scope(l *Loop, head string) (from, to string) {
 	if !l.Live || len(l.Passes) == 0 {
 		return l.Base, head
 	}
-	last := l.Passes[len(l.Passes)-1]
-	return last.StartHead, last.EndHead
+	return l.Passes[len(l.Passes)-1].StartHead, head
 }
 
 func (l *Loop) open() *Pass {
@@ -176,21 +176,27 @@ func Begin(l *Loop, cfg Config, now time.Time, head string, files []string) (Dec
 	if l.Live && (cfg.Cap < 1 || cfg.Budget <= 0) {
 		return Decision{}, refuse("the round cap and the wall-clock budget must both be set")
 	}
-	if outcome := stopBefore(l, cfg, now, files); outcome != "" {
+	if outcome := stopBefore(l, cfg, now, head, files); outcome != "" {
 		l.Outcome, l.Ended = outcome, now
 		return Decision{Stop: true, Outcome: outcome}, nil
 	}
 	files = slices.Clone(files)
 	slices.Sort(files)
 	files = slices.Compact(files)
-	p := Pass{StartHead: head, Began: now, Files: files, Classes: Classes(files)}
+	// Under the new rule a pass starts where the last one ended, so a commit
+	// made between them is the pass's own: its gate runs over it.
+	start := head
+	if n := len(l.Passes); l.Live && n > 0 {
+		start = l.Passes[n-1].EndHead
+	}
+	p := Pass{StartHead: start, Began: now, Files: files, Classes: Classes(files)}
 	l.Passes = append(l.Passes, p)
 	return Decision{Pass: len(l.Passes), Files: p.Files, Classes: p.Classes}, nil
 }
 
 // stopBefore is the outcome that ends the loop before its next pass, or
 // empty when that pass runs.
-func stopBefore(l *Loop, cfg Config, now time.Time, files []string) string {
+func stopBefore(l *Loop, cfg Config, now time.Time, head string, files []string) string {
 	n := len(l.Passes)
 	if !l.Live {
 		switch {
@@ -202,7 +208,7 @@ func stopBefore(l *Loop, cfg Config, now time.Time, files []string) string {
 		return ""
 	}
 	switch {
-	case n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead, len(files) == 0:
+	case n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead && l.Passes[n-1].EndHead == head, len(files) == 0:
 		return OutcomeConverged
 	case n >= cfg.Cap:
 		return OutcomeCap

@@ -8,8 +8,9 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
 
 - **Lens sets from the diff.** The first pass reviews the branch: the files
   that differ between the branch's merge base and its head. Each later pass
-  reviews only the files the pass before it changed. A pass's lens sets come
-  from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`, `.adoc`, `.txt`)
+  reviews only the files the pass before it changed, and any commit made
+  since that pass ended, which it starts from and so gates. A pass's lens
+  sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`, `.adoc`, `.txt`)
   takes the spec set, anything else the code set, a mix both
   ([artifact lenses](../../doctrine/artifact-lenses.md)).
 - **Stop on a pass that applies nothing.** A pass applied something when the

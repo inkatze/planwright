@@ -95,6 +95,28 @@ func TestALaterPassReviewsOnlyWhatThePreviousPassChanged(t *testing.T) {
 	}
 }
 
+// REQ-G1.1, REQ-G1.10: a commit made between passes belongs to the next
+// pass: its files are reviewed there, its gate covers it, and the loop does
+// not converge over it.
+func TestACommitBetweenPassesBelongsToTheNextPass(t *testing.T) {
+	r := start(t, true)
+	r.l.Gate = "make check"
+	r.begin("h0", "a.go")
+	r.end("h0", 0)
+	if from, to := Scope(r.l, "h1"); from != "h0" || to != "h1" {
+		t.Errorf("the next pass's scope %s..%s, want h0..h1", from, to)
+	}
+	if d := r.begin("h1", "b.go"); d.Stop || d.Pass != 2 || !slices.Equal(d.Files, []string{"b.go"}) {
+		t.Fatalf("a pass after a commit between passes: %+v", d)
+	}
+	if p := r.l.Passes[1]; p.StartHead != "h0" {
+		t.Errorf("the pass starts at %s, want h0 where the last one ended", p.StartHead)
+	}
+	if a, err := Next(r.l, "h1"); err != nil || a != RunGates {
+		t.Errorf("ending over the commit between passes: %v, %v; want the gates run", a, err)
+	}
+}
+
 // REQ-G1.1: the lens sets are sized from the files: prose selects the spec
 // set, anything else the code set, a mix both, nothing none.
 func TestTheLensSetsComeFromTheFiles(t *testing.T) {

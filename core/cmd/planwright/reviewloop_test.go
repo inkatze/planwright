@@ -165,6 +165,29 @@ func TestTheReviewLoopRunsItsGatesOncePerPass(t *testing.T) {
 	}
 }
 
+// REQ-G1.1, REQ-G1.10: a commit made between passes is reviewed and gated by
+// the next pass rather than converged over, and a pass begun over one under
+// way is refused, not a fault.
+func TestTheReviewLoopTakesACommitBetweenPasses(t *testing.T) {
+	f := newLoopFixture(t, true)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 1 unchanged" {
+		t.Fatalf("a pass that applied nothing: exit %d, %q", rc, lines)
+	}
+	f.commit("b.go", "between passes")
+	rc, lines := f.loop("begin", "--loop", id)
+	if rc != exitOK || !slices.Equal(lines, []string{"pass 2", "class code", "file b.go"}) {
+		t.Fatalf("after a commit between passes: exit %d, %q", rc, lines)
+	}
+	if rc, _ := f.loop("begin", "--loop", id); rc != exitRefused {
+		t.Errorf("a pass begun over one under way: exit %d", rc)
+	}
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 applied" || f.gateRuns() != 1 {
+		t.Fatalf("ending over the commit between passes: exit %d, %q, %d gate runs", rc, lines, f.gateRuns())
+	}
+}
+
 // REQ-G1.2: the cap and the budget each end the loop with its outcome, and
 // no further pass runs.
 func TestTheReviewLoopsCapAndBudget(t *testing.T) {
