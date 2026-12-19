@@ -530,6 +530,45 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 	<-ended
 }
 
+// A request's deadline is the session's to write, so a far-future one holds
+// the broker no longer than its own limit.
+func TestAFarFutureDeadlineIsHeldToTheBrokersLimit(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	clk := clock.NewFake(start)
+	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: start.AddDate(100, 0, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(t, spool, strings.Repeat("6", 32), string(b))
+	started, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: clk, Limit: time.Hour}, func(c context.Context, _ Call) Response {
+			close(started)
+			<-c.Done()
+			close(ended)
+			return Response{}
+		})
+	}()
+	<-started
+	clk.Advance(time.Hour - time.Minute)
+	for range 1000 {
+		runtime.Gosched()
+	}
+	select {
+	case <-ended:
+		t.Fatal("the call ended before the broker's limit")
+	default:
+	}
+	clk.Advance(2 * time.Minute)
+	<-ended
+}
+
 // A spool the session makes unreadable is reported and looked at again, so
 // the session cannot end its own broker that way.
 func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {

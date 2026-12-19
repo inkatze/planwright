@@ -247,6 +247,9 @@ type Serving struct {
 	Warn       func(error)
 	// Clock is what the waits and a request's deadline are read on.
 	Clock clock.Clock
+	// Limit is the longest one call runs, whatever deadline its request
+	// names: the session writes that deadline. Zero sets no limit.
+	Limit time.Duration
 	// Ready is called once the spool is held and serving starts.
 	Ready func() error
 }
@@ -308,7 +311,7 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serv
 			continue
 		}
 		found = true
-		res := answer(ctx, root, e.Name(), sc, tmp, sv.Clock, run)
+		res := answer(ctx, root, e.Name(), sc, tmp, sv, run)
 		if err := reply(root, id, res); err != nil && sv.Warn != nil {
 			sv.Warn(fmt.Errorf("the answer to request %s: %w", id, err))
 		}
@@ -318,7 +321,8 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serv
 
 // answer reads one request, takes it from the spool, and runs it or says
 // why not.
-func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, clk clock.Clock, run func(context.Context, Call) Response) Response {
+func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) Response {
+	clk := sv.Clock
 	b, err := readRegular(root, name)
 	_ = root.Remove(name)
 	var r Request
@@ -345,9 +349,14 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 		}
 		return Response{Stderr: []byte("step-record.sh: " + err.Error() + "\n"), Code: ExitRefused}
 	}
-	// The call ends when its caller stops waiting: a body stalled on a file
-	// the session planted holds the serial broker no longer than that.
-	bounded, cancel := clock.Within(ctx, clk, r.Deadline.Sub(clk.Now()))
+	// The call ends when its caller stops waiting, and at the broker's own
+	// limit at the latest: a body stalled on a file the session planted holds
+	// the serial broker no longer than that.
+	left := r.Deadline.Sub(clk.Now())
+	if sv.Limit > 0 {
+		left = min(left, sv.Limit)
+	}
+	bounded, cancel := clock.Within(ctx, clk, left)
 	defer cancel()
 	return run(bounded, c)
 }
