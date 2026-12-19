@@ -120,7 +120,8 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	serving, stop := context.WithCancel(ctx)
 	served := make(chan error, 1)
 	go func() {
-		served <- broker.Serve(serving, sp, sc, tmp, brokerPoll, func(ctx context.Context, c broker.Call) broker.Response {
+		warn := func(err error) { fmt.Fprintln(errw, "planwright: record-broker:", err) }
+		served <- broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Warn: warn}, func(ctx context.Context, c broker.Call) broker.Response {
 			return runRecord(ctx, clk, c)
 		})
 	}()

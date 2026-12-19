@@ -232,7 +232,7 @@ func TestARequestRoundTrips(t *testing.T) {
 	var seen []Call
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), time.Millisecond, func(_ context.Context, c Call) Response {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(_ context.Context, c Call) Response {
 			seen = append(seen, c)
 			return Response{Stdout: []byte("000002\n"), Stderr: []byte("note\n"), Code: 0}
 		})
@@ -257,6 +257,47 @@ func TestARequestRoundTrips(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(spool); len(left) != 0 {
 		t.Errorf("the spool holds %v after both answers were read", left)
+	}
+}
+
+// An answer the broker cannot leave costs that request alone: it is
+// reported, and the broker goes on serving the next.
+func TestAFailedAnswerDoesNotStopTheBroker(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stuck := strings.Repeat("e", 32)
+	if err := os.MkdirAll(filepath.Join(spool, stuck+".res", "held"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	warned := make(chan error, 1)
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Warn: func(err error) {
+			select {
+			case warned <- err:
+			default:
+			}
+		}}, func(context.Context, Call) Response { return Response{} })
+	}()
+	valid := `{"args":["list"],"cwd":"` + sc.Worktree + `"}`
+	request(t, spool, stuck, valid)
+	request(t, spool, strings.Repeat("f", 32), valid)
+	answered(t, filepath.Join(spool, strings.Repeat("f", 32)+".res"))
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve ended with %v, want only the cancel", err)
+	}
+	select {
+	case err := <-warned:
+		if !strings.Contains(err.Error(), stuck) {
+			t.Errorf("the warning does not name the request: %v", err)
+		}
+	default:
+		t.Error("the failed answer was not reported")
 	}
 }
 
@@ -288,7 +329,7 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 	served := make(chan error, 1)
 	ran := 0
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), time.Millisecond, func(context.Context, Call) Response {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(context.Context, Call) Response {
 			ran++
 			return Response{}
 		})

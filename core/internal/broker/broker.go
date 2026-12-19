@@ -226,29 +226,36 @@ func copyIn(p, dir string, sc Scope, tmp string) (string, error) {
 	return out.Name(), nil
 }
 
+// Serving is how Serve runs: how often it looks for a request, and where it
+// reports an answer it could not leave, which costs that one request alone.
+type Serving struct {
+	Poll time.Duration
+	Warn func(error)
+}
+
 // Serve answers the requests the session leaves in spool until ctx ends,
-// one at a time, polling every poll. It holds the spool directory it opened
-// at the start, so a spool the session swaps for a link leads nowhere else,
-// and it reads no request and writes no answer through a link.
-func Serve(ctx context.Context, spool string, sc Scope, tmp string, poll time.Duration, run func(context.Context, Call) Response) error {
+// one at a time. It holds the spool directory it opened at the start, so a
+// spool the session swaps for a link leads nowhere else, and it reads no
+// request and writes no answer through a link.
+func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) error {
 	root, err := os.OpenRoot(spool)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	for {
-		if err := serveOnce(ctx, root, sc, tmp, run); err != nil {
+		if err := serveOnce(ctx, root, sc, tmp, sv, run); err != nil {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(poll):
+		case <-time.After(sv.Poll):
 		}
 	}
 }
 
-func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, run func(context.Context, Call) Response) error {
+func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) error {
 	d, err := root.Open(".")
 	if err != nil {
 		return err
@@ -263,8 +270,8 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, run fun
 			continue
 		}
 		res := answer(ctx, root, e.Name(), sc, tmp, run)
-		if err := reply(root, id, res); err != nil {
-			return err
+		if err := reply(root, id, res); err != nil && sv.Warn != nil {
+			sv.Warn(fmt.Errorf("the answer to request %s: %w", id, err))
 		}
 	}
 	return nil
