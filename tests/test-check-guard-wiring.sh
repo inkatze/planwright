@@ -578,17 +578,20 @@ expect_cg 1 "$r" "g8e unknown run-body alias"
 grep -q 'nope' "$tmp/err" || fail "g8e: the unresolvable run-body alias was not reported"
 echo "ok: g8e a task alias resolves to its task, an unknown one to nothing"
 
-#     g8f: GLOB edges expand the way mise expands them: a trailing `*` or `**`
-#     spans the `:` separator, an inner one and `?` never do, classes and
-#     braces are honoured, aliases match too, and other characters are literal.
+#     g8f: GLOB edges expand the way mise expands them: `*`, `**` and `?`
+#     never span the `:` separator, classes and braces are honoured, aliases
+#     match too, and other characters are literal. A trailing `*` or `**`
+#     spans `:` in older mise (CI's pin) and not in newer (2026.11.7), so the
+#     check takes only the match every release makes.
 r="$tmp/r8f"
 deep='
 [tasks."guard:deep:planted"]
 run = "/bin/sh scripts/check-planted.sh"'
 for pat in 'guard:*' 'g**'; do
   wired "$r" '/bin/sh scripts/check-alpha.sh' "depends = [\"$pat\"]$deep"
-  expect_mise 0 "$r" planted "g8f '$pat'"
-  expect_cg 0 "$r" "g8f '$pat'"
+  expect_mise "0 2" "$r" planted "g8f '$pat'"
+  expect_cg 1 "$r" "g8f '$pat'"
+  grep -q 'check-planted.sh' "$tmp/err" || fail "g8f '$pat': the guard only a spanning glob reaches was not named"
 done
 wired "$r" '/bin/sh scripts/check-alpha.sh' "depends = [\"g**:planted\"]$deep"
 expect_mise 2 "$r" planted "g8f 'g**:planted'"
@@ -597,7 +600,7 @@ target='
 [tasks."guard:p"]
 alias = "plant-alias"
 run = "/bin/sh scripts/check-planted.sh"'
-for pat in 'guard:?' 'guard:[pq]' 'guard:[!q]' 'guard:{p,zz}' 'plant-*' 'g*:p' 'g**:p'; do
+for pat in 'guard:*' 'guard:?' 'guard:[pq]' 'guard:[!q]' 'guard:{p,zz}' 'plant-*' 'g*:p' 'g**:p'; do
   wired "$r" '/bin/sh scripts/check-alpha.sh' "depends = [\"$pat\"]$target"
   expect_mise 0 "$r" planted "g8f '$pat'"
   expect_cg 0 "$r" "g8f '$pat'"
