@@ -188,6 +188,16 @@ check "no flip call" [ "$(calls 'pr ready')" = 0 ]
 check "the park names the core's predicate" grep -q 'core-readiness' <<<"$(bullet)"
 check "a decided checkout may fetch the core" [ "$(cat "$CORE_STUB/nofetch")" = unset ]
 
+echo "# any entry at the mark is the mark, a dangling link included, as the core reads it"
+fixture
+set_policy unit-owner
+mkdir -p "$F/wt/.git/planwright-core"
+ln -s "$F/nowhere" "$F/wt/.git/planwright-core/readiness-live"
+CORE_RC=1 core
+run_helper flip --spec specs/demo --task 1
+check "a dangling link: not flipped (exit 4)" [ "$CODE" = 4 ]
+check "a dangling link: no flip call" [ "$(calls 'pr ready')" = 0 ]
+
 echo "# a flight is served (REQ-C1.6)"
 BRANCH=planwright/flight/demo-fix
 build_fixture

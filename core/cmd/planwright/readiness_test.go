@@ -279,3 +279,40 @@ func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
 		t.Errorf("live: exit %d, %q after %s", rc, out, time.Since(start))
 	}
 }
+
+// The mark is left without following a link planted at its path, a mark that
+// cannot be left is warned of, and any entry at the path, a dangling link
+// included, is the mark, as the shell callers read it.
+func TestTheMarkIsLeftSafelyAndReadAsTheCallersReadIt(t *testing.T) {
+	live := readiness.Verdict{Ready: true, Kind: readiness.Flight, Head: readyHead}
+	common := t.TempDir()
+	mark := filepath.Join(common, liveMark)
+	if err := os.MkdirAll(filepath.Dir(mark), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "planted")
+	if err := os.Symlink(elsewhere, mark); err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	if rc := judged(&out, &errw, common, readiness.SwitchLive, live, nil); rc != exitOK {
+		t.Errorf("live over a planted link: exit %d, %q", rc, errw.String())
+	}
+	if _, err := os.Lstat(elsewhere); err == nil {
+		t.Error("the mark was written through the planted link")
+	}
+	out.Reset()
+	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK ||
+		!strings.HasPrefix(out.String(), "switch\tlive\nverdict\tnot-ready\t") {
+		t.Errorf("a dangling link at the mark is no mark: exit %d, %q", rc, out.String())
+	}
+	blocked := t.TempDir()
+	if err := os.WriteFile(filepath.Join(blocked, "planwright-core"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errw.Reset()
+	if rc := judged(&out, &errw, blocked, readiness.SwitchLive, live, nil); rc != exitOK || !strings.Contains(errw.String(), "mark") {
+		t.Errorf("a mark that cannot be left: exit %d, %q", rc, errw.String())
+	}
+}

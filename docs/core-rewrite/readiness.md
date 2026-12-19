@@ -101,7 +101,9 @@ Its first live answer leaves a mark at
 that checkout that cannot tell the switch's state (the store or the switch
 cannot be read, or the core cannot run) is a not-ready answer rather than a
 silent fallback. A switch read as off is off, mark or none, so turning it
-back off is honoured. The callers then add the verdict to their own: `ready-flip.sh` as
+back off is honoured. The core and both callers read any entry at the mark's
+path, a dangling link included, as the mark. The core creates it exclusively
+and never through a link, and warns when it cannot. The callers then add the verdict to their own: `ready-flip.sh` as
 the `core-readiness` predicate, its defects reported on stderr and never in
 the record, `mc-readiness.sh` as `fail<TAB>core<TAB><why>` and `defect`
 lines. Neither drops a check of its

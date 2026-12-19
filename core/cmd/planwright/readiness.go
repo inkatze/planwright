@@ -6,11 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -174,11 +176,8 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 		v = readiness.Verdict{Kind: readiness.Other, Conditions: []readiness.Condition{{Name: "core",
 			Detail: "the readiness computation decided in this checkout before and cannot now: " + why}}}
 	}
-	if merr := os.MkdirAll(filepath.Dir(mark), 0o700); merr == nil {
-		//nolint:gosec // G304: the mark under the git directory git named for this checkout
-		if f, ferr := os.OpenFile(mark, os.O_CREATE|os.O_WRONLY, 0o600); ferr == nil {
-			_ = f.Close()
-		}
+	if merr := leaveMark(mark); merr != nil {
+		fmt.Fprintln(errw, "planwright: readiness: the live mark could not be left, so a later failure here may read as off:", merr)
 	}
 	fmt.Fprintln(out, "switch\tlive")
 	if perr := v.Print(out); perr != nil {
@@ -186,4 +185,28 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 		return exitFailed
 	}
 	return exitOK
+}
+
+// leaveMark creates the mark, never through a link: its directory must be a
+// real one, and the mark is created exclusively, so an entry already there,
+// a planted link included, is left as it is and already reads as the mark.
+func leaveMark(mark string) error {
+	dir := filepath.Dir(mark)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if fi, err := os.Lstat(dir); err != nil {
+		return err
+	} else if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	//nolint:gosec // G304: the mark under the git directory git named for this checkout
+	f, err := os.OpenFile(mark, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }

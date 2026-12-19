@@ -1135,7 +1135,10 @@ CORE_DEFECTS=''
 pred_core() {
   local common mark=0 out rc args=() ci='' first verdict cond why
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
-  [ -z "$common" ] || [ ! -e "$common/planwright-core/readiness-live" ] || mark=1
+  # Any entry is the mark, a dangling link included, as the core reads it.
+  if [ -n "$common" ] && { [ -e "$common/planwright-core/readiness-live" ] || [ -L "$common/planwright-core/readiness-live" ]; }; then
+    mark=1
+  fi
   case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac
   case $CI_VERDICT in
     # A missing PR-Agent run is the shell's own rule, not the core's.

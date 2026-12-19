@@ -1429,7 +1429,10 @@ core_readiness() {
   # checkout never passes on an early exit.
   cr_common=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cr_common=''
   cr_mark=0
-  [ -z "$cr_common" ] || [ ! -e "$cr_common/planwright-core/readiness-live" ] || cr_mark=1
+  # Any entry is the mark, a dangling link included, as the core reads it.
+  if [ -n "$cr_common" ] && { [ -e "$cr_common/planwright-core/readiness-live" ] || [ -L "$cr_common/planwright-core/readiness-live" ]; }; then
+    cr_mark=1
+  fi
   cr_launcher="$script_dir/../libexec/planwright"
   cr_head=$(awk -F '\t' 'NR == 1 { print $2; exit }' "$(operand "$1")")
   if [ ! -x "$cr_launcher" ] || ! mc_valid_sha "$cr_head"; then
