@@ -37,6 +37,28 @@ func put(t *testing.T, path, body string) {
 	}
 }
 
+// request leaves body in dir as request id whole, as Send does, so a broker
+// polling the directory never reads it half-written.
+func request(t *testing.T, dir, id, body string) {
+	t.Helper()
+	put(t, filepath.Join(dir, id+".tmp"), body)
+	if err := os.Rename(filepath.Join(dir, id+".tmp"), filepath.Join(dir, id+".req")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// answered waits for an answer at res, failing the test after a generous
+// limit.
+func answered(t *testing.T, res string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if _, err := os.Lstat(res); err == nil {
+			return
+		}
+	}
+	t.Fatalf("no answer at %s", res)
+}
+
 func accept(t *testing.T, r Request, sc Scope) (Call, error) {
 	t.Helper()
 	return Accept(r, sc, t.TempDir())
@@ -191,7 +213,11 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 			return Response{}
 		})
 	}()
-	time.Sleep(50 * time.Millisecond)
+	// A plain request beside the link is answered, so the broker has scanned
+	// the spool by the time the link is checked.
+	valid := `{"args":["list"],"cwd":"` + sc.Worktree + `"}`
+	request(t, spool, strings.Repeat("c", 32), valid)
+	answered(t, filepath.Join(spool, strings.Repeat("c", 32)+".res"))
 	if _, err := os.Lstat(filepath.Join(spool, id+".res")); err == nil {
 		t.Error("a linked request was answered")
 	}
@@ -202,14 +228,16 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 	if err := os.Symlink(outside, spool); err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(outside, strings.Repeat("b", 32)+".req"), `{"args":["list"],"cwd":"`+sc.Worktree+`"}`)
-	time.Sleep(50 * time.Millisecond)
+	put(t, filepath.Join(outside, strings.Repeat("b", 32)+".req"), valid)
+	// The held spool still answers, so a scan ran after the swap.
+	request(t, spool+".old", strings.Repeat("d", 32), valid)
+	answered(t, filepath.Join(spool+".old", strings.Repeat("d", 32)+".res"))
 	cancel()
 	if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Serve: %v", err)
 	}
-	if ran != 0 {
-		t.Errorf("ran %d requests read through a swapped spool", ran)
+	if ran != 2 {
+		t.Errorf("ran %d requests, want the two in the held spool", ran)
 	}
 	if left, _ := os.ReadDir(outside); len(left) != 1 {
 		t.Errorf("the directory outside holds %v", left)
