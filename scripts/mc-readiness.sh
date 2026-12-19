@@ -1425,13 +1425,18 @@ EOF
 # judge from, so it is not asked.
 core_readiness() {
   [ -n "$worktree" ] || return 0
-  cr_launcher="$script_dir/../libexec/planwright"
-  [ -x "$cr_launcher" ] || return 0
-  cr_head=$(awk -F '\t' 'NR == 1 { print $2; exit }' "$(operand "$1")")
-  mc_valid_sha "$cr_head" || return 0
+  cr_why='the core readiness computation decided in this checkout before and could not run now'
+  # The mark is read before anything that can end the call, so a decided
+  # checkout never passes on an early exit.
   cr_common=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cr_common=''
   cr_mark=0
   [ -z "$cr_common" ] || [ ! -e "$cr_common/planwright-core/readiness-live" ] || cr_mark=1
+  cr_launcher="$script_dir/../libexec/planwright"
+  cr_head=$(awk -F '\t' 'NR == 1 { print $2; exit }' "$(operand "$1")")
+  if [ ! -x "$cr_launcher" ] || ! mc_valid_sha "$cr_head"; then
+    [ "$cr_mark" = 0 ] || printf 'fail\tcore\t%s\n' "$cr_why"
+    return 0
+  fi
   # The bot review is this walk's own rule, so it is no check failure here; a
   # spec-only head and a review still due have no cadence the core judges.
   cr_ci=pass
@@ -1457,7 +1462,7 @@ core_readiness() {
     return 0
   fi
   if [ "$cr_rc" != 0 ] || [ "$cr_first" != "switch$(printf '\t')live" ]; then
-    [ "$cr_mark" = 0 ] || printf 'fail\tcore\t%s\n' 'the core readiness computation decided in this checkout before and could not run now'
+    [ "$cr_mark" = 0 ] || printf 'fail\tcore\t%s\n' "$cr_why"
     return 0
   fi
   printf '%s\n' "$cr_out" | awk -F '\t' -v h="$cr_head" '

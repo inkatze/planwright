@@ -135,6 +135,28 @@ check_pr --worktree "$repo"
 expect_rc "not ready" 4
 expect_out "named" "fail${tab}core${tab}the core readiness computation decided in this checkout before and could not run now"
 check "a decided checkout may fetch the core" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = unset ]
+
+echo "# a decided checkout never passes when the core cannot even be asked"
+no_ready_line() { ! printf '%s\n' "$OUT" | grep -q "^ready${tab}"; }
+# The walk reads its step records through the launcher and collect refuses a
+# malformed head, so either stops the check before the core is asked; the
+# check's own refusal of them is pinned here.
+mv "$tree/libexec/planwright" "$tree/libexec/planwright.away"
+core "switch${tab}live" "verdict${tab}ready${tab}flight${tab}@HEAD@"
+check_pr --worktree "$repo"
+mv "$tree/libexec/planwright.away" "$tree/libexec/planwright"
+check "no launcher: not passed" [ "$RC" != 0 ]
+check "no launcher: no ready line" no_ready_line
+cp "$tmp/pr.json" "$tmp/pr.json.kept"
+jq '.headRefOid = "not-a-commit"' "$tmp/pr.json.kept" >"$tmp/pr.json"
+cp "$tmp/headnow" "$tmp/headnow.kept"
+printf 'not-a-commit\n' >"$tmp/headnow"
+core "switch${tab}live" "verdict${tab}ready${tab}flight${tab}@HEAD@"
+check_pr --worktree "$repo"
+mv "$tmp/pr.json.kept" "$tmp/pr.json"
+mv "$tmp/headnow.kept" "$tmp/headnow"
+check "a malformed head: not passed" [ "$RC" != 0 ]
+check "a malformed head: no ready line" no_ready_line
 rm -rf "$repo/.git/planwright-core"
 
 [ "$base_out" != "" ] || fail "the walk printed nothing"
