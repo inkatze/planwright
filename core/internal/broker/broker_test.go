@@ -418,3 +418,27 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 		t.Errorf("the directory outside holds %v", left)
 	}
 }
+
+// An idle broker looks for requests less and less often, up to its idle
+// wait, and at once again after it finds one.
+func TestAnIdleBrokerBacksOff(t *testing.T) {
+	sv := Serving{Poll: 20 * time.Millisecond, Idle: time.Second}
+	wait := sv.Poll
+	var seen []time.Duration
+	for range 8 {
+		wait = sv.next(wait, false)
+		seen = append(seen, wait)
+	}
+	want := []time.Duration{40, 80, 160, 320, 640, 1000, 1000, 1000}
+	for i, w := range want {
+		if seen[i] != w*time.Millisecond {
+			t.Fatalf("idle waits %v, want %v ms", seen, want)
+		}
+	}
+	if got := sv.next(wait, true); got != sv.Poll {
+		t.Errorf("after a request the wait is %v, want %v", got, sv.Poll)
+	}
+	if got := (Serving{Poll: time.Millisecond}).next(time.Millisecond, false); got != time.Millisecond {
+		t.Errorf("with no idle wait the wait grew to %v", got)
+	}
+}

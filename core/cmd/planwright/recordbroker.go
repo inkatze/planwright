@@ -26,11 +26,13 @@ import (
 // through. A launch under the sandbox profile sets it, beside the broker.
 const recordSpool = "PLANWRIGHT_RECORD_SPOOL"
 
-// brokerPoll is how often the broker looks for a request and the call for
-// its answer; requestLimit is how long a call waits for one, a queue of
+// brokerPoll is how often a busy broker looks for a request and the call
+// for its answer; brokerIdle is the longest an idle broker waits between
+// looks; requestLimit is how long a call waits for its answer, a queue of
 // record writes ahead of it included.
 var (
 	brokerPoll   = 20 * time.Millisecond
+	brokerIdle   = 500 * time.Millisecond
 	requestLimit = 10 * time.Minute
 )
 
@@ -121,7 +123,7 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	served := make(chan error, 1)
 	go func() {
 		warn := func(err error) { fmt.Fprintln(errw, "planwright: record-broker:", err) }
-		served <- broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Warn: warn}, func(ctx context.Context, c broker.Call) broker.Response {
+		served <- broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn}, func(ctx context.Context, c broker.Call) broker.Response {
 			return runRecord(ctx, clk, c)
 		})
 	}()

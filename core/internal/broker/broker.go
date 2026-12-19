@@ -231,8 +231,19 @@ func copyIn(p, dir string, sc Scope, tmp string) (string, error) {
 // Serving is how Serve runs: how often it looks for a request, and where it
 // reports an answer it could not leave, which costs that one request alone.
 type Serving struct {
-	Poll time.Duration
-	Warn func(error)
+	// Poll is the wait after a scan that found a request; each scan that
+	// finds none doubles it, up to Idle.
+	Poll, Idle time.Duration
+	Warn       func(error)
+}
+
+// next is the wait after a scan, from the last wait and whether the scan
+// found a request.
+func (sv Serving) next(last time.Duration, found bool) time.Duration {
+	if found || last < sv.Poll {
+		return sv.Poll
+	}
+	return min(2*last, max(sv.Idle, sv.Poll))
 }
 
 // Serve answers the requests the session leaves in spool until ctx ends,
@@ -245,38 +256,43 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		return err
 	}
 	defer root.Close()
+	wait := sv.Poll
 	for {
-		if err := serveOnce(ctx, root, sc, tmp, sv, run); err != nil {
+		found, err := serveOnce(ctx, root, sc, tmp, sv, run)
+		if err != nil {
 			return err
 		}
+		wait = sv.next(wait, found)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(sv.Poll):
+		case <-time.After(wait):
 		}
 	}
 }
 
-func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) error {
+func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) (bool, error) {
 	d, err := root.Open(".")
 	if err != nil {
-		return err
+		return false, err
 	}
 	entries, err := d.ReadDir(-1)
 	if err := errors.Join(err, d.Close()); err != nil {
-		return err
+		return false, err
 	}
+	found := false
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".req")
 		if !ok || !idShape.MatchString(id) || !e.Type().IsRegular() {
 			continue
 		}
+		found = true
 		res := answer(ctx, root, e.Name(), sc, tmp, run)
 		if err := reply(root, id, res); err != nil && sv.Warn != nil {
 			sv.Warn(fmt.Errorf("the answer to request %s: %w", id, err))
 		}
 	}
-	return nil
+	return found, nil
 }
 
 // answer reads one request, takes it from the spool, and runs it or says
