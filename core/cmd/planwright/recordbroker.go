@@ -51,7 +51,18 @@ func recordRequest(ctx context.Context, spool string, args []string, out, errw i
 			env[name] = v
 		}
 	}
-	res, err := broker.Send(ctx, spool, broker.Request{Args: args, Env: env, Cwd: cwd}, brokerPoll, requestLimit)
+	var res broker.Response
+	// A signal ends the wait through its context, so the request is taken
+	// back rather than left for the broker to run after a retry.
+	if sig := interrupted(ctx, func(c context.Context) {
+		res, err = broker.Send(c, spool, broker.Request{Args: args, Env: env, Cwd: cwd}, brokerPoll, requestLimit)
+	}); sig != nil {
+		fmt.Fprintln(errw, "step-record.sh: interrupted while the record broker held the call")
+		if sig == syscall.SIGHUP {
+			return exitHangup
+		}
+		return exitInterrupted
+	}
 	if err != nil {
 		fmt.Fprintln(errw, "step-record.sh: the record broker:", err)
 		return exitFailed

@@ -445,3 +445,17 @@ func TestAnIdleBrokerBacksOff(t *testing.T) {
 		t.Errorf("with no idle wait the wait grew to %v", got)
 	}
 }
+
+// A call that stops waiting leaves no request behind for the broker to run
+// after a retry.
+func TestACancelledCallTakesItsRequestBack(t *testing.T) {
+	spool := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := Send(ctx, spool, Request{Args: []string{"list"}}, time.Millisecond, time.Hour); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Errorf("the spool holds %v after the call stopped waiting", left)
+	}
+}

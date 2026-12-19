@@ -421,6 +421,10 @@ func Send(ctx context.Context, spool string, r Request, poll, limit time.Duratio
 		}
 		select {
 		case <-ctx.Done():
+			// A call that stops waiting takes its request back, so a retry
+			// is never run beside it; one the broker took already is past
+			// recall.
+			_ = os.Remove(filepath.Join(spool, id+".req"))
 			return Response{}, ctx.Err()
 		case <-time.After(poll):
 		}
