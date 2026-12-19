@@ -678,3 +678,65 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 		t.Errorf("Serve ended with %v, want only the cancel", err)
 	}
 }
+
+// A spool the session can list but the broker cannot write leaves its
+// request untaken: it is not run until it can be taken, then run once, and
+// the trouble is said once.
+func TestARequestThatCannotBeTakenRunsOnceItCan(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("9", 32)
+	request(t, spool, id, pending(t, sc))
+	if err := os.Chmod(spool, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(spool, 0o700) })
+	ctx, cancel := context.WithCancel(t.Context())
+	var mu sync.Mutex
+	var warnings []string
+	runs := 0
+	said := func() ([]string, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(warnings), runs
+	}
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Warn: func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			warnings = append(warnings, err.Error())
+		}}, func(context.Context, Call) Response {
+			mu.Lock()
+			defer mu.Unlock()
+			runs++
+			return Response{}
+		})
+	}()
+	for got, _ := said(); len(got) < 1; got, _ = said() {
+		runtime.Gosched()
+	}
+	for range 10000 {
+		runtime.Gosched()
+	}
+	if got, n := said(); len(got) != 1 || !strings.Contains(got[0], "cannot be taken") || n != 0 {
+		t.Errorf("an untakeable request ran %d times and was reported as %q, want no run and one warning", n, got)
+	}
+	if err := os.Chmod(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	answered(t, filepath.Join(spool, id+".res"))
+	for got, _ := said(); len(got) < 2; got, _ = said() {
+		runtime.Gosched()
+	}
+	if got, n := said(); len(got) != 2 || got[1] != "requests can be taken and answered again" || n != 1 {
+		t.Errorf("once takeable the request ran %d times and was reported as %q, want one run and the recovery", n, got)
+	}
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve ended with %v, want only the cancel", err)
+	}
+}

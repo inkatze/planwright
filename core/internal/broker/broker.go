@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -292,14 +293,14 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		}
 	}
 	wait := sv.Poll
-	failing := false
+	failing, stuck := false, false
 	for {
-		// A spool the session made unreadable stops nothing: the broker
-		// says so and looks again, as it does after any idle scan. It says
-		// so once when the spool stops being readable and once when it can
-		// be read again, so a session cannot fill the broker's log by
-		// keeping its spool unreadable.
-		found, err := serveOnce(ctx, root, sc, tmp, sv, run)
+		// A spool the session made unreadable, or readable but not
+		// writable, stops nothing: the broker says so and looks again, as
+		// it does after any idle scan. It says so once when the trouble
+		// starts and once when it ends, so a session cannot fill the
+		// broker's log by keeping its spool that way.
+		took, blocked, err := serveOnce(ctx, root, sc, tmp, sv, run)
 		switch {
 		case err != nil && !failing:
 			failing = true
@@ -308,7 +309,15 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 			failing = false
 			sv.warn(errors.New("the spool can be read again"))
 		}
-		wait = sv.next(wait, found)
+		switch {
+		case blocked != nil && !stuck:
+			stuck = true
+			sv.warn(fmt.Errorf("a request cannot be taken or answered: %w", blocked))
+		case blocked == nil && err == nil && stuck:
+			stuck = false
+			sv.warn(errors.New("requests can be taken and answered again"))
+		}
+		wait = sv.next(wait, took)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -317,36 +326,47 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 	}
 }
 
-func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) (bool, error) {
+// serveOnce scans the spool once. took says whether it took any request;
+// blocked is the first request it could not take or answer, if any. A scan
+// that takes nothing reads as idle, so the broker backs off from requests
+// it cannot take.
+func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) (took bool, blocked, err error) {
 	d, err := root.Open(".")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	entries, err := d.ReadDir(-1)
 	if err := errors.Join(err, d.Close()); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	found := false
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".req")
 		if !ok || !idShape.MatchString(id) || !e.Type().IsRegular() {
 			continue
 		}
-		found = true
-		res := answer(ctx, root, e.Name(), sc, tmp, sv, run)
-		if err := reply(root, id, res); err != nil && sv.Warn != nil {
-			sv.Warn(fmt.Errorf("the answer to request %s: %w", id, err))
+		res, err := answer(ctx, root, e.Name(), sc, tmp, sv, run)
+		if err == nil {
+			took = true
+			err = reply(root, id, res)
+		}
+		// A request its caller withdrew after the scan listed it is gone,
+		// not blocked.
+		if err != nil && blocked == nil && !errors.Is(err, fs.ErrNotExist) {
+			blocked = fmt.Errorf("request %s: %w", id, err)
 		}
 	}
-	return found, nil
+	return took, blocked, nil
 }
 
 // answer reads one request, takes it from the spool, and runs it or says
-// why not.
-func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) Response {
+// why not. A request it cannot take from the spool it neither runs nor
+// answers: it would be found and run again on every scan.
+func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, sv Serving, run func(context.Context, Call) Response) (Response, error) {
 	clk := sv.Clock
 	b, err := readRegular(root, name)
-	_ = root.Remove(name)
+	if rerr := root.Remove(name); rerr != nil {
+		return Response{}, rerr
+	}
 	var r Request
 	if err == nil {
 		err = json.Unmarshal(b, &r)
@@ -360,7 +380,7 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 	if err == nil {
 		work, werr := os.MkdirTemp(tmp, "call-")
 		if werr != nil {
-			return Response{Stderr: []byte("step-record.sh: the record broker cannot run the call: " + werr.Error() + "\n"), Code: 1}
+			return Response{Stderr: []byte("step-record.sh: the record broker cannot run the call: " + werr.Error() + "\n"), Code: 1}, nil
 		}
 		defer os.RemoveAll(work)
 		c, err = Accept(r, sc, work)
@@ -369,7 +389,7 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 		if !errors.Is(err, ErrRefused) {
 			err = refused("the request cannot be read: %v", err)
 		}
-		return Response{Stderr: []byte("step-record.sh: " + err.Error() + "\n"), Code: ExitRefused}
+		return Response{Stderr: []byte("step-record.sh: " + err.Error() + "\n"), Code: ExitRefused}, nil
 	}
 	// The call ends when its caller stops waiting, and at the broker's own
 	// limit at the latest: a body stalled on a file the session planted holds
@@ -380,7 +400,7 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 	}
 	bounded, cancel := clock.Within(ctx, clk, left)
 	defer cancel()
-	return run(bounded, c)
+	return run(bounded, c), nil
 }
 
 // openRegular opens a regular file under root, never through a link at its
