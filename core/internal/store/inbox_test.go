@@ -445,6 +445,9 @@ func TestOnlyRecordsReachAnAttendedSession(t *testing.T) {
 	if !slices.ContainsFunc(ls, func(l Listed) bool { return l.Item.ID == "m1" && l.Item.Body == "a peer's relay" }) {
 		t.Error("the stored peer message is not listed when the attended session asks")
 	}
+	if !slices.ContainsFunc(ls, func(l Listed) bool { return l.Item.ID == "foreign" }) {
+		t.Error("the prompt another session owns is not listed when the attended session asks")
+	}
 	if _, err := s.Send(ctx, "m2", "w", Operator, "tell the operator"); err != nil {
 		t.Fatal(err)
 	}
@@ -508,6 +511,40 @@ func TestAWorkersResultIsKeptUntilItsOwnerReadsIt(t *testing.T) {
 	}
 	if got := s.delivered(t, rt); got["r2"] != "lead" {
 		t.Errorf("the dead worker's item is not delivered: %v", got)
+	}
+}
+
+// REQ-F1.6: a worker's result is redelivered until read and escalates at its
+// timer, as a prompt does.
+func TestAWorkersResultIsRedeliveredAndEscalates(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	p.mc("mc-alpha", "alpha")
+	p.mc("mc-hub", "hub")
+	p.worker("w", "alpha", "")
+	rt := routing("hub")
+	s.raise(t, rt, "r", KindResult, "w", "the turn's result")
+	if got := s.delivered(t, rt); got["r"] != "mc-alpha" {
+		t.Fatalf("first delivery: %v", got)
+	}
+	fake(s).Advance(redeliver)
+	if got := s.delivered(t, rt); got["r"] != "mc-alpha" {
+		t.Errorf("not redelivered after the interval: %v", got)
+	}
+	fake(s).Advance(timer)
+	if _, err := s.Escalate(ctx, rt); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Item(ctx, "r"); it.RaisedTo == "" {
+		t.Error("the unread result was not raised at its timer")
+	}
+	if err := s.MarkRead(ctx, "r", "mc-alpha"); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Advance(10 * redeliver)
+	if got := s.delivered(t, rt); got["r"] != "" {
+		t.Errorf("delivered after it was read: %v", got)
 	}
 }
 
