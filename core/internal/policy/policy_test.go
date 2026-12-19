@@ -93,6 +93,7 @@ func TestEachRoutineClassAndItsNearMisses(t *testing.T) {
 		"worktree-writes": {
 			allow: []call.Call{write("Write", "/work/tree/a.go", "/work/tree/a.go"), write("Edit", "/tmp/scratch-w/n.md", "/tmp/scratch-w/n.md")},
 			miss: []call.Call{write("Write", "/etc/passwd", "/etc/passwd"), write("Write", "/work/tree/.git/config", "/work/tree/.git/config"),
+				write("Write", "/work/tree/.GIT/HEAD", "/work/tree/.GIT/HEAD"), write("Write", "/work/tree/sub/.Git/config", "/work/tree/sub/.Git/config"),
 				write("Write", "/work/tree/a.go", ""), write("Write", "/work/tree/link", "/home/op/.profile"),
 				write("Write", "/work/tree-other/a.go", "/work/tree-other/a.go"), write("Write", "/work/tree/../x", "/work/x")},
 		},

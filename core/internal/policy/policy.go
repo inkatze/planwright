@@ -252,7 +252,8 @@ func (cl *Class) writes(row *call.Session, c call.Call) bool {
 	return true
 }
 
-// under reports whether path is root or below it, with no .git part between.
+// under reports whether path is root or below it, with no .git part between,
+// in any letter case: a case-insensitive file system reads .GIT as .git.
 func under(root, path string) bool {
 	if !filepath.IsAbs(root) || !filepath.IsAbs(path) {
 		return false
@@ -261,5 +262,5 @@ func under(root, path string) bool {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
 		return false
 	}
-	return !slices.Contains(strings.Split(rel, "/"), ".git")
+	return !slices.ContainsFunc(strings.Split(rel, "/"), func(s string) bool { return strings.EqualFold(s, ".git") })
 }
