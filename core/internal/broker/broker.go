@@ -266,9 +266,11 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 	defer root.Close()
 	wait := sv.Poll
 	for {
+		// A spool the session made unreadable stops nothing: the broker
+		// says so and looks again, as it does after any idle scan.
 		found, err := serveOnce(ctx, root, sc, tmp, sv, run)
-		if err != nil {
-			return err
+		if err != nil && sv.Warn != nil {
+			sv.Warn(fmt.Errorf("the spool cannot be read: %w", err))
 		}
 		wait = sv.next(wait, found)
 		select {

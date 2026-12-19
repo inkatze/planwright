@@ -493,3 +493,46 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 		t.Fatal("the request was not run")
 	}
 }
+
+// A spool the session makes unreadable is reported and looked at again, so
+// the session cannot end its own broker that way.
+func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	warned := make(chan error, 1)
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Warn: func(err error) {
+			select {
+			case warned <- err:
+			default:
+			}
+		}}, func(context.Context, Call) Response { return Response{} })
+	}()
+	request(t, spool, strings.Repeat("7", 32), pending(t, sc))
+	answered(t, filepath.Join(spool, strings.Repeat("7", 32)+".res"))
+	if err := os.Chmod(spool, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(spool, 0o700) })
+	select {
+	case <-warned:
+	case err := <-served:
+		t.Fatalf("Serve ended with %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the unreadable spool was not reported")
+	}
+	if err := os.Chmod(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	request(t, spool, strings.Repeat("8", 32), pending(t, sc))
+	answered(t, filepath.Join(spool, strings.Repeat("8", 32)+".res"))
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve ended with %v, want only the cancel", err)
+	}
+}
