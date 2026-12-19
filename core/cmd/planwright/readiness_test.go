@@ -23,12 +23,18 @@ const (
 	branch12  = "planwright/core-rewrite/task-12"
 )
 
-type pullFixture struct{ red, slow bool }
+// pullFixture is the forge: red fails its check, slow answers only past the
+// deadline, and killed, with slow, fails as a killed child would, with an
+// error that does not wrap the deadline.
+type pullFixture struct{ red, slow, killed bool }
 
 func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, error) {
 	if p.slow {
 		select {
 		case <-ctx.Done():
+			if p.killed {
+				return forge.State{}, errors.New("signal: killed")
+			}
 			return forge.State{}, ctx.Err()
 		case <-time.After(5 * time.Second):
 			return forge.State{}, errors.New("the forge answered late")
@@ -278,6 +284,11 @@ func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "deadline") || time.Since(start) > 3*time.Second {
 		t.Errorf("live: exit %d, %q after %s", rc, out, time.Since(start))
 	}
+	pull.killed = true
+	rc, out, _ = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "its deadline passed: signal: killed") {
+		t.Errorf("a read killed at the deadline names it: exit %d, %q", rc, out)
+	}
 }
 
 // The mark is left without following a link planted at its path, a mark that
@@ -295,8 +306,8 @@ func TestTheMarkIsLeftSafelyAndReadAsTheCallersReadIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errw bytes.Buffer
-	if rc := judged(&out, &errw, common, readiness.SwitchLive, live, nil); rc != exitOK {
-		t.Errorf("live over a planted link: exit %d, %q", rc, errw.String())
+	if rc := judged(&out, &errw, common, readiness.SwitchLive, live, nil); rc != exitOK || errw.String() != "" {
+		t.Errorf("live over a planted link, which already reads as the mark: exit %d, %q", rc, errw.String())
 	}
 	if _, err := os.Lstat(elsewhere); err == nil {
 		t.Error("the mark was written through the planted link")
@@ -314,5 +325,18 @@ func TestTheMarkIsLeftSafelyAndReadAsTheCallersReadIt(t *testing.T) {
 	errw.Reset()
 	if rc := judged(&out, &errw, blocked, readiness.SwitchLive, live, nil); rc != exitOK || !strings.Contains(errw.String(), "mark") {
 		t.Errorf("a mark that cannot be left: exit %d, %q", rc, errw.String())
+	}
+	linked := t.TempDir()
+	target := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(linked, "planwright-core")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errw.Reset()
+	if rc := judged(&out, &errw, linked, readiness.SwitchLive, live, nil); rc != exitOK || !strings.Contains(errw.String(), "mark") {
+		t.Errorf("a linked mark directory: exit %d, %q", rc, errw.String())
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+		t.Errorf("the mark was left through a linked directory: %v, %v", entries, err)
 	}
 }

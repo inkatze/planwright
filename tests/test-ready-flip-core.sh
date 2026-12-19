@@ -198,6 +198,18 @@ run_helper flip --spec specs/demo --task 1
 check "a dangling link: not flipped (exit 4)" [ "$CODE" = 4 ]
 check "a dangling link: no flip call" [ "$(calls 'pr ready')" = 0 ]
 
+echo "# a decided checkout never flips when the core cannot even be asked"
+fixture
+set_policy unit-owner
+mark
+core "switch${TAB}live" "verdict${TAB}ready${TAB}spec-task${TAB}@HEAD@"
+chmod -x "$TREE/libexec/planwright"
+run_helper flip --spec specs/demo --task 1
+chmod +x "$TREE/libexec/planwright"
+check "no launcher: not flipped (exit 4)" [ "$CODE" = 4 ]
+check "no launcher: no flip call" [ "$(calls 'pr ready')" = 0 ]
+check "no launcher: the park names the core's predicate" grep -q 'core-readiness' <<<"$(bullet)"
+
 echo "# a flight is served (REQ-C1.6)"
 BRANCH=planwright/flight/demo-fix
 build_fixture

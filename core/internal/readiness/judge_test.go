@@ -374,5 +374,11 @@ func TestARowIsJudgedOnlyForItsOwnPullRequest(t *testing.T) {
 		if !errors.Is(verr, ErrNotItsPull) || !errors.Is(err, ErrNotItsPull) || live != SwitchLive || v.Ready || !v.failed("core") {
 			t.Errorf("%s: %v; live %v, %+v, %v", name, verr, live, v, err)
 		}
+		_, s, sw, j = fixtures("planwright/flight/fix-x")
+		mutate(s.rows["/wt"])
+		live, _, err = j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true})
+		if !errors.Is(err, ErrNotItsPull) || live != SwitchOff || len(sw.observed) != 0 {
+			t.Errorf("%s, the switch off: live %v, %v, observed %+v", name, live, err, sw.observed)
+		}
 	}
 }
