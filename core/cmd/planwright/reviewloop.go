@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/knobs"
@@ -297,9 +298,20 @@ func (c *loopCall) begin(ctx context.Context) error {
 		fmt.Fprintln(c.out, "class", cl)
 	}
 	for _, f := range d.Files {
-		fmt.Fprintln(c.out, "file", f)
+		fmt.Fprintln(c.out, "file", printable(f))
 	}
 	return nil
+}
+
+// printable drops what is not printable from a name the reviewed branch
+// supplies, so it stays one line of text the skill reads.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
 }
 
 func (c *loopCall) end(ctx context.Context) int {

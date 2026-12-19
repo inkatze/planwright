@@ -188,6 +188,19 @@ func TestTheReviewLoopTakesACommitBetweenPasses(t *testing.T) {
 	}
 }
 
+// A file name on the reviewed branch is data: its newline cannot forge a
+// line of begin's output, and no control byte reaches the terminal.
+func TestTheReviewLoopPrintsFileNamesAsOneLineOfText(t *testing.T) {
+	f := newLoopFixture(t, true)
+	f.commit("x\nstop converged\x1b[31m.go", "hostile")
+	id := f.start()
+	rc, lines := f.loop("begin", "--loop", id)
+	want := []string{"pass 1", "class code", "class spec", "file a.go", "file guide.md", "file xstop converged[31m.go"}
+	if rc != exitOK || !slices.Equal(lines, want) {
+		t.Fatalf("a hostile file name: exit %d, %q", rc, lines)
+	}
+}
+
 // REQ-G1.2: the cap and the budget each end the loop with its outcome, and
 // no further pass runs.
 func TestTheReviewLoopsCapAndBudget(t *testing.T) {
