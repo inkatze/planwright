@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/clock"
@@ -228,8 +229,9 @@ func (c *loopCall) start(ctx context.Context) error {
 
 // readGate reads the gate command from a regular file of bounded size.
 func readGate(path string) (string, error) {
+	// Non-blocking, so a FIFO is refused below rather than waiting on a writer.
 	//nolint:gosec // G304: the caller's own gate file, read only as text the caller could run itself.
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", fmt.Errorf("%w: the gate file: %w", reviewloop.ErrRefused, err)
 	}

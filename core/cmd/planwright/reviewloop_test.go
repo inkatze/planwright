@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -185,6 +186,41 @@ func TestTheReviewLoopTakesACommitBetweenPasses(t *testing.T) {
 	}
 	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 applied" || f.gateRuns() != 1 {
 		t.Fatalf("ending over the commit between passes: exit %d, %q, %d gate runs", rc, lines, f.gateRuns())
+	}
+}
+
+// A gate file is a regular file holding a bounded command: anything else is
+// refused, a FIFO at once rather than waiting on a writer.
+func TestTheReviewLoopRefusesABadGateFile(t *testing.T) {
+	f := newLoopFixture(t, true)
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty, nul, big := filepath.Join(dir, "empty"), filepath.Join(dir, "nul"), filepath.Join(dir, "big")
+	writeFile(t, empty, " \n")
+	writeFile(t, nul, "make\x00check")
+	writeFile(t, big, strings.Repeat("x", gateLimit+1))
+	for _, gate := range []string{fifo, dir, empty, nul, big} {
+		done := make(chan int, 1)
+		go func() {
+			var out, errw bytes.Buffer
+			done <- run(context.Background(), []string{"review-loop", "start", "--base", "main", "--gate-file", gate}, f.clk, &out, &errw)
+		}()
+		select {
+		case rc := <-done:
+			if rc != exitRefused {
+				t.Errorf("the gate file %s: exit %d, want refused", filepath.Base(gate), rc)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the gate file %s: start still waiting", filepath.Base(gate))
+		}
+	}
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	if rc, _ := f.loop("end", "--loop", id, "--new", "x"); rc != exitUsage {
+		t.Errorf("a count of new dispositions that is no count: exit %d", rc)
 	}
 }
 
