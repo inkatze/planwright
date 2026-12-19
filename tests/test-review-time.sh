@@ -93,16 +93,20 @@ if [ "$(id -u)" -ne 0 ]; then
   mkdir -p "$T/locked" "$T/unlisted"
   cp "$proj/s1.jsonl" "$T/locked/s.jsonl"
   chmod 000 "$T/locked/s.jsonl"
-  err=$(sh "$TIME" --transcripts "$T/locked" 2>&1 >/dev/null)
-  assert_exit "an unreadable transcript" 2 $?
-  case $err in
-    *s.jsonl*) ok "names the unreadable transcript" ;;
-    *) fail "names the unreadable transcript (got '$err')" ;;
-  esac
+  if hermetic_access_denied r "$T/locked/s.jsonl"; then
+    err=$(sh "$TIME" --transcripts "$T/locked" 2>&1 >/dev/null)
+    assert_exit "an unreadable transcript" 2 $?
+    case $err in
+      *s.jsonl*) ok "names the unreadable transcript" ;;
+      *) fail "names the unreadable transcript (got '$err')" ;;
+    esac
+  fi
   cp "$proj/s1.jsonl" "$T/unlisted/s.jsonl"
   chmod 300 "$T/unlisted"
-  sh "$TIME" --transcripts "$T/unlisted" >/dev/null 2>&1
-  assert_exit "an unlistable directory" 2 $?
+  if hermetic_access_denied r "$T/unlisted"; then
+    sh "$TIME" --transcripts "$T/unlisted" >/dev/null 2>&1
+    assert_exit "an unlistable directory" 2 $?
+  fi
   chmod 700 "$T/unlisted"
 fi
 
