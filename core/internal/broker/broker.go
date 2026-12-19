@@ -250,8 +250,10 @@ type Serving struct {
 	// Limit is the longest one call runs, whatever deadline its request
 	// names: the session writes that deadline. Zero sets no limit.
 	Limit time.Duration
-	// Ready is called once the spool is held and serving starts.
-	Ready func() error
+	// Ready names the mark Serve leaves in the spool once it holds it. It is
+	// made new through the held spool, so a link the session planted under
+	// that name fails the start rather than being followed. "" leaves none.
+	Ready string
 }
 
 // next is the wait after a scan, from the last wait and whether the scan
@@ -273,8 +275,12 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		return err
 	}
 	defer root.Close()
-	if sv.Ready != nil {
-		if err := sv.Ready(); err != nil {
+	if sv.Ready != "" {
+		mark, err := root.OpenFile(sv.Ready, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return err
+		}
+		if err := mark.Close(); err != nil {
 			return err
 		}
 	}

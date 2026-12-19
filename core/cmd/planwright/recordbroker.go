@@ -162,8 +162,7 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	// The session's process waits for this mark before it becomes the
 	// session, so a broker that failed to start stops the launch at once
 	// rather than every record call waiting out its limit.
-	ready := func() error { return os.WriteFile(filepath.Join(sp, brokerReady), nil, 0o600) }
-	err = broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn, Ready: ready, Clock: bodyClock, Limit: requestLimit}, func(ctx context.Context, c broker.Call) broker.Response {
+	err = broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn, Ready: brokerReady, Clock: bodyClock, Limit: requestLimit}, func(ctx context.Context, c broker.Call) broker.Response {
 		return runRecord(ctx, clk, c)
 	})
 	if serving.Err() != nil {

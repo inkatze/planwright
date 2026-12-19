@@ -530,6 +530,50 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 	<-ended
 }
 
+// The ready mark is made new in the held spool: a link the session planted
+// under its name fails the start and is never followed.
+func TestTheReadyMarkFollowsNoLink(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The held spool already refuses a link out of it; one that stays inside
+	// is followed unless the mark refuses links itself.
+	target := filepath.Join(spool, "planted")
+	if err := os.Symlink("planted", filepath.Join(spool, ".ready")); err != nil {
+		t.Fatal(err)
+	}
+	none := func(context.Context, Call) Response { return Response{} }
+	if err := Serve(t.Context(), spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Ready: ".ready"}, none); err == nil {
+		t.Error("a broker started over a planted ready link")
+	}
+	if _, err := os.Lstat(target); err == nil {
+		t.Error("the ready mark was written through the planted link")
+	}
+	if err := os.Remove(filepath.Join(spool, ".ready")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Ready: ".ready"}, none)
+	}()
+	for {
+		if fi, err := os.Lstat(filepath.Join(spool, ".ready")); err == nil {
+			if !fi.Mode().IsRegular() {
+				t.Errorf("the ready mark is %v, not a regular file", fi.Mode())
+			}
+			break
+		}
+		runtime.Gosched()
+	}
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve ended with %v, want only the cancel", err)
+	}
+}
+
 // A request's deadline is the session's to write, so a far-future one holds
 // the broker no longer than its own limit.
 func TestAFarFutureDeadlineIsHeldToTheBrokersLimit(t *testing.T) {
