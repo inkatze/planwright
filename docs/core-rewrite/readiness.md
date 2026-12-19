@@ -105,10 +105,10 @@ running, in shadow too, and one that passes it is a computation that could
 not run. Its first live answer leaves a mark at
 `<git common dir>/planwright-core/readiness-live`. From then on, a call in
 that checkout that cannot tell the switch's state (the store or the switch
-cannot be read, the session's row cannot be read while the switch is not on
-everywhere, or the core cannot run) is a not-ready answer rather than a
-silent fallback. A switch read as off, its session's row read too, is off,
-mark or none, so turning it back off is honoured. The core and both callers
+cannot be read, the switch is on for one program and the session's row,
+which names its program, cannot be read or is missing, or the core cannot
+run) is a not-ready answer rather than a silent fallback. A switch read as
+off everywhere is off, mark or none, so turning it back off is honoured. The core and both callers
 read any entry at the mark's path, a dangling link included, as the mark.
 The core creates it exclusively and never through a link, and warns when it
 cannot. The callers then add the verdict to their own: `ready-flip.sh` as

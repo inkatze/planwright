@@ -32,7 +32,7 @@ type Records interface {
 
 // Switch is the slice's live switch.
 type Switch interface {
-	Deciding(ctx context.Context, slice, program string) (bool, error)
+	Deciding(ctx context.Context, slice, program string) (state string, live bool, err error)
 	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
 }
 
@@ -179,8 +179,8 @@ func failed(ctx context.Context, err error) (Verdict, error) {
 // nothing: the call is observed for the slice's shadow window and an empty
 // verdict comes back, and one with no session row or no field is not judged.
 // Live, the core's verdict comes back, and one it cannot compute is not
-// ready. A switch whose state cannot be read, or a row that cannot be read
-// while the switch is not on everywhere, is unknown, with a verdict that is
+// ready. A switch whose state cannot be read, or one on for a single program
+// with no row read to name the session's, is unknown, with a verdict that is
 // not ready; the caller decides what unknown means for it.
 func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[string]bool) (Switched, Verdict, error) {
 	row, rerr := j.Store.SessionAt(ctx, worktree)
@@ -188,8 +188,11 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 	if row != nil {
 		program = row.Program
 	}
-	live, serr := j.Switch.Deciding(ctx, Slice.Name, program)
-	if serr == nil && !live && rerr != nil {
+	state, live, serr := j.Switch.Deciding(ctx, Slice.Name, program)
+	if serr == nil && !live && state == store.SwitchProgram {
+		if rerr == nil && row == nil {
+			rerr = ErrNoRow
+		}
 		serr = rerr
 	}
 	if serr != nil {

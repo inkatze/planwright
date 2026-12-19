@@ -75,14 +75,22 @@ func (s *storeFixture) FlipApprovals(_ context.Context, target string) ([]store.
 
 type switchFixture struct {
 	live     bool
+	state    string
 	fail     error
 	program  string
 	observed []liveswitch.Observation
 }
 
-func (s *switchFixture) Deciding(_ context.Context, slice, program string) (bool, error) {
+func (s *switchFixture) Deciding(_ context.Context, slice, program string) (string, bool, error) {
 	s.program = program
-	return s.live && slice == Slice.Name, s.fail
+	state := s.state
+	if state == "" {
+		state = store.SwitchOff
+		if s.live {
+			state = store.SwitchOn
+		}
+	}
+	return state, s.live && slice == Slice.Name, s.fail
 }
 
 func (s *switchFixture) Observe(_ context.Context, slice string, o liveswitch.Observation) error {
@@ -342,10 +350,33 @@ func TestAnUnreadableSwitchIsUnknownNotOff(t *testing.T) {
 			t.Errorf("fields %v: live %v, %+v, %v, observed %+v", shell, live, v, err, sw.observed)
 		}
 	}
-	_, s, _, j := fixtures("planwright/flight/fix-x")
-	s.fail = errors.New("busy")
-	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live != SwitchUnknown || v.Ready {
-		t.Errorf("an unreadable row, the switch off: live %v, %+v, %v", live, v, err)
+}
+
+// Whether a row that cannot be read, or none, leaves the switch unknown
+// turns on its state: off everywhere it is off, so a switch turned back off
+// is honoured; on for one program it is unknown, since the row names the
+// program it would decide for.
+func TestARowDecidesTheSwitchOnlyUnderAProgramState(t *testing.T) {
+	for _, c := range []struct {
+		name, state string
+		mutate      func(*storeFixture)
+		want        Switched
+	}{
+		{"an unreadable row, the switch off", store.SwitchOff, func(s *storeFixture) { s.fail = errors.New("busy") }, SwitchOff},
+		{"an unreadable row, the switch on for a program", store.SwitchProgram, func(s *storeFixture) { s.fail = errors.New("busy") }, SwitchUnknown},
+		{"no row, the switch off", store.SwitchOff, func(s *storeFixture) { delete(s.rows, "/wt") }, SwitchOff},
+		{"no row, the switch on for a program", store.SwitchProgram, func(s *storeFixture) { delete(s.rows, "/wt") }, SwitchUnknown},
+	} {
+		_, s, sw, j := fixtures("planwright/flight/fix-x")
+		sw.state = c.state
+		c.mutate(s)
+		live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true})
+		if live != c.want || v.Ready || len(sw.observed) != 0 {
+			t.Errorf("%s: live %v, %+v, %v, observed %+v", c.name, live, v, err, sw.observed)
+		}
+		if c.want == SwitchUnknown && (err == nil || !v.failed("core")) {
+			t.Errorf("%s: unknown without its reason: %+v, %v", c.name, v, err)
+		}
 	}
 }
 

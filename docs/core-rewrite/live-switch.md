@@ -87,8 +87,8 @@ on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
 answers no. A slice that must tell a switch read as off from one it could not
-read asks `Deciding` instead, which returns an error when the switch's state
-cannot be read or is none it knows.
+read asks `Deciding` instead, which also returns the switch's state, and an
+error when the state cannot be read or is none it knows.
 
 ## Settings
 

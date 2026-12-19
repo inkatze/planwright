@@ -102,14 +102,14 @@ func TestACleanClosedWindowTurnsItOn(t *testing.T) {
 func TestAnUnreadableSwitchIsNoAnswer(t *testing.T) {
 	ctx := context.Background()
 	m, st, _ := mechanism(t)
-	if live, err := m.Deciding(ctx, Slice.Name, "planwright"); err != nil || live {
-		t.Errorf("merged: live %v, %v", live, err)
+	if state, live, err := m.Deciding(ctx, Slice.Name, "planwright"); err != nil || live || state != store.SwitchOff {
+		t.Errorf("merged: %q, live %v, %v", state, live, err)
 	}
-	if _, err := m.Deciding(ctx, "no-such-slice", "planwright"); err == nil {
+	if _, _, err := m.Deciding(ctx, "no-such-slice", "planwright"); err == nil {
 		t.Error("a slice the switch does not know read as off")
 	}
 	st.Close()
-	if _, err := m.Deciding(ctx, Slice.Name, "planwright"); err == nil {
+	if _, _, err := m.Deciding(ctx, Slice.Name, "planwright"); err == nil {
 		t.Error("an unreadable switch read as off")
 	}
 }

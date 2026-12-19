@@ -100,32 +100,33 @@ func (m *Mechanism) slice(name string) (Slice, error) {
 	return s, nil
 }
 
-// Deciding reports whether a slice decides live for a session of program,
-// and an error when its switch's state cannot be read or is none it knows.
-func (m *Mechanism) Deciding(ctx context.Context, slice, program string) (bool, error) {
+// Deciding reports a slice's switch state and whether the slice decides
+// live for a session of program, and an error when the state cannot be read
+// or is none it knows.
+func (m *Mechanism) Deciding(ctx context.Context, slice, program string) (string, bool, error) {
 	s, err := m.slice(slice)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	state, err := m.st.SwitchState(ctx, s.Name)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	switch state {
 	case store.SwitchOn:
-		return true, nil
+		return state, true, nil
 	case store.SwitchProgram:
-		return s.Program != "" && program == s.Program, nil
+		return state, s.Program != "" && program == s.Program, nil
 	case store.SwitchOff:
-		return false, nil
+		return state, false, nil
 	}
-	return false, fmt.Errorf("liveswitch: slice %s has the unknown state %q", s.Name, state)
+	return "", false, fmt.Errorf("liveswitch: slice %s has the unknown state %q", s.Name, state)
 }
 
 // Live reports whether a slice decides live for a session of program. A
 // switch that cannot be read is off: the path the slice replaces still runs.
 func (m *Mechanism) Live(ctx context.Context, slice, program string) bool {
-	live, err := m.Deciding(ctx, slice, program)
+	_, live, err := m.Deciding(ctx, slice, program)
 	return err == nil && live
 }
 
