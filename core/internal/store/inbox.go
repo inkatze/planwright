@@ -484,8 +484,9 @@ func summary(it Item, wait time.Duration) string {
 }
 
 // Escalate fires every timer due now. A prompt or result still unacknowledged
-// at its timer is raised to the escalation hub's mission control, unless that
-// is its owner or no hub's is live, and pushed to the operator at twice its
+// at its timer is raised to the escalation hub's mission control, unless the
+// setting names no hub, the item's program is the hub, the hub's is its owner
+// or no hub's is live, and pushed to the operator at twice its
 // timer; one never raised is pushed at its timer. A raise carries no text.
 func (s *Store) Escalate(ctx context.Context, rt Routing) ([]Push, error) {
 	var out []Push

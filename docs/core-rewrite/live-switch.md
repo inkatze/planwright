@@ -81,8 +81,9 @@ rule.
 
 ## Registering a slice
 
-A slice's code task declares a `liveswitch.Slice`, which its go-live task
-adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
+A slice's code task declares a `liveswitch.Slice` and adds it, its switch
+off, to the list the mechanism is built with; its go-live task turns it on.
+The slice gives its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read

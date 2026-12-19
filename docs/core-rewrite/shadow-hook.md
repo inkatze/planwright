@@ -38,7 +38,8 @@ the one refusal below, whatever the executable did:
   proceeds.
 - It drops whatever the executable prints on stdout, so no decision can reach
   the harness, except a single line holding a `PreToolUse` refusal printed by
-  an executable that exited 0: the question check's return of a question. The
+  an executable that exited 0: the question check's return of a question, or,
+  once the engine's switch is on, the engine's own refusal. The
   line must be exactly the refusal's fixed opening, a reason holding no quote
   or backslash, and its fixed close, so no key can follow the refusal's own.
 - Any failure goes to stderr with its exit code, and the entry still exits 0.
@@ -63,7 +64,11 @@ store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
 - `digest`: the digest of the decision's inputs (the session's row, the tool,
-  its input, the working directory and the resolved write targets);
+  its input, the working directory, the resolved write targets, and, for a
+  message or a thread reply, how its addressees were placed and who has posted
+  in the thread);
+- `path`: on an engine refusal outside the floor, where the act goes instead,
+  as `kind:name`;
 - `session` and `tool_use`: the harness's own ids for the session and the
   call, which is how the report matches a decision to what the session
   recorded;
@@ -122,7 +127,9 @@ checks run from its worktree, replies on a thread only automated reviewers
 have posted in, and questions to the operator (core-rewrite REQ-E1.1). The
 classes are data, in `config/routine-classes.json`; a `routine-classes.json`
 in the core's data home (the directory holding its store) replaces it whole,
-which is how an operator tunes them without a code change.
+which is how an operator tunes them without a code change. A thread reply
+matches only once the hook reads who has posted in the thread, which it does
+not yet, so today no reply matches.
 
 The floor judges every call first, so no class can allow one of its acts. A
 class entry the floor holds or may hold is refused when the file loads, and a
@@ -156,7 +163,8 @@ denials reach the harness.
 The kill switch returns every session to the shell path in one act
 (core-rewrite REQ-H1.3): `planwright kill-switch throw --approval <record>
 --commit <sha>` throws it, and `reset` returns it, each only on an operator
-approval record naming that act, target `core` and the commit; `status`
+approval record naming that act (`kill-switch-throw` or `kill-switch-reset`),
+target `core` and the commit; `status`
 prints it. Thrown, the engine stays in shadow whatever its switch says and
 the floor still denies in the log. A kill switch that cannot be read counts
 as thrown.
@@ -174,7 +182,11 @@ On `PermissionDenied` the hook decides the refused call again. When the
 engine's verb tier allows it (the call runs one of the core's own verbs) it
 writes an entry with event `permission-denied`, tier `harness`, the verb, the
 session, and the harness's reason with credentials redacted (core-rewrite
-REQ-E1.13). A refusal of any other call writes nothing. The engine offers no
+REQ-E1.13). For a session whose kind is known, the entry also counts a
+refusal of that verb for its kind in its program: the first of a spell raises
+a failure record for the operator, and `planwright doctor failures` prints it
+until the verb next succeeds for that kind there. A refusal of any other call
+writes nothing. The engine offers no
 verbs yet, so today no denial writes an entry.
 
 ## The store and the settings

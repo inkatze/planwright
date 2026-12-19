@@ -70,3 +70,9 @@ allowed from the user's or the system's git configuration.
   repository whose default branch lacks a direct-push, force-push or deletion
   hold on the forge, or whose rules cannot be read; a repository holding all
   three prints nothing. It exits 1 when it printed a line.
+- `planwright doctor failures --store <dir>` prints one tab-separated
+  `failure` row per core verb the harness keeps refusing for a kind of session
+  in a program: the program (`-` for none), the kind, the verb, when it was
+  first refused and how often. A failure stays open until the verb next
+  succeeds for that kind there; with none open it prints `failures none`. It
+  exits 0 either way, and 1 on a store that does not exist.
