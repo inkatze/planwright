@@ -18,13 +18,16 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   human-facing output still takes the set the doc selects for it.
 - **Stop on a pass that applies nothing.** A pass applied something when the
   head moved over it. The next `begin` after one that did not prints `stop
-  converged`, and so does one with no file left to review.
+  converged`, and so does one with no file left to review, in both cases
+  only while no commit has been made since that pass ended (a commit since
+  is gated by another pass, even one restoring a tree reviewed before).
 - **The cap and the budget.** `review_loop_round_cap` passes at most, and no
   pass begins once `review_loop_budget` has passed since the loop started, on
   the core's clock: `begin` prints `stop cap` or `stop budget` and records
   it, and no later call starts a pass.
 - **Gates once per pass.** The loop's gate command (`start --gate-file`,
-  which `start` refuses to go without under `rule live`) runs at `end`, once, and only when the pass moved the head. A failing gate
+  which `start` refuses to go without under `rule live`) runs at `end`,
+  once, and only when the pass moved the head. A failing gate
   prints `gate failed <exit>` and leaves the pass open; `end` is refused on
   the head it failed at, and runs the gate again once a fix moves the head.
 - **The skill's own stops.** A safety condition the skill detects (loop
@@ -50,8 +53,9 @@ loop that ends is then compared with where the new rule would have ended it:
 - `end-head`: the head the new rule would have stopped at, under the
   current cap and budget, differs from the head the loop ended on (a fix the
   new rule would not have reached);
-- `scope`: before that stop, a pass's fixes touched a file the pass before
-  it had not changed (a fix the narrowed lens set would not have looked at).
+- `scope`: before that stop, a pass's fixes touched a file outside those the
+  pass before it changed and those of commits made between the two (a fix
+  the narrowed lens set would not have looked at).
 
 A loop with neither goes into the window as agreeing.
 

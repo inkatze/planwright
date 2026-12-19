@@ -12,7 +12,8 @@
 #
 # Output: start prints `loop <id>` and `rule live` or `rule replaced` (the
 #   polish skill's own rule, while the switch is off); begin prints
-#   `pass <n>` with its `class <set>` and `file <path>` lines, or
+#   `pass <n>` with its `class <set>` and `file <path>` lines (a path
+#   holding an unprintable character, or opening with `"`, Go-quoted), or
 #   `stop <outcome>`; end prints `ended <n> applied|unchanged`, or
 #   `gate failed <exit>`; finish prints `finished <outcome>`.
 # Exit codes: 0 done; 1 a gate failed or a fault; 2 usage; 3 refused (a bad

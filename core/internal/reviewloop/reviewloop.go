@@ -82,6 +82,9 @@ type Pass struct {
 	New     int       `json:"new"`
 	Changed []string  `json:"changed"`
 	Gates   []GateRun `json:"gates,omitempty"`
+	// Between is, on a loop the replaced rule decides, the files commits made
+	// since the pass before ended touched: the new rule would review them here.
+	Between []string `json:"between,omitempty"`
 }
 
 // Loop is one review loop. Live says which rule decides it, fixed at its
@@ -208,8 +211,11 @@ func stopBefore(l *Loop, cfg Config, now time.Time, head string, files []string)
 		}
 		return ""
 	}
+	// A head moved since the last pass was never gated, even when its tree
+	// matches one reviewed before, so only an unmoved head converges.
+	unmoved := n == 0 || l.Passes[n-1].EndHead == head
 	switch {
-	case n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead && l.Passes[n-1].EndHead == head, len(files) == 0:
+	case unmoved && (len(files) == 0 || n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead):
 		return OutcomeConverged
 	case n >= cfg.Cap:
 		return OutcomeCap
@@ -292,25 +298,32 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string) erro
 
 // Shadow judges a finished loop the replaced rule ran against where the new
 // rule, under cfg, would have ended it: on the head it ends at, and on
-// whether each later pass's fixes lay in the files the pass before changed,
-// the only files the new rule would have had it review. A loop still
-// running, one the new rule decided, or limits not set are not judged.
+// whether each later pass's fixes lay in the files the new rule would have
+// had it review (those the pass before changed, and those of commits made
+// since). A loop still running, one the new rule decided, or limits not set
+// are not judged.
 func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
 		return "", false
 	}
+	scope := func(i int) []string {
+		if i == 0 {
+			return l.Passes[0].Files
+		}
+		return append(slices.Clone(l.Passes[i-1].Changed), l.Passes[i].Between...)
+	}
 	stop := len(l.Passes)
 	for i, p := range l.Passes {
-		files := p.Files
+		files := scope(i)
 		if i > 0 {
-			files = l.Passes[i-1].Changed
+			prev := l.Passes[i-1]
+			if prev.EndHead == p.StartHead && (len(files) == 0 || prev.StartHead == prev.EndHead) {
+				stop = i
+				break
+			}
 		}
-		if i >= cfg.Cap || p.Began.Sub(l.Started) >= cfg.Budget || len(files) == 0 {
+		if i >= cfg.Cap || p.Began.Sub(l.Started) >= cfg.Budget || (i == 0 && len(files) == 0) {
 			stop = i
-			break
-		}
-		if p.StartHead == p.EndHead {
-			stop = i + 1
 			break
 		}
 	}
@@ -323,7 +336,7 @@ func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	}
 	for i := 1; i < stop; i++ {
 		for _, f := range l.Passes[i].Changed {
-			if !slices.Contains(l.Passes[i-1].Changed, f) {
+			if !slices.Contains(scope(i), f) {
 				return FieldScope, true
 			}
 		}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/knobs"
@@ -286,8 +287,19 @@ func (c *loopCall) begin(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		d, err = reviewloop.Begin(l, cfg, c.clk.Now(), head, files)
-		return err
+		// The shadow comparison needs what the new rule would also have
+		// reviewed: commits made since the last pass of a replaced loop ended.
+		var between []string
+		if n := len(l.Passes); !l.Live && n > 0 && l.Passes[n-1].EndHead != "" {
+			if between, err = c.changed(l.Passes[n-1].EndHead, head); err != nil {
+				return err
+			}
+		}
+		if d, err = reviewloop.Begin(l, cfg, c.clk.Now(), head, files); err != nil || d.Stop {
+			return err
+		}
+		l.Passes[len(l.Passes)-1].Between = between
+		return nil
 	})
 	if err != nil {
 		return err
@@ -307,15 +319,14 @@ func (c *loopCall) begin(ctx context.Context) error {
 	return nil
 }
 
-// printable drops what is not printable from a name the reviewed branch
-// supplies, so it stays one line of text the skill reads.
+// printable is a name the reviewed branch supplies as one line of text the
+// skill reads: as it is, or Go-quoted when it holds anything unprintable
+// (or opens with a quote), so it never forges a line yet still names its file.
 func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return -1
-		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
+	if strings.HasPrefix(s, `"`) || !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 func (c *loopCall) end(ctx context.Context) int {

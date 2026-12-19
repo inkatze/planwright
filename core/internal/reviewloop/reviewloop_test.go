@@ -115,6 +115,20 @@ func TestACommitBetweenPassesBelongsToTheNextPass(t *testing.T) {
 	if a, err := Next(r.l, "h1"); err != nil || a != RunGates {
 		t.Errorf("ending over the commit between passes: %v, %v; want the gates run", a, err)
 	}
+
+	// A commit back to a tree already reviewed changes no file, yet its head
+	// was never gated, so the loop does not converge over it.
+	q := start(t, true)
+	q.l.Gate = "make check"
+	q.begin("h0", "a.go")
+	q.l.Passes[0].Gates = []GateRun{{Head: "h1"}}
+	q.end("h1", 1, "a.go")
+	if d := q.begin("h2"); d.Stop {
+		t.Fatalf("after a revert between passes: %+v, want a pass", d)
+	}
+	if a, err := Next(q.l, "h2"); err != nil || a != RunGates {
+		t.Errorf("ending over the revert: %v, %v; want the gates run", a, err)
+	}
 }
 
 // REQ-G1.1: the lens sets are sized from the files: prose selects the spec
@@ -361,6 +375,32 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	blind.begin("h2", "a.go")
 	if differs, judged := Shadow(*blind.l, cfg); !judged || differs != FieldEndHead {
 		t.Errorf("a loop that applied after a pass changing no file: %q, %v", differs, judged)
+	}
+
+	// A commit between passes is the next pass's under the new rule, so a
+	// loop that fixed it there agrees, and one that converged over it does not
+	// stop early.
+	between := start(t, false)
+	between.begin("h0", "a.go")
+	between.end("h0", 2) // declines only
+	between.begin("h1", "a.go", "obs.md")
+	between.l.Passes[1].Between = []string{"obs.md"}
+	between.end("h1", 0)
+	between.begin("h1", "a.go", "obs.md")
+	if differs, judged := Shadow(*between.l, cfg); !judged || differs != "" {
+		t.Errorf("a loop with a commit between a no-op pass and the next: %q, %v", differs, judged)
+	}
+	fixed := start(t, false)
+	fixed.begin("h0", "a.go")
+	fixed.end("h1", 1, "a.go")
+	fixed.begin("h2", "a.go", "b.go")
+	fixed.l.Passes[1].Between = []string{"b.go"}
+	fixed.end("h3", 1, "b.go") // a fix in the commit made between passes
+	fixed.begin("h3", "a.go", "b.go")
+	fixed.end("h3", 0)
+	fixed.begin("h3", "a.go", "b.go")
+	if differs, judged := Shadow(*fixed.l, cfg); !judged || differs != "" {
+		t.Errorf("a later fix in a commit made between passes: %q, %v", differs, judged)
 	}
 
 	open := start(t, false)
