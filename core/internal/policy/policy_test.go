@@ -298,3 +298,37 @@ func TestTheOperatorsFileReplacesTheShippedOne(t *testing.T) {
 		t.Errorf("with an operator file: %s", got)
 	}
 }
+
+// The policy's digest is its text's alone: two installs reading the same file
+// keep it once, and judge the engine by one version.
+func TestThePolicyDigestIgnoresTheInstallRoot(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "routine-classes.json")
+	if err := os.WriteFile(file, shipped(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &counting{}
+	a, err := Load(t.Context(), floor.New(), k, "/opt/planwright-a", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Load(t.Context(), floor.New(), k, "/opt/planwright-b", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Digest != b.Digest || k.kept != 1 {
+		t.Errorf("digests %s and %s, kept %d times", a.Digest, b.Digest, k.kept)
+	}
+	if _, ok := b.Match(row, bash("/opt/planwright-b/scripts/step-record.sh new-run")); !ok {
+		t.Error("the policy kept under another root is not read against this one")
+	}
+}
+
+type counting struct {
+	keeper
+	kept int
+}
+
+func (k *counting) KeepPolicy(ctx context.Context, digest, body string) error {
+	k.kept++
+	return k.keeper.KeepPolicy(ctx, digest, body)
+}

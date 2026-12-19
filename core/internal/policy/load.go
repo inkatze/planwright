@@ -33,8 +33,8 @@ func File(root, dataHome string) string {
 	return filepath.Join(root, "config", Name)
 }
 
-func digest(root string, body []byte) string {
-	s := sha256.Sum256(append([]byte(root+"\x00"), body...))
+func digest(body []byte) string {
+	s := sha256.Sum256(body)
 	return "sha256:" + hex.EncodeToString(s[:])
 }
 
@@ -60,7 +60,7 @@ func Load(ctx context.Context, f *floor.Floor, k Keeper, root, file string) (*Po
 	if err != nil {
 		return fallback(fmt.Errorf("routine classes: %w", err))
 	}
-	d := digest(root, body)
+	d := digest(body)
 	p, err := Parse(body, root)
 	if err != nil {
 		return fallback(err)

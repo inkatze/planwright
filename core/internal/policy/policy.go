@@ -25,8 +25,8 @@ import (
 type Policy struct {
 	Version int     `json:"version"`
 	Classes []Class `json:"classes"`
-	// Digest identifies the text the policy was read from and the install
-	// root it was read against.
+	// Digest identifies the text the policy was read from, whatever install
+	// root reads it, so installs sharing a store judge the engine as one.
 	Digest string `json:"-"`
 	root   string
 }
