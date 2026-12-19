@@ -17,7 +17,15 @@ const maxPointer = 4096
 // shared git directory, and every other linked work tree. Paths are resolved
 // through their links. What it cannot read it leaves empty, as it leaves the
 // kind, the home, the scratch and the core's data home for the caller.
-func Discover(dir string) Session {
+func Discover(dir string) Session { return discover(dir, true) }
+
+// DiscoverGitDirs is Discover reading no sibling's pointer file: each other
+// linked work tree's git directory is listed, with its work tree left
+// empty. A judge of writes needs only the git directories, and reading
+// every sibling's pointer on each call costs a file per worktree.
+func DiscoverGitDirs(dir string) Session { return discover(dir, false) }
+
+func discover(dir string, worktrees bool) Session {
 	var s Session
 	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil || !filepath.IsAbs(dir) {
@@ -52,7 +60,11 @@ func Discover(dir string) Session {
 	}
 	for _, e := range entries {
 		gd := filepath.Join(s.CommonDir, "worktrees", e.Name())
-		if gd == s.GitDir {
+		if gd == s.GitDir || !e.IsDir() {
+			continue
+		}
+		if !worktrees {
+			s.Siblings = append(s.Siblings, Sibling{GitDir: gd})
 			continue
 		}
 		dotGit, ok := pointer(filepath.Join(gd, "gitdir"), "", gd)

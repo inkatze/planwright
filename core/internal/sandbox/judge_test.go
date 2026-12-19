@@ -261,3 +261,33 @@ func TestDiscoverSkipsAPlantedFIFO(t *testing.T) {
 		t.Fatal("Discover waited on a planted FIFO")
 	}
 }
+
+// The hook's layout lists every sibling's git directory without reading
+// its pointer, so a call costs no file per linked worktree; a launch's
+// layout reads each pointer for the sibling's work tree.
+func TestDiscoverGitDirsReadsNoSiblingPointer(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	common := filepath.Join(root, "repo", ".git")
+	wt, gd := filepath.Join(root, "a"), filepath.Join(common, "worktrees", "a")
+	unread := filepath.Join(common, "worktrees", "b")
+	for _, d := range []string{wt, gd, unread} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{
+		filepath.Join(wt, ".git"):       "gitdir: " + gd + "\n",
+		filepath.Join(gd, "commondir"):  "../..\n",
+		filepath.Join(unread, "gitdir"): "",
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := DiscoverGitDirs(wt); len(s.Siblings) != 1 || s.Siblings[0].GitDir != unread || s.Siblings[0].Worktree != "" {
+		t.Errorf("DiscoverGitDirs siblings = %+v", s.Siblings)
+	}
+	if s := Discover(wt); len(s.Siblings) != 0 {
+		t.Errorf("Discover listed a sibling with no work tree to read: %+v", s.Siblings)
+	}
+}

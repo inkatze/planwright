@@ -185,7 +185,7 @@ func profileLayout(dir string, home func() (string, error)) func(sandbox.Kind, s
 	return func(k sandbox.Kind, cwd string) sandbox.Session {
 		s := sandbox.Session{}
 		if filepath.IsAbs(cwd) {
-			s = sandbox.Discover(cwd)
+			s = sandbox.DiscoverGitDirs(cwd)
 		}
 		// Discover's paths are resolved, so these are too, as a launch
 		// resolves them, or a linked home would match nothing.
