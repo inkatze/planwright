@@ -49,8 +49,11 @@ done
 case $kind in worker | mission-control) ;; *) usage ;; esac
 [ -n "$worktree" ] && [ -n "$settings" ] && [ -n "$state" ] || usage
 
-on=$(cd -- "$worktree" && /bin/sh "$script_dir/resolve-config-knob.sh" --key core_sandbox_launch --type enum \
-  --values 'off on' --fallback off --degrade off </dev/null) || on=off
+# Read from the plugin's default and the operator's own overlay only: a
+# worker writes its worktree's repo-tracked and machine-local files, and
+# reading them would let it switch the sandbox off for its next launch.
+on=$(cd -- "$worktree" && env -u PLANWRIGHT_LOCAL_CONFIG PLANWRIGHT_REPO_ROOT=none /bin/sh "$script_dir/resolve-config-knob.sh" \
+  --key core_sandbox_launch --type enum --values 'off on' --fallback off --degrade off </dev/null) || on=off
 [ "$on" = on ] || exit 3
 # The scratch is where the session's TMPDIR points; the profile writes there.
 if [ -z "$scratch" ]; then
