@@ -1156,7 +1156,7 @@ fifo_send_bounded() {
   # known would leak the one or orphan the other. It is acted on once they are.
   fb_w='' fb_d='' fb_sig='' fb_rc=''
   signals_record fb_sig
-  fb_mark=$(mktemp "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
+  fb_mark=$(mktemp -- "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
     # bash 3.2 runs the substitution in a subshell of its own, which a signal
     # ends with a failing status after mktemp has made and named the marker.
     [ -z "$fb_mark" ] || rm -f "$fb_mark"
@@ -1254,12 +1254,12 @@ fifo_send_writer() {
   fw_opened=''
   {
     fw_opened=1
-    mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
+    mv -- "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
     [ -p /dev/fd/4 ] || exit 3
     [ -z "$2" ] || exec cat "$2" >&4
   } 4>>"$1"
   [ -z "$fw_opened" ] || exit 0
-  mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
+  mv -- "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
   exit 1
 }
 

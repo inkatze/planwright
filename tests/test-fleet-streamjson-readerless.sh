@@ -840,7 +840,7 @@ mkdir -p "$tmp/r24bin"
 # signal reaches the writer between its claim and its first byte.
 cat >"$tmp/r24bin/mv" <<EOF
 #!/bin/sh
-case "\$2" in
+case "\$*" in
   */.frame.open.*.w)
     trap '' INT HUP TERM QUIT
     $(command -v mv) "\$@" || exit
