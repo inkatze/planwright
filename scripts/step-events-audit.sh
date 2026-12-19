@@ -9,13 +9,13 @@
 # worktree, or one launched elsewhere whose events name its path (it vouches for
 # a Skill start and the Agent calls of the session holding that Skill call,
 # never the fix-round floor). Faults:
-#   - an in-session skill step starts on the second of its Skill tool call;
-#   - a polish or self-review recorded passed or applied has an Agent tool
-#     call inside its span;
+#   - an in-session skill step does not start on its Skill call's second
+#     (begin-stamped: up to BEGIN_LAG after it), or, unless failed, on a used call;
+#   - a polish or self-review recorded passed or applied has no Agent call in its span;
 #   - a fix-round step does not start before the first event of the earliest
 #     session live at its end (any session when none is), unless it repeats
 #     the start of an earlier run's record of the same step;
-#   - a polish recorded passed ended on its start head (record alone).
+#   - a polish recorded passed ended on another head than its start's (record alone).
 #
 # Output:
 #   fault<TAB><run>:<point>:<seq><TAB><step><TAB><message>
@@ -152,7 +152,10 @@ if [ "$have_events" -eq 1 ]; then
 fi
 
 hint='; a misdated start is corrected, not re-recorded, with step-record.sh supersede (cite the session event)'
-awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" '
+# A start with start source `begin` was stamped by step-run.sh begin, the
+# skill's first act, so it trails its Skill call by up to this many seconds.
+BEGIN_LAG=300
+awk -F '\t' -v BEGIN_LAG="$BEGIN_LAG" -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY="$why" -v WHYOWN="$why_own" -v HINT="$hint" '
   function days(y, m, d,   era, yoe, doy, doe) {
     if (m <= 2) y--
     era = int(y / 400); yoe = y - era * 400
@@ -173,7 +176,27 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
   }
   function fault(msg) { print "fault\t" id "\t" F["step"] "\t" msg; bad = 1 }
   function unverified(why) { print "unverified\t" id "\t" F["step"] "\t" why }
-  function judge(   sk, o, near, d, best, i, got, span, s, e, floor) {
+  # nearest_call <skill> <start>: the Skill call a begin-stamped start trails,
+  # the latest at or before it within BEGIN_LAG (among calls of that second,
+  # an unused one first), or 0. The callers of vouch_call judge a used one.
+  function nearest_call(sk, s,   i, d, bd, bi) {
+    bi = 0
+    for (i = 1; i <= nsk[sk]; i++)
+      if ((d = epoch(s) - epoch(skt[sk, i])) >= 0 && d <= BEGIN_LAG + 0 \
+        && (!bi || d < bd || (d == bd && ((sk SUBSEP bi) in used) && !((sk SUBSEP i) in used)))) { bd = d; bi = i }
+    return bi
+  }
+  # vouch_call <skill> <start> <begin-stamped>: the Skill call that vouches
+  # for a start, nearest_call for a begin-stamped one, else one on its second
+  # (an unused one first), or 0.
+  function vouch_call(sk, s, b,   i, ci) {
+    if (b) return nearest_call(sk, s)
+    ci = 0
+    for (i = 1; i <= nsk[sk]; i++)
+      if (skt[sk, i] == s && (!ci || ((sk SUBSEP ci) in used))) ci = i
+    return ci
+  }
+  function judge(   sk, o, near, d, best, i, got, span, s, e, floor, ci) {
     o = F["outcome"]
     sk = F["kind"] == "skill" ? skill_name(F["target"]) : ""
     if (o == "passed" && (sk == "polish" || F["step"] == "polish") && F["head"] != F["end-head"])
@@ -188,15 +211,27 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
     if (need5 && !HAVEOWN) { unverified(WHYOWN); return }
     if (need1) {
       best = -1; got = 0; split("", from)
-      for (i = 1; i <= nsk[sk]; i++) {
-        if (skt[sk, i] == s) { got = 1; from[sks[sk, i]] = 1; continue }
+      # A failed record spends no call: a skill that closes its own stale
+      # begin as failed begins again under the same call.
+      if ((ci = vouch_call(sk, s, F["start-source"] == "begin"))) {
+        if (o != "failed" && ((sk SUBSEP ci) in used)) {
+          fault("start " s ": its " sk " Skill call at " skt[sk, ci] " already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own")
+          return
+        }
+        if (o != "failed") used[sk, ci] = 1
+        got = 1
+        # Only the chosen call is spent, but every session with a call on its
+        # second may hold the Agent calls of the span.
+        for (i = 1; i <= nsk[sk]; i++) if (skt[sk, i] == skt[sk, ci]) from[sks[sk, i]] = 1
+      }
+      for (i = 1; i <= nsk[sk] && !got; i++) {
         d = absdiff(skt[sk, i], s)
         if (best < 0 || d < best) { best = d; near = skt[sk, i] }
       }
       # With no session launched in the worktree, sessions that merely name it
       # cannot prove a call absent.
       if (!got && !HAVEOWN) { unverified(WHYOWN); return }
-      if (!got) fault("start " s " is not the second of the " sk " Skill call; the session events show " (nsk[sk] ? "its nearest call at " near : "no such call") HINT)
+      if (!got) fault("start " s " is not the second of the " sk " Skill call" (F["start-source"] == "begin" ? " nor within " BEGIN_LAG "s after one" : "") "; the session events show " (nsk[sk] ? "its nearest call at " near : "no such call") HINT)
     }
     if (need2) {
       span = 0
@@ -218,13 +253,20 @@ awk -F '\t' -v RUNS="$runs" -v HAVE="$have_events" -v HAVEOWN="$have_own" -v WHY
   function note_start(run) {
     if (!((F["step"] SUBSEP F["start"]) in rstart)) rstart[F["step"] SUBSEP F["start"]] = run
   }
+  # A record outside the judged runs still spends the call that vouches for
+  # its start, so a later run cannot reuse it.
+  function spend_call(   sk, ci) {
+    if (F["kind"] != "skill" || F["hosting"] != "in-session" || F["outcome"] == "skipped" || F["outcome"] == "failed") return
+    sk = skill_name(F["target"])
+    if ((ci = vouch_call(sk, F["start"], F["start-source"] == "begin"))) used[sk, ci] = 1
+  }
   function flush(   n, parts, b) {
     if (!inrec) return
     inrec = 0
     n = split(path, parts, "/"); b = parts[n]
     if (b !~ /^[0-9][0-9][0-9]-step-[a-z][a-z-]*\.rec$/) return
     if (F["type"] != "step") return
-    if (RUNS != "" && index(" " RUNS " ", " " parts[n - 1] " ") == 0) { note_start(parts[n - 1]); return }
+    if (RUNS != "" && index(" " RUNS " ", " " parts[n - 1] " ") == 0) { spend_call(); note_start(parts[n - 1]); return }
     id = parts[n - 1] ":" substr(b, 10, length(b) - 13) ":" substr(b, 1, 3)
     curun = parts[n - 1]
     judge()
