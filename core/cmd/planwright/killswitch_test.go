@@ -136,3 +136,18 @@ func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
 		t.Error("the engine's switch is on")
 	}
 }
+
+// Reading or moving the kill switch of a store that is not there fails, and
+// makes no store.
+func TestTheKillSwitchNeedsAStore(t *testing.T) {
+	for _, act := range [][]string{{"status"}, {"throw", "--approval", "rec-1", "--commit", "c0ffee"}} {
+		dir := filepath.Join(t.TempDir(), "store")
+		rc, out, errw := killSwitch(t, append(act, "--store", dir, "--root", settingsRoot(t))...)
+		if rc != exitFailed || out != "" || errw == "" {
+			t.Errorf("%s: exit %d, %q, %q; want a failure", act[0], rc, out, errw)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s made a store at %s: %v", act[0], dir, err)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/policy"
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 const killSwitchUsage = "usage: planwright kill-switch status | throw|reset --approval <record> --commit <sha> [--store <dir>] [--root <dir>]"
@@ -38,6 +39,19 @@ func killSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() > 0 || (act != "status" && act != "throw" && act != "reset") {
 		fmt.Fprintln(errw, killSwitchUsage)
 		return exitUsage
+	}
+	// A store that is not there is never made here: at rest would be a state
+	// no store holds.
+	if *dir == "" {
+		var err error
+		if *dir, err = installedStore(); err != nil {
+			fmt.Fprintln(errw, "planwright: kill-switch:", err)
+			return exitFailed
+		}
+	}
+	if err := store.Present(*dir); err != nil {
+		fmt.Fprintln(errw, "planwright: kill-switch:", err)
+		return exitFailed
 	}
 	s, err := openStore(ctx, clk, *root, *dir)
 	if err != nil {
