@@ -1,0 +1,217 @@
+package broker
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// scope is a session's worktree and scratch under one temporary directory,
+// and a credential file in its home.
+func scope(t *testing.T) Scope {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := Scope{Worktree: filepath.Join(tmp, "wt"), Scratch: filepath.Join(tmp, "scratch"), Home: filepath.Join(tmp, "home")}
+	for _, d := range []string{sc.Worktree, sc.Scratch, filepath.Join(sc.Home, ".config", "gh")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), "oauth_token: secret")
+	put(t, filepath.Join(sc.Worktree, "out.txt"), "test output")
+	return sc
+}
+
+func put(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func accept(t *testing.T, r Request, sc Scope) (Call, error) {
+	t.Helper()
+	return Accept(r, sc, t.TempDir())
+}
+
+// A record write is run in the session's worktree with its step context
+// and nothing else of what the session sent.
+func TestARecordWriteIsAccepted(t *testing.T) {
+	sc := scope(t)
+	c, err := accept(t, Request{
+		Args: []string{"write", "--run", "000001", "--point", "pre-pr", "--step", "lint", "--outcome", "passed"},
+		Env:  map[string]string{"PLANWRIGHT_STEP_UNIT_KIND": "flight", "PLANWRIGHT_STEP_WORKTREE": sc.Worktree},
+		Cwd:  sc.Worktree,
+	}, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Dir != sc.Worktree || c.Args[0] != "write" || !slices.Contains(c.Env, "PLANWRIGHT_STEP_UNIT_KIND=flight") {
+		t.Errorf("accepted %+v", c)
+	}
+}
+
+// What the broker refuses: a verb that reaches the forge, an unknown verb,
+// another worktree, a directory outside the session's, a variable outside
+// the step context, and bytes no argument may hold.
+func TestWhatTheBrokerRefuses(t *testing.T) {
+	sc := scope(t)
+	for name, r := range map[string]Request{
+		"the forge status verb":    {Args: []string{"status", "--point", "pre-ready-flip", "--repo", "o/r"}, Cwd: sc.Worktree},
+		"an unknown verb":          {Args: []string{"rm", "-rf"}, Cwd: sc.Worktree},
+		"no verb":                  {Cwd: sc.Worktree},
+		"another worktree":         {Args: []string{"--worktree", sc.Scratch, "list"}, Cwd: sc.Worktree},
+		"a directory outside":      {Args: []string{"list"}, Cwd: sc.Home},
+		"a variable outside":       {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_SECRET_SCREEN_TOOL": "/tmp/x"}},
+		"a path variable":          {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PATH": "/tmp"}},
+		"another worktree's steps": {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_WORKTREE": sc.Scratch}},
+		"a NUL in an argument":     {Args: []string{"list", "--run", "0\x001"}, Cwd: sc.Worktree},
+		"a newline in a variable":  {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_BRANCH": "a\nb"}},
+	} {
+		if _, err := accept(t, r, sc); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: accepted (%v)", name, err)
+		}
+	}
+}
+
+// The broker reads with the user's own access, so a file the session names
+// for it to read is read only inside the session's worktree or scratch, and
+// through a copy the session cannot swap after the check.
+func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
+	sc := scope(t)
+	if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(sc.Worktree, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"write", "--excerpt-file", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
+		{"write", "--excerpt-file", "link.txt"},
+		{"write", "--excerpt-file", "../home/.config/gh/hosts.yml"},
+		{"excerpt", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
+	} {
+		if _, err := accept(t, Request{Args: args, Cwd: sc.Worktree}, sc); !errors.Is(err, ErrRefused) {
+			t.Errorf("%q: accepted (%v)", args, err)
+		}
+	}
+	tmp := t.TempDir()
+	c, err := Accept(Request{Args: []string{"write", "--excerpt-file", "out.txt"}, Cwd: sc.Worktree}, sc, tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := c.Args[2]
+	if !strings.HasPrefix(copied, tmp) {
+		t.Fatalf("the excerpt file was passed as %s, not a copy", copied)
+	}
+	if b, err := os.ReadFile(copied); err != nil || string(b) != "test output" {
+		t.Errorf("the copy holds %q (%v)", b, err)
+	}
+	c, err = Accept(Request{Args: []string{"excerpt", filepath.Join(sc.Worktree, "out.txt")}, Cwd: sc.Worktree}, sc, t.TempDir())
+	if err != nil || strings.HasPrefix(c.Args[1], sc.Worktree) {
+		t.Errorf("excerpt's operand was passed as %v (%v)", c.Args, err)
+	}
+}
+
+// One request through the spool and back.
+func TestARequestRoundTrips(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var seen []Call
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), time.Millisecond, func(_ context.Context, c Call) Response {
+			seen = append(seen, c)
+			return Response{Stdout: []byte("000002\n"), Stderr: []byte("note\n"), Code: 0}
+		})
+	}()
+	res, err := Send(t.Context(), spool, Request{Args: []string{"new-run"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(res.Stdout) != "000002\n" || string(res.Stderr) != "note\n" || res.Code != 0 {
+		t.Errorf("the response %+v", res)
+	}
+	res, err = Send(t.Context(), spool, Request{Args: []string{"status"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
+	if err != nil || res.Code != ExitRefused || !strings.Contains(string(res.Stderr), "refused") {
+		t.Errorf("a refused request came back %+v (%v)", res, err)
+	}
+	cancel()
+	if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve: %v", err)
+	}
+	if len(seen) != 1 {
+		t.Errorf("ran %d calls, want the accepted one", len(seen))
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Errorf("the spool holds %v after both answers were read", left)
+	}
+}
+
+// With no broker serving the spool a request fails at its limit.
+func TestARequestNobodyServesFails(t *testing.T) {
+	spool := t.TempDir()
+	_, err := Send(t.Context(), spool, Request{Args: []string{"list"}}, time.Millisecond, 20*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "no record broker answered") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// The broker holds the spool it opened: a request that is a link is not
+// read, and a spool swapped for a link after the start leads nowhere else.
+func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	outside := filepath.Join(sc.Home, "outside")
+	for _, d := range []string{spool, outside} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := strings.Repeat("a", 32)
+	if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(spool, id+".req")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	ran := 0
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), time.Millisecond, func(context.Context, Call) Response {
+			ran++
+			return Response{}
+		})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := os.Lstat(filepath.Join(spool, id+".res")); err == nil {
+		t.Error("a linked request was answered")
+	}
+	// The session swaps the spool for a link to a directory outside it.
+	if err := os.Rename(spool, spool+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, spool); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(outside, strings.Repeat("b", 32)+".req"), `{"args":["list"],"cwd":"`+sc.Worktree+`"}`)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("Serve: %v", err)
+	}
+	if ran != 0 {
+		t.Errorf("ran %d requests read through a swapped spool", ran)
+	}
+	if left, _ := os.ReadDir(outside); len(left) != 1 {
+		t.Errorf("the directory outside holds %v", left)
+	}
+}

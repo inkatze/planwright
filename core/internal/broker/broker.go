@@ -1,0 +1,371 @@
+// Package broker carries a sandboxed session's step-record calls to a
+// process outside its sandbox, which writes the records the sandbox denies
+// the session. The two meet in a spool directory inside the session's
+// scratch: the Linux sandbox opens no Unix socket to the session and gives
+// it no host loopback, so a file the session writes is the one way in. The
+// broker treats every request as untrusted: it runs the record verbs alone,
+// in the session's own worktree, with only the session's step context, and
+// reads a file for the session only from inside its worktree or scratch.
+package broker
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ExitRefused is the exit of a request the broker refused, the record
+// verbs' own exit for a refused request.
+const ExitRefused = 3
+
+// The most bytes of a request read, and of one stream of an answer kept.
+const (
+	MaxRequest = 1 << 20
+	MaxOutput  = 16 << 20
+)
+
+// ErrRefused is returned for a request the broker will not run.
+var ErrRefused = errors.New("the record broker refused the request")
+
+// Scope is the session the broker serves: its worktree and scratch, the
+// home and the variables that move a forge credential source.
+type Scope struct {
+	Worktree, Scratch, Home string
+}
+
+// Request is one step-record call as the session made it: its arguments,
+// its step context and the directory it ran in.
+type Request struct {
+	Args []string          `json:"args"`
+	Env  map[string]string `json:"env,omitempty"`
+	Cwd  string            `json:"cwd"`
+}
+
+// Response is what the call printed and how it exited.
+type Response struct {
+	Stdout []byte `json:"stdout"`
+	Stderr []byte `json:"stderr"`
+	Code   int    `json:"code"`
+}
+
+// Call is a request the broker accepted, as the recorder runs it.
+type Call struct {
+	Args []string
+	// Env is the step context as NAME=value entries, to add to the broker's
+	// own environment.
+	Env []string
+	Dir string
+}
+
+// verbs are the record verbs the broker runs. status posts a commit status
+// to the forge, an outward act no sandboxed session makes.
+var verbs = []string{
+	"new-run", "begin", "write", "supersede", "list", "render", "regenerate", "fingerprint", "lookup",
+	"heads", "untrue", "args-digest", "excerpt",
+}
+
+var (
+	stepName = regexp.MustCompile(`^PLANWRIGHT_STEP_[A-Z][A-Z_]*$`)
+	idShape  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+)
+
+func refused(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrRefused}, args...)...)
+}
+
+// Accept holds a request to what the broker runs, copying each file it is
+// asked to read into tmp, a directory the session cannot write.
+func Accept(r Request, sc Scope, tmp string) (Call, error) {
+	dir, err := inside(r.Cwd, "", sc.Worktree)
+	if err != nil {
+		return Call{}, refused("the call's directory: %v", err)
+	}
+	for _, a := range r.Args {
+		if strings.ContainsRune(a, 0) {
+			return Call{}, refused("an argument holds a NUL")
+		}
+	}
+	args := slices.Clone(r.Args)
+	at := 0
+	if len(args) >= 2 && args[0] == "--worktree" {
+		if _, err := inside(args[1], dir, sc.Worktree); err != nil || resolve(args[1], dir) != sc.Worktree {
+			return Call{}, refused("--worktree names another work tree than the session's")
+		}
+		at = 2
+	}
+	if at >= len(args) || !slices.Contains(verbs, args[at]) {
+		if at < len(args) && args[at] == "status" {
+			return Call{}, refused("status posts to the forge, which a sandboxed session does not reach")
+		}
+		return Call{}, refused("not a record verb the broker runs")
+	}
+	for i := at + 1; i < len(args); i++ {
+		read := args[at] == "excerpt" && i == at+1 && !strings.HasPrefix(args[i], "-")
+		if args[i] == "--excerpt-file" && i+1 < len(args) {
+			i++
+			read = true
+		}
+		if !read {
+			continue
+		}
+		if args[i], err = copyIn(args[i], dir, sc, tmp); err != nil {
+			return Call{}, refused("the file %s: %v", args[i], err)
+		}
+	}
+	var env []string
+	for _, name := range slices.Sorted(mapsKeys(r.Env)) {
+		v := r.Env[name]
+		switch {
+		case !stepName.MatchString(name):
+			return Call{}, refused("%s is not a step context variable", name)
+		case strings.ContainsAny(v, "\x00\n\r") || len(v) > 4096:
+			return Call{}, refused("%s holds a value no step context holds", name)
+		case name == "PLANWRIGHT_STEP_WORKTREE" && resolve(v, dir) != sc.Worktree:
+			return Call{}, refused("PLANWRIGHT_STEP_WORKTREE names another work tree than the session's")
+		}
+		env = append(env, name+"="+v)
+	}
+	return Call{Args: args, Env: env, Dir: dir}, nil
+}
+
+func mapsKeys(m map[string]string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// resolve is p, relative to dir when not absolute, through its links; "" when
+// it cannot be followed.
+func resolve(p, dir string) string {
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return ""
+	}
+	return r
+}
+
+// inside resolves p and holds it to one of roots, or below it.
+func inside(p, dir string, roots ...string) (string, error) {
+	r := resolve(p, dir)
+	if r == "" {
+		return "", errors.New("it cannot be followed")
+	}
+	for _, root := range roots {
+		if root != "" && (r == root || strings.HasPrefix(r, root+string(filepath.Separator))) {
+			return r, nil
+		}
+	}
+	return "", errors.New("it lies outside the session's worktree and scratch")
+}
+
+// copyIn copies a file the session asks the broker to read, from inside its
+// worktree or scratch, into tmp, opened through a root that refuses any link
+// out of it, so a link swapped in after the check leads nowhere else.
+func copyIn(p, dir string, sc Scope, tmp string) (string, error) {
+	r, err := inside(p, dir, sc.Worktree, sc.Scratch)
+	if err != nil {
+		return "", err
+	}
+	base := sc.Worktree
+	if !strings.HasPrefix(r, sc.Worktree+string(filepath.Separator)) {
+		base = sc.Scratch
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	rel, err := filepath.Rel(base, r)
+	if err != nil {
+		return "", err
+	}
+	in, err := root.Open(rel)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	if fi, err := in.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
+	}
+	out, err := os.CreateTemp(tmp, "excerpt-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(out, io.LimitReader(in, MaxOutput))
+	if err := errors.Join(err, out.Close()); err != nil {
+		return "", err
+	}
+	return out.Name(), nil
+}
+
+// Serve answers the requests the session leaves in spool until ctx ends,
+// one at a time, polling every poll. It holds the spool directory it opened
+// at the start, so a spool the session swaps for a link leads nowhere else,
+// and it reads no request and writes no answer through a link.
+func Serve(ctx context.Context, spool string, sc Scope, tmp string, poll time.Duration, run func(context.Context, Call) Response) error {
+	root, err := os.OpenRoot(spool)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for {
+		if err := serveOnce(ctx, root, sc, tmp, run); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
+
+func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, run func(context.Context, Call) Response) error {
+	d, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	entries, err := d.ReadDir(-1)
+	if err := errors.Join(err, d.Close()); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".req")
+		if !ok || !idShape.MatchString(id) || !e.Type().IsRegular() {
+			continue
+		}
+		res := answer(ctx, root, e.Name(), sc, tmp, run)
+		if err := reply(root, id, res); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// answer reads one request, takes it from the spool, and runs it or says
+// why not.
+func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, run func(context.Context, Call) Response) Response {
+	b, err := readRegular(root, name)
+	_ = root.Remove(name)
+	var r Request
+	if err == nil {
+		err = json.Unmarshal(b, &r)
+	}
+	var c Call
+	if err == nil {
+		work, werr := os.MkdirTemp(tmp, "call-")
+		if werr != nil {
+			return Response{Stderr: []byte("step-record.sh: the record broker cannot run the call: " + werr.Error() + "\n"), Code: 1}
+		}
+		defer os.RemoveAll(work)
+		c, err = Accept(r, sc, work)
+	}
+	if err != nil {
+		if !errors.Is(err, ErrRefused) {
+			err = refused("the request cannot be read: %v", err)
+		}
+		return Response{Stderr: []byte("step-record.sh: " + err.Error() + "\n"), Code: ExitRefused}
+	}
+	return run(ctx, c)
+}
+
+// readRegular reads a regular file of the spool, never through a link.
+func readRegular(root *os.Root, name string) ([]byte, error) {
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, MaxRequest+1))
+	if err == nil && len(b) > MaxRequest {
+		err = errors.New("longer than a request may be")
+	}
+	return b, err
+}
+
+// reply writes an answer under a fresh name and moves it into place, so the
+// session reads it whole or not at all.
+func reply(root *os.Root, id string, res Response) error {
+	b, err := json.Marshal(res)
+	if err != nil {
+		return err
+	}
+	tmp := id + "." + nonce() + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	return root.Rename(tmp, id+".res")
+}
+
+func nonce() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Send leaves r in spool and waits, polling every poll, for its answer, at
+// most limit.
+func Send(ctx context.Context, spool string, r Request, poll, limit time.Duration) (Response, error) {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return Response{}, err
+	}
+	id := nonce()
+	tmp := filepath.Join(spool, id+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return Response{}, err
+	}
+	if err := os.Rename(tmp, filepath.Join(spool, id+".req")); err != nil {
+		return Response{}, errors.Join(err, os.Remove(tmp))
+	}
+	res := filepath.Join(spool, id+".res")
+	deadline := time.Now().Add(limit)
+	for {
+		if b, err := os.ReadFile(res); err == nil { //nolint:gosec // G304: the answer to this request, in the session's own spool.
+			_ = os.Remove(res)
+			var out Response
+			if err := json.Unmarshal(b, &out); err != nil {
+				return Response{}, fmt.Errorf("the record broker's answer cannot be read: %w", err)
+			}
+			return out, nil
+		}
+		if time.Now().After(deadline) {
+			_ = os.Remove(filepath.Join(spool, id+".req"))
+			return Response{}, fmt.Errorf("no record broker answered within %s; the session's launch starts one beside it", limit)
+		}
+		select {
+		case <-ctx.Done():
+			return Response{}, ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
