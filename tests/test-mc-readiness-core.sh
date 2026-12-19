@@ -86,7 +86,7 @@ CORE_RC=1 core
 check_pr --worktree "$repo"
 check "an off switch prints what a core that cannot run does" [ "$off_out" = "$OUT" ]
 core "switch${tab}off"
-check_pr --worktree "$repo"
+PLANWRIGHT_CORE_NO_FETCH=1 check_pr --worktree "$repo"
 expect_rc "and exits as the walk does" "$base_rc"
 expect_no_out "no core line" "${tab}core${tab}"
 case $(cat "$CORE_STUB/log" 2>/dev/null) in
@@ -96,7 +96,7 @@ case $(cat "$CORE_STUB/log" 2>/dev/null) in
   *) fail "the core was asked: $(cat "$CORE_STUB/log" 2>/dev/null)" ;;
 esac
 check "a failed check is ci=fail" grep -q -- '--field ci=fail' "$CORE_STUB/log"
-check "a shadow call never fetches the core" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = 1 ]
+check "the core may be fetched, whatever the caller inherited" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = unset ]
 check "it runs from the worktree" [ "$(cat "$CORE_STUB/cwd" 2>/dev/null)" = "$repo" ]
 
 echo "# the switch live: a not-ready verdict refuses, defects are listed"

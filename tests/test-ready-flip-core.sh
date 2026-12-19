@@ -78,13 +78,13 @@ echo "# the switch off: the flip is the shell's alone (REQ-H1.5)"
 fixture
 set_policy unit-owner
 core "switch${TAB}off"
-run_helper flip --spec specs/demo --task 1
+PLANWRIGHT_CORE_NO_FETCH=1 run_helper flip --spec specs/demo --task 1
 check "a passing unit still flips (exit 0)" [ "$CODE" = 0 ]
 check "the flip call ran" [ "$(calls 'pr ready')" = 1 ]
 check "the core was asked once" [ "$(core_calls)" = 1 ]
 check "it was asked about this PR, with the shell's two results" \
   [ "$(core_args)" = 'readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass' ]
-check "a shadow call never fetches the core" [ "$(cat "$CORE_STUB/nofetch")" = 1 ]
+check "the core may be fetched, whatever the caller inherited" [ "$(cat "$CORE_STUB/nofetch")" = unset ]
 check "it ran from the unit checkout" [ "$(cat "$CORE_STUB/cwd")" = "$(cd "$F/wt" && pwd -P)" ]
 check "the record carries no core row" not grep -q 'core-readiness' "$GHS/comment.1"
 

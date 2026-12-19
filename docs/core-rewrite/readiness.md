@@ -86,8 +86,11 @@ shadow, and is not ready once the switch is live.
 
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes
-nothing. A shadow call never fetches the core. With the core missing or
-failing, the caller goes on as before.
+nothing. The callers never bar the launcher from fetching the core, whatever
+`PLANWRIGHT_CORE_NO_FETCH` they inherited: it fetches only when no verified
+core is on the host, the one case the store, and a live switch in it, could
+not otherwise be read. With the core still missing or failing and no mark,
+the caller goes on as before.
 
 Once the switch is live, `judge` prints `switch<TAB>live` and the verdict;
 one it cannot compute is not ready, with a single failing `core` condition

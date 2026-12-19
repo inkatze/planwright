@@ -1129,9 +1129,8 @@ pred_result() {
 
 # pred_core — the core's readiness computation, asked with the shell's own
 # results on the fields both judge. While it has never decided in this
-# checkout (no mark under the git directory) it is asked without fetching
-# the core and nothing it answers short of a live verdict counts; once it
-# has, it may fetch the core, and a call that cannot run is a failure.
+# checkout (no mark under the git directory) nothing it answers short of a
+# live verdict counts; once it has, a call that cannot run is a failure.
 CORE_DEFECTS=''
 pred_core() {
   local common mark=0 out rc args=() ci='' first verdict cond why
@@ -1146,11 +1145,13 @@ pred_core() {
   [ "$(pred_result ci-rollup)" = skip ] || [ -z "$ci" ] || args+=(--field "ci=$ci")
   out='' rc=1
   if [ -n "$REPO_SLUG" ] && [ -x "$SCRIPTS/../libexec/planwright" ]; then
-    if [ "$mark" = 1 ]; then
-      out=$("$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null)
-    else
-      out=$(PLANWRIGHT_CORE_NO_FETCH=1 "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null)
-    fi
+    # Never barred from fetching, whatever the caller inherited: the launcher
+    # fetches only with no verified core on the host, the one case the
+    # store, and a live switch in it, cannot otherwise be read.
+    out=$(
+      unset PLANWRIGHT_CORE_NO_FETCH
+      "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
+    )
     rc=$?
   fi
   first=${out%%$'\n'*}

@@ -1419,9 +1419,8 @@ EOF
 # from the worktree with the walk's results on the fields both judge; prints
 # fail<TAB>core<TAB><why> when the pull request is not ready by it, and a
 # defect<TAB><name><TAB><detail> line per defect it reports. While the core has never
-# decided in that checkout (no mark under its git directory) it is asked
-# without fetching the core and only a live verdict counts; once it has, a call
-# that cannot run is a refusal. With no worktree there is no checkout to
+# decided in that checkout (no mark under its git directory) only a live
+# verdict counts; once it has, a call that cannot run is a refusal. With no worktree there is no checkout to
 # judge from, so it is not asked.
 core_readiness() {
   [ -n "$worktree" ] || return 0
@@ -1452,11 +1451,10 @@ core_readiness() {
     set -- --field "ci=$cr_ci"
   fi
   cr_rc=0
-  if [ "$cr_mark" = 1 ]; then
-    cr_out=$(cd "$worktree" && "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
-  else
-    cr_out=$(cd "$worktree" && PLANWRIGHT_CORE_NO_FETCH=1 "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
-  fi
+  # Never barred from fetching, whatever the caller inherited: the launcher
+  # fetches only with no verified core on the host, the one case the store,
+  # and a live switch in it, cannot otherwise be read.
+  cr_out=$(unset PLANWRIGHT_CORE_NO_FETCH && cd "$worktree" && "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
   cr_first=$(printf '%s\n' "$cr_out" | sed -n 1p)
   if [ "$cr_rc" = 0 ] && [ "$cr_first" = "switch$(printf '\t')off" ]; then
     return 0
