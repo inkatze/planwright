@@ -97,13 +97,16 @@ func Accept(r Request, sc Scope, tmp string) (Call, error) {
 		}
 	}
 	args := slices.Clone(r.Args)
-	at := 0
 	if len(args) >= 2 && args[0] == "--worktree" {
 		if _, err := inside(args[1], dir, sc.Worktree); err != nil || resolve(args[1], dir) != sc.Worktree {
 			return Call{}, refused("--worktree names another work tree than the session's")
 		}
-		at = 2
+		args = args[2:]
 	}
+	// The call runs on the worktree as resolved here, never re-resolved by
+	// the body from a path the session can swap for a link meanwhile.
+	args = append([]string{"--worktree", sc.Worktree}, args...)
+	at := 2
 	if at >= len(args) || !slices.Contains(verbs, args[at]) {
 		if at < len(args) && args[at] == "status" {
 			return Call{}, refused("status posts to the forge, which a sandboxed session does not reach")
@@ -138,9 +141,12 @@ func Accept(r Request, sc Scope, tmp string) (Call, error) {
 		case name == "PLANWRIGHT_STEP_WORKTREE" && resolve(v, dir) != sc.Worktree:
 			return Call{}, refused("PLANWRIGHT_STEP_WORKTREE names another work tree than the session's")
 		}
+		if name == "PLANWRIGHT_STEP_WORKTREE" {
+			v = sc.Worktree
+		}
 		env = append(env, name+"="+v)
 	}
-	return Call{Args: args, Env: env, Dir: dir}, nil
+	return Call{Args: args, Env: env, Dir: sc.Worktree}, nil
 }
 
 func mapsKeys(m map[string]string) func(func(string) bool) {

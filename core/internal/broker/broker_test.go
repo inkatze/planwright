@@ -77,8 +77,41 @@ func TestARecordWriteIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Dir != sc.Worktree || c.Args[0] != "write" || !slices.Contains(c.Env, "PLANWRIGHT_STEP_UNIT_KIND=flight") {
+	if c.Dir != sc.Worktree || c.Args[2] != "write" || !slices.Contains(c.Env, "PLANWRIGHT_STEP_UNIT_KIND=flight") {
 		t.Errorf("accepted %+v", c)
+	}
+}
+
+// A call from below the worktree, or naming it through a link, runs on the
+// worktree as the broker resolved it, so a link swapped in after the check
+// cannot send the records elsewhere.
+func TestACallRunsOnTheResolvedWorktree(t *testing.T) {
+	sc := scope(t)
+	sub := filepath.Join(sc.Worktree, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(sc.Scratch, "alias")
+	if err := os.Symlink(sc.Worktree, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Request{
+		{Args: []string{"list"}, Cwd: sub},
+		{Args: []string{"--worktree", alias, "list"}, Cwd: sc.Worktree},
+		{Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_WORKTREE": alias}},
+	} {
+		c, err := accept(t, r, sc)
+		if err != nil {
+			t.Fatalf("%+v: %v", r, err)
+		}
+		if c.Dir != sc.Worktree || !slices.Equal(c.Args, []string{"--worktree", sc.Worktree, "list"}) {
+			t.Errorf("%+v ran as %+v", r, c)
+		}
+		for _, e := range c.Env {
+			if strings.HasPrefix(e, "PLANWRIGHT_STEP_WORKTREE=") && e != "PLANWRIGHT_STEP_WORKTREE="+sc.Worktree {
+				t.Errorf("%+v passed %s", r, e)
+			}
+		}
 	}
 }
 
@@ -174,7 +207,7 @@ func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied := c.Args[2]
+	copied := c.Args[4]
 	if !strings.HasPrefix(copied, tmp) {
 		t.Fatalf("the excerpt file was passed as %s, not a copy", copied)
 	}
@@ -182,7 +215,7 @@ func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 		t.Errorf("the copy holds %q (%v)", b, err)
 	}
 	c, err = Accept(Request{Args: []string{"excerpt", filepath.Join(sc.Worktree, "out.txt")}, Cwd: sc.Worktree}, sc, t.TempDir())
-	if err != nil || strings.HasPrefix(c.Args[1], sc.Worktree) {
+	if err != nil || strings.HasPrefix(c.Args[3], sc.Worktree) {
 		t.Errorf("excerpt's operand was passed as %v (%v)", c.Args, err)
 	}
 }
