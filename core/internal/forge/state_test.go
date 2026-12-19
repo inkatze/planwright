@@ -203,9 +203,21 @@ func TestTheSettingsLayerIsReadAsARefCommitsIt(t *testing.T) {
 	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body == nil || len(body) != 0 {
 		t.Errorf("an empty committed file: %q, %v", body, err)
 	}
-	f.hidden = map[string]bool{"contents/": true}
+	f.hidden = map[string]bool{"contents/.claude": true}
+	f.answers["contents?ref="] = "[]"
 	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body != nil {
 		t.Errorf("a ref committing none: %q, %v", body, err)
+	}
+	if got := f.last().args; got != "api repos/acme/widgets/contents?ref=main" {
+		t.Errorf("the ref's readability was asked as %q", got)
+	}
+	f.hidden = map[string]bool{"contents": true}
+	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+		t.Errorf("a 404 for a ref whose contents cannot be read either was read as no layer: %q", body)
+	}
+	f.hidden, f.fail = map[string]bool{"contents/.claude": true}, map[string]bool{"contents?ref=": true}
+	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+		t.Errorf("a 404 whose ref could not be proven readable was read as no layer: %q", body)
 	}
 	f.hidden, f.fail = nil, map[string]bool{"contents/": true}
 	if _, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {

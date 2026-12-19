@@ -271,8 +271,9 @@ func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error
 }
 
 // SettingsLayer reads the repository's tracked settings layer as ref commits
-// it, nil when ref commits none. Only the forge's plain not-found answer is
-// none: a ref it cannot find answers otherwise.
+// it, nil when ref commits none. The forge answers a token that cannot read
+// the repository's contents with the same plain not-found as a missing file,
+// so that answer is none only once the ref's top directory reads.
 func (g *GH) SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error) {
 	if err := words(repoName, repo, refName, ref); err != nil {
 		return nil, err
@@ -281,6 +282,9 @@ func (g *GH) SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error
 		"repos/"+repo+"/contents/.claude/planwright.yml?ref="+url.QueryEscape(ref))
 	switch {
 	case err != nil && strings.Contains(err.Error(), "gh: Not Found (HTTP 404)"):
+		if _, rerr := g.run(ctx, nil, "api", "repos/"+repo+"/contents?ref="+url.QueryEscape(ref)); rerr != nil {
+			return nil, fmt.Errorf("forge: the settings layer was not found and the ref's contents could not be read to confirm it: %w", rerr)
+		}
 		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("forge: the settings layer could not be read: %w", err)
