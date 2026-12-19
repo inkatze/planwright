@@ -109,10 +109,13 @@ func TestWhatTheBrokerRefuses(t *testing.T) {
 // through a copy the session cannot swap after the check.
 func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 	sc := scope(t)
-	if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(sc.Worktree, "link.txt")); err != nil {
-		t.Fatal(err)
+	for _, link := range []string{"link.txt", "-x"} {
+		if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(sc.Worktree, link)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{
+		{"excerpt", "-x"},
 		{"write", "--excerpt-file", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
 		{"write", "--excerpt-file", "link.txt"},
 		{"write", "--excerpt-file", "../home/.config/gh/hosts.yml"},

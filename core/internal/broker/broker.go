@@ -110,7 +110,9 @@ func Accept(r Request, sc Scope, tmp string) (Call, error) {
 		return Call{}, refused("not a record verb the broker runs")
 	}
 	for i := at + 1; i < len(args); i++ {
-		read := args[at] == "excerpt" && i == at+1 && !strings.HasPrefix(args[i], "-")
+		// excerpt takes exactly one operand, so even one that reads as an
+		// option is the file the body would read.
+		read := args[at] == "excerpt" && i == at+1
 		if args[i] == "--excerpt-file" && i+1 < len(args) {
 			i++
 			read = true
