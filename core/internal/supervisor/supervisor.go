@@ -8,6 +8,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,8 +61,11 @@ type Worker struct {
 	write sync.Mutex
 	in    io.WriteCloser
 
+	// run tells this run's turn items from an earlier run's under the same
+	// session: an item id already stored is not stored again.
+	run  string
 	mu   sync.Mutex
-	open bool
+	open int
 	turn int
 	errs []error
 
@@ -91,24 +96,37 @@ func Start(ctx context.Context, o Options) (*Worker, error) {
 	if err != nil {
 		return nil, err
 	}
+	run := make([]byte, 8)
+	if _, err := rand.Read(run); err != nil {
+		return nil, err
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("supervisor: starting the worker: %w", err)
 	}
-	w := &Worker{o: o, cmd: cmd, in: in, done: make(chan struct{})}
+	w := &Worker{o: o, cmd: cmd, in: in, run: hex.EncodeToString(run), done: make(chan struct{})}
 	go w.read(context.WithoutCancel(ctx), out)
 	return w, nil
 }
 
-// Say writes a user message and opens a turn.
+// Say writes a user message and opens a turn. A message sent while a turn is
+// open queues a turn of its own, ended by its own result.
 func (w *Worker) Say(text string) error {
 	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": text}})
 	if err != nil {
 		return err
 	}
+	// Opened before the write, so a result read straight after it never
+	// closes a turn not yet counted.
 	w.mu.Lock()
-	w.open = true
+	w.open++
 	w.mu.Unlock()
-	return w.frame(b)
+	if err := w.frame(b); err != nil {
+		w.mu.Lock()
+		w.open = max(0, w.open-1)
+		w.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Respond answers a permission prompt by its request id, whole.
@@ -156,7 +174,7 @@ func (w *Worker) read(ctx context.Context, out io.Reader) {
 	w.mu.Lock()
 	open := w.open
 	w.mu.Unlock()
-	if open {
+	if open > 0 {
 		status := "it exited cleanly"
 		if exit != nil {
 			status = exit.Error()
@@ -206,11 +224,11 @@ func (w *Worker) line(ctx context.Context, line []byte) {
 
 func (w *Worker) endTurn(ctx context.Context, body string) {
 	w.mu.Lock()
-	w.open = false
+	w.open = max(0, w.open-1)
 	w.turn++
 	n := w.turn
 	w.mu.Unlock()
-	w.raise(ctx, fmt.Sprintf("%s:turn:%d", w.o.Session, n), store.KindResult, body)
+	w.raise(ctx, fmt.Sprintf("%s:turn:%s:%d", w.o.Session, w.run, n), store.KindResult, body)
 }
 
 func (w *Worker) raise(ctx context.Context, id string, kind store.Kind, body string) {

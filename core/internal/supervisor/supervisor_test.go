@@ -103,6 +103,11 @@ func fixture(mode string) int {
 	case "die":
 		next()
 		return 3
+	case "queued":
+		next()
+		next()
+		emit(frame{Type: "result", Subtype: "success", Result: "the first turn"})
+		return 3
 	case "ask":
 		next()
 		emit(frame{Type: "control_request", RequestID: "req-1", Request: json.RawMessage(`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make deploy"}}`)})
@@ -297,6 +302,49 @@ func TestATurnEndedByAnErrorOrTheProcessLeavesAnItem(t *testing.T) {
 		}
 		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) {
 			t.Errorf("%s: the item: %+v", mode, it)
+		}
+	}
+}
+
+// REQ-F1.6: a message sent while an earlier turn is still open opens a turn
+// of its own, so a process ending after the earlier turn's result still
+// leaves an item for the later one.
+func TestAQueuedTurnCutShortLeavesAnItem(t *testing.T) {
+	w, items := start(t, launched(t), "queued", nil)
+	for _, text := range []string{"first", "second"} {
+		if err := w.Say(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if it := <-items; it.Body != "the first turn" {
+		t.Fatalf("the first item: %+v", it)
+	}
+	<-w.Done()
+	select {
+	case it := <-items:
+		if !strings.Contains(it.Body, "exit status 3") {
+			t.Errorf("the second item: %+v", it)
+		}
+	default:
+		t.Error("the second turn ended with the process and left no item")
+	}
+}
+
+// REQ-F1.6: a worker supervised again under the same session stores its own
+// turns' results, not the earlier run's under the same turn number.
+func TestASecondRunStoresItsOwnResults(t *testing.T) {
+	s := launched(t)
+	for _, text := range []string{"aaa", "bb"} {
+		w, items := start(t, s, "echo", nil)
+		if err := w.Say(text); err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("intact %s %d", text[:1], len(text))
+		if it := <-items; it.Body != want {
+			t.Errorf("the run saying %q stored %q", text, it.Body)
+		}
+		if err := w.Stop(); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
