@@ -787,40 +787,47 @@ echo "ok: r22b a hangup between the watchdog's claim and its kill ends the answe
 #      and leaves that result in place.
 # ---------------------------------------------------------------------------
 mkdir -p "$tmp/r23bin"
-# The set-aside rename waits before it runs, killable, so the signal lands
-# while the steer still holds the previous result.
+# The set-aside rename holds on, killable, before it runs (`before`) or after
+# it landed (`after`), so the signal lands while the steer sets the previous
+# result aside. The hold outlasts any late signal on a loaded host.
 cat >"$tmp/r23bin/mv" <<EOF
 #!/bin/sh
 case "\$*" in
   *'/.result.steer')
+    if [ "\$R23_WHEN" = after ]; then $(command -v mv) "\$@" || exit; fi
     : >"\$R23_FLAG"
-    sleep 3
+    sleep 10
+    [ "\$R23_WHEN" = after ] && exit 0
     ;;
 esac
 exec $(command -v mv) "\$@"
 EOF
 chmod +x "$tmp/r23bin/mv"
-home="$tmp/h23"
-w=$(stub_worker "$home" sjr23)
-printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
-cp "$w/result" "$tmp/r23.result"
-start_reader "$w/in.fifo" "$tmp/r23.got"
-hold_writer "$w/in.fifo"
-spawn_verb r23 "$home" "$tmp" "$knob" "PATH=$tmp/r23bin:$PATH" "R23_FLAG=$tmp/r23.flag" -- \
-  steer sjr23 --message-file "$tmp/steer4"
-poll_until --deadline 30 --what 'the steer to set the result aside' -- test -e "$tmp/r23.flag" \
-  || fail "r23: the steer never reached the set-aside"
-kill -TERM -- "-$verb_job" 2>/dev/null
-await_verb r23
-sleep 1
-release_writer
-wait "$reader_pid" 2>/dev/null
-[ ! -s "$tmp/r23.got" ] || fail "r23: a steer signalled before its send delivered a frame: $(cat "$tmp/r23.got")"
-cmp -s "$w/result" "$tmp/r23.result" || fail "r23: the previous result must stay in place"
-[ ! -e "$w/steers" ] || fail "r23: an undelivered steer must leave no receipt"
-[ "$exit_rc" = 143 ] || fail "r23: the signalled steer must exit 143, got $exit_rc: $(cat "$tmp/r23.err")"
-lock_free "$w" || fail "r23: the journal lock was left held"
-echo "ok: r23 a signal before a steer's send sends nothing and keeps the result"
+for r23_when in before after; do
+  r23="r23-$r23_when"
+  home="$tmp/h$r23"
+  w=$(stub_worker "$home" "sj$r23")
+  printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
+  cp "$w/result" "$tmp/$r23.result"
+  start_reader "$w/in.fifo" "$tmp/$r23.got"
+  hold_writer "$w/in.fifo"
+  spawn_verb "$r23" "$home" "$tmp" "$knob" "PATH=$tmp/r23bin:$PATH" "R23_FLAG=$tmp/$r23.flag" \
+    "R23_WHEN=$r23_when" -- steer "sj$r23" --message-file "$tmp/steer4"
+  poll_until --deadline 30 --what 'the steer to set the result aside' -- test -e "$tmp/$r23.flag" \
+    || fail "$r23: the steer never reached the set-aside"
+  kill -TERM -- "-$verb_job" 2>/dev/null
+  await_verb "$r23"
+  sleep 1
+  release_writer
+  wait "$reader_pid" 2>/dev/null
+  [ ! -s "$tmp/$r23.got" ] || fail "$r23: a steer signalled before its send delivered a frame: $(cat "$tmp/$r23.got")"
+  cmp -s "$w/result" "$tmp/$r23.result" || fail "$r23: the previous result must be in place"
+  [ ! -e "$w/.result.steer" ] || fail "$r23: the set-aside result was left behind"
+  [ ! -e "$w/steers" ] || fail "$r23: an undelivered steer must leave no receipt"
+  [ "$exit_rc" = 143 ] || fail "$r23: the signalled steer must exit 143, got $exit_rc: $(cat "$tmp/$r23.err")"
+  lock_free "$w" || fail "$r23: the journal lock was left held"
+done
+echo "ok: r23 a signal before a steer's send sends nothing and keeps the result, set aside or not"
 
 # ---------------------------------------------------------------------------
 # r24: a signal just after the writer claims the marker, before it writes,
@@ -858,6 +865,7 @@ wait "$reader_pid" 2>/dev/null
 [ "$(journal_reads "$w")" = answered ] || fail "r24: a delivered answer must read answered, journal reads: $(journal_reads "$w")"
 [ "$exit_rc" = 143 ] || fail "r24: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r24.err")"
 lock_free "$w" || fail "r24: the journal lock was left held"
+no_marker_left "$w" || fail "r24: the signalled answer left its open marker"
 echo "ok: r24 a signal between the writer's claim and its write lets the frame finish"
 
 # ---------------------------------------------------------------------------
