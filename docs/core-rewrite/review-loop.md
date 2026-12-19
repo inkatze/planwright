@@ -13,7 +13,9 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`,
   `.adoc`) takes the spec set, anything else the code set (`.txt` included,
   since build inputs use it), a mix both
-  ([artifact lenses](../../doctrine/artifact-lenses.md)).
+  ([artifact lenses](../../doctrine/artifact-lenses.md)). The extension
+  names only those two of that doc's classes; an inception bundle or
+  human-facing output still takes the set the doc selects for it.
 - **Stop on a pass that applies nothing.** A pass applied something when the
   head moved over it. The next `begin` after one that did not prints `stop
   converged`, and so does one with no file left to review.
@@ -55,10 +57,12 @@ A loop with neither goes into the window as agreeing.
 
 ## Where review time went, before the rule
 
-`scripts/review-time.sh` (`mise run eval:review-time`) splits each polish
-run's wall-clock time into the project's gates, commit hooks, the lens
+`scripts/review-time.sh` (`mise run eval:review-time`) measures each polish
+run's wall-clock time in the project's gates, commit hooks, the lens
 fan-out, other tool calls and the model's own time; its header gives the run
-boundaries and the buckets. Task 14.1 records the same measurement after the
+boundaries and the buckets. A bucket is the union of its own calls' spans,
+so calls of different kinds running at once count in each, and the shares
+can sum past 100%. Task 14.1 records the same measurement after the
 rule goes live, as the slice's report.
 
 Measured on 2026-12-18 over this repository's transcripts since 2026-11-20:

@@ -85,8 +85,9 @@ Each iteration:
 
 0. **Ask the core for the pass**: `scripts/review-loop.sh begin --loop
    <id>`. `stop <outcome>` ends the loop: exit to the handoff, naming it.
-   Under `rule live`, the pass reviews only its printed `file` lines, under
-   the lens sets its `class` lines name.
+   Under `rule live`, hand the pass its printed `file` and `class` lines
+   with the ledger: they replace its captured diff and lens selection, and
+   it runs no wider suite per fix, the gate at `end` being that check.
 1. **Run a `/self-review` pass, nested.** Invoke `/self-review --nested`
    in-session. The pass does its own discovery, validation, routing, and
    dispositions per the gate wiring, and returns the audit record. Its
@@ -117,12 +118,12 @@ Each iteration:
 4. **End the pass**: `scripts/review-loop.sh end --loop <id>`, adding
    `--new <count>` (the new dispositions) under `rule replaced`. Under `rule
    live` the core runs the gates once here, never the pass per fix; on `gate
-   failed`, put it right, commit, and end again. Under `rule replaced`, if
-   the pass produced zero new dispositions the loop is drained: exit to the
-   handoff. Otherwise
+   failed`, put it right, commit, and end again, or stop on Wider-suite
+   failure if it cannot be put right in the findings' scope. Then
    print the iteration summary (iteration number, mode, brief path, new
    dispositions by bucket, commits created, tooling result), increment the
-   iteration counter, and loop.
+   iteration counter, and loop: under either rule the next `begin` says
+   when the loop has drained.
 
 Finding fixes commit inside the pass per the `gate-wiring` commit
 discipline (loop-level writes, such as observation fragment writes, take
@@ -166,7 +167,7 @@ emits empty `none` tables):
 | Iteration cap | The core printed `stop cap` or `stop budget`. |
 | Dirty tree | Pre-flight found uncommitted changes (stops before iteration one). |
 
-On any other safety stop, first `scripts/review-loop.sh finish --loop <id>
+On any other safety stop after step 5 (Dirty tree comes before it), first `scripts/review-loop.sh finish --loop <id>
 --outcome <condition>`, the condition's name in lowercase words joined by
 hyphens. Then, on any safety stop: write the latest audit record to the handoff file below,
 name the condition, and hand off its projection. A stop never resets,

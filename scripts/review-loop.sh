@@ -15,7 +15,7 @@
 #   `pass <n>` with its `class <set>` and `file <path>` lines, or
 #   `stop <outcome>`; end prints `ended <n> applied|unchanged`, or
 #   `gate failed <exit>`; finish prints `finished <outcome>`.
-# Exit codes: 0 done; 1 a gate failed or a fault; 2 usage; 3 refused by the
-#   loop's state; 69 no launcher beside this script.
+# Exit codes: 0 done; 1 a gate failed or a fault; 2 usage; 3 refused (a bad
+#   base or gate file, or the loop's state); 69 no launcher beside this script.
 libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright" review-loop "$@"
