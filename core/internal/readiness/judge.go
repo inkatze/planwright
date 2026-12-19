@@ -30,9 +30,19 @@ type Records interface {
 
 // Switch is the slice's live switch.
 type Switch interface {
-	Live(ctx context.Context, slice, program string) bool
+	Deciding(ctx context.Context, slice, program string) (bool, error)
 	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
 }
+
+// Switched is what a judgement read of the switch: off, live, or unknown
+// when its state could not be read.
+type Switched int
+
+const (
+	SwitchOff Switched = iota
+	SwitchLive
+	SwitchUnknown
+)
 
 // Judge computes verdicts for the session working in a worktree.
 type Judge struct {
@@ -159,34 +169,43 @@ func failedVerdict(err error) Verdict {
 // nothing: the call is observed for the slice's shadow window and an empty
 // verdict comes back, and one with no session row or no field is not judged.
 // Live, the core's verdict comes back, and one it cannot compute is not
-// ready.
-func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[string]bool) (bool, Verdict, error) {
+// ready. A switch whose state cannot be read, or a row that cannot be read
+// while the switch is not on everywhere, is unknown, with a verdict that is
+// not ready; the caller decides what unknown means for it.
+func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[string]bool) (Switched, Verdict, error) {
 	row, rerr := j.Store.SessionAt(ctx, worktree)
 	program := ""
 	if row != nil {
 		program = row.Program
 	}
-	if !j.Switch.Live(ctx, Slice.Name, program) {
-		if rerr != nil || row == nil || len(shell) == 0 {
-			return false, Verdict{}, rerr
+	live, serr := j.Switch.Deciding(ctx, Slice.Name, program)
+	if serr == nil && !live && rerr != nil {
+		serr = rerr
+	}
+	if serr != nil {
+		return SwitchUnknown, failedVerdict(serr), serr
+	}
+	if !live {
+		if row == nil || len(shell) == 0 {
+			return SwitchOff, Verdict{}, rerr
 		}
 		v, err := j.compute(ctx, row, repo, n)
 		if err != nil {
-			return false, Verdict{}, err
+			return SwitchOff, Verdict{}, err
 		}
-		return false, Verdict{}, j.Switch.Observe(ctx, Slice.Name, liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
+		return SwitchOff, Verdict{}, j.Switch.Observe(ctx, Slice.Name, liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
 	}
 	if rerr == nil && row == nil {
 		rerr = ErrNoRow
 	}
 	if rerr != nil {
-		return true, failedVerdict(rerr), rerr
+		return SwitchLive, failedVerdict(rerr), rerr
 	}
 	v, err := j.compute(ctx, row, repo, n)
 	if err != nil {
-		return true, failedVerdict(err), err
+		return SwitchLive, failedVerdict(err), err
 	}
-	return true, v, nil
+	return SwitchLive, v, nil
 }
 
 // ErrUnjudged is a shell field the slice does not compare.

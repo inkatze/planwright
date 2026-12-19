@@ -104,7 +104,7 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 	st, err := openRecorderStore(ctx, clk)
 	if err != nil {
 		if mode == "judge" {
-			return judged(out, errw, common, false, readiness.Verdict{}, err)
+			return judged(out, errw, common, readiness.SwitchUnknown, readiness.Verdict{}, err)
 		}
 		return fail(err)
 	}
@@ -112,7 +112,7 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 	mech, err := switches(root)(st)
 	if err != nil {
 		if mode == "judge" {
-			return judged(out, errw, common, false, readiness.Verdict{}, err)
+			return judged(out, errw, common, readiness.SwitchUnknown, readiness.Verdict{}, err)
 		}
 		return fail(err)
 	}
@@ -141,12 +141,12 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 // decides, else `switch<TAB>live` and the verdict. A failure with the switch
 // off is only warned of; a checkout the computation has decided in before
 // reads it as live and not ready.
-func judged(out, errw io.Writer, common string, live bool, v readiness.Verdict, err error) int {
+func judged(out, errw io.Writer, common string, live readiness.Switched, v readiness.Verdict, err error) int {
 	mark := filepath.Join(common, liveMark)
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: readiness:", err)
 	}
-	if !live {
+	if live != readiness.SwitchLive {
 		if _, serr := os.Lstat(mark); serr != nil || err == nil {
 			fmt.Fprintln(out, "switch\toff")
 			return exitOK

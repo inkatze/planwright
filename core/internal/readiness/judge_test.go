@@ -75,13 +75,14 @@ func (s *storeFixture) FlipApprovals(_ context.Context, target string) ([]store.
 
 type switchFixture struct {
 	live     bool
+	fail     error
 	program  string
 	observed []liveswitch.Observation
 }
 
-func (s *switchFixture) Live(_ context.Context, slice, program string) bool {
+func (s *switchFixture) Deciding(_ context.Context, slice, program string) (bool, error) {
 	s.program = program
-	return s.live && slice == Slice.Name
+	return s.live && slice == Slice.Name, s.fail
 }
 
 func (s *switchFixture) Observe(_ context.Context, slice string, o liveswitch.Observation) error {
@@ -232,7 +233,7 @@ func TestTheFlipsApprovalRecordIsReadFromTheStore(t *testing.T) {
 func TestOffTheShadowObservesAndDecidesNothing(t *testing.T) {
 	_, _, sw, j := fixtures("planwright/flight/fix-x")
 	live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true, "cadence": false})
-	if err != nil || live || v.Conditions != nil {
+	if err != nil || live != SwitchOff || v.Conditions != nil {
 		t.Errorf("off: live %v, %+v, %v", live, v, err)
 	}
 	want := []liveswitch.Observation{{SessionType: call.HeadlessWorker, Differs: "cadence"}}
@@ -258,7 +259,7 @@ func TestOffTheShadowObservesAndDecidesNothing(t *testing.T) {
 		f, s, sw, j := fixtures("planwright/flight/fix-x")
 		shell := mutate(f, s)
 		live, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", shell)
-		if live || len(sw.observed) != 0 {
+		if live != SwitchOff || len(sw.observed) != 0 {
 			t.Errorf("%s: live %v, observed %+v, %v", name, live, sw.observed, err)
 		}
 	}
@@ -269,7 +270,7 @@ func TestLiveTheVerdictDecidesAndFailsClosed(t *testing.T) {
 	f, s, sw, j := fixtures("planwright/flight/fix-x")
 	sw.live = true
 	live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": false})
-	if err != nil || !live || !v.Ready || len(sw.observed) != 0 {
+	if err != nil || live != SwitchLive || !v.Ready || len(sw.observed) != 0 {
 		t.Errorf("live: %v, %+v, %v, observed %+v", live, v, err, sw.observed)
 	}
 	for name, mutate := range map[string]func(){
@@ -278,14 +279,14 @@ func TestLiveTheVerdictDecidesAndFailsClosed(t *testing.T) {
 	} {
 		mutate()
 		live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil)
-		if err == nil || !live || v.Ready || !v.failed("core") {
+		if err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 			t.Errorf("%s: live %v, %+v, %v", name, live, v, err)
 		}
 	}
 	_, s, sw, j = fixtures("planwright/flight/fix-x")
 	sw.live = true
 	delete(s.rows, "/wt")
-	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); !live || err == nil || v.Ready || !v.failed("core") {
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); live != SwitchLive || err == nil || v.Ready || !v.failed("core") {
 		t.Errorf("no row, the switch on everywhere: live %v, %+v, %v", live, v, err)
 	}
 }
@@ -298,11 +299,11 @@ func TestUnreadableSettingsAreNeverEmptySettings(t *testing.T) {
 		return Config{}, errors.New("resolver failed")
 	}
 	sw.live = true
-	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || !live || v.Ready || !v.failed("core") {
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 		t.Errorf("live: live %v, %+v, %v", live, v, err)
 	}
 	sw.live = false
-	if live, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live || len(sw.observed) != 0 {
+	if live, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live != SwitchOff || len(sw.observed) != 0 {
 		t.Errorf("off: live %v, observed %+v, %v", live, sw.observed, err)
 	}
 }
@@ -324,7 +325,26 @@ func TestTheSettingsReadTheBaseRefsCommittedLayer(t *testing.T) {
 	}
 	f.layerFail = errors.New("down")
 	sw.live = true
-	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || !live || v.Ready || !v.failed("core") {
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 		t.Errorf("an unreadable layer: live %v, %+v, %v", live, v, err)
+	}
+}
+
+// A switch whose state cannot be read is unknown, never off: with or without
+// the shell's fields, the judgement says so and is not ready. A row that
+// cannot be read leaves a program's switch unknown too.
+func TestAnUnreadableSwitchIsUnknownNotOff(t *testing.T) {
+	for _, shell := range []map[string]bool{nil, {"ci": true}} {
+		_, _, sw, j := fixtures("planwright/flight/fix-x")
+		sw.fail = errors.New("the store is locked")
+		live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", shell)
+		if err == nil || live != SwitchUnknown || v.Ready || !v.failed("core") || len(sw.observed) != 0 {
+			t.Errorf("fields %v: live %v, %+v, %v, observed %+v", shell, live, v, err, sw.observed)
+		}
+	}
+	_, s, _, j := fixtures("planwright/flight/fix-x")
+	s.fail = errors.New("busy")
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live != SwitchUnknown || v.Ready {
+		t.Errorf("an unreadable row, the switch off: live %v, %+v, %v", live, v, err)
 	}
 }

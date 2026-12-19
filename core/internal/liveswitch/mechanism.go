@@ -100,18 +100,33 @@ func (m *Mechanism) slice(name string) (Slice, error) {
 	return s, nil
 }
 
-// Live reports whether a slice decides live for a session of program. A
-// switch that cannot be read is off: the path the slice replaces still runs.
-func (m *Mechanism) Live(ctx context.Context, slice, program string) bool {
+// Deciding reports whether a slice decides live for a session of program,
+// and an error when its switch's state cannot be read or is none it knows.
+func (m *Mechanism) Deciding(ctx context.Context, slice, program string) (bool, error) {
 	s, err := m.slice(slice)
 	if err != nil {
-		return false
+		return false, err
 	}
 	state, err := m.st.SwitchState(ctx, s.Name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return state == store.SwitchOn || state == store.SwitchProgram && s.Program != "" && program == s.Program
+	switch state {
+	case store.SwitchOn:
+		return true, nil
+	case store.SwitchProgram:
+		return s.Program != "" && program == s.Program, nil
+	case store.SwitchOff:
+		return false, nil
+	}
+	return false, fmt.Errorf("liveswitch: slice %s has the unknown state %q", s.Name, state)
+}
+
+// Live reports whether a slice decides live for a session of program. A
+// switch that cannot be read is off: the path the slice replaces still runs.
+func (m *Mechanism) Live(ctx context.Context, slice, program string) bool {
+	live, err := m.Deciding(ctx, slice, program)
+	return err == nil && live
 }
 
 // Observe adds one input to the slice's shadow record, opening its window
