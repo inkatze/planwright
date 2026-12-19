@@ -296,8 +296,9 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 	for {
 		// A spool the session made unreadable stops nothing: the broker
 		// says so and looks again, as it does after any idle scan. It says
-		// so when the failure changes and once when it ends, so a session
-		// cannot fill the broker's log by keeping its spool unreadable.
+		// so once when the spool stops being readable and once when it can
+		// be read again, so a session cannot fill the broker's log by
+		// keeping its spool unreadable.
 		found, err := serveOnce(ctx, root, sc, tmp, sv, run)
 		switch {
 		case err != nil && !failing:
