@@ -37,8 +37,9 @@ const readinessUsage = "usage: planwright readiness verdict --repo <owner/name> 
 var readinessForge = func() readiness.Reader { return forge.NewGH(gh) }
 
 // liveMark is left in a checkout's git directory by the first live judgement
-// there: from then on a core that cannot answer is never read as a switch
-// that is off.
+// there: from then on a judgement there that cannot read the switch's state,
+// or cannot run at all, is not ready rather than off. A switch read as off
+// is still off.
 var liveMark = filepath.Join("planwright-core", "readiness-live")
 
 // fields collects each --field.

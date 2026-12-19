@@ -14,9 +14,8 @@ import (
 // from the pull request's, or the head is in another repository.
 var ErrNotItsPull = errors.New("readiness: the session row at the worktree is not the pull request's: its repository or branch differs or is unnamed, or the head is in another repository")
 
-// ErrNoRow is a computation asked for with no session row to read its
-// settings from.
-var ErrNoRow = errors.New("readiness: no session row names a worktree to read the settings from")
+// ErrNoRow is a computation asked for a worktree no session row names.
+var ErrNoRow = errors.New("readiness: no session row names the worktree")
 
 // Layer reads the repository layer a ref commits, nil when it commits none.
 type Layer func(ctx context.Context) ([]byte, error)
