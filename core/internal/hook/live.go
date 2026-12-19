@@ -98,18 +98,22 @@ func (a GuardAnswer) outcome() engine.Outcome {
 // Guard logs a shell guard's answer beside the engine's decision for the
 // same call, and gives the answer to pass on: the guard's own while the
 // engine is in shadow or the kill switch is thrown, and nothing while the
-// engine is live, when the guard only logs.
+// engine is live, when the guard only logs. The answer goes to PassOn before
+// anything is logged.
 func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnswer) (GuardAnswer, error) {
 	j := h.judge(ctx, input)
 	live, liveErr := h.guardLive(ctx, j)
+	passed := a
+	if live {
+		passed = GuardAnswer{}
+	}
+	if h.PassOn != nil {
+		h.PassOn(passed)
+	}
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventShellGuard, TierShellGuard, label(name), string(a.outcome()), "", ""
 	e.Reason = clip(redact.Text(string(bytes.TrimSpace(append(append([]byte{}, a.Stderr...), a.Stdout...)))), maxReason)
-	err := errors.Join(liveErr, h.Store.LogDecision(ctx, e))
-	if live {
-		return GuardAnswer{}, err
-	}
-	return a, err
+	return passed, errors.Join(liveErr, h.Store.LogDecision(ctx, e))
 }
 
 // guardLive reports whether the engine answers for the call, from reads alone

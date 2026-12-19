@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 
+	"github.com/inkatze/planwright/core/internal/clock"
+	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -229,5 +235,101 @@ func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
 	merge := payload("Bash", `{"command":"gh pr merge 12 --squash"}`)
 	if rc, _, errw := guardRun(t, merge, dir, root, script); rc != 2 {
 		t.Errorf("the guard beside a switch on for another engine: exit %d, %q", rc, errw)
+	}
+}
+
+func guardWith(t *testing.T, in io.Reader, clk clock.Clock, errw io.Writer, dir, root, script string) (rc int, out string) {
+	t.Helper()
+	old := stdin
+	stdin = in
+	defer func() { stdin = old }()
+	var o bytes.Buffer
+	rc = run(t.Context(), []string{"guard", "a-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, clk, &o, errw)
+	return rc, o.String()
+}
+
+func guardScript(t *testing.T, body string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "guard.sh")
+	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// A guard reads the whole payload, however far past the hook's own bound.
+func TestAGuardReadsAPayloadPastTheHookBound(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	input := payload("Bash", `{"command":"echo `+strings.Repeat("a", corehook.MaxPayload)+`"}`)
+	var e bytes.Buffer
+	rc, out := guardWith(t, strings.NewReader(input), fixed, &e, dir, root, guardScript(t, "wc -c | tr -d ' '\n"))
+	if rc != exitOK || out != strconv.Itoa(len(input))+"\n" {
+		t.Errorf("the guard read %q of %d bytes: exit %d, %q", out, len(input), rc, e.String())
+	}
+}
+
+// A payload that cannot be read whole still reaches the guard, which
+// answers; the read error is reported beside its answer.
+func TestAGuardRunsOnAReadError(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	in := io.MultiReader(strings.NewReader(payload("Bash", `{"command":"git status"}`)), iotest.ErrReader(errors.New("the pipe broke")))
+	var e bytes.Buffer
+	rc, _ := guardWith(t, in, fixed, &e, dir, root, guardScript(t, "cat >/dev/null\necho 'a-guard: no' >&2\nexit 2\n"))
+	if rc != 2 || !strings.Contains(e.String(), "a-guard: no") || !strings.Contains(e.String(), "the pipe broke") {
+		t.Errorf("a guard on a read error: exit %d, %q", rc, e.String())
+	}
+}
+
+// answerWatch notes how many entries the log held when the guard's answer
+// was passed on.
+type answerWatch struct {
+	t      *testing.T
+	dir    string
+	logged int
+	b      bytes.Buffer
+}
+
+func (w *answerWatch) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("a-guard: no")) {
+		w.logged = len(logLines(w.t, w.dir))
+	}
+	return w.b.Write(p)
+}
+
+// The guard's answer is passed on before it is logged.
+func TestAGuardAnswersBeforeItLogs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	w := &answerWatch{t: t, dir: dir, logged: -1}
+	rc, _ := guardWith(t, strings.NewReader(payload("Bash", `{"command":"git status"}`)), fixed, w, dir, root, guardScript(t, "cat >/dev/null\necho 'a-guard: no' >&2\nexit 2\n"))
+	if rc != 2 || w.logged != 0 {
+		t.Errorf("the answer was passed on with %d entries logged: exit %d, %q", w.logged, rc, w.b.String())
+	}
+	if n := len(logLines(t, dir)); n != 1 {
+		t.Errorf("the guard's answer was logged %d times", n)
+	}
+}
+
+// Logging a guard's answer keeps to the hook's time limit from the call's
+// start: a call that spent it answers with the guard's own and logs nothing.
+func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	clk := clock.NewFake(fixed.Now())
+	// settingsRoot's resolver answers the hook's limit with 5s.
+	in := &slowInput{clk: clk, spent: 5*time.Second + callMargin + time.Second, r: strings.NewReader(payload("Bash", `{"command":"git status"}`))}
+	var e bytes.Buffer
+	rc, _ := guardWith(t, in, clk, &e, dir, root, guardScript(t, "cat >/dev/null\necho 'a-guard: no' >&2\nexit 2\n"))
+	if rc != 2 || !strings.Contains(e.String(), "a-guard: no") || !strings.Contains(e.String(), "not logged") {
+		t.Errorf("a spent call: exit %d, %q", rc, e.String())
+	}
+	if n := len(logLines(t, dir)); n != 0 {
+		t.Errorf("a spent call logged %d entries", n)
 	}
 }

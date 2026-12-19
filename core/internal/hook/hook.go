@@ -75,6 +75,9 @@ type Hook struct {
 	Questions *Questions
 	// Out takes the hook's answer to the harness; nil answers nothing.
 	Out io.Writer
+	// PassOn takes a shell guard's answer to pass on, before it is logged;
+	// nil takes none.
+	PassOn func(GuardAnswer)
 	// Live is the engine's live switch and the kill switch; nil keeps the
 	// engine in shadow.
 	Live *Live

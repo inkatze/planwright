@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
@@ -88,8 +89,12 @@ const guardUsage = "usage: planwright guard <name> [--store <dir>] [--root <dir>
 // beside the engine's. The guard's answer is passed on as it gave it while
 // the engine is in shadow or the kill switch is thrown; while the engine is
 // live the guard only logs. When the core cannot log, the guard's answer is
-// still passed on: the shell path is the one that holds.
+// still passed on: the shell path is the one that holds. The guard reads the
+// whole payload, and runs on what was read when the rest cannot be; the
+// answer goes out before the log is written, and the logging keeps to the
+// hook's time limit.
 func guardCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
+	start := clk.Now()
 	if len(args) == 0 {
 		fmt.Fprintln(errw, guardUsage)
 		return exitUsage
@@ -104,26 +109,33 @@ func guardCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return exitUsage
 	}
 	command := flags.Args()
-	input, err := corehook.Read(stdin)
+	input, err := io.ReadAll(stdin)
 	if err != nil {
-		fmt.Fprintln(errw, "planwright: guard:", err)
-		return exitFailed
+		fmt.Fprintln(errw, "planwright: guard: the payload was not read whole:", err)
 	}
 	answer := runGuard(ctx, command, input)
-	passed, logged, err := logGuard(ctx, clk, *root, *dir, name, input, answer)
+	rc, answered := exitFailed, false
+	passOn := func(passed corehook.GuardAnswer) {
+		answered = true
+		rc = passed.Exit
+		if _, err := out.Write(passed.Stdout); err != nil {
+			rc = exitFailed
+		}
+		if _, err := errw.Write(passed.Stderr); err != nil {
+			rc = exitFailed
+		}
+	}
+	logged, err := logGuard(ctx, clk, start, *root, *dir, name, input[:min(len(input), corehook.MaxPayload)], answer, passOn)
+	if !answered {
+		passOn(answer)
+	}
 	switch {
 	case err != nil && logged:
 		fmt.Fprintln(errw, "planwright: guard: the guard's answer is logged, but the routine classes did not load:", err)
 	case err != nil:
 		fmt.Fprintln(errw, "planwright: guard: the guard's answer is not logged:", err)
 	}
-	if _, err := out.Write(passed.Stdout); err != nil {
-		return exitFailed
-	}
-	if _, err := errw.Write(passed.Stderr); err != nil {
-		return exitFailed
-	}
-	return passed.Exit
+	return rc
 }
 
 // runGuard runs the guard with the payload on its standard input. A guard
@@ -145,33 +157,37 @@ func runGuard(ctx context.Context, command []string, input []byte) corehook.Guar
 	return a
 }
 
-// logGuard logs the guard's answer through the hook, and gives the answer to
-// pass on; on any failure, the guard's own. logged reports whether the answer
+// logGuard logs the guard's answer through the hook, which passes on the
+// answer to give before it logs; a failure before then leaves the guard's own
+// to the caller. The input is cut where the hook's own read cuts it, so the
+// entry is of the call the engine judged. logged reports whether the answer
 // went into the log, so a policy that did not load beside a logged answer is
 // not reported as an unlogged one.
-func logGuard(ctx context.Context, clk clock.Clock, root, dir, name string, input []byte, a corehook.GuardAnswer) (passed corehook.GuardAnswer, logged bool, err error) {
+func logGuard(ctx context.Context, clk clock.Clock, start time.Time, root, dir, name string, input []byte, a corehook.GuardAnswer, passOn func(corehook.GuardAnswer)) (logged bool, err error) {
 	p, err := readPlace(ctx, clk, root, dir)
 	if err != nil {
-		return a, false, err
+		return false, err
 	}
+	ctx, stop := within(ctx, clk, start.Add(p.limit+callMargin).Sub(clk.Now()))
+	defer stop()
 	s, err := p.open(ctx, clk)
 	if err != nil {
-		return a, false, err
+		return false, err
 	}
 	defer s.Close()
 	routine, loadErr := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(p.dir)))
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	m, err := hookSwitches(root, s, routine)
 	if err != nil {
-		return a, false, errors.Join(loadErr, err)
+		return false, errors.Join(loadErr, err)
 	}
 	h := &corehook.Hook{Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision { return e.Decide(row, c) },
 		Live:   &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown, Current: engineVersion(s)},
+		PassOn: passOn,
 	}
-	passed, err = h.Guard(ctx, input, name, a)
-	if err != nil {
-		return a, false, errors.Join(loadErr, err)
+	if _, err := h.Guard(ctx, input, name, a); err != nil {
+		return false, errors.Join(loadErr, err)
 	}
-	return passed, true, loadErr
+	return true, loadErr
 }
