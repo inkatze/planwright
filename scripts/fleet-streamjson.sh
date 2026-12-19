@@ -1178,8 +1178,10 @@ fifo_send_bounded() {
     fb_s=''
     # Past the bound a claim and its kill go together: stopped between the two,
     # this would leave a writer it claimed blocked in the open, which the
-    # signal path, finding the claim taken, waits on rather than kills.
-    trap '' TERM
+    # signal path, finding the claim taken, waits on rather than kills. A
+    # hangup to the group reaches this job directly, as the signal path's TERM
+    # does.
+    trap '' HUP TERM
     if mv "$fb_mark" "$fb_mark.t"; then
       kill -KILL "$fb_w"
     elif [ ! -e "$fb_mark.w" ] && [ ! -e "$fb_mark.x" ]; then

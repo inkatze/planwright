@@ -763,6 +763,26 @@ lock_free "$w" || fail "r22: the journal lock was left held"
 echo "ok: r22 an interrupt between the watchdog's claim and its kill ends the answer"
 
 # ---------------------------------------------------------------------------
+# r22b: a hangup to the group between the watchdog's claim and its kill ends
+#       the answer too: the hangup reaches the watchdog itself, which must
+#       still finish the kill it claimed.
+# ---------------------------------------------------------------------------
+home="$tmp/h22b"
+w=$(stub_worker "$home" sjr22b)
+make_readerless "$w/in.fifo"
+spawn_verb r22b "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22b "$req_perm" --allow
+poll_until --deadline 30 --what 'the watchdog to claim the marker' -- marker_there "$w" .t \
+  || fail "r22b: the watchdog never claimed the marker"
+kill -HUP -- "-$verb_job" 2>/dev/null
+await_verb r22b
+release_writer
+[ "$(journal_reads "$w")" = pending ] || fail "r22b: the request must stay pending, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 129 ] || fail "r22b: the hung-up answer must exit 129, got $exit_rc: $(cat "$tmp/r22b.err")"
+no_marker_left "$w" || fail "r22b: the hung-up answer left its open marker"
+lock_free "$w" || fail "r22b: the journal lock was left held"
+echo "ok: r22b a hangup between the watchdog's claim and its kill ends the answer"
+
+# ---------------------------------------------------------------------------
 # r23: a signal while a steer sets the previous result aside sends nothing
 #      and leaves that result in place.
 # ---------------------------------------------------------------------------
