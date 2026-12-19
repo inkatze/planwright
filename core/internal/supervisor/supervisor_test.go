@@ -139,6 +139,20 @@ func fixture(mode string) int {
 	case "sleep":
 		signal.Ignore(syscall.SIGTERM)
 		hang()
+	case "escape":
+		self, err := os.Executable()
+		if err != nil {
+			return 4
+		}
+		child := exec.CommandContext(context.Background(), self)
+		child.Env = append(os.Environ(), fixtureEnv+"=sleep")
+		child.Stdout = os.Stdout
+		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if child.Start() != nil {
+			return 4
+		}
+		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{child.Process.Pid}})
+		hang()
 	}
 	return 0
 }
@@ -250,6 +264,28 @@ func TestStopEndsTheWholeGroup(t *testing.T) {
 	}
 	for _, pid := range got {
 		gone(pid)
+	}
+}
+
+// A process that left the worker's group, still holding its output open,
+// does not keep stop from returning once the group is killed. A stop that
+// never returns hangs the test, as gone does.
+func TestStopReturnsPastAnEscapedHolderOfTheOutput(t *testing.T) {
+	pids := make(chan []int, 1)
+	w, _ := start(t, launched(t), "escape", func(line []byte) {
+		var f frame
+		if json.Unmarshal(line, &f) == nil && len(f.PIDs) > 0 {
+			pids <- f.PIDs
+		}
+	})
+	escaped := (<-pids)[0]
+	t.Cleanup(func() {
+		if err := syscall.Kill(escaped, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Error(err)
+		}
+	})
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
 	}
 }
 

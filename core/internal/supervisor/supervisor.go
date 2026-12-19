@@ -60,6 +60,7 @@ type Worker struct {
 	// write is the one writer's lock: a frame goes out whole before the next.
 	write sync.Mutex
 	in    io.WriteCloser
+	out   io.Closer
 
 	// run tells this run's turn items from an earlier run's under the same
 	// session: an item id already stored is not stored again.
@@ -103,7 +104,7 @@ func Start(ctx context.Context, o Options) (*Worker, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("supervisor: starting the worker: %w", err)
 	}
-	w := &Worker{o: o, cmd: cmd, in: in, run: hex.EncodeToString(run), done: make(chan struct{})}
+	w := &Worker{o: o, cmd: cmd, in: in, out: out, run: hex.EncodeToString(run), done: make(chan struct{})}
 	go w.read(context.WithoutCancel(ctx), out)
 	return w, nil
 }
@@ -267,6 +268,16 @@ func (w *Worker) Stop() error {
 		case <-w.o.Clock.After(w.o.Grace):
 		}
 		errs = append(errs, signal(syscall.SIGKILL))
+		// A process that left the group can still hold the worker's output
+		// open, so its end never reaches the reader: past the grace, the read
+		// end is closed under it.
+		select {
+		case <-w.done:
+		case <-w.o.Clock.After(w.o.Grace):
+			if err := w.out.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+				errs = append(errs, err)
+			}
+		}
 		<-w.done
 		w.write.Lock()
 		// Waiting for the process closed it already.
