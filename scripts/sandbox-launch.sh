@@ -51,8 +51,11 @@ case $kind in worker | mission-control) ;; *) usage ;; esac
 
 # Read from the plugin's default and the operator's own overlay only: a
 # worker writes its worktree's repo-tracked and machine-local files, and
-# reading them would let it switch the sandbox off for its next launch.
-on=$(cd -- "$worktree" && env -u PLANWRIGHT_LOCAL_CONFIG PLANWRIGHT_REPO_ROOT=none /bin/sh "$script_dir/resolve-config-knob.sh" \
+# reading them would let it switch the sandbox off for its next launch. The
+# variables that would point the default or the overlay elsewhere are
+# dropped too, so both are found from this plugin's own install.
+on=$(cd -- "$worktree" && env -u PLANWRIGHT_LOCAL_CONFIG -u PLANWRIGHT_CONFIG_DEFAULTS -u PLANWRIGHT_ADOPTER_OVERLAY \
+  -u CLAUDE_PLUGIN_DATA PLANWRIGHT_REPO_ROOT=none /bin/sh "$script_dir/resolve-config-knob.sh" \
   --key core_sandbox_launch --type enum --values 'off on' --fallback off --degrade off </dev/null) || on=off
 [ "$on" = on ] || exit 3
 # The scratch is where the session's TMPDIR points; the profile writes there.

@@ -40,6 +40,7 @@ cat >"$tree/scripts/resolve-config-knob.sh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" >"$SANDBOX_TEST_KNOB_ARGS"
 printf 'repo_root=%s\nlocal_config=%s\n' "${PLANWRIGHT_REPO_ROOT-<unset>}" "${PLANWRIGHT_LOCAL_CONFIG-<unset>}" >>"$SANDBOX_TEST_KNOB_ARGS"
+printf 'moved=%s|%s|%s\n' "${PLANWRIGHT_CONFIG_DEFAULTS-<unset>}" "${PLANWRIGHT_ADOPTER_OVERLAY-<unset>}" "${CLAUDE_PLUGIN_DATA-<unset>}" >>"$SANDBOX_TEST_KNOB_ARGS"
 printf '%s\n' "${SANDBOX_TEST_SETTING:-off}"
 EOF
 export SANDBOX_TEST_KNOB_ARGS="$tmp/knob-args"
@@ -71,12 +72,15 @@ run_l() {
 # As merged, the setting is off: no launch asks the core, and nothing is
 # written.
 unset SANDBOX_TEST_SETTING
-PLANWRIGHT_LOCAL_CONFIG="$tmp/wt/.claude/planwright.local.yml" run_l
+PLANWRIGHT_LOCAL_CONFIG="$tmp/wt/.claude/planwright.local.yml" PLANWRIGHT_CONFIG_DEFAULTS="$tmp/wt/d.yml" \
+  PLANWRIGHT_ADOPTER_OVERLAY="$tmp/wt/o" CLAUDE_PLUGIN_DATA="$tmp/wt/p" run_l
 # A worker writes its worktree's config files, so the setting is never read
 # from them: the repository's layers are left out and no machine-local file
 # a caller names is read.
 grep -qx 'repo_root=none' "$SANDBOX_TEST_KNOB_ARGS" || fail "the setting was read with the worktree's layers: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
 grep -qx 'local_config=<unset>' "$SANDBOX_TEST_KNOB_ARGS" || fail "the setting was read with a named machine-local file: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
+# Nor from a default or an overlay an inherited variable points elsewhere.
+grep -qx 'moved=<unset>|<unset>|<unset>' "$SANDBOX_TEST_KNOB_ARGS" || fail "the setting was read through a moved default or overlay: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
 [ "$rc" = 3 ] || fail "setting off: exit $rc, want 3"
 [ ! -e "$SANDBOX_TEST_ARGS" ] || fail "setting off: the core was asked"
 [ ! -s "$tmp/out" ] || fail "setting off: printed $(cat "$tmp/out")"
