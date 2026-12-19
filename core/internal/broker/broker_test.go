@@ -21,16 +21,19 @@ func scope(t *testing.T) Scope {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc := Scope{Worktree: filepath.Join(tmp, "wt"), Scratch: filepath.Join(tmp, "scratch"), Home: filepath.Join(tmp, "home")}
-	for _, d := range []string{sc.Worktree, sc.Scratch, filepath.Join(sc.Home, ".config", "gh")} {
+	sc := Scope{Worktree: filepath.Join(tmp, "wt"), Scratch: filepath.Join(tmp, "scratch")}
+	for _, d := range []string{sc.Worktree, sc.Scratch, filepath.Join(home(sc), ".config", "gh")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	put(t, filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), "oauth_token: secret")
+	put(t, filepath.Join(home(sc), ".config", "gh", "hosts.yml"), "oauth_token: secret")
 	put(t, filepath.Join(sc.Worktree, "out.txt"), "test output")
 	return sc
 }
+
+// home is the session's home directory beside its worktree and scratch.
+func home(sc Scope) string { return filepath.Join(filepath.Dir(sc.Worktree), "home") }
 
 func put(t *testing.T, path, body string) {
 	t.Helper()
@@ -136,7 +139,7 @@ func TestWhatTheBrokerRefuses(t *testing.T) {
 		"an unknown verb":          {Args: []string{"rm", "-rf"}, Cwd: sc.Worktree},
 		"no verb":                  {Cwd: sc.Worktree},
 		"another worktree":         {Args: []string{"--worktree", sc.Scratch, "list"}, Cwd: sc.Worktree},
-		"a directory outside":      {Args: []string{"list"}, Cwd: sc.Home},
+		"a directory outside":      {Args: []string{"list"}, Cwd: home(sc)},
 		"a variable outside":       {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_SECRET_SCREEN_TOOL": "/tmp/x"}},
 		"a path variable":          {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PATH": "/tmp"}},
 		"another worktree's steps": {Args: []string{"list"}, Cwd: sc.Worktree, Env: map[string]string{"PLANWRIGHT_STEP_WORKTREE": sc.Scratch}},
@@ -195,16 +198,16 @@ func TestAPlantedFIFOIsRefusedNotWaitedOn(t *testing.T) {
 func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 	sc := scope(t)
 	for _, link := range []string{"link.txt", "-x"} {
-		if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(sc.Worktree, link)); err != nil {
+		if err := os.Symlink(filepath.Join(home(sc), ".config", "gh", "hosts.yml"), filepath.Join(sc.Worktree, link)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, args := range [][]string{
 		{"excerpt", "-x"},
-		{"write", "--excerpt-file", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
+		{"write", "--excerpt-file", filepath.Join(home(sc), ".config", "gh", "hosts.yml")},
 		{"write", "--excerpt-file", "link.txt"},
 		{"write", "--excerpt-file", "../home/.config/gh/hosts.yml"},
-		{"excerpt", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
+		{"excerpt", filepath.Join(home(sc), ".config", "gh", "hosts.yml")},
 	} {
 		_, err := accept(t, Request{Args: args, Cwd: sc.Worktree}, sc)
 		if !errors.Is(err, ErrRefused) {
@@ -369,14 +372,14 @@ func TestARequestNobodyServesFails(t *testing.T) {
 func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 	sc := scope(t)
 	spool := filepath.Join(sc.Scratch, "records")
-	outside := filepath.Join(sc.Home, "outside")
+	outside := filepath.Join(home(sc), "outside")
 	for _, d := range []string{spool, outside} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	id := strings.Repeat("a", 32)
-	if err := os.Symlink(filepath.Join(sc.Home, ".config", "gh", "hosts.yml"), filepath.Join(spool, id+".req")); err != nil {
+	if err := os.Symlink(filepath.Join(home(sc), ".config", "gh", "hosts.yml"), filepath.Join(spool, id+".req")); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
