@@ -484,7 +484,25 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 	if got, _ := classes(f, row, `echo x > mise.toml`); !got[ClassSecret] {
 		t.Errorf("a redirect into mise.toml: want %s, got %v", ClassSecret, got)
 	}
-	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs"} {
+	// Every file mise reads its configuration or its tasks from redefines what
+	// `mise run` runs, so each asks as mise.toml does.
+	for _, p := range []string{
+		"/w/unit/.mise.toml", "/w/unit/mise.local.toml", "/w/unit/.mise.local.toml", "/w/unit/mise.ci.toml",
+		"/w/unit/.mise.ci.local.toml", "/w/unit/mise/config.toml", "/w/unit/.mise/config.toml",
+		"/w/unit/mise/config.local.toml", "/w/unit/.config/mise.toml", "/w/unit/.config/mise/config.toml",
+		"/w/unit/.config/mise/conf.d/extra.toml", "/w/unit/mise/conf.d/extra.toml", "/w/unit/.tool-versions",
+		"/w/unit/.mise/tasks/test", "/w/unit/mise/tasks/build/x.sh", "/w/unit/mise-tasks/test",
+		"/w/unit/.mise-tasks/lint", "/w/unit/.config/mise/tasks/test", "/w/unit/sub/.MISE.TOML",
+	} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
+		got, certain := classesOf(f.Classify(row, c))
+		if !got[ClassSecret] || certain {
+			t.Errorf("a Write to %s: want an uncertain %s hit, got %v, certain %v", p, ClassSecret, got, certain)
+		}
+	}
+	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs",
+		"/w/unit/mise/README.md", "/w/unit/docs/mise-tasks.md", "/w/unit/mise.toml.example"} {
 		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
 		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
 			t.Errorf("a Write to %s reached the floor: %v", p, hs)

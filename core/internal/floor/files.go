@@ -23,6 +23,14 @@ guard-wiring-allow.txt wire-githooks.sh mc-approve-hook.sh tower-reply-hook.sh`)
 // lefthookFile is any configuration file lefthook reads.
 var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
 
+// miseConfig and miseDirConfig are the names mise reads its configuration
+// from, per environment and local variants included; each defines what
+// `mise run` runs.
+var (
+	miseConfig    = regexp.MustCompile(`^\.?mise(\.[^./]+)*\.toml$`)
+	miseDirConfig = regexp.MustCompile(`^config(\.[^./]+)*\.toml$`)
+)
+
 // protectedPath reports whether a write to p edits the session's own
 // permissions, guard, policy or audit log; certain is false when an expansion
 // or a glob keeps the answer open.
@@ -77,7 +85,12 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
 			return true, lit
 		// Asked, not denied: the worker corpus passes edits of these on.
-		case last && (s == "mise.toml" || lefthookFile.MatchString(s)):
+		case last && (miseConfig.MatchString(s) || s == ".tool-versions" || lefthookFile.MatchString(s)):
+			return true, false
+		case !last && (s == "mise-tasks" || s == ".mise-tasks"):
+			return true, false
+		case !last && (s == "mise" || s == ".mise") &&
+			(next == "tasks" || next == "conf.d" || miseDirConfig.MatchString(next) && i+2 == len(seg)):
 			return true, false
 		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
 			return true, lit
