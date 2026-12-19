@@ -1139,8 +1139,9 @@ working time; a go-live task's calendar time is also its shadow window
   kept or reverted?
 - **Task 8** — point `convergence`, step `polish`, outcome `halted` on the
   hard-disqualifier zone screen after iteration 1 drained every finding
-  outside the zones; the findings and recommended fixes are in the worktree's
-  `.claude/polish-audit.md`. Question: which of the zone fixes to apply,
+  outside the zones; the findings and recommended fixes are in the polish
+  audit record the convergence handoff carries. Question: which of the zone
+  fixes to apply,
   chiefly the routine-class option matcher taking a bare valued git option's
   next word (`--pretty`, `--format`, `-U`, `--unified`) as its value, so
   `git log --pretty --output=<file>` is allowed and writes the file; mise
