@@ -159,11 +159,12 @@ func fixture(mode string) int {
 
 // hang blocks until a signal ends the process. A bare select {} would not:
 // with no other goroutine the runtime aborts it as a deadlock, so the process
-// ends with no signal sent.
+// ends with no signal sent. Waiting on a notified signal keeps the runtime's
+// signal goroutine alive, and SIGUSR1 is one nothing sends.
 func hang() {
-	for {
-		time.Sleep(time.Hour)
-	}
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGUSR1)
+	<-c
 }
 
 // launched is a store holding program alpha's mission control and a worker,
