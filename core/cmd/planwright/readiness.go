@@ -25,9 +25,9 @@ import (
 // exitNotReady is a verdict that is not ready, as the shell paths' own.
 const exitNotReady = 4
 
-// judgeDeadline bounds one judgement, its forge and store reads and the
-// settings resolver included: a shell path waits on it, in shadow too. Past
-// it the computation could not run.
+// judgeDeadline bounds one judgement, the checkout lookup, its forge and
+// store reads and the settings resolver included: a shell path waits on it,
+// in shadow too. Past it the computation could not run.
 var judgeDeadline = 2 * time.Minute
 
 const readinessUsage = "usage: planwright readiness verdict --repo <owner/name> --pr <n>\n" +
@@ -100,14 +100,14 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 		fmt.Fprintln(errw, "planwright: readiness:", err)
 		return exitFailed
 	}
-	top, common, err := checkout(ctx)
-	if err != nil {
-		return fail(err)
-	}
 	if mode == "judge" {
 		bounded, cancel := context.WithTimeout(ctx, judgeDeadline)
 		defer cancel()
 		ctx = bounded
+	}
+	top, common, err := checkout(ctx)
+	if err != nil {
+		return fail(err)
 	}
 	root := os.Getenv("PLANWRIGHT_ROOT")
 	if root == "" {

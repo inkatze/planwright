@@ -290,6 +290,15 @@ func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "its deadline passed: signal: killed") {
 		t.Errorf("a read killed at the deadline names it: exit %d, %q", rc, out)
 	}
+	hung := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hung, "git"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil { //nolint:gosec // G306: an executable stub
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", hung+string(os.PathListSeparator)+os.Getenv("PATH"))
+	start = time.Now()
+	if rc, _, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"); rc == exitOK || time.Since(start) > 3*time.Second {
+		t.Errorf("a checkout lookup that hangs is bounded too: exit %d after %s", rc, time.Since(start))
+	}
 }
 
 // The mark is left without following a link planted at its path, a mark that
