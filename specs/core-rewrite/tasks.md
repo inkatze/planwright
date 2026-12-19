@@ -1,7 +1,7 @@
 # Core rewrite — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-18
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -375,10 +375,26 @@ working time; a go-live task's calendar time is also its shadow window
   it would have returned; the check live after a clean closed window; the
   slice report.
 - **Done when:** the shadow record shows a clean closed window at the slice's
-  configured length; the must-allow set passes (Task 1.2); once it decides
+  configured length, judged on the check's own code and rules (REQ-H1.11);
+  the must-allow set passes (Task 1.2); once it decides
   live, its slice report is recorded (REQ-G1.9).
-- **Dependencies:** Task 5.1, Task 1.2
-- **Citations:** D-25, D-33 · REQ-E1.11, REQ-G1.9, REQ-H1.5, REQ-H1.6
+- **Dependencies:** Task 5.1, Task 1.2, Task 5.3
+- **Citations:** D-25, D-33, D-48 · REQ-E1.11, REQ-G1.9, REQ-H1.5, REQ-H1.6,
+  REQ-H1.11
+- **Estimated effort:** half day
+
+### Task 5.3 — A slice's window keys on its own code
+
+- **Deliverables:** The live-switch mechanism judging each slice on the
+  version REQ-H1.11 defines, in place of the executable's build: the
+  registration's package field, the package's embedded digest of its own
+  files (D-48), and the question check registered with its own package; the
+  live-switch and shadow-hook docs' accounts of a changed check and of an
+  upgrade following.
+- **Done when:** REQ-H1.11's test-spec fixtures pass; no session's outcome
+  changed.
+- **Dependencies:** Task 1.5, Task 5.1
+- **Citations:** D-48, D-25, D-33 · REQ-H1.5, REQ-H1.11
 - **Estimated effort:** half day
 
 ### Task 6 — Typed verbs for outward acts and the resolved-ref push check
@@ -1174,8 +1190,8 @@ working time; a go-live task's calendar time is also its shadow window
   **Gate:** GATE(when: task 9 completed).
   Citations: D-22, D-3.
 
-- **Task 1.1's direction beyond the signed text, for the next batched
-  amendment.** The operator's direction on resuming Task 1.1 (hub call under
+- **Task 1.1's direction beyond the signed text, for amendment 6.** The
+  operator's direction on resuming Task 1.1 (hub call under
   r-128) goes past D-20 and REQ-B1.8 in two places: "check the stream-json
   init event, which arrives before the first tool runs: retire a worker whose
   init event lacks the planwright@planwright plugin or its skills, raising an
@@ -1183,9 +1199,10 @@ working time; a go-live task's calendar time is also its shadow window
   one-shot and tower launches waiting for the core supervisor; and "require
   the stand-down path to be a real planwright install, not any plugin named
   planwright". Task 1.1 builds both; requirements and design record them at
-  core-rewrite's next batched amendment. Deferred because: contract text
-  changes only through the amendment ritual. Confidence: high.
-  **Gate:** GATE(when: core-rewrite's next amendment is signed off).
+  core-rewrite's amendment 6, which amendment 7 does not replace. Deferred
+  because: contract text changes only through the amendment ritual.
+  Confidence: high.
+  **Gate:** GATE(when: core-rewrite's amendment 6 is signed off).
   Citations: D-20 · REQ-B1.8.
 
 ## Out of scope
