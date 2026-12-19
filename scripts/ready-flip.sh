@@ -1135,8 +1135,10 @@ CORE_DEFECTS=''
 pred_core() {
   local common mark=0 out rc args=() ci='' first verdict cond why
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
-  # Any entry is the mark, a dangling link included, as the core reads it.
-  if [ -n "$common" ] && { [ -e "$common/planwright-core/readiness-live" ] || [ -L "$common/planwright-core/readiness-live" ]; }; then
+  # Any entry is the mark, a dangling link included, as the core reads it,
+  # and a mark directory that cannot be searched may hold one.
+  if [ -n "$common" ] && { [ -e "$common/planwright-core/readiness-live" ] || [ -L "$common/planwright-core/readiness-live" ] ||
+    { [ -d "$common/planwright-core" ] && [ ! -x "$common/planwright-core" ]; }; }; then
     mark=1
   fi
   case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac

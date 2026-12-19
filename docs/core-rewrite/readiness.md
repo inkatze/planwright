@@ -110,7 +110,8 @@ cannot be read, the switch is on for one program and the session's row,
 which names its program, cannot be read or is missing, or the core cannot
 run) is a not-ready answer rather than a silent fallback. A switch read as
 off everywhere is off, mark or none, so turning it back off is honoured. The core and both callers
-read any entry at the mark's path, a dangling link included, as the mark.
+read any entry at the mark's path, a dangling link included, as the mark,
+and a mark directory that cannot be searched as holding it.
 The core creates it exclusively and never through a link, and warns when it
 cannot. The callers then add the verdict to their own: `ready-flip.sh` as
 the `core-readiness` predicate, its defects reported on stderr and never in

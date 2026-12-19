@@ -198,6 +198,19 @@ run_helper flip --spec specs/demo --task 1
 check "a dangling link: not flipped (exit 4)" [ "$CODE" = 4 ]
 check "a dangling link: no flip call" [ "$(calls 'pr ready')" = 0 ]
 
+echo "# a mark directory that cannot be searched is read as holding the mark"
+if [ "$(id -u)" != 0 ]; then
+  fixture
+  set_policy unit-owner
+  mark
+  chmod 000 "$F/wt/.git/planwright-core"
+  CORE_RC=1 core
+  run_helper flip --spec specs/demo --task 1
+  chmod 700 "$F/wt/.git/planwright-core"
+  check "unsearchable: not flipped (exit 4)" [ "$CODE" = 4 ]
+  check "unsearchable: no flip call" [ "$(calls 'pr ready')" = 0 ]
+fi
+
 echo "# a decided checkout never flips when the core cannot even be asked"
 fixture
 set_policy unit-owner

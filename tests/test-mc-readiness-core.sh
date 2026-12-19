@@ -165,6 +165,16 @@ expect_out "a dangling link: named" "fail${tab}core${tab}the core readiness comp
 rm -f "$repo/.git/planwright-core/readiness-live"
 mkdir -p "$repo/.git/planwright-core" && : >"$repo/.git/planwright-core/readiness-live"
 
+echo "# a mark directory that cannot be searched is read as holding the mark"
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$repo/.git/planwright-core"
+  CORE_RC=1 core
+  check_pr --worktree "$repo"
+  chmod 700 "$repo/.git/planwright-core"
+  expect_rc "unsearchable: not ready" 4
+  expect_out "unsearchable: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before and could not run now"
+fi
+
 echo "# a decided checkout never passes when the core cannot even be asked"
 no_ready_line() { ! printf '%s\n' "$OUT" | grep -q "^ready${tab}"; }
 # The walk reads its step records through the launcher and collect refuses a

@@ -248,6 +248,26 @@ func TestTheMarkAnswersOnlyForAnUnknownSwitch(t *testing.T) {
 	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK || out.String() != "switch\toff\n" {
 		t.Errorf("unknown with no mark: exit %d, %q", rc, out.String())
 	}
+	notDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(notDir, "planwright-core"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if rc := judged(&out, &errw, notDir, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK || out.String() != "switch\toff\n" {
+		t.Errorf("no mark directory, a file in its place: exit %d, %q", rc, out.String())
+	}
+	if os.Geteuid() == 0 {
+		return
+	}
+	if err := os.Chmod(filepath.Dir(mark), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(mark), 0o700) })
+	out.Reset()
+	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK ||
+		!strings.HasPrefix(out.String(), "switch\tlive\nverdict\tnot-ready\t") {
+		t.Errorf("a mark directory that cannot be searched: exit %d, %q", rc, out.String())
+	}
 }
 
 // switchOn turns the readiness slice on in the fixture's store.

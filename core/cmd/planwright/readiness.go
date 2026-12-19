@@ -153,7 +153,7 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 // decides, else `switch<TAB>live` and the verdict. A failure with the switch
 // read as off is only warned of, mark or none, so a switch turned back off is
 // honoured; with its state unknown, a checkout the computation has decided in
-// before reads it as live and not ready.
+// before, or whose mark cannot be looked for, reads it as live and not ready.
 func judged(out, errw io.Writer, common string, live readiness.Switched, v readiness.Verdict, err error) int {
 	mark := filepath.Join(common, liveMark)
 	if err != nil {
@@ -164,7 +164,7 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 		fmt.Fprintln(out, "switch\toff")
 		return exitOK
 	case readiness.SwitchUnknown:
-		if _, serr := os.Lstat(mark); serr != nil {
+		if _, serr := os.Lstat(mark); errors.Is(serr, os.ErrNotExist) || errors.Is(serr, syscall.ENOTDIR) {
 			fmt.Fprintln(out, "switch\toff")
 			return exitOK
 		}
