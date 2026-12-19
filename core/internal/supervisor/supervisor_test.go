@@ -130,12 +130,21 @@ func fixture(mode string) int {
 			return 4
 		}
 		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{os.Getpid(), child.Process.Pid}})
-		select {}
+		hang()
 	case "sleep":
 		signal.Ignore(syscall.SIGTERM)
-		select {}
+		hang()
 	}
 	return 0
+}
+
+// hang blocks until a signal ends the process. A bare select {} would not:
+// with no other goroutine the runtime aborts it as a deadlock, so the process
+// ends with no signal sent.
+func hang() {
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 // launched is a store holding program alpha's mission control and a worker,
