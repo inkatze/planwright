@@ -735,16 +735,20 @@ echo "ok: r21 a signal while the open marker is made clears it"
 # ---------------------------------------------------------------------------
 mkdir -p "$tmp/r22bin"
 # A claim of the marker as timed out holds on after the rename, so the
-# interrupt lands between the watchdog's claim and its kill. The hold outlasts
-# any late signal on a loaded host: one landing after the kill would let r22b
-# pass without the watchdog ignoring the hangup.
+# interrupt lands between the watchdog's claim and its kill. The hold ends only
+# once the case has sent its signal (R22_GO), so a signal landing after the
+# kill cannot let r22b pass without the watchdog ignoring the hangup.
 cat >"$tmp/r22bin/mv" <<EOF
 #!/bin/sh
 $(command -v mv) "\$@" || exit
-case "\$2" in
+case "\$*" in
   */.frame.open.*.t)
     trap '' INT HUP TERM QUIT
-    exec sleep 10
+    i=0
+    while [ ! -e "\$R22_GO" ] && [ "\$i" -lt 300 ]; do
+      sleep 0.1
+      i=\$((i + 1))
+    done
     ;;
 esac
 EOF
@@ -752,10 +756,11 @@ chmod +x "$tmp/r22bin/mv"
 home="$tmp/h22"
 w=$(stub_worker "$home" sjr22)
 make_readerless "$w/in.fifo"
-spawn_verb r22 "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22 "$req_perm" --allow
+spawn_verb r22 "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" "R22_GO=$tmp/r22.go" -- answer sjr22 "$req_perm" --allow
 poll_until --deadline 30 --what 'the watchdog to claim the marker' -- marker_there "$w" .t \
   || fail "r22: the watchdog never claimed the marker"
 kill -INT -- "-$verb_job" 2>/dev/null
+: >"$tmp/r22.go"
 await_verb r22
 release_writer
 [ "$(journal_reads "$w")" = pending ] || fail "r22: the request must stay pending, journal reads: $(journal_reads "$w")"
@@ -772,10 +777,11 @@ echo "ok: r22 an interrupt between the watchdog's claim and its kill ends the an
 home="$tmp/h22b"
 w=$(stub_worker "$home" sjr22b)
 make_readerless "$w/in.fifo"
-spawn_verb r22b "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" -- answer sjr22b "$req_perm" --allow
+spawn_verb r22b "$home" "$tmp" "$knob" "PATH=$tmp/r22bin:$PATH" "R22_GO=$tmp/r22b.go" -- answer sjr22b "$req_perm" --allow
 poll_until --deadline 30 --what 'the watchdog to claim the marker' -- marker_there "$w" .t \
   || fail "r22b: the watchdog never claimed the marker"
 kill -HUP -- "-$verb_job" 2>/dev/null
+: >"$tmp/r22b.go"
 await_verb r22b
 release_writer
 [ "$(journal_reads "$w")" = pending ] || fail "r22b: the request must stay pending, journal reads: $(journal_reads "$w")"
