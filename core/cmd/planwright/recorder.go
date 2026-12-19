@@ -30,8 +30,9 @@ const (
 	storeSnapshots   = 7
 )
 
-// The seams a test stands in for: the running executable, the clock the
-// shell bodies read, and the replacing of this process by one of them.
+// The seams a test stands in for: the running executable, the host's clock
+// (what the shell bodies read, and what the record broker's and the sandbox
+// probe's waits run on), and the replacing of this process by one of them.
 var (
 	executable                 = os.Executable
 	bodyClock      clock.Clock = clock.Real{}

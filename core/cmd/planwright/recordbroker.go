@@ -58,7 +58,7 @@ func recordRequest(ctx context.Context, spool string, args []string, out, errw i
 	// A signal ends the wait through its context, so the request is taken
 	// back rather than left for the broker to run after a retry.
 	if sig := interrupted(ctx, func(c context.Context) {
-		res, err = broker.Send(c, spool, broker.Request{Args: args, Env: env, Cwd: cwd}, brokerPoll, requestLimit)
+		res, err = broker.Send(c, bodyClock, spool, broker.Request{Args: args, Env: env, Cwd: cwd}, brokerPoll, requestLimit)
 	}); sig != nil {
 		fmt.Fprintln(errw, "step-record.sh: interrupted while the record broker held the call")
 		if sig == syscall.SIGHUP {
@@ -139,15 +139,18 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	ctx, unsignal := signal.NotifyContext(ctx, notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)...)
 	defer unsignal()
 	serving, stop := context.WithCancel(ctx)
-	defer stop()
+	watched := make(chan struct{})
+	defer func() {
+		stop()
+		<-watched
+	}()
 	go func() {
-		tick := time.NewTicker(brokerWatch)
-		defer tick.Stop()
+		defer close(watched)
 		for {
 			select {
 			case <-serving.Done():
 				return
-			case <-tick.C:
+			case <-bodyClock.After(brokerWatch):
 				if sessionParent() != *session {
 					stop()
 					return
@@ -160,7 +163,7 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	// session, so a broker that failed to start stops the launch at once
 	// rather than every record call waiting out its limit.
 	ready := func() error { return os.WriteFile(filepath.Join(sp, brokerReady), nil, 0o600) }
-	err = broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn, Ready: ready}, func(ctx context.Context, c broker.Call) broker.Response {
+	err = broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn, Ready: ready, Clock: bodyClock}, func(ctx context.Context, c broker.Call) broker.Response {
 		return runRecord(ctx, clk, c)
 	})
 	if serving.Err() != nil {

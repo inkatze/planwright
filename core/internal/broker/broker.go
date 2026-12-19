@@ -23,6 +23,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
 // ExitRefused is the exit of a request the broker refused: the record
@@ -243,6 +245,8 @@ type Serving struct {
 	// finds none doubles it, up to Idle.
 	Poll, Idle time.Duration
 	Warn       func(error)
+	// Clock is what the waits and a request's deadline are read on.
+	Clock clock.Clock
 	// Ready is called once the spool is held and serving starts.
 	Ready func() error
 }
@@ -283,7 +287,7 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(wait):
+		case <-sv.Clock.After(wait):
 		}
 	}
 }
@@ -304,7 +308,7 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serv
 			continue
 		}
 		found = true
-		res := answer(ctx, root, e.Name(), sc, tmp, run)
+		res := answer(ctx, root, e.Name(), sc, tmp, sv.Clock, run)
 		if err := reply(root, id, res); err != nil && sv.Warn != nil {
 			sv.Warn(fmt.Errorf("the answer to request %s: %w", id, err))
 		}
@@ -314,7 +318,7 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serv
 
 // answer reads one request, takes it from the spool, and runs it or says
 // why not.
-func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, run func(context.Context, Call) Response) Response {
+func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp string, clk clock.Clock, run func(context.Context, Call) Response) Response {
 	b, err := readRegular(root, name)
 	_ = root.Remove(name)
 	var r Request
@@ -322,7 +326,7 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 		err = json.Unmarshal(b, &r)
 	}
 	var c Call
-	if err == nil && !time.Now().Before(r.Deadline) {
+	if err == nil && !clk.Now().Before(r.Deadline) {
 		// The call gave up on this answer, and may be made again: running it
 		// now would write its record twice.
 		err = refused("the call stopped waiting for this answer")
@@ -343,7 +347,7 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 	}
 	// The call ends when its caller stops waiting: a body stalled on a file
 	// the session planted holds the serial broker no longer than that.
-	bounded, cancel := context.WithDeadline(ctx, r.Deadline)
+	bounded, cancel := clock.Within(ctx, clk, r.Deadline.Sub(clk.Now()))
 	defer cancel()
 	return run(bounded, c)
 }
@@ -403,8 +407,8 @@ func nonce() string {
 
 // Send leaves r in spool and waits, polling every poll, for its answer, at
 // most limit.
-func Send(ctx context.Context, spool string, r Request, poll, limit time.Duration) (Response, error) {
-	deadline := time.Now().Add(limit)
+func Send(ctx context.Context, clk clock.Clock, spool string, r Request, poll, limit time.Duration) (Response, error) {
+	deadline := clk.Now().Add(limit)
 	r.Deadline = deadline
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -428,7 +432,7 @@ func Send(ctx context.Context, spool string, r Request, poll, limit time.Duratio
 			}
 			return out, nil
 		}
-		if time.Now().After(deadline) {
+		if clk.Now().After(deadline) {
 			_ = os.Remove(filepath.Join(spool, id+".req"))
 			return Response{}, fmt.Errorf("no record broker answered within %s; the session's launch starts one beside it", limit)
 		}
@@ -439,7 +443,7 @@ func Send(ctx context.Context, spool string, r Request, poll, limit time.Duratio
 			// recall.
 			_ = os.Remove(filepath.Join(spool, id+".req"))
 			return Response{}, ctx.Err()
-		case <-time.After(poll):
+		case <-clk.After(poll):
 		}
 	}
 }

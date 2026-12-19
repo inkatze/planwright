@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,22 +105,22 @@ func TestAStepRecordCallGoesThroughTheBroker(t *testing.T) {
 func TestTheBrokerEndsWithItsSession(t *testing.T) {
 	b := newBroker(t)
 	done, exit := b.serve(t)
-	select {
-	case rc := <-exit:
-		t.Fatalf("the broker exited %d while its session lived", rc)
-	case <-time.After(50 * time.Millisecond):
-	}
-	if _, err := os.Stat(filepath.Join(b.spool, brokerReady)); err != nil {
-		t.Errorf("the serving broker left no ready mark: %v", err)
+	// The ready mark comes once serving starts; a broker that never serves
+	// runs into the test's own time limit.
+	for {
+		if _, err := os.Stat(filepath.Join(b.spool, brokerReady)); err == nil {
+			break
+		}
+		select {
+		case rc := <-exit:
+			t.Fatalf("the broker exited %d while its session lived", rc)
+		default:
+		}
+		runtime.Gosched()
 	}
 	done()
-	select {
-	case rc := <-exit:
-		if rc != exitOK {
-			t.Errorf("the broker exited %d", rc)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the broker outlived its session")
+	if rc := <-exit; rc != exitOK {
+		t.Errorf("the broker exited %d", rc)
 	}
 }
 

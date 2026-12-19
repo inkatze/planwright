@@ -67,7 +67,7 @@ func detectHost() sandbox.Host {
 // whose sandbox cannot start (a kernel or an AppArmor policy refusing user
 // namespaces) is found before the session is launched.
 func probeSandbox(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, probeLimit)
+	ctx, cancel := clock.Within(ctx, bodyClock, probeLimit)
 	defer cancel()
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

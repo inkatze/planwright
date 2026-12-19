@@ -7,7 +7,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/floor"
@@ -258,16 +257,14 @@ func TestDiscoverSkipsAPlantedFIFO(t *testing.T) {
 		}
 		got := make(chan Session, 1)
 		go func() { got <- Discover(wt) }()
-		select {
-		case s := <-got:
-			switch {
-			case fifoCommon && (s.Worktree != wt || s.CommonDir != gd || len(s.Siblings) != 0):
-				t.Errorf("with a FIFO commondir, Discover = %+v", s)
-			case !fifoCommon && (s.CommonDir != common || len(s.Siblings) != 1 || s.Siblings[0].GitDir != planted || s.Siblings[0].Worktree != ""):
-				t.Errorf("with a FIFO sibling pointer, Discover = %+v", s)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("Discover waited on a planted FIFO (commondir %v)", fifoCommon)
+		// A Discover that waited on the FIFO runs into the test's own time
+		// limit.
+		s := <-got
+		switch {
+		case fifoCommon && (s.Worktree != wt || s.CommonDir != gd || len(s.Siblings) != 0):
+			t.Errorf("with a FIFO commondir, Discover = %+v", s)
+		case !fifoCommon && (s.CommonDir != common || len(s.Siblings) != 1 || s.Siblings[0].GitDir != planted || s.Siblings[0].Worktree != ""):
+			t.Errorf("with a FIFO sibling pointer, Discover = %+v", s)
 		}
 	}
 }

@@ -6,11 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
 // scope is a session's worktree and scratch under one temporary directory,
@@ -45,7 +48,7 @@ func put(t *testing.T, path, body string) {
 // pending is a list request from sc's worktree whose call still waits.
 func pending(t *testing.T, sc Scope) string {
 	t.Helper()
-	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: time.Now().Add(time.Hour)})
+	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: start.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,16 +65,46 @@ func request(t *testing.T, dir, id, body string) {
 	}
 }
 
-// answered waits for an answer at res, failing the test after a generous
-// limit.
+// answered waits for an answer at res; the test's own time limit ends a
+// wait for one that never comes.
 func answered(t *testing.T, res string) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	for {
 		if _, err := os.Lstat(res); err == nil {
 			return
 		}
+		runtime.Gosched()
 	}
-	t.Fatalf("no answer at %s", res)
+}
+
+var start = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// turning is a clock that stays at start and ends every wait at once, so a
+// polling loop under test turns as fast as the scheduler lets it and no
+// deadline after start ever passes.
+type turning struct{}
+
+func (turning) Now() time.Time { return start }
+
+func (turning) After(time.Duration) <-chan time.Time {
+	runtime.Gosched()
+	c := make(chan time.Time, 1)
+	c <- start
+	return c
+}
+
+// stepping is a clock that ends every wait at once and moves by it, so time
+// passes for a polling loop only as it waits.
+type stepping struct{ f *clock.Fake }
+
+func newStepping() stepping { return stepping{clock.NewFake(start)} }
+
+func (s stepping) Now() time.Time { return s.f.Now() }
+
+func (s stepping) After(d time.Duration) <-chan time.Time {
+	runtime.Gosched()
+	s.f.Advance(d)
+	return s.f.After(0)
 }
 
 func accept(t *testing.T, r Request, sc Scope) (Call, error) {
@@ -183,13 +216,9 @@ func TestAPlantedFIFOIsRefusedNotWaitedOn(t *testing.T) {
 		_, err := Accept(Request{Args: []string{"write", "--excerpt-file", "pipe"}, Cwd: sc.Worktree}, sc, t.TempDir())
 		done <- err
 	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, ErrRefused) {
-			t.Errorf("a FIFO excerpt file was accepted (%v)", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the broker waited on a FIFO excerpt file")
+	// A broker that waited on the FIFO runs into the test's own time limit.
+	if err := <-done; !errors.Is(err, ErrRefused) {
+		t.Errorf("a FIFO excerpt file was accepted (%v)", err)
 	}
 }
 
@@ -247,19 +276,19 @@ func TestARequestRoundTrips(t *testing.T) {
 	var seen []Call
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(_ context.Context, c Call) Response {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}}, func(_ context.Context, c Call) Response {
 			seen = append(seen, c)
 			return Response{Stdout: []byte("000002\n"), Stderr: []byte("note\n"), Code: 0}
 		})
 	}()
-	res, err := Send(t.Context(), spool, Request{Args: []string{"new-run"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
+	res, err := Send(t.Context(), turning{}, spool, Request{Args: []string{"new-run"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(res.Stdout) != "000002\n" || string(res.Stderr) != "note\n" || res.Code != 0 {
 		t.Errorf("the response %+v", res)
 	}
-	res, err = Send(t.Context(), spool, Request{Args: []string{"status"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
+	res, err = Send(t.Context(), turning{}, spool, Request{Args: []string{"status"}, Cwd: sc.Worktree}, time.Millisecond, 5*time.Second)
 	if err != nil || res.Code != ExitRefused || !strings.Contains(string(res.Stderr), "refused") {
 		t.Errorf("a refused request came back %+v (%v)", res, err)
 	}
@@ -291,7 +320,7 @@ func TestAFailedAnswerDoesNotStopTheBroker(t *testing.T) {
 	warned := make(chan error, 1)
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Warn: func(err error) {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Warn: func(err error) {
 			select {
 			case warned <- err:
 			default:
@@ -328,12 +357,12 @@ func TestARequestPastItsDeadlineIsNotRun(t *testing.T) {
 	defer cancel()
 	ran := make(chan Call, 3)
 	go func() {
-		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(_ context.Context, c Call) Response {
+		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}}, func(_ context.Context, c Call) Response {
 			ran <- c
 			return Response{}
 		})
 	}()
-	past, err := json.Marshal(Request{Args: []string{"new-run"}, Cwd: sc.Worktree, Deadline: time.Now().Add(-time.Second)})
+	past, err := json.Marshal(Request{Args: []string{"new-run"}, Cwd: sc.Worktree, Deadline: start.Add(-time.Second)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +391,7 @@ func TestARequestPastItsDeadlineIsNotRun(t *testing.T) {
 // With no broker serving the spool a request fails at its limit.
 func TestARequestNobodyServesFails(t *testing.T) {
 	spool := t.TempDir()
-	_, err := Send(t.Context(), spool, Request{Args: []string{"list"}}, time.Millisecond, 20*time.Millisecond)
+	_, err := Send(t.Context(), newStepping(), spool, Request{Args: []string{"list"}}, time.Millisecond, 20*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "no record broker answered") {
 		t.Errorf("err = %v", err)
 	}
@@ -387,7 +416,7 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 	served := make(chan error, 1)
 	ran := 0
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(context.Context, Call) Response {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}}, func(context.Context, Call) Response {
 			ran++
 			return Response{}
 		})
@@ -441,7 +470,7 @@ func TestAnIdleBrokerBacksOff(t *testing.T) {
 	if got := sv.next(wait, true); got != sv.Poll {
 		t.Errorf("after a request the wait is %v, want %v", got, sv.Poll)
 	}
-	if got := (Serving{Poll: time.Millisecond}).next(time.Millisecond, false); got != time.Millisecond {
+	if got := (Serving{Poll: time.Millisecond, Clock: turning{}}).next(time.Millisecond, false); got != time.Millisecond {
 		t.Errorf("with no idle wait the wait grew to %v", got)
 	}
 }
@@ -450,9 +479,9 @@ func TestAnIdleBrokerBacksOff(t *testing.T) {
 // after a retry.
 func TestACancelledCallTakesItsRequestBack(t *testing.T) {
 	spool := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
-	defer cancel()
-	if _, err := Send(ctx, spool, Request{Args: []string{"list"}}, time.Millisecond, time.Hour); !errors.Is(err, context.DeadlineExceeded) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Send(ctx, turning{}, spool, Request{Args: []string{"list"}}, time.Millisecond, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 	if left, _ := os.ReadDir(spool); len(left) != 0 {
@@ -470,28 +499,35 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	want := time.Now().Add(time.Hour).Round(time.Second)
-	got := make(chan time.Time, 1)
-	go func() {
-		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(c context.Context, _ Call) Response {
-			d, _ := c.Deadline()
-			got <- d
-			return Response{}
-		})
-	}()
-	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: want})
+	clk := clock.NewFake(start)
+	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: start.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The request is in place before the broker's first scan, which runs
+	// before any wait on the fake clock.
 	request(t, spool, strings.Repeat("9", 32), string(b))
-	select {
-	case d := <-got:
-		if !d.Equal(want) {
-			t.Errorf("the call ran until %v, want its request's %v", d, want)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the request was not run")
+	started, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: clk}, func(c context.Context, _ Call) Response {
+			close(started)
+			<-c.Done()
+			close(ended)
+			return Response{}
+		})
+	}()
+	<-started
+	clk.Advance(time.Hour - time.Minute)
+	for range 1000 {
+		runtime.Gosched()
 	}
+	select {
+	case <-ended:
+		t.Fatal("the call ended before its request's deadline")
+	default:
+	}
+	clk.Advance(2 * time.Minute)
+	<-ended
 }
 
 // A spool the session makes unreadable is reported and looked at again, so
@@ -506,7 +542,7 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 	warned := make(chan error, 1)
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Warn: func(err error) {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Warn: func(err error) {
 			select {
 			case warned <- err:
 			default:
@@ -526,8 +562,6 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 		}
 	case err := <-served:
 		t.Fatalf("Serve ended with %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("the unreadable spool was not reported")
 	}
 	if err := os.Chmod(spool, 0o700); err != nil {
 		t.Fatal(err)
