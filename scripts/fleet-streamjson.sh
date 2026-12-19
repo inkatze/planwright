@@ -183,8 +183,9 @@
 # ends the verb with the signal's code only once what the frame did is
 # recorded: before the frame begins, nothing is written and the request stays
 # pending; mid-frame, the frame finishes and the request reads answered. A
-# signal to the verb alone takes effect once the send settles, up to the
-# bound, and the frame may still go out.
+# signal to the verb alone takes effect once the send settles: the open within
+# the bound, a frame already begun once the reader has drained it, however
+# long that takes. The frame may still go out.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
@@ -1243,10 +1244,11 @@ fifo_send_verdict() {
 # without ending the job; never `command exec`, after which bash 3.2 (macOS
 # /bin/sh) spins forever on this job's `exit`.
 #
-# Signals to the caller's group never end it: only the watchdog's or the
-# signal path's KILL does, and each follows a claim. Ended by a group signal
-# between its claim and its first byte, it would have written nothing yet read
-# as a failed write.
+# From its first line, signals to the caller's group no longer end it: only
+# the watchdog's or the signal path's KILL does, each after a claim of its
+# own, or on a marker a close cleared. Ended by a group signal between its
+# claim and its first byte, it would have written nothing yet read as a failed
+# write.
 fifo_send_writer() {
   trap '' INT HUP TERM QUIT
   fw_opened=''
