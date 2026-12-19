@@ -1237,14 +1237,17 @@ fifo_send_verdict() {
 # The pipe is opened by the group's redirection, which a failed open skips
 # without ending the job; never `command exec`, after which bash 3.2 (macOS
 # /bin/sh) spins forever on this job's `exit`.
+#
+# Signals to the caller's group never end it: only the watchdog's or the
+# signal path's KILL does, and each follows a claim. Ended by a group signal
+# between its claim and its first byte, it would have written nothing yet read
+# as a failed write.
 fifo_send_writer() {
+  trap '' INT HUP TERM QUIT
   fw_opened=''
   {
     fw_opened=1
     mv "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
-    # Claimed: from here the frame goes out whole, so a signal to the caller's
-    # group cannot cut it short.
-    trap '' INT HUP TERM QUIT
     [ -p /dev/fd/4 ] || exit 3
     [ -z "$2" ] || exec cat "$2" >&4
   } 4>>"$1"

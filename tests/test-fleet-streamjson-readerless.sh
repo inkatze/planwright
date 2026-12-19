@@ -762,4 +762,42 @@ no_marker_left "$w" || fail "r22: the interrupted answer left its open marker"
 lock_free "$w" || fail "r22: the journal lock was left held"
 echo "ok: r22 an interrupt between the watchdog's claim and its kill ends the answer"
 
+# ---------------------------------------------------------------------------
+# r24: a signal just after the writer claims the marker, before it writes,
+#      lets the frame go out whole and the request read answered.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r24bin"
+# The writer's claim holds on after the rename, deaf to signals, so the
+# signal reaches the writer between its claim and its first byte.
+cat >"$tmp/r24bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  */.frame.open.*.w)
+    trap '' INT HUP TERM QUIT
+    $(command -v mv) "\$@" || exit
+    exec sleep 3
+    ;;
+esac
+exec $(command -v mv) "\$@"
+EOF
+chmod +x "$tmp/r24bin/mv"
+home="$tmp/h24"
+w=$(stub_worker "$home" sjr24)
+start_reader "$w/in.fifo" "$tmp/r24.got"
+hold_writer "$w/in.fifo"
+spawn_verb r24 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r24bin:$PATH" -- \
+  answer sjr24 "$req_perm" --allow
+poll_until --deadline 30 --what 'the writer to claim the marker' -- marker_there "$w" .w \
+  || fail "r24: the writer never claimed the marker"
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb r24
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ "$(grep -c "\"request_id\":\"$req_perm\"" "$tmp/r24.got")" = 1 ] \
+  || fail "r24: the claimed frame must reach the reader once, got: $(cat "$tmp/r24.got")"
+[ "$(journal_reads "$w")" = answered ] || fail "r24: a delivered answer must read answered, journal reads: $(journal_reads "$w")"
+[ "$exit_rc" = 143 ] || fail "r24: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r24.err")"
+lock_free "$w" || fail "r24: the journal lock was left held"
+echo "ok: r24 a signal between the writer's claim and its write lets the frame finish"
+
 assert_nothing_left_running
