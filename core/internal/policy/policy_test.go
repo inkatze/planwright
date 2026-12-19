@@ -84,7 +84,7 @@ func TestEachRoutineClassAndItsNearMisses(t *testing.T) {
 				bash("git -c core.pager=less log"), bash("git log $(cat evil)"), bash("git status > out.txt"),
 				bash("git log *"), bash("FOO=1 git status"), bash("git status &"), bash("! git status"),
 				bash("git status || rm -rf /tmp/x"), bash("git log | sh"), bash("git log ~"), bash(`git log "$HOME"`),
-				bash("git log -n"), twoCommands, foldedTwice, bash("git status\nrm -rf /tmp/x"), bash("(git status)")},
+				bash("git log -n"), bash("git status; git log"), bash("git status;"), bash("git status && git log;"), twoCommands, foldedTwice, bash("git status\nrm -rf /tmp/x"), bash("(git status)")},
 		},
 		"read-only-gh": {
 			allow: []call.Call{bash("gh pr view 12 --json state --jq .state"), bash("gh pr list --state open --limit 5"), bash("gh run view 99 --log-failed")},

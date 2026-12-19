@@ -79,9 +79,10 @@ func command(input json.RawMessage) (string, bool) {
 }
 
 // plain collects the words of each command a statement runs, or reports a
-// statement that is more than literal commands joined by &&.
+// statement ended by ; (the documented joins are && and newlines) or one
+// that is more than literal commands joined by &&.
 func plain(st *syntax.Stmt, out *[][]string) bool {
-	if st.Negated || st.Background || st.Coprocess || st.Disown || len(st.Redirs) > 0 {
+	if st.Negated || st.Background || st.Coprocess || st.Disown || len(st.Redirs) > 0 || st.Semicolon.IsValid() {
 		return false
 	}
 	switch cmd := st.Cmd.(type) {
