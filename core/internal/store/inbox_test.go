@@ -671,3 +671,22 @@ func TestPlacingAnAddressee(t *testing.T) {
 		}
 	}
 }
+
+// REQ-E1.15: a session in no program lists only its own items, never another
+// programless session's.
+func TestASessionInNoProgramListsOnlyItsOwn(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	p.worker("wx", "", "")
+	p.worker("wy", "", "")
+	rt := routing("")
+	s.raise(t, rt, "px", KindPrompt, "wx", "x's question")
+	s.raise(t, rt, "py", KindPrompt, "wy", "y's question")
+	ls, err := s.Listing(t.Context(), rt, "wx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 1 || ls[0].Item.ID != "px" {
+		t.Errorf("wx lists %+v", ls)
+	}
+}

@@ -414,7 +414,9 @@ func acknowledger(ctx context.Context, q querier, it *Item, by string) (bool, er
 	return false, nil
 }
 
-// MarkRead acknowledges an item, ending its redelivery and its timer.
+// MarkRead acknowledges an item, ending its redelivery and its timer. A verb
+// that exposes it passes as by the session id the harness gives, never one
+// the caller names: by is who the store believes acknowledged.
 func (s *Store) MarkRead(ctx context.Context, id, by string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		it, err := itemOf(ctx, tx, id)
@@ -435,7 +437,7 @@ func (s *Store) MarkRead(ctx context.Context, id, by string) error {
 
 // Answer stores the owner's answer to a prompt whole. One longer than
 // capacity, what its delivery channel carries whole, is refused and nothing
-// is stored: never cut.
+// is stored: never cut. As with MarkRead, by comes from the harness.
 func (s *Store) Answer(ctx context.Context, id, by, text string, capacity int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		it, err := itemOf(ctx, tx, id)
@@ -550,7 +552,12 @@ func (s *Store) Listing(ctx context.Context, rt Routing, viewer string) ([]Liste
 		return nil, fmt.Errorf("store: the session %q has no live row", viewer)
 	}
 	now := s.clock.Now()
+	// A session in no program shares it with no one: it sees what it sent and
+	// what it owns.
 	own, err := items(ctx, s.db, "program=?", v.program)
+	if v.program == "" {
+		own, err = items(ctx, s.db, "coalesce(program,'')='' AND (source=? OR owner=?)", viewer, SessionOwner(viewer))
+	}
 	if err != nil {
 		return nil, err
 	}
