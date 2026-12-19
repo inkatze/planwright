@@ -136,6 +136,18 @@ check "an unreviewed commit is not ready (exit 4)" [ "$CODE" = 4 ]
 check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
 check "and no ci result, since the rollup was not read" not grep -q -- '--field ci=' "$CORE_STUB/log"
 
+echo "# step records that cannot be read send cadence=fail"
+if [ "$(id -u)" != 0 ]; then
+  fixture
+  set_policy unit-owner
+  chmod 000 "$F/wt/.claude/steps"
+  core "switch${TAB}off"
+  run_helper evaluate --spec specs/demo --task 1
+  chmod 700 "$F/wt/.claude/steps"
+  check "unreadable step records: not ready (exit 4)" [ "$CODE" = 4 ]
+  check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
+fi
+
 echo "# the switch live and the core not ready: parked"
 fixture
 set_policy unit-owner

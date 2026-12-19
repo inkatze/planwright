@@ -1443,13 +1443,18 @@ core_readiness() {
   fi
   # The bot review is this walk's own rule, so it is no check failure here; a
   # spec-only head, a review still due and a cadence the walk could not audit
-  # have no cadence result to compare. Any other cadence failure is one.
+  # have no cadence result to compare. Any other cadence failure is one, a
+  # real gap beside a cadence not audited included. Step records that cannot
+  # be read never reach here: the check refuses them first.
+  cr_t=$(printf '\t')
   cr_ci=pass
-  ! grep -q "^fail$(printf '\t')check$(printf '\t')" "$1" || cr_ci=fail
+  ! grep -q "^fail${cr_t}check${cr_t}" "$1" || cr_ci=fail
   cr_cadence=pass
-  ! grep -q "^fail$(printf '\t')cadence$(printf '\t')" "$1" || cr_cadence=fail
-  if grep -q "^fail$(printf '\t')cadence$(printf '\t').*not audited" "$1" || grep -q "^request-review$(printf '\t')" "$1" \
-    || grep -qx "scope$(printf '\t')spec-only$(printf '\t')$cr_head" "$2"; then
+  if grep -q "^fail${cr_t}cadence${cr_t}" "$1"; then
+    cr_cadence=fail
+    grep -v "^fail${cr_t}cadence${cr_t}not audited: " "$1" | grep -q "^fail${cr_t}cadence${cr_t}" || cr_cadence=''
+  fi
+  if grep -q "^request-review${cr_t}" "$1" || grep -qx "scope${cr_t}spec-only${cr_t}$cr_head" "$2"; then
     cr_cadence=''
   fi
   if [ -n "$cr_cadence" ]; then

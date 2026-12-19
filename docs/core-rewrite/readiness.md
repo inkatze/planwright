@@ -92,8 +92,11 @@ name): a row is judged only for its own pull request.
 - `scripts/mc-readiness.sh check --worktree <dir>` asks it from that worktree
   with the walk's check and cadence results. A walk whose own cadence check
   failed sends `cadence=fail`, as `ready-flip.sh` does. A spec-only head, a
-  draft whose review is still due, or a cadence the walk could not audit (a
-  `not audited` line) sends no `cadence` result.
+  draft whose review is still due, or a cadence the walk could not audit
+  (every cadence failure a `not audited:` line) sends no `cadence` result;
+  one real gap beside such a line is `cadence=fail`. Step records that
+  cannot be read refuse the check before the core is asked, where
+  `ready-flip.sh` sends `cadence=fail` for them.
 
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes

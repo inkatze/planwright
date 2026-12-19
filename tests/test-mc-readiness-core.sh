@@ -117,6 +117,41 @@ check_pr --worktree "$tmp/unrelated"
 expect_out "the walk could not audit the cadence" "fail${tab}cadence${tab}not audited: "
 check "a cadence not audited sends none" \
   [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$repo/.claude/steps"
+  core "switch${tab}off"
+  check_pr --worktree "$repo"
+  chmod 700 "$repo/.claude/steps"
+  expect_rc "step records that cannot be read refuse the check" 1
+  check "and the core is not asked" [ ! -f "$CORE_STUB/log" ]
+fi
+# The audit's own lines, as a stub prints them from $CORE_STUB/audit.
+cp "$tree/scripts/step-run.sh" "$tmp/step-run.kept"
+cat >"$tree/scripts/step-run.sh" <<'STUB'
+h=
+while [ "$#" -gt 0 ]; do [ "$1" = --head ] && h=$2; shift; done
+sed "s/@HEAD@/$h/" "$(dirname "$0")/../stub/audit"
+exit 1
+STUB
+audit_says() { printf '%s\n' "$@" >"$CORE_STUB/audit"; }
+audit_says "gap${tab}convergence${tab}unaudited${tab}polish" "audit${tab}gaps${tab}@HEAD@"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+expect_out "a record failing the truth check is not audited" "fail${tab}cadence${tab}not audited: convergence: "
+check "a cadence only not audited sends none" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
+audit_says "gap${tab}convergence${tab}unaudited${tab}polish" "gap${tab}pre-pr${tab}missing${tab}pr-open" "audit${tab}gaps${tab}@HEAD@"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+check "a real gap beside a cadence not audited is cadence=fail" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+audit_says "audit${tab}complete${tab}$H"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+expect_out "an audit at another head" "fail${tab}cadence${tab}the configured cadence was not audited at "
+check "a cadence not audited at the head is cadence=fail" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+cp "$tmp/step-run.kept" "$tree/scripts/step-run.sh"
 
 echo "# the switch live: a not-ready verdict refuses, defects are listed"
 core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" \
