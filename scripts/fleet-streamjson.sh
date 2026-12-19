@@ -1146,8 +1146,8 @@ fifo_send_bounded() {
   # that has not begun the frame and lets one that has finish it (see
   # fifo_send_abort). Where this runs as a background job itself (pending's
   # probes), dash ignores INT and QUIT there for good, and the traps for them
-  # never fire. Callers run it in a subshell, so the reset below touches no
-  # trap of theirs. While the marker is made and the two jobs are spawned a
+  # never fire. Callers run it in a subshell, so the traps set here touch none
+  # of theirs. While the marker is made and the two jobs are spawned a
   # signal is only recorded: acting before the marker's name or both pids are
   # known would leak the one or orphan the other. It is acted on once they are.
   fb_w='' fb_d='' fb_sig='' fb_rc=''
@@ -1195,7 +1195,8 @@ fifo_send_bounded() {
   # The writer is reaped and its pid may be handed to another process, so the
   # signal path must not run again: what the writer did is settled, and the
   # caller, which records its own signals, acts on one once it has written
-  # that down.
+  # that down. The traps stay recording until the subshell exits: reset, a
+  # signal before the exit would end it with 128+n after a delivered frame.
   signals_record fb_sig
   fb_w=''
   kill "$fb_d" 2>/dev/null
@@ -1203,7 +1204,6 @@ fifo_send_bounded() {
   fb_d=''
   fifo_send_verdict
   rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
-  trap - INT HUP TERM QUIT
   return "$fb_out"
 }
 
