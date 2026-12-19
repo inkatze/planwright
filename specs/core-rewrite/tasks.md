@@ -1137,39 +1137,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 12** — point `convergence`, step `polish`, halted on the
-  hard-disqualifier zone screen (the readiness verdict's trust boundary:
-  who can change it, and fail-open versus fail-closed). Applied fixes outside
-  the zone stay on the branch. Each item below waits on direction, with the
-  recommended fix:
-  1. `operator_facing_paths` and `hosted_review_checks` resolve from the
-     judged worktree, so a session can drop its own approval requirement
-     with an uncommitted config edit. Fix: read them from the core and
-     adopter layers, the launch-time row and the base ref's committed repo
-     layer, never the worktree.
-  2. A failed switch-state read is read as off (`Live` swallows the error),
-     so a decided checkout with the mark gets `switch off`. Fix: give `Live`
-     an error return and treat it as a failure.
-  3. The mark outlives a switch turned back off: any off-path error then
-     answers `switch live` not-ready. Fix: honour the mark only when the
-     switch's state is unknown, not when it was read as off.
-  4. No deadline bounds `planwright readiness judge` (up to 50 commit reads
-     and gh calls), in shadow too. Fix: a context timeout mapping to
-     not-ready with the mark and `switch off` without it.
-  5. `mc-readiness.sh` returns before checking the mark when the launcher is
-     missing or the head is malformed, so a decided checkout fails open.
-     Fix: read the mark first and refuse on those exits when it is set.
-  6. With no mark both callers pass `PLANWRIGHT_CORE_NO_FETCH=1`, so on a
-     host without the core installed a live switch is never enforced. Fix:
-     fetch when the store reports the switch live, or have the live-switch
-     command write the mark.
-  7. The mark is tested with `-e` in shell and `Lstat` in Go, followed
-     through a symlink on write, and a failed write is silent. Fix: create
-     it with `O_EXCL|O_NOFOLLOW`, warn on failure, and test it the same way
-     on both sides.
-  8. The core never checks the worktree's session row against the pull
-     request it judges (`mc-readiness.sh --worktree` takes any directory).
-     Fix: refuse when the row's repo or branch is not the pull request's.
 
 ## Deferred
 
