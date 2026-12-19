@@ -3322,8 +3322,21 @@ cmd_launch() {
           # broker holds none of the session's pipes, which would keep the
           # supervisor from seeing the session end.
           # shellcheck disable=SC2016 # expanded by the inner shell
+          # It waits for the broker's ready mark first: a broker that did
+          # not start ends the launch here, rather than every record call
+          # waiting out its limit. A dead broker stays a zombie until reaped,
+          # so the wait is bounded rather than keyed on its pid alone.
           set -- /bin/sh -c '"$1" record-broker --spool "$2" --worktree "$3" --scratch "$4" --session "$$" \
             </dev/null >>"$5" 2>&1 &
+i=0
+until [ -e "$2/.ready" ]; do
+  if [ "$i" -ge 200 ]; then
+    printf "%s\n" "fleet-streamjson: the record broker did not start; see $5" >&2
+    exit 7
+  fi
+  sleep 0.05
+  i=$((i + 1))
+done
 shift 5
 exec "$@"' record-broker "$script_dir/../libexec/planwright" "$sbx_spool" "$PWD" "$scratch_root" \
             "$dir/record-broker.log" "$@"

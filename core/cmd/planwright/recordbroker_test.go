@@ -109,6 +109,9 @@ func TestTheBrokerEndsWithItsSession(t *testing.T) {
 		t.Fatalf("the broker exited %d while its session lived", rc)
 	case <-time.After(50 * time.Millisecond):
 	}
+	if _, err := os.Stat(filepath.Join(b.spool, brokerReady)); err != nil {
+		t.Errorf("the serving broker left no ready mark: %v", err)
+	}
 	done()
 	select {
 	case rc := <-exit:

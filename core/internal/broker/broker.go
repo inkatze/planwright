@@ -243,6 +243,8 @@ type Serving struct {
 	// finds none doubles it, up to Idle.
 	Poll, Idle time.Duration
 	Warn       func(error)
+	// Ready is called once the spool is held and serving starts.
+	Ready func() error
 }
 
 // next is the wait after a scan, from the last wait and whether the scan
@@ -264,6 +266,11 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		return err
 	}
 	defer root.Close()
+	if sv.Ready != nil {
+		if err := sv.Ready(); err != nil {
+			return err
+		}
+	}
 	wait := sv.Poll
 	for {
 		// A spool the session made unreadable stops nothing: the broker

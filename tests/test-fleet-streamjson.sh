@@ -1307,10 +1307,12 @@ cat >"$tmp/sbx/libexec/planwright" <<'EOF'
 #!/bin/sh
 printf '%s parent=%s\n' "$*" "$PPID" >"$SBX_REC/broker.tmp"
 mv "$SBX_REC/broker.tmp" "$SBX_REC/broker"
+[ "${SBX_BROKER_FAILS:-0}" = 1 ] && exit 1
+mkdir -p "$3" && : >"$3/.ready"
 EOF
 chmod +x "$tmp/sbx/libexec/planwright"
 sbx_launch() {
-  rm -f "$rec/sbx/asked" "$rec/sbx/broker"
+  rm -rf "$rec/sbx/asked" "$rec/sbx/broker" "$rec/sbx/spool"
   : >"$rec/argv"
   : >"$rec/env"
   sbx_rc=0
@@ -1345,6 +1347,14 @@ sbx_launch 3 worker
 grep -q -- "--settings $rec/sbx/merged.json" "$rec/argv" && fail "c9s: a launch the profile does not cover took the merged settings"
 grep -qx 'record_spool=<unset>' "$rec/env" \
   || fail "c9s: a launch the profile does not cover kept an inherited spool: $(grep '^record_spool=' "$rec/env")"
+# A broker that does not start stops the session before it runs, saying so.
+SBX_BROKER_FAILS=1
+export SBX_BROKER_FAILS
+sbx_launch 0 worker
+unset SBX_BROKER_FAILS
+[ ! -s "$rec/argv" ] || fail "c9s: the session ran with no record broker beside it"
+grep -q 'record broker did not start' "$home/streamjson/sjw9s-worker-0/stderr.log" \
+  || fail "c9s: a broker that did not start was not reported: $(cat "$home/streamjson/sjw9s-worker-0/stderr.log" 2>&1)"
 sbx_launch 1 worker
 [ "$sbx_rc" -eq 7 ] || fail "c9s: a refused launch must exit 7, got $sbx_rc"
 [ ! -s "$rec/argv" ] || fail "c9s: a refused launch started the session"
