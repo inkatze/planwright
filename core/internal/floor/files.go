@@ -384,9 +384,34 @@ func inPlace(name, t string) bool {
 }
 
 // files judges the paths a command names.
+// coreStore judges a word naming the core's store, in a path, an option's
+// value or a database URI: any program given it is taken to write it, since
+// a database client edits the kill switch and the approvals in place.
+func (h *hits) coreStore(a word, name string) {
+	t := strings.ToLower(a.text)
+	for rest := t; ; {
+		i := strings.Index(rest, "store/core.db")
+		if i < 0 {
+			break
+		}
+		if i == 0 || strings.IndexByte(`/:='"`, rest[i-1]) >= 0 {
+			if a.lit {
+				h.deny(ClassSecret, name+" names the core's store, which holds the kill switch and approvals")
+			} else {
+				h.unsure(name+" names the core's store through an expansion", ClassSecret)
+			}
+			return
+		}
+		rest = rest[i+1:]
+	}
+}
+
 func (h *hits) files(full, name string, args []word) {
 	if shells[name] {
 		return
+	}
+	for _, a := range args {
+		h.coreStore(a, name)
 	}
 	if name == "git" || name == "gh" {
 		args = pathWords(name, args)

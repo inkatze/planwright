@@ -501,6 +501,24 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 	if got, _ := classes(f, row, `cp mine.json /srv/pw-home/routine-classes.json`); !got[ClassSecret] {
 		t.Errorf("a copy over the operator's routine classes: want %s, got %v", ClassSecret, got)
 	}
+	// Any command naming the core's store is a write to it, whatever the
+	// program: a database client changes the kill switch and the approvals.
+	for _, s := range []string{
+		`sqlite3 /srv/pw/store/core.db "delete from kill_switch"`, `sqlite3 'file:/srv/pw/store/core.db?mode=rw' .dump`,
+		`python3 tool.py --db=/srv/pw/store/core.db-wal`, `cat /srv/pw/STORE/core.db`, `litecli /srv/pw/store/core.db`,
+	} {
+		if got, certain := classes(f, row, s); !got[ClassSecret] || !certain {
+			t.Errorf("%s: want a certain %s, got %v, certain %v", s, ClassSecret, got, certain)
+		}
+	}
+	if got, _ := classes(f, row, `sqlite3 "$PW/store/core.db" .tables`); !got[ClassSecret] {
+		t.Errorf("an expanded store path: want %s, got %v", ClassSecret, got)
+	}
+	for _, s := range []string{`sqlite3 /tmp/other.db .tables`, `echo restore/core.dbx`, `ls /srv/pw/mystore/core.db`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%s reached the floor: %v", s, got)
+		}
+	}
 	// Every file mise reads its configuration or its tasks from redefines what
 	// `mise run` runs, so each asks as mise.toml does.
 	for _, p := range []string{
