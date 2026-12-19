@@ -860,4 +860,35 @@ wait "$reader_pid" 2>/dev/null
 lock_free "$w" || fail "r24: the journal lock was left held"
 echo "ok: r24 a signal between the writer's claim and its write lets the frame finish"
 
+# ---------------------------------------------------------------------------
+# r25: a set-aside left by an earlier steer is never taken for this steer's
+#      own, so an undelivered steer puts no stale result back.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r25bin"
+# The supervisor retires the result first, as it does when the worker reads a
+# frame, so the set-aside rename finds nothing to move.
+cat >"$tmp/r25bin/mv" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'/.result.steer')
+    rm -f "\$R25_RESULT"
+    exit 1
+    ;;
+esac
+exec $(command -v mv) "\$@"
+EOF
+chmod +x "$tmp/r25bin/mv"
+home="$tmp/h25"
+w=$(stub_worker "$home" sjr25)
+printf 'result\tsuccess\t1600000000\tfalse\n' >"$w/.result.steer"
+printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
+make_readerless "$w/in.fifo"
+bounded "$tmp/r25.out" "$tmp/r25.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r25bin:$PATH" \
+  "R25_RESULT=$w/result" -- steer sjr25 --message-file "$tmp/steer4"
+release_writer
+[ "$bounded_rc" = 4 ] || fail "r25: a steer to a readerless pipe must exit 4, got $bounded_rc: $(cat "$tmp/r25.err")"
+[ ! -e "$w/result" ] || fail "r25: an undelivered steer put a stale result back: $(cat "$w/result")"
+[ ! -e "$w/.result.steer" ] || fail "r25: the stale set-aside was left behind"
+echo "ok: r25 a stale set-aside is never restored as this steer's result"
+
 assert_nothing_left_running

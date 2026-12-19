@@ -4145,7 +4145,9 @@ cmd_steer() {
   if [ -f "$dir/result" ]; then
     st_turn=idle
     st_prev="$dir/.result.steer"
-    # A rename a signal ends after it landed still counts as set aside.
+    # A rename a signal ends after it landed still counts as set aside. Under
+    # the lock any set-aside already there is a killed steer's, never ours.
+    rm -f "$st_prev"
     mv -f "$dir/result" "$st_prev" 2>/dev/null \
       || { [ -e "$st_prev" ] && [ ! -e "$dir/result" ]; } || st_prev=''
   fi
