@@ -87,6 +87,25 @@ assert_exit "an unreadable directory" 2 $?
 sh "$TIME" --bogus >/dev/null 2>&1
 assert_exit "an unknown flag" 2 $?
 
+# A transcript or directory that cannot be read is an error, never a run
+# silently left out (root reads through any mode, so the cases need a user).
+if [ "$(id -u)" -ne 0 ]; then
+  mkdir -p "$T/locked" "$T/unlisted"
+  cp "$proj/s1.jsonl" "$T/locked/s.jsonl"
+  chmod 000 "$T/locked/s.jsonl"
+  err=$(sh "$TIME" --transcripts "$T/locked" 2>&1 >/dev/null)
+  assert_exit "an unreadable transcript" 2 $?
+  case $err in
+    *s.jsonl*) ok "names the unreadable transcript" ;;
+    *) fail "names the unreadable transcript (got '$err')" ;;
+  esac
+  cp "$proj/s1.jsonl" "$T/unlisted/s.jsonl"
+  chmod 300 "$T/unlisted"
+  sh "$TIME" --transcripts "$T/unlisted" >/dev/null 2>&1
+  assert_exit "an unlistable directory" 2 $?
+  chmod 700 "$T/unlisted"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures review-time test(s) failed" >&2
   exit 1

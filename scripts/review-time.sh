@@ -38,6 +38,8 @@ die() {
   printf '%s\n' "$prog: $1" >&2
   exit 2
 }
+# shown: a path stripped of control bytes, echo-safety.sh's sanitize_printable range.
+shown() { printf '%s' "$1" | tr -d '\000-\037\177\200-\237'; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/review-time.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -139,13 +141,17 @@ def union: sort | reduce .[] as $s ({n: 0, end: null};
 
 : >"$tmp/runs.tsv"
 while IFS= read -r d; do
-  [ -d "$d" ] || die "a transcripts directory is not readable"
+  [ -d "$d" ] && [ -r "$d" ] && [ -x "$d" ] || die "a transcripts directory is not readable"
   for f in "$d"/*.jsonl; do
     [ -f "$f" ] || continue
     # Most sessions never ran polish; a file with no marker holds no run.
-    grep -qE '"skill":"([a-z-]+:)?polish"|command-name>/?([a-z-]+:)?polish<' "$f" || continue
-    jq -R -n -r --arg after "$after" "$runs_jq" "$f" >>"$tmp/runs.tsv" 2>"$tmp/jq.err" \
-      || die "a transcript could not be read"
+    # grep exits 1 on no match and above 1 on a read error.
+    rc=0
+    grep -qE '"skill":"([a-z-]+:)?polish"|command-name>/?([a-z-]+:)?polish<' "$f" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || die "a transcript could not be read: $(shown "$f")"
+    [ "$rc" -eq 0 ] || continue
+    jq -R -n -r --arg after "$after" "$runs_jq" "$f" >>"$tmp/runs.tsv" 2>/dev/null \
+      || die "a transcript could not be read: $(shown "$f")"
   done
 done <"$tmp/tdirs"
 
