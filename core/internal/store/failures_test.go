@@ -70,3 +70,22 @@ func TestARefusedVerbIsRaisedOnceUntilItSucceedsForItsKind(t *testing.T) {
 		t.Error("another program's refusal was not raised on its own")
 	}
 }
+
+// REQ-E1.13: a spell that opens in the same second the last one closed is
+// raised as a failure of its own.
+func TestASpellReopenedWithinASecondIsRaised(t *testing.T) {
+	s := open(t, options(t))
+	ctx := t.Context()
+	if _, err := s.VerbRefused(ctx, "dotfiles", "mission-control", "push"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.VerbSucceeded(ctx, "dotfiles", "mission-control", "push"); err != nil {
+		t.Fatal(err)
+	}
+	if raised, err := s.VerbRefused(ctx, "dotfiles", "mission-control", "push"); err != nil || !raised {
+		t.Errorf("the reopened spell raised %v (%v)", raised, err)
+	}
+	if its := s.failureItems(t); len(its) != 2 {
+		t.Errorf("failure items: %d", len(its))
+	}
+}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -45,8 +46,14 @@ func (s *Store) VerbRefused(ctx context.Context, program, kind, verb string) (bo
 		if where == "" {
 			where = "no program"
 		}
+		// A spell can reopen within the second the last one closed in, so the
+		// second alone would not tell their items apart.
+		spell := make([]byte, 4)
+		if _, err := rand.Read(spell); err != nil {
+			return err
+		}
 		return s.insertItem(ctx, tx, Item{
-			ID: fmt.Sprintf("verb-failure:%s:%s:%s:%d", program, kind, verb, now.Unix()), Kind: KindFailure,
+			ID: fmt.Sprintf("verb-failure:%s:%s:%s:%d:%x", program, kind, verb, now.Unix(), spell), Kind: KindFailure,
 			Program: program, Source: "core", Owner: Operator, State: "queued", At: now.UTC(),
 			Body: fmt.Sprintf("the core verb %s is refused by the harness for %s sessions in %s", verb, kind, where),
 		})
