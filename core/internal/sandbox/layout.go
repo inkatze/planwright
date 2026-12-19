@@ -21,8 +21,9 @@ func Discover(dir string) Session { return discover(dir, true) }
 
 // DiscoverGitDirs is Discover reading no sibling's pointer file: each other
 // linked work tree's git directory is listed, as Discover lists it, with
-// its work tree left empty. A judge of writes needs only the git directories, and reading
-// every sibling's pointer on each call costs a file per worktree.
+// its work tree left empty. A judge of writes needs only the git
+// directories, and reading every sibling's pointer on each call costs a file
+// per worktree.
 func DiscoverGitDirs(dir string) Session { return discover(dir, false) }
 
 func discover(dir string, worktrees bool) Session {
