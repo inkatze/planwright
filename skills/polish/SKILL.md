@@ -168,11 +168,12 @@ emits empty `none` tables):
 | Iteration cap | The core printed `stop cap` or `stop budget`. |
 | Dirty tree | Pre-flight found uncommitted changes (stops before iteration one). |
 
-On any other safety stop after step 5 (Dirty tree comes before it), first `scripts/review-loop.sh finish --loop <id>
---outcome <condition>`, the condition's name in lowercase words joined by
-hyphens. Then, on any safety stop: write the latest audit record to the handoff file below,
-name the condition, and hand off its projection. A stop never resets,
-stashes, or rewrites committed dispositions.
+On any other safety stop after step 5 (Dirty tree comes before it), first
+`scripts/review-loop.sh finish --loop <id> --outcome <condition>`, the
+condition's name in lowercase words joined by hyphens. Then, on any safety
+stop: write the latest audit record to the handoff file below, name the
+condition, and hand off its projection. A stop never resets, stashes, or
+rewrites committed dispositions.
 
 ## Handoff
 
