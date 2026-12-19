@@ -37,8 +37,8 @@ const (
 // ErrRefused is returned for a request the broker will not run.
 var ErrRefused = errors.New("the record broker refused the request")
 
-// Scope is the session the broker serves: its worktree and scratch, the
-// home and the variables that move a forge credential source.
+// Scope is the session the broker serves: its worktree and scratch, and its
+// home, which no check reads yet.
 type Scope struct {
 	Worktree, Scratch, Home string
 }
