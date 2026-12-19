@@ -500,13 +500,15 @@ form unstable to a step reading the record `PREV_RECORD` names. Fields: the
 head SHA at start and at end, the run id, point, step id, kind, target,
 hosting, backend, session id where one exists, start and end times, the
 start source where one was given (the commit, comment, review, or check the
-start was read from), outcome, a bounded excerpt (a session step's classification excerpt or a
-command step's output tail, stored screened through the repository's secret
-screen and stripped of non-printable bytes), the full captured output's
-cache path where one exists (unscreened), and a skipped step's reason and
-detail, a degraded in-session step's reason, a `reuse` or `resume` skip also
-naming the run id, point, and record sequence it stands on. A pooled step adds
-its pool, wait seconds, holders, and unpooled flag, its start time the take
+start was read from, or the `step-run.sh begin` that stamped an in-session
+skill step's start, its record written by the matching `end`), outcome,
+a bounded excerpt (a session step's classification excerpt or a command
+step's output tail, stored screened through the repository's secret screen
+and stripped of non-printable bytes), the full captured output's cache path
+where one exists (unscreened), and a skipped step's reason and detail, a
+degraded in-session step's reason, a `reuse` or `resume` skip also naming
+the run id, point, and record sequence it stands on. A pooled step adds its
+pool, wait seconds, holders, and unpooled flag, its start time the take
 (else the wait's start); a `paths`
 step its fingerprint or none and its `args` digest (SHA-256 of `args` as
 written); a re-fire its `refire-of`. A legacy record (no end head, or a skip

@@ -84,6 +84,166 @@ audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a start on the Skill call's second passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# brec <run> <start> [<step> [<outcome>]]: a polish record step-run.sh end
+# wrote from a begin stamped inside the skill, its claimed begin standing in
+# for the real one.
+brec() {
+  _h=$(head_of)
+  _s=${3:-polish}
+  printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$2" "$_h" \
+    >"$wt/.claude/steps/$1/runner-claimed-convergence-$_s"
+  sr write --run "$1" --point convergence --step "$_s" --kind skill --target polish --hosting in-session \
+    --backend in-session --head "$_h" --end-head "$_h" --start "$2" --end 2026-11-04T10:06:40Z \
+    --start-source begin --outcome "${4:-passed}" >"$tmp/srec.out" 2>&1 || fail "fixture: the begin record: $(cat "$tmp/srec.out")"
+  rm -f "$wt/.claude/steps/$1/runner-claimed-convergence-$_s"
+}
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:11 Skill planwright:polish
+call 2026-11-04T10:05:20 Agent
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start seconds after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:31Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:31Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "a Skill call vouches for one begin-stamped start, not a second one in a later run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# beg_fresh: a worktree whose one polish Skill call no record has used yet.
+beg_fresh() {
+  fresh
+  catalog "$POLISH"
+  config 'steps_convergence: [polish]'
+  session 2026-11-04T10:00:00
+  call 2026-11-04T10:00:11 Skill planwright:polish
+  call 2026-11-04T10:05:20 Agent
+}
+beg_fresh
+call 2026-11-04T10:02:00 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:01:00Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:02:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two begin-stamped starts each vouched by their own nearest Skill call pass" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+catalog "$POLISH" 'polish-b|kind: skill|target: polish|args: --nested'
+config 'steps_convergence: [polish, polish-b]'
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+brec "$r" 2026-11-04T10:00:40Z polish-b
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:40Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "two judged begin-stamped records cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+! grep -q 'already vouched.*supersede' "$tmp/audit"
+verdict $? "and the shared-call fault does not send the record to a supersede" "$(cat "$tmp/audit")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "a hand-written start on a call a begin-stamped record used is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written starts on one Skill call's second are a fault for the second" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+grep -q 'already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own' "$tmp/audit"
+verdict $? "the shared-call fault names its own remedy" "$(cat "$tmp/audit")"
+beg_fresh
+catalog "$POLISH" 'polish-b|kind: skill|target: polish|args: --nested'
+config 'steps_convergence: [polish, polish-b]'
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+srec "$r" convergence polish-b /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "polish-b: start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written records in one run cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two hand-written starts on it, the unused one taken" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:25Z polish failed
+done_at "$r" convergence
+audit --through convergence
+! grep -q 'already vouched' "$tmp/audit"
+verdict $? "a failed record judged after a passing one on the same call is no shared-call fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:20Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two begin-stamped starts, the unused one taken on the tie" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:15Z polish failed
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a failed begin-stamped record leaves its Skill call to the begin that follows it" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:15Z polish failed
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "and so does one in an earlier run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:11Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start exactly the lag after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:12Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:05:12Z .*polish Skill call nor within 300s after one"
+verdict $? "a begin-stamped start past the lag after its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:09Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:09Z .*polish Skill call"
+verdict $? "a begin-stamped start before its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 fresh
 catalog "$BOT"
 config 'steps_convergence: []' 'steps_post_pr: [cubic-pr]'
@@ -234,8 +394,9 @@ audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "no Agent tool call between 2026-11-04T10:00:11Z and 2026-11-04T10:01:00Z"
 verdict $? "a polish passed with no Agent call inside its span is a fault naming the span" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+call 2026-11-04T10:00:41 Skill polish
 r=$(sr new-run)
-srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:02:00Z
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:41Z 2026-11-04T10:02:00Z
 done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 0 ]
@@ -583,6 +744,29 @@ audit --through convergence
 [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
 verdict $? "the Agent call inside the reviewer's own session satisfies the span" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# Two named sessions calling polish in the same second both vouch for the
+# start's Agent calls, though only one of the calls is spent.
+for agent_in in first second; do
+  two_worktrees
+  session 2026-11-04T10:20:00
+  names_b "step-record.sh --worktree $wtb list"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != first ] || call 2026-11-04T10:30:20 Agent
+  n=$((n + 1))
+  session 2026-11-04T10:20:00
+  names_b "git worktree list: $wtb  abcdef0 [review-b]"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != second ] || call 2026-11-04T10:30:20 Agent
+  wt=$wtb
+  r=$(sr new-run)
+  srec "$r" convergence polish /polish passed 2026-11-04T10:30:11Z 2026-11-04T10:30:47Z
+  done_at "$r" convergence
+  audit --through convergence
+  [ "$RC" -eq 0 ] && ! grep -q "^gap" "$tmp/audit"
+  verdict $? "an Agent call in the $agent_in of two sessions with a Skill call on the start's second satisfies the span" \
+    "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+done
+
 # A named session never sets the fix-round floor: with no session launched in
 # B, a fix-round start is unverified, not passed.
 two_worktrees
@@ -859,6 +1043,9 @@ session 2026-11-04T10:20:00
 names_b "step-record.sh --worktree $wtb list"
 call 2026-11-04T10:30:11 Skill planwright:polish
 call 2026-11-04T10:30:20 Agent
+# One call vouches for one record, so each naming form gets a run of its own.
+call 2026-11-04T10:32:11 Skill planwright:polish
+call 2026-11-04T10:32:20 Agent
 printf 'c0ffee00-0000-4000-8000-000000000001\n' >"$sdir/session"
 reviewer=${sdir##*/}
 # A decoy launched in A, changed since the run began and naming B, that only a
@@ -868,10 +1055,11 @@ session 2026-11-04T10:20:00
 names_b "ls $wtb/src"
 decoy=$sdir
 wt=$wtb
-for who in "$reviewer" c0ffee00-0000-4000-8000-000000000001; do
+for named in "$reviewer 30" "c0ffee00-0000-4000-8000-000000000001 32"; do
+  who=${named% *} mi=${named#* }
   r=$(sr new-run)
   sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
-    --backend in-session --session "$who" --start 2026-11-04T10:30:11Z --end 2026-11-04T10:30:47Z --outcome passed \
+    --backend in-session --session "$who" --start "2026-11-04T10:$mi:11Z" --end "2026-11-04T10:$mi:47Z" --outcome passed \
     >"$tmp/srec.out" 2>&1 || fail "fixture: the named record: $(cat "$tmp/srec.out")"
   done_at "$r" convergence
   shimmed_audit --through convergence

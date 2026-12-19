@@ -141,7 +141,7 @@ case "$1 $2" in
         [ ! -f "$GHS/base" ] || base=$(cat "$GHS/base")
         fork=false
         [ ! -f "$GHS/fork" ] || fork=true
-        printf '{"number":42,"isDraft":%s,"state":"OPEN","baseRefName":"%s","headRefName":"%s","headRefOid":"%s","isCrossRepository":%s}\n' "$draft" "$base" "$GHS_BRANCH" "$head" "$fork"
+        printf '{"number":42,"isDraft":%s,"state":"OPEN","baseRefName":"%s","headRefName":"%s","headRefOid":"%s","isCrossRepository":%s,"url":"https://github.com/acme/widgets/pull/42"}\n' "$draft" "$base" "$GHS_BRANCH" "$head" "$fork"
         ;;
     esac
     ;;

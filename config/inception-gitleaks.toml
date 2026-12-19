@@ -1,6 +1,8 @@
 # The rules scripts/inception-secret-screen.sh hands gitleaks: its built-in
 # defaults, named explicitly so a .gitleaks.toml committed in a venture repo
-# (or a GITLEAKS_CONFIG in the environment) cannot replace them.
+# (or a GITLEAKS_CONFIG in the environment) cannot replace them. The defaults'
+# path allowlist comes with them and cannot be dropped here; the screen reads
+# the files it would skip through plain-named copies instead.
 title = "planwright venture secret screen"
 
 [extend]

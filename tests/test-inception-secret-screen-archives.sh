@@ -53,7 +53,9 @@ assert_not_contains() {
 # A finding inside an archive is reported at a raw-byte line, which says
 # nothing useful, so only the file and the rule are pinned.
 assert_finding() {
-  if printf '%s\n' "$3" | grep -q -E "(^|/)$2:[0-9]+: private-key-block "; then
+  # gitleaks' rule when it read the file through a lead-in copy, the built-in
+  # one when only the raw bytes were read.
+  if printf '%s\n' "$3" | grep -q -E "(^|/)$2:[0-9]+: private-key(-block)? "; then
     echo "ok: $1"
   else
     echo "FAIL: $1 (expected a private-key-block finding in $2)" >&2
@@ -804,7 +806,9 @@ else
   chmod 644 "$late_dir/b.md"
   out="$(LOCK_ON_SCAN="$late_dir/b.md" PATH="$lockstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$late_dir" 2>&1)"
   assert_eq "stub gitleaks: a file locked after gitleaks read the tree refuses (exit 2)" "2" "$?"
-  assert_contains "stub gitleaks: the late refusal is the screen's own" "b.md; refusing to pass it unscreened" "$out"
+  # The lead-in copy of the tree is made after gitleaks' own scan, so it is
+  # the copy that meets the locked file and refuses the directory.
+  assert_contains "stub gitleaks: the late refusal is the screen's own" "late-lock; refusing to pass them unscreened" "$out"
 fi
 chmod 644 "$late_dir/b.md"
 

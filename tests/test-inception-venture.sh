@@ -1181,6 +1181,7 @@ case "\$*" in *--help*) echo '--exit-code'; exit 0 ;; *planwright-canary*) exit 
 [ "\$1" = dir ] || exit 0
 if [ -d "\$2" ]; then
   for f in "\$2"/*; do
+    [ -f "\$f" ] || continue
     head -c 8 "\$f" >>"$tmp/gl-head.log"; printf '\n' >>"$tmp/gl-head.log"
     [ "\$(head -c 32774 "\$f" | tr -d ' ')" = planwrightventurepushscreen ] || printf 'short lead-in\n' >>"$tmp/gl-head.log"
   done
