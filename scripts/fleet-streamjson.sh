@@ -173,7 +173,19 @@
 # settled request — marks the journal row undeliverable and writes a visible
 # attention item naming it: never a silent drop, never a silent re-apply to
 # a different request. An answer whose frame fails frame_check writes nothing
-# and leaves the request pending (exit 2), so a corrected answer can land.
+# and leaves the request pending (exit 2), so a corrected answer can land. So
+# does one whose worker is alive but whose input pipe no process holds open
+# for reading: the open
+# is given up after fleet_input_write_timeout_seconds, the lock released, exit
+# 4, rather than blocking with the lock held and every later answer refused.
+# Once open, the frame is written whole, never cut short. A signal to the
+# verb's process group (^C, a terminal hangup, kill -- -PGID) during the send
+# ends the verb with the signal's code only once what the frame did is
+# recorded: before the frame begins, nothing is written and the request stays
+# pending; mid-frame, the frame finishes and the request reads answered. A
+# signal to the verb alone takes effect once the send settles: the open within
+# the bound, a frame already begun once the reader has drained it, however
+# long that takes. The frame may still go out.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
@@ -287,7 +299,10 @@
 #       session whose $PLANWRIGHT_TOWER_ID differs is refused (exit 3, nothing
 #       written, the request stays pending) unless --takeover is passed. A
 #       caller with no identity, or a worker with no recorded owner, is not
-#       refused.
+#       refused. A worker whose input pipe nothing opens for reading within
+#       fleet_input_write_timeout_seconds is exit 4, naming the
+#       worker and "input pipe has no reader": nothing written, the journal
+#       lock released, the request still pending.
 #   fleet-streamjson.sh steer <worker> --message-file <file> [--retask <reason>]
 #       Deliver a tower-originated message to a LIVE worker as a user turn on
 #       its own stdin: the file's text, under the fixed attribution header
@@ -310,7 +325,8 @@
 #       is reported once by the tick or `alarm-scan` (steer_scan), a
 #       high-priority attention item and push naming the file to re-send; so
 #       is any unread steer sent before one so judged, the session reading
-#       frames in order. It is NOT an answer: it never composes a
+#       frames in order. A readerless input pipe is exit 4, as for `answer`,
+#       with nothing written. It is NOT an answer: it never composes a
 #       control_response and never touches the receipt journal, so it cannot
 #       settle a pending permission request (the tower may not answer those).
 #       The file is data (64 KiB cap, refused whole when over, non-empty); a
@@ -446,11 +462,20 @@
 #       missing, symlinked or malformed envelope prints
 #       `-- request envelope unreadable` in place of the input. A worker
 #       positively dead (as `alarm-scan` judges it) gets a `-- worker dead`
-#       line under each header, since nobody can answer its requests. Request
-#       content is untrusted: control bytes are stripped and the prefixes
-#       keep it from forging a header. A named worker with no runtime dir, or
-#       a journal or worker dir that cannot be read, is exit 2. Never writes,
-#       answers, locks, or re-queues anything.
+#       line under each header, since nobody can answer its requests. A live
+#       worker whose input pipe nothing opens for reading within
+#       fleet_input_write_timeout_seconds gets a `-- input pipe has no reader`
+#       line under each header instead, since an answer cannot reach it; the
+#       probe opens the pipe for writing and closes it with nothing written,
+#       and only once the capture is newer than the supervisor's pid file;
+#       every worker is probed at once, under one deadline.
+#       Request content is untrusted: control bytes are stripped and the
+#       prefixes keep it from forging a header. A named worker with no runtime
+#       dir, or a journal or worker dir that cannot be read, is exit 2.
+#       Answers, locks and re-queues nothing; writes only the probe's own
+#       open marker (`.frame.open.*` scratch, removed after) in each probed
+#       worker dir. A dir that takes no marker is left unprobed, with a
+#       warning on stderr naming the worker.
 #
 # Exit codes: 0 success; 2 usage error, refused hostile input, a launch,
 #   recover or relaunch asked for in bare or safe mode, or a
@@ -460,7 +485,9 @@
 #   the answer does not apply — the undeliverable-answer arms
 #   exit 3 AFTER surfacing the attention item / a relaunch refused before its
 #   stop); 4 recovery halt: no usable session to resume (for a relaunch, a
-#   refusal before the stop with the worker left running); 5 recovery halt:
+#   refusal before the stop with the worker left running; for an answer or a
+#   steer, instead, a worker input pipe with no reader, nothing written and
+#   the request left pending); 5 recovery halt:
 #   the `--resume` relaunch failed (for a relaunch, after the stop); for a
 #   steer, 5 is instead a message shaped like a new unit of work, refused
 #   with nothing written; 6 a
@@ -1076,20 +1103,250 @@ is_permission_result() {
     }'
 }
 
-# frame_send <dir> <frame-file> — the one writer into a live worker's stdin,
-# for every frame composed after launch (build_initial_msg checks the launch
-# frame). The caller holds the journal lock, so two writers never interleave.
-# Exit 0 written; 2 the frame is refused, its reason on stdout; 3 the channel
-# is dead; 1 the write itself failed. Only 0 and 1 can have written anything.
+# input_write_bound — fleet_input_write_timeout_seconds: how long the open of
+# a worker's input pipe may take before it is given up. Resolved before the
+# journal lock is taken, never under it: the resolver is a shell-out the lock
+# must not wait on, and between frame_send's pipe check and its open it would
+# widen the window in which a close replaces the pipe. Its warnings stay off
+# the verb's stderr: any value it refuses reads as the default.
+input_write_bound() {
+  iw_v=$(/bin/sh "$script_dir/resolve-config-knob.sh" --key fleet_input_write_timeout_seconds \
+    --type posint --fallback 10 </dev/null 2>/dev/null) || iw_v=''
+  valid_posnum "$iw_v" || iw_v=10
+  printf '%s\n' "$iw_v"
+}
+
+# fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing,
+# giving up on the open after <secs>, then copy the frame through it; an empty
+# <frame-file> writes nothing, the open alone being the probe. 0 done; 4 the
+# open never completed, so nothing was written: no process reads the pipe; 3
+# what opened is no longer a pipe (a close replaced it), or a close cleared
+# the open marker while the open waited, nothing written; 2
+# the open marker could not be made, nothing tried, the reason on stdout; 1
+# the open failed, or the write failed, so part of the frame may be in the
+# pipe; 129, 130, 131 or 143 a signal ended the send before the writer
+# claimed the marker, nothing written. A signal after the claim ends it with
+# the verdict instead (fifo_send_abort).
+#
+# Opening a fifo with no reader blocks, and the supervisor's own held write end
+# is no reader, so a worker that stopped reading its stdin would otherwise hold
+# the caller, and the journal lock it holds, forever. Only the open is bounded:
+# a write cut short would leave a frame missing its newline, which runs into
+# the next frame and corrupts both, so once open the copy waits on the reader
+# as any write does. The writer runs in the background under a watchdog, and
+# the two race to claim the marker by renaming it: the writer once its open
+# returns, before it writes a byte, the watchdog at the bound, before it kills.
+# Exactly one rename wins, and a watchdog claim means nothing was written. A
+# marker a close clears leaves neither claim possible: the watchdog then kills
+# a writer that has not left its exit flag, so it does not wait on the open
+# forever (3, the channel gone). A close that also clears a claimed writer's
+# `.w` mid-frame would be killed the same way and misread as 3: an accepted
+# residual, since a close ends the channel anyway. The marker is the worker
+# directory's own frame scratch, which a close clears.
+fifo_send_bounded() {
+  # A shell ignores SIGINT and SIGQUIT in its background jobs, so a ^C would end
+  # the caller, release its lock and leave the writer to deliver the frame
+  # afterwards, with the request still pending. Signalled, this kills a writer
+  # that has not begun the frame and lets one that has finish it (see
+  # fifo_send_abort). Where this runs as a background job itself (pending's
+  # probes), dash ignores INT and QUIT there for good, and the traps for them
+  # never fire. Callers run it in a subshell, so the traps set here touch none
+  # of theirs. While the marker is made and the two jobs are spawned a
+  # signal is only recorded: acting before the marker's name or both pids are
+  # known would leak the one or orphan the other. It is acted on once they are.
+  fb_w='' fb_d='' fb_sig='' fb_rc=''
+  signals_record fb_sig
+  fb_mark=$(mktemp -- "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
+    # bash 3.2 runs the substitution in a subshell of its own, which a signal
+    # ends with a failing status after mktemp has made and named the marker.
+    [ -z "$fb_mark" ] || rm -f "$fb_mark"
+    [ -z "$fb_sig" ] || exit "$fb_sig"
+    trap - INT HUP TERM QUIT
+    printf '%s\n' 'the open marker could not be created in the worker directory'
+    return 2
+  }
+  if [ -n "$fb_sig" ]; then
+    rm -f "$fb_mark"
+    exit "$fb_sig"
+  fi
+  fifo_send_writer "$1" "$2" "$fb_mark" "$3" </dev/null >/dev/null 2>&1 &
+  fb_w=$!
+  (
+    trap 'kill "${fb_s:-}" 2>/dev/null; exit 0' TERM
+    sleep "$3" &
+    fb_s=$!
+    wait "$fb_s" || exit 0
+    fb_s=''
+    # Past the bound a claim and its kill go together: stopped between the two,
+    # this would leave a writer it claimed blocked in the open, which the
+    # signal path, finding the claim taken, waits on rather than kills. A
+    # hangup to the group reaches this job directly, as the signal path's TERM
+    # does.
+    trap '' HUP TERM
+    if mv "$fb_mark" "$fb_mark.t"; then
+      kill -KILL "$fb_w"
+    elif [ ! -e "$fb_mark.w" ] && [ ! -e "$fb_mark.x" ]; then
+      kill -KILL "$fb_w"
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+  fb_d=$!
+  trap 'fifo_send_abort 130' INT
+  trap 'fifo_send_abort 129' HUP
+  trap 'fifo_send_abort 143' TERM
+  trap 'fifo_send_abort 131' QUIT
+  [ -z "$fb_sig" ] || fifo_send_abort "$fb_sig"
+  # dash reports a killed child on stderr as `Killed`; the verdict says it.
+  wait "$fb_w" 2>/dev/null
+  fb_rc=$?
+  # The writer is reaped and its pid may be handed to another process, so the
+  # signal path must not run again: what the writer did is settled, and the
+  # caller, which records its own signals, acts on one once it has written
+  # that down. The traps stay recording until the subshell exits: reset, a
+  # signal before the exit would end it with 128+n after a delivered frame.
+  signals_record fb_sig
+  fb_w=''
+  kill "$fb_d" 2>/dev/null
+  wait "$fb_d" 2>/dev/null
+  fb_d=''
+  fifo_send_verdict
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
+  return "$fb_out"
+}
+
+# fifo_send_verdict — fifo_send_bounded's exit code, in fb_out, from the
+# writer's status (fb_rc) and the claims its marker carries.
+fifo_send_verdict() {
+  fb_out=1
+  if [ -e "$fb_mark.t" ]; then
+    fb_out=4
+    return 0
+  fi
+  case $fb_rc in
+    0) fb_out=0 ;;
+    3 | 5) fb_out=3 ;;
+    *)
+      # No claim on record, so a close cleared the scratch while the writer
+      # waited on the open: the channel is gone and nothing was written.
+      [ "$fb_rc" -le 128 ] || [ -e "$fb_mark" ] || [ -e "$fb_mark.w" ] || fb_out=3
+      ;;
+  esac
+}
+
+# fifo_send_writer <fifo> <frame-file> <marker> <secs> — fifo_send_bounded's
+# writer, run as a background job. It leaves the marker unclaimed only while it
+# waits in the open: a failed open claims it too, and a lost claim waits for
+# the kill (fifo_send_writer_lost), so the watchdog's kill, which follows a
+# claim of its own, finds the writer alive. Its one kill without a claim, on a
+# cleared marker, can still race a writer leaving its exit flag and exiting: a
+# window of a few instructions, accepted.
+#
+# The pipe is opened by the group's redirection, which a failed open skips
+# without ending the job; never `command exec`, after which bash 3.2 (macOS
+# /bin/sh) spins forever on this job's `exit`.
+#
+# From its first line, signals to the caller's group no longer end it: only
+# the watchdog's or the signal path's KILL does, each after a claim of its
+# own, or on a marker a close cleared. Ended by a group signal between its
+# claim and its first byte, it would have written nothing yet read as a failed
+# write.
+fifo_send_writer() {
+  trap '' INT HUP TERM QUIT
+  fw_opened=''
+  {
+    fw_opened=1
+    mv -- "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
+    [ -p /dev/fd/4 ] || exit 3
+    [ -z "$2" ] || exec cat "$2" >&4
+  } 4>>"$1"
+  [ -z "$fw_opened" ] || exit 0
+  mv -- "$3" "$3.w" || fifo_send_writer_lost "$3" "$4"
+  exit 1
+}
+
+# fifo_send_writer_lost <marker> <secs> — the writer lost the claim. Taken by
+# the watchdog or the signal path (`.t`), a kill is on its way: the writer
+# waits for it, so it lands on this process and never on a pid the system
+# has reused. Gone with no claim (a close cleared the scratch), it leaves `.x`
+# to say it exited, then exits 5 with nothing written.
+fifo_send_writer_lost() {
+  [ ! -e "$1.t" ] || exec sleep "$2"
+  : >"$1.x"
+  exit 5
+}
+
+# fifo_send_abort <code> — fifo_send_bounded's signal path. It stops the
+# watchdog and waits for it first, so the watchdog's own claim and kill are
+# whole before the marker is read. Then it claims the marker, as the watchdog
+# does: on a win the writer, still waiting in the open, has written nothing; it
+# is killed and the path exits <code>. A marker with no claim at all (a close
+# cleared it) leaves a writer still in the open, killed the same way. Any claim
+# on record means the writer has finished or will: `.w` a frame begun, which
+# is let finish, since a frame cut short would run into the next; `.x` an exit
+# with nothing written; `.t` the watchdog's kill. The path waits for it and
+# exits with the verdict, so a delivered frame reads as delivered and the
+# caller records it before acting on its own copy of the signal.
+#
+# Accepted residuals, each a window of a few instructions: a signal in the
+# instant after fifo_send_bounded's wait returns and before its status is kept
+# finds the writer already reaped, so the verdict reads a failed write (1,
+# undeliverable, never a duplicate); and one that finds a writer reaped after
+# the watchdog's kill on a cleared marker, with no claim to show for it, kills
+# that reaped pid.
+fifo_send_abort() {
+  if [ -n "$fb_d" ]; then
+    kill "$fb_d" 2>/dev/null
+    wait "$fb_d" 2>/dev/null
+    fb_d=''
+  fi
+  if [ -n "$fb_w" ]; then
+    if mv "$fb_mark" "$fb_mark.t" 2>/dev/null; then
+      kill -KILL "$fb_w" 2>/dev/null
+    elif [ ! -e "$fb_mark.w" ] && [ ! -e "$fb_mark.x" ] && [ ! -e "$fb_mark.t" ]; then
+      kill -KILL "$fb_w" 2>/dev/null
+    else
+      wait "$fb_w" 2>/dev/null
+      fa_rc=$?
+      [ "$fa_rc" = 127 ] && [ -n "$fb_rc" ] || fb_rc=$fa_rc
+      fb_w=''
+      fifo_send_verdict
+      rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
+      exit "$fb_out"
+    fi
+  fi
+  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
+  exit "$1"
+}
+
+# signals_record <var> — from here INT, HUP, TERM and QUIT only set <var> to
+# the exit code each would end the shell with, for the caller to act on.
+# shellcheck disable=SC2064 # the name expands now, the assignment runs when signalled
+signals_record() {
+  trap "$1=130" INT
+  trap "$1=129" HUP
+  trap "$1=143" TERM
+  trap "$1=131" QUIT
+}
+
+# frame_send <dir> <frame-file> <secs> — the one writer into a live worker's
+# stdin, the open bounded at <secs> (input_write_bound, which the caller
+# resolves before it takes the lock), for every frame composed after launch
+# (build_initial_msg checks the launch frame). The caller holds the journal
+# lock, so two writers never interleave. Exit 0 written; 2 the frame is
+# refused, or the open marker could not be made, nothing written, the reason
+# on stdout; 3 the channel is dead; 4 the pipe has no
+# reader, nothing written; 1 the write itself failed; 129, 130, 131 or 143 a
+# signal ended the send, nothing written. Only 0 and 1 can have
+# written anything, but for fifo_send_bounded's accepted residual: a close
+# clearing a claimed writer's scratch mid-frame reads as 3.
 #
 # The frame is judged first so the liveness probe sits next to the open it
-# guards: a fifo with no reader blocks its opener forever, so a dead
-# supervisor or worker must become a verdict, never a hang. A residual TOCTOU
-# is ACCEPTED: a worker that dies between the probe and the blocking open can
-# still wedge the open. The window is not closable in portable POSIX sh (a
-# non-blocking or timed open needs a helper process), and it is far narrower
-# than the already-dead case the probe catches. The `-p` test is also what
-# keeps `>>` from creating a regular file where a close just removed the fifo.
+# guards: a fifo with no reader blocks its opener, so a dead supervisor or
+# worker must become a verdict, never a wait. A worker that dies between the
+# probe and the open, or lives on with its stdin closed, meets the open's
+# bound instead. The `-p` test is also what keeps `>>` from creating a regular
+# file where a close just removed the fifo; a close landing between the test
+# and the open still can, so the writer checks what it opened and refuses a
+# regular file (3) before writing to it.
 frame_send() {
   frame_check "$2" || return 2
   fs_sup=$(cat "$1/supervisor.pid" 2>/dev/null) || fs_sup=''
@@ -1097,7 +1354,31 @@ frame_send() {
   valid_posnum "$fs_sup" && pidfile_live "$1" supervisor.pid || return 3
   valid_posnum "$fs_wrk" && pidfile_live "$1" worker.pid || return 3
   [ -p "$1/in.fifo" ] || return 3
-  cat "$2" >>"$1/in.fifo" 2>/dev/null || return 1
+  fifo_send_bounded "$1/in.fifo" "$2" "$3"
+}
+
+# input_unread <dir> <secs> — 0 when the worker and its supervisor are alive
+# and nothing opens the worker's input pipe for reading within <secs>
+# (input_write_bound, resolved once per `pending` run); 2 when the worker dir
+# took no open marker, so nothing was probed; 1 otherwise. Probed only
+# once the capture is newer than the supervisor's pid file: before the
+# supervisor opens its own write end at startup, a probe's close would be the
+# last writer's, and the worker would read end-of-file.
+#
+# Accepted residual: the gate compares wall-clock mtimes, so a clock stepped
+# backwards across a relaunch, or a relaunch landing between the gate and the
+# open, can still let a probe's close hand a starting worker end-of-file. Both
+# need a relaunch inside one probe's window; closing them would take a marker
+# the supervisor writes once it holds its write end.
+input_unread() {
+  pidfile_live "$1" supervisor.pid && pidfile_live "$1" worker.pid || return 1
+  [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
+  (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
+  case $? in
+    4) return 0 ;;
+    2) return 2 ;;
+  esac
+  return 1
 }
 
 # --- attention coupling (D-5: the store IS the decision queue) --------------
@@ -3487,6 +3768,7 @@ cmd_answer() {
     fi
   fi
 
+  bound=$(input_write_bound)
   journal_lock "$dir" || exit 2
   state=$(journal_state "$dir" "$req")
   short=$(printf '%s' "$req" | cut -c1-8)
@@ -3551,22 +3833,44 @@ cmd_answer() {
     journal_unlock "$dir"
     exit 2
   fi
+  # From the send until the request's state is written and reported, a signal
+  # is only recorded, then the verb exits on it: acting mid-way would leave a
+  # delivered answer pending, and a second answer would duplicate it.
+  held_sig=''
+  signals_record held_sig
   trap '' PIPE
-  why=$(frame_send "$dir" "$frame")
+  # The send runs in a subshell a signal recorded before it never reaches.
+  if [ -n "$held_sig" ]; then
+    rm -f "$frame"
+    journal_unlock "$dir"
+    printf '%s\n' "$me: answer interrupted, nothing written to worker $worker (request $short stays pending)" >&2
+    exit "$held_sig"
+  fi
+  why=$(frame_send "$dir" "$frame" "$bound")
   sent=$?
   rm -f "$frame"
   case $sent in
     2)
       journal_unlock "$dir"
       printf '%s\n' "$me: answer refused, nothing written to worker $worker: $why (request $short stays pending)" >&2
-      exit 2
+      exit "${held_sig:-2}"
       ;;
     3)
       journal_set_state "$dir" "$req" undeliverable "$now"
       journal_unlock "$dir"
       attention_failure "$worker" "$dir" \
         "undeliverable answer: channel for worker $worker is dead (request $short) - recover the worker and re-ask"
-      exit 3
+      exit "${held_sig:-3}"
+      ;;
+    4)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: answer not delivered to worker $worker: its input pipe has no reader (nothing opened it within fleet_input_write_timeout_seconds); nothing was written and request $short stays pending. The worker no longer reads its input: relaunch it (fleet-streamjson.sh relaunch $worker) and answer the request it asks again" >&2
+      exit "${held_sig:-4}"
+      ;;
+    129 | 130 | 131 | 143)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: answer interrupted, nothing written to worker $worker (request $short stays pending)" >&2
+      exit "${held_sig:-$sent}"
       ;;
   esac
   if [ "$sent" = 0 ]; then
@@ -3578,18 +3882,19 @@ cmd_answer() {
       journal_unlock "$dir"
       attention_failure "$worker" "$dir" \
         "answer for worker $worker request $short was delivered but the receipt could not be marked answered - the journal is stale, do not re-answer, investigate disk/store"
-      exit 2
+      exit "${held_sig:-2}"
     fi
     proj=$(journal_oldest_pending "$dir")
     journal_unlock "$dir"
     attention_sync "$worker" "$dir" "$proj"
     printf 'answered %s %s\n' "$worker" "$req"
+    [ -z "$held_sig" ] || exit "$held_sig"
   else
     journal_set_state "$dir" "$req" undeliverable "$now"
     journal_unlock "$dir"
     attention_failure "$worker" "$dir" \
       "undeliverable answer: write to worker $worker stdin failed (request $short) - recover the worker and re-ask"
-    exit 3
+    exit "${held_sig:-3}"
   fi
 }
 
@@ -3788,6 +4093,7 @@ cmd_steer() {
       ;;
   esac
 
+  st_bound=$(input_write_bound)
   journal_lock "$dir" || {
     rm -f "$st_snap"
     exit 2
@@ -3824,7 +4130,11 @@ cmd_steer() {
   # mid-turn as completed, and a reaper closes it. Set aside BEFORE the send,
   # since the new turn's own result can land the moment the frame does, and
   # put back with `ln` on a send that delivered nothing: it fails rather than
-  # overwrite the end record a supervisor exiting meanwhile writes.
+  # overwrite the end record a supervisor exiting meanwhile writes. From here
+  # until the result and the receipt are settled, a signal is only recorded,
+  # then the verb exits on it, as `answer` does.
+  held_sig=''
+  signals_record held_sig
   st_prev=''
   st_turn=busy
   # A resumed session waits for its first frame with no result on record (a
@@ -3837,10 +4147,25 @@ cmd_steer() {
   if [ -f "$dir/result" ]; then
     st_turn=idle
     st_prev="$dir/.result.steer"
-    mv -f "$dir/result" "$st_prev" 2>/dev/null || st_prev=''
+    # A rename a signal ends after it landed still counts as set aside. Under
+    # the lock any set-aside already there is a killed steer's, never ours.
+    rm -f "$st_prev"
+    mv -f "$dir/result" "$st_prev" 2>/dev/null \
+      || { [ -e "$st_prev" ] && [ ! -e "$dir/result" ]; } || st_prev=''
   fi
   trap '' PIPE
-  st_why=$(frame_send "$dir" "$st_frame")
+  # The send runs in a subshell a signal recorded before it never reaches.
+  if [ -n "$held_sig" ]; then
+    rm -f "$st_frame"
+    if [ -n "$st_prev" ]; then
+      ln "$st_prev" "$dir/result" 2>/dev/null || :
+      rm -f "$st_prev"
+    fi
+    journal_unlock "$dir"
+    printf '%s\n' "$me: steer interrupted, nothing written to worker $worker" >&2
+    exit "$held_sig"
+  fi
+  st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
   rm -f "$st_frame"
   if [ -n "$st_prev" ]; then
@@ -3851,12 +4176,22 @@ cmd_steer() {
     2)
       journal_unlock "$dir"
       printf '%s\n' "$me: steer refused, nothing written to worker $worker: $st_why" >&2
-      exit 2
+      exit "${held_sig:-2}"
       ;;
     3)
       journal_unlock "$dir"
       printf '%s\n' "$me: steer not delivered: channel for worker $worker is dead (recover the worker first)" >&2
-      exit 3
+      exit "${held_sig:-3}"
+      ;;
+    4)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: steer not delivered to worker $worker: its input pipe has no reader (nothing opened it within fleet_input_write_timeout_seconds); nothing was written. Relaunch it first (fleet-streamjson.sh relaunch $worker)" >&2
+      exit "${held_sig:-4}"
+      ;;
+    129 | 130 | 131 | 143)
+      journal_unlock "$dir"
+      printf '%s\n' "$me: steer interrupted, nothing written to worker $worker" >&2
+      exit "${held_sig:-$st_sent}"
       ;;
   esac
   if [ "$st_sent" = 0 ]; then
@@ -3870,10 +4205,11 @@ cmd_steer() {
     [ "$st_turn" = idle ] \
       || printf '%s\n' "$me: worker $worker is mid-turn: the message is queued, and the session reads it when its current tool call returns or its turn ends, so a long-running command delays it" >&2
     printf 'steered %s %s\n' "$worker" "$st_bytes"
+    [ -z "$held_sig" ] || exit "$held_sig"
   else
     journal_unlock "$dir"
     printf '%s\n' "$me: steer not delivered: write to worker $worker stdin failed (recover the worker first)" >&2
-    exit 3
+    exit "${held_sig:-3}"
   fi
 }
 
@@ -5082,7 +5418,8 @@ pending_render() {
     }'
 }
 
-# pending_show <worker> <dir> <id> — print one request: the header, then its
+# pending_show <worker> <dir> <id> [<dead> <owner> <unread>] — print one
+# request (<dead> and <unread> are 1 to add their notice): the header, then its
 # `-- ` notices (unreadable, ambiguous, ends early, fields cut, content cut)
 # and a Bash request's other fields on one `+ ` line, then every content line
 # behind a `| ` prefix.
@@ -5111,6 +5448,9 @@ pending_show() {
   fi
   if [ "${4:-0}" = 1 ]; then
     printf -- '-- worker dead: its processes are gone, so nobody can answer this request; alarm-scan settles it\n'
+  fi
+  if [ "${6:-0}" = 1 ]; then
+    printf -- '-- input pipe has no reader: the worker is alive but no longer reads its input, so an answer cannot reach it; relaunch it (fleet-streamjson.sh relaunch %s) and answer the request it asks again\n' "$1"
   fi
   if [ "$ps_flag" = bad ] || [ -z "$ps_flag" ]; then
     echo '-- request envelope unreadable'
@@ -5162,10 +5502,58 @@ pending_worker() {
   [ -n "$pw_ids" ] || return 0
   pw_dead=0
   ! worker_dead "$2" || pw_dead=1
+  pw_unread=0
+  if [ "$pw_dead" != 1 ]; then
+    case ${pd_unread:-} in
+      *" $1 "*) pw_unread=1 ;;
+    esac
+  fi
   pw_owner=$(worker_owner "$1")
   printf '%s\n' "$pw_ids" | while IFS= read -r pw_id; do
     valid_reqid "$pw_id" || continue
-    pending_show "$1" "$2" "$pw_id" "$pw_dead" "$pw_owner"
+    pending_show "$1" "$2" "$pw_id" "$pw_dead" "$pw_owner" "$pw_unread"
+  done
+}
+
+# pending_probe <root> <worker>... — probe the input pipe of every listed
+# worker that has a pending request and is not dead, all at once, each probe
+# bounded by what is left of one deadline the knob sets, so wedged workers cost
+# one bound in all rather than one each. Sets pd_unread to the flagged names,
+# space-delimited. A worker whose journal cannot be read is left unprobed for
+# pending_worker to report. Accepted residual: the probes are background jobs,
+# where dash ignores INT and QUIT for good, so a ^C on pending leaves them to
+# run out their bound; they write nothing and clear their own markers.
+pending_probe() {
+  pp_root=$1
+  shift
+  pp_jobs='' pp_deadline=''
+  pd_unread=' '
+  for pp_w in "$@"; do
+    pp_dir="$pp_root/streamjson/$pp_w"
+    pp_ids=$(journal_pending_ids "$pp_dir" 2>/dev/null) || continue
+    [ -n "$pp_ids" ] || continue
+    ! worker_dead "$pp_dir" || continue
+    if [ -z "$pp_deadline" ]; then
+      pp_bound=$(input_write_bound)
+      pp_deadline=$(now_epoch 2>/dev/null) || pp_deadline=0
+      pp_deadline=$((pp_deadline + pp_bound))
+    fi
+    pp_left=$pp_bound
+    if pp_now=$(now_epoch 2>/dev/null) && [ "$pp_deadline" -gt "$pp_bound" ]; then
+      pp_left=$((pp_deadline - pp_now))
+      [ "$pp_left" -ge 1 ] || pp_left=1
+      # A clock stepped back between reads must not stretch a probe.
+      [ "$pp_left" -le "$pp_bound" ] || pp_left=$pp_bound
+    fi
+    input_unread "$pp_dir" "$pp_left" &
+    pp_jobs="$pp_jobs $!/$pp_w"
+  done
+  for pp_j in $pp_jobs; do
+    wait "${pp_j%%/*}"
+    case $? in
+      0) pd_unread="$pd_unread${pp_j#*/} " ;;
+      2) printf '%s\n' "$me: could not probe the input pipe of worker ${pp_j#*/}: its directory took no probe marker" >&2 ;;
+    esac
   done
 }
 
@@ -5191,17 +5579,18 @@ cmd_pending() {
       [ -d "$pd_dir" ] || continue
       pd_w=${pd_dir##*/}
       valid_field "$pd_w" || continue
-      pending_worker "$pd_w" "$pd_dir" || pd_rc=2
+      set -- "$@" "$pd_w"
     done
     set -f
-    exit "$pd_rc"
+  else
+    for pd_w in "$@"; do
+      [ -d "$pd_root/streamjson/$pd_w" ] || {
+        printf '%s\n' "$me: no stream-json worker $pd_w" >&2
+        exit 2
+      }
+    done
   fi
-  for pd_w in "$@"; do
-    [ -d "$pd_root/streamjson/$pd_w" ] || {
-      printf '%s\n' "$me: no stream-json worker $pd_w" >&2
-      exit 2
-    }
-  done
+  pending_probe "$pd_root" "$@"
   for pd_w in "$@"; do
     pending_worker "$pd_w" "$pd_root/streamjson/$pd_w" || pd_rc=2
   done
