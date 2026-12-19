@@ -21,6 +21,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -58,7 +59,11 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // registered are the slices whose live switches the mechanism holds.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
+	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine},
 }
+
+// engineGoLive is the task that turns the engine's switch on.
+const engineGoLive = "8.1"
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
 // decision but the live question check's return of a question. A failure
@@ -142,7 +147,10 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
-	e := engine.New(engine.FloorTier(floor.New()))
+	// A policy that does not load leaves the last one kept in force, and its
+	// error is the hook's.
+	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
+	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	h := &corehook.Hook{
 		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision {
@@ -150,30 +158,44 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		},
 	}
 	if event == "pretooluse" {
-		if h.Questions, err = questions(b, *root, s); err != nil {
+		var m *liveswitch.Mechanism
+		if m, err = hookSwitches(*root, s); err != nil {
 			return errors.Join(err, s.Close())
 		}
+		h.Questions = questionsOver(b, *root, m)
+		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
-	return errors.Join(err, s.Close())
+	return errors.Join(err, loadErr, s.Close())
 }
 
 // questions is the question check over the store's live switch: its rules
 // read from root within what is left of the hook's time limit less the write
 // reserve, and the must-allow set read only when a refused question needs it.
 func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := liveswitch.New(s, liveswitch.Options{
+	m, err := hookSwitches(root, s)
+	if err != nil {
+		return nil, err
+	}
+	return questionsOver(b, root, m), nil
+}
+
+// hookSwitches is the live-switch mechanism over the store, with every
+// registered slice.
+func hookSwitches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 		MustAllow:   func() error { return mustAllowPasses(root) },
 	})
-	if err != nil {
-		return nil, err
-	}
+}
+
+// questionsOver is the question check over the mechanism m.
+func questionsOver(b budget, root string, m *liveswitch.Mechanism) *corehook.Questions {
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
 			left := b.left() - b.reserve
@@ -190,7 +212,7 @@ func questions(b budget, root string, s *store.Store) (*corehook.Questions, erro
 			cases, _, err := mustallow.Load()
 			return err == nil && mustallow.Holds(cases, c)
 		},
-	}, nil
+	}
 }
 
 // mustAllowPasses runs the must-allow check over the engine as built.

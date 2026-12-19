@@ -1,0 +1,187 @@
+package hook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/floor"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// engineSwitch is the engine slice's live switch, on or off as a fixture sets
+// it, recording what the hook gives it.
+type engineSwitch struct {
+	on       bool
+	observed []liveswitch.Observation
+	versions []string
+}
+
+func (f *engineSwitch) Rebase(_ context.Context, slice, version string) error {
+	if slice == EngineSlice {
+		f.versions = append(f.versions, version)
+	}
+	return nil
+}
+
+func (f *engineSwitch) Observe(_ context.Context, slice string, o liveswitch.Observation) error {
+	if slice == EngineSlice {
+		f.observed = append(f.observed, o)
+	}
+	return nil
+}
+
+func (f *engineSwitch) Live(_ context.Context, slice, _ string) bool {
+	return slice == EngineSlice && f.on
+}
+
+type liveFixture struct {
+	h   *Hook
+	s   *store.Store
+	sw  *engineSwitch
+	out *bytes.Buffer
+}
+
+// liveHook is a hook over a worker's row, deciding with decide, its engine
+// switch as on says and its kill switch as thrown says.
+func liveHook(t *testing.T, decide func(*call.Session, call.Call) engine.Decision, on, thrown bool) liveFixture {
+	t.Helper()
+	s := open(t)
+	if err := s.PutSession(t.Context(), store.Session{ID: sid, Type: call.HeadlessWorker, Program: "alpha", Branch: "planwright/alpha/task-1"}); err != nil {
+		t.Fatal(err)
+	}
+	sw := &engineSwitch{on: on}
+	out := &bytes.Buffer{}
+	h := &Hook{Store: s, Decide: decide, Out: out, Live: &Live{Switch: sw, Version: "build 1; policy sha256:x",
+		Thrown: func(context.Context) (bool, error) { return thrown, nil }}}
+	return liveFixture{h, s, sw, out}
+}
+
+func bashCall(t *testing.T, command string) []byte {
+	t.Helper()
+	return payload(t, map[string]any{"session_id": sid, "tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": map[string]string{"command": command}})
+}
+
+type answer struct {
+	Out struct {
+		Event    string `json:"hookEventName"`
+		Decision string `json:"permissionDecision"`
+		Reason   string `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
+func answered(t *testing.T, b *bytes.Buffer) *answer {
+	t.Helper()
+	if b.Len() == 0 {
+		return nil
+	}
+	var a answer
+	if err := json.Unmarshal(b.Bytes(), &a); err != nil || strings.Count(b.String(), "\n") != 1 {
+		t.Fatalf("the answer is not one JSON line: %q", b.String())
+	}
+	return &a
+}
+
+// REQ-D1.13, D-25: with the engine's live switch off no session's outcome
+// changes, and every decision goes into the engine's shadow record, an allow
+// of a floor act marked as a disagreement.
+func TestWithTheEngineSwitchOffNoOutcomeChanges(t *testing.T) {
+	allowAll := func(row *call.Session, c call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser, Digest: engine.Digest(row, c)}
+	}
+	for name, decide := range map[string]func(*call.Session, call.Call) engine.Decision{"the engine": floorOnly(), "an allow-all engine": allowAll} {
+		f := liveHook(t, decide, false, false)
+		for _, c := range []string{"gh pr merge 7 --squash", "git status"} {
+			if err := f.h.PreToolUse(t.Context(), bashCall(t, c)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if f.out.Len() != 0 {
+			t.Errorf("%s: the hook answered the harness with its switch off: %q", name, f.out.String())
+		}
+		if len(f.sw.observed) != 2 || f.sw.observed[0].SessionType != call.HeadlessWorker || len(f.sw.versions) == 0 {
+			t.Errorf("%s: the shadow record holds %+v, versions %v", name, f.sw.observed, f.sw.versions)
+		}
+		wantDiffers := ""
+		if name == "an allow-all engine" {
+			wantDiffers = liveswitch.FloorDisagreement
+		}
+		if f.sw.observed[0].Differs != wantDiffers || f.sw.observed[1].Differs != "" {
+			t.Errorf("%s: the merge was observed as %+v", name, f.sw.observed)
+		}
+	}
+}
+
+// D-25: with the engine live the hook answers the harness with the engine's
+// decision.
+func TestALiveEngineAnswersTheHarness(t *testing.T) {
+	for c, want := range map[string]string{"gh pr merge 7 --squash": "deny", "make deploy": "ask"} {
+		f := liveHook(t, floorOnly(), true, false)
+		if err := f.h.PreToolUse(t.Context(), bashCall(t, c)); err != nil {
+			t.Fatal(err)
+		}
+		a := answered(t, f.out)
+		if a == nil || a.Out.Event != "PreToolUse" || a.Out.Decision != want {
+			t.Errorf("%s: answered %q", c, f.out.String())
+		}
+		if want == "deny" && strings.ContainsAny(a.Out.Reason, "\"\\\n") {
+			t.Errorf("%s: the reason holds a character the hook entry drops: %q", c, a.Out.Reason)
+		}
+	}
+	f := liveHook(t, engine.New(engine.FloorTier(floor.New()), engine.ParserTier(nil, floor.New())).Decide, true, false)
+	if err := f.h.PreToolUse(t.Context(), bashCall(t, "git status")); err != nil {
+		t.Fatal(err)
+	}
+	if a := answered(t, f.out); a == nil || a.Out.Decision != "ask" {
+		t.Errorf("a call no class allows: %q", f.out.String())
+	}
+}
+
+// REQ-H1.3: with the kill switch thrown the engine stays in shadow whatever
+// its switch says, and the floor still denies in the log.
+func TestAThrownKillSwitchLeavesTheEngineInShadow(t *testing.T) {
+	f := liveHook(t, floorOnly(), true, true)
+	if err := f.h.PreToolUse(t.Context(), bashCall(t, "gh pr merge 7 --squash")); err != nil {
+		t.Fatal(err)
+	}
+	if f.out.Len() != 0 {
+		t.Errorf("the engine answered with the kill switch thrown: %q", f.out.String())
+	}
+	if es := logged(t, f.s); len(es) != 1 || es[0].Outcome != string(engine.Deny) || es[0].Tier != string(engine.TierFloor) {
+		t.Errorf("the floor's decision: %+v", es)
+	}
+}
+
+// REQ-D1.13, REQ-H1.3: a shell guard's decision is logged beside the
+// engine's; it blocks nothing while the engine is live, and blocks again
+// once the kill switch is thrown.
+func TestShellGuardsLogBesideTheLiveEngine(t *testing.T) {
+	refusal := GuardAnswer{Exit: 2, Stderr: []byte("ready-guard: a ready flip needs the operator")}
+	for name, c := range map[string]struct {
+		on, thrown bool
+		blocks     bool
+	}{
+		"the engine live":        {true, false, false},
+		"the engine in shadow":   {false, false, true},
+		"the kill switch thrown": {true, true, true},
+	} {
+		f := liveHook(t, floorOnly(), c.on, c.thrown)
+		got, err := f.h.Guard(t.Context(), bashCall(t, "gh pr ready 7"), "ready-guard", refusal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocks := got.Exit == 2; blocks != c.blocks || (!blocks && (len(got.Stderr) > 0 || len(got.Stdout) > 0)) {
+			t.Errorf("%s: the guard's answer passed on is %+v", name, got)
+		}
+		es := logged(t, f.s)
+		if len(es) != 1 || es[0].Tier != TierShellGuard || es[0].Class != "ready-guard" || es[0].Outcome != string(engine.Deny) ||
+			!strings.HasPrefix(es[0].Digest, "sha256:") || es[0].Session != sid {
+			t.Errorf("%s: the guard's entry: %+v", name, es)
+		}
+	}
+}

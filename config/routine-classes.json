@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "classes": [
+    {
+      "name": "read-only-git",
+      "commands": [
+        {"argv": ["git", "status"], "options": ["--short", "-s", "--branch", "-b", "--porcelain", "--untracked-files", "--ignored"], "args": "any"},
+        {"argv": ["git", "log"], "options": ["--oneline", "-n=", "--max-count=", "--format=", "--pretty=", "--graph", "--stat", "--shortstat", "--name-only", "--name-status", "--decorate", "--no-decorate", "--all", "--reverse", "--since=", "--until=", "--author=", "--grep=", "--first-parent", "--merges", "--no-merges", "--abbrev-commit", "--date=", "--follow", "-p", "--patch", "--no-color"], "args": "any"},
+        {"argv": ["git", "diff"], "options": ["--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--cached", "--staged", "--check", "--no-color", "-U=", "--unified=", "--diff-filter=", "--exit-code", "--quiet", "--merge-base", "-w", "--ignore-all-space"], "args": "any"},
+        {"argv": ["git", "show"], "options": ["--stat", "--name-only", "--name-status", "--format=", "--pretty=", "--oneline", "--no-patch", "-s", "--quiet", "--no-color"], "args": "any"},
+        {"argv": ["git", "rev-parse"], "options": ["--show-toplevel", "--abbrev-ref", "--verify", "--short", "--git-dir", "--git-common-dir", "--is-inside-work-tree", "--symbolic-full-name", "--quiet", "-q"], "args": "any"},
+        {"argv": ["git", "rev-list"], "options": ["--count", "--left-right", "--max-count=", "-n=", "--first-parent", "--merges", "--no-merges"], "args": "any"},
+        {"argv": ["git", "merge-base"], "options": ["--is-ancestor", "--fork-point", "--all"], "args": "any"},
+        {"argv": ["git", "branch", "--show-current"], "args": "none"},
+        {"argv": ["git", "ls-files"], "options": ["--others", "-o", "--cached", "-c", "--modified", "-m", "--deleted", "-d", "--exclude-standard", "--error-unmatch", "-z"], "args": "any"},
+        {"argv": ["git", "blame"], "options": ["-L=", "--porcelain", "-w", "-s"], "args": "any"},
+        {"argv": ["git", "cat-file"], "options": ["-t", "-p", "-s", "-e"], "args": "any"},
+        {"argv": ["git", "worktree", "list"], "options": ["--porcelain"], "args": "none"}
+      ]
+    },
+    {
+      "name": "read-only-gh",
+      "commands": [
+        {"argv": ["gh", "pr", "view"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--comments"], "args": "any"},
+        {"argv": ["gh", "pr", "list"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--state=", "-s=", "--head=", "-H=", "--base=", "-B=", "--author=", "-A=", "--label=", "-l=", "--limit=", "-L=", "--search=", "--draft"], "args": "none"},
+        {"argv": ["gh", "pr", "checks"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--required"], "args": "any"},
+        {"argv": ["gh", "pr", "diff"], "options": ["--name-only", "--patch", "--color=", "--repo=", "-R="], "args": "any"},
+        {"argv": ["gh", "run", "view"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--log", "--log-failed", "--job=", "-j=", "--attempt=", "--verbose", "-v"], "args": "any"},
+        {"argv": ["gh", "run", "list"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--branch=", "-b=", "--workflow=", "-w=", "--limit=", "-L=", "--commit=", "-c=", "--status=", "-s=", "--event=", "-e="], "args": "none"},
+        {"argv": ["gh", "issue", "view"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--comments"], "args": "any"},
+        {"argv": ["gh", "issue", "list"], "options": ["--json=", "--jq=", "-q=", "--repo=", "-R=", "--state=", "-s=", "--label=", "-l=", "--limit=", "-L=", "--search=", "--author=", "-A="], "args": "none"}
+      ]
+    },
+    {
+      "name": "worktree-writes",
+      "writes": ["worktree", "scratch"]
+    },
+    {
+      "name": "planwright-records",
+      "commands": [
+        {"argv": ["{root}/scripts/step-record.sh"], "args": "unchecked"},
+        {"argv": ["{root}/scripts/obs-record.sh"], "args": "unchecked"}
+      ],
+      "verbs": ["record"]
+    },
+    {
+      "name": "project-checks",
+      "commands": [
+        {"argv": ["mise", "run", "test"], "args": "none", "within": "worktree"},
+        {"argv": ["mise", "run", "lint"], "args": "none", "within": "worktree"},
+        {"argv": ["mise", "run", "fmt"], "args": "none", "within": "worktree"},
+        {"argv": ["mise", "run", "check"], "args": "none", "within": "worktree"}
+      ]
+    },
+    {
+      "name": "bot-thread-replies",
+      "verbs": ["thread-reply"]
+    },
+    {
+      "name": "operator-questions",
+      "tools": ["AskUserQuestion"]
+    }
+  ]
+}

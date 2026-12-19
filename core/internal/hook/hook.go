@@ -1,8 +1,9 @@
-// Package hook is what the core does at a harness hook event while it runs in
-// shadow: it decides the call and logs the decision, and answers the harness
-// nothing, so no session's permission outcome changes. The one answer it
-// gives is the question check's, returning a question bound for the operator
-// to its session, and only once that check's live switch is on.
+// Package hook is what the core does at a harness hook event: it decides the
+// call and logs the decision. While the engine's live switch is off, or the
+// kill switch is thrown, it answers the harness nothing of the engine's, so
+// no session's permission outcome changes; the one answer it gives then is
+// the question check's, returning a question bound for the operator to its
+// session, and only once that check's live switch is on.
 package hook
 
 import (
@@ -71,6 +72,9 @@ type Hook struct {
 	Questions *Questions
 	// Out takes the hook's answer to the harness; nil answers nothing.
 	Out io.Writer
+	// Live is the engine's live switch and the kill switch; nil keeps the
+	// engine in shadow.
+	Live *Live
 }
 
 // Questions is the question check as the hook runs it.
@@ -138,6 +142,9 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		resolve = func(string) (string, bool) { return "", false }
 	}
 	c = floor.Resolve(c, resolve)
+	if c.Tool == floor.MessageTool {
+		c.Targets = h.place(ctx, c.Input)
+	}
 	j := judged{row: row, call: c, decision: h.Decide(row, c), reason: p.Reason}
 	j.entry = store.DecisionEntry{
 		Session: label(id), Kind: h.kind(row, id, p.AgentID), Tool: label(p.Tool), ToolUse: label(p.ToolUse),
@@ -147,7 +154,23 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 	if row != nil {
 		j.entry.Program = row.Program
 	}
+	if p := j.decision.Path; p != nil {
+		j.entry.Path = string(p.Kind) + ":" + p.Name
+	}
 	return j
+}
+
+// place places each addressee of a messaging call through the store. One it
+// cannot place, or a store it cannot read, is left out, which the floor asks
+// about.
+func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]string {
+	targets := map[string]string{}
+	for _, to := range floor.Addressees(input) {
+		if t, err := h.Store.Place(ctx, to); err == nil && t != "" {
+			targets[to] = t
+		}
+	}
+	return targets
 }
 
 // PreToolUse decides one tool call and logs the decision.
@@ -160,19 +183,32 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	if j.call.Tool != question.Tool || h.Questions == nil {
-		return h.Store.LogDecision(ctx, j.entry)
+	live, liveErr := h.engineLive(ctx, j)
+	answer := func() error {
+		if !live || h.Out == nil {
+			return nil
+		}
+		return decided(h.Out, j.decision)
 	}
-	// A question's return is written before anything is logged, so a log
-	// write that outlives the call's bound cannot cost it.
-	asked, err := h.ask(ctx, j)
-	return errors.Join(err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
+	if j.call.Tool != question.Tool || h.Questions == nil {
+		// An answer is written before anything is logged, so a log write
+		// that outlives the call's bound cannot cost it.
+		err := answer()
+		return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry))
+	}
+	// A question's return, the stricter answer, goes in place of the
+	// engine's.
+	asked, returned, err := h.ask(ctx, j)
+	if !returned {
+		err = errors.Join(err, answer())
+	}
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
 }
 
 // ask runs the question check on a question bound for the operator, held
 // only while the check's switch is live and then returned to its session
 // with the reasons, and gives the entry that logs it.
-func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -214,10 +250,11 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
 		}
 	}
 	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
-	if v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program) {
+	back := v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program)
+	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return e, errors.Join(errs...)
+	return e, back, errors.Join(errs...)
 }
 
 func (q *Questions) version(r question.Rules) string { return CheckVersion(q.Build, r) }
@@ -290,7 +327,15 @@ func (h *Hook) PermissionDenied(ctx context.Context, input []byte) error {
 	}
 	j.entry.Event, j.entry.Verb = EventPermissionDenied, d.Class
 	j.entry.Outcome, j.entry.Tier, j.entry.Reason = string(engine.Deny), TierHarness, clip(redact.Text(j.reason), maxReason)
-	return h.Store.LogDecision(ctx, j.entry)
+	if err := h.Store.LogDecision(ctx, j.entry); err != nil {
+		return err
+	}
+	// A session nothing marks has no kind to hold the failure to.
+	if j.entry.Kind == "" {
+		return nil
+	}
+	_, err := h.Store.VerbRefused(ctx, j.entry.Program, j.entry.Kind, d.Class)
+	return err
 }
 
 // held names the floor classes the hits hold, in the order found.

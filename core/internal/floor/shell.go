@@ -34,6 +34,8 @@ type hits struct {
 	cwd       string
 	paths     map[string]string
 	targets   []string
+	// addressees are where the caller placed a messaging call's addressees.
+	addressees map[string]string
 	// moved is set once the command may change what a path means: its
 	// directory, its home, or the links on disk.
 	moved bool
