@@ -276,3 +276,18 @@ func TestLiveTheVerdictDecidesAndFailsClosed(t *testing.T) {
 		t.Errorf("no row, the switch on everywhere: live %v, %+v, %v", live, v, err)
 	}
 }
+
+// Settings that cannot be read are never read as empty lists: live, the
+// verdict is not ready; off, nothing is observed.
+func TestUnreadableSettingsAreNeverEmptySettings(t *testing.T) {
+	_, _, sw, j := fixtures("planwright/flight/fix-x")
+	j.Settings = func(context.Context, *call.Session) (Config, error) { return Config{}, errors.New("resolver failed") }
+	sw.live = true
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || !live || v.Ready || !v.failed("core") {
+		t.Errorf("live: live %v, %+v, %v", live, v, err)
+	}
+	sw.live = false
+	if live, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true}); err == nil || live || len(sw.observed) != 0 {
+		t.Errorf("off: live %v, observed %+v, %v", live, sw.observed, err)
+	}
+}

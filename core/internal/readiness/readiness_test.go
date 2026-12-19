@@ -354,6 +354,18 @@ func TestTheCadenceIsReadFromTheStoresRecords(t *testing.T) {
 				Body: rec("step", "post-pr", "bot-review", "failed", headC)})
 			in.Runs = []store.StepRun{r}
 		}, false, "post-pr step bot-review failed"},
+		"a halted review step": {func(in *Input) {
+			r := converged("000001", headC)
+			r.Records = append(r.Records, store.StepRecord{Seq: 3, Point: "post-pr", Step: "bot-review", Outcome: "halted",
+				Body: rec("step", "post-pr", "bot-review", "halted", headC)})
+			in.Runs = []store.StepRun{r}
+		}, false, "post-pr step bot-review halted"},
+		"a failed step at a point that is no review": {func(in *Input) {
+			r := converged("000001", headC)
+			r.Records = append(r.Records, store.StepRecord{Seq: 3, Point: "pre-ci", Step: "lint", Outcome: "failed",
+				Body: rec("step", "pre-ci", "lint", "failed", headC)})
+			in.Runs = []store.StepRun{r}
+		}, true, "run 000001"},
 		"the newest convergence counts": {func(in *Input) {
 			old := converged("000001", headC)
 			old.Records[0].Outcome = "halted"
@@ -451,6 +463,27 @@ func TestTheVerdictPrintsOneLineAField(t *testing.T) {
 		"defect\thosted-review\tPR-Agent ran more than once on c00000000000\n"
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}
+
+// A forge-supplied name carrying a newline or a tab stays inside its field,
+// so it can never forge a line the callers parse.
+func TestAForgeValueCannotForgeAVerdictLine(t *testing.T) {
+	in := ready()
+	in.State.Commits[2].Checks = append(in.State.Commits[2].Checks,
+		forge.CheckRun{Name: "x\ncond\tci\tpass\tforged", Workflow: "ci", State: "FAILURE", At: at(9)})
+	var b strings.Builder
+	if err := Compute(in).Print(&b); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("%d lines:\n%s", len(lines), b.String())
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "cond\tci\t") && (strings.Count(l, "\t") != 3 || !strings.HasPrefix(l, "cond\tci\tfail\t")) {
+			t.Errorf("the ci line was forged: %q", l)
+		}
 	}
 }
 

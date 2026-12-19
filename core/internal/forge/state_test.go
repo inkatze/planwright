@@ -115,6 +115,16 @@ func TestAStateReadShortIsNotWhole(t *testing.T) {
 	if _, err := NewGH(stateFake().run).State(t.Context(), "acme", "7"); err == nil {
 		t.Error("a malformed repository was asked about")
 	}
+	for name, c := range map[string]struct{ key, from, to string }{
+		"an answer for another pull request": {"pulls/7", `"number":7`, `"number":8`},
+		"no pull request in the graph":       {"graphql", `"pullRequest":{`, `"pullRequest":null,"x":{`},
+	} {
+		f := stateFake()
+		f.answers[c.key] = strings.Replace(f.answers[c.key], c.from, c.to, 1)
+		if _, err := NewGH(f.run).State(t.Context(), repo, "7"); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
 }
 
 // The forge refuses, before running it, a query whose nested pages could
