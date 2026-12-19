@@ -1137,6 +1137,17 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
+- **Task 8** — point `convergence`, step `polish`, outcome `halted` on the
+  hard-disqualifier zone screen after iteration 1 drained every finding
+  outside the zones; the findings and recommended fixes are in the worktree's
+  `.claude/polish-audit.md`. Question: which of the zone fixes to apply,
+  chiefly the routine-class option matcher taking a bare valued git option's
+  next word (`--pretty`, `--format`, `-U`, `--unified`) as its value, so
+  `git log --pretty --output=<file>` is allowed and writes the file; mise
+  config and task files other than `mise.toml` allowed as worktree writes;
+  the `.git` exclusion being case-sensitive; and the operator's
+  `routine-classes.json` and the store's kill-switch row not held by name by
+  the floor.
 
 ## Deferred
 
