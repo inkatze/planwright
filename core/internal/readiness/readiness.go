@@ -253,17 +253,22 @@ func checkKey(c forge.CheckRun) string {
 // its check that has started.
 func unstarted(r forge.CheckRun) bool { return r.State == forge.CheckPending && r.At.IsZero() }
 
+// runKey tells the runs of one check from another's; a commit status and a
+// check run are never the same check, whatever their names.
+func runKey(r forge.CheckRun) string {
+	if r.Status {
+		return "\x00status\x00" + r.Name
+	}
+	return checkKey(r)
+}
+
 // latest keeps each check's latest run, a re-run superseding the runs before
-// it; runs with the same time keep the later one read. A commit status and a
-// check run never supersede each other, whatever their names.
+// it; runs with the same time keep the later one read.
 func latest(runs []forge.CheckRun) []forge.CheckRun {
 	idx := map[string]int{}
 	var out []forge.CheckRun
 	for _, r := range runs {
-		k := checkKey(r)
-		if r.Status {
-			k = "\x00status\x00" + k
-		}
+		k := runKey(r)
 		i, seen := idx[k]
 		switch {
 		case !seen:
@@ -484,21 +489,35 @@ type billedRun struct {
 
 // hostedDefects names each run of a billed hosted reviewer its rule does not
 // allow: once on the final head, and once after each fix round that changes
-// code. A run is a defect when the next run, or the final head, follows it
-// with no code-changing commit between; a commit whose files were not read
-// may have changed code, so no defect is claimed across it.
+// code. A run is a defect when the next run of its check, or the final head,
+// follows it with no code-changing commit between; a commit whose files were
+// not read may have changed code, so no defect is claimed across it.
 func hostedDefects(st forge.State, cfg Config) []Defect {
 	if len(cfg.HostedReviewChecks) == 0 {
 		return nil
 	}
-	var runs []billedRun
+	byCheck := map[string][]billedRun{}
+	var order []string
 	for i, cm := range st.Commits {
 		for _, r := range cm.Checks {
 			if r.State != forge.CheckSkipped && (matchesAny(cfg.HostedReviewChecks, r.Name) || matchesAny(cfg.HostedReviewChecks, checkKey(r))) {
-				runs = append(runs, billedRun{commit: i, name: r.Name, at: r.At})
+				k := runKey(r)
+				if _, seen := byCheck[k]; !seen {
+					order = append(order, k)
+				}
+				byCheck[k] = append(byCheck[k], billedRun{commit: i, name: r.Name, at: r.At})
 			}
 		}
 	}
+	var out []Defect
+	for _, k := range order {
+		out = append(out, checkDefects(st, byCheck[k])...)
+	}
+	return out
+}
+
+// checkDefects applies the hosted-review rule to the runs of one check.
+func checkDefects(st forge.State, runs []billedRun) []Defect {
 	sort.SliceStable(runs, func(a, b int) bool {
 		if !runs[a].at.Equal(runs[b].at) {
 			return runs[a].at.Before(runs[b].at)

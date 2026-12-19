@@ -257,6 +257,28 @@ func TestAHostedReviewRunOffItsRuleIsADefect(t *testing.T) {
 	}
 }
 
+// Each billed reviewer answers to the rule alone: two reviewers each running
+// once on the final head, or one after the other across a round the forge
+// could not read, are no defect.
+func TestTheHostedReviewRuleJudgesEachReviewerAlone(t *testing.T) {
+	in := ready()
+	in.Config.HostedReviewChecks = []string{"PR-Agent", "cubic*"}
+	hostedRun(&in, 2, forge.CheckSuccess, 20)
+	in.State.Commits[2].Checks = append(in.State.Commits[2].Checks,
+		forge.CheckRun{Name: "cubic · AI code reviewer", State: forge.CheckSuccess, At: at(30)})
+	if v := Compute(in); len(v.Defects) != 0 {
+		t.Errorf("two reviewers once each on the final head: %q", v.Defects)
+	}
+	in = ready()
+	in.Config.HostedReviewChecks = []string{"PR-Agent"}
+	hostedRun(&in, 1, forge.CheckSuccess, 10)
+	hostedRun(&in, 2, forge.CheckSuccess, 30)
+	in.State.Commits[2].Paths, in.State.Commits[2].PathsRead = nil, false
+	if v := Compute(in); len(v.Defects) != 0 {
+		t.Errorf("across a commit whose files were not read: %q", v.Defects)
+	}
+}
+
 func TestTheChecksMustBeGreen(t *testing.T) {
 	cases := map[string]struct {
 		checks []forge.CheckRun
