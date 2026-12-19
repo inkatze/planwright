@@ -171,8 +171,9 @@ the floor still denies in the log. A kill switch that cannot be read counts
 as thrown.
 
 `planwright guard <name> -- <command>` runs a shell guard on the hook payload
-and logs its answer beside the engine's for the same call, with tier
-`shell-guard` and the guard's name as class. While the engine is live the
+and logs its answer beside the engine's for the same call, at event and tier
+`shell-guard` with the guard's name as class, an entry the shadow report
+does not count as a decision. While the engine is live the
 guard only logs and blocks nothing (core-rewrite REQ-D1.13); in shadow, with
 the kill switch thrown, or when the core cannot log, the guard's own answer
 is passed on. No hook routes a guard through it yet.

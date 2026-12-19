@@ -107,7 +107,7 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 	j := h.judge(ctx, input)
 	live, liveErr := h.guardLive(ctx, j)
 	e := j.entry
-	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventPreToolUse, TierShellGuard, label(name), string(a.outcome()), "", ""
+	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventShellGuard, TierShellGuard, label(name), string(a.outcome()), "", ""
 	e.Reason = clip(redact.Text(string(bytes.TrimSpace(append(append([]byte{}, a.Stderr...), a.Stdout...)))), maxReason)
 	err := errors.Join(liveErr, h.Store.LogDecision(ctx, e))
 	if live {

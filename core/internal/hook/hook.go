@@ -30,6 +30,9 @@ import (
 const (
 	EventPreToolUse       = "pretooluse"
 	EventPermissionDenied = "permission-denied"
+	// EventShellGuard is a shell guard's answer, logged beside the engine's
+	// entry for the same call; the shadow report counts it as no decision.
+	EventShellGuard = "shell-guard"
 )
 
 // TierHarness is the tier of an entry recording a refusal the harness made,

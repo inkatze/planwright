@@ -180,3 +180,29 @@ func TestAPolicyLoadErrorIsNeverDropped(t *testing.T) {
 		t.Errorf("the hook's stderr drops an error: %q", errw)
 	}
 }
+
+// A shell guard's entry is logged at an event of its own: the shadow report
+// counts the engine's decisions, never the guard's answer beside one.
+func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	script := filepath.Join(t.TempDir(), "guard.sh")
+	if err := os.WriteFile(script, []byte("cat >/dev/null\necho 'a-guard: no' >&2\nexit 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status := payload("Bash", `{"command":"git status"}`)
+	if rc, _, errw := hook(t, status, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
+		t.Fatalf("the hook: exit %d, %q", rc, errw)
+	}
+	if rc, _, errw := guardRun(t, status, dir, root, script); rc != 2 {
+		t.Fatalf("the guard: exit %d, %q", rc, errw)
+	}
+	if n := len(logLines(t, dir)); n != 2 {
+		t.Fatalf("the log holds %d entries, want the engine's and the guard's", n)
+	}
+	rc, out, errw := report(t, dir)
+	if rc != exitOK || !strings.Contains(out, "decisions\t1\n") {
+		t.Errorf("the report: exit %d, %q, %q; want the engine's one decision", rc, out, errw)
+	}
+}
