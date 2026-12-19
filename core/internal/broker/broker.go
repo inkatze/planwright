@@ -256,6 +256,13 @@ type Serving struct {
 	Ready string
 }
 
+// warn reports err where the broker's warnings go, if anywhere.
+func (sv Serving) warn(err error) {
+	if sv.Warn != nil {
+		sv.Warn(err)
+	}
+}
+
 // next is the wait after a scan, from the last wait and whether the scan
 // found a request.
 func (sv Serving) next(last time.Duration, found bool) time.Duration {
@@ -285,12 +292,20 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		}
 	}
 	wait := sv.Poll
+	failing := false
 	for {
 		// A spool the session made unreadable stops nothing: the broker
-		// says so and looks again, as it does after any idle scan.
+		// says so and looks again, as it does after any idle scan. It says
+		// so when the failure changes and once when it ends, so a session
+		// cannot fill the broker's log by keeping its spool unreadable.
 		found, err := serveOnce(ctx, root, sc, tmp, sv, run)
-		if err != nil && sv.Warn != nil {
-			sv.Warn(fmt.Errorf("the spool cannot be read: %w", err))
+		switch {
+		case err != nil && !failing:
+			failing = true
+			sv.warn(fmt.Errorf("the spool cannot be read: %w", err))
+		case err == nil && failing:
+			failing = false
+			sv.warn(errors.New("the spool can be read again"))
 		}
 		wait = sv.next(wait, found)
 		select {

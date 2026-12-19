@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -622,14 +623,25 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	warned := make(chan error, 1)
+	var mu sync.Mutex
+	var warnings []string
+	said := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(warnings)
+	}
+	// until waits for the warnings to number n.
+	until := func(n int) {
+		for len(said()) < n {
+			runtime.Gosched()
+		}
+	}
 	served := make(chan error, 1)
 	go func() {
 		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Warn: func(err error) {
-			select {
-			case warned <- err:
-			default:
-			}
+			mu.Lock()
+			defer mu.Unlock()
+			warnings = append(warnings, err.Error())
 		}}, func(context.Context, Call) Response { return Response{} })
 	}()
 	request(t, spool, strings.Repeat("7", 32), pending(t, sc))
@@ -638,19 +650,29 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(spool, 0o700) })
+	until(1)
+	// The broker keeps scanning the unreadable spool; the same failure is
+	// said once.
+	for range 10000 {
+		runtime.Gosched()
+	}
 	select {
-	case err := <-warned:
-		if !strings.Contains(err.Error(), "spool cannot be read") {
-			t.Errorf("the warning: %v", err)
-		}
 	case err := <-served:
 		t.Fatalf("Serve ended with %v", err)
+	default:
+	}
+	if got := said(); len(got) != 1 || !strings.Contains(got[0], "spool cannot be read") {
+		t.Errorf("the unreadable spool was reported as %q, want one warning", got)
 	}
 	if err := os.Chmod(spool, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	request(t, spool, strings.Repeat("8", 32), pending(t, sc))
 	answered(t, filepath.Join(spool, strings.Repeat("8", 32)+".res"))
+	until(2)
+	if got := said(); len(got) != 2 || got[1] != "the spool can be read again" {
+		t.Errorf("the recovery was reported as %q", got)
+	}
 	cancel()
 	if err := <-served; !errors.Is(err, context.Canceled) {
 		t.Errorf("Serve ended with %v, want only the cancel", err)
