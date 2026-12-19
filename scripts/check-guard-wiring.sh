@@ -195,9 +195,11 @@ prog='
   def skipping: any(.[]; . != "false");
   # The flags of a call, given the words of its first `:::` segment, the only
   # one whose flags mise reads: {stop, skip, envs, cds, task}. `--dry-run`
-  # and `--help` stop it; an attached short value (`-C.`, `-E=ci`), which
-  # mise reads as a task and fails on, stops it too. A flag taking a
-  # separate value skips that value; a call naming no task runs `default`.
+  # and `--help` stop it; an attached short value (`-C.`, `-E=ci`) stops it
+  # too, since older mise reads it as a task and fails while newer mise reads
+  # it as the value of the flag, so what it runs depends on the release. A
+  # flag taking a separate value skips that value; a call naming no task runs
+  # `default`.
   def call_flags:
     def go($acc):
       . as $ws
