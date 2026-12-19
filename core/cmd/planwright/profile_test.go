@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,5 +64,22 @@ func TestTheHookLayout(t *testing.T) {
 	s := profileLayout(dir, func() (string, error) { return "/home/w", nil })(sandbox.Worker, t.TempDir())
 	if s.Home != "/home/w" || s.CoreHome != filepath.Dir(dir) || s.Worktree != "" {
 		t.Errorf("layout %+v", s)
+	}
+	// Reached through links, the homes are laid out resolved, as the work
+	// tree Discover finds is.
+	target, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(target, "data", "core"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	s = profileLayout(filepath.Join(link, "data", "core", "store"), func() (string, error) { return link, nil })(sandbox.Worker, t.TempDir())
+	if s.Home != target || s.CoreHome != filepath.Join(target, "data", "core") {
+		t.Errorf("through links, layout %+v", s)
 	}
 }

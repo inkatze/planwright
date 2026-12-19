@@ -187,12 +187,22 @@ func profileLayout(dir string, home func() (string, error)) func(sandbox.Kind, s
 		if filepath.IsAbs(cwd) {
 			s = sandbox.Discover(cwd)
 		}
-		s.Kind, s.CoreHome = k, filepath.Dir(dir)
+		// Discover's paths are resolved, so these are too, as a launch
+		// resolves them, or a linked home would match nothing.
+		s.Kind, s.CoreHome = k, landed(filepath.Dir(dir))
 		if h, err := home(); err == nil && filepath.IsAbs(h) {
-			s.Home = h
+			s.Home = landed(h)
 		}
 		return s
 	}
+}
+
+// landed is p through its links, or p as given where it cannot be followed.
+func landed(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // questions is the question check over the store's live switch: its rules
