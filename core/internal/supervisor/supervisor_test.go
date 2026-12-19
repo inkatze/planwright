@@ -415,3 +415,20 @@ func TestAPromptIsStoredAndItsAnswerWritten(t *testing.T) {
 		t.Errorf("the worker read the answer as %q", done.Body)
 	}
 }
+
+// A worker whose process ended before stop is signalled no more: its group id
+// may already name another process's group.
+func TestStopSignalsNoGroupWhoseLeaderEndedFirst(t *testing.T) {
+	w, _ := start(t, launched(t), "exit", nil)
+	<-w.Done()
+	var sent []syscall.Signal
+	old := killGroup
+	killGroup = func(_ int, sig syscall.Signal) error { sent = append(sent, sig); return nil }
+	t.Cleanup(func() { killGroup = old })
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 0 {
+		t.Errorf("stop signalled an ended worker's group: %v", sent)
+	}
+}

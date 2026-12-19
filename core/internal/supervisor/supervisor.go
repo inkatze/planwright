@@ -249,15 +249,30 @@ func (w *Worker) raise(ctx context.Context, id string, kind store.Kind, body str
 // stored.
 func (w *Worker) Done() <-chan struct{} { return w.done }
 
+// killGroup signals every process of a group; a test stands in for it.
+var killGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) }
+
 // Stop ends every process of the worker's group: the polite signal, then,
 // past the grace or once the leader has ended, the kill, so a member that
 // ignores the first or outlives the leader still ends. It returns any item
-// the worker could not store.
+// the worker could not store. A worker whose process had ended before stop is
+// not signalled.
 func (w *Worker) Stop() error {
 	w.stopped.Do(func() {
 		pgid := w.cmd.Process.Pid
+		// A leader already reaped before stop frees its id: the group may be
+		// gone and the id another process's, so it is signalled no more.
+		ended := false
+		select {
+		case <-w.done:
+			ended = true
+		default:
+		}
 		signal := func(sig syscall.Signal) error {
-			if err := syscall.Kill(-pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+			if ended {
+				return nil
+			}
+			if err := killGroup(pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
 				return err
 			}
 			return nil
