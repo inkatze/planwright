@@ -1371,7 +1371,12 @@ the call is spelled, so every skill, prompt and full-suite record a worker
 writes waits on an approver, who sees the hand-set times and can check them
 against the session's own events. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
-untouched: `step-run.sh` times their records itself. Every other step-script
+untouched: `step-run.sh` times their records itself. So it does for a skill
+step whose row is `in-session`, between `step-run.sh begin` and one
+`end --outcome`, which is how `/polish --nested --step-run <run>` records
+its convergence run with no prompt; such a record still answers to the
+window floor and to the session events audit, which holds its start to
+the Skill call. Every other step-script
 call passes only on the worktree the session record names, and only in the
 verbs the profile's `_about` lists. A call of a shim's retained shell body
 (`step-record-shell.sh`, `step-run-shell.sh`) never passes, however it is
